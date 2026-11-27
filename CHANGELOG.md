@@ -13,6 +13,7 @@
 - **Security, PostgreSQL:** reading dependencies, references, the lineage and a table's foreign keys uses only the server's built-in functions and operators, whatever objects the database's schemas hold. Update the PostgreSQL driver.
 - **Security, rename on Oracle and SAP HANA:** code that belongs to another schema is listed among what the rename affects but is no longer rewritten into the script; review it by hand. The same applies to a definition that doesn't name its owner when you rename an object of a schema other than the one you're working in.
 - **Queries on an opened file are no longer lost:** opening a database or data file (File › Open, double-click, drag and drop or the command line) makes a temporary connection, and the next start removed it together with its saved queries. DBine now saves that connection as soon as you write, edit or rename a query on it, and says so. Opening a file only to look at it still leaves nothing behind. Queries you had edited on a file that is still open when you update are kept too ([#227](https://github.com/addlayer-io/dbine/issues/227)).
+- **A renamed query keeps its new name:** renaming a query from the explorer while it was open in a tab was undone by the next thing typed there, because the tab saved the old name again ([#229](https://github.com/addlayer-io/dbine/issues/229)).
 
 ## [1.7.1] - 2026-11-25
 
