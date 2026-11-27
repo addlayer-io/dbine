@@ -6,6 +6,7 @@
 
 - **FLOAT16 and BFLOAT16 vectors on Valkey:** the key designer offers FLOAT16 and BFLOAT16 vector fields for a Valkey search index, as well as FLOAT32 (valkey-search 1.3 or later). On an older valkey-search, the server's refusal comes with the version that brings them.
 - **Less memory with many tabs open:** a query editor you haven't looked at for 30 minutes now frees its results from memory, and brings them back when you open its tab, from the encrypted copy on your computer and without running anything again. Sort, scroll, columns, selection and chart stay as you left them, and the editor keeps its text and undo history. Tabs running a query or with unapplied edits are never paused, and neither is any result that couldn't be saved, for example with "Keep results when closing DBine" turned off ([#216](https://github.com/addlayer-io/dbine/issues/216)).
+- **Sort the Monitor's tables by any column:** sessions, running queries, waits, databases, objects and every other table in the Monitor sort with a click on a header (one way, the other, then back to the order the server sent). Sizes and times such as "800 MB" and "1.5 GB" sort by what they measure, and the sort stays while the Monitor refreshes. It sorts the rows on screen, so in a list that shows only the top entries it reorders those.
 
 ### Fixes
 
