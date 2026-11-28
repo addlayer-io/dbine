@@ -147,6 +147,20 @@ pub fn graph(
             });
         }
     }
+    if scope.jobs {
+        for o in all.iter().filter(|o| o.kind == kinds::COLLECTION) {
+            if let Ok(uses) = crate::jobs::references(&crate::jobs::job_id(&o.name)) {
+                g.jobs.push(dbine_driver::dependencies::LineageJob {
+                    id: crate::jobs::job_id(&o.name),
+                    name: format!("Optimizador de {}", o.name),
+                    kind: crate::jobs::KIND.into(),
+                    group: Some(o.name.clone()),
+                    uses: uses.items,
+                    external: Vec::new(),
+                });
+            }
+        }
+    }
     g.objects = all;
     g
 }
@@ -311,5 +325,15 @@ mod tests {
                 .any(|n| n.kind == o.kind && n.name == o.name)
         };
         assert!(g.edges.iter().all(|e| has(&e.from) && has(&e.to)));
+        assert!(g.jobs.is_empty());
+        // With the jobs: each collection's optimizer, and what it works on.
+        let jobs = LineageScope {
+            jobs: true,
+            ..Default::default()
+        };
+        let g = graph(&cols, &list(), &jobs);
+        assert_eq!(g.jobs.len(), 3);
+        assert_eq!(g.jobs[0].id, "optimizer:demo");
+        assert_eq!(g.jobs[0].uses[0].name, "demo");
     }
 }

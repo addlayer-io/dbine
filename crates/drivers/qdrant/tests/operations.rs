@@ -517,3 +517,86 @@ async fn aliases_and_indexes_are_the_dependencies() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn each_collection_has_its_optimizer_as_a_job() {
+    let Some(url) = url() else { return };
+    let c = "dbine_p3_jobs";
+    with_cleanup(&url, &[c], &[], Vec::new, async {
+        let mut s = connect(&url).await;
+        seed_heavy(&mut s, c, 3000).await;
+        let id = format!("optimizer:{c}");
+        let list = s.jobs().await.expect("jobs");
+        let job = list
+            .jobs
+            .iter()
+            .find(|j| j.id == id)
+            .expect("listed")
+            .clone();
+        assert!(job.system && job.enabled && job.has_history && job.can_run);
+        // Its runs: the optimizations Qdrant just made, with their steps.
+        let mut runs = Vec::new();
+        for _ in 0..100 {
+            runs = s.job_runs(&id, 50).await.unwrap();
+            if runs
+                .iter()
+                .any(|r| r.outcome == dbine_driver::JobOutcome::Succeeded)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let done = runs
+            .iter()
+            .find(|r| r.outcome == dbine_driver::JobOutcome::Succeeded)
+            .expect("a finished optimization");
+        assert!(
+            done.started.is_some() && done.duration_ms.is_some() && !done.steps.is_empty(),
+            "{done:?}"
+        );
+        let detail = s.job_detail(&id).await.unwrap();
+        assert_eq!(detail.steps.len(), 4);
+        assert!(detail
+            .properties
+            .iter()
+            .any(|p| p.label == "indexing_threshold (KB)" && p.value == "1"));
+        // Off, then on again; run now; the script sets what it shows.
+        s.set_job_enabled(&id, false).await.unwrap();
+        let off = s
+            .jobs()
+            .await
+            .unwrap()
+            .jobs
+            .into_iter()
+            .find(|j| j.id == id)
+            .unwrap();
+        assert!(!off.enabled);
+        s.set_job_enabled(&id, true).await.unwrap();
+        s.run_job(&id).await.unwrap();
+        let on = s.job_detail(&id).await.unwrap();
+        assert!(on.job.enabled);
+        let script = s.job_script(&id).await.unwrap();
+        run(&mut s, &script).await.expect("the script runs");
+        assert!(matches!(s.stop_job(&id).await, Err(Error::Unsupported(_))));
+        // A read-only connection can't change it.
+        let mut ro = dbine_driver_qdrant::drivers()[0]
+            .connect(&cfg(&url, true), None)
+            .await
+            .unwrap();
+        assert!(ro.set_job_enabled(&id, false).await.is_err());
+        assert!(ro.run_job(&id).await.is_err());
+        let ro_job = ro
+            .jobs()
+            .await
+            .unwrap()
+            .jobs
+            .into_iter()
+            .find(|j| j.id == id)
+            .unwrap();
+        assert!(!ro_job.can_run && !ro_job.can_enable);
+        // An id that isn't an optimizer is refused.
+        assert!(s.job_detail("optimizer:../x").await.is_err());
+    })
+    .await;
+}

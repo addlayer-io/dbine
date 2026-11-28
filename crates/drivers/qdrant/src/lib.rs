@@ -26,6 +26,7 @@ mod config;
 mod deps;
 mod health;
 mod index_usage;
+mod jobs;
 mod monitor;
 mod permissions;
 mod processes;
@@ -174,6 +175,8 @@ impl Driver for Qdrant {
             // can be aborted (see `processes`).
             processes: true,
             cancel_query: true,
+            // Each collection's optimizer (see `jobs`).
+            jobs: true,
             ..Capabilities::default()
         }
     }
@@ -534,6 +537,55 @@ impl Session for QdrantSession {
         _scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::dependencies::LineageGraph> {
         self.lineage(scope).await
+    }
+
+    /// A collection's optimizer.
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        Ok(jobs::dependents(target))
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        jobs::references(job_id)
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        self.job_list().await
+    }
+
+    async fn job_detail(&mut self, id: &str) -> Result<dbine_driver::JobDetail> {
+        self.optimizer_detail(id).await
+    }
+
+    async fn job_runs(&mut self, id: &str, limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        self.optimizer_runs(id, limit).await
+    }
+
+    async fn run_job(&mut self, id: &str) -> Result<()> {
+        self.optimizer_run(id).await
+    }
+
+    async fn stop_job(&mut self, _id: &str) -> Result<()> {
+        Err(Error::Unsupported(
+            "Qdrant no permite detener una optimización en curso desde la API; deshabilitar el optimizador evita las siguientes.".into(),
+        ))
+    }
+
+    async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
+        self.optimizer_enable(id, enabled).await
+    }
+
+    async fn job_script(&mut self, id: &str) -> Result<String> {
+        self.optimizer_script(id).await
     }
 
     /// Every snapshot; the server has one database.
