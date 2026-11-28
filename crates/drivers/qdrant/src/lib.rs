@@ -30,6 +30,7 @@ mod jobs;
 mod monitor;
 mod permissions;
 mod processes;
+mod profiler;
 mod prom;
 mod readonly;
 mod rows;
@@ -147,6 +148,11 @@ impl Driver for Qdrant {
         console::split(text)
     }
 
+    /// From the log of slow requests (see `profiler`).
+    fn supports_profiler(&self) -> bool {
+        true
+    }
+
     /// Aliases and payload indexes (see `deps`).
     fn supports_dependencies(&self) -> bool {
         true
@@ -232,6 +238,7 @@ impl Driver for Qdrant {
             client,
             base,
             credential: permissions::credential(cfg.option("api_key")),
+            profiler: None,
             read_only: cfg.read_only,
             version,
             specs: Mutex::new(HashMap::new()),
@@ -246,6 +253,8 @@ pub struct QdrantSession {
     pub(crate) base: String,
     /// What the key is (none, a key, a JWT), for permissions and health.
     credential: permissions::Credential,
+    /// The profiler's last look at the slow-requests log, while it's on.
+    profiler: Option<profiler::Watch>,
     read_only: bool,
     version: String,
     /// Each collection's vectors, read to mark the vector columns of its
@@ -586,6 +595,22 @@ impl Session for QdrantSession {
 
     async fn job_script(&mut self, id: &str) -> Result<String> {
         self.optimizer_script(id).await
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        self.profiler_begin().await
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        self.profiler_next().await
+    }
+
+    async fn profiler_stop(&mut self) -> Result<()> {
+        self.profiler = None;
+        Ok(())
     }
 
     /// Every snapshot; the server has one database.

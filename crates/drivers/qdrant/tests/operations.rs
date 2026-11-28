@@ -600,3 +600,59 @@ async fn each_collection_has_its_optimizer_as_a_job() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_profiler_sees_slow_requests() {
+    let Some(url) = url() else { return };
+    let c = "dbine_p3_profiler";
+    with_cleanup(&url, &[c], &[], Vec::new, async {
+        assert!(dbine_driver_qdrant::drivers()[0].supports_profiler());
+        let mut s = connect(&url).await;
+        // 20,000 points with a 30-word text: indexing it takes well over 50 ms.
+        run(&mut s, &format!("PUT /collections/{c}\n{{\"vectors\":{{\"size\":2,\"distance\":\"Dot\"}}}}"))
+            .await
+            .unwrap();
+        let words = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"];
+        for chunk in (0..20_000usize).collect::<Vec<_>>().chunks(5000) {
+            let points: Vec<String> = chunk
+                .iter()
+                .map(|i| {
+                    let text: Vec<&str> = (0..30).map(|k| words[(i * 7 + k * 3) % words.len()]).collect();
+                    format!(r#"{{"id":{i},"vector":[0.1,0.2],"payload":{{"t":"{}"}}}}"#, text.join(" "))
+                })
+                .collect();
+            run(&mut s, &format!("PUT /collections/{c}/points?wait=true\n{{\"points\":[{}]}}", points.join(",")))
+                .await
+                .unwrap();
+        }
+        let mut watcher = connect(&url).await;
+        assert!(matches!(watcher.profiler_poll().await, Err(Error::State(_))));
+        let started = watcher
+            .profiler_start(&dbine_driver::ProfilerOptions { database: "default".into(), change_server: false })
+            .await
+            .expect("start");
+        assert_eq!(started.mode, dbine_driver::ProfilerMode::Sampled);
+        run(&mut s, &format!("PUT /collections/{c}/index?wait=true\n{{\"field_name\":\"t\",\"field_schema\":\"text\"}}"))
+            .await
+            .unwrap();
+        let mut seen = Vec::new();
+        for _ in 0..50 {
+            seen.extend(watcher.profiler_poll().await.unwrap());
+            if seen.iter().any(|p| p.database.as_deref() == Some(c)) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let mine = seen
+            .iter()
+            .find(|p| p.database.as_deref() == Some(c))
+            .unwrap_or_else(|| panic!("the index build was seen: {seen:?}"));
+        assert!(mine.duration_ms.unwrap() >= 50.0, "{mine:?}");
+        assert!(mine.text.starts_with("points-update "), "{mine:?}");
+        assert!(mine.text.contains("create_index"), "{mine:?}");
+        watcher.profiler_stop().await.unwrap();
+        assert!(matches!(watcher.profiler_poll().await, Err(Error::State(_))));
+    })
+    .await;
+}
