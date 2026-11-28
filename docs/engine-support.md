@@ -1152,7 +1152,7 @@ It does not appear where the driver reports no foreign keys:
   (SuiteAnalytics Connect): their catalogs do not report foreign keys.
 - **Document and search engines**: MongoDB, Amazon DocumentDB, FerretDB,
   Azure Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open
-  Distro for Elasticsearch, Apache Solr, Manticore Search: references
+  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant: references
   between documents are a convention of the application, not something the
   engine declares.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,
@@ -4579,7 +4579,8 @@ directly under the connection). Reason in all of them: a single database.
   Thrift Server, Cloudera CDP (Hive por HTTP), Oracle NetSuite
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
-  OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB.
+  OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
+  Qdrant (its collections live right under the server).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers

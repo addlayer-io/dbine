@@ -3313,6 +3313,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-qdrant"
+version = "0.1.0"
+dependencies = [
+ "dbine-driver",
+ "dbine-driver-elasticsearch",
+ "futures",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "dbine-driver-redis"
 version = "0.1.15"
 dependencies = [
@@ -3473,6 +3486,7 @@ dependencies = [
  "dbine-driver-phoenix",
  "dbine-driver-postgres",
  "dbine-driver-powerbi",
+ "dbine-driver-qdrant",
  "dbine-driver-redis",
  "dbine-driver-snowflake",
  "dbine-driver-solr",

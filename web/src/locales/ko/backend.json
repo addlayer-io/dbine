@@ -19165,5 +19165,15 @@
   "no se pudo llegar a DBine Bastion: HTTP error: {0}": "DBine Bastion에 연결할 수 없습니다: HTTP error: {0}",
   "No se pudo leer el catálogo de dependencias (RDB$DEPENDENCIES): {0}": "종속성 카탈로그(RDB$DEPENDENCIES)를 읽을 수 없습니다: {0}",
   "No se pudo leer el catálogo de dependencias de system.tables: se buscó en las definiciones que se pueden leer.": "system.tables의 종속성 카탈로그를 읽을 수 없습니다. 읽을 수 있는 정의에서 검색했습니다.",
-  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}"
+  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}",
+  "Clave de API": "API 키",
+  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": "읽기 전용 연결입니다. {0} {1}이(가) 차단되었습니다. GET과 포인트 검색, 개수 세기, 읽기만 허용됩니다.",
+  "El servidor no respondió como Qdrant: {0}": "서버가 Qdrant처럼 응답하지 않았습니다: {0}",
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": "Qdrant Cloud의 키 또는 서버 설정의 키(service.api_key)입니다. 서버에서 요구하지 않으면 비워 둡니다.",
+  "Método HTTP no válido: {0}": "잘못된 HTTP 메서드입니다: {0}",
+  "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": "Qdrant에는 SQL이 없습니다. API 요청을 작성하세요. 예: JSON 본문이 있는 POST /collections/<컬렉션>/points/query",
+  "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": "Qdrant 콘솔 구문: 블록당 요청 하나, `메서드 /경로`와 선택적 JSON 본문을 작성합니다. 블록은 빈 줄로 구분합니다.\nGET /collections\nGET /collections/<컬렉션>\nPOST /collections/<컬렉션>/points/scroll   + {0}\nPOST /collections/<컬렉션>/points/query    + {1}\nPOST /collections/<컬렉션>/points/count    + {2}\nPUT /collections/<컬렉션>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\n각 포인트는 한 행입니다. id, 검색이 점수를 제공하면 그 점수, payload 필드, 벡터마다 열 하나가 포함됩니다.",
+  "localhost o https://xyz.cloud.qdrant.io": "localhost 또는 https://xyz.cloud.qdrant.io",
+  "Qdrant": "Qdrant",
+  "Qdrant {0}": "Qdrant {0}"
 }

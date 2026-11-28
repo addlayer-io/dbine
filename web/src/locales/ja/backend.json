@@ -19165,5 +19165,15 @@
   "no se pudo llegar a DBine Bastion: HTTP error: {0}": "DBine Bastionに接続できませんでした：HTTP error: {0}",
   "No se pudo leer el catálogo de dependencias (RDB$DEPENDENCIES): {0}": "依存関係カタログ(RDB$DEPENDENCIES)を読み取れませんでした: {0}",
   "No se pudo leer el catálogo de dependencias de system.tables: se buscó en las definiciones que se pueden leer.": "system.tables の依存関係カタログを読み取れませんでした。読み取れる定義の中を検索しました。",
-  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}"
+  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}",
+  "Clave de API": "API キー",
+  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": "読み取り専用の接続です。{0} {1} をブロックしました。許可されるのは GET と、ポイントの検索・カウント・読み取りだけです。",
+  "El servidor no respondió como Qdrant: {0}": "サーバーが Qdrant として応答しませんでした: {0}",
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": "Qdrant Cloud のキー、またはサーバー設定のキー（service.api_key）です。サーバーが要求しない場合は空にします。",
+  "Método HTTP no válido: {0}": "無効な HTTP メソッドです: {0}",
+  "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": "Qdrant には SQL がありません。API へのリクエストを記述してください。例: JSON ボディ付きの POST /collections/<コレクション>/points/query",
+  "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": "Qdrant コンソールの構文: 1 ブロックにつき 1 リクエストで、`メソッド /パス` と任意の JSON ボディを書きます。ブロックは空行で区切ります。\nGET /collections\nGET /collections/<コレクション>\nPOST /collections/<コレクション>/points/scroll   + {0}\nPOST /collections/<コレクション>/points/query    + {1}\nPOST /collections/<コレクション>/points/count    + {2}\nPUT /collections/<コレクション>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\n各ポイントは 1 行で、id、検索がスコアを返す場合はそのスコア、payload のフィールド、ベクトルごとに 1 列が含まれます。",
+  "localhost o https://xyz.cloud.qdrant.io": "localhost または https://xyz.cloud.qdrant.io",
+  "Qdrant": "Qdrant",
+  "Qdrant {0}": "Qdrant {0}"
 }

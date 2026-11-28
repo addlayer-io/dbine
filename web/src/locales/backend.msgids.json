@@ -2105,9 +2105,11 @@
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/neo4j/src/properties.rs",
   "crates/drivers/postgres/src/plan.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "driver elasticsearch",
   "driver opendistro",
-  "driver opensearch"
+  "driver opensearch",
+  "driver qdrant"
  ],
  "Alias del destino": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
@@ -2482,6 +2484,7 @@
   "driver influxdb",
   "driver influxdb1",
   "driver orientdb",
+  "driver qdrant",
   "driver solr",
   "driver tdengine"
  ],
@@ -3892,6 +3895,7 @@
   "src-tauri/src/secret_sources/zoho.rs"
  ],
  "Bearer": [
+  "crates/drivers/qdrant/src/lib.rs",
   "src-tauri/src/mcp/server.rs"
  ],
  "Bearer ": [
@@ -6886,6 +6890,10 @@
   "driver opendistro",
   "driver opensearch"
  ],
+ "Clave de API": [
+  "crates/drivers/qdrant/src/lib.rs",
+  "driver qdrant"
+ ],
  "Clave de cifrado": [
   "crates/drivers/bigquery/src/jobs.rs"
  ],
@@ -7406,12 +7414,14 @@
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/mongodb/src/lib.rs",
   "crates/drivers/mongodb/src/properties.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
   "crates/drivers/solr/src/monitor.rs",
   "driver couchbase",
   "driver documentdb",
   "driver ferretdb",
   "driver mongodb",
+  "driver qdrant",
   "driver solr"
  ],
  "Colecciones con más actividad (top)": [
@@ -8680,6 +8690,9 @@
  ],
  "Conexión de solo lectura: se bloqueó una sentencia {0}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…).": [
   "crates/dbine-driver/src/read_only.rs"
+ ],
+ "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": [
+  "crates/drivers/qdrant/src/lib.rs"
  ],
  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET, HEAD y POST a _search, _count, _msearch, _sql, _mget, _field_caps, _validate y _explain.": [
   "crates/drivers/elasticsearch/src/lib.rs"
@@ -15475,6 +15488,9 @@
  ],
  "El servidor no respondió como Elasticsearch: {0}": [
   "crates/drivers/elasticsearch/src/lib.rs"
+ ],
+ "El servidor no respondió como Qdrant: {0}": [
+  "crates/drivers/qdrant/src/lib.rs"
  ],
  "El servidor no respondió como Solr: {0}": [
   "crates/drivers/solr/src/lib.rs"
@@ -24014,6 +24030,10 @@
  "La cuenta inició sesión en otro inquilino ({0}) que el de la conexión ({1}).": [
   "crates/drivers/powerbi/src/auth/mod.rs"
  ],
+ "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
+  "crates/drivers/qdrant/src/lib.rs",
+  "driver qdrant"
+ ],
  "La de las columnas de texto que se creen sin una.": [
   "crates/drivers/snowflake/src/create_db.rs"
  ],
@@ -28390,6 +28410,9 @@
   "crates/drivers/mysql/src/scheduler/doris.rs",
   "crates/drivers/snowflake/src/backup.rs"
  ],
+ "Método HTTP no válido: {0}": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
  "Método de refresco": [
   "crates/drivers/dremio/src/jobs.rs",
   "crates/drivers/dremio/src/scheduler/policy.rs",
@@ -29090,6 +29113,7 @@
  ],
  "No hay ninguna petición para ejecutar.": [
   "crates/drivers/elasticsearch/src/lib.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs"
  ],
  "No hay ninguna sentencia para ejecutar.": [
@@ -30674,10 +30698,12 @@
  ],
  "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
   "crates/drivers/elasticsearch/src/lib.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
   "driver elasticsearch",
   "driver opendistro",
   "driver opensearch",
+  "driver qdrant",
   "driver solr"
  ],
  "Nombre del snapshot": [
@@ -35119,6 +35145,7 @@
   "driver phoenix",
   "driver postgres",
   "driver presto",
+  "driver qdrant",
   "driver redis",
   "driver redshift",
   "driver risingwave",
@@ -35297,6 +35324,15 @@
  ],
  "Q8: enteros de 8 bits (por defecto)": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "Qdrant": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Qdrant {0}": [
+  "crates/drivers/qdrant/src/lib.rs"
  ],
  "Quedó roto": [
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -38966,6 +39002,7 @@
   "driver phoenix",
   "driver postgres",
   "driver presto",
+  "driver qdrant",
   "driver redis",
   "driver redshift",
   "driver risingwave",
@@ -40186,6 +40223,9 @@
   "driver materialize",
   "driver risingwave"
  ],
+ "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
  "Sinónimos": [
   "crates/dbine-driver/src/info.rs",
   "driver altibase",
@@ -40767,6 +40807,7 @@
   "driver postgres",
   "driver powerbi",
   "driver presto",
+  "driver qdrant",
   "driver redis",
   "driver redshift",
   "driver risingwave",
@@ -45189,12 +45230,14 @@
   "crates/drivers/couchdb/src/lib.rs",
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/orientdb/src/lib.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
   "driver couchdb",
   "driver elasticsearch",
   "driver opendistro",
   "driver opensearch",
   "driver orientdb",
+  "driver qdrant",
   "driver solr"
  ],
  "Una URL o un texto con qué hacer cuando se dispara (hasta 2048 caracteres).": [
@@ -56380,6 +56423,9 @@
  ],
  "localhost o https://mi-solr:8983": [
   "driver solr"
+ ],
+ "localhost o https://xyz.cloud.qdrant.io": [
+  "driver qdrant"
  ],
  "lock conflict on no wait transaction": [
   "crates/drivers/firebird/src/lib.rs"

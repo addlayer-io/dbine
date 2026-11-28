@@ -169,7 +169,8 @@
   "Alias": [
     "elasticsearch",
     "opendistro",
-    "opensearch"
+    "opensearch",
+    "qdrant"
   ],
   "Allow": [
     "teradata"
@@ -196,6 +197,7 @@
     "influxdb",
     "influxdb1",
     "orientdb",
+    "qdrant",
     "solr",
     "tdengine"
   ],
@@ -713,6 +715,9 @@
     "opendistro",
     "opensearch"
   ],
+  "Clave de API": [
+    "qdrant"
+  ],
   "Clave de cuenta de servicio (JSON)": [
     "bigquery",
     "spanner"
@@ -767,6 +772,7 @@
     "documentdb",
     "ferretdb",
     "mongodb",
+    "qdrant",
     "solr"
   ],
   "Comprueba que el nombre del servidor figure en su certificado.": [
@@ -1528,6 +1534,9 @@
   "La cuenta de Entra ID (usuario@dominio): obligatoria con la integrada, opcional con la interactiva.": [
     "fabric"
   ],
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
+    "qdrant"
+  ],
   "La del PFX o la de la clave privada cifrada. Vacía si no tiene.": [
     "powerbi"
   ],
@@ -1817,6 +1826,7 @@
     "elasticsearch",
     "opendistro",
     "opensearch",
+    "qdrant",
     "solr"
   ],
   "Normal": [
@@ -2950,6 +2960,7 @@
     "phoenix",
     "postgres",
     "presto",
+    "qdrant",
     "redis",
     "redshift",
     "risingwave",
@@ -3338,6 +3349,7 @@
     "phoenix",
     "postgres",
     "presto",
+    "qdrant",
     "redis",
     "redshift",
     "risingwave",
@@ -3555,6 +3567,7 @@
     "postgres",
     "powerbi",
     "presto",
+    "qdrant",
     "redis",
     "redshift",
     "risingwave",
@@ -3973,6 +3986,7 @@
     "opendistro",
     "opensearch",
     "orientdb",
+    "qdrant",
     "solr"
   ],
   "Una aplicación cliente pública con permisos delegados de Power BI y la URI de redirección http://localhost.": [
@@ -4453,6 +4467,9 @@
   ],
   "localhost o https://mi-solr:8983": [
     "solr"
+  ],
+  "localhost o https://xyz.cloud.qdrant.io": [
+    "qdrant"
   ],
   "low (más concurrencia)": [
     "oracle_adb"

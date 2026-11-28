@@ -19165,5 +19165,15 @@
   "no se pudo llegar a DBine Bastion: HTTP error: {0}": "не удалось связаться с DBine Bastion: HTTP error: {0}",
   "No se pudo leer el catálogo de dependencias (RDB$DEPENDENCIES): {0}": "Не удалось прочитать каталог зависимостей (RDB$DEPENDENCIES): {0}",
   "No se pudo leer el catálogo de dependencias de system.tables: se buscó en las definiciones que se pueden leer.": "Не удалось прочитать каталог зависимостей system.tables: поиск выполнен в определениях, которые удалось прочитать.",
-  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}"
+  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}",
+  "Clave de API": "Ключ API",
+  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": "Соединение только для чтения: {0} {1} заблокирован. Разрешены только GET, а также поиск, подсчёт и чтение точек.",
+  "El servidor no respondió como Qdrant: {0}": "Сервер ответил не как Qdrant: {0}",
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": "Ключ из Qdrant Cloud или из конфигурации сервера (service.api_key). Пусто, если сервер его не требует.",
+  "Método HTTP no válido: {0}": "Недопустимый метод HTTP: {0}",
+  "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": "В Qdrant нет SQL: напишите запрос к его API, например POST /collections/<коллекция>/points/query с телом JSON.",
+  "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": "Синтаксис консоли Qdrant: один запрос на блок, `МЕТОД /путь` и необязательное тело JSON; блоки разделяются пустой строкой.\nGET /collections\nGET /collections/<коллекция>\nPOST /collections/<коллекция>/points/scroll   + {0}\nPOST /collections/<коллекция>/points/query    + {1}\nPOST /collections/<коллекция>/points/count    + {2}\nPUT /collections/<коллекция>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nКаждая точка — это строка: её id, оценка, если её даёт поиск, поля payload и по одному столбцу на вектор.",
+  "localhost o https://xyz.cloud.qdrant.io": "localhost или https://xyz.cloud.qdrant.io",
+  "Qdrant": "Qdrant",
+  "Qdrant {0}": "Qdrant {0}"
 }

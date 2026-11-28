@@ -19165,5 +19165,15 @@
   "no se pudo llegar a DBine Bastion: HTTP error: {0}": "tidak dapat menjangkau DBine Bastion: HTTP error: {0}",
   "No se pudo leer el catálogo de dependencias (RDB$DEPENDENCIES): {0}": "Tidak dapat membaca katalog dependensi (RDB$DEPENDENCIES): {0}",
   "No se pudo leer el catálogo de dependencias de system.tables: se buscó en las definiciones que se pueden leer.": "Tidak dapat membaca katalog dependensi system.tables: pencarian dilakukan pada definisi yang dapat dibaca.",
-  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}"
+  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}",
+  "Clave de API": "Kunci API",
+  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": "Koneksi hanya-baca: {0} {1} diblokir. Hanya GET serta pencarian, penghitungan, dan pembacaan titik yang diizinkan.",
+  "El servidor no respondió como Qdrant: {0}": "Server tidak merespons seperti Qdrant: {0}",
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": "Kunci dari Qdrant Cloud atau dari konfigurasi server (service.api_key). Kosongkan jika server tidak memintanya.",
+  "Método HTTP no válido: {0}": "Metode HTTP tidak valid: {0}",
+  "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": "Qdrant tidak memiliki SQL: tulis permintaan ke API-nya, misalnya POST /collections/<koleksi>/points/query dengan isi JSON.",
+  "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": "Sintaks konsol Qdrant: satu permintaan per blok, `METODE /jalur` dan isi JSON opsional; blok dipisahkan oleh satu baris kosong.\nGET /collections\nGET /collections/<koleksi>\nPOST /collections/<koleksi>/points/scroll   + {0}\nPOST /collections/<koleksi>/points/query    + {1}\nPOST /collections/<koleksi>/points/count    + {2}\nPUT /collections/<koleksi>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nSetiap titik adalah satu baris: id-nya, skor jika pencarian memberikannya, kolom payload, dan satu kolom per vektor.",
+  "localhost o https://xyz.cloud.qdrant.io": "localhost atau https://xyz.cloud.qdrant.io",
+  "Qdrant": "Qdrant",
+  "Qdrant {0}": "Qdrant {0}"
 }

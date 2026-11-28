@@ -221,6 +221,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Power BI | XMLA (Excel, Power BI Desktop, SSMS; when the model's workspace is known); REST (executeQueries); Python (azure-identity) |
 | Presto | JDBC; Python (SQLAlchemy) |
 | Progress OpenEdge | ODBC; JDBC |
+| Qdrant | URL; Python (qdrant-client); Node.js (@qdrant/js-client-rest) · JSON |
 | Redis | URI (redis://); ADO.NET (StackExchange.Redis) |
 | RisingWave | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | SAP ASE (Sybase) | ODBC; JDBC; ADO.NET (AdoNetCore.AseClient) |

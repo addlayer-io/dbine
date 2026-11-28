@@ -19165,5 +19165,15 @@
   "no se pudo llegar a DBine Bastion: HTTP error: {0}": "无法连接到 DBine Bastion：HTTP error: {0}",
   "No se pudo leer el catálogo de dependencias (RDB$DEPENDENCIES): {0}": "无法读取依赖关系目录（RDB$DEPENDENCIES）：{0}",
   "No se pudo leer el catálogo de dependencias de system.tables: se buscó en las definiciones que se pueden leer.": "无法读取 system.tables 的依赖关系目录：已改为在可读取的定义中搜索。",
-  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}"
+  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}",
+  "Clave de API": "API 密钥",
+  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": "只读连接：已阻止 {0} {1}。仅允许 GET 以及点的搜索、计数和读取。",
+  "El servidor no respondió como Qdrant: {0}": "服务器的响应不像 Qdrant：{0}",
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": "Qdrant Cloud 的密钥，或服务器配置中的密钥（service.api_key）。服务器不要求时留空。",
+  "Método HTTP no válido: {0}": "无效的 HTTP 方法：{0}",
+  "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": "Qdrant 没有 SQL：请编写其 API 的请求，例如带 JSON 请求体的 POST /collections/<集合>/points/query。",
+  "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": "Qdrant 控制台语法：每个块一个请求，格式为 `方法 /路径`，可附带 JSON 请求体；块之间用空行分隔。\nGET /collections\nGET /collections/<集合>\nPOST /collections/<集合>/points/scroll   + {0}\nPOST /collections/<集合>/points/query    + {1}\nPOST /collections/<集合>/points/count    + {2}\nPUT /collections/<集合>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\n每个点是一行：包含其 id、搜索提供的得分（如有）、payload 字段，以及每个向量一列。",
+  "localhost o https://xyz.cloud.qdrant.io": "localhost 或 https://xyz.cloud.qdrant.io",
+  "Qdrant": "Qdrant",
+  "Qdrant {0}": "Qdrant {0}"
 }

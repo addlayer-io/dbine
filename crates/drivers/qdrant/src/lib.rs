@@ -1,0 +1,453 @@
+//! Qdrant, the vector database: its REST API, with the console syntax of
+//! its own web UI (`POST /collections/<c>/points/query` and a JSON body),
+//! parsed by the Elasticsearch crate's console as Solr does.
+//!
+//! There is no database level: the tree lists the collections and their
+//! aliases. A point is a row: its id, its payload's fields and one column
+//! per vector (see `rows`).
+
+use dbine_driver::{
+    kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
+    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ScriptError,
+    ScriptStatement, Session, TlsLevel, TlsSupport,
+};
+use dbine_driver_elasticsearch::console::{self, Command, Request};
+use dbine_driver_elasticsearch::http;
+use dbine_driver_elasticsearch::json::J;
+use dbine_driver_elasticsearch::steps::Step;
+use rows::VectorSpec;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+mod collection;
+mod readonly;
+mod rows;
+
+/// An alias of a collection, in the tree.
+pub const ALIAS: &str = "alias";
+
+pub const DEFAULT_PORT: u16 = 6333;
+
+/// Rows the sample of a collection reads to know its payload fields.
+const SAMPLE: u32 = 100;
+
+pub fn drivers() -> Vec<Arc<dyn Driver>> {
+    vec![Arc::new(Qdrant)]
+}
+
+struct Qdrant;
+
+/// TLS as Qdrant's clients name it: `https` and `verify`, plus a CA file.
+fn tls_fields() -> Vec<Field> {
+    vec![
+        Field::tls_switch(
+            "https",
+            "https",
+            TlsLevel::VerifyFull,
+            TlsLevel::Off,
+            true,
+            ["false", "false", "true", "true"],
+        )
+        .help("Una URL escrita en el servidor usa su propio esquema (http:// o https://)."),
+        Field::tls_skip_verify("verify", "verify", true, ["true", "false", "true", "false"]),
+        Field::tls_cacert(),
+    ]
+}
+
+fn info() -> &'static DriverInfo {
+    static INFO: OnceLock<DriverInfo> = OnceLock::new();
+    INFO.get_or_init(|| DriverInfo {
+        tls: TlsSupport::Configurable,
+        tls_port: None,
+        id: "qdrant",
+        name: "Qdrant",
+        family: Family::Search,
+        language: Language::Json,
+        dialect: "",
+        default_port: DEFAULT_PORT,
+        fields: vec![
+            Field::host()
+                .placeholder("localhost o https://xyz.cloud.qdrant.io")
+                .help("Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto."),
+            Field::port().default_value("6333"),
+            Field::new("api_key", "Clave de API", FieldKind::Password)
+                .secret()
+                .help("La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide."),
+        ]
+        .into_iter()
+        .chain(tls_fields())
+        .chain([Field::read_only()])
+        .collect(),
+        databases_label: "",
+        has_schemas: false,
+        object_kinds: vec![
+            ObjectKindInfo::new(kinds::COLLECTION, "Colecciones", true, true, true),
+            ObjectKindInfo::new(ALIAS, "Alias", true, true, true),
+        ],
+    })
+}
+
+pub const QUERY_HELP: &str = "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; \
+los bloques se separan con una línea en blanco.\n\
+  GET /collections\n\
+  GET /collections/<colección>\n\
+  POST /collections/<colección>/points/scroll   + {\"limit\": 10, \"with_payload\": true, \"with_vector\": true}\n\
+  POST /collections/<colección>/points/query    + {\"query\": [0.1, 0.2, …], \"using\": \"<vector>\", \"limit\": 5, \"with_payload\": true}\n\
+  POST /collections/<colección>/points/count    + {\"exact\": true}\n\
+  PUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {…}}]}\n\
+Cada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.";
+
+fn auth(cfg: &ConnectionConfig) -> http::Auth<'_> {
+    match cfg.option("api_key").filter(|k| !k.is_empty()) {
+        // Qdrant takes an API key or a JWT as a bearer token.
+        Some(key) => http::Auth::Token("Bearer", key),
+        None => http::Auth::None,
+    }
+}
+
+/// Qdrant's error text: `{"status": {"error": "…"}}`, else the body.
+pub fn error_text(status: u16, body: &str) -> String {
+    let parsed = J::parse(body).ok();
+    let message = parsed
+        .as_ref()
+        .and_then(|j| j.at(&["status", "error"]))
+        .map(J::text)
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| http::clip(body.trim(), 300));
+    if message.is_empty() {
+        format!("HTTP {status}")
+    } else {
+        format!("{message} (HTTP {status})")
+    }
+}
+
+#[dbine_driver::async_trait]
+impl Driver for Qdrant {
+    fn info(&self) -> &DriverInfo {
+        info()
+    }
+
+    fn query_help(&self) -> &'static str {
+        QUERY_HELP
+    }
+
+    /// One unit per request, numbered as `execute` numbers them.
+    fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
+        console::split(text)
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            vectors: true,
+            ..Capabilities::default()
+        }
+    }
+
+    async fn connect(
+        &self,
+        cfg: &ConnectionConfig,
+        _database: Option<&str>,
+    ) -> Result<Box<dyn Session>> {
+        let tls = http::tls_for(cfg, &tls_fields())?;
+        let base = http::base_url(cfg, DEFAULT_PORT, &tls);
+        let client = http::client(&tls, auth(cfg))?;
+        let (status, body) = http::send(
+            client
+                .get(format!("{base}/"))
+                .timeout(Duration::from_secs(20)),
+        )
+        .await
+        .map_err(|e| tls.explain(e))?;
+        if status == 401 || status == 403 {
+            return Err(Error::AuthFailed(error_text(status, &body)));
+        }
+        if status >= 400 {
+            return Err(Error::Connect(error_text(status, &body)));
+        }
+        let root = J::parse(&body)
+            .ok()
+            .filter(|r| r.get("title").is_some_and(|t| t.text().contains("qdrant")));
+        let Some(root) = root else {
+            return Err(Error::Connect(format!(
+                "El servidor no respondió como Qdrant: {}",
+                http::clip(&body, 200)
+            )));
+        };
+        let version = format!(
+            "Qdrant {}",
+            root.get("version").map(J::text).unwrap_or_default()
+        );
+        // The root answers without the key: a request that needs it says
+        // whether it's right.
+        let (status, body) = http::send(
+            client
+                .get(format!("{base}/collections"))
+                .timeout(Duration::from_secs(20)),
+        )
+        .await
+        .map_err(|e| tls.explain(e))?;
+        if status == 401 || status == 403 {
+            return Err(Error::AuthFailed(error_text(status, &body)));
+        }
+        Ok(Box::new(QdrantSession {
+            tls_pin: tls.pin_seen(),
+            client,
+            base,
+            read_only: cfg.read_only,
+            version,
+            specs: Mutex::new(HashMap::new()),
+        }))
+    }
+}
+
+pub struct QdrantSession {
+    /// The certificate accepted on trust, to pin (`Session::tls_pin_seen`).
+    tls_pin: Option<String>,
+    pub(crate) client: reqwest::Client,
+    pub(crate) base: String,
+    read_only: bool,
+    version: String,
+    /// Each collection's vectors, read to mark the vector columns of its
+    /// points; forgotten by any request that may change it.
+    specs: Mutex<HashMap<String, Arc<Vec<VectorSpec>>>>,
+}
+
+impl QdrantSession {
+    /// Sends a request; an answer of 400 and up is the server's error.
+    pub(crate) async fn call(&self, method: &str, path: &str, body: Option<&str>) -> Result<J> {
+        let m = reqwest::Method::from_bytes(method.as_bytes())
+            .map_err(|_| Error::Query(format!("Método HTTP no válido: {method}")))?;
+        let mut rb = self.client.request(m, format!("{}{path}", self.base));
+        if let Some(b) = body {
+            rb = rb
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(b.to_string());
+        }
+        let (status, text) = http::send(rb).await?;
+        if status >= 400 {
+            return Err(Error::Query(error_text(status, &text)));
+        }
+        Ok(J::parse(&text).unwrap_or(J::Str(text)))
+    }
+
+    /// The `result` of a `GET`.
+    pub(crate) async fn get(&self, path: &str) -> Result<J> {
+        let answer = self.call("GET", path, None).await?;
+        Ok(answer.get("result").cloned().unwrap_or(answer))
+    }
+
+    async fn collection_info(&self, name: &str) -> Result<J> {
+        self.get(&format!("/collections/{}", collection::seg(name)))
+            .await
+    }
+
+    /// A collection's vectors, read once until a request may change them.
+    async fn specs_of(&self, name: &str) -> Arc<Vec<VectorSpec>> {
+        if let Some(s) = self
+            .specs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+        {
+            return s.clone();
+        }
+        let specs = Arc::new(
+            self.collection_info(name)
+                .await
+                .map(|i| rows::vector_specs(&i))
+                .unwrap_or_default(),
+        );
+        self.specs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(name.to_string(), specs.clone());
+        specs
+    }
+
+    fn forget_specs(&self) {
+        self.specs.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    /// The collection an alias points at.
+    async fn alias_target(&self, alias: &str) -> Result<Option<String>> {
+        let list = self.get("/aliases").await?;
+        Ok(list
+            .get("aliases")
+            .and_then(J::as_arr)
+            .unwrap_or_default()
+            .iter()
+            .find(|a| a.get("alias_name").and_then(J::as_str) == Some(alias))
+            .and_then(|a| a.get("collection_name").map(J::text)))
+    }
+
+    /// The first points of a collection, payload only.
+    async fn sample(&self, name: &str) -> Result<Vec<J>> {
+        let body = format!(r#"{{"limit":{SAMPLE},"with_payload":true,"with_vector":false}}"#);
+        let answer = self
+            .call(
+                "POST",
+                &format!("/collections/{}/points/scroll", collection::seg(name)),
+                Some(&body),
+            )
+            .await?;
+        Ok(answer
+            .at(&["result", "points"])
+            .and_then(J::as_arr)
+            .map(<[J]>::to_vec)
+            .unwrap_or_default())
+    }
+
+    async fn run_request(
+        &self,
+        req: &Request,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        if self.read_only && !readonly::allows(req) {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: se bloqueó {} {}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.",
+                req.method,
+                req.path_only()
+            )));
+        }
+        let segments = req.segments();
+        let named = (segments.first() == Some(&"collections"))
+            .then(|| segments.get(1).copied())
+            .flatten()
+            .filter(|c| *c != "aliases");
+        let reads = req.method.eq_ignore_ascii_case("GET") || readonly::allows(req);
+        if !reads {
+            // It may create, change or drop a collection's vectors.
+            self.forget_specs();
+        }
+        let answer = self
+            .call(&req.method, &req.path, req.body.as_deref())
+            .await?;
+        let specs = match named {
+            Some(c) if reads => self.specs_of(c).await,
+            _ => Arc::new(Vec::new()),
+        };
+        match answer.get("result") {
+            Some(result) => rows::push_result(out, result, &specs, max_rows),
+            // `/metrics`, `/healthz`: plain text, a row per line.
+            None => match answer {
+                J::Str(text) => {
+                    out.begin_result(vec![dbine_driver::ResultColumn {
+                        name: "line".into(),
+                        type_name: "string".into(),
+                        vector: None,
+                    }]);
+                    for line in text.lines() {
+                        out.push_row(vec![serde_json::Value::String(line.to_string())], max_rows);
+                    }
+                }
+                other => rows::push_result(out, &other, &specs, max_rows),
+            },
+        }
+        Ok(())
+    }
+}
+
+#[dbine_driver::async_trait]
+impl Session for QdrantSession {
+    fn tls_pin_seen(&self) -> Option<String> {
+        self.tls_pin.clone()
+    }
+
+    async fn server_version(&mut self) -> Result<String> {
+        Ok(self.version.clone())
+    }
+
+    /// Qdrant has no level between the server and its collections.
+    async fn list_databases(&mut self) -> Result<Vec<String>> {
+        Ok(vec!["default".into()])
+    }
+
+    async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
+        let collections = self.get("/collections").await?;
+        let mut out: Vec<DbObject> = collections
+            .get("collections")
+            .and_then(J::as_arr)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|c| c.get("name").map(J::text))
+            .map(|name| DbObject {
+                kind: kinds::COLLECTION.into(),
+                schema: None,
+                name,
+                parent: None,
+            })
+            .collect();
+        let aliases = self.get("/aliases").await?;
+        out.extend(
+            aliases
+                .get("aliases")
+                .and_then(J::as_arr)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|a| a.get("alias_name").map(J::text))
+                .map(|name| DbObject {
+                    kind: ALIAS.into(),
+                    schema: None,
+                    name,
+                    parent: None,
+                }),
+        );
+        out.sort_by_key(|o| o.name.to_lowercase());
+        Ok(out)
+    }
+
+    async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
+        // An alias answers for its collection in every endpoint.
+        let info = self.collection_info(&obj.name).await?;
+        let sample = self.sample(&obj.name).await?;
+        Ok(collection::columns(&info, &sample))
+    }
+
+    async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
+        if obj.kind == ALIAS {
+            return Ok(self
+                .alias_target(&obj.name)
+                .await?
+                .map(|c| collection::alias_definition(&obj.name, &c)));
+        }
+        let info = self.collection_info(&obj.name).await?;
+        Ok(Some(collection::definition(&obj.name, &info)))
+    }
+
+    fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
+        format!(
+            "POST /collections/{}/points/scroll\n{{\n  \"limit\": {limit},\n  \"with_payload\": true,\n  \"with_vector\": true\n}}",
+            collection::seg(&obj.name)
+        )
+    }
+
+    async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        let cmds = console::parse_located(text).map_err(|e| {
+            Error::from(
+                ScriptError::new(e.message)
+                    .at_offset(e.offset)
+                    .at_line(e.line),
+            )
+        })?;
+        if cmds.is_empty() {
+            return Err(Error::Query(
+                "No hay ninguna petición para ejecutar.".into(),
+            ));
+        }
+        let own = out.current_statement.is_none();
+        for (i, c) in cmds.iter().enumerate() {
+            let step = Step::start(out, own, i, c.offset, c.line);
+            let r = match &c.command {
+                Command::Http(req) => self.run_request(req, max_rows, out).await,
+                Command::Sql(_) => Err(Error::Query(
+                    "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON."
+                        .into(),
+                )),
+            };
+            step.end(out, r)?;
+        }
+        Ok(())
+    }
+}

@@ -19165,5 +19165,15 @@
   "no se pudo llegar a DBine Bastion: HTTP error: {0}": "não foi possível alcançar o DBine Bastion: HTTP error: {0}",
   "No se pudo leer el catálogo de dependencias (RDB$DEPENDENCIES): {0}": "Não foi possível ler o catálogo de dependências (RDB$DEPENDENCIES): {0}",
   "No se pudo leer el catálogo de dependencias de system.tables: se buscó en las definiciones que se pueden leer.": "Não foi possível ler o catálogo de dependências de system.tables: a busca foi feita nas definições que podem ser lidas.",
-  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}"
+  "no more {0} sessions for {1}/{2}: {3}": "no more {0} sessions for {1}/{2}: {3}",
+  "Clave de API": "Chave de API",
+  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": "Conexão somente leitura: {0} {1} foi bloqueado. Só são permitidos GET e as buscas, contagens e leituras de pontos.",
+  "El servidor no respondió como Qdrant: {0}": "O servidor não respondeu como o Qdrant: {0}",
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": "A do Qdrant Cloud ou a da configuração do servidor (service.api_key). Vazia se o servidor não exigir.",
+  "Método HTTP no válido: {0}": "Método HTTP inválido: {0}",
+  "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": "O Qdrant não tem SQL: escreva uma requisição da API dele, por exemplo POST /collections/<coleção>/points/query com um corpo JSON.",
+  "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": "Sintaxe do console do Qdrant: uma requisição por bloco, `MÉTODO /rota` e um corpo JSON opcional; os blocos são separados por uma linha em branco.\nGET /collections\nGET /collections/<coleção>\nPOST /collections/<coleção>/points/scroll   + {0}\nPOST /collections/<coleção>/points/query    + {1}\nPOST /collections/<coleção>/points/count    + {2}\nPUT /collections/<coleção>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada ponto é uma linha: seu id, a pontuação se a busca a fornecer, os campos do payload e uma coluna por vetor.",
+  "localhost o https://xyz.cloud.qdrant.io": "localhost ou https://xyz.cloud.qdrant.io",
+  "Qdrant": "Qdrant",
+  "Qdrant {0}": "Qdrant {0}"
 }
