@@ -275,6 +275,20 @@ fn pgvector_table_into_a_qdrant_collection() {
         e.params.get("ef_construction").map(String::as_str),
         Some("64")
     );
+    // Qdrant keeps a Cosine vector normalized: said, a vector that wasn't
+    // of length 1 comes back with other values.
+    assert!(has(
+        &c,
+        IssueCode::IndexChanged,
+        Some("docs_embedding_idx"),
+        "normalizado"
+    ));
+    assert!(!has(
+        &c,
+        IssueCode::IndexChanged,
+        Some("docs_thumb_idx"),
+        "normalizado"
+    ));
     let th = index_on(t, "thumb", true).vector.as_ref().unwrap();
     assert_eq!(
         (th.algorithm.as_deref(), th.metric.as_deref()),
@@ -711,10 +725,12 @@ fn point_ids_from_the_key() {
         index_on(n, "payload.id", false).kind.as_deref(),
         Some("integer")
     );
-    // A vector without an index: Qdrant needs a distance, said.
+    // A vector without an index: Qdrant needs a distance; Euclid, which
+    // keeps the values as they are (Cosine would store them normalized),
+    // said.
     let emb = index_on(n, "emb", true).vector.as_ref().unwrap();
-    assert_eq!(emb.metric.as_deref(), Some("cosine"));
-    assert!(has(&c, IssueCode::IndexChanged, Some("emb"), "Cosine"));
+    assert_eq!(emb.metric.as_deref(), Some("l2"));
+    assert!(has(&c, IssueCode::IndexChanged, Some("emb"), "Euclid"));
     let script = ddl("qdrant", &c.tables);
     assert_eq!(
         payload_indexes(&script, "notes"),
@@ -723,7 +739,7 @@ fn point_ids_from_the_key() {
     );
     assert_eq!(
         create_body(&script, "notes")["vectors"],
-        json!({"emb": {"size": 3, "distance": "Cosine"}}),
+        json!({"emb": {"size": 3, "distance": "Euclid"}}),
         "{script}"
     );
 
@@ -879,9 +895,10 @@ fn vectors_from_other_engines() {
     assert!(has(&c, IssueCode::IndexDropped, Some("fp_b"), "jaccard"));
     let body = create_body(&ddl("qdrant", &c.tables), "fp");
     assert_eq!(body["vectors"]["a"]["distance"], json!("Manhattan"));
-    // `b` lost its index: Cosine by default, said.
-    assert_eq!(body["vectors"]["b"]["distance"], json!("Cosine"));
-    assert!(has(&c, IssueCode::IndexChanged, Some("b"), "Cosine"));
+    // `b` lost its index: Euclid by default (its 0 and 1 stay 0 and 1;
+    // Cosine would store them normalized), said.
+    assert_eq!(body["vectors"]["b"]["distance"], json!("Euclid"));
+    assert!(has(&c, IssueCode::IndexChanged, Some("b"), "Euclid"));
 
     // Elasticsearch: a flat index stays exact (no graph); quantization.
     let es = TableSchema {
