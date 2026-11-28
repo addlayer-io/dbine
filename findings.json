@@ -1,46 +1,6 @@
 {
   "scans": [
     {
-      "source": "claude-security",
-      "release": "v1.7.0",
-      "scan_id": "fcfb817d-a9fe-4109-b862-f21273cd126a",
-      "date": "2026-11-20",
-      "revision": "94805104f8e9",
-      "kind": "changes",
-      "scope": "src-tauri/src/mcp, crates/drivers/neo4j/src, crates/dbine-plugin/src, vendor/tiberius",
-      "found": 2
-    },
-    {
-      "source": "claude-security",
-      "release": "v1.7.0",
-      "scan_id": "bbb4a1cd-c26e-4f4c-8de8-2c75fd007643",
-      "date": "2026-11-21",
-      "revision": "78feff49bd3e",
-      "kind": "changes",
-      "scope": "4fc9459ce3cf..78feff49bd3e",
-      "found": 4
-    },
-    {
-      "source": "claude-security",
-      "release": "v1.7.0",
-      "scan_id": "1b06e862-ffaf-400c-995b-b8308feabd3b",
-      "date": "2026-11-21",
-      "revision": "c1b4d9a994e8",
-      "kind": "changes",
-      "scope": "78feff49bd3e..c1b4d9a994e8",
-      "found": 1
-    },
-    {
-      "source": "claude-security",
-      "release": "v1.7.0",
-      "scan_id": "87b15a56-12d7-4bd2-bc92-257236be055f",
-      "date": "2026-11-21",
-      "revision": "6f3365384f70",
-      "kind": "changes",
-      "scope": "c1b4d9a994e8..6f3365384f70",
-      "found": 0
-    },
-    {
       "source": "osv",
       "date": "2026-11-28",
       "revision": "b1f86a5183b0",
@@ -71,9 +31,319 @@
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 7.5
+    },
+    {
+      "source": "claude-security",
+      "release": "v1.7.2",
+      "scan_id": "dadfc5c2-1eee-490e-b196-24af05805be6",
+      "date": "2026-11-28",
+      "revision": "60abc9e04675",
+      "kind": "codebase",
+      "scope": "whole repository",
+      "found": 13
+    },
+    {
+      "source": "claude-security",
+      "release": "v1.7.2",
+      "scan_id": "f262b47a-dcde-4b5e-8073-fbda52b54727",
+      "date": "2026-11-28",
+      "revision": "d1144d0f4428",
+      "kind": "codebase",
+      "scope": "whole repository",
+      "found": 9
+    },
+    {
+      "source": "claude-security",
+      "release": "v1.7.2",
+      "scan_id": "bb78df2e-3e47-4fee-add9-937839d7069a",
+      "date": "2026-11-28",
+      "revision": "e84874b5fa0c",
+      "kind": "codebase",
+      "scope": "whole repository",
+      "found": 6
     }
   ],
   "findings": [
+    {
+      "id": "CS-0909acef9d",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Server-Side Request Forgery (SSRF)",
+      "cwe": "CWE-918",
+      "component": "crates/dbine-core",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-0a7f3ac0ce",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Improper Privilege Management",
+      "cwe": "CWE-266",
+      "component": "src-tauri",
+      "found": "2026-11-28",
+      "status": "open"
+    },
+    {
+      "id": "CS-15cdebe8dc",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Server-Side Request Forgery (SSRF)",
+      "cwe": "CWE-918",
+      "component": "src-tauri",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-178228fab1",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Improper Restriction of Rendered UI Layers or Frames",
+      "cwe": "CWE-451",
+      "component": "crates/dbine-core",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-1d597f990d",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Improper Privilege Management",
+      "cwe": "CWE-266",
+      "component": "crates/drivers/powerbi",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-21f72c9d76",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Inefficient Regular Expression Complexity",
+      "cwe": "CWE-1333",
+      "component": "web",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-22e1b07325",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Command Injection",
+      "cwe": "CWE-1427",
+      "component": "web",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-2627c09645",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incomplete Cleanup",
+      "cwe": "CWE-459",
+      "component": "web",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-2b229d7d32",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Cleartext Storage of Sensitive Information",
+      "cwe": "CWE-312",
+      "component": "crates/drivers/powerbi",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-2b59382281",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Server-Side Request Forgery (SSRF)",
+      "cwe": "CWE-918",
+      "component": "web",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-31b5fe774e",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Uncontrolled Recursion",
+      "cwe": "CWE-674",
+      "component": "crates/drivers/clickhouse",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-41bfe79f88",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Inefficient Algorithmic Complexity",
+      "cwe": "CWE-407",
+      "component": "web",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-43bef15335",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Uncontrolled Recursion",
+      "cwe": "CWE-674",
+      "component": "crates/drivers/powerbi",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-441d1eb567",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incomplete Cleanup",
+      "cwe": "CWE-459",
+      "component": "crates/dbine-core",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-513481b91a",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incomplete Cleanup",
+      "cwe": "CWE-459",
+      "component": "src-tauri",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-54ec65b68d",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Cleartext Storage of Sensitive Information",
+      "cwe": "CWE-312",
+      "component": "src-tauri",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-558ce1fe26",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Improper Privilege Management",
+      "cwe": "CWE-266",
+      "component": "crates/drivers/sqlserver",
+      "found": "2026-11-28",
+      "status": "open"
+    },
+    {
+      "id": "CS-74fb77b700",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Uncontrolled Search Path Element",
+      "cwe": "CWE-427",
+      "component": "crates/drivers/postgres",
+      "found": "2026-11-28",
+      "status": "open"
+    },
+    {
+      "id": "CS-79ea298478",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incomplete Cleanup",
+      "cwe": "CWE-459",
+      "component": "web",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-a2e25f8fe1",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Uncontrolled Recursion",
+      "cwe": "CWE-674",
+      "component": "crates/drivers/powerbi",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-a872973f4d",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Allocation of Resources Without Limits or Throttling",
+      "cwe": "CWE-770",
+      "component": "crates/drivers/powerbi",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-b499622f28",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Interpretation Conflict",
+      "cwe": "CWE-436",
+      "component": "crates/dbine-core",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-b6c9870d19",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Uncontrolled Search Path Element",
+      "cwe": "CWE-427",
+      "component": "crates/drivers/postgres",
+      "found": "2026-11-28",
+      "status": "open"
+    },
+    {
+      "id": "CS-cd117acc17",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Uncontrolled Search Path Element",
+      "cwe": "CWE-427",
+      "component": "crates/dbine-driver",
+      "found": "2026-11-28",
+      "status": "open"
+    },
+    {
+      "id": "CS-d98e4dd313",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Improper Restriction of Rendered UI Layers or Frames",
+      "cwe": "CWE-451",
+      "component": "web",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-e085c93d5f",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "SQL Injection",
+      "cwe": "CWE-89",
+      "component": "src-tauri",
+      "found": "2026-11-28",
+      "status": "open"
+    },
+    {
+      "id": "CS-e2214a3a16",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incorrect Authorization",
+      "cwe": "CWE-863",
+      "component": "src-tauri",
+      "found": "2026-11-25",
+      "status": "open"
+    },
+    {
+      "id": "CS-f6d123e53c",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Time-of-check Time-of-use (TOCTOU) Race Condition",
+      "cwe": "CWE-367",
+      "component": "crates/drivers/postgres",
+      "found": "2026-11-28",
+      "status": "open"
+    },
     {
       "id": "CQ-100",
       "source": "codeql",
@@ -4616,8 +4886,8 @@
     }
   ],
   "claude_coverage": {
-    "release": "v1.7.0",
-    "scanned": "4fc9459c..78feff49, everything 1.7.0 adds since v1.6.3 up to the CodeQL fixes (vectors, lineage in both directions, the explorer by folders and its filter, results search, compare fixes, New notebook from the explorer; 3 MEDIUM and 1 LOW, fixed in #168); 78feff49..c1b4d9a9, server jobs in the lineage and #168 (1 MEDIUM, fixed in #170); c1b4d9a9..6f336538, the lineage of a whole database, the relations switch and #170 (no findings); plus the pre-merge scan of the vectors branch at 94805104 (2 MEDIUM in the Cypher read guard, fixed before it merged)",
-    "not_covered": "the release commits d079d0ae and 533fab01 (versions, Cargo.lock and the changelogs; no code)"
+    "release": "v1.7.2",
+    "scanned": "v1.7.1..e84874b5 (three reviews of what the release changed, one after another)",
+    "not_covered": "Text-only changes after e84874b5, and code the release did not change."
   }
 }
