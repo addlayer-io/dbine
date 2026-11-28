@@ -1,6 +1,24 @@
 # Perubahan
 
 
+## [1.7.2] - 2026-11-28
+
+### Peningkatan
+- **Vektor FLOAT16 dan BFLOAT16 di Valkey:** desainer kunci menawarkan bidang vektor FLOAT16 dan BFLOAT16 untuk indeks pencarian Valkey, selain FLOAT32 (valkey-search 1.3 atau yang lebih baru). Pada valkey-search yang lebih lama, penolakan server disertai versi yang menghadirkannya.
+- **Memori lebih hemat saat banyak tab terbuka:** editor kueri yang tidak Anda lihat selama 30 menit kini membebaskan hasilnya dari memori, lalu mengembalikannya saat Anda membuka tabnya, dari salinan terenkripsi di komputer Anda dan tanpa menjalankan apa pun lagi. Urutan, posisi gulir, kolom, pilihan, dan grafik tetap seperti saat Anda tinggalkan, dan editor mempertahankan teks serta riwayat urungnya. Tab yang sedang menjalankan kueri atau memiliki editan yang belum diterapkan tidak pernah dijeda, begitu pula hasil yang tidak dapat disimpan, misalnya saat "Pertahankan hasil saat DBine ditutup" dimatikan ([#216](https://github.com/addlayer-io/dbine/issues/216)).
+- **Urutkan tabel Monitor menurut kolom apa pun:** sesi, kueri yang sedang berjalan, tunggu, basis data, objek, dan semua tabel lain di Monitor diurutkan dengan klik pada tajuk (satu arah, arah sebaliknya, lalu kembali ke urutan yang dikirim server). Ukuran dan waktu seperti "800 MB" dan "1.5 GB" diurutkan menurut nilai yang diukurnya, dan urutan tetap bertahan selama Monitor disegarkan. Yang diurutkan adalah baris di layar, jadi pada daftar yang hanya menampilkan entri teratas, entri itulah yang diurutkan ulang.
+
+### Perbaikan
+- **Elasticsearch 8 tanpa keamanan:** tab Keamanan pada server Elasticsearch 8 yang keamanannya dimatikan (`xpack.security.enabled=false`) menampilkan galat mentah dari server "Incorrect HTTP method"; kini tab itu menyatakan bahwa keamanan dimatikan pada server tersebut.
+- **Keamanan, Neo4j:** label node, jenis relasi, nama properti, dan definisi indeks yang berisi karakter tidak biasa kini selalu dibaca sebagai nama, dalam kueri yang ditulis DBine dan dalam skrip yang ditampilkannya. Lineage yang disiapkan setelah tersambung tidak lagi mengueri setiap label dan jenis relasi, pembacaan katalog menggunakan mode akses baca, dan pemeriksaan hanya-baca membaca pernyataan dengan cara yang sama seperti Neo4j. Perbarui driver Neo4j.
+- **Keamanan, PostgreSQL:** pembacaan dependensi, referensi, lineage, dan kunci asing tabel hanya menggunakan fungsi dan operator bawaan server, apa pun objek yang ada di skema basis data. Perbarui driver PostgreSQL.
+- **Keamanan, ganti nama di Oracle dan SAP HANA:** kode milik skema lain dicantumkan di antara yang terdampak penggantian nama, tetapi tidak lagi ditulis ulang di skrip; tinjau secara manual. Hal yang sama berlaku untuk definisi yang tidak menyebutkan pemiliknya saat Anda mengganti nama objek dari skema selain skema tempat Anda bekerja.
+- **Kueri pada berkas yang dibuka tidak lagi hilang:** membuka berkas basis data atau berkas data (Berkas › Buka berkas, klik ganda, seret dan lepas, atau baris perintah) membuat koneksi sementara, dan saat dimulai berikutnya koneksi itu dihapus beserta kueri tersimpannya. Kini DBine menyimpan koneksi tersebut begitu Anda menulis, mengedit, atau mengganti nama kueri di dalamnya, dan memberi tahu Anda. Membuka berkas hanya untuk melihatnya tetap tidak meninggalkan apa pun. Kueri yang telah Anda edit pada berkas yang masih terbuka saat memperbarui juga dipertahankan ([#227](https://github.com/addlayer-io/dbine/issues/227)).
+- **Kueri yang diganti namanya mempertahankan nama barunya:** penggantian nama dari penjelajah untuk kueri yang sedang terbuka di tab dibatalkan oleh ketikan berikutnya di sana, karena tab menyimpan nama lama lagi ([#229](https://github.com/addlayer-io/dbine/issues/229)).
+- **"Tanpa urutan" memulihkan urutan asli:** setelah mengurutkan hasil kueri menurut sebuah kolom, klik ketiga pada tajuknya kini mengembalikan baris ke urutan saat diterima.
+- **Hasil tersimpan tidak dibuang demi ruang yang sudah kosong:** menyimpan ulang suatu hasil saat hasil tersimpan mendekati batas ukurannya dapat menghapus hasil lama yang sebenarnya masih muat.
+- **SQL Server yang lebih lama dari 2022:** Monitor menampilkan "'CURRENT_TIMEZONE' is not a recognized built-in function name" tanpa zona waktu. Kini pada versi tersebut Monitor menampilkan selisih UTC server, dan pada versi yang lebih baru menampilkan nama zona, seperti sebelumnya.
+
 ## [1.7.1] - 2026-11-25
 
 ### Baru

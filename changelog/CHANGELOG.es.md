@@ -1,5 +1,23 @@
 # Cambios
 
+## [1.7.2] - 2026-11-28
+
+### Mejoras
+- **Vectores FLOAT16 y BFLOAT16 en Valkey:** el diseñador de claves ofrece campos vectoriales FLOAT16 y BFLOAT16 para un índice de búsqueda de Valkey, además de FLOAT32 (valkey-search 1.3 o posterior). En un valkey-search más viejo, el rechazo del servidor viene acompañado de la versión que los incorpora.
+- **Menos memoria con muchas pestañas abiertas:** un editor de consultas que no mirás hace 30 minutos ahora libera sus resultados de la memoria, y los recupera cuando abrís su pestaña, desde la copia cifrada que está en tu computadora y sin volver a ejecutar nada. El orden, el desplazamiento, las columnas, la selección y el gráfico quedan como los dejaste, y el editor conserva su texto y su historial para deshacer. Nunca se pausan las pestañas que están ejecutando una consulta o tienen cambios sin aplicar, ni ningún resultado que no se haya podido guardar, por ejemplo con "Conservar resultados al cerrar DBine" desactivado ([#216](https://github.com/addlayer-io/dbine/issues/216)).
+- **Ordenar las tablas del Monitor por cualquier columna:** sesiones, consultas en ejecución, esperas, bases de datos, objetos y todas las demás tablas del Monitor se ordenan con un clic en un encabezado (en un sentido, en el otro y de vuelta al orden que envió el servidor). Los tamaños y tiempos como "800 MB" y "1.5 GB" se ordenan por lo que miden, y el orden se mantiene mientras el Monitor se actualiza. Ordena las filas que están en pantalla, así que en una lista que muestra solo las primeras entradas reordena esas.
+
+### Correcciones
+- **Elasticsearch 8 sin seguridad:** la pestaña Seguridad de un servidor Elasticsearch 8 con la seguridad desactivada (`xpack.security.enabled=false`) mostraba el error crudo del servidor, "Incorrect HTTP method"; ahora dice que la seguridad está desactivada en ese servidor.
+- **Seguridad, Neo4j:** las etiquetas de nodo, los tipos de relación, los nombres de propiedades y las definiciones de índices que contienen caracteres inusuales ahora se leen siempre como nombres, en las consultas que escribe DBine y en los scripts que muestra. El linaje que se prepara después de conectar ya no consulta cada etiqueta y tipo de relación, las lecturas del catálogo usan el modo de acceso de lectura y el control de solo lectura interpreta una sentencia como lo hace Neo4j. Actualizá el driver de Neo4j.
+- **Seguridad, PostgreSQL:** la lectura de dependencias, referencias, el linaje y las claves foráneas de una tabla usa solo las funciones y los operadores incorporados del servidor, sin importar qué objetos contengan los esquemas de la base. Actualizá el driver de PostgreSQL.
+- **Seguridad, renombrar en Oracle y SAP HANA:** el código que pertenece a otro esquema aparece entre lo que afecta el renombrado, pero ya no se reescribe en el script; revisalo a mano. Lo mismo vale para una definición que no nombra a su dueño cuando renombrás un objeto de un esquema distinto de aquel en el que estás trabajando.
+- **Las consultas de un archivo abierto ya no se pierden:** abrir un archivo de base de datos o de datos (Archivo › Abrir archivo, doble clic, arrastrar y soltar o la línea de comandos) crea una conexión temporal, y el siguiente inicio la borraba junto con sus consultas guardadas. Ahora DBine guarda esa conexión apenas escribís, editás o renombrás una consulta en ella, y te lo avisa. Abrir un archivo solo para mirarlo sigue sin dejar nada. También se conservan las consultas que habías editado en un archivo que sigue abierto al actualizar ([#227](https://github.com/addlayer-io/dbine/issues/227)).
+- **Una consulta renombrada conserva su nombre nuevo:** si renombrabas una consulta desde el explorador mientras estaba abierta en una pestaña, lo siguiente que se escribiera ahí deshacía el cambio, porque la pestaña volvía a guardar el nombre viejo ([#229](https://github.com/addlayer-io/dbine/issues/229)).
+- **"Sin orden" restaura el orden original:** después de ordenar los resultados de una consulta por una columna, el tercer clic en su encabezado ahora devuelve las filas al orden en que llegaron.
+- **Los resultados guardados no se descartan para liberar espacio que ya está libre:** volver a guardar un resultado cuando los resultados guardados estaban cerca de su límite de tamaño podía borrar otros más viejos que todavía entraban.
+- **SQL Server anterior a 2022:** el Monitor mostraba "'CURRENT_TIMEZONE' is not a recognized built-in function name" y ninguna zona horaria. Ahora en esas versiones muestra el desfase UTC del servidor y, en las más nuevas, el nombre de la zona, como antes.
+
 ## [1.7.1] - 2026-11-25
 
 ### Nuevo
