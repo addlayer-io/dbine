@@ -1132,6 +1132,61 @@ fn qdrant_exports_with_its_api_key_from_the_environment() {
     assert_eq!((what.as_str(), reason), ("requests", None));
 }
 
+/// A URL host reaches the server the driver reaches: the drivers built on
+/// the Elasticsearch crate's `http::base_url` (and InfluxDB's) add the port
+/// field to a URL without one; CouchDB and Cosmos DB take the URL as typed.
+#[test]
+fn a_url_host_exports_the_port_its_driver_uses() {
+    let base = |driver: &str, host: &str, port: u16| {
+        super::http_base(&conn("X", cfg(driver, host, port, "", "", &[])))
+    };
+    for driver in [
+        "qdrant",
+        "elasticsearch",
+        "opensearch",
+        "solr",
+        "influxdb",
+        "influxdb3",
+    ] {
+        assert_eq!(
+            base(driver, "https://xyz.cloud.qdrant.io/", 6333),
+            "https://xyz.cloud.qdrant.io:6333",
+            "{driver}"
+        );
+        // A port in the URL wins, and no port field leaves the URL alone.
+        assert_eq!(
+            base(driver, "https://h.example.com:9243", 9200),
+            "https://h.example.com:9243",
+            "{driver}"
+        );
+        assert_eq!(
+            base(driver, "https://h.example.com", 0),
+            "https://h.example.com",
+            "{driver}"
+        );
+    }
+    // The Elasticsearch crate reads an IPv6 address's port after its `]`.
+    for driver in ["qdrant", "elasticsearch", "opensearch", "solr"] {
+        assert_eq!(
+            base(driver, "http://[::1]/solr", 8983),
+            "http://[::1]:8983/solr",
+            "{driver}"
+        );
+        assert_eq!(
+            base(driver, "http://[::1]:8984/solr", 8983),
+            "http://[::1]:8984/solr",
+            "{driver}"
+        );
+    }
+    for driver in ["couchdb", "cosmosdb"] {
+        assert_eq!(
+            base(driver, "https://h.example.com/", 5984),
+            "https://h.example.com",
+            "{driver}"
+        );
+    }
+}
+
 /// Every read the driver's read-only connections run
 /// (crates/drivers/qdrant/src/readonly.rs) is exported.
 #[test]

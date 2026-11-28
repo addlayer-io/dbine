@@ -800,8 +800,39 @@ pub(crate) fn odbc_value(v: &str) -> String {
 
 /// The base URL of an HTTP engine: its host when it's a URL, else built.
 pub(crate) fn http_base(c: &PyConn) -> String {
-    if c.host.starts_with("http://") || c.host.starts_with("https://") {
-        c.host.trim_end_matches('/').to_string()
+    if let Some((scheme, rest)) = c
+        .host
+        .trim_end_matches('/')
+        .split_once("://")
+        .filter(|(s, _)| *s == "http" || *s == "https")
+    {
+        // As the driver does: the ones on the Elasticsearch crate's
+        // `http::base_url` (and InfluxDB's) add the port field to a URL
+        // without one; CouchDB and Cosmos DB take the URL as typed.
+        let adds_port = matches!(
+            c.driver.as_str(),
+            "elasticsearch"
+                | "opensearch"
+                | "opendistro"
+                | "solr"
+                | "qdrant"
+                | "influxdb"
+                | "influxdb3"
+        );
+        let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
+        let has_port = authority
+            .rsplit_once(']')
+            .map_or(authority, |(_, r)| r)
+            .contains(':');
+        if adds_port && c.port != 0 && !has_port {
+            let path = if path.is_empty() {
+                String::new()
+            } else {
+                format!("/{path}")
+            };
+            return format!("{scheme}://{authority}:{}{path}", c.port);
+        }
+        format!("{scheme}://{rest}")
     } else {
         let scheme = if c.encrypt { "https" } else { "http" };
         let host = if c.host.is_empty() {
