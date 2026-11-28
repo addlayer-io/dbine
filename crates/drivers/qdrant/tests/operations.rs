@@ -295,3 +295,101 @@ async fn the_permissions_of_each_key() {
         "{p:?}"
     );
 }
+
+/// The blocks of a fix script that name `collection`: a test runs only its own.
+fn own_blocks(fix: &str, collection: &str) -> String {
+    fix.split("\n\n")
+        .filter(|b| {
+            b.contains(&format!("/collections/{collection}/"))
+                || b.contains(&format!("/collections/{collection}\n"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_health_checks_and_their_fixes() {
+    let Some(url) = url() else { return };
+    let (big, off) = ("dbine_p3_health", "dbine_p3_health_off");
+    with_cleanup(&url, &[big, off], &[], Vec::new, async {
+        let mut s = connect(&url).await;
+        // Big enough for the payload advice, with an index on a field no point has.
+        seed(&mut s, big, 10_000).await;
+        run(&mut s, &format!("PUT /collections/{big}/index?wait=true\n{{\"field_name\":\"ghost\",\"field_schema\":\"keyword\"}}"))
+            .await
+            .unwrap();
+        // The optimizer turned off.
+        run(&mut s, &format!("PUT /collections/{off}\n{{\"vectors\":{{\"size\":2,\"distance\":\"Dot\"}},\"optimizers_config\":{{\"max_optimization_threads\":0}}}}"))
+            .await
+            .unwrap();
+
+        let checks = s.health_checks("default").await.expect("health");
+        let find = |id: &str| {
+            checks
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("no {id}: {:?}", checks.iter().map(|c| &c.id).collect::<Vec<_>>()))
+                .clone()
+        };
+        // What Qdrant reports: nothing, or its issues.
+        assert!(checks.iter().any(|c| c.id == "issues" || c.id.starts_with("issue:")));
+        let unindexed = find("unindexed_fields");
+        assert!(unindexed.objects.contains(&format!("{big}.n")), "{:?}", unindexed.objects);
+        assert!(!unindexed.objects.contains(&format!("{big}.city")));
+        let empty = find("empty_indexes");
+        assert!(empty.objects.contains(&format!("{big}.ghost")), "{:?}", empty.objects);
+        let optimizer = find("optimizer_off");
+        assert!(optimizer.objects.contains(&off.to_string()));
+        // No key on the test server.
+        assert_eq!(find("api_key").severity, dbine_driver::health::Severity::Warning);
+
+        // The fixes run, and the findings go away.
+        for check in [&unindexed, &empty, &optimizer] {
+            let fix = check.fix.as_deref().expect("a fix");
+            for c in [big, off] {
+                let own = own_blocks(fix, c);
+                if !own.is_empty() {
+                    run(&mut s, &own).await.unwrap_or_else(|e| panic!("{}: {e}\n{own}", check.id));
+                }
+            }
+        }
+        let again = s.health_checks("default").await.unwrap();
+        let mentions = |id: &str, what: &str| {
+            again
+                .iter()
+                .any(|c| c.id == id && c.objects.iter().any(|o| o == what))
+        };
+        assert!(!mentions("unindexed_fields", &format!("{big}.n")));
+        assert!(!mentions("empty_indexes", &format!("{big}.ghost")));
+        assert!(!mentions("optimizer_off", off));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_index_usage() {
+    let Some(url) = url() else { return };
+    let (c, alias) = ("dbine_p3_indexes", "dbine_p3_indexes_live");
+    with_cleanup(&url, &[c], &[alias], Vec::new, async {
+        let mut s = connect(&url).await;
+        assert!(dbine_driver_qdrant::drivers()[0].supports_index_usage());
+        seed(&mut s, c, 20).await;
+        run(&mut s, &format!("POST /collections/aliases\n{{\"actions\":[{{\"create_alias\":{{\"collection_name\":\"{c}\",\"alias_name\":\"{alias}\"}}}}]}}"))
+            .await
+            .unwrap();
+        for (kind, name) in [("collection", c), ("alias", alias)] {
+            let obj = dbine_driver::ObjectRef { kind: kind.into(), schema: None, name: name.into() };
+            let r = s.index_usage(&obj).await.unwrap().expect("a report").derived();
+            let names: Vec<&str> = r.indexes.iter().map(|i| i.name.as_str()).collect();
+            assert_eq!(names, ["id", "city", "vector"], "{kind}");
+            assert_eq!(r.indexes[1].kind, "keyword");
+            let v = r.indexes[2].vector.clone().unwrap();
+            assert_eq!((v.algorithm.as_deref(), v.metric.as_deref()), (Some("hnsw"), Some("cosine")));
+            assert!(r.note.as_deref().unwrap().contains("city 20 de 20 puntos"), "{:?}", r.note);
+            assert!(r.indexes.iter().all(|i| !i.unused && i.read_share.is_none()));
+        }
+    })
+    .await;
+}

@@ -21,6 +21,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 mod collection;
+mod config;
+mod health;
+mod index_usage;
 mod monitor;
 mod permissions;
 mod processes;
@@ -139,6 +142,11 @@ impl Driver for Qdrant {
     /// One unit per request, numbered as `execute` numbers them.
     fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
         console::split(text)
+    }
+
+    /// Payload indexes and each vector's index (see `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -474,6 +482,22 @@ impl Session for QdrantSession {
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
         self.cancel_process(id).await
+    }
+
+    /// Qdrant's own findings and the collections' (see `health`); the
+    /// server has one database.
+    async fn health_checks(
+        &mut self,
+        _database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health().await
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await
     }
 
     /// The key's access (see `permissions`); Qdrant has no databases.
