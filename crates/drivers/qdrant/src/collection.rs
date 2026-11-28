@@ -158,6 +158,8 @@ pub fn definition(name: &str, info: &J) -> String {
         "strict_mode_config",
         config.and_then(|c| c.get("strict_mode_config")),
     );
+    // The collection's own key-value notes (Qdrant 1.16 and later).
+    put("metadata", config.and_then(|c| c.get("metadata")));
     let path = format!("/collections/{}", seg(name));
     let mut text = format!("PUT {path}\n{}", J::Obj(body).pretty());
     if let Some(J::Obj(schema)) = info.get("payload_schema") {
@@ -206,7 +208,8 @@ mod tests {
                 "optimizer_config":{"deleted_threshold":0.2,"vacuum_min_vector_number":1000,"default_segment_number":0,"max_segment_size":null,"memmap_threshold":null,"indexing_threshold":10000,"flush_interval_sec":5,"max_optimization_threads":null},
                 "wal_config":{"wal_capacity_mb":32,"wal_segments_ahead":0},
                 "quantization_config":{"scalar":{"type":"int8","always_ram":true}},
-                "strict_mode_config":{"enabled":false}},
+                "strict_mode_config":{"enabled":false},
+                "metadata":{"owner":"search-team","embedding_model":"bge-small"}},
       "payload_schema":{"title":{"data_type":"keyword","points":3},"price":{"data_type":"float","points":2,"params":{"type":"float","is_principal":true}}}}"#;
 
     #[test]
@@ -305,6 +308,10 @@ mod tests {
         assert!(body.get("optimizer_config").is_none());
         assert!(body.get("strict_mode_config").is_some());
         assert!(body.get("wal_config").is_some());
+        assert_eq!(
+            body.at(&["metadata", "owner"]).and_then(J::as_str),
+            Some("search-team")
+        );
         // One request per payload index, in the schema's order.
         let indexes: Vec<&str> = rest.split("\n\n").collect();
         assert_eq!(indexes.len(), 2);
