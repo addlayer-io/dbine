@@ -21,16 +21,32 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod backup;
 mod browse;
 mod collection;
+mod config;
 mod ddl;
 mod delta;
+mod deps;
 mod edit;
+mod functions;
+mod health;
+mod index_usage;
+mod jobs;
+mod monitor;
+mod objects_page;
+mod permissions;
+mod processes;
+mod profiler;
+mod prom;
+mod properties;
 mod readonly;
+mod rename;
 mod rows;
 mod schema;
 mod sync;
 mod transfer;
+mod unsupported;
 
 /// An alias of a collection, in the tree.
 pub const ALIAS: &str = "alias";
@@ -145,9 +161,61 @@ impl Driver for Qdrant {
         console::split(text)
     }
 
+    /// The resource quotas (see `properties`).
+    fn alter_database_script(
+        &self,
+        database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        properties::alter_script(database, changes)
+    }
+
+    /// From the log of slow requests (see `profiler`).
+    fn supports_profiler(&self) -> bool {
+        true
+    }
+
+    /// Aliases and payload indexes (see `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
+    }
+
+    /// Snapshots of a collection or of the whole storage (see `backup`).
+    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
+        Some(backup::spec())
+    }
+
+    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
+        backup::script(action)
+    }
+
+    /// Payload indexes and each vector's index (see `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
+    }
+
+    /// Aliases only (see `rename`).
+    fn rename_spec(&self) -> Option<dbine_driver::RenameSpec> {
+        Some(rename::spec())
+    }
+
+    fn rename_script(&self, req: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        rename::script(req)
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
+            // /telemetry, /metrics and the running optimizations (see `monitor`).
+            monitor: true,
+            // Optimizations, snapshots and shard transfers; only a transfer
+            // can be aborted (see `processes`).
+            processes: true,
+            cancel_query: true,
+            // Each collection's optimizer (see `jobs`).
+            jobs: true,
+            // The server's facts and its resource quotas (see `properties`).
+            database_properties: true,
             ..Capabilities::default()
         }
     }
@@ -306,6 +374,8 @@ impl Driver for Qdrant {
             tls_pin: tls.pin_seen(),
             client,
             base,
+            credential: permissions::credential(cfg.option("api_key")),
+            profiler: None,
             read_only: cfg.read_only,
             version,
             specs: Mutex::new(HashMap::new()),
@@ -318,6 +388,10 @@ pub struct QdrantSession {
     tls_pin: Option<String>,
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
+    /// What the key is (none, a key, a JWT), for permissions and health.
+    credential: permissions::Credential,
+    /// The profiler's last look at the slow-requests log, while it's on.
+    profiler: Option<profiler::Watch>,
     read_only: bool,
     version: String,
     /// Each collection's vectors, read to mark the vector columns of its
@@ -643,5 +717,212 @@ impl Session for QdrantSession {
     ) -> Result<dbine_driver::DeltaResult> {
         self.delta_apply_to(spec, buckets, columns, source, progress)
             .await
+    }
+
+    /// A folder reads only its own list (see `objects_page`).
+    async fn list_objects_page(
+        &mut self,
+        query: &dbine_driver::ObjectQuery,
+    ) -> Result<dbine_driver::ObjectPage> {
+        self.objects_page(query).await
+    }
+
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
+    }
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        self.process_list().await
+    }
+
+    async fn cancel_query(&mut self, id: &str) -> Result<()> {
+        self.cancel_process(id).await
+    }
+
+    /// Qdrant's own findings and the collections' (see `health`); the
+    /// server has one database.
+    async fn health_checks(
+        &mut self,
+        _database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health().await
+    }
+
+    /// A collection's aliases, a field's payload index (see `deps`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// An alias's collection.
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(scope).await
+    }
+
+    /// A collection's optimizer.
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        Ok(jobs::dependents(target))
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        jobs::references(job_id)
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        self.job_list().await
+    }
+
+    async fn job_detail(&mut self, id: &str) -> Result<dbine_driver::JobDetail> {
+        self.optimizer_detail(id).await
+    }
+
+    async fn job_runs(&mut self, id: &str, limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        self.optimizer_runs(id, limit).await
+    }
+
+    async fn run_job(&mut self, id: &str) -> Result<()> {
+        self.optimizer_run(id).await
+    }
+
+    async fn stop_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::STOP_JOB)
+    }
+
+    async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
+        self.optimizer_enable(id, enabled).await
+    }
+
+    async fn job_script(&mut self, id: &str) -> Result<String> {
+        self.optimizer_script(id).await
+    }
+
+    async fn database_properties(
+        &mut self,
+        database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        self.server_properties(database).await
+    }
+
+    async fn alter_database(
+        &mut self,
+        database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        self.alter_server(database, changes).await
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        self.profiler_begin().await
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        self.profiler_next().await
+    }
+
+    async fn profiler_stop(&mut self) -> Result<()> {
+        self.profiler = None;
+        Ok(())
+    }
+
+    /// Every snapshot; the server has one database.
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        self.snapshot_list().await
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await
+    }
+
+    /// The key's access (see `permissions`); Qdrant has no databases.
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        self.key_permissions().await
+    }
+
+    /// The keys of the query JSON (see `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog(Some(&self.version)))
+    }
+
+    // What the API doesn't offer (see `unsupported`).
+
+    async fn create_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn drop_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::DROP_DATABASE)
+    }
+
+    async fn explain(&mut self, _: &str, _: bool, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::EXPLAIN)
+    }
+
+    async fn execute_bound(
+        &mut self,
+        _: &dbine_driver::BoundStatement,
+        _: usize,
+        _: &mut QueryOutcome,
+    ) -> Result<()> {
+        unsupported::err(unsupported::BOUND)
+    }
+
+    async fn run_read_only(&mut self, _: &str, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::READ_ONLY)
+    }
+
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn grants(&mut self, _principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
     }
 }
