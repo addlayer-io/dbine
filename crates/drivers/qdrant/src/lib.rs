@@ -24,11 +24,13 @@ use std::time::Duration;
 mod browse;
 mod collection;
 mod ddl;
+mod delta;
 mod edit;
 mod readonly;
 mod rows;
 mod schema;
 mod sync;
+mod transfer;
 
 /// An alias of a collection, in the tree.
 pub const ALIAS: &str = "alias";
@@ -217,6 +219,27 @@ impl Driver for Qdrant {
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
         edit::delete_script(target, keys)
+    }
+
+    /// Batched upserts that wait (see [`transfer`]).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// Every mode, by point id (see [`transfer`]); Qdrant has no
+    /// transactions, so a failed write keeps what it wrote.
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Hash buckets by point id, summed and filtered while scrolling (see
+    /// [`delta`]).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        delta::filter_text(spec, buckets)
     }
 
     /// The grid's filters as the scroll's `filter` (see [`browse`]).
@@ -559,5 +582,66 @@ impl Session for QdrantSession {
     /// Each collection's `points_count`.
     async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
         schema::row_estimates(self).await
+    }
+
+    /// Scrolled by `next_page_offset`, typed cells (see [`transfer`]).
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    /// Qdrant has no cheap smallest and largest id: the sync groups by hash.
+    async fn key_range(
+        &mut self,
+        table: &ObjectRef,
+        column: &str,
+    ) -> Result<Option<(i64, i64, u64)>> {
+        let _ = (table, column);
+        Err(Error::Unsupported(
+            "Qdrant no da el menor ni el mayor id de una colección sin leer todos sus puntos"
+                .into(),
+        ))
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
     }
 }

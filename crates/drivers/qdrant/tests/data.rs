@@ -776,3 +776,404 @@ async fn schema_sync_patches_in_place_and_warns_about_the_rest() {
     })
     .await;
 }
+
+/// Collects a read's batches.
+#[derive(Default)]
+struct Collect {
+    columns: Vec<dbine_driver::TransferColumn>,
+    rows: Vec<Vec<dbine_driver::Cell>>,
+}
+
+impl dbine_driver::BatchSink for Collect {
+    fn begin(&mut self, columns: &[dbine_driver::TransferColumn]) -> std::io::Result<()> {
+        self.columns = columns.to_vec();
+        Ok(())
+    }
+    fn batch(&mut self, batch: dbine_driver::RowBatch) -> std::io::Result<()> {
+        self.rows.extend(batch.rows);
+        Ok(())
+    }
+}
+
+/// Hands rows to a load, a few at a time.
+struct Rows(Vec<Vec<dbine_driver::Cell>>);
+
+#[dbine_driver::async_trait]
+impl dbine_driver::BatchSource for Rows {
+    async fn next(&mut self) -> Option<dbine_driver::RowBatch> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let n = self.0.len().min(2);
+        Some(dbine_driver::RowBatch {
+            rows: self.0.drain(..n).collect(),
+            bytes: 0,
+        })
+    }
+}
+
+async fn read_all(
+    s: &mut Box<dyn Session>,
+    name: &str,
+    columns: Option<Vec<String>>,
+    filter: Option<String>,
+) -> Collect {
+    let sink = Arc::new(std::sync::Mutex::new(Collect::default()));
+    let spec = dbine_driver::ReadSpec {
+        table: coll(name),
+        columns,
+        filter,
+    };
+    let n = s.read_batches(&spec, sink.clone()).await.expect("read");
+    let c = std::mem::take(&mut *sink.lock().unwrap());
+    assert_eq!(n as usize, c.rows.len());
+    c
+}
+
+fn load_spec(name: &str, columns: &[dbine_driver::TransferColumn]) -> dbine_driver::LoadSpec {
+    dbine_driver::LoadSpec {
+        table: coll(name),
+        columns: columns.iter().map(|c| c.name.clone()).collect(),
+        table_lock: false,
+        keep_identity: true,
+        commit_rows: dbine_driver::LoadSpec::DEFAULT_COMMIT_ROWS,
+        commit_bytes: dbine_driver::LoadSpec::DEFAULT_COMMIT_BYTES,
+    }
+}
+
+/// `a`'s structure under another name, empty.
+async fn empty_copy(s: &mut Box<dyn Session>, a: &str, b: &str) {
+    let mut t = schema_of(s, a).await;
+    t.name = b.into();
+    let ddl = driver()
+        .table_ddl(
+            &t,
+            dbine_driver::DdlParts {
+                create: true,
+                indexes: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    run(s, &ddl).await.expect("copy's structure");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn transfers_read_typed_batches_and_load_them_back() {
+    use dbine_driver::Cell;
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_QDRANT_URL not set; skipping");
+        return;
+    };
+    let (a, b) = ("dbine_p2_xfer", "dbine_p2_xfer_copy");
+    with_collections(&url, &[a, b], async {
+        let d = driver();
+        assert!(d.supports_bulk_load());
+        let mut s = connect(&url).await;
+        seed(&mut s, a).await;
+        run(
+            &mut s,
+            &format!(
+                "PUT /collections/{a}/points/payload?wait=true\n{{\"payload\":{{\"title\":\"dos\",\"price\":7,\"note\":null,\"meta\":{{\"x\":[1,2]}}}},\"points\":[2]}}"
+            ),
+        )
+        .await
+        .unwrap();
+
+        // Every field, typed.
+        let all = read_all(&mut s, a, None, None).await;
+        let names: Vec<&str> = all.columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names[0], "id");
+        for n in ["title", "price", "tags", "in_stock", "note", "meta", "text", "image", "bm25"] {
+            assert!(names.contains(&n), "{n}: {names:?}");
+        }
+        let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
+        let ty = |n: &str| all.columns[at(n)].type_name.clone();
+        assert_eq!(ty("title"), "keyword");
+        assert_eq!(ty("text"), "vector(4)");
+        assert_eq!(ty("image"), "vector(3, uint8)");
+        assert_eq!(ty("bm25"), "sparse_vector");
+        assert_eq!(all.rows.len(), 3);
+        let two = all.rows.iter().find(|r| r[0] == Cell::UInt(2)).unwrap();
+        assert_eq!(two[at("note")], Cell::Json("null".into()));
+        assert_eq!(two[at("meta")], Cell::Json(r#"{"x":[1,2]}"#.into()));
+        assert_eq!(two[at("in_stock")], Cell::Null);
+        assert_eq!(two[at("image")], Cell::Text("[0,1,0]".into()));
+        let one = all.rows.iter().find(|r| r[0] == Cell::UInt(1)).unwrap();
+        assert_eq!(
+            one[at("bm25")],
+            Cell::Json(r#"{"indices":[3,7],"values":[0.5,0.2]}"#.into())
+        );
+        assert!(all
+            .rows
+            .iter()
+            .any(|r| r[0] == Cell::Uuid("5c56c793-69f3-4fbf-87e6-c4bf54c28c26".into())));
+
+        // A Qdrant filter, and asked-for columns in their order.
+        let some = read_all(
+            &mut s,
+            a,
+            Some(vec!["text".into(), "id".into(), "title".into()]),
+            Some(r#"{"must":[{"key":"price","range":{"gte":5}}]}"#.into()),
+        )
+        .await;
+        assert_eq!(some.rows.len(), 1);
+        assert_eq!(some.rows[0][1], Cell::UInt(2));
+        assert_eq!(some.rows[0][2], Cell::Text("dos".into()));
+        assert!(matches!(&some.rows[0][0], Cell::Text(t) if t.starts_with('[')));
+        // A filter that isn't Qdrant's.
+        let sink = Arc::new(std::sync::Mutex::new(Collect::default()));
+        let spec = dbine_driver::ReadSpec {
+            table: coll(a),
+            columns: None,
+            filter: Some("price > 5".into()),
+        };
+        assert!(s.read_batches(&spec, sink).await.is_err());
+
+        // Loaded into a copy of its structure: the same points.
+        empty_copy(&mut s, a, b).await;
+        let loaded = s
+            .bulk_load(&load_spec(b, &all.columns), &all.columns, &mut Rows(all.rows.clone()), &|_| {})
+            .await
+            .expect("load");
+        assert_eq!(loaded, 3);
+        let mut want = points(&mut s, a).await;
+        let mut got = points(&mut s, b).await;
+        want.sort_by_key(|p| p["id"].to_string());
+        got.sort_by_key(|p| p["id"].to_string());
+        assert_eq!(got, want);
+        // The explicit null is still one, the missing key still missing.
+        let back = read_all(&mut s, b, None, None).await;
+        let names: Vec<&str> = back.columns.iter().map(|c| c.name.as_str()).collect();
+        let two = back.rows.iter().find(|r| r[0] == Cell::UInt(2)).unwrap();
+        assert_eq!(two[names.iter().position(|x| *x == "note").unwrap()], Cell::Json("null".into()));
+        assert_eq!(two[names.iter().position(|x| *x == "in_stock").unwrap()], Cell::Null);
+
+        // Read-only: no load.
+        let mut ro = driver().connect(&cfg(&url, true), None).await.unwrap();
+        let e = ro
+            .bulk_load(&load_spec(b, &all.columns), &all.columns, &mut Rows(all.rows.clone()), &|_| {})
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("solo lectura"), "{e}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn write_modes_go_by_point_id() {
+    use dbine_driver::{Cell, TransferColumn, WriteMode, WriteSpec};
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_QDRANT_URL not set; skipping");
+        return;
+    };
+    let a = "dbine_p2_write";
+    with_collections(&url, &[a], async {
+        assert_eq!(driver().write_modes(), WriteMode::ALL.to_vec());
+        let mut s = connect(&url).await;
+        seed(&mut s, a).await;
+        let cols: Vec<TransferColumn> = ["id", "title", "image"]
+            .iter()
+            .map(|n| TransferColumn {
+                name: n.to_string(),
+                type_name: String::new(),
+                nullable: true,
+            })
+            .collect();
+        let spec = |mode: WriteMode| WriteSpec {
+            table: coll(a),
+            columns: cols.iter().map(|c| c.name.clone()).collect(),
+            key: if mode.needs_key() {
+                vec!["id".into()]
+            } else {
+                vec![]
+            },
+            mode,
+        };
+        let row = |id: u64, title: &str, image: Option<&str>| {
+            vec![
+                Cell::UInt(id),
+                Cell::Text(title.into()),
+                image.map_or(Cell::Null, |i| Cell::Text(i.into())),
+            ]
+        };
+        // Insert: new points; an id that exists is refused.
+        let r = s
+            .write_rows(
+                &spec(WriteMode::Insert),
+                &cols,
+                &mut Rows(vec![row(10, "diez", Some("[1,1,1]"))]),
+                &|_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!((r.inserted, r.updated, r.atomic), (1, 0, false));
+        let e = s
+            .write_rows(
+                &spec(WriteMode::Insert),
+                &cols,
+                &mut Rows(vec![row(1, "x", None)]),
+                &|_| {},
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("ya existe"), "{e}");
+        // Update: the given keys and vectors of points that exist; others left out.
+        let r = s
+            .write_rows(
+                &spec(WriteMode::Update),
+                &cols,
+                &mut Rows(vec![row(1, "UNO", Some("[2,2,2]")), row(99, "no", None)]),
+                &|_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!((r.inserted, r.updated), (0, 1));
+        let ps = points(&mut s, a).await;
+        let one = by_id(&ps, json!(1)).unwrap();
+        assert_eq!(one["title"], json!("UNO"));
+        assert_eq!(one["image"], json!("[2,2,2]"));
+        assert_eq!(one["price"], json!(3.5));
+        assert!(by_id(&ps, json!(99)).is_none());
+        // Upsert: updates and inserts; a null vector is dropped.
+        let r = s
+            .write_rows(
+                &spec(WriteMode::Upsert),
+                &cols,
+                &mut Rows(vec![
+                    row(2, "DOS", None),
+                    row(20, "veinte", Some("[3,3,3]")),
+                ]),
+                &|_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!((r.inserted, r.updated), (1, 1));
+        let ps = points(&mut s, a).await;
+        assert_eq!(by_id(&ps, json!(2)).unwrap()["image"], Value::Null);
+        assert_eq!(by_id(&ps, json!(20)).unwrap()["title"], json!("veinte"));
+        // The key is the id, nothing else.
+        let mut bad = spec(WriteMode::Update);
+        bad.key = vec!["title".into()];
+        assert!(matches!(
+            s.write_rows(&bad, &cols, &mut Rows(vec![]), &|_| {}).await,
+            Err(Error::Unsupported(_))
+        ));
+        // Replace: every point goes, these come.
+        let r = s
+            .write_rows(
+                &spec(WriteMode::Replace),
+                &cols,
+                &mut Rows(vec![row(7, "siete", None)]),
+                &|_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!((r.deleted, r.inserted), (5, 1));
+        let ps = points(&mut s, a).await;
+        assert_eq!(ps.len(), 1);
+        assert_eq!(ps[0]["id"], json!(7));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn sync_by_rows_applies_only_what_changed() {
+    use dbine_driver::{Buckets, DeltaDepth, DeltaSpec};
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_QDRANT_URL not set; skipping");
+        return;
+    };
+    let (a, b) = ("dbine_p2_delta", "dbine_p2_delta_copy");
+    with_collections(&url, &[a, b], async {
+        let d = driver();
+        assert!(d.supports_delta());
+        let mut src = connect(&url).await;
+        let mut tgt = connect(&url).await;
+        seed(&mut src, a).await;
+        // More points, so the buckets spread.
+        let more: Vec<String> = (100..140)
+            .map(|i| format!(r#"{{"id":{i},"vector":{{"text":[0.1,0.1,0.1,{i}]}},"payload":{{"title":"p{i}"}}}}"#))
+            .collect();
+        run(
+            &mut src,
+            &format!("PUT /collections/{a}/points?wait=true\n{{\"points\":[{}]}}", more.join(",")),
+        )
+        .await
+        .unwrap();
+        // The target: a copy, then changed.
+        empty_copy(&mut tgt, a, b).await;
+        let all = read_all(&mut src, a, None, None).await;
+        tgt.bulk_load(&load_spec(b, &all.columns), &all.columns, &mut Rows(all.rows.clone()), &|_| {})
+            .await
+            .unwrap();
+        run(
+            &mut tgt,
+            &format!(
+                r#"POST /collections/{b}/points/payload?wait=true
+{{"payload":{{"title":"cambiado"}},"points":[105]}}
+
+POST /collections/{b}/points/delete?wait=true
+{{"points":[110,"5c56c793-69f3-4fbf-87e6-c4bf54c28c26"]}}
+
+PUT /collections/{b}/points?wait=true
+{{"points":[{{"id":999,"vector":{{}},"payload":{{"title":"sobra"}}}}]}}"#
+            ),
+        )
+        .await
+        .unwrap();
+        // Qdrant has no cheap id range: the sync groups by hash.
+        assert!(matches!(
+            src.key_range(&coll(a), "id").await,
+            Err(Error::Unsupported(_))
+        ));
+        let columns: Vec<String> = all.columns.iter().map(|c| c.name.clone()).collect();
+        let spec_for = |t: &str| DeltaSpec {
+            table: coll(t),
+            key: vec!["id".into()],
+            columns: columns.clone(),
+            buckets: Buckets::Hash { n: 17 },
+            depth: DeltaDepth::Full,
+            max_cores: 0,
+        };
+        let (sa, sb) = (spec_for(a), spec_for(b));
+        let changed = dbine_driver::transfer::changed_buckets(
+            &src.delta_summary(&sa).await.unwrap(),
+            &tgt.delta_summary(&sb).await.unwrap(),
+        );
+        assert!(!changed.is_empty() && changed.len() <= 4, "{changed:?}");
+        // Only the changed buckets' source rows are read and applied.
+        let filter = d.delta_filter(&sa, &changed).unwrap();
+        let part = read_all(&mut src, a, Some(columns.clone()), Some(filter)).await;
+        assert!(part.rows.len() < all.rows.len());
+        let r = tgt
+            .delta_apply(&sb, &changed, &part.columns, &mut Rows(part.rows), &|_| {})
+            .await
+            .unwrap();
+        assert_eq!((r.inserted, r.updated, r.deleted), (2, 1, 1), "{r:?}");
+        assert!(!r.notes.is_empty());
+        // Now both sides sum the same, and hold the same points.
+        assert_eq!(
+            src.delta_summary(&sa).await.unwrap(),
+            tgt.delta_summary(&sb).await.unwrap()
+        );
+        let mut want = points(&mut src, a).await;
+        let mut got = points(&mut tgt, b).await;
+        want.sort_by_key(|p| p["id"].to_string());
+        got.sort_by_key(|p| p["id"].to_string());
+        assert_eq!(got, want);
+        // Applying every bucket (an empty list) finds nothing more to do.
+        let whole = read_all(&mut src, a, Some(columns.clone()), None).await;
+        let r = tgt
+            .delta_apply(&sb, &[], &whole.columns, &mut Rows(whole.rows), &|_| {})
+            .await
+            .unwrap();
+        assert_eq!((r.inserted, r.updated, r.deleted), (0, 0, 0));
+    })
+    .await;
+}

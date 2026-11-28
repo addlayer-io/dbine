@@ -4,7 +4,7 @@
 //! - **Insert:** `PUT /collections/<c>/points?wait=true` (an upsert) with
 //!   [`UPSERT_BATCH`] points per request.
 //! - **Update:** per point, `POST …/points/payload` (`set_payload`: only the
-//!   keys given change) and `PUT …/points/vectors` (`update_vectors`); a
+//!   keys given change; one set to null is removed, as Qdrant does) and `PUT …/points/vectors` (`update_vectors`); a
 //!   vector set to null is dropped with `POST …/points/vectors/delete`.
 //! - **Delete:** `POST …/points/delete` with the ids.
 //!
@@ -249,9 +249,8 @@ pub fn insert_script(
             if !payload.is_empty() {
                 p.push(("payload".into(), J::Obj(payload)));
             }
-            if !vectors.is_empty() {
-                p.push(("vector".into(), J::Obj(vectors)));
-            }
+            // Qdrant wants the field, empty when the point has no vector.
+            p.push(("vector".into(), J::Obj(vectors)));
             points.push(format!("  {}", J::Obj(p).compact()));
         }
         reqs.push(format!(
@@ -598,10 +597,11 @@ mod tests {
             points[0].compact(),
             r#"{"id":1,"payload":{"title":"uno","tags":["x","y"]},"vector":{"text":[0.5,1,-2],"bm25":{"indices":[3,7],"values":[0.5,0.2]},"colbert":[[1.0,0.0],[0.0,1.0]],"":[0.25,0.75]}}"#
         );
-        // Nulls are left out: no vector at all, a payload key less.
+        // Nulls are left out: no vector at all (Qdrant still wants the
+        // field), a payload key less.
         assert_eq!(
             points[1].compact(),
-            r#"{"id":"5c56c793-69f3-4fbf-87e6-c4bf54c28c26","payload":{"title":"dos","n":3}}"#
+            r#"{"id":"5c56c793-69f3-4fbf-87e6-c4bf54c28c26","payload":{"title":"dos","n":3},"vector":{}}"#
         );
     }
 

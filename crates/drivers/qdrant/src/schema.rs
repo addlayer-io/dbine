@@ -42,7 +42,7 @@ fn u64_at(v: Option<&J>, key: &str) -> Option<u64> {
 }
 
 /// A dense vector's type: `vector(4)`, `vector(3, uint8)`, `multivector(2)`.
-fn dense_type(multi: bool, dims: Option<u32>, elem: VectorElement) -> String {
+pub(crate) fn dense_type(multi: bool, dims: Option<u32>, elem: VectorElement) -> String {
     let head = if multi { "multivector" } else { "vector" };
     match (dims, elem) {
         (Some(d), VectorElement::F32) => format!("{head}({d})"),
@@ -252,13 +252,39 @@ pub(crate) async fn collection_names(s: &crate::QdrantSession) -> Result<Vec<Str
     Ok(names)
 }
 
+/// The server said the collection isn't there (dropped since it was listed).
+pub fn gone(e: &dbine_driver::Error) -> bool {
+    matches!(e, dbine_driver::Error::Query(m) if m.ends_with("(HTTP 404)"))
+}
+
+/// A collection's info and sample; `None` when it was dropped meanwhile.
+async fn read_one(
+    s: &crate::QdrantSession,
+    name: &str,
+    sample: bool,
+) -> Result<Option<(J, Vec<J>)>> {
+    let info = match s.collection_info(name).await {
+        Err(e) if gone(&e) => return Ok(None),
+        r => r?,
+    };
+    let points = if sample {
+        match s.sample(name).await {
+            Err(e) if gone(&e) => return Ok(None),
+            r => r?,
+        }
+    } else {
+        Vec::new()
+    };
+    Ok(Some((info, points)))
+}
+
 /// Every collection with its info and a sample.
 pub(crate) async fn database_schema(s: &crate::QdrantSession) -> Result<Vec<TableSchema>> {
     let mut out = Vec::new();
     for name in collection_names(s).await? {
-        let info = s.collection_info(&name).await?;
-        let sample = s.sample(&name).await?;
-        out.push(table_schema(&name, &info, &sample));
+        if let Some((info, sample)) = read_one(s, &name, true).await? {
+            out.push(table_schema(&name, &info, &sample));
+        }
     }
     Ok(out)
 }
@@ -267,7 +293,9 @@ pub(crate) async fn database_schema(s: &crate::QdrantSession) -> Result<Vec<Tabl
 pub(crate) async fn row_estimates(s: &crate::QdrantSession) -> Result<Vec<RowEstimate>> {
     let mut out = Vec::new();
     for name in collection_names(s).await? {
-        let info = s.collection_info(&name).await?;
+        let Some((info, _)) = read_one(s, &name, false).await? else {
+            continue;
+        };
         if let Some(rows) = points_count(&info) {
             out.push(RowEstimate {
                 object: ObjectRef {
@@ -464,6 +492,15 @@ mod tests {
             let body = j(script.split_once("PUT /collections/x\n").unwrap().1);
             assert_eq!(body.at(&["vectors", "size"]).is_some(), unnamed, "{script}");
         }
+    }
+
+    #[test]
+    fn a_collection_dropped_meanwhile_is_left_out() {
+        assert!(gone(&dbine_driver::Error::Query(
+            "Not found: Collection `x` doesn't exist! (HTTP 404)".into()
+        )));
+        assert!(!gone(&dbine_driver::Error::Query("boom (HTTP 500)".into())));
+        assert!(!gone(&dbine_driver::Error::Connect("refused".into())));
     }
 
     #[test]
