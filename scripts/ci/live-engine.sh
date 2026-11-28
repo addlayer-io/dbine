@@ -185,6 +185,18 @@ SQL
     export DBINE_TEST_NEO4J_URL=neo4j:dbine-test-pass@localhost:17687
     cargo test -p dbine-driver-neo4j --test hostile_names -- --ignored
     ;;
+  qdrant)
+    # One server without a key and one with an API key and a read-only key
+    # (crates/drivers/qdrant/tests/integration.rs, `the_api_key`).
+    start qdrant -p 25061:6333 qdrant/qdrant:latest
+    start qdrant-key -p 25063:6333 -e QDRANT__SERVICE__API_KEY=test-key-123 \
+      -e QDRANT__SERVICE__READ_ONLY_API_KEY=read-key-456 qdrant/qdrant:latest
+    ready qdrant curl -sf http://localhost:25061/readyz
+    ready qdrant-key curl -sf http://localhost:25063/readyz
+    export DBINE_TEST_QDRANT_URL=http://localhost:25061
+    export DBINE_TEST_QDRANT_KEY_URL=http://localhost:25063
+    run_tests qdrant
+    ;;
   *)
     echo "unknown engine: $engine" >&2
     exit 2
