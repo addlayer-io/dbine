@@ -7890,6 +7890,7 @@
   "Elastic pool": "Elastic pool",
   "En disco (plocal)": "Di disk (plocal)",
   "En el servidor. Con carpeta, el nombre es el del archivo (se le agrega .fdb si no tiene extensión). Vacía: el nombre es la ruta completa o un alias de databases.conf.": "Di server. Dengan folder, namanya adalah nama file (.fdb ditambahkan jika tidak memiliki ekstensi). Kosong: nama adalah jalur lengkap atau alias dari databases.conf.",
+  "En esta base hay funciones u operadores de otro usuario que se llaman como los de PostgreSQL ({0}). Para que no corran con tus permisos, DBine lee los datos de la base solo con los del servidor, y muestra tipos y definiciones con su esquema. Revisá quién los creó.": "Basis data ini berisi fungsi atau operator milik pengguna lain yang namanya sama dengan milik PostgreSQL ({0}). Agar tidak dijalankan dengan izin Anda, DBine membaca data basis data hanya dengan fungsi dan operator milik server, serta menampilkan tipe dan definisi beserta skemanya. Periksa siapa yang membuatnya.",
   "En esta nube hace falta una aplicación propia registrada en ella (Opciones avanzadas: Aplicación para iniciar sesión).": "Di cloud ini diperlukan aplikasi sendiri yang terdaftar di dalamnya (Opsi lanjutan: Aplikasi untuk masuk).",
   "En memoria (memory)": "Di memori (memory)",
   "Enriquecer el log de transacciones (txLogEnrichment)": "Memperkaya log transaksi (txLogEnrichment)",
