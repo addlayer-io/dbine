@@ -377,18 +377,17 @@ impl QdrantSession {
         Ok(runs(&self.optimizations_of(c, limit).await?, limit))
     }
 
-    fn writable(&self, what: &str) -> Result<()> {
+    /// `refusal` is the whole sentence, so each one is translated as is.
+    fn writable(&self, refusal: &str) -> Result<()> {
         if self.read_only {
-            return Err(Error::Query(format!(
-                "Conexión de solo lectura: no se puede {what} el optimizador."
-            )));
+            return Err(Error::Query(refusal.into()));
         }
         Ok(())
     }
 
     pub(crate) async fn optimizer_run(&self, id: &str) -> Result<()> {
         let c = collection_of(id)?;
-        self.writable("arrancar")?;
+        self.writable("Conexión de solo lectura: no se puede arrancar el optimizador.")?;
         self.call(
             "PATCH",
             &format!("/collections/{}", crate::collection::seg(c)),
@@ -400,7 +399,11 @@ impl QdrantSession {
 
     pub(crate) async fn optimizer_enable(&self, id: &str, on: bool) -> Result<()> {
         let c = collection_of(id)?;
-        self.writable(if on { "habilitar" } else { "deshabilitar" })?;
+        self.writable(if on {
+            "Conexión de solo lectura: no se puede habilitar el optimizador."
+        } else {
+            "Conexión de solo lectura: no se puede deshabilitar el optimizador."
+        })?;
         self.call(
             "PATCH",
             &format!("/collections/{}", crate::collection::seg(c)),

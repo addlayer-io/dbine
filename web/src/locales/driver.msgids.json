@@ -1858,9 +1858,11 @@
     "documentdb",
     "ferretdb",
     "mongodb",
+    "qdrant",
     "solr"
   ],
   "Nueva colección (script)": [
+    "qdrant",
     "solr"
   ],
   "Nueva colección capped": [
@@ -2326,7 +2328,8 @@
   "Nuevo alias": [
     "elasticsearch",
     "opendistro",
-    "opensearch"
+    "opensearch",
+    "qdrant"
   ],
   "Nuevo campo": [
     "solr"
@@ -2569,6 +2572,9 @@
   ],
   "Nuevo índice SAI": [
     "cassandra"
+  ],
+  "Nuevo índice de payload": [
+    "qdrant"
   ],
   "Nuevo índice de texto completo": [
     "neo4j"

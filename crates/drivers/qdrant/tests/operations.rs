@@ -586,8 +586,20 @@ async fn each_collection_has_its_optimizer_as_a_job() {
             .connect(&cfg(&url, true), None)
             .await
             .unwrap();
-        assert!(ro.set_job_enabled(&id, false).await.is_err());
-        assert!(ro.run_job(&id).await.is_err());
+        // Each refusal is a whole sentence, so it's translated as is.
+        let refusal = |r: Result<(), Error>| r.unwrap_err().to_string();
+        assert_eq!(
+            refusal(ro.set_job_enabled(&id, false).await),
+            "Conexión de solo lectura: no se puede deshabilitar el optimizador."
+        );
+        assert_eq!(
+            refusal(ro.set_job_enabled(&id, true).await),
+            "Conexión de solo lectura: no se puede habilitar el optimizador."
+        );
+        assert_eq!(
+            refusal(ro.run_job(&id).await),
+            "Conexión de solo lectura: no se puede arrancar el optimizador."
+        );
         let ro_job = ro
             .jobs()
             .await
