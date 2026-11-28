@@ -29,6 +29,7 @@ mod health;
 mod index_usage;
 mod jobs;
 mod monitor;
+mod objects_page;
 mod permissions;
 mod processes;
 mod profiler;
@@ -522,6 +523,14 @@ impl Session for QdrantSession {
             step.end(out, r)?;
         }
         Ok(())
+    }
+
+    /// A folder reads only its own list (see `objects_page`).
+    async fn list_objects_page(
+        &mut self,
+        query: &dbine_driver::ObjectQuery,
+    ) -> Result<dbine_driver::ObjectPage> {
+        self.objects_page(query).await
     }
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {

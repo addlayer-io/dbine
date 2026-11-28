@@ -780,3 +780,46 @@ async fn the_catalog_and_what_qdrant_has_not() {
     assert!(unsupported(s.execute_bound(&bound, 10, &mut out).await));
     assert!(out.results.is_empty(), "nothing ran");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_explorer_pages() {
+    let Some(url) = url() else { return };
+    let names = ["dbine_p3_page_a", "dbine_p3_page_b", "dbine_p3_page_c"];
+    let alias = "dbine_p3_page_live";
+    with_cleanup(&url, &names, &[alias], Vec::new, async {
+        let mut s = connect(&url).await;
+        for n in names {
+            run(&mut s, &format!("PUT /collections/{n}\n{{\"vectors\":{{\"size\":2,\"distance\":\"Dot\"}}}}"))
+                .await
+                .unwrap();
+        }
+        run(&mut s, &format!("POST /collections/aliases\n{{\"actions\":[{{\"create_alias\":{{\"collection_name\":\"{}\",\"alias_name\":\"{alias}\"}}}}]}}", names[0]))
+            .await
+            .unwrap();
+        // A folder of more than one page, searched for this test's names.
+        let mut q = dbine_driver::ObjectQuery {
+            kind: Some("collection".into()),
+            pattern: Some("dbine_p3_page".into()),
+            limit: 2,
+            ..Default::default()
+        };
+        let first = s.list_objects_page(&q).await.unwrap();
+        assert_eq!(first.objects.len(), 2);
+        assert!(first.next.is_some());
+        q.after = first.next.clone();
+        let second = s.list_objects_page(&q).await.unwrap();
+        let mut got: Vec<String> = first.objects.iter().chain(&second.objects).map(|o| o.name.clone()).collect();
+        got.sort();
+        assert_eq!(got, names);
+        assert!(second.next.is_none());
+        // The aliases' folder.
+        let aliases = s
+            .list_objects_page(&dbine_driver::ObjectQuery { kind: Some("alias".into()), name: Some(alias.to_uppercase()), ..Default::default() })
+            .await
+            .unwrap();
+        assert_eq!(aliases.objects.len(), 1);
+        assert_eq!(aliases.objects[0].name, alias);
+    })
+    .await;
+}
