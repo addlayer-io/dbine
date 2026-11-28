@@ -18696,6 +18696,7 @@
   "En capacidad compartida el modelo se actualiza como máximo 8 veces por día, contando las programadas.": "共有容量では、モデルの更新は、スケジュールされた更新も含めて 1 日最大 8 回です。",
   "En capacidad compartida las actualizaciones, programadas o no, son como máximo 8 por día.": "共有容量では、スケジュールされているかどうかにかかわらず、更新は 1 日最大 8 回です。",
   "En capacidad compartida se pide una actualización estándar: cuenta para el límite de 8 por día y no se puede cancelar.": "共有容量では標準の更新が要求されます。1 日 8 回の制限に含まれ、キャンセルできません。",
+  "En esta base hay funciones u operadores de otro usuario que se llaman como los de PostgreSQL ({0}). Para que no corran con tus permisos, DBine lee los datos de la base solo con los del servidor, y muestra tipos y definiciones con su esquema. Revisá quién los creó.": "このデータベースには、PostgreSQL のものと同じ名前を持つ、別のユーザーの関数または演算子があります（{0}）。それらがあなたの権限で実行されないように、DBine はサーバーの関数と演算子だけを使ってデータベースのデータを読み取り、型と定義をスキーマ付きで表示します。誰が作成したかを確認してください。",
   "En esta nube hace falta una aplicación propia registrada en ella (Opciones avanzadas: Aplicación para iniciar sesión).": "このクラウドでは、そこに登録した独自のアプリケーションが必要です (詳細オプション: サインイン用アプリケーション)。",
   "Entero de más de 64 bits como Double: los valores grandes se redondean.": "64 ビットを超える整数は Double として扱われ、大きな値は丸められます。",
   "Entidad de servicio": "サービス プリンシパル",

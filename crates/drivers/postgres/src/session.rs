@@ -100,6 +100,8 @@ pub struct PgSession {
     /// The certificate this session trusted with no pin yet
     /// (`Session::tls_pin_seen`).
     pub(crate) tls_pin_seen: Option<String>,
+    /// Metadata reads pinned to the server's own functions, when needed.
+    pub(crate) shield: crate::shield::Shield,
 }
 
 /// `$1`/`$2` (schema, name) resolved to a regclass; an empty schema means
@@ -135,6 +137,7 @@ impl PgSession {
             simple: false,
             identity: None,
             tls_pin_seen: None,
+            shield: Default::default(),
         }
     }
 
@@ -1225,66 +1228,84 @@ impl Session for PgSession {
     }
 
     async fn list_databases(&mut self) -> Result<Vec<String>> {
-        let mut queries = vec![
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<String>> = async {
+            let mut queries = vec![
             "SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY 1"
                 .to_string(),
         ];
-        match self.variant {
-            Variant::Redshift => queries.push("SELECT datname FROM pg_database ORDER BY 1".into()),
-            Variant::Denodo => queries.push("SELECT db_name FROM GET_DATABASES()".into()),
-            _ => {}
-        }
-        match self.first_working(&queries).await {
-            Ok(rows) => Ok(rows
-                .iter()
-                .filter_map(|r| r.get(0).map(str::to_string))
-                .filter(|d| !matches!(d.as_str(), "template0" | "template1" | "padb_harvest"))
-                .collect()),
-            Err(e) if self.variant.info_schema_only() => {
-                tracing::debug!("{:?}: no database list: {e}", self.variant);
-                Ok(vec![self.database.clone()])
+            match self.variant {
+                Variant::Redshift => {
+                    queries.push("SELECT datname FROM pg_database ORDER BY 1".into())
+                }
+                Variant::Denodo => queries.push("SELECT db_name FROM GET_DATABASES()".into()),
+                _ => {}
             }
-            Err(e) => Err(e),
+            match self.first_working(&queries).await {
+                Ok(rows) => Ok(rows
+                    .iter()
+                    .filter_map(|r| r.get(0).map(str::to_string))
+                    .filter(|d| !matches!(d.as_str(), "template0" | "template1" | "padb_harvest"))
+                    .collect()),
+                Err(e) if self.variant.info_schema_only() => {
+                    tracing::debug!("{:?}: no database list: {e}", self.variant);
+                    Ok(vec![self.database.clone()])
+                }
+                Err(e) => Err(e),
+            }
         }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
-        let mut out = match self.variant {
-            Variant::Redshift => self.redshift_objects().await?,
-            Variant::Denodo => self.denodo_objects().await?,
-            Variant::H2 => {
-                let mut out = text_objects(&self.text(&self.info_schema_relations()).await?, true);
-                out.extend(self.compare_objects().await);
-                out
-            }
-            _ => {
-                let mut out = match self.pg_relations().await {
-                    Ok(r) => r,
-                    Err(e) => {
-                        tracing::debug!(
-                            "{:?}: pg_class unavailable, using information_schema: {e}",
-                            self.variant
-                        );
-                        text_objects(&self.text(&self.info_schema_relations()).await?, true)
-                    }
-                };
-                let v = self.variant;
-                if v.streaming() {
-                    out.extend(self.streaming_objects().await);
-                } else if v != Variant::CrateDb {
-                    out.extend(self.pg_routines_and_triggers().await);
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<DbObject>> = async {
+            let mut out = match self.variant {
+                Variant::Redshift => self.redshift_objects().await?,
+                Variant::Denodo => self.denodo_objects().await?,
+                Variant::H2 => {
+                    let mut out =
+                        text_objects(&self.text(&self.info_schema_relations()).await?, true);
+                    out.extend(self.compare_objects().await);
+                    out
                 }
-                out.extend(self.compare_objects().await);
-                out
-            }
-        };
-        // One per kind, schema and name (overloaded functions; a trigger
-        // name on several tables keeps the first table), in a total order.
-        out.sort_by(|a, b| {
-            (&a.schema, &a.name, &a.kind, &a.parent).cmp(&(&b.schema, &b.name, &b.kind, &b.parent))
-        });
-        out.dedup_by(|a, b| a.kind == b.kind && a.schema == b.schema && a.name == b.name);
-        Ok(out)
+                _ => {
+                    let mut out = match self.pg_relations().await {
+                        Ok(r) => r,
+                        Err(e) => {
+                            tracing::debug!(
+                                "{:?}: pg_class unavailable, using information_schema: {e}",
+                                self.variant
+                            );
+                            text_objects(&self.text(&self.info_schema_relations()).await?, true)
+                        }
+                    };
+                    let v = self.variant;
+                    if v.streaming() {
+                        out.extend(self.streaming_objects().await);
+                    } else if v != Variant::CrateDb {
+                        out.extend(self.pg_routines_and_triggers().await);
+                    }
+                    out.extend(self.compare_objects().await);
+                    out
+                }
+            };
+            // One per kind, schema and name (overloaded functions; a trigger
+            // name on several tables keeps the first table), in a total order.
+            out.sort_by(|a, b| {
+                (&a.schema, &a.name, &a.kind, &a.parent)
+                    .cmp(&(&b.schema, &b.name, &b.kind, &b.parent))
+            });
+            out.dedup_by(|a, b| a.kind == b.kind && a.schema == b.schema && a.name == b.name);
+            Ok(out)
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// One page with one catalog query: `list_objects`'s queries, each
@@ -1293,40 +1314,47 @@ impl Session for PgSession {
     /// answer is `Unsupported` and the app pages `list_objects`, which
     /// falls back or skips what's missing.
     async fn list_objects_page(&mut self, query: &ObjectQuery) -> Result<ObjectPage> {
-        let v = self.variant;
-        let dialect = object_page::Dialect {
-            collate: if collates_bytes(v) {
-                " COLLATE \"C\""
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<ObjectPage> = async {
+            let v = self.variant;
+            let dialect = object_page::Dialect {
+                collate: if collates_bytes(v) {
+                    " COLLATE \"C\""
+                } else {
+                    ""
+                },
+                schemaless: v == Variant::Denodo,
+            };
+            let Some(p) = object_page::plan(&self.page_branches(), query, dialect)? else {
+                return Ok(ObjectPage::default());
+            };
+            // Bound over the extended protocol; inlined as literals where the
+            // explorer only speaks the simple one: the connection asked for it,
+            // or the engine's catalog is read that way (H2 can't send these
+            // columns in binary; Redshift's and Denodo's, as `list_objects`).
+            let rows = if self.simple || !v.has_pg_catalog() {
+                let params: Vec<&str> = p.params.iter().map(String::as_str).collect();
+                self.inlined(&p.sql, &params).await.map(|rows| {
+                    rows.iter()
+                        .map(|r| [0, 1, 2, 3].map(|i| r.get(i).map(str::to_string)))
+                        .collect()
+                })
             } else {
-                ""
-            },
-            schemaless: v == Variant::Denodo,
-        };
-        let Some(p) = object_page::plan(&self.page_branches(), query, dialect)? else {
-            return Ok(ObjectPage::default());
-        };
-        // Bound over the extended protocol; inlined as literals where the
-        // explorer only speaks the simple one: the connection asked for it,
-        // or the engine's catalog is read that way (H2 can't send these
-        // columns in binary; Redshift's and Denodo's, as `list_objects`).
-        let rows = if self.simple || !v.has_pg_catalog() {
-            let params: Vec<&str> = p.params.iter().map(String::as_str).collect();
-            self.inlined(&p.sql, &params).await.map(|rows| {
-                rows.iter()
-                    .map(|r| [0, 1, 2, 3].map(|i| r.get(i).map(str::to_string)))
-                    .collect()
-            })
-        } else {
-            object_page::query(&self.client, &p).await.map_err(err)
-        };
-        match rows {
-            Ok(rows) => Ok(object_page::page(rows, query)),
-            Err(e) if query.after.is_none() => {
-                tracing::debug!("{v:?}: no objects by page: {e}");
-                Err(object_page::unsupported())
+                object_page::query(&self.client, &p).await.map_err(err)
+            };
+            match rows {
+                Ok(rows) => Ok(object_page::page(rows, query)),
+                Err(e) if query.after.is_none() => {
+                    tracing::debug!("{v:?}: no objects by page: {e}");
+                    Err(object_page::unsupported())
+                }
+                Err(e) => Err(e),
             }
-            Err(e) => Err(e),
         }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// Every schema of the session's database, the empty ones too:
@@ -1335,92 +1363,133 @@ impl Session for PgSession {
     /// is no `pg_catalog` worth asking (H2, CrateDB) or it fails. Denodo has
     /// no schemas.
     async fn list_schemas(&mut self) -> Result<Option<Vec<dbine_driver::SchemaInfo>>> {
-        let v = self.variant;
-        if v == Variant::Denodo {
-            return Ok(None);
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Option<Vec<dbine_driver::SchemaInfo>>> = async {
+            let v = self.variant;
+            if v == Variant::Denodo {
+                return Ok(None);
+            }
+            let mut queries = Vec::new();
+            if !matches!(v, Variant::H2 | Variant::CrateDb) {
+                queries.push("SELECT nspname FROM pg_namespace ORDER BY 1".to_string());
+            }
+            queries
+                .push("SELECT schema_name FROM information_schema.schemata ORDER BY 1".to_string());
+            let rows = self.first_working(&queries).await?;
+            let mut out: Vec<dbine_driver::SchemaInfo> = rows
+                .iter()
+                .filter_map(|r| r.get(0).map(str::to_string))
+                .map(|name| dbine_driver::SchemaInfo {
+                    system: system_schema(v, &name),
+                    name,
+                })
+                .collect();
+            out.dedup_by(|a, b| a.name == b.name);
+            Ok(Some(out))
         }
-        let mut queries = Vec::new();
-        if !matches!(v, Variant::H2 | Variant::CrateDb) {
-            queries.push("SELECT nspname FROM pg_namespace ORDER BY 1".to_string());
-        }
-        queries.push("SELECT schema_name FROM information_schema.schemata ORDER BY 1".to_string());
-        let rows = self.first_working(&queries).await?;
-        let mut out: Vec<dbine_driver::SchemaInfo> = rows
-            .iter()
-            .filter_map(|r| r.get(0).map(str::to_string))
-            .map(|name| dbine_driver::SchemaInfo {
-                system: system_schema(v, &name),
-                name,
-            })
-            .collect();
-        out.dedup_by(|a, b| a.name == b.name);
-        Ok(Some(out))
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
-        match self.variant {
-            Variant::Redshift => self.info_schema_columns("svv_columns", obj).await,
-            Variant::Denodo => self.denodo_columns(obj).await,
-            _ => match self.pg_columns(obj).await {
-                Ok(c) => Ok(c),
-                Err(e) => {
-                    tracing::debug!(
-                        "{:?}: pg_attribute unavailable, using information_schema: {e}",
-                        self.variant
-                    );
-                    self.info_schema_columns("information_schema.columns", obj)
-                        .await
-                }
-            },
+        let risk = self.at_risk().await?;
+        let found;
+        let obj = if risk {
+            found = self.resolved(obj).await?;
+            &found
+        } else {
+            obj
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<ColumnInfo>> = async {
+            match self.variant {
+                Variant::Redshift => self.info_schema_columns("svv_columns", obj).await,
+                Variant::Denodo => self.denodo_columns(obj).await,
+                _ => match self.pg_columns(obj).await {
+                    Ok(c) => Ok(c),
+                    Err(e) => {
+                        tracing::debug!(
+                            "{:?}: pg_attribute unavailable, using information_schema: {e}",
+                            self.variant
+                        );
+                        self.info_schema_columns("information_schema.columns", obj)
+                            .await
+                    }
+                },
+            }
         }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
-        if crate::compare::KINDS.contains(&obj.kind.as_str()) {
-            return self.compare_definition(obj).await;
-        }
-        match self.variant {
-            Variant::Redshift => return self.redshift_definition(obj).await,
-            Variant::Denodo => {
-                let q = format!(
-                    "DESC VQL VIEW {}",
-                    dbine_driver::sql::quote_ident(Quote::Double, &obj.name)
-                );
-                return Ok(self.show_statement(&q, "result").await);
+        let risk = self.at_risk().await?;
+        let found;
+        let obj = if risk {
+            found = self.resolved(obj).await?;
+            &found
+        } else {
+            obj
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Option<String>> = async {
+            if crate::compare::KINDS.contains(&obj.kind.as_str()) {
+                return self.compare_definition(obj).await;
             }
-            Variant::RisingWave | Variant::Materialize | Variant::CrateDb | Variant::H2 => {
-                return self.show_create(obj).await
-            }
-            Variant::Cockroach
-                if matches!(
-                    obj.kind.as_str(),
-                    kinds::TABLE | kinds::VIEW | kinds::MATERIALIZED_VIEW
-                ) =>
-            {
-                let q = qualified_name(Quote::Double, obj.schema(), &obj.name);
-                if let Some(d) = self
-                    .show_statement(&format!("SHOW CREATE {q}"), "create_statement")
-                    .await
-                {
-                    return Ok(Some(d));
+            match self.variant {
+                Variant::Redshift => return self.redshift_definition(obj).await,
+                Variant::Denodo => {
+                    let q = format!(
+                        "DESC VQL VIEW {}",
+                        dbine_driver::sql::quote_ident(Quote::Double, &obj.name)
+                    );
+                    return Ok(self.show_statement(&q, "result").await);
                 }
+                Variant::RisingWave | Variant::Materialize | Variant::CrateDb | Variant::H2 => {
+                    return self.show_create(obj).await
+                }
+                Variant::Cockroach
+                    if matches!(
+                        obj.kind.as_str(),
+                        kinds::TABLE | kinds::VIEW | kinds::MATERIALIZED_VIEW
+                    ) =>
+                {
+                    let q = qualified_name(Quote::Double, obj.schema(), &obj.name);
+                    if let Some(d) = self
+                        .show_statement(&format!("SHOW CREATE {q}"), "create_statement")
+                        .await
+                    {
+                        return Ok(Some(d));
+                    }
+                }
+                _ => {}
             }
-            _ => {}
+            match obj.kind.as_str() {
+                kinds::VIEW | kinds::MATERIALIZED_VIEW => self.pg_view_definition(obj).await,
+                kinds::PROCEDURE | kinds::FUNCTION => self.pg_routine_definition(obj).await,
+                kinds::TRIGGER => self.pg_trigger_definition(obj).await,
+                // No CREATE TABLE from PostgreSQL itself: the app builds one.
+                _ => Ok(None),
+            }
         }
-        match obj.kind.as_str() {
-            kinds::VIEW | kinds::MATERIALIZED_VIEW => self.pg_view_definition(obj).await,
-            kinds::PROCEDURE | kinds::FUNCTION => self.pg_routine_definition(obj).await,
-            kinds::TRIGGER => self.pg_trigger_definition(obj).await,
-            // No CREATE TABLE from PostgreSQL itself: the app builds one.
-            _ => Ok(None),
-        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// The functions this server offers: `pg_proc` where the variant
     /// keeps PostgreSQL's catalog, its own catalog or a static one where it
     /// doesn't (see [`crate::functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
-        crate::functions::catalog(self).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::FunctionInfo>> =
+            async { crate::functions::catalog(self).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
@@ -1433,6 +1502,8 @@ impl Session for PgSession {
     /// several statements, which the server runs as one implicit
     /// transaction (Materialize's go one by one, see [`one_by_one`]).
     async fn execute(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        // The user's own statements run with the session's path.
+        let _ = self.unshield().await;
         // Notices of earlier requests (catalog reads, the state probe).
         while self.notices.try_recv().is_ok() {}
         let (clean, commands) = script::client_commands(sql);
@@ -1556,6 +1627,8 @@ impl Session for PgSession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
+        // The user's own statements run with the session's path.
+        let _ = self.unshield().await;
         if self.variant == Variant::Denodo {
             return Err(Error::Unsupported(
                 "Denodo no ofrece planes de ejecución (EXPLAIN) por esta conexión".into(),
@@ -1604,6 +1677,8 @@ impl Session for PgSession {
     /// Off: the next statement opens a transaction (psql's `AUTOCOMMIT
     /// off`). On: an open transaction is committed first, as JDBC does.
     async fn set_autocommit(&mut self, on: bool) -> Result<()> {
+        // The user's own statements run with the session's path.
+        let _ = self.unshield().await;
         if !on && !self.variant.manual_transactions() {
             return Err(Error::Unsupported(format!(
                 "{} no admite transacciones manuales desde DBine",
@@ -1620,6 +1695,8 @@ impl Session for PgSession {
     /// COMMIT; an aborted transaction can only roll back, and that's an
     /// error: nothing was committed.
     async fn commit(&mut self) -> Result<()> {
+        // The user's own statements run with the session's path.
+        let _ = self.unshield().await;
         let state = self.transaction_state().await?.unwrap_or(self.tx);
         if state == TxState::Idle {
             return Ok(());
@@ -1637,6 +1714,8 @@ impl Session for PgSession {
     }
 
     async fn rollback(&mut self) -> Result<()> {
+        // The user's own statements run with the session's path.
+        let _ = self.unshield().await;
         if self.transaction_state().await?.unwrap_or(self.tx) == TxState::Idle {
             return Ok(());
         }
@@ -1681,6 +1760,8 @@ impl Session for PgSession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
+        // The user's own statements run with the session's path.
+        let _ = self.unshield().await;
         let v = self.variant;
         if !v.enforces_read_only() {
             return Err(Error::Unsupported(format!(
@@ -1731,82 +1812,106 @@ impl Session for PgSession {
     }
 
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
-        match self.schema_of_database().await {
-            Ok(t) => Ok(t),
-            // Denodo may lack information_schema: its own column list per view.
-            Err(e) if self.variant == Variant::Denodo => {
-                tracing::debug!("denodo: information_schema unavailable: {e}");
-                let mut out = Vec::new();
-                for o in self
-                    .list_objects()
-                    .await?
-                    .into_iter()
-                    .filter(|o| o.kind == kinds::TABLE)
-                {
-                    let obj = ObjectRef {
-                        kind: o.kind.clone(),
-                        schema: None,
-                        name: o.name.clone(),
-                    };
-                    let cols = self.denodo_columns(&obj).await?;
-                    let pk: Vec<String> = cols
-                        .iter()
-                        .filter(|c| c.primary_key)
-                        .map(|c| c.name.clone())
-                        .collect();
-                    out.push(TableSchema {
-                        kind: o.kind,
-                        name: o.name,
-                        primary_key: (!pk.is_empty()).then_some(KeyDef {
-                            name: None,
-                            columns: pk,
-                        }),
-                        columns: cols
-                            .into_iter()
-                            .map(|c| ColumnDef {
-                                name: c.name,
-                                data_type: c.data_type,
-                                nullable: c.nullable,
-                                ..Default::default()
-                            })
-                            .collect(),
-                        ..Default::default()
-                    });
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<TableSchema>> = async {
+            match self.schema_of_database().await {
+                Ok(t) => Ok(t),
+                // Denodo may lack information_schema: its own column list per view.
+                Err(e) if self.variant == Variant::Denodo => {
+                    tracing::debug!("denodo: information_schema unavailable: {e}");
+                    let mut out = Vec::new();
+                    for o in self
+                        .list_objects()
+                        .await?
+                        .into_iter()
+                        .filter(|o| o.kind == kinds::TABLE)
+                    {
+                        let obj = ObjectRef {
+                            kind: o.kind.clone(),
+                            schema: None,
+                            name: o.name.clone(),
+                        };
+                        let cols = self.denodo_columns(&obj).await?;
+                        let pk: Vec<String> = cols
+                            .iter()
+                            .filter(|c| c.primary_key)
+                            .map(|c| c.name.clone())
+                            .collect();
+                        out.push(TableSchema {
+                            kind: o.kind,
+                            name: o.name,
+                            primary_key: (!pk.is_empty()).then_some(KeyDef {
+                                name: None,
+                                columns: pk,
+                            }),
+                            columns: cols
+                                .into_iter()
+                                .map(|c| ColumnDef {
+                                    name: c.name,
+                                    data_type: c.data_type,
+                                    nullable: c.nullable,
+                                    ..Default::default()
+                                })
+                                .collect(),
+                            ..Default::default()
+                        });
+                    }
+                    Ok(out)
                 }
-                Ok(out)
+                Err(e) => Err(e),
             }
-            Err(e) => Err(e),
         }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn create_database(&mut self, name: &str) -> Result<()> {
-        if self.variant == Variant::Denodo {
-            return Err(Error::Unsupported(
-                "las bases de Denodo se crean desde Denodo".into(),
-            ));
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async {
+            if self.variant == Variant::Denodo {
+                return Err(Error::Unsupported(
+                    "las bases de Denodo se crean desde Denodo".into(),
+                ));
+            }
+            if self.variant == Variant::CrateDb {
+                return Err(Error::Unsupported(
+                    "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
+                ));
+            }
+            if self.variant == Variant::H2 {
+                return Err(Error::Unsupported(
+                    "H2 crea la base al conectarse a un nombre nuevo (con -ifNotExists)".into(),
+                ));
+            }
+            self.create_db(name).await
         }
-        if self.variant == Variant::CrateDb {
-            return Err(Error::Unsupported(
-                "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
-            ));
-        }
-        if self.variant == Variant::H2 {
-            return Err(Error::Unsupported(
-                "H2 crea la base al conectarse a un nombre nuevo (con -ifNotExists)".into(),
-            ));
-        }
-        self.create_db(name).await
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn create_database_choices(&mut self) -> Result<Vec<dbine_driver::FieldChoices>> {
-        self.create_database_choices_impl().await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::FieldChoices>> =
+            async { self.create_database_choices_impl().await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn database_properties(
         &mut self,
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
-        self.properties(database).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::DatabaseProperties> =
+            async { self.properties(database).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn alter_database(
@@ -1814,7 +1919,11 @@ impl Session for PgSession {
         database: &str,
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        self.alter_database_impl(database, changes).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { self.alter_database_impl(database, changes).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn create_database_with(
@@ -1822,82 +1931,160 @@ impl Session for PgSession {
         name: &str,
         options: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        self.create_database_with_impl(name, options).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> =
+            async { self.create_database_with_impl(name, options).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn drop_database(&mut self, name: &str) -> Result<()> {
-        if self.variant == Variant::Denodo {
-            return Err(Error::Unsupported(
-                "las bases de Denodo se borran desde Denodo".into(),
-            ));
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async {
+            if self.variant == Variant::Denodo {
+                return Err(Error::Unsupported(
+                    "las bases de Denodo se borran desde Denodo".into(),
+                ));
+            }
+            if self.variant == Variant::CrateDb {
+                return Err(Error::Unsupported(
+                    "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
+                ));
+            }
+            if self.variant == Variant::H2 {
+                return Err(Error::Unsupported(
+                    "H2 no borra bases por SQL: se borran sus archivos (o DROP ALL OBJECTS)".into(),
+                ));
+            }
+            self.drop_db(name).await
         }
-        if self.variant == Variant::CrateDb {
-            return Err(Error::Unsupported(
-                "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
-            ));
-        }
-        if self.variant == Variant::H2 {
-            return Err(Error::Unsupported(
-                "H2 no borra bases por SQL: se borran sus archivos (o DROP ALL OBJECTS)".into(),
-            ));
-        }
-        self.drop_db(name).await
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
-        Ok(crate::monitor::snapshot(self).await)
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::MonitorSnapshot> =
+            async { Ok(crate::monitor::snapshot(self).await) }.await;
+        self.leave_read(entered).await;
+        result.map(|mut snapshot| {
+            snapshot.notes.extend(self.shield_note());
+            snapshot
+        })
     }
 
     async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
-        crate::blocking::blocking(self).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::BlockedSession>> =
+            async { crate::blocking::blocking(self).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn kill_session(&mut self, id: &str) -> Result<()> {
-        crate::blocking::kill(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::blocking::kill(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
-        crate::processes::processes(self).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::ServerProcess>> =
+            async { crate::processes::processes(self).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
-        crate::processes::cancel(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::processes::cancel(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
-        crate::jobs::list(self).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::JobList> = async { crate::jobs::list(self).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn job_detail(&mut self, id: &str) -> Result<dbine_driver::JobDetail> {
-        crate::jobs::detail(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::JobDetail> =
+            async { crate::jobs::detail(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn job_runs(&mut self, id: &str, limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
-        crate::jobs::runs(self, id, limit).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::JobRun>> =
+            async { crate::jobs::runs(self, id, limit).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn run_job(&mut self, id: &str) -> Result<()> {
-        crate::jobs::run(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::jobs::run(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn stop_job(&mut self, id: &str) -> Result<()> {
-        crate::jobs::stop(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::jobs::stop(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
-        crate::jobs::set_enabled(self, id, enabled).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::jobs::set_enabled(self, id, enabled).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn job_script(&mut self, id: &str) -> Result<String> {
-        crate::jobs::script(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<String> = async { crate::jobs::script(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
-        crate::scheduler::info(self).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::SchedulerInfo> =
+            async { crate::scheduler::info(self).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_items(&mut self, kind: &str) -> Result<dbine_driver::SchedulerList> {
-        crate::scheduler::items(self, kind).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::SchedulerList> =
+            async { crate::scheduler::items(self, kind).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_form(
@@ -1905,7 +2092,12 @@ impl Session for PgSession {
         kind: &str,
         id: Option<&str>,
     ) -> Result<dbine_driver::ObjectForm> {
-        crate::scheduler::form(self, kind, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::ObjectForm> =
+            async { crate::scheduler::form(self, kind, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_script(
@@ -1914,7 +2106,12 @@ impl Session for PgSession {
         id: Option<&str>,
         values: &dbine_driver::FormValues,
     ) -> Result<String> {
-        crate::scheduler::script(self, kind, id, values).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<String> =
+            async { crate::scheduler::script(self, kind, id, values).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_save(
@@ -1923,15 +2120,29 @@ impl Session for PgSession {
         id: Option<&str>,
         values: &dbine_driver::FormValues,
     ) -> Result<Option<String>> {
-        crate::scheduler::save(self, kind, id, values).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Option<String>> =
+            async { crate::scheduler::save(self, kind, id, values).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_delete_script(&mut self, kind: &str, id: &str) -> Result<String> {
-        crate::scheduler::delete_script(self, kind, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<String> =
+            async { crate::scheduler::delete_script(self, kind, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_delete(&mut self, kind: &str, id: &str) -> Result<()> {
-        crate::scheduler::delete(self, kind, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::scheduler::delete(self, kind, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_action_script(
@@ -1941,7 +2152,12 @@ impl Session for PgSession {
         action: &str,
         _values: &dbine_driver::FormValues,
     ) -> Result<String> {
-        crate::scheduler::action_script(self, kind, id, action).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<String> =
+            async { crate::scheduler::action_script(self, kind, id, action).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_action(
@@ -1951,57 +2167,111 @@ impl Session for PgSession {
         action: &str,
         _values: &dbine_driver::FormValues,
     ) -> Result<()> {
-        crate::scheduler::action(self, kind, id, action).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> =
+            async { crate::scheduler::action(self, kind, id, action).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn run_job_from(&mut self, id: &str, step: &str) -> Result<()> {
-        crate::scheduler::run_from(self, id, step).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::scheduler::run_from(self, id, step).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn clear_job_history(&mut self, id: &str) -> Result<()> {
-        crate::scheduler::clear_history(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::scheduler::clear_history(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn backups(&mut self, database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
-        crate::backup::history(self, database).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::BackupEntry>> =
+            async { crate::backup::history(self, database).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
-        crate::security::principals(self).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::Principal>> =
+            async { crate::security::principals(self).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn grants(&mut self, principal: &str) -> Result<Vec<dbine_driver::Grant>> {
-        crate::security::grants(self, principal).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::Grant>> =
+            async { crate::security::grants(self, principal).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
-        crate::security::grantable(self).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::Privilege>> =
+            async { crate::security::grantable(self).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn profiler_start(
         &mut self,
         opts: &dbine_driver::ProfilerOptions,
     ) -> Result<dbine_driver::ProfilerStarted> {
-        let (state, started) = crate::profiler::start(self, opts).await?;
-        self.profiler = Some(state);
-        Ok(started)
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::ProfilerStarted> = async {
+            let (state, started) = crate::profiler::start(self, opts).await?;
+            self.profiler = Some(state);
+            Ok(started)
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
-        let mut state = self
-            .profiler
-            .take()
-            .ok_or_else(|| Error::State("el profiler no está iniciado".into()))?;
-        let r = crate::profiler::poll(self, &mut state).await;
-        self.profiler = Some(state);
-        r
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::ProfiledStatement>> = async {
+            let mut state = self
+                .profiler
+                .take()
+                .ok_or_else(|| Error::State("el profiler no está iniciado".into()))?;
+            let r = crate::profiler::poll(self, &mut state).await;
+            self.profiler = Some(state);
+            r
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn profiler_stop(&mut self) -> Result<()> {
-        match self.profiler.take() {
-            Some(state) => crate::profiler::stop(self, state).await,
-            None => Ok(()),
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async {
+            match self.profiler.take() {
+                Some(state) => crate::profiler::stop(self, state).await,
+                None => Ok(()),
+            }
         }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn read_batches(
@@ -2009,8 +2279,24 @@ impl Session for PgSession {
         spec: &dbine_driver::ReadSpec,
         sink: dbine_driver::BatchSinkRef,
     ) -> Result<u64> {
-        self.require_extended()?;
-        crate::transfer::read_batches(self, spec, sink).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<u64> = async {
+            self.require_extended()?;
+            crate::transfer::read_batches(self, spec, sink).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn bulk_load(
@@ -2020,8 +2306,24 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<u64> {
-        self.require_extended()?;
-        crate::transfer::bulk_load(self, spec, source, progress).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<u64> = async {
+            self.require_extended()?;
+            crate::transfer::bulk_load(self, spec, source, progress).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// A temporary staging table loaded with `COPY`, then `UPDATE … FROM` /
@@ -2033,24 +2335,40 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<dbine_driver::WriteResult> {
-        self.require_extended()?;
-        if !crate::transfer::bulk_capable(self.variant) {
-            return Err(Error::Unsupported(format!(
-                "{} no tiene COPY FROM STDIN",
-                self.variant.info().name
-            )));
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::WriteResult> = async {
+            self.require_extended()?;
+            if !crate::transfer::bulk_capable(self.variant) {
+                return Err(Error::Unsupported(format!(
+                    "{} no tiene COPY FROM STDIN",
+                    self.variant.info().name
+                )));
+            }
+            let tx = self.variant.manual_transactions();
+            dbine_driver::write::staged_write(
+                self,
+                dbine_driver::write::StageFlavor::Postgres,
+                spec,
+                columns,
+                source,
+                progress,
+                tx,
+            )
+            .await
         }
-        let tx = self.variant.manual_transactions();
-        dbine_driver::write::staged_write(
-            self,
-            dbine_driver::write::StageFlavor::Postgres,
-            spec,
-            columns,
-            source,
-            progress,
-            tx,
-        )
-        .await
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     fn as_any(&mut self) -> Option<&mut (dyn std::any::Any + Send)> {
@@ -2062,16 +2380,46 @@ impl Session for PgSession {
         table: &ObjectRef,
         column: &str,
     ) -> Result<Option<(i64, i64, u64)>> {
-        self.require_extended()?;
-        crate::delta::key_range(self, table, column).await
+        let risk = self.at_risk().await?;
+        let found;
+        let table = if risk {
+            found = self.resolved(table).await?;
+            &found
+        } else {
+            table
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Option<(i64, i64, u64)>> = async {
+            self.require_extended()?;
+            crate::delta::key_range(self, table, column).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn delta_summary(
         &mut self,
         spec: &dbine_driver::DeltaSpec,
     ) -> Result<Vec<dbine_driver::BucketSum>> {
-        self.require_extended()?;
-        crate::delta::summary(self, spec).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::BucketSum>> = async {
+            self.require_extended()?;
+            crate::delta::summary(self, spec).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn delta_apply(
@@ -2082,8 +2430,24 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<dbine_driver::DeltaResult> {
-        self.require_extended()?;
-        crate::delta::apply(self, spec, buckets, columns, source, progress).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::DeltaResult> = async {
+            self.require_extended()?;
+            crate::delta::apply(self, spec, buckets, columns, source, progress).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     fn tls_pin_seen(&self) -> Option<String> {
@@ -2109,17 +2473,36 @@ impl Session for PgSession {
     /// One query per variant: role attributes, predefined roles, system
     /// privileges (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
-        crate::permissions::check(self, database).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::Permissions> =
+            async { crate::permissions::check(self, database).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
     ) -> Result<Option<dbine_driver::IndexUsageReport>> {
-        if !crate::index_usage::supported(self.variant) {
-            return Ok(None);
+        let risk = self.at_risk().await?;
+        let found;
+        let table = if risk {
+            found = self.resolved(table).await?;
+            &found
+        } else {
+            table
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Option<dbine_driver::IndexUsageReport>> = async {
+            if !crate::index_usage::supported(self.variant) {
+                return Ok(None);
+            }
+            self.index_usage_report(table).await.map(Some)
         }
-        self.index_usage_report(table).await.map(Some)
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// The engine's own "Chequeo de salud" findings (see `health`).
@@ -2127,17 +2510,32 @@ impl Session for PgSession {
         &mut self,
         database: &str,
     ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
-        self.health_checks_impl(database).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::health::HealthCheck>> =
+            async { self.health_checks_impl(database).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// Planner statistics, never a count (see `stats`).
     async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
-        self.row_estimates_impl().await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::stats::RowEstimate>> =
+            async { self.row_estimates_impl().await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// Comments on views, routines, triggers, sequences, types (see `stats`).
     async fn object_comments(&mut self) -> Result<Vec<dbine_driver::stats::ObjectComment>> {
-        self.object_comments_impl().await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::stats::ObjectComment>> =
+            async { self.object_comments_impl().await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// What depends on the object, from `pg_depend` and `pg_constraint`
@@ -2148,7 +2546,22 @@ impl Session for PgSession {
         target: &dbine_driver::DependencyTarget,
         scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::DependencyReport> {
-        self.dependents_impl(target, scan).await
+        let risk = self.at_risk().await?;
+        let found;
+        let target = if risk {
+            found = dbine_driver::DependencyTarget {
+                object: self.resolved(&target.object).await?,
+                ..target.clone()
+            };
+            &found
+        } else {
+            target
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::DependencyReport> =
+            async { self.dependents_impl(target, scan).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// What the object uses, from the dependency catalog of each variant
@@ -2158,7 +2571,22 @@ impl Session for PgSession {
         target: &dbine_driver::DependencyTarget,
         scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::DependencyReport> {
-        self.references_impl(target, scan).await
+        let risk = self.at_risk().await?;
+        let found;
+        let target = if risk {
+            found = dbine_driver::DependencyTarget {
+                object: self.resolved(&target.object).await?,
+                ..target.clone()
+            };
+            &found
+        } else {
+            target
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::DependencyReport> =
+            async { self.references_impl(target, scan).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// The lineage of the whole database from the dependency catalog of
@@ -2169,7 +2597,12 @@ impl Session for PgSession {
         scope: &dbine_driver::dependencies::LineageScope,
         scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::dependencies::LineageGraph> {
-        self.lineage_impl(database, scope, scan).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::dependencies::LineageGraph> =
+            async { self.lineage_impl(database, scope, scan).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// "Buscar en la base" from the catalog (see `search`).
@@ -2177,7 +2610,12 @@ impl Session for PgSession {
         &mut self,
         query: &dbine_driver::search::CodeSearch,
     ) -> Result<Option<dbine_driver::search::CodeSearchReport>> {
-        self.search_code_impl(query).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Option<dbine_driver::search::CodeSearchReport>> =
+            async { self.search_code_impl(query).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 }
 

@@ -18205,6 +18205,7 @@
   "En capacidad compartida el modelo se actualiza como máximo 8 veces por día, contando las programadas.": "在共享容量中，模型每天最多刷新 8 次（包括计划刷新）。",
   "En capacidad compartida las actualizaciones, programadas o no, son como máximo 8 por día.": "在共享容量中，无论是否为计划刷新，每天最多 8 次。",
   "En capacidad compartida se pide una actualización estándar: cuenta para el límite de 8 por día y no se puede cancelar.": "在共享容量中会请求标准刷新：它计入每天 8 次的限制，且无法取消。",
+  "En esta base hay funciones u operadores de otro usuario que se llaman como los de PostgreSQL ({0}). Para que no corran con tus permisos, DBine lee los datos de la base solo con los del servidor, y muestra tipos y definiciones con su esquema. Revisá quién los creó.": "此数据库中存在其他用户创建的、与 PostgreSQL 自身同名的函数或运算符（{0}）。为避免它们以你的权限运行，DBine 仅使用服务器自身的函数和运算符读取数据库中的数据，并在显示类型和定义时带上其架构。请检查是谁创建了它们。",
   "En esta nube hace falta una aplicación propia registrada en ella (Opciones avanzadas: Aplicación para iniciar sesión).": "此云中需要在其中注册的自有应用程序（高级选项：用于登录的应用程序）。",
   "Entero de más de 64 bits como Double: los valores grandes se redondean.": "超过 64 位的整数按 Double 处理：较大的值会被舍入。",
   "Entidad de servicio": "服务主体",

@@ -181,10 +181,12 @@ sub-tab, view, sort, scroll, column widths, hidden columns, selection, chart
 and map settings. The search bar and the open nodes of the JSON tree start
 over. It applies to query and project-file editors, and there's no setting.
 
-- At that moment the editor's copy is written again (`results_hold`), and the
-  rows go only if the store answers that it has it. So nothing is released
-  when keeping results is off, without a keychain, for a connection an
-  organization manages, or when the run doesn't fit in the space.
+- At that moment the editor's copy is written again (`results_hold`), over the
+  copy the store already has, and the rows go only if the store answers that
+  it has it. So nothing is released when keeping results is off, without a
+  keychain, for a connection an organization manages, or when the run doesn't
+  fit in the space; and results cleared with **Clear now**, from any window,
+  are never written back.
 - A held run is out of the space cap's reach until the editor reads it back or
   closes (`results_release`).
 - Never paused: the shown editor, a run in progress, a pane with edits not

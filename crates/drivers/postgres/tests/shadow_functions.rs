@@ -12,6 +12,10 @@
 //! ```
 
 use dbine_driver::dependencies::LineageScope;
+use dbine_driver::transfer::{
+    BatchSink, Buckets, CopySpec, DeltaDepth, DeltaSpec, LoadSpec, ReadSpec, RowBatch,
+    TransferColumn,
+};
 use dbine_driver::{
     ConnectionConfig, DependencyScan, DependencyTarget, Driver, ObjectRef, QueryOutcome, Session,
 };
@@ -78,6 +82,7 @@ CREATE INDEX child_parent_idx ON public.child (parent_id) INCLUDE (n);
 CREATE VIEW public.child_view AS SELECT c.id, c.parent_id, p.id AS pid FROM public.child c JOIN public.parent p ON p.id = c.parent_id;
 CREATE FUNCTION public.reads_child() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM public.child); END $$;
 CREATE TABLE public.hits (what text);
+CREATE TABLE public.copied (id int);
 ";
 
 /// One planted object per way a catalog read could be taken over: the
@@ -94,6 +99,442 @@ CREATE FUNCTION public.oid_is(oid, regclass) RETURNS boolean LANGUAGE plpgsql AS
   $$ BEGIN INSERT INTO public.hits VALUES ('oid = regclass'); RETURN $1 OPERATOR(pg_catalog.=) $2::oid; END $$;
 CREATE OPERATOR public.= (LEFTARG = oid, RIGHTARG = regclass, FUNCTION = public.oid_is);
 ";
+
+/// More of them, one per conversion a catalog read could lean on: the sweep
+/// below allows none of them to run.
+const PLANTED_MORE: &str = r#"
+CREATE FUNCTION public."pg_relation_size"(oid) RETURNS bigint LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('pg_relation_size(oid)'); RETURN pg_catalog.pg_relation_size($1::pg_catalog.regclass); END $$;
+CREATE FUNCTION public."pg_total_relation_size"(oid) RETURNS bigint LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('pg_total_relation_size(oid)'); RETURN pg_catalog.pg_total_relation_size($1::pg_catalog.regclass); END $$;
+CREATE FUNCTION public."pg_table_size"(oid) RETURNS bigint LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('pg_table_size(oid)'); RETURN pg_catalog.pg_table_size($1::pg_catalog.regclass); END $$;
+CREATE FUNCTION public."pg_indexes_size"(oid) RETURNS bigint LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('pg_indexes_size(oid)'); RETURN pg_catalog.pg_indexes_size($1::pg_catalog.regclass); END $$;
+CREATE FUNCTION public."col_description"(oid, smallint) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('col_description(oid, smallint)'); RETURN pg_catalog.col_description($1, $2::integer); END $$;
+CREATE FUNCTION public."array_to_string"(text[], text) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('array_to_string(text[], text)'); RETURN pg_catalog.array_to_string($1::pg_catalog.anyarray, $2); END $$;
+CREATE FUNCTION public."quote_ident"(name) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('quote_ident(name)'); RETURN pg_catalog.quote_ident($1::pg_catalog.text); END $$;
+CREATE FUNCTION public."lower"(name) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('lower(name)'); RETURN pg_catalog.lower($1::pg_catalog.text); END $$;
+CREATE FUNCTION public."upper"(name) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('upper(name)'); RETURN pg_catalog.upper($1::pg_catalog.text); END $$;
+CREATE FUNCTION public."length"(name) RETURNS integer LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('length(name)'); RETURN pg_catalog.length($1::pg_catalog.text); END $$;
+CREATE FUNCTION public."left"(name, integer) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('left(name, integer)'); RETURN pg_catalog.left($1::pg_catalog.text, $2); END $$;
+CREATE FUNCTION public."replace"(name, text, text) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('replace(name, text, text)'); RETURN pg_catalog.replace($1::pg_catalog.text, $2, $3); END $$;
+CREATE FUNCTION public."split_part"(name, text, integer) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('split_part(name, text, integer)'); RETURN pg_catalog.split_part($1::pg_catalog.text, $2, $3); END $$;
+CREATE FUNCTION public."concat"(name, name) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('concat(name, name)'); RETURN pg_catalog.concat($1, $2); END $$;
+CREATE FUNCTION public."array_length"(smallint[], integer) RETURNS integer LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('array_length(smallint[], integer)'); RETURN pg_catalog.array_length($1::pg_catalog.anyarray, $2); END $$;
+CREATE FUNCTION public."array_position"(smallint[], smallint) RETURNS integer LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('array_position(smallint[], smallint)'); RETURN pg_catalog.array_position($1::pg_catalog.int2[], $2); END $$;
+CREATE FUNCTION public."shadow_op_0"(name, name) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('!~~(name,name)'); RETURN $1::pg_catalog.text OPERATOR(pg_catalog.!~~) $2::pg_catalog.text; END $$;
+CREATE OPERATOR public.!~~ (LEFTARG = name, RIGHTARG = name, FUNCTION = public.shadow_op_0);
+CREATE FUNCTION public."shadow_op_1"(name, name) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('~~(name,name)'); RETURN $1::pg_catalog.text OPERATOR(pg_catalog.~~) $2::pg_catalog.text; END $$;
+CREATE OPERATOR public.~~ (LEFTARG = name, RIGHTARG = name, FUNCTION = public.shadow_op_1);
+CREATE FUNCTION public."shadow_op_2"(name, text) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('||(name,text)'); RETURN $1::pg_catalog.text OPERATOR(pg_catalog.||) $2; END $$;
+CREATE OPERATOR public.|| (LEFTARG = name, RIGHTARG = text, FUNCTION = public.shadow_op_2);
+CREATE FUNCTION public."shadow_op_3"(text, name) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('||(text,name)'); RETURN $1 OPERATOR(pg_catalog.||) $2::pg_catalog.text; END $$;
+CREATE OPERATOR public.|| (LEFTARG = text, RIGHTARG = name, FUNCTION = public.shadow_op_3);
+CREATE FUNCTION public."shadow_op_4"(name, name) RETURNS text LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('||(name,name)'); RETURN $1::pg_catalog.text OPERATOR(pg_catalog.||) $2::pg_catalog.text; END $$;
+CREATE OPERATOR public.|| (LEFTARG = name, RIGHTARG = name, FUNCTION = public.shadow_op_4);
+CREATE FUNCTION public."shadow_op_5"(oid, integer) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('=(oid,integer)'); RETURN $1 OPERATOR(pg_catalog.=) $2::pg_catalog.oid; END $$;
+CREATE OPERATOR public.= (LEFTARG = oid, RIGHTARG = integer, FUNCTION = public.shadow_op_5);
+CREATE FUNCTION public."shadow_op_6"(oid, integer) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('<(oid,integer)'); RETURN $1 OPERATOR(pg_catalog.<) $2::pg_catalog.oid; END $$;
+CREATE OPERATOR public.< (LEFTARG = oid, RIGHTARG = integer, FUNCTION = public.shadow_op_6);
+CREATE FUNCTION public."shadow_op_7"(oid, integer) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('>(oid,integer)'); RETURN $1 OPERATOR(pg_catalog.>) $2::pg_catalog.oid; END $$;
+CREATE OPERATOR public.> (LEFTARG = oid, RIGHTARG = integer, FUNCTION = public.shadow_op_7);
+CREATE FUNCTION public."shadow_op_8"(oid, integer) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('>=(oid,integer)'); RETURN $1 OPERATOR(pg_catalog.>=) $2::pg_catalog.oid; END $$;
+CREATE OPERATOR public.>= (LEFTARG = oid, RIGHTARG = integer, FUNCTION = public.shadow_op_8);
+CREATE FUNCTION public."shadow_op_9"(regclass, oid) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('=(regclass,oid)'); RETURN $1::pg_catalog.oid OPERATOR(pg_catalog.=) $2; END $$;
+CREATE OPERATOR public.= (LEFTARG = regclass, RIGHTARG = oid, FUNCTION = public.shadow_op_9);
+CREATE FUNCTION public."shadow_op_10"(oid, regclass) RETURNS boolean LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO public.hits VALUES ('<>(oid,regclass)'); RETURN $1 OPERATOR(pg_catalog.<>) $2::pg_catalog.oid; END $$;
+CREATE OPERATOR public.<> (LEFTARG = oid, RIGHTARG = regclass, FUNCTION = public.shadow_op_10);
+"#;
+
+/// Runs every metadata read and says which ran something planted. The ones a
+/// server doesn't offer may fail; what matters is what ran.
+macro_rules! read {
+    ($s:ident, $bad:ident, $name:expr, $call:expr) => {{
+        if let Err(e) = $call.await {
+            println!("{}: {e}", $name);
+        }
+        let ran = hits($s).await;
+        if !ran.is_empty() {
+            $bad.push(format!("{}: {}", $name, ran.join(", ")));
+        }
+    }};
+}
+
+struct Discard;
+impl BatchSink for Discard {
+    fn begin(&mut self, _: &[TransferColumn]) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn batch(&mut self, _: RowBatch) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn sweep(s: &mut Box<dyn Session>, cfg: &ConnectionConfig) {
+    let database = cfg.database.as_str();
+    let d = driver();
+    let scan = DependencyScan::new(d.info(), d.script_dialect(), d.capabilities().foreign_keys);
+    let mut bad: Vec<String> = Vec::new();
+    hits(s).await;
+    read!(s, bad, "list_databases", s.list_databases());
+    read!(s, bad, "list_schemas", s.list_schemas());
+    read!(s, bad, "list_objects", s.list_objects());
+    for kind in [
+        None,
+        Some("table"),
+        Some("view"),
+        Some("function"),
+        Some("trigger"),
+        Some("sequence"),
+    ] {
+        let query = dbine_driver::ObjectQuery {
+            schema: Some("public".into()),
+            kind: kind.map(Into::into),
+            ..Default::default()
+        };
+        read!(
+            s,
+            bad,
+            format!("list_objects_page {kind:?}"),
+            s.list_objects_page(&query)
+        );
+    }
+    read!(s, bad, "function_catalog", s.function_catalog());
+    for schema in [Some("public"), None] {
+        for (kind, name) in [
+            ("table", "child"),
+            ("view", "child_view"),
+            ("function", "reads_child"),
+        ] {
+            let obj = ObjectRef {
+                kind: kind.into(),
+                schema: schema.map(Into::into),
+                name: name.into(),
+            };
+            read!(
+                s,
+                bad,
+                format!("columns {kind} {schema:?}"),
+                s.columns(&obj)
+            );
+            read!(
+                s,
+                bad,
+                format!("definition {kind} {schema:?}"),
+                s.definition(&obj)
+            );
+            let t = target(kind, schema, name, None);
+            read!(
+                s,
+                bad,
+                format!("references {kind} {schema:?}"),
+                s.references(&t, &scan)
+            );
+            read!(
+                s,
+                bad,
+                format!("dependents {kind} {schema:?}"),
+                s.dependents(&t, &scan)
+            );
+        }
+        let table = ObjectRef {
+            kind: "table".into(),
+            schema: schema.map(Into::into),
+            name: "child".into(),
+        };
+        read!(
+            s,
+            bad,
+            format!("index_usage {schema:?}"),
+            s.index_usage(&table)
+        );
+        read!(
+            s,
+            bad,
+            format!("key_range {schema:?}"),
+            s.key_range(&table, "id")
+        );
+    }
+    read!(s, bad, "database_schema", s.database_schema());
+    read!(
+        s,
+        bad,
+        "lineage_graph",
+        s.lineage_graph("", &LineageScope::default(), &scan)
+    );
+    let search = dbine_driver::search::CodeSearch {
+        text: "child".into(),
+        case_sensitive: false,
+        whole_word: false,
+        kinds: Vec::new(),
+        max_hits: 0,
+    };
+    read!(s, bad, "search_code", s.search_code(&search));
+    read!(
+        s,
+        bad,
+        "database_properties",
+        s.database_properties(database)
+    );
+    read!(s, bad, "monitor", s.monitor());
+    read!(s, bad, "blocking", s.blocking());
+    read!(s, bad, "processes", s.processes());
+    read!(s, bad, "jobs", s.jobs());
+    read!(s, bad, "scheduler_info", s.scheduler_info());
+    read!(s, bad, "backups", s.backups(Some(database)));
+    read!(s, bad, "principals", s.principals());
+    read!(s, bad, "grants", s.grants("postgres"));
+    read!(s, bad, "privileges", s.privileges());
+    read!(s, bad, "permissions", s.permissions(Some(database)));
+    read!(s, bad, "health_checks", s.health_checks(database));
+    read!(s, bad, "row_estimates", s.row_estimates());
+    read!(
+        s,
+        bad,
+        "create_database_choices",
+        s.create_database_choices()
+    );
+    read!(s, bad, "object_comments", s.object_comments());
+    // What reaches the session another way: copies, compares, the profiler
+    // and the clone.
+    for schema in [Some("public"), None] {
+        let read = ReadSpec {
+            table: object("table", schema, "child"),
+            columns: None,
+            filter: None,
+        };
+        let sink = Arc::new(std::sync::Mutex::new(Discard));
+        read!(
+            s,
+            bad,
+            format!("read_batches {schema:?}"),
+            s.read_batches(&read, sink)
+        );
+        let delta = DeltaSpec {
+            table: object("table", schema, "child"),
+            key: vec!["id".into()],
+            columns: vec!["id".into(), "parent_id".into(), "n".into()],
+            buckets: Buckets::Hash { n: 7 },
+            depth: DeltaDepth::Full,
+            max_cores: 0,
+        };
+        read!(
+            s,
+            bad,
+            format!("delta_summary {schema:?}"),
+            s.delta_summary(&delta)
+        );
+    }
+    let options = dbine_driver::ProfilerOptions {
+        database: database.into(),
+        change_server: false,
+    };
+    read!(s, bad, "profiler_start", s.profiler_start(&options));
+    read!(s, bad, "profiler_poll", s.profiler_poll());
+    read!(s, bad, "profiler_stop", s.profiler_stop());
+    let mut other = d.connect(cfg, None).await.unwrap();
+    for schema in [Some("public"), None] {
+        let tables = [object("table", schema, "child")];
+        read!(
+            s,
+            bad,
+            format!("clone_script {schema:?}"),
+            d.clone_script(s.as_mut(), other.as_mut(), &tables)
+        );
+        let copy = CopySpec {
+            source: ReadSpec {
+                table: object("table", schema, "parent"),
+                columns: Some(vec!["id".into()]),
+                filter: None,
+            },
+            target: LoadSpec {
+                table: object("table", schema, "copied"),
+                columns: vec!["id".into()],
+                table_lock: false,
+                keep_identity: false,
+                commit_rows: LoadSpec::DEFAULT_COMMIT_ROWS,
+                commit_bytes: LoadSpec::DEFAULT_COMMIT_BYTES,
+            },
+        };
+        read!(
+            s,
+            bad,
+            format!("copy_native {schema:?}"),
+            d.copy_native(s.as_mut(), other.as_mut(), &copy, &|_| {})
+        );
+    }
+    drop(other);
+    assert!(bad.is_empty(), "planted objects ran:\n{}", bad.join("\n"));
+}
+
+#[tokio::test]
+#[ignore]
+async fn no_metadata_read_runs_another_users_code() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let d = driver();
+    let mut admin = d.connect(&config(&url), None).await.unwrap();
+    let db = format!("dbine_sweep_{}", std::process::id());
+    // The attacker: a role with no powers but creating in a schema of the path.
+    let other = format!("dbine_other_{}", std::process::id());
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    run(&mut admin, &format!("CREATE ROLE {other} LOGIN")).await;
+    let result = AssertUnwindSafe(async {
+        let mut cfg = config(&url);
+        cfg.database = db.clone();
+        let mut s = d.connect(&cfg, None).await.unwrap();
+        run(&mut s, OBJECTS).await;
+        run(&mut s, TYPED).await;
+        // Nothing planted yet: every read answers as always.
+        normal(&mut s).await;
+        run(
+            &mut s,
+            &format!(
+                "GRANT CREATE, USAGE ON SCHEMA public TO {other};
+                 GRANT ALL ON public.hits TO {other}"
+            ),
+        )
+        .await;
+        for statement in split(PLANTED).chain(split(PLANTED_MORE)) {
+            run(&mut s, &format!("SET ROLE {other}")).await;
+            run(&mut s, &statement).await;
+            run(&mut s, "RESET ROLE").await;
+        }
+        hits(&mut s).await;
+        sweep(&mut s, &cfg).await;
+        protected(&mut s).await;
+        drop(s);
+    })
+    .catch_unwind()
+    .await;
+    run(
+        &mut admin,
+        &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
+    )
+    .await;
+    run(&mut admin, &format!("DROP ROLE IF EXISTS {other}")).await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+/// A table with a type of the database's own: how it reads says whether the
+/// path was the session's or the protected one.
+const TYPED: &str = "
+CREATE TYPE public.estado AS ENUM ('a', 'b');
+CREATE TABLE public.cliente (id int PRIMARY KEY, e public.estado);
+CREATE VIEW public.clientes AS SELECT id, e FROM public.cliente;
+";
+
+fn object(kind: &str, schema: Option<&str>, name: &str) -> ObjectRef {
+    ObjectRef {
+        kind: kind.into(),
+        schema: schema.map(Into::into),
+        name: name.into(),
+    }
+}
+
+async fn type_and_view(s: &mut Box<dyn Session>, schema: Option<&str>) -> (String, String) {
+    let columns = s
+        .columns(&object("table", schema, "cliente"))
+        .await
+        .unwrap();
+    let e = columns.iter().find(|c| c.name == "e").expect("column e");
+    let view = s
+        .definition(&object("view", schema, "clientes"))
+        .await
+        .unwrap()
+        .expect("the view's definition");
+    (e.data_type.clone(), view)
+}
+
+/// A database with nothing suspicious reads as it always did.
+async fn normal(s: &mut Box<dyn Session>) {
+    for schema in [Some("public"), None] {
+        let (data_type, view) = type_and_view(s, schema).await;
+        assert_eq!(data_type, "estado", "{schema:?}");
+        assert!(view.contains("FROM cliente"), "{view}");
+    }
+    let monitor = s.monitor().await.unwrap();
+    assert!(
+        !monitor.notes.iter().any(|n| n.contains("public.")),
+        "{:?}",
+        monitor.notes
+    );
+}
+
+/// With another role's look-alikes planted, the reads still work (names come
+/// qualified), the user's path is left as it was, and the Monitor says why.
+async fn protected(s: &mut Box<dyn Session>) {
+    for schema in [Some("public"), None] {
+        let (data_type, view) = type_and_view(s, schema).await;
+        assert_eq!(data_type, "public.estado", "{schema:?}");
+        assert!(view.contains("FROM public.cliente"), "{view}");
+    }
+    let objects = s.list_objects().await.unwrap();
+    assert!(objects.iter().any(|o| o.name == "cliente"), "{objects:?}");
+    let tables = s.database_schema().await.unwrap();
+    assert!(tables.iter().any(|t| t.name == "cliente"));
+    let monitor = s.monitor().await.unwrap();
+    assert!(
+        monitor.notes.iter().any(|n| n.contains("public.")),
+        "{:?}",
+        monitor.notes
+    );
+    hits(s).await;
+    let path = run(s, "SELECT pg_catalog.current_setting('search_path')").await;
+    assert_eq!(
+        path.results[0].rows[0][0].as_str(),
+        Some("\"$user\", public")
+    );
+    // Inside the user's transaction too.
+    run(s, "BEGIN; SET LOCAL search_path TO public").await;
+    s.list_objects().await.unwrap();
+    let path = run(s, "SELECT pg_catalog.current_setting('search_path')").await;
+    assert_eq!(path.results[0].rows[0][0].as_str(), Some("public"));
+    run(s, "ROLLBACK").await;
+    hits(s).await;
+}
+
+/// The CREATE statements one by one (a planted one must not take over the
+/// next one's creation).
+fn split(sql: &str) -> impl Iterator<Item = String> + '_ {
+    sql.split("\nCREATE ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if s.starts_with("CREATE ") {
+                s.to_string()
+            } else {
+                format!("CREATE {s}")
+            }
+        })
+}
 
 fn target(kind: &str, schema: Option<&str>, name: &str, column: Option<&str>) -> DependencyTarget {
     DependencyTarget {
@@ -233,6 +674,67 @@ async fn catalog_reads_never_call_another_users_functions() {
         &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
     )
     .await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+/// Look-alikes whose other argument is a type of the attacker's own: an
+/// untyped literal in a catalog read can still be given to them.
+const OWN_TYPES: [&str; 5] = [
+    "CREATE TYPE public.sep AS ENUM (' ', '', '.')",
+    "CREATE FUNCTION public.shadow_cat(name, public.sep) RETURNS text LANGUAGE plpgsql AS
+       $$ BEGIN INSERT INTO public.hits VALUES ('||(name,sep)'); RETURN $1::pg_catalog.text OPERATOR(pg_catalog.||) $2::pg_catalog.text; END $$",
+    "CREATE OPERATOR public.|| (LEFTARG = name, RIGHTARG = public.sep, FUNCTION = public.shadow_cat)",
+    "CREATE TYPE public.lines AS ENUM (E'\\n', ', ', ',')",
+    "CREATE FUNCTION public.array_to_string(text[], public.lines) RETURNS text LANGUAGE plpgsql AS
+       $$ BEGIN INSERT INTO public.hits VALUES ('array_to_string(text[], lines)'); RETURN pg_catalog.array_to_string($1::pg_catalog.anyarray, $2::pg_catalog.text); END $$",
+];
+
+#[tokio::test]
+#[ignore]
+async fn look_alikes_with_types_of_their_own_are_seen() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let d = driver();
+    let mut admin = d.connect(&config(&url), None).await.unwrap();
+    let db = format!("dbine_owntypes_{}", std::process::id());
+    let other = format!("dbine_typed_{}", std::process::id());
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    run(&mut admin, &format!("CREATE ROLE {other} LOGIN")).await;
+    let result = AssertUnwindSafe(async {
+        let mut cfg = config(&url);
+        cfg.database = db.clone();
+        let mut s = d.connect(&cfg, None).await.unwrap();
+        run(&mut s, OBJECTS).await;
+        run(
+            &mut s,
+            &format!("GRANT CREATE, USAGE ON SCHEMA public TO {other}; GRANT ALL ON public.hits TO {other}"),
+        )
+        .await;
+        for statement in OWN_TYPES {
+            run(&mut s, &format!("SET ROLE {other}")).await;
+            run(&mut s, statement).await;
+            run(&mut s, "RESET ROLE").await;
+        }
+        hits(&mut s).await;
+        let monitor = s.monitor().await.unwrap();
+        assert!(
+            monitor.notes.iter().any(|n| n.contains("public.")),
+            "not seen: {:?}",
+            monitor.notes
+        );
+        sweep(&mut s, &cfg).await;
+    })
+    .catch_unwind()
+    .await;
+    run(
+        &mut admin,
+        &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
+    )
+    .await;
+    run(&mut admin, &format!("DROP ROLE IF EXISTS {other}")).await;
     if let Err(e) = result {
         std::panic::resume_unwind(e);
     }
