@@ -141,8 +141,13 @@ why:
     take (`keyword`, `integer`, `float`, `datetime`, `geo`…), and only
     indexed fields keep one. Indexes are of one field, never unique.
   - Vectors keep their size, and their index its HNSW parameters and
-    distance; a multivector leaves Qdrant as JSON. Details in
-    [vectors.md](vectors.md#qdrant).
+    distance; a multivector leaves Qdrant as JSON. A vector without an
+    index gets `Euclid` (l2), which stores values as they arrive; with
+    Cosine, Qdrant stores vectors normalized and the plan warns.
+  - Fields without a payload index keep no type: back in SQL, their type
+    comes from the values (a timestamp may come back as text).
+  - Sparse vectors between pgvector or Oracle and Qdrant are rewritten, with
+    indices from 0 in Qdrant. Details in [vectors.md](vectors.md#qdrant).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the

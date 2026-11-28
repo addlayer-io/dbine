@@ -136,6 +136,16 @@ exact (see the table below for what was tested where).
 - **Sparse vectors.** Oracle's `SPARSE` vectors (`[n,[i…],[v…]]`, indices from
   0) load into pgvector's `sparsevec` as `{i+1:v}/n`, in transfers, clones and
   insert scripts.
+- **Sparse vectors with Qdrant.** pgvector's `sparsevec` numbers positions
+  from 1 and Qdrant from 0, so `{1:0.5,3:0.25}/10` becomes
+  `{"indices":[0,2],"values":[0.5,0.25]}`. Oracle's sparse text
+  (`[10,[0,2],[0.5,0.25]]`) numbers from 0, as Qdrant does, so its indices
+  pass unchanged. Both drop the dimension, which Qdrant doesn't keep. Coming
+  back from Qdrant, a vector takes the dimension its target column declares
+  (`sparsevec(10)`, `SPARSE(10)`). With none declared, each row gets the
+  smallest dimension that holds it, and pgvector's distance operators fail
+  between rows of different dimensions. A table the migration creates from
+  Qdrant has an undeclared `sparsevec`, because Qdrant keeps no dimension.
 
 ### Schema conversion between engines
 
@@ -218,7 +228,11 @@ without them, and the conversion report says why.
   product with an inverted index of its own, so a sparse vector's index isn't
   needed (one by another distance is said to search differently). Each vector
   has one distance: a second index on it is left out, and a vector without
-  one gets `Cosine` and Qdrant's HNSW defaults, said. See
+  one gets `Euclid` (l2) with Qdrant's HNSW defaults, said: Qdrant needs a
+  distance per vector, and Euclid stores the values as they arrive. With
+  Cosine, Qdrant stores each vector normalized to length 1: the search results
+  are the same, but the stored values change for vectors that weren't length
+  1, and the migration plan warns about it. See
   [Qdrant](#qdrant) for the point id and the payload.
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
@@ -256,7 +270,9 @@ that length; otherwise the generator has a dimensions setting (empty: the
 column's dimensions, or 8). The values are random unit vectors; `int8` and
 `uint8` columns get whole numbers in range. Sparse columns (pgvector
 `sparsevec`, Oracle `SPARSE`) get sparse vectors in their engine's text. This
-includes the vector fields of Redis, Valkey and Dragonfly search indexes. See
+includes the vector fields of Redis, Valkey and Dragonfly search indexes.
+Qdrant's sparse vectors and Elasticsearch's `sparse_vector` are left empty
+(NULL). See
 [`test-data.md`](test-data.md).
 
 ### Copy a subset
@@ -783,15 +799,15 @@ Particularities:
   A date or timestamp goes as its text, which the `datetime` index takes as
   it comes (date only, RFC 3339 or space-separated, with or without a zone:
   checked on 1.20.2). Out of Qdrant, a field takes its index's type or the
-  JSON type its sample shows; `id` becomes a 64-bit integer or a UUID, and a
+  JSON type its sample shows, so a field without an index may change type
+  (a timestamp can come back as text); `id` becomes a 64-bit integer or a UUID, and a
   multivector JSON, its index left out.
 - **AI assistant and MCP.** Its reads ask for approval, like the other
   engines whose reads aren't SQL. Qdrant can't prove a request only reads: it
   depends on the connection's API key, which DBine can't check.
-- **Limits.** Sorting by a vector column covers the loaded rows. Copying a
-  sparse vector's values to or from pgvector and Oracle is an explicit
-  pending item: schema conversion makes the column, but transfers don't yet
-  rewrite their sparse text as Qdrant's `{"indices": […], "values": […]}`.
+- **Limits.** Sorting by a vector column covers the loaded rows. Test data
+  and masking leave a Qdrant sparse vector empty (NULL): DBine doesn't write
+  its sparse format there yet.
 
 ### MongoDB and document engines
 

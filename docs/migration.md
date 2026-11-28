@@ -46,6 +46,8 @@ for that pair of engines are enabled; the others show why.
 ## The Migrate tab
 
 1. **Target:**
+   - The source's collections count as tables: Qdrant, MongoDB, Cosmos DB,
+     CouchDB and Couchbase collections are listed and migrated like tables.
    - The target engine. Those that only work as a source (Drill, InfluxDB,
      NetSuite…) appear disabled, with the reason.
    - The **target connection**, required to migrate, and its database.
@@ -89,7 +91,10 @@ for that pair of engines are enabled; the others show why.
         settings (`IDENTITY_INSERT`, sequences…);
       - each connection is its own table's, and the source's is read-only;
       - before copying, the target's columns are verified; a table that
-        already existed and has rows is not touched;
+        already existed and has rows is not touched. A Qdrant collection or
+        DynamoDB table the migration just created describes only its key and
+        vectors until it has rows, so it isn't held to the columns the copy
+        loads;
       - **each table's indexes are created as soon as its copy finishes**,
         while the others keep copying;
       - the target's computed columns and `rowversion` are not loaded.
