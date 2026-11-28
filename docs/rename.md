@@ -169,6 +169,15 @@ MariaDB `DEFINER`, `SQL SECURITY`, `SECURITY DEFINER|INVOKER`, Oracle
 stays as it was. If a rewrite would still change a `DEFINER`, the dependent is
 left for review.
 
+Code that belongs to a schema (the engine gives its dependent one) is
+rewritten only when each of its `CREATE` headers names that schema and the
+object. Text that leaves the schema out would, run as written, create or
+replace the object wherever your own unqualified names resolve, with the other
+user's code in it, so it is left for review. This applies to every engine; on
+Oracle and SAP HANA, code of a schema other than the renamed object's is
+always left for review. MySQL and MariaDB give a schema only to objects of
+another database, so the database's own are rewritten as before.
+
 Some engines never get their dependents re-created. On Snowflake and on
 Trino, Presto and Starburst (`RenameSpec.references` is `None`), everything
 that names the object is only listed, to fix by hand: views, materialized
