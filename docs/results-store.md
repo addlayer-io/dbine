@@ -173,7 +173,7 @@ on, and checks both.
 
 ## Paused editors
 
-An editor that hasn't been shown for 30 minutes releases its results from the
+An editor that hasn't been shown for 5 minutes releases its results from the
 window's memory: the result panes go and so do their rows. The code editor
 stays, with its cursor and undo history. Showing it again reads the rows from
 the store, without connecting, and each pane looks as it was left: result
