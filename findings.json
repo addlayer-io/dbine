@@ -1,38 +1,6 @@
 {
   "scans": [
     {
-      "source": "osv",
-      "date": "2026-11-28",
-      "revision": "b1f86a5183b0",
-      "kind": "full",
-      "scope": "every lockfile (Cargo, npm)",
-      "found": 0
-    },
-    {
-      "source": "trivy",
-      "date": "2026-11-28",
-      "revision": "b1f86a5183b0",
-      "kind": "full",
-      "scope": "whole repository",
-      "found": 0
-    },
-    {
-      "source": "codeql",
-      "date": "2026-11-28",
-      "revision": "",
-      "kind": "full",
-      "scope": "Rust, TypeScript/Vue and workflows",
-      "found": 1
-    },
-    {
-      "source": "scorecard",
-      "date": "2026-11-28",
-      "revision": "3f68a18812ed",
-      "kind": "full",
-      "scope": "repository settings and workflows",
-      "score": 7.5
-    },
-    {
       "source": "claude-security",
       "release": "v1.7.2",
       "scan_id": "dadfc5c2-1eee-490e-b196-24af05805be6",
@@ -61,6 +29,38 @@
       "kind": "codebase",
       "scope": "whole repository",
       "found": 6
+    },
+    {
+      "source": "osv",
+      "date": "2026-11-28",
+      "revision": "13c5d59077b7",
+      "kind": "full",
+      "scope": "every lockfile (Cargo, npm)",
+      "found": 0
+    },
+    {
+      "source": "trivy",
+      "date": "2026-11-28",
+      "revision": "13c5d59077b7",
+      "kind": "full",
+      "scope": "whole repository",
+      "found": 0
+    },
+    {
+      "source": "codeql",
+      "date": "2026-11-28",
+      "revision": "",
+      "kind": "full",
+      "scope": "Rust, TypeScript/Vue and workflows",
+      "found": 1
+    },
+    {
+      "source": "scorecard",
+      "date": "2026-11-28",
+      "revision": "b1f86a5183b0",
+      "kind": "full",
+      "scope": "repository settings and workflows",
+      "score": 7.4
     }
   ],
   "findings": [
@@ -4823,7 +4823,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 6/10 — 5 out of 8 merged PRs checked by a CI test -- score normalized to 6",
+      "title": "CI-Tests: 3/10 — 2 out of 6 merged PRs checked by a CI test -- score normalized to 3",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-11-26",
@@ -4845,7 +4845,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/8 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
