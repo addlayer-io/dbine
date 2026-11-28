@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 mod collection;
+mod monitor;
+mod prom;
 mod readonly;
 mod rows;
 
@@ -140,6 +142,8 @@ impl Driver for Qdrant {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
+            // /telemetry, /metrics and the running optimizations (see `monitor`).
+            monitor: true,
             ..Capabilities::default()
         }
     }
@@ -449,5 +453,9 @@ impl Session for QdrantSession {
             step.end(out, r)?;
         }
         Ok(())
+    }
+
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
     }
 }

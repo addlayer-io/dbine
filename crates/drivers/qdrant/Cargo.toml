@@ -9,6 +9,7 @@ dbine-driver = { path = "../../dbine-driver" }
 # Console parser, order-preserving JSON, HTTP and TLS helpers, as Solr uses them.
 dbine-driver-elasticsearch = { path = "../elasticsearch" }
 tokio.workspace = true
+chrono.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 tracing.workspace = true
