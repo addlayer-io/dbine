@@ -7,9 +7,10 @@
 //! per vector (see `rows`).
 
 use dbine_driver::{
-    kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
-    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ScriptError,
-    ScriptStatement, Session, TlsLevel, TlsSupport,
+    kinds, Capabilities, ColumnInfo, ConnectionConfig, CreateTemplate, DbObject, DdlParts,
+    DesignerSpec, Driver, DriverInfo, Error, Family, Field, FieldKind, Language, ObjectKindInfo,
+    ObjectRef, QueryOutcome, Result, ResultColumn, RowChange, ScriptError, ScriptStatement,
+    Session, TableSchema, TlsLevel, TlsSupport,
 };
 use dbine_driver_elasticsearch::console::{self, Command, Request};
 use dbine_driver_elasticsearch::http;
@@ -20,9 +21,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod browse;
 mod collection;
+mod ddl;
+mod delta;
+mod edit;
 mod readonly;
 mod rows;
+mod schema;
+mod sync;
+mod transfer;
 
 /// An alias of a collection, in the tree.
 pub const ALIAS: &str = "alias";
@@ -142,6 +150,110 @@ impl Driver for Qdrant {
             vectors: true,
             ..Capabilities::default()
         }
+    }
+
+    /// Vectors, sparse vectors, payload indexes and the collection's
+    /// settings (see [`ddl`]).
+    fn designer(&self) -> Option<DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<CreateTemplate> {
+        ddl::templates()
+    }
+
+    fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
+        ddl::table_ddl(table, parts)
+    }
+
+    /// `PATCH` where Qdrant changes a collection in place, payload index
+    /// requests, and a warning for what needs it made again (see [`sync`]).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
+    }
+
+    /// Upserts by id (see [`edit`]).
+    fn insert_script(
+        &self,
+        target: &ObjectRef,
+        columns: &[String],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        edit::insert_script(target, columns, &[], rows)
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        edit::insert_script(target, &names, columns, rows)
+    }
+
+    /// `set_payload` and `update_vectors` by id (see [`edit`]).
+    fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
+        edit::update_script(target, changes, &[])
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[RowChange],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        edit::update_script(target, changes, types)
+    }
+
+    fn delete_script(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+    ) -> Result<String> {
+        edit::delete_script(target, keys)
+    }
+
+    /// Batched upserts that wait (see [`transfer`]).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// Every mode, by point id (see [`transfer`]); Qdrant has no
+    /// transactions, so a failed write keeps what it wrote.
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Hash buckets by point id, summed and filtered while scrolling (see
+    /// [`delta`]).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        delta::filter_text(spec, buckets)
+    }
+
+    /// The grid's filters as the scroll's `filter` (see [`browse`]).
+    fn filtered_browse(
+        &self,
+        browse: &str,
+        filters: &[dbine_driver::ColumnFilter],
+    ) -> Result<String> {
+        browse::filtered_browse(browse, filters)
+    }
+
+    /// `order_by` on one payload key with a range index (see [`browse`]).
+    fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+        browse::sorted_browse(query, sort)
     }
 
     async fn connect(
@@ -317,13 +429,23 @@ impl QdrantSession {
             .flatten()
             .filter(|c| *c != "aliases");
         let reads = req.method.eq_ignore_ascii_case("GET") || readonly::allows(req);
+        // The `vector` column's vector is named by the collection (see
+        // `edit::resolve_default_vector`).
+        let mut body = req.body.clone();
+        if let (Some(c), Some(b)) = (named.filter(|_| !reads), req.body.as_deref()) {
+            if b.contains("\"\"") {
+                let specs = self.specs_of(c).await;
+                body = edit::resolve_default_vector(&req.path, b, &specs).or(body);
+            }
+        }
         if !reads {
             // It may create, change or drop a collection's vectors.
             self.forget_specs();
         }
         let answer = self
-            .call(&req.method, &req.path, req.body.as_deref())
-            .await?;
+            .call(&req.method, &req.path, body.as_deref())
+            .await
+            .map_err(browse::explain)?;
         let specs = match named {
             Some(c) if reads => self.specs_of(c).await,
             _ => Arc::new(Vec::new()),
@@ -449,5 +571,77 @@ impl Session for QdrantSession {
             step.end(out, r)?;
         }
         Ok(())
+    }
+
+    /// Every collection with its vectors, vector and payload indexes and
+    /// settings (see [`schema`]).
+    async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
+        schema::database_schema(self).await
+    }
+
+    /// Each collection's `points_count`.
+    async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
+        schema::row_estimates(self).await
+    }
+
+    /// Scrolled by `next_page_offset`, typed cells (see [`transfer`]).
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    /// Qdrant has no cheap smallest and largest id: the sync groups by hash.
+    async fn key_range(
+        &mut self,
+        table: &ObjectRef,
+        column: &str,
+    ) -> Result<Option<(i64, i64, u64)>> {
+        let _ = (table, column);
+        Err(Error::Unsupported(
+            "Qdrant no da el menor ni el mayor id de una colección sin leer todos sus puntos"
+                .into(),
+        ))
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
     }
 }
