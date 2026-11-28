@@ -7,7 +7,7 @@ import type { QueryOutcome } from '../api/types';
 import type { PaneState } from './paneState';
 import type { ResultRun } from './resultRuns';
 
-export const PAUSE_AFTER_MS = 30 * 60_000;
+export const PAUSE_AFTER_MS = 5 * 60_000;
 
 export interface PauseDeps {
   live(): ResultRun | null;

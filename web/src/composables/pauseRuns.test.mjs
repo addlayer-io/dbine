@@ -26,7 +26,7 @@ function deps(over = {}) {
   };
 }
 
-test('the wait is thirty minutes', () => assert.equal(PAUSE_AFTER_MS, 1_800_000));
+test('the wait is five minutes', () => assert.equal(PAUSE_AFTER_MS, 300_000));
 
 test('a hidden run the store confirms gives up its rows', async () => {
   const r = run();
