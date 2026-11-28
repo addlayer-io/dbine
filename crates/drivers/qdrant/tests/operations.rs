@@ -698,3 +698,85 @@ async fn the_properties_and_the_quotas() {
     // Qdrant has no other database.
     assert!(s.database_properties("demo").await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn an_alias_is_renamed_in_place() {
+    let Some(url) = url() else { return };
+    let (c, old, new) = (
+        "dbine_p3_rename",
+        "dbine_p3_rename_old",
+        "dbine_p3_rename_new",
+    );
+    with_cleanup(&url, &[c], &[old, new], Vec::new, async {
+        let driver = &dbine_driver_qdrant::drivers()[0];
+        assert_eq!(driver.rename_spec().unwrap().kinds, ["alias"]);
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 2).await;
+        run(&mut s, &format!("POST /collections/aliases\n{{\"actions\":[{{\"create_alias\":{{\"collection_name\":\"{c}\",\"alias_name\":\"{old}\"}}}}]}}"))
+            .await
+            .unwrap();
+        let object = |kind: &str, name: &str| dbine_driver::ObjectRef { kind: kind.into(), schema: None, name: name.into() };
+        let script = driver
+            .rename_script(&dbine_driver::RenameRequest {
+                target: dbine_driver::RenameTarget::Object { object: object("alias", old), parent: None },
+                new_name: new.into(),
+                table: None,
+                definition: None,
+            })
+            .unwrap();
+        for st in &script.statements {
+            run(&mut s, st).await.expect("rename");
+        }
+        let objects = s.list_objects().await.unwrap();
+        assert!(objects.iter().any(|o| o.kind == "alias" && o.name == new));
+        assert!(!objects.iter().any(|o| o.name == old));
+        assert_eq!(count(&mut s, new).await, serde_json::json!(2));
+        // A collection can't be renamed.
+        let e = driver
+            .rename_script(&dbine_driver::RenameRequest {
+                target: dbine_driver::RenameTarget::Object { object: object("collection", c), parent: None },
+                new_name: "x".into(),
+                table: None,
+                definition: None,
+            })
+            .unwrap_err();
+        assert!(matches!(e, Error::Unsupported(_)));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_catalog_and_what_qdrant_has_not() {
+    let Some(url) = url() else { return };
+    let mut s = connect(&url).await;
+    let catalog = s.function_catalog().await.unwrap();
+    // The live server is 1.20: every key is there.
+    for name in ["must", "prefix", "formula", "has_vector", "nearest"] {
+        assert!(catalog.iter().any(|f| f.name == name), "{name}");
+    }
+    let unsupported = |r: Result<(), Error>| matches!(r, Err(Error::Unsupported(_)));
+    let mut out = QueryOutcome::default();
+    assert!(unsupported(s.create_database("dbine_p3_db").await));
+    assert!(unsupported(s.drop_database("default").await));
+    assert!(unsupported(
+        s.explain("GET /collections", false, 10, &mut out).await
+    ));
+    assert!(unsupported(
+        s.run_read_only("GET /collections", 10, &mut out).await
+    ));
+    assert!(unsupported(s.kill_session("1").await));
+    assert!(matches!(s.principals().await, Err(Error::Unsupported(_))));
+    assert!(matches!(s.blocking().await, Err(Error::Unsupported(_))));
+    assert!(matches!(
+        s.scheduler_info().await,
+        Err(Error::Unsupported(_))
+    ));
+    let bound = dbine_driver::BoundStatement {
+        parts: Vec::new(),
+        values: Vec::new(),
+    };
+    assert!(unsupported(s.execute_bound(&bound, 10, &mut out).await));
+    assert!(out.results.is_empty(), "nothing ran");
+}

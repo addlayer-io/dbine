@@ -1,0 +1,87 @@
+# Qdrant's query language, the JSON of the console's requests (filters,
+# the Query API, recommendations, score formulas), for the editor's
+# completion. Qdrant doesn't list them: a static catalog of the keys its
+# documentation describes, `since=` the release that brought each one.
+
+# Filter clauses.
+o must
+o should
+o must_not
+o min_should since=1.8
+# Conditions.
+o key
+o match
+o value
+o any since=1.1
+o except since=1.2
+o text
+o text_any since=1.16
+o phrase since=1.15
+o prefix since=1.19
+o range
+o gt
+o gte
+o lt
+o lte
+o geo_bounding_box
+o geo_radius
+o geo_polygon
+o values_count
+o is_empty
+o is_null
+o has_id
+o has_vector since=1.13
+o nested since=1.2
+o slice since=1.19
+# The Query API (POST /collections/<c>/points/query).
+o query since=1.10
+o prefetch since=1.10
+o nearest since=1.10
+o fusion since=1.10
+o rrf since=1.10
+o dbsf since=1.11
+o sample since=1.11
+o order_by since=1.8
+o formula since=1.14
+o group_by
+o group_size
+o using
+o limit
+o offset
+o score_threshold
+o with_payload
+o with_vector
+o filter
+o params
+o hnsw_ef
+o exact
+o quantization
+o rescore
+o oversampling
+o lookup_from
+# Recommendation and discovery.
+o recommend
+o positive
+o negative
+o strategy since=1.6
+o discover since=1.7
+o context since=1.7
+o target
+# Score formulas (the Query API's `formula`).
+o sum since=1.14
+o mult since=1.14
+o neg since=1.14
+o abs since=1.14
+o div since=1.14
+o sqrt since=1.14
+o pow since=1.14
+o exp since=1.14
+o log10 since=1.14
+o ln since=1.14
+o geo_distance since=1.14
+o datetime since=1.14
+o datetime_key since=1.14
+o exp_decay since=1.14
+o gauss_decay since=1.14
+o lin_decay since=1.14
+o defaults since=1.14

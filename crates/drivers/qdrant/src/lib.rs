@@ -24,6 +24,7 @@ mod backup;
 mod collection;
 mod config;
 mod deps;
+mod functions;
 mod health;
 mod index_usage;
 mod jobs;
@@ -34,7 +35,9 @@ mod profiler;
 mod prom;
 mod properties;
 mod readonly;
+mod rename;
 mod rows;
+mod unsupported;
 
 /// An alias of a collection, in the tree.
 pub const ALIAS: &str = "alias";
@@ -180,6 +183,15 @@ impl Driver for Qdrant {
     /// Payload indexes and each vector's index (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
+    }
+
+    /// Aliases only (see `rename`).
+    fn rename_spec(&self) -> Option<dbine_driver::RenameSpec> {
+        Some(rename::spec())
+    }
+
+    fn rename_script(&self, req: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        rename::script(req)
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -596,9 +608,7 @@ impl Session for QdrantSession {
     }
 
     async fn stop_job(&mut self, _id: &str) -> Result<()> {
-        Err(Error::Unsupported(
-            "Qdrant no permite detener una optimización en curso desde la API; deshabilitar el optimizador evita las siguientes.".into(),
-        ))
+        unsupported::err(unsupported::STOP_JOB)
     }
 
     async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
@@ -655,5 +665,61 @@ impl Session for QdrantSession {
     /// The key's access (see `permissions`); Qdrant has no databases.
     async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
         self.key_permissions().await
+    }
+
+    /// The keys of the query JSON (see `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog(Some(&self.version)))
+    }
+
+    // What the API doesn't offer (see `unsupported`).
+
+    async fn create_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn drop_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::DROP_DATABASE)
+    }
+
+    async fn explain(&mut self, _: &str, _: bool, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::EXPLAIN)
+    }
+
+    async fn execute_bound(
+        &mut self,
+        _: &dbine_driver::BoundStatement,
+        _: usize,
+        _: &mut QueryOutcome,
+    ) -> Result<()> {
+        unsupported::err(unsupported::BOUND)
+    }
+
+    async fn run_read_only(&mut self, _: &str, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::READ_ONLY)
+    }
+
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn grants(&mut self, _principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
     }
 }
