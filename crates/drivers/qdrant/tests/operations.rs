@@ -244,3 +244,54 @@ async fn the_monitor() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_permissions() {
+    let Some(url) = url() else { return };
+    // No key: the server asks for none, so everything is allowed.
+    let mut s = connect(&url).await;
+    let p = s.permissions(Some("default")).await.unwrap();
+    assert_eq!(p.backup, dbine_driver::Access::Allowed);
+    assert_eq!(p.restore, dbine_driver::Access::Allowed);
+    assert_eq!(p.profiler, dbine_driver::Access::Allowed);
+    assert_eq!(p.create_database, dbine_driver::Access::Unknown);
+    // A key the server doesn't check: the manage probe answers.
+    let mut c = cfg(&url, false);
+    c.options.insert("api_key".into(), "unchecked".into());
+    let mut s = dbine_driver_qdrant::drivers()[0]
+        .connect(&c, None)
+        .await
+        .unwrap();
+    let p = s.permissions(None).await.unwrap();
+    assert_eq!(p.restore, dbine_driver::Access::Allowed);
+}
+
+/// Against a server started with `QDRANT__SERVICE__API_KEY=test-key-123`
+/// and `QDRANT__SERVICE__READ_ONLY_API_KEY=read-key-456`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_permissions_of_each_key() {
+    let Ok(url) = std::env::var("DBINE_TEST_QDRANT_KEY_URL") else {
+        eprintln!("DBINE_TEST_QDRANT_KEY_URL not set; skipping");
+        return;
+    };
+    let with = |key: &str| {
+        let mut c = cfg(&url, false);
+        c.options.insert("api_key".into(), key.into());
+        c
+    };
+    let driver = &dbine_driver_qdrant::drivers()[0];
+    let mut admin = driver.connect(&with("test-key-123"), None).await.unwrap();
+    let p = admin.permissions(None).await.unwrap();
+    assert_eq!(
+        (p.backup, p.restore),
+        (dbine_driver::Access::Allowed, dbine_driver::Access::Allowed)
+    );
+    let mut ro = driver.connect(&with("read-key-456"), None).await.unwrap();
+    let p = ro.permissions(None).await.unwrap();
+    assert!(
+        p.backup.is_denied() && p.restore.is_denied() && p.profiler.is_denied(),
+        "{p:?}"
+    );
+}

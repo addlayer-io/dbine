@@ -22,6 +22,7 @@ use std::time::Duration;
 
 mod collection;
 mod monitor;
+mod permissions;
 mod processes;
 mod prom;
 mod readonly;
@@ -203,6 +204,7 @@ impl Driver for Qdrant {
             tls_pin: tls.pin_seen(),
             client,
             base,
+            credential: permissions::credential(cfg.option("api_key")),
             read_only: cfg.read_only,
             version,
             specs: Mutex::new(HashMap::new()),
@@ -215,6 +217,8 @@ pub struct QdrantSession {
     tls_pin: Option<String>,
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
+    /// What the key is (none, a key, a JWT), for permissions and health.
+    credential: permissions::Credential,
     read_only: bool,
     version: String,
     /// Each collection's vectors, read to mark the vector columns of its
@@ -470,5 +474,10 @@ impl Session for QdrantSession {
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
         self.cancel_process(id).await
+    }
+
+    /// The key's access (see `permissions`); Qdrant has no databases.
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        self.key_permissions().await
     }
 }
