@@ -18,6 +18,8 @@
 
 - **Function descriptions on MariaDB 11.8.10 and later:** the editor's suggestions for built-in functions came without a description on these versions, whose help tables no longer include each function's syntax. They show the server's description again, with the arguments DBine knows. Update the MySQL driver.
 - **A notebook exported to Python reaches the same server:** for an Elasticsearch, OpenSearch, Solr or InfluxDB connection whose host is a URL without a port, the exported code now uses the connection's port, as DBine does, instead of the URL's default one.
+- **Migrations from MongoDB, Cosmos DB, CouchDB and Couchbase:** a migration whose source is one of these found no table to copy, because their tables are collections. Their collections are offered now, like any table.
+- **Migrations into DynamoDB:** a new table no longer fails its copy with "missing column in the target", which happened because a new DynamoDB table only describes its key until it has rows.
 
 ## [1.7.2] - 2026-11-28
 
