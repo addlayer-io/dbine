@@ -44,7 +44,9 @@ Those DBine can answer on any engine with what it already reads:
 They depend on the engine having a Monitor, processes and its own backups
 respectively (see [`locks.md`](locks.md), [`processes.md`](processes.md) and
 [`backups.md`](backups.md)). The backups one uses the engine's history:
-backups made with other tools outside the server don't appear.
+backups made with other tools outside the server don't appear. In Qdrant it
+counts only full-storage snapshots: a collection's snapshots belong to that
+collection, not to the connection's database (`default`).
 
 ## Each engine's own checks
 
@@ -65,6 +67,7 @@ Each driver adds its own. All are read queries on the catalog.
 | Db2 LUW (ODBC) | Invalid objects, tables pending reorganization or in pending integrity, tables without RUNSTATS and without a primary key. |
 | Sybase ASE (ODBC) | `sp_dboption` options that matter for recovery or access, the log sharing a device with the data and tables with no index at all. |
 | Informix, GBase 8s (ODBC) | Database without transaction logging, tables without `UPDATE STATISTICS` and without a primary key. |
+| Qdrant | What the server notes in `/issues` (fields without an index, too many collections); collections that are red, grey or yellow, optimizer errors and collection warnings; indexing off (`indexing_threshold` 0) and the optimizer off (`max_optimization_threads` 0); payload fields without an index on collections of 10,000 points or more, and indexes on a field no point has; more than 1 GiB of vectors in RAM without quantization, and in-RAM vectors against the machine's RAM; no API key, or a key sent over plain HTTP to a non-loopback host; exceeded quotas; in a cluster, dead replicas and `replication_factor` 1. Each has its fix where one exists, and the per-collection ones look at the first collections in alphabetical order and say how many were reviewed. |
 
 The other engines show only the common checks. The other ODBC profiles (Db2
 for i and z/OS, Teradata, Vertica and the generic profile) have no checks of

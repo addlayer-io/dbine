@@ -34,8 +34,8 @@ structure and, if requested, its data, saved to a local file.
 ## Server backups
 
 These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
-`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch snapshots…), where they
-exist:
+`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch and Qdrant snapshots…),
+where they exist:
 
 - **History:** what the server has on record (date, type, database, size,
   location and status), on engines that report it.

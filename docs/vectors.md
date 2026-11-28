@@ -308,7 +308,9 @@ the table's indexes, where the table has one. See
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
-  Redis, MongoDB) ask for every read.
+  Redis, MongoDB, Qdrant) ask for every read. Qdrant can't prove a request is
+  a read: that depends on the connection's API key, which DBine can't check
+  (see [Qdrant](#qdrant)).
 
 See [`mcp.md`](mcp.md) and [`ai-assistant.md`](ai-assistant.md).
 
@@ -690,6 +692,63 @@ Particularities:
   and its index is left out.
 - A `text` column keeps text that looks like JSON as text, and receives
   another engine's JSON value as its JSON text.
+
+### Qdrant
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Qdrant | A point's vectors in a collection: dense (`float32`, `float16`, `uint8`), sparse and multivectors, unnamed or named | HNSW (or none, "flat") per dense vector: `Cosine`, `Euclid`, `Dot`, `Manhattan`; scalar (`int8`), binary or product quantization | Live on 1.20.2 |
+
+- **A collection is the table and a point is a row.** The columns are `id`,
+  the payload's keys (nested values as JSON text; a key named like `id`,
+  `score` or a vector shows as `payload.<key>`), `score` when the request
+  ranks, and one column per vector. The collection's unnamed vector is the
+  column `vector`. Qdrant has no databases: DBine shows one, `default`.
+- **Results.** A dense vector is marked with its dimensions and element type
+  (`float32`, `float16`, `uint8`), so the grid shows the badge and the cell
+  viewer the whole vector. A sparse vector is marked as sparse, with no
+  dimensions, and is written `{"indices": […], "values": […]}`. A multivector
+  (several vectors per point) shows as JSON text, a list of lists, not as one
+  vector.
+- **Designer.** Column types are `vector(768)`, `vector(768, float16)`,
+  `vector(768, uint8)`, `multivector(128)` and `sparse_vector`. Each dense
+  vector can have a vector index row with the algorithm (`hnsw`, or `flat`,
+  which is `m` = 0: no graph), the distance (`cosine`, `l2`, `ip`, `l1`, which
+  are Qdrant's `Cosine`, `Euclid`, `Dot` and `Manhattan`), the HNSW
+  parameters `m` (default 16) and `ef_construction` (Qdrant's `ef_construct`,
+  default 100) and the quantization (`int8`, `binary` or `pq`; empty takes
+  the collection's). A column also has **On disk**, and a sparse vector its
+  **Modifier** (`IDF`). The collection's own HNSW, quantization, optimizers,
+  WAL and strict mode are JSON options of the table, and the payload's indexes
+  (`keyword`, `integer`, `float`, `bool`, `geo`, `datetime`, `text`, `uuid`)
+  are the other indexes. A dense vector with no index row gets `Cosine` and
+  Qdrant's HNSW defaults, because Qdrant needs a distance; the script says so.
+  A vector of another engine with `float64`, `int8` or bit elements is
+  stored as `float32` (the values don't change), and the script says so.
+  Qdrant doesn't mix the unnamed vector with named ones: name all of them.
+- **Explorer and Indexes tab.** Each dense vector shows its HNSW index with
+  the metric, `m`, `ef_construct`, `full_scan_threshold`, `on_disk` and the
+  quantization; a sparse vector shows its inverted index. Qdrant counts no
+  use per index, so there are no counters; the tab says how many points have
+  each indexed field and how many vectors are in an HNSW index.
+- **Editing.** A dense vector is typed `[0.1, 0.2]`, a sparse one
+  `{"indices": […], "values": […]}` and a multivector as a list of lists. The
+  grid writes upserts, `set_payload` and `update_vectors`; a vector set to
+  null is deleted from the point (`points/vectors/delete`). A point's id
+  can't change: insert it with the new id and delete the old one.
+- **Schema compare and sync.** A vector's `on_disk`, HNSW and quantization,
+  and a sparse vector's modifier and index, are changed in place (one
+  `PATCH`). Adding or removing a vector, and changing a vector's size,
+  distance, datatype or multivector setting, aren't possible in a collection
+  that exists: the sync leaves a warning and touches nothing, because the
+  collection has to be created again and its points loaded again.
+- **Transfers.** A collection is read with typed scrolls and written with
+  upserts by `id`. A vector reaches it as a JSON array (sparse and
+  multivectors as their JSON).
+- **AI assistant and MCP.** Its reads ask for approval, like the other
+  engines whose reads aren't SQL. Qdrant can't prove a request only reads: it
+  depends on the connection's API key, which DBine can't check.
+- **Limits.** Sorting by a vector column covers the loaded rows.
 
 ### MongoDB and document engines
 

@@ -119,6 +119,10 @@ Each button appears only where the engine has the action (see
 - **CouchDB** lists tasks (indexing, compaction, replication); only
   transient replications can be cancelled. One defined in a `_replicator`
   document is stopped by changing that document.
+- **Qdrant** lists the server's own work, all marked as system: running
+  optimizations, snapshot creations and recoveries, and shard transfers (in a
+  cluster). Only a shard transfer can be cancelled (it is aborted): Qdrant has
+  no sessions, and its API can't stop an optimization or a snapshot.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and

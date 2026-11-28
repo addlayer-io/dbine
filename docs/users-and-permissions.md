@@ -91,6 +91,10 @@ After it runs, the list is refreshed and the new user is selected.
 - **Solr:** reads users, roles and permissions from `security.json`. The
   scripts are requests to `/admin/authentication`. Granting permissions or
   roles is done from the console, because Solr replaces the whole list.
+- **Qdrant:** the tab isn't offered. It has no users or roles on the server: access is
+  given by API keys in its configuration (`service.api_key`,
+  `service.read_only_api_key`) or by JWTs signed with the admin key, which the
+  server neither stores nor lists.
 - **Couchbase:** uses SQL++ user commands, which exist since version 8.0.
 - **Power BI:** the tab is the model's. It lists the workspace's users and
   groups with their role (Admin, Member, Contributor, Viewer), the model's
