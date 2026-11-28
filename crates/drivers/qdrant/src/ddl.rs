@@ -68,6 +68,7 @@ pub const SCALAR_OPTIONS: &[&str] = &[
     "sharding_method",
     "replication_factor",
     "write_consistency_factor",
+    "read_fan_out_factor",
     "on_disk_payload",
 ];
 

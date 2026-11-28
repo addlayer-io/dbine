@@ -28,6 +28,7 @@ mod edit;
 mod readonly;
 mod rows;
 mod schema;
+mod sync;
 
 /// An alias of a collection, in the tree.
 pub const ALIAS: &str = "alias";
@@ -161,6 +162,19 @@ impl Driver for Qdrant {
 
     fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
         ddl::table_ddl(table, parts)
+    }
+
+    /// `PATCH` where Qdrant changes a collection in place, payload index
+    /// requests, and a warning for what needs it made again (see [`sync`]).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
     }
 
     /// Upserts by id (see [`edit`]).

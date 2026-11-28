@@ -634,3 +634,145 @@ async fn seed_points(s: &mut Box<dyn Session>, name: &str) {
     .await
     .expect("points");
 }
+
+/// The collection `name` as `database_schema` reads it.
+async fn schema_of(s: &mut Box<dyn Session>, name: &str) -> dbine_driver::TableSchema {
+    s.database_schema()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|t| t.name == name)
+        .expect("in the schema")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn schema_sync_patches_in_place_and_warns_about_the_rest() {
+    use dbine_driver::TableChange;
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_QDRANT_URL not set; skipping");
+        return;
+    };
+    let (a, b) = ("dbine_p2_sync", "dbine_p2_sync_new");
+    with_collections(&url, &[a, b], async {
+        let d = driver();
+        assert!(d.supports_schema_sync());
+        let mut s = connect(&url).await;
+        seed(&mut s, a).await;
+        let old = schema_of(&mut s, a).await;
+
+        // The changes a compare would bring.
+        let mut new = old.clone();
+        let c = |t: &mut dbine_driver::TableSchema, n: &str| {
+            t.columns.iter().position(|c| c.name == n).unwrap()
+        };
+        let i = |t: &mut dbine_driver::TableSchema, n: &str| {
+            t.indexes.iter().position(|x| x.name == n).unwrap()
+        };
+        let text = c(&mut new, "text");
+        new.columns[text]
+            .options
+            .insert("on_disk".into(), "true".into());
+        let ti = i(&mut new, "text");
+        let v = new.indexes[ti].vector.as_mut().unwrap();
+        v.params.insert("m".into(), "32".into());
+        v.params.insert("quantization".into(), "int8".into());
+        let bm25 = c(&mut new, "bm25");
+        new.columns[bm25]
+            .options
+            .insert("modifier".into(), "idf".into());
+        new.options.insert("on_disk_payload".into(), "false".into());
+        new.options.insert(
+            "optimizers_config".into(),
+            r#"{"indexing_threshold":30000}"#.into(),
+        );
+        let title = i(&mut new, "title");
+        new.indexes[title].kind = Some("text".into());
+        let price = i(&mut new, "price");
+        new.indexes.remove(price);
+        new.indexes.push(payload_index("when", "datetime", &[]));
+        // And one that needs the collection made again.
+        let image = c(&mut new, "image");
+        new.columns[image].data_type = "vector(5, uint8)".into();
+
+        let script = d
+            .sync_script(&[TableChange::Alter {
+                old: old.clone(),
+                new: new.clone(),
+            }])
+            .unwrap();
+        assert!(
+            script.warnings.iter().any(|w| w.contains("«image»")),
+            "{:?}",
+            script.warnings
+        );
+        for st in &script.statements {
+            run(&mut s, st)
+                .await
+                .unwrap_or_else(|e| panic!("{st}: {e}"));
+        }
+
+        // Applied: the next compare finds only what can't change in place.
+        let mut left = Vec::new();
+        for _ in 0..20 {
+            let after = schema_of(&mut s, a).await;
+            left = d
+                .sync_script(&[TableChange::Alter {
+                    old: after,
+                    new: new.clone(),
+                }])
+                .unwrap()
+                .statements;
+            if left.is_empty() {
+                break;
+            }
+            // A dropped payload index leaves the info a moment later.
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        assert!(left.is_empty(), "{left:?}");
+        let after = schema_of(&mut s, a).await;
+        let ix = |n: &str| after.indexes.iter().find(|x| x.name == n).cloned();
+        assert_eq!(ix("title").unwrap().kind.as_deref(), Some("text"));
+        assert!(ix("price").is_none());
+        assert_eq!(ix("when").unwrap().kind.as_deref(), Some("datetime"));
+        let tv = ix("text").unwrap().vector.unwrap();
+        assert_eq!(tv.params.get("m").map(String::as_str), Some("32"));
+        assert_eq!(
+            tv.params.get("quantization").map(String::as_str),
+            Some("int8")
+        );
+        // The image vector is as it was; its points too.
+        let col = after.columns.iter().find(|c| c.name == "image").unwrap();
+        assert_eq!(col.data_type, "vector(3, uint8)");
+        assert_eq!(points(&mut s, a).await.len(), 3);
+
+        // Create and drop through the sync script.
+        let mut other = new.clone();
+        other.name = b.into();
+        other.columns[image].data_type = "vector(3, uint8)".into();
+        let created = d
+            .sync_script(&[TableChange::Create {
+                table: other.clone(),
+            }])
+            .unwrap();
+        for st in &created.statements {
+            run(&mut s, st)
+                .await
+                .unwrap_or_else(|e| panic!("{st}: {e}"));
+        }
+        assert_eq!(schema_of(&mut s, b).await.indexes.len(), new.indexes.len());
+        let dropped = d
+            .sync_script(&[TableChange::Drop { table: other }])
+            .unwrap();
+        for st in &dropped.statements {
+            run(&mut s, st).await.unwrap();
+        }
+        assert!(s
+            .database_schema()
+            .await
+            .unwrap()
+            .iter()
+            .all(|t| t.name != b));
+    })
+    .await;
+}
