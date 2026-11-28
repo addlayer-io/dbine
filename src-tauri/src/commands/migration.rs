@@ -362,6 +362,13 @@ struct Picked {
     available: Vec<SourceTable>,
 }
 
+/// A source object a migration copies: a table, or the collection a document or vector store
+/// keeps its rows in (MongoDB, Cosmos DB, CouchDB, Couchbase, Qdrant…). Views and the rest
+/// aren't.
+fn migratable(t: &TableSchema) -> bool {
+    t.kind.is_empty() || t.kind == kinds::TABLE || t.kind == kinds::COLLECTION
+}
+
 async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
     let source = crate::commands::schema::driver_of(state, &args.connection_id)?;
     let target = dbine_drivers::find(&args.target_driver).ok_or_else(|| {
@@ -379,10 +386,7 @@ async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
             |s| Box::pin(s.database_schema()),
         )
         .await?;
-    let tables_only: Vec<TableSchema> = all
-        .into_iter()
-        .filter(|t| t.kind.is_empty() || t.kind == kinds::TABLE)
-        .collect();
+    let tables_only: Vec<TableSchema> = all.into_iter().filter(migratable).collect();
     let available = tables_only
         .iter()
         .map(|t| SourceTable {
@@ -2949,6 +2953,23 @@ mod tests {
             ["EMB"]
         );
         assert!(converted_vector_columns("postgres", &[], &made("bit(16)")).is_empty());
+    }
+
+    /// A migration's source tables are the tables and the collections document and vector
+    /// stores keep their rows in (Qdrant, MongoDB…), never views.
+    #[test]
+    fn collections_are_migrated_like_tables() {
+        let of = |kind: &str| TableSchema {
+            kind: kind.into(),
+            name: "t".into(),
+            ..Default::default()
+        };
+        for kind in ["", kinds::TABLE, kinds::COLLECTION] {
+            assert!(migratable(&of(kind)), "{kind}");
+        }
+        for kind in [kinds::VIEW, kinds::MATERIALIZED_VIEW, kinds::SEQUENCE] {
+            assert!(!migratable(&of(kind)), "{kind}");
+        }
     }
 
     /// The copy's check holds a table to its structure as the target describes it. An engine
