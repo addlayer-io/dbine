@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod browse;
 mod collection;
 mod edit;
 mod readonly;
@@ -185,6 +186,20 @@ impl Driver for Qdrant {
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
         edit::delete_script(target, keys)
+    }
+
+    /// The grid's filters as the scroll's `filter` (see [`browse`]).
+    fn filtered_browse(
+        &self,
+        browse: &str,
+        filters: &[dbine_driver::ColumnFilter],
+    ) -> Result<String> {
+        browse::filtered_browse(browse, filters)
+    }
+
+    /// `order_by` on one payload key with a range index (see [`browse`]).
+    fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+        browse::sorted_browse(query, sort)
     }
 
     async fn connect(
@@ -373,7 +388,10 @@ impl QdrantSession {
             // It may create, change or drop a collection's vectors.
             self.forget_specs();
         }
-        let answer = self.call(&req.method, &req.path, body.as_deref()).await?;
+        let answer = self
+            .call(&req.method, &req.path, body.as_deref())
+            .await
+            .map_err(browse::explain)?;
         let specs = match named {
             Some(c) if reads => self.specs_of(c).await,
             _ => Arc::new(Vec::new()),

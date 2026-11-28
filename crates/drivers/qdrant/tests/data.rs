@@ -267,3 +267,151 @@ async fn grid_edits_insert_update_and_delete_points() {
     })
     .await;
 }
+
+fn filter(
+    column: &str,
+    op: dbine_driver::FilterOp,
+    values: Vec<Value>,
+) -> dbine_driver::ColumnFilter {
+    dbine_driver::ColumnFilter {
+        column: column.into(),
+        op,
+        values,
+        sql: None,
+    }
+}
+
+/// The ids a browse query returns, in order.
+async fn ids_of(s: &mut Box<dyn Session>, query: &str) -> Vec<Value> {
+    let out = run(s, query).await.unwrap();
+    let r = &out.results[0];
+    let i = r.columns.iter().position(|c| c.name == "id").unwrap();
+    r.rows.iter().map(|row| row[i].clone()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn grid_filters_and_sort_run_on_the_server() {
+    use dbine_driver::{FilterOp, SortKey};
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_QDRANT_URL not set; skipping");
+        return;
+    };
+    let a = "dbine_p2_filter";
+    with_collections(&url, &[a], async {
+        let d = driver();
+        let mut s = connect(&url).await;
+        seed(&mut s, a).await;
+        let browse = s.browse_query(&coll(a), 100);
+        let uuid = json!("5c56c793-69f3-4fbf-87e6-c4bf54c28c26");
+        let cases: Vec<(Vec<dbine_driver::ColumnFilter>, Vec<Value>)> = vec![
+            (
+                vec![filter("title", FilterOp::Eq, vec![json!("dos")])],
+                vec![json!(2)],
+            ),
+            (
+                vec![filter("price", FilterOp::Eq, vec![json!(3.5)])],
+                vec![json!(1)],
+            ),
+            (
+                vec![filter("price", FilterOp::Gt, vec![json!(4)])],
+                vec![json!(2)],
+            ),
+            (
+                vec![filter(
+                    "title",
+                    FilterOp::In,
+                    vec![json!("uno"), json!("tres")],
+                )],
+                vec![json!(1), uuid.clone()],
+            ),
+            (
+                vec![filter("title", FilterOp::NotIn, vec![json!("uno")])],
+                vec![json!(2), uuid.clone()],
+            ),
+            (
+                vec![filter("price", FilterOp::IsNull, vec![])],
+                vec![uuid.clone()],
+            ),
+            (
+                vec![filter("price", FilterOp::NotNull, vec![])],
+                vec![json!(1), json!(2)],
+            ),
+            (
+                vec![filter("in_stock", FilterOp::IsTrue, vec![])],
+                vec![uuid.clone()],
+            ),
+            (
+                vec![filter("in_stock", FilterOp::FalseOrNull, vec![])],
+                vec![json!(1), json!(2)],
+            ),
+            (
+                vec![filter("id", FilterOp::Eq, vec![json!(2)])],
+                vec![json!(2)],
+            ),
+            (
+                vec![filter(
+                    "id",
+                    FilterOp::NotIn,
+                    vec![json!("1"), uuid.clone()],
+                )],
+                vec![json!(2)],
+            ),
+            // Two filters together.
+            (
+                vec![
+                    filter("price", FilterOp::Ge, vec![json!(3)]),
+                    filter("title", FilterOp::Ne, vec![json!("dos")]),
+                ],
+                vec![json!(1)],
+            ),
+        ];
+        for (filters, want) in cases {
+            let q = d.filtered_browse(&browse, &filters).unwrap();
+            assert_eq!(ids_of(&mut s, &q).await, want, "{filters:?}\n{q}");
+        }
+        // What Qdrant can't filter: refused, so the grid filters what it loaded.
+        assert!(matches!(
+            d.filtered_browse(
+                &browse,
+                &[filter("title", FilterOp::Contains, vec![json!("n")])]
+            ),
+            Err(Error::Unsupported(_))
+        ));
+
+        // Sort on a key with a range index, both ways.
+        let by = |c: &str, descending: bool| {
+            vec![SortKey {
+                column: c.into(),
+                descending,
+            }]
+        };
+        let q = d.sorted_browse(&browse, &by("price", true)).unwrap();
+        assert_eq!(ids_of(&mut s, &q).await, vec![json!(2), json!(1)]);
+        let q = d.sorted_browse(&browse, &by("price", false)).unwrap();
+        assert_eq!(ids_of(&mut s, &q).await, vec![json!(1), json!(2)]);
+        // Filtered and sorted.
+        let filtered = d
+            .filtered_browse(&browse, &[filter("price", FilterOp::Lt, vec![json!(100)])])
+            .unwrap();
+        let q = d.sorted_browse(&filtered, &by("price", true)).unwrap();
+        assert_eq!(ids_of(&mut s, &q).await, vec![json!(2), json!(1)]);
+        // By id: the scroll's own order.
+        let q = d.sorted_browse(&browse, &by("id", false)).unwrap();
+        assert_eq!(
+            ids_of(&mut s, &q).await,
+            vec![json!(1), json!(2), uuid.clone()]
+        );
+        // A keyword index can't order: the server's refusal, in Spanish.
+        let q = d.sorted_browse(&browse, &by("title", false)).unwrap();
+        let e = run(&mut s, &q).await.unwrap_err().to_string();
+        assert!(
+            e.contains("índice de rango") && e.contains("«title»"),
+            "{e}"
+        );
+        let q = d.sorted_browse(&browse, &by("tags", false)).unwrap();
+        let e = run(&mut s, &q).await.unwrap_err().to_string();
+        assert!(e.contains("«tags»"), "{e}");
+    })
+    .await;
+}
