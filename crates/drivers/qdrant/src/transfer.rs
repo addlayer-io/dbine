@@ -18,8 +18,10 @@
 //! - **Loading** upserts with `wait=true`, [`LOAD_POINTS`] points or
 //!   [`LOAD_BYTES`] per request: the same columns, read back (`id` as the
 //!   point id, the collection's vectors by their columns, the rest as
-//!   payload). A row without an id gets a new UUID. Qdrant has no
-//!   transactions: what was loaded before a failure stays.
+//!   payload). A row without an id gets a new UUID. A sparse vector may
+//!   come as another engine's text, pgvector's or Oracle's, and goes as
+//!   Qdrant's (`crate::edit::sparse_vector`). Qdrant has no transactions:
+//!   what was loaded before a failure stays.
 //! - **Writing by mode** goes by `id`, the only key Qdrant has: Insert
 //!   upserts after checking none of the batch's ids exists (an upsert would
 //!   replace it), Update sets the given payload keys and vectors of the
@@ -28,7 +30,7 @@
 //!   inserts the rest, Replace deletes every point and loads.
 
 use crate::collection::seg;
-use crate::edit::{multi_floats, point_id};
+use crate::edit::{multi_floats, point_id, sparse_vector};
 use crate::rows::{vector_specs, VectorSpec};
 use crate::schema::dense_type;
 use crate::QdrantSession;
@@ -274,22 +276,22 @@ pub fn vector_json(c: &Cell, spec: &VectorSpec, column: &str) -> Result<Option<J
             )))
         }
     };
+    // Another engine's sparse vector comes as its text (pgvector's isn't
+    // JSON): Qdrant's own form from it.
+    if spec.sparse {
+        let j = J::parse(text).unwrap_or_else(|_| J::Str(text.clone()));
+        return sparse_vector(&j).map(Some).ok_or_else(|| {
+            Error::Query(format!(
+                "«{column}»: un vector disperso es {{\"indices\": […], \"values\": […]}}."
+            ))
+        });
+    }
     let j = J::parse(text).map_err(|_| {
         Error::Query(format!(
             "«{column}»: «{}» no es un vector en JSON.",
             dbine_driver_elasticsearch::http::clip(text, 60)
         ))
     })?;
-    if spec.sparse {
-        let ok = |k: &str| j.get(k).and_then(J::as_arr).is_some();
-        return if ok("indices") && ok("values") {
-            Ok(Some(j))
-        } else {
-            Err(Error::Query(format!(
-                "«{column}»: un vector disperso es {{\"indices\": […], \"values\": […]}}."
-            )))
-        };
-    }
     if spec.multi {
         return multi_floats(&j).map(Some).ok_or_else(|| {
             Error::Query(format!(
@@ -989,6 +991,19 @@ mod tests {
         assert!(id.is_none());
         assert_eq!(J::Obj(payload.clone()).compact(), r#"{"n":3}"#);
         assert!(vectors.is_empty());
+        // Another engine's sparse vector, as Qdrant's (indices from 0):
+        // pgvector's text (positions from 1) and Oracle's (from 0).
+        for other in ["{1:0.5,3:0.25}/10", "[10,[0,2],[0.5,0.25]]"] {
+            let mut row = vec![Cell::UInt(1)];
+            row.extend(vec![Cell::Null; 5]);
+            row.push(Cell::Text(other.into()));
+            let (_, _, v) = point_of(&row, &cols).unwrap();
+            assert_eq!(
+                J::Obj(v).compact(),
+                r#"{"bm25":{"indices":[0,2],"values":[0.5,0.25]}}"#,
+                "{other}"
+            );
+        }
         let p = upsert_point(id, payload, vectors);
         assert!(uuid::Uuid::try_parse(p.get("id").and_then(J::as_str).unwrap()).is_ok());
         // Without vectors, the field is still there: Qdrant wants it.
