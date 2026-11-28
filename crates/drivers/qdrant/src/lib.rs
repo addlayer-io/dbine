@@ -23,6 +23,7 @@ use std::time::Duration;
 mod backup;
 mod collection;
 mod config;
+mod deps;
 mod health;
 mod index_usage;
 mod monitor;
@@ -143,6 +144,11 @@ impl Driver for Qdrant {
     /// One unit per request, numbered as `execute` numbers them.
     fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
         console::split(text)
+    }
+
+    /// Aliases and payload indexes (see `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
     }
 
     /// Snapshots of a collection or of the whole storage (see `backup`).
@@ -501,6 +507,33 @@ impl Session for QdrantSession {
         _database: &str,
     ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
         self.health().await
+    }
+
+    /// A collection's aliases, a field's payload index (see `deps`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// An alias's collection.
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(scope).await
     }
 
     /// Every snapshot; the server has one database.

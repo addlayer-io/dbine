@@ -481,3 +481,39 @@ async fn snapshots_made_listed_restored_and_deleted() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn aliases_and_indexes_are_the_dependencies() {
+    let Some(url) = url() else { return };
+    let (c, alias) = ("dbine_p3_deps", "dbine_p3_deps_live");
+    with_cleanup(&url, &[c], &[alias], Vec::new, async {
+        let driver = &dbine_driver_qdrant::drivers()[0];
+        assert!(driver.supports_dependencies());
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 3).await;
+        run(&mut s, &format!("POST /collections/aliases\n{{\"actions\":[{{\"create_alias\":{{\"collection_name\":\"{c}\",\"alias_name\":\"{alias}\"}}}}]}}"))
+            .await
+            .unwrap();
+        let scan = dbine_driver::DependencyScan::new(driver.info(), driver.script_dialect(), false);
+        let target = |kind: &str, name: &str, column: Option<&str>| dbine_driver::DependencyTarget {
+            object: dbine_driver::ObjectRef { kind: kind.into(), schema: None, name: name.into() },
+            column: column.map(str::to_string),
+        };
+        let r = s.dependents(&target("collection", c, None), &scan).await.unwrap();
+        assert_eq!(r.items.len(), 1);
+        assert_eq!((r.items[0].kind.as_str(), r.items[0].name.as_str()), ("alias", alias));
+        assert_eq!(r.items[0].confidence, dbine_driver::Confidence::Confirmed);
+        let r = s.dependents(&target("collection", c, Some("city")), &scan).await.unwrap();
+        assert_eq!(r.items[0].relation, dbine_driver::Relation::Index);
+        let r = s.references(&target("alias", alias, None), &scan).await.unwrap();
+        assert_eq!((r.items[0].kind.as_str(), r.items[0].name.as_str()), ("collection", c));
+        let g = s
+            .lineage_graph("default", &Default::default(), &scan)
+            .await
+            .unwrap();
+        assert!(g.edges.iter().any(|e| e.from.name == c && e.to.name == alias));
+        assert!(g.objects.iter().any(|o| o.name == c) && g.objects.iter().any(|o| o.name == alias));
+    })
+    .await;
+}
