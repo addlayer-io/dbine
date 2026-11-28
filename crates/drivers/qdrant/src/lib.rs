@@ -7,9 +7,10 @@
 //! per vector (see `rows`).
 
 use dbine_driver::{
-    kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
-    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ResultColumn,
-    RowChange, ScriptError, ScriptStatement, Session, TlsLevel, TlsSupport,
+    kinds, Capabilities, ColumnInfo, ConnectionConfig, CreateTemplate, DbObject, DdlParts,
+    DesignerSpec, Driver, DriverInfo, Error, Family, Field, FieldKind, Language, ObjectKindInfo,
+    ObjectRef, QueryOutcome, Result, ResultColumn, RowChange, ScriptError, ScriptStatement,
+    Session, TableSchema, TlsLevel, TlsSupport,
 };
 use dbine_driver_elasticsearch::console::{self, Command, Request};
 use dbine_driver_elasticsearch::http;
@@ -22,9 +23,11 @@ use std::time::Duration;
 
 mod browse;
 mod collection;
+mod ddl;
 mod edit;
 mod readonly;
 mod rows;
+mod schema;
 
 /// An alias of a collection, in the tree.
 pub const ALIAS: &str = "alias";
@@ -144,6 +147,20 @@ impl Driver for Qdrant {
             vectors: true,
             ..Capabilities::default()
         }
+    }
+
+    /// Vectors, sparse vectors, payload indexes and the collection's
+    /// settings (see [`ddl`]).
+    fn designer(&self) -> Option<DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<CreateTemplate> {
+        ddl::templates()
+    }
+
+    fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
+        ddl::table_ddl(table, parts)
     }
 
     /// Upserts by id (see [`edit`]).
@@ -517,5 +534,16 @@ impl Session for QdrantSession {
             step.end(out, r)?;
         }
         Ok(())
+    }
+
+    /// Every collection with its vectors, vector and payload indexes and
+    /// settings (see [`schema`]).
+    async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
+        schema::database_schema(self).await
+    }
+
+    /// Each collection's `points_count`.
+    async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
+        schema::row_estimates(self).await
     }
 }

@@ -415,3 +415,222 @@ async fn grid_filters_and_sort_run_on_the_server() {
     })
     .await;
 }
+
+fn column(name: &str, ty: &str, opts: &[(&str, &str)]) -> dbine_driver::ColumnDef {
+    dbine_driver::ColumnDef {
+        name: name.into(),
+        data_type: ty.into(),
+        options: opts
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn vector_index(
+    col: &str,
+    algorithm: &str,
+    metric: &str,
+    params: &[(&str, &str)],
+) -> dbine_driver::IndexDef {
+    dbine_driver::IndexDef {
+        name: col.into(),
+        columns: vec![col.into()],
+        vector: Some(dbine_driver::VectorIndex {
+            algorithm: Some(algorithm.into()),
+            metric: Some(metric.into()),
+            params: params
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }),
+        ..Default::default()
+    }
+}
+
+fn payload_index(col: &str, kind: &str, opts: &[(&str, &str)]) -> dbine_driver::IndexDef {
+    dbine_driver::IndexDef {
+        name: format!("idx_{col}"),
+        columns: vec![col.into()],
+        kind: (!kind.is_empty()).then(|| kind.into()),
+        options: opts
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// What a collection is, as the server says (no counts).
+async fn config_of(s: &mut Box<dyn Session>, name: &str) -> Value {
+    let out = run(s, &format!("GET /collections/{name}")).await.unwrap();
+    let r = &out.results[0];
+    let cell = |c: &str| {
+        let i = r.columns.iter().position(|x| x.name == c).unwrap();
+        serde_json::from_str::<Value>(r.rows[0][i].as_str().unwrap()).unwrap()
+    };
+    let mut schema = cell("payload_schema");
+    for (_, v) in schema.as_object_mut().unwrap().iter_mut() {
+        v.as_object_mut().unwrap().remove("points");
+    }
+    json!({ "config": cell("config"), "payload_schema": schema })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_designer_s_collection_reads_back_and_copies_the_same() {
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_QDRANT_URL not set; skipping");
+        return;
+    };
+    let (a, copy, tpl) = ("dbine_p2_ddl", "dbine_p2_ddl_copy", "dbine_p2_tpl");
+    with_collections(&url, &[a, copy, tpl], async {
+        let d = driver();
+        let mut s = connect(&url).await;
+        // What the designer builds.
+        let mut t = dbine_driver::TableSchema {
+            kind: "collection".into(),
+            name: a.into(),
+            columns: vec![
+                column("title", "keyword", &[]),
+                column("body", "text", &[]),
+                column("price", "float", &[]),
+                column("text", "vector(4)", &[("on_disk", "true")]),
+                column("image", "vector(3, uint8)", &[]),
+                column("colbert", "multivector(2)", &[]),
+                column("bm25", "sparse_vector", &[("modifier", "idf")]),
+            ],
+            indexes: vec![
+                vector_index(
+                    "text",
+                    "hnsw",
+                    "cosine",
+                    &[("m", "32"), ("ef_construction", "200")],
+                ),
+                vector_index("image", "hnsw", "ip", &[("quantization", "binary")]),
+                vector_index("colbert", "flat", "l2", &[]),
+                payload_index("title", "", &[]),
+                payload_index(
+                    "body",
+                    "text",
+                    &[("tokenizer", "word"), ("lowercase", "true")],
+                ),
+                payload_index("price", "float", &[]),
+            ],
+            ..Default::default()
+        };
+        t.options.insert("on_disk_payload".into(), "false".into());
+        t.options.insert(
+            "optimizers_config".into(),
+            r#"{"indexing_threshold": 20000}"#.into(),
+        );
+        let all = dbine_driver::DdlParts {
+            create: true,
+            indexes: true,
+            ..Default::default()
+        };
+        let script = d.table_ddl(&t, all).unwrap();
+        run(&mut s, &script)
+            .await
+            .expect("the designer's script runs");
+
+        // Read back: the same vectors, indexes and settings.
+        let schema = s.database_schema().await.unwrap();
+        let back = schema.iter().find(|x| x.name == a).expect("in the schema");
+        let col = |n: &str| back.columns.iter().find(|c| c.name == n).unwrap();
+        assert_eq!(col("text").data_type, "vector(4)");
+        assert_eq!(
+            col("text").options.get("on_disk").map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(col("image").data_type, "vector(3, uint8)");
+        assert_eq!(col("colbert").data_type, "multivector(2)");
+        assert_eq!(
+            col("bm25").options.get("modifier").map(String::as_str),
+            Some("idf")
+        );
+        let ix = |n: &str| back.indexes.iter().find(|i| i.name == n).unwrap();
+        let text = ix("text").vector.clone().unwrap();
+        assert_eq!(
+            (text.algorithm.as_deref(), text.metric.as_deref()),
+            (Some("hnsw"), Some("cosine"))
+        );
+        assert_eq!(text.params.get("m").map(String::as_str), Some("32"));
+        assert_eq!(
+            text.params.get("ef_construction").map(String::as_str),
+            Some("200")
+        );
+        assert_eq!(
+            ix("image")
+                .vector
+                .as_ref()
+                .unwrap()
+                .params
+                .get("quantization")
+                .map(String::as_str),
+            Some("binary")
+        );
+        assert_eq!(
+            ix("colbert").vector.as_ref().unwrap().algorithm.as_deref(),
+            Some("flat")
+        );
+        assert_eq!(ix("title").kind.as_deref(), Some("keyword"));
+        assert_eq!(
+            ix("body").options.get("tokenizer").map(String::as_str),
+            Some("word")
+        );
+        assert_eq!(ix("price").kind.as_deref(), Some("float"));
+        assert_eq!(
+            back.options.get("on_disk_payload").map(String::as_str),
+            Some("false")
+        );
+        assert!(back
+            .options
+            .get("optimizers_config")
+            .unwrap()
+            .contains("20000"));
+
+        // What's read makes the same collection again.
+        let mut again = back.clone();
+        again.name = copy.into();
+        run(&mut s, &d.table_ddl(&again, all).unwrap())
+            .await
+            .expect("the read schema's script runs");
+        assert_eq!(config_of(&mut s, a).await, config_of(&mut s, copy).await);
+
+        // Row estimates: the collections' points.
+        seed_points(&mut s, a).await;
+        let est = s.row_estimates().await.unwrap();
+        let rows = |n: &str| est.iter().find(|e| e.object.name == n).map(|e| e.rows);
+        assert_eq!(rows(a), Some(2));
+        assert_eq!(rows(copy), Some(0));
+
+        // The create templates run as they are.
+        for t in d.create_templates() {
+            if t.template.contains("mi_coleccion") {
+                continue;
+            }
+            run(&mut s, &t.template.replace("{name}", tpl))
+                .await
+                .unwrap_or_else(|e| panic!("{}: {e}", t.label));
+        }
+        assert!(config_of(&mut s, tpl).await["payload_schema"]["category"].is_object());
+    })
+    .await;
+}
+
+async fn seed_points(s: &mut Box<dyn Session>, name: &str) {
+    run(
+        s,
+        &format!(
+            r#"PUT /collections/{name}/points?wait=true
+{{"points":[
+  {{"id":1,"vector":{{"text":[0.1,0.2,0.3,0.4],"image":[1,2,3],"colbert":[[1.0,0.0],[0.0,1.0]],"bm25":{{"indices":[1],"values":[0.5]}}}},"payload":{{"title":"a","price":1.5}}}},
+  {{"id":2,"vector":{{"text":[0.4,0.3,0.2,0.1]}},"payload":{{"title":"b","body":"hola mundo"}}}}
+]}}"#
+        ),
+    )
+    .await
+    .expect("points");
+}

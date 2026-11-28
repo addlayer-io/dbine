@@ -155,18 +155,37 @@ pub fn vector_value(column: &str, v: &Value, kind: VectorKind) -> Result<Option<
         }
         VectorKind::Multi => {
             let j = J::from_cell(v);
-            let lists = j
-                .as_arr()
-                .is_some_and(|a| a.iter().all(|x| matches!(x, J::Arr(_))));
-            if lists {
-                Ok(Some(j))
-            } else {
-                Err(Error::Query(format!(
+            match multi_floats(&j) {
+                Some(m) => Ok(Some(m)),
+                None => Err(Error::Query(format!(
                     "«{column}»: varios vectores por punto se escriben como una lista de listas, por ejemplo [[0.1, 0.2], [0.3, 0.4]]."
-                )))
+                ))),
             }
         }
     }
+}
+
+/// A list of vectors with every number as a float: Qdrant reads a list of
+/// lists of whole numbers (`[[1,0],[0,1]]`) as a sparse vector. `None`
+/// when it isn't a list of lists of numbers.
+pub fn multi_floats(j: &J) -> Option<J> {
+    let lists = j.as_arr()?;
+    let mut out = Vec::with_capacity(lists.len());
+    for l in lists {
+        let nums: Option<Vec<J>> = l
+            .as_arr()?
+            .iter()
+            .map(|x| match x {
+                J::Num(n) => n
+                    .as_f64()
+                    .and_then(serde_json::Number::from_f64)
+                    .map(J::Num),
+                _ => None,
+            })
+            .collect();
+        out.push(J::Arr(nums?));
+    }
+    Some(J::Arr(out))
 }
 
 /// A number as short JSON: whole numbers without a fraction.
@@ -577,7 +596,7 @@ mod tests {
         let points = body.get("points").and_then(J::as_arr).unwrap();
         assert_eq!(
             points[0].compact(),
-            r#"{"id":1,"payload":{"title":"uno","tags":["x","y"]},"vector":{"text":[0.5,1,-2],"bm25":{"indices":[3,7],"values":[0.5,0.2]},"colbert":[[1,0],[0,1]],"":[0.25,0.75]}}"#
+            r#"{"id":1,"payload":{"title":"uno","tags":["x","y"]},"vector":{"text":[0.5,1,-2],"bm25":{"indices":[3,7],"values":[0.5,0.2]},"colbert":[[1.0,0.0],[0.0,1.0]],"":[0.25,0.75]}}"#
         );
         // Nulls are left out: no vector at all, a payload key less.
         assert_eq!(
@@ -717,6 +736,27 @@ mod tests {
             requests(&update_script(&coll("c"), &[same], &[]).unwrap()).len(),
             1
         );
+    }
+
+    #[test]
+    fn multivectors_are_written_with_floats() {
+        // Qdrant reads `[[1,0],[0,1]]` as a sparse vector: whole numbers go
+        // as floats.
+        assert_eq!(
+            vector_value("c", &json!("[[1,0],[0,1]]"), VectorKind::Multi)
+                .unwrap()
+                .unwrap()
+                .compact(),
+            "[[1.0,0.0],[0.0,1.0]]"
+        );
+        assert_eq!(
+            vector_value("c", &json!([[0.5, 2]]), VectorKind::Multi)
+                .unwrap()
+                .unwrap()
+                .compact(),
+            "[[0.5,2.0]]"
+        );
+        assert!(vector_value("c", &json!("[[1,\"a\"]]"), VectorKind::Multi).is_err());
     }
 
     #[test]
