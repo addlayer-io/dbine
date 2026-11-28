@@ -3318,6 +3318,7 @@ version = "0.1.0"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
+ "dbine-transfer",
  "futures",
  "reqwest",
  "serde_json",
