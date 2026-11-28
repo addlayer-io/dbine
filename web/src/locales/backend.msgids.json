@@ -49841,6 +49841,9 @@
  "con comillas escapadas en el filtro, este motor no ordena en el servidor": [
   "crates/drivers/odbc/src/design.rs"
  ],
+ "con cosine, Qdrant guarda cada vector normalizado (de largo 1): la búsqueda da lo mismo, pero cambian los valores de los vectores que no tenían largo 1": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "con error": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -67423,7 +67426,7 @@
  "«{0}» no tiene {1} elementos": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
- "«{0}» no tiene índice vectorial: Qdrant pide una distancia para cada vector, queda Cosine con el HNSW por defecto.": [
+ "«{0}» no tiene índice vectorial: Qdrant pide una distancia para cada vector, queda Euclid (l2) con el HNSW por defecto, que guarda los valores como llegan (con Cosine, Qdrant los guardaría normalizados).": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "«{0}» no tiene índice vectorial: Qdrant pide una distancia, se usa Cosine con el índice HNSW por defecto.": [
