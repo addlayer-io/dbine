@@ -482,6 +482,7 @@ const RESERVED_NAMES: &[&str] = &[
     "TypeDeserializer",
     "redis_frame",
     "http_frame",
+    "qdrant_frame",
     "dynamo_frame",
     "flight_frame",
     "dax_frame",
@@ -561,7 +562,31 @@ enum Http {
     OpenSearch,
     Solr,
     Couch,
+    Qdrant,
 }
+
+/// What may follow `/collections/<name>/` in a Qdrant read sent with
+/// `POST`: the driver's read-only allowlist
+/// (crates/drivers/qdrant/src/readonly.rs, `POST_READS`).
+const QDRANT_POST_READS: &[&str] = &[
+    "points",
+    "points/scroll",
+    "points/count",
+    "points/query",
+    "points/query/batch",
+    "points/query/groups",
+    "points/search",
+    "points/search/batch",
+    "points/search/groups",
+    "points/search/matrix/pairs",
+    "points/search/matrix/offsets",
+    "points/recommend",
+    "points/recommend/batch",
+    "points/recommend/groups",
+    "points/discover",
+    "points/discover/batch",
+    "facet",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -1160,17 +1185,23 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             st.code.push(format!("{var} = InfluxDBClient3({})", kwargs(&[("host", Some(py_lit(&http_base(c)))), ("token", Some(token)), ("database", db)])));
             return st;
         }
-        "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" => {
+        "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "qdrant" => {
             let flavor = match id {
                 "solr" => Http::Solr,
                 "couchdb" => Http::Couch,
                 "elasticsearch" => Http::Elastic,
+                "qdrant" => Http::Qdrant,
                 _ => Http::OpenSearch,
             };
-            let mut st = Setup { packages: vec!["requests"], imports: vec!["import os", "import requests"], helpers: vec![HTTP_HELPER], ..Setup::new(Kind::Http(flavor)) };
+            let helper = if flavor == Http::Qdrant { QDRANT_HELPER } else { HTTP_HELPER };
+            let mut st = Setup { packages: vec!["requests"], imports: vec!["import os", "import requests"], helpers: vec![helper], ..Setup::new(Kind::Http(flavor)) };
             st.code.push(format!("{var} = requests.Session()"));
             st.code.push(format!("{var}.base_url = {}", py_lit(&http_base(c))));
-            if let Some(u) = sec.user() {
+            if flavor == Http::Qdrant {
+                // A server without a key doesn't ask for one.
+                st.code.push(format!("if {}:", sec.get("API_KEY", "the API key (optional)", false)));
+                st.code.push(format!("    {var}.headers[\"api-key\"] = {}", sec.get("API_KEY", "the API key (optional)", true)));
+            } else if let Some(u) = sec.user() {
                 st.code.push(format!("{var}.auth = ({u}, {})", sec.password()));
             } else if matches!(flavor, Http::Elastic | Http::OpenSearch) {
                 st.code.push(format!("{var}.headers[\"Authorization\"] = \"ApiKey \" + {}", sec.get("API_KEY", "the API key", true)));
@@ -1493,6 +1524,51 @@ const HTTP_HELPER: &str = r##"def http_frame(client, method, path, body=None):
                 return pd.json_normalize(data[key])
     return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})"##;
 
+/// Qdrant's answers as the driver shows them (crates/drivers/qdrant/src/rows.rs):
+/// one row per point (`id`, `score` when ranked, the payload's fields, one
+/// column per vector), with `group_id` for groups and `batch` for batches.
+const QDRANT_HELPER: &str = r##"def qdrant_frame(client, method, path, body=None):
+    """One Qdrant request; its points as a DataFrame: id, score, payload fields, vectors."""
+    r = client.request(method, client.base_url + path, json=body, timeout=120)
+    r.raise_for_status()
+    data = r.json()
+    result = data.get("result", data) if isinstance(data, dict) else data
+    if isinstance(result, dict) and isinstance(result.get("groups"), list):
+        hits = [("group_id", g.get("id"), h) for g in result["groups"] for h in g.get("hits") or []]
+    elif isinstance(result, dict) and isinstance(result.get("points"), list):
+        hits = [(None, None, p) for p in result["points"]]
+    elif isinstance(result, list) and result and all(isinstance(b, list) or (isinstance(b, dict) and isinstance(b.get("points"), list)) for b in result):
+        hits = [("batch", i, p) for i, b in enumerate(result) for p in (b if isinstance(b, list) else b["points"])]
+    elif isinstance(result, list) and result and all(isinstance(p, dict) and "id" in p for p in result):
+        hits = [(None, None, p) for p in result]
+    else:
+        for key in ("collections", "aliases", "hits", "pairs"):
+            if isinstance(result, dict) and isinstance(result.get(key), list):
+                return pd.json_normalize(result[key])
+        return pd.json_normalize(result if isinstance(result, (dict, list)) else {"value": result})
+    vectors = []
+    for _, _, p in hits:
+        v = p.get("vector")
+        for name in v if isinstance(v, dict) else [] if v is None else ["vector"]:
+            if name not in vectors:
+                vectors.append(name)
+    head = ([hits[0][0]] if hits and hits[0][0] else []) + ["id"]
+    if any("score" in p for _, _, p in hits):
+        head.append("score")
+    rows, fields = [], []
+    for extra, value, p in hits:
+        row = {extra: value} if extra else {}
+        row.update(id=p.get("id"), score=p.get("score"))
+        for k, v in (p.get("payload") or {}).items():
+            name = "payload." + k if k in head or k in vectors else k
+            row[name] = v
+            if name not in fields:
+                fields.append(name)
+        v = p.get("vector")
+        row.update(v if isinstance(v, dict) else {} if v is None else {"vector": v})
+        rows.append(row)
+    return pd.DataFrame(rows, columns=head + fields + vectors)"##;
+
 const DYNAMO_HELPER: &str = r##"def dynamo_frame(client, statement):
     """A PartiQL statement, every page, as a DataFrame."""
     des, items, token = TypeDeserializer(), [], None
@@ -1814,7 +1890,39 @@ fn mongo_arg(v: &Value, imports: &mut BTreeSet<&'static str>) -> String {
     }
 }
 
-/// An HTTP console request DBine accepts (Elasticsearch, OpenSearch, Solr, CouchDB).
+/// Whether a Qdrant request only reads, as the driver's read-only
+/// connections decide it (crates/drivers/qdrant/src/readonly.rs): any `GET`,
+/// and `POST` to [`QDRANT_POST_READS`]. A path a URL parser could read
+/// another way (dot segments, `%`, `\`, `#`, empty segments) is refused
+/// whatever its method.
+fn qdrant_reads(method: &str, path: &str) -> Result<bool, String> {
+    let p = path.split('?').next().unwrap_or_default();
+    let p = p.strip_suffix('/').unwrap_or(p);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
+    // Without the leading slash or with nothing after it: one empty segment.
+    let rest = p.strip_prefix('/').unwrap_or_default();
+    let segments: Vec<&str> = rest.split('/').collect();
+    if rest.contains(unsafe_char)
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
+    }
+    Ok(match method {
+        "GET" => true,
+        "POST" => {
+            segments.len() > 2
+                && segments[0] == "collections"
+                && QDRANT_POST_READS.contains(&segments[2..].join("/").as_str())
+        }
+        _ => false,
+    })
+}
+
+/// An HTTP console request DBine accepts (Elasticsearch, OpenSearch, Solr,
+/// CouchDB, Qdrant).
 fn http_request(
     src: &str,
     flavor: Http,
@@ -1875,22 +1983,33 @@ fn http_request(
             "its body isn't one strict JSON document (or there are several requests)".to_string()
         })?)
     };
-    let read = method == "GET"
-        || (method == "POST"
-            && [
-                "_search",
-                "_find",
-                "_sql",
-                "_count",
-                "_msearch",
-                "/select",
-                "_all_docs",
-                "_view",
-                "/query",
-                "_explain",
-            ]
-            .iter()
-            .any(|k| path.contains(k)));
+    // Qdrant's console adds the leading slash: the check reads the path the
+    // driver gets.
+    let path = if flavor == Http::Qdrant && !path.starts_with('/') {
+        format!("/{path}")
+    } else {
+        path
+    };
+    let read = if flavor == Http::Qdrant {
+        qdrant_reads(&method, &path)?
+    } else {
+        method == "GET"
+            || (method == "POST"
+                && [
+                    "_search",
+                    "_find",
+                    "_sql",
+                    "_count",
+                    "_msearch",
+                    "/select",
+                    "_all_docs",
+                    "_view",
+                    "/query",
+                    "_explain",
+                ]
+                .iter()
+                .any(|k| path.contains(k)))
+    };
     if !read {
         return Err(format!(
             "`{method} {path}` changes data or settings: it isn't run from the exported notebook"
@@ -1956,7 +2075,8 @@ fn query_code(
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
-            format!("{var} = http_frame({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
+            let frame = if flavor == Http::Qdrant { "qdrant_frame" } else { "http_frame" };
+            format!("{var} = {frame}({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
         }
         Kind::Mongo => match mongo_call(source).ok_or("only `db.<collection>.find(…)` and `.aggregate([…])` with strict JSON arguments are mapped")? {
             MongoCall::Find { coll, args, chain } => {
