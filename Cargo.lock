@@ -3183,7 +3183,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-mysql"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "dbine-driver",
  "futures",
