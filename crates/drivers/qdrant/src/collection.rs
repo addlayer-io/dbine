@@ -2,7 +2,7 @@
 //! fields and the vectors) and its definition, written as the console
 //! requests that create it again.
 
-use crate::rows::{element_name, vector_specs};
+use crate::rows::vector_specs;
 use dbine_driver::ColumnInfo;
 use dbine_driver_elasticsearch::json::J;
 
@@ -62,16 +62,10 @@ pub fn columns(info: &J, sample: &[J]) -> Vec<ColumnInfo> {
         });
     }
     for s in &specs {
-        let data_type = if s.multi {
-            "multivector".to_string()
-        } else if s.sparse {
+        let data_type = if s.sparse {
             "sparse_vector".to_string()
         } else {
-            match (s.dims, s.elem) {
-                (Some(d), dbine_driver::VectorElement::F32) => format!("vector({d})"),
-                (Some(d), e) => format!("vector({d}, {})", element_name(e)),
-                (None, _) => "vector".into(),
-            }
+            crate::schema::dense_type(s.multi, s.dims, s.elem)
         };
         out.push(ColumnInfo {
             name: s.column(),
@@ -258,6 +252,24 @@ mod tests {
         let names: Vec<_> = cols.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["id", "payload.vector", "payload.id", "vector"]);
         assert_eq!(cols[0].data_type, "uuid");
+    }
+
+    /// The same type wherever the column shows: the tree, the schema, results.
+    #[test]
+    fn a_multivector_column_says_its_size() {
+        let info = j(
+            r#"{"config":{"params":{"vectors":{"colbert":{"size":2,"distance":"Cosine","multivector_config":{"comparator":"max_sim"}}}}}}"#,
+        );
+        let cols = columns(&info, &[]);
+        assert_eq!(cols[1].data_type, "multivector(2)");
+        let mut out = dbine_driver::QueryOutcome::default();
+        crate::rows::push_result(
+            &mut out,
+            &j(r#"{"points":[{"id":1,"vector":{"colbert":[[1.0,0.0],[0.0,1.0]]}}]}"#),
+            &crate::rows::vector_specs(&info),
+            10,
+        );
+        assert_eq!(out.results[0].columns[1].type_name, "multivector(2)");
     }
 
     #[test]

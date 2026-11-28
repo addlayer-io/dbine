@@ -305,7 +305,8 @@ fn vector_column(name: &str, spec: Option<&VectorSpec>, sample: Option<&J>) -> R
     });
     let elem = spec.map(|s| s.elem).unwrap_or(VectorElement::F32);
     let (meta, type_name) = if multi {
-        (None, "multivector".to_string())
+        let dims = spec.and_then(|s| s.dims);
+        (None, crate::schema::dense_type(true, dims, elem))
     } else if sparse {
         (
             Some(VectorMeta::sparse(None, elem)),
@@ -315,12 +316,10 @@ fn vector_column(name: &str, spec: Option<&VectorSpec>, sample: Option<&J>) -> R
         let dims = spec
             .and_then(|s| s.dims)
             .or_else(|| sample.and_then(J::as_arr).map(|a| a.len() as u32));
-        let type_name = match (dims, elem) {
-            (Some(d), VectorElement::F32) => format!("vector({d})"),
-            (Some(d), e) => format!("vector({d}, {})", element_name(e)),
-            (None, _) => "vector".to_string(),
-        };
-        (Some(VectorMeta::dense(dims, elem)), type_name)
+        (
+            Some(VectorMeta::dense(dims, elem)),
+            crate::schema::dense_type(false, dims, elem),
+        )
     };
     ResultColumn {
         name: name.to_string(),
