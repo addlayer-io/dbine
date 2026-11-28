@@ -133,6 +133,16 @@ why:
   - Decimals of up to 18 digits become `scaled_float`.
 - **Graphs:** each table is a label and each column a property. The key and
   unique indexes become `UNIQUE` constraints.
+- **Qdrant:**
+  - Each table is a collection and each row a point. A key of one integer
+    or UUID column is the point id, renamed `id`; any other key stays in the
+    payload, indexed, and the points get new UUIDs when copied.
+  - The payload has no schema: a column's type is the payload index it would
+    take (`keyword`, `integer`, `float`, `datetime`, `geo`…), and only
+    indexed fields keep one. Indexes are of one field, never unique.
+  - Vectors keep their size, and their index its HNSW parameters and
+    distance; a multivector leaves Qdrant as JSON. Details in
+    [vectors.md](vectors.md#qdrant).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
@@ -173,7 +183,7 @@ cargo test -p dbine-schema          # unit and end-to-end, no servers
 Tests against real servers are marked `#[ignore]`. They read the same
 `DBINE_TEST_<ENGINE>_URL` variables as the drivers' tests. How to run them is
 in the header of each file: `live_core.rs`, `analytics.rs`, `enterprise.rs`,
-`niche.rs`, `nosql.rs`, `odbc_engines.rs` and `kdb.rs`.
+`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs` and `qdrant.rs`.
 
 Each live test does the same:
 

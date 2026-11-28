@@ -178,6 +178,14 @@ without them, and the conversion report says why.
 - The dimension a source index holds (Manticore's `knn_dims`, Doris and
   StarRocks' `dim`, ClickHouse's `vector_similarity` dimension) becomes the
   target column's where the target declares it in the column.
+- Into Qdrant a dense vector keeps its size, and `float16` and `uint8` keep
+  their element. Any other element is stored as `float32`: a loss for
+  float64 and int32, said; int8, bfloat16 and bits keep their values (bits
+  as 0 and 1). A sparse vector becomes Qdrant's `sparse_vector`, without its
+  dimension (Qdrant fixes none, said). A vector without a dimension becomes a
+  list of numbers in the payload. A Qdrant multivector (several vectors per
+  point) has no counterpart in other engines: it leaves Qdrant as JSON, a
+  list of lists.
 
 **Indexes**
 
@@ -200,6 +208,18 @@ without them, and the conversion report says why.
 - Into Elasticsearch, OpenSearch, Open Distro and Solr a vector index is mapped
   by the vector field its column becomes there; see
   [their section](#elasticsearch-opensearch-open-distro-and-solr).
+- Into Qdrant an HNSW index keeps `m` and `ef_construction`; another
+  algorithm becomes HNSW without its parameters, said, and `flat` stays exact
+  (no graph). Cosine, L2, inner product and L1 are Qdrant's `Cosine`,
+  `Euclid`, `Dot` and `Manhattan`; Hamming over bits becomes `Manhattan`,
+  which on 0 and 1 is the same distance; Jaccard has no equal and is left
+  out. Quantization becomes Qdrant's `int8`, `binary` or `pq` (`int4` becomes
+  `int8` and BBQ `binary`, said). Qdrant searches a sparse vector by inner
+  product with an inverted index of its own, so a sparse vector's index isn't
+  needed (one by another distance is said to search differently). Each vector
+  has one distance: a second index on it is left out, and a vector without
+  one gets `Cosine` and Qdrant's HNSW defaults, said. See
+  [Qdrant](#qdrant) for the point id and the payload.
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
   value; Cosmos DB's `flat` index over more than 505 dimensions becomes
@@ -745,10 +765,33 @@ Particularities:
 - **Transfers.** A collection is read with typed scrolls and written with
   upserts by `id`. A vector reaches it as a JSON array (sparse and
   multivectors as their JSON).
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Qdrant, the source's key is the point id when it is one integer or
+  UUID column (renamed `id`). Any other key, or none, stays in the payload,
+  with a payload index per field, and each point gets a new UUID when copied,
+  so copying again duplicates the points; a column `id` that isn't the key
+  becomes the payload field `id` (column `payload.id`). A payload field has
+  no type unless it's indexed: each column's type is the payload index it
+  would take (text `keyword`, whole decimals `integer`, other numbers
+  `float`, dates and timestamps `datetime`, points `geo`, a list its
+  elements' type, JSON `object`), an index of several columns becomes one per
+  field, a unique one plain, and an index on JSON (or anything else without
+  a payload index type) is left out. The report lists the fields without an
+  index: when the collection is read back, their type comes from the values.
+  A date or timestamp goes as its text, which the `datetime` index takes as
+  it comes (date only, RFC 3339 or space-separated, with or without a zone:
+  checked on 1.20.2). Out of Qdrant, a field takes its index's type or the
+  JSON type its sample shows; `id` becomes a 64-bit integer or a UUID, and a
+  multivector JSON, its index left out.
 - **AI assistant and MCP.** Its reads ask for approval, like the other
   engines whose reads aren't SQL. Qdrant can't prove a request only reads: it
   depends on the connection's API key, which DBine can't check.
-- **Limits.** Sorting by a vector column covers the loaded rows.
+- **Limits.** Sorting by a vector column covers the loaded rows. Copying a
+  sparse vector's values to or from pgvector and Oracle is an explicit
+  pending item: schema conversion makes the column, but transfers don't yet
+  rewrite their sparse text as Qdrant's `{"indices": […], "values": […]}`.
 
 ### MongoDB and document engines
 

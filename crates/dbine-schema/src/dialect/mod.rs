@@ -41,6 +41,7 @@ mod oracle;
 mod phoenix;
 mod postgres;
 mod powerbi;
+mod qdrant;
 mod snowflake;
 mod solr;
 mod spanner;
@@ -418,6 +419,7 @@ const LOOKUPS: &[Lookup] = &[
     odbc_engines::lookup,
     phoenix::lookup,
     powerbi::lookup,
+    qdrant::lookup,
     snowflake::lookup,
     solr::lookup,
     spanner::lookup,
