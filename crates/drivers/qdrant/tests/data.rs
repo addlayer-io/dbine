@@ -601,6 +601,34 @@ async fn the_designer_s_collection_reads_back_and_copies_the_same() {
 
         // Row estimates: the collections' points.
         seed_points(&mut s, a).await;
+        // A multivector of whole numbers from the grid (Qdrant would read
+        // `[[1,0],[0,1]]` as a sparse vector if it went as it is).
+        let browse = s.browse_query(&coll(a), 10);
+        let types = run(&mut s, &browse).await.unwrap().results[0]
+            .columns
+            .clone();
+        let pick: Vec<ResultColumn> = ["id", "colbert"]
+            .iter()
+            .map(|n| types.iter().find(|t| t.name == *n).unwrap().clone())
+            .collect();
+        let script = d
+            .insert_script_typed(
+                &coll(copy),
+                &pick,
+                &[vec![json!(3), json!("[[1,0],[0,1]]")]],
+            )
+            .unwrap();
+        run(&mut s, &script)
+            .await
+            .expect("a multivector insert runs");
+        let ps = points(&mut s, copy).await;
+        assert_eq!(ps.len(), 1);
+        run(
+            &mut s,
+            &format!("POST /collections/{copy}/points/delete?wait=true\n{{\"points\":[3]}}"),
+        )
+        .await
+        .unwrap();
         let est = s.row_estimates().await.unwrap();
         let rows = |n: &str| est.iter().find(|e| e.object.name == n).map(|e| e.rows);
         assert_eq!(rows(a), Some(2));
@@ -1056,6 +1084,26 @@ async fn write_modes_go_by_point_id() {
         let ps = points(&mut s, a).await;
         assert_eq!(by_id(&ps, json!(2)).unwrap()["image"], Value::Null);
         assert_eq!(by_id(&ps, json!(20)).unwrap()["title"], json!("veinte"));
+        // A UUID in another spelling is the same point: updated, its other
+        // payload keys kept.
+        let r = s
+            .write_rows(
+                &spec(WriteMode::Upsert),
+                &cols,
+                &mut Rows(vec![vec![
+                    Cell::Text("5C56C79369F34FBF87E6C4BF54C28C26".into()),
+                    Cell::Text("TRES".into()),
+                    Cell::Null,
+                ]]),
+                &|_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!((r.inserted, r.updated), (0, 1));
+        let ps = points(&mut s, a).await;
+        let three = by_id(&ps, json!("5c56c793-69f3-4fbf-87e6-c4bf54c28c26")).unwrap();
+        assert_eq!(three["title"], json!("TRES"));
+        assert_eq!(three["in_stock"], json!(true));
         // The key is the id, nothing else.
         let mut bad = spec(WriteMode::Update);
         bad.key = vec!["title".into()];

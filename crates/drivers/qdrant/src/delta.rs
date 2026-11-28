@@ -52,9 +52,17 @@ pub fn fnv(bytes: &[u8]) -> u64 {
 pub fn id_key(id: &J) -> Option<String> {
     match id {
         J::Num(n) => n.as_u64().map(|u| u.to_string()),
-        J::Str(s) => Some(s.to_ascii_lowercase()),
+        J::Str(s) => Some(uuid_key(s)),
         _ => None,
     }
+}
+
+/// A UUID as Qdrant writes it (lower case, with dashes); other text as is,
+/// in lower case.
+fn uuid_key(s: &str) -> String {
+    uuid::Uuid::try_parse(s.trim())
+        .map(|u| u.hyphenated().to_string())
+        .unwrap_or_else(|_| s.to_ascii_lowercase())
 }
 
 /// The id of a row's id cell, as [`id_key`] gives it.
@@ -62,7 +70,7 @@ pub fn cell_key(c: &Cell) -> Option<String> {
     match c {
         Cell::UInt(u) => Some(u.to_string()),
         Cell::Int(i) if *i >= 0 => Some(i.to_string()),
-        Cell::Uuid(s) | Cell::Text(s) => Some(s.to_ascii_lowercase()),
+        Cell::Uuid(s) | Cell::Text(s) => Some(uuid_key(s)),
         _ => None,
     }
 }
@@ -446,6 +454,10 @@ mod tests {
         assert_eq!(cell_key(&Cell::UInt(42)).as_deref(), Some("42"));
         assert_eq!(
             cell_key(&Cell::Uuid("5c56c793-69f3-4fbf-87e6-c4bf54c28c26".into())),
+            id_key(uuid.get("id").unwrap())
+        );
+        assert_eq!(
+            cell_key(&Cell::Text("5C56C79369F34FBF87E6C4BF54C28C26".into())),
             id_key(uuid.get("id").unwrap())
         );
         let b = bucket_of("42", n);

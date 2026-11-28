@@ -100,8 +100,9 @@ pub fn slots(columns: &[String], types: &[ResultColumn]) -> Vec<Slot> {
         .collect()
 }
 
-/// A point id: an unsigned integer, or a UUID (with or without dashes). A
-/// string of digits is the integer (big ids reach the grid as text).
+/// A point id: an unsigned integer, or a UUID (in any spelling, written as
+/// Qdrant writes it). A string of digits is the integer (big ids reach the
+/// grid as text).
 pub fn point_id(v: &Value) -> Result<J> {
     let bad = || {
         Error::Query(format!(
@@ -122,8 +123,9 @@ pub fn point_id(v: &Value) -> Result<J> {
                     .map(|u| J::Num(u.into()))
                     .map_err(|_| bad());
             }
+            // As Qdrant writes it back: lower case, with dashes.
             uuid::Uuid::try_parse(t)
-                .map(|_| J::Str(t.to_string()))
+                .map(|u| J::Str(u.hyphenated().to_string()))
                 .map_err(|_| bad())
         }
         _ => Err(bad()),
@@ -482,7 +484,11 @@ mod tests {
         );
         let u = "5c56c793-69f3-4fbf-87e6-c4bf54c28c26";
         assert_eq!(point_id(&json!(u)).unwrap(), J::Str(u.into()));
-        assert!(point_id(&json!("5c56c79369f34fbf87e6c4bf54c28c26")).is_ok());
+        // A UUID in any spelling is the one Qdrant writes back.
+        assert_eq!(
+            point_id(&json!("5C56C79369F34FBF87E6C4BF54C28C26")).unwrap(),
+            J::Str(u.into())
+        );
         for bad in [
             json!(-1),
             json!(1.5),
