@@ -38,8 +38,11 @@
 //! - **Vector indexes**: HNSW with `m` and `ef_construction` (another
 //!   algorithm becomes HNSW, said; `flat` stays exact), the distances
 //!   `cosine`, `l2`, `ip` and `l1` (Qdrant's `Cosine`, `Euclid`, `Dot`,
-//!   `Manhattan`) and the quantizations `int8`, `binary` and `pq`. One per
-//!   vector: a vector without one gets Cosine, which Qdrant needs, said.
+//!   `Manhattan`) and the quantizations `int8`, `binary` and `pq`. Qdrant
+//!   stores a Cosine vector normalized, said: the search is the same, the
+//!   values of one that wasn't of length 1 aren't. One index per vector: a
+//!   vector without one gets Euclid, since Qdrant needs a distance, and
+//!   Euclid stores the values as they come; said.
 //! - **Payload indexes** are of one field: an index of several columns
 //!   becomes one per field, a unique one plain.
 
@@ -617,7 +620,9 @@ impl Dialect for Qdrant {
                 });
             }
         }
-        // Qdrant needs a distance for every dense vector.
+        // Qdrant needs a distance for every dense vector: Euclid, which
+        // stores the values as they come (Cosine would store them
+        // normalized, and a vector with no index was searched by nothing).
         let bare: Vec<String> = t
             .columns
             .iter()
@@ -635,14 +640,14 @@ impl Dialect for Qdrant {
                 IssueCode::IndexChanged,
                 &table,
                 Some(&col),
-                format!("«{col}» no tiene índice vectorial: Qdrant pide una distancia para cada vector, queda Cosine con el HNSW por defecto."),
+                format!("«{col}» no tiene índice vectorial: Qdrant pide una distancia para cada vector, queda Euclid (l2) con el HNSW por defecto, que guarda los valores como llegan (con Cosine, Qdrant los guardaría normalizados)."),
             );
             t.indexes.push(IndexDef {
                 name: col.clone(),
                 columns: vec![col],
                 vector: Some(VectorIndex {
                     algorithm: Some("hnsw".into()),
-                    metric: Some(metric::COSINE.into()),
+                    metric: Some(metric::L2.into()),
                     params: BTreeMap::new(),
                 }),
                 ..Default::default()
@@ -725,6 +730,9 @@ impl Dialect for Qdrant {
                 ))
             }
         };
+        if distance == metric::COSINE {
+            notes.push("con cosine, Qdrant guarda cada vector normalizado (de largo 1): la búsqueda da lo mismo, pero cambian los valores de los vectores que no tenían largo 1".to_string());
+        }
         let algorithm = v
             .algorithm
             .as_deref()
@@ -1095,15 +1103,33 @@ mod tests {
             map(ix(Some("flat"), Some("ip"), &[])),
             ix(Some("flat"), Some("ip"), &[])
         );
-        // No distance: Qdrant needs one; cosine, said.
+        // Qdrant stores a Cosine vector normalized (length 1): said, as
+        // the values of one that wasn't change; no other distance does it.
+        let cosine = Qdrant
+            .vector_index(&ix(Some("hnsw"), Some("cosine"), &[]), &ctx)
+            .unwrap();
+        assert_eq!(cosine.notes.len(), 1, "{:?}", cosine.notes);
+        assert!(
+            cosine.notes[0].contains("normalizado"),
+            "{:?}",
+            cosine.notes
+        );
+        for m in ["l2", "ip", "l1"] {
+            let other = Qdrant
+                .vector_index(&ix(Some("hnsw"), Some(m), &[]), &ctx)
+                .unwrap();
+            assert!(other.notes.is_empty(), "{m}: {:?}", other.notes);
+        }
+        // No distance: Qdrant needs one; cosine, said (and so is what
+        // cosine does to the values).
         let none = Qdrant.vector_index(&ix(None, None, &[]), &ctx).unwrap();
         assert_eq!(none.index, ix(Some("hnsw"), Some("cosine"), &[]));
-        assert_eq!(none.notes.len(), 1);
+        assert_eq!(none.notes.len(), 2);
         // Quantization: Qdrant's int8, binary and product.
         let q = |name: &str| {
             Qdrant
                 .vector_index(
-                    &ix(Some("hnsw"), Some("cosine"), &[("quantization", name)]),
+                    &ix(Some("hnsw"), Some("l2"), &[("quantization", name)]),
                     &ctx,
                 )
                 .unwrap()

@@ -219,11 +219,15 @@ pub(crate) fn literal(v: Variant, value: &serde_json::Value) -> Option<String> {
     })
 }
 
-/// A dense vector, or Oracle's sparse text (`[5,[0,3],[1.5,-2]]`: the
-/// dimensions, then the positions from 0 and their values), as pgvector's
-/// `sparsevec` text (`{1:1.5,4:-2}/5`, positions from 1); `text` already in
-/// pgvector's notation, or not a vector, comes back as it is.
-pub(crate) fn sparse_text(text: &str) -> std::borrow::Cow<'_, str> {
+/// A dense vector, Oracle's sparse text (`[5,[0,3],[1.5,-2]]`: the
+/// dimensions, then the positions from 0 and their values) or Qdrant's
+/// sparse vector (`{"indices":[0,3],"values":[1.5,-2]}`, positions from 0
+/// too), as pgvector's `sparsevec` text (`{1:1.5,4:-2}/5`, positions from
+/// 1), for a column of `dims` dimensions (`None`: it declares none).
+/// Qdrant's carries no dimensions: it takes the column's, or the fewest
+/// that hold it (1 for an empty one); the others keep their own. `text`
+/// already in pgvector's notation, or not a vector, comes back as it is.
+pub(crate) fn sparse_text(text: &str, dims: Option<u32>) -> std::borrow::Cow<'_, str> {
     let pairs = |dims: usize, nz: &mut dyn Iterator<Item = (usize, f64)>| {
         let nz: Vec<String> = nz
             .filter(|(_, x)| *x != 0.0)
@@ -240,10 +244,50 @@ pub(crate) fn sparse_text(text: &str) -> std::borrow::Cow<'_, str> {
     if let Some(values) = dbine_driver::vector::parse(text) {
         return pairs(values.len(), &mut values.iter().copied().enumerate());
     }
-    match oracle_sparse(text) {
-        Some((dims, nz)) => pairs(dims, &mut nz.into_iter()),
+    if let Some((dims, nz)) = oracle_sparse(text) {
+        return pairs(dims, &mut nz.into_iter());
+    }
+    match qdrant_sparse(text) {
+        Some(nz) => {
+            let needed = nz.last().map_or(1, |(i, _)| i + 1);
+            pairs(dims.map_or(needed, |d| d as usize), &mut nz.into_iter())
+        }
         None => std::borrow::Cow::Borrowed(text),
     }
+}
+
+/// Qdrant's sparse vector (`{"indices":[0,3],"values":[1.5,-2]}`) as its
+/// `(position from 0, value)` pairs, by position; `None` when it isn't one
+/// (lists of different lengths, a position that isn't a whole number or
+/// comes twice, a value that isn't a finite number).
+fn qdrant_sparse(text: &str) -> Option<Vec<(usize, f64)>> {
+    use serde_json::Value as V;
+    let text = text.trim();
+    if !text.starts_with('{') {
+        return None;
+    }
+    let V::Object(o) = serde_json::from_str::<V>(text).ok()? else {
+        return None;
+    };
+    let (V::Array(at), V::Array(values)) = (o.get("indices")?, o.get("values")?) else {
+        return None;
+    };
+    if at.len() != values.len() {
+        return None;
+    }
+    let mut nz = at
+        .iter()
+        .zip(values)
+        .map(|(i, x)| {
+            let i = usize::try_from(i.as_u64()?).ok()?;
+            Some((i, x.as_f64().filter(|x| x.is_finite())?))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    nz.sort_by_key(|(i, _)| *i);
+    if nz.windows(2).any(|w| w[0].0 == w[1].0) {
+        return None;
+    }
+    Some(nz)
 }
 
 /// Oracle's text of a SPARSE vector (`[5,[0,3],[1.5,-2]]`) as its
@@ -386,12 +430,12 @@ fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
 }
 
 /// `value` as `col` takes it on this variant, when that differs from its
-/// own literal: a dense vector (or Oracle's sparse text) into a `sparsevec`
-/// column as `{i:v}/n`, a vector of zeros and ones into a `bit(n)` column
-/// as `1011`, a vector (or any JSON array) sent as text into a CrateDB
-/// `FLOAT_VECTOR` or array as the array, a JSON array into a PostgreSQL
-/// array as `{…}`, and a JSON array into CrateDB text as its text. `None`:
-/// as it is.
+/// own literal: a dense vector (or Oracle's or Qdrant's sparse vector) into
+/// a `sparsevec` column as `{i:v}/n`, a vector of zeros and ones into a
+/// `bit(n)` column as `1011`, a vector (or any JSON array) sent as text
+/// into a CrateDB `FLOAT_VECTOR` or array as the array, a JSON array into a
+/// PostgreSQL array as `{…}`, and a JSON array into CrateDB text as its
+/// text. `None`: as it is.
 pub(crate) fn typed_value(
     v: Variant,
     col: &ResultColumn,
@@ -399,14 +443,19 @@ pub(crate) fn typed_value(
 ) -> Option<serde_json::Value> {
     use serde_json::Value as V;
     let text = |value: &V| match value {
-        V::Array(_) => Some(value.to_string()),
+        V::Array(_) | V::Object(_) => Some(value.to_string()),
         V::String(s) => Some(s.clone()),
         _ => None,
     };
     match slot(v, col) {
         Slot::Sparse => {
             let t = text(value)?;
-            match sparse_text(&t) {
+            let dims = col
+                .vector
+                .as_ref()
+                .and_then(|m| m.dims)
+                .or_else(|| meta_of_type(v, &col.type_name).and_then(|m| m.dims));
+            match sparse_text(&t, dims) {
                 std::borrow::Cow::Owned(sparse) => Some(V::String(sparse)),
                 std::borrow::Cow::Borrowed(_) => None,
             }
@@ -1715,14 +1764,44 @@ mod tests {
 
     #[test]
     fn dense_text_into_sparsevec_and_bits() {
-        assert_eq!(sparse_text("[0,1.5,0,2,0]"), "{2:1.5,4:2}/5");
-        assert_eq!(sparse_text("[0,0]"), "{}/2");
-        assert_eq!(sparse_text("{1:1}/3"), "{1:1}/3");
+        assert_eq!(sparse_text("[0,1.5,0,2,0]", None), "{2:1.5,4:2}/5");
+        assert_eq!(sparse_text("[0,0]", None), "{}/2");
+        assert_eq!(sparse_text("{1:1}/3", None), "{1:1}/3");
         // Oracle's sparse text: positions from 0, pgvector's from 1.
-        assert_eq!(sparse_text("[5,[0,3],[1.5,-2]]"), "{1:1.5,4:-2}/5");
-        assert_eq!(sparse_text(" [5, [], []] "), "{}/5");
-        assert_eq!(sparse_text("[3,[2],[1e-7]]"), "{3:0.0000001}/3");
-        assert_eq!(sparse_text("[3,[1],[0]]"), "{}/3");
+        assert_eq!(sparse_text("[5,[0,3],[1.5,-2]]", None), "{1:1.5,4:-2}/5");
+        assert_eq!(sparse_text(" [5, [], []] ", None), "{}/5");
+        assert_eq!(sparse_text("[3,[2],[1e-7]]", None), "{3:0.0000001}/3");
+        assert_eq!(sparse_text("[3,[1],[0]]", None), "{}/3");
+        // Qdrant's: positions from 0 and no dimensions, so the column's
+        // when it declares them, else the fewest that hold the vector.
+        let qd = r#"{"indices":[0,2],"values":[0.5,0.25]}"#;
+        assert_eq!(sparse_text(qd, None), "{1:0.5,3:0.25}/3");
+        assert_eq!(sparse_text(qd, Some(10)), "{1:0.5,3:0.25}/10");
+        assert_eq!(
+            sparse_text(r#" {"values": [0.25, 0.5], "indices": [2, 0]} "#, None),
+            "{1:0.5,3:0.25}/3"
+        );
+        assert_eq!(sparse_text(r#"{"indices":[],"values":[]}"#, None), "{}/1");
+        assert_eq!(
+            sparse_text(r#"{"indices":[],"values":[]}"#, Some(10)),
+            "{}/10"
+        );
+        // A declared dimension doesn't change the others' own.
+        assert_eq!(
+            sparse_text("[5,[0,3],[1.5,-2]]", Some(10)),
+            "{1:1.5,4:-2}/5"
+        );
+        assert_eq!(sparse_text("[0,1.5]", Some(10)), "{2:1.5}/2");
+        // Not Qdrant's: as it is.
+        for bad in [
+            r#"{"indices":[0,1],"values":[1]}"#,
+            r#"{"indices":[-1],"values":[1]}"#,
+            r#"{"indices":[1,1],"values":[1,2]}"#,
+            r#"{"indices":[0],"values":["a"]}"#,
+            r#"{"indices":[0]}"#,
+        ] {
+            assert_eq!(sparse_text(bad, None), bad);
+        }
         // Not Oracle's: as it is.
         for bad in [
             "[5,[5],[1]]",
@@ -1732,7 +1811,7 @@ mod tests {
             "[5,[0]]",
             "[[0],[1],5]",
         ] {
-            assert_eq!(sparse_text(bad), bad);
+            assert_eq!(sparse_text(bad, None), bad);
         }
         assert_eq!(bit_text("[1,0,1,1]"), "1011");
         assert_eq!(bit_text("1011"), "1011");
@@ -2379,6 +2458,18 @@ mod tests {
         assert_eq!(
             some(pg, &typed("s", "sparsevec"), json!([1, 0])),
             Some(json!("{1:1}/2"))
+        );
+        // Qdrant's sparse vector (as JSON or as its text), with the
+        // column's dimensions.
+        let qd = json!({"indices": [1, 3], "values": [1.5, 2]});
+        assert_eq!(some(pg, &s, qd.clone()), Some(json!("{2:1.5,4:2}/5")));
+        assert_eq!(
+            some(pg, &s, json!(qd.to_string())),
+            Some(json!("{2:1.5,4:2}/5"))
+        );
+        assert_eq!(
+            some(pg, &typed("s", "sparsevec"), qd),
+            Some(json!("{2:1.5,4:2}/4"))
         );
         // Zeros and ones into bit(n), as a result (`bit`) or a describe
         // (`bit(4)`) names it; CockroachDB's BIT too.

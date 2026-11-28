@@ -144,17 +144,12 @@ pub fn vector_value(column: &str, v: &Value, kind: VectorKind) -> Result<Option<
                 "«{column}»: un vector se escribe como una lista de números, por ejemplo [0.1, 0.2]."
             ))),
         },
-        VectorKind::Sparse => {
-            let j = J::from_cell(v);
-            let ok = |k: &str| j.get(k).and_then(J::as_arr).is_some();
-            if ok("indices") && ok("values") {
-                Ok(Some(j))
-            } else {
-                Err(Error::Query(format!(
-                    "«{column}»: un vector disperso se escribe {{\"indices\": […], \"values\": […]}}."
-                )))
-            }
-        }
+        VectorKind::Sparse => match sparse_vector(&J::from_cell(v)) {
+            Some(j) => Ok(Some(j)),
+            None => Err(Error::Query(format!(
+                "«{column}»: un vector disperso se escribe {{\"indices\": […], \"values\": […]}}."
+            ))),
+        },
         VectorKind::Multi => {
             let j = J::from_cell(v);
             match multi_floats(&j) {
@@ -165,6 +160,81 @@ pub fn vector_value(column: &str, v: &Value, kind: VectorKind) -> Result<Option<
             }
         }
     }
+}
+
+/// A sparse vector as Qdrant takes it, `{"indices": […], "values": […]}`
+/// with indices from 0: its own form, or another engine's. pgvector's
+/// `sparsevec` text (`{1:0.5,3:2}/5`) numbers positions from 1, so its
+/// `{1:0.5}` is index 0; Oracle's SPARSE vector (`[5,[0,2],[0.5,2]]`)
+/// numbers them from 0, as Qdrant does; a dense vector gives its non-zero
+/// positions. The dimensions those carry are dropped: Qdrant's sparse
+/// vectors have none. `None` when `j` is none of these.
+pub fn sparse_vector(j: &J) -> Option<J> {
+    let pairs = match j {
+        J::Obj(_) => {
+            let ok = |k: &str| j.get(k).and_then(J::as_arr).is_some();
+            return (ok("indices") && ok("values")).then(|| j.clone());
+        }
+        J::Str(s) => pg_sparse(s)?,
+        J::Arr(parts) => oracle_sparse(parts)?,
+        _ => return None,
+    };
+    let (indices, values): (Vec<J>, Vec<J>) = pairs
+        .into_iter()
+        .map(|(i, x)| Some((J::Num(i.into()), J::Num(serde_json::Number::from_f64(x)?))))
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .unzip();
+    Some(J::Obj(vec![
+        ("indices".into(), J::Arr(indices)),
+        ("values".into(), J::Arr(values)),
+    ]))
+}
+
+/// pgvector's `sparsevec` text (`{1:0.5,3:2}/5`) as `(index from 0, value)`
+/// pairs; `None` when it isn't one (a position of 0 or past the
+/// dimensions, a value that isn't a finite number).
+fn pg_sparse(text: &str) -> Option<Vec<(u32, f64)>> {
+    let (body, dims) = text.trim().rsplit_once('/')?;
+    let dims: u64 = dims.trim().parse().ok()?;
+    let inner = body.trim().strip_prefix('{')?.strip_suffix('}')?;
+    inner
+        .split(',')
+        .filter(|e| !e.trim().is_empty())
+        .map(|e| {
+            let (i, x) = e.split_once(':')?;
+            let i: u64 = i.trim().parse().ok().filter(|i| (1..=dims).contains(i))?;
+            let x: f64 = x.trim().parse().ok().filter(|x: &f64| x.is_finite())?;
+            Some((u32::try_from(i - 1).ok()?, x))
+        })
+        .collect()
+}
+
+/// Oracle's SPARSE vector (`[5,[0,2],[0.5,2]]`: the dimensions, the
+/// indices from 0, their values) as `(index, value)` pairs; `None` when it
+/// isn't one.
+fn oracle_sparse(parts: &[J]) -> Option<Vec<(u32, f64)>> {
+    let [J::Num(dims), J::Arr(at), J::Arr(values)] = parts else {
+        return None;
+    };
+    let dims = dims.as_u64()?;
+    if at.len() != values.len() {
+        return None;
+    }
+    at.iter()
+        .zip(values)
+        .map(|(i, x)| {
+            let i = match i {
+                J::Num(n) => n.as_u64().filter(|i| *i < dims)?,
+                _ => return None,
+            };
+            let x = match x {
+                J::Num(n) => n.as_f64().filter(|x| x.is_finite())?,
+                _ => return None,
+            };
+            Some((u32::try_from(i).ok()?, x))
+        })
+        .collect()
 }
 
 /// A list of vectors with every number as a float: Qdrant reads a list of
@@ -653,6 +723,70 @@ mod tests {
         .to_string();
         assert!(e.contains("indices"), "{e}");
         assert!(insert_script(&coll(" "), &cols(&["id"]), &[], &[vec![json!(1)]]).is_err());
+    }
+
+    /// Other engines' sparse vectors, as Qdrant's: pgvector numbers positions
+    /// from 1 (its `{1:0.5}` is index 0), Oracle from 0, as Qdrant does; the
+    /// dimensions they carry are dropped.
+    #[test]
+    fn sparse_vectors_come_from_other_engines_too() {
+        let s = |v: Value| sparse_vector(&J::from_cell(&v)).map(|j| j.compact());
+        let want = Some(r#"{"indices":[0,2],"values":[0.5,0.25]}"#.to_string());
+        assert_eq!(s(json!("{1:0.5,3:0.25}/10")), want);
+        assert_eq!(s(json!(" { 1: 0.5 , 3:2.5e-1 } / 10 ")), want);
+        assert_eq!(s(json!("[10,[0,2],[0.5,0.25]]")), want);
+        assert_eq!(s(json!([10, [0, 2], [0.5, 0.25]])), want);
+        assert_eq!(
+            s(json!("{10:1}/10")),
+            Some(r#"{"indices":[9],"values":[1.0]}"#.into())
+        );
+        let empty = Some(r#"{"indices":[],"values":[]}"#.to_string());
+        assert_eq!(s(json!("{}/10")), empty);
+        assert_eq!(s(json!("[10,[],[]]")), empty);
+        // Its own form, as it came (as text or as JSON).
+        assert_eq!(
+            s(json!("{\"indices\":[3,7],\"values\":[0.5,0.2]}")),
+            Some(r#"{"indices":[3,7],"values":[0.5,0.2]}"#.into())
+        );
+        assert_eq!(
+            s(json!({"indices": [3], "values": [1]})),
+            Some(r#"{"indices":[3],"values":[1]}"#.into())
+        );
+        // Not a sparse vector: a position past the dimensions (or pgvector's
+        // 0), lists of different lengths, a value that isn't a number, a
+        // dense vector, text.
+        for bad in [
+            json!("{0:1}/3"),
+            json!("{4:1}/3"),
+            json!("{1:x}/3"),
+            json!("{1:1}"),
+            json!("[3,[3],[1]]"),
+            json!("[3,[0,1],[1]]"),
+            json!("[3,[-1],[1]]"),
+            json!("[3,[0],[\"a\"]]"),
+            json!("[1,2]"),
+            json!("hola"),
+            json!({"indices": [1]}),
+            json!(5),
+        ] {
+            assert_eq!(s(bad.clone()), None, "{bad}");
+        }
+        // The insert script writes them as Qdrant's.
+        let script = insert_script(
+            &coll("c"),
+            &cols(&["id", "bm25"]),
+            &typed(),
+            &[
+                vec![json!(1), json!("{1:0.5,3:0.25}/10")],
+                vec![json!(2), json!("[10,[0,2],[0.5,0.25]]")],
+            ],
+        )
+        .unwrap();
+        let points = requests(&script)[0].2.get("points").unwrap().compact();
+        assert_eq!(
+            points,
+            r#"[{"id":1,"vector":{"bm25":{"indices":[0,2],"values":[0.5,0.25]}}},{"id":2,"vector":{"bm25":{"indices":[0,2],"values":[0.5,0.25]}}}]"#
+        );
     }
 
     #[test]
