@@ -656,3 +656,45 @@ async fn the_profiler_sees_slow_requests() {
     })
     .await;
 }
+
+/// Changes a quota while `enabled` stays off (nothing is enforced, so the
+/// shared server keeps accepting every write) and puts back what was there.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_properties_and_the_quotas() {
+    let Some(url) = url() else { return };
+    let mut s = connect(&url).await;
+    let driver = &dbine_driver_qdrant::drivers()[0];
+    assert!(driver.capabilities().database_properties);
+    let p = s.database_properties("default").await.expect("properties");
+    assert!(p.info.iter().any(|i| i.label == "Versión"));
+    let before = p.values.get("quotas").expect("the quotas").clone();
+    let original: serde_json::Value = serde_json::from_str(&before).unwrap();
+    if original.get("enabled").and_then(|e| e.as_bool()) == Some(true) {
+        eprintln!("quotas are on in this server: not touching them");
+        return;
+    }
+    let changed = serde_json::json!({"enabled": false, "max_disk_usage_percent": 97}).to_string();
+    let changes: std::collections::BTreeMap<String, String> =
+        [("quotas".to_string(), changed)].into_iter().collect();
+    let script = driver.alter_database_script("default", &changes).unwrap();
+    assert!(script.starts_with("PUT /quotas\n"), "{script}");
+    let result = AssertUnwindSafe(async {
+        s.alter_database("default", &changes).await.expect("alter");
+        let after = s.database_properties("default").await.unwrap();
+        let now: serde_json::Value = serde_json::from_str(&after.values["quotas"]).unwrap();
+        assert_eq!(now["max_disk_usage_percent"], 97);
+        // The script runs as the console request it shows.
+        run(&mut s, &script).await.expect("the script runs");
+    })
+    .catch_unwind()
+    .await;
+    let back: std::collections::BTreeMap<String, String> =
+        [("quotas".to_string(), before)].into_iter().collect();
+    s.alter_database("default", &back).await.expect("put back");
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+    // Qdrant has no other database.
+    assert!(s.database_properties("demo").await.is_err());
+}

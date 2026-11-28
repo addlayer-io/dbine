@@ -32,6 +32,7 @@ mod permissions;
 mod processes;
 mod profiler;
 mod prom;
+mod properties;
 mod readonly;
 mod rows;
 
@@ -148,6 +149,15 @@ impl Driver for Qdrant {
         console::split(text)
     }
 
+    /// The resource quotas (see `properties`).
+    fn alter_database_script(
+        &self,
+        database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        properties::alter_script(database, changes)
+    }
+
     /// From the log of slow requests (see `profiler`).
     fn supports_profiler(&self) -> bool {
         true
@@ -183,6 +193,8 @@ impl Driver for Qdrant {
             cancel_query: true,
             // Each collection's optimizer (see `jobs`).
             jobs: true,
+            // The server's facts and its resource quotas (see `properties`).
+            database_properties: true,
             ..Capabilities::default()
         }
     }
@@ -595,6 +607,21 @@ impl Session for QdrantSession {
 
     async fn job_script(&mut self, id: &str) -> Result<String> {
         self.optimizer_script(id).await
+    }
+
+    async fn database_properties(
+        &mut self,
+        database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        self.server_properties(database).await
+    }
+
+    async fn alter_database(
+        &mut self,
+        database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        self.alter_server(database, changes).await
     }
 
     async fn profiler_start(
