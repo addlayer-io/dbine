@@ -639,6 +639,30 @@ impl Store {
         self.fit(&meta.id, max_bytes).await
     }
 
+    /// A paused editor's run written again, only over the copy that's still
+    /// here. `false`: not stored; what was cleared (from any window) or never
+    /// kept doesn't come back to disk.
+    async fn rewrite(
+        &mut self,
+        meta: RunMeta,
+        out: QueryOutcome,
+        max_bytes: u64,
+    ) -> CommandResult<bool> {
+        if !valid_id(&meta.id) {
+            return Ok(false);
+        }
+        let there = self
+            .ids(&format!(
+                "SELECT id FROM runs WHERE complete AND id = {}",
+                lit(&meta.id)
+            ))
+            .await?;
+        if there.is_empty() {
+            return Ok(false);
+        }
+        Ok(self.save(meta, out, max_bytes).await?.stored)
+    }
+
     /// Past `max_bytes`, the oldest unpinned runs go (never `keep`, nor a
     /// held one); if there's still no room for `keep`, it goes too.
     async fn fit(&mut self, keep: &str, max_bytes: u64) -> CommandResult<Saved> {
@@ -928,14 +952,24 @@ pub async fn save(
 /// space cap until [`release`]. `true`: the store has it, so the editor can
 /// let its rows go.
 pub async fn save_held(meta: RunMeta, out: QueryOutcome, max_bytes: u64) -> CommandResult<bool> {
+    if kept_out(&meta) {
+        return Ok(false);
+    }
+    // Without creating a store: with none, there's no copy to write over. A
+    // clear takes the same lock, so it comes wholly before or after.
+    let mut slot = lock_existing().await;
+    let Slot::Open(s) = &mut *slot else {
+        return Ok(false);
+    };
     let id = [meta.id.clone()];
     hold(&id, true);
-    let r = save(meta, out, max_bytes, generation()).await;
-    let stored = matches!(&r, Ok(Some(s)) if s.stored);
-    if !stored {
+    let r = s.rewrite(meta, out, max_bytes).await;
+    if !matches!(r, Ok(true)) {
         hold(&id, false);
     }
-    r.map(|_| stored)
+    let r = after(&mut slot, r).await;
+    drop_if_empty(&mut slot).await;
+    r
 }
 
 /// The editor has these runs' rows in memory again (or closed them).

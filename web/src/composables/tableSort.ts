@@ -15,15 +15,19 @@ const UNITS: Record<string, number> = {
   // Time, in seconds.
   ns: 1e-9, us: 1e-6, 'µs': 1e-6, ms: 1e-3, s: 1, m: 60, min: 60, h: 3600, d: 86400,
 };
-const MEASURE = /^\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)\s*([a-zµ%]*)\s*$/i;
+// The spaces after the unit belong to it, so no two runs of spaces can split
+// the same text between them (which takes quadratic time to rule out).
+const MEASURE = /^\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)\s*(?:([a-zµ%]+)\s*)?$/i;
+/** No measurement is longer: the rest is text. */
+const MEASURE_MAX = 64;
 
 function measure(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
   if (typeof v === 'boolean') return v ? 1 : 0;
-  if (typeof v !== 'string') return null;
+  if (typeof v !== 'string' || v.length > MEASURE_MAX) return null;
   const m = MEASURE.exec(v);
   if (!m) return null;
-  const unit = UNITS[m[2].toLowerCase()];
+  const unit = UNITS[(m[2] ?? '').toLowerCase()];
   return unit === undefined ? null : Number(m[1]) * unit;
 }
 

@@ -363,7 +363,8 @@ async fn a_held_run_outlives_the_space_cap_until_released() {
     let cap = s.bytes().await.unwrap() + 1;
     hold(&["paused-run".to_string()], true);
     // No room for a third: the oldest goes, but not the paused one.
-    s.save(meta("next-run", "t", 3, false), sample(3_000), cap)
+    // Far bigger than the room there is: it can't fit in blocks left free.
+    s.save(meta("next-run", "t", 3, false), noisy(20_000), cap)
         .await
         .unwrap();
     let ids: Vec<String> = s
@@ -377,7 +378,7 @@ async fn a_held_run_outlives_the_space_cap_until_released() {
     assert!(!ids.contains(&"free-run".to_string()), "{ids:?}");
     // Shown again, it's like any other.
     hold(&["paused-run".to_string()], false);
-    s.save(meta("last-run", "t", 4, false), sample(3_000), cap)
+    s.save(meta("last-run", "t", 4, false), noisy(20_000), cap)
         .await
         .unwrap();
     let ids: Vec<String> = s
@@ -388,6 +389,47 @@ async fn a_held_run_outlives_the_space_cap_until_released() {
         .map(|r| r.id)
         .collect();
     assert!(!ids.contains(&"paused-run".to_string()), "{ids:?}");
+    let _ = s_close(s.session).await;
+}
+
+/// A pause only rewrites what's still stored: rows the user cleared (from
+/// any window) or that were never kept don't come back to disk.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_never_stores_what_the_store_no_longer_has() {
+    let dir = temp_dir("rewrite");
+    let mut s = open_at(&dir, &key('9')).await.unwrap();
+    let gone = s
+        .rewrite(
+            meta("cleared-run", "t", 1, false),
+            sample(10),
+            DEFAULT_MAX_BYTES,
+        )
+        .await
+        .unwrap();
+    assert!(!gone);
+    assert!(s.runs("t").await.unwrap().is_empty());
+    s.save(
+        meta("kept-run", "t", 2, false),
+        sample(10),
+        DEFAULT_MAX_BYTES,
+    )
+    .await
+    .unwrap();
+    let again = s
+        .rewrite(
+            meta("kept-run", "t", 2, false),
+            sample(11),
+            DEFAULT_MAX_BYTES,
+        )
+        .await
+        .unwrap();
+    assert!(again);
+    assert_eq!(
+        s.outcome("kept-run").await.unwrap().unwrap().results[0]
+            .rows
+            .len(),
+        11
+    );
     let _ = s_close(s.session).await;
 }
 
