@@ -393,3 +393,91 @@ async fn the_index_usage() {
     })
     .await;
 }
+
+fn options(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+async fn count(s: &mut Box<dyn Session>, c: &str) -> serde_json::Value {
+    run(
+        s,
+        &format!("POST /collections/{c}/points/count\n{{\"exact\":true}}"),
+    )
+    .await
+    .unwrap()
+    .results[0]
+        .rows[0][0]
+        .clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn snapshots_made_listed_restored_and_deleted() {
+    let Some(url) = url() else { return };
+    let (c, copy, from_url) = (
+        "dbine_p3_backup",
+        "dbine_p3_backup_restored",
+        "dbine_p3_backup_url",
+    );
+    with_cleanup(&url, &[c, copy, from_url], &[], Vec::new, async {
+        let driver = &dbine_driver_qdrant::drivers()[0];
+        let spec = driver.backup().expect("snapshots");
+        assert!(spec.server_wide && spec.restore && spec.delete && spec.history);
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 5).await;
+        // A snapshot of the collection, as the Backups tab runs it.
+        let make = driver
+            .backup_script(&dbine_driver::BackupAction::Backup {
+                database: None,
+                options: options(&[("collection", c), ("wait", "true")]),
+            })
+            .unwrap();
+        run(&mut s, &make).await.expect("snapshot");
+        let list = s.backups(Some("default")).await.unwrap();
+        let entry = list
+            .iter()
+            .find(|e| e.database.as_deref() == Some(c))
+            .expect("the snapshot is listed")
+            .clone();
+        assert!(entry.id.starts_with(&format!("{c}/{c}-")), "{entry:?}");
+        assert!(entry.restorable && entry.size.unwrap() > 0 && entry.started.is_some());
+        // The full snapshots list too (none of them is this test's).
+        assert!(list.iter().all(|e| e.database.is_some() || !e.restorable));
+
+        // Restored into a new collection, from the snapshots folder.
+        let restore = driver
+            .backup_script(&dbine_driver::BackupAction::Restore {
+                source: entry.id.clone(),
+                database: Some(copy.into()),
+                options: options(&[]),
+            })
+            .unwrap();
+        run(&mut s, &restore).await.expect("restore");
+        assert_eq!(count(&mut s, copy).await, serde_json::json!(5));
+        // From a typed location: the server fetches its own snapshot.
+        let name = entry.id.split_once('/').unwrap().1;
+        let restore = driver
+            .backup_script(&dbine_driver::BackupAction::Restore {
+                source: format!("http://localhost:6333/collections/{c}/snapshots/{name}"),
+                database: Some(from_url.into()),
+                options: options(&[]),
+            })
+            .unwrap();
+        run(&mut s, &restore).await.expect("restore from a URL");
+        assert_eq!(count(&mut s, from_url).await, serde_json::json!(5));
+
+        // Deleted.
+        let delete = driver
+            .backup_script(&dbine_driver::BackupAction::Delete {
+                source: entry.id.clone(),
+            })
+            .unwrap();
+        run(&mut s, &delete).await.expect("delete");
+        let list = s.backups(None).await.unwrap();
+        assert!(!list.iter().any(|e| e.id == entry.id));
+    })
+    .await;
+}

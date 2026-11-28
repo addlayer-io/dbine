@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod backup;
 mod collection;
 mod config;
 mod health;
@@ -142,6 +143,15 @@ impl Driver for Qdrant {
     /// One unit per request, numbered as `execute` numbers them.
     fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
         console::split(text)
+    }
+
+    /// Snapshots of a collection or of the whole storage (see `backup`).
+    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
+        Some(backup::spec())
+    }
+
+    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
+        backup::script(action)
     }
 
     /// Payload indexes and each vector's index (see `index_usage`).
@@ -491,6 +501,11 @@ impl Session for QdrantSession {
         _database: &str,
     ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
         self.health().await
+    }
+
+    /// Every snapshot; the server has one database.
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        self.snapshot_list().await
     }
 
     async fn index_usage(
