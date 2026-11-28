@@ -225,6 +225,9 @@ fn stays_with_its_owner(
     let Some(schema) = dependent.schema.as_deref().filter(|s| !s.is_empty()) else {
         return true;
     };
+    if reads_ambiguously(definition) || executes_as_self(definition, dialect) {
+        return false;
+    }
     if rule == OwnerRule::OwnSchemaOnly {
         let of_target = match target {
             RenameTarget::Object { object, .. } => object.schema(),
@@ -235,6 +238,75 @@ fn stays_with_its_owner(
         }
     }
     headers_name(definition, dialect, rule, schema, &dependent.name)
+}
+
+/// Text with a character the server and DBine may read differently, which
+/// could end a comment for one of them and not the other: a lone carriage
+/// return, a control or an unusual space or line separator.
+fn reads_ambiguously(sql: &str) -> bool {
+    let b = sql.as_bytes();
+    let lone_cr = b
+        .iter()
+        .enumerate()
+        .any(|(i, &c)| c == b'\r' && b.get(i + 1) != Some(&b'\n'));
+    lone_cr
+        || sql.chars().any(|c| {
+            (c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+                || matches!(
+                    c,
+                    '\u{a0}' | '\u{1680}' | '\u{2000}'
+                        ..='\u{200b}'
+                            | '\u{2028}'
+                            | '\u{2029}'
+                            | '\u{202f}'
+                            | '\u{205f}'
+                            | '\u{3000}'
+                            | '\u{feff}'
+                )
+        })
+}
+
+/// `WITH EXECUTE AS SELF` (outside comments and strings): the module runs as
+/// whoever creates or alters it, so re-creating it makes it run as the user
+/// who renames.
+fn executes_as_self(definition: &str, dialect: &ScriptDialect) -> bool {
+    let toks = dbine_driver::sql::name_tokens(definition, dialect);
+    let is = |i: usize, words: &[&str]| {
+        toks.get(i).is_some_and(|t| {
+            t.kind == dbine_driver::sql::TokenKind::Name
+                && words.iter().any(|w| t.text.eq_ignore_ascii_case(w))
+        })
+    };
+    (0..toks.len())
+        .any(|i| is(i, &["exec", "execute"]) && is(i + 1, &["as"]) && is(i + 2, &["self"]))
+}
+
+/// Of the objects dropped and re-created along with a dependent, the first
+/// that couldn't be put back where and as it is.
+fn carried_blocker(
+    carried: &[(ObjectRef, String)],
+    target: &RenameTarget,
+    dialect: &ScriptDialect,
+    rule: OwnerRule,
+) -> Option<String> {
+    carried.iter().find_map(|(object, definition)| {
+        let as_dependent = Dependent {
+            kind: object.kind.clone(),
+            schema: object.schema.clone(),
+            name: object.name.clone(),
+            parent: None,
+            relation: Relation::Code,
+            confidence: Confidence::Probable,
+            detail: None,
+            mentions: Vec::new(),
+        };
+        (!stays_with_its_owner(&as_dependent, definition, target, dialect, rule)).then(|| {
+            match object.schema.as_deref().filter(|s| !s.is_empty()) {
+                Some(schema) => format!("{schema}.{}", object.name),
+                None => object.name.clone(),
+            }
+        })
+    })
 }
 
 /// The first `CREATE` of `definition` makes a code object named
@@ -545,7 +617,17 @@ pub async fn rename_impact(
                 },
             )
             .await?;
+        let rule = OwnerRule::of(driver.info().id, driver.info().dialect);
         for (at, (carried, missing)) in found {
+            // One that couldn't be put back: nothing of this group is
+            // dropped, and the user does it by hand.
+            if let Some(blocker) = carried_blocker(&carried, &args.target, &dialect, rule) {
+                tracing::info!(%blocker, "rename: left for review, with what it takes along");
+                items[at].action = Action::Manual {
+                    reason: ManualReason::NotRewritten,
+                    unresolved: Vec::new(),
+                };
+            }
             if let Action::Rewrite { carried: c, .. } = &mut items[at].action {
                 *c = carried
                     .into_iter()
@@ -1666,6 +1748,93 @@ mod tests {
             "p",
             "CREATE OR REPLACE PROCEDURE \"mallory\".\"p\" AS BEGIN NULL; END;"
         ));
+    }
+
+    /// Text the server would read another way than the check does, or that
+    /// would run as whoever re-creates it, is left to the user.
+    #[test]
+    fn code_that_changes_when_run_again_is_left_to_the_user() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("dbo".into()),
+                name: "Orders".into(),
+            },
+            parent: None,
+        };
+        let stays = |definition: &str| {
+            let mut d = dependent("procedure", "p", Relation::Code, Confidence::Probable);
+            d.schema = Some("mallory".into());
+            stays_with_its_owner(
+                &d,
+                definition,
+                &target,
+                &ScriptDialect::tsql(),
+                OwnerRule::AnyCase,
+            )
+        };
+        // A lone CR ends a comment for the server and not for DBine.
+        assert!(!stays("--x\rCREATE PROCEDURE p AS SELECT 1 /*\nCREATE PROCEDURE mallory.p AS SELECT * FROM dbo.Orders */"));
+        for odd in [
+            '\u{2028}', '\u{2029}', '\u{85}', '\u{a0}', '\u{b}', '\u{c}', '\0',
+        ] {
+            assert!(
+                !stays(&format!("CREATE PROCEDURE mallory.p AS SELECT 1 --{odd}x")),
+                "{odd:?}"
+            );
+        }
+        assert!(stays("CREATE PROCEDURE mallory.p\r\nAS\r\n\tSELECT 1"));
+        // `EXECUTE AS SELF` binds the module to whoever creates or alters it.
+        for as_self in [
+            "CREATE PROCEDURE mallory.p WITH EXECUTE AS SELF AS SELECT 1",
+            "CREATE PROCEDURE mallory.p WITH RECOMPILE, exec /* c */ as self AS SELECT 1",
+        ] {
+            assert!(!stays(as_self), "{as_self}");
+        }
+        assert!(stays(
+            "CREATE PROCEDURE mallory.p WITH EXECUTE AS OWNER AS SELECT 1"
+        ));
+        assert!(stays(
+            "CREATE PROCEDURE mallory.p AS SELECT 'execute as self' -- execute as self"
+        ));
+    }
+
+    /// What's dropped and re-created along with a dependent answers to the
+    /// same rule: one that couldn't be put back stops its root's rewrite.
+    #[test]
+    fn carried_objects_answer_to_the_same_rule() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("dbo".into()),
+                name: "Orders".into(),
+            },
+            parent: None,
+        };
+        let view = |schema: &str, name: &str, definition: &str| {
+            (
+                ObjectRef {
+                    kind: "view".into(),
+                    schema: Some(schema.into()),
+                    name: name.into(),
+                },
+                definition.to_string(),
+            )
+        };
+        let blocker = |carried: &[(ObjectRef, String)]| {
+            carried_blocker(carried, &target, &ScriptDialect::tsql(), OwnerRule::AnyCase)
+        };
+        assert_eq!(
+            blocker(&[view("a", "v", "CREATE VIEW a.v AS SELECT 1 AS x")]),
+            None
+        );
+        assert_eq!(
+            blocker(&[
+                view("a", "v", "CREATE VIEW a.v AS SELECT 1 AS x"),
+                view("mallory", "w", "CREATE VIEW w AS SELECT 1 AS x"),
+            ]),
+            Some("mallory.w".into())
+        );
     }
 
     fn report(items: Vec<Dependent>) -> DependencyReport {
