@@ -1432,6 +1432,41 @@ pub(crate) async fn copy_native(
     let (Some(src), Some(dst)) = (pg_session(source), pg_session(target)) else {
         return unsupported("las sesiones no son de PostgreSQL");
     };
+    let src_risk = src.at_risk().await?;
+    let dst_risk = dst.at_risk().await?;
+    let mut named = spec.clone();
+    if src_risk {
+        named.source.table = src.resolved(&named.source.table).await?;
+    }
+    if dst_risk {
+        named.target.table = dst.resolved(&named.target.table).await?;
+    }
+    let reading = src.enter_read(src_risk).await?;
+    let writing = match dst.enter_read(dst_risk).await {
+        Ok(entered) => entered,
+        Err(e) => {
+            src.leave_read(reading).await;
+            return Err(e);
+        }
+    };
+    let copied = copy_between(src, dst, &named, progress).await;
+    src.leave_read(reading).await;
+    dst.leave_read(writing).await;
+    copied
+}
+
+/// [`copy_native`] once both ends are PostgreSQL sessions.
+async fn copy_between(
+    src: &mut PgSession,
+    dst: &mut PgSession,
+    spec: &CopySpec,
+    progress: Progress<'_>,
+) -> Result<u64> {
+    let unsupported = |why: &str| {
+        Err(Error::Unsupported(format!(
+            "copia directa no disponible: {why}"
+        )))
+    };
     if !native_capable(src.variant, dst.variant) {
         return unsupported("el motor no tiene COPY binario");
     }

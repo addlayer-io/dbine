@@ -1868,24 +1868,29 @@ impl Session for PgSession {
     }
 
     async fn create_database(&mut self, name: &str) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        if self.variant == Variant::Denodo {
-            return Err(Error::Unsupported(
-                "las bases de Denodo se crean desde Denodo".into(),
-            ));
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async {
+            if self.variant == Variant::Denodo {
+                return Err(Error::Unsupported(
+                    "las bases de Denodo se crean desde Denodo".into(),
+                ));
+            }
+            if self.variant == Variant::CrateDb {
+                return Err(Error::Unsupported(
+                    "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
+                ));
+            }
+            if self.variant == Variant::H2 {
+                return Err(Error::Unsupported(
+                    "H2 crea la base al conectarse a un nombre nuevo (con -ifNotExists)".into(),
+                ));
+            }
+            self.create_db(name).await
         }
-        if self.variant == Variant::CrateDb {
-            return Err(Error::Unsupported(
-                "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
-            ));
-        }
-        if self.variant == Variant::H2 {
-            return Err(Error::Unsupported(
-                "H2 crea la base al conectarse a un nombre nuevo (con -ifNotExists)".into(),
-            ));
-        }
-        self.create_db(name).await
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn create_database_choices(&mut self) -> Result<Vec<dbine_driver::FieldChoices>> {
@@ -1914,9 +1919,11 @@ impl Session for PgSession {
         database: &str,
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        self.alter_database_impl(database, changes).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { self.alter_database_impl(database, changes).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn create_database_with(
@@ -1924,30 +1931,38 @@ impl Session for PgSession {
         name: &str,
         options: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        self.create_database_with_impl(name, options).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> =
+            async { self.create_database_with_impl(name, options).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn drop_database(&mut self, name: &str) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        if self.variant == Variant::Denodo {
-            return Err(Error::Unsupported(
-                "las bases de Denodo se borran desde Denodo".into(),
-            ));
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async {
+            if self.variant == Variant::Denodo {
+                return Err(Error::Unsupported(
+                    "las bases de Denodo se borran desde Denodo".into(),
+                ));
+            }
+            if self.variant == Variant::CrateDb {
+                return Err(Error::Unsupported(
+                    "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
+                ));
+            }
+            if self.variant == Variant::H2 {
+                return Err(Error::Unsupported(
+                    "H2 no borra bases por SQL: se borran sus archivos (o DROP ALL OBJECTS)".into(),
+                ));
+            }
+            self.drop_db(name).await
         }
-        if self.variant == Variant::CrateDb {
-            return Err(Error::Unsupported(
-                "CrateDB tiene una sola base por clúster: se organizan en esquemas".into(),
-            ));
-        }
-        if self.variant == Variant::H2 {
-            return Err(Error::Unsupported(
-                "H2 no borra bases por SQL: se borran sus archivos (o DROP ALL OBJECTS)".into(),
-            ));
-        }
-        self.drop_db(name).await
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
@@ -2023,21 +2038,27 @@ impl Session for PgSession {
     }
 
     async fn run_job(&mut self, id: &str) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::jobs::run(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::jobs::run(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn stop_job(&mut self, id: &str) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::jobs::stop(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::jobs::stop(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::jobs::set_enabled(self, id, enabled).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::jobs::set_enabled(self, id, enabled).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn job_script(&mut self, id: &str) -> Result<String> {
@@ -2099,9 +2120,12 @@ impl Session for PgSession {
         id: Option<&str>,
         values: &dbine_driver::FormValues,
     ) -> Result<Option<String>> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::scheduler::save(self, kind, id, values).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Option<String>> =
+            async { crate::scheduler::save(self, kind, id, values).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_delete_script(&mut self, kind: &str, id: &str) -> Result<String> {
@@ -2114,9 +2138,11 @@ impl Session for PgSession {
     }
 
     async fn scheduler_delete(&mut self, kind: &str, id: &str) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::scheduler::delete(self, kind, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::scheduler::delete(self, kind, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn scheduler_action_script(
@@ -2141,21 +2167,28 @@ impl Session for PgSession {
         action: &str,
         _values: &dbine_driver::FormValues,
     ) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::scheduler::action(self, kind, id, action).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> =
+            async { crate::scheduler::action(self, kind, id, action).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn run_job_from(&mut self, id: &str, step: &str) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::scheduler::run_from(self, id, step).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::scheduler::run_from(self, id, step).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn clear_job_history(&mut self, id: &str) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        crate::scheduler::clear_history(self, id).await
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async { crate::scheduler::clear_history(self, id).await }.await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn backups(&mut self, database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
@@ -2198,28 +2231,47 @@ impl Session for PgSession {
         &mut self,
         opts: &dbine_driver::ProfilerOptions,
     ) -> Result<dbine_driver::ProfilerStarted> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        let (state, started) = crate::profiler::start(self, opts).await?;
-        self.profiler = Some(state);
-        Ok(started)
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::ProfilerStarted> = async {
+            let (state, started) = crate::profiler::start(self, opts).await?;
+            self.profiler = Some(state);
+            Ok(started)
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
-        let mut state = self
-            .profiler
-            .take()
-            .ok_or_else(|| Error::State("el profiler no está iniciado".into()))?;
-        let r = crate::profiler::poll(self, &mut state).await;
-        self.profiler = Some(state);
-        r
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::ProfiledStatement>> = async {
+            let mut state = self
+                .profiler
+                .take()
+                .ok_or_else(|| Error::State("el profiler no está iniciado".into()))?;
+            let r = crate::profiler::poll(self, &mut state).await;
+            self.profiler = Some(state);
+            r
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn profiler_stop(&mut self) -> Result<()> {
-        match self.profiler.take() {
-            Some(state) => crate::profiler::stop(self, state).await,
-            None => Ok(()),
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result: Result<()> = async {
+            match self.profiler.take() {
+                Some(state) => crate::profiler::stop(self, state).await,
+                None => Ok(()),
+            }
         }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn read_batches(
@@ -2227,10 +2279,24 @@ impl Session for PgSession {
         spec: &dbine_driver::ReadSpec,
         sink: dbine_driver::BatchSinkRef,
     ) -> Result<u64> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        self.require_extended()?;
-        crate::transfer::read_batches(self, spec, sink).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<u64> = async {
+            self.require_extended()?;
+            crate::transfer::read_batches(self, spec, sink).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn bulk_load(
@@ -2240,10 +2306,24 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<u64> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        self.require_extended()?;
-        crate::transfer::bulk_load(self, spec, source, progress).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<u64> = async {
+            self.require_extended()?;
+            crate::transfer::bulk_load(self, spec, source, progress).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     /// A temporary staging table loaded with `COPY`, then `UPDATE … FROM` /
@@ -2255,26 +2335,40 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<dbine_driver::WriteResult> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        self.require_extended()?;
-        if !crate::transfer::bulk_capable(self.variant) {
-            return Err(Error::Unsupported(format!(
-                "{} no tiene COPY FROM STDIN",
-                self.variant.info().name
-            )));
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::WriteResult> = async {
+            self.require_extended()?;
+            if !crate::transfer::bulk_capable(self.variant) {
+                return Err(Error::Unsupported(format!(
+                    "{} no tiene COPY FROM STDIN",
+                    self.variant.info().name
+                )));
+            }
+            let tx = self.variant.manual_transactions();
+            dbine_driver::write::staged_write(
+                self,
+                dbine_driver::write::StageFlavor::Postgres,
+                spec,
+                columns,
+                source,
+                progress,
+                tx,
+            )
+            .await
         }
-        let tx = self.variant.manual_transactions();
-        dbine_driver::write::staged_write(
-            self,
-            dbine_driver::write::StageFlavor::Postgres,
-            spec,
-            columns,
-            source,
-            progress,
-            tx,
-        )
-        .await
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     fn as_any(&mut self) -> Option<&mut (dyn std::any::Any + Send)> {
@@ -2308,10 +2402,24 @@ impl Session for PgSession {
         &mut self,
         spec: &dbine_driver::DeltaSpec,
     ) -> Result<Vec<dbine_driver::BucketSum>> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        self.require_extended()?;
-        crate::delta::summary(self, spec).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<Vec<dbine_driver::BucketSum>> = async {
+            self.require_extended()?;
+            crate::delta::summary(self, spec).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     async fn delta_apply(
@@ -2322,10 +2430,24 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<dbine_driver::DeltaResult> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        self.require_extended()?;
-        crate::delta::apply(self, spec, buckets, columns, source, progress).await
+        let risk = self.at_risk().await?;
+        let found;
+        let spec = if risk {
+            let mut named = spec.clone();
+            named.table = self.resolved(&spec.table).await?;
+            found = named;
+            &found
+        } else {
+            spec
+        };
+        let entered = self.enter_read(risk).await?;
+        let result: Result<dbine_driver::DeltaResult> = async {
+            self.require_extended()?;
+            crate::delta::apply(self, spec, buckets, columns, source, progress).await
+        }
+        .await;
+        self.leave_read(entered).await;
+        result
     }
 
     fn tls_pin_seen(&self) -> Option<String> {

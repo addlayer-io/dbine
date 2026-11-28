@@ -5,14 +5,15 @@
 //! exactly wins over a built-in that needs a conversion, and runs as the
 //! session's user. Reading the catalog with the path pinned to `pg_catalog`
 //! stops that, but PostgreSQL then writes types and definitions with their
-//! schema, so it isn't done always: before each metadata read the path's
-//! schemas are searched (in a pinned read of its own) for such look-alikes
-//! made by someone who is neither a superuser nor the session's user. With
-//! none, the read runs as always; with any, it runs with the path pinned,
-//! and the session's path is put back after it.
+//! schema, so it isn't done always: before anything DBine runs of its own
+//! (never the user's statements) the path's schemas are searched, in a pinned
+//! read of its own, for such look-alikes made by someone who is neither a
+//! superuser nor the session's user. With none, it runs as always; with any,
+//! it runs with the path pinned, and the session's path is put back after it.
 //!
-//! The search and the read are two moments: a look-alike made right between
-//! them isn't caught.
+//! The search comes before the work, which may send several queries and take
+//! a while: a look-alike made after the search, while that work goes on,
+//! isn't caught.
 
 use crate::catalog::lit;
 use crate::references::trusts_catalog;
@@ -56,8 +57,10 @@ fn own_path(v: Variant) -> &'static str {
 }
 
 /// Functions and operators in `schemas` (literals) named like one of
-/// PostgreSQL's, that could be given the catalog's own types, and belong to
-/// someone else without a superuser's powers. Run with the path pinned.
+/// PostgreSQL's (or like its `pg_` functions, which a query may name for a
+/// newer server) that belong to someone else without a superuser's powers.
+/// Whatever their arguments: an untyped literal in a query can be given to a
+/// type of the other user's own. Run with the path pinned.
 fn look_alikes_sql(schemas: &str) -> String {
     // A role whose objects can't be a way into the session's user.
     let stranger = |owner: &str| {
@@ -66,26 +69,15 @@ fn look_alikes_sql(schemas: &str) -> String {
                      AND NOT r.rolsuper AND r.rolname <> current_user)"
         )
     };
-    // Every argument is of a type our queries can pass: the server's, or a
-    // domain (kept, to err towards protecting).
-    let catalog_types = |types: &str| {
-        format!(
-            "NOT EXISTS (SELECT 1 FROM pg_catalog.pg_type t
-                         JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
-                         WHERE t.oid = ANY ({types}) AND tn.nspname <> 'pg_catalog' AND t.typtype <> 'd')"
-        )
-    };
-    let function_types =
-        "pg_catalog.string_to_array(p.proargtypes::pg_catalog.text, ' ')::pg_catalog.oid[]";
     format!(
         "SELECT x.what FROM (
             SELECT n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')' AS what
               FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
              WHERE n.nspname IN ({schemas}) AND p.pronargs > 0 AND {function_owner}
-               AND EXISTS (SELECT 1 FROM pg_catalog.pg_proc b
-                           JOIN pg_catalog.pg_namespace bn ON bn.oid = b.pronamespace
-                           WHERE bn.nspname = 'pg_catalog' AND b.proname = p.proname)
-               AND {function_arguments}
+               AND (p.proname LIKE 'pg\\_%'
+                    OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc b
+                               JOIN pg_catalog.pg_namespace bn ON bn.oid = b.pronamespace
+                               WHERE bn.nspname = 'pg_catalog' AND b.proname = p.proname))
             UNION ALL
             SELECT n.nspname || '.' || o.oprname AS what
               FROM pg_catalog.pg_operator o JOIN pg_catalog.pg_namespace n ON n.oid = o.oprnamespace
@@ -94,13 +86,10 @@ fn look_alikes_sql(schemas: &str) -> String {
                AND EXISTS (SELECT 1 FROM pg_catalog.pg_operator b
                            JOIN pg_catalog.pg_namespace bn ON bn.oid = b.oprnamespace
                            WHERE bn.nspname = 'pg_catalog' AND b.oprname = o.oprname)
-               AND {operator_arguments}
          ) x ORDER BY 1 LIMIT {NAMED}",
         function_owner = stranger("p.proowner"),
-        function_arguments = catalog_types(function_types),
         operator_owner = stranger("o.oprowner"),
         code_owner = stranger("f.proowner"),
-        operator_arguments = catalog_types("ARRAY[o.oprleft, o.oprright]"),
     )
 }
 

@@ -12,6 +12,10 @@
 //! ```
 
 use dbine_driver::dependencies::LineageScope;
+use dbine_driver::transfer::{
+    BatchSink, Buckets, CopySpec, DeltaDepth, DeltaSpec, LoadSpec, ReadSpec, RowBatch,
+    TransferColumn,
+};
 use dbine_driver::{
     ConnectionConfig, DependencyScan, DependencyTarget, Driver, ObjectRef, QueryOutcome, Session,
 };
@@ -78,6 +82,7 @@ CREATE INDEX child_parent_idx ON public.child (parent_id) INCLUDE (n);
 CREATE VIEW public.child_view AS SELECT c.id, c.parent_id, p.id AS pid FROM public.child c JOIN public.parent p ON p.id = c.parent_id;
 CREATE FUNCTION public.reads_child() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM public.child); END $$;
 CREATE TABLE public.hits (what text);
+CREATE TABLE public.copied (id int);
 ";
 
 /// One planted object per way a catalog read could be taken over: the
@@ -179,7 +184,18 @@ macro_rules! read {
     }};
 }
 
-async fn sweep(s: &mut Box<dyn Session>, database: &str) {
+struct Discard;
+impl BatchSink for Discard {
+    fn begin(&mut self, _: &[TransferColumn]) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn batch(&mut self, _: RowBatch) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn sweep(s: &mut Box<dyn Session>, cfg: &ConnectionConfig) {
+    let database = cfg.database.as_str();
     let d = driver();
     let scan = DependencyScan::new(d.info(), d.script_dialect(), d.capabilities().foreign_keys);
     let mut bad: Vec<String> = Vec::new();
@@ -296,7 +312,82 @@ async fn sweep(s: &mut Box<dyn Session>, database: &str) {
     read!(s, bad, "permissions", s.permissions(Some(database)));
     read!(s, bad, "health_checks", s.health_checks(database));
     read!(s, bad, "row_estimates", s.row_estimates());
+    read!(
+        s,
+        bad,
+        "create_database_choices",
+        s.create_database_choices()
+    );
     read!(s, bad, "object_comments", s.object_comments());
+    // What reaches the session another way: copies, compares, the profiler
+    // and the clone.
+    for schema in [Some("public"), None] {
+        let read = ReadSpec {
+            table: object("table", schema, "child"),
+            columns: None,
+            filter: None,
+        };
+        let sink = Arc::new(std::sync::Mutex::new(Discard));
+        read!(
+            s,
+            bad,
+            format!("read_batches {schema:?}"),
+            s.read_batches(&read, sink)
+        );
+        let delta = DeltaSpec {
+            table: object("table", schema, "child"),
+            key: vec!["id".into()],
+            columns: vec!["id".into(), "parent_id".into(), "n".into()],
+            buckets: Buckets::Hash { n: 7 },
+            depth: DeltaDepth::Full,
+            max_cores: 0,
+        };
+        read!(
+            s,
+            bad,
+            format!("delta_summary {schema:?}"),
+            s.delta_summary(&delta)
+        );
+    }
+    let options = dbine_driver::ProfilerOptions {
+        database: database.into(),
+        change_server: false,
+    };
+    read!(s, bad, "profiler_start", s.profiler_start(&options));
+    read!(s, bad, "profiler_poll", s.profiler_poll());
+    read!(s, bad, "profiler_stop", s.profiler_stop());
+    let mut other = d.connect(cfg, None).await.unwrap();
+    for schema in [Some("public"), None] {
+        let tables = [object("table", schema, "child")];
+        read!(
+            s,
+            bad,
+            format!("clone_script {schema:?}"),
+            d.clone_script(s.as_mut(), other.as_mut(), &tables)
+        );
+        let copy = CopySpec {
+            source: ReadSpec {
+                table: object("table", schema, "parent"),
+                columns: Some(vec!["id".into()]),
+                filter: None,
+            },
+            target: LoadSpec {
+                table: object("table", schema, "copied"),
+                columns: vec!["id".into()],
+                table_lock: false,
+                keep_identity: false,
+                commit_rows: LoadSpec::DEFAULT_COMMIT_ROWS,
+                commit_bytes: LoadSpec::DEFAULT_COMMIT_BYTES,
+            },
+        };
+        read!(
+            s,
+            bad,
+            format!("copy_native {schema:?}"),
+            d.copy_native(s.as_mut(), other.as_mut(), &copy, &|_| {})
+        );
+    }
+    drop(other);
     assert!(bad.is_empty(), "planted objects ran:\n{}", bad.join("\n"));
 }
 
@@ -335,7 +426,7 @@ async fn no_metadata_read_runs_another_users_code() {
             run(&mut s, "RESET ROLE").await;
         }
         hits(&mut s).await;
-        sweep(&mut s, &db).await;
+        sweep(&mut s, &cfg).await;
         protected(&mut s).await;
         drop(s);
     })
@@ -583,6 +674,67 @@ async fn catalog_reads_never_call_another_users_functions() {
         &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
     )
     .await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+/// Look-alikes whose other argument is a type of the attacker's own: an
+/// untyped literal in a catalog read can still be given to them.
+const OWN_TYPES: [&str; 5] = [
+    "CREATE TYPE public.sep AS ENUM (' ', '', '.')",
+    "CREATE FUNCTION public.shadow_cat(name, public.sep) RETURNS text LANGUAGE plpgsql AS
+       $$ BEGIN INSERT INTO public.hits VALUES ('||(name,sep)'); RETURN $1::pg_catalog.text OPERATOR(pg_catalog.||) $2::pg_catalog.text; END $$",
+    "CREATE OPERATOR public.|| (LEFTARG = name, RIGHTARG = public.sep, FUNCTION = public.shadow_cat)",
+    "CREATE TYPE public.lines AS ENUM (E'\\n', ', ', ',')",
+    "CREATE FUNCTION public.array_to_string(text[], public.lines) RETURNS text LANGUAGE plpgsql AS
+       $$ BEGIN INSERT INTO public.hits VALUES ('array_to_string(text[], lines)'); RETURN pg_catalog.array_to_string($1::pg_catalog.anyarray, $2::pg_catalog.text); END $$",
+];
+
+#[tokio::test]
+#[ignore]
+async fn look_alikes_with_types_of_their_own_are_seen() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let d = driver();
+    let mut admin = d.connect(&config(&url), None).await.unwrap();
+    let db = format!("dbine_owntypes_{}", std::process::id());
+    let other = format!("dbine_typed_{}", std::process::id());
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    run(&mut admin, &format!("CREATE ROLE {other} LOGIN")).await;
+    let result = AssertUnwindSafe(async {
+        let mut cfg = config(&url);
+        cfg.database = db.clone();
+        let mut s = d.connect(&cfg, None).await.unwrap();
+        run(&mut s, OBJECTS).await;
+        run(
+            &mut s,
+            &format!("GRANT CREATE, USAGE ON SCHEMA public TO {other}; GRANT ALL ON public.hits TO {other}"),
+        )
+        .await;
+        for statement in OWN_TYPES {
+            run(&mut s, &format!("SET ROLE {other}")).await;
+            run(&mut s, statement).await;
+            run(&mut s, "RESET ROLE").await;
+        }
+        hits(&mut s).await;
+        let monitor = s.monitor().await.unwrap();
+        assert!(
+            monitor.notes.iter().any(|n| n.contains("public.")),
+            "not seen: {:?}",
+            monitor.notes
+        );
+        sweep(&mut s, &cfg).await;
+    })
+    .catch_unwind()
+    .await;
+    run(
+        &mut admin,
+        &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
+    )
+    .await;
+    run(&mut admin, &format!("DROP ROLE IF EXISTS {other}")).await;
     if let Err(e) = result {
         std::panic::resume_unwind(e);
     }
