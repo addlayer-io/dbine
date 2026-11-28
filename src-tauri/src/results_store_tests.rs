@@ -355,17 +355,18 @@ async fn a_held_run_outlives_the_space_cap_until_released() {
     let dir = temp_dir("held");
     let mut s = open_at(&dir, &key('e')).await.unwrap();
     for (id, at) in [("paused-run", 1), ("free-run", 2)] {
-        s.save(meta(id, "t", at, false), sample(3_000), DEFAULT_MAX_BYTES)
+        s.save(meta(id, "t", at, false), sample(100), DEFAULT_MAX_BYTES)
             .await
             .unwrap();
     }
-    exec(s.session.as_mut(), "CHECKPOINT").await.unwrap();
-    let cap = s.bytes().await.unwrap() + 1;
     hold(&["paused-run".to_string()], true);
-    // No room for a third: the oldest goes, but not the paused one.
-    s.save(meta("next-run", "t", 3, false), sample(3_000), cap)
+    // No cap could hold anything: whatever may go, goes (the new run too),
+    // and the paused one stays. Nothing here depends on how big the file is.
+    let saved = s
+        .save(meta("next-run", "t", 3, false), sample(100), 1)
         .await
         .unwrap();
+    assert!(!saved.stored);
     let ids: Vec<String> = s
         .runs("t")
         .await
@@ -373,21 +374,54 @@ async fn a_held_run_outlives_the_space_cap_until_released() {
         .into_iter()
         .map(|r| r.id)
         .collect();
-    assert!(ids.contains(&"paused-run".to_string()), "{ids:?}");
-    assert!(!ids.contains(&"free-run".to_string()), "{ids:?}");
+    assert_eq!(ids, ["paused-run"]);
     // Shown again, it's like any other.
     hold(&["paused-run".to_string()], false);
-    s.save(meta("last-run", "t", 4, false), sample(3_000), cap)
+    s.save(meta("last-run", "t", 4, false), sample(100), 1)
         .await
         .unwrap();
-    let ids: Vec<String> = s
-        .runs("t")
+    assert!(s.runs("t").await.unwrap().is_empty());
+    let _ = s_close(s.session).await;
+}
+
+/// A pause only rewrites what's still stored: rows the user cleared (from
+/// any window) or that were never kept don't come back to disk.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_never_stores_what_the_store_no_longer_has() {
+    let dir = temp_dir("rewrite");
+    let mut s = open_at(&dir, &key('9')).await.unwrap();
+    let gone = s
+        .rewrite(
+            meta("cleared-run", "t", 1, false),
+            sample(10),
+            DEFAULT_MAX_BYTES,
+        )
         .await
-        .unwrap()
-        .into_iter()
-        .map(|r| r.id)
-        .collect();
-    assert!(!ids.contains(&"paused-run".to_string()), "{ids:?}");
+        .unwrap();
+    assert!(!gone);
+    assert!(s.runs("t").await.unwrap().is_empty());
+    s.save(
+        meta("kept-run", "t", 2, false),
+        sample(10),
+        DEFAULT_MAX_BYTES,
+    )
+    .await
+    .unwrap();
+    let again = s
+        .rewrite(
+            meta("kept-run", "t", 2, false),
+            sample(11),
+            DEFAULT_MAX_BYTES,
+        )
+        .await
+        .unwrap();
+    assert!(again);
+    assert_eq!(
+        s.outcome("kept-run").await.unwrap().unwrap().results[0]
+            .rows
+            .len(),
+        11
+    );
     let _ = s_close(s.session).await;
 }
 

@@ -8769,6 +8769,7 @@
   "Elastic pool": "Elastic pool",
   "En disco (plocal)": "디스크(plocal)",
   "En el servidor. Con carpeta, el nombre es el del archivo (se le agrega .fdb si no tiene extensión). Vacía: el nombre es la ruta completa o un alias de databases.conf.": "서버에서. 폴더를 지정하면 이름이 파일 이름이 됩니다(확장자가 없으면 .fdb 추가). 비어 있으면 이름이 전체 경로 또는 databases.conf의 별칭입니다.",
+  "En esta base hay funciones u operadores de otro usuario que se llaman como los de PostgreSQL ({0}). Para que no corran con tus permisos, DBine lee los datos de la base solo con los del servidor, y muestra tipos y definiciones con su esquema. Revisá quién los creó.": "이 데이터베이스에는 PostgreSQL의 것과 이름이 같은 다른 사용자의 함수 또는 연산자가 있습니다({0}). 이들이 사용자의 권한으로 실행되지 않도록 DBine은 서버의 함수와 연산자만 사용해 데이터베이스의 데이터를 읽고, 유형과 정의를 스키마와 함께 표시합니다. 누가 만들었는지 확인하십시오.",
   "En esta nube hace falta una aplicación propia registrada en ella (Opciones avanzadas: Aplicación para iniciar sesión).": "이 클라우드에서는 해당 클라우드에 등록한 자체 애플리케이션이 필요합니다(고급 옵션: 로그인에 사용할 애플리케이션).",
   "En memoria (memory)": "메모리(memory)",
   "Enriquecer el log de transacciones (txLogEnrichment)": "트랜잭션 로그 보강(txLogEnrichment)",

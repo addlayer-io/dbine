@@ -185,6 +185,21 @@ fn has(set: &Option<HashSet<String>>, name: &str) -> bool {
 
 /// The first column of a query on the target (read only).
 async fn target_column(t: &mut dyn Session, sql: &str) -> Option<Vec<String>> {
+    // A PostgreSQL target: not as a statement of the user's, which would put
+    // the session's path back.
+    if let Some(pg) = t.as_any().and_then(|a| a.downcast_mut::<PgSession>()) {
+        return match pg.text(sql).await {
+            Ok(rows) => Some(
+                rows.iter()
+                    .filter_map(|r| r.get(0).map(str::to_string))
+                    .collect(),
+            ),
+            Err(e) => {
+                tracing::debug!("clone: target query failed: {e}");
+                None
+            }
+        };
+    }
     let mut out = QueryOutcome::default();
     if let Err(e) = t.execute(sql, usize::MAX, &mut out).await {
         tracing::debug!("clone: target query failed: {e}");
@@ -1258,11 +1273,47 @@ pub(crate) async fn script(
             v.info().name
         )));
     }
+    // The target's own protection, around what's read there.
+    let guard = match target.as_any().and_then(|a| a.downcast_mut::<PgSession>()) {
+        Some(pg) => {
+            let risk = pg.at_risk().await?;
+            Some(pg.enter_read(risk).await?)
+        }
+        None => None,
+    };
     let tgt = target_info(target).await;
+    if let (Some(entered), Some(pg)) = (
+        guard,
+        target.as_any().and_then(|a| a.downcast_mut::<PgSession>()),
+    ) {
+        pg.leave_read(entered).await;
+    }
     let s = source
         .as_any()
         .and_then(|a| a.downcast_mut::<PgSession>())
         .ok_or_else(|| Error::Unsupported("el origen no es una sesión de PostgreSQL".into()))?;
+    // The source is read protected where it needs to be; the tables listed
+    // without a schema are found first, by the session's path.
+    let risk = s.at_risk().await?;
+    let mut named = tables.to_vec();
+    if risk {
+        for t in &mut named {
+            *t = s.resolved(t).await?;
+        }
+    }
+    let entered = s.enter_read(risk).await?;
+    let result = script_of(v, s, tgt, &named).await;
+    s.leave_read(entered).await;
+    result
+}
+
+/// [`script`] once both ends are known.
+async fn script_of(
+    v: Variant,
+    s: &mut PgSession,
+    tgt: Target,
+    tables: &[ObjectRef],
+) -> Result<CloneScript> {
     s.require_extended()?;
     if s.version > 0 && s.version < 100000 {
         return Err(Error::Unsupported(

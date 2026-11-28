@@ -49,6 +49,7 @@ mod script;
 mod search;
 mod security;
 mod session;
+mod shield;
 mod stats;
 mod structure;
 mod transfer;

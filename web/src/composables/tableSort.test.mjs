@@ -70,3 +70,10 @@ test('a column is numeric when everything in it is', () => {
   const rows = [[1, '800 MB', 'x', null], [2, '1 GB', 3, null]];
   assert.deepEqual([0, 1, 2, 3].map((i) => numericColumn(rows, i)), [true, true, false, false]);
 });
+
+test('a very long cell prepared to stall the match sorts at once', () => {
+  const stall = `1${' '.repeat(200_000)}!`;
+  const t0 = performance.now();
+  assert.deepEqual(column([stall, 2]), [2, stall]);
+  assert.ok(performance.now() - t0 < 500, `${performance.now() - t0} ms`);
+});
