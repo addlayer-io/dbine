@@ -17,6 +17,7 @@
 ### Fixes
 
 - **Function descriptions on MariaDB 11.8.10 and later:** the editor's suggestions for built-in functions came without a description on these versions, whose help tables no longer include each function's syntax. They show the server's description again, with the arguments DBine knows. Update the MySQL driver.
+- **A notebook exported to Python reaches the same server:** for an Elasticsearch, OpenSearch, Solr or InfluxDB connection whose host is a URL without a port, the exported code now uses the connection's port, as DBine does, instead of the URL's default one.
 
 ## [1.7.2] - 2026-11-28
 
