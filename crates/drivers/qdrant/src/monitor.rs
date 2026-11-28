@@ -769,6 +769,10 @@ impl QdrantSession {
                 now_ms: now_ms(),
             },
         );
+        s.notes.push(
+            "Qdrant no informa las conexiones abiertas ni los aciertos de caché: la memoria residente y los fallos de página mayores muestran si los datos entran en memoria."
+                .into(),
+        );
         if busy.len() > MAX_OPTIMIZING {
             s.notes.push(format!(
                 "Se muestran las optimizaciones de {MAX_OPTIMIZING} de las {} colecciones que optimizan ahora.",

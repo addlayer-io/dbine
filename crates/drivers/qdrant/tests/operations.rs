@@ -240,7 +240,9 @@ async fn the_monitor() {
             .info
             .iter()
             .any(|(k, v)| k == "Versión" && v.starts_with("Qdrant 1.")));
-        assert!(snap.notes.is_empty(), "{:?}", snap.notes);
+        // Only what Qdrant never reports: nothing was refused.
+        assert_eq!(snap.notes.len(), 1, "{:?}", snap.notes);
+        assert!(snap.notes[0].contains("conexiones"), "{:?}", snap.notes);
     })
     .await;
 }
