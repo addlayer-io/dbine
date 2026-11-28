@@ -22,6 +22,7 @@ use std::time::Duration;
 
 mod collection;
 mod monitor;
+mod processes;
 mod prom;
 mod readonly;
 mod rows;
@@ -144,6 +145,10 @@ impl Driver for Qdrant {
             vectors: true,
             // /telemetry, /metrics and the running optimizations (see `monitor`).
             monitor: true,
+            // Optimizations, snapshots and shard transfers; only a transfer
+            // can be aborted (see `processes`).
+            processes: true,
+            cancel_query: true,
             ..Capabilities::default()
         }
     }
@@ -457,5 +462,13 @@ impl Session for QdrantSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         self.monitor_snapshot().await
+    }
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        self.process_list().await
+    }
+
+    async fn cancel_query(&mut self, id: &str) -> Result<()> {
+        self.cancel_process(id).await
     }
 }

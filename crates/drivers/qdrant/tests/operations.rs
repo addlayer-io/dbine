@@ -123,6 +123,83 @@ fn url() -> Option<String> {
     url
 }
 
+/// Makes `name` big enough that building its HNSW index takes a while:
+/// `points` 256-dimension vectors and an indexing threshold of 1 KB.
+async fn seed_heavy(s: &mut Box<dyn Session>, name: &str, points: usize) {
+    run(
+        s,
+        &format!("PUT /collections/{name}\n{{\"vectors\":{{\"size\":256,\"distance\":\"Cosine\"}},\"optimizers_config\":{{\"indexing_threshold\":1,\"default_segment_number\":1}}}}"),
+    )
+    .await
+    .expect("create");
+    let mut x: u64 = 7;
+    for chunk in (0..points).collect::<Vec<_>>().chunks(1000) {
+        let body: Vec<String> = chunk
+            .iter()
+            .map(|i| {
+                let v: Vec<String> = (0..256)
+                    .map(|_| {
+                        x = x
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(1442695040888963407);
+                        format!("{:.4}", (x >> 33) as f64 / (1u64 << 31) as f64)
+                    })
+                    .collect();
+                format!(r#"{{"id":{i},"vector":[{}]}}"#, v.join(","))
+            })
+            .collect();
+        run(
+            s,
+            &format!(
+                "PUT /collections/{name}/points?wait=true\n{{\"points\":[{}]}}",
+                body.join(",")
+            ),
+        )
+        .await
+        .expect("points");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_processes_are_the_servers_work() {
+    let Some(url) = url() else { return };
+    let c = "dbine_p3_processes";
+    with_cleanup(&url, &[c], &[], Vec::new, async {
+        let mut s = connect(&url).await;
+        for p in s.processes().await.expect("processes") {
+            assert!(p.system, "{p:?}");
+        }
+        seed_heavy(&mut s, c, 20_000).await;
+        // Its index is built now: the optimization shows while it runs.
+        let mut seen = None;
+        for _ in 0..200 {
+            let list = s.processes().await.expect("processes");
+            if let Some(p) = list.into_iter().find(|p| p.database.as_deref() == Some(c)) {
+                seen = Some(p);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let p = seen.expect("the optimization was listed");
+        assert!(p.active && p.system);
+        assert!(
+            p.sql.as_deref().unwrap().starts_with("Optimización"),
+            "{p:?}"
+        );
+        // An optimization can't be stopped; a transfer that isn't there is
+        // the server's error.
+        let e = s.cancel_query(&p.id).await.unwrap_err();
+        assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+        let e = s
+            .cancel_query(&format!("transfer:{c}:0:1:2"))
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Query(_)), "{e:?}");
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn the_monitor() {
