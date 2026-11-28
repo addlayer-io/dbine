@@ -1076,3 +1076,206 @@ fn write_cells_export_as_a_comment_that_writes_nothing() {
     );
     assert!(code.contains("staging table"), "{code}");
 }
+
+/// One Qdrant cell on «Vectores», exported.
+fn qdrant_export(source: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "q",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg(
+        "qdrant",
+        "qdrant.example.com",
+        6333,
+        "",
+        "",
+        &[("https", "true")],
+    );
+    let text = python(
+        &nb,
+        &HashMap::from([("q".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn qdrant_exports_with_its_api_key_from_the_environment() {
+    let (v, cell) = qdrant_export(
+        "POST /collections/docs/points/query\n{\"query\": [0.1, 0.2], \"limit\": 5, \"with_payload\": true}",
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_vectores = requests.Session()",
+        "http_vectores.base_url = \"https://qdrant.example.com:6333\"",
+        // The key, when there is one, from the environment: never the saved one.
+        "if os.environ.get(\"DBINE_VECTORES_API_KEY\"):\n    http_vectores.headers[\"api-key\"] = os.environ[\"DBINE_VECTORES_API_KEY\"]",
+        "def qdrant_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(!setup.contains("def http_frame("), "{setup}");
+    assert!(all[0].contains("DBINE_VECTORES_API_KEY"), "{}", all[0]);
+    assert_eq!(
+        cell,
+        "cercanos = qdrant_frame(http_vectores, \"POST\", \"/collections/docs/points/query\", {\"query\": [0.1, 0.2], \"limit\": 5, \"with_payload\": True})\ncercanos"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("qdrant", "q", 6333, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// Every read the driver's read-only connections run
+/// (crates/drivers/qdrant/src/readonly.rs) is exported.
+#[test]
+fn qdrant_reads_are_exported() {
+    for (m, p) in [
+        ("GET", "/collections"),
+        ("GET", "/collections/demo"),
+        ("GET", "/collections/demo/points/1"),
+        ("GET", "/aliases"),
+        ("GET", "/collections/demo/aliases"),
+        ("GET", "/telemetry"),
+        ("GET", "/collections/demo/snapshots"),
+        ("POST", "/collections/demo/points"),
+        ("POST", "/collections/demo/points/scroll"),
+        ("POST", "/collections/demo/points/count"),
+        ("POST", "/collections/demo/points/query"),
+        ("POST", "/collections/demo/points/query/batch"),
+        ("POST", "/collections/demo/points/query/groups"),
+        ("POST", "/collections/demo/points/search"),
+        ("POST", "/collections/demo/points/search/batch"),
+        ("POST", "/collections/demo/points/search/groups"),
+        ("POST", "/collections/demo/points/search/matrix/pairs"),
+        ("POST", "/collections/demo/points/search/matrix/offsets"),
+        ("POST", "/collections/demo/points/recommend"),
+        ("POST", "/collections/demo/points/recommend/batch"),
+        ("POST", "/collections/demo/points/recommend/groups"),
+        ("POST", "/collections/demo/points/discover"),
+        ("POST", "/collections/demo/points/discover/batch"),
+        ("POST", "/collections/demo/facet"),
+        ("post", "/collections/demo/points/scroll/?timeout=5"),
+    ] {
+        let (method, path, body) =
+            http_request(&format!("{m} {p}\n{{\"limit\": 10}}"), Http::Qdrant, "")
+                .unwrap_or_else(|e| panic!("{m} {p}: {e}"));
+        assert_eq!(
+            (method.as_str(), path.as_str(), body),
+            (
+                m.to_ascii_uppercase().as_str(),
+                p,
+                Some(json!({"limit": 10}))
+            )
+        );
+    }
+    // The console adds the leading slash: the check sees the path the driver gets.
+    let (_, cell) = qdrant_export("POST collections/demo/points/scroll\n{\"limit\": 10}");
+    assert_eq!(
+        cell,
+        "cercanos = qdrant_frame(http_vectores, \"POST\", \"/collections/demo/points/scroll\", {\"limit\": 10})\ncercanos"
+    );
+}
+
+/// The export's list of `POST` reads is the driver's.
+#[test]
+fn qdrant_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/qdrant/src/readonly.rs");
+    let list = driver
+        .split("const POST_READS: &[&str] = &[")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("POST_READS in readonly.rs");
+    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(names, QDRANT_POST_READS);
+}
+
+#[test]
+fn qdrant_writes_are_refused() {
+    for (m, p) in [
+        ("PUT", "/collections/demo"),
+        ("PATCH", "/collections/demo"),
+        ("DELETE", "/collections/demo"),
+        ("PUT", "/collections/demo/points?wait=true"),
+        ("POST", "/collections/demo/points/delete"),
+        ("POST", "/collections/demo/points/payload"),
+        ("PUT", "/collections/demo/points/payload"),
+        ("POST", "/collections/demo/points/payload/delete"),
+        ("POST", "/collections/demo/points/payload/clear"),
+        ("PUT", "/collections/demo/points/vectors"),
+        ("POST", "/collections/demo/points/vectors/delete"),
+        ("POST", "/collections/demo/points/batch"),
+        ("PUT", "/collections/demo/index"),
+        ("POST", "/collections/demo/snapshots"),
+        ("POST", "/collections/demo/snapshots/upload"),
+        ("PUT", "/collections/demo/snapshots/recover"),
+        ("POST", "/collections/aliases"),
+        ("POST", "/snapshots"),
+        ("POST", "/collections/demo/cluster"),
+        ("HEAD", "/collections"),
+    ] {
+        assert_eq!(
+            http_request(&format!("{m} {p}\n{{}}"), Http::Qdrant, ""),
+            Err(format!(
+                "`{m} {p}` changes data or settings: it isn't run from the exported notebook"
+            ))
+        );
+    }
+    let (_, cell) = qdrant_export(
+        "PUT /collections/demo/points?wait=true\n{\"points\": [{\"id\": 1, \"vector\": [1, 0]}]}",
+    );
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `PUT /collections/demo/points?wait=true` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+    // The other engines' checks don't take Qdrant's reads.
+    for (src, flavor) in [
+        ("POST /collections/demo/points/scroll", Http::Elastic),
+        ("POST /collections/demo/facet", Http::OpenSearch),
+        ("POST /collections/demo/points/count", Http::Solr),
+        ("POST /collections/demo/points", Http::Couch),
+    ] {
+        assert!(
+            http_request(src, flavor, "db").is_err(),
+            "{flavor:?}: {src}"
+        );
+    }
+}
+
+/// Paths a URL parser could read another way are refused whatever the
+/// method, as the driver's read-only check does.
+#[test]
+fn qdrant_paths_with_dot_segments_are_refused() {
+    for (m, p) in [
+        ("POST", "/collections/demo/points/scroll/../delete"),
+        ("GET", "/collections/demo/../../snapshots/x?y"),
+        ("GET", "/collections/.."),
+        ("POST", "/collections/demo/points/./delete"),
+        ("POST", "/collections/demo/points/%2e%2e/delete"),
+        ("POST", "/collections/demo%2Fpoints/delete"),
+        ("POST", "/collections/demo\\points/delete"),
+        ("POST", "//collections/demo/points/scroll"),
+        ("POST", "/collections//points/scroll"),
+        ("POST", "/collections/demo/points/scroll#x"),
+        ("GET", "/"),
+    ] {
+        let err = http_request(&format!("{m} {p}"), Http::Qdrant, "").unwrap_err();
+        assert_eq!(
+            err,
+            format!("`{m} {p}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook")
+        );
+    }
+    let (_, cell) = qdrant_export("GET /collections/demo/../../snapshots");
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `GET /collections/demo/../../snapshots` has a path")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}

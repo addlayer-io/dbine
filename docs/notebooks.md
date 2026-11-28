@@ -1085,6 +1085,7 @@ caps them), with each client's own types.
 | Neo4j, Memgraph, Neptune | `GraphDatabase.driver` (`neo4j`) | `execute_query(…, result_transformer_=neo4j.Result.to_df)` |
 | InfluxDB 1 / 2 / 3 | `influxdb` / `influxdb-client` / `influxdb3-python` | InfluxQL, Flux (`query_data_frame`) or SQL |
 | Elasticsearch, OpenSearch, Open Distro, Solr, CouchDB | `requests` | one read request (`GET`, or `POST` to `_search`, `_find`, `_sql`, `select`…) with a strict JSON body, and Elasticsearch/OpenSearch SQL lines; requests that change data are commented |
+| Qdrant | `requests`, the API key as the `api-key` header | one read request with a strict JSON body: `GET`, or `POST` to a collection's `points`, `points/scroll`, `points/count`, `points/query`, `points/search`, `points/recommend`, `points/discover` (with their batch and group forms), the search matrix or `facet`, as a read-only connection allows; one row per point (`id`, `score`, the payload's fields, one column per vector); requests that change data are commented |
 | DynamoDB | `boto3` | PartiQL with `execute_statement`, every page |
 | Couchbase | `couchbase` | `cluster.query(…)` |
 | Flight SQL, Dremio | `adbc-driver-flightsql` (Dremio on its Arrow Flight port) | `cursor.fetch_df()` |
