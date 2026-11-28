@@ -18,6 +18,7 @@
 - **A renamed query keeps its new name:** renaming a query from the explorer while it was open in a tab was undone by the next thing typed there, because the tab saved the old name again ([#229](https://github.com/addlayer-io/dbine/issues/229)).
 - **"No sort" restores the original order:** after sorting a query's results by a column, the third click on its header now puts the rows back in the order they arrived.
 - **Saved results aren't dropped for space that's already free:** saving a result again when the saved results were close to their size limit could delete older ones that still fit.
+- **SQL Server older than 2022:** the Monitor showed "'CURRENT_TIMEZONE' is not a recognized built-in function name" and no time zone. It now shows the server's UTC offset on those versions, and the zone's name on newer ones, as before.
 
 ## [1.7.1] - 2026-11-25
 
