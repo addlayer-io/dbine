@@ -603,6 +603,9 @@
  ", con esta política": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
  ],
+ ", con un índice por campo": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  ", de {0}.{1}.{2}": [
   "crates/drivers/postgres/src/health.rs"
  ],
@@ -2767,6 +2770,9 @@
  "Arreglo: cada campo admite varios valores, así que queda el tipo de los elementos.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
+ "Arreglo: queda el tipo de sus elementos (un campo del payload admite una lista, y su índice encuentra cualquiera de sus valores).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Arreglos y mapas se guardan como JSON en TEXT.": [
   "crates/dbine-schema/src/dialect/informix.rs"
  ],
@@ -3348,6 +3354,9 @@
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs",
   "crates/dbine-schema/src/dialect/spark.rs"
+ ],
+ "Año como integer.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Año como pint.": [
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -5849,6 +5858,9 @@
  "Cada programación necesita un nombre.": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
  ],
+ "Cada punto de Qdrant tiene un id: al copiar, cada fila recibe un UUID nuevo (copiar de nuevo duplica los puntos).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Cada página se escribe a disco al confirmar: una caída del sistema no deja la base inconsistente.": [
   "crates/drivers/firebird/src/health.rs"
  ],
@@ -5910,6 +5922,7 @@
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
  "Cadena de bits como texto.": [
@@ -8937,6 +8950,9 @@
  ],
  "Conjunto como keyword: cada campo admite varios valores.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
+ ],
+ "Conjunto como lista de keyword: un índice encuentra cualquiera de sus valores.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Conjunto como lista de texto. Valores: {0}.": [
   "crates/dbine-schema/src/dialect/dremio.rs",
@@ -15268,6 +15284,9 @@
  "El paso «{0}»: «{1}» no es una acción válida.": [
   "crates/drivers/sqlserver/src/agent/job.rs"
  ],
+ "El payload es JSON y no tiene binarios: el valor va como texto (hexadecimal o base64).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "El perfil fija límites de recursos y de contraseña: puede cortar sesiones que los superen o hacer vencer la contraseña.": [
   "crates/drivers/oracle/src/properties.rs"
  ],
@@ -16246,6 +16265,7 @@
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/starrocks.rs"
  ],
  "El índice vectorial «{0}» pide un keyspace con tablets: ScyllaDB no crea índices vectoriales en uno sin ellos, y los tablets de un keyspace no se cambian después de crearlo.": [
@@ -16316,6 +16336,12 @@
  ],
  "El índice «{0}» es sobre el vector «{1}»: marcalo como vectorial.": [
   "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "El índice «{0}» no hace falta: Qdrant busca cada vector disperso con su propio índice invertido, por producto interno.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "El índice «{0}» no se crea sobre «{1}»: {2}.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "El índice «{0}» no se crea: {1}.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -17089,11 +17115,17 @@
  "Entero de más de 8 bytes como decimal (Decimal128).": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
  ],
+ "Entero de más de 8 bytes como float: pierde precisión pasados los 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Entero de más de 8 bytes como pdouble: pierde precisión pasados los 15 dígitos.": [
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
  "Entero de {0} dígitos como Int256: no entran los valores mayores a 5,7 × 10^76.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
+ ],
+ "Entero sin signo de 8 bytes: los índices integer de Qdrant son de 64 bits con signo y no toman los valores pasados de 9223372036854775807 (como id de punto, sí).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Entero sin signo grande como double: pierde precisión pasados los 15 dígitos.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -17186,7 +17218,8 @@
   "crates/dbine-schema/src/dialect/odbc_engines.rs"
  ],
  "Enumerado como keyword. Valores: {0}.": [
-  "crates/dbine-schema/src/dialect/elasticsearch.rs"
+  "crates/dbine-schema/src/dialect/elasticsearch.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Enumerado como symbol: q no limita los valores. Valores: {0}.": [
   "crates/dbine-schema/src/dialect/kdb.rs"
@@ -19828,6 +19861,9 @@
  ],
  "Fecha como date de BSON, a las 00:00 UTC.": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
+ ],
+ "Fecha como datetime, a las 00:00 UTC.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Fecha como pdate, a las 00:00 UTC.": [
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -23997,6 +24033,9 @@
  ],
  "La clave {0} está repetida en los datos: la carga nunca reemplaza ítems.": [
   "crates/drivers/dynamodb/src/transfer.rs"
+ ],
+ "La clave «{0}» es el id de cada punto: pasa a llamarse «id».": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "La clave «{0}» trae un lease que no es un id: {1}": [
   "crates/drivers/etcd/src/transfer.rs"
@@ -28374,6 +28413,9 @@
  "Moneda como decimal.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
+ "Moneda como float (coma flotante).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Moneda como numeric(19, 4): el tipo money de PostgreSQL depende de la configuración regional.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
  ],
@@ -29509,7 +29551,8 @@
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
  "No hay versión de fila automática: el valor se copia como texto y no se actualiza solo.": [
-  "crates/dbine-schema/src/dialect/couchdb.rs"
+  "crates/dbine-schema/src/dialect/couchdb.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "No hay versión de fila automática: no se actualiza sola.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -30803,6 +30846,9 @@
  ],
  "Nombre de cada subtabla (SUBTABLE)": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
+ ],
+ "Nombre de colección válido para Qdrant: «{0}».": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Nombre de colección válido para Solr: «{0}».": [
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -35611,6 +35657,9 @@
  "Pulsar": [
   "crates/drivers/clickhouse/src/references.rs"
  ],
+ "Punto como geo: los valores van como {0}.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Punto como geo_point: los valores van como lat/lon, WKT o GeoJSON.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
@@ -35750,6 +35799,7 @@
   "crates/drivers/redis/src/ddl.rs"
  ],
  "Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/drivers/qdrant/src/jobs.rs",
   "crates/drivers/qdrant/src/lib.rs"
  ],
@@ -35761,6 +35811,9 @@
  ],
  "Qdrant anota en /issues lo que ve mal mientras trabaja: campos sin índice que hacen lentas las búsquedas con filtro, demasiadas colecciones…": [
   "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Qdrant busca cada vector disperso con su propio índice invertido, por producto interno, no por «{0}»": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Qdrant compara con mayor y menor solo números y fechas: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/qdrant/src/browse.rs"
@@ -35780,6 +35833,27 @@
  "Qdrant guarda en memoria las últimas optimizaciones terminadas: el historial se pierde al reiniciar el servidor.": [
   "crates/drivers/qdrant/src/jobs.rs"
  ],
+ "Qdrant guarda los vectores en float32: los valores de 64 bits pierden precisión.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant identifica cada punto por un id entero sin signo o UUID, y la clave ({0}) no lo es: queda en el payload{1}, y al copiar cada punto recibe un UUID nuevo (copiar de nuevo duplica los puntos).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant indexa cada campo del payload por separado: el índice «{0}» queda como uno por campo ({1}).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant indexa campos del payload, y «{0}» no es uno": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant lo crea sobre un vector solo": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant lo crea sobre un vector, y «{0}» no lo es en el destino": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant necesita la dimensión del vector": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Qdrant no agrega vectores a una colección que ya existe («{0}»).": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
@@ -35797,6 +35871,9 @@
  ],
  "Qdrant no da el menor ni el mayor id de una colección sin leer todos sus puntos": [
   "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Qdrant no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Qdrant no filtra ni ordena por una clave con comillas («{0}»): se hace en la grilla": [
   "crates/drivers/qdrant/src/browse.rs"
@@ -35846,6 +35923,27 @@
  "Qdrant no tiene bases de datos: sus colecciones viven directamente en el servidor (DBine muestra una sola base, «default»). Una colección se crea con PUT /collections/<colección>.": [
   "crates/drivers/qdrant/src/unsupported.rs"
  ],
+ "Qdrant no tiene decimales exactos: float (coma flotante de 64 bits) pierde precisión pasados los 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene decimales exactos: float (coma flotante de 64 bits), exacto hasta 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene esquema de payload: los campos sin índice ({0}) no guardan su tipo, que solo dice cómo van los valores; al leer la colección, su tipo sale de los valores. Los que tienen índice lo guardan en él.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene hora del día: queda como texto.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene intervalos: queda como texto.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene la cuantización «{0}» (tiene int8, binary y pq): queda sin cuantizar": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene la distancia «{0}» (tiene cosine, l2, ip y l1)": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Qdrant no tiene la distancia «{0}»: usá cosine, l2, ip o l1.": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
@@ -35860,6 +35958,9 @@
  ],
  "Qdrant no tiene usuarios ni roles en el servidor: el acceso se da con las claves de API de su configuración (service.api_key, service.read_only_api_key) o con JWT firmados con la clave de administración, que el servidor no guarda ni lista.": [
   "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no tiene índices de payload para «{0}» ({1}): solo de un campo keyword, integer, float, bool, geo, datetime, text o uuid": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Qdrant no tiene índices parciales: se crea sobre todos los puntos": [
   "crates/drivers/qdrant/src/ddl.rs"
@@ -35890,6 +35991,9 @@
  ],
  "Qdrant sincroniza por el id de cada punto: la clave tiene que ser «id»": [
   "crates/drivers/qdrant/src/delta.rs"
+ ],
+ "Qdrant solo indexa puntos (geo): el dato espacial queda como objeto (GeoJSON), sin índice.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Qdrant solo renombra alias.": [
   "crates/drivers/qdrant/src/rename.rs"
@@ -47811,6 +47915,9 @@
  "Veces que una transacción esperó un bloqueo, sumadas por índice.": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "Vector bfloat16 como float32: Qdrant no tiene bfloat16 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Vector binario como vector<float> de 0 y 1: CQL no tiene vectores de bits ni distancia de Hamming.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
@@ -47820,6 +47927,9 @@
  ],
  "Vector de bfloat16 como float32 (sin pérdida).": [
   "crates/dbine-schema/src/dialect/mssql.rs"
+ ],
+ "Vector de bits como float32, un 0 o un 1 por dimensión: Qdrant no tiene vectores de bits.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Vector de bits como números (0 y 1): Open Distro no tiene vectores de bits.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
@@ -47839,7 +47949,8 @@
  ],
  "Vector de enteros de 32 bits como float32: los valores pasados de 16777216 (2^24) se redondean.": [
   "crates/dbine-schema/src/dialect/hana.rs",
-  "crates/dbine-schema/src/dialect/mssql.rs"
+  "crates/dbine-schema/src/dialect/mssql.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Vector de enteros de 32 bits como vector de float32: los valores pasados de 16777216 (2^24) se redondean.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
@@ -47849,6 +47960,9 @@
  ],
  "Vector de enteros de 8 bits como vector de float32: los valores se conservan.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
+ ],
+ "Vector de enteros de 8 bits con signo como float32: Qdrant solo tiene uint8 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Vector de enteros de un byte como vector<float>: los índices vectoriales de CQL son de floats, y los valores caben exactos.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
@@ -47862,6 +47976,9 @@
  ],
  "Vector de números de tipo desconocido como vector<float>.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
+ ],
+ "Vector disperso con valores float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Vector sin dimensión fija: Elasticsearch la toma del primer documento.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
@@ -48690,6 +48807,7 @@
   "crates/dbine-schema/src/dialect/mysql.rs",
   "crates/dbine-schema/src/dialect/odbc_engines.rs",
   "crates/dbine-schema/src/dialect/phoenix.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/snowflake.rs",
   "crates/dbine-schema/src/dialect/solr.rs",
   "crates/dbine-schema/src/dialect/spanner.rs",
@@ -50056,6 +50174,12 @@
  "datacenter:réplicas separados por comas. Un datacenter sin «:n» toma el factor de replicación.": [
   "crates/drivers/cassandra/src/create_db.rs"
  ],
+ "datetime es un instante: la fecha y hora sin zona se toma como UTC.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "datetime guarda microsegundos: se pierden {0} decimales de segundo.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "dato cifrado sin pestaña o con una inválida": [
   "src-tauri/src/sealed_store.rs"
  ],
@@ -50643,6 +50767,9 @@
  ],
  "el algoritmo {0}": [
   "crates/drivers/mongodb/src/vector.rs"
+ ],
+ "el algoritmo «{0}» queda HNSW, sin sus parámetros: Qdrant indexa con HNSW": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "el alias de ~/.ssh/config no es válido": [
   "src-tauri/src/commands/ssh_profiles.rs"
@@ -51564,6 +51691,9 @@
  ],
  "el origen no describió sus columnas": [
   "crates/drivers/sqlserver/src/transfer.rs"
+ ],
+ "el origen no dice su distancia (la de su motor por defecto) y Qdrant pide una: queda cosine": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "el origen no es una sesión DuckDB": [
   "crates/drivers/duckdb/src/transfer.rs"
@@ -56034,6 +56164,12 @@
  "la copia trae un perfil SSH con un identificador que no es de perfil («{0}»): no se restauró nada": [
   "crates/dbine-core/src/ssh_profiles.rs"
  ],
+ "la cuantización int4 queda int8: Qdrant cuantiza escalares solo en int8": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "la cuantización «{0}» queda binary, la de un bit por dimensión de Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "la cuenta de 1Password no es válida": [
   "crates/dbine-core/src/secret_accounts.rs",
   "crates/dbine-core/src/secret_sources.rs"
@@ -56144,6 +56280,9 @@
  ],
  "la distancia hamming queda euclidean (Cosmos DB no tiene hamming; sobre vectores de 0 y 1 los vecinos más cercanos son los mismos)": [
   "crates/dbine-schema/src/dialect/cosmosdb.rs"
+ ],
+ "la distancia hamming queda l1 (Manhattan): sobre los 0 y 1 de un vector de bits es la misma, la cantidad de bits que difieren": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "la distancia hamming queda l2 (euclidean) en {0}, que no tiene hamming: sobre vectores de bits ordena los vecinos igual": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
@@ -58116,6 +58255,12 @@
  ],
  "no hace falta: cada campo se indexa por su propio mapping": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
+ ],
+ "no hace falta: «id» es el id de cada punto, que Qdrant ya indexa": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "no hace falta: «{0}» ya tiene su índice": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "no handler found": [
   "crates/drivers/elasticsearch/src/permissions.rs",
@@ -61593,6 +61738,9 @@
   "crates/dbine-schema/src/convert.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
+ "su columna no es un vector en Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "su columna no es un vector en SQL Server (es dispersa, no tiene dimensión o tiene demasiadas)": [
   "crates/dbine-schema/src/dialect/mssql.rs"
  ],
@@ -64553,6 +64701,9 @@
  "{0}: Power BI respondió {1}": [
   "crates/drivers/powerbi/src/meta/service.rs"
  ],
+ "{0}: Qdrant necesita la dimensión del vector; queda una lista de números en el payload, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "{0}: REPLACE COLUMNS no cambia los archivos: CSV se lee por posición, así que las columnas que quedan tienen que coincidir con las de los archivos.": [
   "crates/drivers/athena/src/sync.rs"
  ],
@@ -65547,6 +65698,9 @@
  "«gcloud config list» no devolvió JSON": [
   "src-tauri/src/secret_sources/gcp.rs"
  ],
+ "«id» no es el id de los puntos: queda en el payload con ese nombre, como la columna «{0}».": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "«op whoami» no dijo con qué cuenta inició sesión": [
   "src-tauri/src/secret_sources/onepassword.rs"
  ],
@@ -65647,6 +65801,9 @@
  ],
  "«{0}» ({1} dimensiones, de los ítems leídos)": [
   "crates/drivers/cosmosdb/src/vector.rs"
+ ],
+ "«{0}» = «{1}» no es un número entero: queda el valor por defecto de Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "«{0}» admite como máximo {1} caracteres (tiene {2}).": [
   "crates/drivers/sqlserver/src/agent/mod.rs"
@@ -65749,6 +65906,9 @@
  ],
  "«{0}» es un vector BYTE: toma enteros de -128 a 127, no {1} (Solr lo cambiaría sin avisar).": [
   "crates/drivers/solr/src/vectors.rs"
+ ],
+ "«{0}» es un vector: Qdrant indexa campos del payload": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "«{0}» es una base del sistema de MongoDB y no se borra": [
   "crates/drivers/mongodb/src/lib.rs"
@@ -67263,6 +67423,9 @@
  "«{0}» no tiene {1} elementos": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
+ "«{0}» no tiene índice vectorial: Qdrant pide una distancia para cada vector, queda Cosine con el HNSW por defecto.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "«{0}» no tiene índice vectorial: Qdrant pide una distancia, se usa Cosine con el índice HNSW por defecto.": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
@@ -67525,6 +67688,9 @@
  "«{0}» ya tiene su índice vectorial": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
+ ],
+ "«{0}» ya tiene su índice vectorial: Qdrant busca cada vector con una sola distancia": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "«{0}»: Databricks admite solo caracteres ASCII en estos argumentos.": [
   "crates/drivers/databricks/src/scheduler/run.rs"
