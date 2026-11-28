@@ -8,8 +8,8 @@
 
 use dbine_driver::{
     kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
-    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ScriptError,
-    ScriptStatement, Session, TlsLevel, TlsSupport,
+    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ResultColumn,
+    RowChange, ScriptError, ScriptStatement, Session, TlsLevel, TlsSupport,
 };
 use dbine_driver_elasticsearch::console::{self, Command, Request};
 use dbine_driver_elasticsearch::http;
@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 mod collection;
+mod edit;
 mod readonly;
 mod rows;
 
@@ -142,6 +143,48 @@ impl Driver for Qdrant {
             vectors: true,
             ..Capabilities::default()
         }
+    }
+
+    /// Upserts by id (see [`edit`]).
+    fn insert_script(
+        &self,
+        target: &ObjectRef,
+        columns: &[String],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        edit::insert_script(target, columns, &[], rows)
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        edit::insert_script(target, &names, columns, rows)
+    }
+
+    /// `set_payload` and `update_vectors` by id (see [`edit`]).
+    fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
+        edit::update_script(target, changes, &[])
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[RowChange],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        edit::update_script(target, changes, types)
+    }
+
+    fn delete_script(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+    ) -> Result<String> {
+        edit::delete_script(target, keys)
     }
 
     async fn connect(
@@ -317,13 +360,20 @@ impl QdrantSession {
             .flatten()
             .filter(|c| *c != "aliases");
         let reads = req.method.eq_ignore_ascii_case("GET") || readonly::allows(req);
+        // The `vector` column's vector is named by the collection (see
+        // `edit::resolve_default_vector`).
+        let mut body = req.body.clone();
+        if let (Some(c), Some(b)) = (named.filter(|_| !reads), req.body.as_deref()) {
+            if b.contains("\"\"") {
+                let specs = self.specs_of(c).await;
+                body = edit::resolve_default_vector(&req.path, b, &specs).or(body);
+            }
+        }
         if !reads {
             // It may create, change or drop a collection's vectors.
             self.forget_specs();
         }
-        let answer = self
-            .call(&req.method, &req.path, req.body.as_deref())
-            .await?;
+        let answer = self.call(&req.method, &req.path, body.as_deref()).await?;
         let specs = match named {
             Some(c) if reads => self.specs_of(c).await,
             _ => Arc::new(Vec::new()),
