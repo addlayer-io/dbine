@@ -800,3 +800,433 @@ async fn vector_live_migration_into_cratedb_leaves_out_keys_and_indexes() {
     };
     guarded(body, clean()).await;
 }
+
+// -- Qdrant: a pgvector table into a collection, and back --------------------------------------------
+
+const QD: &str = "zz_migvec_qd";
+const QD_DB: &str = "dbine_e2e_migvec_qd";
+const QD_BACK_DB: &str = "dbine_e2e_migvec_qdback";
+/// The source table's columns.
+const QD_COLUMNS: &str = "id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+    created timestamp, meta jsonb, emb vector(4), half halfvec(3), terms sparsevec(10)";
+
+fn qdrant() -> ConnectionConfig {
+    ConnectionConfig {
+        driver: "qdrant".into(),
+        host: env_or("DBINE_TEST_QDRANT_URL", "http://127.0.0.1:25061"),
+        ..Default::default()
+    }
+}
+
+/// The first result of a Qdrant request (the driver's console: `METHOD /path` and a JSON
+/// body), each row as its values by column name.
+async fn qd_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(&qdrant(), text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Drops collection `c` when it's there.
+async fn qd_drop(c: &str) -> Res<()> {
+    let exists = qd_rows(&format!("GET /collections/{c}/exists")).await?;
+    if exists
+        .first()
+        .and_then(|r| r.get("exists"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        sql(&qdrant(), &format!("DELETE /collections/{c}")).await?;
+    }
+    Ok(())
+}
+
+/// A JSON cell as its value: nested values come as their JSON text.
+fn json_cell(v: &Value) -> Value {
+    match v {
+        Value::String(s) => serde_json::from_str(s).unwrap_or_else(|_| v.clone()),
+        other => other.clone(),
+    }
+}
+
+/// A sparse vector's `(index from 0, value)` pairs.
+type Pairs = Vec<(u64, f64)>;
+
+/// A dense vector, or none.
+type Dense = Option<Vec<f64>>;
+
+/// A sparse vector cell as its `(index, value)` pairs, in Qdrant's form
+/// (`{"indices": […], "values": […]}`) or pgvector's (`{1:0.5}/10`, positions
+/// from 1, given back from 0); with pgvector's dimensions.
+fn sparse_pairs(v: &Value) -> Option<(Pairs, Option<u64>)> {
+    if let Value::String(s) = v {
+        if let Some((body, dims)) = s.trim().rsplit_once('/') {
+            let inner = body.trim().strip_prefix('{')?.strip_suffix('}')?;
+            let pairs = inner
+                .split(',')
+                .filter(|p| !p.trim().is_empty())
+                .map(|p| {
+                    let (i, x) = p.split_once(':')?;
+                    Some((i.trim().parse::<u64>().ok()? - 1, x.trim().parse().ok()?))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            return Some((pairs, dims.trim().parse().ok()));
+        }
+    }
+    let v = json_cell(v);
+    let at = v.get("indices")?.as_array()?;
+    let values = v.get("values")?.as_array()?;
+    let pairs = at
+        .iter()
+        .zip(values)
+        .map(|(i, x)| Some((i.as_u64()?, x.as_f64()?)))
+        .collect::<Option<Vec<_>>>()?;
+    Some((pairs, None))
+}
+
+fn dense(v: &Value) -> Option<Vec<f64>> {
+    match v {
+        Value::String(s) => dbine_driver::vector::parse(s),
+        other => dbine_driver::vector::parse_value(other),
+    }
+}
+
+fn close(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6)
+}
+
+/// The source: every kind of column a pgvector table has, some NULL, an HNSW cosine index
+/// (with its `m` and `ef_construction`) on the vector and a plain one on `name` (which
+/// becomes Qdrant's only payload index: the other fields have none).
+async fn pg_qd_source() -> Res<()> {
+    pg_db(QD_DB).await?;
+    sql(
+        &pgvector(QD_DB),
+        &format!(
+            "CREATE TABLE {QD} ({QD_COLUMNS}); \
+             CREATE INDEX {QD}_emb ON {QD} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {QD}_name ON {QD} (name); \
+             INSERT INTO {QD} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]', '{{1:0.5,3:0.25}}/10'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, '{{10:1}}/10'), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]', \
+              '{{2:-1.5,7:0.75}}/10')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Each point's payload, as `pg_qd_source` writes it (a NULL is a key left out).
+fn want_payloads() -> Vec<(u64, Value)> {
+    use serde_json::json;
+    vec![
+        (
+            1,
+            json!({"name": "uno", "price": 12.5, "active": true, "created": "2024-01-31 10:00:00",
+                   "meta": {"a": 1, "tags": ["x", "y"]}}),
+        ),
+        (2, json!({"name": "dos", "active": false})),
+        // A timestamp as pgvector's read writes it: microseconds when it has a fraction.
+        (
+            3,
+            json!({"price": 3.0, "created": "2023-06-01 00:00:00.500000", "meta": [1, 2]}),
+        ),
+        (
+            4,
+            json!({"name": "cuatro", "price": 0.25, "active": true, "created": "1999-12-31 23:59:59",
+                   "meta": {}}),
+        ),
+    ]
+}
+
+/// Each point's vectors: `emb`, `half` and `terms` (indices from 0).
+fn want_vectors() -> Vec<(u64, Dense, Dense, Option<Pairs>)> {
+    vec![
+        (
+            1,
+            Some(vec![1.0, 0.0, 0.0, 0.0]),
+            Some(vec![0.5, 0.25, 1.0]),
+            Some(vec![(0, 0.5), (2, 0.25)]),
+        ),
+        (
+            2,
+            Some(vec![0.0, 0.6, 0.0, 0.8]),
+            None,
+            Some(vec![(9, 1.0)]),
+        ),
+        (3, None, Some(vec![1.0, 2.0, 3.0]), None),
+        (
+            4,
+            Some(vec![0.5, -0.5, 0.5, 0.5]),
+            Some(vec![0.0, 0.0, 0.0]),
+            Some(vec![(1, -1.5), (6, 0.75)]),
+        ),
+    ]
+}
+
+/// Migrates the source table into Qdrant through the migration's code (no column left out);
+/// its plan.
+async fn pg_into_qdrant(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(QD_DB)), ("tgt", &qdrant())]);
+    let p = plan(&e.state, &plan_args(QD_DB, QD, "qdrant"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("qdrant plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(QD_DB, QD, "qdrant"), "").await?;
+    println!(
+        "qdrant run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// pgvector → Qdrant: the integer key is the point id; every column with a value is in the
+/// payload, also those without a payload index; the dense vectors as they were; the sparse
+/// vector with its positions from 0 (pgvector's `{1:0.5}` is Qdrant's index 0, as Oracle's
+/// sparse text numbers them); the vector's settings from the source's index. Qdrant stores a
+/// Cosine vector normalized, which the plan says (`emb`'s are of length 1 here, so they come
+/// back equal); the vector without an index gets Euclid, which keeps its values.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-qdrant"]
+async fn vector_live_migration_moves_a_pgvector_table_into_qdrant() {
+    let clean = || async {
+        pg_db_drop(QD_DB).await?;
+        qd_drop(QD).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_qd_source().await?;
+        let p = pg_into_qdrant("qd").await?;
+        check!(
+            issues_of(&p, IssueCode::IndexChanged)
+                .iter()
+                .any(|i| i.object.as_deref() == Some(&format!("{QD}_emb"))
+                    && i.message.contains("normalizado")),
+            "the plan doesn't say Cosine vectors are stored normalized: {:?}",
+            p.issues
+        );
+
+        // The collection: its vectors and their settings.
+        let info = qd_rows(&format!("GET /collections/{QD}")).await?;
+        let info = info.first().ok_or("no collection info")?;
+        println!("collection: {info:?}");
+        let config = json_cell(info.get("config").ok_or("no config")?);
+        let vectors = &config["params"]["vectors"];
+        check!(vectors["emb"]["size"] == 4, "emb: {vectors}");
+        check!(vectors["emb"]["distance"] == "Cosine", "emb: {vectors}");
+        let hnsw = |k: &str| {
+            vectors["emb"]["hnsw_config"][k]
+                .as_u64()
+                .or_else(|| config["hnsw_config"][k].as_u64())
+        };
+        check!(hnsw("m") == Some(24), "m: {config}");
+        check!(hnsw("ef_construct") == Some(80), "ef_construct: {config}");
+        check!(vectors["half"]["size"] == 3, "half: {vectors}");
+        check!(vectors["half"]["datatype"] == "float16", "half: {vectors}");
+        check!(vectors["half"]["distance"] == "Euclid", "half: {vectors}");
+        check!(
+            config["params"]["sparse_vectors"].get("terms").is_some(),
+            "terms: {config}"
+        );
+        let schema = json_cell(info.get("payload_schema").unwrap_or(&Value::Null));
+        println!("payload indexes: {schema}");
+        check!(schema["name"]["data_type"] == "keyword", "{schema}");
+        check!(
+            schema.get("meta").is_none() && schema.get("price").is_none(),
+            "{schema}"
+        );
+
+        // The points.
+        let points = qd_rows(&format!(
+            "POST /collections/{QD}/points/scroll\n{{\"limit\": 100, \"with_payload\": true, \"with_vector\": true}}"
+        ))
+        .await?;
+        println!("points: {points:?}");
+        let mut ids: Vec<i64> = points
+            .iter()
+            .map(|p| int(p.get("id").unwrap_or(&Value::Null)))
+            .collect();
+        ids.sort();
+        check!(ids == [1, 2, 3, 4], "point ids: {ids:?}");
+        let point = |id: u64| {
+            points
+                .iter()
+                .find(|p| int(p.get("id").unwrap_or(&Value::Null)) == id as i64)
+                .expect("point")
+        };
+        for (id, want) in want_payloads() {
+            let p = point(id);
+            let got: serde_json::Map<String, Value> = p
+                .iter()
+                .filter(|(k, v)| {
+                    !matches!(k.as_str(), "id" | "emb" | "half" | "terms") && !v.is_null()
+                })
+                .map(|(k, v)| {
+                    let v = if k == "meta" { json_cell(v) } else { v.clone() };
+                    (k.clone(), v)
+                })
+                .collect();
+            check!(
+                Value::Object(got.clone()) == want,
+                "point {id}: payload {got:?}, want {want}"
+            );
+        }
+        for (id, emb, half, terms) in want_vectors() {
+            let p = point(id);
+            let got = |k: &str| p.get(k).filter(|v| !v.is_null());
+            let emb_got = got("emb").and_then(dense);
+            check!(
+                match (&emb_got, &emb) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "point {id}: emb {emb_got:?}, want {emb:?}"
+            );
+            let half_got = got("half").and_then(dense);
+            check!(
+                match (&half_got, &half) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "point {id}: half {half_got:?}, want {half:?}"
+            );
+            let terms_got = got("terms").and_then(sparse_pairs).map(|(p, _)| p);
+            check!(
+                terms_got == terms,
+                "point {id}: terms {terms_got:?}, want {terms:?}"
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Qdrant → pgvector: the collection migrated above goes back into a new database, and the
+/// rows, the dense vectors and the sparse ones (positions back from 0 to 1) are the source's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-qdrant"]
+async fn vector_live_migration_moves_a_qdrant_collection_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(QD_DB).await?;
+        pg_db_drop(QD_BACK_DB).await?;
+        qd_drop(QD).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_qd_source().await?;
+        pg_into_qdrant("qd-there").await?;
+        pg_db(QD_BACK_DB).await?;
+        let e = env(
+            "qd-back",
+            &[("src", &qdrant()), ("tgt", &pgvector(QD_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", QD, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "qd-back", plan_args("", QD, "postgres"), QD_BACK_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        // Qdrant keeps no type for a payload field without an index (the plan into Qdrant
+        // says so): `created` comes back as text, whose value is the timestamp's.
+        let q = |created: &str| {
+            format!(
+                "SELECT id, name, price::float8, active, {created}, meta::text, emb::text, \
+                 half::text, terms::text FROM {QD} ORDER BY id"
+            )
+        };
+        let want = rows(&pgvector(QD_DB), &q("created::text")).await?;
+        let got = rows(&pgvector(QD_BACK_DB), &q("created::timestamp::text")).await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "{id}: meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            for (k, name) in [(6, "emb"), (7, "half")] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {name} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+            // Qdrant keeps no dimensions for a sparse vector, so the conversion's `sparsevec`
+            // declares none either and each one has the fewest that hold it.
+            let (a, b) = (sparse_pairs(&g[8]), sparse_pairs(&w[8]));
+            check!(
+                a.as_ref().map(|s| &s.0) == b.as_ref().map(|s| &s.0),
+                "{id}: terms {:?} / {:?}",
+                g[8],
+                w[8]
+            );
+        }
+
+        // Into a table that declares the source's types (`sparsevec(10)` among them): a sparse
+        // vector takes the column's dimensions, and every row comes back as it was.
+        sql(
+            &pgvector(QD_BACK_DB),
+            &format!("DROP TABLE {QD}; CREATE TABLE {QD} ({QD_COLUMNS})"),
+        )
+        .await?;
+        let r = migrate(
+            &e,
+            "qd-back-typed",
+            plan_args("", QD, "postgres"),
+            QD_BACK_DB,
+        )
+        .await?;
+        println!(
+            "postgres run (declared types): {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>()
+        );
+        let got = rows(&pgvector(QD_BACK_DB), &q("created::text")).await?;
+        println!("back (declared types): {got:?}");
+        check!(got == want, "declared types: {got:?}\nwant: {want:?}");
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
