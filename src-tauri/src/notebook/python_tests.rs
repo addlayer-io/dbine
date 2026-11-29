@@ -420,7 +420,7 @@ fn no_driver_leaks_a_secret_and_every_one_is_mapped_or_explained() {
                 "{}: {q}",
                 info.id
             );
-        } else if what != "pymongo" && what != "requests" {
+        } else if !["pymongo", "requests", "ahnlich-client-py"].contains(&what.as_str()) {
             assert!(
                 q.starts_with("q = ") && q.ends_with("\nq"),
                 "{}: {q}",
@@ -1333,4 +1333,173 @@ fn qdrant_paths_with_dot_segments_are_refused() {
             && cell.lines().all(|l| l.starts_with('#')),
         "{cell}"
     );
+}
+
+/// One Ahnlich cell on «Vectores», exported (user `ana`, TLS verified
+/// against a CA file, or no user and no TLS).
+fn ahnlich_export(source: &str, with_user: bool) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "a",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = if with_user {
+        cfg(
+            "ahnlich",
+            "ahnlich.example.com",
+            1369,
+            "",
+            "ana",
+            &[("tls", "true"), ("ca_cert", "/certs/ca.pem")],
+        )
+    } else {
+        let mut c = cfg("ahnlich", "127.0.0.1", 25080, "", "", &[("tls", "false")]);
+        c.username = None;
+        c
+    };
+    let text = python(
+        &nb,
+        &HashMap::from([("a".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn ahnlich_exports_its_reads_with_the_key_from_the_environment() {
+    let (v, cell) = ahnlich_export(
+        "GETSIMN 2 WITH [0.1, -2.5, 3e-2] USING cosinesimilarity IN docs WHERE ((lang IN (es, \"en, us\")) AND (img != /x00ff)) SCHEMA tenant",
+        true,
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "from ahnlich_client_py.grpc.services.db_service import DbServiceStub",
+        "ahnlich_vectores = DbServiceStub(Channel(host=\"ahnlich.example.com\", port=1369, ssl=ssl.create_default_context(cafile=\"/certs/ca.pem\")), metadata={\"authorization\": \"Bearer \" + \"ana\" + \":\" + os.environ[\"DBINE_VECTORES_PASSWORD\"]})",
+        "def ahnlich_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(all[0].contains("ahnlich-client-py"), "{}", all[0]);
+    assert!(all[0].contains("DBINE_VECTORES_PASSWORD"), "{}", all[0]);
+    assert_eq!(
+        cell,
+        "cercanos = ahnlich_frame(await ahnlich_vectores.get_sim_n(ahnlich_query.GetSimN(store=\"docs\", search_input=ahnlich_keyval.StoreKey(key=[0.1, -2.5, 0.03]), closest_n=2, algorithm=ahnlich_algorithms.Algorithm.CosineSimilarity, condition=ahnlich_predicates.PredicateCondition(and_=ahnlich_predicates.AndCondition(left=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(in_=ahnlich_predicates.In(key=\"lang\", values=[ahnlich_metadata.MetadataValue(raw_string=\"es\"), ahnlich_metadata.MetadataValue(raw_string=\"en, us\")]))), right=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(not_equals=ahnlich_predicates.NotEquals(key=\"img\", value=ahnlich_metadata.MetadataValue(image=bytes.fromhex(\"00ff\"))))))), schema=\"tenant\")))\ncercanos"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("ahnlich", "h", 1369, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("ahnlich-client-py", None));
+}
+
+/// Without a user the server asks for nothing; without TLS, plain text.
+#[test]
+fn ahnlich_without_a_user_or_tls() {
+    let (v, cell) = ahnlich_export(
+        "LISTSTOREENTRIES \"my docs\" LIMIT 50 WHERE (lang = es)",
+        false,
+    );
+    let setup = &sources(&v)[1];
+    assert!(
+        setup.contains("ahnlich_vectores = DbServiceStub(Channel(host=\"127.0.0.1\", port=25080))"),
+        "{setup}"
+    );
+    assert!(!setup.contains("authorization"), "{setup}");
+    assert_eq!(
+        cell,
+        "cercanos = ahnlich_frame(await ahnlich_vectores.list_store_entries(ahnlich_query.ListStoreEntries(store=\"my docs\", limit=50, condition=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(equals=ahnlich_predicates.Equals(key=\"lang\", value=ahnlich_metadata.MetadataValue(raw_string=\"es\")))))))\ncercanos"
+    );
+}
+
+/// Every read the driver's read-only connections run
+/// (crates/drivers/ahnlich/src/readonly.rs) is exported; a cell of several
+/// keeps the last one's answer.
+#[test]
+fn ahnlich_reads_are_exported() {
+    for (src, call) in [
+        ("PING", "await ahnlich_vectores.ping(ahnlich_query.Ping())"),
+        ("INFOSERVER", "await ahnlich_vectores.info_server(ahnlich_query.InfoServer())"),
+        ("LISTCLIENTS", "await ahnlich_vectores.list_clients(ahnlich_query.ListClients())"),
+        ("LISTSTORES", "await ahnlich_vectores.list_stores(ahnlich_query.ListStores())"),
+        ("liststores schema a", "await ahnlich_vectores.list_stores(ahnlich_query.ListStores(schema=\"a\"))"),
+        ("GETSTORE docs", "await ahnlich_vectores.get_store(ahnlich_query.GetStore(store=\"docs\"))"),
+        ("LISTSTOREENTRIES docs LIMIT 2 CURSOR 0a1f", "await ahnlich_vectores.list_store_entries(ahnlich_query.ListStoreEntries(store=\"docs\", limit=2, cursor=\"0a1f\"))"),
+        ("GETKEY ([1, 2], [3, 4]) IN docs", "await ahnlich_vectores.get_key(ahnlich_query.GetKey(store=\"docs\", keys=[ahnlich_keyval.StoreKey(key=[1.0, 2.0]), ahnlich_keyval.StoreKey(key=[3.0, 4.0])]))"),
+        ("GETPRED ((a = x) OR (b NOT IN (1, 2))) IN docs", "await ahnlich_vectores.get_pred(ahnlich_query.GetPred(store=\"docs\", condition=ahnlich_predicates.PredicateCondition(or_=ahnlich_predicates.OrCondition(left=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(equals=ahnlich_predicates.Equals(key=\"a\", value=ahnlich_metadata.MetadataValue(raw_string=\"x\")))), right=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(not_in=ahnlich_predicates.NotIn(key=\"b\", values=[ahnlich_metadata.MetadataValue(raw_string=\"1\"), ahnlich_metadata.MetadataValue(raw_string=\"2\")]))))))))"),
+        ("GETSIMN 1 WITH [0.5, 0.5] USING hnsw IN docs", "await ahnlich_vectores.get_sim_n(ahnlich_query.GetSimN(store=\"docs\", search_input=ahnlich_keyval.StoreKey(key=[0.5, 0.5]), closest_n=1, algorithm=ahnlich_algorithms.Algorithm.HNSW))"),
+        ("GETSIMN 1 WITH [1] USING kdtree IN docs", "algorithm=ahnlich_algorithms.Algorithm.KDTree"),
+        ("GETSIMN 1 WITH [1] USING euclideandistance IN docs", "algorithm=ahnlich_algorithms.Algorithm.EuclideanDistance"),
+        ("GETSIMN 1 WITH [1] USING dotproductsimilarity IN docs", "algorithm=ahnlich_algorithms.Algorithm.DotProductSimilarity"),
+    ] {
+        let (_, cell) = ahnlich_export(src, false);
+        assert!(cell.starts_with("cercanos = ahnlich_frame("), "{src}: {cell}");
+        assert!(cell.contains(call), "{src}:\n{cell}\nwanted: {call}");
+    }
+    // Several reads: each one runs, the last one's answer is the frame.
+    let (_, cell) = ahnlich_export("# the stores\nLISTSTORES; PING\nGETSTORE docs", false);
+    assert_eq!(
+        cell,
+        "await ahnlich_vectores.list_stores(ahnlich_query.ListStores())\nawait ahnlich_vectores.ping(ahnlich_query.Ping())\ncercanos = ahnlich_frame(await ahnlich_vectores.get_store(ahnlich_query.GetStore(store=\"docs\")))\ncercanos"
+    );
+}
+
+/// The export's reads are the driver's read-only allowlist.
+#[test]
+fn ahnlich_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/ahnlich/src/readonly.rs");
+    let list = driver
+        .split("pub const READS: &str = \"")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .expect("READS in readonly.rs");
+    let names: Vec<&str> = list
+        .split([',', ' '])
+        .filter(|w| !w.is_empty() && *w != "y")
+        .collect();
+    assert_eq!(names, AHNLICH_READS);
+}
+
+#[test]
+fn ahnlich_writes_and_bad_commands_are_refused() {
+    for src in [
+        "SET (([1, 2], {a: b})) IN docs",
+        "UPSERT (NONE, {a: c}) WHERE (a = b) IN docs",
+        "DELKEY ([1, 2]) IN docs",
+        "DELPRED (a = b) IN docs",
+        "DROPSTORE docs",
+        "CLEARSTORE docs",
+        "DROPSCHEMA a",
+        "CREATESTORE docs DIMENSION 2",
+        "CREATEPREDINDEX (a) IN docs",
+        "DROPPREDINDEX (a) IN docs",
+        "CREATENONLINEARALGORITHMINDEX (kdtree) IN docs",
+        "DROPNONLINEARALGORITHMINDEX (kdtree) IN docs",
+        "LISTSTORES\nDROPSTORE docs",
+    ] {
+        let (_, cell) = ahnlich_export(src, false);
+        assert!(
+            cell.starts_with("# TODO: not exported as Python (Vectores): `")
+                && cell.contains("changes data or settings")
+                && cell.lines().all(|l| l.starts_with('#')),
+            "{src}: {cell}"
+        );
+    }
+    for (src, says) in [
+        ("GETSIMN 2 WITH [] USING cosinesimilarity IN docs", "empty"),
+        ("GETKEY ([1, 2]) docs", "IN"),
+        ("GETSIMN 2 WITH [1] USING manhattan IN docs", "algorithm"),
+        ("GET x", "isn't one of Ahnlich's commands"),
+        ("GETPRED (a ~ b) IN docs", "condition"),
+        ("", "no command"),
+    ] {
+        let (_, cell) = ahnlich_export(src, false);
+        assert!(
+            cell.starts_with("# TODO: not exported as Python (Vectores): ") && cell.contains(says),
+            "{src}: {cell}"
+        );
+    }
 }
