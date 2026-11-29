@@ -12723,7 +12723,6 @@
   "Pid": "Pid",
   "Ping": "Ping",
   "Pinecone": "Pinecone",
-  "Pinecone (API {0} pedida; el servidor no dice la suya)": "Pinecone (API {0} をリクエスト。サーバーは自身のバージョンを返しません)",
   "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": "Pinecone はレコードを範囲ではなく、id (テキスト) のハッシュでグループ化します",
   "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": "Pinecone がキャンセルできるのはインポートのみです。インデックスの作成や変更、コレクション、復元は自動的に完了します。",
   "Pinecone compara con mayor y menor solo números: el filtro de «{0}» se aplica en la grilla": "Pinecone で大小比較ができるのは数値のみです。「{0}」のフィルターはグリッドで適用されます",

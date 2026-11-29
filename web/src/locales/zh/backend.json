@@ -12057,7 +12057,6 @@
   "Pid": "Pid",
   "Ping": "Ping",
   "Pinecone": "Pinecone",
-  "Pinecone (API {0} pedida; el servidor no dice la suya)": "Pinecone（请求的 API 版本为 {0}；服务器未说明自己的版本）",
   "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": "Pinecone 按记录 id（文本）的哈希值对记录分组，而不是按范围",
   "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": "Pinecone 只能取消导入：索引的创建或变更、集合和恢复会自行完成。",
   "Pinecone compara con mayor y menor solo números: el filtro de «{0}» se aplica en la grilla": "Pinecone 只对数字比较大小：“{0}”的筛选在网格中应用",

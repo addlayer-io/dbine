@@ -12159,7 +12159,6 @@
   "Pid": "Pid",
   "Ping": "Ping",
   "Pinecone": "Pinecone",
-  "Pinecone (API {0} pedida; el servidor no dice la suya)": "Pinecone (API {0} demandée ; le serveur n'indique pas la sienne)",
   "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": "Pinecone regroupe les enregistrements par un hachage de leur id (un texte), pas par plages",
   "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": "Pinecone n'annule que les importations : la création ou la modification d'un index, les collections et les restaurations se terminent seules.",
   "Pinecone compara con mayor y menor solo números: el filtro de «{0}» se aplica en la grilla": "Pinecone compare avec plus grand et plus petit uniquement des nombres : le filtre de « {0} » est appliqué dans la grille",

@@ -28,7 +28,14 @@
     "redis": "Redis, Valkey y Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j, Memgraph y Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich y Ahnlich AI",
+    "lancedb": "LanceDB"
   },
   "problems": {
     "button": "Ver problemas",
@@ -184,8 +191,8 @@
     },
     "write-all": {
       "title": "Escritura sin filtro",
-      "message": "{{call}} no tiene filtro: afecta a todo",
-      "why": "Sin un filtro, la operación cambia o borra todos los documentos o claves. Si es lo que querés, escribí el filtro explícito o usá la operación de vaciado del motor; si no, agregá la condición."
+      "message": "{{call}} no filtra nada: afecta a todo",
+      "why": "Sin un filtro, o con uno que deja pasar todo, la operación cambia o borra todos los documentos, registros o claves. Si es lo que querés, escribí el filtro explícito o usá la operación de vaciado del motor; si no, agregá la condición."
     },
     "where-operator": {
       "title": "$where",
@@ -200,7 +207,7 @@
     "read-all": {
       "title": "Lectura sin filtro",
       "message": "{{call}} sin filtro lee todo",
-      "why": "Trae todos los documentos o claves. Agregá un filtro, una proyección y un límite para traer solo lo que necesitás."
+      "why": "Trae todos los documentos, registros o claves. Agregá un filtro, una proyección y un límite para traer solo lo que necesitás."
     },
     "keys-command": {
       "title": "KEYS",
@@ -281,6 +288,21 @@
       "title": "EARLIER y EARLIEST",
       "message": "{{fn}}: guardá el valor en una variable",
       "why": "EARLIER y EARLIEST leen un contexto de fila anterior y hacen difícil seguir la fórmula. Guardá el valor en una variable (VAR) antes del iterador y usala adentro: el resultado es el mismo y la fórmula se lee de arriba abajo."
+    },
+    "drop-collection": {
+      "title": "Borrar una colección entera",
+      "message": "{{call}} borra por completo lo que nombra, con todos sus datos",
+      "why": "Borra la colección, el índice, el namespace, el almacén o la tabla junto con todos sus registros, y no se puede deshacer: solo vuelven desde una copia de seguridad. Asegurate de estar conectado al servidor correcto y de que el nombre sea el que querés. Si solo querés sacar algunos registros, borralos con un filtro."
+    },
+    "model-call": {
+      "title": "Búsqueda que llama a un modelo",
+      "message": "{{call}} hace que Weaviate llame a un modelo y eso lo cobra el proveedor",
+      "why": "Con nearText, hybrid, ask y las búsquedas por imagen, audio o video, Weaviate manda el texto o el archivo al vectorizador de la colección para convertirlo en un vector; con generate, a un modelo generativo, y con rerank, a un reranker. Si el módulo es de un proveedor externo, cada búsqueda se cobra en tu cuenta. Para buscar con un vector que ya tenés, usá nearVector, o pasale el vector a hybrid."
+    },
+    "distance-without-limit": {
+      "title": "ORDER BY distance(…) sin LIMIT",
+      "message": "ORDER BY distance(…) sin LIMIT calcula la distancia de cada fila y ordena la tabla entera",
+      "why": "LanceDB hace la búsqueda vectorial con su índice solo en la forma ORDER BY distance(…) LIMIT k. Sin LIMIT, la consulta calcula la distancia de todas las filas y las ordena todas: un recorrido completo, sin índice. Agregá LIMIT con la cantidad de vecinos que necesitás."
     },
     "unknown-table": {
       "title": "Tabla desconocida",
