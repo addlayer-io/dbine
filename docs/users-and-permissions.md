@@ -95,6 +95,11 @@ After it runs, the list is refreshed and the new user is selected.
   given by API keys in its configuration (`service.api_key`,
   `service.read_only_api_key`) or by JWTs signed with the admin key, which the
   server neither stores nor lists.
+- **Chroma:** the tab isn't offered. Chroma has no users or roles to
+  administer: its own server checks no credentials, and the API keys of
+  Chroma Cloud are created and revoked in its dashboard. What the
+  connection's key reaches (its tenant and databases, from `/auth/identity`)
+  is in the database's properties.
 - **Couchbase:** uses SQL++ user commands, which exist since version 8.0.
 - **Power BI:** the tab is the model's. It lists the workspace's users and
   groups with their role (Admin, Member, Contributor, Viewer), the model's

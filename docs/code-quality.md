@@ -119,7 +119,7 @@ In addition to `select-star`, `dml-without-where` and `leading-wildcard`:
 
 `unanchored-regex` and `read-all`.
 
-### Elasticsearch, OpenSearch, Solr and Qdrant
+### Elasticsearch, OpenSearch, Solr, Qdrant and Chroma
 
 `leading-wildcard` and `write-all`.
 
