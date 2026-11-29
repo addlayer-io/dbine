@@ -197,6 +197,32 @@ SQL
     export DBINE_TEST_QDRANT_KEY_URL=http://localhost:25063
     run_tests qdrant
     ;;
+  ahnlich)
+    # One server without authentication and one with a user and its key, which Ahnlich serves
+    # only over TLS (crates/drivers/ahnlich/tests/auth.rs): a throwaway self-signed certificate
+    # for localhost and 127.0.0.1, and an auth file with the key's SHA-256, made here.
+    certs=$(mktemp -d)
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+      -keyout "$certs/server.key" -out "$certs/server.crt" \
+      -addext basicConstraints=critical,CA:FALSE \
+      -addext keyUsage=critical,digitalSignature,keyEncipherment \
+      -addext extendedKeyUsage=serverAuth \
+      -addext subjectAltName=DNS:localhost,IP:127.0.0.1 2>/dev/null
+    printf '[users]\nana = "%s"\n\n[security]\nmin_key_length = 16\n' \
+      "$(printf %s dbine-test-key-123456 | sha256sum | cut -d' ' -f1)" >"$certs/auth.toml"
+    chmod 755 "$certs"
+    chmod 644 "$certs"/*
+    start ahnlich -p 25080:1369 ghcr.io/deven96/ahnlich-db:latest \
+      "ahnlich-db run --host 0.0.0.0 --port 1369"
+    start ahnlich-key -p 25085:1369 -v "$certs:/certs:ro" ghcr.io/deven96/ahnlich-db:latest \
+      "ahnlich-db run --host 0.0.0.0 --port 1369 --enable-auth --auth-config /certs/auth.toml --tls-cert /certs/server.crt --tls-key /certs/server.key"
+    ready ahnlich nc -z 127.0.0.1 25080
+    ready ahnlich-key nc -z 127.0.0.1 25085
+    export DBINE_TEST_AHNLICH_URL=127.0.0.1:25080
+    export DBINE_TEST_AHNLICH_KEY_URL=127.0.0.1:25085
+    export DBINE_TEST_AHNLICH_KEY_CA=$certs/server.crt
+    run_tests ahnlich
+    ;;
   *)
     echo "unknown engine: $engine" >&2
     exit 2
