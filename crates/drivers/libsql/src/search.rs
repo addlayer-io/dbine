@@ -1,16 +1,21 @@
 //! libSQL's vector search: `vector_distance_cos` / `vector_distance_l2`
 //! over a vector column, nearest first.
 //!
-//! libSQL's index (`libsql_vector_idx`) is searched only through
-//! `vector_top_k('<index>', …)`, which takes the index's name; a search asks
-//! for a column, so it orders by the distance instead (exact, every row
-//! scanned). On a `F1BIT_BLOB` column libSQL's cosine distance is the Hamming
-//! distance, as its index ranks them.
+//! libSQL's index (`libsql_vector_idx`, DiskANN) is searched only through
+//! `vector_top_k('<index>', <vector>, k)`, which takes the index's name and
+//! returns the `k` nearest rows' `rowid`s by the index's metric. When the
+//! request names the column's index and searches with its metric (cosine
+//! when the index doesn't say), the search is that, joined back to the
+//! table by `rowid`, the distance computed for the `k` rows found. With the
+//! grid's filters it would filter those `k` (fewer, or none, of the rows
+//! that match), so the search is exact then, as it is without an index:
+//! ordered by the distance, every row scanned. On a `F1BIT_BLOB` column
+//! libSQL's cosine distance is the Hamming distance, as its index ranks
+//! them.
 //!
-//! libSQL compares only vectors of the same format, and a search doesn't
-//! know the column's (`F32_BLOB`, `F64_BLOB`…): the query vector is made in
-//! it when the statement runs, from the catalog, as the edit scripts do
-//! ([`vector::literal`]).
+//! libSQL compares only vectors of the same format (`vector_top_k` too):
+//! the query vector is made in the column's when the statement runs, from
+//! the catalog, as the edit scripts do ([`vector::literal`]).
 
 use dbine_driver::vector::metric;
 use dbine_driver::{sql::qualified_name, sql::quote_ident, sql::Quote, VectorSearchSpec};
@@ -42,7 +47,18 @@ pub fn search(
             "libSQL busca solo con vectores de números".into(),
         ));
     };
-    let m = req.metric.as_deref().unwrap_or(metric::COSINE);
+    // The index's metric, libSQL's default when it doesn't say.
+    let index = req
+        .index
+        .as_ref()
+        .and_then(|i| Some((i.name.as_deref()?, i.metric.as_deref())))
+        .filter(|(name, _)| !name.trim().is_empty())
+        .map(|(name, m)| (name, m.unwrap_or(metric::COSINE)));
+    let m = req
+        .metric
+        .as_deref()
+        .or(index.map(|(_, m)| m))
+        .unwrap_or(metric::COSINE);
     let function = match m {
         metric::COSINE => "vector_distance_cos",
         metric::L2 => "vector_distance_l2",
@@ -59,25 +75,44 @@ pub fn search(
         &serde_json::json!(values),
     )
     .ok_or_else(|| Error::Query("el vector de búsqueda tiene que tener números".into()))?;
-    let base = format!(
-        "SELECT *\nFROM {}",
-        qualified_name(Quote::Double, target.schema(), &target.name)
-    );
-    let q = if req.filters.is_empty() {
-        base
-    } else {
-        filtered(&base)?
+    let table = qualified_name(Quote::Double, target.schema(), &target.name);
+    let col = quote_ident(Quote::Double, &req.column);
+    let inner = match index.filter(|(_, im)| *im == m && req.filters.is_empty()) {
+        // The index's `k` nearest, by `rowid`, with their distance.
+        Some((name, _)) => {
+            let name = match target.schema().filter(|s| !s.is_empty()) {
+                Some(schema) => format!("{schema}.{name}"),
+                None => name.to_string(),
+            };
+            format!(
+                "SELECT t.*, {function}(t.{col}, {query}) AS distance\n\
+                 FROM vector_top_k('{}', {query}, {k}) AS knn\n\
+                 JOIN {table} AS t ON t.rowid = knn.id\n\
+                 ORDER BY distance",
+                name.replace('\'', "''"),
+                k = req.k
+            )
+        }
+        None => {
+            let base = format!("SELECT *\nFROM {table}");
+            let q = if req.filters.is_empty() {
+                base
+            } else {
+                filtered(&base)?
+            };
+            // The distance goes in after the filters, so a name in it can't
+            // be taken for the query's FROM.
+            let rest = q.strip_prefix("SELECT *").ok_or_else(|| {
+                Error::Unsupported(
+                    "no se pudo agregar el filtro a la consulta de este objeto".into(),
+                )
+            })?;
+            format!(
+                "SELECT *, {function}({col}, {query}) AS distance{rest}\nORDER BY distance\nLIMIT {}",
+                req.k
+            )
+        }
     };
-    // The distance goes in after the filters, so a name in it can't be
-    // taken for the query's FROM.
-    let rest = q.strip_prefix("SELECT *").ok_or_else(|| {
-        Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
-    })?;
-    let inner = format!(
-        "SELECT *, {function}({}, {query}) AS distance{rest}\nORDER BY distance\nLIMIT {}",
-        quote_ident(Quote::Double, &req.column),
-        req.k
-    );
     let text = match req.threshold {
         Some(t) => format!(
             "SELECT * FROM (\n{inner}\n) AS nearest\nWHERE distance <= {t}\nORDER BY distance"
@@ -172,6 +207,97 @@ mod tests {
             s.text,
             format!("SELECT * FROM (\nSELECT *, vector_distance_cos(\"embedding\", {QUERY}) AS distance\nFROM \"items\"\nWHERE \"cat\" IS NULL\nORDER BY distance\nLIMIT 5\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance")
         );
+    }
+
+    fn indexed(r: &mut VectorSearch, metric: Option<&str>) {
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some("items_embedding".into()),
+            metric: metric.map(Into::into),
+            algorithm: None,
+        });
+    }
+
+    /// With the column's index named and its metric searched: its `k`
+    /// nearest (`vector_top_k`), joined back by `rowid`.
+    #[test]
+    fn the_index_named_is_searched_with_vector_top_k() {
+        let mut r = req(&[1.0, 2.5, -3.0]);
+        indexed(&mut r, Some("l2"));
+        let s = search(&target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            format!("SELECT t.*, vector_distance_l2(t.\"embedding\", {QUERY}) AS distance\nFROM vector_top_k('items_embedding', {QUERY}, 5) AS knn\nJOIN \"items\" AS t ON t.rowid = knn.id\nORDER BY distance")
+        );
+        assert_eq!(s.score_column, "distance");
+        assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
+        // Of the `k` found, those close enough.
+        r.threshold = Some(0.25);
+        r.metric = Some("l2".into());
+        let s = search(&target(), &r, &where_is_null).unwrap();
+        assert!(
+            s.text
+                .starts_with("SELECT * FROM (\nSELECT t.*, vector_distance_l2(")
+                && s.text.ends_with(
+                    "ORDER BY distance\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance"
+                ),
+            "{}",
+            s.text
+        );
+        // An index that doesn't say measures with libSQL's default, cosine.
+        let mut r = req(&[1.0]);
+        indexed(&mut r, None);
+        assert!(search(&target(), &r, &where_is_null)
+            .unwrap()
+            .text
+            .contains("vector_distance_cos(t.\"embedding\""));
+        // In an attached database, the index by its schema.
+        let t = ObjectRef {
+            schema: Some("main".into()),
+            ..target()
+        };
+        assert!(search(&t, &r, &where_is_null)
+            .unwrap()
+            .text
+            .contains("FROM vector_top_k('main.items_embedding', "));
+    }
+
+    /// Another metric, an index without a name or the grid's filters (they
+    /// would filter the `k` found): the exact search.
+    #[test]
+    fn the_exact_search_where_the_index_cant_serve_it() {
+        let exact = |r: &VectorSearch| {
+            let t = search(&target(), r, &where_is_null).unwrap().text;
+            assert!(!t.contains("vector_top_k"), "{t}");
+            t
+        };
+        let mut r = req(&[1.0]);
+        indexed(&mut r, Some("cosine"));
+        r.metric = Some("l2".into());
+        assert!(exact(&r).starts_with("SELECT *, vector_distance_l2("));
+        let mut r = req(&[1.0]);
+        indexed(&mut r, Some("cosine"));
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        assert!(exact(&r).contains("\nWHERE \"cat\" IS NULL\n"));
+        let mut r = req(&[1.0]);
+        indexed(&mut r, Some("cosine"));
+        r.index.as_mut().unwrap().name = None;
+        exact(&r);
+        // The index's metric is the search's when none is asked for.
+        let mut r = req(&[1.0]);
+        indexed(&mut r, Some("l2"));
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        assert!(exact(&r).starts_with("SELECT *, vector_distance_l2("));
     }
 
     #[test]

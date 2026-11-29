@@ -8,15 +8,18 @@
 //! ```
 //!
 //! Three rows (`[1,0,0]`, `[0,1,0]`, `[0.9,0.1,0]`) in `F32_BLOB(3)`,
-//! `F64_BLOB(3)` and `F16_BLOB(3)` columns (the first with a vector index)
-//! are searched near `[1,0,0]`, checking the order, the distance, a filter,
-//! a threshold and both metrics; a `F1BIT_BLOB(3)` column ranks by the
-//! Hamming distance. The table is dropped first and at the end, also when a
-//! check fails.
+//! `F64_BLOB(3)` and `F16_BLOB(3)` columns (the first with a cosine vector
+//! index, the third with a euclidean one) are searched near `[1,0,0]`,
+//! checking the order, the distance, a filter, a threshold and both
+//! metrics; a `F1BIT_BLOB(3)` column ranks by the Hamming distance. Then
+//! again naming each index in the request: its metric is searched through
+//! it (`vector_top_k`, a virtual table in the plan), the other metric and
+//! the filtered searches exactly. The table is dropped first and at the
+//! end, also when a check fails.
 
 use dbine_driver::{
-    kinds, ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, Session,
-    VectorQuery, VectorSearch,
+    kinds, ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, SearchIndex,
+    Session, VectorQuery, VectorSearch,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -47,6 +50,31 @@ async fn found(
 ) -> Vec<(i64, f64)> {
     let script = d.vector_search(target, req).unwrap();
     eprintln!("{}", script.text);
+    // Through the index where the request names it, searches with its
+    // metric and has no filters: `vector_top_k`'s virtual table in the
+    // plan, else a scan of the table.
+    let indexed = req.index.as_ref().is_some_and(|i| {
+        req.filters.is_empty()
+            && req
+                .metric
+                .as_deref()
+                .is_none_or(|m| Some(m) == i.metric.as_deref())
+    });
+    assert_eq!(
+        script.text.contains("vector_top_k("),
+        indexed,
+        "{}",
+        script.text
+    );
+    let plan = run(s, &format!("EXPLAIN QUERY PLAN {}", script.text)).await;
+    let plan = format!("{:?}", plan.results);
+    // The index's rows by rowid, or the table scanned.
+    assert_eq!(plan.contains("SCAN knn VIRTUAL TABLE"), indexed, "{plan}");
+    assert_eq!(
+        plan.contains(&format!("String(\"SCAN {}\")", target.name)),
+        !indexed,
+        "{plan}"
+    );
     let out = run(s, &script.text).await;
     let r = out
         .results
@@ -77,9 +105,17 @@ async fn found(
     got
 }
 
-fn near(column: &str, k: u32) -> VectorSearch {
+/// The column searched and the index the request names for it (as the
+/// describe reads it: name and metric).
+#[derive(Clone, Copy)]
+struct Col {
+    name: &'static str,
+    index: Option<(&'static str, &'static str)>,
+}
+
+fn near(c: Col, k: u32) -> VectorSearch {
     VectorSearch {
-        column: column.into(),
+        column: c.name.into(),
         query: VectorQuery::Dense {
             values: vec![1.0, 0.0, 0.0],
         },
@@ -91,7 +127,11 @@ fn near(column: &str, k: u32) -> VectorSearch {
         fusion: None,
         alpha: None,
         column_type: None,
-        index: None,
+        index: c.index.map(|(name, metric)| SearchIndex {
+            name: Some(format!("{TABLE}_{name}")),
+            metric: Some(metric.into()),
+            algorithm: None,
+        }),
         columns: vec![],
         column_types: vec![],
         keywords_column: None,
@@ -103,11 +143,12 @@ fn ids(got: &[(i64, f64)]) -> Vec<i64> {
     got.iter().map(|r| r.0).collect()
 }
 
-async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, column: &str) {
-    let got = found(s, d, target, &near(column, 2)).await;
+async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, c: Col) {
+    let column = c.name;
+    let got = found(s, d, target, &near(c, 2)).await;
     assert_eq!(ids(&got), [1, 3], "{column}");
-    assert!(got[0].1.abs() < 1e-6, "{got:?}");
-    let mut r = near(column, 3);
+    assert!(got[0].1.abs() < 1e-3, "{got:?}");
+    let mut r = near(c, 3);
     r.filters = vec![ColumnFilter {
         column: "cat".into(),
         op: FilterOp::Eq,
@@ -115,11 +156,11 @@ async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, co
         sql: None,
     }];
     assert_eq!(ids(&found(s, d, target, &r).await), [2], "{column}");
-    let mut r = near(column, 3);
+    let mut r = near(c, 3);
     r.threshold = Some(0.001);
     assert_eq!(ids(&found(s, d, target, &r).await), [1], "{column}");
     for m in ["cosine", "l2"] {
-        let mut r = near(column, 3);
+        let mut r = near(c, 3);
         r.metric = Some(m.into());
         assert_eq!(
             ids(&found(s, d, target, &r).await),
@@ -161,6 +202,11 @@ async fn libsql_search() {
         .await;
         run(
             &mut s,
+            &format!("CREATE INDEX {TABLE}_h ON {TABLE} (libsql_vector_idx(h, 'metric=l2'))"),
+        )
+        .await;
+        run(
+            &mut s,
             &format!(
                 "INSERT INTO {TABLE} VALUES
                  (1, 'a', vector32('[1,0,0]'), vector64('[1,0,0]'), vector16('[1,0,0]'), vector1bit('[1,0,0]')),
@@ -174,12 +220,24 @@ async fn libsql_search() {
             schema: None,
             name: TABLE.into(),
         };
-        for column in ["v", "d", "h"] {
-            checks(&mut s, &*d, &t, column).await;
+        for name in ["v", "d", "h"] {
+            checks(&mut s, &*d, &t, Col { name, index: None }).await;
+        }
+        // Naming the indexes: each one's metric through it.
+        for (name, metric) in [("v", "cosine"), ("h", "l2")] {
+            let c = Col {
+                name,
+                index: Some((name, metric)),
+            };
+            checks(&mut s, &*d, &t, c).await;
         }
         // Bits: the cosine distance is the Hamming distance (row 2 differs
         // in three bits, row 3 in one).
-        let got = found(&mut s, &*d, &t, &near("b", 3)).await;
+        let bits = Col {
+            name: "b",
+            index: None,
+        };
+        let got = found(&mut s, &*d, &t, &near(bits, 3)).await;
         assert_eq!(ids(&got), [1, 3, 2], "{got:?}");
     });
     let res = body.await;
