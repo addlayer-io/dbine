@@ -31,8 +31,13 @@ mod catalog;
 mod console;
 mod ddl;
 mod delta;
+mod deps;
 mod edit;
+mod functions;
+mod index_usage;
 mod native;
+mod ops;
+mod plan;
 mod readonly;
 mod rows;
 mod schema;
@@ -251,9 +256,116 @@ impl Driver for HelixDb {
         delta::filter_text(spec, buckets)
     }
 
+    /// Cypher and SQL statements, planned by the server (see `plan`).
+    fn supports_explain(&self) -> bool {
+        true
+    }
+
+    /// Edge labels use the node labels at their ends; a property is used
+    /// by its indexes (see `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
+    }
+
+    /// A label's indexes as the server answers for them, and the
+    /// diagnostics' indexes recent queries miss (see `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
+    }
+
+    fn index_toggle_script(
+        &self,
+        _table: &ObjectRef,
+        _index: &dbine_driver::IndexUsage,
+        _enable: bool,
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::INDEX_TOGGLE)
+    }
+
+    fn rename_script(
+        &self,
+        _req: &dbine_driver::RenameRequest,
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::RENAME)
+    }
+
+    fn rename_database_script(
+        &self,
+        _database: &str,
+        _new_name: &str,
+        _objects: &[dbine_driver::rename::DatabaseObject],
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    fn map_login_script(&self, _login: &str, _user: &str, _schema: Option<&str>) -> Result<String> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    fn security_script(&self, _action: &dbine_driver::security::SecurityAction) -> Result<String> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    fn create_database_script(
+        &self,
+        _name: &str,
+        _options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    fn alter_database_script(
+        &self,
+        _database: &str,
+        _changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        unsupported::err(unsupported::ALTER_DATABASE)
+    }
+
+    fn create_schema_script(
+        &self,
+        _db: Option<&str>,
+        _name: &str,
+        _owner: Option<&str>,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEMAS)
+    }
+
+    fn schema_owner_script(
+        &self,
+        _db: Option<&str>,
+        _name: &str,
+        _owner: &str,
+    ) -> Result<Option<String>> {
+        unsupported::err(unsupported::SCHEMAS)
+    }
+
+    fn schema_grant_script(
+        &self,
+        _db: Option<&str>,
+        _name: &str,
+        _privileges: &[String],
+        _to: &str,
+        _grantable: bool,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEMAS)
+    }
+
+    fn drop_schema_script(&self, _db: Option<&str>, _name: &str, _cascade: bool) -> Result<String> {
+        unsupported::err(unsupported::SCHEMAS)
+    }
+
+    fn backup_script(&self, _action: &dbine_driver::BackupAction) -> Result<String> {
+        unsupported::err(unsupported::BACKUPS)
+    }
+
     fn capabilities(&self) -> dbine_driver::Capabilities {
         dbine_driver::Capabilities {
             vectors: true,
+            // /healthz, /v2/diagnostics and the label counts (see `ops`).
+            monitor: true,
+            // The server's facts, read-only (see `ops`).
+            database_properties: true,
             // An edge label that always joins the same two labels: `$from`
             // and `$to` point at their `$id` (see `schema::table_schema`).
             foreign_keys: true,
@@ -477,6 +589,111 @@ impl HelixSession {
         ))
     }
 
+    /// `/healthz` and `/v2/diagnostics`; both `None` on a Helix Cloud
+    /// gateway, which serves neither.
+    pub(crate) async fn server_state(&self) -> (Option<J>, Option<J>) {
+        if !self.local {
+            return (None, None);
+        }
+        let get = |path: &'static str| async move {
+            match self.api.send("GET", path, None).await {
+                Ok((status, text)) if status < 400 => J::parse(&text).ok(),
+                _ => None,
+            }
+        };
+        (get("/healthz").await, get("/v2/diagnostics").await)
+    }
+
+    /// One Cypher or SQL statement with its values apart.
+    async fn run_bound(
+        &self,
+        statement: &dbine_driver::BoundStatement,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let plain = statement.render(|i| format!("$p{}", i + 1));
+        let units = console::parse_located(&plain).map_err(|e| Error::Unsupported(e.message))?;
+        let [one] = units.as_slice() else {
+            return unsupported::err(unsupported::BOUND_REQUEST);
+        };
+        let sql = match &one.unit {
+            Unit::Cypher(_) => false,
+            Unit::Sql(_) => true,
+            Unit::Rest(_) => return unsupported::err(unsupported::BOUND_REQUEST),
+        };
+        if !self.cypher {
+            return unsupported::err(unsupported::NO_CYPHER);
+        }
+        let params: Vec<(String, J)> = statement
+            .values
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (format!("p{}", i + 1), param_json(v)))
+            .collect();
+        let text = match &one.unit {
+            Unit::Cypher(t) | Unit::Sql(t) => t.clone(),
+            Unit::Rest(_) => unreachable!("refused above"),
+        };
+        let body = J::Obj(vec![
+            ("query".into(), J::Str(text.clone())),
+            ("parameters".into(), J::Obj(params.clone())),
+        ]);
+        self.guard(
+            if self.read_only {
+                readonly::Verdict::Explain(
+                    if sql {
+                        "/v2/sql/explain"
+                    } else {
+                        "/v2/cypher/explain"
+                    },
+                    body.compact(),
+                )
+            } else {
+                readonly::Verdict::Read
+            },
+            "la sentencia",
+        )
+        .await?;
+        let path = if sql { "/v2/sql" } else { "/v2/cypher" };
+        let (status, answer) = self.api.send("POST", path, Some(&body.compact())).await?;
+        if status >= 400 {
+            return Err(place(api::error_of(status, &answer), &text));
+        }
+        let answer = J::parse(&answer).unwrap_or(J::Null);
+        let specs = self.specs_for(rows::cypher_candidates(&answer)).await;
+        rows::push_cypher(out, &answer, &specs, max_rows);
+        Ok(())
+    }
+
+    /// A read the server enforces (see `Session::run_read_only`).
+    async fn enforced_read(
+        &self,
+        statement: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let units = console::parse_located(statement).map_err(|e| Error::Query(e.message))?;
+        let [one] = units.as_slice() else {
+            return Err(Error::Query(
+                "Una lectura que el servidor asegura es una sola consulta.".into(),
+            ));
+        };
+        match &one.unit {
+            Unit::Rest(req) => match readonly::request(req) {
+                readonly::Verdict::Read => self.run_request(req, max_rows, out).await,
+                readonly::Verdict::Explain(..) => {
+                    unsupported::err(unsupported::READ_ONLY_STATEMENT)
+                }
+                readonly::Verdict::Refused => Err(Error::Query(format!(
+                    "HelixDB no corre {} {} como una lectura: escribe o no es una consulta.",
+                    req.method,
+                    req.path_only()
+                ))),
+            },
+            Unit::Cypher(_) | Unit::Sql(_) => unsupported::err(unsupported::READ_ONLY_STATEMENT),
+        }
+    }
+
     pub(crate) fn read_only(&self) -> bool {
         self.read_only
     }
@@ -489,7 +706,7 @@ impl HelixSession {
 
     /// Refuse what a read-only connection can't run: the verdict, and for
     /// a Cypher or SQL statement its explain.
-    async fn guard(&self, verdict: readonly::Verdict, what: &str) -> Result<()> {
+    pub(crate) async fn guard(&self, verdict: readonly::Verdict, what: &str) -> Result<()> {
         if !self.read_only {
             return Ok(());
         }
@@ -517,6 +734,16 @@ impl HelixSession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
+        self.run_request_timed(req, max_rows, out).await.map(|_| ())
+    }
+
+    /// [`Self::run_request`], with the server's time for it.
+    pub(crate) async fn run_request_timed(
+        &self,
+        req: &Request,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<Option<f64>> {
         let what = format!("{} {}", req.method, req.path_only());
         self.guard(readonly::request(req), &what).await?;
         let path = req.path_only().to_string();
@@ -526,7 +753,7 @@ impl HelixSession {
             && parsed
                 .as_ref()
                 .is_some_and(|b| b.get("request_type").and_then(J::as_str) != Some("read"));
-        let (status, text) = self.api.send(&req.method, &req.path, body).await?;
+        let (status, text, timing) = self.api.send_timed(&req.method, &req.path, body).await?;
         if native_write {
             self.forget();
         }
@@ -542,7 +769,7 @@ impl HelixSession {
         }
         if text.trim().is_empty() {
             out.info(format!("HelixDB respondió {status} sin contenido."));
-            return Ok(());
+            return Ok(timing);
         }
         let answer = J::parse(&text).unwrap_or(J::Str(text));
         match path.as_str() {
@@ -558,7 +785,7 @@ impl HelixSession {
             }
             _ => rows::push_plain(out, &answer, max_rows),
         }
-        Ok(())
+        Ok(timing)
     }
 
     /// A Cypher (`sql`: false) or SQL statement.
@@ -569,6 +796,19 @@ impl HelixSession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
+        self.run_statement_timed(text, sql, max_rows, out)
+            .await
+            .map(|_| ())
+    }
+
+    /// [`Self::run_statement`], with the server's time for it.
+    pub(crate) async fn run_statement_timed(
+        &self,
+        text: &str,
+        sql: bool,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<Option<f64>> {
         if !self.cypher {
             return Err(Error::Query(
                 "Este servidor de HelixDB no tiene Cypher ni SQL (llegaron con la imagen v0.0.13): escribí una consulta nativa, POST /v2/query y su cuerpo JSON."
@@ -579,19 +819,40 @@ impl HelixSession {
             .await?;
         let path = if sql { "/v2/sql" } else { "/v2/cypher" };
         let body = J::Obj(vec![("query".into(), J::Str(text.to_string()))]).compact();
-        let (status, answer) = self.api.send("POST", path, Some(&body)).await?;
+        let (status, answer, timing) = self.api.send_timed("POST", path, Some(&body)).await?;
         if status >= 400 {
             return Err(place(api::error_of(status, &answer), text));
         }
         let answer = J::parse(&answer).unwrap_or(J::Null);
         let specs = self.specs_for(rows::cypher_candidates(&answer)).await;
         rows::push_cypher(out, &answer, &specs, max_rows);
-        Ok(())
+        Ok(timing)
+    }
+}
+
+/// A notebook parameter's value as HelixDB takes it in `parameters`.
+fn param_json(v: &dbine_driver::ParamValue) -> J {
+    use dbine_driver::ParamValue as P;
+    match v {
+        P::Null => J::Null,
+        P::Bool(b) => J::Bool(*b),
+        P::Number(n) => n
+            .parse::<i64>()
+            .map(|i| J::Num(i.into()))
+            .ok()
+            .or_else(|| {
+                n.parse::<f64>()
+                    .ok()
+                    .and_then(serde_json::Number::from_f64)
+                    .map(J::Num)
+            })
+            .unwrap_or_else(|| J::Str(n.clone())),
+        P::Text(t) | P::Date(t) | P::DateTime(t) => J::Str(t.clone()),
     }
 }
 
 /// A statement error's line, from its byte offset in the statement.
-fn place(e: Error, text: &str) -> Error {
+pub(crate) fn place(e: Error, text: &str) -> Error {
     match e {
         Error::Statement(mut se) => {
             if let Some(offset) = se.offset {
@@ -765,6 +1026,291 @@ impl Session for HelixSession {
 
     async fn create_database(&mut self, _name: &str) -> Result<()> {
         unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn create_database_with(
+        &mut self,
+        _name: &str,
+        _options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn set_autocommit(&mut self, on: bool) -> Result<()> {
+        if on {
+            return Ok(());
+        }
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn commit(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn rollback(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    /// One Cypher or SQL statement with its values apart (`$p1`, `$p2`…).
+    async fn execute_bound(
+        &mut self,
+        statement: &dbine_driver::BoundStatement,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        self.run_bound(statement, max_rows, out).await
+    }
+
+    /// What the server runs as a read it enforces: a native read (it
+    /// refuses a mutation in a read batch), an explain or a status `GET`.
+    async fn run_read_only(
+        &mut self,
+        statement: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        self.enforced_read(statement, max_rows, out).await
+    }
+
+    async fn explain(
+        &mut self,
+        text: &str,
+        analyze: bool,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        self.explain_script(text, analyze, max_rows, out).await
+    }
+
+    async fn database_properties(
+        &mut self,
+        _database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        let (health, diagnostics) = self.server_state().await;
+        let counts = schema::label_counts(&self.api).await?;
+        Ok(ops::properties(
+            health.as_ref(),
+            diagnostics.as_ref(),
+            &counts,
+            self.cypher,
+        ))
+    }
+
+    async fn alter_database(
+        &mut self,
+        _database: &str,
+        _changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        unsupported::err(unsupported::ALTER_DATABASE)
+    }
+
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        let (health, diagnostics) = self.server_state().await;
+        let request = native::request(
+            false,
+            "dbine_labels",
+            [Entity::Node, Entity::Edge]
+                .iter()
+                .map(|e| (e.plural(), schema::group_by_label(*e)))
+                .collect(),
+        );
+        let (status, text, ms) = self
+            .api
+            .send_timed("POST", "/v2/query", Some(&request.compact()))
+            .await?;
+        if status >= 400 {
+            return Err(api::error_of(status, &text));
+        }
+        let counts = schema::counts_of(&J::parse(&text).unwrap_or(J::Null));
+        Ok(ops::snapshot(
+            health.as_ref(),
+            diagnostics.as_ref(),
+            &counts,
+            ms,
+        ))
+    }
+
+    /// The server's readiness and held-back index work, then each check of
+    /// its diagnostics (see `ops`); the server has one database.
+    async fn health_checks(
+        &mut self,
+        _database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        let (health, diagnostics) = self.server_state().await;
+        Ok(ops::checks(health.as_ref(), diagnostics.as_ref()))
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn unmapped_logins(&mut self) -> Result<Vec<String>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn grants(&mut self, _principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        unsupported::err(unsupported::PROCESSES)
+    }
+
+    async fn cancel_query(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::CANCEL)
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_detail(&mut self, _id: &str) -> Result<dbine_driver::JobDetail> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_runs(&mut self, _id: &str, _limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn run_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn stop_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn set_job_enabled(&mut self, _id: &str, _enabled: bool) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_script(&mut self, _id: &str) -> Result<String> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn run_job_from(&mut self, _id: &str, _step: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn clear_job_history(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    /// HelixDB has no jobs: nothing of theirs depends on an object.
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        _target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        Ok(dbine_driver::DependencyReport::default())
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        _job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    /// The Cypher profile's functions and the native query's keys.
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog())
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_items(
+        &mut self,
+        _kind: &str,
+    ) -> Result<dbine_driver::scheduler::SchedulerList> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_logs(&mut self) -> Result<Vec<dbine_driver::monitor::MonitorTable>> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn scan_keys(&mut self, _scan: &dbine_driver::KeyScan) -> Result<dbine_driver::KeyPage> {
+        unsupported::err(unsupported::KEYS)
+    }
+
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        unsupported::err(unsupported::BACKUPS)
+    }
+
+    /// HelixDB has no privileges to check: a local server takes every
+    /// request, and a Helix Cloud key reads or reads and writes. None of
+    /// the actions this covers exists in HelixDB.
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        Ok(dbine_driver::Permissions::default())
+    }
+
+    /// The edge labels that join a node label's nodes; a property's
+    /// indexes (see `deps`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// An edge label's ends.
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(scope).await
+    }
+
+    /// HelixDB keeps no comments on labels.
+    async fn object_comments(&mut self) -> Result<Vec<dbine_driver::stats::ObjectComment>> {
+        Ok(Vec::new())
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await.map(Some)
     }
 
     async fn drop_database(&mut self, _name: &str) -> Result<()> {

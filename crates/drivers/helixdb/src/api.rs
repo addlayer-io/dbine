@@ -102,6 +102,18 @@ impl Api {
         path: &str,
         body: Option<&str>,
     ) -> Result<(u16, String)> {
+        let (status, text, _) = self.send_timed(method, path, body).await?;
+        Ok((status, text))
+    }
+
+    /// [`Api::send`], with the server's own time for the request (its
+    /// `Server-Timing` header, every phase added up, in milliseconds).
+    pub async fn send_timed(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&str>,
+    ) -> Result<(u16, String, Option<f64>)> {
         let m = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| Error::Query(format!("Método HTTP no válido: {method}")))?;
         let mut pause = std::time::Duration::from_millis(50);
@@ -117,13 +129,20 @@ impl Api {
                     .header(reqwest::header::CONTENT_TYPE, "application/json")
                     .body(b.to_string());
             }
-            let (status, text) = http::send(rb).await?;
+            let resp = rb.send().await.map_err(http::net_err)?;
+            let status = resp.status().as_u16();
+            let timing = resp
+                .headers()
+                .get("server-timing")
+                .and_then(|v| v.to_str().ok())
+                .and_then(crate::plan::server_timing);
+            let text = resp.text().await.map_err(http::net_err)?;
             if attempt < RETRIES && (status == 409 || status == 429) && retryable(&text) {
                 tokio::time::sleep(pause).await;
                 pause *= 2;
                 continue;
             }
-            return Ok((status, text));
+            return Ok((status, text, timing));
         }
         unreachable!("the loop returns")
     }

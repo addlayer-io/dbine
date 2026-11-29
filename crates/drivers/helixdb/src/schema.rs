@@ -32,25 +32,30 @@ pub async fn labels_of(api: &Api, entities: &[Entity]) -> Result<Vec<(Entity, St
     if entities.is_empty() {
         return Ok(Vec::new());
     }
-    let group = |entity: Entity| {
-        native::obj([(
-            "group_count",
-            native::obj([
-                (
-                    "input",
-                    native::obj([(entity.plural(), native::obj([("reference", s("all"))]))]),
-                ),
-                ("property", s("$label")),
-            ]),
-        )])
-    };
     let request = native::request(
         false,
         "dbine_labels",
-        entities.iter().map(|e| (e.plural(), group(*e))).collect(),
+        entities
+            .iter()
+            .map(|e| (e.plural(), group_by_label(*e)))
+            .collect(),
     );
     let answer = api.query(&request).await?;
     Ok(counts_of(&answer))
+}
+
+/// Every element of `entity`, counted by `$label`.
+pub fn group_by_label(entity: Entity) -> J {
+    native::obj([(
+        "group_count",
+        native::obj([
+            (
+                "input",
+                native::obj([(entity.plural(), native::obj([("reference", s("all"))]))]),
+            ),
+            ("property", s("$label")),
+        ]),
+    )])
 }
 
 /// The labels in `label_counts`' answer, by name.
