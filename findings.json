@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-11-29",
-      "revision": "34f2801fcf20",
+      "revision": "371b1096b76d",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 5
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-11-29",
-      "revision": "34f2801fcf20",
+      "revision": "371b1096b76d",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -52,12 +52,12 @@
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
-      "found": 1
+      "found": 0
     },
     {
       "source": "scorecard",
       "date": "2026-11-29",
-      "revision": "34f2801fcf20",
+      "revision": "371b1096b76d",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 7.2
@@ -4314,9 +4314,13 @@
       "source": "codeql",
       "severity": "HIGH",
       "kind": "Static analysis finding",
-      "component": "crates/drivers/postgres",
+      "component": "crates/drivers/postgres/src/session.rs",
       "found": "2026-11-25",
-      "status": "open"
+      "status": "dismissed",
+      "title": "CodeQL rust/cleartext-storage-database: Cleartext storage of sensitive information in a database",
+      "dismissed": "2026-11-29",
+      "reason": "false positive — The flagged values are fixed SQL text, not credentials: the role list only asks the server whether each role has a password (rolpassword IS NOT NULL, a boolean). DBine reads, sends and stores no password in this query.",
+      "by": "mpanichella"
     },
     {
       "id": "CQ-66",
@@ -4930,7 +4934,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",

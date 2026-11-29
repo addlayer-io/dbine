@@ -11,13 +11,12 @@ _Updated 2026-11-29._
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
 | OSV-Scanner (dependency advisories) | 0 | 2 | 3 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
-| CodeQL (static analysis) | 0 | 1 | 0 | 0 |
+| CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
 Findings from the source-code review and CodeQL show only their kind and component while they're open.
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
-| CQ-471 | HIGH | codeql | Static analysis finding | `crates/drivers/postgres` | pending |
 | OSV-RUSTSEC-2026-0194-quick-xml-13ee4b | HIGH | osv | quick-xml 0.40.1: Quadratic run time when checking a start tag for duplicate attribute names | `Cargo.lock` | upgrade to 0.41.0 |
 | OSV-RUSTSEC-2026-0195-quick-xml-13ee4b | HIGH | osv | quick-xml 0.40.1: Unbounded namespace-declaration allocation in `NsReader` enables memory-exhaustion denial of service | `Cargo.lock` | upgrade to 0.41.0 |
 | CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
@@ -57,10 +56,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
-| codeql | 2026-11-29 | Rust, TypeScript/Vue and workflows | 1 open | — |
-| osv | 2026-11-29 | every lockfile (Cargo, npm) at [`34f2801fc`](https://github.com/addlayer-io/dbine/commit/34f2801fcf20) | 5 open | — |
-| scorecard | 2026-11-29 | repository settings and workflows at [`34f2801fc`](https://github.com/addlayer-io/dbine/commit/34f2801fcf20) | score 7.2/10 | — |
-| trivy | 2026-11-29 | whole repository at [`34f2801fc`](https://github.com/addlayer-io/dbine/commit/34f2801fcf20) | 0 open | — |
+| codeql | 2026-11-29 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-11-29 | every lockfile (Cargo, npm) at [`371b1096b`](https://github.com/addlayer-io/dbine/commit/371b1096b76d) | 5 open | — |
+| scorecard | 2026-11-29 | repository settings and workflows at [`371b1096b`](https://github.com/addlayer-io/dbine/commit/371b1096b76d) | score 7.2/10 | — |
+| trivy | 2026-11-29 | whole repository at [`371b1096b`](https://github.com/addlayer-io/dbine/commit/371b1096b76d) | 0 open | — |
 
 ## Not counted, and why
 
@@ -373,6 +372,7 @@ Findings reviewed and found not to affect DBine. Each one says why and who decid
 | CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `crates/drivers/kdb/src/ipc.rs` | used in tests — Unit test of the kdb+ IPC handshake bytes in #[cfg(test)]; "u"/"p" are one-letter sample values, not credentials; not shipped. | mpanichella |
 | CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/hdbconnect_impl/src/conn/authentication/scram_sha256.rs` | used in tests — Vendored hdbconnect_impl 0.32.0 (upstream code, vendor/hdbconnect_impl): the SCRAM-SHA256 known-answer test in #[cfg(test)] mod tests; "manager" is the sample password of the test vector, never built into DBine. | mpanichella |
 | CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/hdbconnect_impl/src/protocol/parts/client_info.rs` | false positive — Vendored hdbconnect_impl 0.32.0 (upstream code): ClientInfoKey::as_ref returns the HANA protocol client-info key names (APPLICATION, APPLICATIONUSER, DRIVER…), not a credential. | mpanichella |
+| CodeQL rust/cleartext-storage-database: Cleartext storage of sensitive information in a database | `crates/drivers/postgres/src/session.rs` | false positive — The flagged values are fixed SQL text, not credentials: the role list only asks the server whether each role has a password (rolpassword IS NOT NULL, a boolean). DBine reads, sends and stores no password in this query. | mpanichella |
 | CodeQL js/insufficient-key-size: Use of a weak cryptographic key | `src-tauri/src/secret_sources/testdata/zoho-vectors.mjs` | used in tests — src-tauri/src/secret_sources/testdata/zoho-vectors.mjs is a test-vector generator that reproduces Zoho Vault's RSA_1024 organization-key format with a throwaway key; it is not shipped. | mpanichella |
 | CodeQL js/incomplete-multi-character-sanitization: Incomplete multi-character sanitization | `web/src/composables/releaseNotes.ts` | false positive — noteBlocks returns plain text that UpdateNotice.vue renders only with text interpolation ({{ b.text }}, never v-html), so any leftover '<script' is shown as literal text and cannot create an element. | mpanichella |
 | CodeQL js/insecure-randomness: Insecure randomness | `web/src/components/GenerateDataDialog.vue` | false positive — Math.random here makes the data generator's run id (for progress events and cancel) and its reproducible fake-data seed; neither is a secret, token or key. | mpanichella |
@@ -441,7 +441,7 @@ OpenSSF Scorecard: **7.2/10** (2026-11-29). The checks below 10, with Scorecard'
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 3/10 — 7 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
