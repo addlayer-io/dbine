@@ -141,7 +141,8 @@ exact (see the table below for what was tested where).
   negative value and no position at or above 4294967295: such a vector is
   refused before it is sent, and the migration plan says so. Into pgvector
   it loads as `sparsevec`, with its column's dimensions (positions are
-  renumbered from 1).
+  renumbered from 1). Oracle's `SPARSE` vectors and Qdrant's `sparse_vector`
+  read it as well (positions from 0 in all three).
 - **Sparse vectors with Qdrant.** pgvector's `sparsevec` numbers positions
   from 1 and Qdrant from 0, so `{1:0.5,3:0.25}/10` becomes
   `{"indices":[0,2],"values":[0.5,0.25]}`. Oracle's sparse text
@@ -241,7 +242,8 @@ without them, and the conversion report says why.
 - Into Elasticsearch, OpenSearch, Open Distro and Solr a vector index is mapped
   by the vector field its column becomes there; see
   [their section](#elasticsearch-opensearch-open-distro-and-solr).
-- Into Milvus an HNSW index keeps `m` and `ef_construction`; the metrics are
+- Into Milvus an HNSW index keeps `m` and `ef_construction`, also on bit
+  vectors; the metrics are
   `cosine`, `l2` and `ip` (`hamming` and `jaccard` for bits), and a vector
   without an index gets AUTOINDEX with `l2`, said, because Milvus loads no
   collection with an unindexed vector.
@@ -840,7 +842,7 @@ Particularities:
 
 | Engine | Where vectors live | Vector index | Tested |
 |---|---|---|---|
-| Milvus (standalone, cluster and Zilliz Cloud) | A collection's vector fields: `FloatVector`, `Float16Vector`, `BFloat16Vector`, `Int8Vector`, `BinaryVector` and `SparseFloatVector` | One index per vector: HNSW, IVF_FLAT, FLAT, DiskANN, ScaNN, AUTOINDEX (and the 8-bit quantized HNSW_SQ and IVF_SQ8); BIN_FLAT and BIN_IVF_FLAT for bits; SPARSE_INVERTED_INDEX for sparse vectors; `cosine`, `l2`, `ip`, `hamming`, `jaccard`, `bm25` | Live on 2.6.27 (the stable 2.6); checked on 3.0.6 |
+| Milvus (standalone, cluster and Zilliz Cloud) | A collection's vector fields: `FloatVector`, `Float16Vector`, `BFloat16Vector`, `Int8Vector`, `BinaryVector` and `SparseFloatVector` | One index per vector, by vector type (see the matrix below): FLAT, IVF_*, HNSW and its quantized variants, DiskANN, ScaNN and AUTOINDEX for dense vectors; HNSW, BIN_FLAT, BIN_IVF_FLAT and MINHASH_LSH for bits; SPARSE_INVERTED_INDEX and SPARSE_WAND for sparse vectors; `cosine`, `l2`, `ip`, `hamming`, `jaccard`, `mhjaccard`, `substructure`, `superstructure`, `bm25` | Live on 2.6.27 (the stable 2.6); checked on 3.0.6 |
 
 - **A collection is the table and an entity is a row.** The columns are the
   primary key, `distance` when the request ranks (a search), the fields in the
@@ -874,6 +876,30 @@ Particularities:
   their Milvus type (`INVERTED`, `BITMAP`, `STL_SORT`, `TRIE`, `NGRAM`…);
   unique and partial indexes don't exist, so they are made plain and the
   script says so.
+- **Indexes and metrics per vector type.** The designer, the DDL and
+  migrations accept exactly the combinations below, which were each tried
+  against Milvus 2.6.27 (built, loaded and searched). Any other is refused
+  with the reason: the types the algorithm indexes, or the metrics the type
+  is compared with.
+
+  | Vector type | Indexes | Metrics |
+  |---|---|---|
+  | `FloatVector`, `Float16Vector`, `BFloat16Vector` | FLAT, IVF_FLAT, IVF_SQ8, IVF_PQ, IVF_RABITQ, HNSW, HNSW_SQ, HNSW_PQ, HNSW_PRQ, DISKANN, SCANN, AUTOINDEX | L2, IP, COSINE |
+  | `Int8Vector` | The HNSW family and AUTOINDEX (no FLAT, no IVF) | L2, IP, COSINE |
+  | `BinaryVector` | HNSW, BIN_FLAT and MINHASH_LSH | HAMMING, JACCARD, MHJACCARD, SUBSTRUCTURE, SUPERSTRUCTURE |
+  | `BinaryVector` | AUTOINDEX | HAMMING, JACCARD, MHJACCARD |
+  | `BinaryVector` | BIN_IVF_FLAT | HAMMING, JACCARD |
+  | `SparseFloatVector` | AUTOINDEX, SPARSE_INVERTED_INDEX, SPARSE_WAND | IP, or BM25 when the vector is the output of a BM25 function |
+
+  The `GPU_*` indexes (`GPU_IVF_FLAT`, `GPU_CAGRA`…) are passed as written,
+  and the script notes that Milvus builds them only on a server with a GPU.
+  They are untested: the test server has none.
+- **An index on a JSON field.** Milvus asks for the type the values are cast
+  to (`json_cast_type`). An index without one gets `JSON`, which indexes
+  every path of the field, and the script says so. To index one path, set
+  `json_path` and `json_cast_type` (`varchar`, `double`, `bool`,
+  `array_varchar`…) in the index's options; then it goes as written, without
+  a note.
 - **Explorer and Indexes tab.** Each vector's index shows its type, metric and
   parameters, and how far its build went (indexed, total and pending rows, the
   state and why it failed). Milvus counts no use per index, so there are no
@@ -904,7 +930,23 @@ Particularities:
   query iterator does) and written with inserts. A vector reaches it as a
   JSON array (a binary one with a 0 or 1 per dimension), a sparse one as
   Milvus's dict. A function's output, such as BM25's sparse vector, can't be
-  read and is left out. The collection has to be loaded.
+  read and is left out. The collection has to be loaded. The grid's edits and
+  the transfers write values this way:
+  - **Dates.** Milvus has no date without a time: a date (`2024-01-31`) goes
+    into a `Timestamptz` as its midnight UTC (`2024-01-31T00:00:00Z`). A
+    value that already has a time goes as it came.
+  - **Geometry.** A `Geometry` field takes WKT without the SRID: an EWKT's
+    `SRID=<n>;` prefix is left out, and Milvus refuses EWKT and hex WKB.
+    Coordinates are not transformed, so distances stay in the source
+    system's units; the migration plan warns when the source's SRID isn't
+    4326.
+  - **`VarChar` is measured in bytes.** The grid and the transfers refuse a
+    value too long in bytes (an accented letter or an `ñ` takes 2) before
+    sending the batch, naming the column, the value's bytes and the limit.
+  - **Collections with `autoID`.** Milvus refuses given keys there. When a
+    load or a clone keeps the source's keys, DBine turns on
+    `allow_insert_auto_id` only while it writes and leaves the collection as
+    it was (unless it already had it); the write says so in a note.
 - **Schema conversion** (migrations to and from other engines; vectors and
   their indexes as in
   [Schema conversion between engines](#schema-conversion-between-engines)).
@@ -912,9 +954,11 @@ Particularities:
     size), whole decimals up to 18 digits are `Int64` and other numbers
     `Double`. Text is `VarChar`, whose limit Milvus counts in **bytes**: n
     characters take `VarChar(4n)`, up to 65,535, and longer or unbounded text
-    may not fit (said). Timestamps are `Timestamptz`; dates, times,
-    intervals, UUIDs, binaries (as `0x…` hex), enums and sets are text, a
-    date as `VarChar(10)`. JSON and maps are `JSON`.
+    may not fit (said). Timestamps and dates are `Timestamptz` (a date is its
+    midnight UTC); times, intervals, UUIDs, binaries (as `0x…` hex), enums
+    and sets are text. Geometry is WKT without the SRID, and the plan warns
+    when the SRID isn't 4326 (coordinates aren't transformed). JSON and maps
+    are `JSON`.
   - The primary key: one integer column is an `Int64` key and one text column
     a `VarChar` key, with their names. An auto-increment key is `autoID`, and
     the collection takes given keys too (`allow_insert_auto_id`), so a copy
@@ -931,8 +975,10 @@ Particularities:
     `FloatVector(768)` that accepts nulls and stays empty.
   - Indexes: an HNSW index keeps `m` and `ef_construction`; IVF_FLAT keeps
     `lists`; 8-bit quantization is HNSW_SQ or IVF_SQ8. Cosine, L2 and inner
-    product are `cosine`, `l2` and `ip`; bits take `hamming` or `jaccard`;
-    int8 vectors only HNSW; sparse vectors `ip` with SPARSE_INVERTED_INDEX.
+    product are `cosine`, `l2` and `ip`; bits take `hamming` or `jaccard`,
+    and an HNSW index on bits stays HNSW (with `m` and `ef_construction`),
+    while any other graph index on bits becomes AUTOINDEX, said; int8 vectors
+    only the HNSW family; sparse vectors `ip` with SPARSE_INVERTED_INDEX.
     Milvus keeps the vectors as they come with every distance (a cosine index
     doesn't normalize them: checked on 2.6 and 3.0). A scalar index is of one
     field and never unique: one of several columns becomes one per field, and
@@ -945,7 +991,8 @@ Particularities:
     sparse column reads the vector from the source first and declares the
     dimension of its highest position plus one. PostgreSQL loads Milvus's
     sparse format (`{"3": 0.5}`) into `sparsevec`, with the column's
-    dimensions.
+    dimensions; Oracle and Qdrant understand it too, so a migration from
+    Milvus into any of the three works.
   - Names: letters, digits and `_`, not starting with a digit, up to 255
     bytes; any other character becomes `_`.
 - **AI assistant and MCP.** Its reads ask for approval, like the other

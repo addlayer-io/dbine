@@ -272,7 +272,7 @@ up to 16 MiB).
 | Elasticsearch, OpenSearch | `geo_point`, `geo_shape` | `{lat, lon}`, `"lat,lon"`, `[lon, lat]`, WKT or GeoJSON, as indexed; geohash strings are not read |
 | Solr | `location`, `location_rpt` | `"lat,lon"` (fields named location / geo…) or WKT |
 | Qdrant | `geo` payload index type | The payload's `{lon, lat}` object, as JSON text. Whether the map draws it was not checked: explicit pending item. |
-| Milvus | `Geometry` field | The text Milvus answers with. Whether the map draws it was not checked: explicit pending item. |
+| Milvus | `Geometry` field | The WKT text Milvus answers with; it is written as WKT without the SRID (Milvus refuses EWKT and hex WKB). Whether the map draws it was not checked: explicit pending item. |
 | Neo4j, Memgraph | `Point` | `{srid, x, y}`; 4326 / 4979 drawn, cartesian points (7203, 9157) counted as another SRID |
 | ODBC | Whatever the source has | SQL Server's UDTs come as hex text (no `0x`), whole; other sources as text or bytes |
 | Redis, Valkey, Dragonfly | GEO sets | Not applicable: GEO members are sorted-set members whose score is a geohash, not a column; `GEOPOS` replies aren't tabular |
@@ -2510,7 +2510,13 @@ saying so.
   read (the collection changed meanwhile). A function's output, such as
   BM25's sparse vector, can't be read and is left out. **Insert** checks that
   none of the batch's keys exists first; an `autoID` key is left for Milvus to
-  make unless the load keeps the source's. The key of a write is always the
+  make unless the load keeps the source's: then `allow_insert_auto_id` is on
+  only while writing (`collections/alter_properties`, and
+  `drop_properties` after, unless the collection had it) and the write says so
+  in a note. A `VarChar` is measured in bytes: a value too long in bytes is
+  refused before the batch, with the column, its bytes and the limit. A date
+  goes into a `Timestamptz` as its midnight UTC, and geometry as WKT without
+  the SRID. The key of a write is always the
   primary key. The read filter has to be a Milvus boolean expression.
   `copy_native` and `clone_script` are not implemented, so the migration's
   Clone mode isn't offered; "Clone table…" works through the generic path.
@@ -6228,6 +6234,11 @@ Vectors (embeddings) are described in [`vectors.md`](vectors.md). The driver mar
 | Qdrant, Elasticsearch | Test data and masking of sparse vectors | **Explicit pending item.** They leave a Qdrant sparse vector, and Elasticsearch's `sparse_vector`, empty (NULL): DBine doesn't write those engines' sparse format there yet. |
 | Qdrant | Marking a multivector as a vector | **Explicit pending item.** A point's several vectors show as JSON text (a list of lists), not as one vector with a dimension badge. |
 | Milvus | Changing a vector's dimension or element type in a collection that exists | Milvus's REST API has no request for it: the collection has to be created again and its entities loaded again. The sync warns and touches nothing. |
+| Milvus | The `GPU_*` vector indexes | They are passed as written, but untested: Milvus builds them only on a server with a GPU, and the test server has none. **Explicit pending item.** |
+| Milvus | Indexes and metrics outside the matrix per vector type (for example FLAT or IVF on `Int8Vector`, or `bm25` on a sparse vector that isn't a BM25 output) | Milvus 2.6.27 refuses to build, load or search them (each combination was tried live); the designer and the DDL refuse them first, with the reason. The matrix is in [`vectors.md`](vectors.md#milvus). |
+| Milvus | An index on a JSON field with its own `json_cast_type` from a migration | Milvus asks for a path and a type that the source engines don't say, so a migration doesn't index a JSON field. In the designer, an index without `json_cast_type` gets `JSON` (every path), said. |
+| Milvus | Geometry's SRID and coordinate transformation | Milvus stores geometry as WKT with no SRID, and DBine doesn't transform coordinates: distances stay in the source system's units, and the plan warns when the SRID isn't 4326. |
+| Milvus | Dates without a time | Milvus has no such type: a date is a `Timestamptz` at its midnight UTC (`2024-01-31T00:00:00Z`). |
 | Milvus | Vector elements other than `float32`, `float16`, `bfloat16`, `int8` and bits | Milvus has no others: a `float64` or `int32` vector is stored as `float32` (a loss, said; a `uint8`'s values fit). Binary vectors hold whole bytes, so bits whose count isn't a multiple of 8 become a `FloatVector` of 0 and 1. |
 | Milvus | Vectors without a dimension | A dense Milvus vector declares its dimension, so one without it is stored as JSON. |
 | Milvus | Sparse vectors with a negative value or a position at or above 4294967295 | Milvus takes neither. DBine refuses such a vector before sending it, and the migration plan warns. |

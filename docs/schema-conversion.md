@@ -159,21 +159,31 @@ why:
     size), whole decimals of up to 18 digits are `Int64` and other numbers
     `Double`. Text is `VarChar`, which Milvus measures in bytes (up to 65,535):
     n characters take `VarChar(4n)`, so longer or unbounded text may not fit,
-    said. Timestamps become `Timestamptz`; dates become `VarChar(10)`, and
-    times, intervals, UUIDs, binaries (as `0x…` hex), enums and sets are text.
+    said. Timestamps and dates become `Timestamptz` (a date is its midnight
+    UTC, `2024-01-31T00:00:00Z`); times, intervals, UUIDs, binaries (as `0x…`
+    hex), enums and sets are text. Geometry goes as WKT without the SRID:
+    coordinates aren't transformed, so distances stay in the source's units,
+    and the plan warns when the SRID isn't 4326.
   - The key: one integer or text column is the primary key (`Int64` or
     `VarChar`); an auto-increment key is `autoID`, and the collection takes
-    given keys too (`allow_insert_auto_id`). Any other key, or none, gives way
+    given keys too: a copy turns on `allow_insert_auto_id` only while it
+    writes and leaves the collection as it was. Any other key, or none, gives way
     to a new `Int64` key Milvus makes, named `id` (`pk` if taken); the old
     key's columns stay as indexed fields, and copying again duplicates the
     entities. Indexes are of one field, never unique.
   - Vectors keep their size and element where Milvus has it; a vector
     without an index gets AUTOINDEX with `l2` (`hamming` for bits, `ip` for
     sparse ones), because Milvus loads no collection with an unindexed vector.
+    An HNSW index on bits stays HNSW. The indexes and metrics Milvus takes
+    per vector type are in [vectors.md](vectors.md#milvus).
+  - A migration doesn't index a JSON field from the source (Milvus asks for
+    a path and a type the source doesn't say). In the designer, an index on
+    a JSON field without `json_cast_type` gets `JSON` (every path), said.
   - Sparse vectors: positions count from 0, and Milvus takes no negative value
     and no position at or above 4294967295: such a vector is refused before
-    it's sent, and the plan warns. A pgvector `sparsevec` loaded from Milvus
-    (`{"3": 0.5}`) takes the column's dimensions. Details in
+    it's sent, and the plan warns. PostgreSQL, Oracle and Qdrant understand
+    Milvus's sparse format (`{"3": 0.5}`): a migration from Milvus into them
+    works, and a pgvector `sparsevec` takes the column's dimensions. Details in
     [vectors.md](vectors.md#milvus).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
