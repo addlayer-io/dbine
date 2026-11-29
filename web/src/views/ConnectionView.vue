@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { open as openFile } from '@tauri-apps/plugin-dialog';
+import { pickerOptions } from '../composables/filePicker';
 import { useTranslation } from 'i18next-vue';
 import { tb } from '../i18n/backend';
 import { isMaskedField } from '../composables/secretFields';
@@ -505,7 +506,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onSaveKey));
 
 async function browse(f: Field) {
   try {
-    const p = await openFile({ multiple: false, directory: false });
+    const p = await openFile(pickerOptions(f));
     if (typeof p === 'string') values[f.key] = p;
   } catch { /* no dialog outside Tauri */ }
 }

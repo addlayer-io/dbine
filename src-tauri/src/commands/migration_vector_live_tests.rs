@@ -2153,3 +2153,355 @@ async fn vector_live_migration_moves_pgvector_sparse_vectors_through_pinecone() 
     };
     guarded(body, clean()).await;
 }
+
+// -- LanceDB: a pgvector table into a LanceDB folder, and back ----------------------------------------
+
+const LN: &str = "zz_migvec_ln";
+const LN_DB: &str = "dbine_e2e_migvec_ln";
+const LN_BACK_DB: &str = "dbine_e2e_migvec_lnback";
+/// The source table's columns: a vector with an HNSW cosine index, a half-precision one
+/// without one, bits with a Hamming index, a sparse one, and the usual payload.
+const LN_COLUMNS: &str = "id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+    created timestamp, meta jsonb, emb vector(4), half halfvec(3), flags bit(8), terms sparsevec(10)";
+
+/// A LanceDB folder under the temp dir, gone at the end; its config.
+struct LanceFolder(PathBuf);
+
+impl LanceFolder {
+    fn new(tag: &str) -> Self {
+        LanceFolder(std::env::temp_dir().join(format!(
+            "dbine-migvec-lance-{tag}-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        )))
+    }
+
+    fn cfg(&self) -> ConnectionConfig {
+        ConnectionConfig {
+            driver: "lancedb".into(),
+            host: self.0.to_string_lossy().into_owned(),
+            ..Default::default()
+        }
+    }
+}
+
+impl Drop for LanceFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn pg_ln_source() -> Res<()> {
+    pg_db(LN_DB).await?;
+    sql(
+        &pgvector(LN_DB),
+        &format!(
+            "CREATE TABLE {LN} ({LN_COLUMNS}); \
+             CREATE INDEX {LN}_emb ON {LN} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {LN}_name ON {LN} (name); \
+             CREATE INDEX {LN}_flags ON {LN} USING hnsw (flags bit_hamming_ops); \
+             INSERT INTO {LN} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]', B'10100000', '{{1:0.5,3:0.25}}/10'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, B'11111111', '{{10:1}}/10'), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL, NULL), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]', \
+              B'00000001', '{{2:-1.5,7:0.75}}/10')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// The rows of `LN` in LanceDB folder `cfg`, by id: each column's cell.
+async fn ln_rows(cfg: &ConnectionConfig) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(cfg, &format!("SELECT * FROM {LN} ORDER BY id")).await?;
+    let r = out
+        .results
+        .into_iter()
+        .find(|r| !r.columns.is_empty())
+        .ok_or("no result")?;
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Migrates the source table into the LanceDB folder through the migration's code; its plan.
+async fn pg_into_lance(tag: &str, folder: &LanceFolder) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(LN_DB)), ("tgt", &folder.cfg())]);
+    let p = plan(&e.state, &plan_args(LN_DB, LN, "lancedb"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("lancedb plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(LN_DB, LN, "lancedb"), "").await?;
+    println!(
+        "lancedb run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// pgvector → LanceDB: every column with its value; the vectors as fixed-size lists of their
+/// element (bits a byte 0 or 1 each, searched by Hamming as before); the sparse vector as its
+/// text; HNSW cosine as IVF_HNSW_SQ with its `m` and `ef_construction`; the vector without an
+/// index gets L2 (said in the plan); the key is the table's unenforced primary key. The
+/// table is searched by LanceDB's own vector search afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector"]
+async fn vector_live_migration_moves_a_pgvector_table_into_lancedb() {
+    let folder = LanceFolder::new("into");
+    let clean = || async { pg_db_drop(LN_DB).await };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ln_source().await?;
+        let p = pg_into_lance("ln", &folder).await?;
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("half") && i.message.contains("L2")),
+            "the plan doesn't say the vector without an index gets L2: {:?}",
+            p.issues
+        );
+        let cfg = folder.cfg();
+        let mut s = open(&cfg).await?;
+        let schema = s.database_schema().await.map_err(|e| e.to_string())?;
+        let t = schema.iter().find(|t| t.name == LN).ok_or("no table")?;
+        let ty = |c: &str| {
+            t.columns
+                .iter()
+                .find(|x| x.name == c)
+                .map(|x| x.data_type.clone())
+                .unwrap_or_default()
+        };
+        println!("lancedb table: {t:?}");
+        for (c, want) in [
+            ("id", "INT"),
+            ("name", "VARCHAR"),
+            ("price", "DECIMAL(10,2)"),
+            ("active", "BOOLEAN"),
+            ("created", "TIMESTAMP"),
+            ("meta", "VARCHAR"),
+            ("emb", "FLOAT[4]"),
+            ("half", "FLOAT16[3]"),
+            ("flags", "UTINYINT[8]"),
+            ("terms", "VARCHAR"),
+        ] {
+            check!(ty(c) == want, "{c}: {} (want {want})", ty(c));
+        }
+        check!(
+            t.primary_key.as_ref().is_some_and(|k| k.columns == ["id"]),
+            "key: {:?}",
+            t.primary_key
+        );
+        let emb = t
+            .indexes
+            .iter()
+            .find(|i| i.columns == ["emb"] && i.vector.is_some())
+            .ok_or("no index on emb")?;
+        let v = emb.vector.as_ref().unwrap();
+        check!(v.metric.as_deref() == Some("cosine"), "emb: {v:?}");
+        check!(
+            v.params.get("m").map(String::as_str) == Some("24"),
+            "emb: {v:?}"
+        );
+        check!(
+            v.params.get("ef_construction").map(String::as_str) == Some("80"),
+            "emb: {v:?}"
+        );
+        let half = t
+            .indexes
+            .iter()
+            .find(|i| i.columns == ["half"] && i.vector.is_some())
+            .ok_or("no index on half")?;
+        check!(
+            half.vector.as_ref().unwrap().metric.as_deref() == Some("l2"),
+            "half: {half:?}"
+        );
+        let flags = t
+            .indexes
+            .iter()
+            .find(|i| i.columns == ["flags"] && i.vector.is_some())
+            .ok_or("no index on flags")?;
+        check!(
+            flags.vector.as_ref().unwrap().metric.as_deref() == Some("hamming"),
+            "flags: {flags:?}"
+        );
+
+        // The rows.
+        let rows = ln_rows(&cfg).await?;
+        println!("lancedb rows: {rows:?}");
+        check!(rows.len() == 4, "rows: {rows:?}");
+        let get = |i: usize, c: &str| rows[i].get(c).cloned().unwrap_or(Value::Null);
+        check!(get(0, "name") == "uno" && get(2, "name").is_null(), "name");
+        let price = |i: usize| {
+            let v = get(i, "price");
+            v.as_f64().or_else(|| v.as_str()?.parse().ok())
+        };
+        check!(
+            price(0) == Some(12.5) && price(1).is_none(),
+            "price: {rows:?}"
+        );
+        check!(
+            get(1, "active") == false && get(2, "active").is_null(),
+            "active"
+        );
+        check!(
+            get(0, "created")
+                .as_str()
+                .is_some_and(|c| c.starts_with("2024-01-31")),
+            "created: {:?}",
+            get(0, "created")
+        );
+        check!(
+            json_cell(&get(0, "meta")) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "meta: {:?}",
+            get(0, "meta")
+        );
+        for (i, want) in [
+            (0, Some(vec![1.0, 0.0, 0.0, 0.0])),
+            (1, Some(vec![0.0, 0.6, 0.0, 0.8])),
+            (2, None),
+            (3, Some(vec![0.5, -0.5, 0.5, 0.5])),
+        ] {
+            let got = dense(&get(i, "emb"));
+            check!(
+                match (&got, &want) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "row {i}: emb {got:?}, want {want:?}"
+            );
+        }
+        let half0 = dense(&get(0, "half")).ok_or("half 0")?;
+        check!(close(&half0, &[0.5, 0.25, 1.0]), "half: {half0:?}");
+        check!(
+            bits(&get(0, "flags")).as_deref() == Some("10100000"),
+            "flags: {:?}",
+            get(0, "flags")
+        );
+        check!(
+            bits(&get(3, "flags")).as_deref() == Some("00000001"),
+            "flags: {:?}",
+            get(3, "flags")
+        );
+        check!(
+            get(0, "terms")
+                .as_str()
+                .is_some_and(|t| t.contains("1:0.5")),
+            "terms: {:?}",
+            get(0, "terms")
+        );
+
+        // LanceDB's own vector search over what was copied.
+        let near = rows_of(
+            &cfg,
+            &format!(
+                "SELECT id FROM {LN} ORDER BY distance(emb, [0, 0.6, 0, 0.8], 'metric=cosine') LIMIT 1"
+            ),
+        )
+        .await?;
+        check!(int(&near[0][0]) == 2, "nearest: {near:?}");
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// The last result's rows of a statement on `cfg`.
+async fn rows_of(cfg: &ConnectionConfig, text: &str) -> Res<Vec<Vec<Value>>> {
+    rows(cfg, text).await
+}
+
+/// LanceDB → pgvector: the table migrated above goes back into a new database: the rows, the
+/// dense vectors and the bits are the source's; the HNSW cosine index comes back with its
+/// `m` and `ef_construction`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector"]
+async fn vector_live_migration_moves_a_lancedb_table_back_into_pgvector() {
+    let folder = LanceFolder::new("back");
+    let clean = || async {
+        pg_db_drop(LN_DB).await?;
+        pg_db_drop(LN_BACK_DB).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ln_source().await?;
+        pg_into_lance("ln-there", &folder).await?;
+        pg_db(LN_BACK_DB).await?;
+        let e = env(
+            "ln-back",
+            &[("src", &folder.cfg()), ("tgt", &pgvector(LN_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", LN, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "ln-back", plan_args("", LN, "postgres"), LN_BACK_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        for (c, want) in [("emb", "vector(4)"), ("half", "halfvec(3)")] {
+            let got = pg_type(LN_BACK_DB, LN, c).await?;
+            check!(got == want, "{c}: {got} (want {want})");
+        }
+        let q = "SELECT id, name, price::float8, active, created::text, emb::text, half::text \
+                 FROM zz_migvec_ln ORDER BY id";
+        let want = rows(&pgvector(LN_DB), q).await?;
+        let got = rows(&pgvector(LN_BACK_DB), q).await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            for k in 1..=4 {
+                check!(g[k] == w[k], "{id}: column {k} {:?} / {:?}", g[k], w[k]);
+            }
+            for k in [5, 6] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: vector {k} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+        }
+        // The index on emb: HNSW, cosine, its parameters.
+        let ix = rows(
+            &pgvector(LN_BACK_DB),
+            &format!("SELECT indexdef FROM pg_indexes WHERE tablename = '{LN}'"),
+        )
+        .await?;
+        println!("indexes back: {ix:?}");
+        check!(
+            ix.iter()
+                .any(|r| r[0].as_str().is_some_and(|d| d.contains("hnsw")
+                    && d.contains("vector_cosine_ops")
+                    && d.contains("m='24'")
+                    && d.contains("ef_construction='80'"))),
+            "no HNSW cosine index on emb: {ix:?}"
+        );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}

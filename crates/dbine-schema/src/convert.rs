@@ -288,7 +288,11 @@ pub fn convert(
                 }
             }
         }
-        dst.finalize(&mut target, &mut report);
+        if same_family {
+            dst.finalize_same_family(&mut target, &mut report);
+        } else {
+            dst.finalize(&mut target, &mut report);
+        }
         // Pair target columns with their source by the mark, not by position:
         // finalize may have added (a time index), moved or renamed columns.
         for c in &mut target.columns {

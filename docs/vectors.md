@@ -213,6 +213,11 @@ without them, and the conversion report says why.
   list of numbers in the payload. A Qdrant multivector (several vectors per
   point) has no counterpart in other engines: it leaves Qdrant as JSON, a
   list of lists.
+- Into LanceDB a dense vector keeps its size and its element where LanceDB
+  has it (`FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]`, `UTINYINT[n]`); bfloat16 and
+  8- and 32-bit integers become `FLOAT[n]` or `DOUBLE[n]`, which hold their
+  values exactly, and bits become bytes of 0 and 1. A vector without a
+  dimension becomes a list and a sparse one its source's text, said.
 
 **Indexes**
 
@@ -270,6 +275,13 @@ without them, and the conversion report says why.
   gets `euclidean`, which supposes nothing about the vectors' length. A
   document index takes a metric per vector field. See [Pinecone](#pinecone)
   for the id and the metadata.
+- Into LanceDB an HNSW index becomes `IVF_HNSW_SQ` with `m` and
+  `ef_construction`, and IVFFlat `IVF_FLAT` with its `lists` as partitions.
+  Cosine, L2, inner product and Hamming are LanceDB's `cosine`, `l2`, `dot`
+  and `hamming`; L1 and Jaccard have no equal and are left out. A byte or bit
+  vector is indexed with `IVF_FLAT` and Hamming. A vector without an index
+  gets `IVF_HNSW_SQ` with L2, said. See [LanceDB](#lancedb) for the other
+  indexes.
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
   value; Cosmos DB's `flat` index over more than 505 dimensions becomes
@@ -363,7 +375,7 @@ the table's indexes, where the table has one. See
   RisingWave, MySQL 9, MariaDB, TiDB, SingleStore, OceanBase, Doris / VeloDB,
   StarRocks, Databend, GreptimeDB, Manticore, Oracle 23ai, SQL Server
   2025 / Azure SQL, libSQL, ClickHouse / Timeplus, DuckDB, BigQuery, Spanner,
-  Snowflake, Databricks, Couchbase, Cosmos DB and SAP HANA).
+  Snowflake, Databricks, Couchbase, Cosmos DB, SAP HANA and LanceDB).
 - pgvector's operators (`<->`, `<#>`, `<=>`, `<+>`, `<~>`, `<%>`) aren't
   function calls, so they never need approval on their own. pgvector's
   functions belong to an extension, so before such a read skips the approval
@@ -1016,6 +1028,96 @@ Particularities:
   after a write may not see it. Sorting by a vector column covers the loaded
   rows. Test data and masking leave a sparse vector empty (NULL).
 
+### LanceDB
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| LanceDB | A fixed-size list column of a Lance table: `FLOAT[n]` (float32), `FLOAT16[n]`, `DOUBLE[n]` and `UTINYINT[n]` (bytes, searched by Hamming distance). A table can have several | IVF indexes: `IVF_HNSW_SQ`, `IVF_HNSW_PQ`, `IVF_HNSW_FLAT`, `IVF_PQ`, `IVF_FLAT`, `IVF_SQ`, `IVF_RQ`, with `l2`, `cosine`, `dot` or `hamming` | A local folder, against the real LanceDB library (no server). LanceDB Cloud, Enterprise and object storage (`s3://`, `gs://`, `az://`) not tested |
+
+- **Connection.** Three forms: a local folder, picked with a folder dialog
+  (LanceDB is embedded: DBine runs it in the app, using the crate `lancedb`
+  0.41 and Lance 14); an object storage URI (`s3://`, `gs://`, `az://`) with
+  the storage options as a JSON object; or LanceDB Cloud and Enterprise
+  (`db://`), with the API key, the region, the server URL and, in Enterprise,
+  the Flight SQL endpoint. The connection can be read-only. Its driver is
+  large, about 58 MB compressed, and downloads only the first time someone
+  connects to LanceDB (see [`on-demand-drivers.md`](on-demand-drivers.md)).
+  DBine Enterprise doesn't offer LanceDB for a folder (it is a local-file
+  engine), nor for `db://` or `s3://` URIs.
+- **A table is a table and a record is a row.** The explorer's databases
+  are LanceDB's namespaces. The columns are the table's own Arrow columns: a vector column is
+  marked with its dimensions and element type, so the grid shows the badge and
+  the cell viewer the whole vector.
+- **Console: LanceDB SQL** (DataFusion's dialect, run in DBine over the Lance
+  tables). The vector search is the form LanceDB documents:
+  `SELECT id, _distance FROM docs ORDER BY distance(vector, [0.1, 0.2, 0.3], 'metric=cosine,nprobes=20') LIMIT 5`.
+  The options are `metric` (`l2`, `cosine`, `dot`, `hamming`), `nprobes`,
+  `refine_factor`, `ef` and `use_index=false` (a full scan). The `WHERE`
+  filters before the search, and the rows carry LanceDB's `_distance`. A
+  query of one table written this way uses LanceDB's vector index when there
+  is one. Per row, `distance()`, `exact_distance()`, `cosine_distance()` and
+  `inner_product()` compute a distance without an index, and `fts('docs',
+  '{"match": {"column": "text", "terms": "cat"}}')` is the full-text search.
+- **Designer.** Column types are `FLOAT[768]`, `FLOAT16[768]`, `DOUBLE[768]`
+  and `UTINYINT[768]`. A vector index row takes the algorithm (any of the
+  seven above), the distance and its parameters: `lists` (LanceDB's
+  `num_partitions`), `m` and `ef_construction` for the HNSW ones, and
+  `num_sub_vectors` and `num_bits` for the PQ and RQ ones. The other indexes
+  are scalar (`BTREE`, `BITMAP`, `LABEL_LIST`) and full-text (`FTS`), each of
+  one column. The same index is made with
+  `CREATE INDEX vidx ON docs (vector) USING IVF_HNSW_SQ WITH (metric = 'cosine', m = 16, ef_construction = 150)`.
+- **Explorer and Indexes tab.** Each index shows its columns, its size on
+  disk, the pieces (segments) it is in and, for a vector index, its
+  algorithm, distance and parameters. LanceDB counts no use per index, so
+  there are no counters; the tab says how many rows each index covers and how
+  many it doesn't yet (rows added after it was built, which a search reads
+  apart until `OPTIMIZE docs INDEX`).
+- **Editing.** A vector is typed as a JSON array (`[0.1, 0.2]`); the grid
+  writes an array literal, which LanceDB casts to the column's fixed-size
+  list. The grid's filters and sort use the standard `WHERE` and `ORDER BY`
+  that the console runs.
+- **Schema compare and sync.** LanceDB changes a table in place: it adds a
+  column, drops one, changes a column's type (casting the values), lets a
+  column take nulls, and drops and makes indexes again. A new column can't be
+  NOT NULL (the rows already there have no value), an existing column can't
+  become NOT NULL, and the primary key, a single column and unenforced, can't
+  be changed or removed once set: the sync leaves a warning and touches
+  nothing for those.
+- **Transfers.** A table is read with LanceDB's own scan, the read's filter
+  being a SQL filter, and written as Arrow batches of the table's own types.
+  A vector reaches it as a JSON array.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into LanceDB, a dense vector keeps its size: float32, `float16`, float64
+  and unsigned bytes keep their element; bfloat16 and 8- and 32-bit integers
+  become `FLOAT[n]` or `DOUBLE[n]`, which hold their values exactly; a bit
+  vector becomes a `UTINYINT[n]` of 0 and 1, whose Hamming distance is the
+  bits' own. A vector without a dimension becomes a list, and a sparse one
+  its source's text, said. HNSW becomes `IVF_HNSW_SQ` and keeps `m` and
+  `ef_construction`; IVFFlat becomes `IVF_FLAT` with its `lists` as
+  partitions. A byte or bit vector is indexed with `IVF_FLAT` and Hamming, the
+  only index LanceDB builds on bytes. The distances are L2, cosine, dot (the
+  inner product) and Hamming; L1 has no equal in LanceDB. A vector without an
+  index gets `IVF_HNSW_SQ` with L2, as in Qdrant, so the values are never
+  normalized; a migration builds the index after the rows, and a search that
+  wants another distance says so (`distance(…, 'metric=cosine')`). Scalar
+  indexes are of one column and none is unique: an index of several columns
+  becomes one per column, and a unique one a plain one. Full-text indexes
+  are kept, and so is the primary key as LanceDB's unenforced key. LanceDB
+  has no defaults, auto-increment, foreign keys, checks or comments.
+- **Notebooks.** The exported Python uses `lancedb` and DuckDB over the
+  Lance datasets (with external access off). A vector search of the form
+  `ORDER BY distance(…) LIMIT k` becomes `table.search(…)`; writes stay
+  commented, with the reason. See [`notebooks.md`](notebooks.md).
+- **AI assistant and MCP.** Reads go through DataFusion's planner with DDL,
+  DML and statements disallowed, which is the server-enforced read path, so
+  a read runs without approval when it calls only DataFusion's built-ins and
+  LanceDB's own functions (`distance`, `exact_distance`, `cosine_distance`,
+  `inner_product` and `fts`): none has a side effect and the context has no
+  function of the user's.
+- **Limits.** Sorting by a vector column covers the loaded rows.
+
 ### MongoDB and document engines
 
 | Engine | Vector support | Tested |
@@ -1302,6 +1404,10 @@ offers no vector type or index.
   Pinecone Local, which reached end of life on 2026-10-07, speaks API 2025-01
   and accepts any key; the rest was checked against Pinecone's OpenAPI specs.
   See [`engine-support.md`](engine-support.md#pinecone).
+- **LanceDB** has no L1 distance and no index over sparse vectors, a new
+  column can't be NOT NULL, and its primary key can't change once set (see
+  [LanceDB](#lancedb)). Its Cloud, Enterprise and object storage connections
+  are not tested.
 - **Not tested against a server:** see the "Tested" column above and
   [`engine-support.md`](engine-support.md#vectors). SAP HANA Cloud,
   Snowflake, SingleStore, Databend, Doris, StarRocks, AlloyDB,

@@ -1,0 +1,38 @@
+[package]
+name = "dbine-driver-lancedb"
+version = "0.1.0"  # the driver's own version: bump it when the driver changes (docs/on-demand-drivers.md)
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dbine-driver = { path = "../../dbine-driver" }
+tokio.workspace = true
+serde_json.workspace = true
+futures.workspace = true
+tracing.workspace = true
+# LanceDB's own Rust client, embedded: a connection is a directory (or an
+# object-store URI) of Lance tables. `remote` is LanceDB Cloud and
+# Enterprise (db://…); `gcs` and `azure` are object stores Lance reads.
+# Its arrow, arrow-cast and datafusion are used through its re-exports, so
+# the versions always match. lancedb's own `aws` feature pins
+# aws-smithy-types below 1.7, which the AWS SDK other drivers use can't
+# share; S3 comes through Lance's `aws` feature below instead, which is
+# what lancedb's turns on.
+lancedb = { version = "0.41", default-features = false, features = ["remote", "gcs", "azure"] }
+# The versions lancedb pins. `protoc`: Lance's build scripts compile .proto
+# files, and this builds protoc from source instead of needing one
+# installed. `aws`: S3 (s3://…) URIs.
+lance = { version = "=14.0.2", default-features = false, features = ["protoc", "aws"] }
+lance-datafusion = { version = "=14.0.2", default-features = false, features = ["protoc"] }
+# Lance's own distance functions, so `distance()` and friends give the
+# numbers a vector search gives.
+lance-linalg = { version = "=14.0.2", default-features = false }
+# The namespace requests (create, list, describe) of the connection's API.
+lance-namespace = { version = "=14.0.2", default-features = false }
+half = "2.7"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tempfile = "3"
+# "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
+dbine-transfer = { path = "../../dbine-transfer" }

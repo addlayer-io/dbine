@@ -1145,6 +1145,30 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_field_reaches_older_and_newer_apps() {
+        let f = dbine_driver::Field::file("Carpeta").directory();
+        // Fields read as `'static` (their texts are leaked), as the manifest is.
+        let body: &'static [u8] = rmp_serde::to_vec_named(&f).unwrap().leak();
+        let back: dbine_driver::Field = rmp_serde::from_slice(body).unwrap();
+        assert!(back.directory && matches!(back.kind, dbine_driver::FieldKind::File));
+        // An older app's field, without the flag: it reads a file field.
+        #[derive(Deserialize)]
+        struct OldField {
+            kind: dbine_driver::FieldKind,
+            required: bool,
+        }
+        let old: OldField = rmp_serde::from_slice(body).unwrap();
+        assert!(matches!(old.kind, dbine_driver::FieldKind::File) && old.required);
+        // An older host's field (the flag is never sent unset): no folder
+        // picker.
+        let plain: &'static [u8] = rmp_serde::to_vec_named(&dbine_driver::Field::file("Archivo"))
+            .unwrap()
+            .leak();
+        let back: dbine_driver::Field = rmp_serde::from_slice(plain).unwrap();
+        assert!(!back.directory);
+    }
+
+    #[test]
     fn the_session_reply_reads_with_and_without_the_tls_pin() {
         // An older host's reply: no tls_pin_seen.
         #[derive(Serialize)]

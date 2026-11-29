@@ -4,7 +4,8 @@ import { useConnectionGate } from '../composables/connectionGate';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
-import { save } from '@tauri-apps/plugin-dialog';
+import { open as openDialog, save } from '@tauri-apps/plugin-dialog';
+import { pickerOptions } from '../composables/filePicker';
 import { useTranslation } from 'i18next-vue';
 import { api, errorMessage } from '../api/client';
 import { backupApi, type BackupAction, type BackupCopy, type BackupEntry } from '../api/backup';
@@ -316,8 +317,11 @@ function submitForm() {
 }
 async function pickFile(f: Field) {
   try {
-    const p = await save({ defaultPath: form.values[f.key] || undefined });
-    if (p) form.values[f.key] = p;
+    // A folder (the field says so) is chosen; a file is where one goes.
+    const p = f.directory
+      ? await openDialog(pickerOptions(f))
+      : await save({ defaultPath: form.values[f.key] || undefined });
+    if (typeof p === 'string' && p) form.values[f.key] = p;
   } catch { /* no dialog outside Tauri */ }
 }
 

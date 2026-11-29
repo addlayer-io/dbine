@@ -999,3 +999,26 @@ fn chroma_url_python_and_node() {
         assert!(!b.text.contains("ck-secret"), "{}: {}", b.id, b.text);
     }
 }
+
+#[test]
+fn lancedb_directory_and_cloud() {
+    let ph = &Fill::Placeholder;
+    let local = conn_of(&cfg("lancedb", "/data/lance", 0, "", ""));
+    assert_eq!(text(&local, "uri", ph), "/data/lance");
+    assert_eq!(
+        text(&local, "python", ph),
+        "lancedb.connect(\"/data/lance\")"
+    );
+    let mut x = cfg("lancedb", "db://ventas", 0, "", "");
+    x.options.insert("api_key".into(), "sk-secret".into());
+    x.options.insert("region".into(), "eu-west-1".into());
+    let cloud = conn_of(&x);
+    // The saved key never shows; the placeholder stands for it.
+    let py = text(&cloud, "python", ph);
+    assert_eq!(
+        py,
+        "lancedb.connect(\"db://ventas\", api_key=\"${DB_API_KEY}\", region=\"eu-west-1\")"
+    );
+    assert!(!text(&cloud, "node", ph).contains("sk-secret"));
+    assert!(text(&cloud, "node", ph).contains("\"apiKey\": \"${DB_API_KEY}\""));
+}

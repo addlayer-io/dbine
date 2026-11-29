@@ -129,6 +129,9 @@
     "virtuoso",
     "zen"
   ],
+  "/ruta/a/mi-base, s3://bucket/ruta o db://mi-base": [
+    "lancedb"
+  ],
   "00000000-0000-0000-0000-000000000000 o contoso.onmicrosoft.com": [
     "azuresql",
     "fabric",
@@ -200,6 +203,7 @@
     "couchdb",
     "influxdb",
     "influxdb1",
+    "lancedb",
     "orientdb",
     "qdrant",
     "solr",
@@ -650,6 +654,9 @@
   "Carpeta de tnsnames.ora": [
     "oracle"
   ],
+  "Carpeta o URI de la base": [
+    "lancedb"
+  ],
   "Catálogo": [
     "flightsql",
     "odbc",
@@ -729,6 +736,7 @@
   ],
   "Clave de API": [
     "chroma",
+    "lancedb",
     "pinecone",
     "qdrant"
   ],
@@ -1595,6 +1603,18 @@
   "La ruta del endpoint HiveServer2 por HTTP; en Cloudera Data Warehouse suele ser «cliservice».": [
     "cloudera"
   ],
+  "LanceDB Cloud o Enterprise (db://…). Vacía para una carpeta o un bucket.": [
+    "lancedb"
+  ],
+  "LanceDB Cloud: la región de la base. Vacía: us-east-1.": [
+    "lancedb"
+  ],
+  "LanceDB Enterprise: la URL de su API. Vacía para LanceDB Cloud.": [
+    "lancedb"
+  ],
+  "LanceDB Enterprise: su punto Flight SQL. Con él, las consultas corren en el servidor; sin él, DBine las planifica con DataFusion sobre las tablas.": [
+    "lancedb"
+  ],
   "Las consultas DAX nunca cambian el modelo. Desmarcado permite actualizar el modelo, cambiar sus programaciones y sus permisos, renombrarlo y borrarlo.": [
     "powerbi"
   ],
@@ -1691,6 +1711,7 @@
     "opensearch"
   ],
   "Namespaces": [
+    "lancedb",
     "pinecone"
   ],
   "Necesaria si el workgroup no define una.": [
@@ -2153,6 +2174,7 @@
     "keyspaces",
     "kingbase",
     "kyuubi",
+    "lancedb",
     "libsql",
     "machbase",
     "manticore",
@@ -2205,6 +2227,9 @@
   ],
   "Nueva tabla (JSON de CreateTable)": [
     "dynamodb"
+  ],
+  "Nueva tabla (script)": [
+    "lancedb"
   ],
   "Nueva tabla agregada (CREATE TABLE AS SELECT)": [
     "ksqldb"
@@ -2758,6 +2783,9 @@
     "mysql",
     "postgres"
   ],
+  "Opciones de almacenamiento": [
+    "lancedb"
+  ],
   "Optional (TLS solo en el inicio de sesión, sin verificar)": [
     "sqlserver"
   ],
@@ -3093,6 +3121,7 @@
     "athena",
     "dsql",
     "dynamodb",
+    "lancedb",
     "neptune"
   ],
   "Región (datacenter)": [
@@ -3448,6 +3477,9 @@
     "yugabytedb",
     "zen"
   ],
+  "Servidor SQL (Enterprise)": [
+    "lancedb"
+  ],
   "Servidor o URL (https://… para InfluxDB Cloud).": [
     "influxdb"
   ],
@@ -3608,6 +3640,7 @@
     "kingbase",
     "ksqldb",
     "kyuubi",
+    "lancedb",
     "libsql",
     "machbase",
     "manticore",
@@ -3791,6 +3824,7 @@
     "kingbase",
     "ksqldb",
     "kyuubi",
+    "lancedb",
     "libsql",
     "machbase",
     "manticore",
@@ -4020,6 +4054,9 @@
     "iotdb",
     "timechodb"
   ],
+  "URL del servidor (Enterprise)": [
+    "lancedb"
+  ],
   "Ubicación": [
     "bigquery"
   ],
@@ -4071,8 +4108,14 @@
   "Una aplicación cliente pública con permisos delegados de Power BI y la URI de redirección http://localhost.": [
     "powerbi"
   ],
+  "Una carpeta con tablas Lance (se crea si no existe), una URI de almacenamiento (s3://, gs://, az://) o LanceDB Cloud / Enterprise (db://<base>).": [
+    "lancedb"
+  ],
   "Una consulta EMIT CHANGES se corta al llegar al máximo de filas o a este tiempo.": [
     "ksqldb"
+  ],
+  "Una por línea, clave=valor, como las toma LanceDB (aws_*, google_*, azure_*, allow_http…). Vacío para una carpeta local o las credenciales del entorno.": [
+    "lancedb"
   ],
   "Una sentencia por vez (separadas por ;)": [
     "access",
@@ -4503,6 +4546,9 @@
   ],
   "Zona horaria": [
     "tdengine"
+  ],
+  "aws_access_key_id=…\naws_secret_access_key=…\naws_region=us-east-1": [
+    "lancedb"
   ],
   "bolt+s cifra y verifica el certificado; bolt+ssc cifra sin verificarlo; bolt no cifra. Un esquema escrito en el servidor (neo4j+s://…) tiene prioridad.": [
     "memgraph",

@@ -196,6 +196,7 @@ completed as keywords, not as functions.
 - **Pinecone.** The metadata filter operators (`$eq`, `$in`, `$exists`, `$or`…)
   and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
   static catalog: Pinecone lists none.
+- **LanceDB.** DataFusion's scalar, aggregate, window and table functions and LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`, read from the console's own context.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

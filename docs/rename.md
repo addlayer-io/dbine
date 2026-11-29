@@ -180,11 +180,22 @@ another database, so the database's own are rewritten as before.
 
 Such code is also left for review when its text holds a character the server
 and DBine may read differently (a lone carriage return, a control or an unusual
-space or line separator), since a comment could end for one and not for the
-other, and when it declares `EXECUTE AS SELF`, which re-creating it would bind
-to you. What is dropped and re-created along with a dependent answers to the
-same rules: if one of them wouldn't pass, the whole group is left for review
-and nothing of it is dropped.
+space or line separator) or a block comment that reads otherwise nested than
+not nested (engines don't agree on whether `/* … */` nests), since a comment
+could end for one and not for the other, and when it declares `EXECUTE AS
+SELF`, which re-creating it would bind to you. Code that is dropped and created
+again (rather than replaced) is also left for review when it runs with its
+owner's rights without naming that owner (`SECURITY DEFINER`, `SQL SECURITY
+DEFINER` without MySQL's `DEFINER = …`): created again, it would belong to you
+and run as you. What is dropped and re-created along with a dependent answers
+to the same rules: if one of them wouldn't pass, the whole group is left for
+review and nothing of it is dropped.
+
+The renamed object's own text answers to the same reading checks where the
+engine writes it again to rename it (a SQL Server or Babelfish module renamed
+with its header changed, a view created under its new name): if it reads
+ambiguously or declares `EXECUTE AS SELF`, the script is refused and the
+object is renamed by hand.
 
 Some engines never get their dependents re-created. On Snowflake and on
 Trino, Presto and Starburst (`RenameSpec.references` is `None`), everything

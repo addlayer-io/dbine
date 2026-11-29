@@ -701,6 +701,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "sqlite" => sqlite(&mut b),
         "libsql" => libsql(&mut b),
         "duckdb" | "duckdb_files" => duckdb(&mut b),
+        "lancedb" => lancedb(&mut b),
         "mongodb" | "documentdb" | "ferretdb" => mongo(&mut b),
         "redis" | "valkey" | "dragonfly" => redis(&mut b),
         "cassandra" | "scylladb" | "keyspaces" => cassandra(&mut b),
@@ -1792,6 +1793,54 @@ fn libsql(b: &mut B) {
             ("url", Value::String(format!("libsql://{host}"))),
             ("authToken", jv(tok)),
         ])),
+        vec![],
+    );
+}
+
+/// LanceDB: the directory or URI as is; LanceDB Cloud / Enterprise
+/// (`db://`) with its key apart, as LanceDB's own clients take it.
+fn lancedb(b: &mut B) {
+    let c = b.c;
+    let uri = file_path(c);
+    let remote = uri.starts_with("db://");
+    let notes = if remote {
+        vec![note("token_apart", &[])]
+    } else {
+        vec![]
+    };
+    b.push("uri", "URI", uri.clone(), notes);
+    let py = python::py_lit;
+    let region = c.opt("region").unwrap_or("us-east-1").to_string();
+    let host = c.opt("host_override").map(str::to_string);
+    let mut args = vec![py(&uri)];
+    if remote {
+        if let Some(V::T(k) | V::R(k)) = b.s("api_key") {
+            args.push(format!("api_key={}", py(&k)));
+        }
+        args.push(format!("region={}", py(&region)));
+        if let Some(h) = &host {
+            args.push(format!("host_override={}", py(h)));
+        }
+    }
+    b.push(
+        "python",
+        "Python (lancedb)",
+        format!("lancedb.connect({})", args.join(", ")),
+        vec![],
+    );
+    let mut members = vec![("uri", js(&uri))];
+    if remote {
+        members.push(("apiKey", jv(b.s("api_key"))));
+        members.push(("region", js(&region)));
+        members.push((
+            "hostOverride",
+            host.as_deref().map(js).unwrap_or(Value::Null),
+        ));
+    }
+    b.push(
+        "node",
+        "Node.js (@lancedb/lancedb) · JSON",
+        pretty(&obj(members)),
         vec![],
     );
 }

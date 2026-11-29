@@ -54,6 +54,7 @@ default = [
     "influxdb",
     "iotdb",
     "ksqldb",
+    "lancedb",
     "mongodb",
     "mysql",
     "odbc",
@@ -99,6 +100,7 @@ hana = ["dbine-drivers/hana"]
 influxdb = ["dbine-drivers/influxdb"]
 iotdb = ["dbine-drivers/iotdb"]
 ksqldb = ["dbine-drivers/ksqldb"]
+lancedb = ["dbine-drivers/lancedb"]
 mongodb = ["dbine-drivers/mongodb"]
 mysql = ["dbine-drivers/mysql"]
 odbc = ["dbine-drivers/odbc"]

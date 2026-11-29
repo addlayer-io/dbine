@@ -103,8 +103,14 @@
  " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": [
   "crates/drivers/chroma/src/index_usage.rs"
  ],
+ " Filas en cada índice: {0}.": [
+  "crates/drivers/lancedb/src/index_usage.rs"
+ ],
  " La política de indexación está en «none»: solo se busca por id y clave de partición.": [
   "crates/drivers/cosmosdb/src/index_usage.rs"
+ ],
+ " Las filas que no están en un índice se recorren aparte en cada búsqueda: OPTIMIZE {0} INDEX las suma.": [
+  "crates/drivers/lancedb/src/index_usage.rs"
  ],
  " NO CACHE": [
   "crates/drivers/hana/src/structure.rs",
@@ -939,6 +945,9 @@
  ],
  "/mnt/backups (vacío = ya está registrado)": [
   "crates/drivers/elasticsearch/src/backup.rs"
+ ],
+ "/ruta/a/mi-base, s3://bucket/ruta o db://mi-base": [
+  "driver lancedb"
  ],
  "/var/solr/backups (vacío = la de por defecto)": [
   "crates/drivers/solr/src/backup.rs"
@@ -1790,6 +1799,9 @@
  "Actualizar primero lo más nuevo": [
   "crates/drivers/postgres/src/scheduler/timescale.rs"
  ],
+ "Actualizar índices de {0}": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Actualizarlas en segundo plano (AUTO_UPDATE_STATISTICS_ASYNC)": [
   "crates/drivers/sqlserver/src/properties.rs"
  ],
@@ -2236,6 +2248,8 @@
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/influxdb/src/properties.rs",
   "crates/drivers/iotdb/src/monitor.rs",
+  "crates/drivers/lancedb/src/health.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/mongodb/src/properties.rs",
   "crates/drivers/mysql/src/backup.rs",
@@ -2499,6 +2513,9 @@
   "crates/drivers/powerbi/src/admin/mod.rs",
   "crates/drivers/powerbi/src/security.rs"
  ],
+ "Append": [
+  "crates/drivers/lancedb/src/facts.rs"
+ ],
  "April": [
   "src-tauri/src/tasks/os.rs"
  ],
@@ -2565,6 +2582,7 @@
   "driver couchdb",
   "driver influxdb",
   "driver influxdb1",
+  "driver lancedb",
   "driver orientdb",
   "driver qdrant",
   "driver solr",
@@ -2825,6 +2843,9 @@
  ],
  "Asignador de memoria": [
   "crates/drivers/redis/src/monitor.rs"
+ ],
+ "Asigná las columnas de a una: SET a = …, b = …": [
+  "crates/drivers/lancedb/src/stmt.rs"
  ],
  "Asincrónica (ASYNC)": [
   "crates/drivers/mysql/src/properties.rs"
@@ -3383,6 +3404,7 @@
   "crates/dbine-schema/src/dialect/greptimedb.rs",
   "crates/dbine-schema/src/dialect/hana.rs",
   "crates/dbine-schema/src/dialect/informix.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/netezza.rs",
   "crates/dbine-schema/src/dialect/phoenix.rs",
   "crates/dbine-schema/src/dialect/starrocks.rs",
@@ -3454,6 +3476,9 @@
  ],
  "BIGNUMERIC guarda hasta 38 dígitos enteros y 38 decimales; el origen es ({0}, {1}).": [
   "crates/dbine-schema/src/dialect/bigquery.rs"
+ ],
+ "BINARY de LanceDB no limita el largo.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "BINARY de MySQL admite hasta 255: se usa varbinary.": [
   "crates/dbine-schema/src/dialect/mysql.rs"
@@ -4816,6 +4841,9 @@
  "Borra la vista refrescable {0}.": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs"
  ],
+ "Borra las versiones de más de 7 días que no tienen etiqueta, con los archivos que solo ellas usaban.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Borra {0} «{1}» de Job Scheduler": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
  ],
@@ -5911,6 +5939,9 @@
  "Cada el período por defecto de Dremio": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
  ],
+ "Cada escritura de LanceDB deja sus filas en archivos nuevos: muchos archivos chicos hacen más lentas las lecturas y las búsquedas. La compactación (OPTIMIZE … COMPACT) los une en menos archivos, más grandes; los índices siguen sirviendo. LanceDB no une los fragmentos que un índice cubre con los que no: antes, OPTIMIZE … INDEX suma a los índices las filas nuevas.": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
  "Cada hora": [
   "crates/drivers/elasticsearch/src/scheduler/watch.rs",
   "crates/drivers/odbc/src/jobs/dameng.rs",
@@ -6011,6 +6042,7 @@
   "crates/dbine-schema/src/dialect/dynamodb.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs",
   "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs",
@@ -6240,6 +6272,9 @@
  ],
  "Cambia los planes de ejecución de todas las consultas de la base.": [
   "crates/drivers/spanner/src/properties.rs"
+ ],
+ "Cambiada": [
+  "crates/drivers/lancedb/src/backup.rs"
  ],
  "Cambian el origen, el destino, el filtro o «Solo las revisiones ganadoras» de la replicación: CouchDB la toma como otra y no usa sus checkpoints, así que vuelve a revisar todos los cambios desde el principio.": [
   "crates/drivers/couchdb/src/replication/doc.rs"
@@ -6690,6 +6725,10 @@
  "Carpeta en el servidor": [
   "crates/drivers/mysql/src/backup.rs",
   "crates/drivers/solr/src/backup.rs"
+ ],
+ "Carpeta o URI de la base": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
  ],
  "Carpeta personal": [
   "crates/drivers/dremio/src/properties.rs"
@@ -7293,9 +7332,11 @@
  "Clave de API": [
   "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/chroma/src/properties.rs",
+  "crates/drivers/lancedb/src/config.rs",
   "crates/drivers/pinecone/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "driver chroma",
+  "driver lancedb",
   "driver pinecone",
   "driver qdrant"
  ],
@@ -7530,6 +7571,7 @@
  "Cliente": [
   "crates/drivers/dsql/src/monitor.rs",
   "crates/drivers/hana/src/monitor.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/spanner/src/monitor.rs"
@@ -7568,6 +7610,9 @@
  "Clon sin copia (CLONE)": [
   "crates/drivers/snowflake/src/backup.rs"
  ],
+ "Clon superficial de": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "Clonación local": [
   "crates/drivers/mysql/src/backup.rs"
  ],
@@ -7576,6 +7621,9 @@
  ],
  "Clonado de {0} ({1})": [
   "src-tauri/src/commands/migration.rs"
+ ],
+ "Clone": [
+  "crates/drivers/lancedb/src/facts.rs"
  ],
  "Cloud SQL no expone el uso de CPU por SQL: está en Cloud Monitoring (métrica cloudsql.googleapis.com/database/cpu/utilization).": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -8176,6 +8224,9 @@
  "Comodín inicial: recorre todo el diccionario de términos": [
   "crates/drivers/elasticsearch/src/plan.rs"
  ],
+ "Compacta los archivos, borra las versiones de más de 7 días sin etiqueta y suma a los índices las filas nuevas, en ese orden.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Compacta, agrupa y limpia automáticamente las tablas administradas del catálogo.": [
   "crates/drivers/databricks/src/properties.rs"
  ],
@@ -8217,11 +8268,17 @@
  "Compactación en curso": [
   "crates/drivers/couchdb/src/properties.rs"
  ],
+ "Compactación: fragmentos {0} → {1}, archivos {2} → {3}.": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
  "Compactar antes de migrar (S3_COMPACT)": [
   "crates/drivers/tdengine/src/properties.rs"
  ],
  "Compactar antes de migrar (SS_COMPACT)": [
   "crates/drivers/tdengine/src/properties.rs"
+ ],
+ "Compactar {0}": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "Comparar o unir columnas de texto con collations distintas falla («Illegal mix of collations») o impide usar los índices. Convertir una tabla reescribe sus datos y puede cambiar el largo máximo de sus índices: probalo antes en otro ambiente.": [
   "crates/drivers/mysql/src/health.rs"
@@ -8940,6 +8997,9 @@
  "Conexión de solo lectura: la traza de sentencias costosas registra solo las que duran más de {0} ms.": [
   "crates/drivers/hana/src/profiler.rs"
  ],
+ "Conexión de solo lectura: no se cambia la limpieza automática.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Conexión de solo lectura: no se cargan datos.": [
   "crates/drivers/couchbase/src/transfer.rs",
   "crates/drivers/dynamodb/src/transfer.rs"
@@ -8950,6 +9010,9 @@
  "Conexión de solo lectura: no se crean ni se borran índices de búsqueda.": [
   "crates/drivers/couchbase/src/lib.rs"
  ],
+ "Conexión de solo lectura: no se ejecutan jobs.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Conexión de solo lectura: no se puede arrancar el optimizador.": [
   "crates/drivers/qdrant/src/jobs.rs"
  ],
@@ -8958,6 +9021,9 @@
  ],
  "Conexión de solo lectura: no se puede borrar el namespace.": [
   "crates/drivers/pinecone/src/namespaces.rs"
+ ],
+ "Conexión de solo lectura: no se puede borrar un namespace.": [
+  "crates/drivers/lancedb/src/namespace.rs"
  ],
  "Conexión de solo lectura: no se puede borrar una base de datos.": [
   "crates/drivers/chroma/src/lib.rs"
@@ -8980,6 +9046,9 @@
  ],
  "Conexión de solo lectura: no se puede crear el namespace.": [
   "crates/drivers/pinecone/src/namespaces.rs"
+ ],
+ "Conexión de solo lectura: no se puede crear un namespace.": [
+  "crates/drivers/lancedb/src/namespace.rs"
  ],
  "Conexión de solo lectura: no se puede crear una base de datos.": [
   "crates/drivers/chroma/src/lib.rs"
@@ -9026,6 +9095,9 @@
  ],
  "Conexión de solo lectura: no se pueden cambiar las cuotas.": [
   "crates/drivers/qdrant/src/properties.rs"
+ ],
+ "Conexión de solo lectura: no se pueden cambiar las propiedades.": [
+  "crates/drivers/lancedb/src/properties.rs"
  ],
  "Conexión de solo lectura: no se pueden cancelar comandos de otros clientes.": [
   "crates/drivers/redis/src/processes.rs"
@@ -9107,6 +9179,10 @@
  ],
  "Conexión de solo lectura: no se pueden escribir datos.": [
   "crates/drivers/mongodb/src/transfer.rs"
+ ],
+ "Conexión de solo lectura: no se pueden escribir filas.": [
+  "crates/drivers/lancedb/src/delta.rs",
+  "crates/drivers/lancedb/src/transfer.rs"
  ],
  "Conexión de solo lectura: no se pueden escribir puntos.": [
   "crates/drivers/influxdb/src/v1.rs",
@@ -9213,6 +9289,9 @@
   "crates/drivers/kdb/src/lib.rs",
   "crates/drivers/kdb/src/stage.rs"
  ],
+ "Conexión de solo lectura: se bloqueó «{0}…». Solo se permiten consultas (SELECT, WITH, VALUES, EXPLAIN, DESCRIBE, SHOW).": [
+  "crates/drivers/lancedb/src/exec.rs"
+ ],
  "Conexión de solo lectura: se puede ver y generar el script, pero no guardar.": [
   "crates/dbine-driver/src/read_only.rs"
  ],
@@ -9269,6 +9348,7 @@
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
  "Configuración (JSON)": [
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/mysql/src/backup.rs"
  ],
  "Configuración (SETTINGS)": [
@@ -9341,7 +9421,8 @@
  "Conjunto como lista de texto. Valores: {0}.": [
   "crates/dbine-schema/src/dialect/dremio.rs",
   "crates/dbine-schema/src/dialect/duckdb.rs",
-  "crates/dbine-schema/src/dialect/kdb.rs"
+  "crates/dbine-schema/src/dialect/kdb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "Conjunto como lista de textos: un filtro $in encuentra cualquiera de sus valores.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
@@ -10636,6 +10717,7 @@
   "crates/drivers/firebird/src/properties.rs",
   "crates/drivers/influxdb/src/jobs.rs",
   "crates/drivers/influxdb/src/scheduler/task.rs",
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/mysql/src/jobs/starrocks.rs",
   "crates/drivers/mysql/src/scheduler/starrocks.rs",
   "crates/drivers/neo4j/src/properties.rs",
@@ -11654,6 +11736,9 @@
   "driver elasticsearch",
   "driver opensearch"
  ],
+ "DataFusion sin catálogo": [
+  "crates/drivers/lancedb/src/query.rs"
+ ],
  "DataNode": [
   "crates/drivers/iotdb/src/monitor.rs"
  ],
@@ -11877,6 +11962,7 @@
   "crates/dbine-schema/src/dialect/iotdb.rs",
   "crates/dbine-schema/src/dialect/kdb.rs",
   "crates/dbine-schema/src/dialect/ksqldb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/phoenix.rs",
   "crates/dbine-schema/src/dialect/spark.rs",
@@ -13047,6 +13133,7 @@
   "crates/dbine-schema/src/dialect/iotdb.rs",
   "crates/dbine-schema/src/dialect/kdb.rs",
   "crates/dbine-schema/src/dialect/ksqldb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/mssql.rs",
   "crates/dbine-schema/src/dialect/mysql.rs",
@@ -13081,6 +13168,7 @@
   "crates/dbine-schema/src/dialect/iotdb.rs",
   "crates/dbine-schema/src/dialect/kdb.rs",
   "crates/dbine-schema/src/dialect/ksqldb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/mssql.rs",
   "crates/dbine-schema/src/dialect/mysql.rs",
@@ -15190,6 +15278,9 @@
  "El historial de consultas todavía no tiene las métricas de: {0} (se muestra el plan estimado)": [
   "crates/drivers/databricks/src/lib.rs"
  ],
+ "El historial de los jobs de LanceDB son las versiones de la tabla: se borra con la limpieza de versiones viejas (OPTIMIZE … PRUNE), no aparte.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
  "El historial de un programa de backup son los backups que hizo: se borran desde los backups de la base, no desde el programa.": [
   "crates/drivers/spanner/src/scheduler.rs"
  ],
@@ -15201,6 +15292,12 @@
  ],
  "El historial son las materializaciones que Dremio todavía guarda: las viejas se borran al vencer.": [
   "crates/drivers/dremio/src/jobs.rs"
+ ],
+ "El historial son las versiones que crearon o actualizaron un índice, también las de CREATE INDEX. Para armar un índice de nuevo con todas las filas: OPTIMIZE <tabla> INDEX RETRAIN.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "El historial son las versiones que hizo cada ejecución.": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "El host remoto (un agente del Scheduler). Vacío: este servidor.": [
   "crates/drivers/oracle/src/scheduler/watcher.rs"
@@ -15448,6 +15545,9 @@
  "El namespace por defecto no se borra: es de cada índice. Sus registros se borran con POST /indexes/<índice>/vectors/delete y {0}.": [
   "crates/drivers/pinecone/src/namespaces.rs"
  ],
+ "El namespace tiene más tablas: las demás no se revisaron.": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
  "El nombre a esperar; acepta los comodines * y ?.": [
   "crates/drivers/oracle/src/scheduler/watcher.rs"
  ],
@@ -15479,6 +15579,9 @@
  ],
  "El nombre de la tabla": [
   "crates/drivers/mysql/src/backup.rs"
+ ],
+ "El nombre de la versión. La limpieza de versiones viejas nunca borra una versión con etiqueta.": [
+  "crates/drivers/lancedb/src/backup.rs"
  ],
  "El nombre de usuario {0} no puede tener espacios ni caracteres de control.": [
   "crates/drivers/redis/src/security.rs"
@@ -15563,6 +15666,9 @@
  "El número de backup tiene que ser 1 o más.": [
   "crates/drivers/sqlserver/src/backup.rs"
  ],
+ "El número de la versión a etiquetar; vacía, la actual.": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
  "El número {0} de un campo anidado de tipo {1} no se puede guardar exacto: Athena lo leería como un double y lo cargaría como {2} sin avisar. Corregilo en el origen o guardalo como texto.": [
   "crates/drivers/athena/src/transfer.rs"
  ],
@@ -15604,6 +15710,9 @@
  ],
  "El origen no fija la precisión: FLOAT puede redondear.": [
   "crates/dbine-schema/src/dialect/odbc_engines.rs"
+ ],
+ "El origen no fija la precisión: queda DECIMAL(38,10).": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "El origen no fija la precisión: se usa DECIMAL(36, 10).": [
   "crates/dbine-schema/src/dialect/exasol.rs"
@@ -16577,6 +16686,9 @@
  "El vector no tiene dimensión fija: libSQL no crea índices vectoriales sobre una columna sin dimensión.": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
  ],
+ "El vector no tiene dimensión fija: queda como lista; la búsqueda vectorial y los índices de LanceDB piden un FLOAT[n].": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "El vector no tiene dimensión fija: queda como lista; las distancias array_* y los índices HNSW de DuckDB piden un FLOAT[n].": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
  ],
@@ -16937,6 +17049,9 @@
  ],
  "El índice «{0}» usa el {1} % de sus pods": [
   "crates/drivers/pinecone/src/health.rs"
+ ],
+ "El índice «{0}» ya existe.": [
+  "crates/drivers/lancedb/src/exec.rs"
  ],
  "El índice «{0}»: el parámetro {1} tiene que ser un número, no «{2}».": [
   "crates/drivers/postgres/src/vectors.rs"
@@ -17526,6 +17641,9 @@
  "En una base nueva van a las carpetas predeterminadas del servidor, con el nombre de la base; en una existente, sobre sus archivos. Si no, a las rutas que dice el backup.": [
   "crates/drivers/sqlserver/src/backup.rs"
  ],
+ "En una carpeta o un bucket, LanceDB clona tablas solo en la raíz («default»), no dentro de un namespace. Una copia aquí: CREATE TABLE <nueva> AS SELECT * FROM <tabla>.": [
+  "crates/drivers/lancedb/src/exec.rs"
+ ],
  "En una cuenta regresiva, la espera entre una ejecución y la siguiente.": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
  ],
@@ -17703,7 +17821,8 @@
  ],
  "Entero de 3 bytes como entero de 4.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs",
-  "crates/dbine-schema/src/dialect/duckdb.rs"
+  "crates/dbine-schema/src/dialect/duckdb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "Entero de 8 bytes sin signo como DECIMAL(20, 0).": [
   "crates/dbine-schema/src/dialect/spark.rs"
@@ -17845,6 +17964,7 @@
   "crates/dbine-schema/src/dialect/couchdb.rs",
   "crates/dbine-schema/src/dialect/dynamodb.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs",
   "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -19519,6 +19639,9 @@
  "Este watch lo crea y lo mantiene Elasticsearch (las alertas del clúster de Monitoring): no se cambia ni se borra desde aquí.": [
   "crates/drivers/elasticsearch/src/scheduler/mod.rs"
  ],
+ "Este índice": [
+  "crates/drivers/lancedb/src/index.rs"
+ ],
  "Estilo": [
   "crates/drivers/oracle/src/jobs.rs",
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -19571,6 +19694,7 @@
  ],
  "Etiqueta": [
   "crates/drivers/databricks/src/scheduler/form.rs",
+  "crates/drivers/lancedb/src/backup.rs",
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/odbc/src/monitor.rs"
  ],
@@ -19586,6 +19710,7 @@
   "crates/drivers/databricks/src/scheduler/form.rs",
   "crates/drivers/databricks/src/scheduler/spec.rs",
   "crates/drivers/influxdb/src/scheduler/task.rs",
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/pinecone/src/backup.rs",
   "crates/drivers/pinecone/src/monitor.rs"
  ],
@@ -20062,12 +20187,21 @@
  "Falta cada cuánto se ejecuta la tarea (every).": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
  ],
+ "Falta cerrar la comilla en {0}": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Falta cerrar la comilla.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
  "Falta cerrar las comillas del nombre.": [
   "crates/drivers/cosmosdb/src/ddl.rs",
   "crates/drivers/dynamodb/src/admin.rs"
  ],
  "Falta cerrar un comentario /* */.": [
   "crates/drivers/powerbi/src/admin/mod.rs"
+ ],
+ "Falta cerrar un paréntesis.": [
+  "crates/drivers/lancedb/src/stmt.rs"
  ],
  "Falta cerrar una cadena entre comillas (y no puede tener saltos de línea).": [
   "crates/drivers/powerbi/src/admin/mod.rs"
@@ -20190,6 +20324,9 @@
  "Falta el nombre nuevo del modelo.": [
   "crates/drivers/powerbi/src/admin/mod.rs"
  ],
+ "Falta el nombre nuevo.": [
+  "crates/drivers/lancedb/src/rename.rs"
+ ],
  "Falta el plugin que ejecuta el trigger.": [
   "crates/drivers/influxdb/src/scheduler/trigger.rs"
  ],
@@ -20294,6 +20431,9 @@
  "Falta la cadena de conexión, o el wallet y el nombre de la base para armar el alias.": [
   "crates/drivers/oracle/src/lib.rs"
  ],
+ "Falta la carpeta o la URI de la base.": [
+  "crates/drivers/lancedb/src/config.rs"
+ ],
  "Falta la clave de API de Pinecone.": [
   "crates/drivers/pinecone/src/lib.rs"
  ],
@@ -20329,6 +20469,12 @@
  "Falta la colección o el core": [
   "crates/drivers/solr/src/backup.rs"
  ],
+ "Falta la columna «{0}», que no acepta nulos.": [
+  "crates/drivers/lancedb/src/transfer.rs"
+ ],
+ "Falta la consulta después de AS.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
  "Falta la contraseña de «{0}».": [
   "crates/drivers/couchdb/src/replication/doc.rs"
  ],
@@ -20340,6 +20486,9 @@
  ],
  "Falta la dimensión del vector «{0}» (por ejemplo vector(768)).": [
   "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Falta la etiqueta.": [
+  "crates/drivers/lancedb/src/backup.rs"
  ],
  "Falta la expresión cron de la tarea.": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
@@ -20379,7 +20528,8 @@
   "crates/drivers/influxdb/src/scheduler/trigger.rs"
  ],
  "Falta la tabla.": [
-  "crates/drivers/cassandra/src/backup.rs"
+  "crates/drivers/cassandra/src/backup.rs",
+  "crates/drivers/lancedb/src/backup.rs"
  ],
  "Falta la vista (diseño/nombre).": [
   "crates/drivers/couchdb/src/replication/doc.rs"
@@ -20389,6 +20539,9 @@
   "crates/drivers/odbc/src/scheduler/dameng.rs",
   "crates/drivers/odbc/src/scheduler/sqla.rs",
   "crates/drivers/powerbi/src/admin/mod.rs"
+ ],
+ "Falta «= 'valor'» después de '{0}'.": [
+  "crates/drivers/lancedb/src/stmt.rs"
  ],
  "Falta «Acción».": [
   "crates/drivers/odbc/src/scheduler/dameng_dbms.rs"
@@ -20658,6 +20811,10 @@
   "crates/drivers/dremio/src/jobs.rs",
   "crates/drivers/dremio/src/scheduler/reflection.rs",
   "crates/drivers/hana/src/monitor.rs",
+  "crates/drivers/lancedb/src/backup.rs",
+  "crates/drivers/lancedb/src/jobs.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/powerbi/src/monitor.rs",
@@ -20679,14 +20836,27 @@
  "Filas a leer (estimado)": [
   "crates/drivers/phoenix/src/plan.rs"
  ],
+ "Filas agregadas después de armar un índice, que las búsquedas recorren aparte; OPTIMIZE … INDEX las suma.": [
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
  "Filas almacenadas": [
   "crates/drivers/mysql/src/monitor.rs"
+ ],
+ "Filas borradas": [
+  "crates/drivers/lancedb/src/jobs.rs",
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
+ "Filas borradas en disco": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Filas borradas por lote": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
  "Filas borradas por segundo": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
+ ],
+ "Filas borradas que siguen en los archivos hasta la próxima compactación.": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Filas de entrada": [
   "crates/drivers/athena/src/plan.rs"
@@ -20856,6 +21026,10 @@
  ],
  "Filas que recorrieron las consultas del último minuto completo. Si es mucho más que las devueltas, faltan índices o los filtros no usan la clave primaria.": [
   "crates/drivers/spanner/src/monitor.rs"
+ ],
+ "Filas sin indexar": [
+  "crates/drivers/lancedb/src/jobs.rs",
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "File": [
   "crates/drivers/clickhouse/src/backup.rs",
@@ -21095,6 +21269,9 @@
  "Formato de almacenamiento (storeFormat)": [
   "crates/drivers/neo4j/src/create_db.rs"
  ],
+ "Formato de archivo": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "Formato de fecha (DATEFORMAT)": [
   "crates/drivers/orientdb/src/properties.rs"
  ],
@@ -21158,8 +21335,18 @@
   "crates/drivers/athena/src/plan.rs",
   "crates/drivers/trino/src/plan.rs"
  ],
+ "Fragmentos": [
+  "crates/drivers/lancedb/src/backup.rs",
+  "crates/drivers/lancedb/src/jobs.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "Fragmentos (q)": [
   "crates/drivers/couchdb/src/replication/doc.rs"
+ ],
+ "Fragmentos chicos": [
+  "crates/drivers/lancedb/src/jobs.rs",
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Fragmentos de consultas ejecutándose ahora en los backends, sumados: una consulta distribuida cuenta en cada backend donde corre.": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -21936,6 +22123,9 @@
  ],
  "HNSW de la colección (JSON)": [
   "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "HNSW queda como IVF_HNSW_SQ: LanceDB arma el grafo dentro de particiones IVF, con cuantización escalar, y entrena las particiones con las filas.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "HOT_STANDBY prepara una base vacía para recibir una restauración o una réplica: mientras esté activo, no acepta escrituras comunes.": [
   "crates/drivers/postgres/src/properties.rs"
@@ -23652,6 +23842,9 @@
   "crates/drivers/odbc/src/jobs/db2.rs",
   "crates/drivers/odbc/src/jobs/virtuoso.rs"
  ],
+ "Intervalo como texto (LanceDB no guarda intervalos).": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "Intervalo como texto.": [
   "crates/dbine-schema/src/dialect/databend.rs",
   "crates/dbine-schema/src/dialect/manticore.rs",
@@ -23868,6 +24061,9 @@
   "crates/dbine-schema/src/dialect/phoenix.rs",
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
+ "JSON como texto: LanceDB no tiene un tipo JSON en SQL.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "JSON como {0}: se indexa todo como keyword, sin agrandar el mapping.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
@@ -23890,6 +24086,9 @@
  ],
  "JSON no tiene fechas: el valor va como texto ISO 8601.": [
   "crates/dbine-schema/src/dialect/couchdb.rs"
+ ],
+ "JSON no válido ({0})": [
+  "crates/drivers/lancedb/src/properties.rs"
  ],
  "James": [
   "src-tauri/src/commands/datagen.rs"
@@ -24761,6 +24960,9 @@
  "La clave primaria de {0} no tiene nombre: borrala a mano antes de sincronizar.": [
   "crates/dbine-driver/src/alter.rs"
  ],
+ "La clave primaria nombra una columna que no existe: {0}": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
  "La clave primaria pasa a ser las etiquetas ({0}) más «{1}»: una fila se identifica por las dos.": [
   "crates/dbine-schema/src/dialect/greptimedb.rs"
  ],
@@ -24890,6 +25092,9 @@
  "La columna «{0}» mezcla {1}: cargada por filas no se distingue cuál era cuál. La copia directa entre bases MongoDB la conserva tal cual.": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
+ "La columna «{0}» no es un vector ({1}).": [
+  "crates/drivers/lancedb/src/query.rs"
+ ],
  "La columna «{0}» no existe en el dispositivo {1}.": [
   "crates/drivers/iotdb/src/transfer.rs"
  ],
@@ -24950,6 +25155,12 @@
  "La conexión verifica también el nombre del servidor en el certificado, más estricta que la cadena (verify-ca).": [
   "crates/dbine-core/src/conn_import/mod.rs"
  ],
+ "La configuración cambia cómo LanceDB escribe y limpia la tabla: con lance.auto_cleanup.*, las versiones viejas sin etiqueta se borran solas y ya no se pueden restaurar.": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
+ "La configuración de Lance de la tabla, cada valor un texto. lance.auto_cleanup.interval (cada cuántas versiones) y lance.auto_cleanup.older_than (desde qué antigüedad, como 14days) borran solas las versiones viejas sin etiqueta. Se guarda exactamente lo que queda acá.": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "La configuración del replicador no se borra: se cambia.": [
   "crates/drivers/couchdb/src/replication/mod.rs"
  ],
@@ -24967,6 +25178,9 @@
  ],
  "La configuración del servidor (RDB$CONFIG) solo la ven SYSDBA y RDB$ADMIN.": [
   "crates/drivers/firebird/src/monitor.rs"
+ ],
+ "La consola de LanceDB recibe los valores en el texto de la sentencia: DBine los escribe como literales.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
  ],
  "La consulta Cypher que ejecuta el job. En una cuenta regresiva tiene que devolver un número: el job se repite mientras sea mayor que 0.": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
@@ -25213,6 +25427,9 @@
  "La etiqueta": [
   "crates/drivers/neo4j/src/sync.rs"
  ],
+ "La etiqueta «{0}» nombra la versión {1} de «{2}».": [
+  "crates/drivers/lancedb/src/exec.rs"
+ ],
  "La excepción": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
  ],
@@ -25339,6 +25556,9 @@
  ],
  "La lectura no tiene columnas.": [
   "crates/drivers/spanner/src/transfer.rs"
+ ],
+ "La lectura no trae la columna «{0}».": [
+  "crates/drivers/lancedb/src/delta.rs"
  ],
  "La lectura terminó con una fila incompleta.": [
   "crates/drivers/spanner/src/transfer.rs"
@@ -25660,6 +25880,9 @@
  "La tabla admite una sola clave de partición (HASH) y una sola de ordenación (RANGE).": [
   "crates/drivers/dynamodb/src/ddl.rs"
  ],
+ "La tabla cuya versión se etiqueta.": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
  "La tabla de bloqueos (_Lock) no se lee porque recorrerla es costoso en bases grandes; se muestran las esperas por conexión.": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
@@ -25757,6 +25980,15 @@
  ],
  "La tabla «{0}» no tiene TTL.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
+ ],
+ "La tabla «{0}» no tiene el índice «{1}».": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
+ "La tabla «{0}» no tiene la etiqueta «{1}».": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
+ "La tabla «{0}» ya existe.": [
+  "crates/drivers/lancedb/src/exec.rs"
  ],
  "La tarea": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
@@ -25972,6 +26204,182 @@
  "Lag": [
   "crates/drivers/mysql/src/jobs/doris.rs"
  ],
+ "LanceDB Cloud o Enterprise (db://…). Vacía para una carpeta o un bucket.": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
+ ],
+ "LanceDB Cloud y Enterprise no dejan cambiar la configuración de una tabla desde el cliente: lo hace el servicio.": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
+ "LanceDB Cloud y Enterprise no dejan cambiar los metadatos de una tabla desde el cliente: lo hace el servicio.": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
+ "LanceDB Cloud y Enterprise no dejan leer la configuración de una tabla desde el cliente: lo hace el servicio.": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
+ "LanceDB Cloud y Enterprise no dejan optimizar una tabla desde el cliente: lo hace el servicio.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "LanceDB Cloud y Enterprise piden la clave de API.": [
+  "crates/drivers/lancedb/src/config.rs"
+ ],
+ "LanceDB Cloud: la región de la base. Vacía: us-east-1.": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
+ ],
+ "LanceDB Enterprise: la URL de su API. Vacía para LanceDB Cloud.": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
+ ],
+ "LanceDB Enterprise: su punto Flight SQL. Con él, las consultas corren en el servidor; sin él, DBine las planifica con DataFusion sobre las tablas.": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
+ ],
+ "LanceDB actualiza una sola tabla, sin FROM ni JOIN.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "LanceDB admite hasta 38 dígitos; el origen tiene {0}.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB agrupa las filas por un hash de la clave, no por rangos": [
+  "crates/drivers/lancedb/src/delta.rs"
+ ],
+ "LanceDB borra de una sola tabla, sin USING ni JOIN.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "LanceDB borró las filas y agregó las nuevas en dos versiones: si algo fallaba entre las dos, la tabla quedaba vacía (la versión anterior sigue disponible para restaurarla).": [
+  "crates/drivers/lancedb/src/transfer.rs"
+ ],
+ "LanceDB es una base embebida (o un servicio, en LanceDB Cloud y Enterprise): no hay sesiones de otros clientes que listar, bloquear ni terminar desde DBine.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB es una base embebida: no hay un servidor con CPU, memoria, sesiones ni consultas que medir. El monitor muestra los archivos de las tablas, como los cuenta su manifiesto.": [
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
+ "LanceDB es una base embebida: no hay un servidor con procesos ni consultas de otros clientes que listar o cancelar.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB es una base embebida: no hay un servidor que registre las consultas de otros clientes. El plan de una consulta propia se ve con «Explicar».": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB guarda cada cambio de una tabla como una versión: acá están las versiones de cada tabla y sus etiquetas. Un backup es una etiqueta, un nombre para una versión que la limpieza de versiones viejas no borra. Restaurar deja la tabla como estaba, en una versión nueva, o hace una copia superficial en otra tabla. Las versiones viejas sin etiqueta se borran con la limpieza (OPTIMIZE … PRUNE), no de a una.": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
+ "LanceDB guarda la hora sin zona horaria.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB guarda tablas, no claves sueltas que buscar.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB indexa vectores de bytes con Hamming, y el índice usa «{0}»": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB indexa vectores de dimensión fija, y la columna queda como lista sin dimensión": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB indexa vectores densos, y un vector disperso queda como texto": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB marca las filas borradas sin sacarlas de sus archivos: siguen ocupando lugar y se leen para descartarlas. La compactación (OPTIMIZE … COMPACT) reescribe los archivos sin ellas.": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
+ "LanceDB mide distancia L2, coseno, producto interno (dot) o Hamming, y el índice usa «{0}»": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB mide la distancia Hamming solo sobre vectores de bytes (UTINYINT[n])": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB no borra una versión suelta: las viejas sin etiqueta se borran juntas, con OPTIMIZE {0} PRUNE OLDER THAN <n> DAYS.": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
+ "LanceDB no cuenta cuántas veces se usa cada índice.": [
+  "crates/drivers/lancedb/src/index_usage.rs"
+ ],
+ "LanceDB no da el menor ni el mayor valor de una clave sin leer la columna entera": [
+  "crates/drivers/lancedb/src/lib.rs"
+ ],
+ "LanceDB no detiene una optimización en curso: termina antes de volver.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB no ejecuta «{0}…». La consola acepta {1}.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "LanceDB no hace «{0}» en ALTER TABLE: ADD COLUMN, DROP COLUMN, RENAME COLUMN, RENAME TO, ALTER COLUMN … TYPE / DROP NOT NULL, SET UNENFORCED PRIMARY KEY y SET, UNSET o REPLACE CONFIG / METADATA.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "LanceDB no programa la compactación, la optimización ni los índices: corren cuando se piden (Ejecutar ahora, u OPTIMIZE en la consola). Solo la limpieza de versiones viejas tiene horario, el de Lance.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "LanceDB no renombra tablas en una carpeta ni en un bucket: solo LanceDB Cloud y Enterprise lo hacen. Una copia con otro nombre: CREATE TABLE <nueva> CLONE <tabla>.": [
+  "crates/drivers/lancedb/src/exec.rs"
+ ],
+ "LanceDB no renombra índices: se borra (DROP INDEX … ON …) y se crea con el nombre nuevo.": [
+  "crates/drivers/lancedb/src/rename.rs"
+ ],
+ "LanceDB no respondió en 20 segundos: {0}": [
+  "crates/drivers/lancedb/src/config.rs"
+ ],
+ "LanceDB no tiene el índice vectorial «{0}»: {1}": [
+  "crates/drivers/lancedb/src/ddl.rs"
+ ],
+ "LanceDB no tiene el índice «{0}»: {1} (vectoriales) o {2}": [
+  "crates/drivers/lancedb/src/index.rs"
+ ],
+ "LanceDB no tiene enteros de 128 bits: queda DECIMAL(38,0).": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB no tiene la distancia «{0}»: l2, cosine, dot o hamming": [
+  "crates/drivers/lancedb/src/index.rs",
+  "crates/drivers/lancedb/src/vsearch.rs"
+ ],
+ "LanceDB no tiene transacciones: cada sentencia hace su propia versión de la tabla. Para volver atrás: RESTORE TABLE <tabla> TO VERSION <n>.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB no tiene un planificador: el mantenimiento de cada tabla corre cuando se pide (Ejecutar ahora, u OPTIMIZE en la consola), salvo la limpieza automática de versiones viejas de Lance.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "LanceDB no tiene un planificador: el mantenimiento de cada tabla corre cuando se pide (sus jobs) y la limpieza automática de versiones viejas es la de Lance.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB no tiene un planificador: esto corre cuando se pide, con «Ejecutar ahora» o la sentencia OPTIMIZE en la consola. LanceDB Cloud y Enterprise lo hacen solos.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "LanceDB no tiene usuarios ni permisos: en una carpeta manda el sistema de archivos, en un bucket las credenciales de almacenamiento, y en LanceDB Cloud y Enterprise la clave de API.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
+ "LanceDB no tiene versión de fila automática.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB no tiene índices únicos: sus índices escalares (BTREE, BITMAP, LABEL_LIST) no imponen unicidad.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "LanceDB no tiene índices únicos: «{0}» queda como un índice común, y la unicidad no se controla.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "LanceDB renombra columnas en una carpeta, un bucket, LanceDB Cloud y Enterprise; las tablas, solo en LanceDB Cloud y Enterprise. Ningún objeto de la base las nombra: no hay nada que reescribir, pero los programas que usan el nombre viejo dejan de encontrarlas.": [
+  "crates/drivers/lancedb/src/rename.rs"
+ ],
+ "LanceDB renombra tablas y columnas, nada más.": [
+  "crates/drivers/lancedb/src/rename.rs"
+ ],
+ "LanceDB tiene clave primaria de una sola columna.": [
+  "crates/drivers/lancedb/src/ddl.rs"
+ ],
+ "LanceDB: búsqueda de texto completo con el índice FTS de la tabla; trae _score.": [
+  "crates/drivers/lancedb/src/functions.rs"
+ ],
+ "LanceDB: el producto interno de cada fila con el vector.": [
+  "crates/drivers/lancedb/src/functions.rs"
+ ],
+ "LanceDB: la distancia coseno de cada fila al vector.": [
+  "crates/drivers/lancedb/src/functions.rs"
+ ],
+ "LanceDB: la distancia de cada fila al vector. En ORDER BY distance(…) LIMIT k es la búsqueda vectorial de LanceDB, con su índice.": [
+  "crates/drivers/lancedb/src/functions.rs"
+ ],
+ "LanceDB: la distancia exacta de cada fila al vector, sin índice.": [
+  "crates/drivers/lancedb/src/functions.rs"
+ ],
  "Large": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
  ],
@@ -26089,6 +26497,9 @@
   "crates/drivers/powerbi/src/lib.rs",
   "driver powerbi"
  ],
+ "Las consultas y los programas que leen «{0}» de «{1}» dejan de encontrarla.": [
+  "crates/drivers/lancedb/src/rename.rs"
+ ],
  "Las contraseñas y claves de los pipes se ocultan (******): el script no las trae y hay que agregarlas antes de ejecutarlo.": [
   "crates/drivers/iotdb/src/jobs.rs"
  ],
@@ -26134,6 +26545,12 @@
  "Las filas fuera del orden de la sort key obligan a leer más bloques. VACUUM las reordena y recupera el espacio de las borradas.": [
   "crates/drivers/postgres/src/health.rs"
  ],
+ "Las filas que se agregan después de armar un índice no entran en él: una búsqueda las recorre aparte, sin índice, y se hace más lenta a medida que crecen. OPTIMIZE … INDEX las suma a los índices sin armarlos de nuevo (… INDEX RETRAIN los arma de nuevo con todas las filas).": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
+ "Las filas vivas de todas las tablas.": [
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
  "Las funciones INFO no respondieron con los permisos de esta cuenta ({0}).": [
   "crates/drivers/powerbi/src/meta/mod.rs"
  ],
@@ -26166,6 +26583,9 @@
  ],
  "Las notificaciones por correo necesitan el servidor de correo del Scheduler (el atributo email_server): hasta que se configure no se pueden agregar.": [
   "crates/drivers/oracle/src/scheduler/job.rs"
+ ],
+ "Las opciones de distance() van en un texto: 'metric=cosine,nprobes=20'": [
+  "crates/drivers/lancedb/src/query.rs"
  ],
  "Las opciones de notificación necesitan al menos una URL.": [
   "crates/drivers/tdengine/src/scheduler/stream.rs"
@@ -26302,6 +26722,9 @@
  ],
  "Las tablas de {0} no tienen intervalos: queda como texto.": [
   "crates/dbine-schema/src/dialect/dremio.rs"
+ ],
+ "Las tablas del namespace.": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Las tablas en CSV, JSON, Parquet u otros formatos no tienen transacciones, time travel, OPTIMIZE ni salto de archivos por estadísticas: cada consulta lee todo. Las de Parquet se pasan a Delta en el lugar con CONVERT TO DELTA; las demás, con CREATE TABLE … AS SELECT.": [
   "crates/drivers/databricks/src/health.rs"
@@ -26654,8 +27077,17 @@
  "Limitación": [
   "crates/drivers/powerbi/src/properties.rs"
  ],
+ "Limpiar versiones viejas de {0}": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "Limpieza automática": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Limpieza de versiones": [
   "crates/drivers/firebird/src/monitor.rs"
+ ],
+ "Limpieza: se borraron versiones viejas: {0}; bytes: {1}.": [
+  "crates/drivers/lancedb/src/maint.rs"
  ],
  "Linux": [
   "src-tauri/src/commands/telemetry.rs"
@@ -26804,6 +27236,9 @@
  ],
  "Lo que ocupan en disco los archivos de datos y el WAL de todas las bases, incluida la base log de taosKeeper.": [
   "crates/drivers/tdengine/src/lib.rs"
+ ],
+ "Lo que ocupan los archivos de datos y de índices; no cuenta las versiones viejas que la limpieza todavía no borró.": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Lo que ocupan los objetos de kdb+ (tablas, listas, variables) dentro del heap. Si el proceso tiene un límite de memoria (-w), ese es el tope: al alcanzarlo, kdb+ da el error wsfull.": [
   "crates/drivers/kdb/src/monitor.rs"
@@ -27124,6 +27559,12 @@
  "Los eventos programados son de cada base: elegí una base de datos para verlos.": [
   "crates/drivers/orientdb/src/jobs.rs"
  ],
+ "Los fragmentos (archivos de filas) de todas las tablas: cada escritura agrega al menos uno.": [
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
+ "Los fragmentos que una compactación (OPTIMIZE … COMPACT) uniría.": [
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
  "Los grafos de tareas como objeto (TASK GRAPH) están en vista previa en Snowflake.": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
  ],
@@ -27154,6 +27595,9 @@
  "Los jobs de INSERT requieren el privilegio ADMIN: no se muestran.": [
   "crates/drivers/mysql/src/jobs/doris.rs"
  ],
+ "Los jobs de LanceDB son una sola sentencia OPTIMIZE: no tienen pasos por los que empezar.": [
+  "crates/drivers/lancedb/src/unsupported.rs"
+ ],
  "Los jobs ejecutables, de script externo, de SQL*Plus y de RMAN necesitan el privilegio CREATE EXTERNAL JOB y, salvo en el servidor local con el usuario del agente, una credencial.": [
   "crates/drivers/oracle/src/scheduler/job.rs"
  ],
@@ -27183,6 +27627,9 @@
  ],
  "Los metadatos de Chroma son planos: una lista de valores de un mismo tipo queda como lista cuando el origen la da como JSON, y como su texto cuando la da como texto (las de PostgreSQL, por ejemplo).": [
   "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Los metadatos del esquema de la tabla, cada valor un texto. Se guarda exactamente lo que queda acá.": [
+  "crates/drivers/lancedb/src/properties.rs"
  ],
  "Los miembros tienen que ser del tipo del grupo: destinos de base de datos o destinos externos (agentes), además de LOCAL.": [
   "crates/drivers/oracle/src/scheduler/destination.rs"
@@ -27269,6 +27716,9 @@
  ],
  "Los programas de una base recién creada pueden tardar hasta 24 horas en hacer su primer backup.": [
   "crates/drivers/spanner/src/scheduler.rs"
+ ],
+ "Los programas que usan «{0}» dejan de encontrar la tabla hasta que usen «{1}».": [
+  "crates/drivers/lancedb/src/rename.rs"
  ],
  "Los publica en la cola de eventos del Scheduler (SYS.SCHEDULER$_EVENT_QUEUE). Con una duración máxima, Oracle publica además «Pasó su duración máxima».": [
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -27379,6 +27829,9 @@
  "Los índices del proyecto que ve la clave de API.": [
   "crates/drivers/pinecone/src/monitor.rs"
  ],
+ "Los índices escalares de LanceDB son de una columna: «{0}» queda como uno por columna ({1}).": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "Los índices nuevos que coinciden con los patrones quedan administrados por la política.": [
   "crates/drivers/elasticsearch/src/scheduler/lifecycle.rs"
  ],
@@ -27417,6 +27870,9 @@
  ],
  "Los índices vectoriales {0} de {1} se crean diferidos: Couchbase los entrena con los documentos; después de cargarlos, construilos con BUILD INDEX.": [
   "crates/drivers/couchbase/src/sync.rs"
+ ],
+ "Los índices vectoriales, escalares y de texto completo.": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Los índices, restricciones y secuencias de la tabla conservan sus nombres (por ejemplo, «…_pkey»).": [
   "crates/drivers/dsql/src/rename.rs",
@@ -27463,6 +27919,9 @@
  ],
  "Lucía": [
   "src-tauri/src/commands/datagen.rs"
+ ],
+ "Lugar": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Lunes": [
   "crates/drivers/couchbase/src/backup/plan.rs",
@@ -27797,7 +28256,8 @@
  ],
  "Mapa como texto JSON.": [
   "crates/dbine-schema/src/dialect/dremio.rs",
-  "crates/dbine-schema/src/dialect/kdb.rs"
+  "crates/dbine-schema/src/dialect/kdb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "Mapeos de memoria": [
   "crates/drivers/qdrant/src/monitor.rs"
@@ -28838,6 +29298,9 @@
  "Metadatos de la colección (JSON)": [
   "crates/drivers/chroma/src/ddl.rs"
  ],
+ "Metadatos del esquema (JSON)": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "Metadatos del snapshot": [
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs"
@@ -29276,6 +29739,9 @@
   "crates/dbine-schema/src/dialect/starrocks.rs",
   "crates/dbine-schema/src/dialect/tdengine.rs",
   "crates/dbine-schema/src/dialect/teradata.rs"
+ ],
+ "Moneda como DECIMAL(19,4).": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "Moneda como Decimal(19, 4).": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
@@ -29826,6 +30292,7 @@
   "src-tauri/src/secret_sources/ssm.rs"
  ],
  "Namespace": [
+  "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/odbc/src/jobs/hive.rs",
   "crates/drivers/odbc/src/jobs/iris.rs",
   "crates/drivers/odbc/src/monitor.rs",
@@ -29835,9 +30302,11 @@
   "crates/drivers/pinecone/src/namespaces.rs"
  ],
  "Namespaces": [
+  "crates/drivers/lancedb/src/lib.rs",
   "crates/drivers/pinecone/src/backup.rs",
   "crates/drivers/pinecone/src/lib.rs",
   "crates/drivers/pinecone/src/monitor.rs",
+  "driver lancedb",
   "driver pinecone"
  ],
  "Nanosegundos (ns)": [
@@ -30052,6 +30521,15 @@
  "Ninguna tabla espera un REORG": [
   "crates/drivers/odbc/src/health.rs"
  ],
+ "Ninguna tabla guarda filas borradas": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
+ "Ninguna tabla tiene archivos chicos para unir": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
+ "Ninguna tabla tiene demasiados fragmentos": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
  "Ninguna: el clúster no declara localidades (--locality)": [
   "crates/drivers/postgres/src/properties.rs"
  ],
@@ -30229,6 +30707,9 @@
  "No es réplica": [
   "crates/drivers/firebird/src/properties.rs"
  ],
+ "No es una tabla: {0}": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
  "No existe el bucket «{0}».": [
   "crates/drivers/couchbase/src/backup/repo.rs",
   "crates/drivers/influxdb/src/properties.rs",
@@ -30253,6 +30734,10 @@
  ],
  "No existe el grupo «{0}».": [
   "crates/drivers/odbc/src/scheduler/informix.rs"
+ ],
+ "No existe el namespace «{0}».": [
+  "crates/drivers/lancedb/src/lib.rs",
+  "crates/drivers/lancedb/src/namespace.rs"
  ],
  "No existe el operador «{0}».": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
@@ -30308,6 +30793,11 @@
  "No existe la columna {0} en {1}.": [
   "crates/drivers/cassandra/src/transfer.rs"
  ],
+ "No existe la columna «{0}».": [
+  "crates/drivers/lancedb/src/exec.rs",
+  "crates/drivers/lancedb/src/query.rs",
+  "crates/drivers/lancedb/src/transfer.rs"
+ ],
  "No existe la función «{0}» en esta base.": [
   "crates/drivers/orientdb/src/scheduler/mod.rs"
  ],
@@ -30330,6 +30820,11 @@
  ],
  "No existe la tabla «{0}» (o este usuario no la puede ver).": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
+ ],
+ "No existe la tabla «{0}».": [
+  "crates/drivers/lancedb/src/exec.rs",
+  "crates/drivers/lancedb/src/lib.rs",
+  "crates/drivers/lancedb/src/query.rs"
  ],
  "No existe la tarea {0}.{1}.{2} o el rol no la ve.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
@@ -30400,7 +30895,12 @@
   "crates/drivers/solr/src/lib.rs"
  ],
  "No hay ninguna sentencia para ejecutar.": [
+  "crates/drivers/lancedb/src/lib.rs",
+  "crates/drivers/lancedb/src/stmt.rs",
   "crates/drivers/postgres/src/session.rs"
+ ],
+ "No hay ninguna sentencia para explicar.": [
+  "crates/drivers/lancedb/src/plan.rs"
  ],
  "No hay ninguna sentencia que ejecutar.": [
   "crates/drivers/libsql/src/lib.rs",
@@ -32116,6 +32616,7 @@
   "crates/drivers/dremio/src/security.rs",
   "crates/drivers/dynamodb/src/plan.rs",
   "crates/drivers/firebird/src/security.rs",
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/mysql/src/security.rs",
   "crates/drivers/neo4j/src/properties.rs",
   "crates/drivers/odbc/src/security.rs",
@@ -32476,6 +32977,7 @@
   "crates/dbine-driver/src/schema.rs",
   "crates/drivers/cassandra/src/ddl.rs",
   "crates/drivers/dynamodb/src/ddl.rs",
+  "crates/drivers/lancedb/src/ddl.rs",
   "crates/drivers/tdengine/src/ddl.rs",
   "driver access",
   "driver alloydb",
@@ -32533,6 +33035,7 @@
   "driver keyspaces",
   "driver kingbase",
   "driver kyuubi",
+  "driver lancedb",
   "driver libsql",
   "driver machbase",
   "driver manticore",
@@ -32586,6 +33089,10 @@
  "Nueva tabla (JSON de CreateTable)": [
   "crates/drivers/dynamodb/src/ddl.rs",
   "driver dynamodb"
+ ],
+ "Nueva tabla (script)": [
+  "crates/drivers/lancedb/src/lib.rs",
+  "driver lancedb"
  ],
  "Nueva tabla agregada (CREATE TABLE AS SELECT)": [
   "driver ksqldb"
@@ -33647,6 +34154,19 @@
  "Opciones de STREAM_OPTIONS que DBine no conoce, separadas por «|».": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
  ],
+ "Opciones de almacenamiento": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
+ ],
+ "Opciones de almacenamiento: JSON no válido ({0})": [
+  "crates/drivers/lancedb/src/config.rs"
+ ],
+ "Opciones de almacenamiento: cada línea es clave=valor": [
+  "crates/drivers/lancedb/src/config.rs"
+ ],
+ "Opciones de almacenamiento: se esperaba un objeto JSON": [
+  "crates/drivers/lancedb/src/config.rs"
+ ],
  "Opciones de socket": [
   "crates/drivers/couchdb/src/replication/doc.rs",
   "crates/drivers/couchdb/src/replication/settings.rs"
@@ -33656,6 +34176,12 @@
  ],
  "Opción de recuperación desconocida: {0}.": [
   "crates/drivers/sqlserver/src/backup.rs"
+ ],
+ "Opción desconocida «{0}»: metric, nprobes, refine_factor, ef o use_index": [
+  "crates/drivers/lancedb/src/vsearch.rs"
+ ],
+ "Opción sin valor: «{0}» (clave=valor)": [
+  "crates/drivers/lancedb/src/vsearch.rs"
  ],
  "Open Distro admite una sola plantilla ISM por política.": [
   "crates/drivers/elasticsearch/src/scheduler/lifecycle.rs"
@@ -33753,6 +34279,7 @@
  ],
  "Operación": [
   "crates/drivers/elasticsearch/src/scheduler/logs.rs",
+  "crates/drivers/lancedb/src/backup.rs",
   "crates/drivers/mysql/src/plan.rs",
   "crates/drivers/oracle/src/scheduler/logs.rs"
  ],
@@ -33841,6 +34368,9 @@
  "Optimizador de {0}": [
   "crates/drivers/qdrant/src/deps.rs",
   "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Optimizar {0}": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "Optimized": [
   "crates/drivers/sqlserver/src/plan.rs"
@@ -34178,8 +34708,14 @@
  "Otros atributos del entorno (JSON)": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
+ "Otros programas leen estos metadatos (LanceDB en Python guarda ahí sus funciones de embeddings): borrar una clave puede cambiar cómo la usan.": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "Output": [
   "crates/drivers/trino/src/plan.rs"
+ ],
+ "Overwrite": [
+  "crates/drivers/lancedb/src/facts.rs"
  ],
  "Owner": [
   "crates/drivers/databricks/src/properties.rs"
@@ -34607,6 +35143,9 @@
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/powerbi/src/objects.rs",
   "crates/drivers/snowflake/src/scheduler/mod.rs"
+ ],
+ "Parámetro sin valor: {0}": [
+  "crates/drivers/lancedb/src/stmt.rs"
  ],
  "Parámetros": [
   "crates/drivers/databricks/src/jobs.rs",
@@ -36585,6 +37124,9 @@
  "Progress": [
   "crates/drivers/mysql/src/backup.rs"
  ],
+ "Project": [
+  "crates/drivers/lancedb/src/facts.rs"
+ ],
  "Projection": [
   "crates/drivers/dynamodb/src/admin.rs",
   "crates/drivers/dynamodb/src/ddl.rs",
@@ -38213,6 +38755,7 @@
   "crates/drivers/couchbase/src/jobs.rs",
   "crates/drivers/dynamodb/src/aws.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
+  "crates/drivers/lancedb/src/config.rs",
   "crates/drivers/mysql/src/backup.rs",
   "crates/drivers/pinecone/src/ddl.rs",
   "crates/drivers/postgres/src/monitor.rs",
@@ -38221,6 +38764,7 @@
   "driver athena",
   "driver dsql",
   "driver dynamodb",
+  "driver lancedb",
   "driver neptune"
  ],
  "Región (datacenter)": [
@@ -38730,6 +39274,12 @@
  "Restaurar el estado global": [
   "crates/drivers/elasticsearch/src/backup.rs"
  ],
+ "Restaurar en una tabla nueva": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
+ "Restore": [
+  "crates/drivers/lancedb/src/facts.rs"
+ ],
  "Restricciones": [
   "crates/drivers/neo4j/src/lib.rs",
   "driver memgraph",
@@ -38890,6 +39440,10 @@
  ],
  "Rewinds estimados": [
   "crates/drivers/sqlserver/src/plan.rs"
+ ],
+ "Rewrite": [
+  "crates/drivers/lancedb/src/facts.rs",
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "RisingWave 2.5 o posterior, con licencia. Vacía: la del sistema.": [
   "crates/drivers/postgres/src/create_db.rs"
@@ -40003,6 +40557,9 @@
   "crates/drivers/odbc/src/sync.rs",
   "crates/drivers/trino/src/sync.rs"
  ],
+ "Se borra la columna {0}.{1} con sus valores.": [
+  "crates/drivers/lancedb/src/sync.rs"
+ ],
  "Se borra la propiedad {0}.{1} del esquema (con sus índices); los registros conservan sus valores.": [
   "crates/drivers/orientdb/src/sync.rs"
  ],
@@ -40011,6 +40568,9 @@
  ],
  "Se borra la tabla externa {0}; los archivos en S3 quedan.": [
   "crates/drivers/athena/src/sync.rs"
+ ],
+ "Se borra la tabla {0} con todas sus filas y versiones.": [
+  "crates/drivers/lancedb/src/sync.rs"
  ],
  "Se borra la tabla {0} con todos sus datos.": [
   "crates/dbine-driver/src/alter.rs",
@@ -40163,8 +40723,23 @@
  "Se escribe según el tipo del parámetro: los números tal cual, el resto como texto entre comillas.": [
   "crates/drivers/hana/src/scheduler/mod.rs"
  ],
+ "Se esperaba un nombre en «{0}»": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Se esperaba un número en lugar de «{0}»": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
  "Se esperaba un objeto JSON ({0}).": [
   "crates/drivers/cosmosdb/src/ddl.rs"
+ ],
+ "Se esperaba un texto entre comillas en «{0}»": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Se esperaba una palabra en «{0}»": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Se esperaba «(» en «{0}»": [
+  "crates/drivers/lancedb/src/stmt.rs"
  ],
  "Se guarda": [
   "crates/drivers/spanner/src/jobs.rs",
@@ -40267,6 +40842,9 @@
  ],
  "Se muestran las primeras {0} replicaciones.": [
   "crates/drivers/couchdb/src/jobs.rs"
+ ],
+ "Se muestran las primeras {0} tablas del namespace.": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "Se muestran los primeros {0} documentos; el cursor se cerró sin leer el resto.": [
   "crates/drivers/mongodb/src/lib.rs"
@@ -40400,6 +40978,9 @@
  "Se restaura desde su backup completo, que incluye los incrementales": [
   "crates/drivers/postgres/src/backup.rs"
  ],
+ "Se revisaron las primeras {0} tablas": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
  "Se revisaron {0} de {1} colecciones": [
   "crates/drivers/chroma/src/health.rs",
   "crates/drivers/qdrant/src/health.rs"
@@ -40419,6 +41000,9 @@
  ],
  "Se ven los eventos programados de la base «{0}»; cada base tiene los suyos.": [
   "crates/drivers/orientdb/src/jobs.rs"
+ ],
+ "Se ven los jobs de las primeras {0} tablas.": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "Se ven solo las tareas de las bases en las que este usuario tiene privilegios.": [
   "crates/drivers/mysql/src/jobs/starrocks.rs"
@@ -41149,6 +41733,9 @@
   "driver yellowbrick",
   "driver yugabytedb",
   "driver zen"
+ ],
+ "Servidor SQL (Enterprise)": [
+  "driver lancedb"
  ],
  "Servidor de correo": [
   "crates/drivers/oracle/src/scheduler/global.rs"
@@ -42669,6 +43256,12 @@
  "Snowflake {0}": [
   "crates/drivers/snowflake/src/lib.rs"
  ],
+ "Sobra «{0}» al final de la sentencia.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Sobre bits, LanceDB indexa con Hamming, que ordena igual que L2 (la distancia L2 al cuadrado de dos vectores de 0 y 1 es su distancia Hamming).": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "Sobre el backup": [
   "crates/drivers/clickhouse/src/backup.rs"
  ],
@@ -42683,6 +43276,9 @@
  ],
  "Solo Google Cloud Storage con OAuth.": [
   "crates/drivers/couchbase/src/backup/repo.rs"
+ ],
+ "Solo LanceDB Cloud y Enterprise renombran tablas: en una carpeta o un bucket, LanceDB lo rechaza.": [
+  "crates/drivers/lancedb/src/rename.rs"
  ],
  "Solo Magma. Hace falta además un límite de tiempo o de tamaño.": [
   "crates/drivers/couchbase/src/properties.rs"
@@ -42955,6 +43551,7 @@
   "driver kingbase",
   "driver ksqldb",
   "driver kyuubi",
+  "driver lancedb",
   "driver libsql",
   "driver machbase",
   "driver manticore",
@@ -43617,6 +44214,9 @@
   "crates/drivers/iotdb/src/profiler.rs",
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "Statement not supported": [
+  "crates/drivers/lancedb/src/exec.rs"
+ ],
  "Static": [
   "crates/drivers/cassandra/src/ddl.rs"
  ],
@@ -43733,6 +44333,9 @@
  "Su historial queda con el id anterior: el job programado nuevo empieza sin historial.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
  ],
+ "Su horario es la limpieza automática de Lance (lance.auto_cleanup.interval y lance.auto_cleanup.older_than en la configuración de la tabla): habilitarlo pone las de Lance, cada 20 versiones las de más de 14 días; deshabilitarlo las saca. Las versiones con etiqueta nunca se borran.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Su nombre empieza con Q, como los objetos de IBM i, pero no la agregó un perfil del sistema: se cambia como cualquier otra entrada. Si la creó un producto, conviene cambiarla desde ese producto.": [
   "crates/drivers/odbc/src/scheduler/db2i.rs"
  ],
@@ -43838,6 +44441,9 @@
  ],
  "Sum step": [
   "crates/drivers/odbc/src/plan.rs"
+ ],
+ "Suma a cada índice las filas agregadas después de armarlo, sin armarlo de nuevo.": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "Suma de los máximos de memoria que alcanzó cada módulo desde el arranque.": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -44197,6 +44803,9 @@
   "crates/drivers/hana/src/monitor.rs",
   "crates/drivers/influxdb/src/scheduler/trigger.rs",
   "crates/drivers/ksqldb/src/ddl.rs",
+  "crates/drivers/lancedb/src/backup.rs",
+  "crates/drivers/lancedb/src/jobs.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/phoenix/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
@@ -44267,6 +44876,8 @@
   "crates/drivers/hana/src/properties.rs",
   "crates/drivers/influxdb/src/v3.rs",
   "crates/drivers/ksqldb/src/monitor.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/mysql/src/backup.rs",
   "crates/drivers/mysql/src/properties.rs",
   "crates/drivers/oracle/src/properties.rs",
@@ -44343,6 +44954,7 @@
   "driver kingbase",
   "driver ksqldb",
   "driver kyuubi",
+  "driver lancedb",
   "driver libsql",
   "driver machbase",
   "driver manticore",
@@ -44407,6 +45019,15 @@
  ],
  "Tablas a demanda": [
   "crates/drivers/dynamodb/src/monitor.rs"
+ ],
+ "Tablas con archivos chicos para unir": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
+ "Tablas con demasiados fragmentos": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
+ "Tablas con filas borradas que siguen en disco": [
+  "crates/drivers/lancedb/src/health.rs"
  ],
  "Tablas con más filas": [
   "crates/drivers/odbc/src/monitor.rs",
@@ -44523,6 +45144,9 @@
  "Table space scan": [
   "crates/drivers/odbc/src/plan.rs"
  ],
+ "Table::stats() y list_indices() de LanceDB": [
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
  "Tablespace": [
   "crates/drivers/oracle/src/ddl.rs",
   "crates/drivers/oracle/src/monitor.rs",
@@ -44579,6 +45203,7 @@
   "crates/drivers/duckdb/src/monitor.rs",
   "crates/drivers/duckdb/src/properties.rs",
   "crates/drivers/firebird/src/properties.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/orientdb/src/properties.rs",
   "crates/drivers/pinecone/src/namespaces.rs",
   "crates/drivers/postgres/src/monitor.rs",
@@ -44601,6 +45226,8 @@
   "crates/drivers/dremio/src/jobs.rs",
   "crates/drivers/dremio/src/scheduler/reflection.rs",
   "crates/drivers/influxdb/src/scheduler/trigger.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/phoenix/src/monitor.rs",
   "crates/drivers/snowflake/src/monitor.rs"
@@ -46204,6 +46831,9 @@
   "crates/drivers/odbc/src/jobs/dameng.rs",
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
+ "Todos los índices cubren todas las filas": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
  "Todos los índices están listos": [
   "crates/drivers/pinecone/src/health.rs"
  ],
@@ -46836,10 +47466,12 @@
   "driver tdengine"
  ],
  "UNION sin el miembro {0}": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "UNION sin miembros: {0}": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "UNLIMITED o un número": [
   "crates/drivers/postgres/src/create_db.rs",
@@ -46874,6 +47506,10 @@
  ],
  "URL del repositorio": [
   "crates/drivers/databricks/src/scheduler/form.rs"
+ ],
+ "URL del servidor (Enterprise)": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
  ],
  "USER_TASK_MANAGED_INITIAL_WAREHOUSE_SIZE: el tamaño de las primeras ejecuciones, hasta que Snowflake aprende el que necesita. Vacío: MEDIUM.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
@@ -46927,6 +47563,7 @@
   "crates/dbine-schema/src/dialect/greptimedb.rs",
   "crates/dbine-schema/src/dialect/iotdb.rs",
   "crates/dbine-schema/src/dialect/ksqldb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/odbc_engines.rs",
   "crates/dbine-schema/src/dialect/sqlite.rs"
@@ -46948,6 +47585,7 @@
   "crates/drivers/bigquery/src/properties.rs",
   "crates/drivers/bigquery/src/scheduler.rs",
   "crates/drivers/databricks/src/scheduler/form.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/mysql/src/properties.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/postgres/src/scheduler/crdb.rs",
@@ -47439,6 +48077,9 @@
  "Un vector BINARY de Oracle tiene una cantidad de dimensiones múltiplo de 8: queda como INT8.": [
   "crates/dbine-schema/src/dialect/oracle.rs"
  ],
+ "Un vector de bytes queda con IVF_FLAT, el índice que LanceDB arma sobre ellos.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "Un warehouse encendido cobra créditos por segundo aunque no corra nada. Sin AUTO_SUSPEND (o con uno largo) queda prendido sin uso; 60 a 300 segundos suele alcanzar. Vale para toda la cuenta, no solo para esta base.": [
   "crates/drivers/snowflake/src/health.rs"
  ],
@@ -47547,6 +48188,10 @@
  "Una cadena de conexión de libpq, sin la contraseña: va en su propio campo.": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
  ],
+ "Una carpeta con tablas Lance (se crea si no existe), una URI de almacenamiento (s3://, gs://, az://) o LanceDB Cloud / Enterprise (db://<base>).": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
+ ],
  "Una carpeta nueva (no tiene que existir) en el servidor, donde MySQL pueda escribir.": [
   "crates/drivers/mysql/src/backup.rs"
  ],
@@ -47607,6 +48252,9 @@
  ],
  "Una duración: 30s, 10m, 1h, 1d.": [
   "crates/drivers/influxdb/src/scheduler/trigger.rs"
+ ],
+ "Una ejecución termina antes de volver y no se puede detener.": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "Una entidad de servicio no recibe correos: solo «Sin aviso».": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
@@ -47722,6 +48370,9 @@
  "Una lectura protegida ejecuta una sola sentencia.": [
   "crates/drivers/postgres/src/session.rs"
  ],
+ "Una limpieza no hace una versión nueva: no queda historial.": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "Una lista JSON o una referencia a un valor ({job.parameters.lista}).": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
@@ -47756,6 +48407,10 @@
  ],
  "Una política programada necesita su programación (cron).": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
+ ],
+ "Una por línea, clave=valor, como las toma LanceDB (aws_*, google_*, azure_*, allow_http…). Vacío para una carpeta local o las credenciales del entorno.": [
+  "crates/drivers/lancedb/src/config.rs",
+  "driver lancedb"
  ],
  "Una por línea, como clave=valor.": [
   "crates/drivers/athena/src/create_db.rs"
@@ -47896,6 +48551,9 @@
   "driver virtuoso",
   "driver zen"
  ],
+ "Una sentencia por vez.": [
+  "crates/drivers/lancedb/src/stmt.rs"
+ ],
  "Una sesión bloqueada espera a que otra libere lo que necesita. Abrí Monitor › Procesos para ver la cadena.": [
   "src-tauri/src/commands/db_health.rs"
  ],
@@ -47919,6 +48577,9 @@
  "Una tabla borrada sigue ocupando (y cobrando) almacenamiento hasta que vence su retención, y después 7 días más de Fail-safe. Se puede recuperar con UNDROP TABLE mientras tanto.": [
   "crates/drivers/snowflake/src/health.rs"
  ],
+ "Una tabla con cientos de fragmentos abre un archivo por fragmento en cada consulta. La compactación (OPTIMIZE … COMPACT) los une.": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
  "Una tabla con clave de q necesita al menos una columna fuera de la clave: la tabla queda sin clave ({0}).": [
   "crates/dbine-schema/src/dialect/kdb.rs",
   "crates/drivers/kdb/src/sync.rs"
@@ -47928,6 +48589,10 @@
  ],
  "Una tabla en SET INTEGRITY pending (tras un LOAD o al agregar una restricción) no se puede leer ni cambiar hasta que se verifiquen sus restricciones.": [
   "crates/drivers/odbc/src/health.rs"
+ ],
+ "Una tabla necesita al menos una columna.": [
+  "crates/drivers/lancedb/src/ddl.rs",
+  "crates/drivers/lancedb/src/stmt.rs"
  ],
  "Una tarea Prune borra los backups vencidos según la retención de cada repositorio.": [
   "crates/drivers/couchbase/src/backup/plan.rs"
@@ -48027,6 +48692,9 @@
  ],
  "Une en uno los {0} backups del repositorio «{1}»: los de hoy hasta {2} días atrás, donde está el más viejo.": [
   "crates/drivers/couchbase/src/backup/repo.rs"
+ ],
+ "Une los archivos chicos y reescribe los que tienen filas borradas; los índices siguen sirviendo.": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "Une los backups hechos entre «Hasta» y «Desde» días atrás (0: hoy). Vacíos los dos: los que el servicio elija.": [
   "crates/drivers/couchbase/src/backup/plan.rs"
@@ -48619,6 +49287,9 @@
  "VARCHAR de DuckDB no limita el largo.": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
  ],
+ "VARCHAR de LanceDB no limita el largo.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "VARCHAR de Snowflake admite hasta 16 MB.": [
   "crates/dbine-schema/src/dialect/snowflake.rs"
  ],
@@ -49123,6 +49794,9 @@
  "Vacío: la que indica la carpeta del backup (…/base.backup) o, si no, la de destino.": [
   "crates/drivers/mysql/src/backup.rs"
  ],
+ "Vacío: la tabla queda como estaba, en una versión nueva (las de después siguen en su historia). Un nombre: una copia superficial de esa versión en una tabla nueva, que lee los archivos de la original.": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
  "Vacío: las credenciales que ya tiene el servidor.": [
   "crates/drivers/clickhouse/src/backup.rs"
  ],
@@ -49462,6 +50136,9 @@
  "Vector binario como vector<float> de 0 y 1: CQL no tiene vectores de bits ni distancia de Hamming.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
+ "Vector binario: cada bit queda como un byte 0 o 1; la distancia Hamming es la misma.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "Vector binario: cada bit queda como un número 0 o 1.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs",
   "crates/dbine-schema/src/dialect/duckdb.rs"
@@ -49489,6 +50166,9 @@
  ],
  "Vector de bytes sin signo o de bits como números float: Solr solo tiene bytes con signo.": [
   "crates/dbine-schema/src/dialect/solr.rs"
+ ],
+ "Vector de enteros de 32 bits como DOUBLE, que los guarda exactos.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "Vector de enteros de 32 bits como float de 32 bits: los valores pasados de 16777216 (2^24) se redondean.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -49722,6 +50402,9 @@
  "Versiones de filas que el motor deshizo o eliminó: las de transacciones revertidas (backout) y las viejas que ya nadie necesita (purge, expunge). Mucha limpieza sostenida viene de muchas actualizaciones y borrados, y le cuesta E/S a las sentencias que la hacen.": [
   "crates/drivers/firebird/src/monitor.rs"
  ],
+ "Versiones guardadas": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "Versiones limpiadas": [
   "crates/drivers/firebird/src/monitor.rs"
  ],
@@ -49746,6 +50429,10 @@
   "crates/drivers/kdb/src/monitor.rs",
   "crates/drivers/kdb/src/props.rs",
   "crates/drivers/ksqldb/src/monitor.rs",
+  "crates/drivers/lancedb/src/backup.rs",
+  "crates/drivers/lancedb/src/jobs.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
+  "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/neo4j/src/monitor.rs",
@@ -50380,6 +51067,7 @@
   "crates/dbine-schema/src/dialect/iotdb.rs",
   "crates/dbine-schema/src/dialect/kdb.rs",
   "crates/dbine-schema/src/dialect/ksqldb.rs",
+  "crates/dbine-schema/src/dialect/lancedb.rs",
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs",
   "crates/dbine-schema/src/dialect/mysql.rs",
@@ -50410,8 +51098,15 @@
  "XMLA (las trazas no están en la API REST)": [
   "crates/drivers/powerbi/src/security.rs"
  ],
+ "Ya existe el namespace «{0}».": [
+  "crates/drivers/lancedb/src/namespace.rs"
+ ],
  "Ya existe el programa de backup «{0}» en la base «{1}».": [
   "crates/drivers/spanner/src/scheduler.rs"
+ ],
+ "Ya existe la tabla «{0}».": [
+  "crates/drivers/lancedb/src/exec.rs",
+  "crates/drivers/lancedb/src/query.rs"
  ],
  "Ya existe la tarea {0}.{1}.": [
   "crates/drivers/clickhouse/src/scheduler/task.rs"
@@ -50889,6 +51584,9 @@
  "almacenamiento": [
   "crates/drivers/mongodb/src/monitor.rs"
  ],
+ "almacenamiento de objetos": [
+  "crates/drivers/lancedb/src/monitor.rs"
+ ],
  "almacenamiento: «{0}» no es un valor válido": [
   "crates/drivers/orientdb/src/create_db.rs"
  ],
@@ -50969,6 +51667,9 @@
  "avatica: {0} parámetros para {1} columnas; se tipan por el valor": [
   "crates/drivers/phoenix/src/transfer.rs"
  ],
+ "aws_access_key_id=…\naws_secret_access_key=…\naws_region=us-east-1": [
+  "driver lancedb"
+ ],
  "año": [
   "crates/dbine-schema/src/logical.rs"
  ],
@@ -51002,7 +51703,8 @@
   "crates/drivers/bigquery/src/jobs.rs"
  ],
  "binario sin leer ({0})": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "binary guarda base64 y no se puede buscar.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
@@ -51102,6 +51804,9 @@
  "cada {0} días": [
   "crates/drivers/databricks/src/jobs.rs"
  ],
+ "cada {0} versiones, las de más de {1} (lance.auto_cleanup)": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "cadena": [
   "crates/drivers/oracle/src/scheduler/mod.rs"
  ],
@@ -51176,6 +51881,9 @@
  ],
  "carga sin canal de lotes": [
   "crates/dbine-plugin/src/host.rs"
+ ],
+ "carpeta de esta computadora": [
+  "crates/drivers/lancedb/src/monitor.rs"
  ],
  "carácter de control dentro de un texto": [
   "crates/drivers/elasticsearch/src/transfer.rs"
@@ -51389,6 +52097,9 @@
   "crates/drivers/etcd/src/command.rs",
   "crates/drivers/redis/src/command.rs"
  ],
+ "compactación": [
+  "crates/drivers/lancedb/src/facts.rs"
+ ],
  "compactando": [
   "crates/drivers/couchdb/src/monitor.rs"
  ],
@@ -51536,6 +52247,9 @@
  "configuración del servidor": [
   "crates/drivers/mysql/src/security/databend.rs"
  ],
+ "configuración o metadatos": [
+  "crates/drivers/lancedb/src/facts.rs"
+ ],
  "configuración: «{0}» no es un nombre de setting": [
   "crates/drivers/clickhouse/src/properties.rs"
  ],
@@ -51648,6 +52362,9 @@
  ],
  "copia directa no disponible: {0} y copiarla en una sola transacción bloquearía el archivo de destino más de {1} s": [
   "crates/drivers/sqlite/src/transfer.rs"
+ ],
+ "copia superficial de {0}: lee sus archivos": [
+  "crates/drivers/lancedb/src/deps.rs"
  ],
  "core": [
   "crates/drivers/solr/src/monitor.rs"
@@ -52079,6 +52796,9 @@
  ],
  "dispositivo del log": [
   "crates/drivers/odbc/src/create_db.rs"
+ ],
+ "distance() compara vectores (listas de números)": [
+  "crates/drivers/lancedb/src/query.rs"
  ],
  "distancia": [
   "crates/drivers/chroma/src/monitor.rs"
@@ -54027,6 +54747,9 @@
  "el valor de «{0}»": [
   "crates/drivers/influxdb/src/transfer.rs"
  ],
+ "el valor de «{0}» tiene que ser un texto entre comillas": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "el valor del parámetro no es válido": [
   "crates/dbine-driver/src/params.rs"
  ],
@@ -54702,6 +55425,9 @@
  ],
  "es una base de archivos sin servidor: no tiene sesiones que listar": [
   "crates/drivers/odbc/src/processes.rs"
+ ],
+ "es una búsqueda exacta, sin índice: LanceDB la hace igual, recorriendo la tabla": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "es una columna de clustering": [
   "crates/drivers/bigquery/src/rename.rs"
@@ -55837,6 +56563,9 @@
  "falta cerrar el paréntesis de «{0}»": [
   "src-tauri/src/notebook/files.rs"
  ],
+ "falta cerrar la comilla en {0}": [
+  "crates/drivers/lancedb/src/types.rs"
+ ],
  "falta configurar el servidor de correo en Configuración › Correo": [
   "src-tauri/src/tasks/mail.rs"
  ],
@@ -56036,6 +56765,12 @@
  ],
  "falta el tenant a restaurar": [
   "crates/drivers/hana/src/backup.rs"
+ ],
+ "falta el tipo": [
+  "crates/drivers/lancedb/src/types.rs"
+ ],
+ "falta el tipo de {0}": [
+  "crates/drivers/lancedb/src/types.rs"
  ],
  "falta el token de acceso": [
   "crates/drivers/databricks/src/lib.rs",
@@ -56327,6 +57062,7 @@
  ],
  "filtro de sincronización no válido": [
   "crates/drivers/chroma/src/delta.rs",
+  "crates/drivers/lancedb/src/delta.rs",
   "crates/drivers/pinecone/src/delta.rs",
   "crates/drivers/qdrant/src/delta.rs"
  ],
@@ -57938,6 +58674,9 @@
  "la definición de «{0}»": [
   "src-tauri/src/commands/rename.rs"
  ],
+ "la definición de «{0}» tiene caracteres o comentarios que el servidor puede leer distinto que DBine: no se vuelve a crear para renombrarlo; renombralo a mano": [
+  "src-tauri/src/commands/rename.rs"
+ ],
  "la definición de «{0}» tiene una línea que dice solo GO: al volver a crearla se partiría en varios lotes, así que no se renombra desde DBine": [
   "crates/drivers/sqlserver/src/rename.rs"
  ],
@@ -57953,6 +58692,9 @@
  ],
  "la descarga quedó incompleta ({0} de {1} bytes): reintentá para retomarla": [
   "crates/dbine-ai/src/embedded.rs"
+ ],
+ "la dimensión de {0} tiene que ser un entero positivo": [
+  "crates/drivers/lancedb/src/types.rs"
  ],
  "la dimensión del índice vectorial no es un número: «{0}»": [
   "crates/drivers/clickhouse/src/vector.rs"
@@ -58040,6 +58782,9 @@
  "la estructura del modelo (no se pudo leer)": [
   "crates/drivers/powerbi/src/health.rs"
  ],
+ "la etiqueta «{0}»": [
+  "crates/drivers/lancedb/src/exec.rs"
+ ],
  "la fecha hasta la que se pide el acceso ya pasó": [
   "src-tauri/src/enterprise/mod.rs"
  ],
@@ -58068,6 +58813,7 @@
   "crates/drivers/influxdb/src/transfer.rs",
   "crates/drivers/iotdb/src/transfer.rs",
   "crates/drivers/ksqldb/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs",
   "crates/drivers/neo4j/src/transfer.rs",
   "crates/drivers/orientdb/src/transfer.rs",
   "crates/drivers/phoenix/src/transfer.rs",
@@ -58697,6 +59443,9 @@
  "la versión del secreto de Google tiene que ser un número o latest": [
   "crates/dbine-core/src/secret_sources.rs"
  ],
+ "la versión {0}": [
+  "crates/drivers/lancedb/src/exec.rs"
+ ],
  "la vista": [
   "crates/drivers/mysql/src/rename_db.rs",
   "src-tauri/src/commands/compare.rs"
@@ -59070,6 +59819,9 @@
  "los archivos de datos (DBA_DATA_FILES)": [
   "crates/drivers/oracle/src/monitor.rs"
  ],
+ "los archivos de los que es copia superficial": [
+  "crates/drivers/lancedb/src/deps.rs"
+ ],
  "los archivos de «{0}» pesan más de {1} GB en total": [
   "src-tauri/src/notebook/remote.rs"
  ],
@@ -59295,10 +60047,12 @@
   "crates/drivers/powerbi/src/refresh/mod.rs"
  ],
  "mapa sin clave y valor: {0}": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "mapa sin entradas: {0}": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "martes": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
@@ -59634,6 +60388,7 @@
   "crates/drivers/neo4j/src/ddl.rs"
  ],
  "no es un vector": [
+  "crates/drivers/lancedb/src/query.rs",
   "crates/drivers/sqlserver/src/transfer.rs"
  ],
  "no es un vector (un arreglo JSON de números)": [
@@ -62216,6 +62971,9 @@
   "crates/drivers/tdengine/src/create_db.rs",
   "crates/drivers/tdengine/src/lib.rs"
  ],
+ "precisión o escala no válidas: {0}": [
+  "crates/drivers/lancedb/src/types.rs"
+ ],
  "predeterminada": [
   "crates/drivers/neo4j/src/monitor.rs"
  ],
@@ -62593,6 +63351,9 @@
  ],
  "respuesta inválida: {0}": [
   "crates/drivers/libsql/src/hrana.rs"
+ ],
+ "restauración": [
+  "crates/drivers/lancedb/src/facts.rs"
  ],
  "restricción CHECK": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -63001,6 +63762,9 @@
  ],
  "se muestran las primeras {0} consultas programadas": [
   "crates/drivers/bigquery/src/jobs.rs"
+ ],
+ "se muestran las primeras {0} tablas": [
+  "crates/drivers/lancedb/src/properties.rs"
  ],
  "se muestran los primeros {0} jobs del workspace": [
   "crates/drivers/databricks/src/jobs.rs"
@@ -63793,6 +64557,9 @@
  "tiene que ser un objeto JSON": [
   "crates/drivers/couchdb/src/properties.rs"
  ],
+ "tiene que ser un objeto JSON, {0}": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "tiene que ser un texto": [
   "src-tauri/src/notebook/params.rs"
  ],
@@ -63869,8 +64636,14 @@
  "tipo de lista de kdb+ desconocido ({0})": [
   "crates/drivers/kdb/src/ipc.rs"
  ],
+ "tipo no reconocido: {0}": [
+  "crates/drivers/lancedb/src/types.rs"
+ ],
  "tipo no soportado en la lectura: {0}": [
   "crates/drivers/clickhouse/src/transfer.rs"
+ ],
+ "tipo no válido: {0}": [
+  "crates/drivers/lancedb/src/types.rs"
  ],
  "tipo {0} no admitido en la carga masiva": [
   "crates/drivers/sqlserver/src/transfer.rs"
@@ -64237,6 +65010,7 @@
   "src-tauri/src/commands/data_compare.rs"
  ],
  "una conexión que no sea de solo lectura": [
+  "crates/drivers/lancedb/src/lib.rs",
   "crates/drivers/powerbi/src/security.rs"
  ],
  "una dirección": [
@@ -64370,6 +65144,9 @@
  "updateSearchIndex necesita la definición del índice": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "use_index es true o false, no «{0}»": [
+  "crates/drivers/lancedb/src/vsearch.rs"
+ ],
  "user add necesita una contraseña (user add <usuario> <contraseña>) o --no-password": [
   "crates/drivers/etcd/src/security.rs"
  ],
@@ -64429,6 +65206,9 @@
  "vaciar el bucket": [
   "crates/drivers/couchbase/src/create_db.rs"
  ],
+ "vacía = la actual": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
  "vacío = <base>-<fecha y hora>": [
   "crates/drivers/spanner/src/backup.rs"
  ],
@@ -64458,6 +65238,9 @@
  ],
  "vacío = la fecha y hora": [
   "crates/drivers/solr/src/backup.rs"
+ ],
+ "vacío = la misma tabla": [
+  "crates/drivers/lancedb/src/backup.rs"
  ],
  "vacío = no vencen": [
   "crates/drivers/bigquery/src/backup.rs"
@@ -64621,6 +65404,7 @@
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/drill/src/lib.rs",
   "crates/drivers/iotdb/src/monitor.rs",
+  "crates/drivers/lancedb/src/backup.rs",
   "crates/drivers/mysql/src/monitor.rs"
  ],
  "versión de Cypher": [
@@ -64640,6 +65424,9 @@
  ],
  "versión vieja": [
   "crates/dbine-plugin/src/remote.rs"
+ ],
+ "versión {0}: {1}": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "vgroups": [
   "crates/drivers/tdengine/src/lib.rs"
@@ -64822,6 +65609,9 @@
  "{0} (ya se habían escrito {1} insertados y {2} actualizados, que quedan)": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
+ "{0} ({1} de {2} fragmentos chicos)": [
+  "crates/drivers/lancedb/src/health.rs"
+ ],
  "{0} ({1} de {2} réplicas activas)": [
   "crates/drivers/clickhouse/src/health.rs"
  ],
@@ -64833,6 +65623,9 @@
  ],
  "{0} ({1} en total)": [
   "src-tauri/src/tasks/steps.rs"
+ ],
+ "{0} ({1} filas borradas, {2} % de lo que ocupa)": [
+  "crates/drivers/lancedb/src/health.rs"
  ],
  "{0} ({1} libres, {2} de datos)": [
   "crates/drivers/mysql/src/health.rs"
@@ -65105,7 +65898,8 @@
   "crates/drivers/pinecone/src/jobs.rs"
  ],
  "{0} días está fuera del rango de la columna": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "{0} el job «{1}» de Doris": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
@@ -65122,6 +65916,9 @@
  "{0} es demasiado chico para un REAL sin perder precisión": [
   "crates/drivers/hana/src/transfer.rs"
  ],
+ "{0} es true o false, no «{1}»": [
+  "crates/drivers/lancedb/src/index.rs"
+ ],
  "{0} es un alias de esta colección": [
   "crates/drivers/qdrant/src/deps.rs"
  ],
@@ -65136,6 +65933,9 @@
  ],
  "{0} es un keyspace del sistema: no se modifica.": [
   "crates/drivers/cassandra/src/properties.rs"
+ ],
+ "{0} es una copia superficial de esta tabla": [
+  "crates/drivers/lancedb/src/deps.rs"
  ],
  "{0} es una subtabla: su estructura es la de su supertabla; se deja como está.": [
   "crates/drivers/tdengine/src/sync.rs"
@@ -65350,6 +66150,7 @@
  ],
  "{0} no entra en un entero de 64 bits": [
   "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs",
   "crates/drivers/phoenix/src/transfer.rs"
  ],
  "{0} no entra exacto en DOUBLE": [
@@ -65523,6 +66324,9 @@
  ],
  "{0} no informó el uso de CPU del host (system.asynchronous_metrics sin métricas OS*).": [
   "crates/drivers/clickhouse/src/monitor.rs"
+ ],
+ "{0} no lleva el parámetro «{1}»{2}": [
+  "crates/drivers/lancedb/src/index.rs"
  ],
  "{0} no modifica las propiedades de una base": [
   "crates/drivers/odbc/src/properties.rs"
@@ -66059,6 +66863,9 @@
  "{0} tiene que empezar con https://": [
   "src-tauri/src/tasks/message.rs"
  ],
+ "{0} tiene que ser un número entero, no «{1}»": [
+  "crates/drivers/lancedb/src/vsearch.rs"
+ ],
  "{0} tiene que ser un número entero.": [
   "crates/drivers/mysql/src/backup.rs"
  ],
@@ -66066,11 +66873,17 @@
   "crates/drivers/cassandra/src/ddl.rs",
   "crates/drivers/redis/src/ddl.rs"
  ],
+ "{0} tiene que ser un número, no «{1}»": [
+  "crates/drivers/lancedb/src/index.rs"
+ ],
  "{0} tiene que ser un número.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
  ],
  "{0} tiene una línea que dice solo GO: al ejecutarla se partiría en {1} lotes; {2}": [
   "src-tauri/src/commands/rename.rs"
+ ],
+ "{0} trabaja sobre esta tabla": [
+  "crates/drivers/lancedb/src/jobs.rs"
  ],
  "{0} trigger(s) de base (DDL) no se clonan: se dispararían con el propio script al reanudar": [
   "crates/drivers/sqlserver/src/clone.rs"
@@ -66191,6 +67004,9 @@
  "{0} — El tipo vector, los índices vectoriales y las funciones VECTOR_* son de SQL Server 2025 y Azure SQL.": [
   "crates/drivers/sqlserver/src/vector.rs"
  ],
+ "{0}() lleva {1} argumentos: el vector de la columna, el de la consulta{2}": [
+  "crates/drivers/lancedb/src/query.rs"
+ ],
  "{0}({1}) supera el máximo de ASE con páginas de 2 KB: se usa un tipo de texto largo.": [
   "crates/dbine-schema/src/dialect/sybase.rs"
  ],
@@ -66240,6 +67056,9 @@
  ],
  "{0}.{1} ({2} % sin ordenar)": [
   "crates/drivers/postgres/src/health.rs"
+ ],
+ "{0}.{1} ({2} de {3} filas sin indexar)": [
+  "crates/drivers/lancedb/src/health.rs"
  ],
  "{0}.{1} deja de admitir NULL: los NULL que haya pasan a ser el valor por defecto del tipo.": [
   "crates/drivers/clickhouse/src/sync.rs"
@@ -66304,6 +67123,15 @@
  ],
  "{0}.{1}: GreptimeDB no cambia el analizador ni case_sensitive de un índice FULLTEXT ya creado; hay que recrear la columna o la tabla.": [
   "crates/drivers/mysql/src/design.rs"
+ ],
+ "{0}.{1}: LanceDB agrega la columna aceptando nulos (las filas que ya están no tienen valor).": [
+  "crates/drivers/lancedb/src/sync.rs"
+ ],
+ "{0}.{1}: LanceDB convierte los valores de {2} a {3}; falla si alguno no entra en el tipo nuevo.": [
+  "crates/drivers/lancedb/src/sync.rs"
+ ],
+ "{0}.{1}: LanceDB no deja de aceptar nulos en una columna que ya existe; queda aceptándolos.": [
+  "crates/drivers/lancedb/src/sync.rs"
  ],
  "{0}.{1}: NOT NULL y los valores por defecto no se cambian con ALTER en este motor; se deja como está.": [
   "crates/drivers/odbc/src/sync.rs"
@@ -66489,6 +67317,15 @@
  ],
  "{0}: Hive no borra columnas; se reemplaza la lista entera con REPLACE COLUMNS, que cambia solo los metadatos (los datos de los archivos no se tocan).": [
   "crates/drivers/odbc/src/sync.rs"
+ ],
+ "{0}: LanceDB no cambia ni quita una clave primaria ya puesta, ni tiene claves de varias columnas; queda como está.": [
+  "crates/drivers/lancedb/src/sync.rs"
+ ],
+ "{0}: LanceDB no tiene vectores dispersos; queda como texto, en la notación del origen.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "{0}: LanceDB no tiene índices únicos.": [
+  "crates/drivers/lancedb/src/ddl.rs"
  ],
  "{0}: Manticore no cambia los ajustes KNN de una columna float_vector ya creada; hay que borrar la columna y agregarla de nuevo, o recrear la tabla.": [
   "crates/drivers/mysql/src/design.rs"
@@ -66975,6 +67812,12 @@
  ],
  "{0}: {1} busca solo vectores guardados como arreglos de números (no BinData): sus valores van como números.": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
+ ],
+ "{0}: {1} de {2} filas": [
+  "crates/drivers/lancedb/src/index_usage.rs"
+ ],
+ "{0}: {1} de {2} filas, en piezas del índice: {3}": [
+  "crates/drivers/lancedb/src/index_usage.rs"
  ],
  "{0}: {1} de {2} grupos distintos": [
   "crates/dbine-transfer/src/delta.rs"
@@ -67675,6 +68518,9 @@
  "«{0}» coincide con varios objetos: {1}. Indicá el esquema.": [
   "src-tauri/src/mcp/tools.rs"
  ],
+ "«{0}» corre como quien lo crea o lo modifica (EXECUTE AS SELF): si DBine lo vuelve a crear para renombrarlo, correría con tus permisos; renombralo a mano": [
+  "src-tauri/src/commands/rename.rs"
+ ],
  "«{0}» deja de ser la predeterminada cuando otra política pasa a serlo: marcá esa otra como predeterminada.": [
   "crates/drivers/influxdb/src/properties.rs"
  ],
@@ -67753,6 +68599,12 @@
  ],
  "«{0}» es esta computadora, la red local o un servicio interno: los mensajes van solo a servidores públicos": [
   "src-tauri/src/tasks/message.rs"
+ ],
+ "«{0}» es la raíz de la conexión (la carpeta, el bucket o la base de LanceDB Cloud): no se borra desde DBine. Sus tablas se borran con DROP TABLE.": [
+  "crates/drivers/lancedb/src/namespace.rs"
+ ],
+ "«{0}» es la raíz de la conexión: ya existe.": [
+  "crates/drivers/lancedb/src/namespace.rs"
  ],
  "«{0}» es obligatorio.": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -67849,7 +68701,8 @@
   "crates/drivers/kdb/src/rename.rs"
  ],
  "«{0}» está fuera del rango de la columna": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» está solo en el destino y no admite nulos": [
   "crates/dbine-transfer/src/check.rs"
@@ -67907,7 +68760,8 @@
   "crates/drivers/ksqldb/src/transfer.rs"
  ],
  "«{0}» no entra en DECIMAL({1},{2})": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no entra en el tipo decimal": [
   "crates/drivers/clickhouse/src/transfer.rs"
@@ -67925,7 +68779,8 @@
   "crates/drivers/odbc/src/backup.rs"
  ],
  "«{0}» no es JSON": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es JSON válido: {1}": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
@@ -67971,6 +68826,7 @@
   "crates/drivers/firebird/src/transfer.rs",
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/hana/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs",
   "crates/drivers/sqlserver/src/transfer.rs"
  ],
  "«{0}» no es un WKT válido": [
@@ -68022,6 +68878,7 @@
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/hana/src/transfer.rs",
   "crates/drivers/ksqldb/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs",
   "crates/drivers/phoenix/src/transfer.rs"
  ],
  "«{0}» no es un cambio de un paso de una cadena en curso.": [
@@ -68073,11 +68930,13 @@
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/hana/src/transfer.rs",
   "crates/drivers/ksqldb/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs",
   "crates/drivers/phoenix/src/transfer.rs",
   "crates/drivers/sqlserver/src/transfer.rs"
  ],
  "«{0}» no es un entero sin signo": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es un espacio de nombres de q: empieza con un punto y sigue con letras, dígitos y _ (por ejemplo .ns).": [
   "crates/drivers/kdb/src/names.rs"
@@ -68378,11 +69237,15 @@
   "crates/drivers/sqlserver/src/agent/proxy.rs",
   "crates/drivers/sqlserver/src/agent/schedule.rs"
  ],
+ "«{0}» no es un job de LanceDB (optimize, compact, prune o index, dos puntos y la tabla)": [
+  "crates/drivers/lancedb/src/jobs.rs"
+ ],
  "«{0}» no es un job de Pinecone: schedule:<índice>/<id>, import:<índice>/<id> o restore:<id>.": [
   "crates/drivers/pinecone/src/jobs.rs"
  ],
  "«{0}» no es un mapa": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es un modo de SQL SECURITY (DEFINER o NONE).": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs"
@@ -68410,6 +69273,9 @@
  ],
  "«{0}» no es un método de refresco (completo, incremental o automático).": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
+ ],
+ "«{0}» no es un namespace válido: LanceDB acepta letras y números sin acentos, «-», «_» y «.» (hasta {1} por nivel), con los niveles separados por «/».": [
+  "crates/drivers/lancedb/src/namespace.rs"
  ],
  "«{0}» no es un nivel de backup (0, 1 o 2)": [
   "crates/drivers/odbc/src/backup.rs"
@@ -68528,6 +69394,7 @@
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/hana/src/transfer.rs",
   "crates/drivers/ksqldb/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs",
   "crates/drivers/phoenix/src/transfer.rs",
   "crates/drivers/postgres/src/transfer.rs",
   "crates/drivers/sqlserver/src/transfer.rs"
@@ -68535,16 +69402,21 @@
  "«{0}» no es un número de páginas válido (más de 100)": [
   "crates/drivers/odbc/src/backup.rs"
  ],
+ "«{0}» no es un número de versión.": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
  "«{0}» no es un número decimal": [
   "crates/drivers/clickhouse/src/transfer.rs",
   "crates/drivers/flightsql/src/transfer.rs",
-  "crates/drivers/ksqldb/src/transfer.rs"
+  "crates/drivers/ksqldb/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es un número válido para un parámetro del índice vectorial": [
   "crates/drivers/mysql/src/vectors.rs"
  ],
  "«{0}» no es un objeto": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es un objeto JSON válido: {1}": [
   "crates/drivers/databricks/src/scheduler/lines.rs",
@@ -68563,7 +69435,8 @@
   "crates/drivers/dremio/src/properties.rs"
  ],
  "«{0}» no es un par [clave, valor]": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es un parámetro de un índice {1} de Chroma: se deja": [
   "crates/dbine-schema/src/dialect/chroma.rs"
@@ -68814,10 +69687,12 @@
   "crates/drivers/powerbi/src/refresh/mod.rs"
  ],
  "«{0}» no es un valor de UNION": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es un valor de UNION: va un objeto con uno de sus miembros ({1})": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es un valor de «Leer desde» (earliest o latest).": [
   "crates/drivers/ksqldb/src/scheduler.rs"
@@ -69045,7 +69920,8 @@
   "crates/drivers/sqlserver/src/transfer.rs"
  ],
  "«{0}» no es una fecha u hora válida": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es una fecha y hora": [
   "crates/drivers/firebird/src/transfer.rs",
@@ -69108,13 +69984,15 @@
   "crates/dbine-core/src/tasks.rs"
  ],
  "«{0}» no es una hora válida": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es una hora válida para la tarea «{1}» (HH:MM, sin segundos).": [
   "crates/drivers/couchbase/src/backup/plan.rs"
  ],
  "«{0}» no es una lista": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no es una lista JSON válida: {1}": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
@@ -69142,6 +70020,9 @@
  ],
  "«{0}» no es una programación del servicio de transferencia (por ejemplo: every 24 hours, every mon 09:00, 1st monday of month 15:30).": [
   "crates/drivers/bigquery/src/scheduler.rs"
+ ],
+ "«{0}» no es una propiedad que LanceDB cambie: se cambian la configuración y los metadatos de cada tabla.": [
+  "crates/drivers/lancedb/src/properties.rs"
  ],
  "«{0}» no es una propiedad que Qdrant cambie": [
   "crates/drivers/qdrant/src/properties.rs"
@@ -69188,6 +70069,9 @@
  "«{0}» no es una unidad de intervalo.": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
  ],
+ "«{0}» no es una versión ni una etiqueta: <tabla>@<versión> o <tabla>#<etiqueta>": [
+  "crates/drivers/lancedb/src/backup.rs"
+ ],
  "«{0}» no es una vista (diseño/nombre).": [
   "crates/drivers/couchdb/src/replication/doc.rs"
  ],
@@ -69220,6 +70104,9 @@
  ],
  "«{0}» no nombra un archivo: escribí el objeto (…/archivo.parquet) o un patrón (…/*.parquet)": [
   "src-tauri/src/notebook/remote.rs"
+ ],
+ "«{0}» no nombra una tabla.": [
+  "crates/drivers/lancedb/src/properties.rs"
  ],
  "«{0}» no pide valores: se ejecuta tal cual": [
   "crates/drivers/oracle/src/scheduler/action.rs"
@@ -69338,7 +70225,8 @@
   "crates/drivers/powerbi/src/transfer.rs"
  ],
  "«{0}» no tiene {1} elementos": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» no tiene índice vectorial: Chroma lo indexa con HNSW y la distancia l2 (euclídea), que no normaliza los vectores.": [
   "crates/drivers/chroma/src/ddl.rs"
@@ -69360,6 +70248,12 @@
  ],
  "«{0}» no tiene índice vectorial: con el vector disperso al lado, Pinecone busca por dotproduct (ip).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "«{0}» no tiene índice vectorial: queda IVF_FLAT con distancia Hamming, la que LanceDB usa con bytes (sobre bits ordena igual que L2).": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
+ "«{0}» no tiene índice vectorial: queda IVF_HNSW_SQ con distancia L2, que no cambia los valores; una búsqueda con otra distancia la pide (distance(…, 'metric=cosine')) y recorre la tabla sin el índice.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
  "«{0}» no tiene índice vectorial: queda cosine, la métrica por defecto de Pinecone.": [
   "crates/drivers/pinecone/src/documents.rs"
@@ -69385,8 +70279,14 @@
  "«{0}» pide confirmación antes de ejecutar y una tarea no puede confirmar: abrí la tarea y marcá «Permitir ejecutar en {1} sin confirmar» en el paso": [
   "src-tauri/src/notebook/headless.rs"
  ],
+ "«{0}» queda como IVF_HNSW_SQ, el índice vectorial de LanceDB más parecido.": [
+  "crates/dbine-schema/src/dialect/lancedb.rs"
+ ],
  "«{0}» queda como alias de «{1}» en cada índice: el nombre viejo sigue funcionando.": [
   "crates/drivers/pinecone/src/rename.rs"
+ ],
+ "«{0}» quedó como en {1}, en la versión nueva {2}; las anteriores siguen en su historia.": [
+  "crates/drivers/lancedb/src/exec.rs"
  ],
  "«{0}» quedó con asteriscos: escribí la contraseña de la URL.": [
   "crates/drivers/couchdb/src/replication/doc.rs"
@@ -69455,7 +70355,8 @@
   "crates/drivers/hana/src/transfer.rs"
  ],
  "«{0}» tiene hora: no entra en una fecha": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}» tiene manifiesto pero no host publicado": [
   "crates/dbine-plugin-host/src/main.rs"
@@ -69477,6 +70378,9 @@
  ],
  "«{0}» tiene más de {1} filas: se tomaron las primeras {2}.": [
   "src-tauri/src/commands/subset/mod.rs"
+ ],
+ "«{0}» tiene más de {1} niveles: LanceDB no anida tanto los namespaces.": [
+  "crates/drivers/lancedb/src/namespace.rs"
  ],
  "«{0}» tiene más decimales de los que admite DECIMAL({1},{2}); se perderían dígitos": [
   "crates/drivers/hana/src/transfer.rs"
@@ -69682,7 +70586,8 @@
   "crates/drivers/kdb/src/names.rs"
  ],
  "«{0}»: el UNION no tiene el miembro {1} (tiene {2})": [
-  "crates/drivers/flightsql/src/transfer.rs"
+  "crates/drivers/flightsql/src/transfer.rs",
+  "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
  "«{0}»: el acceso fue denegado: {1}, con una cuenta que pueda leerlo": [
   "src-tauri/src/notebook/remote.rs"
@@ -70015,6 +70920,12 @@
  "«{0}»: «{1}» tiene que ser un objeto JSON.": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
  ],
+ "«{0}…» corrió sin plan: LanceDB no planifica sus cambios de datos y estructura.": [
+  "crates/drivers/lancedb/src/plan.rs"
+ ],
+ "«{0}…» no tiene plan: LanceDB planifica las consultas (SELECT, WITH, VALUES) y los INSERT; no se ejecutó.": [
+  "crates/drivers/lancedb/src/plan.rs"
+ ],
  "µs por llamada": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -70183,6 +71094,8 @@
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs",
+  "crates/drivers/lancedb/src/health.rs",
+  "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/mongodb/src/properties.rs",
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/orientdb/src/lib.rs",
@@ -70199,6 +71112,15 @@
   "driver opensearch",
   "driver orientdb",
   "driver pinecone"
+ ],
+ "Índices al día con las filas nuevas.": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
+ "Índices armados de nuevo con todas las filas.": [
+  "crates/drivers/lancedb/src/maint.rs"
+ ],
+ "Índices con filas que todavía no cubren": [
+  "crates/drivers/lancedb/src/health.rs"
  ],
  "Índices con más esperas de bloqueo": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -70392,6 +71314,9 @@
  "Último backup: hace {0} días ({1})": [
   "src-tauri/src/commands/db_health.rs"
  ],
+ "Último cambio": [
+  "crates/drivers/lancedb/src/properties.rs"
+ ],
  "Último checkpoint": [
   "crates/drivers/elasticsearch/src/jobs.rs"
  ],
@@ -70537,6 +71462,9 @@
   "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/elasticsearch/src/monitor.rs"
+ ],
+ "índice creado o actualizado": [
+  "crates/drivers/lancedb/src/facts.rs"
  ],
  "índice de drivers en caché de otra plataforma ({0})": [
   "crates/dbine-plugin/src/updater.rs"
