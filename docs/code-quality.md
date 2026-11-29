@@ -110,29 +110,116 @@ In addition to `select-star`, `dml-without-where` and `leading-wildcard`:
 
 | Rule | Severity | Detects |
 |---|---|---|
-| `write-all` | Error | A write without a filter. Also in the search consoles and in etcd. |
+| `write-all` | Error | A write without a filter, or with one that matches everything. Also in the search consoles, etcd, Qdrant, Pinecone, Weaviate and Ahnlich. |
 | `where-operator` | Warning | `$where`, which runs JavaScript per document. |
 | `unanchored-regex` | Warning | A regular expression that doesn't start with `^`. Also in CouchDB. |
-| `read-all` | Suggestion | A read without a filter. Also in CouchDB and etcd. |
+| `read-all` | Suggestion | A read without a filter. Also in CouchDB, etcd, Chroma and LanceDB. |
 
 ### CouchDB
 
 `unanchored-regex` and `read-all`.
 
-### Elasticsearch, OpenSearch, Solr, Qdrant, Chroma and Pinecone
+### Elasticsearch, OpenSearch and Solr
 
 `leading-wildcard` and `write-all`.
 
-### Milvus
+### Vector databases
 
-None yet. Its console gets the search consoles' profile, but those rules look
-for the request forms of Elasticsearch and Solr, which a Milvus request
-doesn't have, so none fires. Rules for Milvus's requests are an explicit
-pending item (see [engine support](engine-support.md#code-quality)).
+Each vector database gets rules for its own requests or statements. A rule
+flags only what the engine really does: what a server refuses or bounds by
+itself isn't flagged, and that was checked against Qdrant, Chroma 0.5.23,
+0.6.3 and 1.x, Milvus 2.6, Weaviate and Pinecone Local containers (Ahnlich's
+and LanceDB's from their languages as DBine's drivers read them). The rule
+they share is `drop-collection` (Warning): deleting a whole collection,
+index, namespace, store or table, with all its records.
 
-### Ahnlich and Ahnlich AI
+#### Qdrant
 
-No rules yet: their commands aren't analyzed.
+| Rule | Severity | Detects |
+|---|---|---|
+| `write-all` | Error | A write whose `filter` matches every point: `{}` or only empty clauses (`{"must": []}`), in `points/delete`, `points/payload` (set and overwrite), `points/payload/delete`, `points/payload/clear`, `points/vectors/delete` and the operations of `points/batch`. |
+| `drop-collection` | Warning | `DELETE /collections/<collection>`. |
+
+Not flagged: a `points/delete` without `points` or `filter`, which Qdrant
+refuses, and reads without a limit: `points/scroll`, `points/query` and the
+other searches return 10 by default. Deleting a payload index or a snapshot
+keeps the points.
+
+#### Chroma
+
+| Rule | Severity | Detects |
+|---|---|---|
+| `read-all` | Suggestion | `POST /collections/<collection>/get` without `limit`, `ids`, `where` or `where_document`: it returns every record. |
+| `drop-collection` | Warning | `DELETE /collections/<collection>`, and `DELETE /databases/<database>`, which deletes its collections. Also with the full path (`/api/v2/tenants/<tenant>/databases/…`). |
+
+Not flagged: a `delete` without `ids` or `where`, which Chroma refuses (0.5
+and 0.6) or runs without deleting anything (1.x), and `query`, whose
+`n_results` defaults to 10.
+
+#### Milvus
+
+| Rule | Severity | Detects |
+|---|---|---|
+| `drop-collection` | Warning | `collections/drop`, and `partitions/drop`, which deletes the partition's entities. |
+
+Not flagged: an `entities/delete` with an empty, missing or always-true
+filter, which Milvus refuses ("delete plan can't be empty or always
+true"); `indexes/drop`, which keeps the data; `databases/drop`, which Milvus
+runs only on an empty database; and `entities/query` and `entities/search`
+without `limit`, which return 100.
+
+#### Pinecone
+
+| Rule | Severity | Detects |
+|---|---|---|
+| `write-all` | Error | `vectors/delete` or `documents/delete` with `deleteAll` (`delete_all`) or an empty `filter` (`{}`), and `vectors/update` or `documents/update` with an empty `filter`. |
+| `drop-collection` | Warning | `DELETE /indexes/<index>` and `DELETE /indexes/<index>/namespaces/<namespace>`. |
+
+Not flagged: a delete without `ids`, `filter` or `deleteAll`, which deletes
+nothing, and reads: `query` requires `topK` and `vectors/list` returns 100.
+
+#### Weaviate
+
+Its console's three forms: gRPC's `SEARCH` and `AGGREGATE`, GraphQL and REST.
+
+| Rule | Severity | Detects |
+|---|---|---|
+| `write-all` | Error | `DELETE /v1/batch/objects` whose `where` is `Like "*"`, Weaviate's way to match every object. |
+| `drop-collection` | Warning | `DELETE /v1/schema/<Collection>`, and its tenants with their objects, `DELETE /v1/schema/<Collection>/tenants`. |
+| `model-call` | Suggestion | A search that makes Weaviate call a model module, which its provider bills: in GraphQL `nearText`, `hybrid` without its own `vector`, `ask`, `nearImage` and the other media searches, and the `generate` and `rerank` fields; in a `SEARCH` the same fields (`nearText`, `hybridSearch`, `generative`, `rerank`…); and REST's search API (`/v1/search/<Collection>/near-text`, `hybrid`…). |
+
+Not flagged: a batch delete without `where`, which Weaviate refuses ("empty
+match.where clause"), and reads: GraphQL, gRPC and REST apply the server's
+default limit. The bodies of other REST requests (an object's properties, a
+collection's settings) aren't read for model calls.
+
+#### Ahnlich and Ahnlich AI
+
+Their own lexical analyzer: one command per line or between `;`, which goes
+on while a parenthesis, bracket or brace is open; `"…"` values; `#` comment
+lines.
+
+| Rule | Severity | Detects |
+|---|---|---|
+| `write-all` | Error | `CLEARSTORE`, which empties a store; the AI proxy's `PURGESTORES`, which drops every store; and a `DELPRED` whose condition holds for every entry: only `OR`s, with a comparison and its opposite on the same key (`(a = x) OR (a != x)`, `IN (x, y)` and `NOT IN (y, x)`). |
+| `drop-collection` | Warning | `DROPSTORE`, and `DROPSCHEMA`, which drops the schema's stores. |
+
+Not flagged: dropping a predicate or non-linear index (the entries stay),
+and reads: `GETSIMN` says how many, and `LISTSTOREENTRIES` returns 100
+without `LIMIT`.
+
+#### LanceDB
+
+The rules of all SQL engines (`dml-without-where`, `leading-wildcard`,
+`select-star`…), plus:
+
+| Rule | Severity | Detects |
+|---|---|---|
+| `read-all` | Suggestion | `SELECT * FROM <table>` as the whole statement, without `WHERE`, `LIMIT` or grouping: it reads every row with its vectors. |
+| `distance-without-limit` | Warning | `ORDER BY distance(…)` without `LIMIT`: LanceDB searches with its vector index only as `ORDER BY distance(…) LIMIT k`; without it, the query computes the distance of every row and sorts them all. |
+| `drop-collection` | Warning | `DROP TABLE`. |
+
+`DROP INDEX` and `DROP TAG` keep the rows and aren't flagged.
 
 ### Redis, Valkey and Dragonfly
 

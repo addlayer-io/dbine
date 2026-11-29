@@ -5647,7 +5647,7 @@ These are not engine limits:
 
 ## Code quality
 
-Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux, and Ahnlich and Ahnlich AI, which have no rules yet. It is text analysis: it neither queries the server nor adds anything to the driver. Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
+Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux. It is text analysis: it neither queries the server nor adds anything to the driver. Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
 
 | Rule family | Engines |
 |---|---|
@@ -5660,23 +5660,31 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | CQL (the common SQL ones that apply, plus the CQL ones) | Cassandra, ScyllaDB and Amazon Keyspaces |
 | MongoDB | MongoDB, FerretDB and Amazon DocumentDB |
 | CouchDB | CouchDB |
-| Search consoles | Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone and Milvus |
+| Search consoles | Elasticsearch, OpenSearch and Solr |
+| Qdrant | Qdrant |
+| Chroma | Chroma |
+| Milvus | Milvus |
+| Pinecone | Pinecone |
+| Weaviate (its gRPC searches, GraphQL and REST) | Weaviate |
+| Ahnlich (its own lexical analyzer) | Ahnlich and Ahnlich AI |
+| LanceDB (the common SQL ones, plus its own) | LanceDB |
 | Redis | Redis, Valkey and Dragonfly |
 | etcd | etcd |
 | Cypher | Neo4j, Memgraph and Amazon Neptune |
 | DAX (its own lexical analyzer) | Power BI and Fabric semantic models |
 
-**Tested:** the rules of all families and the assignment of engines to families have automated tests over text (`src-tauri/src/lint/tests.rs`, `src-tauri/src/lint/dax/tests.rs` and `src-tauri/src/commands/lint.rs`). Since the analysis does not use the server, there are no tests against real servers and none are needed.
+**Tested:** the rules of all families and the assignment of engines to families have automated tests over text (`src-tauri/src/lint/tests.rs`, `src-tauri/src/lint/dax/tests.rs` and `src-tauri/src/commands/lint.rs`). Since the analysis does not use the server, there are no tests against real servers and none are needed. What the vector databases' rules rely on (what each server refuses, deletes or bounds by itself) was checked by hand against Qdrant, Chroma 0.5.23, 0.6.3 and 1.x, Milvus 2.6.27, Weaviate and Pinecone Local containers, and each test says what it found.
 
 | Engine | What is missing | Reason |
 |---|---|---|
 | InfluxDB 2 (Flux) | All rules | Explicit pending item: a Flux lexical analyzer and rules for it are missing. The Flux profile has no rules. |
 | SQL engines without a family of their own (SQLite, libSQL, DuckDB, ClickHouse, Snowflake, BigQuery, Databricks, Spanner, Trino, Athena, SAP HANA, Firebird, Db2, Teradata, Vertica and the rest of the ODBC presets) | The engine's own rules | Explicit pending item: they only receive the common SQL rules. Each family's rules are missing. |
 | Cosmos DB, DynamoDB (PartiQL), Couchbase (N1QL), OrientDB, ksqlDB, IoTDB, TDengine | The engine's own rules | Explicit pending item: their languages look like SQL and receive the common SQL rules, but there are no rules of their own for each dialect. |
-| Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone | Rules other than `leading-wildcard` and `write-all` | Explicit pending item: rules for their consoles are missing (for example, reads without a filter). |
-| Milvus | Every rule | Explicit pending item: its console gets the search consoles' profile, but those rules look for the request forms of Elasticsearch and Solr (`_delete_by_query`, wildcards in `query` or `q`), which a Milvus request doesn't have, so none fires. Rules for Milvus's requests (for example an `entities/delete` whose filter matches every entity) are still to be written. |
-| Ahnlich, Ahnlich AI | All rules | **Explicit pending item**: their command language has no lexical analyzer or rules in DBine yet, so the editor shows no findings for it. |
-| Weaviate | Every rule | **Explicit pending item**: there are no rules for GraphQL yet, so the editor flags nothing in a Weaviate script (the engine's console is its GraphQL and REST requests). |
+| Elasticsearch, OpenSearch, Solr | Rules other than `leading-wildcard` and `write-all` | Explicit pending item: rules for their consoles are missing (for example, reads without a filter). |
+| Qdrant, Chroma, Milvus, Pinecone, Weaviate, Ahnlich | Reads without a limit (except Chroma's `get`) | Not needed: their searches and scrolls have a default limit, checked against the servers: Qdrant 10, Chroma's `query` 10, Milvus 100, Weaviate the one the server is configured with, Ahnlich's `LISTSTOREENTRIES` 100; Pinecone's `query` requires `topK`. |
+| Chroma, Milvus | `write-all` | Not needed: Chroma refuses a delete without `ids` or `where` (0.5, 0.6) or deletes nothing (1.x), and Milvus refuses an empty or always-true delete filter. Qdrant's `points/delete` and Weaviate's batch delete without a filter are refused too; their filters that match everything are flagged. |
+| Milvus, Ahnlich | A delete whose filter matches everything only because of the data (Milvus `id >= 0`, Ahnlich `(a != x)` when no entry has `x`) | The analysis doesn't read the data: it flags only the filters that match everything whatever the data. |
+| Weaviate | `model-call` in GraphQL sent as a string (`POST /v1/graphql`) | The query is a JSON string there: the rule reads GraphQL written as such, gRPC searches and the REST search API. |
 | Power BI (DAX) | `unqualified-column` and `qualified-measure` for names the script doesn't show | The analysis doesn't read the model: `qualified-measure` knows only the measures the script defines (`DEFINE MEASURE`), each with its table, and flags one only when it's written with that table; `unqualified-column` only the columns it writes with their table where only a column fits, in one table. The model's own measures and columns need the explorer's names in the editor, as `unknown-table` and `unknown-column` do for SQL. **Explicit pending item.** |
 
 ## Document the database
