@@ -10,7 +10,10 @@
 //! - CockroachDB: `dbine-test-cockroach` (`DBINE_TEST_COCKROACH_URL`, default
 //!   `postgres://root@127.0.0.1:26014/defaultdb`), optional;
 //! - CrateDB: `dbine-test-cratedb` (`DBINE_TEST_CRATEDB_URL`, default
-//!   `postgres://crate@127.0.0.1:25021/doc`).
+//!   `postgres://crate@127.0.0.1:25021/doc`);
+//! - Qdrant: `dbine-test-qdrant` (`DBINE_TEST_QDRANT_URL`, default `http://127.0.0.1:25061`);
+//! - Ahnlich: `dbine-test-ahnlich` (`DBINE_TEST_AHNLICH_URL`, default `127.0.0.1:25080`,
+//!   without authentication).
 //!
 //! Ignored by default:
 //!
@@ -1351,5 +1354,401 @@ async fn vector_live_migration_moves_a_qdrant_collection_back_into_pgvector() {
             );
             Ok(())
         };
+    guarded(body, clean()).await;
+}
+
+// -- Ahnlich: an entry is its vector ------------------------------------------------------------
+
+const AH: &str = "zz_migvec_ahnlich";
+const AH_DB: &str = "dbine_e2e_migvec_ahnlich";
+const AH_BACK_DB: &str = "dbine_e2e_migvec_ahnlich_back";
+const AH_COLUMNS: &str = "id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+    created timestamp, meta jsonb, emb vector(4) NOT NULL, half halfvec(3)";
+
+fn ahnlich() -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "ahnlich".into(),
+        host: env_or("DBINE_TEST_AHNLICH_URL", "127.0.0.1:25080"),
+        ..Default::default()
+    };
+    // The test server has no authentication, and so no TLS.
+    c.options.insert("tls".into(), "false".into());
+    c
+}
+
+/// The first result of an Ahnlich command, each row as its values by column name.
+async fn ah_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(&ahnlich(), text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+async fn ah_drop(store: &str) -> Res<()> {
+    sql(&ahnlich(), &format!("DROPSTORE {store} IF EXISTS"))
+        .await
+        .map(|_| ())
+}
+
+/// The source: a pgvector table with an HNSW cosine index (its `m` and `ef_construction`) on
+/// its vector, a plain index on `name`, an integer key and a second, half-precision vector.
+async fn pg_ah_source() -> Res<()> {
+    pg_db(AH_DB).await?;
+    sql(
+        &pgvector(AH_DB),
+        &format!(
+            "CREATE TABLE {AH} ({AH_COLUMNS}); \
+             CREATE INDEX {AH}_emb ON {AH} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {AH}_name ON {AH} (name); \
+             INSERT INTO {AH} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', '[0.1,0.2,0.3,0.4]', '[1,2,3]'), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Migrates the source table into Ahnlich through the migration's code; its plan.
+async fn pg_into_ahnlich(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(AH_DB)), ("tgt", &ahnlich())]);
+    let p = plan(&e.state, &plan_args(AH_DB, AH, "ahnlich"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("ahnlich plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(AH_DB, AH, "ahnlich"), "").await?;
+    println!(
+        "ahnlich run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// pgvector → Ahnlich: the indexed vector is each entry's key (`emb` renamed `key`), its HNSW
+/// keeps its distance and settings; the integer key, the other columns and the second vector are
+/// the entry's text fields, the old key and `name` with a predicate index. The plan says what
+/// changed: the key, the second vector, the values as text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich"]
+async fn vector_live_migration_moves_a_pgvector_table_into_ahnlich() {
+    let clean = || async {
+        pg_db_drop(AH_DB).await?;
+        ah_drop(AH).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ah_source().await?;
+        let p = pg_into_ahnlich("ah").await?;
+        let says = |code: IssueCode, object: Option<&str>, text: &str| {
+            p.issues.iter().any(|i| {
+                i.code == code
+                    && (object.is_none() || i.object.as_deref() == object)
+                    && i.message.contains(text)
+            })
+        };
+        check!(
+            says(IssueCode::IdentifierRenamed, Some("emb"), "«key»"),
+            "emb → key: {:?}",
+            p.issues
+        );
+        check!(
+            says(IssueCode::PrimaryKeyDropped, None, "(id)"),
+            "the key: {:?}",
+            p.issues
+        );
+        check!(
+            says(IssueCode::TypeApproximated, Some("half"), "un solo vector"),
+            "half: {:?}",
+            p.issues
+        );
+        check!(
+            says(IssueCode::TypeChanged, Some("price"), "texto"),
+            "price: {:?}",
+            p.issues
+        );
+
+        // The store: its dimension, predicates and HNSW.
+        let info = ah_rows(&format!("GETSTORE {AH}")).await?;
+        let info = info.first().ok_or("no store")?;
+        println!("store: {info:?}");
+        check!(info["dimension"] == 4, "dimension: {info:?}");
+        check!(info["len"] == 4, "entries: {info:?}");
+        let preds = info["predicate_indices"].as_str().unwrap_or_default();
+        check!(
+            preds.contains("id") && preds.contains("name"),
+            "predicates: {preds}"
+        );
+        let algos = info["non_linear_indices"].as_str().unwrap_or_default();
+        check!(
+            algos.contains("hnsw")
+                && algos.contains("cosine")
+                && algos.contains("ef_construction: 80")
+                && algos.contains("maximum_connections: 24"),
+            "hnsw: {algos}"
+        );
+
+        // The entries: the vector as the key, the rest as text, a NULL left out.
+        let entries = ah_rows(&format!("LISTSTOREENTRIES {AH} LIMIT 100")).await?;
+        println!("entries: {entries:?}");
+        check!(entries.len() == 4, "entries: {entries:?}");
+        let entry = |id: &str| {
+            entries
+                .iter()
+                .find(|e| e.get("id").and_then(Value::as_str) == Some(id))
+                .ok_or(format!("no entry with id {id}: {entries:?}"))
+        };
+        let one = entry("1")?;
+        check!(one["key"] == "[1,0,0,0]", "key: {one:?}");
+        check!(
+            one["name"] == "uno" && one["active"] == "true",
+            "fields: {one:?}"
+        );
+        check!(
+            one["price"].as_str().and_then(|p| p.parse::<f64>().ok()) == Some(12.5),
+            "price: {one:?}"
+        );
+        check!(one["created"] == "2024-01-31 10:00:00", "created: {one:?}");
+        check!(
+            json_cell(&one["meta"]) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "meta: {one:?}"
+        );
+        check!(
+            dense(&one["half"]).is_some_and(|h| close(&h, &[0.5, 0.25, 1.0])),
+            "half: {one:?}"
+        );
+        let two = entry("2")?;
+        check!(two["key"] == "[0,0.6,0,0.8]", "key: {two:?}");
+        check!(
+            two.get("price").is_none_or(Value::is_null)
+                && two.get("half").is_none_or(Value::is_null),
+            "a NULL is no field: {two:?}"
+        );
+        // The old key finds its entry; the key finds it by its numbers.
+        let by_id = ah_rows(&format!("GETPRED (id = 3) IN {AH}")).await?;
+        check!(
+            by_id.len() == 1 && by_id[0]["key"] == "[0.1,0.2,0.3,0.4]",
+            "by id: {by_id:?}"
+        );
+        let near = ah_rows(&format!(
+            "GETSIMN 1 WITH [0.5, -0.5, 0.5, 0.5] USING hnsw IN {AH}"
+        ))
+        .await?;
+        check!(
+            near.first().and_then(|e| e.get("id")) == Some(&Value::from("4")),
+            "near: {near:?}"
+        );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Ahnlich → pgvector: the store migrated above goes back into a new database: the key is a
+/// `vector(4)` primary key, the fields text, the HNSW an HNSW cosine index; every entry is a
+/// row with the source's values.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich"]
+async fn vector_live_migration_moves_an_ahnlich_store_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(AH_DB).await?;
+        pg_db_drop(AH_BACK_DB).await?;
+        ah_drop(AH).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ah_source().await?;
+        pg_into_ahnlich("ah-there").await?;
+        pg_db(AH_BACK_DB).await?;
+        let e = env(
+            "ah-back",
+            &[("src", &ahnlich()), ("tgt", &pgvector(AH_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", AH, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "ah-back", plan_args("", AH, "postgres"), AH_BACK_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        let key = pg_type(AH_BACK_DB, AH, "key").await?;
+        check!(key == "vector(4)", "key is {key}");
+        let pk = rows(
+            &pgvector(AH_BACK_DB),
+            &format!(
+                "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid \
+                 AND a.attnum = ANY(i.indkey) WHERE i.indrelid = '{AH}'::regclass AND i.indisprimary"
+            ),
+        )
+        .await?;
+        check!(pk == [vec![Value::from("key")]], "primary key: {pk:?}");
+        let idx = rows(
+            &pgvector(AH_BACK_DB),
+            &format!("SELECT indexdef FROM pg_indexes WHERE tablename = '{AH}' AND indexdef LIKE '%hnsw%'"),
+        )
+        .await?;
+        check!(
+            idx.iter().any(|r| r[0]
+                .as_str()
+                .is_some_and(|d| d.contains("vector_cosine_ops"))),
+            "hnsw cosine: {idx:?}"
+        );
+        let got = rows(
+            &pgvector(AH_BACK_DB),
+            // Ahnlich keeps no types: `created` comes back as the text the source's read wrote
+            // (microseconds when it has a fraction), the same timestamp.
+            &format!(
+                "SELECT id, name, price, active, created::timestamp::text, meta, key::text, half FROM {AH} ORDER BY id"
+            ),
+        )
+        .await?;
+        println!("back: {got:?}");
+        let want = rows(
+            &pgvector(AH_DB),
+            &format!(
+                "SELECT id::text, name, price::text, active::text, created::text, meta::text, emb::text, half::text \
+                 FROM {AH} ORDER BY id"
+            ),
+        )
+        .await?;
+        check!(got.len() == 4, "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            check!(g[0] == w[0], "id {:?} / {:?}", g[0], w[0]);
+            check!(g[1] == w[1], "name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_str().and_then(|s| s.parse::<f64>().ok());
+            check!(f(&g[2]) == f(&w[2]), "price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            let (a, b) = (dense(&g[6]), dense(&w[6]));
+            check!(
+                a.zip(b).is_some_and(|(a, b)| close(&a, &b)),
+                "key {:?} / {:?}",
+                g[6],
+                w[6]
+            );
+            let (a, b) = (dense(&g[7]), dense(&w[7]));
+            check!(
+                match (&a, &b) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "half {:?} / {:?}",
+                g[7],
+                w[7]
+            );
+        }
+        // The vector key finds its row by its numbers, as Ahnlich found its entry.
+        let by_key = rows(
+            &pgvector(AH_BACK_DB),
+            &format!("SELECT id FROM {AH} WHERE key = '[0.1,0.2,0.3,0.4]'"),
+        )
+        .await?;
+        check!(by_key == [vec![Value::from("3")]], "by key: {by_key:?}");
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// A key vector the source lets be NULL: the plan warns that a row without one can't be an
+/// entry, and the copy stops at it, with its row, instead of leaving it out unsaid.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich"]
+async fn vector_live_migration_into_ahnlich_stops_at_a_row_without_its_vector() {
+    const T: &str = "zz_migvec_ahnlich_null";
+    const DB: &str = "dbine_e2e_migvec_ahnlich_null";
+    let clean = || async {
+        pg_db_drop(DB).await?;
+        ah_drop(T).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_db(DB).await?;
+        sql(
+            &pgvector(DB),
+            &format!(
+                "CREATE TABLE {T} (id int PRIMARY KEY, emb vector(2)); \
+                 INSERT INTO {T} VALUES (1, '[1,0]'), (2, NULL), (3, '[0,1]')"
+            ),
+        )
+        .await?;
+        let e = env("ah-null", &[("src", &pgvector(DB)), ("tgt", &ahnlich())]);
+        let p = plan(&e.state, &plan_args(DB, T, "ahnlich"))
+            .await
+            .map_err(|e| e.to_string())?;
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.code == IssueCode::NullabilityChanged
+                    && i.object.as_deref() == Some("emb")
+                    && i.message.contains("sin vector")),
+            "the plan doesn't warn: {:?}",
+            p.issues
+        );
+        let args = RunArgs {
+            migration_id: "ah-null".into(),
+            plan: plan_args(DB, T, "ahnlich"),
+            target_connection_id: "tgt".into(),
+            target_database: String::new(),
+            transfer: TransferOptions {
+                parallel: Some(1),
+                order: None,
+                commit_rows: None,
+            },
+        };
+        let r = run_migration(&e.state, &e.runs, args, Arc::new(|_| {}))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!(
+            "run: {} {:?} {:?}",
+            r.status,
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        check!(
+            r.status != "done",
+            "a row without its vector was left out unsaid: {}",
+            r.status
+        );
+        check!(
+            r.tables.iter().any(|t| t
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("falta el vector"))),
+            "the error doesn't say why: {:?}",
+            r.tables.iter().map(|t| &t.error).collect::<Vec<_>>()
+        );
+        Ok(())
+    };
     guarded(body, clean()).await;
 }

@@ -466,6 +466,33 @@ impl Dialect for Ahnlich {
             t.name = name;
         }
         let chosen = key_vector(t);
+        // The key is never null: what the conversion said about the target
+        // taking nulls doesn't hold for it; a source that allows them has
+        // rows that can't be entries.
+        if let Some(c) = chosen.as_deref() {
+            let source = t
+                .columns
+                .iter()
+                .find(|x| x.name == c)
+                .and_then(|x| x.options.get(crate::convert::ORIGIN))
+                .cloned()
+                .unwrap_or_else(|| c.to_string());
+            // The conversion says so of a source column that is NOT NULL.
+            let said = |i: &crate::issue::Issue| {
+                i.code == NullabilityChanged && i.object.as_deref() == Some(source.as_str())
+            };
+            let not_null = report.issues.iter().any(said);
+            report.issues.retain(|i| !said(i));
+            if !not_null {
+                report.push(
+                    Warning,
+                    NullabilityChanged,
+                    &table,
+                    Some(&source),
+                    format!("«{source}» admite nulos en el origen, y una fila sin vector no puede ser una entrada de Ahnlich: la copia se detiene en la primera. Completá esos vectores o dejá esas filas afuera antes de copiar."),
+                );
+            }
+        }
         // A field named `key` that isn't the vector moves aside first.
         reserved_fields(t, chosen.as_deref().filter(|c| *c == KEY), &table, report);
         let key = match chosen {

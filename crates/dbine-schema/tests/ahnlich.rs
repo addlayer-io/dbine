@@ -431,6 +431,14 @@ fn the_vector_that_keys_each_entry() {
         i.code,
         IssueCode::PrimaryKeyDropped | IssueCode::PrimaryKeyAdded
     )));
+    // The key is never null: no note that the target takes nulls there.
+    assert!(
+        !c.issues
+            .iter()
+            .any(|i| i.code == IssueCode::NullabilityChanged && i.object.as_deref() == Some("emb")),
+        "{:?}",
+        c.issues
+    );
     // Without an index: none made; each search names its algorithm, and
     // the values stay as they come.
     assert!(f.indexes.iter().all(|i| i.vector.is_none()));
@@ -468,6 +476,17 @@ fn the_vector_that_keys_each_entry() {
     assert_eq!(ty(p, "a"), "string");
     assert_eq!(target_of(&c, "similarity"), "metadata.similarity");
     assert!(has(&c, IssueCode::PrimaryKeyAdded, None, "mismo vector"));
+    // A key vector that may be null in the source: a row without one can't be an entry.
+    assert!(has(
+        &c,
+        IssueCode::NullabilityChanged,
+        Some("b"),
+        "sin vector"
+    ));
+    assert_eq!(
+        severity_of(&c, IssueCode::NullabilityChanged, Some("b")),
+        Some(Severity::Warning)
+    );
     // An index without a distance: l2, Ahnlich's HNSW default.
     assert_eq!(algorithm_index(p, "hnsw").metric.as_deref(), Some("l2"));
     assert!(has(&c, IssueCode::IndexChanged, Some("pairs_b"), "l2"));
