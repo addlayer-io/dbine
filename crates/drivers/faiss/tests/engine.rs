@@ -320,6 +320,44 @@ fn write_indexes_for_python_faiss() {
             answers.insert(name, serde_json::json!({"factory": factory::describe(&idx), "hits": hits, "ntotal": idx.ntotal()}));
         }
     }
+    // Indexes Python Faiss made, changed by DBine: vectors added to its
+    // HNSW graph and to its IVF lists, some removed from the IVF.
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (file, remove) in [
+        ("hnsw_flat", false),
+        ("ivf_flat", true),
+        ("idmap2_flat", true),
+    ] {
+        let mut idx = read::read_file(&fixtures.join(format!("{file}.faiss")), false).unwrap();
+        let mut rng = Rng::new(11);
+        let extra = data(40, 12);
+        let ids: Vec<i64> = (0..40).map(|i| 50_000 + i).collect();
+        let with_ids = file != "hnsw_flat";
+        engine::add(
+            &mut idx,
+            &Data::F32(extra),
+            with_ids.then_some(ids.as_slice()),
+            &mut rng,
+        )
+        .unwrap();
+        if remove {
+            let gone: HashSet<i64> = [3, 1003, 50_001].into_iter().collect();
+            engine::remove(&mut idx, &gone).unwrap();
+        }
+        let name = format!("changed_{file}");
+        write::write_file(&out.join(format!("{name}.faiss")), &idx).unwrap();
+        let hits: Vec<Vec<serde_json::Value>> = queries
+            .iter()
+            .map(|q| {
+                engine::search(&idx, &Query::F32(q), 5, &Params::default())
+                    .unwrap()
+                    .into_iter()
+                    .map(|h| serde_json::json!([h.id, h.score]))
+                    .collect()
+            })
+            .collect();
+        answers.insert(name, serde_json::json!({"factory": factory::describe(&idx), "hits": hits, "ntotal": idx.ntotal()}));
+    }
     let bx = bits(300, 9);
     let bqueries: Vec<Vec<u8>> = (0..3)
         .map(|i| bx[i * 31 * 8..(i * 31 + 1) * 8].to_vec())

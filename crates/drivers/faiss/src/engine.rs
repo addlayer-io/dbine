@@ -403,7 +403,7 @@ fn check_query(idx: &Index, q: &Query) -> Result<()> {
         (Query::Bits(b), true) if b.len() * 8 == idx.d() => Ok(()),
         (Query::Bits(b), true) => Err(bad_dims(idx.d(), b.len() * 8)),
         _ => Err(Error::Query(
-            "Un índice binario se busca con bits y uno de números con números.".into(),
+            "El vector no es del tipo del índice: un índice binario toma bits, y uno de números, números.".into(),
         )),
     }
 }
@@ -659,7 +659,7 @@ fn check_data(idx: &Index, data: &Data) -> Result<usize> {
         (Data::F32(v), false) => Err(bad_dims(idx.d(), v.len() % w)),
         (Data::Bits(v), true) => Err(bad_dims(idx.d(), (v.len() % w) * 8)),
         _ => Err(Error::Query(
-            "Un índice binario guarda bits y uno de números, números.".into(),
+            "El vector no es del tipo del índice: un índice binario toma bits, y uno de números, números.".into(),
         )),
     }
 }
@@ -824,7 +824,7 @@ fn add_inner(idx: &mut Index, data: &Data, n: usize, new_ids: &[i64], rng: &mut 
         }
         _ => {
             return Err(Error::Query(
-                "Un índice binario guarda bits y uno de números, números.".into(),
+                "El vector no es del tipo del índice: un índice binario toma bits, y uno de números, números.".into(),
             ))
         }
     }
