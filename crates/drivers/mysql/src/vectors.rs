@@ -2472,13 +2472,15 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
         }
         // The `_approximate` functions are the ANN index's (ordered by
         // their alias, as Doris documents them); a range in the WHERE is
-        // its range search. Cosine and L1 have exact functions only.
+        // its range search. Cosine and L1 have exact functions only. Every
+        // one refuses a NULL vector, and the index (on a NOT NULL column)
+        // still serves the search with `IS NOT NULL`.
         Variant::Doris => {
-            let (f, similarity, nulls) = match m {
-                metric::L2 => ("l2_distance_approximate", false, Nulls::Around),
-                metric::IP => ("inner_product_approximate", true, Nulls::Around),
-                metric::COSINE => ("cosine_distance", false, Nulls::Inside),
-                metric::L1 => ("l1_distance", false, Nulls::Inside),
+            let (f, similarity) = match m {
+                metric::L2 => ("l2_distance_approximate", false),
+                metric::IP => ("inner_product_approximate", true),
+                metric::COSINE => ("cosine_distance", false),
+                metric::L1 => ("l1_distance", false),
                 _ => return Err(unsupported()),
             };
             let alias = if similarity { "score DESC" } else { "distance" };
@@ -2486,7 +2488,7 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                 score: format!("{f}({col}, {lit})"),
                 order: alias.into(),
                 similarity,
-                nulls,
+                nulls: Nulls::Inside,
                 threshold_inside: true,
             }
         }
@@ -3848,14 +3850,14 @@ mod search_tests {
         let mut r = req(&[1.0, 0.5]);
         assert_eq!(
             text(Variant::Doris, &r),
-            "SELECT * FROM (\nSELECT *, l2_distance_approximate(`v`, [1,0.5]) AS distance FROM `db`.`items`\nORDER BY distance\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
+            "SELECT *, l2_distance_approximate(`v`, [1,0.5]) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY distance\nLIMIT 5"
         );
         r.metric = Some("ip".into());
         r.threshold = Some(0.5);
         let s = search(Variant::Doris, &target(), &r, &where_is_null).unwrap();
         assert_eq!(
             s.text,
-            "SELECT *, inner_product_approximate(`v`, [1,0.5]) AS score FROM `db`.`items`\nWHERE inner_product_approximate(`v`, [1,0.5]) >= 0.5\nORDER BY score DESC\nLIMIT 5"
+            "SELECT *, inner_product_approximate(`v`, [1,0.5]) AS score FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND inner_product_approximate(`v`, [1,0.5]) >= 0.5\nORDER BY score DESC\nLIMIT 5"
         );
         assert!(s.higher_is_closer);
         r.metric = Some("cosine".into());

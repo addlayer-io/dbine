@@ -432,8 +432,13 @@ async fn doris_search() {
             let t = target();
             checks(&mut s, &*d, &t, &["l2", "ip", "cosine", "l1"]).await;
             null_checks(&mut s, &*d, &t).await;
-            let p = plan(&mut s, &d.vector_search(&t, &near("v", 2)).unwrap().text).await;
-            eprintln!("{p}");
+            // The L2 index serves the default search, also with a range.
+            let mut r = near("v", 2);
+            let p = plan(&mut s, &d.vector_search(&t, &r).unwrap().text).await;
+            assert!(p.contains("ANN SORT"), "{p}");
+            r.threshold = Some(0.5);
+            let p = plan(&mut s, &d.vector_search(&t, &r).unwrap().text).await;
+            assert!(p.contains("ANN SORT"), "{p}");
         },
     )
     .await;
