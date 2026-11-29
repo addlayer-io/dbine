@@ -11215,7 +11215,6 @@
   "Pid": "Pid",
   "Ping": "Ping",
   "Pinecone": "Pinecone",
-  "Pinecone (API {0} pedida; el servidor no dice la suya)": "Pinecone (API {0} diminta; server tidak menyebutkan versinya sendiri)",
   "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": "Pinecone mengelompokkan rekaman berdasarkan hash id-nya (berupa teks), bukan berdasarkan rentang",
   "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": "Pinecone hanya membatalkan impor: pembuatan atau perubahan indeks, koleksi, dan pemulihan selesai sendiri.",
   "Pinecone compara con mayor y menor solo números: el filtro de «{0}» se aplica en la grilla": "Pinecone membandingkan lebih besar dan lebih kecil hanya untuk angka: filter “{0}” diterapkan di grid",
