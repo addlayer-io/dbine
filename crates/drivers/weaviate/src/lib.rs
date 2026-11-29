@@ -36,6 +36,7 @@ mod health;
 mod index_usage;
 mod monitor;
 mod objects_page;
+mod permissions;
 mod prom;
 mod properties;
 mod readonly;
@@ -47,6 +48,9 @@ mod unsupported;
 
 /// A tenant of a collection with multi-tenancy, in the tree.
 pub const TENANT: &str = "tenant";
+
+/// An alias of a collection, in the tree.
+pub const ALIAS: &str = "alias";
 
 pub const DEFAULT_PORT: u16 = 8080;
 
@@ -207,6 +211,16 @@ impl Driver for Weaviate {
 
     fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
         backup::script(action, chrono::Utc::now())
+    }
+
+    /// Roles and users with RBAC: roles get permissions, users get roles
+    /// (see `permissions`).
+    fn security(&self) -> Option<dbine_driver::SecuritySpec> {
+        Some(permissions::spec())
+    }
+
+    fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {
+        permissions::script(action)
     }
 
     /// Each property's inverted indexes and each vector's index, with the
@@ -883,6 +897,24 @@ impl Session for WeaviateSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         self.monitor_snapshot().await
+    }
+
+    /// What the key may do (see `permissions`); Weaviate has no databases.
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        self.key_permissions().await
+    }
+
+    /// With RBAC: the roles and the users (see `permissions`).
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        self.principal_list().await
+    }
+
+    async fn grants(&mut self, principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        self.grant_list(principal).await
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        self.privilege_list().await
     }
 
     async fn index_usage(

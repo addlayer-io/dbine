@@ -553,3 +553,140 @@ async fn index_usage_is_the_structure_and_the_shards_state() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn rbac_roles_users_grants_and_what_each_key_may_do() {
+    use dbine_driver::{Access, PrincipalKind, SecurityAction};
+    let Some(url) = url() else { return };
+    // Without RBAC: the reason, and nothing denied.
+    let mut anon = connect(&url).await;
+    match anon.principals().await {
+        Err(Error::Unsupported(m)) => assert!(m.contains("RBAC"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        anon.permissions(None).await.unwrap(),
+        dbine_driver::Permissions::default()
+    );
+    let Ok(key_url) = std::env::var("DBINE_TEST_WEAVIATE_KEY_URL") else {
+        eprintln!("DBINE_TEST_WEAVIATE_KEY_URL not set; RBAC not checked");
+        return;
+    };
+    let role = "dbine-ops-editors";
+    let driver = dbine_driver_weaviate::drivers().remove(0);
+    let script = |a: SecurityAction| driver.security_script(&a).expect("script");
+    let mut admin = connect_with(&cfg(&key_url, Some("admin-key-123"), false)).await;
+    let cleanup = |mut s: Box<dyn Session>| async move {
+        let _ = run(
+            &mut s,
+            "POST /v1/authz/users/reader/revoke\n{\"roles\":[\"dbine-ops-editors\"],\"userType\":\"db\"}",
+        )
+        .await;
+        let _ = run(&mut s, "DELETE /v1/authz/roles/dbine-ops-editors").await;
+    };
+    cleanup(connect_with(&cfg(&key_url, Some("admin-key-123"), false)).await).await;
+    let result = AssertUnwindSafe(async {
+        let p = admin.permissions(None).await.unwrap();
+        assert_eq!(
+            (p.backup, p.restore, p.manage_security),
+            (Access::Allowed, Access::Allowed, Access::Allowed)
+        );
+        let list = admin.principals().await.expect("principals");
+        let role_of = |n: &str| {
+            list.iter()
+                .find(|p| p.name == n && p.kind == PrincipalKind::Role)
+        };
+        assert!(role_of("root").unwrap().system && role_of("viewer").unwrap().system);
+        let me = list
+            .iter()
+            .find(|p| p.name == "admin" && p.kind == PrincipalKind::User)
+            .expect("the connection's own user");
+        assert_eq!(me.member_of, ["root"]);
+        assert!(!admin.privileges().await.unwrap().is_empty());
+
+        // A role with a permission, given to reader.
+        for a in [
+            SecurityAction::CreateRole { name: role.into() },
+            SecurityAction::Grant {
+                privileges: vec!["read_data".into(), "read_collections".into()],
+                object: Some(dbine_driver::ObjectRef {
+                    kind: dbine_driver::kinds::COLLECTION.into(),
+                    schema: None,
+                    name: "DbineOpsPerm".into(),
+                }),
+                to: role.into(),
+                grantable: false,
+            },
+            SecurityAction::AddMember {
+                role: role.into(),
+                member: "reader".into(),
+            },
+        ] {
+            run(&mut admin, &script(a)).await.expect("security script");
+        }
+        let list = admin.principals().await.unwrap();
+        let reader = list
+            .iter()
+            .find(|p| p.name == "reader" && p.kind == PrincipalKind::User)
+            .expect("reader");
+        assert!(reader.member_of.iter().any(|r| r == role), "{reader:?}");
+        let g = admin.grants("reader").await.unwrap();
+        assert!(
+            g.iter().any(|x| x.privilege == "read_data"
+                && x.object.as_deref() == Some("DbineOpsPerm")
+                && x.via.as_deref() == Some(role)),
+            "{g:?}"
+        );
+        let g = admin.grants(role).await.unwrap();
+        assert_eq!(g.len(), 2, "{g:?}");
+        // The reader may not back up, restore or manage security.
+        let mut reader = connect_with(&cfg(&key_url, Some("read-key-456"), false)).await;
+        let p = reader.permissions(None).await.unwrap();
+        assert!(
+            p.backup.is_denied() && p.restore.is_denied() && p.manage_security.is_denied(),
+            "{p:?}"
+        );
+
+        // And back.
+        for a in [
+            SecurityAction::Revoke {
+                privileges: vec!["read_data".into()],
+                object: Some(dbine_driver::ObjectRef {
+                    kind: dbine_driver::kinds::COLLECTION.into(),
+                    schema: None,
+                    name: "DbineOpsPerm".into(),
+                }),
+                from: role.into(),
+            },
+            SecurityAction::RemoveMember {
+                role: role.into(),
+                member: "reader".into(),
+            },
+        ] {
+            run(&mut admin, &script(a)).await.expect("security script");
+        }
+        assert_eq!(admin.grants(role).await.unwrap().len(), 1);
+        run(
+            &mut admin,
+            &script(SecurityAction::Drop {
+                name: role.into(),
+                kind: PrincipalKind::Role,
+            }),
+        )
+        .await
+        .expect("drop");
+        assert!(admin
+            .principals()
+            .await
+            .unwrap()
+            .iter()
+            .all(|p| p.name != role));
+    })
+    .catch_unwind()
+    .await;
+    cleanup(connect_with(&cfg(&key_url, Some("admin-key-123"), false)).await).await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
