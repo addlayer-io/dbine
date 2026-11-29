@@ -19,6 +19,7 @@
 
 - **A quieter first launch:** the first thing DBine offers is to import the connections of the other database tools on the computer, when it finds any, and the notice about usage data comes after it. The reminder to support the project no longer appears the first time; it waits until DBine has been used on 7 different days, then appears once a month.
 - **Hidden tabs free their memory sooner:** a query editor you haven't looked at for 5 minutes, instead of 30, frees its results from memory, and brings them back from the encrypted copy on your computer when you open its tab again, without running anything ([#216](https://github.com/addlayer-io/dbine/issues/216)).
+- **Sparse vectors in test data and masks on more engines:** **Generate test data** now fills the sparse vectors of Qdrant, Milvus, Pinecone, Chroma Cloud, Elasticsearch and OpenSearch, each in the engine's own form, instead of leaving them empty, and a masked subset keeps them sparse vectors instead of emptying them. Their values stay positive, as term weights are. On Elasticsearch, test data uses words of a small vocabulary, and a masked vector gets made-up words, so the document's own words don't reach the copy.
 
 ### Fixes
 
