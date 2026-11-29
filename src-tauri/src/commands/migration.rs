@@ -10,6 +10,7 @@
 //! engine: the driver's `CloneScript` leaves the target identical) and sync (same driver: only
 //! the rows that changed, `TransferMode::Delta`, no DDL).
 
+use crate::commands::vectors::{DataDims, SparseDims};
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dbine_driver::sql::{qualified_name, Quote};
@@ -17,7 +18,7 @@ use dbine_driver::{
     async_trait, kinds, CloneScript, ColumnDef, DdlParts, DeltaDepth, Driver, Language, LoadSpec,
     ObjectRef, QueryOutcome, ReadSpec, Session, TableSchema, TransferColumn,
 };
-use dbine_schema::{ColumnMapping, Conversion, Issue, IssueCode, Options, Severity};
+use dbine_schema::{ColumnMapping, Conversion, Issue, IssueCode, LogicalType, Options, Severity};
 use dbine_transfer::{
     Control, CopyOrder, CopyStats, Endpoints, Engine, Event, LogLevel, RunOptions, RunStatus,
     Store, TableState, TableStatus, TransferJob, TransferMode,
@@ -476,24 +477,9 @@ async fn prepare(state: &AppState, args: &PlanArgs) -> CommandResult<Prepared> {
         }
     }
     for (i, t) in conv.tables.iter().enumerate() {
-        let parts = DdlParts {
-            create: true,
-            if_exists: o.if_exists && !o.drop,
-            ..Default::default()
-        };
-        ddl.creates.push((i, target.table_ddl(t, parts)?));
-        if o.indexes && !t.indexes.is_empty() {
-            let ix = target.table_ddl(
-                t,
-                DdlParts {
-                    indexes: true,
-                    if_exists: o.if_exists && !o.drop,
-                    ..Default::default()
-                },
-            )?;
-            if !ix.trim().is_empty() {
-                ddl.indexes.push((i, ix));
-            }
+        ddl.creates.push((i, target.table_ddl(t, create_parts(o))?));
+        if let Some(ix) = index_ddl(target.as_ref(), t, o)? {
+            ddl.indexes.push((i, ix));
         }
     }
     if o.foreign_keys {
@@ -526,6 +512,35 @@ async fn prepare(state: &AppState, args: &PlanArgs) -> CommandResult<Prepared> {
         available,
         ddl,
     })
+}
+
+/// What a table's CREATE has, by the plan's options.
+fn create_parts(o: &PlanOptions) -> DdlParts {
+    DdlParts {
+        create: true,
+        if_exists: o.if_exists && !o.drop,
+        ..Default::default()
+    }
+}
+
+/// A table's index statements, when the plan keeps indexes and it has any.
+fn index_ddl(
+    target: &dyn Driver,
+    t: &TableSchema,
+    o: &PlanOptions,
+) -> CommandResult<Option<String>> {
+    if !o.indexes || t.indexes.is_empty() {
+        return Ok(None);
+    }
+    let ix = target.table_ddl(
+        t,
+        DdlParts {
+            indexes: true,
+            if_exists: o.if_exists && !o.drop,
+            ..Default::default()
+        },
+    )?;
+    Ok(Some(ix).filter(|s| !s.trim().is_empty()))
 }
 
 /// `CREATE SCHEMA` if missing, in the target's dialect (`None` for engines
@@ -770,10 +785,12 @@ async fn plan(state: &AppState, args: &PlanArgs) -> CommandResult<MigrationPlan>
                     columns: t.columns.len(),
                 })
                 .collect();
+            let mut issues = p.conv.issues;
+            issues.extend(data_dims_issues(p.target.info().id, &p.conv.columns));
             Ok(MigrationPlan {
                 tables: planned,
                 columns: p.conv.columns,
-                issues: p.conv.issues,
+                issues,
                 script,
                 available: p.available,
                 sync_tables: Vec::new(),
@@ -1794,6 +1811,184 @@ fn before_cause(error: &str, table: &str, failed: &[(String, String)]) -> Option
         })
 }
 
+// -- sparse vectors: their dimension from the data --------------------------------------------------
+
+/// The columns whose sparse vectors take their dimension from the data: the source keeps none
+/// for them (Qdrant's) and the target's type declares one (pgvector's `sparsevec(n)`, Oracle's
+/// `VECTOR(n, …, SPARSE)`). Left without one, each row would get its own, and the target's
+/// distances refuse vectors of different dimensions.
+fn dims_from_data<'a>(target_id: &str, mappings: &'a [ColumnMapping]) -> Vec<&'a ColumnMapping> {
+    mappings
+        .iter()
+        .filter(|m| {
+            !m.column.is_empty()
+                && matches!(
+                    m.logical,
+                    LogicalType::Vector {
+                        dims: None,
+                        sparse: true,
+                        ..
+                    }
+                )
+                && dbine_schema::dialect::sparse_with_dims(target_id, &m.target_type, 1).is_some()
+        })
+        .collect()
+}
+
+/// What the plan says of [`dims_from_data`]'s columns (a plan reads no data).
+fn data_dims_issues(target_id: &str, mappings: &[ColumnMapping]) -> Vec<Issue> {
+    dims_from_data(target_id, mappings)
+        .into_iter()
+        .map(|m| Issue {
+            severity: Severity::Info,
+            code: IssueCode::TypeChanged,
+            table: m.table.clone(),
+            object: Some(m.column.clone()),
+            message: "El origen no fija la dimensión de este vector disperso: al migrar se toma la del índice más alto que haya en los datos, así todas las filas tienen la misma y se pueden comparar por distancia. Si el origen está vacío, queda sin dimensión.".into(),
+        })
+        .collect()
+}
+
+/// Target column `c` (of table `label`) with the dimension found in its data (`found`, or why
+/// it couldn't be read), where its type takes that many; whether its type changed, and the
+/// run's note.
+fn declare_found_dims(
+    target_id: &str,
+    c: &mut ColumnDef,
+    label: &str,
+    found: Result<DataDims, String>,
+) -> (bool, String) {
+    let (name, ty) = (c.name.clone(), c.data_type.clone());
+    let n = match found {
+        Ok(DataDims::Dims(n)) => n,
+        Ok(DataDims::Empty) => return (false, format!("{label}.{name}: el origen no tiene datos de los que tomar la dimensión del vector disperso: queda {ty}, sin dimensión")),
+        Ok(DataDims::Mixed) => return (false, format!("{label}.{name}: los vectores dispersos del origen tienen dimensiones distintas: queda {ty}, sin dimensión, y cada fila con la suya")),
+        Err(e) => return (false, format!("{label}.{name}: no se pudo leer el origen para tomar la dimensión del vector disperso ({e}): queda {ty}, sin dimensión")),
+    };
+    let typed = u32::try_from(n)
+        .ok()
+        .and_then(|n| dbine_schema::dialect::sparse_with_dims(target_id, &ty, n));
+    match typed {
+        Some(typed) => {
+            c.data_type = typed.clone();
+            (
+                true,
+                format!(
+                    "{label}.{name}: {typed}, con la dimensión del índice más alto en los datos"
+                ),
+            )
+        }
+        None => (
+            false,
+            format!("{label}.{name}: la dimensión que piden los datos ({n}) no entra en {ty}: queda sin dimensión"),
+        ),
+    }
+}
+
+/// Takes what each column of a read says about its sparse vectors' dimension.
+struct DimsSink(Vec<SparseDims>);
+
+impl dbine_driver::transfer::BatchSink for DimsSink {
+    fn begin(&mut self, _: &[TransferColumn]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn batch(&mut self, b: dbine_driver::transfer::RowBatch) -> std::io::Result<()> {
+        for row in &b.rows {
+            for (d, cell) in self.0.iter_mut().zip(row) {
+                d.add(cell);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What the values of `columns` of source table `t` say about their dimension. A read-only
+/// connection reads those columns only, the driver's own way (Qdrant scrolls just those
+/// vectors, without the payload); a cancelled run stops it.
+async fn source_data_dims(
+    state: &AppState,
+    id: &str,
+    plan: &PlanArgs,
+    t: &TableSchema,
+    columns: &[String],
+    live: &LiveRun,
+) -> CommandResult<Vec<DataDims>> {
+    let skey = format!("migrate:{id}:dims");
+    let r = async {
+        let src = state
+            .dedicated_session(&skey, &plan.connection_id, &plan.database, true)
+            .await?;
+        let sink = Arc::new(Mutex::new(DimsSink(vec![
+            SparseDims::default();
+            columns.len()
+        ])));
+        let spec = ReadSpec {
+            table: ObjectRef {
+                kind: kinds::TABLE.into(),
+                schema: t.schema.clone(),
+                name: t.name.clone(),
+            },
+            columns: Some(columns.to_vec()),
+            filter: None,
+        };
+        let mut s = src.session.lock().await;
+        let cancelled = async {
+            while !live.is_cancelled() {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        };
+        tokio::select! {
+            r = s.read_batches(&spec, sink.clone()) => { r?; }
+            () = cancelled => return Err(CommandError::Cancelled),
+        }
+        let dims = sink.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(dims.0.iter().map(SparseDims::result).collect())
+    }
+    .await;
+    state.sessions.remove(&skey);
+    r
+}
+
+/// Table `t` (`label` on the target, `source_t` on the source) with the dimension of each of
+/// its sparse vectors that takes it from the data ([`dims_from_data`]), read from the source;
+/// `None` when no type changed. What it found goes to the run's notes.
+#[allow(clippy::too_many_arguments)]
+async fn with_data_dims(
+    state: &AppState,
+    args: &RunArgs,
+    meta: &mut RunMeta,
+    live: &LiveRun,
+    target_id: &str,
+    mappings: &[ColumnMapping],
+    source_t: &TableSchema,
+    t: &TableSchema,
+    label: &str,
+) -> CommandResult<Option<TableSchema>> {
+    let from_data = dims_from_data(target_id, mappings);
+    if from_data.is_empty() {
+        return Ok(None);
+    }
+    let columns: Vec<String> = from_data.iter().map(|m| m.column.clone()).collect();
+    let found = match source_data_dims(state, &meta.id, &args.plan, source_t, &columns, live).await
+    {
+        Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+        r => r.map_err(|e| e.to_string()),
+    };
+    let mut typed = t.clone();
+    let mut changed = false;
+    for (k, m) in from_data.iter().enumerate() {
+        let Some(c) = typed.columns.iter_mut().find(|c| c.name == m.target_column) else {
+            continue;
+        };
+        let f = found.as_ref().map(|d| d[k]).map_err(String::clone);
+        let (c_changed, note) = declare_found_dims(target_id, c, label, f);
+        changed |= c_changed;
+        meta.notes.push(note);
+    }
+    Ok(changed.then_some(typed))
+}
+
 // -- stage 1: structure ---------------------------------------------------------------------------
 
 /// Schemas, DROP and CREATE (columns and primary key; indexes go with each table's copy). Fills
@@ -1910,14 +2105,38 @@ async fn structure(
             step(emit, &id, "create", &names[*i].1, k, p.ddl.creates.len());
             let target_ref = ObjectRef { kind: kinds::TABLE.into(), schema: target_t.schema.clone(), name: target_t.name.clone() };
             let existed = !o.drop && s.columns(&target_ref).await.map(|c| !c.is_empty()).unwrap_or(false);
-            if let Err(e) = exec(&mut s, sql).await {
+            // A sparse vector the source keeps no dimension for takes the data's, before the
+            // CREATE (a table that was already there keeps its own).
+            let typed = if existed {
+                None
+            } else {
+                with_data_dims(state, args, meta, live, tinfo.id, &mappings, source_t, target_t, &names[*i].1).await?
+            };
+            let (target_t, sql) = match &typed {
+                Some(t) => match p.target.table_ddl(t, create_parts(o)) {
+                    Ok(sql) => (t, sql),
+                    Err(e) => {
+                        meta.tables[*i].error = Some(format!("al crear la tabla: {e}"));
+                        continue;
+                    }
+                },
+                None => (target_t, sql.clone()),
+            };
+            if let Err(e) = exec(&mut s, &sql).await {
                 meta.tables[*i].error = Some(format!("al crear la tabla: {e}"));
                 continue;
             }
             meta.tables[*i].created = true;
             if !o.data {
-                if let Some((_, ix)) = p.ddl.indexes.iter().find(|(j, _)| j == i) {
-                    if let Err(e) = exec(&mut s, ix).await {
+                let ix = match &typed {
+                    Some(t) => index_ddl(p.target.as_ref(), t, o).unwrap_or_else(|e| {
+                        meta.tables[*i].error = Some(format!("índices: {e}"));
+                        None
+                    }),
+                    None => p.ddl.indexes.iter().find(|(j, _)| j == i).map(|(_, ix)| ix.clone()),
+                };
+                if let Some(ix) = ix {
+                    if let Err(e) = exec(&mut s, &ix).await {
                         meta.tables[*i].error = Some(format!("índices: {e}"));
                     }
                 }
@@ -2953,6 +3172,129 @@ mod tests {
             ["EMB"]
         );
         assert!(converted_vector_columns("postgres", &[], &made("bit(16)")).is_empty());
+    }
+
+    /// A Qdrant collection with a dense and a sparse vector, converted for `target`.
+    fn qdrant_into(target: &str) -> Conversion {
+        let col = |n: &str, ty: &str| ColumnDef {
+            name: n.into(),
+            data_type: ty.into(),
+            ..Default::default()
+        };
+        let t = TableSchema {
+            kind: kinds::COLLECTION.into(),
+            name: "docs".into(),
+            columns: vec![
+                col("id", "integer"),
+                col("emb", "vector(4)"),
+                col("terms", "sparse_vector"),
+            ],
+            ..Default::default()
+        };
+        dbine_schema::convert(&[t], "qdrant", target, &Options::default()).unwrap()
+    }
+
+    /// The columns whose dimension comes from the data: a sparse vector the source keeps no
+    /// dimension for (Qdrant's), into a type that declares one (pgvector's `sparsevec`,
+    /// Oracle's `SPARSE`). Not a dense vector, not a target that keeps no dimension either
+    /// (text in DuckDB), not a source that declares it (`sparsevec(10)`).
+    #[test]
+    fn a_sparse_vector_without_a_dimension_takes_it_from_the_data() {
+        let from_data = |target: &str| -> Vec<String> {
+            dims_from_data(target, &qdrant_into(target).columns)
+                .iter()
+                .map(|m| m.column.clone())
+                .collect()
+        };
+        assert_eq!(from_data("postgres"), ["terms"]);
+        assert_eq!(from_data("oracle"), ["terms"]);
+        assert!(from_data("duckdb").is_empty());
+        // The plan says so, on the column.
+        let issues = data_dims_issues("postgres", &qdrant_into("postgres").columns);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(
+            (issues[0].table.as_str(), issues[0].object.as_deref()),
+            ("docs", Some("terms"))
+        );
+        assert!(
+            issues[0].message.contains("índice más alto") && issues[0].message.contains("vacío"),
+            "{}",
+            issues[0].message
+        );
+        let declared = TableSchema {
+            name: "docs".into(),
+            columns: vec![ColumnDef {
+                name: "terms".into(),
+                data_type: "sparsevec(10)".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let c =
+            dbine_schema::convert(&[declared], "postgres", "oracle", &Options::default()).unwrap();
+        assert!(dims_from_data("oracle", &c.columns).is_empty());
+    }
+
+    /// The dimension found in the data goes into the target's type, and so into its CREATE
+    /// (`sparsevec(10)`, `VECTOR(10, FLOAT32, SPARSE)`); the run says what it took. Without
+    /// one (no data, vectors of different dimensions, more than the type takes, a read that
+    /// failed) the type is left without a dimension, as before, and the run says why.
+    #[test]
+    fn the_dimension_found_goes_into_the_targets_create() {
+        use crate::commands::vectors::DataDims;
+        let pg = dbine_drivers::find("postgres").unwrap();
+        let mut t = qdrant_into("postgres").tables.remove(0);
+        assert_eq!(t.columns[2].name, "terms");
+        let (changed, note) = declare_found_dims(
+            "postgres",
+            &mut t.columns[2],
+            "docs",
+            Ok(DataDims::Dims(10)),
+        );
+        assert!(changed);
+        assert_eq!(
+            note,
+            "docs.terms: sparsevec(10), con la dimensión del índice más alto en los datos"
+        );
+        let create = pg
+            .table_ddl(
+                &t,
+                DdlParts {
+                    create: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(create.contains("sparsevec(10)"), "{create}");
+        assert!(create.contains("vector(4)"), "{create}");
+
+        let mut t = qdrant_into("oracle").tables.remove(0);
+        let (changed, _) =
+            declare_found_dims("oracle", &mut t.columns[2], "DOCS", Ok(DataDims::Dims(10)));
+        assert!(changed);
+        assert_eq!(t.columns[2].data_type, "VECTOR(10, FLOAT32, SPARSE)");
+
+        let untouched = |target: &str, found: Result<DataDims, String>| {
+            let mut t = qdrant_into(target).tables.remove(0);
+            let before = t.columns[2].data_type.clone();
+            let (changed, note) = declare_found_dims(target, &mut t.columns[2], "docs", found);
+            assert!(!changed, "{note}");
+            assert_eq!(t.columns[2].data_type, before, "{note}");
+            note
+        };
+        let note = untouched("postgres", Ok(DataDims::Empty));
+        assert!(
+            note.contains("no tiene datos") && note.contains("sparsevec"),
+            "{note}"
+        );
+        let note = untouched("postgres", Ok(DataDims::Mixed));
+        assert!(note.contains("dimensiones distintas"), "{note}");
+        let note = untouched("oracle", Ok(DataDims::Dims(70_000)));
+        assert!(note.contains("70000"), "{note}");
+        let note = untouched("postgres", Ok(DataDims::Dims(u64::from(u32::MAX) + 1)));
+        assert!(note.contains("4294967296"), "{note}");
+        let note = untouched("postgres", Err("sin conexión".into()));
+        assert!(note.contains("sin conexión"), "{note}");
     }
 
     /// A migration's source tables are the tables and the collections document and vector
