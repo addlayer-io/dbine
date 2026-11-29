@@ -2,8 +2,9 @@
 // cluster or a column's value), in the charts' palette and order, never
 // cycled (past the palette, the rest is "Otros" in grey). 2D is a scatter;
 // 3D is drawn here too, as a scatter of the points projected through a
-// rotating view with perspective (nearer points bigger and more opaque,
-// three faint axes), so it needs neither WebGL nor another library. A
+// rotating view with perspective (shaded balls, nearer ones bigger and more
+// opaque, inside a faint wireframe cube), so it needs neither WebGL nor
+// another library. A
 // picked point and its nearest neighbours in the sample are drawn on top.
 // No runtime imports: tested by vectorMapOption.test.mjs.
 
@@ -52,6 +53,24 @@ export function project(p: readonly [number, number, number], v: View3D): { x: n
   return { x: x1 * f * v.zoom, y: y2 * f * v.zoom, depth: z2 };
 }
 
+/** `hex` (#rrggbb) moved `t` of the way to white (`t` > 0) or to black (`t` < 0). */
+function shade(hex: string, t: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (shift: number) => {
+    const c = (n >> shift) & 255;
+    return Math.round(t >= 0 ? c + (255 - c) * t : c * (1 + t));
+  };
+  return `rgb(${ch(16)}, ${ch(8)}, ${ch(0)})`;
+}
+
+/** A 3D point's fill: a ball lit from the upper left. */
+function sphere(hex: string): Record<string, unknown> {
+  return {
+    type: 'radial', x: 0.35, y: 0.3, r: 0.75,
+    colorStops: [{ offset: 0, color: shade(hex, 0.65) }, { offset: 0.45, color: hex }, { offset: 1, color: shade(hex, -0.35) }],
+  };
+}
+
 /** The groups in order: biggest first (ties by name), the palette's size at
  *  most; the rest go to "Otros". DBSCAN noise (`-1`) is always "Otros". */
 export function groupOrder(groups: (string | null)[] | null): { shown: string[]; others: boolean } {
@@ -78,8 +97,10 @@ export function mapOption(
   const byDepth = (idx: number[]) => (seen ? [...idx].sort((a, b) => seen[a].depth - seen[b].depth) : idx);
   const series: Record<string, unknown>[] = [];
   const base = { type: 'scatter', symbolSize: 6, emphasis: { focus: 'series' } };
+  // 3D points are shaded balls; 2D ones flat dots. The legend shows the plain colour.
+  const fill = (hex: string): string | Record<string, unknown> => (seen ? sphere(hex) : hex);
   if (!d.groups) {
-    series.push({ ...base, name: texts.all, itemStyle: { color: MAP_PALETTE[0], opacity: 0.8 }, data: byDepth(d.points.map((_, i) => i)).map((i) => item(i)) });
+    series.push({ ...base, name: texts.all, itemStyle: { color: fill(MAP_PALETTE[0]), opacity: 0.8 }, data: byDepth(d.points.map((_, i) => i)).map((i) => item(i)) });
   } else {
     const index = new Map(shown.map((k, i) => [k, i]));
     const buckets: number[][] = shown.map(() => []);
@@ -88,10 +109,10 @@ export function mapOption(
       const b = g !== null ? index.get(g) : undefined;
       if (b === undefined) rest.push(i); else buckets[b].push(i);
     });
-    shown.forEach((k, b) => series.push({ ...base, name: texts.group(k), itemStyle: { color: MAP_PALETTE[b], opacity: 0.8 }, data: byDepth(buckets[b]).map((i) => item(i)) }));
+    shown.forEach((k, b) => series.push({ ...base, name: texts.group(k), itemStyle: { color: fill(MAP_PALETTE[b]), opacity: 0.8 }, data: byDepth(buckets[b]).map((i) => item(i)) }));
     if (others && rest.length) {
       const noiseOnly = d.groups.every((g) => g === null || g === '-1' || index.has(g));
-      series.push({ ...base, name: noiseOnly && d.groups.includes('-1') ? texts.noise : texts.others, itemStyle: { color: ink.other, opacity: 0.6 }, data: byDepth(rest).map((i) => item(i)) });
+      series.push({ ...base, name: noiseOnly && d.groups.includes('-1') ? texts.noise : texts.others, itemStyle: { color: ink.other.startsWith('#') ? fill(ink.other) : ink.other, opacity: 0.6 }, data: byDepth(rest).map((i) => item(i)) });
     }
   }
   if (picked !== null && d.points[picked]) {
@@ -106,18 +127,24 @@ export function mapOption(
   const groupNames = series.map((x) => x.name as string);
   const legend = { type: 'scroll', bottom: 0, data: groupNames, textStyle: { color: ink.secondary, fontFamily } };
   if (seen) {
-    // The three axes through the origin, faint, under the points.
-    const axisLine = (to: [number, number, number]) => {
-      const a = project([-to[0], -to[1], -to[2]], view);
-      const b = project(to, view);
+    // The cube the cloud lives in (−1…1 on each axis), as a faint wireframe
+    // under the points: the far edges fainter than the near ones.
+    const corner = (i: number): [number, number, number] => [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1];
+    const edges: [number, number][] = [];
+    for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) edges.push([i, i | bit]);
+    const edgeLine = ([a, b]: [number, number]) => {
+      const pa = project(corner(a), view);
+      const pb = project(corner(b), view);
+      const depth = (pa.depth + pb.depth) / 2;
       return { type: 'line', silent: true, symbol: 'none', z: 0, legendHoverLink: false, tooltip: { show: false },
-        lineStyle: { color: ink.axis, width: 1 }, data: [[a.x, a.y], [b.x, b.y]] };
+        lineStyle: { color: ink.axis, width: 1, opacity: 0.35 + 0.3 * ((depth + 1.8) / 3.6), type: depth < 0 ? 'dashed' : 'solid' },
+        data: [[pa.x, pa.y], [pb.x, pb.y]] };
     };
     const lim = 1.9 * view.zoom;
     const axis = { type: 'value', min: -lim, max: lim, show: false };
     return {
       animation: false, tooltip, legend,
-      series: [axisLine([1, 0, 0]), axisLine([0, 1, 0]), axisLine([0, 0, 1]), ...series],
+      series: [...edges.map(edgeLine), ...series],
       grid: { left: 8, right: 8, top: 8, bottom: 36 },
       xAxis: axis, yAxis: axis,
     };

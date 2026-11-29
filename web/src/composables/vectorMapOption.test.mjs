@@ -41,12 +41,13 @@ test('a picked point brings its neighbours on top', () => {
   assert.deepEqual(o.series[2].data.map((p) => p.idx), [0]);
 });
 
-test('3D is a 2D scatter of the points through the view, with three axes under them', () => {
+test('3D is a 2D scatter of shaded balls through the view, inside a wireframe cube', () => {
   const d = { points: [[0, 0, -1], [0, 0, 1], [0.5, 0.5, 0]], labels: ['far', 'near', 'mid'], groups: null, neighbors: [[1], [0], [0]] };
   const o = mapOption(d, 3, null, ink, texts, 'f', { yaw: 0, pitch: 0, zoom: 1 });
-  assert.deepEqual(o.series.map((x) => x.type), ['line', 'line', 'line', 'scatter']);
+  assert.deepEqual(o.series.map((x) => x.type), [...Array(12).fill('line'), 'scatter']);
   assert.deepEqual(o.legend.data, ['Todos']);
-  const pts = o.series[3].data;
+  assert.equal(o.series[12].itemStyle.color.type, 'radial', 'shaded');
+  const pts = o.series[12].data;
   assert.deepEqual(pts.map((p) => p.name), ['far', 'mid', 'near'], 'far ones first');
   assert.ok(pts[2].symbolSize > pts[0].symbolSize, 'nearer is bigger');
   assert.ok(pts[2].itemStyle.opacity > pts[0].itemStyle.opacity, 'nearer is more opaque');

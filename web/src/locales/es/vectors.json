@@ -167,6 +167,8 @@
     "skipped": "{{n}} sin vector o con otras dimensiones",
     "pickHint": "Hacé clic en un punto para ver sus vecinos más cercanos en la muestra",
     "rotateHint": "Arrastrá para girar el mapa y usá la rueda para acercar",
+    "spin": "Girar",
+    "stopSpin": "Detener el giro",
     "nearest": "más cercanos en la muestra",
     "cluster": "Cluster {{n}}",
     "others": "Otros",

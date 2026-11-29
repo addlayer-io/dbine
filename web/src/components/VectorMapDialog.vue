@@ -59,8 +59,25 @@ let ro: ResizeObserver | null = null;
 /** The 3D view: dragging turns it, the wheel zooms it. */
 const view = ref<View3D>({ ...DEFAULT_VIEW });
 let drag: { x: number; y: number; yaw: number; pitch: number } | null = null;
+/** A slow turn while nobody touches the 3D map; any drag or zoom stops it. */
+const spinning = ref(false);
+let spinFrame = 0;
+let lastSpin = 0;
+function spin(t: number) {
+  if (!spinning.value) return;
+  if (t - lastSpin > 33) {
+    view.value = { ...view.value, yaw: view.value.yaw + 0.008 };
+    lastSpin = t;
+  }
+  spinFrame = requestAnimationFrame(spin);
+}
+watch(spinning, (on) => {
+  cancelAnimationFrame(spinFrame);
+  if (on) spinFrame = requestAnimationFrame(spin);
+});
 function onPointerDown(e: PointerEvent) {
   if (!is3D.value) return;
+  spinning.value = false;
   drag = { x: e.clientX, y: e.clientY, yaw: view.value.yaw, pitch: view.value.pitch };
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 }
@@ -75,6 +92,7 @@ function onPointerUp() {
 function onWheel(e: WheelEvent) {
   if (!is3D.value) return;
   e.preventDefault();
+  spinning.value = false;
   const zoom = Math.max(0.5, Math.min(4, view.value.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
   view.value = { ...view.value, zoom };
 }
@@ -92,6 +110,7 @@ async function draw() {
   mapId = crypto.randomUUID();
   try {
     view.value = { ...DEFAULT_VIEW };
+    spinning.value = false;
     result.value = await vectorMap({
       connectionId: props.connectionId, database: props.database, object: props.object, column: column.value, sample: sample.value,
       request: { projection: projection.value, dims: dims.value, clustering: clustering.value, neighbors: 10, normalize: normalize.value },
@@ -100,6 +119,7 @@ async function draw() {
       mapId,
     });
     if (clusterMethod.value !== 'none' && !colorBy.value) colorBy.value = CLUSTER;
+    spinning.value = dims.value === 3;
   } catch (e) {
     if (errorKind(e) !== 'cancelled') error.value = tb(errorMessage(e));
   } finally {
@@ -168,6 +188,8 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   cancel();
+  spinning.value = false;
+  cancelAnimationFrame(spinFrame);
   ro?.disconnect();
   chart.value?.dispose();
 });
@@ -240,7 +262,10 @@ onBeforeUnmount(() => {
         {{ $t('vectors:map.sampleNote', { n: result.read.toLocaleString(), shown: result.points.length.toLocaleString() }) }}
         <template v-if="result.skipped">· {{ $t('vectors:map.skipped', { n: result.skipped }) }}</template>
         · {{ $t('vectors:map.pickHint') }}
-        <template v-if="is3D">· {{ $t('vectors:map.rotateHint') }}</template>
+        <template v-if="is3D">
+          · {{ $t('vectors:map.rotateHint') }}
+          <el-button size="small" text @click="spinning = !spinning">{{ $t(spinning ? 'vectors:map.stopSpin' : 'vectors:map.spin') }}</el-button>
+        </template>
       </p>
       <div
         v-show="result" ref="host" :class="['vm-chart', { 'vm-3d': is3D }]"
