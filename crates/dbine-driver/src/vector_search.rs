@@ -83,8 +83,9 @@ pub struct VectorSearch {
     pub query: VectorQuery,
     /// How many nearest results.
     pub k: u32,
-    /// The metric ([`VectorSearchSpec::metrics`]); `None`: the one the
-    /// index or the column's definition fixes, else the engine's default.
+    /// The metric, one of [`VectorSearchSpec::metrics`] (none when that is
+    /// empty); `None`: the one the index or the column's definition fixes,
+    /// else the engine's default.
     #[serde(default)]
     pub metric: Option<String>,
     /// Keep only results this close: a distance at most this, or a score at
@@ -174,7 +175,12 @@ impl VectorSearch {
             }
         }
         if let Some(m) = &self.metric {
-            if !spec.metrics.is_empty() && !spec.metrics.iter().any(|x| x == m) {
+            if spec.metrics.is_empty() {
+                return Err(Error::Unsupported(
+                    "este motor busca con la métrica que fija la columna o su índice".into(),
+                ));
+            }
+            if !spec.metrics.iter().any(|x| x == m) {
                 return Err(Error::Unsupported(format!(
                     "este motor no busca con la métrica {m}"
                 )));
@@ -301,7 +307,10 @@ mod tests {
         let mut s = dense(&[1.0]);
         s.metric = Some("hamming".into());
         assert!(s.check(&full()).is_err());
-        s.check(&least).unwrap();
+        // Where the index fixes the metric, none can be asked for.
+        assert!(s.check(&least).is_err());
+        s.metric = Some("cosine".into());
+        s.check(&full()).unwrap();
 
         let mut s = dense(&[1.0]);
         s.query = VectorQuery::Text {
