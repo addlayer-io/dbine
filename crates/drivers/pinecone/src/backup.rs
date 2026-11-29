@@ -423,12 +423,21 @@ impl PineconeSession {
     /// Every page of a control-plane list (`GET <path>`), up to
     /// [`MAX_PAGES`].
     pub(crate) async fn control_pages(&self, path: &str) -> Result<Vec<J>> {
+        self.control_pages_as(path, None).await
+    }
+
+    /// [`Self::control_pages`] with another API version than the
+    /// connection's.
+    pub(crate) async fn control_pages_as(
+        &self,
+        path: &str,
+        version: Option<&str>,
+    ) -> Result<Vec<J>> {
         let mut pages = Vec::new();
         let mut token: Option<String> = None;
         for _ in 0..MAX_PAGES {
-            let answer = self
-                .control_call("GET", &page_path(path, token.as_deref()), None)
-                .await?;
+            let url = format!("{}{}", self.control, page_path(path, token.as_deref()));
+            let answer = self.send_as("GET", &url, None, version).await?;
             token = next_token(&answer);
             pages.push(answer);
             if token.is_none() {

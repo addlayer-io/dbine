@@ -20,6 +20,8 @@ pub struct Work<'a> {
     pub restores: &'a [J],
     /// `GET /collections`.
     pub collections: Option<&'a J>,
+    /// The conversion jobs (`GET /conversion-jobs`).
+    pub conversions: &'a [J],
     /// Unix milliseconds.
     pub now: i64,
 }
@@ -67,6 +69,18 @@ pub fn rows(w: &Work) -> Vec<ServerProcess> {
             command: Some("restore".into()),
             elapsed_ms: since(w.now, r.get("created_at")),
             sql: text(r, "backup_id").map(|b| format!("POST /backups/{b}/create-index")),
+            ..Default::default()
+        });
+    }
+    for c in w.conversions.iter().filter(|c| running(c)) {
+        out.push(ServerProcess {
+            id: jobs::conversion_id(&text(c, "conversion_job_id").unwrap_or_default()),
+            status: text(c, "status"),
+            active: true,
+            database: text(c, "target_index_name"),
+            command: Some("convert".into()),
+            elapsed_ms: since(w.now, c.get("created_at")),
+            sql: text(c, "source_index_name").map(|s| format!("POST /indexes/{s}/convert")),
             ..Default::default()
         });
     }
@@ -118,11 +132,13 @@ impl PineconeSession {
         }
         let restores = self.restore_jobs().await.unwrap_or_default();
         let collections = self.control_call("GET", "/collections", None).await.ok();
+        let conversions = self.conversions().await.unwrap_or_default();
         Ok(rows(&Work {
             indexes: &indexes,
             imports: &imports,
             restores: &restores,
             collections: collections.as_ref(),
+            conversions: &conversions,
             now: chrono::Utc::now().timestamp_millis(),
         }))
     }
@@ -130,7 +146,7 @@ impl PineconeSession {
     /// Only an import can be canceled.
     pub(crate) async fn cancel_process(&self, id: &str) -> Result<()> {
         match jobs::parse_id(id) {
-            Ok(jobs::JobId::Import { .. }) => self.job_stop(id).await,
+            Ok(jobs::JobId::Import { .. } | jobs::JobId::Conversion(_)) => self.job_stop(id).await,
             _ => Err(Error::Unsupported(
                 "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.".into(),
             )),
@@ -191,6 +207,7 @@ mod tests {
             imports: &imports,
             restores: &restores,
             collections: Some(&collections),
+            conversions: &[],
             now,
         });
         let ids: Vec<&str> = p.iter().map(|p| p.id.as_str()).collect();

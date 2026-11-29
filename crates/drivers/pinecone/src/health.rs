@@ -31,6 +31,8 @@ pub struct Facts<'a> {
     pub backed_up: Option<&'a [String]>,
     /// The control plane's URL.
     pub control: &'a str,
+    /// The connection speaks API 2026-07: a vector index can be converted.
+    pub documents_api: bool,
 }
 
 const STATE: &str = "Estado";
@@ -318,6 +320,38 @@ pub fn checks(f: &Facts) -> Vec<HealthCheck> {
         );
     }
 
+    // Vector indexes that Pinecone can convert into document indexes.
+    if f.documents_api {
+        let convertible: Vec<(String, String)> = indexes
+            .iter()
+            .filter(|i| !i.document && i.ready)
+            .filter_map(|i| {
+                crate::jobs::convert_request(i)
+                    .ok()
+                    .map(|r| (i.name.clone(), r))
+            })
+            .collect();
+        if !convertible.is_empty() {
+            out.push(
+                HealthCheck::new(
+                    "convert_to_documents",
+                    CONFIG,
+                    "Índices de vectores que se pueden pasar a documentos",
+                    Severity::Info,
+                )
+                .detail("Pinecone recomienda los índices de documentos (API 2026-07) para lo nuevo: campos con nombre, varios vectores, búsqueda de texto completo. La conversión crea un índice nuevo con los registros de este, que no cambia; su avance se ve en Programadas.")
+                .objects(convertible.iter().map(|(n, _)| n.clone()).collect())
+                .fix(
+                    convertible
+                        .into_iter()
+                        .map(|(_, r)| r)
+                        .collect::<Vec<_>>()
+                        .join("\n\n"),
+                ),
+            );
+        }
+    }
+
     // Empty indexes.
     let empty: Vec<String> = indexes
         .iter()
@@ -384,6 +418,7 @@ impl PineconeSession {
             stats: &stats,
             backed_up: backed_up.as_deref(),
             control: &self.control,
+            documents_api: self.speaks_documents(),
         }))
     }
 }
@@ -462,7 +497,21 @@ mod tests {
             stats: &stats,
             backed_up: Some(&backed),
             control: "https://api.pinecone.io",
+            documents_api: true,
         });
+        // A serverless vector index can become a document index: the fix
+        // is Pinecone's conversion, into a new index.
+        let conv = find(&c, "convert_to_documents");
+        assert_eq!(conv[0].severity, Severity::Info);
+        assert!(
+            conv[0].objects.contains(&"safe".to_string())
+                && !conv[0].objects.contains(&"films".to_string())
+        );
+        assert!(conv[0]
+            .fix
+            .as_deref()
+            .unwrap()
+            .contains("POST /indexes/safe/convert\n"));
         let state = find(&c, "index_state");
         assert_eq!(state.len(), 1);
         assert_eq!(state[0].severity, Severity::Critical);
@@ -523,7 +572,10 @@ mod tests {
             stats: &stats,
             backed_up: None,
             control: "http://pinecone.internal:5080",
+            documents_api: false,
         });
+        // Without API 2026-07 (Pinecone Local), no conversion is offered.
+        assert!(find(&c, "convert_to_documents").is_empty());
         assert_eq!(find(&c, "index_state")[0].severity, Severity::Ok);
         // The backups weren't read: nothing said about them.
         assert!(find(&c, "no_backup").is_empty());
@@ -534,6 +586,7 @@ mod tests {
             stats: &stats,
             backed_up: None,
             control: "http://127.0.0.1:25076",
+            documents_api: false,
         });
         assert!(find(&c, "plain_http").is_empty());
     }

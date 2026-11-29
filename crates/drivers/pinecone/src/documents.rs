@@ -82,7 +82,7 @@ pub fn columns(info: &IndexInfo, sample: &[J]) -> Vec<ColumnInfo> {
 
 /// What creating a field takes: its type's own settings, as
 /// `CreateIndexSchemaField` names them.
-fn create_field(v: &J) -> Option<J> {
+pub fn create_field(v: &J) -> Option<J> {
     let keep: &[&str] = match v.get("type").and_then(J::as_str)? {
         "dense_vector" => &["type", "dimension", "metric", "description"],
         "sparse_vector" => &["type", "description"],
@@ -1675,5 +1675,19 @@ mod tests {
             .unwrap();
         assert!(s.statements.is_empty());
         assert!(s.warnings[0].contains("convert"), "{:?}", s.warnings);
+    }
+
+    #[test]
+    fn the_new_menu_offers_a_document_index_and_a_conversion() {
+        let t = crate::drivers()[0].create_templates();
+        let doc = t
+            .iter()
+            .find(|t| t.template.contains("\"schema\""))
+            .expect("a document index");
+        assert!(!doc.template.contains("\"dimension\": 1536,\n  \"metric\""));
+        assert!(
+            t.iter().any(|t| t.template.contains("/convert")),
+            "a conversion"
+        );
     }
 }

@@ -153,6 +153,40 @@ pub fn templates() -> Vec<CreateTemplate> {
     vec![
         CreateTemplate {
             kind: kinds::COLLECTION,
+            label: "Nuevo índice de documentos (script)",
+            template: r#"# Un índice de documentos (API 2026-07): sus campos declarados. Lo que no se declara es metadata, filtrable.
+POST /indexes
+{
+  "name": "{name}",
+  "deployment": { "deployment_type": "managed", "cloud": "aws", "region": "us-east-1" },
+  "schema": {
+    "fields": {
+      "embedding": { "type": "dense_vector", "dimension": 1536, "metric": "cosine" },
+      "body": { "type": "string", "full_text_search": { "language": "es" } }
+    }
+  },
+  "deletion_protection": "disabled"
+}"#
+            .into(),
+        },
+        CreateTemplate {
+            kind: kinds::COLLECTION,
+            label: "Convertir un índice de vectores en uno de documentos (script)",
+            template: r#"# Pinecone crea {name} con los registros de <índice> (que no cambia): su vector denso va al campo dense_vector, el disperso al sparse_vector, la metadata queda. El avance se ve en Programadas.
+POST /indexes/<índice>/convert
+{
+  "name": "{name}",
+  "schema": {
+    "fields": {
+      "values": { "type": "dense_vector", "dimension": 1536, "metric": "cosine" }
+    }
+  },
+  "error_mode": { "on_error": "abort" }
+}"#
+            .into(),
+        },
+        CreateTemplate {
+            kind: kinds::COLLECTION,
             label: "Nuevo índice (script)",
             template: r#"# Un índice serverless de vectores densos de 1536 dimensiones, por coseno.
 POST /indexes

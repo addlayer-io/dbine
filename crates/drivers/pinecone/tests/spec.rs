@@ -539,10 +539,16 @@ GET /restore-jobs/670e8400-e29b-41d4-a716-446655440002"#
         column: None,
     };
     let scan = DependencyScan::new(d.info(), d.script_dialect(), false);
+    // The 2026-04 mock has no conversion jobs (API 2026-07's): only that note.
+    let only_conversions = |n: &Option<String>| {
+        n.as_deref().is_none_or(|n| {
+            n.starts_with("No se pudieron leer las conversiones") && !n.contains(" No se pudieron")
+        })
+    };
     let r = s.references(&target, &scan).await.unwrap();
-    assert!(r.note.is_none(), "{:?}", r.note);
+    assert!(only_conversions(&r.note), "{:?}", r.note);
     let r = s.dependents(&target, &scan).await.unwrap();
-    assert!(r.note.is_none(), "{:?}", r.note);
+    assert!(only_conversions(&r.note), "{:?}", r.note);
     let g = s
         .lineage_graph(
             "",
@@ -554,7 +560,12 @@ GET /restore-jobs/670e8400-e29b-41d4-a716-446655440002"#
         )
         .await
         .unwrap();
-    assert!(g.notes.is_empty(), "{:?}", g.notes);
+    // The 2026-04 mock has no conversion jobs (API 2026-07's): only that note.
+    assert!(
+        g.notes.iter().all(|n| n.contains("conversiones")),
+        "{:?}",
+        g.notes
+    );
     assert!(!g.jobs.is_empty());
     let mut bad = Vec::new();
     for script in &scripts {
@@ -655,6 +666,105 @@ GET /indexes/{i}/namespace-aliases?limit=100
 DELETE /indexes/{i}/namespace-aliases/english
 
 GET /indexes/{i}"#,
+        i = doc.name
+    ));
+    // The designer's document index, schema sync's PATCH, and what the
+    // transfers, the sync by rows and a conversion send.
+    let col = |n: &str, t: &str, o: &[(&str, &str)]| dbine_driver::ColumnDef {
+        name: n.into(),
+        data_type: t.into(),
+        options: o
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        ..Default::default()
+    };
+    let designed = TableSchema {
+        kind: "collection".into(),
+        name: "docs".into(),
+        columns: vec![
+            col("_id", "string", &[]),
+            col("embedding", "vector(8)", &[]),
+            col("keywords", "sparse_vector", &[]),
+            col(
+                "title",
+                "string",
+                &[
+                    ("full_text_search", r#"{"language":"es"}"#),
+                    ("store_text", "true"),
+                ],
+            ),
+            col("genre", "string", &[]),
+        ],
+        options: [
+            ("api", "documents"),
+            ("cloud", "aws"),
+            ("region", "us-east-1"),
+            ("deletion_protection", "enabled"),
+            ("tags", r#"{"team":"search"}"#),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect(),
+        ..Default::default()
+    };
+    scripts.push(
+        d.table_ddl(
+            &designed,
+            DdlParts {
+                drop: true,
+                create: true,
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    let mut changed = designed.clone();
+    changed
+        .options
+        .insert("deletion_protection".into(), "disabled".into());
+    changed
+        .options
+        .insert("tags".into(), r#"{"owner":"ana"}"#.into());
+    // Not a dedicated read capacity here: the spec's `ReadCapacityPatch` is
+    // a `oneOf` whose on-demand branch takes any `mode`, so Prism finds a
+    // dedicated body matches both and refuses it (Pinecone goes by the
+    // discriminator, `mode`).
+    let sync = d
+        .sync_script(&[TableChange::Alter {
+            old: designed.clone(),
+            new: changed,
+        }])
+        .unwrap();
+    assert_eq!(sync.statements.len(), 1);
+    scripts.extend(sync.statements);
+    scripts.push(format!(
+        r#"POST /indexes/{i}/namespaces/en/documents/upsert
+{{"documents":[{{"_id":"a","your_vector":[0.1,0.2],"title":"x","year":2020}},{{"_id":"b","your_vector":[0.3,0.4]}}]}}
+
+POST /indexes/{i}/namespaces/en/documents/fetch
+{{"filter":{{"title":{{"$eq":"x"}}}},"limit":1000}}
+
+POST /indexes/{i}/namespaces/en/documents/fetch
+{{"filter":{{"title":{{"$eq":"x"}}}},"limit":1000,"pagination_token":"abc"}}
+
+POST /indexes/{i}/namespaces/en/documents/delete
+{{"delete_all":true}}
+
+POST /indexes/{i}/namespaces/en/documents/delete
+{{"ids":["a","b"]}}
+
+POST /indexes/{i}/describe_index_stats
+{{}}
+
+POST /indexes/movies/convert
+{{"name":"movies-docs","schema":{{"fields":{{"values":{{"type":"dense_vector","dimension":1536,"metric":"cosine"}},"sparse_values":{{"type":"sparse_vector"}}}}}},"error_mode":{{"on_error":"abort"}}}}
+
+GET /conversion-jobs?limit=100
+
+GET /conversion-jobs/670e8400-e29b-41d4-a716-446655440001
+
+POST /conversion-jobs/670e8400-e29b-41d4-a716-446655440001/cancel"#,
         i = doc.name
     ));
     let mut bad = Vec::new();

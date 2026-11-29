@@ -238,7 +238,7 @@ async fn jobs_backups_and_dependencies_on_a_server_without_them() {
         async move {
             let jobs = s.jobs().await.unwrap();
             assert!(jobs.jobs.is_empty());
-            assert_eq!(jobs.notes.len(), 3, "{:?}", jobs.notes);
+            assert_eq!(jobs.notes.len(), 4, "{:?}", jobs.notes);
             let e = s.backups(None).await.unwrap_err();
             assert!(
                 matches!(e, Error::Unsupported(ref m) if m.contains("Pinecone Local")),

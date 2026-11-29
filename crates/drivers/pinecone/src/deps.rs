@@ -33,6 +33,8 @@ pub struct Facts {
     pub backups: Vec<J>,
     /// The `data` of `GET /restore-jobs`.
     pub restores: Vec<J>,
+    /// The `data` of `GET /conversion-jobs` (API 2026-07).
+    pub conversions: Vec<J>,
     /// `(index, its schedules)`, for the lineage's jobs.
     pub schedules: Vec<(String, Vec<J>)>,
 }
@@ -113,6 +115,14 @@ fn restored_from<'a>(index: &IndexInfo, f: &'a Facts) -> Vec<&'a J> {
         .collect()
 }
 
+/// The conversions that made `index`.
+fn converted_into<'a>(index: &str, f: &'a Facts) -> Vec<&'a J> {
+    f.conversions
+        .iter()
+        .filter(|c| text(c, "target_index_name").as_deref() == Some(index))
+        .collect()
+}
+
 pub fn references(target: &DependencyTarget, f: &Facts) -> DependencyReport {
     let mut r = DependencyReport::default();
     if target.object.kind != kinds::COLLECTION || target.column.is_some() {
@@ -123,6 +133,16 @@ pub fn references(target: &DependencyTarget, f: &Facts) -> DependencyReport {
     };
     if let Some(c) = source_collection(index) {
         r.external.push(collection_ref(&c));
+    }
+    for c in converted_into(&index.name, f) {
+        if let Some(src) =
+            text(c, "source_index_name").filter(|s| f.indexes.iter().any(|i| i.name == *s))
+        {
+            r.items.push(index_item(
+                &src,
+                "el índice de documentos se creó convirtiendo este índice".into(),
+            ));
+        }
     }
     for b in restored_from(index, f) {
         r.external
@@ -171,6 +191,20 @@ pub fn dependents(target: &DependencyTarget, f: &Facts) -> DependencyReport {
             "se restauró de un backup de este índice".into(),
         ));
     }
+    for c in f
+        .conversions
+        .iter()
+        .filter(|c| text(c, "source_index_name").as_deref() == Some(name))
+    {
+        if let Some(t) =
+            text(c, "target_index_name").filter(|t| f.indexes.iter().any(|i| i.name == *t))
+        {
+            r.items.push(index_item(
+                &t,
+                "se creó convirtiendo este índice en uno de documentos".into(),
+            ));
+        }
+    }
     r
 }
 
@@ -192,6 +226,18 @@ pub fn graph(f: &Facts, scope: &LineageScope) -> LineageGraph {
     all.truncate(limit);
     let has = |n: &str| all.iter().any(|i| i.name == n);
     for i in &all {
+        for c in converted_into(&i.name, f) {
+            if let Some(src) = text(c, "source_index_name").filter(|s| has(s)) {
+                g.edges.push(LineageEdge {
+                    from: object(&src),
+                    to: object(&i.name),
+                    relation: Relation::Code,
+                    confidence: Confidence::Confirmed,
+                    detail: Some("conversión a documentos".into()),
+                    mentions: Vec::new(),
+                });
+            }
+        }
         if let Some(c) = source_collection(i) {
             g.external.push(LineageExternal {
                 source: collection_ref(&c),
@@ -282,6 +328,15 @@ impl PineconeSession {
                 Vec::new()
             }
         };
+        let conversions = match self.conversions().await {
+            Ok(c) => c,
+            Err(e) => {
+                notes.push(format!(
+                    "No se pudieron leer las conversiones a documentos: {e}"
+                ));
+                Vec::new()
+            }
+        };
         let mut found = Vec::new();
         if schedules {
             for i in indexes
@@ -299,6 +354,7 @@ impl PineconeSession {
                 indexes,
                 backups,
                 restores,
+                conversions,
                 schedules: found,
             },
             notes,
@@ -381,6 +437,9 @@ mod tests {
             restores: vec![j(
                 r#"{"restore_job_id":"r1","backup_id":"b29","target_index_name":"movies-restored","status":"Completed"}"#,
             )],
+            conversions: vec![j(
+                r#"{"conversion_job_id":"cj1","source_index_name":"alone","target_index_name":"movies","status":"Completed"}"#,
+            )],
             schedules: vec![(
                 "movies".into(),
                 vec![j(
@@ -404,6 +463,13 @@ mod tests {
         assert!(r.items.is_empty());
         assert_eq!(r.external[0].name.as_deref(), Some("films-2026"));
         assert!(references(&target("alone"), &facts()).external.is_empty());
+        // A document index made by a conversion uses the vector index it came from.
+        let r = references(&target("movies"), &facts());
+        assert!(r.items.iter().any(|d| d.name == "alone"), "{:?}", r.items);
+        assert!(dependents(&target("alone"), &facts())
+            .items
+            .iter()
+            .any(|d| d.name == "movies"));
     }
 
     #[test]
@@ -426,11 +492,12 @@ mod tests {
         let g = graph(&facts(), &LineageScope::default());
         let names: Vec<&str> = g.objects.iter().map(|o| o.name.as_str()).collect();
         assert_eq!(names, ["alone", "films", "movies", "movies-restored"]);
-        assert_eq!(g.edges.len(), 1);
-        assert_eq!(
-            (g.edges[0].from.name.as_str(), g.edges[0].to.name.as_str()),
-            ("movies", "movies-restored")
-        );
+        let edges: Vec<(&str, &str)> = g
+            .edges
+            .iter()
+            .map(|e| (e.from.name.as_str(), e.to.name.as_str()))
+            .collect();
+        assert_eq!(edges, [("alone", "movies"), ("movies", "movies-restored")]);
         let ext: Vec<(&str, &str)> = g
             .external
             .iter()

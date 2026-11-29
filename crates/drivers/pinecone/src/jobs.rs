@@ -26,10 +26,12 @@ use dbine_driver_elasticsearch::json::{Obj, J};
 pub const SCHEDULE_KIND: &str = "Backup programado";
 pub const IMPORT_KIND: &str = "Importación";
 pub const RESTORE_KIND: &str = "Restauración";
+pub const CONVERSION_KIND: &str = "Conversión a documentos";
 
 const SCHEDULE: &str = "schedule:";
 const IMPORT: &str = "import:";
 const RESTORE: &str = "restore:";
+const CONVERSION: &str = "conversion:";
 
 /// Indexes whose jobs are read, at most.
 pub const MAX_INDEXES: usize = 100;
@@ -44,6 +46,8 @@ pub const RUN_RESTORE: &str = "Pinecone corre cada restauración una sola vez: p
 pub const STOP_RESTORE: &str = "Pinecone no detiene una restauración en curso: termina sola, y después se puede borrar el índice que crea.";
 pub const ENABLE_RESTORE: &str =
     "Una restauración no tiene programa: no se habilita ni se deshabilita.";
+pub const RUN_CONVERSION: &str = "Pinecone corre cada conversión una sola vez: para convertir de nuevo, se pide otra con POST /indexes/<índice>/convert y un índice nuevo.";
+pub const ENABLE_CONVERSION: &str = "Una conversión no tiene programa: no se habilita ni se deshabilita; mientras está pendiente o en curso, se cancela.";
 
 /// What a job's id names.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,6 +55,7 @@ pub enum JobId<'a> {
     Schedule { index: &'a str, id: &'a str },
     Import { index: &'a str, id: &'a str },
     Restore(&'a str),
+    Conversion(&'a str),
 }
 
 pub fn schedule_id(index: &str, id: &str) -> String {
@@ -63,6 +68,10 @@ pub fn import_id(index: &str, id: &str) -> String {
 
 pub fn restore_id(id: &str) -> String {
     format!("{RESTORE}{id}")
+}
+
+pub fn conversion_id(id: &str) -> String {
+    format!("{CONVERSION}{id}")
 }
 
 fn pair(rest: &str) -> Option<(&str, &str)> {
@@ -83,6 +92,13 @@ pub fn parse_id(id: &str) -> Result<JobId<'_>> {
     if let Some(rest) = id.strip_prefix(IMPORT) {
         let (index, id) = pair(rest).ok_or_else(bad)?;
         return Ok(JobId::Import { index, id });
+    }
+    if let Some(c) = id.strip_prefix(CONVERSION) {
+        return if plain(c) {
+            Ok(JobId::Conversion(c))
+        } else {
+            Err(bad())
+        };
     }
     match id.strip_prefix(RESTORE) {
         Some(r) if plain(r) => Ok(JobId::Restore(r)),
@@ -466,6 +482,174 @@ pub fn restore_script(r: &J) -> String {
     )
 }
 
+/// A conversion job (API 2026-07, `GET /conversion-jobs`): a vector index
+/// made into a new document index.
+pub fn conversion_job(c: &J, read_only: bool) -> ServerJob {
+    let id = text(c, "conversion_job_id").unwrap_or_default();
+    let target = text(c, "target_index_name").unwrap_or_default();
+    let outcome = outcome(&status(c));
+    let running = outcome == JobOutcome::Running;
+    ServerJob {
+        id: conversion_id(&id),
+        name: format!(
+            "Conversión de {} en {target}",
+            text(c, "source_index_name").unwrap_or_default()
+        ),
+        kind: CONVERSION_KIND.into(),
+        group: Some(target),
+        description: text(c, "source_index_name")
+            .map(|s| format!("El índice de vectores «{s}» pasa a uno de documentos.")),
+        owner: None,
+        enabled: true,
+        schedule: None,
+        running,
+        last_outcome: Some(outcome),
+        last_started: time(c.get("created_at")),
+        last_duration_ms: duration(c.get("created_at"), c.get("completed_at")),
+        next_run: None,
+        can_run: false,
+        can_stop: running && !read_only,
+        can_enable: false,
+        has_history: true,
+        has_script: true,
+        system: false,
+    }
+}
+
+pub fn conversion_run(c: &J) -> JobRun {
+    JobRun {
+        id: text(c, "conversion_job_id"),
+        started: time(c.get("created_at")),
+        duration_ms: duration(c.get("created_at"), c.get("completed_at")),
+        outcome: outcome(&status(c)),
+        trigger: Some("manual".into()),
+        message: text(c, "error")
+            .or_else(|| text(c, "records_converted").map(|n| format!("{n} registros convertidos"))),
+        steps: Vec::new(),
+    }
+}
+
+pub fn conversion_detail(c: &J, read_only: bool) -> JobDetail {
+    let properties = [
+        prop("Índice de origen", text(c, "source_index_name")),
+        prop("Índice nuevo", text(c, "target_index_name")),
+        prop("Estado", text(c, "status")),
+        prop(
+            "Avance",
+            text(c, "percent_complete").map(|p| format!("{p} %")),
+        ),
+        prop("Registros convertidos", text(c, "records_converted")),
+        prop("Registros omitidos", text(c, "records_skipped")),
+        prop(
+            "Si un registro no entra",
+            c.at(&["error_mode", "on_error"]).map(J::text),
+        ),
+        prop("Error", text(c, "error")),
+        prop("Creada", time(c.get("created_at"))),
+        prop("Terminada", time(c.get("completed_at"))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    JobDetail {
+        job: conversion_job(c, read_only),
+        steps: vec![JobStep {
+            name: "Conversión".into(),
+            kind: Some("convert".into()),
+            target: text(c, "target_index_name"),
+            command: text(c, "source_index_name")
+                .map(|s| format!("POST /indexes/{}/convert", seg(&s))),
+        }],
+        schedules: Vec::new(),
+        properties,
+        notes: vec![
+            "Pinecone convierte una sola vez: el índice de origen no cambia, y el nuevo tiene sus registros de cuando empezó el job. Mientras está pendiente o en curso, se puede cancelar; el índice nuevo queda entonces sin datos usables."
+                .into(),
+        ],
+    }
+}
+
+/// The request that converts `source` into `target`'s schema (a document
+/// index's description), with the job's error mode.
+pub fn conversion_script(source: &str, target: &crate::index::IndexInfo, job: &J) -> String {
+    let fields: Obj = target
+        .fields()
+        .into_iter()
+        .filter_map(|(k, v)| crate::documents::create_field(v).map(|f| (k.to_string(), f)))
+        .collect();
+    let mut body: Obj = vec![
+        ("name".into(), J::Str(target.name.clone())),
+        (
+            "schema".into(),
+            J::Obj(vec![("fields".into(), J::Obj(fields))]),
+        ),
+    ];
+    if let Some(e) = job.get("error_mode").filter(|e| e.as_obj().is_some()) {
+        body.push(("error_mode".into(), e.clone()));
+    }
+    request(format!("POST /indexes/{}/convert", seg(source)), body)
+}
+
+/// The request that converts a vector index into a new document index,
+/// `<name>-docs`: its dense vector as the field `values`, its sparse one as
+/// `sparse_values` (Pinecone fills each from the records), the metadata as
+/// it is. Pinecone converts serverless and BYOC indexes, not pod ones.
+pub fn convert_request(info: &IndexInfo) -> Result<String> {
+    if info.document {
+        return Err(Error::Query(format!(
+            "«{}» ya es un índice de documentos.",
+            info.name
+        )));
+    }
+    if !backupable(info) {
+        return Err(Error::Unsupported(format!(
+            "Pinecone convierte índices serverless y BYOC, no de pods: «{}» se pasa haciendo una colección y cargándola en un índice nuevo.",
+            info.name
+        )));
+    }
+    let mut fields: Obj = Vec::new();
+    if info.vector_type == crate::index::VectorType::Dense {
+        let mut f: Obj = vec![("type".into(), J::Str("dense_vector".into()))];
+        if let Some(d) = info.dimension {
+            f.push(("dimension".into(), J::Num(d.into())));
+        }
+        f.push((
+            "metric".into(),
+            J::Str(if info.metric.is_empty() {
+                "cosine".into()
+            } else {
+                info.metric.clone()
+            }),
+        ));
+        fields.push((crate::index::VALUES.into(), J::Obj(f)));
+    }
+    if info.has_sparse() {
+        fields.push((
+            crate::index::SPARSE.into(),
+            J::Obj(vec![("type".into(), J::Str("sparse_vector".into()))]),
+        ));
+    }
+    let mut name: String = format!("{}-docs", info.name);
+    name.truncate(45);
+    let name = name.trim_end_matches('-').to_string();
+    Ok(request(
+        format!("POST /indexes/{}/convert", seg(&info.name)),
+        vec![
+            ("name".into(), J::Str(name)),
+            (
+                "schema".into(),
+                J::Obj(vec![("fields".into(), J::Obj(fields))]),
+            ),
+            (
+                "error_mode".into(),
+                J::Obj(vec![("on_error".into(), J::Str("abort".into()))]),
+            ),
+        ],
+    )
+    .trim_end()
+    .to_string())
+}
+
 /// Pinecone backs up (and imports into) serverless and BYOC indexes, not
 /// pod ones.
 pub fn backupable(i: &IndexInfo) -> bool {
@@ -540,6 +724,33 @@ impl PineconeSession {
         Ok(items(&self.control_pages("/restore-jobs").await?))
     }
 
+    /// The conversion jobs (API 2026-07); none where the connection doesn't
+    /// speak it (Pinecone Local).
+    pub(crate) async fn conversions(&self) -> Result<Vec<J>> {
+        if !self.speaks_documents() {
+            return Ok(Vec::new());
+        }
+        Ok(items(
+            &self
+                .control_pages_as("/conversion-jobs", Some(crate::route::DOCUMENTS_VERSION))
+                .await?,
+        ))
+    }
+
+    async fn conversion(&self, id: &str) -> Result<J> {
+        let url = format!("{}/conversion-jobs/{}", self.control, seg(id));
+        self.send_as("GET", &url, None, Some(crate::route::DOCUMENTS_VERSION))
+            .await
+    }
+
+    pub(crate) async fn cancel_conversion(&self, id: &str) -> Result<()> {
+        self.writable("Conexión de solo lectura: no se puede cancelar la conversión.")?;
+        let url = format!("{}/conversion-jobs/{}/cancel", self.control, seg(id));
+        self.send_as("POST", &url, None, Some(crate::route::DOCUMENTS_VERSION))
+            .await?;
+        Ok(())
+    }
+
     pub(crate) async fn job_list(&self) -> Result<JobList> {
         let indexes = self.list_indexes().await?;
         let mut out = JobList::default();
@@ -597,6 +808,14 @@ impl PineconeSession {
                 .notes
                 .push(format!("No se pudieron leer las restauraciones: {e}")),
         }
+        match self.conversions().await {
+            Ok(list) => out
+                .jobs
+                .extend(list.iter().map(|c| conversion_job(c, self.read_only))),
+            Err(e) => out.notes.push(format!(
+                "No se pudieron leer las conversiones a documentos: {e}"
+            )),
+        }
         Ok(out)
     }
 
@@ -629,6 +848,10 @@ impl PineconeSession {
                 self.read_only,
             )),
             JobId::Restore(id) => Ok(restore_detail(&self.restore(id).await?)),
+            JobId::Conversion(id) => Ok(conversion_detail(
+                &self.conversion(id).await?,
+                self.read_only,
+            )),
         }
     }
 
@@ -645,6 +868,7 @@ impl PineconeSession {
             }
             JobId::Import { index, id } => Ok(vec![import_run(&self.import(index, id).await?)]),
             JobId::Restore(id) => Ok(vec![restore_run(&self.restore(id).await?)]),
+            JobId::Conversion(id) => Ok(vec![conversion_run(&self.conversion(id).await?)]),
         }
     }
 
@@ -667,6 +891,7 @@ impl PineconeSession {
             }
             JobId::Import { .. } => Err(Error::Unsupported(ENABLE_IMPORT.into())),
             JobId::Restore(_) => Err(Error::Unsupported(ENABLE_RESTORE.into())),
+            JobId::Conversion(_) => Err(Error::Unsupported(ENABLE_CONVERSION.into())),
         }
     }
 
@@ -681,6 +906,7 @@ impl PineconeSession {
             }
             JobId::Schedule { .. } => Err(Error::Unsupported(STOP_SCHEDULE.into())),
             JobId::Restore(_) => Err(Error::Unsupported(STOP_RESTORE.into())),
+            JobId::Conversion(id) => self.cancel_conversion(id).await,
         }
     }
 
@@ -690,6 +916,7 @@ impl PineconeSession {
                 JobId::Schedule { .. } => RUN_SCHEDULE,
                 JobId::Import { .. } => RUN_IMPORT,
                 JobId::Restore(_) => RUN_RESTORE,
+                JobId::Conversion(_) => RUN_CONVERSION,
             }
             .into(),
         ))
@@ -700,6 +927,14 @@ impl PineconeSession {
             JobId::Schedule { index, id } => Ok(schedule_script(index, &self.schedule(id).await?)),
             JobId::Import { index, id } => Ok(import_script(index, &self.import(index, id).await?)),
             JobId::Restore(id) => Ok(restore_script(&self.restore(id).await?)),
+            JobId::Conversion(id) => {
+                let c = self.conversion(id).await?;
+                let source = text(&c, "source_index_name").unwrap_or_default();
+                let target = self
+                    .index(&text(&c, "target_index_name").unwrap_or_default(), false)
+                    .await?;
+                Ok(conversion_script(&source, &target, &c))
+            }
         }
     }
 
@@ -765,6 +1000,22 @@ impl PineconeSession {
                     "la restauración crea este índice",
                 )
             }
+            JobId::Conversion(id) => {
+                let c = self.conversion(id).await?;
+                return Ok(DependencyReport {
+                    items: vec![
+                        index_dependent(
+                            &text(&c, "source_index_name").unwrap_or_default(),
+                            "la conversión lee los registros de este índice",
+                        ),
+                        index_dependent(
+                            &text(&c, "target_index_name").unwrap_or_default(),
+                            "la conversión crea este índice",
+                        ),
+                    ],
+                    ..Default::default()
+                });
+            }
         };
         Ok(DependencyReport {
             items: vec![item],
@@ -817,6 +1068,7 @@ mod tests {
                 ),
                 ("DELETE", "/bulk/imports/101") => ok("{}"),
                 ("GET", "/restore-jobs?limit=100") => ok(RESTORES),
+                ("GET", "/conversion-jobs?limit=100") => ok(r#"{"data":[]}"#),
                 ("GET", "/restore-jobs/r1") => ok(
                     r#"{"restore_job_id":"r1","backup_id":"b29","target_index_name":"movies-restored","target_index_id":"i9","status":"Completed","created_at":"2026-11-29T07:00:00Z","completed_at":"2026-11-29T07:02:00Z","percent_complete":100}"#,
                 ),
@@ -896,7 +1148,7 @@ mod tests {
         let s = m.session(false, None).await;
         let list = s.job_list().await.unwrap();
         assert!(list.jobs.is_empty());
-        assert_eq!(list.notes.len(), 3, "{:?}", list.notes);
+        assert_eq!(list.notes.len(), 4, "{:?}", list.notes);
     }
 
     #[tokio::test]
@@ -1049,5 +1301,76 @@ mod tests {
         assert_eq!(refs.items[0].kind, kinds::COLLECTION);
     }
 
+    const CONVERSION: &str = r#"{"conversion_job_id":"cj1","source_index_name":"movies","source_index_id":"s","target_index_name":"movies-docs","target_index_id":"t","status":"InProgress","error_mode":{"on_error":"continue"},"percent_complete":42.5,"records_converted":425,"records_skipped":3,"error":null,"created_at":"2026-11-29T10:30:00Z","completed_at":null}"#;
+
+    #[tokio::test]
+    async fn a_conversion_is_a_job_that_is_canceled_and_scripted() {
+        let m = mock::serve(|host, r| {
+            let ok = |b: String| (200, b);
+            match (r.method.as_str(), r.path.as_str(), r.version.as_str()) {
+                ("GET", "/indexes", _) => ok(format!(r#"{{"indexes":[{}]}}"#, mock::serverless("movies", host))),
+                ("GET", "/conversion-jobs?limit=100", "2026-07") => ok(format!(r#"{{"data":[{CONVERSION}]}}"#)),
+                ("GET", "/conversion-jobs/cj1", "2026-07") => ok(CONVERSION.into()),
+                ("POST", "/conversion-jobs/cj1/cancel", "2026-07") => ok("{}".into()),
+                ("GET", "/indexes/movies-docs", "2026-07") => ok(format!(
+                    r#"{{"name":"movies-docs","host":"{host}","status":{{"ready":false,"state":"Initializing"}},"deployment":{{"deployment_type":"managed","cloud":"aws","region":"us-east-1"}},"schema":{{"fields":{{"values":{{"type":"dense_vector","dimension":3,"metric":"cosine"}}}}}}}}"#
+                )),
+                _ => (404, r#"{"error":{"code":"NOT_FOUND","message":"no"},"status":404}"#.into()),
+            }
+        })
+        .await;
+        let s = m.session(false, None).await;
+        let list = s.job_list().await.unwrap();
+        let job = list
+            .jobs
+            .iter()
+            .find(|j| j.id == "conversion:cj1")
+            .expect("the conversion");
+        assert_eq!(job.kind, super::CONVERSION_KIND);
+        assert_eq!(job.group.as_deref(), Some("movies-docs"));
+        assert!(job.running && job.can_stop && !job.can_run && !job.can_enable);
+        let d = s.job_detail_of("conversion:cj1").await.unwrap();
+        assert!(d
+            .properties
+            .iter()
+            .any(|p| p.label == "Registros omitidos" && p.value == "3"));
+        assert_eq!(s.job_runs_of("conversion:cj1", 5).await.unwrap().len(), 1);
+        let script = s.job_script_of("conversion:cj1").await.unwrap();
+        let (line, body) = script.trim_end().split_once('\n').unwrap();
+        assert_eq!(line, "POST /indexes/movies/convert");
+        assert_eq!(
+            J::parse(body).unwrap().compact(),
+            r#"{"name":"movies-docs","schema":{"fields":{"values":{"type":"dense_vector","dimension":3,"metric":"cosine"}}},"error_mode":{"on_error":"continue"}}"#
+        );
+        s.job_stop("conversion:cj1").await.unwrap();
+        assert_eq!(m.sent("POST", "/conversion-jobs/cj1/cancel").len(), 1);
+        let refs = s.job_references_of("conversion:cj1").await.unwrap();
+        let names: Vec<&str> = refs.items.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["movies", "movies-docs"]);
+        // A process while it runs, canceled the same way.
+        let p = s.process_list().await.unwrap();
+        assert!(p.iter().any(|p| p.id == "conversion:cj1"));
+        s.cancel_process("conversion:cj1").await.unwrap();
+        assert_eq!(m.sent("POST", "/conversion-jobs/cj1/cancel").len(), 2);
+    }
+
+    #[test]
+    fn a_vector_index_converts_into_documents_with_its_vectors_as_fields() {
+        let dense =
+            crate::index::IndexInfo::parse(&J::parse(&mock::serverless("movies", "h")).unwrap());
+        let r = super::convert_request(&dense).unwrap();
+        let (line, body) = r.split_once('\n').unwrap();
+        assert_eq!(line, "POST /indexes/movies/convert");
+        assert_eq!(
+            J::parse(body).unwrap().compact(),
+            r#"{"name":"movies-docs","schema":{"fields":{"values":{"type":"dense_vector","dimension":3,"metric":"cosine"}}},"error_mode":{"on_error":"abort"}}"#
+        );
+        let hybrid = crate::index::IndexInfo::parse(&J::parse(r#"{"name":"h","host":"x","dimension":4,"metric":"dotproduct","spec":{"serverless":{}},"status":{"ready":true}}"#).unwrap());
+        assert!(super::convert_request(&hybrid)
+            .unwrap()
+            .contains(r#""sparse_values": {"#));
+        let pod = crate::index::IndexInfo::parse(&J::parse(&mock::pod("films", "h")).unwrap());
+        assert!(super::convert_request(&pod).is_err());
+    }
     use dbine_driver_elasticsearch::json::J;
 }
