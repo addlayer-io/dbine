@@ -426,11 +426,36 @@ pub(crate) fn search_spec(flavor: crate::Flavor) -> dbine_driver::VectorSearchSp
     }
 }
 
+/// The distance over arrays as ClickHouse before 22.6 can write it (no
+/// distance functions over arrays), and before 23.5 for `dotProduct` (over
+/// tuples only): `arraySum(arrayMap(…))`, the same value as the function's.
+fn array_expr(m: &str, column: &str, values: &[f64], vector: &str) -> Option<String> {
+    let pairs = |body: &str| format!("arraySum(arrayMap((x, y) -> {body}, {column}, {vector}))");
+    Some(match m {
+        metric::COSINE => {
+            let norm = values.iter().map(|v| v * v).sum::<f64>().sqrt();
+            format!(
+                "1 - {} / (sqrt(arraySum(arrayMap(x -> x * x, {column}))) * {norm})",
+                pairs("x * y")
+            )
+        }
+        metric::L2 => format!("sqrt({})", pairs("(x - y) * (x - y)")),
+        metric::L1 => pairs("abs(x - y)"),
+        metric::IP => pairs("x * y"),
+        _ => return None,
+    })
+}
+
 /// The search as SQL over `from` (what a browse reads: `` `db`.`t` ``, or
 /// Proton's `table(…)`), in the form the index matches: `ORDER BY
 /// <function>(column, [ … ]) LIMIT k`. `filtered` adds the grid's filters to
 /// a `SELECT * FROM …` (the driver's `filtered_browse`). A threshold keeps,
 /// of the nearest `k`, those close enough.
+///
+/// The request carries the server's version (`ClickHouse 24.3.1.2672`): a
+/// ClickHouse before 22.6 measures every distance, and one before 23.5 the
+/// inner product, with [`array_expr`]; an unknown version (and Proton,
+/// whose versions are its own) gets the functions.
 pub(crate) fn search(
     flavor: crate::Flavor,
     from: &str,
@@ -445,7 +470,22 @@ pub(crate) fn search(
     let m = req.metric.as_deref().unwrap_or(metric::COSINE);
     let (function, higher) = search_function(flavor, m)
         .ok_or_else(|| Error::Unsupported(format!("este motor no busca con la métrica {m}")))?;
-    let expr = format!("{function}({}, {vector})", crate::schema::q(&req.column));
+    let column = crate::schema::q(&req.column);
+    let below = |min: &str| {
+        flavor == crate::Flavor::ClickHouse
+            && req
+                .server_version
+                .as_deref()
+                .filter(|v| !dbine_driver::functions::version_numbers(v).is_empty())
+                .is_some_and(|v| !dbine_driver::functions::version_at_least(v, min))
+    };
+    let older = below("22.6") || (m == metric::IP && below("23.5"));
+    let expr = match req.query {
+        dbine_driver::VectorQuery::Dense { ref values } if older => {
+            array_expr(m, &column, values, &vector).unwrap_or_default()
+        }
+        _ => format!("{function}({column}, {vector})"),
+    };
     let score = if higher { "score" } else { "distance" };
     let base = format!("SELECT *\nFROM {from}");
     let q = if req.filters.is_empty() {
@@ -606,6 +646,58 @@ mod search_tests {
         // Proton's dot_product takes tuples, not arrays.
         r.metric = Some("ip".into());
         assert!(search(Flavor::Timeplus, "table(`events`)", &r, &filtered).is_err());
+    }
+
+    #[test]
+    fn older_clickhouse_measures_with_array_map() {
+        let at = |v: &str, m: &str| {
+            let mut r = req(&[3.0, 4.0]);
+            r.metric = Some(m.into());
+            r.server_version = Some(v.into());
+            search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap()
+        };
+        // Before 23.5, dotProduct takes tuples only.
+        let s = at("ClickHouse 22.8.21.38", "ip");
+        assert_eq!(
+            s.text,
+            "SELECT *, arraySum(arrayMap((x, y) -> x * y, `embedding`, [3,4])) AS score\nFROM `db`.`items`\nORDER BY arraySum(arrayMap((x, y) -> x * y, `embedding`, [3,4])) DESC\nLIMIT 5"
+        );
+        assert!(s.higher_is_closer);
+        // The other distances take arrays from 22.6.
+        assert!(at("ClickHouse 22.8.21.38", "cosine")
+            .text
+            .contains("cosineDistance(`embedding`, [3,4])"));
+        for v in [
+            "ClickHouse 23.5.1.3174",
+            "ClickHouse 26.10.1.1",
+            "ClickHouse ",
+        ] {
+            assert!(
+                at(v, "ip").text.contains("dotProduct(`embedding`, [3,4])"),
+                "{v}"
+            );
+        }
+        // Before 22.6, every distance.
+        for (m, e) in [
+            (
+                "cosine",
+                "1 - arraySum(arrayMap((x, y) -> x * y, `embedding`, [3,4])) / (sqrt(arraySum(arrayMap(x -> x * x, `embedding`))) * 5)",
+            ),
+            (
+                "l2",
+                "sqrt(arraySum(arrayMap((x, y) -> (x - y) * (x - y), `embedding`, [3,4])))",
+            ),
+            ("l1", "arraySum(arrayMap((x, y) -> abs(x - y), `embedding`, [3,4]))"),
+        ] {
+            let s = at("ClickHouse 22.3.15.33", m);
+            assert!(s.text.starts_with(&format!("SELECT *, {e} AS distance\n")), "{m}: {}", s.text);
+            assert!(s.text.contains(&format!("ORDER BY {e}\n")), "{m}: {}", s.text);
+        }
+        // Proton's versions are its own.
+        let mut r = req(&[1.0]);
+        r.server_version = Some("Timeplus Proton 1.5.2".into());
+        let s = search(Flavor::Timeplus, "table(`events`)", &r, &filtered).unwrap();
+        assert!(s.text.contains("cosine_distance("), "{}", s.text);
     }
 
     #[test]

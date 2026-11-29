@@ -223,9 +223,11 @@ impl Driver for FlightSqlDriver {
 
     /// DuckDB's (`array_cosine_distance(col, [ … ]::FLOAT[n])`…), the engine
     /// behind GizmoSQL: vector columns (fixed-size float lists) come from
-    /// it. The driver doesn't know which engine a server runs until a
-    /// session asks it, and on another one (Dremio, InfluxDB 3, Doris…) the
-    /// server refuses DuckDB's functions with its own error.
+    /// it. The request's server version names the engine behind
+    /// (`gizmosql duckdb v1.5.5`, `gizmosql sqlite 3`, a Dremio): DuckDB's
+    /// version picks the functions, and SQLite and Dremio, which have none
+    /// of them, are refused with the reason; on another engine (InfluxDB 3,
+    /// Doris…) the server refuses DuckDB's functions with its own error.
     fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
         Some(vector_search::search_spec())
     }

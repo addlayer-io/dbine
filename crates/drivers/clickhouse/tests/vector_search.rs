@@ -55,6 +55,21 @@ async fn run(s: &mut Box<dyn Session>, sql: &str) -> QueryOutcome {
     out
 }
 
+/// The search's query for the request with the session's version, as the
+/// app sends it, unless it names one.
+async fn script(
+    s: &mut Box<dyn Session>,
+    d: &dyn Driver,
+    target: &ObjectRef,
+    req: &VectorSearch,
+) -> dbine_driver::VectorSearchScript {
+    let mut req = req.clone();
+    if req.server_version.is_none() {
+        req.server_version = Some(s.server_version().await.unwrap());
+    }
+    d.vector_search(target, &req).unwrap()
+}
+
 /// The `id`s and scores of a search's result, in order.
 async fn found(
     s: &mut Box<dyn Session>,
@@ -62,7 +77,7 @@ async fn found(
     target: &ObjectRef,
     req: &VectorSearch,
 ) -> Vec<(i64, f64)> {
-    let script = d.vector_search(target, req).unwrap();
+    let script = script(s, d, target, req).await;
     eprintln!("{}", script.text);
     let out = run(s, &script.text).await;
     let r = out
@@ -127,14 +142,21 @@ fn ids(got: &[(i64, f64)]) -> Vec<i64> {
 const ROWS: &str = "(1, 'a', [1,0,0]), (2, 'b', [0,1,0]), (3, 'a', [0.9,0.1,0])";
 
 /// The checks every engine of the family passes on `column`, with
-/// `metrics` tried one by one (the inner product as a score).
+/// `metrics` tried one by one (the inner product as a score). `as_version`:
+/// the requests are written for that version instead of the session's.
 async fn checks(
     s: &mut Box<dyn Session>,
     d: &dyn Driver,
     target: &ObjectRef,
     column: &str,
     metrics: &[&str],
+    as_version: Option<&str>,
 ) {
+    let near = |column: &str, k: u32| {
+        let mut r = near(column, k);
+        r.server_version = as_version.map(Into::into);
+        r
+    };
     let got = found(s, d, target, &near(column, 2)).await;
     assert_eq!(ids(&got), [1, 3], "{column}");
     assert!(got[0].1.abs() < 1e-6, "{got:?}");
@@ -182,7 +204,7 @@ async fn uses_index(
     req: &VectorSearch,
     index: &str,
 ) {
-    let script = d.vector_search(target, req).unwrap();
+    let script = script(s, d, target, req).await;
     let plan = run(s, &format!("EXPLAIN indexes = 1 {}", script.text)).await;
     let text = format!("{:?}", plan.results);
     assert!(text.contains(&format!("Name: {index}")), "{text}");
@@ -256,16 +278,16 @@ async fn clickhouse(var: &str) {
             schema: Some(NAME.into()),
             name: "items".into(),
         };
-        // 22.8's dotProduct takes tuples only (arrays came in 23.x).
-        let metrics: &[&str] = if at_least(23, 9) {
-            &["cosine", "l2", "ip", "l1"]
-        } else {
-            &["cosine", "l2", "l1"]
-        };
-        checks(&mut s, &*d, &t, "v", metrics).await;
-        checks(&mut s, &*d, &t, "d", metrics).await;
+        // 22.8's dotProduct takes tuples only (arrays came in 23.5): the
+        // inner product is written with arrayMap there.
+        let metrics: &[&str] = &["cosine", "l2", "ip", "l1"];
+        checks(&mut s, &*d, &t, "v", metrics, None).await;
+        checks(&mut s, &*d, &t, "d", metrics, None).await;
+        // The form of servers before 22.6 (arrayMap for every distance),
+        // which every later one takes too.
+        checks(&mut s, &*d, &t, "v", metrics, Some("ClickHouse 22.3.15.33")).await;
         if at_least(25, 1) {
-            checks(&mut s, &*d, &t, "b", &["cosine", "l2"]).await;
+            checks(&mut s, &*d, &t, "b", &["cosine", "l2"], None).await;
         }
         if at_least(25, 8) {
             uses_index(&mut s, &*d, &t, &near("v", 2), "ix_v").await;
@@ -360,7 +382,7 @@ async fn timeplus_search() {
             schema: None,
             name: stream.clone(),
         };
-        checks(&mut s, &*d, &t, "v", &["cosine", "l2", "l1"]).await;
+        checks(&mut s, &*d, &t, "v", &["cosine", "l2", "l1"], None).await;
     };
     let res = std::panic::AssertUnwindSafe(body).catch_unwind().await;
     let mut out = QueryOutcome::default();

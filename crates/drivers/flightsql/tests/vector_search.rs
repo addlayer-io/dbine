@@ -58,7 +58,13 @@ async fn found(
     target: &ObjectRef,
     req: &VectorSearch,
 ) -> Vec<(i64, f64)> {
-    let script = d.vector_search(target, req).unwrap();
+    // The session's version, as the app sends it, unless the request names
+    // one.
+    let mut req = req.clone();
+    if req.server_version.is_none() {
+        req.server_version = Some(s.server_version().await.unwrap());
+    }
+    let script = d.vector_search(target, &req).unwrap();
     eprintln!("{}", script.text);
     let out = run(s, &script.text).await;
     let r = out
@@ -116,7 +122,20 @@ fn ids(got: &[(i64, f64)]) -> Vec<i64> {
     got.iter().map(|r| r.0).collect()
 }
 
-async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, column: &str) {
+/// `as_version`: the requests are written for that version instead of the
+/// session's.
+async fn checks(
+    s: &mut Box<dyn Session>,
+    d: &dyn Driver,
+    target: &ObjectRef,
+    column: &str,
+    as_version: Option<&str>,
+) {
+    let near = |column: &str, k: u32| {
+        let mut r = near(column, k);
+        r.server_version = as_version.map(Into::into);
+        r
+    };
     let got = found(s, d, target, &near(column, 2)).await;
     assert_eq!(ids(&got), [1, 3], "{column}");
     assert!(got[0].1.abs() < 1e-6, "{got:?}");
@@ -165,6 +184,10 @@ async fn flightsql_search() {
         let d = d2.as_ref();
         let version = run(&mut s, "SELECT version()").await;
         eprintln!("DuckDB behind: {:?}", version.results[0].rows[0][0]);
+        // GizmoSQL names the engine and its version: `gizmosql duckdb v1.4.1`.
+        let named = s.server_version().await.unwrap();
+        eprintln!("{named}");
+        assert!(named.to_lowercase().contains("duckdb v"), "{named}");
         run(
             &mut s,
             &format!("CREATE TABLE {TABLE} (id INTEGER, cat VARCHAR, v FLOAT[3], d DOUBLE[3])"),
@@ -180,8 +203,10 @@ async fn flightsql_search() {
             schema: Some("main".into()),
             name: TABLE.into(),
         };
-        checks(&mut s, d, &t, "v").await;
-        checks(&mut s, d, &t, "d").await;
+        checks(&mut s, d, &t, "v", None).await;
+        checks(&mut s, d, &t, "d", None).await;
+        // DuckDB 0.10–1.0's form, which later ones take too.
+        checks(&mut s, d, &t, "v", Some("gizmosql duckdb v1.0.0")).await;
         // vss's HNSW, where the extension is installed on the server.
         let mut out = QueryOutcome::default();
         let vss = s.execute("LOAD vss", 10, &mut out).await.is_ok() && out.error.is_none();
@@ -193,7 +218,9 @@ async fn flightsql_search() {
                 ),
             )
             .await;
-            let script = d.vector_search(&t, &near("v", 2)).unwrap();
+            let mut r = near("v", 2);
+            r.server_version = Some(s.server_version().await.unwrap());
+            let script = d.vector_search(&t, &r).unwrap();
             let plan = run(&mut s, &format!("EXPLAIN {}", script.text)).await;
             let text = format!("{:?}", plan.results)
                 .to_lowercase()

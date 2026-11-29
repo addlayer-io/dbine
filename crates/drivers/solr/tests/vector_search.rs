@@ -113,9 +113,12 @@ fn only_b() -> Vec<ColumnFilter> {
     }]
 }
 
-/// The `id`s and scores of a search's result, in order.
+/// The `id`s and scores of a search's result, in order. The request
+/// carries the session's version, as the app sends it.
 async fn found(s: &mut Box<dyn Session>, d: &dyn Driver, req: &VectorSearch) -> Vec<(String, f64)> {
-    let script = d.vector_search(&target(), req).unwrap();
+    let mut req = req.clone();
+    req.server_version = Some(s.server_version().await.unwrap());
+    let script = d.vector_search(&target(), &req).unwrap();
     eprintln!("{}", script.text);
     assert_eq!(script.score_column, "score");
     assert!(script.higher_is_closer);

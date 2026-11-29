@@ -9,25 +9,42 @@
 //!   `num_candidates`), the grid's filters as its `filter` (applied while
 //!   the graph is searched, not to what it found), a threshold as
 //!   `min_score`. Keywords (hybrid search): an `rrf` retriever (8.14+, with
-//!   an Enterprise or trial license; a basic one answers 403), or the
+//!   an Enterprise or trial license; a basic one answers 403; 8.8–8.13 take
+//!   the search's `rank: {rrf}` instead, with the same license), or the
 //!   `knn` beside a `multi_match` query, each scaled by its `boost` and
-//!   their scores added (weighted: BM25 scores aren't normalized).
-//!   Elasticsearch 7 has no k-NN search (only `script_score`) and 8.0–8.3
-//!   only the `_knn_search` endpoint: they refuse the request.
+//!   their scores added (weighted: BM25 scores aren't normalized). From
+//!   9.2 the search asks for the vectors in `_source`
+//!   (`exclude_vectors: false`, which older servers refuse), so a hit can
+//!   be searched from in turn.
+//! - **Elasticsearch 8.0–8.3**: no `knn` section, only the `_knn_search`
+//!   endpoint (filters from 8.2), which takes neither a threshold nor a
+//!   query; those, and filters on 8.0–8.1, make it the exact search
+//!   below. No fusion by rank before 8.8.
+//! - **Elasticsearch 7.3–7.17**: no k-NN search: an exact one, a
+//!   `script_score` query whose script scores each document with
+//!   `cosineSimilarity` (`doc['f']` before 7.6, the field's name from 7.6)
+//!   the way the k-NN search scores (`(1 + cos) / 2`; 8.0–8.3 the field's
+//!   similarity), over the documents that have the vector and pass the
+//!   filters; keywords add their BM25 score to it with the weights. 7.0–7.2
+//!   have no vector functions.
 //! - **OpenSearch**: the k-NN plugin's `knn` query, filters in its
-//!   `filter` (the Lucene and Faiss engines; NMSLIB refuses filters).
-//!   Keywords: a `hybrid` query whose results the search pipeline sent
-//!   with the request fuses: by rank (`score-ranker-processor`, 2.19+), or
-//!   normalized (min-max) and averaged with the weights
-//!   (`normalization-processor`, 2.10+). Older servers refuse it.
+//!   `filter` (the Lucene engine from 2.4, Faiss from 2.9; NMSLIB refuses
+//!   filters). Keywords: a `hybrid` query whose results the search
+//!   pipeline sent with the request fuses: by rank
+//!   (`score-ranker-processor`, 2.19+), or normalized (min-max) and
+//!   averaged with the weights (`normalization-processor`, 2.10+).
 //! - **Open Distro**: the `knn` query, without filters (its k-NN plugin
 //!   has none) or keywords.
 //!
-//! The field's mapping fixes the similarity, so a query names none. The
-//! driver writes the request without knowing the server's version (the
-//! contract gives it no session), so it is the form of the versions above.
-//! A bit (binary) vector given one 0 or 1 per dimension is packed by the
-//! session when it runs the request (see [`pack_query_bits`]).
+//! The request carries the server's version as the session reported it
+//! (`Elasticsearch 8.15.3`, `OpenSearch 2.17.1`): an older server gets the
+//! form it takes, or the reason it can't with the version needed; an
+//! unknown version, the newest form. The version's name also says the
+//! flavor (an Elasticsearch connection to an OpenSearch server).
+//!
+//! The field's mapping fixes the similarity, so a query names none. A bit
+//! (binary) vector given one 0 or 1 per dimension is packed by the session
+//! when it runs the request (see [`pack_query_bits`]).
 
 use crate::json::{Obj, J};
 use crate::vectors::{Elem, VecType};
@@ -140,12 +157,127 @@ fn candidates(k: u32) -> u32 {
     k.saturating_mul(10).clamp(100, MAX_K).max(k)
 }
 
+/// The server the request names ([`VectorSearch::server_version`]): its
+/// flavor (the driver's when the version doesn't name one) and its version
+/// text, `None` when unknown or without a number.
+fn server_of(driver: Flavor, req: &VectorSearch) -> (Flavor, Option<&str>) {
+    let Some(text) = req
+        .server_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    else {
+        return (driver, None);
+    };
+    let lower = text.to_ascii_lowercase();
+    // "Open Distro for Elasticsearch (Elasticsearch 7.10.2)" names both.
+    let flavor = if lower.contains("opensearch") {
+        Flavor::OpenSearch
+    } else if lower.contains("open distro") || lower.contains("opendistro") {
+        Flavor::OpenDistro
+    } else if lower.contains("elasticsearch") {
+        Flavor::Elastic
+    } else {
+        driver
+    };
+    let known = !dbine_driver::functions::version_numbers(text).is_empty();
+    (flavor, known.then_some(text))
+}
+
+/// "hace falta <server> <min> o posterior para <what>".
+fn needs(server: &str, min: &str, what: &str) -> Error {
+    Error::Unsupported(format!("hace falta {server} {min} o posterior para {what}"))
+}
+
+/// A name in a Painless string literal.
+fn painless_str(s: &str) -> String {
+    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+/// The exact search of Elasticsearch 7.3–8.3 (see the module): a
+/// `script_score` over the documents with the vector that pass the
+/// filters, scored as the k-NN search would (`(1 + cos) / 2`, `1 / (1 +
+/// d²)` for `l2_norm`, `(1 + dot) / 2` for `dot_product`), plus the
+/// keywords' BM25 score with the weights.
+fn script_score(
+    req: &VectorSearch,
+    vector: J,
+    clauses: Option<&J>,
+    keywords: Option<&str>,
+    doc_access: bool,
+) -> Obj {
+    use dbine_driver::vector::metric;
+    let field = painless_str(&req.column);
+    let field = if doc_access {
+        format!("doc[{field}]")
+    } else {
+        field
+    };
+    let similarity = match req.effective_metric() {
+        Some(metric::L2) => {
+            format!("1 / (1 + Math.pow(l2norm(params.query_vector, {field}), 2))")
+        }
+        Some(metric::IP) => format!("(1 + dotProduct(params.query_vector, {field})) / 2"),
+        _ => format!("(cosineSimilarity(params.query_vector, {field}) + 1.0) / 2.0"),
+    };
+    // Documents without the vector make the vector functions fail.
+    let mut filter = vec![obj([(
+        "exists",
+        obj([("field", J::Str(req.column.clone()))]),
+    )])];
+    if let Some(J::Arr(c)) = clauses {
+        filter.extend(c.iter().cloned());
+    }
+    let mut b: Obj = Vec::new();
+    if let Some(kw) = keywords {
+        // Optional beside the filter: documents without the words score 0.
+        b.push((
+            "should".into(),
+            J::Arr(vec![obj([(
+                "multi_match",
+                obj([
+                    ("query", J::Str(kw.to_string())),
+                    ("lenient", J::Bool(true)),
+                ]),
+            )])]),
+        ));
+    }
+    b.push(("filter".into(), J::Arr(filter)));
+    let mut params: Obj = vec![("query_vector".into(), vector)];
+    let source = match keywords {
+        None => similarity,
+        Some(_) => {
+            let a = (req.alpha.unwrap_or(0.5) * 1e6).round() / 1e6;
+            params.push(("keywords_weight".into(), float(1.0 - a)));
+            params.push(("vector_weight".into(), float(a)));
+            format!("params.keywords_weight * _score + params.vector_weight * {similarity}")
+        }
+    };
+    vec![(
+        "query".into(),
+        obj([(
+            "script_score",
+            obj([
+                ("query", obj([("bool", J::Obj(b))])),
+                (
+                    "script",
+                    obj([("source", J::Str(source)), ("params", J::Obj(params))]),
+                ),
+            ]),
+        )]),
+    )]
+}
+
 /// The search as a console request.
 pub(crate) fn search(
-    flavor: Flavor,
+    driver: Flavor,
     target: &ObjectRef,
     req: &VectorSearch,
 ) -> Result<VectorSearchScript> {
+    use dbine_driver::functions::version_at_least;
+    let (flavor, version) = server_of(driver, req);
+    // The server's version is known and older than `min`.
+    let below = |min: &str| version.is_some_and(|v| !version_at_least(v, min));
     req.check(&spec(flavor))?;
     let vector = match (&req.query, req.dense_literal()) {
         (VectorQuery::Dense { .. }, Some(text)) => {
@@ -184,19 +316,85 @@ pub(crate) fn search(
     if let Some(t) = req.threshold {
         body.push(("min_score".into(), float(t)));
     }
+    let path = ddl::path_segment(&target.name);
+    let fusion = req.fusion.unwrap_or(Fusion::Rrf);
     match flavor {
         Flavor::Elastic => {
+            const ES: &str = "Elasticsearch";
+            if below("7.3") {
+                return Err(needs(
+                    ES,
+                    "7.3",
+                    "la búsqueda vectorial (sus funciones vectoriales)",
+                ));
+            }
+            if keywords.is_some() && fusion == Fusion::Rrf && below("8.8") {
+                return Err(needs(
+                    ES,
+                    "8.8",
+                    "combinar palabras clave por posición (RRF)",
+                ));
+            }
             let mut knn: Obj = vec![
                 ("field".into(), J::Str(req.column.clone())),
-                ("query_vector".into(), vector),
+                ("query_vector".into(), vector.clone()),
                 ("k".into(), int(k)),
                 ("num_candidates".into(), int(candidates(k))),
             ];
+            if below("8.4") {
+                let exact = below("8.0")
+                    || req.threshold.is_some()
+                    || keywords.is_some()
+                    || (filter.is_some() && below("8.2"));
+                if !exact {
+                    // The k-NN search API: its hits are a search's.
+                    let mut b: Obj = vec![("knn".into(), J::Obj(knn))];
+                    if let Some(f) = &filter {
+                        b.push(("filter".into(), f.clone()));
+                    }
+                    let mut text = format!("GET /{path}/_knn_search\n");
+                    layout(&J::Obj(b), 0, &mut text);
+                    return Ok(VectorSearchScript {
+                        text,
+                        score_column: "_score".into(),
+                        higher_is_closer: true,
+                    });
+                }
+                body.extend(script_score(
+                    req,
+                    vector,
+                    clauses.as_ref(),
+                    keywords,
+                    below("7.6"),
+                ));
+                let mut text = format!("POST /{path}/_search\n");
+                layout(&J::Obj(body), 0, &mut text);
+                return Ok(VectorSearchScript {
+                    text,
+                    score_column: "_score".into(),
+                    higher_is_closer: true,
+                });
+            }
+            if version.is_some() && !below("9.2") {
+                body.push(("_source".into(), obj([("exclude_vectors", J::Bool(false))])));
+            }
             if let Some(f) = &filter {
                 knn.push(("filter".into(), f.clone()));
             }
-            match (keywords, req.fusion.unwrap_or(Fusion::Rrf)) {
+            match (keywords, fusion) {
                 (None, _) => body.push(("knn".into(), J::Obj(knn))),
+                (Some(kw), Fusion::Rrf) if below("8.14") => {
+                    // The search's `rank` (8.8–8.13), whose window takes
+                    // 100 hits unless asked for more.
+                    body.push(("query".into(), keyword_query(kw, clauses.as_ref(), None)));
+                    body.push(("knn".into(), J::Obj(knn)));
+                    let rrf = if k > 100 {
+                        obj([("window_size", int(k))])
+                    } else {
+                        J::Obj(Vec::new())
+                    };
+                    body.push(("rank".into(), obj([("rrf", rrf)])));
+                }
                 (Some(kw), Fusion::Rrf) => body.push((
                     "retriever".into(),
                     obj([(
@@ -225,6 +423,30 @@ pub(crate) fn search(
             }
         }
         Flavor::OpenSearch | Flavor::OpenDistro => {
+            const OS: &str = "OpenSearch";
+            if flavor == Flavor::OpenSearch {
+                if filter.is_some() && below("2.4") {
+                    return Err(needs(
+                        OS,
+                        "2.4",
+                        "filtrar mientras busca (con el motor Lucene; Faiss desde 2.9)",
+                    ));
+                }
+                if keywords.is_some() && below("2.10") {
+                    return Err(needs(
+                        OS,
+                        "2.10",
+                        "combinar palabras clave con la búsqueda vectorial (la consulta hybrid)",
+                    ));
+                }
+                if keywords.is_some() && fusion == Fusion::Rrf && below("2.19") {
+                    return Err(needs(
+                        OS,
+                        "2.19",
+                        "combinar palabras clave por posición (RRF)",
+                    ));
+                }
+            }
             let mut inner: Obj = vec![("vector".into(), vector), ("k".into(), int(k))];
             if let Some(f) = &filter {
                 inner.push(("filter".into(), f.clone()));
@@ -246,7 +468,7 @@ pub(crate) fn search(
                             )]),
                         )]),
                     ));
-                    let processor = match req.fusion.unwrap_or(Fusion::Rrf) {
+                    let processor = match fusion {
                         Fusion::Rrf => obj([(
                             "score-ranker-processor",
                             obj([("combination", obj([("technique", J::Str("rrf".into()))]))]),
@@ -288,7 +510,7 @@ pub(crate) fn search(
             }
         }
     }
-    let mut text = format!("POST /{}/_search\n", ddl::path_segment(&target.name));
+    let mut text = format!("POST /{path}/_search\n");
     layout(&J::Obj(body), 0, &mut text);
     Ok(VectorSearchScript {
         text,
@@ -755,5 +977,368 @@ mod tests {
         assert!(os.compact().contains(r#""vector":[-128,1]"#));
         // Already packed: as it is.
         assert!(!pack_query_bits(&mut os, &fields));
+    }
+
+    fn at(version: &str, mut r: VectorSearch) -> VectorSearch {
+        r.server_version = Some(version.into());
+        r
+    }
+
+    fn refusal(flavor: Flavor, r: &VectorSearch) -> String {
+        match search(flavor, &target(), r) {
+            Err(Error::Unsupported(m)) => m,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_version_names_the_flavor_and_its_number() {
+        let r = |v: Option<&str>| {
+            let mut r = req(&[1.0]);
+            r.server_version = v.map(Into::into);
+            r
+        };
+        let es = r(Some("Elasticsearch 8.15.3"));
+        assert_eq!(
+            server_of(Flavor::OpenSearch, &es),
+            (Flavor::Elastic, Some("Elasticsearch 8.15.3"))
+        );
+        let os = r(Some("OpenSearch 2.17.1"));
+        assert_eq!(
+            server_of(Flavor::Elastic, &os),
+            (Flavor::OpenSearch, Some("OpenSearch 2.17.1"))
+        );
+        let od = r(Some("Open Distro for Elasticsearch (Elasticsearch 7.10.2)"));
+        assert_eq!(server_of(Flavor::Elastic, &od).0, Flavor::OpenDistro);
+        // No number, no version: the newest form.
+        assert_eq!(
+            server_of(Flavor::Elastic, &r(Some("Elasticsearch "))),
+            (Flavor::Elastic, None)
+        );
+        assert_eq!(
+            server_of(Flavor::OpenSearch, &r(None)),
+            (Flavor::OpenSearch, None)
+        );
+        // An Elasticsearch connection to OpenSearch writes OpenSearch's query.
+        let s = search(
+            Flavor::Elastic,
+            &target(),
+            &at("OpenSearch 2.19.0", req(&[1.0])),
+        )
+        .unwrap();
+        assert!(
+            s.text.contains("\"knn\": {\n      \"embedding\""),
+            "{}",
+            s.text
+        );
+    }
+
+    #[test]
+    fn elasticsearch_7_scores_with_a_script_over_the_filtered_documents() {
+        let mut r = at("Elasticsearch 7.17.9", req(&[1.0, 0.5]));
+        r.filters = only_b();
+        r.threshold = Some(0.9);
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert_eq!(
+            s.text,
+            r#"POST /items/_search
+{
+  "size": 5,
+  "min_score": 0.9,
+  "query": {
+    "script_score": {
+      "query": {
+        "bool": {
+          "filter": [
+            {
+              "exists": {
+                "field": "embedding"
+              }
+            },
+            {
+              "match_phrase": {
+                "cat": "b"
+              }
+            }
+          ]
+        }
+      },
+      "script": {
+        "source": "(cosineSimilarity(params.query_vector, 'embedding') + 1.0) / 2.0",
+        "params": {
+          "query_vector": [1,0.5]
+        }
+      }
+    }
+  }
+}"#
+        );
+        assert_eq!(s.score_column, "_score");
+        assert!(s.higher_is_closer);
+        // Before 7.6 the function takes the doc value, not the name.
+        let mut r = at("Elasticsearch 7.5.2", req(&[1.0]));
+        r.column = "it's".into();
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert!(
+            s.text.contains(
+                r#""source": "(cosineSimilarity(params.query_vector, doc['it\\'s']) + 1.0) / 2.0""#
+            ),
+            "{}",
+            s.text
+        );
+        // 7.0–7.2 have no vector functions.
+        let m = refusal(Flavor::Elastic, &at("Elasticsearch 7.2.1", req(&[1.0])));
+        assert!(m.contains("Elasticsearch 7.3 o posterior"), "{m}");
+    }
+
+    #[test]
+    fn elasticsearch_7_adds_the_keywords_score_with_the_weights() {
+        let mut r = at("Elasticsearch 7.17.0", req(&[1.0]));
+        r.keywords = Some("shoes".into());
+        r.fusion = Some(Fusion::Weighted);
+        r.alpha = Some(0.7);
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert_eq!(
+            s.text,
+            r#"POST /items/_search
+{
+  "size": 5,
+  "query": {
+    "script_score": {
+      "query": {
+        "bool": {
+          "should": [
+            {
+              "multi_match": {
+                "query": "shoes",
+                "lenient": true
+              }
+            }
+          ],
+          "filter": [
+            {
+              "exists": {
+                "field": "embedding"
+              }
+            }
+          ]
+        }
+      },
+      "script": {
+        "source": "params.keywords_weight * _score + params.vector_weight * (cosineSimilarity(params.query_vector, 'embedding') + 1.0) / 2.0",
+        "params": {
+          "query_vector": [1],
+          "keywords_weight": 0.3,
+          "vector_weight": 0.7
+        }
+      }
+    }
+  }
+}"#
+        );
+        // By rank: 8.8.
+        r.fusion = Some(Fusion::Rrf);
+        let m = refusal(Flavor::Elastic, &r);
+        assert_eq!(
+            m,
+            "hace falta Elasticsearch 8.8 o posterior para combinar palabras clave por posición (RRF)"
+        );
+    }
+
+    #[test]
+    fn elasticsearch_8_0_to_8_3_uses_the_knn_search_api_or_the_exact_search() {
+        let mut r = at("Elasticsearch 8.3.3", req(&[1.0, 0.0]));
+        r.filters = only_b();
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert_eq!(
+            s.text,
+            r#"GET /items/_knn_search
+{
+  "knn": {
+    "field": "embedding",
+    "query_vector": [1,0],
+    "k": 5,
+    "num_candidates": 100
+  },
+  "filter": {
+    "bool": {
+      "filter": [
+        {
+          "match_phrase": {
+            "cat": "b"
+          }
+        }
+      ]
+    }
+  }
+}"#
+        );
+        assert_eq!(s.score_column, "_score");
+        assert!(s.higher_is_closer);
+        // The API takes filters from 8.2: on 8.1, the exact search.
+        let s = search(
+            Flavor::Elastic,
+            &target(),
+            &at("Elasticsearch 8.1.3", r.clone()),
+        )
+        .unwrap();
+        assert!(s.text.starts_with("POST /items/_search\n"), "{}", s.text);
+        assert!(s.text.contains("\"script_score\""), "{}", s.text);
+        // Without filters, the API on 8.0 too.
+        let s = search(
+            Flavor::Elastic,
+            &target(),
+            &at("Elasticsearch 8.0.1", req(&[1.0])),
+        )
+        .unwrap();
+        assert!(s.text.starts_with("GET /items/_knn_search\n"), "{}", s.text);
+        // A threshold or keywords: the exact search, scored by the field's
+        // similarity.
+        let mut r = at("Elasticsearch 8.3.3", req(&[1.0]));
+        r.threshold = Some(0.5);
+        r.index = Some(dbine_driver::SearchIndex {
+            metric: Some("l2".into()),
+            ..Default::default()
+        });
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert!(
+            s.text.contains(
+                r#""source": "1 / (1 + Math.pow(l2norm(params.query_vector, 'embedding'), 2))""#
+            ) && s.text.contains("\"min_score\": 0.5"),
+            "{}",
+            s.text
+        );
+        r.index.as_mut().unwrap().metric = Some("ip".into());
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert!(
+            s.text
+                .contains(r#""source": "(1 + dotProduct(params.query_vector, 'embedding')) / 2""#),
+            "{}",
+            s.text
+        );
+        let mut r = at("Elasticsearch 8.2.0", req(&[1.0]));
+        r.keywords = Some("shoes".into());
+        r.fusion = Some(Fusion::Weighted);
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert!(
+            s.text.contains("params.keywords_weight * _score"),
+            "{}",
+            s.text
+        );
+        r.fusion = Some(Fusion::Rrf);
+        assert!(refusal(Flavor::Elastic, &r).contains("8.8"));
+    }
+
+    #[test]
+    fn elasticsearch_8_8_to_8_13_fuses_by_rank_in_the_searchs_rank() {
+        let mut r = at("Elasticsearch 8.11.4", req(&[1.0, 0.0]));
+        r.keywords = Some("red shoes".into());
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert_eq!(
+            s.text,
+            r#"POST /items/_search
+{
+  "size": 5,
+  "query": {
+    "multi_match": {
+      "query": "red shoes",
+      "lenient": true
+    }
+  },
+  "knn": {
+    "field": "embedding",
+    "query_vector": [1,0],
+    "k": 5,
+    "num_candidates": 100
+  },
+  "rank": {
+    "rrf": {}
+  }
+}"#
+        );
+        // More hits than the window's default 100: a window as large.
+        r.k = 200;
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert!(
+            s.text.ends_with(
+                "\"rank\": {\n    \"rrf\": {\n      \"window_size\": 200\n    }\n  }\n}"
+            ),
+            "{}",
+            s.text
+        );
+        // 8.4–8.7: the knn section and the weighted fusion, not by rank.
+        let mut r = at("Elasticsearch 8.7.1", req(&[1.0]));
+        r.keywords = Some("shoes".into());
+        assert!(refusal(Flavor::Elastic, &r).contains("8.8"));
+        r.fusion = Some(Fusion::Weighted);
+        let s = search(Flavor::Elastic, &target(), &r).unwrap();
+        assert!(
+            s.text.contains("\"knn\": {") && s.text.contains("\"boost\": 0.5"),
+            "{}",
+            s.text
+        );
+        // 8.14 and later (and an unknown version): the rrf retriever.
+        r.fusion = Some(Fusion::Rrf);
+        for v in ["Elasticsearch 8.14.0", "Elasticsearch"] {
+            let s = search(Flavor::Elastic, &target(), &at(v, r.clone())).unwrap();
+            assert!(s.text.contains("\"retriever\""), "{v}: {}", s.text);
+        }
+    }
+
+    #[test]
+    fn elasticsearch_9_2_asks_for_the_vectors_in_the_source() {
+        let s = search(
+            Flavor::Elastic,
+            &target(),
+            &at("Elasticsearch 9.2.0", req(&[1.0])),
+        )
+        .unwrap();
+        assert!(
+            s.text.starts_with(
+                "POST /items/_search\n{\n  \"size\": 5,\n  \"_source\": {\n    \"exclude_vectors\": false\n  },\n  \"knn\": {"
+            ),
+            "{}",
+            s.text
+        );
+        let mut r = at("Elasticsearch 9.5.5", req(&[1.0]));
+        r.keywords = Some("x".into());
+        assert!(search(Flavor::Elastic, &target(), &r)
+            .unwrap()
+            .text
+            .contains("exclude_vectors"));
+        // 8.x refuses the option; an unknown version doesn't get it.
+        for v in ["Elasticsearch 9.1.4", "Elasticsearch 8.15.3"] {
+            let s = search(Flavor::Elastic, &target(), &at(v, req(&[1.0]))).unwrap();
+            assert!(!s.text.contains("_source"), "{v}: {}", s.text);
+        }
+        let s = search(Flavor::Elastic, &target(), &req(&[1.0])).unwrap();
+        assert!(!s.text.contains("_source"), "{}", s.text);
+    }
+
+    #[test]
+    fn older_opensearch_refuses_with_the_version_it_needs() {
+        let mut r = at("OpenSearch 2.3.0", req(&[1.0]));
+        r.filters = only_b();
+        assert!(refusal(Flavor::OpenSearch, &r).contains("OpenSearch 2.4 o posterior"));
+        r.server_version = Some("OpenSearch 2.4.0".into());
+        search(Flavor::OpenSearch, &target(), &r).unwrap();
+        let mut r = at("OpenSearch 2.9.0", req(&[1.0]));
+        r.keywords = Some("shoes".into());
+        r.fusion = Some(Fusion::Weighted);
+        assert_eq!(
+            refusal(Flavor::OpenSearch, &r),
+            "hace falta OpenSearch 2.10 o posterior para combinar palabras clave con la búsqueda vectorial (la consulta hybrid)"
+        );
+        r.server_version = Some("OpenSearch 2.17.1".into());
+        search(Flavor::OpenSearch, &target(), &r).unwrap();
+        r.fusion = Some(Fusion::Rrf);
+        assert_eq!(
+            refusal(Flavor::OpenSearch, &r),
+            "hace falta OpenSearch 2.19 o posterior para combinar palabras clave por posición (RRF)"
+        );
+        for v in ["OpenSearch 2.19.0", "OpenSearch 3.10.0", "OpenSearch"] {
+            let s = search(Flavor::OpenSearch, &target(), &at(v, r.clone())).unwrap();
+            assert!(s.text.contains("score-ranker-processor"), "{v}: {}", s.text);
+        }
     }
 }

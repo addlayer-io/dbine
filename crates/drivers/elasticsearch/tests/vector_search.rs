@@ -4,6 +4,7 @@
 //! ```sh
 //! DBINE_TEST_ELASTICSEARCH_URL=http://localhost:25520 \
 //! DBINE_TEST_ELASTICSEARCH9_URL=http://localhost:25525 \
+//! DBINE_TEST_ELASTICSEARCH7_URL=http://localhost:25526 \
 //! DBINE_TEST_OPENSEARCH_URL=http://localhost:25521 \
 //! DBINE_TEST_OPENDISTRO_URL=http://localhost:25524 \
 //!   cargo test -p dbine-driver-elasticsearch --test vector_search -- --ignored --nocapture --test-threads 1
@@ -15,8 +16,12 @@
 //! and checks the order, the score column, a filter (applied while
 //! searching: one result asked, the one that passes it found), a
 //! threshold, the hybrid searches and a bit vector given one 0 / 1 per
-//! dimension. The index is dropped first and at the end, also when a check
-//! fails.
+//! dimension. Each request carries the session's version, as the app
+//! sends it: OpenSearch before 2.19 refuses RRF up front, Elasticsearch 7
+//! (7.3+) gets the exact `script_score` search, 9.2+ the vectors in the
+//! hits. On an 8.x server the requests written for 7.17 and 8.0–8.3 (and
+//! 8.8–8.13's `rank`, with a trial license) run too. The index is dropped
+//! first and at the end, also when a check fails.
 
 use dbine_driver::{
     ColumnFilter, ConnectionConfig, Driver, FilterOp, Fusion, ObjectRef, QueryOutcome, Session,
@@ -128,13 +133,21 @@ fn only_b() -> Vec<ColumnFilter> {
     }]
 }
 
-/// The result of running a search's request, or its error.
+/// The result of running a search's request, or its error (the driver's
+/// refusal or the server's). The request carries the session's version, as
+/// the app sends it, unless it names one.
 async fn try_found(
     s: &mut Box<dyn Session>,
     d: &dyn Driver,
     req: &VectorSearch,
 ) -> Result<Vec<(String, f64)>, String> {
-    let script = d.vector_search(&target(), req).unwrap();
+    let mut req = req.clone();
+    if req.server_version.is_none() {
+        req.server_version = Some(s.server_version().await.unwrap());
+    }
+    let script = d
+        .vector_search(&target(), &req)
+        .map_err(|e| e.to_string())?;
     eprintln!("{}", script.text);
     assert_eq!(script.score_column, "_score");
     assert!(script.higher_is_closer);
@@ -330,6 +343,158 @@ async fn elasticsearch(url: &str) {
     r.column = "bits".into();
     r.query = VectorQuery::Dense { values: bits(2) };
     assert_eq!(found(&mut s, &*d, &r).await, ["2"]);
+    // The hits carry the vectors, also on 9.2+ (which leaves them out of
+    // `_source` unless asked): a hit can be searched from in turn.
+    let hit = first_hit(&mut s, &*d, &near(1)).await;
+    assert_eq!(
+        hit.get("v").and_then(Value::as_str),
+        Some("[1,0,0]"),
+        "{hit:?}"
+    );
+    older_forms(&mut s, &*d, !basic).await;
+}
+
+/// The first hit of a search, by column name.
+async fn first_hit(
+    s: &mut Box<dyn Session>,
+    d: &dyn Driver,
+    req: &VectorSearch,
+) -> serde_json::Map<String, Value> {
+    let mut req = req.clone();
+    req.server_version = Some(s.server_version().await.unwrap());
+    let script = d.vector_search(&target(), &req).unwrap();
+    let out = run(s, &script.text).await;
+    let r = out.results.iter().find(|r| !r.columns.is_empty()).unwrap();
+    r.columns
+        .iter()
+        .zip(&r.rows[0])
+        .map(|(c, v)| (c.name.clone(), v.clone()))
+        .collect()
+}
+
+/// The requests of older servers (7.x's exact search, 8.0–8.3's k-NN
+/// search API, 8.8–8.13's `rank`), which 8.x servers take too: written for
+/// the older version, run on this one. `rrf`: the license allows RRF.
+async fn older_forms(s: &mut Box<dyn Session>, d: &dyn Driver, rrf: bool) {
+    let version = s.server_version().await.unwrap();
+    if dbine_driver::functions::version_at_least(&version, "9.0") {
+        // 9 dropped the k-NN search API and the search's `rank`.
+        return;
+    }
+    let at = |v: &str, mut r: VectorSearch| {
+        r.server_version = Some(v.into());
+        r
+    };
+    // (7.3–7.5's `doc['f']` argument isn't one: 8.x takes the name only.)
+    for v in ["Elasticsearch 7.17.0", "Elasticsearch 8.3.3"] {
+        eprintln!("-- as {v}");
+        // The exact search scores as the k-NN search: the same order, the
+        // same scores.
+        let mut r = at(v, near(3));
+        r.threshold = Some(0.9);
+        let exact = try_found(s, d, &r).await.unwrap();
+        let mut r = near(3);
+        r.threshold = Some(0.9);
+        let knn = try_found(s, d, &r).await.unwrap();
+        assert_eq!(exact.len(), 2, "{exact:?}");
+        for (a, b) in exact.iter().zip(&knn) {
+            assert_eq!(a.0, b.0);
+            assert!((a.1 - b.1).abs() < 1e-4, "{exact:?} {knn:?}");
+        }
+        let mut r = at(v, near(1));
+        r.filters = only_b();
+        assert_eq!(found(s, d, &r).await, ["2"]);
+        // Keywords, weighted.
+        let mut r = at(v, near(3));
+        r.keywords = Some("shoes".into());
+        r.fusion = Some(Fusion::Weighted);
+        r.alpha = Some(1.0);
+        assert_eq!(found(s, d, &r).await, ["1", "3", "2"]);
+        r.alpha = Some(0.0);
+        let mut top: Vec<String> = found(s, d, &r).await.into_iter().take(2).collect();
+        top.sort();
+        assert_eq!(top, ["1", "2"]);
+        r.alpha = Some(0.5);
+        r.filters = only_b();
+        assert_eq!(found(s, d, &r).await, ["2"]);
+    }
+    // 8.0–8.3's k-NN search API, with a filter from 8.2.
+    let r = at("Elasticsearch 8.3.3", near(2));
+    assert!(d
+        .vector_search(&target(), &r)
+        .unwrap()
+        .text
+        .starts_with("GET /dbine_e2e_vsearch/_knn_search"));
+    assert_eq!(found(s, d, &r).await, ["1", "3"]);
+    let mut r = at("Elasticsearch 8.2.0", near(1));
+    r.filters = only_b();
+    assert_eq!(found(s, d, &r).await, ["2"]);
+    // 8.8–8.13's `rank: {rrf}`.
+    if rrf {
+        let mut r = at("Elasticsearch 8.11.4", near(3));
+        r.keywords = Some("shoes".into());
+        r.fusion = Some(Fusion::Rrf);
+        assert!(d
+            .vector_search(&target(), &r)
+            .unwrap()
+            .text
+            .contains("\"rank\""));
+        assert_eq!(found(s, d, &r).await[0], "1");
+        r.filters = only_b();
+        assert_eq!(found(s, d, &r).await, ["2"]);
+    }
+}
+
+/// A real Elasticsearch 7 (7.3+): the exact search, with the filters, a
+/// threshold and weighted keywords; no fusion by rank before 8.8.
+#[tokio::test]
+#[ignore]
+async fn elasticsearch7_search() {
+    let Ok(url) = std::env::var("DBINE_TEST_ELASTICSEARCH7_URL") else {
+        eprintln!("DBINE_TEST_ELASTICSEARCH7_URL not set; skipping");
+        return;
+    };
+    let d = driver("elasticsearch");
+    let mut s = d
+        .connect(&config("elasticsearch", &url), None)
+        .await
+        .expect("connect");
+    eprintln!("{}", s.server_version().await.unwrap());
+    drop_index(&mut s).await;
+    let _guard = Guard {
+        id: "elasticsearch",
+        url: url.clone(),
+    };
+    // Elasticsearch 7's dense_vector: no index, no similarity.
+    run(
+        &mut s,
+        &format!(
+            r#"PUT /{INDEX}
+{{"mappings":{{"properties":{{"v":{{"type":"dense_vector","dims":3}},"cat":{{"type":"keyword"}},"title":{{"type":"text"}}}}}}}}"#
+        ),
+    )
+    .await;
+    run(&mut s, &bulk(false)).await;
+    // A document without the vector is left out, not an error.
+    run(
+        &mut s,
+        &format!("PUT /{INDEX}/_doc/4?refresh=true\n{{\"cat\":\"b\",\"title\":\"no vector\"}}"),
+    )
+    .await;
+    let script = {
+        let mut r = near(2);
+        r.server_version = Some(s.server_version().await.unwrap());
+        d.vector_search(&target(), &r).unwrap().text
+    };
+    assert!(script.contains("\"script_score\""), "{script}");
+    common_checks(&mut s, &*d).await;
+    filter_checks(&mut s, &*d).await;
+    weighted_checks(&mut s, &*d).await;
+    let mut r = near(3);
+    r.keywords = Some("shoes".into());
+    r.fusion = Some(Fusion::Rrf);
+    let e = try_found(&mut s, &*d, &r).await.unwrap_err();
+    assert!(e.contains("Elasticsearch 8.8 o posterior"), "{e}");
 }
 
 #[tokio::test]
@@ -363,18 +528,24 @@ async fn opensearch_search() {
     common_checks(&mut s, &*d).await;
     filter_checks(&mut s, &*d).await;
     weighted_checks(&mut s, &*d).await;
-    // By rank: OpenSearch 2.19+; older servers don't have the processor.
+    // By rank: OpenSearch 2.19+; the driver refuses it on older servers,
+    // saying so.
+    let version = s.server_version().await.unwrap();
+    eprintln!("{version}");
     let mut r = near(3);
     r.keywords = Some("shoes".into());
     r.fusion = Some(Fusion::Rrf);
+    let before_2_19 = !dbine_driver::functions::version_at_least(&version, "2.19");
     match try_found(&mut s, &*d, &r).await {
         Ok(got) => {
+            assert!(!before_2_19, "{version}: {got:?}");
             assert_eq!(got[0].0, "1", "{got:?}");
             r.filters = only_b();
             assert_eq!(found(&mut s, &*d, &r).await, ["2"]);
         }
         Err(e) => {
-            assert!(e.contains("score-ranker-processor"), "{e}");
+            assert!(before_2_19, "{version}: {e}");
+            assert!(e.contains("OpenSearch 2.19 o posterior"), "{e}");
             eprintln!("RRF refused before OpenSearch 2.19, as expected: {e}");
         }
     }

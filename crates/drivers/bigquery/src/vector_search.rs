@@ -13,6 +13,12 @@
 //! which may be `DOT_PRODUCT`, whose distance's direction the reference
 //! doesn't state. So `DOT_PRODUCT` isn't offered, and no metric is the
 //! engine's default, `EUCLIDEAN`.
+//!
+//! The BigQuery emulator, which the request's server version names
+//! (`BigQuery (emulador, proyecto …)`), has no `VECTOR_SEARCH`: it gets the
+//! exact search with `COSINE_DISTANCE` / `EUCLIDEAN_DISTANCE` (the same
+//! distances), ordered and limited, rows without a vector left out as
+//! `VECTOR_SEARCH` leaves them.
 
 use crate::ddl::{ident, lit, vector_literal};
 use dbine_driver::vector::metric;
@@ -53,6 +59,35 @@ pub fn search(
         Some(ds) => format!("{}.{}", ident(ds), ident(&target.name)),
         None => ident(&target.name),
     };
+    let emulator = req
+        .server_version
+        .as_deref()
+        .is_some_and(|v| v.contains("emulador") || v.contains("emulator"));
+    if emulator {
+        let base = format!("SELECT * FROM {table}");
+        let q = if req.filters.is_empty() {
+            base
+        } else {
+            filtered(&base)?
+        };
+        let rest = q.strip_prefix("SELECT *").ok_or_else(|| {
+            Error::Unsupported("no se pudo agregar el filtro a la búsqueda vectorial".into())
+        })?;
+        let threshold = req
+            .threshold
+            .map(|t| format!(" AND distance <= {t}"))
+            .unwrap_or_default();
+        return Ok(VectorSearchScript {
+            text: format!(
+                "SELECT * FROM (\nSELECT *, {distance}_DISTANCE({}, {}) AS distance{rest}\n)\nWHERE distance IS NOT NULL{threshold}\nORDER BY distance\nLIMIT {}",
+                ident(&req.column),
+                vector_literal(values),
+                req.k
+            ),
+            score_column: "distance".into(),
+            higher_is_closer: false,
+        });
+    }
     let base = if req.filters.is_empty() {
         format!("TABLE {table}")
     } else {
@@ -169,5 +204,37 @@ mod tests {
             text: "shoes".into(),
         };
         assert!(search(&target(), &r, &filtered).is_err());
+    }
+
+    #[test]
+    fn the_emulator_gets_the_exact_search() {
+        let mut r = req(&[1.0, 0.0]);
+        r.server_version = Some("BigQuery (emulador, proyecto test)".into());
+        r.metric = Some("cosine".into());
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::Eq,
+            values: vec![serde_json::json!("b")],
+            sql: None,
+        }];
+        r.threshold = Some(0.25);
+        let s = search(&target(), &r, &filtered).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, COSINE_DISTANCE(`embedding`, ARRAY<FLOAT64>[1, 0]) AS distance FROM `ds`.`items`\nWHERE `cat` = 'b'\n)\nWHERE distance IS NOT NULL AND distance <= 0.25\nORDER BY distance\nLIMIT 5"
+        );
+        assert_eq!(s.score_column, "distance");
+        assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
+        let mut r = req(&[1.0]);
+        r.server_version = Some("BigQuery (emulador, proyecto test)".into());
+        let s = search(&target(), &r, &filtered).unwrap();
+        assert!(s.text.contains("EUCLIDEAN_DISTANCE(`embedding`, ARRAY<FLOAT64>[1]) AS distance FROM `ds`.`items`\n)"), "{}", s.text);
+        // BigQuery itself: VECTOR_SEARCH.
+        r.server_version = Some("Google BigQuery (proyecto p)".into());
+        assert!(search(&target(), &r, &filtered)
+            .unwrap()
+            .text
+            .contains("VECTOR_SEARCH("));
     }
 }
