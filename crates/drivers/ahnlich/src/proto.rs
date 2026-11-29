@@ -920,6 +920,23 @@ pub mod ai {
         }
         #[derive(Clone, Copy, PartialEq, ::prost::Message)]
         pub struct PurgeStores {}
+        /// The entry `condition` matches (exactly one) with a new input,
+        /// new values, or both.
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct Upsert {
+            #[prost(string, tag = "1")]
+            pub store: ::prost::alloc::string::String,
+            #[prost(message, optional, tag = "2")]
+            pub condition: ::core::option::Option<super::super::predicates::PredicateCondition>,
+            #[prost(message, optional, tag = "3")]
+            pub new_input: ::core::option::Option<super::super::keyval::StoreInput>,
+            #[prost(message, optional, tag = "4")]
+            pub new_value: ::core::option::Option<super::super::keyval::StoreValue>,
+            #[prost(enumeration = "super::PreprocessAction", tag = "5")]
+            pub preprocess_action: i32,
+            #[prost(string, optional, tag = "8")]
+            pub schema: ::core::option::Option<::prost::alloc::string::String>,
+        }
     }
     pub mod server {
         #[derive(Clone, PartialEq, ::prost::Message)]

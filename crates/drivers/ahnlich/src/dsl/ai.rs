@@ -32,6 +32,7 @@ pub enum AiCommand {
     GetKey(aq::Keys),
     DelKey(aq::Keys),
     GetSimN(aq::GetSimN),
+    Upsert(aq::Upsert),
     PurgeStores,
 }
 
@@ -42,6 +43,7 @@ const OWN: &[&str] = &[
     "GETKEY",
     "DELKEY",
     "GETSIMN",
+    "UPSERT",
     "PURGESTORES",
 ];
 
@@ -112,6 +114,7 @@ impl AiCommand {
             AiCommand::GetKey(_) => "GETKEY",
             AiCommand::DelKey(_) => "DELKEY",
             AiCommand::GetSimN(_) => "GETSIMN",
+            AiCommand::Upsert(_) => "UPSERT",
             AiCommand::PurgeStores => "PURGESTORES",
         }
     }
@@ -220,12 +223,6 @@ impl P<'_> {
             self.i = at;
             return Ok(AiCommand::Shared(self.command()?));
         }
-        if word == "UPSERT" {
-            self.i = at;
-            return Err(self.err(
-                "DBine todavía no envía el UPSERT del proxy de IA: SET de la misma entrada la reemplaza entera",
-            ));
-        }
         if !OWN.contains(&word.as_str()) {
             self.i = at;
             let mut all: Vec<&str> = SHARED.iter().chain(OWN).copied().collect();
@@ -243,6 +240,42 @@ impl P<'_> {
         let preprocess = PreprocessAction::ModelPreprocessing as i32;
         Ok(match word.as_str() {
             "PURGESTORES" => AiCommand::PurgeStores,
+            "UPSERT" => {
+                self.expect(b'(', "(entrada nueva o NONE, valores nuevos o NONE)")?;
+                let new_input = if self.kw("none") {
+                    None
+                } else {
+                    Some(self.input()?)
+                };
+                self.expect(b',', "«,»")?;
+                let new_value = if self.kw("none") {
+                    None
+                } else {
+                    Some(self.store_value()?)
+                };
+                if new_input.is_none() && new_value.is_none() {
+                    return Err(
+                        self.err("UPSERT cambia la entrada, los valores o ambos: no los dos NONE")
+                    );
+                }
+                self.expect(b')', "«)»")?;
+                self.expect_kw("where")?;
+                let condition = Some(self.condition()?);
+                let (store, mut schema) = self.in_store()?;
+                let mut r = aq::Upsert {
+                    store,
+                    condition,
+                    new_input,
+                    new_value,
+                    preprocess_action: preprocess,
+                    schema: None,
+                };
+                self.preprocess(&mut r.preprocess_action)?;
+                self.no_execution_provider()?;
+                self.late_schema(&mut schema)?;
+                r.schema = schema;
+                AiCommand::Upsert(r)
+            }
             "GETKEY" | "DELKEY" => {
                 let keys = self.inputs()?;
                 let (store, schema) = self.in_store()?;
@@ -543,7 +576,14 @@ mod tests {
         let e = parse("CREATESTORE docs QUERYMODEL gpt-9 INDEXMODEL x").unwrap_err();
         assert!(e.message.contains("all-minilm-l6-v2"), "{}", e.message);
         assert_eq!(e.at, 28);
-        assert!(parse("UPSERT (NONE, {a: b}) WHERE (a = b) IN docs").is_err());
+        match parse("UPSERT ([el perro duerme], NONE) WHERE (lang = es) IN docs PREPROCESSACTION modelpreprocessing").unwrap() {
+            AiCommand::Upsert(r) => {
+                assert_eq!(r.new_input, Some(text("el perro duerme")));
+                assert!(r.new_value.is_none() && r.condition.is_some());
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(parse("UPSERT (NONE, NONE) WHERE (a = b) IN docs").is_err());
         assert!(
             parse("GETSIMN 1 WITH [x] USING cosinesimilarity EXECUTIONPROVIDER cuda IN d").is_err()
         );

@@ -3,9 +3,11 @@
 //! (text, or an image or audio clip as `0x…` hex), and its value:
 //!
 //! - **Insert:** `SET` with [`crate::edit::SET_BATCH`] entries per command.
-//! - **Update:** the entry written again whole (`SET` of its key with every
-//!   field); a changed key is a new entry: `SET` of the new one, then
-//!   `DELKEY` of the old one.
+//! - **Update:** `DELKEY` of the entry, then `SET` of it whole (its key,
+//!   maybe a new one, with every field). The delete goes first: `SET` of the
+//!   same input doesn't always replace the entry (the model's vector of a
+//!   text changes with the batch it was embedded in), and `DELKEY` goes by
+//!   the original input.
 //! - **Delete:** `DELKEY` by key, which the proxy allows only on a store
 //!   made with `STOREORIGINAL`.
 
@@ -166,7 +168,7 @@ pub fn update_script(
         let cells: Vec<Value> = row.iter().map(|(_, v)| v.clone()).collect();
         let (key, value) = entry(&names, &cells, types)?;
         let key = key.ok_or_else(|| Error::Query("Una entrada no queda sin clave.".into()))?;
-        let moved = key != old;
+        out.push(adsl::delkey_text(&[old], store, schema));
         out.push(adsl::set_text(
             &[AiStoreEntry {
                 key: Some(key),
@@ -175,9 +177,6 @@ pub fn update_script(
             store,
             schema,
         ));
-        if moved {
-            out.push(adsl::delkey_text(&[old], store, schema));
-        }
     }
     Ok(out.join("\n"))
 }
@@ -289,11 +288,15 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
         query_model: model_option(t, QUERY_MODEL)?,
         index_model: model_option(t, INDEX_MODEL)?,
         predicates: if parts.indexes {
-            predicates
+            predicates.clone()
         } else {
             Vec::new()
         },
-        non_linear_indices: if parts.indexes { indexes } else { Vec::new() },
+        non_linear_indices: if parts.indexes {
+            indexes.clone()
+        } else {
+            Vec::new()
+        },
         error_if_exists: !parts.if_exists || parts.drop,
         store_original: t
             .options
@@ -312,6 +315,20 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
     }
     if parts.create {
         out.push(adsl::create_text(&create));
+    } else if parts.indexes {
+        // The indexes alone (a clone makes them after its data).
+        let at = crate::dsl::in_store(name, create.schema.as_deref());
+        if !predicates.is_empty() {
+            let keys: Vec<String> = predicates.iter().map(|k| crate::dsl::name(k)).collect();
+            out.push(format!("CREATEPREDINDEX ({}) {at}", keys.join(", ")));
+        }
+        if !indexes.is_empty() {
+            let list: Vec<String> = indexes.iter().map(crate::dsl::index).collect();
+            out.push(format!(
+                "CREATENONLINEARALGORITHMINDEX ({}) {at}",
+                list.join(", ")
+            ));
+        }
     }
     Ok(out.join("\n"))
 }
@@ -382,7 +399,7 @@ mod tests {
         };
         assert_eq!(
             update_script(&target(), &[ch], &types("string")).unwrap(),
-            "SET (([el gato], {lang: es})) IN docs\nDELKEY ([el perro]) IN docs"
+            "DELKEY ([el perro]) IN docs\nSET (([el gato], {lang: es})) IN docs"
         );
         let d = delete_script(
             &target(),
@@ -443,6 +460,14 @@ mod tests {
             "CREATESTORE fotos QUERYMODEL clip-vit-b32-text INDEXMODEL clip-vit-b32-image PREDICATES (autor) STOREORIGINAL"
         );
         assert!(matches!(parse(&s).unwrap(), AiCommand::CreateStore(_)));
+        let only = DdlParts {
+            indexes: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            table_ddl(&t, only).unwrap(),
+            "CREATEPREDINDEX (autor) IN fotos"
+        );
         t.options.insert(STORE_ORIGINAL.into(), "false".into());
         t.options.insert(INDEX_MODEL.into(), "gpt".into());
         assert!(table_ddl(&t, parts).is_err());

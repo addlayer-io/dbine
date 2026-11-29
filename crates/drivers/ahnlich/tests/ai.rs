@@ -159,6 +159,17 @@ async fn texts_embedded_searched_edited_and_read_only() {
         let out = run(&mut s, &format!("GETPRED (lang = en) IN {name}")).await.unwrap();
         assert_eq!(out.results[0].rows.len(), 2, "the apple is gone");
 
+        // The proxy's UPSERT: the entry a condition matches, its input changed.
+        let out = run(
+            &mut s,
+            &format!("UPSERT ([the cat sleeps on the sofa], NONE) WHERE (lang = es) IN {name}"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.results[0].rows_affected, Some(1));
+        let out = run(&mut s, &format!("GETPRED (lang = es) IN {name}")).await.unwrap();
+        assert_eq!(out.results[0].rows[0][0], json!("the cat sleeps on the sofa"));
+
         // Operations.
         let m = s.monitor().await.unwrap();
         assert!(m.metrics.iter().any(|x| x.key == "entries" && x.value >= Some(3.0)));
@@ -180,6 +191,7 @@ async fn texts_embedded_searched_edited_and_read_only() {
             format!("DELKEY ([el gato duerme en el sofá]) IN {name}"),
             format!("DROPSTORE {name}"),
             "PURGESTORES".to_string(),
+            format!("UPSERT (NONE, {{lang: x}}) WHERE (lang = es) IN {name}"),
         ] {
             let e = run(&mut ro, &w).await.unwrap_err();
             assert!(e.to_string().contains("solo lectura"), "{w}: {e}");

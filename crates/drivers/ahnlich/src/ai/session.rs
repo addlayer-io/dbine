@@ -11,7 +11,8 @@ use dbine_driver::{
 };
 use std::sync::Arc;
 
-const STATS: &str = "el proxy de IA de Ahnlich no tiene transferencias, sincronización por filas ni clonado en DBine todavía: copiá sus entradas con una consulta o desde el almacén de la base que tiene detrás";
+/// Why the sync doesn't group by ranges.
+const KEY_RANGE: &str = "las claves del proxy de IA son textos o imágenes que su modelo convierte en vectores: la sincronización agrupa las entradas por un hash de su clave";
 
 #[dbine_driver::async_trait]
 impl Driver for AhnlichAi {
@@ -151,8 +152,24 @@ impl Driver for AhnlichAi {
         not_here(u::USERS)
     }
 
-    fn delta_filter(&self, _: &dbine_driver::DeltaSpec, _: &[i64]) -> Result<String> {
-        not_here(STATS)
+    /// Batched `SET`s of raw inputs, embedded by the store's model (see
+    /// `transfer`).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// Every mode, by the input (see `transfer`).
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Hash buckets by the input, summed while paging (see `transfer`).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        crate::delta::filter_text(spec, buckets)
     }
 
     async fn connect(
@@ -228,6 +245,58 @@ impl Session for AiSession {
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         self.execute_all(text, max_rows, out).await
+    }
+
+    /// Every store of the tree's schemas, with its models (see `transfer`).
+    async fn database_schema(&mut self) -> Result<Vec<dbine_driver::TableSchema>> {
+        self.all_tables().await
+    }
+
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
     }
 
     async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
@@ -442,19 +511,13 @@ impl Session for AiSession {
         not_here(u::DEPENDENCIES)
     }
     async fn key_range(&mut self, _: &ObjectRef, _: &str) -> Result<Option<(i64, i64, u64)>> {
-        not_here(STATS)
-    }
-    async fn delta_summary(
-        &mut self,
-        _: &dbine_driver::DeltaSpec,
-    ) -> Result<Vec<dbine_driver::BucketSum>> {
-        not_here(STATS)
+        not_here(KEY_RANGE)
     }
 }
 
 impl AiSession {
     /// The first entries of a store.
-    async fn sample(
+    pub(super) async fn sample(
         &self,
         store: &str,
         schema: Option<&str>,

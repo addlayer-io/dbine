@@ -15,6 +15,7 @@ c CLEARSTORE store [SCHEMA schema]
 c DROPSCHEMA schema
 c PURGESTORES
 c SET (([input], {key: value, ...}), ...) IN store [SCHEMA schema] [PREPROCESSACTION action]
+c UPSERT ([input] | NONE, {key: value, ...} | NONE) WHERE (condition) IN store [PREPROCESSACTION action] [SCHEMA schema]
 c GETKEY ([input], ...) IN store [SCHEMA schema]
 c GETPRED (condition) IN store [SCHEMA schema]
 c GETSIMN n WITH [input] USING algorithm [PREPROCESSACTION action] IN store [WHERE (condition)] [SCHEMA schema]
@@ -69,3 +70,4 @@ o NOT
 o EXISTS
 o AND
 o OR
+o NONE

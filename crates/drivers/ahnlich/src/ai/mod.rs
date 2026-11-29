@@ -27,6 +27,7 @@ mod edit;
 mod ops;
 mod session;
 mod store;
+mod transfer;
 
 pub const DEFAULT_PORT: u16 = 1370;
 
@@ -243,6 +244,10 @@ impl AiSession {
                 let ty = self.key_type(&r.store, r.schema.as_deref()).await;
                 let got: asv::Entries = c.call("GetSimN", r).await?;
                 store::push_entries(out, &got.entries, ty, true, max_rows);
+            }
+            AiCommand::Upsert(r) => {
+                let set: s::Set = c.call("Upsert", r).await?;
+                crate::upserted(out, set);
             }
             AiCommand::PurgeStores => {
                 let del: s::Del = c
