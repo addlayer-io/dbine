@@ -17,6 +17,9 @@
  "\nLa transacción tiene un error: deshacela (ROLLBACK) para seguir.": [
   "crates/drivers/postgres/src/script.rs"
  ],
+ "\nLo que dice Milvus: {0}.": [
+  "crates/drivers/milvus/src/health.rs"
+ ],
  "\nmodelo listo en {0}s": [
   "crates/dbine-ai/examples/ask.rs"
  ],
@@ -85,9 +88,6 @@
   "crates/drivers/dsql/src/plan.rs",
   "crates/drivers/postgres/src/plan.rs"
  ],
- " Construcción: {0}.": [
-  "crates/drivers/milvus/src/index_usage.rs"
- ],
  " El servidor no tiene transacciones y corre cada fila por separado: las filas de esa tanda anteriores al error pueden haber quedado guardadas.": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
@@ -102,9 +102,6 @@
  ],
  " La política de indexación está en «none»: solo se busca por id y clave de partición.": [
   "crates/drivers/cosmosdb/src/index_usage.rs"
- ],
- " Lo que dice Milvus: {0}.": [
-  "crates/drivers/milvus/src/health.rs"
  ],
  " NO CACHE": [
   "crates/drivers/hana/src/structure.rs",
@@ -158,9 +155,6 @@
  ],
  " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": [
   "crates/drivers/qdrant/src/index_usage.rs"
- ],
- " Vectores sin índice (la colección no se puede cargar hasta crearlo): {0}.": [
-  "crates/drivers/milvus/src/index_usage.rs"
  ],
  " de una tarea interna": [
   "crates/drivers/mongodb/src/blocking.rs"
@@ -625,7 +619,6 @@
   "crates/drivers/dremio/src/scheduler/policy.rs"
  ],
  ", con un índice por campo": [
-  "crates/dbine-schema/src/dialect/milvus.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  ", de {0}.{1}.{2}": [
@@ -6593,9 +6586,6 @@
  "Carga del sistema operativo en el último minuto, promediada entre nodos. Si supera los núcleos de cada máquina, hay procesos esperando CPU.": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
- "Carga en memoria de": [
-  "crates/drivers/milvus/src/jobs.rs"
- ],
  "Carga en memoria de {0}": [
   "crates/drivers/milvus/src/jobs.rs"
  ],
@@ -7994,9 +7984,6 @@
   "crates/drivers/milvus/src/jobs.rs",
   "crates/drivers/tdengine/src/properties.rs"
  ],
- "Compactación de": [
-  "crates/drivers/milvus/src/jobs.rs"
- ],
  "Compactación de {0}": [
   "crates/drivers/milvus/src/jobs.rs"
  ],
@@ -8768,6 +8755,7 @@
  ],
  "Conexión de solo lectura: no se puede borrar una base.": [
   "crates/drivers/couchdb/src/lib.rs",
+  "crates/drivers/milvus/src/properties.rs",
   "crates/drivers/mongodb/src/lib.rs",
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/orientdb/src/lib.rs"
@@ -8779,6 +8767,7 @@
  "Conexión de solo lectura: no se puede crear una base.": [
   "crates/drivers/couchdb/src/create_db.rs",
   "crates/drivers/couchdb/src/lib.rs",
+  "crates/drivers/milvus/src/properties.rs",
   "crates/drivers/mongodb/src/lib.rs",
   "crates/drivers/neo4j/src/create_db.rs",
   "crates/drivers/orientdb/src/create_db.rs"
@@ -8788,9 +8777,6 @@
  ],
  "Conexión de solo lectura: no se puede habilitar el optimizador.": [
   "crates/drivers/qdrant/src/jobs.rs"
- ],
- "Conexión de solo lectura: no se puede {0}.": [
-  "crates/drivers/milvus/src/properties.rs"
  ],
  "Conexión de solo lectura: no se pueden abortar transferencias de shards.": [
   "crates/drivers/qdrant/src/processes.rs"
@@ -8815,6 +8801,9 @@
  ],
  "Conexión de solo lectura: no se pueden cambiar las cuotas.": [
   "crates/drivers/qdrant/src/properties.rs"
+ ],
+ "Conexión de solo lectura: no se pueden cambiar las propiedades de una base.": [
+  "crates/drivers/milvus/src/properties.rs"
  ],
  "Conexión de solo lectura: no se pueden cancelar comandos de otros clientes.": [
   "crates/drivers/redis/src/processes.rs"
@@ -9231,9 +9220,6 @@
  ],
  "Construcción": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
- ],
- "Construcción de índices de": [
-  "crates/drivers/milvus/src/jobs.rs"
  ],
  "Construcción de índices de {0}": [
   "crates/drivers/milvus/src/jobs.rs"
@@ -10530,7 +10516,10 @@
  "Crear, cambiar y borrar jobs de Doris requiere el privilegio ADMIN.": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
  ],
- "CreateOwnership, DropOwnership, ManageOwnership y UpdateUser (el grupo ClusterAdmin), o {0}": [
+ "CreateDatabase, o el rol admin (o el usuario root)": [
+  "crates/drivers/milvus/src/security.rs"
+ ],
+ "CreateOwnership, DropOwnership, ManageOwnership y UpdateUser (el grupo ClusterAdmin), o el rol admin (o el usuario root)": [
   "crates/drivers/milvus/src/security.rs"
  ],
  "Credencial": [
@@ -13553,6 +13542,9 @@
  "Drivers en ejecución": [
   "crates/drivers/trino/src/monitor.rs"
  ],
+ "DropDatabase, o el rol admin (o el usuario root)": [
+  "crates/drivers/milvus/src/security.rs"
+ ],
  "Dropped": [
   "crates/drivers/milvus/src/monitor.rs"
  ],
@@ -16527,6 +16519,12 @@
  "El índice vectorial «{0}» no puede ser único ni filtrado en {1}.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "El índice vectorial «{0}» no se crea: Milvus lo crea sobre un vector solo.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: Milvus lo crea sobre un vector, y «{1}» no lo es en el destino.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
  "El índice vectorial «{0}» no se crea: SQLite no tiene libsql_vector_idx (es de libSQL); hay que crearlo desde una conexión libSQL.": [
   "crates/drivers/sqlite/src/schema.rs"
  ],
@@ -16535,9 +16533,11 @@
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
-  "crates/dbine-schema/src/dialect/milvus.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/starrocks.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: «{1}» ya tiene su índice vectorial, y Milvus crea uno por vector.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "El índice vectorial «{0}» pide un keyspace con tablets: ScyllaDB no crea índices vectoriales en uno sin ellos, y los tablets de un keyspace no se cambian después de crearlo.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
@@ -16615,9 +16615,20 @@
  "El índice «{0}» no hace falta: Qdrant busca cada vector disperso con su propio índice invertido, por producto interno.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "El índice «{0}» no se crea sobre «{1}»: Milvus indexa un campo JSON por una ruta y un tipo (json_path, json_cast_type), que el origen no dice.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "El índice «{0}» no se crea sobre «{1}»: no hace falta, porque «{2}» ya tiene su índice.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
  "El índice «{0}» no se crea sobre «{1}»: {2}.": [
-  "crates/dbine-schema/src/dialect/milvus.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "El índice «{0}» no se crea sobre «{1}»: «{2}» es un vector, y su índice es el vectorial.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "El índice «{0}» no se crea sobre «{1}»: «{2}» no es un campo de la colección.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "El índice «{0}» no se crea: {1}.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -20705,9 +20716,6 @@
   "crates/drivers/milvus/src/jobs.rs",
   "crates/drivers/milvus/src/security.rs"
  ],
- "Flush de": [
-  "crates/drivers/milvus/src/jobs.rs"
- ],
  "Flush de {0}": [
   "crates/drivers/milvus/src/jobs.rs"
  ],
@@ -24511,7 +24519,10 @@
  "La colección {0} no tiene el campo «{1}».": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
- "La colección «{0}» no está cargada: Milvus consulta y busca solo en colecciones cargadas en memoria.": [
+ "La colección «{0}» no está cargada: Milvus consulta y busca solo en colecciones cargadas en memoria. Esta conexión es de solo lectura y DBine no la carga: cargala desde una conexión con escritura o pedíselo a quien administra el servidor (POST /v2/vectordb/collections/load con {\"collectionName\": \"{1}\"}).": [
+  "crates/drivers/milvus/src/lib.rs"
+ ],
+ "La colección «{0}» no está cargada: Milvus consulta y busca solo en colecciones cargadas en memoria. Para cargarla, corré POST /v2/vectordb/collections/load con {\"collectionName\": \"{1}\"} (ocupa memoria del servidor hasta que se libere con collections/release).": [
   "crates/drivers/milvus/src/lib.rs"
  ],
  "La columna de partición «{0}» no está entre las columnas de la tabla.": [
@@ -24653,6 +24664,9 @@
  ],
  "La construcción de estos índices falló: hasta que se arme, las búsquedas por ese campo no lo usan (o la colección no carga). Suele ser falta de disco o de memoria en el nodo que indexa, o parámetros que el tipo de índice no acepta. La corrección lo borra y lo crea de nuevo con los mismos parámetros.": [
   "crates/drivers/milvus/src/health.rs"
+ ],
+ "La construcción de «{0}» falló: {1}": [
+  "crates/drivers/milvus/src/index_usage.rs"
  ],
  "La consulta Cypher que ejecuta el job. En una cuenta regresiva tiene que devolver un número: el job se repite mientras sea mayor que 0.": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
@@ -25168,7 +25182,10 @@
  "La programación «{0}»: «{1}» no es una semana del mes (primer, segundo, tercer, cuarto, último).": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
  ],
- "La propiedad {0} de «{1}» está en true: Milvus rechaza las {2} en todas sus colecciones. Si fue por un mantenimiento que ya terminó, volvela a false.": [
+ "La propiedad database.force.deny.reading de «{0}» está en true: Milvus rechaza las consultas y búsquedas en todas sus colecciones. Si fue por un mantenimiento que ya terminó, volvela a false.": [
+  "crates/drivers/milvus/src/health.rs"
+ ],
+ "La propiedad database.force.deny.writing de «{0}» está en true: Milvus rechaza los inserts, upserts y borrados en todas sus colecciones. Si fue por un mantenimiento que ya terminó, volvela a false.": [
   "crates/drivers/milvus/src/health.rs"
  ],
  "La propiedad {0} está dos veces.": [
@@ -28623,9 +28640,6 @@
  "Milvus actualiza entidades por su clave primaria: la clave tiene que ser «{0}»": [
   "crates/drivers/milvus/src/transfer.rs"
  ],
- "Milvus agrega solo campos que aceptan nulos o tienen un valor por defecto («{0}»).": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
  "Milvus agrupa las entidades por un hash de su clave, no por rangos": [
   "crates/drivers/milvus/src/delta.rs"
  ],
@@ -28692,20 +28706,11 @@
  "Milvus indexa cada campo por separado: el índice «{0}» queda como uno por campo ({1}).": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
- "Milvus indexa un campo JSON por una ruta y un tipo (json_path, json_cast_type), que el origen no dice": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
- ],
  "Milvus informa estos errores en sus componentes: {0}. Mirá su log.": [
   "crates/drivers/milvus/src/health.rs"
  ],
  "Milvus las está cargando en memoria; mientras tanto no responden consultas. Si no termina, mirá la memoria del servidor y el log del nodo de consultas.": [
   "crates/drivers/milvus/src/health.rs"
- ],
- "Milvus lo crea sobre un vector solo": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
- ],
- "Milvus lo crea sobre un vector, y «{0}» no lo es en el destino": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "Milvus necesita al menos un vector por colección, y «{0}» no tiene ninguno: se agrega «{1}», {2} que acepta nulos (las entidades copiadas lo dejan vacío), con AUTOINDEX y l2.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
@@ -28713,11 +28718,11 @@
  "Milvus necesita la dimensión del vector": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
+ "Milvus necesita una clave primaria: se agrega «{0}», Int64 que Milvus genera (autoID). Al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades).": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
  "Milvus necesita una clave primaria: un campo Int64 o VarChar.": [
   "crates/drivers/milvus/src/ddl.rs"
- ],
- "Milvus necesita una clave primaria: {0}.": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "Milvus no acepta valores negativos en un vector disperso, ni posiciones desde 4294967295: si una fila tiene alguno, la copia se detiene ahí.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
@@ -28833,12 +28838,6 @@
  "Milvus no tiene un planificador: no programa tareas. Sus compactaciones, flush y construcciones de índices corren solas y se ven como jobs del servidor.": [
   "crates/drivers/milvus/src/unsupported.rs"
  ],
- "Milvus no tiene índices parciales: se crea sobre todas las entidades": [
-  "crates/drivers/milvus/src/ddl.rs"
- ],
- "Milvus no tiene índices únicos: se crea como uno común": [
-  "crates/drivers/milvus/src/ddl.rs"
- ],
  "Milvus pide una contraseña para cada usuario (de 6 a 256 caracteres).": [
   "crates/drivers/milvus/src/security.rs"
  ],
@@ -28866,7 +28865,10 @@
  "Milvus tiene una clave primaria de un solo campo (Int64 o VarChar).": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
- "Milvus tiene una clave primaria de un solo campo, Int64 o VarChar, y la clave ({0}) no lo es: queda como campos comunes{1}, y {2}.": [
+ "Milvus tiene una clave primaria de un solo campo, Int64 o VarChar, y la clave ({0}) no lo es: sus columnas quedan como campos comunes, con un índice por campo. Se agrega «{1}», Int64 que Milvus genera (autoID). Al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades).": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "Milvus tiene una clave primaria de un solo campo, Int64 o VarChar, y la clave ({0}) no lo es: sus columnas quedan como campos comunes. Se agrega «{1}», Int64 que Milvus genera (autoID). Al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades).": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "Milvus tiene una sola clave de clustering por colección.": [
@@ -28875,7 +28877,10 @@
  "Milvus tiene una sola clave de partición por colección.": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
- "Milvus ve mal {0}": [
+ "Milvus ve mal el metastore (etcd)": [
+  "crates/drivers/milvus/src/health.rs"
+ ],
+ "Milvus ve mal la cola de mensajes": [
   "crates/drivers/milvus/src/health.rs"
  ],
  "Milvus {0}": [
@@ -38239,7 +38244,7 @@
  "Restaurar el estado global": [
   "crates/drivers/elasticsearch/src/backup.rs"
  ],
- "RestoreSnapshot (o el grupo CollectionAdmin), o {0}": [
+ "RestoreSnapshot (o el grupo CollectionAdmin), o el rol admin (o el usuario root)": [
   "crates/drivers/milvus/src/security.rs"
  ],
  "Restricciones": [
@@ -41483,6 +41488,9 @@
  "Sin el endpoint de métricas del DataNode no hay CPU, memoria, conexiones, disco ni red.": [
   "crates/drivers/iotdb/src/monitor.rs"
  ],
+ "Sin el metastore (etcd), Milvus no guarda cambios ni coordina sus componentes. Lo que dice: {0}": [
+  "crates/drivers/milvus/src/health.rs"
+ ],
  "Sin el perfil de la consulta ({0}): se muestra el plan estimado.": [
   "crates/drivers/drill/src/lib.rs"
  ],
@@ -41605,6 +41613,9 @@
  ],
  "Sin la cantidad de procesadores del equipo (sysmaster:sysmachineinfo) no se muestra el tiempo de CPU.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "Sin la cola de mensajes, Milvus no guarda cambios ni coordina sus componentes. Lo que dice: {0}": [
+  "crates/drivers/milvus/src/health.rs"
  ],
  "Sin la interfaz web del Master de HBase no hay CPU, memoria, regiones ni pedidos; indicala en la conexión (campo «Master de HBase»).": [
   "crates/drivers/phoenix/src/monitor.rs"
@@ -41815,9 +41826,6 @@
  ],
  "Sin validación, se guardan registros que no cumplen las restricciones del esquema (obligatorio, no nulo, mínimo, máximo…).": [
   "crates/drivers/orientdb/src/properties.rs"
- ],
- "Sin {0}, Milvus no guarda cambios ni coordina sus componentes. Lo que dice: {1}": [
-  "crates/drivers/milvus/src/health.rs"
  ],
  "Sin él, ksqlDB usa el nombre del stream o la tabla.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
@@ -49018,6 +49026,9 @@
  "Vectores guardados, de todos los nombres: un punto con varios vectores cuenta varias veces.": [
   "crates/drivers/qdrant/src/monitor.rs"
  ],
+ "Vectores sin índice (la colección no se puede cargar hasta crearlo): {0}.": [
+  "crates/drivers/milvus/src/index_usage.rs"
+ ],
  "VeloDB Cloud exige TLS en los endpoints públicos.": [
   "crates/drivers/mysql/src/lib.rs",
   "driver velodb"
@@ -50395,9 +50406,6 @@
  "auto.offset.reset: desde dónde lee su entrada una consulta nueva o recreada. Un reemplazo en el lugar sigue desde donde estaba.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
- "autoID se fija al crear la colección.": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
  "automática": [
   "crates/drivers/powerbi/src/properties.rs"
  ],
@@ -50497,9 +50505,6 @@
  "borrar el modelo": [
   "crates/drivers/powerbi/src/admin/mod.rs"
  ],
- "borrar una base": [
-  "crates/drivers/milvus/src/properties.rs"
- ],
  "borrándose": [
   "crates/drivers/dynamodb/src/admin.rs"
  ],
@@ -50569,9 +50574,6 @@
  "cambiar la programación": [
   "crates/drivers/powerbi/src/refresh/jobs.rs",
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
- ],
- "cambiar las propiedades de una base": [
-  "crates/drivers/milvus/src/properties.rs"
  ],
  "cambio en las tablas base": [
   "crates/drivers/mysql/src/jobs/doris.rs"
@@ -50801,7 +50803,6 @@
   "crates/drivers/mongodb/src/monitor.rs"
  ],
  "colección": [
-  "crates/drivers/milvus/src/backup.rs",
   "crates/drivers/milvus/src/monitor.rs",
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/qdrant/src/monitor.rs",
@@ -51035,9 +51036,6 @@
   "crates/drivers/drill/src/lib.rs",
   "crates/drivers/mongodb/src/monitor.rs"
  ],
- "consultas y búsquedas": [
-  "crates/drivers/milvus/src/health.rs"
- ],
  "consumidor {0} de Performance Schema (estaba desactivado)": [
   "crates/drivers/mysql/src/profiler.rs"
  ],
@@ -51112,9 +51110,6 @@
  ],
  "creando el índice": [
   "crates/drivers/dynamodb/src/admin.rs"
- ],
- "crear una base": [
-  "crates/drivers/milvus/src/properties.rs"
  ],
  "createIndexes espera un array de claves": [
   "crates/drivers/mongodb/src/shell.rs"
@@ -51933,9 +51928,6 @@
  "el campo del usuario no es válido": [
   "crates/dbine-core/src/secret_sources.rs"
  ],
- "el campo dinámico no se apaga en una colección existente.": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
  "el campo {0} de {1} es {2} en un servidor y {3} en otro": [
   "crates/drivers/redis/src/vectors.rs"
  ],
@@ -52578,9 +52570,6 @@
  "el mensaje quedó vacío": [
   "src-tauri/src/tasks/message.rs"
  ],
- "el metastore (etcd)": [
-  "crates/drivers/milvus/src/health.rs"
- ],
  "el modelo": [
   "crates/drivers/powerbi/src/admin/mod.rs"
  ],
@@ -53022,9 +53011,6 @@
  "el rol actual no ve ninguna tarea: Snowflake muestra solo aquellas sobre las que tiene algún privilegio": [
   "crates/drivers/snowflake/src/jobs.rs"
  ],
- "el rol admin (o el usuario root)": [
-  "crates/drivers/milvus/src/security.rs"
- ],
  "el rol «{0}»": [
   "crates/drivers/postgres/src/clone.rs"
  ],
@@ -53361,9 +53347,6 @@
  ],
  "el tipo {0} no tiene el campo «{1}»; su valor se perdería": [
   "crates/drivers/cassandra/src/transfer.rs"
- ],
- "el tipo, la dimensión, la nulabilidad, el valor por defecto o el rol de «{0}» no cambian en una colección existente.": [
-  "crates/drivers/milvus/src/sync.rs"
  ],
  "el token de Zoho no tiene los permisos necesarios: generalo con ZohoVault.secrets.READ y ZohoVault.user.READ": [
   "src-tauri/src/secret_sources/zoho.rs"
@@ -55266,9 +55249,6 @@
  "falló la negociación TLS: {0} (si el servidor no usa TLS, elegí bolt en scheme)": [
   "crates/drivers/neo4j/src/bolt.rs"
  ],
- "falló: {0}": [
-  "crates/drivers/milvus/src/index_usage.rs"
- ],
  "false: los guarda sin indexarlos": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
@@ -56258,9 +56238,6 @@
  "intervalos en columnas": [
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
- "ip (producto interno, con el que Milvus busca los vectores dispersos)": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
- ],
  "ipaddress no guarda máscaras de red.": [
   "crates/dbine-schema/src/dialect/trino.rs"
  ],
@@ -56452,9 +56429,6 @@
  ],
  "ksqlDB solo tiene consultas persistentes en su planificador": [
   "crates/drivers/ksqldb/src/scheduler.rs"
- ],
- "l2 (distancia euclídea)": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "la API de administración de Power BI no está disponible para este usuario: hace falta ser administrador de Power BI y autorizar la API de administración en Ajustes": [
   "crates/drivers/powerbi/src/scanner.rs"
@@ -56845,12 +56819,6 @@
  "la clave primaria no se puede deshabilitar": [
   "crates/drivers/mysql/src/index_usage.rs"
  ],
- "la clave primaria «{0}» no se cambia en una colección existente.": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
- "la clave primaria «{0}» no se quita.": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
  "la clave privada cifrada está incompleta": [
   "src-tauri/src/secret_sources/https.rs"
  ],
@@ -56913,9 +56881,6 @@
  ],
  "la codificación": [
   "crates/drivers/iotdb/src/sync.rs"
- ],
- "la cola de mensajes": [
-  "crates/drivers/milvus/src/health.rs"
  ],
  "la colección no tiene clave primaria": [
   "crates/drivers/milvus/src/delta.rs"
@@ -58294,9 +58259,6 @@
  "las filas no cumplen la restricción CHECK {0} (ORA-02293)": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
- "las funciones no cambian en una colección existente.": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
  "las métricas (V$SYSMETRIC)": [
   "crates/drivers/oracle/src/monitor.rs"
  ],
@@ -59429,7 +59391,6 @@
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "no hace falta: «{0}» ya tiene su índice": [
-  "crates/dbine-schema/src/dialect/milvus.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "no handler found": [
@@ -62260,9 +62221,6 @@
  "se agotó el tiempo esperando el inicio de sesión en el navegador": [
   "crates/dbine-sync/src/oauth.rs"
  ],
- "se agrega «{0}», Int64 que Milvus genera (autoID); al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades)": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
- ],
  "se aplicaron {0} de {1} cambios; falló: \\{2}\n{3}": [
   "crates/drivers/kdb/src/props.rs"
  ],
@@ -64273,7 +64231,7 @@
  "{0} (no se leyó)": [
   "src-tauri/src/commands/ai.rs"
  ],
- "{0} (o el grupo CollectionReadWrite), o {1}": [
+ "{0} (o el grupo CollectionReadWrite), o el rol admin (o el usuario root)": [
   "crates/drivers/milvus/src/security.rs"
  ],
  "{0} (repartido: restauralo desde el servidor)": [
@@ -64370,9 +64328,6 @@
  "{0} El servidor no reconoce la cuenta de Windows: revisá que la computadora o el usuario sean del dominio (o de uno de confianza) y que el host sea el nombre del servidor en el dominio.": [
   "crates/drivers/sqlserver/src/lib.rs"
  ],
- "{0} Esta conexión es de solo lectura y DBine no la carga: cargala desde una conexión con escritura o pedíselo a quien administra el servidor (POST /v2/vectordb/collections/load con {\"collectionName\": \"{1}\"}).": [
-  "crates/drivers/milvus/src/lib.rs"
- ],
  "{0} Join": [
   "crates/drivers/dsql/src/plan.rs",
   "crates/drivers/postgres/src/plan.rs"
@@ -64388,9 +64343,6 @@
  ],
  "{0} Observaciones de la conversión:\n": [
   "src-tauri/src/commands/scripts.rs"
- ],
- "{0} Para cargarla, corré POST /v2/vectordb/collections/load con {\"collectionName\": \"{1}\"} (ocupa memoria del servidor hasta que se libere con collections/release).": [
-  "crates/drivers/milvus/src/lib.rs"
  ],
  "{0} RESTRICT pasa a NO ACTION.": [
   "crates/dbine-schema/src/convert.rs"
@@ -64563,9 +64515,6 @@
  ],
  "{0} de {1} entidades importadas ({2} %)": [
   "crates/drivers/milvus/src/jobs.rs"
- ],
- "{0} de {1} entidades indexadas": [
-  "crates/drivers/milvus/src/index_usage.rs"
  ],
  "{0} de {1} entidades indexadas, {2} pendientes, {3}{4}": [
   "crates/drivers/milvus/src/jobs.rs"
@@ -66005,6 +65954,9 @@
  "{0}: Manticore no cambia los ajustes KNN de una columna float_vector ya creada; hay que borrar la columna y agregarla de nuevo, o recrear la tabla.": [
   "crates/drivers/mysql/src/design.rs"
  ],
+ "{0}: Milvus agrega solo campos que aceptan nulos o tienen un valor por defecto («{1}»). Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
+ ],
  "{0}: Milvus necesita la dimensión del vector; queda JSON (una lista de números), sin índice vectorial.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -66046,6 +65998,9 @@
  ],
  "{0}: abre otra sesión con su propia transacción, que la de solo lectura no protege; una lectura protegida no lo usa.": [
   "crates/drivers/postgres/src/session.rs"
+ ],
+ "{0}: autoID se fija al crear la colección. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
  ],
  "{0}: borrar el job «{1}» (DBMS_SCHEDULER)": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
@@ -66113,6 +66068,9 @@
  "{0}: el análisis propio del índice no se quita sin reindexar en uno nuevo; se deja como está.": [
   "crates/drivers/elasticsearch/src/sync.rs"
  ],
+ "{0}: el campo dinámico no se apaga en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
+ ],
  "{0}: el comando «{1}» no empieza con «dbt».": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
@@ -66148,6 +66106,9 @@
  ],
  "{0}: el tipo de sus números no se conoce: quedan como FLOAT de 32 bits.": [
   "crates/dbine-schema/src/dialect/snowflake.rs"
+ ],
+ "{0}: el tipo, la dimensión, la nulabilidad, el valor por defecto o el rol de «{1}» no cambian en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
  ],
  "{0}: el umbral de «{1}» no puede ser negativo.": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
@@ -66227,6 +66188,12 @@
  "{0}: la clave primaria no se cambia con ALTER; hay que recrear la tabla.": [
   "crates/drivers/odbc/src/sync.rs"
  ],
+ "{0}: la clave primaria «{1}» no se cambia en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
+ ],
+ "{0}: la clave primaria «{1}» no se quita. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
+ ],
  "{0}: la colección se libera para cambiar sus índices vectoriales o su mmap y se vuelve a cargar al final (mientras tanto no responde consultas).": [
   "crates/drivers/milvus/src/sync.rs"
  ],
@@ -66292,6 +66259,9 @@
  ],
  "{0}: las claves foráneas que referencian {1} se quitan antes de rehacerla y se vuelven a crear después (el script las lee del catálogo al correr).": [
   "crates/drivers/sqlserver/src/structure.rs"
+ ],
+ "{0}: las funciones no cambian en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
  ],
  "{0}: las propiedades de la tabla (WITH) no se sincronizan; cambialas a mano (ALTER TABLE … SET PROPERTIES).": [
   "crates/drivers/trino/src/sync.rs"
@@ -66461,9 +66431,6 @@
  "{0}: ya se está copiando": [
   "crates/dbine-transfer/src/engine.rs"
  ],
- "{0}: {1} Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
  "{0}: {1} Hay que crear la colección de nuevo y volver a cargar sus puntos; se deja como está.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
@@ -66596,6 +66563,12 @@
  ],
  "{0}: «{1}» no es una regla (MÉTRICA > valor).": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
+ ],
+ "{0}: «{1}» se agrega sin ser clave de partición ni de clustering (solo se fijan al crear la colección). Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
+ ],
+ "{0}: «{1}» se fija al crear la colección. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
+  "crates/drivers/milvus/src/sync.rs"
  ],
  "{0}: «{1}» se guarda como float32, {2}.": [
   "crates/drivers/mysql/src/vectors.rs"
@@ -67262,9 +67235,6 @@
  "«{0}» es un vector: Qdrant indexa campos del payload": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
- "«{0}» es un vector: su índice es el vectorial": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
- ],
  "«{0}» es una base del sistema de MongoDB y no se borra": [
   "crates/drivers/mongodb/src/lib.rs"
  ],
@@ -67491,9 +67461,6 @@
  ],
  "«{0}» no es un cambio de un paso de una cadena en curso.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
- ],
- "«{0}» no es un campo de la colección": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "«{0}» no es un certificado: pesa más de 1 MB": [
   "crates/drivers/powerbi/src/auth/certificate.rs"
@@ -67973,11 +67940,14 @@
  "«{0}» no es un nombre válido": [
   "crates/drivers/snowflake/src/backup.rs"
  ],
+ "«{0}» no es un nombre válido de colección en Milvus: letras, dígitos y _, sin empezar con un dígito.": [
+  "crates/drivers/milvus/src/backup.rs"
+ ],
+ "«{0}» no es un nombre válido de snapshot en Milvus: letras, dígitos y _, sin empezar con un dígito.": [
+  "crates/drivers/milvus/src/backup.rs"
+ ],
  "«{0}» no es un nombre válido de {1} de IBM i": [
   "crates/drivers/odbc/src/backup.rs"
- ],
- "«{0}» no es un nombre válido de {1} en Milvus: letras, dígitos y _, sin empezar con un dígito.": [
-  "crates/drivers/milvus/src/backup.rs"
  ],
  "«{0}» no es un nombre válido.": [
   "crates/drivers/oracle/src/scheduler/class.rs"
@@ -68802,7 +68772,13 @@
  "«{0}» no tiene {1} elementos": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
- "«{0}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con {1}.": [
+ "«{0}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con hamming.": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "«{0}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con ip (producto interno, con el que Milvus busca los vectores dispersos).": [
+  "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "«{0}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con l2 (distancia euclídea).": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "«{0}» no tiene índice vectorial: Milvus no carga una colección con un vector sin índice; se crea AUTOINDEX con {1}.": [
@@ -68850,9 +68826,6 @@
  "«{0}» repite el campo «{1}», que ya tiene su propia columna": [
   "crates/drivers/elasticsearch/src/transfer.rs"
  ],
- "«{0}» se agrega sin ser clave de partición ni de clustering (solo se fijan al crear la colección).": [
-  "crates/drivers/milvus/src/sync.rs"
- ],
  "«{0}» se cargó con las primeras {1} filas (el tope por tabla de Configuración › Notebooks)": [
   "src-tauri/src/notebook/local.rs"
  ],
@@ -68860,7 +68833,6 @@
   "src-tauri/src/notebook/write.rs"
  ],
  "«{0}» se fija al crear la colección.": [
-  "crates/drivers/milvus/src/sync.rs",
   "crates/drivers/qdrant/src/sync.rs"
  ],
  "«{0}» se otorga sobre el grafo entero, no sobre una etiqueta o un tipo de relación": [
@@ -69081,9 +69053,6 @@
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
- "«{0}» ya tiene su índice vectorial: Milvus crea uno por vector": [
-  "crates/dbine-schema/src/dialect/milvus.rs"
- ],
  "«{0}» ya tiene su índice vectorial: Qdrant busca cada vector con una sola distancia": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -69179,6 +69148,9 @@
  ],
  "«{0}»: escribí sus textos entre comillas simples ('…')": [
   "src-tauri/src/notebook/files.rs"
+ ],
+ "«{0}»: estado de la construcción: {1}.": [
+  "crates/drivers/milvus/src/index_usage.rs"
  ],
  "«{0}»: estas celdas leen de la red solo https://, s3://, gs:// y az:// (o abfss://); ningún otro esquema": [
   "src-tauri/src/notebook/remote.rs"
@@ -69286,6 +69258,12 @@
  ],
  "«{0}»: varios vectores por punto son una lista de listas.": [
   "crates/drivers/qdrant/src/transfer.rs"
+ ],
+ "«{0}»: {1} de {2} entidades indexadas.": [
+  "crates/drivers/milvus/src/index_usage.rs"
+ ],
+ "«{0}»: {1} entidades pendientes de indexar.": [
+  "crates/drivers/milvus/src/index_usage.rs"
  ],
  "«{0}»: {1} está fuera de rango ({2} a {3}).": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
@@ -69584,6 +69562,12 @@
  "Índice «{0}» sobre el JSON «{1}»: Milvus pide el tipo al que convierte los valores (json_cast_type); queda JSON, que indexa todas sus rutas. Para una sola, poné json_path y json_cast_type (varchar, double, bool, array_varchar, array_double o array_bool) en las opciones del índice.": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
+ "Índice «{0}»: Milvus no tiene índices parciales; se crea sobre todas las entidades.": [
+  "crates/drivers/milvus/src/ddl.rs"
+ ],
+ "Índice «{0}»: Milvus no tiene índices únicos; se crea como uno común.": [
+  "crates/drivers/milvus/src/ddl.rs"
+ ],
  "Índice «{0}»: Solr indexa cada campo por su propia definición; aparte solo se definen los índices vectoriales. Marcalo como vectorial o quitalo.": [
   "crates/drivers/solr/src/ddl.rs"
  ],
@@ -69594,7 +69578,6 @@
   "crates/drivers/milvus/src/ddl.rs"
  ],
  "Índice «{0}»: {1}.": [
-  "crates/drivers/milvus/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Índice único como restricción UNIQUE, que Snowflake no hace cumplir.": [
