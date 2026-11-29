@@ -197,6 +197,32 @@ SQL
     export DBINE_TEST_QDRANT_KEY_URL=http://localhost:25063
     run_tests qdrant
     ;;
+  pinecone)
+    # Pinecone Local, the emulator (the real service needs an account): its control plane on 25076
+    # and each index it makes on one of the next ports (it holds as many indexes as ports are
+    # published). It speaks the API up to 2025-01, so the requests the driver writes for 2026-04 and
+    # for 2026-07 (document indexes) are also checked against Pinecone's own OpenAPI specs, served by
+    # Prism (crates/drivers/pinecone/tests/spec.rs).
+    start pinecone -e PORT=25076 -e PINECONE_HOST=127.0.0.1 -p 25076-25079:25076-25079 \
+      ghcr.io/pinecone-io/pinecone-local:latest
+    git clone --depth 1 https://github.com/pinecone-io/pinecone-api.git /tmp/pinecone-api
+    prism() {
+      start "prism-$1" -p "$2:4010" -v /tmp/pinecone-api:/specs:ro stoplight/prism:5.14.3 \
+        mock -h 0.0.0.0 -p 4010 "/specs/$3.oas.yaml"
+    }
+    prism control 25088 2026-04/db_control_2026-04
+    prism data 25089 2026-04/db_data_2026-04
+    prism control07 25090 2026-07/db_control_2026-07
+    prism data07 25091 2026-07/db_data_2026-07
+    ready pinecone curl -sf -H 'Api-Key: test-key' http://localhost:25076/indexes
+    for p in 25088 25089 25090 25091; do ready "prism:$p" curl -s -o /dev/null "http://localhost:$p/"; done
+    export DBINE_TEST_PINECONE_URL=http://localhost:25076
+    export DBINE_TEST_PINECONE_SPEC_CONTROL=http://localhost:25088
+    export DBINE_TEST_PINECONE_SPEC_DATA=http://localhost:25089
+    export DBINE_TEST_PINECONE_SPEC07_CONTROL=http://localhost:25090
+    export DBINE_TEST_PINECONE_SPEC07_DATA=http://localhost:25091
+    run_tests pinecone
+    ;;
   *)
     echo "unknown engine: $engine" >&2
     exit 2
