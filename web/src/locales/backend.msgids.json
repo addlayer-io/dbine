@@ -17,6 +17,12 @@
  "\nLa transacción tiene un error: deshacela (ROLLBACK) para seguir.": [
   "crates/drivers/postgres/src/script.rs"
  ],
+ "\nPinecone no tiene transacciones: ya se borraron {0} registros y se escribieron {1}.": [
+  "crates/drivers/pinecone/src/transfer.rs"
+ ],
+ "\nPinecone no tiene transacciones: ya se escribieron {0} registros.": [
+  "crates/drivers/pinecone/src/transfer.rs"
+ ],
  "\nmodelo listo en {0}s": [
   "crates/dbine-ai/examples/ask.rs"
  ],
@@ -28,9 +34,6 @@
  ],
  "  -- argumento {0}: su valor no es texto, hay que asignarlo a mano\n": [
   "crates/drivers/oracle/src/jobs.rs"
- ],
- " (Pinecone no tiene transacciones: ya se escribieron {0} registros{1})": [
-  "crates/drivers/pinecone/src/transfer.rs"
  ],
  " (Qdrant no tiene transacciones: ya se escribieron {0} puntos{1})": [
   "crates/drivers/qdrant/src/transfer.rs"
@@ -46,9 +49,6 @@
  ],
  " (en todos)": [
   "crates/drivers/neo4j/src/lib.rs"
- ],
- " (es pod)": [
-  "crates/drivers/pinecone/src/transfer.rs"
  ],
  " (ksqlDB puede haber cargado parte de las {0} filas del último envío: Kafka no deshace)": [
   "crates/drivers/ksqldb/src/transfer.rs"
@@ -171,9 +171,6 @@
  " ordenada por «{0}»": [
   "crates/dbine-schema/src/dialect/starrocks.rs"
  ],
- " por metadata en este servidor": [
-  "crates/drivers/pinecone/src/transfer.rs"
- ],
  " y la otra tarea de su grafo": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
@@ -181,7 +178,6 @@
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
  " y se borraron {0}": [
-  "crates/drivers/pinecone/src/transfer.rs",
   "crates/drivers/qdrant/src/transfer.rs"
  ],
  " y vacío": [
@@ -16454,6 +16450,24 @@
  "El índice vectorial «{0}» no puede ser único ni filtrado en {1}.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "El índice vectorial «{0}» no se crea: Pinecone busca el vector disperso junto al denso, por dotproduct (ip), no por «{1}».": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: Pinecone guarda un solo vector denso por registro, «values» (de «{1}»).": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: Pinecone guarda un solo vector disperso por registro, «sparse_values» (de «{1}»).": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: Pinecone indexa solo vectores densos con dimensión, de hasta {1}.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: Pinecone lo crea sobre el vector del índice, y «{1}» no lo es en el destino.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: Pinecone lo crea sobre un vector solo.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
  "El índice vectorial «{0}» no se crea: SQLite no tiene libsql_vector_idx (es de libSQL); hay que crearlo desde una conexión libSQL.": [
   "crates/drivers/sqlite/src/schema.rs"
  ],
@@ -16462,17 +16476,22 @@
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
-  "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/starrocks.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: «{1}» ya tiene el suyo, y Pinecone busca cada índice con una sola métrica.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "El índice vectorial «{0}» pide un keyspace con tablets: ScyllaDB no crea índices vectoriales en uno sin ellos, y los tablets de un keyspace no se cambian después de crearlo.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
- "El índice vectorial «{0}» queda por dotproduct (ip) en lugar de {1}: Pinecone guarda un vector disperso junto al denso solo con dotproduct (con vectores de largo 1, cosine y dotproduct ordenan igual).": [
+ "El índice vectorial «{0}» queda por dotproduct (ip) en lugar de «{1}»: Pinecone busca los vectores dispersos solo por dotproduct.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
- "El índice vectorial «{0}» queda por dotproduct (ip) en lugar de «{1}»: Pinecone busca los vectores dispersos solo por dotproduct.": [
+ "El índice vectorial «{0}» queda por dotproduct (ip) en lugar de «{1}»: Pinecone guarda un vector disperso junto al denso solo con dotproduct (con vectores de largo 1, cosine y dotproduct ordenan igual).": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice vectorial «{0}» queda por dotproduct (ip), no por la distancia del origen: Pinecone guarda un vector disperso junto al denso solo con dotproduct (con vectores de largo 1, cosine y dotproduct ordenan igual).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "El índice vectorial «{0}» se crea con el grafo por defecto de Cassandra: sus parámetros ({1}) piden la opción cassandra.sai.vector.allow_custom_parameters en el servidor.": [
@@ -16545,14 +16564,25 @@
  "El índice «{0}» no está listo (estado {1}): Pinecone todavía no atiende sus registros.": [
   "crates/drivers/pinecone/src/lib.rs"
  ],
+ "El índice «{0}» no hace falta sobre «{1}»: Pinecone encuentra cada registro por su id.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice «{0}» no hace falta sobre «{1}»: ese campo ya está indexado.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
  "El índice «{0}» no hace falta: Pinecone busca el vector disperso junto al denso, con la métrica del índice (dotproduct).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "El índice «{0}» no hace falta: Qdrant busca cada vector disperso con su propio índice invertido, por producto interno.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "El índice «{0}» no se crea sobre «{1}»: Pinecone indexa campos de la metadata, y «{2}» no es uno.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice «{0}» no se crea sobre «{1}»: es un vector, y Pinecone indexa campos de la metadata.": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
  "El índice «{0}» no se crea sobre «{1}»: {2}.": [
-  "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "El índice «{0}» no se crea: {1}.": [
@@ -33759,11 +33789,17 @@
  "Para SQL, las sentencias; para los demás tipos, el comando como lo arma el manager de DM.": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
  ],
+ "Para actualizar un registro de Pinecone hace falta su id.": [
+  "crates/drivers/pinecone/src/edit.rs"
+ ],
  "Para almacenamientos compatibles con S3 que no aceptan el bucket en el nombre del host.": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
  "Para bases de SQL Remote o MobiLink. Cambiarlo vuelve a crear el evento.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
+ ],
+ "Para borrar un registro de Pinecone hace falta su id.": [
+  "crates/drivers/pinecone/src/edit.rs"
  ],
  "Para borrar un índice de Neo4j hace falta su nombre.": [
   "crates/drivers/neo4j/src/ddl.rs"
@@ -34670,9 +34706,6 @@
  "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": [
   "crates/drivers/pinecone/src/delta.rs"
  ],
- "Pinecone busca el vector disperso junto al denso, por dotproduct (ip), no por «{0}»": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
- ],
  "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": [
   "crates/drivers/pinecone/src/processes.rs"
  ],
@@ -34742,13 +34775,13 @@
  "Pinecone guarda solo listas de textos: la lista queda como su texto.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
- "Pinecone guarda un solo vector denso por registro, «{0}» (de «{1}»)": [
+ "Pinecone guarda un solo vector denso por registro, «values» (de «{0}»): «{1}» queda en la metadata como texto JSON («{2}»), sin búsqueda vectorial.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "Pinecone guarda un solo vector denso por registro: {0}.": [
   "crates/drivers/pinecone/src/ddl.rs"
  ],
- "Pinecone guarda un solo vector disperso por registro, «{0}» (de «{1}»)": [
+ "Pinecone guarda un solo vector disperso por registro, «sparse_values» (de «{0}»): «{1}» queda en la metadata como texto JSON («{2}»), sin búsqueda vectorial.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "Pinecone guarda un solo vector disperso por registro: {0}.": [
@@ -34784,13 +34817,10 @@
  "Pinecone indexa cada campo de la metadata por separado: el índice «{0}» queda como uno por campo ({1}).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
- "Pinecone indexa campos de la metadata, y «{0}» no es uno": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
- ],
  "Pinecone indexa para filtrar solo los campos declarados ({0}): con el índice creado así, no se puede filtrar por los demás ({1}).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
- "Pinecone indexa solo vectores densos con dimensión, de hasta {0}": [
+ "Pinecone indexa solo vectores densos con dimensión, de hasta {0}: «{1}» queda en la metadata como texto JSON («{2}»), sin búsqueda vectorial.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "Pinecone indexa solo vectores densos con dimensión, de hasta {0}: «{1}» queda en la metadata como texto JSON, sin búsqueda vectorial.": [
@@ -34801,12 +34831,6 @@
  ],
  "Pinecone lista por el comienzo del id, pero no junto con un filtro de metadata: se filtra en la grilla": [
   "crates/drivers/pinecone/src/browse.rs"
- ],
- "Pinecone lo crea sobre el vector del índice, y «{0}» no lo es en el destino": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
- ],
- "Pinecone lo crea sobre un vector solo": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "Pinecone mantiene los índices de pods para los proyectos que ya los tienen; los nuevos son serverless, que escalan solos y tienen backups. Para pasar uno, se hace una colección y se carga en un índice serverless.": [
   "crates/drivers/pinecone/src/health.rs"
@@ -34937,9 +34961,6 @@
  ],
  "Pinecone no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/pinecone/src/browse.rs"
- ],
- "Pinecone pide una métrica para el índice: queda euclidean (l2), que no supone vectores de largo 1 (el diseñador de índices propone cosine, la de Pinecone por defecto)": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "Pinecone pide «{0}» en cada registro de este índice: una fila con «{1}» nulo no se puede copiar.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
@@ -50836,9 +50857,6 @@
  "con cosine, Qdrant guarda cada vector normalizado (de largo 1): la búsqueda da lo mismo, pero cambian los valores de los vectores que no tenían largo 1": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
- "con el vector disperso al lado, Pinecone busca por dotproduct (ip)": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
- ],
  "con error": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -51632,12 +51650,6 @@
  "días por archivo": [
   "crates/drivers/tdengine/src/create_db.rs"
  ],
- "dónde corre el índice": [
-  "crates/drivers/pinecone/src/documents.rs"
- ],
- "dónde corre el índice (serverless, pod o BYOC)": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
  "edb_job_scheduler está instalado pero el servidor no lo carga (shared_preload_libraries): sus jobs no se ejecutan.": [
   "crates/drivers/postgres/src/jobs/edb.rs"
  ],
@@ -52259,9 +52271,6 @@
  "el emulador de Spanner no implementa SPANNER_SYS: no hay consultas que ver": [
   "crates/drivers/spanner/src/profiler.rs"
  ],
- "el entorno": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
  "el entorno «{0}» del proyecto no tiene una base asignada en esta máquina: asignala en el proyecto": [
   "src-tauri/src/notebook/headless.rs"
  ],
@@ -52277,9 +52286,6 @@
  "el espacio de nombres de Vault no es válido": [
   "crates/dbine-core/src/secret_accounts.rs",
   "crates/dbine-core/src/secret_sources.rs"
- ],
- "el esquema de campos declarados": [
-  "crates/drivers/pinecone/src/documents.rs"
  ],
  "el esquema de partición {0}({1})": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
@@ -52304,7 +52310,6 @@
   "crates/dbine-transfer/src/clone_table/mssql.rs"
  ],
  "el filtro": [
-  "crates/drivers/pinecone/src/browse.rs",
   "crates/drivers/qdrant/src/browse.rs"
  ],
  "el filtro de la lectura tiene que ser un filtro de Qdrant en JSON, por ejemplo {\"must\": [{\"key\": \"color\", \"match\": {0}}]}": [
@@ -52525,12 +52530,6 @@
  "el modelo configurado en Codex": [
   "crates/dbine-ai/src/detect.rs"
  ],
- "el modelo de embeddings": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
- "el modelo de embeddings (no se le quita)": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
  "el modelo integrado no está disponible en esta plataforma": [
   "crates/dbine-ai/src/embedded.rs"
  ],
@@ -52698,7 +52697,6 @@
   "crates/drivers/qdrant/src/jobs.rs"
  ],
  "el orden": [
-  "crates/drivers/pinecone/src/browse.rs",
   "crates/drivers/qdrant/src/browse.rs"
  ],
  "el orden local (LOCALSORT BY)": [
@@ -52949,7 +52947,7 @@
  "el registro {0} tiene el campo «{1}», que apareció mientras se copiaba (el índice cambió durante la copia); volvé a copiarlo": [
   "crates/drivers/pinecone/src/transfer.rs"
  ],
- "el registro {0} ya existe: «Insertar» no cambia registros que ya están (usá «Actualizar o insertar»){1}": [
+ "el registro {0} ya existe: «Insertar» no cambia registros que ya están (usá «Actualizar o insertar»)": [
   "crates/drivers/pinecone/src/transfer.rs"
  ],
  "el remoto tiene cambios que no tenés: hacé Pull o Sincronizar primero": [
@@ -53310,9 +53308,6 @@
  "el tipo de tabla": [
   "crates/drivers/mysql/src/design.rs"
  ],
- "el tipo de vector (denso o disperso)": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
  "el tipo {0} no tiene el campo «{1}»; su valor se perdería": [
   "crates/drivers/cassandra/src/transfer.rs"
  ],
@@ -53571,7 +53566,10 @@
  "el índice «{0}» no lista sus ids y no tiene un vector denso con el que buscar": [
   "crates/drivers/pinecone/src/records.rs"
  ],
- "el índice «{0}» no se puede leer entero: Pinecone no lista sus ids{1} y una búsqueda da a lo sumo {2} registros": [
+ "el índice «{0}» no se puede leer entero: Pinecone no lista los ids de un índice de pods y una búsqueda da a lo sumo {1} registros": [
+  "crates/drivers/pinecone/src/transfer.rs"
+ ],
+ "el índice «{0}» no se puede leer entero: Pinecone no lista sus ids por metadata en este servidor y una búsqueda da a lo sumo {1} registros": [
   "crates/drivers/pinecone/src/transfer.rs"
  ],
  "el índice «{0}» pierde las columnas incluidas ({1}): {2} no tiene INCLUDE{3}; el índice sigue, sin esas columnas de cobertura": [
@@ -56589,9 +56587,6 @@
  "la cantidad de filas tiene que estar entre 1 y {0}": [
   "src-tauri/src/commands/datagen.rs"
  ],
- "la cantidad de pods y shards": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
  "la cantidad de shards": [
   "crates/drivers/elasticsearch/src/sync.rs"
  ],
@@ -57339,9 +57334,6 @@
  "la descarga quedó incompleta ({0} de {1} bytes): reintentá para retomarla": [
   "crates/dbine-ai/src/embedded.rs"
  ],
- "la dimensión": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
  "la dimensión del índice vectorial no es un número: «{0}»": [
   "crates/drivers/clickhouse/src/vector.rs"
  ],
@@ -57351,9 +57343,6 @@
  "la dirección del servidor no es válida": [
   "src-tauri/src/enterprise/mod.rs",
   "src-tauri/src/enterprise/signin.rs"
- ],
- "la distancia del origen": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "la distancia hamming queda coseno en libSQL, que no tiene hamming: sobre vectores de 1 bit su distancia coseno cuenta los bits distintos, que es la distancia de Hamming": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
@@ -57681,12 +57670,6 @@
  "la migración ya no existe": [
   "crates/dbine-core/src/state.rs",
   "src-tauri/src/commands/saved_migrations.rs"
- ],
- "la métrica": [
-  "crates/drivers/pinecone/src/sync.rs"
- ],
- "la nube o la región": [
-  "crates/drivers/pinecone/src/sync.rs"
  ],
  "la nulabilidad": [
   "crates/drivers/hana/src/transfer.rs"
@@ -58488,9 +58471,6 @@
  ],
  "los bloqueos en espera": [
   "crates/drivers/sqlserver/src/babelfish.rs"
- ],
- "los campos de la metadata indexados para filtrar": [
-  "crates/drivers/pinecone/src/sync.rs"
  ],
  "los campos de una vista salen de su pipeline: para renombrar uno hay que editar la vista": [
   "crates/drivers/mongodb/src/rename.rs"
@@ -59351,9 +59331,6 @@
  "no free space acctg": [
   "crates/drivers/odbc/src/properties.rs"
  ],
- "no hace falta: Pinecone encuentra cada registro por su id": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
- ],
  "no hace falta: Solr indexa cada campo por su definición": [
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
@@ -59362,9 +59339,6 @@
  ],
  "no hace falta: «id» es el id de cada punto, que Qdrant ya indexa": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
- ],
- "no hace falta: «{0}» ya está indexado": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "no hace falta: «{0}» ya tiene su índice": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
@@ -59841,6 +59815,7 @@
   "crates/drivers/odbc/src/design.rs",
   "crates/drivers/orientdb/src/ddl.rs",
   "crates/drivers/phoenix/src/ddl.rs",
+  "crates/drivers/pinecone/src/browse.rs",
   "crates/drivers/snowflake/src/ddl.rs",
   "crates/drivers/spanner/src/lib.rs",
   "crates/drivers/tdengine/src/lib.rs"
@@ -59858,10 +59833,10 @@
   "crates/drivers/iotdb/src/lib.rs",
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/neo4j/src/ddl.rs",
-  "crates/drivers/odbc/src/design.rs"
+  "crates/drivers/odbc/src/design.rs",
+  "crates/drivers/pinecone/src/browse.rs"
  ],
  "no se pudo agregar {0} a la consulta de este objeto": [
-  "crates/drivers/pinecone/src/browse.rs",
   "crates/drivers/qdrant/src/browse.rs"
  ],
  "no se pudo aislar la base en memoria de las celdas DataFrame SQL: {0}": [
@@ -61340,9 +61315,6 @@
  ],
  "para {0} un punto de Qdrant hace falta su id": [
   "crates/drivers/qdrant/src/edit.rs"
- ],
- "para {0} un registro de Pinecone hace falta su id": [
-  "crates/drivers/pinecone/src/edit.rs"
  ],
  "particionada: «{0}» no es un valor válido": [
   "crates/drivers/couchdb/src/create_db.rs"
@@ -63633,7 +63605,7 @@
  "una fila no tiene id: «Actualizar» va por el id de cada punto{0}": [
   "crates/drivers/qdrant/src/transfer.rs"
  ],
- "una fila no tiene id: «Actualizar» va por el id de cada registro{0}": [
+ "una fila no tiene id: «Actualizar» va por el id de cada registro": [
   "crates/drivers/pinecone/src/transfer.rs"
  ],
  "una fila no tiene su fila padre para la clave foránea {0} (ORA-02291)": [
@@ -65872,6 +65844,9 @@
  "{0}: TiDB no cambia una clave primaria entre CLUSTERED y NONCLUSTERED con ALTER; hay que recrear la tabla.": [
   "crates/drivers/mysql/src/design.rs"
  ],
+ "{0}: a un índice que ya existe no se le quita el modelo de embeddings; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
  "{0}: abre otra sesión con su propia transacción, que la de solo lectura no protege; una lectura protegida no lo usa.": [
   "crates/drivers/postgres/src/session.rs"
  ],
@@ -65953,8 +65928,14 @@
  "{0}: el destino no tiene tipo vectorial; queda {1}, sin la dimensión": [
   "crates/dbine-schema/src/dialect/mod.rs"
  ],
+ "{0}: el entorno no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
  "{0}: el escalado automático necesita el mínimo y el máximo de workers.": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
+ ],
+ "{0}: el modelo de embeddings no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
  ],
  "{0}: el mínimo de workers ({1}) es mayor que el máximo ({2}).": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
@@ -65976,6 +65957,9 @@
  ],
  "{0}: el tipo de sus números no se conoce: quedan como FLOAT de 32 bits.": [
   "crates/dbine-schema/src/dialect/snowflake.rs"
+ ],
+ "{0}: el tipo de vector (denso o disperso) no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
  ],
  "{0}: el umbral de «{1}» no puede ser negativo.": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
@@ -66034,6 +66018,9 @@
  "{0}: identidad del destino en {1}, como en el origen": [
   "src-tauri/src/commands/migration.rs"
  ],
+ "{0}: la cantidad de pods y de shards no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
  "{0}: la clase de la que hereda (EXTENDS) cambia; no se modifica sola, revisala a mano.": [
   "crates/drivers/orientdb/src/sync.rs"
  ],
@@ -66076,11 +66063,20 @@
  "{0}: la columna time no guarda la zona horaria, que se perdería": [
   "crates/drivers/cassandra/src/transfer.rs"
  ],
+ "{0}: la dimensión no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
  "{0}: la distancia hamming queda L2_SQUARED (Couchbase no tiene hamming; sobre vectores de 0 y 1 es la misma distancia).": [
   "crates/drivers/couchbase/src/vector.rs"
  ],
  "{0}: la distancia hamming queda l2_norm (el servicio Search no tiene hamming; sobre vectores de 0 y 1 los vecinos más cercanos son los mismos).": [
   "crates/drivers/couchbase/src/vector.rs"
+ ],
+ "{0}: la métrica no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
+ "{0}: la nube y la región no cambian en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
  ],
  "{0}: la opción {1} se quitó en el origen; CQL no la vuelve al valor por defecto, se deja como está.": [
   "crates/drivers/cassandra/src/sync.rs"
@@ -66120,6 +66116,12 @@
  ],
  "{0}: los SETTINGS de {1} no se sincronizan; revisalos a mano (MODIFY SETTING).": [
   "crates/drivers/clickhouse/src/sync.rs"
+ ],
+ "{0}: los campos de la metadata indexados para filtrar no cambian en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
+ "{0}: los campos declarados del esquema no cambian en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
  ],
  "{0}: más de 2 MB": [
   "src-tauri/src/commands/library.rs"
@@ -66268,6 +66270,12 @@
  "{0}: un índice de vectores no pasa a ser de documentos en el mismo índice: Pinecone lo convierte en uno nuevo (POST /indexes/{1}/convert, con el esquema de campos), y su job se ve en Programadas. Se deja como está.": [
   "crates/drivers/pinecone/src/documents.rs"
  ],
+ "{0}: un índice que ya existe no cambia de despliegue (serverless o BYOC); hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
+ "{0}: un índice que ya existe no cambia de despliegue (serverless, pod o BYOC); hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
+  "crates/drivers/pinecone/src/sync.rs"
+ ],
  "{0}: un índice vectorial lleva una sola columna, la del vector (índice «{1}»)": [
   "crates/drivers/mysql/src/vectors.rs"
  ],
@@ -66285,10 +66293,6 @@
  ],
  "{0}: {1} de {2} grupos distintos": [
   "crates/dbine-transfer/src/delta.rs"
- ],
- "{0}: {1} no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
-  "crates/drivers/pinecone/src/documents.rs",
-  "crates/drivers/pinecone/src/sync.rs"
  ],
  "{0}: {1} no se cambia con ALTER; hay que recrear {2} y copiar los datos.": [
   "crates/drivers/clickhouse/src/sync.rs"
@@ -66413,9 +66417,6 @@
  ],
  "{0}: «{1}» no es una regla (MÉTRICA > valor).": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
- ],
- "{0}: «{1}» queda en la metadata como texto JSON («{2}»), sin búsqueda vectorial.": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "{0}: «{1}» se guarda como float32, {2}.": [
   "crates/drivers/mysql/src/vectors.rs"
@@ -67028,13 +67029,12 @@
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
  "«{0}» es el vector denso de cada registro: en Pinecone, «values».": [
+  "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/drivers/pinecone/src/ddl.rs"
  ],
  "«{0}» es el vector disperso de cada registro: en Pinecone, «sparse_values».": [
+  "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/drivers/pinecone/src/ddl.rs"
- ],
- "«{0}» es el vector {1} de cada registro: en Pinecone, «{2}».": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "«{0}» es el índice de _id de CouchDB y no se borra.": [
   "crates/drivers/couchdb/src/lib.rs"
@@ -67078,9 +67078,6 @@
  ],
  "«{0}» es un vector BYTE: toma enteros de -128 a 127, no {1} (Solr lo cambiaría sin avisar).": [
   "crates/drivers/solr/src/vectors.rs"
- ],
- "«{0}» es un vector: Pinecone indexa campos de la metadata": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "«{0}» es un vector: Qdrant indexa campos del payload": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
@@ -68625,6 +68622,9 @@
  "«{0}» no tiene índice vectorial: Pinecone pide una métrica para cada campo vectorial; queda euclidean (l2), que no supone vectores de largo 1.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
+ "«{0}» no tiene índice vectorial: Pinecone pide una métrica para el índice; queda euclidean (l2), que no supone vectores de largo 1 (el diseñador de índices propone cosine, la de Pinecone por defecto).": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
  "«{0}» no tiene índice vectorial: Pinecone pide una métrica, se usa cosine.": [
   "crates/drivers/pinecone/src/ddl.rs"
  ],
@@ -68634,11 +68634,11 @@
  "«{0}» no tiene índice vectorial: Qdrant pide una distancia, se usa Cosine con el índice HNSW por defecto.": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
+ "«{0}» no tiene índice vectorial: con el vector disperso al lado, Pinecone busca por dotproduct (ip).": [
+  "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
  "«{0}» no tiene índice vectorial: queda cosine, la métrica por defecto de Pinecone.": [
   "crates/drivers/pinecone/src/documents.rs"
- ],
- "«{0}» no tiene índice vectorial: {1}.": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "«{0}» pasa a ser el atributo {1}# de la columna {2}.": [
   "crates/dbine-schema/src/dialect/kdb.rs"
@@ -68905,9 +68905,6 @@
  "«{0}» ya tiene su índice vectorial": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
- ],
- "«{0}» ya tiene su índice vectorial: Pinecone busca cada índice con una sola métrica": [
-  "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
  "«{0}» ya tiene su índice vectorial: Qdrant busca cada vector con una sola distancia": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
