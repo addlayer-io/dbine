@@ -17,7 +17,8 @@ tracing.workspace = true
 futures.workspace = true
 
 [dev-dependencies]
-# "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
+# "Clonar tabla" end to end (tests/transfer.rs), through the app's own engine.
 dbine-transfer = { path = "../../dbine-transfer" }
+async-trait.workspace = true
 futures.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -4000,6 +4000,7 @@ dependencies = [
 name = "dbine-driver-helixdb"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "chrono",
  "dbine-driver",
  "dbine-driver-elasticsearch",
