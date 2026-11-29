@@ -24,6 +24,14 @@ const PROBES_AT_ONCE: usize = 8;
 /// Every label of nodes and of edges with how many elements have it: one
 /// read that groups each by `$label`.
 pub async fn label_counts(api: &Api) -> Result<Vec<(Entity, String, u64)>> {
+    labels_of(api, &[Entity::Node, Entity::Edge]).await
+}
+
+/// [`label_counts`] of only these entities (a folder of the tree).
+pub async fn labels_of(api: &Api, entities: &[Entity]) -> Result<Vec<(Entity, String, u64)>> {
+    if entities.is_empty() {
+        return Ok(Vec::new());
+    }
     let group = |entity: Entity| {
         native::obj([(
             "group_count",
@@ -39,10 +47,7 @@ pub async fn label_counts(api: &Api) -> Result<Vec<(Entity, String, u64)>> {
     let request = native::request(
         false,
         "dbine_labels",
-        vec![
-            ("nodes", group(Entity::Node)),
-            ("edges", group(Entity::Edge)),
-        ],
+        entities.iter().map(|e| (e.plural(), group(*e))).collect(),
     );
     let answer = api.query(&request).await?;
     Ok(counts_of(&answer))

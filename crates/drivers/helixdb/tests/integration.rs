@@ -218,3 +218,82 @@ POST /v2/query
         std::panic::resume_unwind(p);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_explorer_pages_a_folder_and_searches() {
+    let Some(url) = url() else { return };
+    let labels = ["dbine_it_page_a", "dbine_it_page_b", "dbine_it_page_c"];
+    let edge = "dbine_it_page_e";
+    clean(&url, &labels, &[edge], &[]).await;
+    let result = AssertUnwindSafe(async {
+        let mut s = connect(&cfg(&url, false)).await.expect("connect");
+        for l in labels {
+            run(
+                &mut s,
+                &write(
+                    "n",
+                    &format!(r#"{{"add_n":{{"label":"{l}","properties":[]}}}}"#),
+                ),
+            )
+            .await
+            .expect("seed");
+        }
+        run(
+            &mut s,
+            &format!("MATCH (a:dbine_it_page_a), (b:dbine_it_page_b) CREATE (a)-[:{edge}]->(b)"),
+        )
+        .await
+        .expect("edge");
+        // The nodes' folder, a page of one at a time.
+        let mut names = Vec::new();
+        let mut after = None;
+        loop {
+            let page = s
+                .list_objects_page(&dbine_driver::ObjectQuery {
+                    kind: Some("label".into()),
+                    pattern: Some("dbine_it_page_".into()),
+                    after: after.clone(),
+                    limit: 1,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            assert!(page.objects.len() <= 1);
+            names.extend(page.objects.into_iter().map(|o| (o.kind, o.name)));
+            match page.next {
+                Some(n) => after = Some(n),
+                None => break,
+            }
+        }
+        assert_eq!(
+            names,
+            labels
+                .iter()
+                .map(|l| ("label".to_string(), l.to_string()))
+                .collect::<Vec<_>>()
+        );
+        // The edges' folder reads only edge labels; a lookup by name.
+        let page = s
+            .list_objects_page(&dbine_driver::ObjectQuery {
+                kind: Some("edge".into()),
+                name: Some(edge.to_uppercase()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.objects.len(), 1);
+        assert_eq!(page.objects[0].name, edge);
+        // Row counts per label.
+        let counts = s.row_estimates().await.unwrap();
+        assert!(counts
+            .iter()
+            .any(|c| c.object.name == edge && c.object.kind == "edge" && c.rows == 1));
+    })
+    .catch_unwind()
+    .await;
+    clean(&url, &labels, &[edge], &[]).await;
+    if let Err(p) = result {
+        std::panic::resume_unwind(p);
+    }
+}

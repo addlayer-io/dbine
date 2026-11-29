@@ -69,6 +69,17 @@ pub fn error_of(status: u16, body: &str) -> Error {
     }
 }
 
+/// Times a retryable conflict is sent again.
+const RETRIES: u32 = 4;
+
+/// An error HelixDB says can be sent again (`"retryable": true`).
+pub fn retryable(body: &str) -> bool {
+    J::parse(body)
+        .ok()
+        .and_then(|j| j.get("retryable").and_then(J::as_bool))
+        == Some(true)
+}
+
 /// How a session talks to the server.
 #[derive(Clone)]
 pub struct Api {
@@ -81,7 +92,10 @@ pub struct Api {
 }
 
 impl Api {
-    /// Sends a request and reads the whole answer, whatever its status.
+    /// Sends a request and reads the whole answer, whatever its status. A
+    /// conflict HelixDB marks `retryable` (it committed nothing: another
+    /// transaction touched the same data, or the index worker is behind)
+    /// is sent again, as HelixDB asks, a few times with a growing pause.
     pub async fn send(
         &self,
         method: &str,
@@ -90,16 +104,28 @@ impl Api {
     ) -> Result<(u16, String)> {
         let m = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| Error::Query(format!("Método HTTP no válido: {method}")))?;
-        let mut rb = self.client.request(m, format!("{}{path}", self.base));
-        if let Some(db) = &self.database {
-            rb = rb.header(DATABASE_HEADER, db);
+        let mut pause = std::time::Duration::from_millis(50);
+        for attempt in 0.. {
+            let mut rb = self
+                .client
+                .request(m.clone(), format!("{}{path}", self.base));
+            if let Some(db) = &self.database {
+                rb = rb.header(DATABASE_HEADER, db);
+            }
+            if let Some(b) = body {
+                rb = rb
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body(b.to_string());
+            }
+            let (status, text) = http::send(rb).await?;
+            if attempt < RETRIES && (status == 409 || status == 429) && retryable(&text) {
+                tokio::time::sleep(pause).await;
+                pause *= 2;
+                continue;
+            }
+            return Ok((status, text));
         }
-        if let Some(b) = body {
-            rb = rb
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(b.to_string());
-        }
-        http::send(rb).await
+        unreachable!("the loop returns")
     }
 
     /// Sends a request; an answer of 400 and up is the server's error.
@@ -135,6 +161,17 @@ mod tests {
         );
         assert_eq!(error_text(405, ""), "HTTP 405");
         assert_eq!(error_text(502, "Bad gateway"), "Bad gateway (HTTP 502)");
+    }
+
+    #[test]
+    fn retryable_errors() {
+        assert!(retryable(
+            r#"{"error":"transaction_conflict","msg":"x","retryable":true}"#
+        ));
+        assert!(!retryable(
+            r#"{"error":"unique_constraint_violation","msg":"x","retryable":false}"#
+        ));
+        assert!(!retryable(r#"{"error":"syntax_error","msg":"x"}"#));
     }
 
     #[test]

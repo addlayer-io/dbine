@@ -633,6 +633,33 @@ impl Session for HelixSession {
             .collect())
     }
 
+    /// A folder reads only its own labels (nodes' or edges'): one group
+    /// by `$label`, cut in the tree's order.
+    async fn list_objects_page(
+        &mut self,
+        query: &dbine_driver::ObjectQuery,
+    ) -> Result<dbine_driver::ObjectPage> {
+        let wants = |kind: &str| {
+            query.kind.as_deref().is_none_or(|k| k == kind)
+                && !query.not_kinds.iter().any(|k| k == kind)
+        };
+        let entities: Vec<Entity> = [Entity::Node, Entity::Edge]
+            .into_iter()
+            .filter(|e| wants(e.kind()))
+            .collect();
+        let all: Vec<DbObject> = schema::labels_of(&self.api, &entities)
+            .await?
+            .into_iter()
+            .map(|(entity, name, _)| DbObject {
+                kind: entity.kind().into(),
+                schema: None,
+                name,
+                parent: None,
+            })
+            .collect();
+        Ok(dbine_driver::objects::page_of(&all, query))
+    }
+
     async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
         let entity = Entity::of_kind(&obj.kind);
         let (sample, indexes) = self.shape(entity, &obj.name).await?;
