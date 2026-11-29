@@ -419,3 +419,121 @@ async fn permissions_on_chromas_own_server() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn dependencies_are_the_indexes() {
+    let Some(url) = url() else { return };
+    let c = "dbine_ops_deps";
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        run(
+            &mut s,
+            &format!(
+                r#"POST /collections
+{{"name":"{c}","schema":{{"defaults":{{}},"keys":{{"hidden":{{"string":{{"string_inverted_index":{{"enabled":false,"config":{{}}}}}}}}}}}}}}
+
+POST /collections/{c}/add
+{{"ids":["a"],"embeddings":[[0.1,0.2]],"documents":["uno"],"metadatas":[{{"genre":"essay","hidden":"x"}}]}}"#
+            ),
+        )
+        .await
+        .expect("seed");
+        let d = &dbine_driver_chroma::drivers()[0];
+        assert!(d.supports_dependencies());
+        let scan = dbine_driver::DependencyScan::new(d.info(), d.script_dialect(), false);
+        let on = |column: Option<&str>| dbine_driver::DependencyTarget {
+            object: collection(c),
+            column: column.map(str::to_string),
+        };
+        let r = s.dependents(&on(Some("genre")), &scan).await.expect("genre");
+        assert_eq!(r.items.len(), 1, "{r:?}");
+        assert_eq!(r.items[0].relation, dbine_driver::Relation::Index);
+        assert_eq!(
+            r.items[0].detail.as_deref(),
+            Some("índice string_inverted_index sobre genre")
+        );
+        let r = s.dependents(&on(Some("hidden")), &scan).await.unwrap();
+        assert!(r.items.is_empty(), "{r:?}");
+        let r = s.dependents(&on(Some("embedding")), &scan).await.unwrap();
+        assert_eq!(r.items[0].detail.as_deref(), Some("índice HNSW (l2) sobre embedding"));
+        // Nothing names a collection on Chroma's own server.
+        let r = s.dependents(&on(None), &scan).await.unwrap();
+        assert!(r.items.is_empty() && r.note.is_none(), "{r:?}");
+        let r = s.references(&on(None), &scan).await.unwrap();
+        assert!(r.items.is_empty() && r.external.is_empty());
+        let g = s
+            .lineage_graph(DB, &Default::default(), &scan)
+            .await
+            .expect("lineage");
+        assert!(g.objects.iter().any(|o| o.name == c));
+        assert!(g.edges.is_empty() && g.external.is_empty());
+        let r = s.job_dependents(DB, &on(None), &scan).await.unwrap();
+        assert!(r.jobs.is_empty() && !r.job_notes.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn backups_are_forks_that_chromas_own_server_refuses() {
+    let Some(url) = url() else { return };
+    let (c, gone) = ("dbine_ops_forked", "dbine_ops_fork_gone");
+    with_cleanup(&url, &[c, gone], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c).await;
+        let d = &dbine_driver_chroma::drivers()[0];
+        let spec = d.backup().expect("backups");
+        assert!(!spec.history && spec.restore && spec.delete);
+        let opts = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let fork = d
+            .backup_script(&dbine_driver::BackupAction::Backup {
+                database: Some(DB.into()),
+                options: opts(&[("collection", c)]),
+            })
+            .unwrap();
+        // Chroma's own server doesn't fork, and says only Chroma Cloud does.
+        let e = run(&mut s, &fork).await.unwrap_err();
+        assert!(e.to_string().contains("solo Chroma Cloud"), "{e}");
+        let restore = d
+            .backup_script(&dbine_driver::BackupAction::Restore {
+                source: c.into(),
+                database: Some(DB.into()),
+                options: opts(&[("into", "dbine_ops_restored")]),
+            })
+            .unwrap();
+        let e = run(&mut s, &restore).await.unwrap_err();
+        assert!(e.to_string().contains("solo Chroma Cloud"), "{e}");
+        // A read-only connection doesn't even send it.
+        let mut ro = dbine_driver_chroma::drivers()[0]
+            .connect(&cfg(&url, None, true), None)
+            .await
+            .unwrap();
+        let e = run(&mut ro, &fork).await.unwrap_err();
+        assert!(e.to_string().contains("solo lectura"), "{e}");
+        // Deleting a fork drops its collection.
+        run(
+            &mut s,
+            &format!("POST /collections\n{{\"name\":\"{gone}\"}}"),
+        )
+        .await
+        .unwrap();
+        let delete = d
+            .backup_script(&dbine_driver::BackupAction::Delete {
+                source: gone.into(),
+            })
+            .unwrap();
+        run(&mut s, &delete).await.expect("delete");
+        assert!(run(&mut s, &format!("GET /collections/{gone}"))
+            .await
+            .is_err());
+        // Forks aren't listed.
+        assert!(matches!(s.backups(None).await, Err(Error::Unsupported(_))));
+    })
+    .await;
+}

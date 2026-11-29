@@ -25,10 +25,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod backup;
 mod browse;
 mod collection;
 mod ddl;
 mod delta;
+mod deps;
 mod edit;
 mod functions;
 mod health;
@@ -270,6 +272,21 @@ impl Driver for Chroma {
     /// inverted index and the embedding's (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
+    }
+
+    /// A field's index; on Chroma Cloud, the attached function that writes
+    /// a collection (see `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
+    }
+
+    /// Chroma Cloud's forks (see `backup`).
+    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
+        Some(backup::spec())
+    }
+
+    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
+        backup::script(action)
     }
 
     /// Collections, with `PUT … new_name` (see `rename`).
@@ -901,6 +918,56 @@ impl Session for ChromaSession {
         Ok(functions::catalog())
     }
 
+    /// A field's index; the database's collections written by Chroma
+    /// Cloud's attached functions (see `deps`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// The attached function that writes a collection (Chroma Cloud).
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(database, scope).await
+    }
+
+    /// No job runs on a collection: Chroma has none (see `unsupported`).
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        _target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        Ok(dbine_driver::DependencyReport {
+            job_notes: vec![unsupported::JOBS.into()],
+            ..Default::default()
+        })
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        _job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        unsupported::err(unsupported::JOBS)
+    }
+
     /// What a probe that writes nothing tells (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
         self.key_permissions(database).await
@@ -1266,6 +1333,7 @@ mod tests {
         use dbine_driver::scheduler::FormValues;
         let mut s = offline(false);
         let values = FormValues::default();
+        let scan = dbine_driver::DependencyScan::new(info(), Chroma.script_dialect(), false);
         let obj = ObjectRef {
             kind: kinds::COLLECTION.into(),
             schema: None,
@@ -1319,6 +1387,7 @@ mod tests {
             reason(s.backups(None).await),
             reason(Chroma.rename_database_script("a", "b", &[])),
             reason(Chroma.alter_database_script("a", &Default::default())),
+            reason(s.job_references("x", "j", &scan).await),
         ];
         for r in reasons {
             assert!(r.starts_with("Chroma "), "{r}");
@@ -1326,6 +1395,13 @@ mod tests {
         }
         // Autocommit on is what Chroma always does.
         assert!(s.set_autocommit(true).await.is_ok());
+        // No job runs on a collection, and the report says why.
+        let target = dbine_driver::DependencyTarget {
+            object: obj.clone(),
+            column: None,
+        };
+        let r = s.job_dependents("x", &target, &scan).await.unwrap();
+        assert!(r.jobs.is_empty() && r.job_notes == [unsupported::JOBS]);
     }
 
     #[test]
