@@ -222,9 +222,9 @@ pub(crate) fn literal(v: Variant, value: &serde_json::Value) -> Option<String> {
 /// A dense vector, Oracle's sparse text (`[5,[0,3],[1.5,-2]]`: the
 /// dimensions, then the positions from 0 and their values) or Qdrant's
 /// sparse vector (`{"indices":[0,3],"values":[1.5,-2]}`, positions from 0
-/// too), as pgvector's `sparsevec` text (`{1:1.5,4:-2}/5`, positions from
+/// too) or Milvus's (`{"0": 1.5, "3": -2}`, the same), as pgvector's `sparsevec` text (`{1:1.5,4:-2}/5`, positions from
 /// 1), for a column of `dims` dimensions (`None`: it declares none).
-/// Qdrant's carries no dimensions: it takes the column's, or the fewest
+/// Qdrant's and Milvus's carry no dimensions: they take the column's, or the fewest
 /// that hold it (1 for an empty one); the others keep their own. `text`
 /// already in pgvector's notation, or not a vector, comes back as it is.
 pub(crate) fn sparse_text(text: &str, dims: Option<u32>) -> std::borrow::Cow<'_, str> {
@@ -247,7 +247,7 @@ pub(crate) fn sparse_text(text: &str, dims: Option<u32>) -> std::borrow::Cow<'_,
     if let Some((dims, nz)) = oracle_sparse(text) {
         return pairs(dims, &mut nz.into_iter());
     }
-    match qdrant_sparse(text) {
+    match qdrant_sparse(text).or_else(|| milvus_sparse(text)) {
         Some(nz) => {
             let needed = nz.last().map_or(1, |(i, _)| i + 1);
             pairs(dims.map_or(needed, |d| d as usize), &mut nz.into_iter())
@@ -287,6 +287,32 @@ fn qdrant_sparse(text: &str) -> Option<Vec<(usize, f64)>> {
     if nz.windows(2).any(|w| w[0].0 == w[1].0) {
         return None;
     }
+    Some(nz)
+}
+
+/// Milvus's sparse vector (`{"0": 1.5, "3": 2}`, positions from 0 as its
+/// keys) as its `(position, value)` pairs, by position; `None` when it
+/// isn't one (a key that isn't a whole number, a value that isn't a finite
+/// number).
+fn milvus_sparse(text: &str) -> Option<Vec<(usize, f64)>> {
+    use serde_json::Value as V;
+    let text = text.trim();
+    if !text.starts_with('{') {
+        return None;
+    }
+    let V::Object(o) = serde_json::from_str::<V>(text).ok()? else {
+        return None;
+    };
+    let mut nz = o
+        .iter()
+        .map(|(k, x)| {
+            Some((
+                k.trim().parse::<usize>().ok()?,
+                x.as_f64().filter(|x| x.is_finite())?,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    nz.sort_by_key(|(i, _)| *i);
     Some(nz)
 }
 
@@ -399,7 +425,7 @@ fn slot(v: Variant, col: &ResultColumn) -> Slot {
 
 /// A JSON array as a PostgreSQL array literal's text (`{1,2.5,NULL}`,
 /// `{"a","b \"c\""}`, `{{1,2},{3,4}}`), each number as it came.
-fn pg_array_text(items: &[serde_json::Value]) -> String {
+pub(crate) fn pg_array_text(items: &[serde_json::Value]) -> String {
     use serde_json::Value as V;
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let parts: Vec<String> = items
@@ -418,7 +444,7 @@ fn pg_array_text(items: &[serde_json::Value]) -> String {
 
 /// A string holding a JSON array (`"[1,2.5]"`, a vector sent as text) as
 /// that array, its numbers as written.
-fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
+pub(crate) fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
     let s = s.trim();
     if !s.starts_with('[') {
         return None;
@@ -1792,6 +1818,15 @@ mod tests {
             "{1:1.5,4:-2}/5"
         );
         assert_eq!(sparse_text("[0,1.5]", Some(10)), "{2:1.5}/2");
+        // Milvus's: `{"position": value}`, positions from 0 and no
+        // dimensions, as Qdrant's.
+        let mv = r#"{"2": 0.25, "0": 0.5}"#;
+        assert_eq!(sparse_text(mv, None), "{1:0.5,3:0.25}/3");
+        assert_eq!(sparse_text(mv, Some(10)), "{1:0.5,3:0.25}/10");
+        assert_eq!(sparse_text("{}", Some(10)), "{}/10");
+        for bad in [r#"{"a":1}"#, r#"{"-1":1}"#, r#"{"1":"x"}"#] {
+            assert_eq!(sparse_text(bad, None), bad);
+        }
         // Not Qdrant's: as it is.
         for bad in [
             r#"{"indices":[0,1],"values":[1]}"#,

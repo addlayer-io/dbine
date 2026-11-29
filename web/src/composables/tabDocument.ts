@@ -3,7 +3,7 @@ import { ElMessage } from 'element-plus';
 import { api, errorMessage, runFiles } from '../api/client';
 import { timelineApi } from '../api/timeline';
 import { projectsApi } from '../api/projects';
-import type { DriverInfo, FileStat, Language, SavedQuery } from '../api/types';
+import type { FileStat, SavedQuery } from '../api/types';
 import { t } from '../i18n';
 import { dbKey, useConnectionsStore } from '../stores/connections';
 import { useProjectsStore } from '../stores/projects';
@@ -306,45 +306,4 @@ export function useFileDocument(tab: FileTab): TabDocument {
 
 // -- languages and file extensions ----------------------------------------------------
 
-/** Extensions opened as scripts (mirrors the backend's SCRIPT_EXTS). */
-export const SCRIPT_EXTS = ['sql', 'cql', 'js', 'json', 'txt', 'redis', 'cypher', 'flux', 'ksql', 'n1ql', 'psql', 'q', 'dax'];
-
-export const extOf = (path: string) => {
-  const name = baseName(path);
-  const i = name.lastIndexOf('.');
-  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
-};
-
-export const isScriptFile = (path: string) => SCRIPT_EXTS.includes(extOf(path));
-
-/** The editor's language for a file when no engine says it. */
-export function languageForExt(ext: string): Language | undefined {
-  switch (ext) {
-    case 'sql': case 'psql': case 'ksql': case 'n1ql': return 'sql';
-    case 'cql': return 'cql';
-    case 'js': case 'json': return 'json';
-    // KDB+'s q goes by Redis's language; the editor tells it by its
-    // dialect (QueryView gives a `.q` file dialect `q`).
-    case 'redis': case 'q': return 'redis';
-    case 'cypher': return 'cypher';
-    case 'flux': return 'flux';
-    case 'dax': return 'dax';
-    default: return undefined;
-  }
-}
-
-/** Whether a script file's extension fits the engine it would run on
- *  (the backend's engines_for_ext, by query language). `.txt` fits any. */
-export function extFitsDriver(ext: string, d: DriverInfo | undefined): boolean {
-  if (!d || ext === 'txt' || !SCRIPT_EXTS.includes(ext)) return true;
-  switch (ext) {
-    case 'js': case 'json': return d.language === 'json';
-    case 'cql': return d.language === 'cql';
-    case 'redis': return d.language === 'redis' && d.dialect !== 'q';
-    case 'q': return d.dialect === 'q';
-    case 'cypher': return d.language === 'cypher';
-    case 'flux': return d.language === 'flux';
-    case 'dax': return d.language === 'dax';
-    default: return d.language === 'sql';
-  }
-}
+export { SCRIPT_EXTS, dialectForExt, extFitsDriver, extOf, isScriptFile, languageForExt } from './scriptExts';

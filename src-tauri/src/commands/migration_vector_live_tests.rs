@@ -10,7 +10,14 @@
 //! - CockroachDB: `dbine-test-cockroach` (`DBINE_TEST_COCKROACH_URL`, default
 //!   `postgres://root@127.0.0.1:26014/defaultdb`), optional;
 //! - CrateDB: `dbine-test-cratedb` (`DBINE_TEST_CRATEDB_URL`, default
-//!   `postgres://crate@127.0.0.1:25021/doc`).
+//!   `postgres://crate@127.0.0.1:25021/doc`);
+//! - Qdrant: `dbine-test-qdrant` (`DBINE_TEST_QDRANT_URL`, default `http://127.0.0.1:25061`);
+//! - Milvus: `dbine-test-milvus` (`DBINE_TEST_MILVUS_URL`, default `http://127.0.0.1:25065`);
+//! - Ahnlich: `dbine-test-ahnlich` (`DBINE_TEST_AHNLICH_URL`, default `127.0.0.1:25080`,
+//!   without authentication);
+//! - Weaviate: `dbine-test-weaviate` (`DBINE_TEST_WEAVIATE_URL`, default
+//!   `http://127.0.0.1:25067`, and its gRPC port `DBINE_TEST_WEAVIATE_GRPC_PORT`,
+//!   default 25068).
 //!
 //! Ignored by default:
 //!
@@ -1738,6 +1745,422 @@ async fn vector_live_migration_moves_a_chroma_collection_back_into_pgvector() {
     guarded(body, clean()).await;
 }
 
+// -- Pinecone: a pgvector table into an index of Pinecone Local, and back ------------------------
+//
+// Pinecone Local (`dbine-test-pinecone`, `DBINE_TEST_PINECONE_URL`, default
+// `http://127.0.0.1:25076`) holds at most three indexes: these tests take one at a time (a
+// lock), named `dbine-it-mig-*`. It drops the sparse values of a dense index's records, so a
+// hybrid index (a dense and a sparse vector) can't be checked on it: the dense and the sparse
+// index are checked each on their own.
+
+static PC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The pgvector table and its Pinecone index (the dialect's name for it).
+const PC: &str = "dbine_it_mig_pc";
+const PC_INDEX: &str = "dbine-it-mig-pc";
+const PC_DB: &str = "dbine_e2e_migvec_pc";
+const PC_BACK_DB: &str = "dbine_e2e_migvec_pcback";
+const PCS: &str = "dbine_it_mig_pcs";
+const PCS_INDEX: &str = "dbine-it-mig-pcs";
+
+/// Pinecone Local, asked in API `version` (it makes sparse indexes only in 2025-01).
+fn pinecone(version: Option<&str>) -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "pinecone".into(),
+        host: env_or("DBINE_TEST_PINECONE_URL", "http://127.0.0.1:25076"),
+        ..Default::default()
+    };
+    c.options.insert("api_key".into(), "test-key".into());
+    if let Some(v) = version {
+        c.options.insert("api_version".into(), v.into());
+    }
+    c
+}
+
+/// [`env`] with the Pinecone connections' API key where the keychain would keep it.
+fn pc_env(tag: &str, conns: &[(&str, &ConnectionConfig)]) -> Env {
+    let e = env(tag, conns);
+    for (id, cfg) in conns.iter().filter(|(_, c)| c.driver == "pinecone") {
+        let key = cfg.option("api_key").unwrap_or_default().to_string();
+        e.state.keychain_cache.insert(
+            id.to_string(),
+            [("api_key".to_string(), key)].into_iter().collect(),
+        );
+    }
+    e
+}
+
+/// The first result of a Pinecone console request, each row by column name.
+async fn pc_rows(cfg: &ConnectionConfig, text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(cfg, text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Deletes index `name` when it's there.
+async fn pc_drop(name: &str) -> Res<()> {
+    let list = pc_rows(&pinecone(None), "GET /indexes").await?;
+    if list
+        .iter()
+        .any(|i| i.get("name").and_then(Value::as_str) == Some(name))
+    {
+        sql(&pinecone(None), &format!("DELETE /indexes/{name}")).await?;
+    }
+    Ok(())
+}
+
+/// Every record of index `name`'s default namespace, listed and fetched.
+async fn pc_records(
+    cfg: &ConnectionConfig,
+    name: &str,
+) -> Res<Vec<serde_json::Map<String, Value>>> {
+    pc_rows(
+        cfg,
+        &format!("GET /indexes/{name}/vectors/list?limit=100&fetch=true"),
+    )
+    .await
+}
+
+/// The record with id `id`.
+fn record<'a>(
+    records: &'a [serde_json::Map<String, Value>],
+    id: &str,
+) -> Res<&'a serde_json::Map<String, Value>> {
+    records
+        .iter()
+        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+        .ok_or(format!("no record {id}: {records:?}"))
+}
+
+/// The dense source: a key, metadata of every kind (some NULL), an HNSW cosine index on the
+/// vector (with its `m`, which Pinecone doesn't take) and a plain one on `name` (the only
+/// field indexed for filtering).
+async fn pg_pc_source() -> Res<()> {
+    pg_db(PC_DB).await?;
+    sql(
+        &pgvector(PC_DB),
+        &format!(
+            "CREATE TABLE {PC} (id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+               created timestamp, tags text[], meta jsonb, emb vector(4) NOT NULL); \
+             CREATE INDEX {PC}_emb ON {PC} USING hnsw (emb vector_cosine_ops) WITH (m = 16); \
+             CREATE INDEX {PC}_name ON {PC} (name); \
+             INSERT INTO {PC} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{x,y}}', '{{\"a\": 1}}', '[1,0,0,0]'), \
+             (2, 'dos', NULL, false, NULL, NULL, NULL, '[0,0.6,0,0.8]'), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '{{}}', '[1, 2]', '[0,0,1,0]'), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{z}}', '{{}}', '[0.5,-0.5,0.5,0.5]')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Each record's metadata as the load writes it (a NULL is a key left out): numbers as
+/// numbers, timestamps as their text, lists of text as lists, other JSON as its text.
+fn want_metadata() -> Vec<(&'static str, Value)> {
+    use serde_json::json;
+    vec![
+        (
+            "1",
+            json!({"name": "uno", "price": 12.5, "active": true, "created": "2024-01-31 10:00:00",
+                   "tags": ["x", "y"], "meta": "{\"a\":1}"}),
+        ),
+        ("2", json!({"name": "dos", "active": false})),
+        (
+            "3",
+            json!({"price": 3.0, "created": "2023-06-01 00:00:00.500000", "tags": [], "meta": "[1,2]"}),
+        ),
+        (
+            "4",
+            json!({"name": "cuatro", "price": 0.25, "active": true, "created": "1999-12-31 23:59:59",
+                   "tags": ["z"], "meta": "{}"}),
+        ),
+    ]
+}
+
+/// pgvector → Pinecone → pgvector, through the migration's code: the integer key is the
+/// record's id (as text), the vector is `values` with the index's cosine metric (Pinecone picks
+/// the algorithm: HNSW's `m` is said to go), every column with a value is in the metadata,
+/// `name` is the field indexed for filtering. Back, the index becomes a table again, and its
+/// rows are the source's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-pinecone"]
+async fn vector_live_migration_moves_a_pgvector_table_into_pinecone_and_back() {
+    let _one = PC_LOCK.lock().await;
+    let clean = || async {
+        pg_db_drop(PC_DB).await?;
+        pg_db_drop(PC_BACK_DB).await?;
+        pc_drop(PC_INDEX).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_pc_source().await?;
+        let e = pc_env("pc", &[("src", &pgvector(PC_DB)), ("tgt", &pinecone(None))]);
+        let p = plan(&e.state, &plan_args(PC_DB, PC, "pinecone"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("pinecone plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.script.contains(&format!("\"name\": \"{PC_INDEX}\"")),
+            "the index isn't {PC_INDEX}: {}",
+            p.script
+        );
+        check!(
+            issues_of(&p, IssueCode::IndexChanged)
+                .iter()
+                .any(|i| i.object.as_deref() == Some(&format!("{PC}_emb"))
+                    && i.message.contains("algoritmo")),
+            "the plan doesn't say Pinecone picks the algorithm: {:?}",
+            p.issues
+        );
+        let r = migrate(&e, "pc", plan_args(PC_DB, PC, "pinecone"), "").await?;
+        println!(
+            "pinecone run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        check!(
+            !r.notes.iter().any(|n| n.contains("no se copian")),
+            "columns left out: {:?}",
+            r.notes
+        );
+
+        // The index.
+        let info = pc_rows(&pinecone(None), &format!("GET /indexes/{PC_INDEX}")).await?;
+        let info = info.first().ok_or("no index description")?;
+        println!("index: {info:?}");
+        check!(
+            int(info.get("dimension").unwrap_or(&Value::Null)) == 4,
+            "{info:?}"
+        );
+        check!(
+            info.get("metric").and_then(Value::as_str) == Some("cosine"),
+            "{info:?}"
+        );
+
+        // Its records.
+        let records = pc_records(&pinecone(None), PC_INDEX).await?;
+        println!("records: {records:?}");
+        check!(records.len() == 4, "records: {records:?}");
+        for (id, want) in want_metadata() {
+            let r = record(&records, id)?;
+            // Pinecone's numbers are 64-bit floats: 3 and 3.0 are one number.
+            let float = |v: Value| match v.as_f64() {
+                Some(f) if v.is_number() => serde_json::json!(f),
+                _ => v,
+            };
+            let got: serde_json::Map<String, Value> = r
+                .iter()
+                .filter(|(k, v)| !matches!(k.as_str(), "id" | "values") && !v.is_null())
+                .map(|(k, v)| {
+                    // A list of text comes as its JSON text.
+                    let v = if k == "tags" { json_cell(v) } else { v.clone() };
+                    (k.clone(), float(v))
+                })
+                .collect();
+            let want: serde_json::Map<String, Value> = want
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(k, v)| (k, float(v)))
+                .collect();
+            check!(got == want, "record {id}: metadata {got:?}, want {want:?}");
+        }
+        let want_values = [
+            ("1", vec![1.0, 0.0, 0.0, 0.0]),
+            ("2", vec![0.0, 0.6, 0.0, 0.8]),
+            ("3", vec![0.0, 0.0, 1.0, 0.0]),
+            ("4", vec![0.5, -0.5, 0.5, 0.5]),
+        ];
+        for (id, want) in &want_values {
+            let got = record(&records, id)?.get("values").and_then(dense);
+            check!(
+                got.as_deref().is_some_and(|g| close(g, want)),
+                "record {id}: values {got:?}, want {want:?}"
+            );
+        }
+
+        // Back into pgvector, a new database.
+        pg_db(PC_BACK_DB).await?;
+        let e = pc_env(
+            "pc-back",
+            &[("src", &pinecone(None)), ("tgt", &pgvector(PC_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", PC_INDEX, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(
+            &e,
+            "pc-back",
+            plan_args("", PC_INDEX, "postgres"),
+            PC_BACK_DB,
+        )
+        .await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        for (column, want) in [
+            ("id", "text"),
+            ("name", "text"),
+            ("price", "double precision"),
+            ("active", "boolean"),
+            ("tags", "text[]"),
+            ("values", "vector(4)"),
+        ] {
+            let got = pg_type(PC_BACK_DB, &format!("\"{PC_INDEX}\""), column).await?;
+            check!(got == want, "{column} is {got}, want {want}");
+        }
+        let want = rows(
+            &pgvector(PC_DB),
+            &format!(
+                "SELECT id::text, name, price::float8, active, created::text, tags::text, meta::text, \
+                 emb::text FROM {PC} ORDER BY id"
+            ),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(PC_BACK_DB),
+            &format!(
+                "SELECT id, name, price, active, created::timestamp::text, tags::text, meta, \
+                 \"values\"::text FROM \"{PC_INDEX}\" ORDER BY id"
+            ),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = &w[0];
+            check!(g[0] == w[0], "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(g[5] == w[5], "{id}: tags {:?} / {:?}", g[5], w[5]);
+            check!(
+                json_cell(&g[6]) == json_cell(&w[6]),
+                "{id}: meta {:?} / {:?}",
+                g[6],
+                w[6]
+            );
+            let (a, b) = (dense(&g[7]), dense(&w[7]));
+            check!(
+                matches!((&a, &b), (Some(a), Some(b)) if close(a, b)),
+                "{id}: values {:?} / {:?}",
+                g[7],
+                w[7]
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// A sparse vector alone: pgvector's `sparsevec` into a sparse index of Pinecone (by dot
+/// product, positions from 0: pgvector's `{1:0.5}` is Pinecone's index 0), and back into a
+/// `sparsevec` that takes its dimension from the highest index in the data (9, from 0:
+/// `sparsevec(10)`), positions back from 1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-pinecone"]
+async fn vector_live_migration_moves_pgvector_sparse_vectors_through_pinecone() {
+    let _one = PC_LOCK.lock().await;
+    let clean = || async {
+        pg_db_drop(PC_DB).await?;
+        pg_db_drop(PC_BACK_DB).await?;
+        pc_drop(PCS_INDEX).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_db(PC_DB).await?;
+        sql(
+            &pgvector(PC_DB),
+            &format!(
+                "CREATE TABLE {PCS} (id text PRIMARY KEY, lang text, terms sparsevec(10) NOT NULL); \
+                 INSERT INTO {PCS} VALUES ('a', 'en', '{{1:0.5,3:0.25}}/10'), ('b', NULL, '{{10:1}}/10'), \
+                 ('c', 'es', '{{2:-1.5,7:0.75}}/10')"
+            ),
+        )
+        .await?;
+        // Pinecone Local makes sparse indexes only in API 2025-01.
+        let target = pinecone(Some("2025-01"));
+        let e = pc_env("pcs", &[("src", &pgvector(PC_DB)), ("tgt", &target)]);
+        let p = plan(&e.state, &plan_args(PC_DB, PCS, "pinecone"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("pinecone plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.script.contains("\"vector_type\": \"sparse\""),
+            "not a sparse index: {}",
+            p.script
+        );
+        let r = migrate(&e, "pcs", plan_args(PC_DB, PCS, "pinecone"), "").await?;
+        println!("pinecone run: {:?}", r.notes);
+        let records = pc_records(&target, PCS_INDEX).await?;
+        println!("records: {records:?}");
+        check!(records.len() == 3, "records: {records:?}");
+        for (id, want) in [
+            ("a", vec![(0, 0.5), (2, 0.25)]),
+            ("b", vec![(9, 1.0)]),
+            ("c", vec![(1, -1.5), (6, 0.75)]),
+        ] {
+            let got = record(&records, id)?
+                .get("sparse_values")
+                .and_then(sparse_pairs)
+                .map(|(p, _)| p);
+            check!(
+                got.as_ref() == Some(&want),
+                "record {id}: sparse_values {got:?}, want {want:?}"
+            );
+        }
+
+        pg_db(PC_BACK_DB).await?;
+        let e = pc_env(
+            "pcs-back",
+            &[("src", &target), ("tgt", &pgvector(PC_BACK_DB))],
+        );
+        let r = migrate(
+            &e,
+            "pcs-back",
+            plan_args("", PCS_INDEX, "postgres"),
+            PC_BACK_DB,
+        )
+        .await?;
+        println!("postgres run: {:?}", r.notes);
+        let ty = pg_type(PC_BACK_DB, &format!("\"{PCS_INDEX}\""), "sparse_values").await?;
+        check!(ty == "sparsevec(10)", "sparse_values is {ty}");
+        let want = rows(
+            &pgvector(PC_DB),
+            &format!("SELECT id, lang, terms::text FROM {PCS} ORDER BY id"),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(PC_BACK_DB),
+            &format!("SELECT id, lang, sparse_values::text FROM \"{PCS_INDEX}\" ORDER BY id"),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got == want, "back: {got:?}\nwant: {want:?}");
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
 // -- LanceDB: a pgvector table into a LanceDB folder, and back ----------------------------------------
 
 const LN: &str = "zz_migvec_ln";
@@ -2085,6 +2508,1284 @@ async fn vector_live_migration_moves_a_lancedb_table_back_into_pgvector() {
                     && d.contains("ef_construction='80'"))),
             "no HNSW cosine index on emb: {ix:?}"
         );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// -- Milvus: a pgvector table into a collection, and back --------------------------------------------
+
+const MV: &str = "zz_migvec_mv";
+const MV_DB: &str = "dbine_e2e_migvec_mv";
+const MV_BACK_DB: &str = "dbine_e2e_migvec_mvback";
+
+fn milvus() -> ConnectionConfig {
+    ConnectionConfig {
+        driver: "milvus".into(),
+        host: env_or("DBINE_TEST_MILVUS_URL", "http://127.0.0.1:25065"),
+        database: "default".into(),
+        ..Default::default()
+    }
+}
+
+/// Every entity of collection `c`, each as its values by column name (the driver's console).
+async fn mv_rows(c: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(
+        &milvus(),
+        &format!(
+            "POST /v2/vectordb/entities/query\n{{\"collectionName\": \"{c}\", \"filter\": \"\", \"outputFields\": [\"*\"], \"limit\": 100, \"consistencyLevel\": \"Strong\"}}"
+        ),
+    )
+    .await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Drops collection `c` (Milvus answers OK when it isn't there).
+async fn mv_drop(c: &str) -> Res<()> {
+    sql(
+        &milvus(),
+        &format!("POST /v2/vectordb/collections/drop\n{{\"collectionName\": \"{c}\"}}"),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// A Milvus sparse vector cell (`{"0": 0.5, "2": 0.25}`) as its `(position, value)` pairs.
+fn mv_sparse(v: &Value) -> Option<Pairs> {
+    let mut pairs = json_cell(v)
+        .as_object()?
+        .iter()
+        .map(|(k, x)| Some((k.parse::<u64>().ok()?, x.as_f64()?)))
+        .collect::<Option<Vec<_>>>()?;
+    pairs.sort_by_key(|p| p.0);
+    Some(pairs)
+}
+
+/// Migrates the source table into Milvus through the migration's code; its plan.
+async fn pg_into_milvus(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(MV_DB)), ("tgt", &milvus())]);
+    let p = plan(&e.state, &plan_args(MV_DB, MV, "milvus"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("milvus plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(MV_DB, MV, "milvus"), "default").await?;
+    println!(
+        "milvus run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// The pgvector source of the Qdrant tests, in its own database, with a date and no negative
+/// value in a sparse vector: Milvus refuses them (the plan says so, and the driver before
+/// sending).
+async fn pg_mv_source() -> Res<()> {
+    pg_db(MV_DB).await?;
+    sql(
+        &pgvector(MV_DB),
+        &format!(
+            "CREATE TABLE {MV} ({QD_COLUMNS}, day date); \
+             CREATE INDEX {MV}_emb ON {MV} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {MV}_name ON {MV} (name); \
+             INSERT INTO {MV} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]', '{{1:0.5,3:0.25}}/10', '2024-01-31'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, '{{10:1}}/10', NULL), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL, '2023-06-01'), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]', \
+              '{{2:1.5,7:0.75}}/10', '1999-12-31')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// pgvector → Milvus: the integer key is the Int64 primary key; every column is a typed field;
+/// the dense vectors keep their element (float16 too) and their values (Milvus doesn't
+/// normalize them); the sparse vector its positions from 0; the HNSW index its metric and
+/// parameters, and the vector without an index gets L2.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-milvus"]
+async fn vector_live_migration_moves_a_pgvector_table_into_milvus() {
+    let clean = || async {
+        pg_db_drop(MV_DB).await?;
+        mv_drop(MV).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_mv_source().await?;
+        let p = pg_into_milvus("mv").await?;
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("terms") && i.message.contains("negativos")),
+            "the plan doesn't say Milvus refuses negative sparse values: {:?}",
+            p.issues
+        );
+
+        // The collection: its fields, its key and its indexes.
+        let mut s = open(&milvus()).await?;
+        let def = s
+            .definition(&dbine_driver::ObjectRef {
+                kind: "collection".into(),
+                schema: None,
+                name: MV.into(),
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("no definition")?;
+        println!("collection:\n{def}");
+        let compact: String = def.split_whitespace().collect();
+        for want in [
+            r#"{"fieldName":"id","dataType":"Int64","isPrimary":true}"#,
+            r#""fieldName":"emb","dataType":"FloatVector""#,
+            r#""fieldName":"half","dataType":"Float16Vector""#,
+            r#""fieldName":"terms","dataType":"SparseFloatVector""#,
+            r#""metricType":"COSINE","indexType":"HNSW","params":{"M":24,"efConstruction":80}"#,
+        ] {
+            check!(compact.contains(want), "{want} not in:\n{def}");
+        }
+        // The vector without an index, by Euclid: its values as they are.
+        check!(
+            compact.contains(r#"{"fieldName":"half","indexName":"half","metricType":"L2""#),
+            "half's index:\n{def}"
+        );
+
+        // The entities.
+        let rows = mv_rows(MV).await?;
+        println!("entities: {rows:?}");
+        let mut ids: Vec<i64> = rows
+            .iter()
+            .map(|p| int(p.get("id").unwrap_or(&Value::Null)))
+            .collect();
+        ids.sort();
+        check!(ids == [1, 2, 3, 4], "ids: {ids:?}");
+        let row = |id: i64| {
+            rows.iter()
+                .find(|p| int(p.get("id").unwrap_or(&Value::Null)) == id)
+                .expect("entity")
+        };
+        check!(row(1)["name"] == "uno", "1: {:?}", row(1));
+        // A date is its midnight in UTC (Milvus has no date without a time), said.
+        check!(row(1)["day"] == "2024-01-31T00:00:00Z", "1: {:?}", row(1));
+        check!(row(2)["day"].is_null(), "2: {:?}", row(2));
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("day") && i.message.contains("medianoche")),
+            "the plan doesn't say dates go at midnight: {:?}",
+            p.issues
+        );
+        check!(row(3)["name"].is_null(), "3: {:?}", row(3));
+        check!(row(2)["active"] == false, "2: {:?}", row(2));
+        let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+        check!(f(&row(1)["price"]) == Some(12.5), "1: {:?}", row(1));
+        check!(
+            json_cell(&row(1)["meta"]) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "1: {:?}",
+            row(1)
+        );
+        check!(
+            row(1)["created"]
+                .as_str()
+                .is_some_and(|t| t.contains("2024-01-31") && t.contains("10:00:00")),
+            "1: {:?}",
+            row(1)
+        );
+        let want = want_vectors().into_iter().map(|(id, e, h, t)| {
+            // Row 4's sparse vector, positive here.
+            let t = if id == 4 {
+                Some(vec![(1, 1.5), (6, 0.75)])
+            } else {
+                t
+            };
+            (id, e, h, t)
+        });
+        for (id, emb, half, terms) in want {
+            let r = row(id as i64);
+            let got = |k: &str| r.get(k).filter(|v| !v.is_null());
+            let same = |a: Option<Vec<f64>>, b: &Dense| match (&a, b) {
+                (Some(a), Some(b)) => close(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            check!(
+                same(got("emb").and_then(dense), &emb),
+                "{id}: emb {:?}",
+                r.get("emb")
+            );
+            check!(
+                same(got("half").and_then(dense), &half),
+                "{id}: half {:?}",
+                r.get("half")
+            );
+            let t = got("terms").and_then(mv_sparse);
+            check!(t == terms, "{id}: terms {t:?}, want {terms:?}");
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Milvus → pgvector: the collection migrated above goes back into a new database, and the
+/// rows, the dense vectors and the sparse ones (positions back from 0 to 1) are the source's.
+/// Milvus keeps no dimension for a sparse vector: the new column takes the one of the highest
+/// position in the data (9, from 0: `sparsevec(10)`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-milvus"]
+async fn vector_live_migration_moves_a_milvus_collection_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(MV_DB).await?;
+        pg_db_drop(MV_BACK_DB).await?;
+        mv_drop(MV).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_mv_source().await?;
+        pg_into_milvus("mv-there").await?;
+        pg_db(MV_BACK_DB).await?;
+        let e = env(
+            "mv-back",
+            &[("src", &milvus()), ("tgt", &pgvector(MV_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("default", MV, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(
+            &e,
+            "mv-back",
+            plan_args("default", MV, "postgres"),
+            MV_BACK_DB,
+        )
+        .await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        let terms = pg_type(MV_BACK_DB, MV, "terms").await?;
+        check!(terms == "sparsevec(10)", "terms is {terms}");
+        let q = |created: &str| {
+            format!(
+                "SELECT id, name, price::float8, active, {created}, meta::text, emb::text, \
+                 half::text, terms::text FROM {MV} ORDER BY id"
+            )
+        };
+        let want = rows(&pgvector(MV_DB), &q("created::text")).await?;
+        let got = rows(&pgvector(MV_BACK_DB), &q("created::timestamp::text")).await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "{id}: meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            for (k, name) in [(6, "emb"), (7, "half")] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {name} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+            let (a, b) = (sparse_pairs(&g[8]), sparse_pairs(&w[8]));
+            check!(
+                a.as_ref().map(|s| &s.0) == b.as_ref().map(|s| &s.0),
+                "{id}: terms {:?} / {:?}",
+                g[8],
+                w[8]
+            );
+            check!(
+                a.as_ref().is_none_or(|s| s.1 == Some(10)),
+                "{id}: terms {:?} hasn't the column's 10 dimensions",
+                g[8]
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Milvus → Qdrant: the collection migrated above goes on into Qdrant, its sparse vectors
+/// (Milvus's `{"0": 0.5}`) as Qdrant's, indices from 0, and its dense vectors as they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector, dbine-test-milvus and dbine-test-qdrant"]
+async fn vector_live_migration_moves_a_milvus_collection_into_qdrant() {
+    let clean = || async {
+        pg_db_drop(MV_DB).await?;
+        mv_drop(MV).await?;
+        qd_drop(MV).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_mv_source().await?;
+        pg_into_milvus("mv-qd-there").await?;
+        let e = env("mv-qd", &[("src", &milvus()), ("tgt", &qdrant())]);
+        let p = plan(&e.state, &plan_args("default", MV, "qdrant"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("qdrant plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "mv-qd", plan_args("default", MV, "qdrant"), "").await?;
+        println!("qdrant run: {:?}", r.notes);
+        let points = qd_rows(&format!(
+            "POST /collections/{MV}/points/scroll\n{{\"limit\": 100, \"with_payload\": true, \"with_vector\": true}}"
+        ))
+        .await?;
+        println!("points: {points:?}");
+        let mut ids: Vec<i64> = points
+            .iter()
+            .map(|p| int(p.get("id").unwrap_or(&Value::Null)))
+            .collect();
+        ids.sort();
+        check!(ids == [1, 2, 3, 4], "point ids: {ids:?}");
+        for (id, emb, _, terms) in want_vectors() {
+            let p = points
+                .iter()
+                .find(|p| int(p.get("id").unwrap_or(&Value::Null)) == id as i64)
+                .ok_or("point")?;
+            let terms = if id == 4 {
+                Some(vec![(1, 1.5), (6, 0.75)])
+            } else {
+                terms
+            };
+            let got = |k: &str| p.get(k).filter(|v| !v.is_null());
+            let t = got("terms").and_then(sparse_pairs).map(|(p, _)| p);
+            check!(t == terms, "{id}: terms {t:?}, want {terms:?}");
+            let e = got("emb").and_then(dense);
+            check!(
+                match (&e, &emb) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "{id}: emb {e:?}, want {emb:?}"
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// -- Ahnlich: an entry is its vector ------------------------------------------------------------
+
+const AH: &str = "zz_migvec_ahnlich";
+const AH_DB: &str = "dbine_e2e_migvec_ahnlich";
+const AH_BACK_DB: &str = "dbine_e2e_migvec_ahnlich_back";
+const AH_COLUMNS: &str = "id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+    created timestamp, meta jsonb, emb vector(4) NOT NULL, half halfvec(3)";
+
+fn ahnlich() -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "ahnlich".into(),
+        host: env_or("DBINE_TEST_AHNLICH_URL", "127.0.0.1:25080"),
+        ..Default::default()
+    };
+    // The test server has no authentication, and so no TLS.
+    c.options.insert("tls".into(), "false".into());
+    c
+}
+
+/// The first result of an Ahnlich command, each row as its values by column name.
+async fn ah_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(&ahnlich(), text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+async fn ah_drop(store: &str) -> Res<()> {
+    sql(&ahnlich(), &format!("DROPSTORE {store} IF EXISTS"))
+        .await
+        .map(|_| ())
+}
+
+/// The source: a pgvector table with an HNSW cosine index (its `m` and `ef_construction`) on
+/// its vector, a plain index on `name`, an integer key and a second, half-precision vector.
+async fn pg_ah_source() -> Res<()> {
+    pg_db(AH_DB).await?;
+    sql(
+        &pgvector(AH_DB),
+        &format!(
+            "CREATE TABLE {AH} ({AH_COLUMNS}); \
+             CREATE INDEX {AH}_emb ON {AH} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {AH}_name ON {AH} (name); \
+             INSERT INTO {AH} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', '[0.1,0.2,0.3,0.4]', '[1,2,3]'), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Migrates the source table into Ahnlich through the migration's code; its plan.
+async fn pg_into_ahnlich(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(AH_DB)), ("tgt", &ahnlich())]);
+    let p = plan(&e.state, &plan_args(AH_DB, AH, "ahnlich"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("ahnlich plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(AH_DB, AH, "ahnlich"), "").await?;
+    println!(
+        "ahnlich run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// pgvector → Ahnlich: the indexed vector is each entry's key (`emb` renamed `key`), its HNSW
+/// keeps its distance and settings; the integer key, the other columns and the second vector are
+/// the entry's text fields, the old key and `name` with a predicate index. The plan says what
+/// changed: the key, the second vector, the values as text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich"]
+async fn vector_live_migration_moves_a_pgvector_table_into_ahnlich() {
+    let clean = || async {
+        pg_db_drop(AH_DB).await?;
+        ah_drop(AH).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ah_source().await?;
+        let p = pg_into_ahnlich("ah").await?;
+        let says = |code: IssueCode, object: Option<&str>, text: &str| {
+            p.issues.iter().any(|i| {
+                i.code == code
+                    && (object.is_none() || i.object.as_deref() == object)
+                    && i.message.contains(text)
+            })
+        };
+        check!(
+            says(IssueCode::IdentifierRenamed, Some("emb"), "«key»"),
+            "emb → key: {:?}",
+            p.issues
+        );
+        check!(
+            says(IssueCode::PrimaryKeyDropped, None, "(id)"),
+            "the key: {:?}",
+            p.issues
+        );
+        check!(
+            says(IssueCode::TypeApproximated, Some("half"), "un solo vector"),
+            "half: {:?}",
+            p.issues
+        );
+        check!(
+            says(IssueCode::TypeChanged, Some("price"), "texto"),
+            "price: {:?}",
+            p.issues
+        );
+
+        // The store: its dimension, predicates and HNSW.
+        let info = ah_rows(&format!("GETSTORE {AH}")).await?;
+        let info = info.first().ok_or("no store")?;
+        println!("store: {info:?}");
+        check!(info["dimension"] == 4, "dimension: {info:?}");
+        check!(info["len"] == 4, "entries: {info:?}");
+        let preds = info["predicate_indices"].as_str().unwrap_or_default();
+        check!(
+            preds.contains("id") && preds.contains("name"),
+            "predicates: {preds}"
+        );
+        let algos = info["non_linear_indices"].as_str().unwrap_or_default();
+        check!(
+            algos.contains("hnsw")
+                && algos.contains("cosine")
+                && algos.contains("ef_construction: 80")
+                && algos.contains("maximum_connections: 24"),
+            "hnsw: {algos}"
+        );
+
+        // The entries: the vector as the key, the rest as text, a NULL left out.
+        let entries = ah_rows(&format!("LISTSTOREENTRIES {AH} LIMIT 100")).await?;
+        println!("entries: {entries:?}");
+        check!(entries.len() == 4, "entries: {entries:?}");
+        let entry = |id: &str| {
+            entries
+                .iter()
+                .find(|e| e.get("id").and_then(Value::as_str) == Some(id))
+                .ok_or(format!("no entry with id {id}: {entries:?}"))
+        };
+        let one = entry("1")?;
+        check!(one["key"] == "[1,0,0,0]", "key: {one:?}");
+        check!(
+            one["name"] == "uno" && one["active"] == "true",
+            "fields: {one:?}"
+        );
+        check!(
+            one["price"].as_str().and_then(|p| p.parse::<f64>().ok()) == Some(12.5),
+            "price: {one:?}"
+        );
+        check!(one["created"] == "2024-01-31 10:00:00", "created: {one:?}");
+        check!(
+            json_cell(&one["meta"]) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "meta: {one:?}"
+        );
+        check!(
+            dense(&one["half"]).is_some_and(|h| close(&h, &[0.5, 0.25, 1.0])),
+            "half: {one:?}"
+        );
+        let two = entry("2")?;
+        check!(two["key"] == "[0,0.6,0,0.8]", "key: {two:?}");
+        check!(
+            two.get("price").is_none_or(Value::is_null)
+                && two.get("half").is_none_or(Value::is_null),
+            "a NULL is no field: {two:?}"
+        );
+        // The old key finds its entry; the key finds it by its numbers.
+        let by_id = ah_rows(&format!("GETPRED (id = 3) IN {AH}")).await?;
+        check!(
+            by_id.len() == 1 && by_id[0]["key"] == "[0.1,0.2,0.3,0.4]",
+            "by id: {by_id:?}"
+        );
+        let near = ah_rows(&format!(
+            "GETSIMN 1 WITH [0.5, -0.5, 0.5, 0.5] USING hnsw IN {AH}"
+        ))
+        .await?;
+        check!(
+            near.first().and_then(|e| e.get("id")) == Some(&Value::from("4")),
+            "near: {near:?}"
+        );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Ahnlich → pgvector: the store migrated above goes back into a new database: the key is a
+/// `vector(4)` primary key, the fields text, the HNSW an HNSW cosine index; every entry is a
+/// row with the source's values.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich"]
+async fn vector_live_migration_moves_an_ahnlich_store_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(AH_DB).await?;
+        pg_db_drop(AH_BACK_DB).await?;
+        ah_drop(AH).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ah_source().await?;
+        pg_into_ahnlich("ah-there").await?;
+        pg_db(AH_BACK_DB).await?;
+        let e = env(
+            "ah-back",
+            &[("src", &ahnlich()), ("tgt", &pgvector(AH_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", AH, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "ah-back", plan_args("", AH, "postgres"), AH_BACK_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        let key = pg_type(AH_BACK_DB, AH, "key").await?;
+        check!(key == "vector(4)", "key is {key}");
+        let pk = rows(
+            &pgvector(AH_BACK_DB),
+            &format!(
+                "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid \
+                 AND a.attnum = ANY(i.indkey) WHERE i.indrelid = '{AH}'::regclass AND i.indisprimary"
+            ),
+        )
+        .await?;
+        check!(pk == [vec![Value::from("key")]], "primary key: {pk:?}");
+        let idx = rows(
+            &pgvector(AH_BACK_DB),
+            &format!("SELECT indexdef FROM pg_indexes WHERE tablename = '{AH}' AND indexdef LIKE '%hnsw%'"),
+        )
+        .await?;
+        check!(
+            idx.iter().any(|r| r[0]
+                .as_str()
+                .is_some_and(|d| d.contains("vector_cosine_ops"))),
+            "hnsw cosine: {idx:?}"
+        );
+        let got = rows(
+            &pgvector(AH_BACK_DB),
+            // Ahnlich keeps no types: `created` comes back as the text the source's read wrote
+            // (microseconds when it has a fraction), the same timestamp.
+            &format!(
+                "SELECT id, name, price, active, created::timestamp::text, meta, key::text, half FROM {AH} ORDER BY id"
+            ),
+        )
+        .await?;
+        println!("back: {got:?}");
+        let want = rows(
+            &pgvector(AH_DB),
+            &format!(
+                "SELECT id::text, name, price::text, active::text, created::text, meta::text, emb::text, half::text \
+                 FROM {AH} ORDER BY id"
+            ),
+        )
+        .await?;
+        check!(got.len() == 4, "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            check!(g[0] == w[0], "id {:?} / {:?}", g[0], w[0]);
+            check!(g[1] == w[1], "name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_str().and_then(|s| s.parse::<f64>().ok());
+            check!(f(&g[2]) == f(&w[2]), "price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            let (a, b) = (dense(&g[6]), dense(&w[6]));
+            check!(
+                a.zip(b).is_some_and(|(a, b)| close(&a, &b)),
+                "key {:?} / {:?}",
+                g[6],
+                w[6]
+            );
+            let (a, b) = (dense(&g[7]), dense(&w[7]));
+            check!(
+                match (&a, &b) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "half {:?} / {:?}",
+                g[7],
+                w[7]
+            );
+        }
+        // The vector key finds its row by its numbers, as Ahnlich found its entry.
+        let by_key = rows(
+            &pgvector(AH_BACK_DB),
+            &format!("SELECT id FROM {AH} WHERE key = '[0.1,0.2,0.3,0.4]'"),
+        )
+        .await?;
+        check!(by_key == [vec![Value::from("3")]], "by key: {by_key:?}");
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// A key vector the source lets be NULL: the plan warns that a row without one can't be an
+/// entry, and the copy stops at it, with its row, instead of leaving it out unsaid.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich"]
+async fn vector_live_migration_into_ahnlich_stops_at_a_row_without_its_vector() {
+    const T: &str = "zz_migvec_ahnlich_null";
+    const DB: &str = "dbine_e2e_migvec_ahnlich_null";
+    let clean = || async {
+        pg_db_drop(DB).await?;
+        ah_drop(T).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_db(DB).await?;
+        sql(
+            &pgvector(DB),
+            &format!(
+                "CREATE TABLE {T} (id int PRIMARY KEY, emb vector(2)); \
+                 INSERT INTO {T} VALUES (1, '[1,0]'), (2, NULL), (3, '[0,1]')"
+            ),
+        )
+        .await?;
+        let e = env("ah-null", &[("src", &pgvector(DB)), ("tgt", &ahnlich())]);
+        let p = plan(&e.state, &plan_args(DB, T, "ahnlich"))
+            .await
+            .map_err(|e| e.to_string())?;
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.code == IssueCode::NullabilityChanged
+                    && i.object.as_deref() == Some("emb")
+                    && i.message.contains("sin vector")),
+            "the plan doesn't warn: {:?}",
+            p.issues
+        );
+        let args = RunArgs {
+            migration_id: "ah-null".into(),
+            plan: plan_args(DB, T, "ahnlich"),
+            target_connection_id: "tgt".into(),
+            target_database: String::new(),
+            transfer: TransferOptions {
+                parallel: Some(1),
+                order: None,
+                commit_rows: None,
+            },
+        };
+        let r = run_migration(&e.state, &e.runs, args, Arc::new(|_| {}))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!(
+            "run: {} {:?} {:?}",
+            r.status,
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        check!(
+            r.status != "done",
+            "a row without its vector was left out unsaid: {}",
+            r.status
+        );
+        check!(
+            r.tables.iter().any(|t| t
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("falta el vector"))),
+            "the error doesn't say why: {:?}",
+            r.tables.iter().map(|t| &t.error).collect::<Vec<_>>()
+        );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// -- Ahnlich's AI proxy: a text column is what its model embeds -------------------------------
+
+fn ahnlich_ai() -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "ahnlich-ai".into(),
+        host: env_or("DBINE_TEST_AHNLICH_AI_URL", "127.0.0.1:25081"),
+        ..Default::default()
+    };
+    c.options.insert("tls".into(), "false".into());
+    c
+}
+
+/// PostgreSQL → the AI proxy and back, through the migration: the text column is the store's
+/// key, which the model embeds (a search by meaning finds it); the integer key and the rest are
+/// fields; back in PostgreSQL the key is a text primary key and every row comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich-ai"]
+async fn vector_live_migration_moves_texts_through_the_ahnlich_ai_proxy() {
+    const T: &str = "zz_migai";
+    const DB: &str = "dbine_e2e_migai";
+    const BACK: &str = "dbine_e2e_migai_back";
+    let clean = || async {
+        pg_db_drop(DB).await?;
+        pg_db_drop(BACK).await?;
+        sql(&ahnlich_ai(), &format!("DROPSTORE {T} IF EXISTS"))
+            .await
+            .map(|_| ())
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_db(DB).await?;
+        sql(
+            &pgvector(DB),
+            &format!(
+                "CREATE TABLE {T} (id int PRIMARY KEY, body text NOT NULL, lang char(2), n int); \
+                 CREATE INDEX {T}_lang ON {T} (lang); \
+                 INSERT INTO {T} VALUES (1, 'the dog barks at the mailman', 'en', 10), \
+                 (2, 'stock prices fell sharply today', 'en', NULL), (3, 'el gato duerme', 'es', 30)"
+            ),
+        )
+        .await?;
+        let e = env("ai-in", &[("src", &pgvector(DB)), ("tgt", &ahnlich_ai())]);
+        let p = plan(&e.state, &plan_args(DB, T, "ahnlich-ai"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("ai plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("body") && i.message.contains("«key»")),
+            "body → key: {:?}",
+            p.issues
+        );
+        migrate(&e, "ai-in", plan_args(DB, T, "ahnlich-ai"), "").await?;
+        let out = sql(
+            &ahnlich_ai(),
+            &format!("GETSIMN 1 WITH [falling share prices] USING cosinesimilarity IN {T}"),
+        )
+        .await?;
+        let r = &out.results[0];
+        check!(
+            r.rows.len() == 1 && r.rows[0][0] == "stock prices fell sharply today",
+            "search: {:?}",
+            r.rows
+        );
+        let id = r
+            .columns
+            .iter()
+            .position(|c| c.name == "id")
+            .ok_or("no id field")?;
+        check!(r.rows[0][id] == "2", "the old key as a field: {:?}", r.rows);
+        let info = sql(&ahnlich_ai(), &format!("GETSTORE {T}")).await?;
+        let preds = info.results[0].rows[0][6]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        check!(
+            preds.contains("id") && preds.contains("lang"),
+            "predicates: {preds}"
+        );
+
+        // And back into PostgreSQL.
+        pg_db(BACK).await?;
+        let e = env(
+            "ai-back",
+            &[("src", &ahnlich_ai()), ("tgt", &pgvector(BACK))],
+        );
+        migrate(&e, "ai-back", plan_args("", T, "postgres"), BACK).await?;
+        let key = pg_type(BACK, T, "key").await?;
+        check!(key == "text", "key is {key}");
+        let got = rows(
+            &pgvector(BACK),
+            &format!("SELECT key, id, lang, n FROM {T} ORDER BY id"),
+        )
+        .await?;
+        println!("back: {got:?}");
+        check!(got.len() == 3, "rows: {got:?}");
+        check!(
+            got[0][0] == "the dog barks at the mailman" && got[0][1] == "1" && got[0][3] == "10",
+            "row 1: {:?}",
+            got[0]
+        );
+        check!(got[1][3].is_null(), "a NULL stays NULL: {:?}", got[1]);
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// -- Weaviate: a pgvector table into a collection, and back ------------------------------------------
+
+const WV: &str = "zz_migvec_wv";
+/// The collection the table becomes: Weaviate writes a collection's name with a capital.
+const WV_CLASS: &str = "Zz_migvec_wv";
+const WV_DB: &str = "dbine_e2e_migvec_wv";
+const WV_BACK_DB: &str = "dbine_e2e_migvec_wvback";
+
+fn weaviate() -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "weaviate".into(),
+        host: env_or("DBINE_TEST_WEAVIATE_URL", "http://127.0.0.1:25067"),
+        ..Default::default()
+    };
+    // The reads go through its gRPC API (`DBINE_TEST_WEAVIATE_GRPC_PORT`).
+    c.options.insert(
+        "grpc_port".into(),
+        env_or("DBINE_TEST_WEAVIATE_GRPC_PORT", "25068"),
+    );
+    c
+}
+
+/// The first result of a Weaviate request or search, each row as its values by column.
+async fn wv_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(&weaviate(), text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Drops the collection when it's there.
+async fn wv_drop() -> Res<()> {
+    let classes = wv_rows("GET /v1/schema").await?;
+    if classes
+        .iter()
+        .any(|c| c.get("class").and_then(Value::as_str) == Some(WV_CLASS))
+    {
+        sql(&weaviate(), &format!("DELETE /v1/schema/{WV_CLASS}")).await?;
+    }
+    Ok(())
+}
+
+/// The source: an integer key (not a UUID: each object gets a new one), the usual columns, an
+/// HNSW cosine index with its settings on `emb`, a half-precision vector without an index and a
+/// sparse one (Weaviate has none: its text).
+async fn pg_wv_source() -> Res<()> {
+    pg_db(WV_DB).await?;
+    sql(
+        &pgvector(WV_DB),
+        &format!(
+            "CREATE TABLE {WV} (id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+             created timestamp, meta jsonb, emb vector(4), half halfvec(3), terms sparsevec(10)); \
+             CREATE INDEX {WV}_emb ON {WV} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {WV}_price ON {WV} (price); \
+             INSERT INTO {WV} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]', '{{1:0.5,3:0.25}}/10'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, '{{10:1}}/10'), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]', \
+              '{{2:-1.5,7:0.75}}/10')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Migrates the source table into Weaviate through the migration's code; its plan.
+async fn pg_into_weaviate(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(WV_DB)), ("tgt", &weaviate())]);
+    let p = plan(&e.state, &plan_args(WV_DB, WV, "weaviate"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("weaviate plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(WV_DB, WV, "weaviate"), "").await?;
+    println!(
+        "weaviate run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// The objects of the collection, by their `source_id`.
+async fn wv_objects() -> Res<Vec<serde_json::Map<String, Value>>> {
+    let mut all = wv_rows(&format!(
+        "GET /v1/objects?class={WV_CLASS}&limit=100&include=vector"
+    ))
+    .await?;
+    all.sort_by_key(|o| int(o.get("source_id").unwrap_or(&Value::Null)));
+    Ok(all)
+}
+
+/// pgvector → Weaviate: a collection with a capital; the integer key a property (`source_id`:
+/// Weaviate reserves `id` and identifies objects by UUID, each a new one, as the plan says); the
+/// columns as typed properties (the JSON and the sparse vector as their text, a timestamp as an
+/// RFC 3339 date in UTC); the vectors as named vectors, `emb` with its index's settings and
+/// `half`, without one, with l2-squared, as the plan says.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-weaviate"]
+async fn vector_live_migration_moves_a_pgvector_table_into_weaviate() {
+    let clean = || async {
+        pg_db_drop(WV_DB).await?;
+        wv_drop().await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_wv_source().await?;
+        let p = pg_into_weaviate("wv").await?;
+        check!(
+            issues_of(&p, IssueCode::PrimaryKeyDropped)
+                .iter()
+                .any(|i| i.message.contains("UUID")),
+            "the plan doesn't say each object gets a new UUID: {:?}",
+            p.issues
+        );
+        check!(
+            issues_of(&p, IssueCode::IndexChanged)
+                .iter()
+                .any(|i| i.object.as_deref() == Some("half") && i.message.contains("l2-squared")),
+            "the plan doesn't say half gets l2-squared: {:?}",
+            p.issues
+        );
+
+        // The collection: its properties and vectors.
+        let schema = sql(&weaviate(), &format!("GET /v1/schema/{WV_CLASS}")).await?;
+        let r = schema.results.first().ok_or("no schema")?;
+        println!("schema: {:?} {:?}", r.columns, r.rows);
+        let class: Value = {
+            let mut s = open(&weaviate()).await?;
+            let def = s
+                .definition(&ObjectRef {
+                    kind: kinds::COLLECTION.into(),
+                    schema: None,
+                    name: WV_CLASS.into(),
+                })
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("no definition")?;
+            serde_json::from_str(def.split_once('\n').ok_or("no body")?.1)
+                .map_err(|e| e.to_string())?
+        };
+        let prop = |n: &str| {
+            class["properties"]
+                .as_array()
+                .and_then(|ps| ps.iter().find(|p| p["name"] == n))
+                .map(|p| p["dataType"].clone())
+        };
+        for (name, ty) in [
+            ("source_id", "int"),
+            ("name", "text"),
+            ("price", "number"),
+            ("active", "boolean"),
+            ("created", "date"),
+            ("meta", "text"),
+            ("terms", "text"),
+        ] {
+            check!(
+                prop(name) == Some(serde_json::json!([ty])),
+                "{name}: {:?} in {class}",
+                prop(name)
+            );
+        }
+        check!(
+            prop("price").is_some()
+                && class["properties"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["name"] == "price" && p["indexRangeFilters"] == true),
+            "price's index isn't a range one: {class}"
+        );
+        let vc = &class["vectorConfig"];
+        check!(vc["emb"]["vectorIndexType"] == "hnsw", "emb: {vc}");
+        check!(
+            vc["emb"]["vectorIndexConfig"]["distance"] == "cosine",
+            "emb: {vc}"
+        );
+        check!(
+            vc["emb"]["vectorIndexConfig"]["maxConnections"] == 24,
+            "emb: {vc}"
+        );
+        check!(
+            vc["emb"]["vectorIndexConfig"]["efConstruction"] == 80,
+            "emb: {vc}"
+        );
+        check!(
+            vc["half"]["vectorIndexConfig"]["distance"] == "l2-squared",
+            "half: {vc}"
+        );
+
+        // The objects.
+        let objects = wv_objects().await?;
+        println!("objects: {objects:?}");
+        let ids: Vec<i64> = objects
+            .iter()
+            .map(|o| int(o.get("source_id").unwrap_or(&Value::Null)))
+            .collect();
+        check!(ids == [1, 2, 3, 4], "source ids: {ids:?}");
+        check!(
+            objects.iter().all(|o| o
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|i| uuid::Uuid::parse_str(i).is_ok())),
+            "ids aren't UUIDs: {objects:?}"
+        );
+        let o = |i: usize| &objects[i];
+        let get = |i: usize, k: &str| o(i).get(k).cloned().unwrap_or(Value::Null);
+        check!(get(0, "name") == "uno", "name: {:?}", get(0, "name"));
+        check!(
+            get(0, "price").as_f64() == Some(12.5),
+            "price: {:?}",
+            get(0, "price")
+        );
+        check!(get(0, "active") == true, "active: {:?}", get(0, "active"));
+        check!(
+            get(0, "created")
+                .as_str()
+                .is_some_and(|d| d.starts_with("2024-01-31T10:00:00")),
+            "created: {:?}",
+            get(0, "created")
+        );
+        check!(
+            json_cell(&get(0, "meta")) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "meta: {:?}",
+            get(0, "meta")
+        );
+        check!(
+            get(1, "price").is_null() && get(1, "created").is_null(),
+            "nulls: {:?}",
+            o(1)
+        );
+        check!(
+            get(0, "terms")
+                .as_str()
+                .is_some_and(|t| t.contains("1:0.5")),
+            "terms: {:?}",
+            get(0, "terms")
+        );
+        for (i, emb, half) in [
+            (
+                0,
+                Some(vec![1.0, 0.0, 0.0, 0.0]),
+                Some(vec![0.5, 0.25, 1.0]),
+            ),
+            (1, Some(vec![0.0, 0.6, 0.0, 0.8]), None),
+            (2, None, Some(vec![1.0, 2.0, 3.0])),
+            (
+                3,
+                Some(vec![0.5, -0.5, 0.5, 0.5]),
+                Some(vec![0.0, 0.0, 0.0]),
+            ),
+        ] {
+            for (k, want) in [("emb", emb), ("half", half)] {
+                let got = o(i).get(k).filter(|v| !v.is_null()).and_then(dense);
+                check!(
+                    match (&got, &want) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "object {}: {k} {got:?}, want {want:?}",
+                    i + 1
+                );
+            }
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Weaviate → pgvector: the collection migrated above goes back into a new database, its UUID
+/// the key, every row with the source's values (the integer key in `source_id`, the JSON and the
+/// sparse vector as their text, the dense vectors as they were) and the references, if there
+/// were any, as their beacons.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-weaviate"]
+async fn vector_live_migration_moves_a_weaviate_collection_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(WV_DB).await?;
+        pg_db_drop(WV_BACK_DB).await?;
+        wv_drop().await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_wv_source().await?;
+        pg_into_weaviate("wv-there").await?;
+        pg_db(WV_BACK_DB).await?;
+        let e = env(
+            "wv-back",
+            &[("src", &weaviate()), ("tgt", &pgvector(WV_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", WV_CLASS, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(
+            &e,
+            "wv-back",
+            plan_args("", WV_CLASS, "postgres"),
+            WV_BACK_DB,
+        )
+        .await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        // PostgreSQL keeps the collection's mixed-case name, quoted.
+        let table = format!("\"{WV_CLASS}\"");
+        for (column, want) in [
+            ("id", "uuid"),
+            ("source_id", "bigint"),
+            ("emb", "vector(4)"),
+            ("half", "vector(3)"),
+        ] {
+            let got = pg_type(WV_BACK_DB, &table, column).await?;
+            check!(got == want, "{column} is {got}, want {want}");
+        }
+        let want = rows(
+            &pgvector(WV_DB),
+            &format!(
+                "SELECT id, name, price::float8, active, created, meta::text, emb::text, half::vector::text, \
+                 terms::text FROM {WV} ORDER BY id"
+            ),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(WV_BACK_DB),
+            &format!(
+                "SELECT source_id, name, price, active, created::timestamp, meta, emb::text, half::text, terms \
+                 FROM {table} ORDER BY source_id"
+            ),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "{id}: meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            for (k, name) in [(6, "emb"), (7, "half")] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {name} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+            check!(g[8] == w[8], "{id}: terms {:?} / {:?}", g[8], w[8]);
+        }
         Ok(())
     };
     guarded(body, clean()).await;

@@ -933,10 +933,16 @@ async fn build_system(
                 Language::Sql => p.fill("assistant.language_sql", &[("dialect", info.dialect)]),
                 Language::Cql => "CQL (Cassandra)".into(),
                 Language::Json => p.text("assistant.language_json").into(),
+                // Its own commands, not Redis's (a product name: as is).
+                Language::Redis if info.dialect == "ahnlich" => "Ahnlich (ahnlich-cli)".into(),
+                Language::Redis if info.dialect == "ahnlich-ai" => {
+                    "Ahnlich AI (ahnlich-cli --agent ai)".into()
+                }
                 Language::Redis => p.text("assistant.language_redis").into(),
                 Language::Flux => "Flux (InfluxDB)".into(),
                 Language::Cypher => "Cypher".into(),
                 Language::Dax => "DAX (Power BI)".into(),
+                Language::Graphql => "SEARCH and AGGREGATE (Weaviate's gRPC requests as JSON) + GraphQL + REST (Weaviate)".into(),
                 Language::Unknown => info.name.into(),
             };
             s.push_str(&format!(

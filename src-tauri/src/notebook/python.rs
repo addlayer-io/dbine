@@ -35,6 +35,7 @@ use std::fmt::Write as _;
 const KEPT_OPTIONS: &[&str] = &[
     "account",
     "adb_service",
+    "api_version",
     "auth_header",
     "auth_source",
     "aws_profile",
@@ -48,6 +49,9 @@ const KEPT_OPTIONS: &[&str] = &[
     "dsn",
     "endpoint_url",
     "host_override",
+    // Weaviate's gRPC API, for the SEARCH and AGGREGATE cells.
+    "grpc_host",
+    "grpc_port",
     "http_path",
     "iam",
     "informix_server",
@@ -56,6 +60,7 @@ const KEPT_OPTIONS: &[&str] = &[
     "odbc_driver",
     "org",
     "output_location",
+    "private_endpoints",
     "profile",
     "project_id",
     "region",
@@ -487,7 +492,20 @@ const RESERVED_NAMES: &[&str] = &[
     "qdrant_frame",
     "chroma_frame",
     "re",
+    "pinecone_frame",
+    "PINECONE_DATA",
     "urllib",
+    "milvus_frame",
+    "weaviate_frame",
+    "weaviate_graphql",
+    "weaviate_grpc",
+    "weaviate_search",
+    "weaviate_aggregate",
+    "weaviate_value",
+    "weaviate_vector",
+    "weaviate",
+    "struct",
+    "json_format",
     "dynamo_frame",
     "flight_frame",
     "dax_frame",
@@ -495,6 +513,22 @@ const RESERVED_NAMES: &[&str] = &[
     "lancedb_frame",
     "azure",
     "display",
+    "np",
+    "betterproto",
+    "Channel",
+    "DbServiceStub",
+    "ahnlich_frame",
+    "ahnlich_value",
+    "ahnlich_store",
+    "ahnlich_query",
+    "ahnlich_keyval",
+    "ahnlich_metadata",
+    "ahnlich_predicates",
+    "ahnlich_algorithms",
+    "AiServiceStub",
+    "ahnlich_ai_query",
+    "ahnlich_preprocess",
+    "ahnlich_key",
 ];
 
 /// Lowercase ASCII letters, digits and `_` (accents dropped), for a variable.
@@ -571,7 +605,74 @@ enum Http {
     Couch,
     Qdrant,
     Chroma,
+    Pinecone,
+    Milvus,
+    Weaviate,
 }
+
+/// What may follow `/indexes/<index>/` in a Pinecone read sent with `POST`:
+/// the driver's read-only allowlist (crates/drivers/pinecone/src/readonly.rs,
+/// `POST_READS`).
+const PINECONE_POST_READS: &[&str] =
+    &["query", "describe_index_stats", "vectors/fetch_by_metadata"];
+
+/// A document index's reads (API 2026-07), after
+/// `/indexes/<index>/namespaces/<namespace>/documents/`.
+const PINECONE_DOCUMENT_READS: &[&str] = &["search", "fetch", "list"];
+
+/// Where the Pinecone driver puts the tab's namespace when a request names
+/// none (crates/drivers/pinecone/src/route.rs): in the body of these `POST`s
+/// and in the query of these `GET`s, after `/indexes/<index>`.
+const PINECONE_NAMESPACE_IN_BODY: &[&str] = &[
+    "/query",
+    "/vectors/upsert",
+    "/vectors/update",
+    "/vectors/delete",
+    "/vectors/fetch_by_metadata",
+];
+const PINECONE_NAMESPACE_IN_QUERY: &[&str] = &["/vectors/fetch", "/vectors/list"];
+
+/// The endpoints (after `/v2/vectordb/`) a Milvus read may name: the
+/// driver's read-only allowlist (crates/drivers/milvus/src/readonly.rs,
+/// `READS`).
+const MILVUS_READS: &[&str] = &[
+    "collections/list",
+    "collections/has",
+    "collections/describe",
+    "collections/get_stats",
+    "collections/get_load_state",
+    "collections/get_compaction_state",
+    "databases/list",
+    "databases/describe",
+    "partitions/list",
+    "partitions/has",
+    "partitions/get_stats",
+    "indexes/list",
+    "indexes/describe",
+    "aliases/list",
+    "aliases/describe",
+    "entities/query",
+    "entities/get",
+    "entities/search",
+    "entities/hybrid_search",
+    "entities/advanced_search",
+    "users/list",
+    "users/describe",
+    "roles/list",
+    "roles/describe",
+    "privilege_groups/list",
+    "resource_groups/list",
+    "resource_groups/describe",
+    "jobs/import/list",
+    "jobs/import/describe",
+    "jobs/import/get_progress",
+    "segments/describe",
+    "quotacenter/describe",
+    "requests/running/list",
+    "snapshots/list",
+    "snapshots/describe",
+    "common/run_analyzer",
+];
 
 /// What may follow `/collections/<name>/` in a Qdrant read sent with
 /// `POST`: the driver's read-only allowlist
@@ -625,6 +726,11 @@ enum Kind {
     /// LanceDB: DuckDB over the tables' Lance data (`lancedb_frame`), and
     /// LanceDB's own search for a vector search.
     Lance,
+    /// Ahnlich's DB service with ahnlich-client-py (grpclib): each read
+    /// command as its request, awaited, `ahnlich_frame` of the last.
+    Ahnlich,
+    /// The AI proxy's service, the same way (its inputs are text or images).
+    AhnlichAi,
     /// The client is set up but its queries need something the cell doesn't say.
     Cosmos,
     /// No client: the cells are commented.
@@ -833,6 +939,9 @@ pub(crate) fn http_base(c: &PyConn) -> String {
                 | "solr"
                 | "qdrant"
                 | "chroma"
+                | "pinecone"
+                | "milvus"
+                | "weaviate"
                 | "influxdb"
                 | "influxdb3"
         );
@@ -1257,6 +1366,32 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             }
             return st;
         }
+        "pinecone" => return pinecone_setup(c, var, sec),
+        "milvus" => return milvus_setup(c, var, sec),
+        "weaviate" => {
+            let mut st = Setup {
+                packages: vec!["requests"],
+                imports: vec!["import os", "import requests"],
+                helpers: vec![WEAVIATE_HELPER],
+                ..Setup::new(Kind::Http(Http::Weaviate))
+            };
+            st.code.push(format!("{var} = requests.Session()"));
+            st.code.push(format!("{var}.base_url = {}", py_lit(&http_base(c))));
+            // An API key or an OIDC token, as a bearer token; a server with
+            // anonymous access asks for none.
+            st.code.push(format!("if {}:", sec.get("API_KEY", "the API key or OIDC token (optional)", false)));
+            st.code.push(format!(
+                "    {var}.headers[\"Authorization\"] = \"Bearer \" + {}",
+                sec.get("API_KEY", "the API key or OIDC token (optional)", true)
+            ));
+            // Its gRPC API, where the SEARCH and AGGREGATE cells go.
+            let (host, port) = weaviate_grpc_address(c);
+            st.code.push(format!(
+                "{var}.grpc_address = ({}, {port})  # Weaviate's gRPC API: the SEARCH and AGGREGATE cells",
+                py_lit(&host)
+            ));
+            return st;
+        }
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "qdrant" => {
             let flavor = match id {
                 "solr" => Http::Solr,
@@ -1290,6 +1425,8 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             return st;
         }
         "powerbi" => return powerbi_setup(c, var, sec),
+        "ahnlich" => return ahnlich_setup(c, var, sec),
+        "ahnlich-ai" => return ahnlich_setup(c, var, sec),
         "iotdb" | "timechodb" => return Setup::none("DBine reads IoTDB through its REST API; the Python client (apache-iotdb) uses the session port and another API: write that query by hand"),
         "ksqldb" => return Setup::none("ksqlDB has no maintained Python client: post the statement to its REST API (`/query-stream`) with requests"),
         "orientdb" => return Setup::none("OrientDB has no maintained Python client for its current versions: run the query through its REST API with requests"),
@@ -1911,6 +2048,701 @@ fn odbc_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
     st
 }
 
+// ---------------------------------------------------------------------------
+// Ahnlich: its command language (crates/drivers/ahnlich/src/dsl.rs) read
+// into ahnlich-client-py's requests. Only reads, the driver's read-only
+// allowlist; a cell with any other command is commented.
+
+/// The commands a read-only Ahnlich connection runs
+/// (crates/drivers/ahnlich/src/readonly.rs, `READS`).
+const AHNLICH_READS: &[&str] = &[
+    "PING",
+    "INFOSERVER",
+    "LISTCLIENTS",
+    "LISTSTORES",
+    "LISTSTOREENTRIES",
+    "GETSTORE",
+    "GETKEY",
+    "GETPRED",
+    "GETSIMN",
+];
+
+/// Ahnlich's other commands: they write, so the export refuses them.
+const AHNLICH_WRITES: &[&str] = &[
+    "CREATESTORE",
+    "DROPSTORE",
+    "CLEARSTORE",
+    "DROPSCHEMA",
+    "SET",
+    "UPSERT",
+    "DELKEY",
+    "DELPRED",
+    "CREATEPREDINDEX",
+    "DROPPREDINDEX",
+    "CREATENONLINEARALGORITHMINDEX",
+    "DROPNONLINEARALGORITHMINDEX",
+    "PURGESTORES",
+];
+
+/// The DB service's client: grpclib's channel (TLS verified, with the
+/// connection's CA file when it has one) and, when the server asks for
+/// authentication, the `Bearer user:key` header on every call, the key from
+/// the environment.
+fn ahnlich_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
+    let ai = c.driver == "ahnlich-ai";
+    let mut st = Setup {
+        packages: vec!["ahnlich-client-py"],
+        imports: vec![
+            "import os",
+            "import betterproto",
+            "import numpy as np",
+            "from grpclib.client import Channel",
+            "from ahnlich_client_py.grpc import keyval as ahnlich_keyval, metadata as ahnlich_metadata, predicates as ahnlich_predicates",
+            "from ahnlich_client_py.grpc.algorithm import algorithms as ahnlich_algorithms",
+        ],
+        helpers: vec![AHNLICH_HELPER],
+        ..Setup::new(if ai { Kind::AhnlichAi } else { Kind::Ahnlich })
+    };
+    st.imports.extend(if ai {
+        [
+            "from ahnlich_client_py.grpc.ai import preprocess as ahnlich_preprocess, query as ahnlich_ai_query",
+            "from ahnlich_client_py.grpc.services.ai_service import AiServiceStub",
+        ]
+    } else {
+        [
+            "from ahnlich_client_py.grpc.db import query as ahnlich_query",
+            "from ahnlich_client_py.grpc.services.db_service import DbServiceStub",
+        ]
+    });
+    let host = if c.host.is_empty() {
+        "localhost"
+    } else {
+        c.host.as_str()
+    };
+    let mut channel = vec![
+        format!("host={}", py_lit(host)),
+        format!("port={}", c.port()),
+    ];
+    if c.encrypt {
+        channel.push(
+            match c.tls.ca_file.as_deref().filter(|f| !f.trim().is_empty()) {
+                Some(ca) => {
+                    st.imports.push("import ssl");
+                    format!("ssl=ssl.create_default_context(cafile={})", py_lit(ca))
+                }
+                None => "ssl=True".into(),
+            },
+        );
+    }
+    let auth = sec.user().map(|user| {
+        format!(
+            ", metadata={{\"authorization\": \"Bearer \" + {user} + \":\" + {}}}",
+            sec.password()
+        )
+    });
+    st.code.push(format!(
+        "{var} = {}(Channel({}){})",
+        if ai { "AiServiceStub" } else { "DbServiceStub" },
+        channel.join(", "),
+        auth.unwrap_or_default()
+    ));
+    st.notes.push(format!(
+        "«{}»'s cells use `await` (ahnlich-client-py is asynchronous): run them in Jupyter or IPython.",
+        c.name
+    ));
+    st
+}
+
+/// A cell of Ahnlich commands as Python: each read awaited in order, the
+/// last one's answer as the DataFrame `var`.
+fn ahnlich_cell(source: &str, client: &str, var: &str, ai: bool) -> Result<String, String> {
+    let statements = ahnlich_statements(source);
+    if statements.is_empty() {
+        return Err("the cell has no command to run".into());
+    }
+    let mut calls = Vec::new();
+    for text in &statements {
+        let mut p = AhnlichParser::new(text);
+        p.ai = ai;
+        calls.push(p.call(client)?);
+    }
+    let last = calls.pop().unwrap_or_default();
+    calls.push(format!("{var} = ahnlich_frame({last})"));
+    Ok(calls.join("\n"))
+}
+
+/// The statements of `source`, as the driver splits them: each ends at `;`
+/// or at the end of its line, unless a parenthesis, bracket or brace is
+/// still open; a line starting with `#` is a comment.
+fn ahnlich_statements(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut line_blank = true;
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            cur.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quoted = false;
+            }
+            continue;
+        }
+        match c {
+            '#' if line_blank => {
+                while chars.peek().is_some_and(|n| *n != '\n') {
+                    chars.next();
+                }
+                continue;
+            }
+            '\n' => {
+                line_blank = true;
+                if depth == 0 {
+                    out.push(std::mem::take(&mut cur));
+                } else {
+                    cur.push(' ');
+                }
+                continue;
+            }
+            ';' if depth == 0 => {
+                out.push(std::mem::take(&mut cur));
+                continue;
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            '"' => quoted = true,
+            _ => {}
+        }
+        if !c.is_whitespace() {
+            line_blank = false;
+        }
+        cur.push(c);
+    }
+    out.push(cur);
+    out.into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// One Ahnlich command read into ahnlich-client-py's request (the same
+/// grammar as crates/drivers/ahnlich/src/dsl.rs, for the reads).
+struct AhnlichParser<'a> {
+    s: &'a str,
+    b: &'a [u8],
+    i: usize,
+    /// The AI proxy's language: keys are inputs (`[text]`), not vectors.
+    ai: bool,
+}
+
+type Ar<T> = Result<T, String>;
+
+fn ahnlich_word_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
+}
+
+impl<'a> AhnlichParser<'a> {
+    fn new(s: &'a str) -> Self {
+        AhnlichParser {
+            s,
+            b: s.as_bytes(),
+            i: 0,
+            ai: false,
+        }
+    }
+
+    fn err(&self, what: &str) -> String {
+        format!("`{}` isn't Ahnlich's syntax: {what}", self.s.trim())
+    }
+
+    fn ws(&mut self) {
+        while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
+            self.i += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.ws();
+        self.b.get(self.i).copied()
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        if self.peek() == Some(c) {
+            self.i += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, c: u8, what: &str) -> Ar<()> {
+        if self.eat(c) {
+            Ok(())
+        } else {
+            Err(self.err(&format!("expected {what}")))
+        }
+    }
+
+    fn kw(&mut self, kw: &str) -> bool {
+        self.ws();
+        let end = self.i + kw.len();
+        if end <= self.b.len()
+            && self.s.is_char_boundary(end)
+            && self.s[self.i..end].eq_ignore_ascii_case(kw)
+            && !self.b.get(end).copied().is_some_and(ahnlich_word_byte)
+        {
+            self.i = end;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect_kw(&mut self, kw: &str) -> Ar<()> {
+        if self.kw(kw) {
+            Ok(())
+        } else {
+            Err(self.err(&format!("expected {}", kw.to_ascii_uppercase())))
+        }
+    }
+
+    fn word(&mut self) -> Option<&'a str> {
+        self.ws();
+        let start = self.i;
+        while self.i < self.b.len() && ahnlich_word_byte(self.b[self.i]) {
+            self.i += 1;
+        }
+        (self.i > start).then(|| &self.s[start..self.i])
+    }
+
+    fn quoted(&mut self) -> Ar<Option<String>> {
+        if self.peek() != Some(b'"') {
+            return Ok(None);
+        }
+        let start = self.i;
+        let mut j = self.i + 1;
+        while j < self.b.len() && self.b[j] != b'"' {
+            if self.b[j] == b'\\' {
+                j += 1;
+            }
+            j += 1;
+        }
+        if j >= self.b.len() {
+            return Err(self.err("a quote isn't closed"));
+        }
+        let v: String = serde_json::from_str(&self.s[start..=j])
+            .map_err(|e| self.err(&format!("a quoted text isn't valid ({e})")))?;
+        self.i = j + 1;
+        Ok(Some(v))
+    }
+
+    fn name(&mut self, what: &str) -> Ar<String> {
+        if let Some(q) = self.quoted()? {
+            return Ok(q);
+        }
+        self.word()
+            .map(str::to_string)
+            .ok_or_else(|| self.err(&format!("expected {what}")))
+    }
+
+    fn uint(&mut self, what: &str) -> Ar<u64> {
+        self.ws();
+        let start = self.i;
+        while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+            self.i += 1;
+        }
+        self.s[start..self.i]
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| self.err(&format!("{what} is a whole number above zero")))
+    }
+
+    /// `[0.1, -2, 3e-2]` as a Python list of floats.
+    fn vector(&mut self) -> Ar<String> {
+        self.expect(b'[', "a vector such as [0.1, 0.2]")?;
+        if self.eat(b']') {
+            return Err(self.err("a vector can't be empty"));
+        }
+        let mut nums = Vec::new();
+        loop {
+            self.ws();
+            let start = self.i;
+            while self.i < self.b.len()
+                && (self.b[self.i].is_ascii_digit() || b"+-.eE".contains(&self.b[self.i]))
+            {
+                self.i += 1;
+            }
+            let text = &self.s[start..self.i];
+            let n: f32 = text
+                .parse()
+                .ok()
+                .filter(|n: &f32| n.is_finite())
+                .ok_or_else(|| self.err(&format!("`{text}` isn't a 32-bit number")))?;
+            nums.push(py_float(f64::from(n), text));
+            if self.eat(b']') {
+                break;
+            }
+            self.expect(b',', "`,` or `]`")?;
+        }
+        Ok(format!(
+            "ahnlich_keyval.StoreKey(key=[{}])",
+            nums.join(", ")
+        ))
+    }
+
+    /// A value: quoted text, an image (`/x…`) or audio (`/a…`) in hex, or
+    /// the raw text up to the next delimiter.
+    fn value(&mut self) -> Ar<String> {
+        let mv = |field: &str, v: String| format!("ahnlich_metadata.MetadataValue({field}={v})");
+        if let Some(q) = self.quoted()? {
+            return Ok(mv("raw_string", py_lit(&q)));
+        }
+        self.ws();
+        let start = self.i;
+        while self.i < self.b.len() && !b",[()]}\n\r".contains(&self.b[self.i]) {
+            self.i += 1;
+        }
+        let raw = self.s[start..self.i].trim_end();
+        self.i = start + raw.len();
+        if raw.is_empty() {
+            return Err(self.err("a value is missing"));
+        }
+        for (prefix, field) in [("/x", "image"), ("/a", "audio")] {
+            if let Some(hex) = raw.strip_prefix(prefix) {
+                if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(self.err(&format!("`{raw}` isn't hexadecimal")));
+                }
+                return Ok(mv(
+                    field,
+                    format!("bytes.fromhex({})", py_lit(&hex.to_ascii_lowercase())),
+                ));
+            }
+        }
+        Ok(mv("raw_string", py_lit(raw)))
+    }
+
+    fn values(&mut self) -> Ar<String> {
+        self.expect(b'(', "a list of values in parentheses")?;
+        let mut out = vec![self.value()?];
+        while self.eat(b',') {
+            out.push(self.value()?);
+        }
+        self.expect(b')', "`)`")?;
+        Ok(format!("[{}]", out.join(", ")))
+    }
+
+    fn condition(&mut self) -> Ar<String> {
+        self.expect(b'(', "a condition in parentheses, such as (author = ana)")?;
+        let c = self.expression()?;
+        self.expect(b')', "`)` at the end of the condition")?;
+        Ok(c)
+    }
+
+    /// One comparison, or `(expression)` followed by `AND`/`OR` and the rest.
+    fn expression(&mut self) -> Ar<String> {
+        if self.peek() != Some(b'(') {
+            return self.comparison();
+        }
+        self.i += 1;
+        let mut out = self.expression()?;
+        self.expect(b')', "`)`")?;
+        loop {
+            let (field, class) = if self.kw("and") {
+                ("and_", "AndCondition")
+            } else if self.kw("or") {
+                ("or_", "OrCondition")
+            } else {
+                return Ok(out);
+            };
+            let right = self.expression()?;
+            out = format!("ahnlich_predicates.PredicateCondition({field}=ahnlich_predicates.{class}(left={out}, right={right}))");
+        }
+    }
+
+    fn comparison(&mut self) -> Ar<String> {
+        let key = py_lit(&self.name("the condition's key")?);
+        let (field, class, arg) = if self.kw("not") {
+            self.expect_kw("in")?;
+            ("not_in", "NotIn", format!("values={}", self.values()?))
+        } else if self.kw("in") {
+            ("in_", "In", format!("values={}", self.values()?))
+        } else if self.peek() == Some(b'!') && self.b.get(self.i + 1) == Some(&b'=') {
+            self.i += 2;
+            (
+                "not_equals",
+                "NotEquals",
+                format!("value={}", self.value()?),
+            )
+        } else if self.eat(b'=') {
+            ("equals", "Equals", format!("value={}", self.value()?))
+        } else {
+            return Err(self.err("a condition compares with =, !=, IN or NOT IN"));
+        };
+        Ok(format!("ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate({field}=ahnlich_predicates.{class}(key={key}, {arg})))"))
+    }
+
+    /// `SCHEMA name` when it comes now.
+    fn schema(&mut self, args: &mut Vec<String>) -> Ar<()> {
+        if self.kw("schema") {
+            let s = self.name("the schema's name")?;
+            args.push(format!("schema={}", py_lit(&s)));
+        }
+        Ok(())
+    }
+
+    /// `IN store`, and `SCHEMA name` when it follows.
+    fn in_store(&mut self, args: &mut Vec<String>) -> Ar<()> {
+        self.expect_kw("in")?;
+        let store = self.name("the store's name")?;
+        args.insert(0, format!("store={}", py_lit(&store)));
+        self.schema(args)
+    }
+
+    /// The whole command as its awaited call on `client`.
+    fn call(&mut self, client: &str) -> Ar<String> {
+        let at = self.i;
+        let Some(word) = self.word().map(str::to_ascii_uppercase) else {
+            return Err(self.err("no command"));
+        };
+        if AHNLICH_WRITES.contains(&word.as_str()) {
+            return Err(format!(
+                "`{}` changes data or settings: it isn't run from the exported notebook",
+                self.s.trim()
+            ));
+        }
+        if !AHNLICH_READS.contains(&word.as_str()) {
+            self.i = at;
+            return Err(format!(
+                "`{}` isn't one of Ahnlich's commands",
+                self.s.trim()
+            ));
+        }
+        let mut args: Vec<String> = Vec::new();
+        let (method, request) = match word.as_str() {
+            "PING" => ("ping", "Ping"),
+            "INFOSERVER" => ("info_server", "InfoServer"),
+            "LISTCLIENTS" => ("list_clients", "ListClients"),
+            "LISTSTORES" => {
+                self.schema(&mut args)?;
+                ("list_stores", "ListStores")
+            }
+            "GETSTORE" => {
+                let store = self.name("the store's name")?;
+                args.push(format!("store={}", py_lit(&store)));
+                self.schema(&mut args)?;
+                ("get_store", "GetStore")
+            }
+            "LISTSTOREENTRIES" => {
+                let store = self.name("the store's name")?;
+                args.push(format!("store={}", py_lit(&store)));
+                let (mut limit, mut cursor, mut cond, mut schema) = (None, None, None, None);
+                loop {
+                    if limit.is_none() && self.kw("limit") {
+                        limit = Some(format!("limit={}", self.uint("the limit")?));
+                    } else if cursor.is_none() && self.kw("cursor") {
+                        let c = self.word().unwrap_or_default();
+                        if c.is_empty() || !c.bytes().all(|b| b.is_ascii_hexdigit()) {
+                            return Err(
+                                self.err("the cursor is the hexadecimal number of the page before")
+                            );
+                        }
+                        cursor = Some(format!("cursor={}", py_lit(c)));
+                    } else if cond.is_none() && self.kw("where") {
+                        cond = Some(format!("condition={}", self.condition()?));
+                    } else if schema.is_none() && self.kw("schema") {
+                        schema = Some(format!(
+                            "schema={}",
+                            py_lit(&self.name("the schema's name")?)
+                        ));
+                    } else {
+                        break;
+                    }
+                }
+                args.extend([limit, cursor, cond, schema].into_iter().flatten());
+                ("list_store_entries", "ListStoreEntries")
+            }
+            "GETKEY" => {
+                self.expect(b'(', "the keys in parentheses, such as ([0.1, 0.2])")?;
+                let mut keys = vec![self.key()?];
+                while self.eat(b',') {
+                    keys.push(self.key()?);
+                }
+                self.expect(b')', "`)`")?;
+                args.push(format!("keys=[{}]", keys.join(", ")));
+                self.in_store(&mut args)?;
+                ("get_key", "GetKey")
+            }
+            "GETPRED" => {
+                args.push(format!("condition={}", self.condition()?));
+                self.in_store(&mut args)?;
+                ("get_pred", "GetPred")
+            }
+            "GETSIMN" => {
+                let n = self.uint("how many entries to return")?;
+                self.expect_kw("with")?;
+                let input = self.key()?;
+                self.expect_kw("using")?;
+                let algorithm = match self.word().map(str::to_ascii_lowercase).as_deref() {
+                    Some("cosinesimilarity") => "CosineSimilarity",
+                    Some("euclideandistance") => "EuclideanDistance",
+                    Some("dotproductsimilarity") => "DotProductSimilarity",
+                    Some("kdtree") => "KDTree",
+                    Some("hnsw") => "HNSW",
+                    _ => return Err(self.err("the algorithm is cosinesimilarity, euclideandistance, dotproductsimilarity, kdtree or hnsw")),
+                };
+                // The AI proxy's preprocessing, before the store.
+                let preprocess = if self.ai {
+                    let action =
+                        if self.kw("preprocessaction") {
+                            match self.word().map(str::to_ascii_lowercase).as_deref() {
+                                Some("nopreprocessing") => "NoPreprocessing",
+                                Some("modelpreprocessing") => "ModelPreprocessing",
+                                _ => return Err(self.err(
+                                    "the preprocessing is nopreprocessing or modelpreprocessing",
+                                )),
+                            }
+                        } else {
+                            "ModelPreprocessing"
+                        };
+                    Some(format!(
+                        "preprocess_action=ahnlich_preprocess.PreprocessAction.{action}"
+                    ))
+                } else {
+                    None
+                };
+                let mut rest = Vec::new();
+                self.in_store(&mut rest)?;
+                let store = rest.remove(0);
+                args.push(store);
+                args.push(format!("search_input={input}"));
+                args.push(format!("closest_n={n}"));
+                args.push(format!(
+                    "algorithm=ahnlich_algorithms.Algorithm.{algorithm}"
+                ));
+                args.extend(preprocess);
+                if self.kw("where") {
+                    args.push(format!("condition={}", self.condition()?));
+                }
+                // SCHEMA before or after the condition.
+                if rest.is_empty() {
+                    self.schema(&mut rest)?;
+                }
+                args.extend(rest);
+                ("get_sim_n", "GetSimN")
+            }
+            _ => unreachable!("every read is above"),
+        };
+        if self.peek().is_some() {
+            return Err(self.err(&format!("unexpected `{}`", &self.s[self.i..])));
+        }
+        let module = if self.ai {
+            "ahnlich_ai_query"
+        } else {
+            "ahnlich_query"
+        };
+        Ok(format!(
+            "await {client}.{method}({module}.{request}({}))",
+            args.join(", ")
+        ))
+    }
+
+    /// A key: a vector, or on the AI proxy an input (`[text]`, `[/x…]`).
+    fn key(&mut self) -> Ar<String> {
+        if !self.ai {
+            return self.vector();
+        }
+        self.expect(b'[', "the input in brackets, such as [a text]")?;
+        let v = self.value()?;
+        self.expect(b']', "`]`")?;
+        Ok(v.replace(
+            "ahnlich_metadata.MetadataValue(",
+            "ahnlich_keyval.StoreInput(",
+        ))
+    }
+}
+
+/// A float32 of a vector as Python writes it: the shortest text that reads
+/// back as the same float32 (`0.1`, not `0.10000000149011612`), with a dot.
+fn py_float(f: f64, typed: &str) -> String {
+    let short = format!("{}", f as f32);
+    let text = if short.parse::<f32>().ok() == Some(f as f32) {
+        short
+    } else {
+        typed.to_string()
+    };
+    if text.contains(['.', 'e', 'E', 'n', 'i']) {
+        text
+    } else {
+        format!("{text}.0")
+    }
+}
+
+/// Ahnlich's answers as the driver shows them (crates/drivers/ahnlich/src/rows.rs):
+/// one row per entry (`key`, `similarity` when ranked, its values; a value
+/// named `key` or `similarity` as `metadata.<name>`, bytes as `0x…` hex),
+/// per store, per client, or the server's.
+const AHNLICH_HELPER: &str = r##"def ahnlich_value(v):
+    """A value of an entry as DBine shows it: its text, or its bytes as 0x… hex."""
+    kind, x = betterproto.which_one_of(v, "value")
+    if kind in ("image", "audio"):
+        return "0x" + x.hex().upper()
+    return x
+
+
+def ahnlich_key(k):
+    """An entry's key: a vector's numbers, or the input an AI store's model embedded (text, or bytes as 0x… hex)."""
+    if hasattr(k, "key"):
+        return np.asarray(k.key, dtype=np.float32)
+    return ahnlich_value(k) if betterproto.which_one_of(k, "value")[0] else None
+
+
+def ahnlich_store(s):
+    """A store's facts, one row (an AI store's with its models and the DB's facts behind it)."""
+    ai = hasattr(s, "query_model")
+    db = s.db_info if ai else s
+    row = {"name": s.name}
+    if ai:
+        row["query_model"] = getattr(s.query_model, "name", s.query_model)
+        row["index_model"] = getattr(s.index_model, "name", s.index_model)
+    row.update({
+        "len": db.len, "size_in_bytes": db.size_in_bytes, "dimension": s.dimension,
+        "predicate_indices": ", ".join(s.predicate_indices),
+        "non_linear_indices": ", ".join(betterproto.which_one_of(i, "index")[0] for i in db.non_linear_indices),
+    })
+    return row
+
+
+def ahnlich_frame(reply):
+    """An Ahnlich answer as a DataFrame: entries (key, similarity, values), stores, clients or the server."""
+    if hasattr(reply, "entries"):
+        rows = []
+        for e in reply.entries:
+            row = {"key": ahnlich_key(e.key)}
+            if hasattr(e, "similarity"):
+                row["similarity"] = e.similarity.value
+            for k, v in e.value.value.items():
+                row["metadata." + k if k in ("key", "similarity") else k] = ahnlich_value(v)
+            rows.append(row)
+        return pd.DataFrame(rows)
+    if hasattr(reply, "stores"):
+        return pd.DataFrame([ahnlich_store(s) for s in reply.stores])
+    if hasattr(reply, "dimension"):
+        return pd.DataFrame([ahnlich_store(reply)])
+    if hasattr(reply, "clients"):
+        return pd.DataFrame([{"address": c.address, "time_connected": c.time_connected} for c in reply.clients])
+    if hasattr(reply, "info"):
+        i = reply.info
+        kind = getattr(i.type, "name", i.type)
+        return pd.DataFrame([{"address": i.address, "version": i.version, "type": kind, "limit": i.limit, "remaining": i.remaining}])
+    return pd.DataFrame([reply.to_dict()])"##;
+
 const REDIS_HELPER: &str = r##"def redis_frame(client, script):
     """Runs each command line; the last reply as a DataFrame."""
     reply = None
@@ -1959,6 +2791,71 @@ const LANCEDB_HELPER: &str = r##"def lancedb_frame(db, sql, namespace=None):
                 # LanceDB Cloud or Enterprise: the table is read whole.
                 con.register(name, table.to_arrow())
     return con.sql(sql).df()"##;
+
+/// Milvus's REST API v2, as the driver reaches it: `POST` to
+/// `/v2/vectordb/<endpoint>` with the database in `DB-Name` (the body's
+/// `dbName`, else the connection's), signed in with the API key or token
+/// from the environment, else the user and its password.
+fn milvus_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
+    let mut st = Setup {
+        packages: vec!["requests"],
+        imports: vec!["import os", "import requests"],
+        helpers: vec![MILVUS_HELPER],
+        ..Setup::new(Kind::Http(Http::Milvus))
+    };
+    st.code.push(format!("{var} = requests.Session()"));
+    st.code
+        .push(format!("{var}.base_url = {}", py_lit(&http_base(c))));
+    let db = if c.database.trim().is_empty() {
+        "default"
+    } else {
+        c.database.trim()
+    };
+    st.code.push(format!("{var}.db_name = {}", py_lit(db)));
+    let key = "the API key or a user:password token (optional)";
+    st.code
+        .push(format!("if {}:", sec.get("API_KEY", key, false)));
+    st.code.push(format!(
+        "    {var}.headers[\"Authorization\"] = \"Bearer \" + {}",
+        sec.get("API_KEY", key, true)
+    ));
+    if let Some(u) = sec.user() {
+        st.code.push("else:".into());
+        st.code.push(format!(
+            "    {var}.headers[\"Authorization\"] = \"Bearer \" + {u} + \":\" + {}",
+            sec.password()
+        ));
+    }
+    st
+}
+
+/// Milvus's answers as the driver shows them (crates/drivers/milvus/src/rows.rs):
+/// one row per entity (`query`, the query vector's number, when a search
+/// has several; `distance` when ranked; its fields, dynamic keys and
+/// vectors), a list of names as `name`, the rest flattened.
+const MILVUS_HELPER: &str = r##"def milvus_frame(client, endpoint, body=None):
+    """One Milvus REST API v2 read; its entities as a DataFrame: distance when ranked, fields, dynamic keys, vectors."""
+    body = dict(body or {})
+    db = body.get("dbName") or client.db_name
+    r = client.post(client.base_url + "/v2/vectordb/" + endpoint, json=body, headers={"DB-Name": db}, timeout=120)
+    r.raise_for_status()
+    answer = r.json()
+    if answer.get("code", 0) != 0:
+        raise RuntimeError("Milvus: %s [%s]" % (answer.get("message"), answer.get("code")))
+    data = answer.get("data")
+    if endpoint.startswith("entities/") and isinstance(data, list):
+        frame = pd.DataFrame(data)
+        head = []
+        topks = answer.get("topks")
+        if isinstance(topks, list) and len(topks) > 1:
+            frame.insert(0, "query", [i for i, k in enumerate(topks) for _ in range(k)][: len(frame)])
+            head.append("query")
+        if "distance" in frame.columns:
+            head.append("distance")
+        return frame[head + [c for c in frame.columns if c not in head]]
+    if isinstance(data, list) and all(isinstance(x, str) for x in data):
+        return pd.DataFrame({"name": data})
+    return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})"##;
 
 /// Qdrant's answers as the driver shows them (crates/drivers/qdrant/src/rows.rs):
 /// one row per point (`id`, `score` when ranked, the payload's fields, one
@@ -2080,6 +2977,249 @@ const CHROMA_HELPER: &str = r##"def chroma_frame(client, method, path, body=None
         return pd.json_normalize(data)
     name = "count" if route.endswith(("/count", "/collections_count", "/fork_count")) else "value"
     return pd.DataFrame({name: [] if data is None else [data]})"##;
+
+/// Pinecone as its driver reaches it: the control plane (the connection's
+/// host, else api.pinecone.io) with the API key and the API version, and
+/// each index's records on its own host (`pinecone_frame` looks it up).
+fn pinecone_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
+    let mut st = Setup {
+        packages: vec!["requests"],
+        imports: vec!["import os", "import requests", "import urllib.parse"],
+        helpers: vec![PINECONE_HELPER],
+        ..Setup::new(Kind::Http(Http::Pinecone))
+    };
+    let base = if c.host.trim().is_empty() {
+        "https://api.pinecone.io".to_string()
+    } else {
+        http_base(c).trim_end_matches('/').to_string()
+    };
+    let version = c.opt("api_version").unwrap_or("2026-04");
+    st.code.push(format!("{var} = requests.Session()"));
+    st.code.push(format!("{var}.base_url = {}", py_lit(&base)));
+    st.code.push(format!(
+        "{var}.headers[\"Api-Key\"] = {}",
+        sec.get("API_KEY", "the API key", true)
+    ));
+    st.code.push(format!(
+        "{var}.headers[\"X-Pinecone-API-Version\"] = {}",
+        py_lit(version)
+    ));
+    // Each index's host, as `GET /indexes/<index>` gives it.
+    st.code.push(format!("{var}.hosts = {{}}"));
+    st.code.push(format!(
+        "{var}.private = {}",
+        if c.opt("private_endpoints") == Some("true") {
+            "True"
+        } else {
+            "False"
+        }
+    ));
+    match (c.tls.level, &c.tls.ca_file) {
+        (Some(dbine_driver::TlsLevel::Unverified), _) => {
+            st.code.push(format!("{var}.verify = False"))
+        }
+        (_, Some(ca)) => st.code.push(format!("{var}.verify = {}", py_lit(ca))),
+        _ => {}
+    }
+    st
+}
+
+/// Pinecone's requests as the driver sends them (crates/drivers/pinecone/src/route.rs)
+/// and its answers as it shows them (rows.rs): one row per record (`id`,
+/// `score` when ranked, the metadata's keys, `values`, `sparse_values`), a
+/// document's fields (API 2026-07) as its columns, the stats one row per
+/// namespace, lists one row per item.
+const PINECONE_HELPER: &str = r##"PINECONE_DATA = ("query", "vectors", "describe_index_stats", "namespaces", "bulk", "records", "namespace-aliases")
+
+
+def pinecone_frame(client, method, path, body=None):
+    """One Pinecone request, sent where DBine sends it; its records as a DataFrame."""
+    bare, _, query = path.partition("?")
+    parts = [p for p in bare.split("/") if p]
+    params = urllib.parse.parse_qsl(query, keep_blank_values=True)
+    # DBine's own `fetch=true` on a list: the listed records are fetched too.
+    fetch = method == "GET" and any(k == "fetch" and v.lower() in ("true", "1") for k, v in params)
+    params = [(k, v) for k, v in params if k != "fetch"] if fetch else params
+    # A document index's browse: `fetch=true&limit=` on documents/list, DBine's too.
+    docs_fetch = method == "POST" and parts[-2:] == ["documents", "list"] and any(
+        k == "fetch" and v.lower() in ("true", "1") for k, v in params)
+    docs_limit = next((int(v) for k, v in params if k == "limit" and v.isdigit()), 100)
+    if docs_fetch:
+        params = [(k, v) for k, v in params if k not in ("fetch", "limit")]
+    headers = {}
+    if len(parts) > 2 and parts[0] == "indexes" and parts[2] in PINECONE_DATA:
+        host = client.hosts.get(parts[1])
+        if host is None:
+            r = client.get(client.base_url + "/indexes/" + parts[1], timeout=60)
+            r.raise_for_status()
+            d = r.json()
+            host = (d.get("private_host") if client.private else None) or d["host"]
+            client.hosts[parts[1]] = host
+        if "://" not in host:
+            host = client.base_url.split("://")[0] + "://" + host
+        url = host.rstrip("/") + "/" + "/".join(parts[2:])
+        if (parts[2] == "namespaces" and "documents" in parts[3:]) or parts[2] == "namespace-aliases":
+            headers["X-Pinecone-API-Version"] = "2026-07"
+    else:
+        url = client.base_url + bare
+    # Pinecone takes a POST's body as JSON, an empty one too.
+    body = {} if body is None and method == "POST" else body
+    if docs_fetch:
+        docs, token = [], None
+        while len(docs) < docs_limit:
+            page = dict(body or {})
+            page["limit"] = min(100, docs_limit - len(docs))
+            if token:
+                page["pagination_token"] = token
+            r = client.post(url, json=page, headers=headers, timeout=120)
+            r.raise_for_status()
+            listed = r.json()
+            ids = [d["_id"] for d in listed.get("documents", [])]
+            if not ids:
+                break
+            r = client.post(url.rsplit("/documents/", 1)[0] + "/documents/fetch", json={"ids": ids}, headers=headers, timeout=120)
+            r.raise_for_status()
+            got = r.json().get("documents", {})
+            docs.extend(got[i] for i in ids if i in got)
+            token = (listed.get("pagination") or {}).get("next")
+            if not token:
+                break
+        data = {"documents": {d["_id"]: d for d in docs[:docs_limit]}}
+    else:
+        r = client.request(method, url, params=params, json=body, headers=headers, timeout=120)
+        r.raise_for_status()
+        data = r.json() if r.content else {}
+    if fetch and isinstance(data, dict) and isinstance(data.get("vectors"), list):
+        ids = [("ids", v["id"]) for v in data["vectors"]]
+        data = {"vectors": {}}
+        if ids:
+            ns = [(k, v) for k, v in params if k == "namespace"]
+            r = client.get(url.rsplit("/", 1)[0] + "/fetch", params=ids + ns, timeout=120)
+            r.raise_for_status()
+            data = r.json()
+    recs = None
+    if isinstance(data, dict):
+        result = data.get("result")
+        if isinstance(data.get("matches"), list):
+            recs = data["matches"]
+        elif isinstance(data.get("vectors"), dict):
+            recs = list(data["vectors"].values())
+        elif isinstance(data.get("documents"), dict):
+            recs = list(data["documents"].values())
+        elif isinstance(result, dict) and isinstance(result.get("hits"), list):
+            recs = result["hits"]
+        elif isinstance(data.get("vectors"), list) or isinstance(data.get("documents"), list):
+            items = data["vectors"] if isinstance(data.get("vectors"), list) else data["documents"]
+            return pd.DataFrame({"id": [i.get("id", i.get("_id")) for i in items]})
+        elif isinstance(data.get("namespaces"), dict):
+            return pd.DataFrame([{"namespace": n or "__default__", "vectorCount": v.get("vectorCount")} for n, v in data["namespaces"].items()], columns=["namespace", "vectorCount"])
+        else:
+            for key in ("indexes", "collections", "data", "namespaces"):
+                if isinstance(data.get(key), list):
+                    return pd.json_normalize(data[key])
+    if recs is None:
+        return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})
+    rows, fields = [], []
+    for x in recs:
+        if "_id" in x and "metadata" not in x and "fields" not in x:
+            # A document: its fields beside `_id` and `_score`, as the driver shows them.
+            row = {"_id": x["_id"], "_score": x.get("_score")}
+            meta, values, sparse = {k: v for k, v in x.items() if k not in ("_id", "_score")}, None, None
+        else:
+            row = {"id": x.get("id", x.get("_id")), "score": x.get("score", x.get("_score"))}
+            meta = x.get("metadata", x.get("fields")) or {}
+            values = x.get("values") or None
+            sparse = x.get("sparseValues") or x.get("sparse_values") or None
+        for k, v in meta.items():
+            name = "metadata." + k if k in ("id", "score", "values", "sparse_values") else k
+            row[name] = v
+            if name not in fields:
+                fields.append(name)
+        if values is not None:
+            row["values"] = values
+        if sparse is not None:
+            row["sparse_values"] = sparse
+        rows.append(row)
+    idk, sk = ("_id", "_score") if any("_id" in r for r in rows) else ("id", "score")
+    head = [idk] + ([sk] if any(r.get(sk) is not None for r in rows) else [])
+    vectors = [c for c in ("values", "sparse_values") if any(c in r for r in rows)]
+    return pd.DataFrame(rows, columns=head + fields + vectors)"##;
+
+/// Weaviate's answers as the driver shows them (crates/drivers/weaviate/src/rows.rs):
+/// one row per object (`class` when several, `id`, `distance`, `certainty`
+/// and `score` when ranked, the properties, the rest of `_additional` as
+/// `_additional.<key>`, one column per vector); an Aggregate's groups as
+/// they come.
+const WEAVIATE_HELPER: &str = r##"def weaviate_rows(objects, classes=None):
+    """Objects (REST's, or GraphQL's with their _additional) as a DataFrame."""
+    head, fields, vectors, rows = ["id"], [], [], []
+    for cls, o in objects:
+        add = o.get("_additional") or {}
+        row = {"id": o.get("id", add.get("id"))}
+        if classes and len(classes) > 1:
+            row["class"] = cls
+            if "class" not in head:
+                head.insert(0, "class")
+        for rank in ("distance", "certainty", "score"):
+            if add.get(rank) is not None:
+                row[rank] = add[rank]
+                if rank not in head:
+                    head.append(rank)
+        props = o.get("properties") if "properties" in o else {k: v for k, v in o.items() if k != "_additional"}
+        for k, v in (props or {}).items():
+            row[k] = v
+            if k not in fields:
+                fields.append(k)
+        for k, v in add.items():
+            if k in ("id", "distance", "certainty", "score", "vector", "vectors"):
+                continue
+            row["_additional." + k] = v
+            if "_additional." + k not in fields:
+                fields.append("_additional." + k)
+        named = dict(o.get("vectors") or add.get("vectors") or {})
+        if o.get("vector") or add.get("vector"):
+            named = {"vector": o.get("vector") or add.get("vector"), **named}
+        for k, v in named.items():
+            row[k] = v
+            if k not in vectors:
+                vectors.append(k)
+        rows.append(row)
+    return pd.DataFrame(rows, columns=head + fields + vectors)
+
+
+def weaviate_graphql(client, query):
+    """One Weaviate GraphQL query: Get's objects as rows; Aggregate's groups as they come."""
+    r = client.post(client.base_url + "/v1/graphql", json={"query": query}, timeout=120)
+    r.raise_for_status()
+    data = r.json()
+    if data.get("errors"):
+        raise RuntimeError("; ".join(e.get("message", "") for e in data["errors"]))
+    objects, classes, frames = [], [], []
+    for op, by_class in (data.get("data") or {}).items():
+        for cls, items in (by_class or {}).items():
+            if op == "Get":
+                classes.append(cls)
+                objects += [(cls, o) for o in items or []]
+            else:
+                frames.append(pd.json_normalize(items or []))
+    if frames and not objects:
+        return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+    return weaviate_rows(objects, classes)
+
+
+def weaviate_frame(client, method, path, body=None):
+    """One Weaviate REST request; its objects as a DataFrame: id, properties, vectors."""
+    r = client.request(method, client.base_url + path, json=body, timeout=120)
+    r.raise_for_status()
+    data = r.json() if r.content else {}
+    if isinstance(data, dict) and isinstance(data.get("objects"), list):
+        return weaviate_rows([(o.get("class"), o) for o in data["objects"]])
+    if isinstance(data, dict) and "properties" in data and "id" in data:
+        return weaviate_rows([(data.get("class"), data)])
+    for key in ("classes", "aliases", "nodes", "statistics", "tenants"):
+        if isinstance(data, dict) and isinstance(data.get(key), list):
+            return pd.json_normalize(data[key])
+    return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})"##;
 
 const DYNAMO_HELPER: &str = r##"def dynamo_frame(client, statement):
     """A PartiQL statement, every page, as a DataFrame."""
@@ -2408,20 +3548,7 @@ fn mongo_arg(v: &Value, imports: &mut BTreeSet<&'static str>) -> String {
 /// another way (dot segments, `%`, `\`, `#`, empty segments) is refused
 /// whatever its method.
 fn qdrant_reads(method: &str, path: &str) -> Result<bool, String> {
-    let p = path.split('?').next().unwrap_or_default();
-    let p = p.strip_suffix('/').unwrap_or(p);
-    let unsafe_char =
-        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
-    // Without the leading slash or with nothing after it: one empty segment.
-    let rest = p.strip_prefix('/').unwrap_or_default();
-    let segments: Vec<&str> = rest.split('/').collect();
-    if rest.contains(unsafe_char)
-        || segments
-            .iter()
-            .any(|s| s.is_empty() || *s == "." || *s == "..")
-    {
-        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
-    }
+    let segments = safe_segments(method, path)?;
     Ok(match method {
         "GET" => true,
         "POST" => {
@@ -2431,6 +3558,28 @@ fn qdrant_reads(method: &str, path: &str) -> Result<bool, String> {
         }
         _ => false,
     })
+}
+
+/// The segments of a path no URL parser reads another way, or why not (dot
+/// segments, `%`, `\`, `#`, empty segments), as the drivers' read-only
+/// checks refuse them whatever the method.
+fn safe_segments<'a>(method: &str, path: &'a str) -> Result<Vec<&'a str>, String> {
+    let p = path.split('?').next().unwrap_or_default();
+    let p = p.strip_suffix('/').unwrap_or(p);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
+    // Without the leading slash or with nothing after it: one empty segment.
+    let rest = p.strip_prefix('/').unwrap_or_default();
+    let segments: Vec<&str> = rest.split('/').collect();
+    if rest.contains(unsafe_char)
+        || path.contains('#')
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
+    }
+    Ok(segments)
 }
 
 /// Whether a Chroma request only reads, as the driver's read-only
@@ -2477,8 +3626,485 @@ fn chroma_reads(method: &str, path: &str) -> Result<bool, String> {
     })
 }
 
+/// Whether a Pinecone request only reads, as the driver's read-only
+/// connections decide it (crates/drivers/pinecone/src/readonly.rs): any
+/// `GET`, a `POST` to [`PINECONE_POST_READS`] or an integrated index's
+/// search, and a document index's searches, fetches and lists (API 2026-07).
+fn pinecone_reads(method: &str, path: &str) -> Result<bool, String> {
+    let segments = safe_segments(method, path)?;
+    Ok(match method {
+        "GET" => true,
+        "POST" => match segments.as_slice() {
+            ["indexes", _, "records", "namespaces", _, "search"] => true,
+            ["indexes", _, "namespaces", _, "documents", op] => {
+                PINECONE_DOCUMENT_READS.contains(op)
+            }
+            ["indexes", _, op @ ..] => PINECONE_POST_READS.contains(&op.join("/").as_str()),
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
+/// A Pinecone request with the connection's namespace where the driver puts
+/// the tab's (see [`PINECONE_NAMESPACE_IN_BODY`]), unless it names one; the
+/// default namespace (`""`, `__default__`) adds none.
+fn pinecone_namespace(
+    method: &str,
+    path: String,
+    body: Option<Value>,
+    namespace: &str,
+) -> (String, Option<Value>) {
+    let ns = namespace.trim();
+    let segments: Vec<&str> = path
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .split('/')
+        .collect();
+    // `["", "indexes", <index>, op…]`
+    if ns.is_empty() || ns == "__default__" || segments.len() < 4 || segments[1] != "indexes" {
+        return (path, body);
+    }
+    let op = format!("/{}", segments[3..].join("/"));
+    let op = op.trim_end_matches('/');
+    if method == "POST" && PINECONE_NAMESPACE_IN_BODY.contains(&op) {
+        let mut o = match body {
+            None => serde_json::Map::new(),
+            Some(Value::Object(o)) => o,
+            other => return (path, other),
+        };
+        o.entry("namespace").or_insert_with(|| json!(ns));
+        return (path, Some(Value::Object(o)));
+    }
+    let named = path.split_once('?').is_some_and(|(_, q)| {
+        q.split('&')
+            .any(|kv| kv.split('=').next() == Some("namespace"))
+    });
+    if method == "GET" && PINECONE_NAMESPACE_IN_QUERY.contains(&op) && !named {
+        let sep = if path.contains('?') { '&' } else { '?' };
+        let mut enc = String::new();
+        for b in ns.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                enc.push(b as char);
+            } else {
+                enc.push_str(&format!("%{b:02X}"));
+            }
+        }
+        return (format!("{path}{sep}namespace={enc}"), body);
+    }
+    (path, body)
+}
+
+/// The endpoint of a Milvus read, as the driver's read-only connections
+/// decide it (crates/drivers/milvus/src/readonly.rs): `POST` to
+/// `/v2/vectordb/<endpoint>` (or the short `/<endpoint>`) of
+/// [`MILVUS_READS`]. A path a URL parser could read another way is refused.
+fn milvus_endpoint(method: &str, path: &str) -> Result<String, String> {
+    let rest = path.strip_prefix('/').unwrap_or(path);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#' | '?') || c.is_control() || c.is_whitespace();
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let segments: Vec<&str> = rest.split('/').collect();
+    if rest.is_empty()
+        || rest.contains(unsafe_char)
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#`, `?` or an empty segment): it isn't run from the exported notebook"));
+    }
+    let tail = match segments.as_slice() {
+        ["v2", "vectordb", tail @ ..] if !tail.is_empty() => tail.join("/"),
+        ["v2", ..] | ["v1", ..] => String::new(),
+        all => all.join("/"),
+    };
+    if method == "POST" && MILVUS_READS.contains(&tail.as_str()) {
+        Ok(tail)
+    } else {
+        Err(format!(
+            "`{method} {path}` changes data or settings: it isn't run from the exported notebook"
+        ))
+    }
+}
+
+/// Where a Weaviate connection's gRPC API is, as the driver works it out
+/// (crates/drivers/weaviate/src/grpc/mod.rs, `address`): `grpc_host` (with
+/// its own port) or the server's name, Weaviate Cloud's own name for it
+/// (`grpc-<host>`, `<id>.grpc.<domain>`); `grpc_port`, else 443 on Weaviate
+/// Cloud and 50051 elsewhere.
+fn weaviate_grpc_address(c: &PyConn) -> (String, u16) {
+    fn split(h: &str) -> (String, Option<u16>) {
+        let h = h.split_once("://").map_or(h, |(_, r)| r);
+        let h = h.split('/').next().unwrap_or_default();
+        match h.rsplit_once(':') {
+            Some((n, p)) if !n.contains(':') => (n.to_string(), p.parse().ok()),
+            _ => (h.trim_matches(['[', ']']).to_string(), None),
+        }
+    }
+    let port = c
+        .opt("grpc_port")
+        .and_then(|p| p.trim().parse::<u16>().ok());
+    let (host, own, cloud) = match c.opt("grpc_host") {
+        Some(h) => {
+            let (n, p) = split(h);
+            let cloud = n.ends_with(".weaviate.cloud") || n.ends_with(".weaviate.network");
+            (n, p, cloud)
+        }
+        None => {
+            let (n, _) = split(&http_base(c));
+            let lower = n.to_ascii_lowercase();
+            if lower.ends_with(".weaviate.network") {
+                let (id, domain) = n.split_once('.').unwrap_or((&n, ""));
+                (format!("{id}.grpc.{domain}"), None, true)
+            } else if lower.ends_with(".weaviate.cloud") && !lower.starts_with("grpc-") {
+                (format!("grpc-{n}"), None, true)
+            } else {
+                (n, None, false)
+            }
+        }
+    };
+    (
+        host,
+        port.or(own).unwrap_or(if cloud { 443 } else { 50051 }),
+    )
+}
+
+/// The SEARCH and AGGREGATE cells: Weaviate's gRPC requests, sent with its
+/// official client (weaviate-client v4), and their answers as the driver
+/// shows them (crates/drivers/weaviate/src/rows.rs).
+const WEAVIATE_GRPC_HELPER: &str = r##"def weaviate_grpc(client):
+    """The official client (weaviate-client v4, which searches over gRPC) for the SEARCH and AGGREGATE cells, opened once."""
+    if getattr(client, "grpc_client", None) is None:
+        import atexit
+        from urllib.parse import urlparse
+        from weaviate.classes.init import Auth
+        rest = urlparse(client.base_url)
+        secure = rest.scheme == "https"
+        key = client.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        host, port = client.grpc_address
+        client.grpc_client = weaviate.connect_to_custom(
+            http_host=rest.hostname, http_port=rest.port or (443 if secure else 80), http_secure=secure,
+            grpc_host=host, grpc_port=port, grpc_secure=secure,
+            auth_credentials=Auth.api_key(key) if key else None,
+        )
+        atexit.register(client.grpc_client.close)
+    return client.grpc_client
+
+
+def weaviate_value(v):
+    """A property's value (gRPC's Value) as REST's JSON gives it."""
+    kind = v.WhichOneof("kind")
+    if kind in (None, "null_value"):
+        return None
+    if kind == "object_value":
+        return {k: weaviate_value(x) for k, x in v.object_value.fields.items()}
+    if kind == "list_value":
+        values = v.list_value
+        which = values.WhichOneof("kind")
+        if which is None:
+            return []
+        if which == "number_values":
+            raw = values.number_values.values
+            return list(struct.unpack(f"<{len(raw) // 8}d", raw))
+        if which == "int_values":
+            raw = values.int_values.values
+            return list(struct.unpack(f"<{len(raw) // 8}q", raw))
+        if which == "object_values":
+            return [{k: weaviate_value(x) for k, x in o.fields.items()} for o in values.object_values.values]
+        return list(getattr(values, which).values)
+    if kind == "geo_value":
+        return {"latitude": v.geo_value.latitude, "longitude": v.geo_value.longitude}
+    if kind == "phone_value":
+        return json_format.MessageToDict(v.phone_value)
+    return getattr(v, kind)
+
+
+def weaviate_vector(v):
+    """A vector of the answer: its floats, or a list of them per object (multi-vector)."""
+    raw = v.vector_bytes
+    if v.type == 2:  # VECTOR_TYPE_MULTI_FP32: the inner vectors' size first
+        dim = struct.unpack("<H", raw[:2])[0]
+        floats = struct.unpack(f"<{(len(raw) - 2) // 4}f", raw[2:])
+        return [list(floats[i:i + dim]) for i in range(0, len(floats), dim)]
+    return list(struct.unpack(f"<{len(raw) // 4}f", raw))
+
+
+def weaviate_search(client, request):
+    """One Weaviate SEARCH: its SearchRequest (JSON) sent over gRPC with the official client; its objects as a DataFrame."""
+    from weaviate.proto.v1 import search_get_pb2
+    req = json_format.Parse(request, search_get_pb2.SearchRequest())
+    req.uses_123_api = req.uses_125_api = req.uses_127_api = True
+    req.metadata.uuid = True
+    # The client's own Search call (its key, TLS and retries): Weaviate's
+    # clients have no public method that takes a SearchRequest.
+    reply = weaviate_grpc(client)._connection.grpc_search(req)
+
+    def row(r, group=None):
+        m = r.metadata
+        o = {"id": m.id}
+        for rank in ("distance", "certainty", "score"):
+            if getattr(m, rank + "_present"):
+                o[rank] = getattr(m, rank)
+        if group is not None:
+            o["_additional.group"] = group
+        for k, x in r.properties.non_ref_props.fields.items():
+            o[k] = weaviate_value(x)
+        for ref in r.properties.ref_props:
+            o.setdefault(ref.prop_name, []).extend(
+                {"beacon": f"weaviate://localhost/{t.target_collection}/{t.metadata.id}"} for t in ref.properties
+            )
+        if m.vector_bytes:
+            o["vector"] = list(struct.unpack(f"<{len(m.vector_bytes) // 4}f", m.vector_bytes))
+        for v in m.vectors:
+            o[v.name] = weaviate_vector(v)
+        return o
+
+    rows = [row(r) for r in reply.results]
+    rows += [row(r, g.name) for g in reply.group_by_results for r in g.objects]
+    return pd.DataFrame(rows)
+
+
+def weaviate_aggregate(client, request):
+    """One Weaviate AGGREGATE: its AggregateRequest (JSON) sent over gRPC with the official client; one row, or one per group."""
+    from weaviate.proto.v1 import aggregate_pb2
+    req = json_format.Parse(request, aggregate_pb2.AggregateRequest())
+    reply = json_format.MessageToDict(weaviate_grpc(client)._connection.grpc_aggregate(req))
+
+    def num(v):
+        return int(v) if isinstance(v, str) and v.lstrip("-").isdigit() else v
+
+    def row(g):
+        o = {}
+        if "groupedBy" in g:
+            by = dict(g["groupedBy"])
+            o["groupedBy.path"] = by.pop("path", None)
+            o["groupedBy.value"] = next(iter(by.values()), None)
+        o["meta.count"] = num(g.get("objectsCount"))
+        for a in g.get("aggregations", {}).get("aggregations", []):
+            stats = next((v for k, v in a.items() if k != "property"), {})
+            for k, v in (stats or {}).items():
+                o[f"{a['property']}.{k}"] = num(v)
+        return o
+
+    if "singleResult" in reply:
+        rows = [row(reply["singleResult"])]
+    else:
+        rows = [row(g) for g in reply.get("groupedResults", {}).get("groups", [])]
+    return pd.DataFrame(rows)"##;
+
+/// A Weaviate cell, as the export runs it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum WeaviateCell {
+    /// A `SEARCH`: gRPC's `SearchRequest` as JSON (gRPC's `Search` can't
+    /// write).
+    Search(String),
+    /// An `AGGREGATE`: gRPC's `AggregateRequest` as JSON.
+    Aggregate(String),
+    /// A GraphQL query (Weaviate's GraphQL has no mutations).
+    Graphql(String),
+    /// A REST read: its method, path and body.
+    Rest(String, String, Option<Value>),
+}
+
+/// Whether a GraphQL document has a `mutation` or `subscription`
+/// operation: the driver's read-only connections refuse them
+/// (crates/drivers/weaviate/src/readonly.rs, `graphql_reads`).
+fn graphql_writes(text: &str) -> bool {
+    let b = text.as_bytes();
+    let (mut depth, mut i) = (0i32, 0);
+    while i < b.len() {
+        match b[i] {
+            b'#' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'"' => {
+                let block = text[i..].starts_with("\"\"\"");
+                i += if block { 3 } else { 1 };
+                while i < b.len() {
+                    if b[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if (block && text[i..].starts_with("\"\"\"")) || (!block && b[i] == b'"') {
+                        i += if block { 2 } else { 0 };
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'{' | b'(' | b'[' => depth += 1,
+            b'}' | b')' | b']' => depth -= 1,
+            c if depth == 0 && (c.is_ascii_alphabetic() || c == b'_') => {
+                let start = i;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1;
+                }
+                if matches!(&text[start..i], "mutation" | "subscription") {
+                    return true;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a Weaviate REST request only reads, as the driver's read-only
+/// connections decide it: `GET` and `HEAD`, and the `POST`s that read
+/// (GraphQL queries through `/v1/graphql`, an object's validation, a role's
+/// permission check). A path a URL parser could read another way is
+/// refused whatever its method.
+fn weaviate_reads(method: &str, path: &str, body: Option<&Value>) -> Result<bool, String> {
+    let p = path.split('?').next().unwrap_or_default();
+    let p = p.strip_suffix('/').unwrap_or(p);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
+    let rest = p.strip_prefix('/').unwrap_or_default();
+    let segments: Vec<&str> = rest.split('/').collect();
+    if !p.starts_with('/')
+        || rest.contains(unsafe_char)
+        || path.contains('#')
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
+    }
+    let queries = |b: Option<&Value>| -> Option<Vec<String>> {
+        let one = |q: &Value| q.get("query").and_then(Value::as_str).map(str::to_string);
+        match b? {
+            Value::Array(items) => items.iter().map(one).collect(),
+            other => Some(vec![one(other)?]),
+        }
+    };
+    Ok(match (method, segments.as_slice()) {
+        ("GET" | "HEAD", _) => true,
+        ("POST", ["v1", "graphql"] | ["v1", "graphql", "batch"]) => {
+            queries(body).is_some_and(|qs| !qs.is_empty() && qs.iter().all(|q| !graphql_writes(q)))
+        }
+        ("POST", ["v1", "objects", "validate"]) => true,
+        // REST's search API (a preview from Weaviate 1.39).
+        ("POST", ["v1", "search", _, _] | ["v1", "aggregate", _]) => true,
+        ("POST", ["v1", "authz", "roles", _, "has-permission"]) => true,
+        _ => false,
+    })
+}
+
+/// A Weaviate cell's `SEARCH` or `AGGREGATE` (its keyword, then one JSON
+/// object, comment lines above them aside): `None` when it isn't one.
+fn weaviate_call(text: &str) -> Option<Result<WeaviateCell, String>> {
+    let mut rest = text;
+    while let Some(line) = rest.lines().next() {
+        let t = line.trim();
+        if !t.is_empty() && !t.starts_with('#') && !t.starts_with("//") {
+            break;
+        }
+        rest = rest.get(line.len() + 1..).unwrap_or_default();
+    }
+    let rest = rest.trim();
+    let word: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    let keyword = word.to_ascii_uppercase();
+    if keyword != "SEARCH" && keyword != "AGGREGATE" {
+        return None;
+    }
+    let body = rest[word.len()..].trim();
+    if !(body.is_empty()
+        || body.starts_with('{')
+        || rest[word.len()..].starts_with(char::is_whitespace))
+    {
+        return None;
+    }
+    let mut it = serde_json::Deserializer::from_str(body).into_iter::<Value>();
+    if !matches!(it.next(), Some(Ok(Value::Object(_)))) {
+        return Some(Err(format!(
+            "{keyword} takes Weaviate's request as one JSON object"
+        )));
+    }
+    if it.next().is_some() {
+        return Some(Err(
+            "only one search, GraphQL query or REST request per cell is mapped: split the cell"
+                .into(),
+        ));
+    }
+    Some(Ok(if keyword == "SEARCH" {
+        WeaviateCell::Search(body.to_string())
+    } else {
+        WeaviateCell::Aggregate(body.to_string())
+    }))
+}
+
+/// A Weaviate cell the export runs: one gRPC `SEARCH` or `AGGREGATE`, one
+/// GraphQL query or one REST read.
+pub(crate) fn weaviate_cell(src: &str) -> Result<WeaviateCell, String> {
+    let text = src.trim();
+    if let Some(call) = weaviate_call(text) {
+        return call;
+    }
+    let units: Vec<&str> = text
+        .split("\n\n")
+        .filter(|u| {
+            u.lines()
+                .any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        })
+        .collect();
+    if units.len() > 1 {
+        return Err(
+            "only one search, GraphQL query or REST request per cell is mapped: split the cell"
+                .into(),
+        );
+    }
+    let Some(first) = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#'))
+    else {
+        return Err("the cell is empty".into());
+    };
+    let word: String = first
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    if first.starts_with('{')
+        || matches!(
+            word.as_str(),
+            "query" | "mutation" | "subscription" | "fragment"
+        )
+    {
+        if graphql_writes(text) {
+            return Err("it's a GraphQL mutation or a subscription: it isn't run from the exported notebook".into());
+        }
+        return Ok(WeaviateCell::Graphql(text.to_string()));
+    }
+    let (method, path, body) = http_request(text, Http::Weaviate, "")?;
+    if method == "POST"
+        && path
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/')
+            == "/v1/graphql"
+    {
+        if let Some(q) = body
+            .as_ref()
+            .and_then(|b| b.get("query"))
+            .and_then(Value::as_str)
+        {
+            return Ok(WeaviateCell::Graphql(q.to_string()));
+        }
+    }
+    Ok(WeaviateCell::Rest(method, path, body))
+}
+
 /// An HTTP console request DBine accepts (Elasticsearch, OpenSearch, Solr,
-/// CouchDB, Qdrant, Chroma).
+/// CouchDB, Qdrant, Chroma, Pinecone, Milvus, Weaviate's REST).
 fn http_request(
     src: &str,
     flavor: Http,
@@ -2539,17 +4165,26 @@ fn http_request(
             "its body isn't one strict JSON document (or there are several requests)".to_string()
         })?)
     };
-    // Qdrant's and Chroma's console adds the leading slash: the check reads
-    // the path the driver gets.
-    let path = if matches!(flavor, Http::Qdrant | Http::Chroma) && !path.starts_with('/') {
+    // Qdrant's, Chroma's and Pinecone's consoles add the leading slash: the
+    // check reads the path the driver gets.
+    let path = if matches!(flavor, Http::Qdrant | Http::Chroma | Http::Pinecone)
+        && !path.starts_with('/')
+    {
         format!("/{path}")
     } else {
         path
     };
+    if flavor == Http::Milvus {
+        return Ok((method.clone(), milvus_endpoint(&method, &path)?, body));
+    }
     let read = if flavor == Http::Qdrant {
         qdrant_reads(&method, &path)?
     } else if flavor == Http::Chroma {
         chroma_reads(&method, &path)?
+    } else if flavor == Http::Pinecone {
+        pinecone_reads(&method, &path)?
+    } else if flavor == Http::Weaviate {
+        weaviate_reads(&method, &path, body.as_ref())?
     } else {
         method == "GET"
             || (method == "POST"
@@ -2580,6 +4215,10 @@ fn http_request(
     } else {
         format!("/{path}")
     };
+    if flavor == Http::Pinecone {
+        let (path, body) = pinecone_namespace(&method, path, body, database);
+        return Ok((method, path, body));
+    }
     Ok((method, path, body))
 }
 
@@ -2631,12 +4270,33 @@ fn query_code(
         Kind::Flight => format!("{var} = flight_frame({client}, {lit})"),
         Kind::PowerBi => format!("{var} = dax_frame({client}, {lit})"),
         Kind::Lance => format!("{var} = {}", lance_query(client, c, source)?),
+        Kind::Ahnlich => ahnlich_cell(source, client, var, false)?,
+        Kind::AhnlichAi => ahnlich_cell(source, client, var, true)?,
+        Kind::Http(Http::Weaviate) => match weaviate_cell(source)? {
+            WeaviateCell::Search(r) => {
+                imports.insert("import weaviate");
+                format!("{var} = weaviate_search({client}, {})", py_block(&r))
+            }
+            WeaviateCell::Aggregate(r) => {
+                imports.insert("import weaviate");
+                format!("{var} = weaviate_aggregate({client}, {})", py_block(&r))
+            }
+            WeaviateCell::Graphql(q) => format!("{var} = weaviate_graphql({client}, {})", py_block(&q)),
+            WeaviateCell::Rest(method, path, body) => {
+                let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
+                format!("{var} = weaviate_frame({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
+            }
+        },
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
+            if flavor == Http::Milvus {
+                return Ok(format!("{var} = milvus_frame({client}, {}{body})", py_lit(&path)));
+            }
             let frame = match flavor {
                 Http::Qdrant => "qdrant_frame",
                 Http::Chroma => "chroma_frame",
+                Http::Pinecone => "pinecone_frame",
                 _ => "http_frame",
             };
             format!("{var} = {frame}({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
@@ -2999,6 +4659,7 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
             Kind::Flight => "flight",
             Kind::PowerBi => "pbi",
             Kind::Lance => "lance",
+            Kind::Ahnlich | Kind::AhnlichAi => "ahnlich",
             Kind::Cosmos => "cosmos",
             Kind::None => "conn",
         };
@@ -3245,6 +4906,13 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
     if setups.iter().any(|(_, _, s)| s.kind == Kind::Sa) {
         packages.insert(1, "sqlalchemy");
     }
+    // Weaviate's SEARCH and AGGREGATE cells: its official client, over gRPC.
+    if imports.contains("import weaviate") {
+        imports.insert("import struct");
+        imports.insert("from google.protobuf import json_format");
+        packages.push("weaviate-client");
+        helpers.push(WEAVIATE_GRPC_HELPER);
+    }
     if charts {
         packages.push("matplotlib");
     }
@@ -3388,6 +5056,7 @@ pub fn mapping_of(c: &PyConn) -> (String, Option<String>) {
         Kind::Flight => "adbc-driver-flightsql",
         Kind::PowerBi => "requests + azure-identity",
         Kind::Lance => "lancedb + duckdb",
+        Kind::Ahnlich | Kind::AhnlichAi => "ahnlich-client-py",
         Kind::Cosmos => "azure-cosmos (commented cells)",
         Kind::None => "none",
     };

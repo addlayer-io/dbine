@@ -68,6 +68,7 @@ macro_rules! packages {
 }
 
 packages! {
+    "ahnlich" => dbine_driver_ahnlich,
     "athena" => dbine_driver_athena,
     "bigquery" => dbine_driver_bigquery,
     "cassandra" => dbine_driver_cassandra,
@@ -86,11 +87,13 @@ packages! {
     "iotdb" => dbine_driver_iotdb,
     "ksqldb" => dbine_driver_ksqldb,
     "lancedb" => dbine_driver_lancedb,
+    "milvus" => dbine_driver_milvus,
     "mongodb" => dbine_driver_mongodb,
     "mysql" => dbine_driver_mysql,
     "odbc" => dbine_driver_odbc,
     "oracle" => dbine_driver_oracle,
     "phoenix" => dbine_driver_phoenix,
+    "pinecone" => dbine_driver_pinecone,
     "postgres" => dbine_driver_postgres,
     "qdrant" => dbine_driver_qdrant,
     "redis" => dbine_driver_redis,
@@ -101,6 +104,7 @@ packages! {
     "sqlserver" => dbine_driver_sqlserver,
     "sqlserver_legacy" => dbine_driver_sqlserver_legacy,
     "trino" => dbine_driver_trino,
+    "weaviate" => dbine_driver_weaviate,
     "libsql" => dbine_driver_libsql,
     "neo4j" => dbine_driver_neo4j,
     "orientdb" => dbine_driver_orientdb,

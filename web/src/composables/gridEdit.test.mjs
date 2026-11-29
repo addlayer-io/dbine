@@ -9,18 +9,18 @@ import { register } from 'node:module';
 
 // gridEdit.ts imports its siblings without an extension (as Vite does):
 // resolve them to the .ts files. The texts come back as their keys, and the
-// connections store isn't used by what's tested.
+// connections store is the one a test puts in `globalThis.__conns`.
 register('data:text/javascript,' + encodeURIComponent(`
 const stubs = {
   '../i18n': 'export const t = (k, o) => o ? k + " " + JSON.stringify(o) : k;',
-  '../stores/connections': 'export const dbKey = () => ""; export const useConnectionsStore = () => ({});',
+  '../stores/connections': 'export const dbKey = () => ""; export const useConnectionsStore = () => globalThis.__conns ?? ({});',
 };
 export async function resolve(spec, ctx, next) {
   if (stubs[spec]) return { url: 'data:text/javascript,' + encodeURIComponent(stubs[spec]), shortCircuit: true };
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { buildChanges, buildInserts, coerceNew, comparableType, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
+const { buildChanges, buildInserts, coerceNew, comparableType, inferTarget, resolveEditing, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
 
 const target = { kind: 'table', schema: 'public', name: 'docs' };
 const columns = [
@@ -64,6 +64,66 @@ test('a primary key on a vector column cannot find the row', () => {
   assert.throws(() => rowKey(columns, rows[0], onlyVectors, ''), /core:gridEdit\.noComparableColumns/);
 });
 
+// Ahnlich keys every entry by its vector: the driver says so
+// (`vector_is_key`), and that primary key finds the row by its numbers.
+const store = { kind: 'collection', schema: 'public', name: 'docs' };
+const entryColumns = [
+  { name: 'key', type_name: 'vector(3)', vector: { dims: 3, element: 'f32' } },
+  { name: 'title', type_name: 'string' },
+];
+const entries = [['[0.1,0.2,0.3]', 'a'], ['[1,-2.5,0.03]', 'b']];
+const byVector = { target: store, keyColumns: ['key'], all: false, note: null, identity: [], vectorKey: true };
+
+test('a vector that is the row identity finds the row by its numbers', () => {
+  assert.deepEqual(rowKey(entryColumns, entries[0], byVector, 'ahnlich'), [['key', [0.1, 0.2, 0.3]]]);
+  assert.deepEqual(rowKey(entryColumns, entries[1], byVector, 'ahnlich'), [['key', [1, -2.5, 0.03]]]);
+  // The whole float32, written out, is the same number.
+  assert.deepEqual(rowKey(entryColumns, ['[0.10000000149011612,0.5,2]', 'a'], byVector, 'ahnlich'), [['key', [0.10000000149011612, 0.5, 2]]]);
+  // A text that isn't one float32 per number can't be trusted to find it.
+  assert.throws(() => rowKey(entryColumns, ['[0.1000000001,0.2,0.3]', 'a'], byVector, 'ahnlich'), /core:gridEdit\.keyNotComparable .*"key"/);
+  assert.throws(() => rowKey(entryColumns, [null, 'a'], byVector, 'ahnlich'), /core:gridEdit\.keyNotComparable/);
+  // Not float32, or sparse: no.
+  const f64 = [{ ...entryColumns[0], vector: { dims: 3, element: 'f64' } }, entryColumns[1]];
+  assert.throws(() => rowKey(f64, entries[0], byVector, 'ahnlich'), /core:gridEdit\.keyNotComparable/);
+  const sparse = [{ ...entryColumns[0], vector: { dims: 3, element: 'f32', sparse: true } }, entryColumns[1]];
+  assert.throws(() => rowKey(sparse, entries[0], byVector, 'ahnlich'), /core:gridEdit\.keyNotComparable/);
+  // Without the driver's word, a vector key still can't identify the row.
+  const { vectorKey: _, ...plain } = byVector;
+  assert.throws(() => rowKey(entryColumns, entries[0], plain, 'ahnlich'), /core:gridEdit\.keyNotComparable/);
+  // Every column as the key (no primary key): vectors stay out of it.
+  const all = { ...byVector, keyColumns: ['key', 'title'], all: true };
+  assert.deepEqual(rowKey(entryColumns, entries[0], all, 'ahnlich'), [['title', 'a']]);
+});
+
+test('an edit and a delete of an entry go by its vector', () => {
+  const [ch] = buildChanges(entryColumns, entries, { 1: { 1: 'B' } }, byVector, 'ahnlich');
+  assert.deepEqual(ch.key, [['key', [1, -2.5, 0.03]]]);
+  assert.deepEqual(ch.set, [['title', 'B']]);
+  assert.deepEqual(ch.row, [['key', [1, -2.5, 0.03]], ['title', 'b']]);
+});
+
+test('editing learns from the driver whether its vector is the key', async () => {
+  const cols = [
+    { name: 'key', data_type: 'vector(3)', nullable: false, primary_key: true, auto_increment: false, default_value: null },
+    { name: 'title', data_type: 'string', nullable: true, primary_key: false, auto_increment: false, default_value: null },
+  ];
+  const conns = (vectorIsKey) => ({
+    findObject: async () => ({ kind: 'collection', schema: 'public', name: 'docs', parent: null }),
+    loadColumns: async () => cols,
+    driverOf: () => ({ id: 'x', vector_is_key: vectorIsKey }),
+  });
+  try {
+    globalThis.__conns = conns(true);
+    const setup = await resolveEditing('c1', 'default', store, ['key', 'title']);
+    assert.equal(setup.vectorKey, true);
+    assert.deepEqual(setup.keyColumns, ['key']);
+    globalThis.__conns = conns(undefined);
+    assert.equal((await resolveEditing('c1', 'default', store, ['key', 'title'])).vectorKey, false);
+  } finally {
+    delete globalThis.__conns;
+  }
+});
+
 test('an edited vector goes to update_script as its numbers', () => {
   const edits = { 0: { 2: '[1,0,0]', 3: '[5,6]', 1: 'A' }, 1: { 4: '{2:1}/5' } };
   const changes = buildChanges(columns, rows, edits, byPk, 'postgres');
@@ -92,4 +152,20 @@ test('a new row keeps a vector typed as text (the grid checks it)', () => {
   assert.equal(coerceNew('VECTOR(3, FLOAT32)', '[1,2,3]'), '[1,2,3]');
   assert.equal(coerceNew('vector(3)', '[1,2,3]'), '[1,2,3]');
   assert.equal(coerceNew('int', '42'), 42);
+});
+
+test("Weaviate: a Get's or a REST list's collection is the rows' (each unit its own result)", () => {
+  const col = (name) => ({ target: { kind: 'collection', schema: null, name }, reason: null });
+  assert.deepEqual(inferTarget('{ Get { Article(limit: 5) { title _additional { id } } } }', 0, 'graphql'), col('Article'));
+  assert.deepEqual(inferTarget('{\n  Get {\n    Book {\n      title\n    }\n  }\n}', 0, 'graphql'), col('Book'));
+  const two = 'GET /v1/schema\n\nGET /v1/objects?limit=3&class=Author';
+  assert.deepEqual(inferTarget(two, 1, 'graphql'), col('Author'));
+  // Nothing to edit: an Aggregate, the schema.
+  assert.deepEqual(inferTarget('{ Aggregate { Article { meta { count } } } }', 0, 'graphql'), { target: null, reason: 'core:gridEdit.noTable' });
+  // The browse: a SEARCH (gRPC), its properties' types in comments above it.
+  const search = '# title: text (word)\n# by: Author\nSEARCH\n{\n  "collection": "Article",\n  "limit": 100,\n  "properties": {"refProperties": [{"referenceProperty": "by", "targetCollection": "Author"}]}\n}';
+  assert.deepEqual(inferTarget(search, 0, 'graphql'), col('Article'));
+  assert.deepEqual(inferTarget('SEARCH {"limit": 1, "collection": "Book"}', 0, 'graphql'), col('Book'));
+  assert.deepEqual(inferTarget('AGGREGATE {"collection": "Book", "objectsCount": true}', 0, 'graphql'), { target: null, reason: 'core:gridEdit.noTable' });
+  assert.equal(inferTarget(two, 0, 'graphql').target, null);
 });

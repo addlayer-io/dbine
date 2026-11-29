@@ -56,6 +56,10 @@ it. Sparse vectors show their text as it is.
 - Vector columns are never part of the `WHERE` of an `UPDATE` or `DELETE`.
   Without a primary key they are left out of the all-columns `WHERE`, with a
   note. A primary key that includes a vector column can't identify the row.
+  The one exception is an engine that keys each row by its vector (Ahnlich,
+  see [Ahnlich](#ahnlich-and-ahnlich-ai)): there the grid edits and deletes
+  by the vector, matched on its exact `float32` numbers. A vector in a
+  pgvector primary key is still refused.
 - Sparse vectors are edited as the engine's text, unchecked.
 - **Copy as SQL INSERTs / UPDATEs** uses the table's driver, so each vector is
   the engine's literal. JSON, JSON Lines, YAML and Mongo copies write arrays.
@@ -101,7 +105,9 @@ are told apart in every engine. See [`schema-compare.md`](schema-compare.md).
   sides keep 64-bit numbers), so a float64 vector equals the float32 one a
   sync writes from it. Against a text, JSON or schemaless field, both sides
   are compared by value. Sparse vectors compare as the engine's text.
-- A vector column is never the default key.
+- A vector column is never the default key, except in an engine that keys
+  each row by its vector (Ahnlich): there `key` is the default and rows are
+  matched on the exact `float32` numbers of the vector.
 - Vector cells show their first numbers and dimensions. When two vectors
   differ, both sides start at the first number that differs (`from #10`), with
   enough digits to tell them apart. Double-click opens a cell whole.
@@ -136,6 +142,13 @@ exact (see the table below for what was tested where).
 - **Sparse vectors.** Oracle's `SPARSE` vectors (`[n,[i…],[v…]]`, indices from
   0) load into pgvector's `sparsevec` as `{i+1:v}/n`, in transfers, clones and
   insert scripts.
+- **Sparse vectors with Milvus.** Milvus's sparse vector is a dict of position
+  to value (`{"3": 0.5}`), positions from 0, like Qdrant's. It takes no
+  negative value and no position at or above 4294967295: such a vector is
+  refused before it is sent, and the migration plan says so. Into pgvector
+  it loads as `sparsevec`, with its column's dimensions (positions are
+  renumbered from 1). Oracle's `SPARSE` vectors and Qdrant's `sparse_vector`
+  read it as well (positions from 0 in all three).
 - **Sparse vectors with Qdrant.** pgvector's `sparsevec` numbers positions
   from 1 and Qdrant from 0, so `{1:0.5,3:0.25}/10` becomes
   `{"indices":[0,2],"values":[0.5,0.25]}`. Oracle's sparse text
@@ -143,9 +156,14 @@ exact (see the table below for what was tested where).
   pass unchanged. Both drop the dimension, which Qdrant doesn't keep. Coming
   back from Qdrant, a vector takes the dimension its target column declares
   (`sparsevec(10)`, `SPARSE(10)`).
+- **Sparse vectors with Pinecone.** Pinecone numbers positions from 0, like
+  Qdrant and Oracle, so a pgvector `sparsevec` is shifted by one and an
+  Oracle sparse vector passes unchanged. Pinecone keeps no dimension for them
+  either.
 - **The dimension of a sparse vector, from its data.** When a migration
   creates a pgvector `sparsevec` or an Oracle `VECTOR(…, SPARSE)` column from
-  a sparse vector whose source declares no dimension (Qdrant keeps none), the
+  a sparse vector whose source declares no dimension (Qdrant and Milvus keep
+  none), the
   column declares the dimension of the highest index in the source's data
   (indices from 0, so highest + 1: index 9 gives `sparsevec(10)`). Every row
   then has the same dimension, and pgvector's and Oracle's distances work
@@ -201,6 +219,9 @@ without them, and the conversion report says why.
 - The dimension a source index holds (Manticore's `knn_dims`, Doris and
   StarRocks' `dim`, ClickHouse's `vector_similarity` dimension) becomes the
   target column's where the target declares it in the column.
+- Into Milvus a dense vector keeps its size and its element (`float32`,
+  `float16`, `bfloat16`, `int8`, bits); other elements are `float32`, said.
+  See [Milvus](#milvus).
 - Into Qdrant a dense vector keeps its size, and `float16` and `uint8` keep
   their element. Any other element is stored as `float32`: a loss for
   float64 and int32, said; int8, bfloat16 and bits keep their values (bits
@@ -214,6 +235,14 @@ without them, and the conversion report says why.
   8- and 32-bit integers become `FLOAT[n]` or `DOUBLE[n]`, which hold their
   values exactly, and bits become bytes of 0 and 1. A vector without a
   dimension becomes a list and a sparse one its source's text, said.
+- Into Ahnlich a store has one vector, its key, and other vectors become
+  text fields; see [Ahnlich](#ahnlich-and-ahnlich-ai).
+- Into Weaviate a dense vector keeps its size and is stored as `float32`,
+  its only element: a loss for float64 and int32, said; int8, bfloat16 and
+  bits keep their values (bits as 0 and 1). A vector without a size is
+  still a vector: Weaviate's index takes the size of its first one. A sparse
+  vector isn't Weaviate's: it becomes text, said. A Weaviate multivector
+  (several vectors per object) leaves Weaviate as JSON, a list of lists.
 
 **Indexes**
 
@@ -236,6 +265,11 @@ without them, and the conversion report says why.
 - Into Elasticsearch, OpenSearch, Open Distro and Solr a vector index is mapped
   by the vector field its column becomes there; see
   [their section](#elasticsearch-opensearch-open-distro-and-solr).
+- Into Milvus an HNSW index keeps `m` and `ef_construction`, also on bit
+  vectors; the metrics are
+  `cosine`, `l2` and `ip` (`hamming` and `jaccard` for bits), and a vector
+  without an index gets AUTOINDEX with `l2`, said, because Milvus loads no
+  collection with an unindexed vector.
 - Into Qdrant an HNSW index keeps `m` and `ef_construction`; another
   algorithm becomes HNSW without its parameters, said, and `flat` stays exact
   (no graph). Cosine, L2, inner product and L1 are Qdrant's `Cosine`,
@@ -262,6 +296,15 @@ without them, and the conversion report says why.
   an embedding (the first with a vector index, else the first dense vector);
   the others stay in the metadata as lists of numbers, with no index, said.
   See [Chroma](#chroma).
+- Into Pinecone the index keeps its metric where Pinecone has it: cosine, L2
+  and inner product are `cosine`, `euclidean` and `dotproduct`; Hamming over
+  bits becomes `euclidean`, which on 0 and 1 gives the same order; L1 and
+  Jaccard have no equal and are left out, said. Pinecone picks the algorithm,
+  so HNSW parameters and quantization go away. A sparse vector, alone or
+  next to a dense one, is searched by dot product, said. A dense vector without an index
+  gets `euclidean`, which supposes nothing about the vectors' length. A
+  document index takes a metric per vector field. See [Pinecone](#pinecone)
+  for the id and the metadata.
 - Into LanceDB an HNSW index becomes `IVF_HNSW_SQ` with `m` and
   `ef_construction`, and IVFFlat `IVF_FLAT` with its `lists` as partitions.
   Cosine, L2, inner product and Hamming are LanceDB's `cosine`, `l2`, `dot`
@@ -269,6 +312,18 @@ without them, and the conversion report says why.
   vector is indexed with `IVF_FLAT` and Hamming. A vector without an index
   gets `IVF_HNSW_SQ` with L2, said. See [LanceDB](#lancedb) for the other
   indexes.
+- Into Ahnlich an HNSW index keeps `m` and `ef_construction` and the
+  distances are `l2`, `cosine` and `ip`; any other distance leaves the index
+  out. See [Ahnlich](#ahnlich-and-ahnlich-ai).
+- Into Weaviate each vector is a named vector with its own index. `hnsw`
+  keeps `m` and `ef_construction`, and `flat` and `dynamic` stay; another
+  algorithm becomes HNSW, said. Cosine, L2, inner product, L1 and Hamming
+  are Weaviate's `cosine`, `l2-squared`, `dot`, `manhattan` and `hamming`
+  (`l2-squared` ranks as the Euclidean distance does). Quantization becomes
+  `pq`, `bq`, `sq` or `rq` (`int8` is `sq`, binary `bq`). Each vector has one
+  index: a vector without one gets `l2-squared` (Euclid), said, because the
+  values aren't assumed normalized and Weaviate's own default would be
+  cosine. See [Weaviate](#weaviate) for the object id and the properties.
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
   value; Cosmos DB's `flat` index over more than 505 dimensions becomes
@@ -307,7 +362,7 @@ column's dimensions, or 8). The values are random unit vectors; `int8` and
 `sparsevec`, Oracle `SPARSE`) get sparse vectors in their engine's text. This
 includes the vector fields of Redis, Valkey and Dragonfly search indexes.
 Qdrant's sparse vectors and Elasticsearch's `sparse_vector` are left empty
-(NULL). See
+(NULL). Pinecone's sparse vectors are left empty too. See
 [`test-data.md`](test-data.md).
 
 ### Copy a subset
@@ -378,10 +433,23 @@ the table's indexes, where the table has one. See
   (`db.index.vector.queryNodes`…) runs without approval. APOC, GDS, any other
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
+- **Weaviate** `SEARCH` requests (gRPC's `Search`, which has no way to
+  write) and GraphQL queries (Weaviate's GraphQL has no mutations) can't
+  write. A similarity search over a vector the request gives (`nearVector`)
+  or an object's stored vector (`nearObject`), with filters, BM25, sorting
+  and grouping (and GraphQL's `Aggregate`), runs without approval when the
+  text is exactly one search or one query. Anything that makes Weaviate call
+  a model module asks, because it bills the user's AI provider: `nearText`,
+  `nearImage` and the other modules' `near…` searches, `hybrid` (its query is
+  vectorized), `generative` and `rerank` (in GraphQL also `ask` and
+  `_additional` fields such as `generate` or `summary`). So do `AGGREGATE`
+  and REST requests. The full list is in [`mcp.md`](mcp.md#reads).
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
-  Redis, MongoDB, Qdrant, Chroma) ask for every read. Qdrant and Chroma can't
-  prove a request is a read: that depends on the connection's API key, which
-  DBine can't check (see [Qdrant](#qdrant) and [Chroma](#chroma)).
+  Redis, MongoDB, Qdrant, Chroma, Pinecone, Milvus, Ahnlich, Ahnlich AI) ask for
+  every read. Qdrant, Chroma and Pinecone can't prove a request is a read: that
+  depends on the connection's API key, which DBine can't check (see
+  [Qdrant](#qdrant), [Chroma](#chroma) and [Pinecone](#pinecone)). Ahnlich has
+  no read-only mode to ask the server for.
 
 See [`mcp.md`](mcp.md) and [`ai-assistant.md`](ai-assistant.md).
 
@@ -932,6 +1000,88 @@ Particularities:
   collection; if that fails, nothing is dropped. A hand-written console
   `DELETE` is sent as written.
 
+### Pinecone
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Pinecone | A record's vectors in an index: one dense (`values`) and at most one sparse (`sparse_values`); in a document index (API 2026-07), each vector is a field of its own | One per index, chosen when the index is created: `cosine`, `euclidean` or `dotproduct`. Pinecone picks the algorithm. A document index has a metric per vector field | Live on Pinecone Local (end of life); the rest against Pinecone's OpenAPI specs, never against the real service |
+
+- **An index is the table and a record is a row.** Namespaces are the
+  databases (`__default__` first) and the indexes are the same in every
+  namespace. The columns of a vector index are `id`, `score` when the
+  request ranks, the metadata's keys (a key named like `id`, `score`,
+  `values` or `sparse_values` shows as `metadata.<key>`), `values` and
+  `sparse_values`. A document index has `_id`, `_score` when the request
+  ranks, and then its fields.
+- **Results.** The dense vector is marked with its dimensions (`float32`), so
+  the grid shows the badge and the cell viewer the whole vector. A sparse
+  vector is marked as sparse and written `{"indices": […], "values": […]}`;
+  its positions start at 0.
+- **Metadata** has no schema: a key's type is what a sample shows (text,
+  number, boolean, or a list of texts, the only list Pinecone keeps). With no
+  metadata field declared for filtering, Pinecone indexes every field; with
+  some declared, only those can be filtered.
+- **Designer.** The index type is **vectors** (one dense plus one sparse) or
+  **documents** (API 2026-07, with declared fields). Column types are
+  `vector(1536)` and `sparse_vector`. The vector index row has the metric
+  (`cosine`, `l2`, `ip`, which are Pinecone's `cosine`, `euclidean` and
+  `dotproduct`); a sparse vector, alone or next to the dense one, is
+  searched only by dot product. A vector with no vector index row gets
+  `cosine` in the designer, and the script says so. For where the index runs:
+  serverless, pod or BYOC, with cloud, region, environment, pods, replicas,
+  shards, deletion protection, tags, read capacity and an embedding model,
+  as the deployment needs. A document index adds, per text field, full-text
+  search, store text and the dense and sparse embedding models. The designer
+  in edit mode reads an index back to the same request.
+- **Editing.** Insert is an upsert, and a row without an id gets a UUID.
+  Update goes by id, and a key set to null rewrites the record without it.
+  Delete goes by id. Changing the id, or leaving a dense index without a
+  vector, is refused with the reason.
+- **Filters and sort.** The metadata filter in the grid runs through
+  `fetch_by_metadata`; where the server has no such call (Pinecone Local), a
+  query with a fixed vector does it, and a note says so. "Contains", `>` on
+  text, filters on vectors and an id combined with metadata are refused.
+  Sort is by id only.
+- **Schema compare and sync.** Deletion protection, tags, replicas, the pod
+  type, read capacity and the embedding model are changed in place. Anything
+  else, such as the dimension, the metric, the vector type, where the index
+  runs, pods and shards, or the declared fields of a document index, needs the
+  index created again: the sync warns and touches nothing.
+- **Transfers, clone and compare.** A transfer lists the ids and fetches the
+  records, and writes upserts of 1,000 records or 1.8 MB (96 records when
+  the index embeds text), in the four write modes, by id. A pod index can't list
+  ids: it is read by query, up to 10,000 records. Clone works on vector and
+  document indexes. Data compare uses hash buckets of the id.
+- **Document indexes** are browsed, queried in the console, edited in the
+  grid, transferred, cloned, synced by rows and by schema, and made in the
+  designer. A vector index becomes a document index with
+  `POST /indexes/<index>/convert`: DBine offers it as the fix of a health
+  check and as a template, and runs it as a job that can be cancelled and
+  shows in the processes. A pod index can't be converted.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  A table with one dense vector and at most one sparse vector goes into a
+  vector index. A table with two or more dense vectors, or two sparse, goes
+  into a document index, each vector its own field with its own metric. The
+  key becomes the id (`_id` in a document index); a key of several columns, or
+  none, gets a new UUID per record when copied, so copying again duplicates
+  the records. The rest of the columns become metadata. A dense vector
+  with no index gets `euclidean` in a migration (the designer's own default
+  is `cosine`), and a vector without a dimension, or past Pinecone's 20,000,
+  stays in the metadata as its JSON text, searched by nothing. A column named
+  like one of the record's own keys goes to the metadata as
+  `metadata.<name>`. Element types other than `float32` are stored as
+  `float32`, said.
+- **AI assistant and MCP.** Its reads ask for approval: Pinecone can't prove a
+  request only reads, because that depends on the permissions of the
+  connection's API key, which DBine can't check.
+- **Notebooks.** A cell exports to Python as reads only, including a document
+  index's browse. See [`notebooks.md`](notebooks.md).
+- **Limits.** Serverless indexes are eventually consistent: a read right
+  after a write may not see it. Sorting by a vector column covers the loaded
+  rows. Test data and masking leave a sparse vector empty (NULL).
+
 ### LanceDB
 
 | Engine | Where vectors live | Vector index | Tested |
@@ -1021,6 +1171,461 @@ Particularities:
   `inner_product` and `fts`): none has a side effect and the context has no
   function of the user's.
 - **Limits.** Sorting by a vector column covers the loaded rows.
+
+### Milvus
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Milvus (standalone, cluster and Zilliz Cloud) | A collection's vector fields: `FloatVector`, `Float16Vector`, `BFloat16Vector`, `Int8Vector`, `BinaryVector` and `SparseFloatVector` | One index per vector, by vector type (see the matrix below): FLAT, IVF_*, HNSW and its quantized variants, DiskANN, ScaNN and AUTOINDEX for dense vectors; HNSW, BIN_FLAT, BIN_IVF_FLAT and MINHASH_LSH for bits; SPARSE_INVERTED_INDEX and SPARSE_WAND for sparse vectors; `cosine`, `l2`, `ip`, `hamming`, `jaccard`, `mhjaccard`, `substructure`, `superstructure`, `bm25` | Live on 2.6.27 (the stable 2.6); checked on 3.0.6 |
+
+- **A collection is the table and an entity is a row.** The columns are the
+  primary key, `distance` when the request ranks (a search), the fields in the
+  collection's order, the keys of the dynamic field (one named like a field or
+  `distance` shows as `$meta.<key>`) and one column per vector, last. A
+  search with several query vectors gives one result per vector. Milvus has
+  databases: the tree is databases, then each one's collections, aliases and
+  the partitions a user made.
+- **Results.** Every vector type is decoded and marked as a vector, so the
+  grid shows the badge and the cell viewer the whole vector: `float32`,
+  `float16`, `bfloat16` and `int8` as numbers, a binary vector as one 0 or 1
+  per dimension, and a sparse vector as Milvus's own text (`{"3": 0.5}`,
+  positions from 0).
+- **Loaded collections only.** Milvus queries and searches a collection only
+  while it is loaded in memory. DBine never loads one silently: on a
+  collection that isn't loaded the error says so and gives the load request
+  (`POST /v2/vectordb/collections/load`), which you run yourself. A
+  read-only connection refuses load and release too, because they change what
+  the server holds in memory.
+- **Designer.** Column types are Milvus's: `FloatVector(768)`,
+  `Float16Vector(768)`, `BFloat16Vector(768)`, `Int8Vector(768)`,
+  `BinaryVector(256)` (bits, a multiple of 8) and `SparseFloatVector`. The
+  designer also has the primary key (`Int64` or `VarChar`, with `autoID`), the
+  partition key and the clustering key (one of each), analyzers and BM25
+  functions, the dynamic field, the TTL, `mmap` and the functions. A vector
+  index row takes the algorithm, the metric, `m` and `ef_construction` (HNSW's
+  `M` and `efConstruction`), `lists` (`nlist`) and any other parameter by
+  Milvus's name. Milvus loads no collection with an unindexed vector, so a
+  vector with no index row gets AUTOINDEX with `l2` (`hamming` for a binary
+  vector, `ip` for a sparse one), and the script says so. Scalar indexes keep
+  their Milvus type (`INVERTED`, `BITMAP`, `STL_SORT`, `TRIE`, `NGRAM`…);
+  unique and partial indexes don't exist, so they are made plain and the
+  script says so.
+- **Indexes and metrics per vector type.** The designer, the DDL and
+  migrations accept exactly the combinations below, which were each tried
+  against Milvus 2.6.27 (built, loaded and searched). Any other is refused
+  with the reason: the types the algorithm indexes, or the metrics the type
+  is compared with.
+
+  | Vector type | Indexes | Metrics |
+  |---|---|---|
+  | `FloatVector`, `Float16Vector`, `BFloat16Vector` | FLAT, IVF_FLAT, IVF_SQ8, IVF_PQ, IVF_RABITQ, HNSW, HNSW_SQ, HNSW_PQ, HNSW_PRQ, DISKANN, SCANN, AUTOINDEX | L2, IP, COSINE |
+  | `Int8Vector` | The HNSW family and AUTOINDEX (no FLAT, no IVF) | L2, IP, COSINE |
+  | `BinaryVector` | HNSW, BIN_FLAT and MINHASH_LSH | HAMMING, JACCARD, MHJACCARD, SUBSTRUCTURE, SUPERSTRUCTURE |
+  | `BinaryVector` | AUTOINDEX | HAMMING, JACCARD, MHJACCARD |
+  | `BinaryVector` | BIN_IVF_FLAT | HAMMING, JACCARD |
+  | `SparseFloatVector` | AUTOINDEX, SPARSE_INVERTED_INDEX, SPARSE_WAND | IP, or BM25 when the vector is the output of a BM25 function |
+
+  The `GPU_*` indexes (`GPU_IVF_FLAT`, `GPU_CAGRA`…) are passed as written,
+  and the script notes that Milvus builds them only on a server with a GPU.
+  They are untested: the test server has none.
+- **An index on a JSON field.** Milvus asks for the type the values are cast
+  to (`json_cast_type`). An index without one gets `JSON`, which indexes
+  every path of the field, and the script says so. To index one path, set
+  `json_path` and `json_cast_type` (`varchar`, `double`, `bool`,
+  `array_varchar`…) in the index's options; then it goes as written, without
+  a note.
+- **Explorer and Indexes tab.** Each vector's index shows its type, metric and
+  parameters, and how far its build went (indexed, total and pending rows, the
+  state and why it failed). Milvus counts no use per index, so there are no
+  counters.
+- **Editing.** A dense vector is typed `[0.1, 0.2]`, a binary one as 0 and 1
+  per dimension and a sparse one as `{"3": 0.5}`. The grid inserts, updates
+  and deletes: an update is an upsert by primary key that changes only the
+  fields given (`partialUpdate`, Milvus 2.6 and later); a delete is by key.
+  The primary key can't change: insert the entity with the new key and
+  delete the old one. `distance` is never written.
+- **Filters and sort.** The grid's filters are one Milvus expression (`==`,
+  `like` with `%`, `is null`, `in [...]`; a dynamic key is `$meta["key"]`),
+  and a vector column isn't filtered by it. The sort runs on the server only
+  on Milvus 3.0 (`orderByFields`); on 2.x, and for a vector or JSON field,
+  the grid sorts the rows it loaded.
+- **Schema compare and sync.** In place where Milvus allows it: adding a field
+  (it takes nulls or has a default, so the entities there get it empty),
+  dropping a field (Milvus 3.0), widening a `VarChar` or an `Array`, changing
+  indexes (a vector index only changes with the collection released, so the
+  script releases it first and loads it again at the end), properties
+  (`mmap` also with a release and reload) and turning the dynamic field on.
+  A field's type, dimension or element, the primary key and `autoID`, the
+  partition and clustering keys, nullability, defaults and analyzers, the
+  shards, partitions and consistency, and turning the dynamic field off can't
+  change: the sync leaves a warning and touches nothing, because the
+  collection has to be created again and its entities loaded again.
+- **Transfers.** A collection is read by pages of primary key (as Milvus's
+  query iterator does) and written with inserts. A vector reaches it as a
+  JSON array (a binary one with a 0 or 1 per dimension), a sparse one as
+  Milvus's dict. A function's output, such as BM25's sparse vector, can't be
+  read and is left out. The collection has to be loaded. The grid's edits and
+  the transfers write values this way:
+  - **Dates.** Milvus has no date without a time: a date (`2024-01-31`) goes
+    into a `Timestamptz` as its midnight UTC (`2024-01-31T00:00:00Z`). A
+    value that already has a time goes as it came.
+  - **Geometry.** A `Geometry` field takes WKT without the SRID: an EWKT's
+    `SRID=<n>;` prefix is left out, and Milvus refuses EWKT and hex WKB.
+    Coordinates are not transformed, so distances stay in the source
+    system's units; the migration plan warns when the source's SRID isn't
+    4326.
+  - **`VarChar` is measured in bytes.** The grid and the transfers refuse a
+    value too long in bytes (an accented letter or an `ñ` takes 2) before
+    sending the batch, naming the column, the value's bytes and the limit.
+  - **Collections with `autoID`.** Milvus refuses given keys there. When a
+    load or a clone keeps the source's keys, DBine turns on
+    `allow_insert_auto_id` only while it writes and leaves the collection as
+    it was (unless it already had it); the write says so in a note.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  - Types: integers keep their size (an unsigned one takes the next signed
+    size), whole decimals up to 18 digits are `Int64` and other numbers
+    `Double`. Text is `VarChar`, whose limit Milvus counts in **bytes**: n
+    characters take `VarChar(4n)`, up to 65,535, and longer or unbounded text
+    may not fit (said). Timestamps and dates are `Timestamptz` (a date is its
+    midnight UTC); times, intervals, UUIDs, binaries (as `0x…` hex), enums
+    and sets are text. Geometry is WKT without the SRID, and the plan warns
+    when the SRID isn't 4326 (coordinates aren't transformed). JSON and maps
+    are `JSON`.
+  - The primary key: one integer column is an `Int64` key and one text column
+    a `VarChar` key, with their names. An auto-increment key is `autoID`, and
+    the collection takes given keys too (`allow_insert_auto_id`), so a copy
+    keeps the source's and new entities get one from Milvus. Any other key
+    (of several columns or of another type), or none, gives way to a new
+    `Int64` key Milvus makes (`autoID`), named `id` (`pk` when `id` is
+    taken); the old key's columns stay as fields, indexed one by one, and
+    copying again duplicates the entities.
+  - Vectors keep their size and element where Milvus has it (`float32`,
+    `float16`, `bfloat16`, `int8`, bits); the rest are `float32`, a loss for
+    `float64` and `int32` (said). Bits whose count isn't a multiple of 8 are
+    a `FloatVector` of 0 and 1. A vector without a dimension is JSON. A
+    collection left without a vector gets one, `vector`, a
+    `FloatVector(768)` that accepts nulls and stays empty.
+  - Indexes: an HNSW index keeps `m` and `ef_construction`; IVF_FLAT keeps
+    `lists`; 8-bit quantization is HNSW_SQ or IVF_SQ8. Cosine, L2 and inner
+    product are `cosine`, `l2` and `ip`; bits take `hamming` or `jaccard`,
+    and an HNSW index on bits stays HNSW (with `m` and `ef_construction`),
+    while any other graph index on bits becomes AUTOINDEX, said; int8 vectors
+    only the HNSW family; sparse vectors `ip` with SPARSE_INVERTED_INDEX.
+    Milvus keeps the vectors as they come with every distance (a cosine index
+    doesn't normalize them: checked on 2.6 and 3.0). A scalar index is of one
+    field and never unique: one of several columns becomes one per field, and
+    a JSON field isn't indexed whole.
+  - Sparse vectors: positions count from 0 (pgvector's, from 1, are
+    renumbered), Milvus takes no negative value and no position at or above
+    4294967295. DBine refuses such a vector before sending it, and the
+    migration plan warns that Milvus takes neither. Milvus keeps no dimension
+    for them: a migration that creates a pgvector `sparsevec` or an Oracle
+    sparse column reads the vector from the source first and declares the
+    dimension of its highest position plus one. PostgreSQL loads Milvus's
+    sparse format (`{"3": 0.5}`) into `sparsevec`, with the column's
+    dimensions; Oracle and Qdrant understand it too, so a migration from
+    Milvus into any of the three works.
+  - Names: letters, digits and `_`, not starting with a digit, up to 255
+    bytes; any other character becomes `_`.
+- **AI assistant and MCP.** Its reads ask for approval, like the other
+  engines whose reads aren't SQL. Milvus can't prove a request only reads: it
+  depends on the user's privileges or the API key, which DBine can't check.
+- **Limits.** Sorting by a vector column covers the loaded rows. Milvus has no
+  explain: it shows no plan for a search.
+
+### Ahnlich and Ahnlich AI
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Ahnlich (`ahnlich-db`, port 1369) | The key of every entry in a store: one dense `float32` vector, with the store's dimension | `kdtree` (Euclidean) and `hnsw` (Euclidean, cosine or dot product) on the keys; no distance is stored: each search names its own | Live (`ghcr.io/deven96/ahnlich-db:latest`, without authentication and with a user and key over TLS) |
+| Ahnlich AI (`ahnlich-ai`, port 1370) | None of its own: each key is a text or an image that the store's model turns into a vector | The same `kdtree` and `hnsw`, as the store's algorithm indexes | Live (the proxy loading `all-minilm-l6-v2` only) |
+
+Both are in-memory stores. Ahnlich is the vector database; Ahnlich AI is a
+proxy in front of it that embeds what it receives, so a search is made with a
+text or an image, not with numbers.
+
+**Ahnlich**
+
+- **A store is the table and an entry is a row.** The columns are `key` (the
+  vector, marked with its dimensions and `float32`), `similarity` when the
+  command ranks (`GETSIMN`), and one column per field of the entries'
+  values. Values are text (an image or an audio clip is binary); a field named
+  `key` or `similarity` shows as `metadata.<key>`. Stores live in schemas:
+  `public`, plus the ones named in the connection's **Schemas** option
+  (advanced), because Ahnlich can't list its schemas. DBine shows one
+  database, `default`.
+- **Connection.** The user and the API key (`--auth-config` of the server)
+  travel as `Bearer user:apikey`, and only over TLS: a server started with
+  `--enable-auth` needs TLS. TLS is on by default and verified (with an
+  optional CA file in PEM, `caCert`); a server without authentication speaks
+  plain, and the **TLS** switch goes off for it.
+- **Console.** The language of `ahnlich-cli`: `LISTSTORES`, `GETSTORE`,
+  `CREATESTORE`, `SET`, `GETSIMN`, `GETKEY`, `GETPRED`, `LISTSTOREENTRIES`,
+  `DELKEY`, `DELPRED`, `DROPSTORE`, `INFOSERVER` and the rest, with vectors
+  as `[0.1, 0.2]`, values as `{k: v}`, predicates (`WHERE (author = ana)`) and
+  the HNSW settings. See [the editor](query-editor.md#statements-on-other-engines).
+- **The key is the vector.** An entry's identity is its exact `float32`
+  numbers: two entries never share a vector, and `GETKEY` and `DELKEY` find
+  an entry by them. Because of that, **the grid edits and deletes rows by the
+  `key` column**, matched on the exact numbers, and data compare takes `key`
+  as its default key. This applies only to an engine that keys rows by their
+  vector; a vector in a pgvector primary key is still refused. A changed
+  vector is a new key: the grid sets the new entry and deletes the old one.
+  Ahnlich replaces an entry's value whole, so an edit writes the whole row
+  with the change (a field set to NULL is removed).
+- **Filters and sort.** The grid's column filters become the command's
+  `WHERE`: `=`, `!=`, `IN` and `NOT IN` on a field (values are text, so a
+  number is compared as its text). Any other operator is refused with the
+  reason, and the grid filters the rows it loaded. The vector itself is
+  found by `GETKEY` or by similarity, never by a condition. There is no sort
+  on the server: the grid sorts the rows it loaded.
+- **Designer.** A store has a dimension (the type `vector(768)` of the key),
+  fields typed `string`, `image` or `audio` (Ahnlich keeps no schema for
+  them: they are mentioned in a comment), **predicate indexes** (one field
+  each, plain: no unique or partial ones) and up to two algorithm indexes on
+  the key: `kdtree` and `hnsw` with `m` (default 16) and `ef_construction`
+  (default 100), and the distance (`l2`, `cosine`, `ip`).
+- **Explorer and Indexes tab.** The key as the primary key, each predicate
+  index and the algorithm indexes with their settings. Ahnlich counts no use
+  per index: there are no counters, and the tab says it, with the store's
+  entries and size.
+- **Schema compare and sync.** Predicate and algorithm indexes change in
+  place (created, dropped, and an HNSW whose settings change dropped and made
+  again). The dimension is fixed when the store is made: a change leaves a
+  warning and touches nothing, because it needs a new store and its entries
+  copied.
+- **Transfers.** A store is read in pages with its cursor and loaded with
+  batched `SET`s; the four write modes work, by the vector (Insert checks no
+  key of the batch exists, because `SET` would replace it). There are no
+  transactions: what was loaded before a failure stays. Clone table goes
+  through the generic path (the store's schema, then the read and the load).
+  The migration's Sync mode compares entries by a hash of the vector's
+  `float32` bits: Ahnlich can't hash on the server, so DBine pages each store
+  and hashes as it goes. Range buckets aren't offered (a vector has no
+  smaller or larger).
+- **Schema conversion** (as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Ahnlich a store has one vector, its key: the column named `key`, else
+  the source's key when it is a single vector, else the first vector with a
+  vector index, else the first vector; it is renamed `key`. Rows with the
+  same vector become one entry (the last one copied), and the plan says so.
+  The source's key, when it isn't that vector, stays as fields with a
+  predicate index each. A second vector, a sparse one or one without a
+  dimension becomes a text field with its numbers. A table with no dense
+  vector with a dimension can't be a store, and the plan says so. A key
+  vector that can be null gets a warning, and the copy stops at the first
+  row without one. Everything else is text, as Ahnlich keeps it (numbers,
+  dates, booleans and JSON as their text; predicates compare them as text,
+  with no ranges); binaries are `image` fields. Another element type is
+  stored as `float32` (a loss for `float64`, and for `int32` past 2^24).
+  An HNSW index keeps `m` and `ef_construction`; another algorithm becomes
+  HNSW, said, `kdtree` stays and `flat` needs no index. The distances are
+  `l2`, `cosine` and `ip`; any other (L1, Hamming, Jaccard) has no equal and
+  the index is left out. An index that doesn't name its distance gets `l2`,
+  which is also Ahnlich's default. A vector without an index gets none,
+  because Ahnlich has no distance per store: each search names its
+  algorithm over the values as they were stored, never normalized.
+  Quantization isn't kept: the index stays unquantized, said. Coming back,
+  a store is one table with `key` as `vector(n)`.
+- **Operations.** Monitor, Health check, Index usage, Properties, Processes
+  and the command catalog are in the per-feature pages; none of them has CPU
+  or request counters, because Ahnlich reports none.
+- **Notebooks.** The Python export runs the reads with `ahnlich-client-py`
+  and refuses the writes; each answer is a DataFrame. Snippets are Ahnlich's
+  own commands.
+- **AI assistant and MCP.** Reads ask for approval, as in the other engines
+  whose reads aren't SQL: Ahnlich has no read-only mode and no per-user
+  permissions to ask the server.
+- **Limits.** Sorting by the vector covers the loaded rows. Vectors are
+  `float32` only, one per entry, with no sparse form.
+
+**Ahnlich AI**
+
+- **Same tree and grid**, with the key as a text, an image or an audio clip
+  (as `0x…` hex) instead of a vector. It shows no vectors and writes none:
+  the proxy stores what its model makes of each key.
+- **A store has models.** Its **query model** embeds what `GETSIMN` is asked
+  with, its **index model** embeds each entry's key (they must give vectors
+  of the same size), **Store the original** (`STOREORIGINAL`, on by default)
+  keeps the text or image, and **Algorithm indexes** (`kdtree`,
+  `hnsw {distance: cosine}`) is a field of the designer. The models are
+  `all-minilm-l6-v2`, `all-minilm-l12-v2`, `bge-base-en-v1.5`,
+  `bge-large-en-v1.5`, `clip-vit-b32-text`, `jina-embeddings-v2-base-code`
+  and `clap-text` for text; `resnet-50`, `clip-vit-b32-image`, `buffalo-l` and
+  `sface-yunet` for images; `clap-audio` for audio.
+- **Search by meaning.** `GETSIMN 5 WITH [a small animal] USING cosinesimilarity IN notes`
+  embeds the text with the query model and ranks the entries; `similarity`
+  is a column of the result.
+- **Without `STOREORIGINAL` the key can't be read back**: the proxy keeps only
+  the vector. Then `GETKEY` and `DELKEY` don't work, and DBine refuses
+  Insert, Update, Upsert and the sync by rows, with the reason. Replace and
+  plain loads work, and the fields still read.
+- **Editing by key.** An update deletes the entry (`DELKEY` by its original
+  input) and then sets it whole again. The delete goes first because the
+  model gives slightly different numbers for the same text depending on the
+  batch it was embedded in, so a repeated `SET` could create a second entry.
+  The proxy's own `UPSERT` matches by a condition, not by key, so DBine
+  doesn't use it.
+- **Transfers.** The four write modes, sync by rows and Clone table work
+  through the original input (so they need `STOREORIGINAL`, except Replace
+  and plain loads). Schema compare and sync change predicate and algorithm
+  indexes in place; a store's models and `STOREORIGINAL` are fixed when it's
+  made, so the sync warns and leaves them.
+- **Schema conversion.** A text column becomes the key (the one named `key`,
+  else a single text primary key, else the first text column), or, with no
+  text, a binary column becomes an image with `resnet-50`. The model is
+  `all-minilm-l6-v2` for text and the store keeps the original; both are
+  options to change in the designer. A vector from another engine can't be
+  loaded as one (the proxy stores what its model makes of each key), so it
+  stays as a text field with its numbers and its vector index is left out.
+  The primary key, when it isn't the input, becomes plain fields with a
+  predicate index each.
+- **Operations, Python export and MCP** as in Ahnlich, with the proxy's own
+  `INFOSERVER`; it has no cluster info. The Python export uses the AI service
+  of `ahnlich-client-py`, with text and image inputs, and refuses writes.
+
+### Weaviate
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Weaviate | An object's vectors in a collection: dense `float32`, or several per object (multivectors), as the collection's default vector or as named vectors | `hnsw`, `flat` or `dynamic` per vector: `cosine`, `dot`, `l2-squared`, `manhattan`, `hamming`; product (`pq`), binary (`bq`), scalar (`sq`) or rotational (`rq`) quantization | Live on 1.41, with GraphQL and with GraphQL off |
+
+- **gRPC, not GraphQL.** Weaviate deprecated its GraphQL API on October 26,
+  2026: new Weaviate Cloud clusters are created without it, clusters that
+  haven't used it in 30 days lose it on December 1, 2026 and every Cloud
+  cluster on May 1, 2027; self-hosted Weaviate keeps it until at least
+  May 1, 2027. A server without it answers HTTP 422 "graphql api is
+  disabled". DBine reads through Weaviate's gRPC API, the search API its
+  own clients use: the browse, the filters and sort, transfers, clone and
+  sync, the vectors' sizes and the row estimates. REST stays for the schema,
+  objects, batch writes, backups, RBAC and nodes. The connection's
+  **Puerto gRPC** is 50051 by default (443 on Weaviate Cloud, whose gRPC
+  name is `grpc-<host>`), and an advanced **Servidor gRPC** names another
+  host; TLS, the CA file and the API key are REST's. When the gRPC port
+  doesn't answer (not published, a firewall) or the connection goes through
+  an SSH tunnel (which carries the REST port only), DBine uses gRPC-Web on
+  the REST port (`/v1/grpc-web/`, Weaviate 1.38.3 or later). The server's
+  **Propiedades** say which one it uses.
+
+- **A collection is the table and an object is a row.** The columns are `id`
+  (the object's UUID), then `distance`, `certainty` and `score` when the
+  search ranks, the properties (nested values as JSON text; a property named
+  like `id` or a vector shows as `properties.<name>`), the other metadata the
+  query asked for as `_additional.<key>`, and one column per vector. The
+  collection's default vector is the column `vector`; a named vector, its
+  name. A cross-reference shows as its beacons
+  (`[{"beacon": "weaviate://localhost/<Collection>/<id>"}]`). Weaviate has no
+  databases: DBine shows one, `default`. A collection with multi-tenancy has
+  a **Tenants** folder, with each tenant as `Collection/tenant`, and its
+  objects read and write per tenant; aliases are a folder of their own.
+- **Results.** A dense vector is marked with its dimensions and `float32`, so
+  the grid shows the badge and the cell viewer the whole vector. Weaviate's
+  schema holds no size: the dimensions are read from the collection's first
+  objects, so a collection without objects has none (`vector`). A multivector
+  shows as JSON text, a list of lists, not as one vector.
+- **Console.** A script mixes gRPC searches (`SEARCH` and `AGGREGATE`,
+  Weaviate's `SearchRequest` and `AggregateRequest` as JSON), GraphQL queries
+  (`{ Get { … } }`, `Aggregate`, `Explore`, where the server has GraphQL) and
+  REST requests (`METHOD /v1/…` and a JSON body), separated by a blank line.
+  A search by vector is `nearVector`:
+  `SEARCH {"collection": "Article", "limit": 5, "nearVector": {"vector": [0.1, 0.2]}, "metadata": {"distance": true}}`
+  (in GraphQL, `{ Get { Article(nearVector: {vector: [0.1, 0.2]}, limit: 5) { title _additional { id distance } } } }`).
+  See [Statements on other engines](query-editor.md#statements-on-other-engines).
+- **Designer.** Column types are `vector(768)` (or `vector`) and
+  `multivector(128)`, besides the properties' own types (`text`, `int`,
+  `number`, `boolean`, `date`, `uuid`, `blob`, `geoCoordinates`,
+  `phoneNumber`, `object`, their `[]` lists, or the collections a
+  cross-reference points at). Each vector can have a vector index row with
+  the algorithm (`hnsw`, `flat` or `dynamic`), the distance (`cosine`, `ip`,
+  `l2`, `hamming` and `l1` are Weaviate's `cosine`, `dot`, `l2-squared`,
+  `hamming` and `manhattan`), the HNSW parameters `m` (`maxConnections`) and
+  `ef_construction` (`efConstruction`) and the quantization (`pq`, `bq`, `sq`
+  or `rq`). The rest of the vector index's configuration travels as JSON in
+  the index option `config`, and a vector's **Vectorizer** is the module that
+  computes it (JSON, as `vectorConfig` takes it; empty: none, the vectors are
+  written with the objects). A lone vector column named `vector` is the
+  collection's default vector; any other is a named vector. Properties have
+  their tokenization, inverted indexes (filterable, searchable, range) and
+  nested properties. The collection's table options are multi-tenancy
+  (which can't be changed afterwards), automatic creation and activation of
+  tenants, and the inverted index, replication, sharding and module
+  configurations as JSON. A vector with no index row gets Weaviate's
+  defaults (HNSW and cosine); the script says so. Unique and partial indexes
+  are made plain, and the script says so.
+- **Explorer and Indexes tab.** The tab lists the object id, each property's
+  inverted indexes (filterable, searchable with its tokenization, range), the
+  collection-wide ones (timestamps, null state, property length) and each
+  vector's index with its distance, build settings and compression, or none.
+  The state is each shard's: its objects, its vector index status (`READY`,
+  `INDEXING`, `READONLY`), the vectors waiting for the index and whether it
+  is compressed. Weaviate counts no use per index, so there are no counters;
+  the tab says so.
+- **Editing.** A dense vector is typed `[0.1, 0.2]` and a multivector as a
+  list of lists. The grid inserts with batch upserts, updates with `PATCH`
+  (only the given properties and vectors change; a property set to null is
+  removed) and deletes by id. A vector can't be removed from an object:
+  Weaviate keeps it, and the grid refuses with the reason. An object's id
+  can't change: insert the object with the new id and delete the original. An id given as a whole number is turned into the UUID that
+  holds it (`1` is `00000000-0000-0000-0000-000000000001`), so the same
+  number always means the same object.
+- **Filters and sort.** The browse is a `SEARCH` of every property (each
+  one's type in a comment line above it). A column filter becomes a typed
+  condition of its `filters` (`valueText`, `valueInt`, `valueNumber`,
+  `valueBoolean`, a date as RFC 3339 text; in a GraphQL `Get`, its `where`).
+  "Is empty" is
+  refused (Weaviate doesn't index empty texts), and so are SQL conditions and
+  the properties it can't filter (geo coordinates, phone numbers, blobs,
+  objects, references, vectors): the grid filters the rows it loaded. Null
+  filters work only where the collection indexes the null state
+  (`indexNullState`). Sort is the search's `sortBy` (GraphQL's `sort`), by
+  properties of text, number, date, boolean or UUID type and by `id`; it
+  isn't applied to a similarity search or a cursor read, and the loaded rows
+  are sorted then.
+- **Schema compare and sync.** What Weaviate changes in place goes in place:
+  a new property, a property's inverted index turned off, and, in one `PUT`
+  of the collection, descriptions, a new named vector, the vector index's
+  mutable settings (`ef`, `flatSearchCutoff`, quantization…), the inverted
+  index, replication and the tenants' automatic creation and activation. A
+  property's type, tokenization or nested properties, an index turned on, a
+  removed property or vector, a vector's index type, distance,
+  `maxConnections`, `efConstruction` or vectorizer, multi-tenancy and the
+  shards can't change in a collection that exists: the script drops the
+  collection and creates it again, with a warning that **its objects are
+  lost** (a migration copies them).
+- **Transfers.** A collection (or a tenant) is read with Weaviate's cursor
+  over gRPC (`after`, every property by name, the vectors as bytes), and
+  written with REST batches by `id` (an object that exists is replaced). A
+  vector reaches the other side as a JSON array and several vectors per
+  object as JSON; every value reads as REST gives it (checked against REST
+  for every data type). A filtered read (a transfer's filter, a subset)
+  pages the ids with the cursor and then asks for the objects among them
+  that pass the filter: Weaviate's cursor takes no filter, and with a filter
+  and a sort it sorts only the first `limit` results (checked on 1.41). The
+  filter is a `where` as GraphQL or REST writes it, or gRPC's `Filters` as
+  JSON. A reference to several collections is asked once per collection
+  (Weaviate 1.41 answers every ask in one search with the first one's
+  objects) and merged by object. The write modes (Insert, Update, Upsert,
+  Replace) go by `id`; Update leaves a null vector as it is, said.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Weaviate, the source's key is the object's id when it is one UUID
+  column (renamed `id`). Any other key, or none, stays a property, and each
+  object gets a new UUID when copied, so copying again duplicates the
+  objects; a column `id` that isn't the key becomes `source_id`. Properties
+  keep their types (`int`, `number`, `text`, `blob`, `date`, `geoCoordinates`,
+  lists), and JSON becomes `text` with its JSON, said. Out of Weaviate, a
+  cross-reference is the column with its beacons (JSON), a multivector JSON,
+  and vectors keep `float32`.
+- **Notebooks.** The Python export runs `SEARCH` and `AGGREGATE` cells with
+  Weaviate's official client (`weaviate-client` v4, over gRPC) and GraphQL
+  and REST cells with `requests`, the key from the environment: see
+  [notebooks.md](notebooks.md).
+- **Limits.** Sorting by a vector column covers the loaded rows. Weaviate has
+  no sparse vectors (its keyword search is BM25 on text): a conversion turns
+  them into text.
 
 ### MongoDB and document engines
 
@@ -1304,6 +1909,10 @@ offers no vector type or index.
 - **Moving vectors between engines** needs each side's driver to know the
   vector type. SQL Server's vector TDS feature carries float32 only.
 - **A vector set** (Redis 8) keeps normalized vectors.
+- **Pinecone** was never run against the real service. Its live tests use
+  Pinecone Local, which reached end of life on 2026-10-07, speaks API 2025-01
+  and accepts any key; the rest was checked against Pinecone's OpenAPI specs.
+  See [`engine-support.md`](engine-support.md#pinecone).
 - **LanceDB** has no L1 distance and no index over sparse vectors, a new
   column can't be NOT NULL, and its primary key can't change once set (see
   [LanceDB](#lancedb)). Its Cloud, Enterprise and object storage connections

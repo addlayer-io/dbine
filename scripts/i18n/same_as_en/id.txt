@@ -512,3 +512,9 @@ ai.json:api.deployment
 backend:Optimizador
 backend:Traslado
 backend:optimizador
+backend:Plano de control
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+backend:almacén
+backend:término
+backend:la multi-tenancy

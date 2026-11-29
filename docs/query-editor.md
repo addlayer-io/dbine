@@ -54,6 +54,57 @@ Comments and blank lines belong to no statement.
   collection is named by its name or by its id. Lines starting with `#` or
   `//` are comments. Chroma has no SQL and takes no parameters apart from
   the JSON body: each value is written as a JSON literal in the request.
+- **Pinecone (console).** One request per block: a method line (`GET`,
+  `POST`, `PATCH`, `DELETE`) with its path, and its JSON body. Blocks are
+  separated by a blank line. `/indexes`, `/collections`, `/backups` and
+  `/restore-jobs` go to the control plane. A path written
+  `/indexes/<index>/<operation>` (`query`, `vectors/upsert`,
+  `describe_index_stats`…) is sent to that index's own host, and a request
+  without a `namespace` goes to the namespace of the tab. A document index
+  (API 2026-07) takes `/indexes/<index>/documents/search` and the other
+  document operations. `GET /indexes/<index>/vectors/list?fetch=true` is
+  DBine's own: it lists the ids and fetches the records. Each record is a
+  row. Pinecone has no SQL.
+- **Milvus (console).** A request is `POST /v2/vectordb/<category>/<action>`
+  (REST API v2: every request is a `POST`) with its JSON body, up to a blank
+  line; for example `POST /v2/vectordb/entities/search`. The database is the
+  tab's, or the body's `dbName`. Milvus queries and searches only collections
+  loaded in memory. Lines starting with `#` or `//` are comments.
+- **Ahnlich and Ahnlich AI (console).** The language of `ahnlich-cli`: a
+  statement is a command (`LISTSTORES`, `CREATESTORE`, `SET`, `GETSIMN`,
+  `GETKEY`, `GETPRED`, `DELKEY`, `DROPSTORE`, `INFOSERVER`…) that ends at a `;`
+  or at the end of its line, and goes on while a parenthesis, bracket or
+  brace is open. Vectors are written `[0.1, 0.2]`, values `{author: ana}`,
+  and a value with commas, parentheses or spaces at its ends goes in double
+  quotes. A store of another schema takes `SCHEMA <name>` at the end. Lines
+  starting with `#` are comments. A failed command doesn't stop the script
+  (the tab's switch changes that). In Ahnlich AI the keys are texts, or
+  images as `/x` followed by their bytes in hexadecimal:
+  `GETSIMN 5 WITH [a small animal] USING cosinesimilarity IN notes`.
+- **Weaviate (console).** Three kinds of statement in one script. A search
+  is `SEARCH` or `AGGREGATE` and Weaviate's gRPC request as JSON
+  (`SearchRequest` or `AggregateRequest` in proto3 JSON, the form grpcurl
+  takes: field names in camelCase or as the `.proto` writes them, enums by
+  name), on the keyword's line or below it, up to a blank line once its
+  braces close: `SEARCH {"collection": "Article", "limit": 5, "nearVector":
+  {"vector": [0.1, 0.2]}, "metadata": {"distance": true}}`. It goes to
+  Weaviate's gRPC API, the search API that replaces GraphQL, which Weaviate
+  deprecated on October 26, 2026 (new Weaviate Cloud clusters come without
+  it, the rest lose it on December 1, 2026 or May 1, 2027; self-hosted keeps
+  it until at least May 1, 2027), so it runs on any server. A name the
+  request doesn't have is an error placed in the JSON. Its objects come as
+  the rows of a GraphQL `Get` (DBine always asks for the id); an `AGGREGATE`
+  as one row, or one per group. A GraphQL query starts at a line that begins
+  with `{` or with `query` (also `mutation`, `subscription` or `fragment`) and
+  ends where its braces close; blank lines inside it belong to it. On a
+  server without GraphQL it fails saying to write a `SEARCH` instead. A REST
+  request is a `METHOD /v1/…` line (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+  `HEAD`) with its JSON body below, up to a blank line once the braces close;
+  REST's search API (`POST /v1/search/<Collection>/near-vector`, `bm25`,
+  `hybrid`…, a preview from Weaviate 1.39.7) answers as rows too. After a
+  whole body, a `{` starts a GraphQL query. An SQL line is refused with a
+  hint, since Weaviate has no SQL. Whole lines starting with `#` or `//`
+  between statements are comments.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -182,7 +233,39 @@ completed as keywords, not as functions.
   settings and Chroma Cloud's search expressions), offered from a static
   catalog: Chroma lists none of them, and its `/version` is the API's (1.0.0
   on every 1.x server), so nothing is filtered by version.
+- **Pinecone.** The metadata filter operators (`$eq`, `$in`, `$exists`, `$or`…)
+  and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
+  static catalog: Pinecone lists none.
 - **LanceDB.** DataFusion's scalar, aggregate, window and table functions and LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`, read from the console's own context.
+- **Milvus.** The functions and operators of its boolean expressions (the
+  `filter` of queries and searches), `count(*)` and the keys of its search
+  requests, from a static catalog filtered by the server's version (Milvus
+  doesn't list them).
+- **Ahnlich and Ahnlich AI.** The commands and the words they take
+  (algorithms, models, `WHERE`, `SCHEMA`), from a static catalog: Ahnlich
+  lists none of them.
+- **Weaviate.** The editor has a GraphQL language: highlighting of
+  `SEARCH` and `AGGREGATE` and their JSON, of the query (comments, strings,
+  `$variables`, directives, enums) and of the REST request lines (method,
+  path and the JSON body). In a `SEARCH` or `AGGREGATE`, completion follows
+  the request's messages by the keys around the cursor: each message's
+  fields (`nearVector`, `filters`, `sortBy`, `properties`, `metadata`…, and
+  inside them theirs), the enums' values (`OPERATOR_EQUAL`…), the
+  connection's collections in `"collection"` and `"targetCollection"`, and
+  the collection's properties where a property goes (`nonRefProperties`, a
+  filter's `target`, `path`). In GraphQL, completion follows where the
+  cursor is: `Get`, `Aggregate` and `Explore` at the top; the connection's
+  collections inside them (never a tenant); a collection's arguments in its
+  parentheses (`where`, `limit`, `nearVector`, `hybrid`…); the keys of each
+  argument; the operators after `operator:`; the properties in its braces and
+  inside `path: ["…"]`, plus `_additional` and its fields (or `meta` and
+  `groupedBy` in an `Aggregate`). In a REST request: the methods (and
+  `SEARCH` and `AGGREGATE`) at the start of a statement, the paths after a
+  method, and the collections in `"class"`.
+  The arguments and fields come from a static catalog filtered by the
+  server's version and its modules (`nearText` only shows with a vectorizer).
+  Nothing is offered inside comments or plain strings. `.graphql` and `.gql`
+  files open with this language.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

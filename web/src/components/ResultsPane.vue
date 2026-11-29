@@ -122,7 +122,9 @@ const active = ref<number | 'messages' | 'plan'>(0);
  *  JSON tree between results (a per-viewer preference). */
 export type View = 'table' | 'chart' | 'tree' | 'map';
 const VIEW_KEY = 'dbine.resultsView.json';
-const documents = computed(() => props.editSource?.language === 'json');
+/** Results of a document engine: JSON consoles, and Weaviate's GraphQL. */
+const documentLanguage = (l: string | undefined) => l === 'json' || l === 'graphql';
+const documents = computed(() => documentLanguage(props.editSource?.language));
 function savedView(): View {
   try { return documents.value && localStorage.getItem(VIEW_KEY) === 'tree' ? 'tree' : 'table'; } catch { return 'table'; }
 }
@@ -478,7 +480,7 @@ const insertTarget = computed<ObjectRef | null>(() => {
   return props.editSource?.target ?? null;
 });
 /** Document engines add documents as JSON; a result with no columns too. */
-const addsDocuments = computed(() => props.editSource?.language === 'json' || !current.value);
+const addsDocuments = computed(() => documentLanguage(props.editSource?.language) || !current.value);
 // Whether the engine writes INSERTs (InfluxDB doesn't): asked once per
 // table with no rows, the error is the reason.
 const insertReason = ref<string | null>(null);
@@ -680,7 +682,7 @@ function pendingText(key: 'summary' | 'hint') {
     editCount.value ? t('results:edit.changed', { count: editCount.value, rows: editRows.value }) : null,
     deleteCount.value ? t('results:edit.deletes', { count: deleteCount.value }) : null,
     currentAdded.value.length ? t('results:edit.newRows', { count: currentAdded.value.length }) : null,
-    docs.value.length ? t(props.editSource?.language === 'json' ? 'results:edit.newDocs' : 'results:edit.newRows', { count: docs.value.length }) : null,
+    docs.value.length ? t(documentLanguage(props.editSource?.language) ? 'results:edit.newDocs' : 'results:edit.newRows', { count: docs.value.length }) : null,
   ].filter((p): p is string => !!p);
   const list = listOf(parts);
   if (key === 'summary') return t('results:edit.pending', { list });
@@ -1131,7 +1133,7 @@ defineExpose({ busy, capture });
         :title="insertReason ? $t('results:insert.cant', { reason: insertReason }) : undefined"
         @click="addRow"
       >
-        <el-icon><ei-plus /></el-icon> {{ addsDocuments && editSource?.language === 'json' ? $t('results:insert.addDocument') : $t('results:insert.addRow') }}
+        <el-icon><ei-plus /></el-icon> {{ addsDocuments && documentLanguage(editSource?.language) ? $t('results:insert.addDocument') : $t('results:insert.addRow') }}
       </button>
       <button
         v-if="current && view === 'table'"
@@ -1300,7 +1302,7 @@ defineExpose({ busy, capture });
     </div>
     <AddDocumentDialog
       :open="docOpen"
-      :documents="editSource?.language === 'json'"
+      :documents="documentLanguage(editSource?.language)"
       :fields="current?.columns.map((c) => c.name) ?? []"
       :columns="current?.columns ?? []"
       @close="docOpen = false"

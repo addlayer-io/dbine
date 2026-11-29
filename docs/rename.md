@@ -46,6 +46,24 @@ When it finishes, the explorer refreshes and the object's open tabs (data,
 structure, definition, indexes, dependencies) are renamed to the new object.
 Query tabs aren't touched: if any names the old name, DBine says how many.
 
+### Milvus
+
+Milvus renames collections and aliases (per-engine detail in
+[engine support](engine-support.md#rename-with-impact)):
+
+- A **collection** is renamed with `collections/rename`, in its database or
+  into another one: type `<database>.<name>` (Milvus names have no dots). In
+  the same database its aliases follow it; into another database Milvus asks
+  to drop its aliases first.
+- An **alias** isn't renamed by Milvus: DBine makes the new alias for the same
+  collection and then drops the old one, so the collection answers to both
+  meanwhile.
+- Fields, indexes and databases aren't renamed. DBine refuses them and says
+  what to do instead.
+- What depends on a collection is what Milvus records: its aliases, each
+  field's index and each function's input and output fields. There is no code
+  that names objects.
+
 ## Renaming a database
 
 Right-click a database in the explorer › **Rename…**. It appears on engines

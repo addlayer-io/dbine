@@ -559,6 +559,7 @@ async fn backup(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResult<StepDo
         dbine_driver::Language::Sql => "sql",
         dbine_driver::Language::Cql => "cql",
         dbine_driver::Language::Json => "js",
+        dbine_driver::Language::Graphql => "graphql",
         _ => "txt",
     };
     let path = out_path(&c.folder, &c.file_name, ext, vars)?;

@@ -420,7 +420,7 @@ fn no_driver_leaks_a_secret_and_every_one_is_mapped_or_explained() {
                 "{}: {q}",
                 info.id
             );
-        } else if what != "pymongo" && what != "requests" {
+        } else if !["pymongo", "requests", "ahnlich-client-py"].contains(&what.as_str()) {
             assert!(
                 q.starts_with("q = ") && q.ends_with("\nq"),
                 "{}: {q}",
@@ -978,6 +978,50 @@ fn python_export_file() {
     std::fs::write(out, python(&nb, &conns, &PyExport::default())).unwrap();
 }
 
+/// Writes a notebook of Weaviate cells (a SEARCH, an AGGREGATE, a GraphQL
+/// query and a REST read) on `DBINE_TEST_WEAVIATE_URL` and its gRPC port
+/// (`DBINE_TEST_WEAVIATE_GRPC_PORT`) to `DBINE_PY_EXPORT_OUT`, to run it
+/// against the server: its collection is the caller's.
+#[test]
+#[ignore]
+fn python_export_weaviate_file() {
+    let out = std::env::var("DBINE_PY_EXPORT_OUT").expect("DBINE_PY_EXPORT_OUT");
+    let url = std::env::var("DBINE_TEST_WEAVIATE_URL").expect("DBINE_TEST_WEAVIATE_URL");
+    let port = std::env::var("DBINE_TEST_WEAVIATE_GRPC_PORT").unwrap_or_else(|_| "25068".into());
+    let class = std::env::var("DBINE_PY_EXPORT_CLASS").unwrap_or_else(|_| "DbinePyExport".into());
+    let mut nb = empty_nb();
+    nb.cells = vec![
+        cell(
+            "s",
+            CellKind::Sql,
+            &format!("SEARCH\n{{\"collection\": \"{class}\", \"limit\": 5, \"nearVector\": {{\"vector\": [1, 0, 0]}}, \"metadata\": {{\"distance\": true, \"vector\": true}}}}"),
+            on("W"),
+            Some("cercanos"),
+        ),
+        cell(
+            "a",
+            CellKind::Sql,
+            &format!("AGGREGATE {{\"collection\": \"{class}\", \"objectsCount\": true, \"aggregations\": [{{\"property\": \"n\", \"int\": {{\"mean\": true}}}}]}}"),
+            on("W"),
+            Some("cuantos"),
+        ),
+        cell(
+            "r",
+            CellKind::Sql,
+            &format!("GET /v1/objects?class={class}&limit=5&include=vector"),
+            on("W"),
+            Some("objetos"),
+        ),
+    ];
+    let c = cfg("weaviate", &url, 0, "", "", &[("grpc_port", &port)]);
+    let conns = HashMap::from([
+        ("s".to_string(), conn("W", c.clone())),
+        ("a".to_string(), conn("W", c.clone())),
+        ("r".to_string(), conn("W", c)),
+    ]);
+    std::fs::write(out, python(&nb, &conns, &PyExport::default())).unwrap();
+}
+
 /// Writes the multi-engine notebook and one with a cell per driver next to
 /// `DBINE_PY_EXPORT_OUT`, to validate them with nbformat and compile their
 /// cells with Python.
@@ -1006,6 +1050,7 @@ fn python_export_files_for_validation() {
             }
             dbine_driver::Language::Json => "GET /x/_search\n{\"query\": {\"match_all\": {}}}",
             dbine_driver::Language::Redis => "GET a",
+            dbine_driver::Language::Graphql => "{ Get { X(limit: 1) { _additional { id } } } }",
             _ => "SELECT 1",
         };
         nb.cells.push(cell(
@@ -1510,6 +1555,302 @@ fn chroma_writes_and_odd_paths_are_refused() {
     );
 }
 
+/// One Pinecone cell on «Vectores» (namespace `database`), exported.
+fn pinecone_export(
+    source: &str,
+    host: &str,
+    database: &str,
+    opts: &[(&str, &str)],
+) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "p",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg("pinecone", host, 0, database, "", opts);
+    let text = python(
+        &nb,
+        &HashMap::from([("p".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn pinecone_exports_with_its_api_key_from_the_environment() {
+    let (v, cell) = pinecone_export(
+        "POST /indexes/movies/query\n{\"vector\": [0.1, 0.2], \"topK\": 5, \"includeMetadata\": true}",
+        "",
+        "",
+        &[],
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_vectores = requests.Session()",
+        // No control plane: Pinecone's own, as the driver does.
+        "http_vectores.base_url = \"https://api.pinecone.io\"",
+        // The key from the environment, never the saved one.
+        "http_vectores.headers[\"Api-Key\"] = os.environ[\"DBINE_VECTORES_API_KEY\"]",
+        "http_vectores.headers[\"X-Pinecone-API-Version\"] = \"2026-04\"",
+        "http_vectores.private = False",
+        "def pinecone_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(!setup.contains("def http_frame("), "{setup}");
+    assert!(!setup.contains("def qdrant_frame("), "{setup}");
+    assert!(all[0].contains("DBINE_VECTORES_API_KEY"), "{}", all[0]);
+    assert_eq!(
+        cell,
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"vector\": [0.1, 0.2], \"topK\": 5, \"includeMetadata\": True})\ncercanos"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("pinecone", "", 0, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// Pinecone Local or a private endpoint: the control plane as typed, the
+/// API version the connection asks for, each index's private host, and the
+/// certificate check as the connection says.
+#[test]
+fn pinecone_exports_the_connections_control_plane_and_version() {
+    let (v, _) = pinecone_export(
+        "GET /indexes",
+        "http://127.0.0.1:25076/",
+        "",
+        &[("api_version", "2025-01"), ("private_endpoints", "true")],
+    );
+    let setup = &sources(&v)[1];
+    for want in [
+        "http_vectores.base_url = \"http://127.0.0.1:25076\"",
+        "http_vectores.headers[\"X-Pinecone-API-Version\"] = \"2025-01\"",
+        "http_vectores.private = True",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    let (v, _) = pinecone_export(
+        "GET /indexes",
+        "pinecone.internal.example.com",
+        "",
+        &[
+            ("https", "true"),
+            ("ssl_verify", "false"),
+            ("ssl_ca_certs", "/etc/ca.pem"),
+        ],
+    );
+    let setup = &sources(&v)[1];
+    assert!(
+        setup.contains("http_vectores.base_url = \"https://pinecone.internal.example.com:443\""),
+        "{setup}"
+    );
+    assert!(setup.contains("http_vectores.verify = False"), "{setup}");
+    // Verified against a CA of its own.
+    let (v, _) = pinecone_export(
+        "GET /indexes",
+        "pinecone.internal.example.com",
+        "",
+        &[("https", "true"), ("ssl_ca_certs", "/etc/ca.pem")],
+    );
+    let setup = &sources(&v)[1];
+    assert!(
+        setup.contains("http_vectores.verify = \"/etc/ca.pem\""),
+        "{setup}"
+    );
+}
+
+/// The tab's namespace goes where the driver puts it: in the body of a
+/// search, a write or a fetch by metadata, in the query of a fetch or a
+/// list, unless the request names one; the default namespace adds none.
+#[test]
+fn pinecone_cells_take_the_connections_namespace() {
+    let ns = |src: &str, db: &str| pinecone_export(src, "", db, &[]).1;
+    assert_eq!(
+        ns("POST /indexes/movies/query\n{\"topK\": 3}", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"topK\": 3, \"namespace\": \"en\"})\ncercanos"
+    );
+    assert_eq!(
+        ns("POST /indexes/movies/query\n{\"topK\": 3, \"namespace\": \"fr\"}", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"topK\": 3, \"namespace\": \"fr\"})\ncercanos"
+    );
+    assert_eq!(
+        ns("GET /indexes/movies/vectors/list?limit=5&fetch=true", "en es"),
+        "cercanos = pinecone_frame(http_vectores, \"GET\", \"/indexes/movies/vectors/list?limit=5&fetch=true&namespace=en%20es\")\ncercanos"
+    );
+    assert_eq!(
+        ns("GET /indexes/movies/vectors/fetch?ids=a&namespace=x", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"GET\", \"/indexes/movies/vectors/fetch?ids=a&namespace=x\")\ncercanos"
+    );
+    // The stats and the control plane take no namespace.
+    assert_eq!(
+        ns("POST /indexes/movies/describe_index_stats", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/describe_index_stats\")\ncercanos"
+    );
+    assert_eq!(
+        ns("POST /indexes/movies/query\n{\"topK\": 3}", "__default__"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"topK\": 3})\ncercanos"
+    );
+}
+
+/// Every read the driver's read-only connections run
+/// (crates/drivers/pinecone/src/readonly.rs) is exported, and the document
+/// indexes' searches, fetches and lists (API 2026-07).
+#[test]
+fn pinecone_reads_are_exported() {
+    for (m, p) in [
+        ("GET", "/indexes"),
+        ("GET", "/indexes/movies"),
+        ("GET", "/collections"),
+        ("GET", "/backups"),
+        ("GET", "/restore-jobs"),
+        ("GET", "/indexes/movies/backups"),
+        ("GET", "/indexes/movies/vectors/fetch?ids=a"),
+        ("GET", "/indexes/movies/vectors/list?limit=5&fetch=true"),
+        ("GET", "/indexes/movies/namespaces"),
+        ("GET", "/indexes/movies/bulk/imports"),
+        ("POST", "/indexes/movies/query"),
+        ("POST", "/indexes/movies/describe_index_stats"),
+        ("POST", "/indexes/movies/vectors/fetch_by_metadata"),
+        ("POST", "/indexes/movies/records/namespaces/en/search"),
+        ("POST", "/indexes/docs/namespaces/en/documents/search"),
+        ("POST", "/indexes/docs/namespaces/en/documents/fetch"),
+        (
+            "POST",
+            "/indexes/docs/namespaces/__default__/documents/list",
+        ),
+        ("post", "/indexes/movies/query/"),
+    ] {
+        let (method, path, body) =
+            http_request(&format!("{m} {p}\n{{\"topK\": 10}}"), Http::Pinecone, "")
+                .unwrap_or_else(|e| panic!("{m} {p}: {e}"));
+        assert_eq!(
+            (method.as_str(), path.as_str(), body),
+            (
+                m.to_ascii_uppercase().as_str(),
+                p,
+                Some(json!({"topK": 10}))
+            )
+        );
+    }
+    // The console adds the leading slash.
+    let (_, cell) = pinecone_export("GET indexes/movies", "", "", &[]);
+    assert_eq!(
+        cell,
+        "cercanos = pinecone_frame(http_vectores, \"GET\", \"/indexes/movies\")\ncercanos"
+    );
+}
+
+/// A document index's browse (DBine's `fetch=true&limit=` on
+/// `documents/list`) lists and fetches in the export too, and the 2026-07
+/// paths go with that version.
+#[test]
+fn pinecone_document_browse_lists_and_fetches() {
+    let browse = "POST /indexes/docs/namespaces/en/documents/list?fetch=true&limit=500\n{}";
+    let (method, path, _) = http_request(browse, Http::Pinecone, "").unwrap();
+    assert_eq!(
+        (method.as_str(), path.as_str()),
+        (
+            "POST",
+            "/indexes/docs/namespaces/en/documents/list?fetch=true&limit=500"
+        )
+    );
+    for needed in [
+        "parts[-2:] == [\"documents\", \"list\"]",
+        "\"/documents/fetch\"",
+        "\"pagination_token\"",
+        "parts[2] == \"namespace-aliases\"",
+    ] {
+        assert!(PINECONE_HELPER.contains(needed), "{needed}");
+    }
+}
+
+/// The export's list of `POST` reads is the driver's.
+#[test]
+fn pinecone_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/pinecone/src/readonly.rs");
+    let list = driver
+        .split("const POST_READS: &[&str] = &[")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("POST_READS in readonly.rs");
+    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(names, PINECONE_POST_READS);
+}
+
+#[test]
+fn pinecone_writes_are_refused() {
+    for (m, p) in [
+        ("POST", "/indexes"),
+        ("POST", "/indexes/create-for-model"),
+        ("PATCH", "/indexes/movies"),
+        ("DELETE", "/indexes/movies"),
+        ("POST", "/indexes/movies/vectors/upsert"),
+        ("POST", "/indexes/movies/vectors/update"),
+        ("POST", "/indexes/movies/vectors/delete"),
+        ("POST", "/indexes/movies/records/namespaces/en/upsert"),
+        ("POST", "/indexes/movies/namespaces"),
+        ("DELETE", "/indexes/movies/namespaces/en"),
+        ("POST", "/indexes/movies/bulk/imports"),
+        ("DELETE", "/indexes/movies/bulk/imports/1"),
+        ("POST", "/indexes/movies/backups"),
+        ("POST", "/indexes/movies/backup-schedules"),
+        ("POST", "/backups/b1/create-index"),
+        ("DELETE", "/backups/b1"),
+        ("POST", "/collections"),
+        ("DELETE", "/collections/c1"),
+        ("POST", "/indexes/docs/namespaces/en/documents/upsert"),
+        ("POST", "/indexes/docs/namespaces/en/documents/update"),
+        ("POST", "/indexes/docs/namespaces/en/documents/delete"),
+        ("POST", "/indexes/docs/namespace-aliases"),
+        ("PUT", "/indexes/movies"),
+        ("HEAD", "/indexes"),
+    ] {
+        assert_eq!(
+            http_request(&format!("{m} {p}\n{{}}"), Http::Pinecone, ""),
+            Err(format!(
+                "`{m} {p}` changes data or settings: it isn't run from the exported notebook"
+            )),
+            "{m} {p}"
+        );
+    }
+    let (_, cell) = pinecone_export(
+        "POST /indexes/movies/vectors/upsert\n{\"vectors\": [{\"id\": \"a\", \"values\": [1, 0]}]}",
+        "",
+        "",
+        &[],
+    );
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `POST /indexes/movies/vectors/upsert` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}
+
+/// Paths a URL parser could read another way are refused whatever the
+/// method, as the driver's read-only check does.
+#[test]
+fn pinecone_paths_with_dot_segments_are_refused() {
+    for (m, p) in [
+        ("POST", "/indexes/movies/query/../vectors/delete"),
+        ("GET", "/indexes/movies/../../backups"),
+        ("POST", "/indexes/movies/%2e%2e/vectors/delete"),
+        ("POST", "/indexes//query"),
+        ("POST", "/indexes/movies/query#x"),
+        ("GET", "/"),
+    ] {
+        let err = http_request(&format!("{m} {p}"), Http::Pinecone, "").unwrap_err();
+        assert_eq!(
+            err,
+            format!("`{m} {p}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook")
+        );
+    }
+}
+
 /// A notebook of one LanceDB cell `source` on connection «Vectores» (`c`);
 /// the export and its last cell. Nothing of the config's secrets in it.
 fn lance_export(c: ConnectionConfig, source: &str) -> (Value, String) {
@@ -1693,4 +2034,700 @@ fn lancedb_export_file() {
         ),
     ]);
     std::fs::write(out, python(&nb, &conns, &PyExport::default())).unwrap();
+}
+
+/// One Milvus cell on «Vectores», exported (`user`: the connection's).
+fn milvus_export(source: &str, user: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "m",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg(
+        "milvus",
+        "milvus.example.com",
+        19530,
+        "ventas",
+        user,
+        &[("secure", "true")],
+    );
+    let text = python(
+        &nb,
+        &HashMap::from([("m".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn milvus_exports_with_its_credentials_from_the_environment() {
+    let (v, cell) = milvus_export(
+        "POST /v2/vectordb/entities/search\n{\"collectionName\": \"docs\", \"data\": [[0.1, 0.2]], \"annsField\": \"v\", \"limit\": 5}",
+        "root",
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_vectores = requests.Session()",
+        "http_vectores.base_url = \"https://milvus.example.com:19530\"",
+        // The tab's database, sent as DB-Name unless the body names another.
+        "http_vectores.db_name = \"ventas\"",
+        // The key or token when there is one, else the user and its
+        // password, from the environment: never the saved ones.
+        "if os.environ.get(\"DBINE_VECTORES_API_KEY\"):\n    http_vectores.headers[\"Authorization\"] = \"Bearer \" + os.environ[\"DBINE_VECTORES_API_KEY\"]\nelse:\n    http_vectores.headers[\"Authorization\"] = \"Bearer \" + \"root\" + \":\" + os.environ[\"DBINE_VECTORES_PASSWORD\"]",
+        "def milvus_frame(",
+        "headers={\"DB-Name\": db}",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(
+        !setup.contains("def http_frame(") && !setup.contains("def qdrant_frame("),
+        "{setup}"
+    );
+    assert!(
+        all[0].contains("DBINE_VECTORES_API_KEY") && all[0].contains("DBINE_VECTORES_PASSWORD"),
+        "{}",
+        all[0]
+    );
+    assert_eq!(
+        cell,
+        "cercanos = milvus_frame(http_vectores, \"entities/search\", {\"collectionName\": \"docs\", \"data\": [[0.1, 0.2]], \"annsField\": \"v\", \"limit\": 5})\ncercanos"
+    );
+    // Without a user: only the optional key.
+    let (v, _) = milvus_export("POST /v2/vectordb/collections/list", "");
+    let setup = &sources(&v)[1];
+    assert!(
+        !setup.contains("else:") && !setup.contains("PASSWORD"),
+        "{setup}"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("milvus", "m", 19530, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// Every read of the driver's read-only connections is exported, by its
+/// full or its short path; everything else is refused.
+#[test]
+fn milvus_reads_are_exported_and_writes_refused() {
+    for e in MILVUS_READS {
+        for p in [
+            format!("/v2/vectordb/{e}"),
+            format!("/{e}"),
+            format!("v2/vectordb/{e}/"),
+        ] {
+            let (method, endpoint, body) = http_request(
+                &format!("POST {p}\n{{\"collectionName\": \"docs\"}}"),
+                Http::Milvus,
+                "",
+            )
+            .unwrap_or_else(|err| panic!("{p}: {err}"));
+            assert_eq!(
+                (method.as_str(), endpoint.as_str(), body),
+                ("POST", *e, Some(json!({"collectionName": "docs"})))
+            );
+        }
+    }
+    let (_, cell) = milvus_export(
+        "post /v2/vectordb/entities/query\n{\"collectionName\": \"docs\", \"filter\": \"id > 0\"}",
+        "",
+    );
+    assert_eq!(
+        cell,
+        "cercanos = milvus_frame(http_vectores, \"entities/query\", {\"collectionName\": \"docs\", \"filter\": \"id > 0\"})\ncercanos"
+    );
+    for (m, p) in [
+        ("POST", "/v2/vectordb/entities/insert"),
+        ("POST", "/v2/vectordb/entities/upsert"),
+        ("POST", "/v2/vectordb/entities/delete"),
+        ("POST", "/v2/vectordb/collections/create"),
+        ("POST", "/v2/vectordb/collections/drop"),
+        ("POST", "/v2/vectordb/collections/load"),
+        ("POST", "/v2/vectordb/collections/release"),
+        ("POST", "/v2/vectordb/collections/rename"),
+        ("POST", "/v2/vectordb/indexes/create"),
+        ("POST", "/v2/vectordb/databases/drop"),
+        ("POST", "/v2/vectordb/users/create"),
+        ("POST", "/v2/vectordb/roles/grant_privilege_v2"),
+        ("POST", "/v2/vectordb/snapshots/create"),
+        ("POST", "/v2/vectordb/jobs/import/create"),
+        ("GET", "/v2/vectordb/collections/list"),
+        ("POST", "/v1/vector/query"),
+        ("POST", "/v2/other/collections/list"),
+    ] {
+        assert_eq!(
+            http_request(&format!("{m} {p}\n{{}}"), Http::Milvus, ""),
+            Err(format!(
+                "`{m} {p}` changes data or settings: it isn't run from the exported notebook"
+            )),
+            "{m} {p}"
+        );
+    }
+    for p in [
+        "/v2/vectordb/../collections/list",
+        "/v2/vectordb/entities%2Fquery",
+        "/v2/vectordb//entities/query",
+        "/v2/vectordb/entities/query?x=1",
+    ] {
+        let e = http_request(&format!("POST {p}\n{{}}"), Http::Milvus, "").unwrap_err();
+        assert!(e.contains("URL parser"), "{p}: {e}");
+    }
+    let (_, cell) = milvus_export(
+        "POST /v2/vectordb/entities/insert\n{\"collectionName\": \"docs\", \"data\": [{\"id\": 1}]}",
+        "",
+    );
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `POST /v2/vectordb/entities/insert` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}
+
+/// The export's list of reads is the driver's.
+#[test]
+fn milvus_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/milvus/src/readonly.rs");
+    let list = driver
+        .split("pub const READS: &[&str] = &[")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("READS in readonly.rs");
+    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(names, MILVUS_READS);
+}
+
+/// One Ahnlich cell on «Vectores», exported (user `ana`, TLS verified
+/// against a CA file, or no user and no TLS).
+fn ahnlich_export(source: &str, with_user: bool) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "a",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = if with_user {
+        cfg(
+            "ahnlich",
+            "ahnlich.example.com",
+            1369,
+            "",
+            "ana",
+            &[("tls", "true"), ("ca_cert", "/certs/ca.pem")],
+        )
+    } else {
+        let mut c = cfg("ahnlich", "127.0.0.1", 25080, "", "", &[("tls", "false")]);
+        c.username = None;
+        c
+    };
+    let text = python(
+        &nb,
+        &HashMap::from([("a".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn ahnlich_exports_its_reads_with_the_key_from_the_environment() {
+    let (v, cell) = ahnlich_export(
+        "GETSIMN 2 WITH [0.1, -2.5, 3e-2] USING cosinesimilarity IN docs WHERE ((lang IN (es, \"en, us\")) AND (img != /x00ff)) SCHEMA tenant",
+        true,
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "from ahnlich_client_py.grpc.services.db_service import DbServiceStub",
+        "ahnlich_vectores = DbServiceStub(Channel(host=\"ahnlich.example.com\", port=1369, ssl=ssl.create_default_context(cafile=\"/certs/ca.pem\")), metadata={\"authorization\": \"Bearer \" + \"ana\" + \":\" + os.environ[\"DBINE_VECTORES_PASSWORD\"]})",
+        "def ahnlich_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(all[0].contains("ahnlich-client-py"), "{}", all[0]);
+    assert!(all[0].contains("DBINE_VECTORES_PASSWORD"), "{}", all[0]);
+    assert_eq!(
+        cell,
+        "cercanos = ahnlich_frame(await ahnlich_vectores.get_sim_n(ahnlich_query.GetSimN(store=\"docs\", search_input=ahnlich_keyval.StoreKey(key=[0.1, -2.5, 0.03]), closest_n=2, algorithm=ahnlich_algorithms.Algorithm.CosineSimilarity, condition=ahnlich_predicates.PredicateCondition(and_=ahnlich_predicates.AndCondition(left=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(in_=ahnlich_predicates.In(key=\"lang\", values=[ahnlich_metadata.MetadataValue(raw_string=\"es\"), ahnlich_metadata.MetadataValue(raw_string=\"en, us\")]))), right=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(not_equals=ahnlich_predicates.NotEquals(key=\"img\", value=ahnlich_metadata.MetadataValue(image=bytes.fromhex(\"00ff\"))))))), schema=\"tenant\")))\ncercanos"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("ahnlich", "h", 1369, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("ahnlich-client-py", None));
+}
+
+/// Without a user the server asks for nothing; without TLS, plain text.
+#[test]
+fn ahnlich_without_a_user_or_tls() {
+    let (v, cell) = ahnlich_export(
+        "LISTSTOREENTRIES \"my docs\" LIMIT 50 WHERE (lang = es)",
+        false,
+    );
+    let setup = &sources(&v)[1];
+    assert!(
+        setup.contains("ahnlich_vectores = DbServiceStub(Channel(host=\"127.0.0.1\", port=25080))"),
+        "{setup}"
+    );
+    assert!(!setup.contains("authorization"), "{setup}");
+    assert_eq!(
+        cell,
+        "cercanos = ahnlich_frame(await ahnlich_vectores.list_store_entries(ahnlich_query.ListStoreEntries(store=\"my docs\", limit=50, condition=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(equals=ahnlich_predicates.Equals(key=\"lang\", value=ahnlich_metadata.MetadataValue(raw_string=\"es\")))))))\ncercanos"
+    );
+}
+
+/// Every read the driver's read-only connections run
+/// (crates/drivers/ahnlich/src/readonly.rs) is exported; a cell of several
+/// keeps the last one's answer.
+#[test]
+fn ahnlich_reads_are_exported() {
+    for (src, call) in [
+        ("PING", "await ahnlich_vectores.ping(ahnlich_query.Ping())"),
+        ("INFOSERVER", "await ahnlich_vectores.info_server(ahnlich_query.InfoServer())"),
+        ("LISTCLIENTS", "await ahnlich_vectores.list_clients(ahnlich_query.ListClients())"),
+        ("LISTSTORES", "await ahnlich_vectores.list_stores(ahnlich_query.ListStores())"),
+        ("liststores schema a", "await ahnlich_vectores.list_stores(ahnlich_query.ListStores(schema=\"a\"))"),
+        ("GETSTORE docs", "await ahnlich_vectores.get_store(ahnlich_query.GetStore(store=\"docs\"))"),
+        ("LISTSTOREENTRIES docs LIMIT 2 CURSOR 0a1f", "await ahnlich_vectores.list_store_entries(ahnlich_query.ListStoreEntries(store=\"docs\", limit=2, cursor=\"0a1f\"))"),
+        ("GETKEY ([1, 2], [3, 4]) IN docs", "await ahnlich_vectores.get_key(ahnlich_query.GetKey(store=\"docs\", keys=[ahnlich_keyval.StoreKey(key=[1.0, 2.0]), ahnlich_keyval.StoreKey(key=[3.0, 4.0])]))"),
+        ("GETPRED ((a = x) OR (b NOT IN (1, 2))) IN docs", "await ahnlich_vectores.get_pred(ahnlich_query.GetPred(store=\"docs\", condition=ahnlich_predicates.PredicateCondition(or_=ahnlich_predicates.OrCondition(left=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(equals=ahnlich_predicates.Equals(key=\"a\", value=ahnlich_metadata.MetadataValue(raw_string=\"x\")))), right=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(not_in=ahnlich_predicates.NotIn(key=\"b\", values=[ahnlich_metadata.MetadataValue(raw_string=\"1\"), ahnlich_metadata.MetadataValue(raw_string=\"2\")]))))))))"),
+        ("GETSIMN 1 WITH [0.5, 0.5] USING hnsw IN docs", "await ahnlich_vectores.get_sim_n(ahnlich_query.GetSimN(store=\"docs\", search_input=ahnlich_keyval.StoreKey(key=[0.5, 0.5]), closest_n=1, algorithm=ahnlich_algorithms.Algorithm.HNSW))"),
+        ("GETSIMN 1 WITH [1] USING kdtree IN docs", "algorithm=ahnlich_algorithms.Algorithm.KDTree"),
+        ("GETSIMN 1 WITH [1] USING euclideandistance IN docs", "algorithm=ahnlich_algorithms.Algorithm.EuclideanDistance"),
+        ("GETSIMN 1 WITH [1] USING dotproductsimilarity IN docs", "algorithm=ahnlich_algorithms.Algorithm.DotProductSimilarity"),
+    ] {
+        let (_, cell) = ahnlich_export(src, false);
+        assert!(cell.starts_with("cercanos = ahnlich_frame("), "{src}: {cell}");
+        assert!(cell.contains(call), "{src}:\n{cell}\nwanted: {call}");
+    }
+    // Several reads: each one runs, the last one's answer is the frame.
+    let (_, cell) = ahnlich_export("# the stores\nLISTSTORES; PING\nGETSTORE docs", false);
+    assert_eq!(
+        cell,
+        "await ahnlich_vectores.list_stores(ahnlich_query.ListStores())\nawait ahnlich_vectores.ping(ahnlich_query.Ping())\ncercanos = ahnlich_frame(await ahnlich_vectores.get_store(ahnlich_query.GetStore(store=\"docs\")))\ncercanos"
+    );
+}
+
+/// The export's reads are the driver's read-only allowlist.
+#[test]
+fn ahnlich_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/ahnlich/src/readonly.rs");
+    let list = driver
+        .split("pub const READS: &str = \"")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .expect("READS in readonly.rs");
+    let names: Vec<&str> = list
+        .split([',', ' '])
+        .filter(|w| !w.is_empty() && *w != "y")
+        .collect();
+    assert_eq!(names, AHNLICH_READS);
+}
+
+#[test]
+fn ahnlich_writes_and_bad_commands_are_refused() {
+    for src in [
+        "SET (([1, 2], {a: b})) IN docs",
+        "UPSERT (NONE, {a: c}) WHERE (a = b) IN docs",
+        "DELKEY ([1, 2]) IN docs",
+        "DELPRED (a = b) IN docs",
+        "DROPSTORE docs",
+        "CLEARSTORE docs",
+        "DROPSCHEMA a",
+        "CREATESTORE docs DIMENSION 2",
+        "CREATEPREDINDEX (a) IN docs",
+        "DROPPREDINDEX (a) IN docs",
+        "CREATENONLINEARALGORITHMINDEX (kdtree) IN docs",
+        "DROPNONLINEARALGORITHMINDEX (kdtree) IN docs",
+        "LISTSTORES\nDROPSTORE docs",
+    ] {
+        let (_, cell) = ahnlich_export(src, false);
+        assert!(
+            cell.starts_with("# TODO: not exported as Python (Vectores): `")
+                && cell.contains("changes data or settings")
+                && cell.lines().all(|l| l.starts_with('#')),
+            "{src}: {cell}"
+        );
+    }
+    for (src, says) in [
+        ("GETSIMN 2 WITH [] USING cosinesimilarity IN docs", "empty"),
+        ("GETKEY ([1, 2]) docs", "IN"),
+        ("GETSIMN 2 WITH [1] USING manhattan IN docs", "algorithm"),
+        ("GET x", "isn't one of Ahnlich's commands"),
+        ("GETPRED (a ~ b) IN docs", "condition"),
+        ("", "no command"),
+    ] {
+        let (_, cell) = ahnlich_export(src, false);
+        assert!(
+            cell.starts_with("# TODO: not exported as Python (Vectores): ") && cell.contains(says),
+            "{src}: {cell}"
+        );
+    }
+}
+
+/// One cell on the AI proxy «Textos», exported (no user, no TLS).
+fn ahnlich_ai_export(source: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "a",
+        CellKind::Sql,
+        source,
+        on("Textos"),
+        Some("hallados"),
+    )];
+    let mut c = cfg(
+        "ahnlich-ai",
+        "127.0.0.1",
+        25081,
+        "",
+        "",
+        &[("tls", "false")],
+    );
+    c.username = None;
+    let text = python(
+        &nb,
+        &HashMap::from([("a".to_string(), conn("Textos", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+/// The AI proxy's reads: its text (or image) inputs as `StoreInput`s, through
+/// its own service and query module; its writes refused.
+#[test]
+fn ahnlich_ai_exports_its_reads() {
+    let (v, cell) = ahnlich_ai_export(
+        "GETSIMN 2 WITH [\"a sleeping cat, really\"] USING cosinesimilarity PREPROCESSACTION nopreprocessing IN docs WHERE (lang = en)",
+    );
+    let setup = &sources(&v)[1];
+    for want in [
+        "from ahnlich_client_py.grpc.services.ai_service import AiServiceStub",
+        "from ahnlich_client_py.grpc.ai import preprocess as ahnlich_preprocess, query as ahnlich_ai_query",
+        "ahnlich_textos = AiServiceStub(Channel(host=\"127.0.0.1\", port=25081))",
+        "def ahnlich_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert_eq!(
+        cell,
+        "hallados = ahnlich_frame(await ahnlich_textos.get_sim_n(ahnlich_ai_query.GetSimN(store=\"docs\", search_input=ahnlich_keyval.StoreInput(raw_string=\"a sleeping cat, really\"), closest_n=2, algorithm=ahnlich_algorithms.Algorithm.CosineSimilarity, preprocess_action=ahnlich_preprocess.PreprocessAction.NoPreprocessing, condition=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(equals=ahnlich_predicates.Equals(key=\"lang\", value=ahnlich_metadata.MetadataValue(raw_string=\"en\")))))))\nhallados"
+    );
+    let (_, cell) = ahnlich_ai_export("GETKEY ([el perro], [/x00ff]) IN docs");
+    assert_eq!(
+        cell,
+        "hallados = ahnlich_frame(await ahnlich_textos.get_key(ahnlich_ai_query.GetKey(store=\"docs\", keys=[ahnlich_keyval.StoreInput(raw_string=\"el perro\"), ahnlich_keyval.StoreInput(image=bytes.fromhex(\"00ff\"))])))\nhallados"
+    );
+    let (_, cell) = ahnlich_ai_export("LISTSTORES; GETSTORE docs");
+    assert!(
+        cell.contains("await ahnlich_textos.get_store(ahnlich_ai_query.GetStore(store=\"docs\"))"),
+        "{cell}"
+    );
+    for src in [
+        "SET (([x], {a: b})) IN docs",
+        "UPSERT ([x], NONE) WHERE (a = b) IN docs",
+        "PURGESTORES",
+        "DELKEY ([x]) IN docs",
+        "CREATESTORE docs QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2",
+    ] {
+        let (_, cell) = ahnlich_ai_export(src);
+        assert!(
+            cell.contains("changes data or settings") && cell.lines().all(|l| l.starts_with('#')),
+            "{src}: {cell}"
+        );
+    }
+    let (what, reason) = mapping_of(&conn("Textos", cfg("ahnlich-ai", "h", 1370, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("ahnlich-client-py", None));
+}
+
+/// One Weaviate cell on «Vectores», exported.
+fn weaviate_export(source: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "w",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg(
+        "weaviate",
+        "weaviate.example.com",
+        8080,
+        "",
+        "",
+        &[("https", "true")],
+    );
+    let text = python(
+        &nb,
+        &HashMap::from([("w".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn weaviate_exports_graphql_and_rest_reads_with_its_key_from_the_environment() {
+    let q = "{ Get { Article(nearVector: {vector: [0.1, 0.2]}, limit: 5) { title _additional { id distance } } } }";
+    let (v, cell) = weaviate_export(q);
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_vectores = requests.Session()",
+        "http_vectores.base_url = \"https://weaviate.example.com:8080\"",
+        // The key, when there is one, from the environment: never the saved one.
+        "if os.environ.get(\"DBINE_VECTORES_API_KEY\"):\n    http_vectores.headers[\"Authorization\"] = \"Bearer \" + os.environ[\"DBINE_VECTORES_API_KEY\"]",
+        "def weaviate_graphql(",
+        "def weaviate_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(
+        !setup.contains("def http_frame(") && !setup.contains("def qdrant_frame("),
+        "{setup}"
+    );
+    assert!(all[0].contains("DBINE_VECTORES_API_KEY"), "{}", all[0]);
+    // As a script, in a triple-quoted string: GraphQL's own quotes stay.
+    assert_eq!(
+        cell,
+        format!(
+            "cercanos = weaviate_graphql(http_vectores, {})\ncercanos",
+            super::py_block(q)
+        )
+    );
+    // A REST read.
+    let (_, cell) = weaviate_export("GET /v1/objects?class=Article&limit=10&include=vector");
+    assert_eq!(
+        cell,
+        "cercanos = weaviate_frame(http_vectores, \"GET\", \"/v1/objects?class=Article&limit=10&include=vector\")\ncercanos"
+    );
+    // GraphQL through REST is GraphQL.
+    let (_, cell) = weaviate_export(
+        "POST /v1/graphql\n{\"query\": \"{ Aggregate { Article { meta { count } } } }\"}",
+    );
+    assert_eq!(
+        cell,
+        "cercanos = weaviate_graphql(http_vectores, \"\"\"{ Aggregate { Article { meta { count } } } }\"\"\")\ncercanos"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("weaviate", "w", 8080, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// What the driver's read-only connections run (crates/drivers/weaviate/src/readonly.rs)
+/// is exported, and nothing else.
+#[test]
+fn weaviate_reads_match_the_drivers_read_only_check() {
+    for (m, p, b) in [
+        ("GET", "/v1/schema", None),
+        (
+            "GET",
+            "/v1/objects/Article/00000000-0000-0000-0000-000000000001",
+            None,
+        ),
+        (
+            "HEAD",
+            "/v1/objects/Article/00000000-0000-0000-0000-000000000001",
+            None,
+        ),
+        ("GET", "/v1/nodes?output=verbose", None),
+        (
+            "POST",
+            "/v1/objects/validate",
+            Some(json!({"class": "Article"})),
+        ),
+        (
+            "POST",
+            "/v1/authz/roles/viewer/has-permission",
+            Some(json!({})),
+        ),
+        (
+            "post",
+            "/v1/graphql/batch",
+            Some(json!([{"query": "{ Get { A { x } } }"}])),
+        ),
+    ] {
+        let text = match &b {
+            Some(b) => format!("{m} {p}\n{b}"),
+            None => format!("{m} {p}"),
+        };
+        let got = super::weaviate_cell(&text).unwrap_or_else(|e| panic!("{m} {p}: {e}"));
+        assert_eq!(
+            got,
+            super::WeaviateCell::Rest(m.to_ascii_uppercase(), p.to_string(), b),
+            "{m} {p}"
+        );
+    }
+    for (m, p, b) in [
+        ("POST", "/v1/schema", "{}"),
+        ("PUT", "/v1/schema/A", "{}"),
+        ("DELETE", "/v1/schema/A", ""),
+        ("POST", "/v1/objects", "{}"),
+        ("PATCH", "/v1/objects/A/1", "{}"),
+        ("POST", "/v1/batch/objects", "{}"),
+        ("DELETE", "/v1/batch/objects", "{}"),
+        ("POST", "/v1/backups/filesystem", "{}"),
+        ("POST", "/v1/authz/roles", "{}"),
+        (
+            "POST",
+            "/v1/graphql/batch",
+            "[{\"query\": \"mutation { x }\"}]",
+        ),
+    ] {
+        let err = super::weaviate_cell(&format!("{m} {p}\n{b}")).unwrap_err();
+        assert_eq!(
+            err,
+            format!("`{m} {p}` changes data or settings: it isn't run from the exported notebook"),
+            "{m} {p}"
+        );
+    }
+    for p in [
+        "/v1/objects/../schema",
+        "/v1/objects/%2e%2e/batch",
+        "//v1/schema",
+        "/v1/schema#x",
+    ] {
+        let err = super::weaviate_cell(&format!("GET {p}")).unwrap_err();
+        assert!(err.contains("could read another way"), "{p}: {err}");
+    }
+    // A GraphQL mutation or subscription: refused, as read-only connections do.
+    for q in [
+        "mutation { Delete { A } }",
+        "subscription { x }",
+        "{ Get { A { x } } }\nmutation M { y }",
+    ] {
+        let err = super::weaviate_cell(q).unwrap_err();
+        assert!(err.contains("mutation or a subscription"), "{q}: {err}");
+    }
+    // A comment line on top stays the query's.
+    assert_eq!(
+        super::weaviate_cell("# the news\n{ Get { A { x } } }").unwrap(),
+        super::WeaviateCell::Graphql("# the news\n{ Get { A { x } } }".into())
+    );
+    // One unit per cell.
+    let err = super::weaviate_cell("GET /v1/schema\n\n{ Get { A { x } } }").unwrap_err();
+    assert!(
+        err.contains("one search, GraphQL query or REST request"),
+        "{err}"
+    );
+    let (_, cell) = weaviate_export("DELETE /v1/schema/Article");
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `DELETE /v1/schema/Article` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}
+
+/// SEARCH and AGGREGATE cells (gRPC's requests as JSON) go through the
+/// official client, weaviate-client v4, which searches over gRPC; GraphQL
+/// and REST cells stay as they were.
+#[test]
+fn weaviate_exports_search_and_aggregate_through_the_official_client() {
+    let req = "{\"collection\": \"Article\", \"limit\": 5,\n \"nearVector\": {\"vector\": [0.1, 0.2]}, \"metadata\": {\"distance\": true}}";
+    let (v, cell) = weaviate_export(&format!("# the nearest\nSEARCH\n{req}"));
+    assert_eq!(
+        cell,
+        format!(
+            "cercanos = weaviate_search(http_vectores, {})\ncercanos",
+            super::py_block(req)
+        )
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "import weaviate",
+        "import struct",
+        "from google.protobuf import json_format",
+        // Its gRPC address: Weaviate's default port on the REST server.
+        "http_vectores.grpc_address = (\"weaviate.example.com\", 50051)",
+        "def weaviate_grpc(",
+        "weaviate.connect_to_custom(",
+        "grpc_secure=secure",
+        "def weaviate_search(",
+        "def weaviate_aggregate(",
+        "def weaviate_value(",
+        "req.uses_127_api = True",
+        "_connection.grpc_search(req)",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(all[0].contains("weaviate-client"), "{}", all[0]);
+    // On one line too; an AGGREGATE.
+    let (_, cell) = weaviate_export("search {\"collection\": \"Article\"}");
+    assert_eq!(
+        cell,
+        "cercanos = weaviate_search(http_vectores, \"\"\"{\"collection\": \"Article\"}\"\"\")\ncercanos"
+    );
+    let (_, cell) =
+        weaviate_export("AGGREGATE\n{\"collection\": \"Article\", \"objectsCount\": true}");
+    assert!(
+        cell.starts_with("cercanos = weaviate_aggregate(http_vectores, "),
+        "{cell}"
+    );
+    // Not one JSON object: not exported, with the reason.
+    for (src, why) in [
+        ("SEARCH [1]", "one JSON object"),
+        ("SEARCH {\"collection\": \"A\"} {}", "split the cell"),
+        ("SEARCH {\"collection\": \"A\"", "one JSON object"),
+    ] {
+        let err = super::weaviate_cell(src).unwrap_err();
+        assert!(err.contains(why), "{src}: {err}");
+    }
+    // GraphQL and REST alone: no official client, its packages nor its helpers.
+    let (v, _) = weaviate_export("{ Get { Article { title } } }");
+    let all = sources(&v);
+    assert!(!all[1].contains("def weaviate_search("), "{}", all[1]);
+    assert!(!all[0].contains("weaviate-client"), "{}", all[0]);
+}
+
+/// The gRPC address as the driver works it out: Weaviate Cloud's own name
+/// on 443, the connection's fields.
+#[test]
+fn weaviate_grpc_address_is_the_drivers() {
+    let at = |host: &str, opts: &[(&str, &str)]| {
+        super::weaviate_grpc_address(&conn("V", cfg("weaviate", host, 8080, "", "", opts)))
+    };
+    assert_eq!(at("localhost", &[]), ("localhost".into(), 50051));
+    assert_eq!(
+        at("https://xyz.c0.europe-west3.gcp.weaviate.cloud", &[]),
+        ("grpc-xyz.c0.europe-west3.gcp.weaviate.cloud".into(), 443)
+    );
+    assert_eq!(
+        at("abc.weaviate.network", &[]),
+        ("abc.grpc.weaviate.network".into(), 443)
+    );
+    assert_eq!(
+        at("db.example.com", &[("grpc_port", "25068")]),
+        ("db.example.com".into(), 25068)
+    );
+    assert_eq!(
+        at("db.example.com", &[("grpc_host", "grpc.example.com:9443")]),
+        ("grpc.example.com".into(), 9443)
+    );
+}
+
+/// The export's REST reads are the driver's.
+#[test]
+fn weaviate_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/weaviate/src/readonly.rs");
+    for post in [
+        "[\"v1\", \"graphql\"]",
+        "[\"v1\", \"graphql\", \"batch\"]",
+        "[\"v1\", \"objects\", \"validate\"]",
+        "[\"v1\", \"authz\", \"roles\", _, \"has-permission\"]",
+        "[\"v1\", \"search\", _, _] | [\"v1\", \"aggregate\", _]",
+    ] {
+        assert!(
+            driver.contains(post),
+            "{post} isn't in the driver's allowlist anymore"
+        );
+    }
 }
