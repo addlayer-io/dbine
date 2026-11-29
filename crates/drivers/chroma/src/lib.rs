@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 mod collection;
+mod edit;
 mod paths;
 mod readonly;
 mod rows;
@@ -210,6 +211,52 @@ impl Driver for Chroma {
             vectors: true,
             ..Capabilities::default()
         }
+    }
+
+    /// `add` requests (see [`edit`]).
+    fn insert_script(
+        &self,
+        target: &ObjectRef,
+        columns: &[String],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        edit::insert_script(target, columns, &[], rows)
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        edit::insert_script(target, &names, columns, rows)
+    }
+
+    /// One `update` per record (see [`edit`]).
+    fn update_script(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+    ) -> Result<String> {
+        edit::update_script(target, changes, &[])
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+        types: &[dbine_driver::ResultColumn],
+    ) -> Result<String> {
+        edit::update_script(target, changes, types)
+    }
+
+    fn delete_script(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+    ) -> Result<String> {
+        edit::delete_script(target, keys)
     }
 
     /// The console request [`Session::create_database`] sends.
