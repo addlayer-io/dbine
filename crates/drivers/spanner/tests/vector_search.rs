@@ -8,14 +8,19 @@
 //! ```
 //!
 //! Three rows (`[1,0,0]`, `[0,1,0]`, `[0.9,0.1,0]`) and one without vectors,
-//! in `ARRAY<FLOAT32>` and `ARRAY<FLOAT64>` columns (the first with a vector
-//! index), are searched near `[1,0,0]`, checking the order, the score
-//! column, a filter, a threshold and every metric. Everything lives in its
-//! own database, dropped first and at the end, also when a check fails.
+//! in `ARRAY<FLOAT32>` and `ARRAY<FLOAT64>` columns (with a cosine and a dot
+//! product vector index), are searched near `[1,0,0]`, checking the order,
+//! the score column, a filter, a threshold and every metric; then again
+//! naming each index and the column's element in the request: its metric
+//! searched with the approximate function, the others and the filtered
+//! ones exactly. The emulator gives no plans, but it refuses an approximate
+//! search no index serves ("No usable vector index"), which the test checks
+//! too. Everything lives in its own database, dropped first and at the end,
+//! also when a check fails.
 
 use dbine_driver::{
-    kinds, ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, Session,
-    VectorQuery, VectorSearch,
+    kinds, ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, SearchIndex,
+    Session, VectorElement, VectorMeta, VectorQuery, VectorSearch,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -81,6 +86,16 @@ async fn found(
 ) -> Vec<(i64, f64)> {
     let script = d.vector_search(target, req).unwrap();
     eprintln!("{}", script.text);
+    // The approximate function where the request names an index of the
+    // metric searched and there are no filters.
+    let indexed = req.index.as_ref().is_some_and(|i| {
+        req.filters.is_empty()
+            && req
+                .metric
+                .as_deref()
+                .is_none_or(|m| Some(m) == i.metric.as_deref())
+    });
+    assert_eq!(script.text.contains("APPROX_"), indexed, "{}", script.text);
     let out = run(s, &script.text).await;
     let r = out
         .results
@@ -114,9 +129,18 @@ async fn found(
     got
 }
 
-fn near(column: &str, k: u32) -> VectorSearch {
+/// The column searched, its element and the index the request names for
+/// it (name and metric, as the describe reads them).
+#[derive(Clone, Copy)]
+struct Col {
+    name: &'static str,
+    element: VectorElement,
+    index: Option<(&'static str, &'static str)>,
+}
+
+fn near(c: Col, k: u32) -> VectorSearch {
     VectorSearch {
-        column: column.into(),
+        column: c.name.into(),
         query: VectorQuery::Dense {
             values: vec![1.0, 0.0, 0.0],
         },
@@ -127,8 +151,12 @@ fn near(column: &str, k: u32) -> VectorSearch {
         keywords: None,
         fusion: None,
         alpha: None,
-        column_type: None,
-        index: None,
+        column_type: Some(VectorMeta::dense(Some(3), c.element)),
+        index: c.index.map(|(name, metric)| SearchIndex {
+            name: Some(name.into()),
+            metric: Some(metric.into()),
+            algorithm: None,
+        }),
         columns: vec![],
         column_types: vec![],
         keywords_column: None,
@@ -140,12 +168,19 @@ fn ids(got: &[(i64, f64)]) -> Vec<i64> {
     got.iter().map(|r| r.0).collect()
 }
 
-async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, column: &str) {
-    // The row without a vector (4) isn't among them.
-    let got = found(s, d, target, &near(column, 3)).await;
+async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, c: Col) {
+    let column = c.name;
+    // The row without a vector (4) isn't among them. The closest is at
+    // distance 0, or (a dot product index's) score 1.
+    let got = found(s, d, target, &near(c, 3)).await;
     assert_eq!(ids(&got), [1, 3, 2], "{column}");
-    assert!(got[0].1.abs() < 1e-6, "{got:?}");
-    let mut r = near(column, 3);
+    let similarity = d
+        .vector_search(target, &near(c, 3))
+        .unwrap()
+        .higher_is_closer;
+    let own = if similarity { 1.0 } else { 0.0 };
+    assert!((got[0].1 - own).abs() < 1e-6, "{got:?}");
+    let mut r = near(c, 3);
     r.filters = vec![ColumnFilter {
         column: "cat".into(),
         op: FilterOp::Eq,
@@ -153,11 +188,11 @@ async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, co
         sql: None,
     }];
     assert_eq!(ids(&found(s, d, target, &r).await), [2], "{column}");
-    let mut r = near(column, 3);
-    r.threshold = Some(0.001);
+    let mut r = near(c, 3);
+    r.threshold = Some(if similarity { 0.999 } else { 0.001 });
     assert_eq!(ids(&found(s, d, target, &r).await), [1], "{column}");
     for m in ["cosine", "l2", "ip"] {
-        let mut r = near(column, 3);
+        let mut r = near(c, 3);
         r.metric = Some(m.into());
         assert_eq!(
             ids(&found(s, d, target, &r).await),
@@ -166,7 +201,7 @@ async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, co
         );
     }
     // The dot product is a score: [1,0,0] 1, [0.9,0.1,0] 0.9.
-    let mut r = near(column, 3);
+    let mut r = near(c, 3);
     r.metric = Some("ip".into());
     r.threshold = Some(0.5);
     let got = found(s, d, target, &r).await;
@@ -213,6 +248,11 @@ async fn spanner_search() {
             .await;
             run(
                 &mut s,
+                "CREATE VECTOR INDEX items_d ON items(d) WHERE d IS NOT NULL OPTIONS (distance_type = 'DOT_PRODUCT')",
+            )
+            .await;
+            run(
+                &mut s,
                 "INSERT INTO items (id, cat, v, d) VALUES (1, 'a', ARRAY<FLOAT32>[1, 0, 0], ARRAY<FLOAT64>[1, 0, 0]), (2, 'b', ARRAY<FLOAT32>[0, 1, 0], ARRAY<FLOAT64>[0, 1, 0]), (3, 'a', ARRAY<FLOAT32>[0.9, 0.1, 0], ARRAY<FLOAT64>[0.9, 0.1, 0]), (4, 'b', NULL, NULL)",
             )
             .await;
@@ -221,8 +261,49 @@ async fn spanner_search() {
                 schema: None,
                 name: "items".into(),
             };
-            checks(&mut s, &*d, &t, "v").await;
-            checks(&mut s, &*d, &t, "d").await;
+            let v = Col {
+                name: "v",
+                element: VectorElement::F32,
+                index: None,
+            };
+            let dd = Col {
+                name: "d",
+                element: VectorElement::F64,
+                index: None,
+            };
+            checks(&mut s, &*d, &t, v).await;
+            checks(&mut s, &*d, &t, dd).await;
+            // Naming the indexes: each one's metric approximately.
+            let v = Col {
+                index: Some(("items_v", "cosine")),
+                ..v
+            };
+            let dd = Col {
+                index: Some(("items_d", "ip")),
+                ..dd
+            };
+            checks(&mut s, &*d, &t, v).await;
+            checks(&mut s, &*d, &t, dd).await;
+            let mut r = near(dd, 2);
+            r.metric = None;
+            let got = found(&mut s, &*d, &t, &r).await;
+            assert_eq!(ids(&got), [1, 3], "{got:?}");
+            assert!((got[0].1 - 1.0).abs() < 1e-6, "{got:?}");
+            // An index the describe got wrong (no euclidean one on `v`):
+            // the emulator looks the index up and refuses the search.
+            let stale = Col {
+                index: Some(("items_v", "l2")),
+                ..v
+            };
+            let script = d.vector_search(&t, &near(stale, 2)).unwrap();
+            let mut out = QueryOutcome::default();
+            let sent = s.execute(&script.text, 10, &mut out).await;
+            let e = sent
+                .err()
+                .map(|e| e.to_string())
+                .or(out.error)
+                .expect("no index serves it");
+            assert!(e.contains("No usable vector index"), "{e}");
         })
     };
     let res = body.await;
