@@ -2394,8 +2394,71 @@ pub(crate) fn search(
     if base == Variant::MySql {
         return Ok(mysql_search(&table, &col, values, m, req, grid));
     }
+    if base == Variant::MariaDb {
+        let s = mariadb_scoring(&col, values, req)?;
+        // MariaDB's index filters the rows it found (a hard cap on them):
+        // with the grid's filters the nearest are taken from every row
+        // that matches, without the index (the filters' own indexes stay).
+        let table = if grid.is_some() {
+            format!("{table} USE INDEX FOR ORDER BY ()")
+        } else {
+            table
+        };
+        return Ok(scored_search(&table, &col, req, grid, s));
+    }
     let s = scoring(base, &col, values, m)?;
     Ok(scored_search(&table, &col, req, grid, s))
+}
+
+/// Whether the MariaDB server (its version as the session reports it)
+/// has `VEC_DISTANCE`, the distance of the column's index whichever it is
+/// (11.8, MDEV-35450); an unreadable version doesn't say so. Vectors are
+/// 11.7's (and Enterprise Server 11.4.5-3's, where they were backported):
+/// an older server is refused with the release needed.
+fn mariadb_generic_distance(version: Option<&str>) -> Result<bool> {
+    use dbine_driver::functions::{version_at_least, version_numbers};
+    let Some(v) = version.filter(|v| !version_numbers(v).is_empty()) else {
+        return Ok(false);
+    };
+    let enterprise = v.to_ascii_lowercase().contains("enterprise");
+    if !(version_at_least(v, "11.7") || enterprise && version_at_least(v, "11.4.5")) {
+        return Err(Error::Unsupported(
+            "hace falta MariaDB 11.7 o posterior para la búsqueda vectorial".into(),
+        ));
+    }
+    Ok(version_at_least(v, "11.8"))
+}
+
+/// MariaDB's distance for a search. Its vector index (one per table, of
+/// one metric) serves `ORDER BY <its distance> LIMIT k`: with the index the
+/// request names, `VEC_DISTANCE` (11.8+), which measures as the index does
+/// even when the describe couldn't read its metric (a default one isn't
+/// written in `SHOW CREATE TABLE`), else the function of the index's
+/// metric. Another metric asked for, or no index: that metric's function
+/// (`VEC_DISTANCE` fails without an index, error 4206).
+fn mariadb_scoring(col: &str, values: &[f64], req: &dbine_driver::VectorSearch) -> Result<Scoring> {
+    let v = Variant::MariaDb;
+    let generic = mariadb_generic_distance(req.server_version.as_deref())?;
+    let index = req.index.as_ref();
+    let index_metric = index
+        .and_then(|i| i.metric.as_deref())
+        .map(|m| standard_metric(v, m));
+    let asked = req.metric.as_deref();
+    let own = index.is_some() && asked.is_none_or(|m| index_metric.as_deref() == Some(m));
+    if own && generic {
+        let lit = literal(v, values);
+        return Ok(Scoring {
+            score: format!("VEC_DISTANCE({col}, {lit})"),
+            order: format!("VEC_DISTANCE({col}, {lit})"),
+            similarity: false,
+            nulls: Nulls::Inside,
+            range: None,
+        });
+    }
+    let m = asked
+        .or(index_metric.as_deref().filter(|_| own))
+        .unwrap_or(default_metric(v));
+    scoring(v, col, values, m)
 }
 
 /// The engine's distance (or similarity) for a metric, as the vector
@@ -3792,10 +3855,121 @@ mod search_tests {
         r.threshold = Some(0.25);
         assert_eq!(
             text(Variant::MariaDb, &r),
-            "SELECT * FROM (\nSELECT *, VEC_DISTANCE_COSINE(`v`, VEC_FromText('[1,0.5]')) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY VEC_DISTANCE_COSINE(`v`, VEC_FromText('[1,0.5]'))\nLIMIT 5\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance"
+            "SELECT * FROM (\nSELECT *, VEC_DISTANCE_COSINE(`v`, VEC_FromText('[1,0.5]')) AS distance FROM `db`.`items` USE INDEX FOR ORDER BY ()\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY VEC_DISTANCE_COSINE(`v`, VEC_FromText('[1,0.5]'))\nLIMIT 5\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance"
         );
         r.metric = Some("ip".into());
         assert!(search(Variant::MariaDb, &target(), &r, &where_is_null).is_err());
+    }
+
+    fn with_index(r: &mut VectorSearch, metric: Option<&str>, version: &str) {
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some("iv".into()),
+            metric: metric.map(Into::into),
+            algorithm: None,
+        });
+        r.server_version = Some(version.into());
+    }
+
+    /// With the column's index named, MariaDB 11.8 measures with the
+    /// index's own distance (`VEC_DISTANCE`), whose metric the describe
+    /// may not know; another metric asked for gets its own function.
+    #[test]
+    fn mariadb_searches_with_its_indexs_distance() {
+        let mut r = req(&[1.0, 0.5]);
+        with_index(&mut r, None, "11.8.9-MariaDB-ubu2404");
+        let s = search(Variant::MariaDb, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, VEC_DISTANCE(`v`, VEC_FromText('[1,0.5]')) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY VEC_DISTANCE(`v`, VEC_FromText('[1,0.5]'))\nLIMIT 5"
+        );
+        assert_eq!(s.score_column, "distance");
+        assert!(!s.higher_is_closer);
+        // The index's metric asked for: the same.
+        with_index(&mut r, Some("cosine"), "12.1.2-MariaDB");
+        r.metric = Some("cosine".into());
+        assert!(text(Variant::MariaDb, &r).contains("ORDER BY VEC_DISTANCE(`v`"));
+        // Another one: its function (the index doesn't serve it).
+        r.metric = Some("l2".into());
+        assert!(text(Variant::MariaDb, &r).contains("ORDER BY VEC_DISTANCE_EUCLIDEAN(`v`"));
+        // An index of unknown metric and a metric asked for: that one's.
+        with_index(&mut r, None, "11.8.9-MariaDB");
+        r.metric = Some("cosine".into());
+        assert!(text(Variant::MariaDb, &r).contains("ORDER BY VEC_DISTANCE_COSINE(`v`"));
+        // No index: VEC_DISTANCE would fail.
+        let mut r = req(&[1.0]);
+        r.server_version = Some("11.8.9-MariaDB".into());
+        assert!(text(Variant::MariaDb, &r).contains("ORDER BY VEC_DISTANCE_EUCLIDEAN(`v`"));
+    }
+
+    /// 11.7 has no `VEC_DISTANCE`: the index's metric's own function, which
+    /// it serves too; an unknown version too.
+    #[test]
+    fn mariadb_11_7_and_unknown_versions_name_the_indexs_function() {
+        let mut r = req(&[1.0]);
+        for version in ["11.7.2-MariaDB", "11.4.5-3-MariaDB-enterprise", "MariaDB"] {
+            with_index(&mut r, Some("cosine"), version);
+            assert!(
+                text(Variant::MariaDb, &r).contains("ORDER BY VEC_DISTANCE_COSINE(`v`"),
+                "{version}"
+            );
+            with_index(&mut r, None, version);
+            assert!(
+                text(Variant::MariaDb, &r).contains("ORDER BY VEC_DISTANCE_EUCLIDEAN(`v`"),
+                "{version}"
+            );
+        }
+        r.server_version = None;
+        assert!(text(Variant::MariaDb, &r).contains("ORDER BY VEC_DISTANCE_EUCLIDEAN(`v`"));
+    }
+
+    /// The grid's filters would filter the rows MariaDB's index found (a
+    /// hard cap): the search then takes the nearest of every matching row,
+    /// without the index for the order.
+    #[test]
+    fn mariadb_filtered_searches_skip_the_index_for_the_order() {
+        let mut r = req(&[1.0]);
+        with_index(&mut r, Some("l2"), "11.8.9-MariaDB");
+        r.filters = cat_is_null();
+        assert_eq!(
+            text(Variant::MariaDb, &r),
+            "SELECT *, VEC_DISTANCE(`v`, VEC_FromText('[1]')) AS distance FROM `db`.`items` USE INDEX FOR ORDER BY ()\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY VEC_DISTANCE(`v`, VEC_FromText('[1]'))\nLIMIT 5"
+        );
+        assert_eq!(
+            dbine_driver::read_only::first_write(&text(Variant::MariaDb, &r)),
+            None
+        );
+    }
+
+    /// Vectors are MariaDB 11.7's (11.4.5-3 Enterprise's): an older server
+    /// is refused with the release needed.
+    #[test]
+    fn older_mariadb_is_refused_with_the_release_needed() {
+        let mut r = req(&[1.0]);
+        for old in [
+            "10.11.9-MariaDB",
+            "11.4.5-MariaDB-log",
+            "11.6.2-MariaDB",
+            "11.4.4-2-MariaDB-enterprise",
+        ] {
+            r.server_version = Some(old.into());
+            let e = search(Variant::MariaDb, &target(), &r, &where_is_null)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                e.contains("hace falta MariaDB 11.7 o posterior"),
+                "{old}: {e}"
+            );
+        }
+        for ok in [
+            "11.7.1-MariaDB",
+            "11.8.9-MariaDB-ubu2404",
+            "11.4.5-3-MariaDB-enterprise",
+            "12.0.2-MariaDB",
+            "",
+        ] {
+            r.server_version = Some(ok.into());
+            search(Variant::MariaDb, &target(), &r, &where_is_null).unwrap();
+        }
     }
 
     #[test]
