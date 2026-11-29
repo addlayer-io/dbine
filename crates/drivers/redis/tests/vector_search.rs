@@ -3,6 +3,7 @@
 //!
 //! ```sh
 //! DBINE_TEST_REDIS8_URL=localhost:27203 \
+//! DBINE_TEST_REDIS8_OLDER_URL=localhost:27205 \
 //! DBINE_TEST_VALKEY_SEARCH_URL=localhost:27204 \
 //! DBINE_TEST_DRAGONFLY_URL=localhost:25407 \
 //!   cargo test -p dbine-driver-redis --test vector_search -- --ignored --nocapture --test-threads 1
@@ -13,7 +14,9 @@
 //! `[1,0,0]`, `[0,1,0]`, `[0.9,0.1,0]`) and, on Redis, a vector set
 //! (`dbine_e2e_vsearch_set`), runs the commands the driver writes through
 //! the session as the app does, and checks the order, the score column, a
-//! threshold and the hybrid searches where the server has them. Search
+//! threshold and the hybrid searches where the server has them (each
+//! request carries the session's version, as the app sends it: older
+//! servers refuse the hybrid search up front). Search
 //! indexes live in database 0 on Redis and Dragonfly, so the test uses it,
 //! with keys of its own (`dbine_e2e_vsearch*`), deleted at the start and at
 //! the end, also when a check fails.
@@ -126,6 +129,19 @@ fn blob(v: &[f32]) -> String {
     format!("\"{hex}\"")
 }
 
+/// The search's command for the request with the session's version, as
+/// the app sends it.
+async fn script(
+    s: &mut Box<dyn Session>,
+    d: &dyn Driver,
+    target: &ObjectRef,
+    req: &VectorSearch,
+) -> dbine_driver::Result<dbine_driver::VectorSearchScript> {
+    let mut req = req.clone();
+    req.server_version = Some(s.server_version().await.unwrap());
+    d.vector_search(target, &req)
+}
+
 /// The ids (keys or elements, without the prefix) and scores of a
 /// search's result, in order, or its error.
 async fn try_found(
@@ -134,7 +150,7 @@ async fn try_found(
     target: &ObjectRef,
     req: &VectorSearch,
 ) -> Result<Vec<(String, f64)>, String> {
-    let script = d.vector_search(target, req).unwrap();
+    let script = script(s, d, target, req).await.map_err(|e| e.to_string())?;
     eprintln!("{}", script.text);
     let out = try_run(s, &script.text).await?;
     let Some(r) = out.results.iter().find(|r| !r.columns.is_empty()) else {
@@ -205,7 +221,7 @@ async fn indexed(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef) {
 
 /// The KNN searches every server runs, over `target`.
 async fn knn_checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef) {
-    let script = d.vector_search(target, &near(1)).unwrap();
+    let script = script(s, d, target, &near(1)).await.unwrap();
     assert_eq!(script.score_column, "__distance");
     assert!(!script.higher_is_closer);
     let got = try_found(s, d, target, &near(2)).await.unwrap();
@@ -243,17 +259,33 @@ async fn body(id: &'static str, url: String) {
     // the field's type from it.
     s.columns(&index).await.unwrap();
     let d = &*d;
+    let version = s.server_version().await.unwrap();
+    eprintln!("{version}");
     indexed(&mut s, d, &index).await;
     knn_checks(&mut s, d, &index).await;
     let mut r = near(1);
     r.column = "cat".into();
     assert!(d.vector_search(&index, &r).is_err());
+    // Keywords: FT.HYBRID, Redis 8.4+ and Dragonfly 1.39+; refused up front
+    // on older ones, with the version needed.
+    let hybrid = !valkey
+        && dbine_driver::functions::version_at_least(&version, if redis { "8.4" } else { "1.39" });
+    if !valkey && !hybrid {
+        let mut r = near(3);
+        r.keywords = Some("shoes".into());
+        let e = try_found(&mut s, d, &index, &r).await.unwrap_err();
+        assert!(
+            e.contains("o posterior para combinar palabras clave"),
+            "{e}"
+        );
+    }
     if !valkey {
         // A threshold of the distance.
         let mut r = near(3);
         r.threshold = Some(0.001);
         assert_eq!(found(&mut s, d, &index, &r).await, ["1"]);
-        // Keywords: FT.HYBRID (Redis 8.4+, Dragonfly 2.0+).
+    }
+    if hybrid {
         let mut r = near(3);
         r.keywords = Some("shoes".into());
         let got = try_found(&mut s, d, &index, &r).await.unwrap();
@@ -272,7 +304,7 @@ async fn body(id: &'static str, url: String) {
         assert_eq!(top, ["1", "2"]);
         if redis {
             // Redis gives the documents' fields back too.
-            let script = d.vector_search(&index, &r).unwrap();
+            let script = script(&mut s, d, &index, &r).await.unwrap();
             let out = run(&mut s, &script.text).await;
             let cols: Vec<&str> = out.results[0]
                 .columns
@@ -311,7 +343,7 @@ async fn body(id: &'static str, url: String) {
         indexed(&mut s, d, &json).await;
         knn_checks(&mut s, d, &json).await;
         // Its attributes come as columns, the vector one too.
-        let script = d.vector_search(&json, &near(1)).unwrap();
+        let script = script(&mut s, d, &json, &near(1)).await.unwrap();
         let out = run(&mut s, &script.text).await;
         let cols: Vec<&str> = out.results[0]
             .columns
@@ -332,7 +364,7 @@ async fn body(id: &'static str, url: String) {
             )
             .await;
         }
-        let script = d.vector_search(&set, &near(1)).unwrap();
+        let script = script(&mut s, d, &set, &near(1)).await.unwrap();
         assert_eq!(script.score_column, "score");
         assert!(script.higher_is_closer);
         let got = try_found(&mut s, d, &set, &near(2)).await.unwrap();
@@ -343,6 +375,16 @@ async fn body(id: &'static str, url: String) {
         assert!((got[0].1 - 1.0).abs() < 1e-4, "{got:?}");
         let mut r = near(3);
         r.threshold = Some(0.999);
+        assert_eq!(found(&mut s, d, &set, &r).await, ["e1"]);
+        // e3's similarity is (1 + cos) / 2 ≈ 0.99694, its distance d ≈
+        // 0.0061: in at 0.995 (EPSILON 0.01 where it is the distance, 0.005
+        // against d / 2 where it is half of it), out at 0.998.
+        r.threshold = Some(0.995);
+        assert_eq!(found(&mut s, d, &set, &r).await, ["e1", "e3"]);
+        r.threshold = Some(0.998);
+        assert_eq!(found(&mut s, d, &set, &r).await, ["e1"]);
+        // A threshold of 1 (no EPSILON 0, which the server refuses).
+        r.threshold = Some(1.0);
         assert_eq!(found(&mut s, d, &set, &r).await, ["e1"]);
     } else {
         assert!(d.vector_search(&set, &near(1)).is_err());
@@ -368,6 +410,14 @@ async fn search_on(id: &'static str, env: &str) {
 #[ignore]
 async fn redis8_search() {
     search_on("redis", "DBINE_TEST_REDIS8_URL").await;
+}
+
+/// An older Redis 8 (8.0.0–8.0.3, 8.2.0–8.2.1: EPSILON is the distance
+/// itself; before 8.4: no FT.HYBRID).
+#[tokio::test]
+#[ignore]
+async fn redis8_older_search() {
+    search_on("redis", "DBINE_TEST_REDIS8_OLDER_URL").await;
 }
 
 #[tokio::test]

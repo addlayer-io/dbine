@@ -10,19 +10,28 @@
 //!     (`@field:[VECTOR_RANGE r $vec]`) sorted by the distance, its best
 //!     `k`. valkey-search has no range query, nor sorts by the distance
 //!     (its KNN comes sorted).
-//!   - Keywords (Redis 8.4+, Dragonfly 2.0+): `FT.HYBRID`, the keywords'
+//!   - Keywords (Redis 8.4+, Dragonfly 1.39+): `FT.HYBRID`, the keywords'
 //!     words (any of them, in every TEXT field) fused with the KNN by rank
 //!     (`COMBINE RRF`) or by weighted score (`COMBINE LINEAR`, `ALPHA` the
 //!     keywords' weight, `BETA` the vector's). Its rows are `__key`,
 //!     `__score` (higher is closer) and, on Redis, the index's fields
 //!     (Dragonfly leaves the key and score out when fields are loaded).
+//!     Older servers refuse it up front, with the version needed.
 //!   - The grid's filters aren't offered: the browse doesn't filter on the
 //!     server either (see `filtered_browse`), and RediSearch's TAG, NUMERIC
 //!     and TEXT matching isn't the grid's.
 //! - **A vector set** (`kinds::KEY`, Redis 8): `VSIM … VALUES … WITHSCORES
 //!   COUNT k`, whose `score` is a similarity (higher is closer, 1 the same
-//!   direction); a threshold is `EPSILON 1 - t` (Redis 8.2+). Its
-//!   attributes (`WITHATTRIBS`, 8.2+) are left out, so 8.0 runs it too.
+//!   direction, `1 - d / 2` of the cosine distance `d`); a threshold is
+//!   `EPSILON 1 - t`, the most `d / 2` kept. Redis 8.0.0–8.0.3 and
+//!   8.2.0–8.2.1 compare `EPSILON` with `d` itself, so there it is
+//!   `2 (1 - t)`. Its attributes (`WITHATTRIBS`, 8.2+) are left out, so 8.0
+//!   runs it too.
+//!
+//! The request carries the server's version as the session reported it
+//! (`Redis 8.4.0`, `Valkey 8.1.1`, `Dragonfly 2.0.0`), which also names the
+//! server (a Redis connection to Dragonfly searches as Dragonfly); an
+//! unknown version gets the newest form.
 //!
 //! The scripts run without a session (the contract gives them none), so
 //! the field's type and dimension come from what the open sessions read
@@ -72,12 +81,43 @@ fn number(x: f64) -> String {
     ((x * 1e9).round() / 1e9).to_string()
 }
 
+/// The server the request's version names, the driver's when it names
+/// none, and the version text (`None`: unknown, or without a number).
+fn server_of(driver: Server, req: &VectorSearch) -> (Server, Option<&str>) {
+    let Some(text) = req
+        .server_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    else {
+        return (driver, None);
+    };
+    let lower = text.to_ascii_lowercase();
+    let server = if lower.starts_with("valkey") {
+        Server::Valkey
+    } else if lower.starts_with("dragonfly") {
+        Server::Dragonfly
+    } else if lower.starts_with("redis") {
+        Server::Redis
+    } else {
+        driver
+    };
+    let known = !dbine_driver::functions::version_numbers(text).is_empty();
+    (server, known.then_some(text))
+}
+
+/// Whether a known `version` is older than `min`.
+fn below(version: Option<&str>, min: &str) -> bool {
+    version.is_some_and(|v| !dbine_driver::functions::version_at_least(v, min))
+}
+
 pub(crate) fn search(
     server: Server,
     known: &Known,
     target: &ObjectRef,
     req: &VectorSearch,
 ) -> Result<VectorSearchScript> {
+    let (server, version) = server_of(server, req);
     req.check(&spec(server))?;
     let VectorQuery::Dense { values } = &req.query else {
         return Err(Error::Unsupported(
@@ -90,6 +130,18 @@ pub(crate) fn search(
         ));
     }
     if target.kind == kinds::INDEX {
+        if req.keywords().is_some() {
+            let floor = match server {
+                Server::Redis => Some(("Redis", "8.4")),
+                Server::Dragonfly => Some(("Dragonfly", "1.39")),
+                Server::Valkey => None,
+            };
+            if let Some((name, min)) = floor.filter(|(_, min)| below(version, min)) {
+                return Err(Error::Unsupported(format!(
+                    "hace falta {name} {min} o posterior para combinar palabras clave con la búsqueda vectorial (FT.HYBRID)"
+                )));
+            }
+        }
         return index_search(server, known, target, req, values);
     }
     if server != Server::Redis {
@@ -97,11 +149,24 @@ pub(crate) fn search(
             "este servidor no tiene conjuntos vectoriales: buscá en un índice de búsqueda".into(),
         ));
     }
-    vset_search(target, req)
+    vset_search(target, req, version)
+}
+
+/// Whether the server's `VSIM … EPSILON` compares with the cosine distance
+/// itself (0 to 2) rather than with half of it, as 8.0.4+ and 8.2.2+ do.
+fn epsilon_is_distance(version: Option<&str>) -> bool {
+    let Some(v) = version else { return false };
+    let n = dbine_driver::functions::version_numbers(v);
+    let at = |i: usize| n.get(i).copied().unwrap_or(0);
+    matches!((at(0), at(1), at(2)), (8, 0, 0..=3) | (8, 2, 0..=1))
 }
 
 /// `VSIM` over a vector set.
-fn vset_search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScript> {
+fn vset_search(
+    target: &ObjectRef,
+    req: &VectorSearch,
+    version: Option<&str>,
+) -> Result<VectorSearchScript> {
     if req.keywords().is_some() {
         return Err(Error::Unsupported(
             "un conjunto vectorial no combina palabras clave con la búsqueda".into(),
@@ -125,7 +190,15 @@ fn vset_search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScr
                 "en un conjunto vectorial el umbral es una similitud entre 0 y 1".into(),
             ));
         }
-        text.push_str(&format!(" EPSILON {}", number(1.0 - t)));
+        // The server takes no EPSILON 0: a threshold of 1 keeps what is
+        // within float error of the same direction.
+        let half = (1.0 - t).max(1e-6);
+        let epsilon = if epsilon_is_distance(version) {
+            2.0 * half
+        } else {
+            half
+        };
+        text.push_str(&format!(" EPSILON {}", number(epsilon)));
     }
     Ok(VectorSearchScript {
         text,
@@ -499,5 +572,108 @@ mod tests {
         for server in [Server::Valkey, Server::Dragonfly] {
             assert!(search(server, &Known::default(), &target("key", "s"), &req(&[1.0])).is_err());
         }
+    }
+
+    fn at(version: &str, mut r: VectorSearch) -> VectorSearch {
+        r.server_version = Some(version.into());
+        r
+    }
+
+    #[test]
+    fn hybrid_search_needs_redis_8_4_or_dragonfly_1_39() {
+        let k = known(false, VType::F32);
+        let mut r = req(&[1.0, 0.5]);
+        r.keywords = Some("shoes".into());
+        let refusal =
+            |server, r: &VectorSearch| match search(server, &k, &target("index", "items"), r) {
+                Err(Error::Unsupported(m)) => m,
+                other => panic!("{other:?}"),
+            };
+        assert_eq!(
+            refusal(Server::Redis, &at("Redis 8.2.1", r.clone())),
+            "hace falta Redis 8.4 o posterior para combinar palabras clave con la búsqueda vectorial (FT.HYBRID)"
+        );
+        assert!(
+            refusal(Server::Redis, &at("Redis 7.4.2 (cluster)", r.clone())).contains("Redis 8.4")
+        );
+        assert!(
+            refusal(Server::Dragonfly, &at("Dragonfly 1.38.1", r.clone()))
+                .contains("Dragonfly 1.39")
+        );
+        for (server, v) in [
+            (Server::Redis, "Redis 8.4.0"),
+            (Server::Redis, "Redis 8.12.0 (cluster)"),
+            (Server::Dragonfly, "Dragonfly 1.39.0"),
+            (Server::Dragonfly, "Dragonfly 2.0.0"),
+            (Server::Redis, "Redis "),
+        ] {
+            let s = search(server, &k, &target("index", "items"), &at(v, r.clone())).unwrap();
+            assert!(s.text.starts_with("FT.HYBRID"), "{v}: {}", s.text);
+        }
+        // The plain KNN search runs on any of them.
+        search(
+            Server::Redis,
+            &k,
+            &target("index", "items"),
+            &at("Redis 7.2.4", req(&[1.0, 0.5])),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_version_names_the_server() {
+        let k = known(false, VType::F32);
+        // A Redis connection to Dragonfly writes Dragonfly's hybrid search
+        // (no LOAD: Dragonfly drops the key and score with it).
+        let mut r = at("Dragonfly 2.0.0", req(&[1.0, 0.5]));
+        r.keywords = Some("shoes".into());
+        let s = search(Server::Redis, &k, &target("index", "items"), &r).unwrap();
+        assert!(!s.text.contains(" LOAD "), "{}", s.text);
+        // And one to Valkey, Valkey's KNN (no SORTBY).
+        let s = search(
+            Server::Redis,
+            &k,
+            &target("index", "items"),
+            &at("Valkey 8.1.1", req(&[1.0, 0.5])),
+        )
+        .unwrap();
+        assert!(!s.text.contains("SORTBY"), "{}", s.text);
+        assert_eq!(
+            server_of(Server::Valkey, &req(&[1.0])),
+            (Server::Valkey, None)
+        );
+        assert_eq!(
+            server_of(Server::Dragonfly, &at("Redis 8.4.0", req(&[1.0]))),
+            (Server::Redis, Some("Redis 8.4.0"))
+        );
+    }
+
+    #[test]
+    fn a_vector_sets_threshold_follows_the_versions_epsilon() {
+        let set = target("key", "s");
+        let epsilon_at = |v: &str, t: f64| {
+            let mut r = at(v, req(&[1.0]));
+            r.threshold = Some(t);
+            let s = search(Server::Redis, &Known::default(), &set, &r).unwrap();
+            s.text.rsplit_once(" EPSILON ").unwrap().1.to_string()
+        };
+        let epsilon = |v: &str| epsilon_at(v, 0.8);
+        // The distance itself: 8.0.0–8.0.3 and 8.2.0–8.2.1.
+        for v in ["Redis 8.0.0", "Redis 8.0.3", "Redis 8.2.0", "Redis 8.2.1"] {
+            assert_eq!(epsilon(v), "0.4", "{v}");
+        }
+        // Half of it: later ones, and an unknown version.
+        for v in [
+            "Redis 8.0.4",
+            "Redis 8.2.2",
+            "Redis 8.4.0",
+            "Redis 8.12.0",
+            "Redis ",
+        ] {
+            assert_eq!(epsilon(v), "0.2", "{v}");
+        }
+        // EPSILON 0 is refused: a threshold of 1 keeps float error.
+        assert_eq!(epsilon_at("Redis 8.12.0", 1.0), "0.000001");
+        assert_eq!(epsilon_at("Redis 8.2.1", 1.0), "0.000002");
     }
 }
