@@ -263,7 +263,16 @@ pub fn to_milvus(v: &Value, f: &Field) -> Result<Option<J>> {
             other => J::from_cell(other),
         },
         "Array" => match J::from_cell(v) {
-            a @ J::Arr(_) => a,
+            J::Arr(items) => {
+                if f.element.as_deref() == Some("VarChar") {
+                    for item in &items {
+                        if let J::Str(t) = item {
+                            fits(column, t, f.param("max_length"))?;
+                        }
+                    }
+                }
+                J::Arr(items)
+            }
             _ => {
                 return Err(bad(
                     column,
@@ -271,13 +280,76 @@ pub fn to_milvus(v: &Value, f: &Field) -> Result<Option<J>> {
                 ))
             }
         },
-        _ => match v {
-            Value::String(s) => J::Str(s.clone()),
-            Value::Number(n) => J::Str(n.to_string()),
-            Value::Bool(b) => J::Str(b.to_string()),
-            other => J::Str(J::from_cell(other).compact()),
-        },
+        "Timestamptz" => J::Str(midnight(&text_of(v))),
+        "Geometry" => J::Str(wkt(&text_of(v))),
+        "VarChar" => {
+            let t = text_of(v);
+            fits(column, &t, f.param("max_length"))?;
+            J::Str(t)
+        }
+        _ => J::Str(text_of(v)),
     }))
+}
+
+/// A value as text.
+fn text_of(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        other => J::from_cell(other).compact(),
+    }
+}
+
+/// Milvus counts a VarChar's `max_length` in bytes (UTF-8): text past it
+/// is refused here, with the column and the limit.
+fn fits(column: &str, t: &str, max_length: Option<&str>) -> Result<()> {
+    let Some(max) = max_length.and_then(|m| m.trim().parse::<usize>().ok()) else {
+        return Ok(());
+    };
+    if t.len() > max {
+        return Err(bad(
+            column,
+            &format!(
+                "el texto tiene {} bytes en UTF-8 y el campo admite {max} bytes: Milvus cuenta el largo de un VarChar en bytes, y una letra con tilde o una ñ ocupa 2.",
+                t.len()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// A date without its time (`2024-01-31`) as its midnight in UTC, the way
+/// a Timestamptz takes it; anything else as it is.
+pub fn midnight(t: &str) -> String {
+    let t = t.trim();
+    let b = t.as_bytes();
+    let date = b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+    if date {
+        format!("{t}T00:00:00Z")
+    } else {
+        t.to_string()
+    }
+}
+
+/// Geometry as Milvus takes it, WKT: an EWKT's `SRID=<n>;` is left out.
+pub fn wkt(t: &str) -> String {
+    let t = t.trim();
+    match t.split_once(';') {
+        Some((srid, rest))
+            if srid.len() > 5
+                && srid[..5].eq_ignore_ascii_case("SRID=")
+                && srid[5..].trim().chars().all(|c| c.is_ascii_digit()) =>
+        {
+            rest.trim().to_string()
+        }
+        _ => t.to_string(),
+    }
 }
 
 /// A transfer cell for field `f` as Milvus takes it. `None`: null.
@@ -631,6 +703,95 @@ mod tests {
         assert!(e.contains("4294967294"), "{e}");
         assert!(to_milvus(&json!({"4294967294": 0}), &f("sp")).is_ok());
         assert!(to_milvus(&json!("{2:-1}/5"), &f("sp")).is_err());
+    }
+
+    fn field(name: &str, ty: &str, params: &[(&str, &str)]) -> Field {
+        Field {
+            name: name.into(),
+            ty: ty.into(),
+            params: params
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// A date without its time goes into a Timestamptz as its midnight in
+    /// UTC: Milvus refuses a bare date.
+    #[test]
+    fn a_date_into_a_timestamptz_is_its_midnight_utc() {
+        let ts = field("ts", "Timestamptz", &[]);
+        let w = |v: Value| to_milvus(&v, &ts).unwrap().map(|j| j.compact());
+        assert_eq!(
+            w(json!("2024-01-31")),
+            Some(r#""2024-01-31T00:00:00Z""#.into())
+        );
+        assert_eq!(
+            w(json!(" 2024-01-31 ")),
+            Some(r#""2024-01-31T00:00:00Z""#.into())
+        );
+        // With its time, as it came.
+        assert_eq!(
+            w(json!("2024-01-31 10:00:00")),
+            Some(r#""2024-01-31 10:00:00""#.into())
+        );
+        assert_eq!(
+            cell_to_milvus(&Cell::Date("2024-01-31".into()), &ts)
+                .unwrap()
+                .map(|j| j.compact()),
+            Some(r#""2024-01-31T00:00:00Z""#.into())
+        );
+    }
+
+    /// Milvus counts a VarChar's length in bytes: a value past it says so,
+    /// with the column and the limit, before the batch is sent.
+    #[test]
+    fn a_varchar_past_its_bytes_says_so() {
+        let s = field("nombre", "VarChar", &[("max_length", "4")]);
+        assert!(to_milvus(&json!("abcd"), &s).is_ok());
+        assert!(to_milvus(&json!("ññ"), &s).is_ok());
+        let e = to_milvus(&json!("ñññ"), &s).unwrap_err().to_string();
+        assert!(
+            e.contains("«nombre»") && e.contains("6 bytes") && e.contains("4 bytes"),
+            "{e}"
+        );
+        let e = cell_to_milvus(&Cell::Text("abcde".into()), &s)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("5 bytes"), "{e}");
+        // An Array of VarChar, each element.
+        let mut a = field(
+            "tags",
+            "Array",
+            &[("max_length", "2"), ("max_capacity", "4")],
+        );
+        a.element = Some("VarChar".into());
+        assert!(to_milvus(&json!(["ab", "c"]), &a).is_ok());
+        let e = to_milvus(&json!(["ab", "ñx"]), &a).unwrap_err().to_string();
+        assert!(e.contains("«tags»") && e.contains("3 bytes"), "{e}");
+    }
+
+    /// Milvus takes geometry as WKT: an EWKT's SRID is left out.
+    #[test]
+    fn geometry_goes_as_wkt() {
+        let g = field("g", "Geometry", &[]);
+        let w = |v: Value| to_milvus(&v, &g).unwrap().map(|j| j.compact());
+        assert_eq!(
+            w(json!("SRID=4326;POINT (1 2)")),
+            Some(r#""POINT (1 2)""#.into())
+        );
+        assert_eq!(
+            w(json!("srid=3857; POINT(1 2)")),
+            Some(r#""POINT(1 2)""#.into())
+        );
+        assert_eq!(w(json!("POINT (1 2)")), Some(r#""POINT (1 2)""#.into()));
+        assert_eq!(
+            cell_to_milvus(&Cell::Json("SRID=4326;POINT(1 2)".into()), &g)
+                .unwrap()
+                .map(|j| j.compact()),
+            Some(r#""POINT(1 2)""#.into())
+        );
     }
 
     #[test]

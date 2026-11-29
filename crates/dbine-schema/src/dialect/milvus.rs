@@ -949,7 +949,7 @@ impl Dialect for Milvus {
             L::Binary { len } | L::Varbinary { len } => binary(*len),
             L::Blob => binary(None),
             L::Bit { len } => varchar_bytes(len.unwrap_or(MAX_VARCHAR)).with(Warning, TypeApproximated, "Cadena de bits como texto de 0 y 1."),
-            L::Date => varchar_bytes(10).with(Info, TypeChanged, "Milvus no tiene fechas sin hora: queda VarChar(10) con el texto AAAA-MM-DD, que se ordena como la fecha."),
+            L::Date => ex("Timestamptz").with(Info, TypeChanged, "Milvus no tiene fechas sin hora: queda Timestamptz, con cada fecha a la medianoche UTC (2024-01-31 es 2024-01-31T00:00:00Z)."),
             L::Time { .. } => varchar_bytes(32).with(Warning, TypeApproximated, "Milvus no tiene hora del día: queda VarChar(32) con su texto (HH:MM:SS)."),
             L::Timestamp { precision, tz } => {
                 let r = ex("Timestamptz");
@@ -989,7 +989,8 @@ impl Dialect for Milvus {
                     ex("JSON").with(Info, TypeChanged, format!("{}: Milvus no tiene Array de {}; queda JSON.", t.describe(), inner.native))
                 }
             }
-            L::Geometry { .. } => ex("Geometry").with(Warning, TypeApproximated, "Milvus guarda la geometría como WKT, sin SRID: los valores van como ese texto (POINT (1 2))."),
+            L::Geometry { srid: Some(n), .. } if *n != 4326 => ex("Geometry").with(Warning, TypeApproximated, format!("Milvus guarda la geometría como WKT, sin SRID: se quita el SRID {n} y las coordenadas quedan en ese sistema, así que las distancias de ST_DWITHIN se miden en sus unidades.")),
+            L::Geometry { .. } => ex("Geometry").with(Info, TypeApproximated, "Milvus guarda la geometría como WKT, sin SRID: los valores van como ese texto (POINT (1 2)), y el SRID 4326 se quita."),
             L::Inet => varchar_bytes(64),
             L::MacAddr => varchar_bytes(32),
             L::RowVersion => varchar_bytes(64).with(Warning, TypeApproximated, "No hay versión de fila automática: el valor se copia como texto y no se actualiza solo."),
@@ -1347,7 +1348,23 @@ mod tests {
         assert_eq!(r(L::Float { bytes: 8 }), "Double");
         assert_eq!(r(L::Money), "Double");
         assert_eq!(r(L::Uuid), "VarChar(36)");
-        assert_eq!(r(L::Date), "VarChar(10)");
+        // A date is its midnight in UTC: Milvus has no date without a time.
+        assert_eq!(r(L::Date), "Timestamptz");
+        let d = Milvus.render_type(&L::Date);
+        assert!(d.notes[0].message.contains("medianoche"), "{:?}", d.notes);
+        // Geometry as WKT: an SRID other than 4326 is said, as a warning.
+        let g = |srid: Option<u32>| {
+            Milvus.render_type(&L::Geometry {
+                kind: None,
+                srid,
+                geography: false,
+            })
+        };
+        assert_eq!(g(Some(4326)).notes[0].severity, Severity::Info);
+        assert_eq!(g(None).notes[0].severity, Severity::Info);
+        let other = g(Some(3857));
+        assert_eq!(other.notes[0].severity, Severity::Warning);
+        assert!(other.notes[0].message.contains("3857"), "{:?}", other.notes);
         assert_eq!(
             r(L::Time {
                 precision: None,

@@ -293,7 +293,7 @@ fn pgvector_table_into_a_milvus_collection() {
         ("ratio", "Double"),
         ("published", "Bool"),
         ("created", "Timestamptz"),
-        ("day", "VarChar(10)"),
+        ("day", "Timestamptz"),
         ("ref", "VarChar(36)"),
         ("tags", "Array(VarChar(65535), 4096)"),
         ("meta", "JSON"),
@@ -305,7 +305,7 @@ fn pgvector_table_into_a_milvus_collection() {
     }
     assert!(!column(t, "id").nullable && !column(t, "id").auto_increment);
     // What changes on the way, said: bytes for characters, decimals as
-    // doubles, dates as their text, text past Milvus's limit, the sparse
+    // doubles, dates at midnight UTC, text past Milvus's limit, the sparse
     // vector's dimension.
     assert!(has(&c, IssueCode::TypeChanged, Some("title"), "bytes"));
     assert_eq!(
@@ -313,7 +313,7 @@ fn pgvector_table_into_a_milvus_collection() {
         Some(Severity::Loss)
     );
     assert!(has(&c, IssueCode::TypeChanged, Some("price"), "15 dígitos"));
-    assert!(has(&c, IssueCode::TypeChanged, Some("day"), "AAAA-MM-DD"));
+    assert!(has(&c, IssueCode::TypeChanged, Some("day"), "medianoche"));
     assert!(has(&c, IssueCode::TypeChanged, Some("sp"), "dimensión"));
     // What Milvus refuses in a sparse vector, which pgvector takes.
     assert!(has(&c, IssueCode::TypeChanged, Some("sp"), "negativos"));
@@ -1396,7 +1396,7 @@ async fn scenario() {
             json!({"collectionName": DOCS, "data": [{
                 "id": 41, "title": "ñandú ".repeat(100).trim_end(), "body": "uno", "lang": "es",
                 "price": 12.5, "stock": 3, "ratio": 0.5, "published": true,
-                "created": "2024-01-31 13:45:00.123456+00:00", "day": "2024-01-31",
+                "created": "2024-01-31 13:45:00.123456+00:00", "day": "2024-01-31T00:00:00Z",
                 "ref": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "tags": ["a", "b"],
                 "meta": {"k": 1}, "embedding": embedding, "thumb": [0.5, 0.25, 0.0, 1.0],
                 "sp": {"3": 0.5, "7": 0.25}
@@ -1409,7 +1409,7 @@ async fn scenario() {
     let found = entities(
         &mut s,
         DOCS,
-        r#"lang == "es" and day == "2024-01-31" and created == ISO "2024-01-31T13:45:00.123456Z""#,
+        r#"lang == "es" and day == ISO "2024-01-31T00:00:00Z" and created == ISO "2024-01-31T13:45:00.123456Z""#,
         &["id", "created"],
     )
     .await;
