@@ -166,6 +166,10 @@
   "Activala si el cluster tiene la autenticación IAM habilitada: firma cada pedido con las credenciales de abajo.": [
     "neptune"
   ],
+  "Ahnlich usa TLS cuando el servidor pide autenticación (--enable-auth). Un servidor sin ella habla sin cifrar: desmarcalo.": [
+    "ahnlich",
+    "ahnlich-ai"
+  ],
   "Alias": [
     "elasticsearch",
     "opendistro",
@@ -174,6 +178,10 @@
   ],
   "Allow": [
     "teradata"
+  ],
+  "Almacenes": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "Aplicación para iniciar sesión": [
     "powerbi"
@@ -716,6 +724,8 @@
     "opensearch"
   ],
   "Clave de API": [
+    "ahnlich",
+    "ahnlich-ai",
     "qdrant"
   ],
   "Clave de cuenta de servicio (JSON)": [
@@ -1299,6 +1309,8 @@
     "snowflake"
   ],
   "Esquemas": [
+    "ahnlich",
+    "ahnlich-ai",
     "drill",
     "hana",
     "oracle",
@@ -1531,6 +1543,12 @@
   "La carpeta con los archivos (podés elegir cualquier archivo de adentro). Cada .csv, .tsv, .parquet, .json, .jsonl o .ndjson (también comprimidos con .gz) queda como una vista.": [
     "duckdb_files"
   ],
+  "La clave de ese usuario. Vacía si el proxy no pide autenticación.": [
+    "ahnlich-ai"
+  ],
+  "La clave de ese usuario. Vacía si el servidor no pide autenticación.": [
+    "ahnlich"
+  ],
   "La cuenta de Entra ID (usuario@dominio): obligatoria con la integrada, opcional con la interactiva.": [
     "fabric"
   ],
@@ -1576,6 +1594,10 @@
   "Listas de palabras irrelevantes": [
     "azuresql",
     "sqlserver"
+  ],
+  "Los esquemas que muestra el árbol además de public, separados por comas: Ahnlich no los lista.": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "Límite de las consultas push (s)": [
     "ksqldb"
@@ -2331,6 +2353,18 @@
     "opensearch",
     "qdrant"
   ],
+  "Nuevo almacén": [
+    "ahnlich"
+  ],
+  "Nuevo almacén (script)": [
+    "ahnlich"
+  ],
+  "Nuevo almacén de IA": [
+    "ahnlich-ai"
+  ],
+  "Nuevo almacén de IA (script)": [
+    "ahnlich-ai"
+  ],
   "Nuevo campo": [
     "solr"
   ],
@@ -2649,6 +2683,10 @@
     "babelfish",
     "sqlserver"
   ],
+  "Opcional: la CA que firmó el certificado del servidor (su --tls-cert si es autofirmado), en PEM.": [
+    "ahnlich",
+    "ahnlich-ai"
+  ],
   "Opcional: la CA que firmó el certificado del servidor, en PEM.": [
     "altibase",
     "avatica",
@@ -2879,6 +2917,8 @@
     "yugabytedb"
   ],
   "Puerto": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -3267,6 +3307,8 @@
     "couchbase"
   ],
   "Servidor": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -3471,6 +3513,8 @@
   ],
   "Solo lectura": [
     "access",
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "athena",
@@ -3636,6 +3680,12 @@
   ],
   "Solo si Drill tiene autenticación; sin ella, el usuario se ignora.": [
     "drill"
+  ],
+  "Solo si el proxy pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+    "ahnlich-ai"
+  ],
+  "Solo si el servidor pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+    "ahnlich"
   ],
   "Solo si la autenticación de etcd está habilitada.": [
     "etcd"
@@ -4047,6 +4097,8 @@
     "scylladb"
   ],
   "Usuario": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -4418,6 +4470,10 @@
   ],
   "Zona horaria": [
     "tdengine"
+  ],
+  "analytics, tenant_1": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "bolt+s cifra y verifica el certificado; bolt+ssc cifra sin verificarlo; bolt no cifra. Un esquema escrito en el servidor (neo4j+s://…) tiene prioridad.": [
     "memgraph",

@@ -32,6 +32,8 @@
     "couchdb": "CouchDB",
     "etcd": "etcd",
     "q": "KDB+ (q)",
-    "dax": "Power BI(DAX)"
+    "dax": "Power BI(DAX)",
+    "ahnlich": "Ahnlich",
+    "ahnlich-ai": "Ahnlich AI"
   }
 }
