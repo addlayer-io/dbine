@@ -8,6 +8,7 @@ const NOT_APPLICABLE: &[(&str, &str)] = &[
     ("dragonfly", "clave-valor: no hay tablas ni columnas"),
     ("etcd", "árbol de claves sin esquema"),
     ("flightsql", "protocolo genérico: el motor de atrás (DuckDB, Dremio, InfluxDB 3, Doris) no se conoce, y cada uno tiene su propia conexión"),
+    ("ahnlich-ai", "proxy de IA de Ahnlich: cada clave es lo que un modelo convierte en vector (texto, imagen, audio); su conversión de esquemas todavía no está hecha, y sus almacenes viven en la base de Ahnlich que tiene detrás, que sí la tiene"),
 ];
 
 #[test]

@@ -338,7 +338,12 @@ mod tests {
         let pos = bucket_of(&[0.0], 1_000_003);
         assert_ne!(neg, pos);
         let text = filter_text(&spec(DeltaDepth::Full), &[3, 1, 3]).unwrap();
-        assert_eq!(text, r#"{"dbine_delta":{"in":[1,3],"n":7}}"#);
+        // Compared as JSON: the keys' order depends on serde_json's features
+        // (the workspace turns `preserve_order` on).
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+            serde_json::json!({"dbine_delta": {"in": [1, 3], "n": 7}})
+        );
         let f = read_filter(Some(&text)).unwrap();
         assert_eq!(
             f.buckets,
