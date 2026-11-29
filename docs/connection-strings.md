@@ -247,6 +247,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Valkey | URI (redis://); ADO.NET (StackExchange.Redis) |
 | VeloDB | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
 | Vertica | ODBC; JDBC; ADO.NET (Vertica.Data); Python (SQLAlchemy) |
+| Weaviate | URL; Python (weaviate-client) |
 | Yellowbrick | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | YugabyteDB | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 

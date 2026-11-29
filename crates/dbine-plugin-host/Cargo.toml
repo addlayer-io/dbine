@@ -68,6 +68,7 @@ default = [
     "sqlserver",
     "sqlserver_legacy",
     "trino",
+    "weaviate",
     "libsql",
     "neo4j",
     "orientdb",
@@ -111,6 +112,7 @@ sqlite = ["dbine-drivers/sqlite"]
 sqlserver = ["dbine-drivers/sqlserver"]
 sqlserver_legacy = ["dbine-drivers/sqlserver_legacy"]
 trino = ["dbine-drivers/trino"]
+weaviate = ["dbine-drivers/weaviate"]
 libsql = ["dbine-drivers/libsql"]
 neo4j = ["dbine-drivers/neo4j"]
 orientdb = ["dbine-drivers/orientdb"]

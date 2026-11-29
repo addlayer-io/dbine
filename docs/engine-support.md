@@ -1163,6 +1163,8 @@ It does not appear where the driver reports no foreign keys:
   Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant: references
   between documents are a convention of the application, not something the
   engine declares.
+- **Weaviate**: pending. Its cross-references are declared in the schema, but
+  the driver doesn't report them as foreign keys yet.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,
   Amazon Keyspaces, Amazon DynamoDB, Redis, Valkey, Dragonfly, etcd: no
   relations between tables or keys.
@@ -3932,6 +3934,8 @@ no foreign keys or objects with code that could depend on others:
 - **InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), InfluxDB 3 (SQL), Apache IoTDB,
   TimechoDB**: measurements and series without objects that depend on others
   (InfluxDB's continuous queries and tasks are not listed).
+- **Weaviate**: pending. Its cross-references between collections aren't
+  reported yet.
 
 ### Tested against real servers
 
@@ -4638,7 +4642,7 @@ directly under the connection). Reason in all of them: a single database.
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
-  Qdrant (its collections live right under the server).
+  Qdrant, Weaviate (their collections live right under the server).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers

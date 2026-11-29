@@ -3454,6 +3454,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-weaviate"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dbine-driver",
+ "dbine-driver-elasticsearch",
+ "dbine-transfer",
+ "futures",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "dbine-drivers"
 version = "1.7.2"
 dependencies = [
@@ -3500,6 +3516,7 @@ dependencies = [
  "dbine-driver-sqlserver_legacy",
  "dbine-driver-tdengine",
  "dbine-driver-trino",
+ "dbine-driver-weaviate",
  "dbine-plugin",
  "serde",
  "serde_json",

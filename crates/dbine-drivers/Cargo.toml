@@ -45,6 +45,7 @@ dbine-driver-sqlserver = { path = "../drivers/sqlserver", optional = true }
 # (VARIANTS in src/lib.rs).
 dbine-driver-sqlserver_legacy = { path = "../drivers/sqlserver_legacy", optional = true }
 dbine-driver-trino = { path = "../drivers/trino", optional = true }
+dbine-driver-weaviate = { path = "../drivers/weaviate", optional = true }
 dbine-driver-libsql = { path = "../drivers/libsql", optional = true }
 dbine-driver-neo4j = { path = "../drivers/neo4j", optional = true }
 dbine-driver-orientdb = { path = "../drivers/orientdb", optional = true }
@@ -98,6 +99,7 @@ default = [
     "sqlserver",
     "sqlserver_legacy",
     "trino",
+    "weaviate",
     "libsql",
     "neo4j",
     "orientdb",
@@ -141,6 +143,7 @@ sqlite = ["dep:dbine-driver-sqlite"]
 sqlserver = ["dep:dbine-driver-sqlserver"]
 sqlserver_legacy = ["dep:dbine-driver-sqlserver_legacy"]
 trino = ["dep:dbine-driver-trino"]
+weaviate = ["dep:dbine-driver-weaviate"]
 libsql = ["dep:dbine-driver-libsql"]
 neo4j = ["dep:dbine-driver-neo4j"]
 orientdb = ["dep:dbine-driver-orientdb"]

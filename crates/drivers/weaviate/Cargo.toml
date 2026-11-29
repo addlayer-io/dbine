@@ -1,0 +1,22 @@
+[package]
+name = "dbine-driver-weaviate"
+version = "0.1.0"  # the driver's own version: bump it when the driver changes (docs/on-demand-drivers.md)
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dbine-driver = { path = "../../dbine-driver" }
+# Order-preserving JSON, HTTP and TLS helpers, as Qdrant and Solr use them.
+dbine-driver-elasticsearch = { path = "../elasticsearch" }
+tokio.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+tracing.workspace = true
+# Objects inserted without an id get a new UUID.
+uuid.workspace = true
+
+[dev-dependencies]
+dbine-transfer = { path = "../../dbine-transfer" }
+futures.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

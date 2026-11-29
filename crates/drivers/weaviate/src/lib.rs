@@ -1,0 +1,733 @@
+//! Weaviate, the vector database: its GraphQL (`Get`, `Aggregate`,
+//! `Explore`) and its REST API (`/v1/schema`, `/v1/objects`, `/v1/batch`…)
+//! in one console (see `console`).
+//!
+//! There is no database level: the tree lists the collections and, for a
+//! collection with multi-tenancy, its tenants (`Collection/tenant`). An
+//! object is a row: its id, its properties and one column per vector (see
+//! `rows`).
+
+use class::Class;
+use console::Unit;
+use dbine_driver::{
+    kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
+    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ScriptError,
+    ScriptStatement, Session, TlsLevel, TlsSupport,
+};
+use dbine_driver_elasticsearch::console::Request;
+use dbine_driver_elasticsearch::http;
+use dbine_driver_elasticsearch::json::J;
+use dbine_driver_elasticsearch::steps::{offset_of, Step};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+mod browse;
+mod class;
+mod collection;
+mod console;
+mod gql;
+mod objects_page;
+mod readonly;
+mod rows;
+
+/// A tenant of a collection with multi-tenancy, in the tree.
+pub const TENANT: &str = "tenant";
+
+pub const DEFAULT_PORT: u16 = 8080;
+
+/// Objects the sample of a collection reads to learn its vectors' sizes.
+const SAMPLE: u32 = 20;
+
+pub fn drivers() -> Vec<Arc<dyn Driver>> {
+    vec![Arc::new(Weaviate)]
+}
+
+struct Weaviate;
+
+/// TLS as Weaviate's clients name it: `https` and `verify`, plus a CA file.
+fn tls_fields() -> Vec<Field> {
+    vec![
+        Field::tls_switch(
+            "https",
+            "https",
+            TlsLevel::VerifyFull,
+            TlsLevel::Off,
+            true,
+            ["false", "false", "true", "true"],
+        )
+        .help("Una URL escrita en el servidor usa su propio esquema (http:// o https://)."),
+        Field::tls_skip_verify("verify", "verify", true, ["true", "false", "true", "false"]),
+        Field::tls_cacert(),
+    ]
+}
+
+fn info() -> &'static DriverInfo {
+    static INFO: OnceLock<DriverInfo> = OnceLock::new();
+    INFO.get_or_init(|| DriverInfo {
+        tls: TlsSupport::Configurable,
+        tls_port: None,
+        id: "weaviate",
+        name: "Weaviate",
+        family: Family::Search,
+        language: Language::Json,
+        dialect: "",
+        default_port: DEFAULT_PORT,
+        fields: vec![
+            Field::host()
+                .placeholder("localhost o https://xyz.weaviate.cloud")
+                .help("Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto (443 para Weaviate Cloud)."),
+            Field::port().default_value("8080"),
+            Field::new("api_key", "Clave de API", FieldKind::Password)
+                .secret()
+                .help("La de Weaviate Cloud o una de AUTHENTICATION_APIKEY_ALLOWED_KEYS del servidor, o un token de OIDC. Vacía si el servidor permite el acceso anónimo."),
+        ]
+        .into_iter()
+        .chain(tls_fields())
+        .chain([Field::read_only()])
+        .collect(),
+        databases_label: "",
+        has_schemas: false,
+        object_kinds: vec![
+            ObjectKindInfo::new(kinds::COLLECTION, "Colecciones", true, true, true),
+            ObjectKindInfo::new(TENANT, "Tenants", true, true, true),
+        ],
+    })
+}
+
+pub const QUERY_HELP: &str = "Consola de Weaviate: consultas GraphQL (Get, Aggregate, Explore) y peticiones REST, separadas por una línea en blanco. \
+Una consulta GraphQL empieza en una línea con { o con query y termina donde cierran sus llaves; una petición REST es `MÉTODO /v1/ruta` con un cuerpo JSON opcional en las líneas de abajo.\n\
+  { Get { <Colección>(limit: 10) { <propiedad> _additional { id vector } } } }\n\
+  { Get { <Colección>(nearVector: {vector: [0.1, 0.2, …]}, limit: 5) { <propiedad> _additional { id distance } } } }\n\
+  { Get { <Colección>(hybrid: {query: \"texto\"}, where: {path: [\"<propiedad>\"], operator: Equal, valueText: \"x\"}) { <propiedad> _additional { id score } } } }\n\
+  { Aggregate { <Colección> { meta { count } } } }\n\
+  GET /v1/schema\n\
+  GET /v1/objects?class=<Colección>&limit=10&include=vector\n\
+  POST /v1/objects   + {\"class\": \"<Colección>\", \"properties\": {…}, \"vector\": […]}\n\
+En una colección con tenants, la consulta lleva tenant: \"<nombre>\" (o &tenant=<nombre> en REST). \
+Cada objeto es una fila: su id, distance, certainty o score si la búsqueda los da, sus propiedades y una columna por vector.";
+
+fn auth(cfg: &ConnectionConfig) -> http::Auth<'_> {
+    match cfg.option("api_key").filter(|k| !k.is_empty()) {
+        // Weaviate takes an API key or an OIDC token as a bearer token.
+        Some(key) => http::Auth::Token("Bearer", key),
+        None => http::Auth::None,
+    }
+}
+
+/// Weaviate's error text: `{"error": [{"message": …}]}`, `{"message": …}`
+/// or GraphQL's `{"errors": [{"message": …}]}`, else the body.
+pub fn error_text(status: u16, body: &str) -> String {
+    let parsed = J::parse(body).ok();
+    let from_list = |key: &str| {
+        parsed
+            .as_ref()
+            .and_then(|j| j.get(key))
+            .and_then(J::as_arr)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| e.get("message").map(J::text))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .filter(|m| !m.is_empty())
+    };
+    let message = from_list("error")
+        .or_else(|| from_list("errors"))
+        .or_else(|| {
+            parsed
+                .as_ref()
+                .and_then(|j| j.get("message"))
+                .map(J::text)
+                .filter(|m| !m.is_empty())
+        })
+        .unwrap_or_else(|| http::clip(body.trim(), 300));
+    if message.is_empty() {
+        format!("HTTP {status}")
+    } else {
+        format!("{message} (HTTP {status})")
+    }
+}
+
+#[dbine_driver::async_trait]
+impl Driver for Weaviate {
+    fn info(&self) -> &DriverInfo {
+        info()
+    }
+
+    fn query_help(&self) -> &'static str {
+        QUERY_HELP
+    }
+
+    /// One unit per GraphQL query or REST request, numbered as `execute`
+    /// numbers them.
+    fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
+        console::split(text)
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            vectors: true,
+            ..Capabilities::default()
+        }
+    }
+
+    /// The grid's filters as the browse's `where` (see [`browse`]).
+    fn filtered_browse(
+        &self,
+        browse: &str,
+        filters: &[dbine_driver::ColumnFilter],
+    ) -> Result<String> {
+        browse::filtered_browse(browse, filters)
+    }
+
+    /// The browse's `sort` (see [`browse`]).
+    fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+        browse::sorted_browse(query, sort)
+    }
+
+    async fn connect(
+        &self,
+        cfg: &ConnectionConfig,
+        _database: Option<&str>,
+    ) -> Result<Box<dyn Session>> {
+        let tls = http::tls_for(cfg, &tls_fields())?;
+        let base = http::base_url(cfg, DEFAULT_PORT, &tls);
+        let client = http::client(&tls, auth(cfg))?;
+        let get = |path: &str| {
+            client
+                .get(format!("{base}{path}"))
+                .timeout(Duration::from_secs(20))
+        };
+        let (status, body) = http::send(get("/v1/meta"))
+            .await
+            .map_err(|e| tls.explain(e))?;
+        if status == 401 || status == 403 {
+            return Err(Error::AuthFailed(error_text(status, &body)));
+        }
+        if status >= 400 {
+            return Err(Error::Connect(error_text(status, &body)));
+        }
+        let meta = J::parse(&body)
+            .ok()
+            .filter(|m| m.get("version").is_some() && m.get("hostname").is_some());
+        let Some(meta) = meta else {
+            return Err(Error::Connect(format!(
+                "El servidor no respondió como Weaviate: {}",
+                http::clip(&body, 200)
+            )));
+        };
+        let version = format!(
+            "Weaviate {}",
+            meta.get("version").map(J::text).unwrap_or_default()
+        );
+        // The schema: the tree, and the browse of each collection.
+        let (status, body) = http::send(get("/v1/schema"))
+            .await
+            .map_err(|e| tls.explain(e))?;
+        if status == 401 || status == 403 {
+            return Err(Error::AuthFailed(error_text(status, &body)));
+        }
+        if status >= 400 {
+            return Err(Error::Connect(error_text(status, &body)));
+        }
+        let classes = J::parse(&body)
+            .map(|s| class::classes(&s))
+            .unwrap_or_default();
+        Ok(Box::new(WeaviateSession {
+            tls_pin: tls.pin_seen(),
+            client,
+            base,
+            read_only: cfg.read_only,
+            version,
+            classes: Mutex::new(Arc::new(classes)),
+            schema_dirty: AtomicBool::new(false),
+        }))
+    }
+}
+
+pub struct WeaviateSession {
+    /// The certificate accepted on trust, to pin (`Session::tls_pin_seen`).
+    tls_pin: Option<String>,
+    pub(crate) client: reqwest::Client,
+    pub(crate) base: String,
+    read_only: bool,
+    version: String,
+    /// The schema as last read: the tree, the browse queries (which name
+    /// every property) and the types of results.
+    classes: Mutex<Arc<Vec<Class>>>,
+    /// A request may have changed the schema (Weaviate adds the properties
+    /// an object brings): read again when the script ends.
+    schema_dirty: AtomicBool,
+}
+
+/// A request's answer: its status and body (`Null` when empty).
+pub(crate) struct Answer {
+    pub status: u16,
+    pub body: J,
+}
+
+impl WeaviateSession {
+    /// Sends a request; an answer of 400 and up is the server's error.
+    pub(crate) async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&str>,
+    ) -> Result<Answer> {
+        let m = reqwest::Method::from_bytes(method.as_bytes())
+            .map_err(|_| Error::Query(format!("Método HTTP no válido: {method}")))?;
+        let mut rb = self.client.request(m, format!("{}{path}", self.base));
+        if let Some(b) = body {
+            rb = rb
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(b.to_string());
+        }
+        let (status, text) = http::send(rb).await?;
+        if status >= 400 {
+            return Err(Error::Query(explain(&error_text(status, &text))));
+        }
+        let body = if text.trim().is_empty() {
+            J::Null
+        } else {
+            J::parse(&text).unwrap_or(J::Str(text))
+        };
+        Ok(Answer { status, body })
+    }
+
+    pub(crate) async fn get(&self, path: &str) -> Result<J> {
+        Ok(self.call("GET", path, None).await?.body)
+    }
+
+    /// Runs a GraphQL query: its `data` and its `errors`, as the server
+    /// answered them.
+    pub(crate) async fn graphql(&self, text: &str) -> Result<(J, Vec<J>)> {
+        let body = J::Obj(vec![("query".into(), J::Str(text.to_string()))]).compact();
+        let answer = self.call("POST", "/v1/graphql", Some(&body)).await?.body;
+        let errors = answer
+            .get("errors")
+            .and_then(J::as_arr)
+            .map(<[J]>::to_vec)
+            .unwrap_or_default();
+        Ok((answer.get("data").cloned().unwrap_or(J::Null), errors))
+    }
+
+    /// The schema as last read.
+    pub(crate) fn classes(&self) -> Arc<Vec<Class>> {
+        self.classes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// The schema read again.
+    pub(crate) async fn refresh_classes(&self) -> Result<Arc<Vec<Class>>> {
+        let schema = self.get("/v1/schema").await?;
+        let classes = Arc::new(class::classes(&schema));
+        *self.classes.lock().unwrap_or_else(|e| e.into_inner()) = classes.clone();
+        self.schema_dirty.store(false, Ordering::Relaxed);
+        Ok(classes)
+    }
+
+    /// One collection as the server has it now.
+    pub(crate) async fn class_of(&self, name: &str) -> Result<Class> {
+        let classes = self.refresh_classes().await?;
+        classes
+            .iter()
+            .find(|c| c.name == name)
+            .cloned()
+            .ok_or_else(|| Error::Query(format!("No existe la colección «{name}».")))
+    }
+
+    pub(crate) async fn tenants_of(&self, class: &str) -> Result<Vec<J>> {
+        let list = self.get(&format!("/v1/schema/{class}/tenants")).await?;
+        Ok(list.as_arr().map(<[J]>::to_vec).unwrap_or_default())
+    }
+
+    /// Each vector's size, from the first objects that have it.
+    pub(crate) async fn vector_dims(
+        &self,
+        class: &Class,
+        tenant: Option<&str>,
+    ) -> Vec<(String, u32)> {
+        if class.vectors.is_empty() || (class.multi_tenancy && tenant.is_none()) {
+            return Vec::new();
+        }
+        let mut wanted = Vec::new();
+        if class.vectors.iter().any(|v| v.name.is_empty()) {
+            wanted.push("vector".to_string());
+        }
+        let named: Vec<&str> = class
+            .vectors
+            .iter()
+            .filter(|v| !v.name.is_empty())
+            .map(|v| v.name.as_str())
+            .collect();
+        if !named.is_empty() {
+            wanted.push(format!("vectors {{ {} }}", named.join(" ")));
+        }
+        let tenant_arg = tenant
+            .map(|t| format!(", tenant: {}", collection::gql_string(t)))
+            .unwrap_or_default();
+        let q = format!(
+            "{{ Get {{ {}(limit: {SAMPLE}{tenant_arg}) {{ _additional {{ {} }} }} }} }}",
+            class.name,
+            wanted.join(" ")
+        );
+        let Ok((data, _)) = self.graphql(&q).await else {
+            return Vec::new();
+        };
+        let items = data
+            .at(&["Get", &class.name])
+            .and_then(J::as_arr)
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        for v in &class.vectors {
+            let found = items.iter().find_map(|i| {
+                let x = if v.name.is_empty() {
+                    i.at(&["_additional", "vector"])
+                } else {
+                    i.at(&["_additional", "vectors", &v.name])
+                }?;
+                let a = x.as_arr()?;
+                let a = if v.multi { a.first()?.as_arr()? } else { a };
+                (!a.is_empty()).then_some(a.len() as u32)
+            });
+            if let Some(d) = found {
+                out.push((v.name.clone(), d));
+            }
+        }
+        out
+    }
+
+    /// The collection and tenant an object of the tree names.
+    pub(crate) fn target(obj: &ObjectRef) -> (String, Option<String>) {
+        if obj.kind == TENANT {
+            let (c, t) = class::split_tenant(&obj.name);
+            (c.to_string(), t.map(str::to_string))
+        } else {
+            (obj.name.clone(), None)
+        }
+    }
+
+    async fn run_rest(&self, req: &Request, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        let reads = readonly::rest_reads(req);
+        if self.read_only && !reads {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: se bloqueó {} {}. Solo se permiten las consultas GraphQL, GET y las validaciones.",
+                req.method,
+                req.path_only()
+            )));
+        }
+        // GraphQL sent as REST: answered as the console's GraphQL.
+        if req.method.eq_ignore_ascii_case("POST")
+            && req.path_only().trim_end_matches('/') == "/v1/graphql"
+        {
+            let query = req
+                .body
+                .as_deref()
+                .and_then(|b| J::parse(b).ok())
+                .and_then(|b| b.get("query").and_then(J::as_str).map(str::to_string));
+            if let Some(q) = query {
+                return self.run_graphql(&q, max_rows, out).await;
+            }
+        }
+        if !reads {
+            self.schema_dirty.store(true, Ordering::Relaxed);
+        }
+        let answer = self
+            .call(&req.method, &req.path, req.body.as_deref())
+            .await?;
+        if req.path_only().starts_with("/v1/batch/") {
+            return batch_outcome(&answer.body, out);
+        }
+        match &answer.body {
+            J::Null => out.info(format!("Listo (HTTP {}).", answer.status)),
+            body => rows::push_rest(out, body, &self.classes(), max_rows),
+        }
+        Ok(())
+    }
+
+    async fn run_graphql(&self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        if self.read_only && !readonly::graphql_reads(text) {
+            return Err(Error::Query(
+                "Conexión de solo lectura: solo se permiten consultas GraphQL (query), no mutaciones."
+                    .into(),
+            ));
+        }
+        let defs = gql::parse(text).ok();
+        let (data, errors) = self.graphql(text).await?;
+        rows::push_graphql(out, &data, defs.as_deref(), &self.classes(), max_rows);
+        match errors.first() {
+            None => Ok(()),
+            Some(first) => Err(graphql_error(text, first, errors.len())),
+        }
+    }
+}
+
+/// A GraphQL error, placed where the server says it is in `text`.
+fn graphql_error(text: &str, e: &J, count: usize) -> Error {
+    let mut message = e.get("message").map(J::text).unwrap_or_default();
+    if count > 1 {
+        message.push_str(&format!(" (y {} errores más)", count - 1));
+    }
+    let message = explain(&message);
+    let at = e
+        .get("locations")
+        .and_then(J::as_arr)
+        .and_then(|l| l.first())
+        .and_then(|l| Some((l.get("line")?.as_u64()?, l.get("column")?.as_u64()?)));
+    let mut se = ScriptError::new(message);
+    if let Some((line, column)) = at {
+        let line = u32::try_from(line).unwrap_or(1);
+        se = se
+            .at_offset(offset_of(text, line, u32::try_from(column).unwrap_or(1)))
+            .at_line(line);
+    }
+    Error::from(se)
+}
+
+/// The server's message, with what to do in Spanish when DBine knows.
+pub fn explain(message: &str) -> String {
+    if let Some(i) = message.find("has multi-tenancy enabled, but request was without tenant") {
+        let class = message[..i]
+            .trim_end()
+            .rsplit(' ')
+            .next()
+            .unwrap_or_default();
+        return format!(
+            "La colección «{class}» tiene tenants: abrí uno desde la carpeta Tenants o agregá tenant: \"<nombre>\" a la consulta. ({message})"
+        );
+    }
+    if message.contains("Nullstate must be indexed to be filterable") {
+        return format!(
+            "Weaviate filtra por nulo solo si la colección indexa los nulos (invertedIndexConfig.indexNullState: true). ({message})"
+        );
+    }
+    message.to_string()
+}
+
+/// What a `/v1/batch/…` request answered: the objects it wrote, or the
+/// first errors of those it couldn't (the rest were written: Weaviate has
+/// no transactions).
+fn batch_outcome(body: &J, out: &mut QueryOutcome) -> Result<()> {
+    let Some(items) = body.as_arr() else {
+        // A batch delete answers with its counts.
+        if let Some(r) = body.get("results") {
+            let ok = r.get("successful").and_then(J::as_u64).unwrap_or(0);
+            let failed = r.get("failed").and_then(J::as_u64).unwrap_or(0);
+            out.push_affected(ok);
+            if failed > 0 {
+                return Err(Error::Query(format!(
+                    "No se pudieron borrar {failed} objetos (se borraron {ok})."
+                )));
+            }
+            return Ok(());
+        }
+        out.info(body.text());
+        return Ok(());
+    };
+    let mut errors = Vec::new();
+    let mut ok = 0u64;
+    for i in items {
+        let failed = i
+            .at(&["result", "errors", "error"])
+            .and_then(J::as_arr)
+            .filter(|e| !e.is_empty());
+        match failed {
+            Some(es) => errors.extend(es.iter().filter_map(|e| e.get("message").map(J::text))),
+            None => ok += 1,
+        }
+    }
+    out.push_affected(ok);
+    if errors.is_empty() {
+        return Ok(());
+    }
+    let shown: Vec<&str> = errors.iter().take(3).map(String::as_str).collect();
+    Err(Error::Query(format!(
+        "Weaviate no escribió {} de {} (los demás se escribieron): {}",
+        errors.len(),
+        items.len(),
+        shown.join("; ")
+    )))
+}
+
+#[dbine_driver::async_trait]
+impl Session for WeaviateSession {
+    fn tls_pin_seen(&self) -> Option<String> {
+        self.tls_pin.clone()
+    }
+
+    async fn server_version(&mut self) -> Result<String> {
+        Ok(self.version.clone())
+    }
+
+    /// Weaviate has no level between the server and its collections.
+    async fn list_databases(&mut self) -> Result<Vec<String>> {
+        Ok(vec!["default".into()])
+    }
+
+    async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
+        let classes = self.refresh_classes().await?;
+        let tenants = self.all_tenants(&classes).await?;
+        let mut all = objects_page::objects(&classes, true, &tenants);
+        all.sort_by_key(|o| o.name.to_lowercase());
+        Ok(all)
+    }
+
+    /// A folder reads only its own list (see `objects_page`).
+    async fn list_objects_page(
+        &mut self,
+        query: &dbine_driver::ObjectQuery,
+    ) -> Result<dbine_driver::ObjectPage> {
+        self.objects_page(query).await
+    }
+
+    async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
+        let (name, tenant) = Self::target(obj);
+        let class = self.class_of(&name).await?;
+        let dims = self.vector_dims(&class, tenant.as_deref()).await;
+        Ok(collection::columns(&class, &|v| {
+            dims.iter().find(|(n, _)| n == v).map(|(_, d)| *d)
+        }))
+    }
+
+    async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
+        let (name, tenant) = Self::target(obj);
+        match tenant {
+            Some(t) => {
+                let one = self.get(&format!("/v1/schema/{name}/tenants/{t}")).await?;
+                Ok(Some(collection::tenant_definition(&name, &one)))
+            }
+            None => Ok(Some(collection::definition(&self.class_of(&name).await?))),
+        }
+    }
+
+    fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
+        let (name, tenant) = Self::target(obj);
+        let classes = self.classes();
+        match classes.iter().find(|c| c.name == name) {
+            Some(c) => collection::browse(c, tenant.as_deref(), limit),
+            None => collection::browse_rest(&name, tenant.as_deref(), limit),
+        }
+    }
+
+    async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        let units = console::parse_located(text).map_err(|e| {
+            Error::from(
+                ScriptError::new(e.message)
+                    .at_offset(e.offset)
+                    .at_line(e.line),
+            )
+        })?;
+        if units.is_empty() {
+            return Err(Error::Query(
+                "No hay ninguna consulta ni petición para ejecutar.".into(),
+            ));
+        }
+        let own = out.current_statement.is_none();
+        let mut result = Ok(());
+        for (i, u) in units.iter().enumerate() {
+            let step = Step::start(out, own, i, u.offset, u.line);
+            let r = match &u.unit {
+                Unit::Rest(req) => self.run_rest(req, max_rows, out).await,
+                Unit::Graphql(q) => self.run_graphql(q, max_rows, out).await,
+                Unit::Sql(_) => Err(Error::Query(
+                    "Weaviate no tiene SQL: escribí una consulta GraphQL, por ejemplo { Get { <Colección>(limit: 10) { <propiedad> } } }, o una petición REST como GET /v1/schema."
+                        .into(),
+                )),
+            };
+            if let Err(e) = step.end(out, r) {
+                result = Err(e);
+                break;
+            }
+        }
+        if self.schema_dirty.load(Ordering::Relaxed) {
+            let _ = self.refresh_classes().await;
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn affected(out: &QueryOutcome) -> Option<u64> {
+        out.results.last().and_then(|r| r.rows_affected)
+    }
+
+    #[test]
+    fn errors_say_the_servers_message() {
+        assert_eq!(
+            error_text(
+                422,
+                r#"{"error":[{"message":"bad class"},{"message":"and more"}]}"#
+            ),
+            "bad class; and more (HTTP 422)"
+        );
+        assert_eq!(
+            error_text(
+                401,
+                r#"{"code":401,"message":"anonymous access not enabled"}"#
+            ),
+            "anonymous access not enabled (HTTP 401)"
+        );
+        assert_eq!(error_text(404, ""), "HTTP 404");
+        assert_eq!(error_text(500, "boom"), "boom (HTTP 500)");
+    }
+
+    #[test]
+    fn graphql_errors_are_placed_in_the_query() {
+        let text = "{\n  Get {\n    A(x: 1) { y }\n  }\n}";
+        let e = graphql_error(
+            text,
+            &J::parse(
+                r#"{"message":"Unknown argument \"x\"","locations":[{"line":3,"column":7}]}"#,
+            )
+            .unwrap(),
+            2,
+        );
+        let Error::Statement(se) = e else {
+            panic!("{e:?}")
+        };
+        assert_eq!(se.line, Some(3));
+        assert_eq!(se.offset, Some(text.find("x: 1").unwrap()));
+        assert!(se.message.contains("y 1 errores más"), "{}", se.message);
+    }
+
+    #[test]
+    fn a_collection_with_tenants_says_what_to_do() {
+        let m = explain("explorer: list class: search: object search at index x: class Books has multi-tenancy enabled, but request was without tenant");
+        assert!(m.starts_with("La colección «Books» tiene tenants"), "{m}");
+        assert_eq!(explain("other"), "other");
+    }
+
+    #[test]
+    fn batches_say_what_they_wrote_and_what_they_couldnt() {
+        let mut out = QueryOutcome::default();
+        batch_outcome(
+            &J::parse(r#"[{"id":"1","result":{"status":"SUCCESS"}},{"id":"2","result":{}}]"#)
+                .unwrap(),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(affected(&out), Some(2));
+        let mut out = QueryOutcome::default();
+        let e = batch_outcome(
+            &J::parse(r#"[{"id":"1","result":{}},{"id":"2","result":{"errors":{"error":[{"message":"invalid integer property 'n'"}]},"status":"FAILED"}}]"#).unwrap(),
+            &mut out,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("1 de 2") && e.contains("invalid integer"), "{e}");
+        assert_eq!(affected(&out), Some(1));
+        let mut out = QueryOutcome::default();
+        batch_outcome(
+            &J::parse(r#"{"results":{"failed":0,"matches":3,"successful":3}}"#).unwrap(),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(affected(&out), Some(3));
+    }
+}
