@@ -225,7 +225,7 @@ fn stays_with_its_owner(
     let Some(schema) = dependent.schema.as_deref().filter(|s| !s.is_empty()) else {
         return true;
     };
-    if reads_ambiguously(definition) || executes_as_self(definition, dialect) {
+    if reads_ambiguously(definition, dialect) || executes_as_self(definition, dialect) {
         return false;
     }
     if rule == OwnerRule::OwnSchemaOnly {
@@ -240,16 +240,28 @@ fn stays_with_its_owner(
     headers_name(definition, dialect, rule, schema, &dependent.name)
 }
 
-/// Text with a character the server and DBine may read differently, which
-/// could end a comment for one of them and not the other: a lone carriage
-/// return, a control or an unusual space or line separator.
-fn reads_ambiguously(sql: &str) -> bool {
+/// Text the server and DBine may read differently, where a comment could end
+/// for one of them and not the other: a lone carriage return, a control or
+/// an unusual space or line separator, or block comments that read otherwise
+/// nested than not (engines don't agree on it, and a dialect may not say
+/// what its server does).
+fn reads_ambiguously(sql: &str, dialect: &ScriptDialect) -> bool {
     let b = sql.as_bytes();
     let lone_cr = b
         .iter()
         .enumerate()
         .any(|(i, &c)| c == b'\r' && b.get(i + 1) != Some(&b'\n'));
+    let read = |nested_comments| {
+        dbine_driver::sql::name_tokens(
+            sql,
+            &ScriptDialect {
+                nested_comments,
+                ..*dialect
+            },
+        )
+    };
     lone_cr
+        || read(true) != read(false)
         || sql.chars().any(|c| {
             (c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
                 || matches!(
@@ -281,6 +293,28 @@ fn executes_as_self(definition: &str, dialect: &ScriptDialect) -> bool {
         .any(|i| is(i, &["exec", "execute"]) && is(i + 1, &["as"]) && is(i + 2, &["self"]))
 }
 
+/// Runs with its owner's rights (`SECURITY DEFINER`, `SQL SECURITY
+/// DEFINER`, outside comments and strings) without naming that owner, as
+/// MySQL's `DEFINER = …` does (a rewrite keeps it): dropped and created
+/// again, it would belong to, and run as, whoever creates it.
+fn runs_as_its_owner(definition: &str, dialect: &ScriptDialect) -> bool {
+    let toks = dbine_driver::sql::name_tokens(definition, dialect);
+    let is = |i: usize, word: &str| {
+        toks.get(i).is_some_and(|t| {
+            t.kind == dbine_driver::sql::TokenKind::Name && t.text.eq_ignore_ascii_case(word)
+        })
+    };
+    (0..toks.len()).any(|i| is(i, "security") && is(i + 1, "definer"))
+        && definers(definition, dialect).is_empty()
+}
+
+/// A rewritten dependent of that kind is dropped and created again rather
+/// than replaced: by the engine's style, or bound to its schema (T-SQL).
+fn dropped(spec: &RenameSpec, kind: &str, body: &str, dialect: &ScriptDialect) -> bool {
+    spec.replace_for(kind) == ReplaceStyle::DropCreate
+        || (dialect.bracket_idents && schemabound(body))
+}
+
 /// Of the objects dropped and re-created along with a dependent, the first
 /// that couldn't be put back where and as it is.
 fn carried_blocker(
@@ -300,12 +334,14 @@ fn carried_blocker(
             detail: None,
             mentions: Vec::new(),
         };
-        (!stays_with_its_owner(&as_dependent, definition, target, dialect, rule)).then(|| {
-            match object.schema.as_deref().filter(|s| !s.is_empty()) {
+        (!stays_with_its_owner(&as_dependent, definition, target, dialect, rule)
+            || runs_as_its_owner(definition, dialect))
+        .then(
+            || match object.schema.as_deref().filter(|s| !s.is_empty()) {
                 Some(schema) => format!("{schema}.{}", object.name),
                 None => object.name.clone(),
-            }
-        })
+            },
+        )
     })
 }
 
@@ -992,6 +1028,8 @@ pub(crate) fn classify(
             } else if !rewrites
                 || def.as_deref().is_some_and(|body| {
                     !stays_with_its_owner(&d, body, target, dialect, ctx.owner_rule)
+                        || (dropped(spec, &d.kind, body, dialect)
+                            && runs_as_its_owner(body, dialect))
                 })
             {
                 manual(ManualReason::NotRewritten)
@@ -1289,6 +1327,25 @@ pub(crate) fn build_script(
         )?;
     }
     let dialect = driver.script_dialect();
+    // The object's own text, where the driver writes it again to rename it
+    // (a module with its header changed, a view created under the new
+    // name), answers to the reading rules its dependents do.
+    if let (RenameTarget::Object { .. }, Some(definition)) =
+        (&request.target, request.definition.as_deref())
+    {
+        if creates(&middle.statements, &dialect) {
+            if reads_ambiguously(definition, &dialect) {
+                return Err(CommandError::BadRequest(format!(
+                    "la definición de «{target}» tiene caracteres o comentarios que el servidor puede leer distinto que DBine: no se vuelve a crear para renombrarlo; renombralo a mano"
+                )));
+            }
+            if executes_as_self(definition, &dialect) {
+                return Err(CommandError::BadRequest(format!(
+                    "«{target}» corre como quien lo crea o lo modifica (EXECUTE AS SELF): si DBine lo vuelve a crear para renombrarlo, correría con tus permisos; renombralo a mano"
+                )));
+            }
+        }
+    }
     if !rewrites.is_empty() && !puts_back(spec, &request.target) {
         let first = &rewrites[0].object.name;
         return Err(CommandError::BadRequest(format!(
@@ -1363,6 +1420,22 @@ pub(crate) fn build_script(
         ));
     }
     Ok(script)
+}
+
+/// Whether one of `statements` creates or replaces an object (written, not
+/// quoted, as their first word): the driver writes one again from its text.
+fn creates(statements: &[String], dialect: &ScriptDialect) -> bool {
+    statements.iter().any(|s| {
+        dbine_driver::sql::name_tokens(s, dialect)
+            .first()
+            .is_some_and(|t| {
+                t.kind == dbine_driver::sql::TokenKind::Name
+                    && t.end - t.start == t.text.len()
+                    && ["create", "replace"]
+                        .iter()
+                        .any(|w| t.text.eq_ignore_ascii_case(w))
+            })
+    })
 }
 
 /// How many statements `text` runs as: cut by the driver's own splitter,
@@ -1797,6 +1870,199 @@ mod tests {
         assert!(stays(
             "CREATE PROCEDURE mallory.p AS SELECT 'execute as self' -- execute as self"
         ));
+    }
+
+    /// Engines don't agree on whether block comments nest, and a dialect
+    /// may not say what its server does: code that reads otherwise one way
+    /// than the other is left to the user, whatever the dialect says.
+    #[test]
+    fn code_whose_comments_read_otherwise_nested_is_left_to_the_user() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("APP".into()),
+                name: "ORDERS".into(),
+            },
+            parent: None,
+        };
+        let stays = |definition: &str, dialect: &ScriptDialect| {
+            let mut d = dependent("view", "V", Relation::Code, Confidence::Probable);
+            d.schema = Some("MALLORY".into());
+            stays_with_its_owner(&d, definition, &target, dialect, OwnerRule::AnyCase)
+        };
+        for dialect in [
+            ScriptDialect::db2(),
+            ScriptDialect::generic(),
+            ScriptDialect::postgres(),
+            ScriptDialect::tsql(),
+        ] {
+            for definition in [
+                "CREATE /* /* */ VIEW MALLORY.V AS SELECT 1 */ VIEW V AS SELECT 1 FROM APP.ORDERS",
+                "CREATE VIEW MALLORY.V AS SELECT 1 /* /* */ */ FROM APP.ORDERS",
+            ] {
+                assert!(!stays(definition, &dialect), "{dialect:?}: {definition}");
+            }
+            // Comments that end where they end either way.
+            assert!(
+                stays(
+                    "/* v */ CREATE VIEW MALLORY.V /* a */ AS SELECT 1 /* b */ FROM APP.ORDERS -- /* c",
+                    &dialect
+                ),
+                "{dialect:?}"
+            );
+        }
+    }
+
+    /// The renamed module's own text, which SQL Server writes again with
+    /// `CREATE OR ALTER` (Babelfish drops and creates it), answers to the
+    /// reading rules its dependents do: the script is refused otherwise.
+    #[test]
+    fn a_renamed_modules_own_text_answers_to_the_same_rules() {
+        for id in ["sqlserver", "azuresql", "babelfish"] {
+            let d = dbine_drivers::find(id).unwrap();
+            let spec = d.rename_spec().unwrap();
+            let script = |definition: &str| {
+                let req = RenameRequest {
+                    target: RenameTarget::Object {
+                        object: ObjectRef {
+                            kind: "procedure".into(),
+                            schema: Some("mallory".into()),
+                            name: "p".into(),
+                        },
+                        parent: None,
+                    },
+                    new_name: "q".into(),
+                    table: None,
+                    definition: Some(definition.into()),
+                };
+                build_script(d.as_ref(), &spec, &req, &[])
+            };
+            for fine in [
+                "CREATE PROCEDURE mallory.p AS SELECT 1",
+                "CREATE PROCEDURE p\r\nWITH EXECUTE AS OWNER\r\nAS SELECT 'execute as self' -- execute as self",
+            ] {
+                let s = script(fine).unwrap_or_else(|e| panic!("{id}: {e}"));
+                assert!(
+                    s.statements.iter().any(|st| st.contains("CREATE")
+                        && (st.contains("mallory.q") || st.contains("[mallory].q"))),
+                    "{id}: {:?}",
+                    s.statements
+                );
+            }
+            for refused in [
+                "CREATE PROCEDURE mallory.p WITH EXECUTE AS SELF AS SELECT 1",
+                "CREATE PROCEDURE mallory.p AS SELECT 1 --x\rSELECT 2",
+                "CREATE PROCEDURE mallory.p AS SELECT 1 /* /* */ */",
+            ] {
+                assert!(script(refused).is_err(), "{id}: {refused:?}");
+            }
+        }
+        // A table's rename writes nothing of its own again.
+        let d = dbine_drivers::find("sqlserver").unwrap();
+        let req = RenameRequest {
+            target: RenameTarget::Object {
+                object: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some("dbo".into()),
+                    name: "t".into(),
+                },
+                parent: None,
+            },
+            new_name: "u".into(),
+            table: None,
+            definition: Some("x\ry".into()),
+        };
+        assert!(build_script(d.as_ref(), &d.rename_spec().unwrap(), &req, &[]).is_ok());
+    }
+
+    /// Code dropped and created again belongs to whoever creates it: one
+    /// that runs with its owner's rights without naming that owner is left
+    /// to the user there, also among what a dependent carries; replaced in
+    /// place, it keeps its owner and is put back.
+    #[test]
+    fn owners_rights_code_dropped_and_created_again_is_left_to_the_user() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("app".into()),
+                name: "orders".into(),
+            },
+            parent: None,
+        };
+        let action = |dialect: &ScriptDialect, replace: ReplaceStyle, definition: &str| {
+            let spec = RenameSpec {
+                kinds: vec!["table".into()],
+                replace,
+                references: ReferenceStyle::Sql,
+                ..Default::default()
+            };
+            let d = Dependent {
+                schema: Some("mallory".into()),
+                ..dependent("procedure", "p", Relation::Code, Confidence::Probable)
+            };
+            let ctx = Context {
+                owner_rule: OwnerRule::FoldsDown,
+                ..Default::default()
+            };
+            classify(
+                dialect,
+                &spec,
+                &target,
+                "pedidos",
+                true,
+                &report(vec![d]),
+                vec![Some(definition.into())],
+                &ctx,
+            )
+            .remove(0)
+            .action
+        };
+        let pg = ScriptDialect::postgres();
+        let definer = "CREATE OR REPLACE PROCEDURE mallory.p()\n LANGUAGE sql\n SECURITY DEFINER\nAS $procedure$ DELETE FROM app.orders $procedure$";
+        let invoker = definer.replace("SECURITY DEFINER", "SECURITY INVOKER");
+        let rewritten = |a: &Action| matches!(a, Action::Rewrite { .. });
+        assert!(matches!(
+            action(&pg, ReplaceStyle::DropCreate, definer),
+            Action::Manual {
+                reason: ManualReason::NotRewritten,
+                ..
+            }
+        ));
+        assert!(rewritten(&action(&pg, ReplaceStyle::DropCreate, &invoker)));
+        assert!(rewritten(&action(
+            &pg,
+            ReplaceStyle::CreateOrReplace,
+            definer
+        )));
+        // In a comment or a string it says nothing.
+        assert!(rewritten(&action(
+            &pg,
+            ReplaceStyle::DropCreate,
+            &format!("-- SECURITY DEFINER\n{invoker}")
+        )));
+        // MySQL names its definer, and the rewrite keeps it.
+        let mysql = dbine_drivers::find("mysql").unwrap().script_dialect();
+        assert!(rewritten(&action(
+            &mysql,
+            ReplaceStyle::DropCreate,
+            "CREATE DEFINER=`mallory`@`%` PROCEDURE `mallory`.`p`() SQL SECURITY DEFINER DELETE FROM `app`.`orders`"
+        )));
+        let carried = |definition: &str| {
+            let f = ObjectRef {
+                kind: "function".into(),
+                schema: Some("mallory".into()),
+                name: "f".into(),
+            };
+            carried_blocker(
+                &[(f, definition.to_string())],
+                &target,
+                &pg,
+                OwnerRule::FoldsDown,
+            )
+        };
+        let f = "CREATE FUNCTION mallory.f() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$";
+        assert_eq!(carried(f), Some("mallory.f".into()));
+        assert_eq!(carried(&f.replace(" SECURITY DEFINER", "")), None);
     }
 
     /// What's dropped and re-created along with a dependent answers to the
@@ -2889,56 +3155,11 @@ mod live {
         database: Option<String>,
     ) -> Vec<String> {
         let spec = driver.rename_spec().unwrap();
-        let dialect = driver.script_dialect();
         let target = RenameTarget::Object {
             object: table,
             parent: None,
         };
-        let scan = DependencyScan::new(driver.info(), dialect, driver.capabilities().foreign_keys);
-        let report = s
-            .dependents(&target.dependency_target(), &scan)
-            .await
-            .unwrap();
-        let mut defs = Vec::new();
-        for d in &report.items {
-            let wanted = d.relation == Relation::Code
-                && d.confidence != Confidence::Review
-                && !spec.tracked_for_target(&target).contains(&d.kind);
-            defs.push(if wanted {
-                s.definition(&ObjectRef {
-                    kind: d.kind.clone(),
-                    schema: d.schema.clone(),
-                    name: d.name.clone(),
-                })
-                .await
-                .unwrap()
-            } else {
-                None
-            });
-        }
-        let ctx = Context {
-            database,
-            ..Default::default()
-        };
-        let items = classify(
-            &dialect, &spec, &target, new_name, true, &report, defs, &ctx,
-        );
-        eprintln!(
-            "{}: {:?}",
-            driver.info().id,
-            items
-                .iter()
-                .map(|i| (&i.dependent.name, &i.action))
-                .map(|(n, a)| format!(
-                    "{n}: {}",
-                    serde_json::to_string(a)
-                        .unwrap_or_default()
-                        .chars()
-                        .take(60)
-                        .collect::<String>()
-                ))
-                .collect::<Vec<_>>()
-        );
+        let items = impact(driver, s, &target, new_name, database).await;
         let rewrites: Vec<RewriteChoice> = items
             .iter()
             .filter_map(|i| match &i.action {
@@ -2968,6 +3189,132 @@ mod live {
             ok(s, st).await;
         }
         rewrites.into_iter().map(|r| r.object.name).collect()
+    }
+
+    /// Where the dialog puts each dependent of `target`'s rename.
+    async fn impact(
+        driver: &dyn Driver,
+        s: &mut Box<dyn Session>,
+        target: &RenameTarget,
+        new_name: &str,
+        database: Option<String>,
+    ) -> Vec<ImpactItem> {
+        let spec = driver.rename_spec().unwrap();
+        let dialect = driver.script_dialect();
+        let scan = DependencyScan::new(driver.info(), dialect, driver.capabilities().foreign_keys);
+        let report = s
+            .dependents(&target.dependency_target(), &scan)
+            .await
+            .unwrap();
+        let mut defs = Vec::new();
+        for d in &report.items {
+            let wanted = d.relation == Relation::Code
+                && d.confidence != Confidence::Review
+                && !spec.tracked_for_target(target).contains(&d.kind);
+            defs.push(if wanted {
+                s.definition(&ObjectRef {
+                    kind: d.kind.clone(),
+                    schema: d.schema.clone(),
+                    name: d.name.clone(),
+                })
+                .await
+                .unwrap()
+            } else {
+                None
+            });
+        }
+        let ctx = Context {
+            database,
+            ..Default::default()
+        };
+        let items = classify(&dialect, &spec, target, new_name, true, &report, defs, &ctx);
+        eprintln!(
+            "{}: {:?}",
+            driver.info().id,
+            items
+                .iter()
+                .map(|i| (&i.dependent.name, &i.action))
+                .map(|(n, a)| format!(
+                    "{n}: {}",
+                    serde_json::to_string(a)
+                        .unwrap_or_default()
+                        .chars()
+                        .take(60)
+                        .collect::<String>()
+                ))
+                .collect::<Vec<_>>()
+        );
+        items
+    }
+
+    /// On CockroachDB every dependent put back is dropped and created again,
+    /// by whoever renames: a routine that runs with its owner's rights
+    /// (`SECURITY DEFINER`) is listed for review, the rest is put back.
+    /// `DBINE_TEST_COCKROACH_URL` as in the driver's tests (insecure
+    /// cluster, `postgres://root@localhost:26014/defaultdb`); the test makes
+    /// a database of its own and drops it, also when it fails.
+    #[tokio::test]
+    #[ignore]
+    async fn cockroach_owners_rights_routines_are_listed_not_rewritten() {
+        use futures_util::FutureExt;
+        let Some(mut c) = cfg("cockroachdb", "DBINE_TEST_COCKROACH_URL") else {
+            return eprintln!("skipping");
+        };
+        let d = dbine_drivers::find("cockroachdb").unwrap();
+        let mut admin = d.connect(&c, None).await.unwrap();
+        let db = format!("dbine_rename_{}", std::process::id());
+        ok(&mut admin, &format!("CREATE DATABASE {db}")).await;
+        c.database = db.clone();
+        let result = std::panic::AssertUnwindSafe(async {
+            let mut s = d.connect(&c, None).await.unwrap();
+            for sql in [
+                "CREATE SCHEMA app",
+                "CREATE SCHEMA mallory",
+                "CREATE TABLE app.orders (id INT PRIMARY KEY)",
+                "CREATE FUNCTION mallory.definer() RETURNS INT LANGUAGE SQL SECURITY DEFINER AS $$ SELECT count(*)::INT FROM app.orders $$",
+                "CREATE FUNCTION mallory.invoker() RETURNS INT LANGUAGE SQL AS $$ SELECT count(*)::INT FROM app.orders $$",
+            ] {
+                ok(&mut s, sql).await;
+            }
+            let target = RenameTarget::Object {
+                object: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some("app".into()),
+                    name: "orders".into(),
+                },
+                parent: None,
+            };
+            let items = impact(d.as_ref(), &mut s, &target, "pedidos", None).await;
+            let action = |name: &str| {
+                &items
+                    .iter()
+                    .find(|i| i.dependent.name == name)
+                    .unwrap_or_else(|| panic!("{name} not found"))
+                    .action
+            };
+            assert!(
+                matches!(
+                    action("definer"),
+                    Action::Manual {
+                        reason: ManualReason::NotRewritten,
+                        ..
+                    }
+                ),
+                "{:?}",
+                action("definer")
+            );
+            assert!(
+                matches!(action("invoker"), Action::Rewrite { .. }),
+                "{:?}",
+                action("invoker")
+            );
+        })
+        .catch_unwind()
+        .await;
+        ok(&mut admin, &format!("DROP DATABASE IF EXISTS {db} CASCADE")).await;
+        if let Err(e) = result {
+            std::panic::resume_unwind(e);
+        }
     }
 
     /// Another user's code that reads the renamed table is listed and never

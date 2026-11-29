@@ -182,8 +182,14 @@ impl PgSession {
     }
 
     /// Puts the session's path back, if it's still pinned. Before anything
-    /// of the user's runs.
+    /// of the user's runs; never while work of DBine's own goes on, which
+    /// may send its statements through the user's entry points (a write's
+    /// staging, counts and transaction go through `execute` and `commit`):
+    /// those keep the pinned path until the work ends.
     pub(crate) async fn unshield(&mut self) -> Result<()> {
+        if self.shield.depth.load(Ordering::SeqCst) > 0 {
+            return Ok(());
+        }
         let Some(path) = self.shield.saved.as_deref() else {
             return Ok(());
         };
