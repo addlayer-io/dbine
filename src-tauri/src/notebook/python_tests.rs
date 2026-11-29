@@ -1212,8 +1212,16 @@ fn a_url_host_exports_the_port_its_driver_uses() {
             "{driver}"
         );
     }
-    // The Elasticsearch crate reads an IPv6 address's port after its `]`.
-    for driver in ["qdrant", "elasticsearch", "opensearch", "solr"] {
+    // The Elasticsearch crate and InfluxDB read an IPv6 address's port
+    // after its `]`, and put the port field before the path.
+    for driver in [
+        "qdrant",
+        "elasticsearch",
+        "opensearch",
+        "solr",
+        "influxdb",
+        "influxdb3",
+    ] {
         assert_eq!(
             base(driver, "http://[::1]/solr", 8983),
             "http://[::1]:8983/solr",
