@@ -133,6 +133,13 @@ pub fn date_millis(s: &str) -> Option<i64> {
     if let Ok(d) = chrono::DateTime::parse_from_rfc3339(s) {
         return Some(d.timestamp_millis());
     }
+    // With a zone, as PostgreSQL and the transfers write it
+    // (`2024-01-31 10:00:00+00`, `…+05:30`).
+    for f in ["%Y-%m-%d %H:%M:%S%.f%#z", "%Y-%m-%dT%H:%M:%S%.f%#z"] {
+        if let Ok(d) = chrono::DateTime::parse_from_str(s, f) {
+            return Some(d.timestamp_millis());
+        }
+    }
     for f in ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f"] {
         if let Ok(d) = chrono::NaiveDateTime::parse_from_str(s, f) {
             return Some(d.and_utc().timestamp_millis());
@@ -220,6 +227,14 @@ mod tests {
         );
         assert_eq!(date_millis("2023-11-14 22:13:20"), Some(1_700_000_000_000));
         assert_eq!(date_millis("hola"), None);
+        assert_eq!(
+            date_millis("2023-11-14 22:13:20+00"),
+            Some(1_700_000_000_000)
+        );
+        assert_eq!(
+            date_millis("2023-11-14 23:13:20.000+01:00"),
+            Some(1_700_000_000_000)
+        );
         assert_eq!(
             t(json!("2023-11-14T22:13:20Z"), As::DateTime),
             r#"{"date_time":1700000000000}"#

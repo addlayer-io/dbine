@@ -184,6 +184,15 @@ pub fn seen(sample: &[J]) -> Vec<Seen> {
         p.everywhere = sample
             .iter()
             .all(|r| r.get(&p.name).is_some_and(|v| !matches!(v, J::Null)));
+        // Every value a HelixDB date-time: a date-time property.
+        let dates = sample
+            .iter()
+            .filter_map(|r| r.get(&p.name))
+            .filter(|v| !matches!(v, J::Null))
+            .all(|v| matches!(v, J::Str(t) if crate::transfer::is_helix_date(t)));
+        if dates && p.data_type == "string" {
+            p.data_type = "date_time";
+        }
     }
     out
 }
@@ -697,6 +706,18 @@ mod tests {
         assert!(s[2].texts && s[2].everywhere && s[2].scalar);
         assert!(s[3].texts);
         assert!(!s[4].scalar && !s[4].texts);
+    }
+
+    #[test]
+    fn date_times_are_seen_as_such() {
+        let rows = vec![
+            J::parse(r#"{"$id":0,"at":"2024-01-31T10:00:00.000Z","t":"2024-01-31T10:00:00.000Z"}"#)
+                .unwrap(),
+            J::parse(r#"{"$id":1,"at":null,"t":"hola"}"#).unwrap(),
+        ];
+        let s = seen(&rows);
+        assert_eq!(s[0].data_type, "date_time");
+        assert_eq!(s[1].data_type, "string");
     }
 
     #[test]

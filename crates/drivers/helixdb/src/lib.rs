@@ -921,9 +921,14 @@ impl Session for HelixSession {
         Ok(dbine_driver::objects::page_of(&all, query))
     }
 
+    /// A label no element has and no index names doesn't exist: no
+    /// columns.
     async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
         let entity = Entity::of_kind(&obj.kind);
         let (sample, indexes) = self.shape(entity, &obj.name).await?;
+        if sample.is_empty() && indexes.is_empty() {
+            return Ok(Vec::new());
+        }
         Ok(schema::columns(entity, &sample, &indexes))
     }
 
