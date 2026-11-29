@@ -188,6 +188,13 @@ Any other key (`region`, `project_id`, `auth_mode`, `api_key`,
 `cfg.option("key")`. If it's a secret, it carries `.secret()`: the UI stores
 it in the keychain.
 
+A path field is `Field::file(label)`. When the database is a folder rather than
+a file (LanceDB), add `.directory()`: the connection form's picker then
+chooses a folder. The field's kind stays `file`, so an older app shows its
+file picker, the path can be typed, and the code that tells local-file
+engines apart by the kind still works. `directory` is sent to the UI only
+when it is set.
+
 ### Texts in every language
 
 A field's label, help, placeholder and options, the object kinds, the create

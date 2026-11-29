@@ -151,6 +151,18 @@ why:
     that creates the pgvector or Oracle column reads the vector from the
     source first and declares the dimension of its highest index. Details in
     [vectors.md](vectors.md#qdrant).
+- **LanceDB:**
+  - A table's columns are Arrow types (`BIGINT`, `VARCHAR`, `DOUBLE`,
+    `TIMESTAMP`, `DECIMAL(p,s)`, `T[]` for a list, `STRUCT(…)` for a record).
+    Bits become one byte of 0 or 1 each.
+  - Vectors are fixed-size lists: `FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]` and
+    `UTINYINT[n]`. HNSW becomes `IVF_HNSW_SQ` with `m` and `ef_construction`;
+    IVFFlat becomes `IVF_FLAT` with `lists`. A byte vector uses `IVF_FLAT`
+    with Hamming; a vector without an index gets `IVF_HNSW_SQ` with L2.
+  - Scalar indexes are of one column and never unique; full-text indexes are
+    kept, and so is the key, as LanceDB's unenforced primary key.
+  - It has no defaults, auto-increment, foreign keys, checks or comments.
+    Details in [vectors.md](vectors.md#lancedb).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
