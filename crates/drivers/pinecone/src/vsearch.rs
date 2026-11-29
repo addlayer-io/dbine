@@ -136,10 +136,17 @@ pub fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScri
     }
     body.push(("includeValues".into(), J::Bool(true)));
     body.push(("includeMetadata".into(), J::Bool(true)));
+    // An euclidean index scores by distance (lower is closer); cosine and
+    // dotproduct by similarity. The request carries the index's metric
+    // when the app read it.
+    let higher_is_closer = req
+        .effective_metric()
+        .and_then(dbine_driver::similarity_metric)
+        .unwrap_or(true);
     Ok(VectorSearchScript {
         text: format!("POST {path}\n{}", layout(&body)),
         score_column: SCORE.into(),
-        higher_is_closer: true,
+        higher_is_closer,
     })
 }
 
@@ -168,6 +175,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 
@@ -259,5 +268,28 @@ mod tests {
         let mut r = req("values", dense(&[1.0]));
         r.k = MAX_TOP_K + 1;
         assert!(search(&target(), &r).is_err());
+    }
+
+    /// The score reads as a distance on a euclidean index, as a similarity
+    /// otherwise (the request carries the column's index).
+    #[test]
+    fn the_index_metric_sets_which_way_the_score_goes() {
+        let mut r = req("values", dense(&[1.0, 0.5]));
+        assert!(
+            search(&target(), &r).unwrap().higher_is_closer,
+            "unknown: similarity"
+        );
+        for (m, higher) in [("l2", false), ("l1", false), ("cosine", true), ("ip", true)] {
+            r.index = Some(dbine_driver::SearchIndex {
+                name: None,
+                metric: Some(m.into()),
+                algorithm: None,
+            });
+            assert_eq!(
+                search(&target(), &r).unwrap().higher_is_closer,
+                higher,
+                "{m}"
+            );
+        }
     }
 }

@@ -69,7 +69,19 @@ fn algorithm(m: Option<&str>) -> Result<(&'static str, bool)> {
 /// `GETSIMN` with `with` (the `WITH` clause, brackets and all).
 fn getsimn(target: &ObjectRef, req: &VectorSearch, with: &str) -> Result<VectorSearchScript> {
     let (name, schema) = crate::target(target);
-    let (algo, higher_is_closer) = algorithm(req.metric.as_deref())?;
+    let (algo, mut higher_is_closer) = algorithm(req.metric.as_deref())?;
+    // An HNSW index scores with its own distance: the column's index says
+    // which, when the app read it.
+    if algo == HNSW {
+        if let Some(h) = req
+            .index
+            .as_ref()
+            .and_then(|i| i.metric.as_deref())
+            .and_then(dbine_driver::similarity_metric)
+        {
+            higher_is_closer = h;
+        }
+    }
     let condition = crate::browse::where_of(&req.filters)?
         .map(|c| format!(" WHERE {}", dsl::condition(&c)))
         .unwrap_or_default();
@@ -142,6 +154,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 

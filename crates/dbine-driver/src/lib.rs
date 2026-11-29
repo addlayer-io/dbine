@@ -99,7 +99,10 @@ pub use security::{
     SecuritySpec,
 };
 pub use vector::{VectorElement, VectorIndex, VectorMeta};
-pub use vector_search::{Fusion, VectorQuery, VectorSearch, VectorSearchScript, VectorSearchSpec};
+pub use vector_search::{
+    similarity_metric, Fusion, SearchIndex, VectorQuery, VectorSearch, VectorSearchScript,
+    VectorSearchSpec,
+};
 
 pub use sql::{ScriptDefaults, ScriptDialect, ScriptMode, ScriptStatement, StatementKind};
 

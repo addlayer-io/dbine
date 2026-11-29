@@ -118,10 +118,17 @@ pub fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScri
             body.push(("filter".into(), f));
         }
     }
+    // Qdrant's score is the collection's distance function: a similarity
+    // for Cosine and Dot, a distance for Euclid and Manhattan. The request
+    // carries the column's index (its distance) when the app read it.
+    let higher_is_closer = req
+        .effective_metric()
+        .and_then(dbine_driver::similarity_metric)
+        .unwrap_or(true);
     Ok(VectorSearchScript {
         text: format!("{head}\n{}", layout(&body)),
         score_column: "score".into(),
-        higher_is_closer: true,
+        higher_is_closer,
     })
 }
 
@@ -183,6 +190,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 
@@ -322,5 +331,28 @@ mod tests {
             sql: None,
         }];
         assert!(matches!(search(&target(), &r), Err(Error::Unsupported(_))));
+    }
+
+    /// The score reads as a distance on a Euclid and Manhattan index, as a similarity
+    /// otherwise (the request carries the column's index).
+    #[test]
+    fn the_index_metric_sets_which_way_the_score_goes() {
+        let mut r = req("text", dense(&[1.0, 0.5]));
+        assert!(
+            search(&target(), &r).unwrap().higher_is_closer,
+            "unknown: similarity"
+        );
+        for (m, higher) in [("l2", false), ("l1", false), ("cosine", true), ("ip", true)] {
+            r.index = Some(dbine_driver::SearchIndex {
+                name: None,
+                metric: Some(m.into()),
+                algorithm: None,
+            });
+            assert_eq!(
+                search(&target(), &r).unwrap().higher_is_closer,
+                higher,
+                "{m}"
+            );
+        }
     }
 }

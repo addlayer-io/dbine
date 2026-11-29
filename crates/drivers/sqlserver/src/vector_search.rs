@@ -89,7 +89,14 @@ pub(crate) fn script(
     let table = qualified_name(Quote::Bracket, target.schema(), &target.name);
     let col = quote_ident(Quote::Bracket, &req.column);
     let literal = req.dense_literal().unwrap_or_default().replace('\'', "''");
-    let query = format!("CAST(N'{literal}' AS vector({}))", values.len());
+    // The column's element when the request knows it (SQL Server converts
+    // neither float16 nor float32 into the other).
+    let query = match req.column_type.as_ref().map(|t| t.element) {
+        Some(dbine_driver::VectorElement::F16) => {
+            format!("CAST(N'{literal}' AS vector({}, float16))", values.len())
+        }
+        _ => format!("CAST(N'{literal}' AS vector({}))", values.len()),
+    };
     let score = quote_ident(Quote::Bracket, SCORE);
     let mut text = format!(
         "SELECT TOP ({k}) t.*, d.{score}\nFROM {table} AS t\n\
@@ -138,6 +145,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 
@@ -272,5 +281,29 @@ mod tests {
         r.filters = only_b();
         let refuse = |_: &str| -> Result<String> { Err(Error::Unsupported("no".into())) };
         assert!(script(&target(), &r, &refuse).is_err());
+    }
+
+    /// A float16 column gets a float16 query vector.
+    #[test]
+    fn a_float16_column_gets_a_float16_query() {
+        use dbine_driver::{VectorElement as E, VectorMeta};
+        let d = crate::drivers()
+            .into_iter()
+            .find(|d| d.info().id == "sqlserver")
+            .unwrap();
+        let mut r = req(&[1.0, 2.0]);
+        r.column_type = Some(VectorMeta {
+            dims: Some(2),
+            element: E::F16,
+            sparse: false,
+        });
+        let s = d.vector_search(&target(), &r).unwrap();
+        assert!(s.text.contains("AS vector(2, float16))"), "{}", s.text);
+        r.column_type = None;
+        assert!(d
+            .vector_search(&target(), &r)
+            .unwrap()
+            .text
+            .contains("AS vector(2))"));
     }
 }

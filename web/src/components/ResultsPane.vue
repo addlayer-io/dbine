@@ -35,7 +35,8 @@ import { inFocusedEditor } from '../stores/editorGroups';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
 import { useConnectionsStore } from '../stores/connections';
 import { findTable, jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
-import { cellQuery, indexMetric, searchableColumns, similarRequest } from '../composables/vectorSearch';
+import { cellQuery, indexMetric, searchableColumns, similarRequest, tableHints } from '../composables/vectorSearch';
+import type { TableSchema } from '../api/schema-types';
 import { vectorSearchQuery } from '../api/vectorSearch';
 import { newQuery } from '../composables/actions';
 import { rememberSearch, searchOf } from '../composables/vectorSearchRuns';
@@ -445,12 +446,13 @@ async function findSimilar(row: number, col: number, panel = false) {
   }
   const query = cellQuery(column, r.rows[row]?.[col]);
   if (!query) return;
-  let metric: string | null = null;
-  if (spec.metrics.length) {
-    try {
-      metric = indexMetric(findTable(await relationsSchema(src.connectionId, src.database), s.target), column.name, spec);
-    } catch { /* no schema: the driver's default */ }
-  }
+  // The table's describe (cached): the index's metric, the index and the
+  // columns for the request (and, read by the driver, what it needs).
+  let table: TableSchema | undefined;
+  try {
+    table = findTable(await relationsSchema(src.connectionId, src.database), s.target);
+  } catch { /* no schema: the driver's defaults */ }
+  const metric = indexMetric(table, column.name, spec);
   // The row as the user knows it: its key's values, else its number.
   const keyText = s.all ? '' : s.keyColumns
     .map((k) => r.columns.findIndex((c) => c.name === k))
@@ -459,7 +461,7 @@ async function findSimilar(row: number, col: number, panel = false) {
     .join(', ');
   const label = t('vectors:search.label.similar', { row: keyText || String(row + 1) });
   try {
-    const req = similarRequest(column.name, query, metric, spec);
+    const req = { ...similarRequest(column.name, query, metric, spec), ...tableHints(table, column.name), column_type: column.vector ?? null };
     const script = await vectorSearchQuery(src.connectionId, s.target, req);
     rememberSearch(script, {
       connectionId: src.connectionId, database: src.database, table: s.target, column: column.name, k: req.k,

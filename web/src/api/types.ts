@@ -227,6 +227,12 @@ export interface VectorSearch {
   keywords?: string | null;
   fusion?: Fusion | null;
   alpha?: number | null;
+  /** The vector column's type (element, dims, sparse), when known. */
+  column_type?: VectorMeta | null;
+  /** The column's vector index as the describe read it. */
+  index?: { name?: string | null; metric?: string | null; algorithm?: string | null } | null;
+  /** The table's columns, in order, when known. */
+  columns?: string[];
 }
 
 /** A search's native query and how to read its result. */

@@ -65,18 +65,30 @@ fn query_vector(req: &VectorSearch) -> Result<String> {
     let m = req.metric.as_deref();
     Ok(match &req.query {
         VectorQuery::Dense { values } => {
-            let binary = match m {
-                Some(metric::JACCARD) => {
-                    if !is_bits(values) {
-                        return Err(Error::Query(
+            use dbine_driver::VectorElement as E;
+            // The column's own element when the request knows it.
+            let element = req.column_type.as_ref().map(|t| t.element);
+            let binary = match (element, m) {
+                (Some(E::Bit), _) => true,
+                (Some(_), _) => false,
+                (None, m) => match m {
+                    Some(metric::JACCARD) => {
+                        if !is_bits(values) {
+                            return Err(Error::Query(
                             "JACCARD compara vectores BINARY: el vector de búsqueda tiene que ser de 0 y 1, en múltiplos de 8"
                                 .into(),
                         ));
+                        }
+                        true
                     }
-                    true
-                }
-                None | Some(metric::HAMMING) => is_bits(values),
-                Some(_) => false,
+                    None | Some(metric::HAMMING) => is_bits(values),
+                    Some(_) => false,
+                },
+            };
+            let format = match element {
+                Some(E::F64) => "FLOAT64",
+                Some(E::I8) => "INT8",
+                _ => "FLOAT32",
             };
             if binary {
                 let packed = vector::text(vector::to_bits(values));
@@ -88,7 +100,7 @@ fn query_vector(req: &VectorSearch) -> Result<String> {
             } else {
                 let text = req.dense_literal().unwrap_or_default();
                 format!(
-                    "TO_VECTOR({}, {}, FLOAT32)",
+                    "TO_VECTOR({}, {}, {format})",
                     text_literal(&text),
                     values.len()
                 )
@@ -214,6 +226,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 
@@ -409,5 +423,48 @@ mod tests {
             assert_eq!(spec.max_k, 0);
             assert!(d.vector_search(&target(), &req(&[1.0])).is_ok());
         }
+    }
+
+    /// The column's element, when the request carries it, sets the query
+    /// vector's format (Oracle refuses mixed formats).
+    #[test]
+    fn the_column_element_sets_the_query_format() {
+        use dbine_driver::{VectorElement as E, VectorMeta};
+        let d = crate::drivers()
+            .into_iter()
+            .find(|d| d.info().id == "oracle")
+            .unwrap();
+        for (e, want) in [(E::F64, "FLOAT64)"), (E::I8, "INT8)"), (E::F32, "FLOAT32)")] {
+            let mut r = req(&[1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+            r.column_type = Some(VectorMeta {
+                dims: Some(8),
+                element: e,
+                sparse: false,
+            });
+            let s = d.vector_search(&target(), &r).unwrap();
+            assert!(s.text.contains(&format!("8, {want}")), "{e:?}: {}", s.text);
+        }
+        // A FLOAT32 column of 0s and 1s isn't taken for a BINARY one.
+        let mut r = req(&[1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+        r.column_type = Some(VectorMeta {
+            dims: Some(8),
+            element: E::F32,
+            sparse: false,
+        });
+        assert!(!d
+            .vector_search(&target(), &r)
+            .unwrap()
+            .text
+            .contains("BINARY"));
+        r.column_type = Some(VectorMeta {
+            dims: Some(8),
+            element: E::Bit,
+            sparse: false,
+        });
+        assert!(d
+            .vector_search(&target(), &r)
+            .unwrap()
+            .text
+            .contains("BINARY"));
     }
 }

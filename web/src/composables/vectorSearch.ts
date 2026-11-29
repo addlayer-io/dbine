@@ -84,6 +84,18 @@ export function indexMetric(table: TableSchema | undefined, column: string, spec
   return null;
 }
 
+/** The column's vector index as the request carries it, or null. */
+export function indexHint(table: TableSchema | undefined, column: string): VectorSearch['index'] {
+  const lower = column.toLowerCase();
+  const ix = (table?.indexes ?? []).find((i) => i.vector && i.columns.some((c) => c.toLowerCase() === lower));
+  return ix ? { name: ix.name, metric: ix.vector?.metric ?? null, algorithm: ix.vector?.algorithm ?? null } : null;
+}
+
+/** What the table's describe tells a search (its index and columns). */
+export function tableHints(table: TableSchema | undefined, column: string): Pick<VectorSearch, 'index' | 'columns'> {
+  return { index: indexHint(table, column), columns: (table?.columns ?? []).map((c) => c.name) };
+}
+
 /** "Buscar similares" for a cell's vector. */
 export function similarRequest(column: string, query: VectorQuery, metric: string | null, spec: VectorSearchSpec, k = SIMILAR_K): VectorSearch {
   return { column, query, k: spec.max_k ? Math.min(k, spec.max_k) : k, metric };

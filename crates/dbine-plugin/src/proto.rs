@@ -1827,6 +1827,8 @@ mod tests {
                         fusion: None,
                         alpha: None,
                         column_type: None,
+                        index: None,
+                        columns: vec![],
                     },
                 },
                 "VectorSearch",

@@ -3,7 +3,7 @@
 // from web/. Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cellQuery, indexMetric, parseSparse, searchableColumns, similarRequest, SIMILAR_K } from './vectorSearch.ts';
+import { cellQuery, indexMetric, parseSparse, searchableColumns, similarRequest, SIMILAR_K, tableHints } from './vectorSearch.ts';
 
 const spec = (over = {}) => ({ sparse: false, server_text: false, fusions: [], metrics: ['cosine', 'l2'], threshold: true, filters: true, max_k: 0, ...over });
 const dense = { name: 'v', type_name: 'vector(3)', vector: { dims: 3, element: 'f32' } };
@@ -47,4 +47,13 @@ test('the request keeps k within the engine\'s limit', () => {
   const q = { kind: 'dense', values: [1] };
   assert.deepEqual(similarRequest('v', q, 'l2', spec()), { column: 'v', query: q, k: SIMILAR_K, metric: 'l2' });
   assert.equal(similarRequest('v', q, null, spec({ max_k: 5 })).k, 5);
+});
+
+test('the table tells the request its vector index and columns', () => {
+  const table = { name: 't', columns: [{ name: 'id' }, { name: 'v' }], indexes: [
+    { name: 'pk', columns: ['id'], unique: true, kind: 'btree', filter: null },
+    { name: 'ix_v', columns: ['v'], unique: false, kind: 'hnsw', filter: null, vector: { algorithm: 'hnsw', metric: 'l2' } },
+  ] };
+  assert.deepEqual(tableHints(table, 'V'), { index: { name: 'ix_v', metric: 'l2', algorithm: 'hnsw' }, columns: ['id', 'v'] });
+  assert.deepEqual(tableHints(undefined, 'v'), { index: null, columns: [] });
 });

@@ -10,7 +10,7 @@ import { embedText, embeddingModels, vectorSearchQuery } from '../api/vectorSear
 import { newQuery } from '../composables/actions';
 import { findTable, relationsSchema } from '../composables/fkJump';
 import { vectorOfType } from '../composables/vector';
-import { indexMetric, parseSparse, SIMILAR_K } from '../composables/vectorSearch';
+import { indexMetric, parseSparse, SIMILAR_K, tableHints } from '../composables/vectorSearch';
 import { rememberSearch } from '../composables/vectorSearchRuns';
 import { tb } from '../i18n/backend';
 import { useAiStore } from '../stores/ai';
@@ -147,6 +147,8 @@ function request(): VectorSearch | null {
     keywords: spec.value?.fusions.length && keywords.value.trim() ? keywords.value : null,
     fusion: spec.value?.fusions.length && keywords.value.trim() ? fusion.value : null,
     alpha: fusion.value === 'weighted' && keywords.value.trim() ? alpha.value : null,
+    column_type: meta.value,
+    ...tableHints(table.value, column.value),
   };
 }
 

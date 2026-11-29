@@ -56,7 +56,14 @@ pub fn search(
     let expr = format!(
         "{function}({}, {})",
         quote_ident(Quote::Double, &req.column),
-        vector_literal(values, "FLOAT")
+        // The column's element when the request knows it (`VECTOR(INT, n)`).
+        vector_literal(
+            values,
+            match req.column_type.as_ref().map(|t| t.element) {
+                Some(dbine_driver::VectorElement::I32) => "INT",
+                _ => "FLOAT",
+            }
+        )
     );
     let base = format!(
         "SELECT *\nFROM {}",
@@ -118,6 +125,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 
@@ -191,5 +200,19 @@ mod tests {
         let mut r = req(&[1.0]);
         r.keywords = Some("red".into());
         assert!(search(&target(), &r, &filtered).is_err());
+    }
+
+    /// An INT column gets an INT query vector.
+    #[test]
+    fn an_int_column_gets_an_int_query() {
+        use dbine_driver::{VectorElement as E, VectorMeta};
+        let mut r = req(&[1.0, 2.0]);
+        r.column_type = Some(VectorMeta {
+            dims: Some(2),
+            element: E::I32,
+            sparse: false,
+        });
+        let s = search(&target(), &r, &filtered).unwrap();
+        assert!(s.text.contains("::VECTOR(INT, 2)"), "{}", s.text);
     }
 }

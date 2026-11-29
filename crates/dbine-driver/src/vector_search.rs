@@ -109,6 +109,50 @@ pub struct VectorSearch {
     /// `None`: unknown; the driver writes its default (float32).
     #[serde(default)]
     pub column_type: Option<crate::VectorMeta>,
+    /// The column's vector index as the app read it (the describe): which
+    /// index serves the search and how it measures, for engines that name
+    /// the index in the query or whose score's direction depends on it.
+    /// Informative: the metric asked for is [`VectorSearch::metric`].
+    #[serde(default)]
+    pub index: Option<SearchIndex>,
+    /// The table's columns in order, when known: for engines that can't
+    /// select every column next to the score.
+    #[serde(default)]
+    pub columns: Vec<String>,
+}
+
+/// A vector index as the request carries it ([`VectorSearch::index`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SearchIndex {
+    #[serde(default)]
+    pub name: Option<String>,
+    /// A [`crate::vector::metric`] name, or the engine's own.
+    #[serde(default)]
+    pub metric: Option<String>,
+    #[serde(default)]
+    pub algorithm: Option<String>,
+}
+
+/// Whether an engine that reports the metric's own value as the score (a
+/// similarity for cosine and inner product, a distance for the others)
+/// scores closer results higher; `None` for a metric not named here.
+pub fn similarity_metric(metric: &str) -> Option<bool> {
+    use crate::vector::metric::*;
+    match metric {
+        COSINE | IP => Some(true),
+        L2 | L1 | HAMMING | JACCARD => Some(false),
+        _ => None,
+    }
+}
+
+impl VectorSearch {
+    /// The metric the search measures with: the one asked for, else the
+    /// column's index's.
+    pub fn effective_metric(&self) -> Option<&str> {
+        self.metric
+            .as_deref()
+            .or_else(|| self.index.as_ref().and_then(|i| i.metric.as_deref()))
+    }
 }
 
 /// The native query of a search, in the driver's language, and how to read
@@ -259,6 +303,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 

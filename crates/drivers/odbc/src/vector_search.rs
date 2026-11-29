@@ -92,8 +92,14 @@ pub fn script(
     let col = quote_ident(Quote::Double, &req.column);
     let literal = req.dense_literal().unwrap_or_default();
     let score = quote_ident(Quote::Double, SCORE);
+    // The column's element when the request knows it (Db2 refuses INT8
+    // against FLOAT32).
+    let element = match req.column_type.as_ref().map(|t| t.element) {
+        Some(dbine_driver::VectorElement::I8) => "INT8",
+        _ => "FLOAT32",
+    };
     let mut inner = format!(
-        "SELECT t.*, VECTOR_DISTANCE(t.{col}, VECTOR('{literal}', {}, FLOAT32), {native}) AS {score}\nFROM {table} t",
+        "SELECT t.*, VECTOR_DISTANCE(t.{col}, VECTOR('{literal}', {}, {element}), {native}) AS {score}\nFROM {table} t",
         values.len()
     );
     if let Some(f) = filter_condition(&table, req, filtered)? {
@@ -148,6 +154,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 
@@ -266,5 +274,23 @@ mod tests {
         let mut r = req(&[1.0]);
         r.keywords = Some("shoes".into());
         assert!(script(preset("db2"), &target(), &r, &where_cat).is_err());
+    }
+
+    /// An INT8 column gets an INT8 query vector (Db2 refuses mixing them).
+    #[test]
+    fn an_int8_column_gets_an_int8_query() {
+        use dbine_driver::{VectorElement as E, VectorMeta};
+        let d = crate::drivers()
+            .into_iter()
+            .find(|d| d.info().id == "db2")
+            .unwrap();
+        let mut r = req(&[1.0, 2.0]);
+        r.column_type = Some(VectorMeta {
+            dims: Some(2),
+            element: E::I8,
+            sparse: false,
+        });
+        let s = d.vector_search(&target(), &r).unwrap();
+        assert!(s.text.contains("VECTOR('[1,2]', 2, INT8)"), "{}", s.text);
     }
 }

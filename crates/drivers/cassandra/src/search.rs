@@ -102,7 +102,23 @@ pub(crate) fn search(
             "este motor busca solo con vectores de números".into(),
         ));
     };
-    let table = noted(target.schema(), &target.name).ok_or_else(|| {
+    // The request's columns and index (the app's describe) first; the
+    // session's last `SELECT *` of the table otherwise.
+    let table = if req.columns.is_empty() {
+        noted(target.schema(), &target.name)
+    } else {
+        let mut similarity = noted(target.schema(), &target.name)
+            .map(|t| t.similarity)
+            .unwrap_or_default();
+        if let Some(m) = req.index.as_ref().and_then(|i| i.metric.clone()) {
+            similarity.insert(req.column.clone(), m);
+        }
+        Some(Table {
+            columns: req.columns.clone(),
+            similarity,
+        })
+    }
+    .ok_or_else(|| {
         Error::Query(format!(
             "DBine no conoce las columnas de «{}»: abrí la tabla (SELECT *) y volvé a buscar",
             target.name
@@ -197,6 +213,8 @@ mod tests {
             fusion: None,
             alpha: None,
             column_type: None,
+            index: None,
+            columns: vec![],
         }
     }
 
@@ -320,6 +338,32 @@ mod tests {
         assert_eq!(
             cql_vector(&[1.0, -2.5, 0.0, 1e-7]),
             "[1.0, -2.5, 0.0, 0.0000001]"
+        );
+    }
+
+    /// Columns and the index's similarity from the request need no earlier
+    /// read of the table.
+    #[test]
+    fn the_request_columns_and_index_need_no_earlier_read() {
+        let mut r = req(&[1.0, 0.0]);
+        r.columns = vec!["id".into(), "v".into()];
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some("ix_v".into()),
+            metric: Some("l2".into()),
+            algorithm: None,
+        });
+        let s = search(
+            &target(Some("ks"), "never_read"),
+            &r,
+            &|q| Ok(q.to_string()),
+        )
+        .unwrap();
+        assert!(
+            s.text.starts_with(
+                "SELECT id, v, similarity_euclidean(v, [1.0, 0.0]) AS score FROM ks.never_read"
+            ),
+            "{}",
+            s.text
         );
     }
 }
