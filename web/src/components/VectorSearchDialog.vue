@@ -11,6 +11,7 @@ import { newQuery } from '../composables/actions';
 import { findTable, relationsSchema } from '../composables/fkJump';
 import { vectorOfType } from '../composables/vector';
 import { indexMetric, keywordFields, parseSparse, SIMILAR_K, tableHints } from '../composables/vectorSearch';
+import { describe as describeFilter, type ColumnFilter } from '../composables/gridFilter';
 import { rememberSearch } from '../composables/vectorSearchRuns';
 import { tb } from '../i18n/backend';
 import { useAiStore } from '../stores/ai';
@@ -27,8 +28,8 @@ const props = defineProps<{
   connectionId: string;
   database: string;
   object: ObjectRef;
-  /** Opened from a cell: its column and vector. */
-  initial?: { column: string; vector: string } | null;
+  /** Opened from a cell: its column and vector, and the grid's filters. */
+  initial?: { column: string; vector: string; filters?: ColumnFilter[] } | null;
 }>();
 const emit = defineEmits<{ close: [] }>();
 
@@ -61,6 +62,9 @@ const keywordsColumn = ref('');
 const keywordColumns = computed(() => keywordFields(table.value, column.value));
 const fusion = ref<'rrf' | 'weighted'>('rrf');
 const alpha = ref(0.5);
+/** The grid's filters the panel was opened with, applied where the engine combines them. */
+const gridFilters = computed(() => props.initial?.filters ?? []);
+const useFilters = ref(true);
 
 // -- the text's AI provider -------------------------------------------------
 const EMBEDDERS: AiProviderKind[] = ['embedded', 'ollama', 'lm_studio', 'openai', 'azure_openai', 'gemini', 'xai', 'openai_compatible'];
@@ -150,6 +154,7 @@ function request(): VectorSearch | null {
     keywords: spec.value?.fusions.length && keywords.value.trim() ? keywords.value : null,
     fusion: spec.value?.fusions.length && keywords.value.trim() ? fusion.value : null,
     alpha: fusion.value === 'weighted' && keywords.value.trim() ? alpha.value : null,
+    filters: spec.value?.filters && useFilters.value ? gridFilters.value : [],
     column_type: meta.value,
     ...tableHints(table.value, column.value),
     keywords_column: spec.value?.keyword_field && keywords.value.trim() && keywordsColumn.value ? keywordsColumn.value : null,
@@ -277,6 +282,11 @@ watch(providers, (list) => {
               <el-input-number v-model="threshold" :step="0.01" controls-position="right" :placeholder="$t('vectors:search.none')" />
             </el-form-item>
           </div>
+
+          <el-form-item v-if="gridFilters.length">
+            <el-checkbox v-if="spec?.filters" v-model="useFilters">{{ $t('vectors:search.gridFilters', { n: gridFilters.length, filters: gridFilters.map(describeFilter).join(' · ') }) }}</el-checkbox>
+            <span v-else class="vsd-note">{{ $t('results:similar.noFilters') }}</span>
+          </el-form-item>
 
           <template v-if="spec?.fusions.length">
             <el-form-item :label="$t('vectors:search.keywords')">

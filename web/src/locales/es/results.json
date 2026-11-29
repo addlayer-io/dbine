@@ -388,6 +388,7 @@
   },
   "similar": {
     "queryName": "Similares en {{table}}",
-    "failed": "No se pudo buscar similares: {{error}}"
+    "failed": "No se pudo buscar similares: {{error}}",
+    "noFilters": "Este motor no combina los filtros de la grilla con la búsqueda vectorial: busca en toda la tabla."
   }
 }

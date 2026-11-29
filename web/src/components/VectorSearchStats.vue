@@ -17,6 +17,8 @@ const props = defineProps<{
   /** Columns that identify a row (the table's key); empty: every column
    *  but the vectors and the score. */
   keyColumns: string[];
+  /** How long the search took (the run's time), when known. */
+  timeMs?: number | null;
 }>();
 
 const num = (v: Cell | undefined): number | null => {
@@ -28,7 +30,7 @@ const fmt = (n: number | null | undefined) =>
 
 const scoreIdx = computed(() => props.columns.findIndex((c) => c.name === props.run.scoreColumn));
 const scores = computed(() => (scoreIdx.value < 0 ? [] : props.rows.map((r) => num(r[scoreIdx.value]))));
-const stats = computed(() => searchStats(scores.value, props.run.k, null, props.run.vector));
+const stats = computed(() => searchStats(scores.value, props.run.k, props.timeMs ?? null, props.run.vector));
 
 const idColumns = computed(() => {
   const byName = props.keyColumns.map((k) => props.columns.findIndex((c) => c.name === k)).filter((i) => i >= 0);
@@ -54,6 +56,7 @@ const comparing = ref(false);
     <div class="vss-line">
       <span class="vss-title">{{ $t('vectors:search.stats.title') }}</span>
       <span>{{ $t('vectors:search.stats.returned', { returned: stats.returned, k: stats.requested }) }}</span>
+      <span v-if="stats.timeMs != null">{{ $t('vectors:search.stats.time', { ms: fmt(stats.timeMs) }) }}</span>
       <template v-if="stats.score">
         <span>{{ $t(run.higherIsCloser ? 'vectors:search.stats.similarity' : 'vectors:search.stats.distance') }}:
           {{ $t('vectors:search.stats.spread', { min: fmt(stats.score.min), max: fmt(stats.score.max), avg: fmt(stats.score.avg), median: fmt(stats.score.median) }) }}</span>

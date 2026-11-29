@@ -135,7 +135,8 @@
       "gapHint": "Cuánto se separa el primer resultado del segundo: cuanto más grande, más claro es el primero.",
       "query": "Vector de búsqueda: {{dims}} dimensiones, norma {{norm}}",
       "normalized": "normalizado",
-      "notNormalized": "sin normalizar"
+      "notNormalized": "sin normalizar",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "Comparar con «{{label}}»",
@@ -144,7 +145,8 @@
       "row": "Fila",
       "onlyPrevious": "Solo en la anterior ({{n}}): {{rows}}",
       "onlyThis": "Solo en esta ({{n}}): {{rows}}"
-    }
+    },
+    "gridFilters": "Con los filtros de la grilla ({{n}}): {{filters}}"
   },
   "map": {
     "menu": "Mapa de embeddings…",

@@ -27,7 +27,7 @@ import { wholeChartByDefault } from '../composables/chartWhole';
 const MapView = defineAsyncComponent(() => import('./MapView.vue'));
 import ExportDialog, { type ExportSource } from './ExportDialog.vue';
 import type { MultiDbExport } from '../composables/multiDbParts';
-import type { FilterState } from '../composables/gridFilter';
+import type { ColumnFilter, FilterState } from '../composables/gridFilter';
 import { EXPORT_FORMATS, defaultOptions, exportApi, fileName, type ExportFormat } from '../composables/export';
 import { inCodeEditor, isMac, isSaveShortcut, modalOpen } from '../composables/shortcuts';
 import { bindingLabel, registerCommand } from '../composables/commands';
@@ -432,7 +432,7 @@ const similarColumns = computed(() => {
   return searchableColumns(current.value.columns, searchSpec.value);
 });
 /** The search panel opened from a cell, with its vector. */
-const searchPanel = ref<{ connectionId: string; database: string; object: ObjectRef; column: string; vector: string } | null>(null);
+const searchPanel = ref<{ connectionId: string; database: string; object: ObjectRef; column: string; vector: string; filters: ColumnFilter[] } | null>(null);
 async function findSimilar(row: number, col: number, panel = false) {
   const src = props.editSource;
   const s = setup.value;
@@ -441,7 +441,10 @@ async function findSimilar(row: number, col: number, panel = false) {
   if (!src || !s || typeof s === 'string' || !spec || !r) return;
   const column = r.columns[col];
   if (panel) {
-    searchPanel.value = { connectionId: src.connectionId, database: src.database, object: s.target, column: column.name, vector: String(r.rows[row]?.[col] ?? '') };
+    searchPanel.value = {
+      connectionId: src.connectionId, database: src.database, object: s.target, column: column.name, vector: String(r.rows[row]?.[col] ?? ''),
+      filters: Object.values(props.filters ?? {}).flatMap((f) => f.filters),
+    };
     return;
   }
   const query = cellQuery(column, r.rows[row]?.[col]);
@@ -461,9 +464,13 @@ async function findSimilar(row: number, col: number, panel = false) {
     .join(', ');
   const label = t('vectors:search.label.similar', { row: keyText || String(row + 1) });
   try {
+    // The grid's filters go with the search where the engine combines them.
+    const gridFilters = Object.values(props.filters ?? {}).flatMap((f) => f.filters);
+    if (gridFilters.length && !spec.filters) ElMessage.info(t('results:similar.noFilters'));
     const req = {
       ...similarRequest(column.name, query, metric, spec), ...tableHints(table, column.name),
       column_type: column.vector ?? null, server_version: conns.live[src.connectionId]?.serverVersion || null,
+      filters: spec.filters ? gridFilters : [],
     };
     const script = await vectorSearchQuery(src.connectionId, s.target, req);
     rememberSearch(script, {
@@ -1268,10 +1275,10 @@ defineExpose({ busy, capture });
       <div v-if="current.truncated" class="rp-trunc">
         {{ $t(sortedLoaded ? 'results:truncatedSorted' : 'results:truncated', { shown: current.rows.length.toLocaleString(locale()), total: totalText(current) }) }}
       </div>
-      <VectorSearchStats v-if="searchRun" :run="searchRun" :columns="current.columns" :rows="current.rows" :key-columns="searchKeys" />
+      <VectorSearchStats v-if="searchRun" :run="searchRun" :columns="current.columns" :rows="current.rows" :key-columns="searchKeys" :time-ms="outcome?.elapsed_ms ?? null" />
       <VectorSearchDialog
         v-if="searchPanel" :connection-id="searchPanel.connectionId" :database="searchPanel.database" :object="searchPanel.object"
-        :initial="{ column: searchPanel.column, vector: searchPanel.vector }" @close="searchPanel = null"
+        :initial="{ column: searchPanel.column, vector: searchPanel.vector, filters: searchPanel.filters }" @close="searchPanel = null"
       />
       <GridSearchBar
         v-if="finder.open && view === 'table'"
