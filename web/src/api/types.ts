@@ -181,6 +181,10 @@ export interface DriverInfo {
   rename?: RenameSpec | null;
   /** "Asignar login…" in Users and permissions (`Driver::supports_map_login`). */
   supports_map_login?: boolean;
+  /** The engine keys each row by its vector (Ahnlich): a vector primary key
+   *  finds the row by its float32 numbers, so the grid edits and deletes by
+   *  it (dbine-schema's `Dialect::vector_is_key`). */
+  vector_is_key?: boolean;
 }
 
 /** One index and how it's used (`dbine_driver::IndexUsage`). The last four
