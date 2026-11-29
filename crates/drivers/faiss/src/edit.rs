@@ -183,6 +183,12 @@ mod tests {
         }
     }
 
+    /// The command and its body, whatever the order of the body's keys.
+    fn split(cmd: &str) -> (String, Value) {
+        let (head, body) = cmd.split_at(cmd.find('{').unwrap());
+        (head.trim().to_string(), serde_json::from_str(body).unwrap())
+    }
+
     #[test]
     fn rows_become_add_with_their_ids_vectors_and_fields() {
         let s = insert_script(
@@ -201,9 +207,21 @@ mod tests {
             ]],
         )
         .unwrap();
-        assert_eq!(s, "add docs {\"fields\":[{\"id\":1,\"title\":\"a\"}],\"ids\":[7],\"vectors\":[[1.0,2.0]]}");
+        assert_eq!(
+            split(&s),
+            (
+                "add docs".into(),
+                serde_json::json!({"ids": [7], "vectors": [[1.0, 2.0]], "fields": [{"title": "a", "id": 1}]})
+            )
+        );
         let s = insert_script(&t(), &["vector".into()], &[vec![Value::from("[1,2]")]]).unwrap();
-        assert_eq!(s, "add docs {\"vectors\":[[1.0,2.0]]}");
+        assert_eq!(
+            split(&s),
+            (
+                "add docs".into(),
+                serde_json::json!({"vectors": [[1.0, 2.0]]})
+            )
+        );
         assert!(insert_script(&t(), &["id".into()], &[vec![Value::from(1)]]).is_err());
     }
 
@@ -218,19 +236,24 @@ mod tests {
             row: Vec::new(),
         };
         assert_eq!(
-            update_script(&t(), &[ch]).unwrap(),
-            "update docs {\"fields\":[{\"t\":null}],\"ids\":[3],\"vectors\":[[0.0,1.0]]}"
+            split(&update_script(&t(), &[ch]).unwrap()),
+            (
+                "update docs".into(),
+                serde_json::json!({"ids": [3], "vectors": [[0.0, 1.0]], "fields": [{"t": null}]})
+            )
         );
         assert_eq!(
-            delete_script(
-                &t(),
-                &[
-                    vec![("id".into(), Value::from(3))],
-                    vec![("id".into(), Value::from(4))]
-                ]
-            )
-            .unwrap(),
-            "remove_ids docs {\"ids\":[3,4]}"
+            split(
+                &delete_script(
+                    &t(),
+                    &[
+                        vec![("id".into(), Value::from(3))],
+                        vec![("id".into(), Value::from(4))]
+                    ]
+                )
+                .unwrap()
+            ),
+            ("remove_ids docs".into(), serde_json::json!({"ids": [3, 4]}))
         );
     }
 }

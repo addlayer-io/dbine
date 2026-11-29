@@ -54,6 +54,25 @@ pub fn pickle(index: &Path) -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// Take `key` out of `m`, the other keys keeping their order (with
+/// serde_json's `preserve_order`, `Map::remove` swaps the last key in).
+pub fn take_key(m: &mut Map<String, Value>, key: &str) -> Option<Value> {
+    let mut found = None;
+    let kept: Map<String, Value> = std::mem::take(m)
+        .into_iter()
+        .filter_map(|(k, v)| {
+            if k == key && found.is_none() {
+                found = Some(v);
+                None
+            } else {
+                Some((k, v))
+            }
+        })
+        .collect();
+    *m = kept;
+    found
+}
+
 fn id_of(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => n.as_i64(),
@@ -150,7 +169,7 @@ impl Sidecar {
         match v {
             Value::Object(mut m) => match m.get("id").and_then(id_of) {
                 Some(id) => {
-                    m.remove("id");
+                    take_key(&mut m, "id");
                     self.put(id, m);
                 }
                 None => self.other.push(Value::Object(m)),
@@ -177,7 +196,7 @@ impl Sidecar {
         let row = self.rows.entry(id).or_default();
         for (k, v) in m {
             if v.is_null() {
-                row.remove(k);
+                take_key(row, k);
             } else {
                 row.insert(k.clone(), v.clone());
             }

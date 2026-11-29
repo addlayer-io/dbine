@@ -642,7 +642,7 @@ impl FaissSession {
         let mut s = (*sc).clone();
         let mut n = 0u64;
         for m in s.rows.values_mut() {
-            if m.remove(field).is_some() {
+            if crate::sidecar::take_key(m, field).is_some() {
                 n += 1;
             }
         }
