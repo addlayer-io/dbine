@@ -331,16 +331,14 @@ impl Dialect for HelixDb {
                     .iter()
                     .any(|c| c.name == col && vector_dims(&c.data_type).is_some());
                 let why = if ix.columns.len() != 1 {
-                    Some("HelixDB lo crea sobre un vector solo".to_string())
+                    Some(format!("El índice vectorial «{name}» no se crea: HelixDB lo crea sobre un vector solo."))
                 } else if !is_vector {
-                    Some(format!(
-                        "«{col}» no es un vector con dimensión en el destino"
-                    ))
+                    Some(format!("El índice vectorial «{name}» no se crea: «{col}» no es un vector con dimensión en el destino."))
                 } else if kept
                     .iter()
                     .any(|k| k.vector.is_some() && k.columns == ix.columns)
                 {
-                    Some(format!("«{col}» ya tiene su índice vectorial: HelixDB busca cada vector con una sola distancia"))
+                    Some(format!("El índice vectorial «{name}» no se crea: «{col}» ya tiene su índice vectorial, y HelixDB busca cada vector con una sola distancia."))
                 } else {
                     None
                 };
@@ -350,13 +348,7 @@ impl Dialect for HelixDb {
                         filter: None,
                         ..ix
                     }),
-                    Some(w) => report.push(
-                        Dropped,
-                        IndexDropped,
-                        &table,
-                        Some(&name),
-                        format!("El índice vectorial «{name}» no se crea: {w}."),
-                    ),
+                    Some(w) => report.push(Dropped, IndexDropped, &table, Some(&name), w),
                 }
                 continue;
             }
