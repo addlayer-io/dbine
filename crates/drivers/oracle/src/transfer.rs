@@ -1584,14 +1584,22 @@ mod tests {
         );
         assert_eq!(vector_kind("VECTOR(3,FLOAT32,DENSE)"), Some(Kind::Dense));
         assert_eq!(vector_kind("NUMBER"), None);
-        // pgvector's sparsevec and a dense array into a SPARSE column.
-        for t in ["{2:1.5,5:3}/5", "[0,1.5,0,0,3]", "[5,[1,4],[1.5,3]]"] {
+        // pgvector's sparsevec, Qdrant's sparse vector and a dense array
+        // into a SPARSE column.
+        let qd = r#"{"indices":[1,4],"values":[1.5,3]}"#;
+        for t in ["{2:1.5,5:3}/5", "[0,1.5,0,0,3]", "[5,[1,4],[1.5,3]]", qd] {
             assert_eq!(
                 s(Cell::Text(t.into()), Kind::Sparse(Some(5))),
                 "[5,[1,4],[1.5,3]]",
                 "{t}"
             );
         }
+        // Qdrant's has no dimensions: a flexible column's are the fewest
+        // that hold it.
+        assert_eq!(
+            s(Cell::Json(qd.into()), Kind::Sparse(None)),
+            "[5,[1,4],[1.5,3]]"
+        );
         // A sparse vector into a dense column; a dense one as it is.
         assert_eq!(
             s(Cell::Text("{2:1.5,5:3}/5".into()), Kind::Dense),

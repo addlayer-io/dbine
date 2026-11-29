@@ -726,7 +726,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
-        | "orientdb" | "etcd" | "iotdb" | "timechodb" => http(&mut b),
+        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -2436,6 +2436,30 @@ fn http(b: &mut B) {
                 vec![note("credentials_apart", &[])]
             };
             b.push("uri", "URL (endpoint)", base, n);
+        }
+        "qdrant" => {
+            // The API key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let mut args = vec![format!("url={}", py(&base))];
+            if let Some(V::T(k) | V::R(k)) = b.s("api_key") {
+                args.push(format!("api_key={}", py(&k)));
+            }
+            b.push(
+                "qdrant_client",
+                "Python (qdrant-client)",
+                format!("QdrantClient({})", args.join(", ")),
+                vec![],
+            );
+            b.push(
+                "node",
+                "Node.js (@qdrant/js-client-rest) · JSON",
+                pretty(&obj(vec![
+                    ("url", js(&base)),
+                    ("apiKey", jv(b.s("api_key"))),
+                ])),
+                vec![],
+            );
         }
         "couchdb" => {
             let pw = b.pw();

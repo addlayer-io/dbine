@@ -42,6 +42,10 @@ Comments and blank lines belong to no statement.
   close or the next request. A line starting with `SELECT`, `SHOW`,
   `DESCRIBE` or `DESC` is an SQL statement up to its `;`, a blank line or the
   next request. Lines starting with `#` or `//` are comments.
+- **Qdrant (console).** The same request form as the search consoles: a
+  method line (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`) with its path, and its
+  JSON body up to a blank line. An SQL line is refused with a hint, since
+  Qdrant has no SQL. Lines starting with `#` or `//` are comments.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -162,6 +166,9 @@ completed as keywords, not as functions.
 - **Solr.** Function queries inside JSON string values, because its catalog
   has no operators. Where operators exist (MongoDB, CouchDB), string values
   are data and get no suggestions.
+- **Qdrant.** The keys of the query JSON (filter clauses and conditions, the
+  Query API, recommendations, score formulas), offered from a static
+  catalog filtered by the server's version.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

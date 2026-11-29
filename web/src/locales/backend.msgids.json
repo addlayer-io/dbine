@@ -29,6 +29,9 @@
  "  -- argumento {0}: su valor no es texto, hay que asignarlo a mano\n": [
   "crates/drivers/oracle/src/jobs.rs"
  ],
+ " (Qdrant no tiene transacciones: ya se escribieron {0} puntos{1})": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
  " (autoescalado, máximo)": [
   "crates/drivers/cosmosdb/src/monitor.rs"
  ],
@@ -123,6 +126,9 @@
  " Operator": [
   "crates/drivers/odbc/src/plan.rs"
  ],
+ " Puntos con cada campo indexado: {0} de {1} puntos.": [
+  "crates/drivers/qdrant/src/index_usage.rs"
+ ],
  " Revisá los datos de {0}: la próxima sincronización de la tabla la vuelve a validar (si el origen tampoco la cumple, hay que corregirlos ahí; comparando solo claves, las filas modificadas no se copian).": [
   "crates/drivers/sqlserver/src/delta.rs"
  ],
@@ -137,6 +143,9 @@
  ],
  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": [
   "src-tauri/src/mcp/write.rs"
+ ],
+ " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": [
+  "crates/drivers/qdrant/src/index_usage.rs"
  ],
  " de una tarea interna": [
   "crates/drivers/mongodb/src/blocking.rs"
@@ -161,6 +170,9 @@
  ],
  " y las {0} tareas de su grafo": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
+ ],
+ " y se borraron {0}": [
+  "crates/drivers/qdrant/src/transfer.rs"
  ],
  " y vacío": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
@@ -190,11 +202,26 @@
  "\"{0}\" tiene que ser una lista": [
   "crates/drivers/dynamodb/src/admin.rs"
  ],
+ "# 10000 KB es el umbral que Qdrant usa por omisión.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "# Con los vectores en disco, la cuantización (always_ram) mantiene las búsquedas rápidas. Qdrant los mueve en la próxima optimización.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "# Crea un lease de 60 s y asocia la clave; al vencer, etcd la borra.\nput {0} activo --ttl=60\nget {1}\nlease list\n": [
   "crates/drivers/etcd/src/ddl.rs"
  ],
+ "# Creá solo los índices de los campos por los que filtrás: cada uno ocupa memoria.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "# Cuantización escalar: una copia int8 de los vectores, 4 veces más chica, siempre en memoria; Qdrant busca con ella y corrige el orden con los originales.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "# En el origen está deshabilitada: bq mk la crea habilitada.\n": [
   "crates/drivers/bigquery/src/jobs.rs"
+ ],
+ "# Las filas sin id reciben un UUID nuevo como id del punto.\n": [
+  "crates/drivers/qdrant/src/edit.rs"
  ],
  "# Los permisos van en roles: «{0}» tiene que ser un rol. Se agregan a los que ya tiene.\nPATCH {1}/roles/{2}\n{3}": [
   "crates/drivers/elasticsearch/src/security.rs"
@@ -207,6 +234,9 @@
  ],
  "# Se dispara por Pub/Sub: bq mk no tiene una opción para eso.\n": [
   "crates/drivers/bigquery/src/jobs.rs"
+ ],
+ "# Si el campo está mal escrito, borrá el índice y crealo con el nombre de los puntos.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "# Si el rol ya existe, esto reemplaza su definición.\nPUT /_security/role/{0}\n{1}": [
   "crates/drivers/elasticsearch/src/security.rs"
@@ -286,6 +316,9 @@
  "'{0}' no es un nombre de colección o core válido": [
   "crates/drivers/solr/src/backup.rs"
  ],
+ "'{0}' no es un nombre de colección válido": [
+  "crates/drivers/qdrant/src/backup.rs"
+ ],
  "'{0}' no es un nombre de keyspace válido: solo letras, números y _ (hasta 48).": [
   "crates/drivers/cassandra/src/ddl.rs"
  ],
@@ -294,6 +327,9 @@
  ],
  "'{0}' no es un snapshot (repositorio.snapshot)": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "'{0}' no es un snapshot: tiene que ser <colección>/<snapshot>, o el nombre de un snapshot de todo el almacenamiento": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "'{0}' no es un snapshot: tiene que ser repositorio/snapshot": [
   "crates/drivers/elasticsearch/src/backup.rs"
@@ -312,6 +348,9 @@
  ],
  "'{0}' no es una cantidad de puntos válida": [
   "crates/drivers/solr/src/backup.rs"
+ ],
+ "'{0}' no es una prioridad de Qdrant: snapshot, replica o no_sync": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "(DB y la fecha)": [
   "crates/drivers/odbc/src/backup.rs"
@@ -563,6 +602,9 @@
  ],
  ", con esta política": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
+ ],
+ ", con un índice por campo": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  ", de {0}.{1}.{2}": [
   "crates/drivers/postgres/src/health.rs"
@@ -1630,6 +1672,7 @@
   "crates/drivers/phoenix/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/powerbi/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/snowflake/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
@@ -1780,6 +1823,9 @@
  ],
  "Advertencia de memoria concedida: {0}": [
   "crates/drivers/sqlserver/src/plan.rs"
+ ],
+ "Advertencias que Qdrant da en la información de cada colección, con su texto.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Adónde van los datos: iotdb-thrift-sink los manda a otro IoTDB (sink.node-urls).": [
   "crates/drivers/iotdb/src/scheduler/pipe.rs"
@@ -2105,9 +2151,11 @@
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/neo4j/src/properties.rs",
   "crates/drivers/postgres/src/plan.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "driver elasticsearch",
   "driver opendistro",
-  "driver opensearch"
+  "driver opensearch",
+  "driver qdrant"
  ],
  "Alias del destino": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
@@ -2175,6 +2223,7 @@
   "crates/drivers/phoenix/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/postgres/src/properties.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/snowflake/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
@@ -2482,6 +2531,7 @@
   "driver influxdb",
   "driver influxdb1",
   "driver orientdb",
+  "driver qdrant",
   "driver solr",
   "driver tdengine"
  ],
@@ -2564,7 +2614,8 @@
  ],
  "Archivos abiertos": [
   "crates/drivers/couchdb/src/monitor.rs",
-  "crates/drivers/neo4j/src/monitor.rs"
+  "crates/drivers/neo4j/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Archivos de bases (uno por shard) que el nodo tiene abiertos ahora. Cerca del límite max_dbs_open, CouchDB cierra y reabre bases y los pedidos se vuelven más lentos.": [
   "crates/drivers/couchdb/src/monitor.rs"
@@ -2589,6 +2640,9 @@
  ],
  "Archivos del índice": [
   "crates/drivers/solr/src/backup.rs"
+ ],
+ "Archivos mapeados en memoria, sobre el máximo del sistema (vm.max_map_count). Con muchas colecciones o segmentos se acerca al límite; pasado, Qdrant falla al abrir datos.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Archivos por partición": [
   "crates/drivers/dremio/src/scheduler/reflection.rs"
@@ -2679,6 +2733,9 @@
  "Aristas de la base actual, de todas las clases que heredan de E. Las aristas livianas no son registros y no cuentan.": [
   "crates/drivers/orientdb/src/monitor.rs"
  ],
+ "Arma el índice HNSW y los de payload de los segmentos de más de {0} KB, y pasa a disco los de más de memmap_threshold ({1} KB).": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
  "Arn": [
   "crates/drivers/postgres/src/cloud_auth.rs",
   "src-tauri/src/secret_sources/aws.rs"
@@ -2712,6 +2769,9 @@
  ],
  "Arreglo: cada campo admite varios valores, así que queda el tipo de los elementos.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
+ ],
+ "Arreglo: queda el tipo de sus elementos (un campo del payload admite una lista, y su índice encuentra cualquiera de sus valores).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Arreglos y mapas se guardan como JSON en TEXT.": [
   "crates/dbine-schema/src/dialect/informix.rs"
@@ -3294,6 +3354,9 @@
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs",
   "crates/dbine-schema/src/dialect/spark.rs"
+ ],
+ "Año como integer.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Año como pint.": [
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -3892,6 +3955,7 @@
   "src-tauri/src/secret_sources/zoho.rs"
  ],
  "Bearer": [
+  "crates/drivers/qdrant/src/lib.rs",
   "src-tauri/src/mcp/server.rs"
  ],
  "Bearer ": [
@@ -5371,6 +5435,7 @@
   "crates/drivers/oracle/src/monitor.rs",
   "crates/drivers/phoenix/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/sqlserver/src/monitor.rs",
   "crates/drivers/tdengine/src/lib.rs"
@@ -5691,6 +5756,9 @@
   "crates/drivers/odbc/src/scheduler/hive.rs",
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
  ],
+ "Cada colección tiene sus propios segmentos, índices y archivos abiertos: muchas colecciones chicas gastan más memoria y CPU que una con un campo por cliente (multitenencia con un índice de payload is_tenant). Lo que dice Qdrant: {0}{1}": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Cada consulta aparece al terminar su job; las que no nombran ningún dataset también se muestran.": [
   "crates/drivers/bigquery/src/profiler.rs"
  ],
@@ -5790,6 +5858,9 @@
  "Cada programación necesita un nombre.": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
  ],
+ "Cada punto de Qdrant tiene un id: al copiar, cada fila recibe un UUID nuevo (copiar de nuevo duplica los puntos).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Cada página se escribe a disco al confirmar: una caída del sistema no deja la base inconsistente.": [
   "crates/drivers/firebird/src/health.rs"
  ],
@@ -5851,6 +5922,7 @@
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
  "Cadena de bits como texto.": [
@@ -6197,6 +6269,9 @@
  "Cambios de líder": [
   "crates/drivers/etcd/src/lib.rs"
  ],
+ "Cambios del cluster (colecciones, réplicas, alias) que esperan el acuerdo de los nodos. Si no bajan, algún nodo no responde.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Cambios del estado del cluster (crear índices, cambiar mapeos, asignar shards) que esperan al nodo maestro. Si se acumulan, el maestro no da abasto y las operaciones de administración se demoran.": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
@@ -6268,6 +6343,9 @@
  ],
  "Campos de runtime": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
+ ],
+ "Campos del payload: {0}. Qdrant no tiene esquema de payload: se guardan como llegan; solo sus índices se crean.": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Campos nuevos (dynamic)": [
   "crates/drivers/elasticsearch/src/ddl.rs"
@@ -6471,6 +6549,9 @@
  ],
  "Carpeta de salida": [
   "crates/drivers/odbc/src/scheduler/iris.rs"
+ ],
+ "Carpeta de snapshots del servidor": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "Carpeta de tnsnames.ora": [
   "crates/drivers/oracle/src/lib.rs",
@@ -6886,6 +6967,10 @@
   "driver opendistro",
   "driver opensearch"
  ],
+ "Clave de API": [
+  "crates/drivers/qdrant/src/lib.rs",
+  "driver qdrant"
+ ],
  "Clave de cifrado": [
   "crates/drivers/bigquery/src/jobs.rs"
  ],
@@ -7192,6 +7277,8 @@
   "crates/drivers/odbc/src/presets.rs",
   "crates/drivers/phoenix/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
+  "crates/drivers/qdrant/src/properties.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/tdengine/src/lib.rs",
@@ -7370,10 +7457,14 @@
   "crates/drivers/neo4j/src/ddl.rs"
  ],
  "Cola": [
-  "crates/drivers/databricks/src/jobs.rs"
+  "crates/drivers/databricks/src/jobs.rs",
+  "crates/drivers/qdrant/src/jobs.rs"
  ],
  "Cola (ms)": [
   "crates/drivers/athena/src/monitor.rs"
+ ],
+ "Cola de actualizaciones": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Cola de ejecución": [
   "crates/drivers/couchdb/src/monitor.rs"
@@ -7406,12 +7497,16 @@
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/mongodb/src/lib.rs",
   "crates/drivers/mongodb/src/properties.rs",
+  "crates/drivers/qdrant/src/lib.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
+  "crates/drivers/qdrant/src/properties.rs",
   "crates/drivers/solr/src/lib.rs",
   "crates/drivers/solr/src/monitor.rs",
   "driver couchbase",
   "driver documentdb",
   "driver ferretdb",
   "driver mongodb",
+  "driver qdrant",
   "driver solr"
  ],
  "Colecciones con más actividad (top)": [
@@ -7419,6 +7514,15 @@
  ],
  "Colecciones definidas en el cluster de SolrCloud.": [
   "crates/drivers/solr/src/monitor.rs"
+ ],
+ "Colecciones del servidor.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Colecciones que se están restaurando ahora desde un snapshot.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Colección": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "Colección (destino)": [
   "crates/drivers/postgres/src/backup.rs"
@@ -7992,6 +8096,9 @@
   "crates/drivers/oracle/src/lib.rs",
   "driver oracle_adb"
  ],
+ "Con enabled en true, el servidor rechaza las escrituras que consumen memoria o disco mientras el nodo pase el límite.": [
+  "crates/drivers/qdrant/src/properties.rs"
+ ],
  "Con estadísticas viejas el optimizador estima mal la cantidad de filas y elige planes lentos.": [
   "crates/drivers/sqlserver/src/health.rs"
  ],
@@ -8015,6 +8122,9 @@
  ],
  "Con if_seq_no / if_primary_term de la respuesta del primer PUT (DBine los agrega al guardar).": [
   "crates/drivers/elasticsearch/src/scheduler/lifecycle.rs"
+ ],
+ "Con indexing_threshold en 0 Qdrant no arma el índice HNSW y cada búsqueda compara la consulta con todos los vectores. Se apaga para cargas masivas; al terminar, hay que volver a prenderlo.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Con la confirmación por lotes Power BI no admite la actualización incremental: se envía applyRefreshPolicy en false y las tablas con esa política se actualizan enteras.": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
@@ -8052,6 +8162,9 @@
  "Con los permisos de esta conexión solo se leen tablas y columnas: ni relaciones ni expresiones DAX, así que no se pueden buscar dependencias.": [
   "crates/drivers/powerbi/src/dependencies.rs"
  ],
+ "Con max_optimization_threads en 0 Qdrant no une segmentos, no limpia los puntos borrados ni arma índices: las búsquedas se vuelven más lentas con cada escritura. Se apaga para cargas masivas; al terminar, hay que volver a prenderlo.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Con más de un calendario, cada uno lleva su nombre.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
  ],
@@ -8082,6 +8195,9 @@
  ],
  "Con replicación asincrónica, si cae una hoja maestra se pueden perder transacciones ya confirmadas.": [
   "crates/drivers/mysql/src/properties.rs"
+ ],
+ "Con replication_factor 1, si se cae el nodo de un shard sus puntos no se pueden leer ni escribir hasta que vuelva. Subir replication_factor vale para los shards nuevos; los que ya existen se replican con replicate_shard.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Con un campo y una edad, el transform borra del destino los documentos más viejos.": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
@@ -8130,6 +8246,9 @@
  ],
  "Con unidad: 64MB, 1GB. Vacío: el valor del servidor (RESET).": [
   "crates/drivers/postgres/src/properties.rs"
+ ],
+ "Con varias réplicas: qué datos quedan después de restaurar. En un solo nodo da lo mismo.": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "Con {0} partes activas en una partición los INSERT se demoran y con {1} fallan (Too many parts). Suele venir de inserciones chicas y frecuentes, o de una clave de partición demasiado fina: agrupá las filas en lotes grandes (o usá async_insert) y revisá la partición. OPTIMIZE fuerza la fusión, pero reescribe la partición entera.": [
   "crates/drivers/clickhouse/src/health.rs"
@@ -8483,6 +8602,9 @@
  "Conexión de solo lectura: no se crean ni se borran índices de búsqueda.": [
   "crates/drivers/couchbase/src/lib.rs"
  ],
+ "Conexión de solo lectura: no se puede arrancar el optimizador.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
  "Conexión de solo lectura: no se puede borrar el historial de un job.": [
   "crates/dbine-driver/src/read_only.rs"
  ],
@@ -8503,6 +8625,15 @@
   "crates/drivers/neo4j/src/create_db.rs",
   "crates/drivers/orientdb/src/create_db.rs"
  ],
+ "Conexión de solo lectura: no se puede deshabilitar el optimizador.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Conexión de solo lectura: no se puede habilitar el optimizador.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Conexión de solo lectura: no se pueden abortar transferencias de shards.": [
+  "crates/drivers/qdrant/src/processes.rs"
+ ],
  "Conexión de solo lectura: no se pueden borrar bases.": [
   "crates/dbine-driver/src/read_only.rs",
   "crates/drivers/cassandra/src/lib.rs",
@@ -8520,6 +8651,9 @@
  ],
  "Conexión de solo lectura: no se pueden cambiar jobs del servidor.": [
   "crates/drivers/elasticsearch/src/scheduler/mod.rs"
+ ],
+ "Conexión de solo lectura: no se pueden cambiar las cuotas.": [
+  "crates/drivers/qdrant/src/properties.rs"
  ],
  "Conexión de solo lectura: no se pueden cancelar comandos de otros clientes.": [
   "crates/drivers/redis/src/processes.rs"
@@ -8605,7 +8739,9 @@
  "Conexión de solo lectura: no se pueden escribir puntos.": [
   "crates/drivers/influxdb/src/v1.rs",
   "crates/drivers/influxdb/src/v2.rs",
-  "crates/drivers/influxdb/src/v3.rs"
+  "crates/drivers/influxdb/src/v3.rs",
+  "crates/drivers/qdrant/src/delta.rs",
+  "crates/drivers/qdrant/src/transfer.rs"
  ],
  "Conexión de solo lectura: no se pueden habilitar ni deshabilitar jobs del servidor.": [
   "crates/dbine-driver/src/read_only.rs",
@@ -8681,6 +8817,9 @@
  "Conexión de solo lectura: se bloqueó una sentencia {0}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…).": [
   "crates/dbine-driver/src/read_only.rs"
  ],
+ "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET, HEAD y POST a _search, _count, _msearch, _sql, _mget, _field_caps, _validate y _explain.": [
   "crates/drivers/elasticsearch/src/lib.rs"
  ],
@@ -8733,6 +8872,8 @@
   "crates/drivers/postgres/src/jobs/timescale.rs",
   "crates/drivers/postgres/src/properties.rs",
   "crates/drivers/postgres/src/scheduler/timescale.rs",
+  "crates/drivers/qdrant/src/health.rs",
+  "crates/drivers/qdrant/src/jobs.rs",
   "crates/drivers/snowflake/src/jobs.rs",
   "crates/drivers/spanner/src/monitor.rs",
   "crates/drivers/sqlserver/src/health.rs"
@@ -8809,6 +8950,9 @@
  ],
  "Conjunto como keyword: cada campo admite varios valores.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
+ ],
+ "Conjunto como lista de keyword: un índice encuentra cualquiera de sus valores.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Conjunto como lista de texto. Valores: {0}.": [
   "crates/dbine-schema/src/dialect/dremio.rs",
@@ -9742,6 +9886,10 @@
  "Coseno": [
   "crates/drivers/neo4j/src/ddl.rs"
  ],
+ "Cosine": [
+  "crates/drivers/qdrant/src/ddl.rs",
+  "crates/drivers/qdrant/src/index_usage.rs"
+ ],
  "Cosmos DB acepta consultas SELECT, `USE <contenedor>` y estas sentencias de DBine: CREATE CONTAINER [IF NOT EXISTS] \"c\" {0} · DROP CONTAINER [IF EXISTS] \"c\" · INSERT INTO \"c\" {1} · UPSERT INTO \"c\" {2} · UPDATE \"c\" SET {3} WHERE {4} · DELETE FROM \"c\" WHERE {5} · CREATE USER \"u\" · DROP USER \"u\" · GRANT ALL|READ ON \"c\" TO \"u\" · REVOKE ALL|READ ON \"c\" FROM \"u\"": [
   "crates/drivers/cosmosdb/src/ddl.rs"
  ],
@@ -10155,6 +10303,9 @@
   "crates/drivers/databricks/src/scheduler/form.rs",
   "crates/drivers/mysql/src/scheduler/starrocks.rs"
  ],
+ "Creando un snapshot": [
+  "crates/drivers/qdrant/src/processes.rs"
+ ],
  "Crear cadenas requiere, además de CREATE JOB, los privilegios del motor de reglas: CREATE RULE SET, CREATE RULE y CREATE EVALUATION CONTEXT.": [
   "crates/drivers/oracle/src/scheduler/mod.rs"
  ],
@@ -10271,6 +10422,9 @@
  "Cualquier usuario con CREATEDB puede copiarla; no se puede borrar mientras lo sea.": [
   "crates/drivers/postgres/src/properties.rs"
  ],
+ "Cualquiera que llegue al puerto puede leer, cambiar o borrar colecciones. Configurá service.api_key (y service.read_only_api_key para quien solo consulta) y usá TLS.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Cuando arranca Db2": [
   "crates/drivers/odbc/src/scheduler/db2zos.rs"
  ],
@@ -10328,8 +10482,14 @@
  "Cuantización": [
   "crates/drivers/neo4j/src/ddl.rs"
  ],
+ "Cuantización de la colección (JSON)": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "Cuantización del vector set": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "Cuantizar los vectores reduce la memoria que necesitan las búsquedas a la cuarta parte (escalar) o más (binaria), con una pérdida de precisión chica que el rescore compensa. Qdrant la aplica en la próxima optimización.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Cuarta": [
   "crates/drivers/odbc/src/scheduler/db2i.rs"
@@ -10422,7 +10582,11 @@
  ],
  "Cuotas": [
   "crates/drivers/mysql/src/properties.rs",
-  "crates/drivers/oracle/src/properties.rs"
+  "crates/drivers/oracle/src/properties.rs",
+  "crates/drivers/qdrant/src/properties.rs"
+ ],
+ "Cuotas de recursos (JSON)": [
+  "crates/drivers/qdrant/src/properties.rs"
  ],
  "Cuándo": [
   "crates/drivers/databricks/src/scheduler/form.rs",
@@ -11313,6 +11477,7 @@
   "crates/drivers/couchbase/src/backup/plan.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/etcd/src/lib.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/tdengine/src/lib.rs"
  ],
  "Datos (bytes)": [
@@ -11611,6 +11776,9 @@
  "De {0} modelos no se pudo leer la programación (permisos, o modelos que no se actualizan).": [
   "crates/drivers/powerbi/src/refresh/jobs.rs"
  ],
+ "Dead": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Deadlock": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
  ],
@@ -11797,6 +11965,9 @@
  ],
  "Deltas sin liberar (unreleased_delta_objects)": [
   "crates/drivers/neo4j/src/properties.rs"
+ ],
+ "Demasiadas colecciones en el servidor": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Demora": [
   "crates/drivers/elasticsearch/src/jobs.rs",
@@ -12009,6 +12180,9 @@
   "crates/drivers/elasticsearch/src/monitor.rs",
   "crates/drivers/etcd/src/lib.rs",
   "crates/drivers/solr/src/monitor.rs"
+ ],
+ "Descriptores de archivo abiertos (segmentos, WAL, conexiones), sobre el límite del proceso. Cerca del límite, Qdrant no puede abrir segmentos nuevos: subí ulimit -n.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Descriptores de archivo abiertos por el drillbit, como parte del límite del proceso (ulimit -n). Cerca de 100 %, empieza a fallar al abrir archivos o aceptar conexiones.": [
   "crates/drivers/drill/src/lib.rs"
@@ -12522,7 +12696,8 @@
  "Disabled": [
   "crates/drivers/clickhouse/src/jobs.rs",
   "crates/drivers/powerbi/src/monitor.rs",
-  "crates/drivers/powerbi/src/refresh/mod.rs"
+  "crates/drivers/powerbi/src/refresh/mod.rs",
+  "crates/drivers/qdrant/src/sync.rs"
  ],
  "Disco": [
   "crates/drivers/clickhouse/src/backup.rs",
@@ -12540,6 +12715,7 @@
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/oracle/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/sqlserver/src/babelfish.rs",
   "crates/drivers/sqlserver/src/backup.rs",
   "crates/drivers/sqlserver/src/monitor.rs",
@@ -12574,6 +12750,8 @@
   "crates/drivers/couchbase/src/properties.rs",
   "crates/drivers/elasticsearch/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
+  "crates/drivers/qdrant/src/properties.rs",
   "crates/drivers/solr/src/monitor.rs"
  ],
  "Disco usado (sistema de archivos)": [
@@ -12931,6 +13109,10 @@
  ],
  "Dos índices con la misma definición: el segundo no acelera nada y cuesta espacio y tiempo en cada escritura.": [
   "crates/drivers/postgres/src/health.rs"
+ ],
+ "Dot": [
+  "crates/drivers/qdrant/src/ddl.rs",
+  "crates/drivers/qdrant/src/index_usage.rs"
  ],
  "Double": [
   "crates/dbine-schema/src/dialect/powerbi.rs",
@@ -14065,6 +14247,9 @@
  "El campo {0} no existe en la columna {1}.": [
   "crates/drivers/trino/src/transfer.rs"
  ],
+ "El campo «{0}» de «{1}» no tiene índice y hace lentas búsquedas con filtro": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "El campo «{0}» está repetido.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
@@ -14318,6 +14503,9 @@
  ],
  "El dialecto SQL de la base. No se puede cambiar después.": [
   "crates/drivers/postgres/src/create_db.rs"
+ ],
+ "El disco llegó a max_disk_usage_percent de las cuotas: Qdrant rechaza las escrituras que ocupan disco. Liberá espacio (snapshots viejos, colecciones que no se usan) o subí el límite en Propiedades.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "El dispositivo {0} no tiene series para leer.": [
   "crates/drivers/iotdb/src/transfer.rs"
@@ -14800,6 +14988,9 @@
  "El nombre de campo «{0}» tiene un tramo vacío.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "El nombre de colección «{0}» no es válido: sin barras ni caracteres de control, hasta 255 bytes.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "El nombre de colección «{0}» no es válido: usá letras, números, _, - y . (sin empezar con -).": [
   "crates/drivers/solr/src/ddl.rs"
  ],
@@ -14882,6 +15073,9 @@
  "El nombre que tenía la base al hacer el backup. Si es distinto del destino, se restaura con new_db_name.": [
   "crates/drivers/postgres/src/backup.rs"
  ],
+ "El nombre «{0}» no es válido: Qdrant no acepta nombres vacíos ni con «/» o «:».": [
+  "crates/drivers/qdrant/src/rename.rs"
+ ],
  "El nombre «{0}» no es válido: solo letras, números, punto, guion y guion bajo, y no puede empezar con guion.": [
   "crates/drivers/solr/src/rename.rs"
  ],
@@ -14920,6 +15114,9 @@
  ],
  "El operador «{0}» no existe.": [
   "crates/drivers/sqlserver/src/agent/alert.rs"
+ ],
+ "El optimizador falló en {0} colecciones": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "El origen no fija la precisión y HeavyDB admite hasta 18 dígitos: se usa DOUBLE, que puede redondear.": [
   "crates/dbine-schema/src/dialect/odbc_engines.rs"
@@ -15087,6 +15284,9 @@
  "El paso «{0}»: «{1}» no es una acción válida.": [
   "crates/drivers/sqlserver/src/agent/job.rs"
  ],
+ "El payload es JSON y no tiene binarios: el valor va como texto (hexadecimal o base64).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "El perfil fija límites de recursos y de contraseña: puede cortar sesiones que los superen o hacer vencer la contraseña.": [
   "crates/drivers/oracle/src/properties.rs"
  ],
@@ -15183,6 +15383,9 @@
  ],
  "El proceso verifica las contraseñas (.z.pw)": [
   "crates/drivers/kdb/src/health.rs"
+ ],
+ "El profiler lee el registro de pedidos lentos, que pide la clave de administración (service.api_key) o un JWT con access «m».": [
+  "crates/drivers/qdrant/src/profiler.rs"
  ],
  "El profiling de «{0}» está apagado y la conexión es de solo lectura: se muestran las operaciones en curso.": [
   "crates/drivers/mongodb/src/profiler.rs"
@@ -15470,11 +15673,17 @@
  "El servidor no permitió leer las estadísticas de uso de CockroachDB (crdb_internal.index_usage_statistics). Se listan los índices sin estadísticas de uso.": [
   "crates/drivers/postgres/src/index_usage.rs"
  ],
+ "El servidor no pide clave de API": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "El servidor no respondió SHOW GLOBAL STATUS: no hay contadores de actividad.": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
  "El servidor no respondió como Elasticsearch: {0}": [
   "crates/drivers/elasticsearch/src/lib.rs"
+ ],
+ "El servidor no respondió como Qdrant: {0}": [
+  "crates/drivers/qdrant/src/lib.rs"
  ],
  "El servidor no respondió como Solr: {0}": [
   "crates/drivers/solr/src/lib.rs"
@@ -15500,6 +15709,15 @@
  ],
  "El servidor no tiene cargadas las zonas horarias de algunos eventos: no se muestran sus horas.": [
   "crates/drivers/mysql/src/jobs/events.rs"
+ ],
+ "El servidor pide clave de API": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "El servidor rechaza escrituras: pasó el límite de disco": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "El servidor rechaza escrituras: pasó el límite de memoria": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "El servidor rechazó la nueva definición ({0}) y tampoco se pudo volver a crear «{1}» como estaba ({2}). Su definición era:\n{3}": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -15530,11 +15748,17 @@
  "El sistema operativo de los nodos no informa el CPU total (os['cpu']['used'] = -1): se muestra el del proceso de CrateDB.": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
+ "El snapshot": [
+  "crates/drivers/qdrant/src/backup.rs"
+ ],
  "El snapshot (RDB; en Dragonfly, .dfs) abarca todas las bases y queda en el servidor, en la carpeta `dir` con el nombre `dbfilename` (CONFIG GET). Cada backup reemplaza al anterior. Para restaurarlo hay que detener el servidor, poner el archivo en esa carpeta y volver a iniciarlo: no se hace desde DBine.": [
   "crates/drivers/redis/src/backup.rs"
  ],
  "El snapshot abarca todo el keyspace y se guarda en esta computadora, en el archivo que elijas. etcd no guarda una lista de snapshots, y restaurar uno se hace con el miembro detenido (etcdutl snapshot restore), fuera de DBine.": [
   "crates/drivers/etcd/src/backup.rs"
+ ],
+ "El snapshot de una colección se restaura desde DBine; el de todo el almacenamiento (todas las colecciones y alias), solo al arrancar el servidor.": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "El snapshot falló: {0}": [
   "crates/drivers/etcd/src/backup.rs"
@@ -15860,6 +16084,9 @@
  "El vector queda como lista de FLOAT: la propiedad no fija su dimensión ({0}); la fija el índice vectorial.": [
   "crates/dbine-schema/src/dialect/graph.rs"
  ],
+ "El vector «{0}» tiene más de un índice vectorial.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "El warehouse {0} está suspendido: el monitor no lo reanuda, así que el historial de consultas, la carga y el almacenamiento muestran la última lectura.": [
   "crates/drivers/snowflake/src/monitor.rs"
  ],
@@ -16009,6 +16236,9 @@
  "El índice vectorial «{0}» es sobre «{1}», que no es un campo {2}.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "El índice vectorial «{0}» es sobre «{1}», que no es un vector.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "El índice vectorial «{0}» mide con distancia L2 los vectores de 1 bit de «{1}» ({2}): libSQL lo acepta, pero esos vectores solo los mide con coseno, así que sus búsquedas salen mal ordenadas. Conviene crearlo de nuevo con métrica coseno.": [
   "crates/drivers/sqlite/src/schema.rs"
  ],
@@ -16035,6 +16265,7 @@
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/starrocks.rs"
  ],
  "El índice vectorial «{0}» pide un keyspace con tablets: ScyllaDB no crea índices vectoriales en uno sin ellos, y los tablets de un keyspace no se cambian después de crearlo.": [
@@ -16047,6 +16278,9 @@
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
+ "El índice vectorial «{0}» va sobre un solo vector.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "El índice vectorial «{0}»: Open Distro no tiene el parámetro «{1}» (solo m y ef_construction).": [
   "crates/drivers/elasticsearch/src/vectors.rs"
  ],
@@ -16058,6 +16292,9 @@
  ],
  "El índice vectorial «{0}»: Solr no tiene la distancia «{1}».": [
   "crates/drivers/solr/src/vectors.rs"
+ ],
+ "El índice vectorial «{0}»: un vector disperso no lleva índice HNSW (su índice es propio, con las opciones de la columna).": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "El índice vectorial «{0}»: vss (el índice HNSW de DuckDB) solo indexa columnas FLOAT[n] de dimensión fija, y «{1}» es {2}.": [
   "crates/drivers/duckdb/src/schema.rs"
@@ -16097,12 +16334,27 @@
  "El índice {0} usa la columna {1}, que no existe.": [
   "crates/drivers/redis/src/ddl.rs"
  ],
+ "El índice «{0}» es sobre el vector «{1}»: marcalo como vectorial.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "El índice «{0}» no hace falta: Qdrant busca cada vector disperso con su propio índice invertido, por producto interno.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "El índice «{0}» no se crea sobre «{1}»: {2}.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "El índice «{0}» no se crea: {1}.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
  "El índice «{0}»: el parámetro {1} tiene que ser un número, no «{2}».": [
   "crates/drivers/postgres/src/vectors.rs"
+ ],
+ "El índice «{0}»: en Qdrant cada índice de payload es sobre un solo campo.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "El índice «{0}»: falta su tipo (keyword, integer, float, bool, geo, datetime, text o uuid).": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "El índice «{0}»: {1} indexa hasta {2} dimensiones de {3} y la columna tiene {4}{5}.": [
   "crates/drivers/postgres/src/vectors.rs"
@@ -16232,6 +16484,9 @@
  ],
  "Elegí el tipo de schedule.": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
+ ],
+ "Elegí la colección en la que restaurar el snapshot": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "Elegí la fecha y hora de la ejecución.": [
   "crates/drivers/bigquery/src/scheduler/backfill.rs"
@@ -16489,7 +16744,8 @@
   "crates/drivers/postgres/src/monitor.rs"
  ],
  "En disco": [
-  "crates/drivers/hana/src/properties.rs"
+  "crates/drivers/hana/src/properties.rs",
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "En disco (plocal)": [
   "crates/drivers/orientdb/src/create_db.rs"
@@ -16859,11 +17115,17 @@
  "Entero de más de 8 bytes como decimal (Decimal128).": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
  ],
+ "Entero de más de 8 bytes como float: pierde precisión pasados los 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Entero de más de 8 bytes como pdouble: pierde precisión pasados los 15 dígitos.": [
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
  "Entero de {0} dígitos como Int256: no entran los valores mayores a 5,7 × 10^76.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
+ ],
+ "Entero sin signo de 8 bytes: los índices integer de Qdrant son de 64 bits con signo y no toman los valores pasados de 9223372036854775807 (como id de punto, sí).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Entero sin signo grande como double: pierde precisión pasados los 15 dígitos.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -16956,7 +17218,8 @@
   "crates/dbine-schema/src/dialect/odbc_engines.rs"
  ],
  "Enumerado como keyword. Valores: {0}.": [
-  "crates/dbine-schema/src/dialect/elasticsearch.rs"
+  "crates/dbine-schema/src/dialect/elasticsearch.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Enumerado como symbol: q no limita los valores. Valores: {0}.": [
   "crates/dbine-schema/src/dialect/kdb.rs"
@@ -17372,6 +17635,9 @@
  "Escrituras que se bloquearon porque el memstore de su región superó el límite de bloqueo. Si aparecen, los flushes o las compactaciones no dan abasto.": [
   "crates/drivers/phoenix/src/monitor.rs"
  ],
+ "Escrituras recibidas que todavía no se aplicaron. Si crece sin bajar, el servidor no da abasto con las escrituras.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Ese día el job no se ejecuta (a ninguna hora si no hay hora).": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
  ],
@@ -17395,6 +17661,7 @@
   "crates/drivers/odbc/src/health.rs",
   "crates/drivers/oracle/src/health.rs",
   "crates/drivers/postgres/src/health.rs",
+  "crates/drivers/qdrant/src/health.rs",
   "crates/drivers/sqlserver/src/health.rs"
  ],
  "Espacio asignado": [
@@ -17762,7 +18029,8 @@
  "Esperar a que termine": [
   "crates/drivers/elasticsearch/src/backup.rs",
   "crates/drivers/postgres/src/backup.rs",
-  "crates/drivers/postgres/src/scheduler/crdb.rs"
+  "crates/drivers/postgres/src/scheduler/crdb.rs",
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "Esperar tras el último cambio": [
   "crates/drivers/databricks/src/scheduler/form.rs",
@@ -18369,6 +18637,9 @@
  "Este servidor ({0}) solo acepta TLS 1.0 o 1.1, versiones inseguras que DBine no usa sin tu permiso. Para conectar igual, activá «Permitir TLS antiguo (1.0/1.1) para servidores viejos» en la conexión; mejor aún, actualizá el servidor a TLS 1.2 (SQL Server 2012 SP4 o KB3135244). Detalle: {1}": [
   "crates/drivers/sqlserver/src/lib.rs"
  ],
+ "Este servidor de Qdrant no tiene el registro de pedidos lentos (GET /profiler/slow_requests, de las versiones nuevas).": [
+  "crates/drivers/qdrant/src/profiler.rs"
+ ],
  "Este servidor no controla permisos: usa AllowAllAuthorizer, así que todo usuario puede hacer todo. Para administrarlos activá `authorizer: CassandraAuthorizer` en cassandra.yaml (scylla.yaml en ScyllaDB) y reiniciá.": [
   "crates/drivers/cassandra/src/security.rs"
  ],
@@ -18603,6 +18874,12 @@
   "crates/drivers/oracle/src/jobs.rs",
   "crates/drivers/oracle/src/scheduler/job.rs"
  ],
+ "Estimación de Qdrant del espacio que ocupan los payloads de los puntos.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Estimación de Qdrant del espacio que ocupan los vectores (sin índices ni cuantización).": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Estimación de filas errada: {0} estimadas, {1} reales": [
   "crates/drivers/dsql/src/plan.rs",
   "crates/drivers/duckdb/src/plan.rs",
@@ -18667,6 +18944,10 @@
  ],
  "Etiquetas nuevas": [
   "crates/drivers/bigquery/src/properties.rs"
+ ],
+ "Euclid": [
+  "crates/drivers/qdrant/src/ddl.rs",
+  "crates/drivers/qdrant/src/index_usage.rs"
  ],
  "Euclídea": [
   "crates/drivers/neo4j/src/ddl.rs"
@@ -19072,6 +19353,9 @@
  "Fallos de página del proceso que tuvieron que leer de disco. Un ritmo alto indica que al servidor le falta memoria física para sus datos.": [
   "crates/drivers/mongodb/src/monitor.rs"
  ],
+ "Fallos de página mayores": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Falló": [
   "crates/drivers/bigquery/src/scheduler.rs",
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -19209,6 +19493,7 @@
   "crates/drivers/orientdb/src/ddl.rs"
  ],
  "Falta el nombre de la colección.": [
+  "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
  "Falta el nombre de la tabla.": [
@@ -19361,6 +19646,7 @@
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
  "Falta la colección de destino.": [
+  "crates/drivers/qdrant/src/edit.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
  "Falta la colección de {0}.": [
@@ -19374,6 +19660,9 @@
  ],
  "Falta la contraseña de «{0}».": [
   "crates/drivers/couchdb/src/replication/doc.rs"
+ ],
+ "Falta la dimensión del vector «{0}» (por ejemplo vector(768)).": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Falta la expresión cron de la tarea.": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
@@ -19573,6 +19862,9 @@
  "Fecha como date de BSON, a las 00:00 UTC.": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
  ],
+ "Fecha como datetime, a las 00:00 UTC.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Fecha como pdate, a las 00:00 UTC.": [
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
@@ -19671,6 +19963,9 @@
  ],
  "Fila {0}, columna «{1}»: la clave tiene un campo que empieza con «$», que MongoDB leería como operador.": [
   "crates/drivers/mongodb/src/transfer.rs"
+ ],
+ "Fila {0}: un punto sin id no se puede sincronizar": [
+  "crates/drivers/qdrant/src/delta.rs"
  ],
  "Filas": [
   "crates/drivers/bigquery/src/monitor.rs",
@@ -20240,6 +20535,9 @@
  ],
  "Frontends": [
   "crates/drivers/mysql/src/monitor.rs"
+ ],
+ "Fuente de verdad en un cluster": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "Fuentes": [
   "crates/drivers/postgres/src/lib.rs",
@@ -20933,6 +21231,9 @@
  "HEAD desacoplado: cambiá a una rama antes de confirmar": [
   "src-tauri/src/commands/projects_git.rs"
  ],
+ "HNSW de la colección (JSON)": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "HOT_STANDBY prepara una base vacía para recibir una restauración o una réplica: mientras esté activo, no acepta escrituras comunes.": [
   "crates/drivers/postgres/src/properties.rs"
  ],
@@ -21340,6 +21641,7 @@
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/neo4j/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs"
  ],
  "Hilos (threads)": [
@@ -21362,6 +21664,9 @@
  ],
  "Hilos del JVM": [
   "crates/drivers/solr/src/monitor.rs"
+ ],
+ "Hilos del proceso de Qdrant: los de búsqueda, los de optimización y los del servidor HTTP y gRPC.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Hilos ejecutando una sentencia ahora, incluido el del monitor. Si se mantiene por encima de la cantidad de núcleos, las sentencias compiten por CPU o esperan bloqueos.": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -22392,6 +22697,8 @@
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs",
   "crates/drivers/postgres/src/scheduler/pgagent.rs",
   "crates/drivers/powerbi/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
+  "crates/drivers/qdrant/src/properties.rs",
   "crates/drivers/snowflake/src/monitor.rs",
   "crates/drivers/spanner/src/monitor.rs"
  ],
@@ -22474,6 +22781,7 @@
   "crates/drivers/oracle/src/scheduler/job.rs",
   "crates/drivers/oracle/src/scheduler/logs.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/spanner/src/lib.rs",
   "crates/drivers/spanner/src/monitor.rs",
   "crates/drivers/sqlserver/src/agent/alert.rs",
@@ -22849,7 +23157,8 @@
  ],
  "JSON inválido: {0}": [
   "crates/drivers/couchdb/src/lib.rs",
-  "crates/drivers/couchdb/src/properties.rs"
+  "crates/drivers/couchdb/src/properties.rs",
+  "crates/drivers/qdrant/src/properties.rs"
  ],
  "JSON no tiene binarios: el valor va como texto (hexadecimal o base64).": [
   "crates/dbine-schema/src/dialect/couchdb.rs"
@@ -23647,6 +23956,9 @@
  "La clave autoincremental de SQLite es INTEGER (hasta 2^63 - 1): «{0}» pasa a INTEGER.": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
  ],
+ "La clave de API viaja sin cifrar (HTTP)": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "La clave de DynamoDB tiene hasta dos atributos: queda ({0}, {1}) y la unicidad de ({2}) no se controla.": [
   "crates/dbine-schema/src/dialect/dynamodb.rs"
  ],
@@ -23721,6 +24033,9 @@
  ],
  "La clave {0} está repetida en los datos: la carga nunca reemplaza ítems.": [
   "crates/drivers/dynamodb/src/transfer.rs"
+ ],
+ "La clave «{0}» es el id de cada punto: pasa a llamarse «id».": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "La clave «{0}» trae un lease que no es un id: {1}": [
   "crates/drivers/etcd/src/transfer.rs"
@@ -23864,6 +24179,9 @@
  ],
  "La conexión es de solo lectura: {0} no se hace desde ella. Desmarcá «Solo lectura» en la conexión para hacerlo.": [
   "crates/drivers/powerbi/src/meta/service.rs"
+ ],
+ "La conexión usa http: la clave va en texto plano y cualquiera en la red puede copiarla. Activá TLS en Qdrant (service.enable_tls) o poné un proxy con HTTPS delante.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "La conexión verifica también el nombre del servidor en el certificado, más estricta que la cadena (verify-ca).": [
   "crates/dbine-core/src/conn_import/mod.rs"
@@ -24013,6 +24331,10 @@
  ],
  "La cuenta inició sesión en otro inquilino ({0}) que el de la conexión ({1}).": [
   "crates/drivers/powerbi/src/auth/mod.rs"
+ ],
+ "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
+  "crates/drivers/qdrant/src/lib.rs",
+  "driver qdrant"
  ],
  "La de las columnas de texto que se creen sin una.": [
   "crates/drivers/snowflake/src/create_db.rs"
@@ -24261,6 +24583,9 @@
  "La memoria del modelo se lee con funciones INFO de administrador del modelo, en capacidad Premium o Fabric.": [
   "crates/drivers/powerbi/src/monitor.rs"
  ],
+ "La memoria del proceso llegó a max_resident_memory_percent de las cuotas: Qdrant rechaza las escrituras que consumen memoria hasta bajar del límite. Liberá memoria (vectores en disco, cuantización, borrar colecciones) o subí el límite en Propiedades.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "La memoria residente dividida por la usada, por 100: 100 es que el proceso ocupa en RAM justo lo que guarda. Arriba de 150 hay memoria fragmentada que no se reusa; por debajo de 100, parte del proceso está en swap. Con muy pocos datos da valores altos sin importancia.": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -24275,6 +24600,12 @@
  ],
  "La opción «{0}» es propia del motor de origen.": [
   "crates/dbine-schema/src/convert.rs"
+ ],
+ "La opción «{0}» no es válida: «{1}».": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "La opción «{0}» tiene que ser un objeto JSON.": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "La papelera de reciclaje está vacía": [
   "crates/drivers/oracle/src/health.rs"
@@ -24525,6 +24856,9 @@
  ],
  "La tabla de bloqueos (_Lock) no se lee porque recorrerla es costoso en bases grandes; se muestran las esperas por conexión.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "La tabla de colecciones muestra {0} de {1}.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "La tabla de destino ya existe: TAGS lleva solo los nombres de sus tags (TDengine no acepta definirlos de nuevo).": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
@@ -25028,6 +25362,9 @@
  ],
  "Las operaciones mínimamente registradas impiden hacer dump transaction hasta el próximo dump database.": [
   "crates/drivers/odbc/src/properties.rs"
+ ],
+ "Las otras réplicas": [
+  "crates/drivers/qdrant/src/backup.rs"
  ],
  "Las partes separadas no se consultan pero siguen ocupando disco en detached/. Las que el servidor apartó (broken, unexpected…) pueden ser datos que faltan en la tabla: revisalas antes de borrarlas. Las separadas a mano se vuelven a sumar con ATTACH PART.": [
   "crates/drivers/clickhouse/src/health.rs"
@@ -25847,6 +26184,12 @@
  "Los changefeeds de la tabla no reciben las filas que borra la TTL.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
+ "Los chequeos por colección miran las primeras en orden alfabético; las demás no se revisaron.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Los clientes que usan «{0}» dejan de encontrar la colección hasta que usen «{1}».": [
+  "crates/drivers/qdrant/src/rename.rs"
+ ],
  "Los conectores de Trino no guardan geometrías: queda como texto (WKT).": [
   "crates/dbine-schema/src/dialect/trino.rs"
  ],
@@ -26102,6 +26445,9 @@
  "Los snapshots más viejos se borran (respetando el mínimo).": [
   "crates/drivers/elasticsearch/src/scheduler/slm.rs"
  ],
+ "Los snapshots quedan en la carpeta de snapshots del servidor (storage.snapshots_path; /qdrant/snapshots en la imagen de Docker). El de una colección se restaura en esa colección o en una nueva; el de todo el almacenamiento, solo al arrancar Qdrant con --storage-snapshot. Para descargar uno, pedí la URL que figura como ubicación con la clave de API.": [
+  "crates/drivers/qdrant/src/backup.rs"
+ ],
  "Los snapshots quedan en un repositorio registrado en el cluster (una carpeta compartida listada en path.repo de cada nodo, o S3, GCS, Azure…). Sin repositorio, se puede registrar uno de tipo fs desde las opciones.": [
   "crates/drivers/elasticsearch/src/backup.rs"
  ],
@@ -26140,6 +26486,9 @@
  ],
  "Los valores sin zona se interpretan como UTC.": [
   "crates/dbine-schema/src/dialect/manticore.rs"
+ ],
+ "Los vectores en memoria ocupan unos {0} de {1} ({2} %)": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Los warehouses se suspenden solos en 10 minutos o menos": [
   "crates/drivers/snowflake/src/health.rs"
@@ -26465,6 +26814,10 @@
  "Mango query": [
   "crates/drivers/couchdb/src/plan.rs"
  ],
+ "Manhattan": [
+  "crates/drivers/qdrant/src/ddl.rs",
+  "crates/drivers/qdrant/src/index_usage.rs"
+ ],
  "Mantenimiento": [
   "crates/drivers/clickhouse/src/health.rs",
   "crates/drivers/databricks/src/health.rs",
@@ -26574,6 +26927,9 @@
  "Mapa como texto JSON.": [
   "crates/dbine-schema/src/dialect/dremio.rs",
   "crates/dbine-schema/src/dialect/kdb.rs"
+ ],
+ "Mapeos de memoria": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Marca alta de memoria (memoryHighWatermark, %)": [
   "crates/drivers/couchbase/src/properties.rs"
@@ -26850,6 +27206,8 @@
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/powerbi/src/health.rs",
   "crates/drivers/powerbi/src/monitor.rs",
+  "crates/drivers/qdrant/src/health.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/sqlite/src/lib.rs",
@@ -26880,7 +27238,8 @@
   "crates/drivers/odbc/src/monitor.rs"
  ],
  "Memoria asignada": [
-  "crates/drivers/influxdb/src/monitor.rs"
+  "crates/drivers/influxdb/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Memoria binaria": [
   "crates/drivers/couchdb/src/monitor.rs"
@@ -27020,6 +27379,7 @@
   "crates/drivers/trino/src/monitor.rs"
  ],
  "Memoria del equipo": [
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/sqlserver/src/monitor.rs"
  ],
  "Memoria del equipo en uso": [
@@ -27148,6 +27508,9 @@
  "Memoria física que ocupa el proceso etcd. Crece con las claves, el historial de revisiones sin compactar y los watchers.": [
   "crates/drivers/etcd/src/lib.rs"
  ],
+ "Memoria física que ocupa el proceso, sobre la del equipo: los vectores, índices y payloads que tiene cargados. Cerca del máximo, guardá vectores en disco (on_disk) o cuantizalos.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Memoria física que ocupan las páginas de jemalloc, el asignador que maneja casi toda la memoria del proceso. Si se acerca a la RAM de la máquina o al límite del contenedor, el sistema puede matar el proceso.": [
   "crates/drivers/influxdb/src/monitor.rs"
  ],
@@ -27204,8 +27567,14 @@
  "Memoria que Memgraph contabiliza en su asignador (grafo, índices y consultas): es la que se compara con el límite de memoria.": [
   "crates/drivers/neo4j/src/monitor.rs"
  ],
+ "Memoria que Qdrant pidió a su asignador (jemalloc) y está usando.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Memoria que SQL Server tiene comprometida ahora: buffer pool, planes y conexiones. El máximo es la que se propone usar (committed target), que depende de max server memory y de la memoria libre del equipo.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "Memoria que el asignador ya liberó pero todavía no devolvió al sistema operativo.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Memoria que el motor usa ahora para esta base: caché de páginas, metadatos, sentencias y transacciones. El máximo es la que tiene reservada del sistema operativo.": [
   "crates/drivers/firebird/src/monitor.rs"
@@ -27362,7 +27731,8 @@
   "crates/drivers/etcd/src/lib.rs",
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/mongodb/src/monitor.rs",
-  "crates/drivers/neo4j/src/monitor.rs"
+  "crates/drivers/neo4j/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Memoria residente (RSS)": [
   "crates/drivers/redis/src/monitor.rs"
@@ -27375,6 +27745,9 @@
  ],
  "Memoria residente más alta que tuvo Memgraph desde que arrancó.": [
   "crates/drivers/neo4j/src/monitor.rs"
+ ],
+ "Memoria retenida": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Memoria temporal que usaban las consultas (resultados intermedios) en la última medición. Si se acerca a la RAM de la base, las consultas grandes empiezan a usar disco.": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -27395,6 +27768,7 @@
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/properties.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/sqlserver/src/monitor.rs"
@@ -27697,6 +28071,9 @@
  "Miembros del replica set": [
   "crates/drivers/mongodb/src/monitor.rs"
  ],
+ "Mientras el optimizador tenga un error, la colección no une segmentos ni arma índices. Corregí la causa (disco lleno, memoria) y reiniciá el servidor o mandá una actualización a la colección.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Mientras está abierta rige su plan de recursos y pueden correr los jobs que la usan.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
@@ -27878,6 +28255,9 @@
   "crates/drivers/spanner/src/scheduler.rs",
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
+ "Modificador": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "Modo": [
   "crates/drivers/clickhouse/src/schema.rs",
   "crates/drivers/cosmosdb/src/properties.rs",
@@ -27936,6 +28316,9 @@
  ],
  "Modo de log": [
   "crates/drivers/odbc/src/properties.rs"
+ ],
+ "Modo de poca memoria": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Modo de réplica": [
   "crates/drivers/firebird/src/properties.rs"
@@ -28029,6 +28412,9 @@
  ],
  "Moneda como decimal.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
+ ],
+ "Moneda como float (coma flotante).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Moneda como numeric(19, 4): el tipo money de PostgreSQL depende de la configuración regional.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
@@ -28389,6 +28775,9 @@
  "Método": [
   "crates/drivers/mysql/src/scheduler/doris.rs",
   "crates/drivers/snowflake/src/backup.rs"
+ ],
+ "Método HTTP no válido: {0}": [
+  "crates/drivers/qdrant/src/lib.rs"
  ],
  "Método de refresco": [
   "crates/drivers/dremio/src/jobs.rs",
@@ -28765,7 +29154,8 @@
   "crates/drivers/elasticsearch/src/scheduler/mod.rs",
   "crates/drivers/odbc/src/scheduler/hive.rs",
   "crates/drivers/oracle/src/scheduler/credential.rs",
-  "crates/drivers/oracle/src/scheduler/global.rs"
+  "crates/drivers/oracle/src/scheduler/global.rs",
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Ninguno (sin clave)": [
   "crates/drivers/ksqldb/src/scheduler.rs"
@@ -28775,6 +29165,9 @@
  ],
  "Ningún paso de la cadena que ejecuta el job {0} se está ejecutando ahora.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
+ ],
+ "Ningún punto de la colección tiene estos campos: el índice no acelera nada. Puede ser un nombre mal escrito o un campo que todavía no llegó.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Nivel": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -29090,6 +29483,7 @@
  ],
  "No hay ninguna petición para ejecutar.": [
   "crates/drivers/elasticsearch/src/lib.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs"
  ],
  "No hay ninguna sentencia para ejecutar.": [
@@ -29157,11 +29551,15 @@
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
  "No hay versión de fila automática: el valor se copia como texto y no se actualiza solo.": [
-  "crates/dbine-schema/src/dialect/couchdb.rs"
+  "crates/dbine-schema/src/dialect/couchdb.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "No hay versión de fila automática: no se actualiza sola.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs"
+ ],
+ "No hay «si no existe» para colecciones: si ya existe, la petición falla.": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "No hay índices duplicados": [
   "crates/drivers/postgres/src/health.rs"
@@ -29189,6 +29587,9 @@
  ],
  "No query plan": [
   "crates/drivers/spanner/src/plan.rs"
+ ],
+ "No range index for `order_by` key: `": [
+  "crates/drivers/qdrant/src/browse.rs"
  ],
  "No recolectar (OFF)": [
   "crates/drivers/odbc/src/create_db.rs",
@@ -29334,6 +29735,9 @@
  ],
  "No se pudieron leer (hace falta el privilegio de cluster «monitor»): {0}.": [
   "crates/drivers/elasticsearch/src/lib.rs"
+ ],
+ "No se pudieron leer (hace falta una clave de lectura o de administración de todo el servidor; una clave por colección no ve la telemetría ni las métricas): {0}.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "No se pudieron leer algunas tablas SPANNER_SYS: {0}": [
   "crates/drivers/spanner/src/monitor.rs"
@@ -30270,6 +30674,7 @@
   "crates/drivers/iotdb/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/trino/src/monitor.rs"
@@ -30311,6 +30716,9 @@
  ],
  "Nodos que el clúster conoce por gossip, vivos o no: la tabla de nodos dice cuáles están vivos.": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "Nodos que forman el cluster, según el consenso.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Nodos que forman parte del cluster en este momento. Si baja, un nodo se cayó o perdió contacto con el resto.": [
   "crates/drivers/elasticsearch/src/monitor.rs"
@@ -30438,6 +30846,9 @@
  ],
  "Nombre de cada subtabla (SUBTABLE)": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
+ ],
+ "Nombre de colección válido para Qdrant: «{0}».": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Nombre de colección válido para Solr: «{0}».": [
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -30674,10 +31085,12 @@
  ],
  "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
   "crates/drivers/elasticsearch/src/lib.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
   "driver elasticsearch",
   "driver opendistro",
   "driver opensearch",
+  "driver qdrant",
   "driver solr"
  ],
  "Nombre del snapshot": [
@@ -30813,15 +31226,19 @@
  "Nueva colección": [
   "crates/drivers/couchbase/src/ddl.rs",
   "crates/drivers/mongodb/src/ddl.rs",
+  "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs",
   "driver couchbase",
   "driver documentdb",
   "driver ferretdb",
   "driver mongodb",
+  "driver qdrant",
   "driver solr"
  ],
  "Nueva colección (script)": [
+  "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs",
+  "driver qdrant",
   "driver solr"
  ],
  "Nueva colección capped": [
@@ -31387,9 +31804,11 @@
  ],
  "Nuevo alias": [
   "crates/drivers/elasticsearch/src/ddl.rs",
+  "crates/drivers/qdrant/src/ddl.rs",
   "driver elasticsearch",
   "driver opendistro",
-  "driver opensearch"
+  "driver opensearch",
+  "driver qdrant"
  ],
  "Nuevo campo": [
   "crates/drivers/solr/src/ddl.rs",
@@ -31694,6 +32113,10 @@
   "crates/drivers/cassandra/src/ddl.rs",
   "driver cassandra"
  ],
+ "Nuevo índice de payload": [
+  "crates/drivers/qdrant/src/ddl.rs",
+  "driver qdrant"
+ ],
  "Nuevo índice de texto completo": [
   "crates/drivers/neo4j/src/ddl.rs",
   "driver neo4j"
@@ -31778,6 +32201,7 @@
   "crates/drivers/kdb/src/monitor.rs",
   "crates/drivers/kdb/src/props.rs",
   "crates/drivers/mongodb/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/sqlserver/src/monitor.rs",
   "crates/drivers/tdengine/src/lib.rs"
  ],
@@ -31789,6 +32213,9 @@
  ],
  "Núcleos del servidor": [
   "crates/drivers/iotdb/src/monitor.rs"
+ ],
+ "Núcleos que usa Qdrant ahora, como parte de todos los del equipo o del contenedor (100 = todos ocupados). Si se mantiene alto, las búsquedas y las optimizaciones compiten por la CPU.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Núcleos usables (GOMAXPROCS)": [
   "crates/drivers/influxdb/src/monitor.rs"
@@ -32259,6 +32686,9 @@
  "Operaciones de borrado de documentos en todas las copias, primarios y réplicas. Los documentos borrados siguen ocupando espacio hasta que un merge los descarta.": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
+ "Operaciones de consenso pendientes": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Operaciones de datos por segundo": [
   "crates/drivers/couchbase/src/lib.rs"
  ],
@@ -32335,6 +32765,30 @@
  "Operations": [
   "crates/drivers/snowflake/src/plan.rs"
  ],
+ "Optimizaciones en cola": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Optimizaciones en curso": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Optimizaciones fallidas": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Optimizaciones que corren ahora: unir segmentos, limpiar puntos borrados o armar el índice HNSW. Mientras corren, la colección está en amarillo y busca más lento.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Optimizaciones que no terminaron desde el arranque: canceladas porque la colección cambió, o con error (mirá el estado del optimizador en el chequeo de salud).": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Optimizaciones que terminaron desde el arranque. Su ritmo sigue al de las escrituras.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Optimizaciones terminadas": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Optimización": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Optimización predictiva (PREDICTIVE OPTIMIZATION)": [
   "crates/drivers/databricks/src/properties.rs"
  ],
@@ -32344,8 +32798,21 @@
  "Optimización predictiva apagada": [
   "crates/drivers/databricks/src/health.rs"
  ],
+ "Optimización {0} de {1} segmentos ({2} puntos)": [
+  "crates/drivers/qdrant/src/processes.rs"
+ ],
  "Optimizado para el rendimiento": [
   "crates/drivers/databricks/src/scheduler/form.rs"
+ ],
+ "Optimizador": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Optimizador apagado en {0} colecciones": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Optimizador de {0}": [
+  "crates/drivers/qdrant/src/deps.rs",
+  "crates/drivers/qdrant/src/jobs.rs"
  ],
  "Optimized": [
   "crates/drivers/sqlserver/src/plan.rs"
@@ -33021,6 +33488,9 @@
  "Parte del tiempo en que están ocupados los hilos workers de los dos runtimes de Tokio (main, para HTTP, escrituras y E/S, y datafusion, para las consultas): 100 % es todos ocupados todo el tiempo. Por defecto cada runtime tiene un worker por núcleo, así que con las consultas usando toda la CPU marca cerca del 50 %; no es el uso de CPU del proceso ni del host.": [
   "crates/drivers/influxdb/src/monitor.rs"
  ],
+ "Parte ocupada del sistema de archivos donde Qdrant guarda los datos. Lleno, las escrituras y las optimizaciones fallan.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Partes activas": [
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/clickhouse/src/properties.rs"
@@ -33282,6 +33752,9 @@
  "Pausar la cadena cuando este paso termine (PAUSE)": [
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
+ "Payload en disco": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "País (LOCALE_COUNTRY)": [
   "crates/drivers/orientdb/src/properties.rs"
  ],
@@ -33296,7 +33769,8 @@
  ],
  "Pedidos": [
   "crates/drivers/dynamodb/src/backup.rs",
-  "crates/drivers/phoenix/src/monitor.rs"
+  "crates/drivers/phoenix/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Pedidos (lecturas, escrituras y demás operaciones) que atendieron los RegionServers.": [
   "crates/drivers/phoenix/src/monitor.rs"
@@ -33319,6 +33793,15 @@
  ],
  "Pedidos INSERT, REPLACE, UPDATE y DELETE que recibió searchd.": [
   "crates/drivers/mysql/src/monitor.rs"
+ ],
+ "Pedidos REST que fallaron en el servidor (500 a 599). Deberían ser cero; si aparecen, buscá la causa en el log de Qdrant.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Pedidos REST rechazados por el servidor (400 a 499): cuerpos inválidos, colecciones que no existen o claves sin permiso (401, 403). Un aumento repentino suele ser un cliente mal configurado.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Pedidos REST y gRPC que atendió el servidor: búsquedas, lecturas, escrituras y administración.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Pedidos a /select que terminaron con error, del cliente o del servidor, en los cores de este servidor. Si sube junto con las consultas, revisá el log de Solr para ver cuáles fallan.": [
   "crates/drivers/solr/src/monitor.rs"
@@ -33397,6 +33880,9 @@
  ],
  "Pedidos gRPC": [
   "crates/drivers/etcd/src/lib.rs"
+ ],
+ "Pedidos por endpoint": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Pedidos que el servidor está ejecutando ahora, incluido el del monitor.": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -33929,6 +34415,7 @@
  "Por defecto": [
   "crates/drivers/couchdb/src/replication/settings.rs",
   "crates/drivers/elasticsearch/src/ddl.rs",
+  "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs",
   "crates/drivers/tdengine/src/scheduler/mod.rs"
  ],
@@ -35119,6 +35606,7 @@
   "driver phoenix",
   "driver postgres",
   "driver presto",
+  "driver qdrant",
   "driver redis",
   "driver redshift",
   "driver risingwave",
@@ -35169,6 +35657,9 @@
  "Pulsar": [
   "crates/drivers/clickhouse/src/references.rs"
  ],
+ "Punto como geo: los valores van como {0}.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Punto como geo_point: los valores van como lat/lon, WKT o GeoJSON.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
@@ -35182,11 +35673,20 @@
  "Punto de restauración": [
   "crates/drivers/odbc/src/backup.rs"
  ],
+ "Puntos": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Puntos a conservar": [
   "crates/drivers/solr/src/backup.rs"
  ],
  "Puntos de conexión que anuncia Amazon Keyspaces. Es un servicio administrado: no son servidores propios ni dicen nada de su capacidad.": [
   "crates/drivers/cassandra/src/monitor.rs"
+ ],
+ "Puntos de todas las colecciones (aproximado: Qdrant los suma por segmento).": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Puntos en cola": [
+  "crates/drivers/qdrant/src/jobs.rs"
  ],
  "Puntos escritos": [
   "crates/drivers/influxdb/src/monitor.rs"
@@ -35297,6 +35797,215 @@
  ],
  "Q8: enteros de 8 bits (por defecto)": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs",
+  "crates/drivers/qdrant/src/jobs.rs",
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Qdrant actualiza puntos por su id: la clave tiene que ser la columna «id»": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
+ "Qdrant agrupa los puntos por un hash de su id, no por rangos": [
+  "crates/drivers/qdrant/src/delta.rs"
+ ],
+ "Qdrant anota en /issues lo que ve mal mientras trabaja: campos sin índice que hacen lentas las búsquedas con filtro, demasiadas colecciones…": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Qdrant busca cada vector disperso con su propio índice invertido, por producto interno, no por «{0}»": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant compara con mayor y menor solo números y fechas: el filtro de «{0}» se aplica en la grilla": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant compara palabras o valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant devuelve los puntos por id solo de menor a mayor: se ordenan las filas cargadas": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant está uniendo segmentos o armando índices. Mientras tanto las búsquedas funcionan, pero pueden ser más lentas; se ve en Monitor › Procesos.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Qdrant filtra el id solo por igualdad o por una lista de ids: el filtro se aplica en la grilla": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant guarda en memoria las últimas optimizaciones terminadas: el historial se pierde al reiniciar el servidor.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Qdrant guarda los vectores en float32: los valores de 64 bits pierden precisión.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant identifica cada punto por un id entero sin signo o UUID, y la clave ({0}) no lo es: queda en el payload{1}, y al copiar cada punto recibe un UUID nuevo (copiar de nuevo duplica los puntos).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant indexa cada campo del payload por separado: el índice «{0}» queda como uno por campo ({1}).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant indexa campos del payload, y «{0}» no es uno": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant lo crea sobre un vector solo": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant lo crea sobre un vector, y «{0}» no lo es en el destino": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant necesita la dimensión del vector": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no agrega vectores a una colección que ya existe («{0}»).": [
+  "crates/drivers/qdrant/src/sync.rs"
+ ],
+ "Qdrant no agrega vectores dispersos a una colección que ya existe («{0}»).": [
+  "crates/drivers/qdrant/src/sync.rs"
+ ],
+ "Qdrant no asegura en el servidor que un pedido solo lea: depende de la clave de la conexión, que DBine no puede comprobar. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no cambia el id de un punto: insertalo con el id nuevo y borrá el original": [
+  "crates/drivers/qdrant/src/edit.rs"
+ ],
+ "Qdrant no cuenta cuántas veces se usa cada índice.": [
+  "crates/drivers/qdrant/src/index_usage.rs"
+ ],
+ "Qdrant no da el menor ni el mayor id de una colección sin leer todos sus puntos": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Qdrant no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no filtra ni ordena por una clave con comillas («{0}»): se hace en la grilla": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant no informa las conexiones abiertas ni los aciertos de caché: la memoria residente y los fallos de página mayores muestran si los datos entran en memoria.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Qdrant no informa problemas": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Qdrant no mezcla el vector sin nombre con vectores con nombre: poneles nombre a todos.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Qdrant no muestra el plan de una búsqueda: su API no tiene explain. El tiempo de cada pedido está en el Monitor y en el profiler.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no ordena una lectura que empieza en un punto (offset): se ordenan las filas cargadas": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant no permite detener una optimización en curso desde la API; deshabilitar el optimizador evita las siguientes.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no permite detener una optimización ni un snapshot desde la API: corren hasta terminar. Solo se abortan las transferencias de shards.": [
+  "crates/drivers/qdrant/src/processes.rs"
+ ],
+ "Qdrant no quita vectores de una colección que ya existe («{0}»).": [
+  "crates/drivers/qdrant/src/sync.rs"
+ ],
+ "Qdrant no quita vectores dispersos de una colección que ya existe («{0}»).": [
+  "crates/drivers/qdrant/src/sync.rs"
+ ],
+ "Qdrant no recibe parámetros aparte del cuerpo JSON: DBine escribe cada valor como un literal JSON en el pedido.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no renombra campos del payload: cada punto guarda sus propias claves, y hay que reescribir el payload de cada uno.": [
+  "crates/drivers/qdrant/src/rename.rs"
+ ],
+ "Qdrant no renombra colecciones. Para usarla con otro nombre, creá un alias (POST /collections/aliases con create_alias); para moverla, copiala a una colección nueva y borrá la vieja.": [
+  "crates/drivers/qdrant/src/rename.rs"
+ ],
+ "Qdrant no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/points/query con un cuerpo JSON.": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Qdrant no tiene bases de datos que borrar: la única, «default», es el servidor entero. Las colecciones se borran una por una con DELETE /collections/<colección>.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no tiene bases de datos: sus colecciones viven directamente en el servidor (DBine muestra una sola base, «default»). Una colección se crea con PUT /collections/<colección>.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no tiene decimales exactos: float (coma flotante de 64 bits) pierde precisión pasados los 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene decimales exactos: float (coma flotante de 64 bits), exacto hasta 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene esquema de payload: los campos sin índice ({0}) no guardan su tipo, que solo dice cómo van los valores; al leer la colección, su tipo sale de los valores. Los que tienen índice lo guardan en él.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene hora del día: queda como texto.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene intervalos: queda como texto.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene la cuantización «{0}» (tiene int8, binary y pq): queda sin cuantizar": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene la distancia «{0}» (tiene cosine, l2, ip y l1)": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene la distancia «{0}»: usá cosine, l2, ip o l1.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Qdrant no tiene sesiones ni bloqueos: cada pedido HTTP es independiente.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no tiene transacciones: los cambios se aplican a medida que se leen; si la sincronización se corta, lo aplicado queda y volver a correrla la termina.": [
+  "crates/drivers/qdrant/src/delta.rs"
+ ],
+ "Qdrant no tiene un planificador: no programa tareas. Sus optimizaciones corren solas y se ven como jobs del servidor.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no tiene usuarios ni roles en el servidor: el acceso se da con las claves de API de su configuración (service.api_key, service.read_only_api_key) o con JWT firmados con la clave de administración, que el servidor no guarda ni lista.": [
+  "crates/drivers/qdrant/src/unsupported.rs"
+ ],
+ "Qdrant no tiene índices de payload para «{0}» ({1}): solo de un campo keyword, integer, float, bool, geo, datetime, text o uuid": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant no tiene índices parciales: se crea sobre todos los puntos": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Qdrant no tiene índices únicos: se crea como uno común": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Qdrant no toma condiciones SQL: se filtran en la grilla": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant optimiza solo, cuando los segmentos lo necesitan: no tiene horario.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Qdrant ordena en el servidor solo por campos del payload con un índice de rango (integer, float o datetime), y «{0}» no tiene uno: se ordenan las filas cargadas.": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant ordena por un solo campo a la vez: se ordenan las filas cargadas": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant registra solo los pedidos de 50 ms o más: de cada grupo de pedidos iguales guarda el más lento y cuántos hubo, y de cada tipo de pedido, los 32 grupos más lentos desde que arrancó. Los pedidos más rápidos no aparecen, y con 32 grupos de un tipo, solo los que tardan más que el más rápido de ellos.": [
+  "crates/drivers/qdrant/src/profiler.rs"
+ ],
+ "Qdrant renombra alias en un solo paso atómico: las búsquedas que usan el nombre viejo dejan de encontrarlo en ese momento. Las colecciones y los campos del payload no se renombran.": [
+  "crates/drivers/qdrant/src/rename.rs"
+ ],
+ "Qdrant restaura un snapshot de todo el almacenamiento solo al arrancar el servidor (qdrant --storage-snapshot <archivo>), no desde la API": [
+  "crates/drivers/qdrant/src/backup.rs"
+ ],
+ "Qdrant sincroniza por el id de cada punto: la clave tiene que ser «id»": [
+  "crates/drivers/qdrant/src/delta.rs"
+ ],
+ "Qdrant solo indexa puntos (geo): el dato espacial queda como objeto (GeoJSON), sin índice.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Qdrant solo renombra alias.": [
+  "crates/drivers/qdrant/src/rename.rs"
+ ],
+ "Qdrant tiene una sola base, «default»; «{0}» no existe": [
+  "crates/drivers/qdrant/src/properties.rs"
+ ],
+ "Qdrant vio búsquedas que filtran por este campo y tardaron más de lo normal porque tuvo que revisar cada punto. Un índice de payload acelera esos filtros; mientras se arma, la colección sigue respondiendo. Lo que dice Qdrant: {0}": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Qdrant {0}": [
+  "crates/drivers/qdrant/src/lib.rs"
  ],
  "Quedó roto": [
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -36193,6 +36902,12 @@
  "Reglas de salud: cada regla necesita su umbral.": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
+ "Rehace los segmentos con más de {0} de puntos borrados que tengan al menos {1} vectores.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Rehace los segmentos cuya configuración (HNSW, cuantización, on_disk) ya no coincide con la de la colección.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
  "Reiniciable": [
   "crates/drivers/oracle/src/jobs.rs",
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -36316,6 +37031,7 @@
   "crates/drivers/odbc/src/health.rs",
   "crates/drivers/oracle/src/health.rs",
   "crates/drivers/postgres/src/health.rs",
+  "crates/drivers/qdrant/src/health.rs",
   "crates/drivers/sqlserver/src/health.rs",
   "src-tauri/src/commands/db_health.rs"
  ],
@@ -36409,6 +37125,8 @@
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/oracle/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/health.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/sqlserver/src/babelfish.rs",
@@ -36572,6 +37290,7 @@
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/elasticsearch/src/processes.rs",
   "crates/drivers/elasticsearch/src/security.rs",
+  "crates/drivers/qdrant/src/profiler.rs",
   "crates/drivers/solr/src/lib.rs"
  ],
  "Respuesta inesperada del snapshot: {0}": [
@@ -36579,10 +37298,12 @@
  ],
  "Respuestas 4xx": [
   "crates/drivers/couchdb/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs"
  ],
  "Respuestas 5xx": [
   "crates/drivers/couchdb/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs"
  ],
  "Respuestas HTTP con error del cliente: consultas mal formadas, colecciones o cores inexistentes, falta de permisos. Si suben de golpe, revisá qué cliente cambió.": [
@@ -36612,6 +37333,9 @@
  "Restaurable desde": [
   "crates/drivers/cassandra/src/backup.rs"
  ],
+ "Restauraciones en curso": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Restauración": [
   "crates/drivers/clickhouse/src/backup.rs",
   "crates/drivers/mysql/src/backup.rs",
@@ -36619,6 +37343,9 @@
  ],
  "Restaurada de": [
   "crates/drivers/spanner/src/properties.rs"
+ ],
+ "Restaurando desde un snapshot": [
+  "crates/drivers/qdrant/src/processes.rs"
  ],
  "Restaurando el backup en la tabla nueva {0}; DynamoDB la termina en segundo plano y queda ACTIVE al terminar.": [
   "crates/drivers/dynamodb/src/admin.rs"
@@ -37124,6 +37851,7 @@
   "crates/drivers/mysql/src/properties.rs",
   "crates/drivers/neo4j/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/sqlserver/src/babelfish.rs"
@@ -37187,6 +37915,9 @@
  "Réplicas de los datos (DataReplicationFactor)": [
   "crates/drivers/iotdb/src/properties.rs"
  ],
+ "Réplicas de shards marcadas como muertas: sus datos no se leen ni se escriben hasta que se recuperan.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Réplicas de shards que todavía no están asignadas o sincronizadas. Los datos siguen disponibles, pero con menos copias que las configuradas.": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
@@ -37199,11 +37930,17 @@
  "Réplicas en un estado distinto de active, como down, recovering o recovery_failed. Mientras se recuperan es normal; si quedan así, esa parte del índice tiene menos copias o no responde.": [
   "crates/drivers/solr/src/monitor.rs"
  ],
+ "Réplicas muertas": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Réplicas no activas": [
   "crates/drivers/solr/src/monitor.rs"
  ],
  "Réplicas por shard (n)": [
   "crates/drivers/couchdb/src/monitor.rs"
+ ],
+ "Réplicas que confirman cada escritura": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "SAP HANA no actualiza las vistas, procedimientos y funciones que usan el nombre viejo: quedan inválidos hasta que se reponen con CREATE OR REPLACE. En una versión de HANA sin CREATE OR REPLACE ese paso falla y hay que borrarlos y crearlos a mano.": [
   "crates/drivers/hana/src/rename.rs"
@@ -37863,6 +38600,9 @@
   "crates/drivers/mongodb/src/sync.rs",
   "crates/drivers/solr/src/sync.rs"
  ],
+ "Se borra la colección {0} con todos sus puntos.": [
+  "crates/drivers/qdrant/src/sync.rs"
+ ],
  "Se borra la columna oculta crdb_internal_expiration que «Vence a los» le agregó a la tabla, con la fecha de vencimiento de cada fila.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
@@ -38100,6 +38840,9 @@
  "Se listan las alertas activas del monitor. Reconocida, una alerta ya no ejecuta las acciones de su disparador; cuando el disparador deja de cumplirse pasa a COMPLETED, y si vuelve a cumplirse se abre una alerta nueva.": [
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs"
  ],
+ "Se listan los optimizadores de {0} de las {1} colecciones.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
  "Se listan los repositorios activos del servicio de backup; los archivados no tienen tareas programadas. Las funciones de Eventing no se listan: reaccionan a cambios en los documentos.": [
   "crates/drivers/couchbase/src/jobs.rs"
  ],
@@ -38114,6 +38857,9 @@
  ],
  "Se muestra la última ejecución de los primeros {0} repositorios.": [
   "crates/drivers/couchbase/src/jobs.rs"
+ ],
+ "Se muestran las optimizaciones de {0} de las {1} colecciones que optimizan ahora.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Se muestran las primeras {0} consultas continuas.": [
   "crates/drivers/iotdb/src/jobs.rs"
@@ -38261,6 +39007,9 @@
  ],
  "Se restaura desde su backup completo, que incluye los incrementales": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "Se revisaron {0} de {1} colecciones": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Se transfiere con GRANT OWNERSHIP … COPY CURRENT GRANTS.": [
   "crates/drivers/snowflake/src/properties.rs"
@@ -38445,8 +39194,14 @@
  "Segmentos de Lucene en todos los shards de los nodos. Muchos segmentos chicos encarecen las búsquedas; los merges los van uniendo.": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
+ "Segmentos en cola": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
  "Segmentos más grandes": [
   "crates/drivers/oracle/src/monitor.rs"
+ ],
+ "Segmentos que no necesitan optimizarse": [
+  "crates/drivers/qdrant/src/jobs.rs"
  ],
  "Seguir con el paso siguiente": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
@@ -38504,6 +39259,7 @@
   "crates/drivers/kdb/src/health.rs",
   "crates/drivers/mysql/src/properties.rs",
   "crates/drivers/powerbi/src/health.rs",
+  "crates/drivers/qdrant/src/health.rs",
   "crates/drivers/tdengine/src/properties.rs"
  ],
  "Seguridad por filas (row_security)": [
@@ -38869,6 +39625,7 @@
   "crates/drivers/postgres/src/jobs/cron.rs",
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/postgres/src/scheduler/cron.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/spanner/src/monitor.rs",
@@ -38966,6 +39723,7 @@
   "driver phoenix",
   "driver postgres",
   "driver presto",
+  "driver qdrant",
   "driver redis",
   "driver redshift",
   "driver risingwave",
@@ -39296,7 +40054,8 @@
   "crates/drivers/elasticsearch/src/backup.rs",
   "crates/drivers/influxdb/src/plan.rs",
   "crates/drivers/postgres/src/backup.rs",
-  "crates/drivers/postgres/src/monitor.rs"
+  "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Shards (q)": [
   "crates/drivers/couchdb/src/create_db.rs",
@@ -39439,6 +40198,9 @@
  ],
  "Si falla, ir a": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
+ ],
+ "Si filtrás, agrupás o facetás por estos campos, un índice de payload acelera esas búsquedas y ayuda a Qdrant a elegir entre el índice HNSW y el filtro. Si no los usás en filtros, no hace falta. El tipo propuesto sale de los valores de una muestra de puntos.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Si ksqlDB rechaza la sentencia nueva, DBine vuelve a crear la consulta anterior como estaba (también sin su estado ni sus offsets).": [
   "crates/drivers/ksqldb/src/scheduler.rs"
@@ -39944,6 +40706,9 @@
  "Sin ninguna, Dremio usa COUNT y SUM.": [
   "crates/drivers/dremio/src/scheduler/reflection.rs"
  ],
+ "Sin on_disk, Qdrant guarda los vectores originales en memoria. Si no entran, el sistema empieza a paginar y las búsquedas se vuelven lentas, o el proceso se queda sin memoria. Guardarlos en disco (on_disk) con la cuantización en memoria mantiene las búsquedas rápidas.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Sin optimización automática": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
@@ -40091,6 +40856,9 @@
  "Sin sesiones bloqueadas": [
   "src-tauri/src/commands/db_health.rs"
  ],
+ "Sin sincronizar": [
+  "crates/drivers/qdrant/src/backup.rs"
+ ],
  "Sin superposición: una ejecución del grafo por vez": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
  ],
@@ -40130,6 +40898,9 @@
  "Sin él, ksqlDB usa el nombre del stream o la tabla.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
+ "Sin índice de vectores en {0} colecciones grandes": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Sin índice, borrar o actualizar en la tabla padre recorre la tabla hija entera (y la bloquea más tiempo), y los joins por esa columna son más lentos.": [
   "crates/drivers/postgres/src/health.rs"
  ],
@@ -40151,6 +40922,7 @@
  ],
  "Sincronización": [
   "crates/drivers/iotdb/src/jobs.rs",
+  "crates/drivers/qdrant/src/processes.rs",
   "crates/drivers/sqlserver/src/babelfish.rs",
   "crates/drivers/sqlserver/src/monitor.rs"
  ],
@@ -40186,6 +40958,9 @@
   "driver materialize",
   "driver risingwave"
  ],
+ "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": [
+  "crates/drivers/qdrant/src/lib.rs"
+ ],
  "Sinónimos": [
   "crates/dbine-driver/src/info.rs",
   "driver altibase",
@@ -40212,7 +40987,8 @@
   "crates/drivers/hana/src/monitor.rs",
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/kdb/src/monitor.rs",
-  "crates/drivers/kdb/src/props.rs"
+  "crates/drivers/kdb/src/props.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Sistema operativo": [
   "crates/drivers/cassandra/src/monitor.rs",
@@ -40290,6 +41066,9 @@
  "Snapshot {0}": [
   "crates/drivers/elasticsearch/src/jobs.rs"
  ],
+ "Snapshots": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Snapshots borrados": [
   "crates/drivers/elasticsearch/src/jobs.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs"
@@ -40297,8 +41076,14 @@
  "Snapshots de las políticas": [
   "crates/drivers/elasticsearch/src/scheduler/logs.rs"
  ],
+ "Snapshots en curso": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Snapshots fallidos": [
   "crates/drivers/elasticsearch/src/jobs.rs"
+ ],
+ "Snapshots que se están creando ahora.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Snapshots tomados": [
   "crates/drivers/elasticsearch/src/jobs.rs"
@@ -40767,6 +41552,7 @@
   "driver postgres",
   "driver powerbi",
   "driver presto",
+  "driver qdrant",
   "driver redis",
   "driver redshift",
   "driver risingwave",
@@ -41000,6 +41786,9 @@
  ],
  "Solo una tabla (un dataset físico) tiene política de refresco: las reflexiones de una vista se refrescan con las de sus tablas.": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
+ ],
+ "Solo vectores dispersos: IDF pondera cada término por su rareza en la colección, como BM25.": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Solo índice": [
   "crates/drivers/odbc/src/plan.rs"
@@ -41562,6 +42351,9 @@
   "crates/drivers/mysql/src/backup.rs",
   "crates/drivers/postgres/src/jobs/timescale.rs"
  ],
+ "Suele pasar después de reiniciar el servidor en medio de una optimización: quedan segmentos sin optimizar, que buscan más lento, hasta que llegue una actualización. Un PATCH vacío del optimizador las arranca.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Sufijo ignorado al repartir tablas (TABLE_SUFFIX)": [
   "crates/drivers/tdengine/src/properties.rs"
  ],
@@ -41748,11 +42540,17 @@
  "Sí: el campo guarda una lista de valores.": [
   "crates/drivers/solr/src/ddl.rs"
  ],
+ "Sí: el payload se guarda en disco y se lee al pedirlo (los índices de payload siguen en memoria).": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "Sí: espera a que termine": [
   "crates/drivers/odbc/src/scheduler/db2zos.rs"
  ],
  "Sí: las tablas chicas comparten un tablet. Vacío: lo que diga el clúster.": [
   "crates/drivers/postgres/src/create_db.rs"
+ ],
+ "Sí: los vectores se guardan en disco y no en memoria (en un vector disperso, su índice).": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Sí: sus tablas están en otro servidor o catálogo": [
   "crates/drivers/clickhouse/src/properties.rs"
@@ -42466,8 +43264,14 @@
  "Tamaño de los buffer pools.": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "Tamaño de los payloads": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Tamaño de los registros": [
   "crates/drivers/orientdb/src/monitor.rs"
+ ],
+ "Tamaño de los vectores": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Tamaño de los índices": [
   "crates/drivers/elasticsearch/src/monitor.rs",
@@ -43027,6 +43831,7 @@
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/oracle/src/monitor.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/sqlserver/src/babelfish.rs",
@@ -43256,7 +44061,8 @@
   "crates/drivers/odbc/src/monitor.rs"
  ],
  "Tiempo desde que arrancó el servidor. Si vuelve a cero, se reinició.": [
-  "crates/drivers/postgres/src/monitor.rs"
+  "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Tiempo desde que arrancó este nodo de CouchDB. Si vuelve a cero, se reinició.": [
   "crates/drivers/couchdb/src/monitor.rs"
@@ -43323,13 +44129,17 @@
   "crates/drivers/couchbase/src/lib.rs"
  ],
  "Tiempo medio por pedido": [
-  "crates/drivers/couchdb/src/monitor.rs"
+  "crates/drivers/couchdb/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Tiempo medio que CouchDB tardó en resolver los pedidos HTTP en la última ventana de estadísticas (10 s por omisión), sin contar la red. Si sube, el nodo está cargado o hay vistas o consultas lentas.": [
   "crates/drivers/couchdb/src/monitor.rs"
  ],
  "Tiempo medio que tarda en llegar a disco cada escritura del WAL, promediado desde que arrancó el proceso, así que reacciona despacio. Debería estar muy por debajo de 10 ms; si sube, el disco es lento para etcd y aparecen elecciones de líder y pedidos lentos.": [
   "crates/drivers/etcd/src/lib.rs"
+ ],
+ "Tiempo medio que tardó el servidor en resolver cada pedido desde que arrancó, sin contar la red. Los pedidos más lentos están en la tabla de pedidos.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Tiempo máximo": [
   "crates/drivers/databricks/src/scheduler/form.rs",
@@ -43829,6 +44639,9 @@
   "crates/drivers/postgres/src/health.rs",
   "crates/drivers/sqlserver/src/health.rs"
  ],
+ "Todas las colecciones están en verde": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "Todas las dependencias terminaron bien": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
@@ -44273,6 +45086,9 @@
  ],
  "Transitoria (sin Fail-safe)": [
   "crates/drivers/snowflake/src/ddl.rs"
+ ],
+ "Traslado": [
+  "crates/drivers/qdrant/src/processes.rs"
  ],
  "Trigger": [
   "crates/drivers/influxdb/src/jobs.rs",
@@ -44959,6 +45775,9 @@
   "crates/drivers/snowflake/src/scheduler/graph.rs",
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
+ "Un objeto JSON, como lo toma la API de Qdrant. Vacío: el valor por defecto del servidor.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "Un objeto JSON, que las tareas leen con SYSTEM$GET_TASK_GRAPH_CONFIG. Viene con la configuración actual.": [
   "crates/drivers/snowflake/src/scheduler/run_config.rs"
  ],
@@ -45189,12 +46008,14 @@
   "crates/drivers/couchdb/src/lib.rs",
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/orientdb/src/lib.rs",
+  "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
   "driver couchdb",
   "driver elasticsearch",
   "driver opendistro",
   "driver opensearch",
   "driver orientdb",
+  "driver qdrant",
   "driver solr"
  ],
  "Una URL o un texto con qué hacer cuando se dispara (hasta 2048 caracteres).": [
@@ -45396,6 +46217,12 @@
   "crates/drivers/orientdb/src/tls.rs",
   "crates/drivers/trino/src/tls.rs"
  ],
+ "Una operación de la colección falló y no se recuperó: puede que no acepte escrituras o que falten datos en las búsquedas. Mirá el error del optimizador y el log del servidor; suele ser falta de disco o de memoria.": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Una optimización en curso no se puede detener desde la API.": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
  "Una partición": [
   "crates/drivers/cassandra/src/plan.rs"
  ],
@@ -45498,6 +46325,9 @@
  ],
  "Una réplica en solo lectura perdió la conexión con ClickHouse Keeper (o ZooKeeper) y rechaza los INSERT; una atrasada devuelve datos viejos. Revisá Keeper y el log del servidor; SYSTEM RESTART REPLICA reconecta la tabla.": [
   "crates/drivers/clickhouse/src/health.rs"
+ ],
+ "Una réplica muerta no recibe lecturas ni escrituras. Qdrant la recupera desde otra réplica cuando su nodo vuelve; si el nodo no vuelve, hay que replicar el shard en otro (POST /collections/<colección>/cluster con replicate_shard) y sacar el nodo.": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "Una sentencia por vez (separadas por ;)": [
   "crates/drivers/odbc/src/lib.rs",
@@ -45675,6 +46505,12 @@
  ],
  "Une los backups hechos entre «Hasta» y «Desde» días atrás (0: hoy). Vacíos los dos: los que el servicio elija.": [
   "crates/drivers/couchbase/src/backup/plan.rs"
+ ],
+ "Une segmentos chicos para quedar en {0} segmentos (0 = según los núcleos), sin pasar de max_segment_size ({1} KB).": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "Une segmentos, limpia los puntos borrados y arma los índices HNSW y de payload cuando hace falta.": [
+  "crates/drivers/qdrant/src/jobs.rs"
  ],
  "Unidad": [
   "crates/drivers/databricks/src/scheduler/form.rs",
@@ -47052,6 +47888,9 @@
  "Ve la información del sistema": [
   "crates/drivers/tdengine/src/security.rs"
  ],
+ "Veces que el sistema tuvo que leer del disco algo mapeado que no estaba en memoria. Con vectores en disco es normal; si su ritmo sube mucho, falta memoria para lo que se busca.": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "Veces que este miembro vio cambiar al líder del cluster. Deberían ser raras; seguidas indican problemas de red o un disco lento que demora los latidos.": [
   "crates/drivers/etcd/src/lib.rs"
  ],
@@ -47076,6 +47915,9 @@
  "Veces que una transacción esperó un bloqueo, sumadas por índice.": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "Vector bfloat16 como float32: Qdrant no tiene bfloat16 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Vector binario como vector<float> de 0 y 1: CQL no tiene vectores de bits ni distancia de Hamming.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
@@ -47085,6 +47927,9 @@
  ],
  "Vector de bfloat16 como float32 (sin pérdida).": [
   "crates/dbine-schema/src/dialect/mssql.rs"
+ ],
+ "Vector de bits como float32, un 0 o un 1 por dimensión: Qdrant no tiene vectores de bits.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Vector de bits como números (0 y 1): Open Distro no tiene vectores de bits.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
@@ -47104,7 +47949,8 @@
  ],
  "Vector de enteros de 32 bits como float32: los valores pasados de 16777216 (2^24) se redondean.": [
   "crates/dbine-schema/src/dialect/hana.rs",
-  "crates/dbine-schema/src/dialect/mssql.rs"
+  "crates/dbine-schema/src/dialect/mssql.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Vector de enteros de 32 bits como vector de float32: los valores pasados de 16777216 (2^24) se redondean.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
@@ -47114,6 +47960,9 @@
  ],
  "Vector de enteros de 8 bits como vector de float32: los valores se conservan.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
+ ],
+ "Vector de enteros de 8 bits con signo como float32: Qdrant solo tiene uint8 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Vector de enteros de un byte como vector<float>: los índices vectoriales de CQL son de floats, y los valores caben exactos.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
@@ -47128,11 +47977,29 @@
  "Vector de números de tipo desconocido como vector<float>.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
+ "Vector disperso con valores float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "Vector sin dimensión fija: Elasticsearch la toma del primer documento.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
  "Vector sin dimensión: queda «vector» (MySQL toma 2048 dimensiones; MariaDB y OceanBase exigen una).": [
   "crates/dbine-schema/src/dialect/mysql.rs"
+ ],
+ "Vector «{0}»: Qdrant indexa con HNSW (o sin grafo, flat), no con «{1}».": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Vector «{0}»: Qdrant no tiene la cuantización «{1}»: usá int8, binary o pq.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Vector «{0}»: «{1}» tiene que ser un número entero.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "Vectores": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
+ "Vectores guardados, de todos los nombres: un punto con varios vectores cuenta varias veces.": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "VeloDB Cloud exige TLS en los endpoints públicos.": [
   "crates/drivers/mysql/src/lib.rs",
@@ -47322,6 +48189,8 @@
   "crates/drivers/phoenix/src/monitor.rs",
   "crates/drivers/postgres/src/backup.rs",
   "crates/drivers/postgres/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
+  "crates/drivers/qdrant/src/properties.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/snowflake/src/monitor.rs",
   "crates/drivers/sqlserver/src/agent/job.rs",
@@ -47938,6 +48807,7 @@
   "crates/dbine-schema/src/dialect/mysql.rs",
   "crates/dbine-schema/src/dialect/odbc_engines.rs",
   "crates/dbine-schema/src/dialect/phoenix.rs",
+  "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/snowflake.rs",
   "crates/dbine-schema/src/dialect/solr.rs",
   "crates/dbine-schema/src/dialect/spanner.rs",
@@ -48434,6 +49304,9 @@
  "alias de base local inválido: {0}": [
   "src-tauri/src/local_duckdb.rs"
  ],
+ "alias de {0}": [
+  "crates/drivers/qdrant/src/deps.rs"
+ ],
  "almacenamiento": [
   "crates/drivers/mongodb/src/monitor.rs"
  ],
@@ -48700,6 +49573,9 @@
   "crates/drivers/elasticsearch/src/processes.rs",
   "crates/drivers/postgres/src/backup.rs"
  ],
+ "cantidad": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "capacidad (sin permiso para ver el SKU)": [
   "crates/drivers/powerbi/src/catalog.rs",
   "crates/drivers/powerbi/src/monitor.rs"
@@ -48882,13 +49758,15 @@
  ],
  "cola": [
   "crates/drivers/dremio/src/lib.rs",
-  "crates/drivers/drill/src/lib.rs"
+  "crates/drivers/drill/src/lib.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "colecciones": [
   "crates/drivers/mongodb/src/monitor.rs"
  ],
  "colección": [
   "crates/drivers/mongodb/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs"
  ],
  "colocación": [
@@ -48962,6 +49840,9 @@
  ],
  "con comillas escapadas en el filtro, este motor no ordena en el servidor": [
   "crates/drivers/odbc/src/design.rs"
+ ],
+ "con cosine, Qdrant guarda cada vector normalizado (de largo 1): la búsqueda da lo mismo, pero cambian los valores de los vectores que no tenían largo 1": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "con error": [
   "crates/drivers/redis/src/monitor.rs"
@@ -49296,6 +50177,12 @@
  "datacenter:réplicas separados por comas. Un datacenter sin «:n» toma el factor de replicación.": [
   "crates/drivers/cassandra/src/create_db.rs"
  ],
+ "datetime es un instante: la fecha y hora sin zona se toma como UTC.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "datetime guarda microsegundos: se pierden {0} decimales de segundo.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "dato cifrado sin pestaña o con una inválida": [
   "src-tauri/src/sealed_store.rs"
  ],
@@ -49465,6 +50352,7 @@
   "crates/drivers/phoenix/src/transfer.rs",
   "crates/drivers/postgres/src/transfer.rs",
   "crates/drivers/powerbi/src/transfer.rs",
+  "crates/drivers/qdrant/src/transfer.rs",
   "crates/drivers/redis/src/transfer.rs",
   "crates/drivers/snowflake/src/transfer.rs",
   "crates/drivers/solr/src/transfer.rs",
@@ -49695,6 +50583,7 @@
   "crates/drivers/dremio/src/lib.rs",
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs"
  ],
  "duración de cada grupo de shards": [
@@ -49855,6 +50744,9 @@
  "el VACUUM no pudo aplicarlo": [
   "crates/drivers/sqlite/src/properties.rs"
  ],
+ "el WAL se fija al crear la colección.": [
+  "crates/drivers/qdrant/src/sync.rs"
+ ],
  "el WHERE no fija la clave de partición {0} con = o IN": [
   "crates/drivers/dynamodb/src/plan.rs"
  ],
@@ -49878,6 +50770,9 @@
  ],
  "el algoritmo {0}": [
   "crates/drivers/mongodb/src/vector.rs"
+ ],
+ "el algoritmo «{0}» queda HNSW, sin sus parámetros: Qdrant indexa con HNSW": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "el alias de ~/.ssh/config no es válido": [
   "src-tauri/src/commands/ssh_profiles.rs"
@@ -50397,6 +51292,12 @@
  "el filegroup {0}": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
  ],
+ "el filtro": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "el filtro de la lectura tiene que ser un filtro de Qdrant en JSON, por ejemplo {\"must\": [{\"key\": \"color\", \"match\": {0}}]}": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
  "el filtro de «{0}» necesita al menos un valor": [
   "crates/dbine-driver/src/filter.rs",
   "crates/drivers/cassandra/src/ddl.rs",
@@ -50411,6 +51312,7 @@
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/orientdb/src/ddl.rs",
   "crates/drivers/powerbi/src/dax/browse.rs",
+  "crates/drivers/qdrant/src/browse.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
  "el filtro de «{0}» necesita un valor": [
@@ -50429,6 +51331,7 @@
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/orientdb/src/ddl.rs",
   "crates/drivers/powerbi/src/dax/browse.rs",
+  "crates/drivers/qdrant/src/browse.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
  "el filtro del índice {0} no es válido: {1}": [
@@ -50768,6 +51671,12 @@
  "el objeto": [
   "src-tauri/src/commands/compare.rs"
  ],
+ "el optimizador trabaja sobre esta colección": [
+  "crates/drivers/qdrant/src/jobs.rs"
+ ],
+ "el orden": [
+  "crates/drivers/qdrant/src/browse.rs"
+ ],
  "el orden local (LOCALSORT BY)": [
   "crates/drivers/dremio/src/sync.rs"
  ],
@@ -50785,6 +51694,9 @@
  ],
  "el origen no describió sus columnas": [
   "crates/drivers/sqlserver/src/transfer.rs"
+ ],
+ "el origen no dice su distancia (la de su motor por defecto) y Qdrant pide una: queda cosine": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "el origen no es una sesión DuckDB": [
   "crates/drivers/duckdb/src/transfer.rs"
@@ -50948,6 +51860,7 @@
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/oracle/src/lib.rs",
   "crates/drivers/postgres/src/session.rs",
+  "crates/drivers/qdrant/src/profiler.rs",
   "crates/drivers/redis/src/lib.rs",
   "crates/drivers/snowflake/src/lib.rs",
   "crates/drivers/spanner/src/lib.rs",
@@ -50992,6 +51905,12 @@
  ],
  "el punto de {0}": [
   "crates/drivers/influxdb/src/transfer.rs"
+ ],
+ "el punto {0} tiene el campo «{1}», que apareció mientras se copiaba (la colección cambió durante la copia); volvé a copiarla": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
+ "el punto {0} ya existe: «Insertar» no cambia puntos que ya están (usá «Actualizar o insertar»){1}": [
+  "crates/drivers/qdrant/src/transfer.rs"
  ],
  "el remoto tiene cambios que no tenés: hacé Pull o Sincronizar primero": [
   "src-tauri/src/commands/git_cli.rs"
@@ -51320,6 +52239,9 @@
  "el tamaño de los archivos": [
   "crates/drivers/sqlserver/src/monitor.rs"
  ],
+ "el tamaño, la distancia, el tipo o los vectores por punto de «{0}» no cambian en una colección existente.": [
+  "crates/drivers/qdrant/src/sync.rs"
+ ],
  "el texto es demasiado largo": [
   "src-tauri/src/notebook/params.rs"
  ],
@@ -51492,6 +52414,9 @@
  ],
  "el valor {0} tiene hora y no entra en un DATE sin perderla": [
   "crates/drivers/iotdb/src/transfer.rs"
+ ],
+ "el vector sin nombre no pasa a tener nombre (ni al revés) en una colección existente.": [
+  "crates/drivers/qdrant/src/sync.rs"
  ],
  "el vector tiene {0} dimensiones y la columna {1}": [
   "crates/drivers/sqlserver/src/transfer.rs"
@@ -51892,6 +52817,7 @@
   "crates/drivers/couchdb/src/processes.rs",
   "crates/drivers/postgres/src/backup.rs",
   "crates/drivers/powerbi/src/monitor.rs",
+  "crates/drivers/qdrant/src/processes.rs",
   "crates/drivers/redis/src/backup.rs"
  ],
  "en disco": [
@@ -51973,6 +52899,9 @@
  ],
  "en {0} un índice vectorial lleva una sola columna, la del vector": [
   "crates/dbine-schema/src/dialect/starrocks.rs"
+ ],
+ "enabled (si se aplican), max_resident_memory_percent y max_disk_usage_percent (de 1 a 100; null = sin límite) y release_margin_percent (puntos por debajo del límite para volver a aceptar escrituras; null = el de Qdrant). PUT /quotas reemplaza la configuración entera y la reparte a todos los nodos.": [
+  "crates/drivers/qdrant/src/properties.rs"
  ],
  "encabezado inválido": [
   "crates/drivers/clickhouse/src/transfer.rs"
@@ -52474,6 +53403,7 @@
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/neo4j/src/monitor.rs",
   "crates/drivers/orientdb/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/tdengine/src/lib.rs"
@@ -52975,6 +53905,9 @@
  "este servidor libSQL no informa transacciones (necesita Hrana 3): usá BEGIN y COMMIT": [
   "crates/drivers/libsql/src/lib.rs"
  ],
+ "este servidor no tiene cuotas de recursos (llegan con Qdrant 1.18)": [
+  "crates/drivers/qdrant/src/properties.rs"
+ ],
  "este servidor no tiene el historial de edb_job_scheduler": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
  ],
@@ -53193,6 +54126,9 @@
  ],
  "fallbackToActiveAck da por durables escrituras que solo están en un nodo: si ese nodo falla, se pierden.": [
   "crates/drivers/couchbase/src/properties.rs"
+ ],
+ "fallidas": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "falló": [
   "crates/drivers/cassandra/src/profiler.rs",
@@ -53720,6 +54656,9 @@
   "crates/drivers/powerbi/src/dependencies.rs",
   "crates/drivers/powerbi/src/lineage.rs"
  ],
+ "filtro de sincronización no válido": [
+  "crates/drivers/qdrant/src/delta.rs"
+ ],
  "filtro de {0}": [
   "crates/drivers/powerbi/src/dependencies.rs",
   "crates/drivers/powerbi/src/lineage.rs"
@@ -54140,6 +55079,7 @@
   "crates/drivers/couchdb/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/neo4j/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs",
   "crates/drivers/tdengine/src/lib.rs"
  ],
@@ -54710,6 +55650,12 @@
  "la clase {0} no tiene la propiedad {1}": [
   "crates/drivers/orientdb/src/rename.rs"
  ],
+ "la clave de administración (service.api_key) o un JWT con access «m»": [
+  "crates/drivers/qdrant/src/permissions.rs"
+ ],
+ "la clave de administración (service.api_key), o un JWT con access «m» o «rw» sobre la colección": [
+  "crates/drivers/qdrant/src/permissions.rs"
+ ],
  "la clave de la base de KeePass no es válida: {0}": [
   "src-tauri/src/secret_sources/keepass.rs"
  ],
@@ -55221,6 +56167,12 @@
  "la copia trae un perfil SSH con un identificador que no es de perfil («{0}»): no se restauró nada": [
   "crates/dbine-core/src/ssh_profiles.rs"
  ],
+ "la cuantización int4 queda int8: Qdrant cuantiza escalares solo en int8": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "la cuantización «{0}» queda binary, la de un bit por dimensión de Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "la cuenta de 1Password no es válida": [
   "crates/dbine-core/src/secret_accounts.rs",
   "crates/dbine-core/src/secret_sources.rs"
@@ -55331,6 +56283,9 @@
  ],
  "la distancia hamming queda euclidean (Cosmos DB no tiene hamming; sobre vectores de 0 y 1 los vecinos más cercanos son los mismos)": [
   "crates/dbine-schema/src/dialect/cosmosdb.rs"
+ ],
+ "la distancia hamming queda l1 (Manhattan): sobre los 0 y 1 de un vector de bits es la misma, la cantidad de bits que difieren": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "la distancia hamming queda l2 (euclidean) en {0}, que no tiene hamming: sobre vectores de bits ordena los vecinos igual": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
@@ -56381,6 +57336,9 @@
  "localhost o https://mi-solr:8983": [
   "driver solr"
  ],
+ "localhost o https://xyz.cloud.qdrant.io": [
+  "driver qdrant"
+ ],
  "lock conflict on no wait transaction": [
   "crates/drivers/firebird/src/lib.rs"
  ],
@@ -56804,6 +57762,9 @@
  ],
  "máximo": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
+ ],
+ "máximo (ms)": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "método": [
   "crates/drivers/influxdb/src/monitor.rs"
@@ -57298,6 +58259,12 @@
  "no hace falta: cada campo se indexa por su propio mapping": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
+ "no hace falta: «id» es el id de cada punto, que Qdrant ya indexa": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "no hace falta: «{0}» ya tiene su índice": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "no handler found": [
   "crates/drivers/elasticsearch/src/permissions.rs",
   "crates/drivers/elasticsearch/src/security.rs"
@@ -57788,6 +58755,9 @@
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/odbc/src/design.rs"
+ ],
+ "no se pudo agregar {0} a la consulta de este objeto": [
+  "crates/drivers/qdrant/src/browse.rs"
  ],
  "no se pudo aislar la base en memoria de las celdas DataFrame SQL: {0}": [
   "src-tauri/src/notebook/local.rs"
@@ -59105,8 +60075,14 @@
  "ops/s": [
   "crates/drivers/couchbase/src/lib.rs"
  ],
+ "optimizaciones": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "optimización predictiva: «{0}» no es un valor válido": [
   "crates/drivers/databricks/src/properties.rs"
+ ],
+ "optimizador": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "optimizer: no structure for the AI: {0}": [
   "src-tauri/src/commands/optimizer.rs"
@@ -59245,11 +60221,17 @@
   "crates/drivers/kdb/src/delta.rs",
   "crates/drivers/sqlserver/src/delta.rs"
  ],
+ "para sincronizar puntos hace falta la columna «id»": [
+  "crates/drivers/qdrant/src/delta.rs"
+ ],
  "para un archivo local usá la conexión SQLite (libSQL local es un archivo SQLite)": [
   "crates/drivers/libsql/src/hrana.rs"
  ],
  "para ver el script del clonado, elegí la conexión de destino": [
   "src-tauri/src/commands/migration.rs"
+ ],
+ "para {0} un punto de Qdrant hace falta su id": [
+  "crates/drivers/qdrant/src/edit.rs"
  ],
  "particionada: «{0}» no es un valor válido": [
   "crates/drivers/couchdb/src/create_db.rs"
@@ -59300,6 +60282,9 @@
  ],
  "pedida por {0}": [
   "crates/drivers/odbc/src/jobs/ase.rs"
+ ],
+ "pedido": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "pedido a Snowflake no repetible": [
   "crates/drivers/snowflake/src/transfer.rs"
@@ -59600,13 +60585,17 @@
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
  ],
  "progreso": [
-  "crates/drivers/cassandra/src/monitor.rs"
+  "crates/drivers/cassandra/src/monitor.rs",
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "progreso (%)": [
   "crates/drivers/couchdb/src/monitor.rs"
  ],
  "progreso de la carga": [
   "crates/drivers/dsql/src/transfer.rs"
+ ],
+ "promedio (ms)": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "propiedad desconocida: {0} (HANA no permite cambiar un esquema después de crearlo; el dueño se fija al crearlo)": [
   "crates/drivers/hana/src/properties.rs"
@@ -59652,6 +60641,9 @@
  ],
  "puerto interno": [
   "crates/drivers/iotdb/src/monitor.rs"
+ ],
+ "puntos": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "put necesita un valor": [
   "crates/drivers/etcd/src/lib.rs"
@@ -60355,6 +61347,7 @@
   "crates/drivers/elasticsearch/src/scheduler/watch.rs"
  ],
  "segmentos": [
+  "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs"
  ],
  "seguridad por filas (ROW LEVEL SECURITY): {0}": [
@@ -60545,6 +61538,9 @@
  "sin valor por defecto": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
+ "sin índice (m = 0)": [
+  "crates/drivers/qdrant/src/index_usage.rs"
+ ],
  "sin índices el clon debía tener {0} (el de la clave primaria) y tiene {1}": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
@@ -60722,6 +61718,9 @@
  "stats_off mayor a 10 %: el planificador estima mal las filas y puede elegir distribuciones o joins lentos.": [
   "crates/drivers/postgres/src/health.rs"
  ],
+ "storage.snapshots_path de la configuración de Qdrant; en la imagen de Docker es /qdrant/snapshots. Qdrant lee el archivo del snapshot de ahí.": [
+  "crates/drivers/qdrant/src/backup.rs"
+ ],
  "stream": [
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/tdengine/src/scheduler/mod.rs"
@@ -60741,6 +61740,9 @@
  "su columna no es un vector": [
   "crates/dbine-schema/src/convert.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs"
+ ],
+ "su columna no es un vector en Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "su columna no es un vector en SQL Server (es dispersa, no tiene dimensión o tiene demasiadas)": [
   "crates/dbine-schema/src/dialect/mssql.rs"
@@ -60879,6 +61881,9 @@
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/influxdb/src/v3.rs"
  ],
+ "tamaño de payloads": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "tamaño de página": [
   "crates/drivers/tdengine/src/create_db.rs"
  ],
@@ -60887,6 +61892,9 @@
  ],
  "tamaño de página: «{0}» no es una potencia de 2 entre 512 y 65536": [
   "crates/drivers/sqlite/src/properties.rs"
+ ],
+ "tamaño de vectores": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "tamaño en disco (bytes)": [
   "crates/drivers/influxdb/src/monitor.rs"
@@ -61070,6 +62078,9 @@
  ],
  "tiene {0} unidades CREATE y se esperaba {1}": [
   "crates/drivers/oracle/src/rename.rs"
+ ],
+ "tienen que ser un objeto JSON": [
+  "crates/drivers/qdrant/src/properties.rs"
  ],
  "time travel: «{0}» no es un múltiplo de 24 horas entre 48 y 168": [
   "crates/drivers/bigquery/src/properties.rs"
@@ -61499,6 +62510,9 @@
  "una fila no se pudo leer de la base local": [
   "src-tauri/src/commands/data_compare_whole.rs"
  ],
+ "una fila no tiene id: «Actualizar» va por el id de cada punto{0}": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
  "una fila no tiene su fila padre para la clave foránea {0} (ORA-02291)": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
@@ -61689,6 +62703,9 @@
  "vacío = no vencen": [
   "crates/drivers/bigquery/src/backup.rs"
  ],
+ "vacío = todo el almacenamiento": [
+  "crates/drivers/qdrant/src/backup.rs"
+ ],
  "vacío = todos": [
   "crates/drivers/elasticsearch/src/backup.rs",
   "crates/drivers/solr/src/backup.rs"
@@ -61756,6 +62773,9 @@
  ],
  "vector de float16: en SQL Server 2025 necesita PREVIEW_FEATURES = ON.": [
   "crates/dbine-schema/src/dialect/mssql.rs"
+ ],
+ "vectores": [
+  "crates/drivers/qdrant/src/monitor.rs"
  ],
  "vence según Dremio": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
@@ -62195,6 +63215,9 @@
  "{0} bytes que no son UTF-8 válido no se pueden guardar como texto sin alterarlos": [
   "crates/drivers/hana/src/transfer.rs"
  ],
+ "{0} campos del payload sin índice en colecciones grandes": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "{0} canceló la creación de «{1}» en el clon: {2}": [
   "crates/dbine-transfer/src/clone_table/analytics.rs"
  ],
@@ -62221,6 +63244,21 @@
   "crates/drivers/oracle/src/health.rs",
   "crates/drivers/postgres/src/health.rs",
   "crates/drivers/sqlserver/src/health.rs"
+ ],
+ "{0} colecciones con más de 1 GiB de vectores sin cuantizar en memoria": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "{0} colecciones en gris: optimizaciones pendientes sin empezar": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "{0} colecciones en rojo": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "{0} colecciones optimizándose (amarillo)": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "{0} colecciones sin réplicas en un cluster de {1} nodos": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "{0} columnas en el original, {1} en el clon": [
   "crates/dbine-transfer/src/clone_table.rs",
@@ -62274,6 +63312,9 @@
  "{0} deja de mantenerlo y el optimizador deja de usarlo: para volver a usarlo hay que habilitarlo, y eso lo reconstruye.": [
   "crates/drivers/odbc/src/index_usage.rs"
  ],
+ "{0} del shard {1} del nodo {2} al {3}": [
+  "crates/drivers/qdrant/src/processes.rs"
+ ],
  "{0} depende de «{1}», que no está en el job.": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
@@ -62297,6 +63338,9 @@
  ],
  "{0} es demasiado chico para un REAL sin perder precisión": [
   "crates/drivers/hana/src/transfer.rs"
+ ],
+ "{0} es un alias de esta colección": [
+  "crates/drivers/qdrant/src/deps.rs"
  ],
  "{0} es un comando de cqlsh que DBine no tiene (sí CONSISTENCY, SERIAL CONSISTENCY y PAGING).": [
   "crates/drivers/cassandra/src/lib.rs"
@@ -62987,6 +64031,9 @@
  "{0} no vuelve a crear «{1}» desde DBine: lo que nombra lo renombrado solo se lista, porque recrearlo le cambiaría el dueño, los permisos o los datos; corregilo a mano": [
   "src-tauri/src/commands/rename.rs"
  ],
+ "{0} nodos; este ({1}) es {2}": [
+  "crates/drivers/qdrant/src/monitor.rs"
+ ],
  "{0} objetos del esquema no están VALID: Oracle puede haber registrado sus dependencias solo en parte": [
   "crates/drivers/oracle/src/lineage.rs"
  ],
@@ -63012,6 +64059,9 @@
  ],
  "{0} pasa de {1} caracteres.": [
   "crates/drivers/powerbi/src/admin/mod.rs"
+ ],
+ "{0} pedidos iguales (aprox.) desde {1}; la duración es la del más lento": [
+  "crates/drivers/qdrant/src/profiler.rs"
  ],
  "{0} por clave de partición": [
   "crates/drivers/cassandra/src/plan.rs"
@@ -63048,6 +64098,9 @@
  ],
  "{0} restricciones no confiables": [
   "crates/drivers/sqlserver/src/health.rs"
+ ],
+ "{0} réplicas de shards muertas": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "{0} se configura con credenciales de la nube: creala a mano en DBine": [
   "crates/dbine-core/src/conn_import/mod.rs"
@@ -63322,6 +64375,9 @@
  ],
  "{0} · {1} núcleos · {2} GB": [
   "crates/drivers/databricks/src/scheduler/mod.rs"
+ ],
+ "{0} índices de payload sobre campos que ningún punto tiene": [
+  "crates/drivers/qdrant/src/health.rs"
  ],
  "{0} índices deshabilitados": [
   "crates/drivers/sqlserver/src/health.rs"
@@ -63648,6 +64704,9 @@
  "{0}: Power BI respondió {1}": [
   "crates/drivers/powerbi/src/meta/service.rs"
  ],
+ "{0}: Qdrant necesita la dimensión del vector; queda una lista de números en el payload, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "{0}: REPLACE COLUMNS no cambia los archivos: CSV se lee por posición, así que las columnas que quedan tienen que coincidir con las de los archivos.": [
   "crates/drivers/athena/src/sync.rs"
  ],
@@ -63782,6 +64841,9 @@
  ],
  "{0}: el valor por defecto de la columna {1} vino sin definición (no se pudo leer); la columna queda sin él": [
   "crates/dbine-driver/src/schema.rs"
+ ],
+ "{0}: el índice de payload de «{1}» cambia: se borra y se crea de nuevo (los puntos no cambian; mientras se construye, los filtros sobre ese campo son más lentos).": [
+  "crates/drivers/qdrant/src/sync.rs"
  ],
  "{0}: el índice queda completo (filtro: {1}).": [
   "crates/dbine-schema/src/convert.rs"
@@ -64029,6 +65091,12 @@
  "{0}: se muestrean las consultas en curso.": [
   "crates/drivers/mysql/src/profiler.rs"
  ],
+ "{0}: shard {1} en el nodo {2}": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
+ "{0}: shard {1} en este nodo ({2})": [
+  "crates/drivers/qdrant/src/health.rs"
+ ],
  "{0}: sin copia directa ({1}); se copia por lotes": [
   "crates/dbine-transfer/src/copy.rs"
  ],
@@ -64061,6 +65129,9 @@
  ],
  "{0}: ya se está copiando": [
   "crates/dbine-transfer/src/engine.rs"
+ ],
+ "{0}: {1} Hay que crear la colección de nuevo y volver a cargar sus puntos; se deja como está.": [
+  "crates/drivers/qdrant/src/sync.rs"
  ],
  "{0}: {1} busca solo vectores guardados como arreglos de números (no BinData): sus valores van como números.": [
   "crates/dbine-schema/src/dialect/mongodb.rs"
@@ -64333,6 +65404,9 @@
  ],
  "«Ejecutar ahora» hace un backup incremental (el primero de un repositorio es completo). Los merges se programan en el plan.": [
   "crates/drivers/couchbase/src/jobs.rs"
+ ],
+ "«Ejecutar ahora» manda un PATCH vacío del optimizador, que arranca las optimizaciones pendientes. Deshabilitarlo pone max_optimization_threads en 0 (como en una carga masiva) y habilitarlo lo vuelve a auto.": [
+  "crates/drivers/qdrant/src/jobs.rs"
  ],
  "«Ejecutar ahora» no está disponible para los jobs de DBMS_SCHEDULER: RUN_JOB los ejecuta en la sesión de DBine hasta que terminan.": [
   "crates/drivers/postgres/src/jobs/scheduler.rs"
@@ -64627,6 +65701,9 @@
  "«gcloud config list» no devolvió JSON": [
   "src-tauri/src/secret_sources/gcp.rs"
  ],
+ "«id» no es el id de los puntos: queda en el payload con ese nombre, como la columna «{0}».": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "«op whoami» no dijo con qué cuenta inició sesión": [
   "src-tauri/src/secret_sources/onepassword.rs"
  ],
@@ -64727,6 +65804,9 @@
  ],
  "«{0}» ({1} dimensiones, de los ítems leídos)": [
   "crates/drivers/cosmosdb/src/vector.rs"
+ ],
+ "«{0}» = «{1}» no es un número entero: queda el valor por defecto de Qdrant": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "«{0}» admite como máximo {1} caracteres (tiene {2}).": [
   "crates/drivers/sqlserver/src/agent/mod.rs"
@@ -64829,6 +65909,9 @@
  ],
  "«{0}» es un vector BYTE: toma enteros de -128 a 127, no {1} (Solr lo cambiaría sin avisar).": [
   "crates/drivers/solr/src/vectors.rs"
+ ],
+ "«{0}» es un vector: Qdrant indexa campos del payload": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "«{0}» es una base del sistema de MongoDB y no se borra": [
   "crates/drivers/mongodb/src/lib.rs"
@@ -65287,6 +66370,9 @@
  "«{0}» no es un id de proxy del Agente SQL Server": [
   "crates/drivers/sqlserver/src/agent/mod.rs"
  ],
+ "«{0}» no es un id de punto de Qdrant: tiene que ser un entero sin signo o un UUID.": [
+  "crates/drivers/qdrant/src/edit.rs"
+ ],
  "«{0}» no es un id de reflexión de Dremio": [
   "crates/drivers/dremio/src/jobs.rs"
  ],
@@ -65564,6 +66650,9 @@
  ],
  "«{0}» no es un objeto de este servidor": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
+ ],
+ "«{0}» no es un optimizador de Qdrant (optimizer:<colección>)": [
+  "crates/drivers/qdrant/src/jobs.rs"
  ],
  "«{0}» no es un origen de Dremio.": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
@@ -65996,6 +67085,9 @@
  "«{0}» no es una cuenta de este servidor.": [
   "crates/drivers/mysql/src/scheduler/events.rs"
  ],
+ "«{0}» no es una cuota de Qdrant (enabled, max_resident_memory_percent, max_disk_usage_percent, release_margin_percent)": [
+  "crates/drivers/qdrant/src/properties.rs"
+ ],
  "«{0}» no es una dirección IPv4 válida": [
   "src-tauri/src/commands/azure_firewall.rs"
  ],
@@ -66142,6 +67234,9 @@
  ],
  "«{0}» no es una programación del servicio de transferencia (por ejemplo: every 24 hours, every mon 09:00, 1st monday of month 15:30).": [
   "crates/drivers/bigquery/src/scheduler.rs"
+ ],
+ "«{0}» no es una propiedad que Qdrant cambie": [
+  "crates/drivers/qdrant/src/properties.rs"
  ],
  "«{0}» no es una ruta de IoTDB (root.…)": [
   "crates/drivers/iotdb/src/security.rs"
@@ -66331,6 +67426,12 @@
  "«{0}» no tiene {1} elementos": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
+ "«{0}» no tiene índice vectorial: Qdrant pide una distancia para cada vector, queda Euclid (l2) con el HNSW por defecto, que guarda los valores como llegan (con Cosine, Qdrant los guardaría normalizados).": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "«{0}» no tiene índice vectorial: Qdrant pide una distancia, se usa Cosine con el índice HNSW por defecto.": [
+  "crates/drivers/qdrant/src/ddl.rs"
+ ],
  "«{0}» pasa a ser el atributo {1}# de la columna {2}.": [
   "crates/dbine-schema/src/dialect/kdb.rs"
  ],
@@ -66372,6 +67473,9 @@
  ],
  "«{0}» se cargó cortada en {1} filas (el tope por tabla de Configuración › Notebooks): no se escribe un DataFrame incompleto. Subí el tope o filtrá antes": [
   "src-tauri/src/notebook/write.rs"
+ ],
+ "«{0}» se fija al crear la colección.": [
+  "crates/drivers/qdrant/src/sync.rs"
  ],
  "«{0}» se otorga sobre el grafo entero, no sobre una etiqueta o un tipo de relación": [
   "crates/drivers/neo4j/src/security.rs"
@@ -66588,6 +67692,9 @@
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
+ "«{0}» ya tiene su índice vectorial: Qdrant busca cada vector con una sola distancia": [
+  "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
  "«{0}»: Databricks admite solo caracteres ASCII en estos argumentos.": [
   "crates/drivers/databricks/src/scheduler/run.rs"
  ],
@@ -66599,6 +67706,9 @@
  ],
  "«{0}»: Job Scheduler toma horas y minutos, sin segundos.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
+ ],
+ "«{0}»: Qdrant no guarda vectores {1}; se guarda como float32 (los valores no cambian).": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "«{0}»: Spanner hace los backups completos como mucho cada 12 horas.": [
   "crates/drivers/spanner/src/scheduler.rs"
@@ -66734,11 +67844,32 @@
  "«{0}»: un vector de Solr se escribe knn_vector(dimensiones) o knn_vector(dimensiones, BYTE).": [
   "crates/drivers/solr/src/vectors.rs"
  ],
+ "«{0}»: un vector disperso es {\"indices\": […], \"values\": […]}.": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
+ "«{0}»: un vector disperso se escribe {\"indices\": […], \"values\": […]}.": [
+  "crates/drivers/qdrant/src/edit.rs"
+ ],
+ "«{0}»: un vector es una lista de números, por ejemplo [0.1, 0.2].": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
+ "«{0}»: un vector llega como texto JSON, por ejemplo [0.1, 0.2].": [
+  "crates/drivers/qdrant/src/transfer.rs"
+ ],
+ "«{0}»: un vector se escribe como una lista de números, por ejemplo [0.1, 0.2].": [
+  "crates/drivers/qdrant/src/edit.rs"
+ ],
  "«{0}»: un {1} se escribe {2}(dimensiones) o {3}(dimensiones, tipo de elemento).": [
   "crates/drivers/elasticsearch/src/vectors.rs"
  ],
  "«{0}»: una URL https:// no puede ser un patrón; los patrones (*.parquet) van solo en s3://, gs:// y az://": [
   "src-tauri/src/notebook/remote.rs"
+ ],
+ "«{0}»: varios vectores por punto se escriben como una lista de listas, por ejemplo [[0.1, 0.2], [0.3, 0.4]].": [
+  "crates/drivers/qdrant/src/edit.rs"
+ ],
+ "«{0}»: varios vectores por punto son una lista de listas.": [
+  "crates/drivers/qdrant/src/transfer.rs"
  ],
  "«{0}»: {1} está fuera de rango ({2} a {3}).": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
@@ -66810,10 +67941,16 @@
  "«{0}»: «{1}» no es un usuario ni un destino (destination:<id>).": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
  ],
+ "«{0}»: «{1}» no es un valor válido": [
+  "crates/drivers/qdrant/src/properties.rs"
+ ],
  "«{0}»: «{1}» no es un valor válido.": [
   "crates/drivers/databricks/src/scheduler/spec.rs",
   "crates/drivers/elasticsearch/src/scheduler/watch.rs",
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
+ ],
+ "«{0}»: «{1}» no es un vector en JSON.": [
+  "crates/drivers/qdrant/src/transfer.rs"
  ],
  "«{0}»: «{1}» no es una URI (esquema://…).": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
@@ -67027,6 +68164,9 @@
  ],
  "Índice «{0}»: {1} indexa cada campo en su propio mapping; aparte solo se definen los índices vectoriales. Marcalo como vectorial o quitalo.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
+ ],
+ "Índice «{0}»: {1}.": [
+  "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Índice único como restricción UNIQUE, que Snowflake no hace cumplir.": [
   "crates/dbine-schema/src/dialect/snowflake.rs"
@@ -67369,6 +68509,9 @@
  ],
  "índice de drivers en caché descartado: {0}": [
   "crates/dbine-plugin/src/updater.rs"
+ ],
+ "índice de payload {0} sobre {1}": [
+  "crates/drivers/qdrant/src/deps.rs"
  ],
  "índice {0}: TTL inválido «{1}»": [
   "crates/drivers/mongodb/src/ddl.rs"

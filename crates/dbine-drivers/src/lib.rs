@@ -90,6 +90,7 @@ packages! {
     "oracle" => dbine_driver_oracle,
     "phoenix" => dbine_driver_phoenix,
     "postgres" => dbine_driver_postgres,
+    "qdrant" => dbine_driver_qdrant,
     "redis" => dbine_driver_redis,
     "snowflake" => dbine_driver_snowflake,
     "solr" => dbine_driver_solr,

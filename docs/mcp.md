@@ -79,7 +79,8 @@ built-in, side-effect-free functions:
   schema-qualified names (except PostgreSQL built-ins under `pg_catalog`),
   quoted names, functions that sleep, lock, touch sequences, settings or
   files, and every function that runs SQL text. Statements in a language
-  other than SQL always ask, except Neo4j's Cypher: there the list is
+  other than SQL always ask (Qdrant's requests too: whether a request only
+  reads depends on the connection's API key, which DBine can't check), except Neo4j's Cypher: there the list is
   Neo4j's own functions (Cypher 25's `vector_distance`, `vector_norm`,
   `vector_dimension_count` and `vector()` among them, and
   `vector.similarity.*`) and its vector and full-text index searches

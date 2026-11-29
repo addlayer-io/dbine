@@ -59,6 +59,7 @@ default = [
     "oracle",
     "phoenix",
     "postgres",
+    "qdrant",
     "redis",
     "snowflake",
     "solr",
@@ -101,6 +102,7 @@ odbc = ["dbine-drivers/odbc"]
 oracle = ["dbine-drivers/oracle"]
 phoenix = ["dbine-drivers/phoenix"]
 postgres = ["dbine-drivers/postgres"]
+qdrant = ["dbine-drivers/qdrant"]
 redis = ["dbine-drivers/redis"]
 snowflake = ["dbine-drivers/snowflake"]
 solr = ["dbine-drivers/solr"]

@@ -136,6 +136,16 @@ exact (see the table below for what was tested where).
 - **Sparse vectors.** Oracle's `SPARSE` vectors (`[n,[i…],[v…]]`, indices from
   0) load into pgvector's `sparsevec` as `{i+1:v}/n`, in transfers, clones and
   insert scripts.
+- **Sparse vectors with Qdrant.** pgvector's `sparsevec` numbers positions
+  from 1 and Qdrant from 0, so `{1:0.5,3:0.25}/10` becomes
+  `{"indices":[0,2],"values":[0.5,0.25]}`. Oracle's sparse text
+  (`[10,[0,2],[0.5,0.25]]`) numbers from 0, as Qdrant does, so its indices
+  pass unchanged. Both drop the dimension, which Qdrant doesn't keep. Coming
+  back from Qdrant, a vector takes the dimension its target column declares
+  (`sparsevec(10)`, `SPARSE(10)`). With none declared, each row gets the
+  smallest dimension that holds it, and pgvector's distance operators fail
+  between rows of different dimensions. A table the migration creates from
+  Qdrant has an undeclared `sparsevec`, because Qdrant keeps no dimension.
 
 ### Schema conversion between engines
 
@@ -178,6 +188,14 @@ without them, and the conversion report says why.
 - The dimension a source index holds (Manticore's `knn_dims`, Doris and
   StarRocks' `dim`, ClickHouse's `vector_similarity` dimension) becomes the
   target column's where the target declares it in the column.
+- Into Qdrant a dense vector keeps its size, and `float16` and `uint8` keep
+  their element. Any other element is stored as `float32`: a loss for
+  float64 and int32, said; int8, bfloat16 and bits keep their values (bits
+  as 0 and 1). A sparse vector becomes Qdrant's `sparse_vector`, without its
+  dimension (Qdrant fixes none, said). A vector without a dimension becomes a
+  list of numbers in the payload. A Qdrant multivector (several vectors per
+  point) has no counterpart in other engines: it leaves Qdrant as JSON, a
+  list of lists.
 
 **Indexes**
 
@@ -200,6 +218,22 @@ without them, and the conversion report says why.
 - Into Elasticsearch, OpenSearch, Open Distro and Solr a vector index is mapped
   by the vector field its column becomes there; see
   [their section](#elasticsearch-opensearch-open-distro-and-solr).
+- Into Qdrant an HNSW index keeps `m` and `ef_construction`; another
+  algorithm becomes HNSW without its parameters, said, and `flat` stays exact
+  (no graph). Cosine, L2, inner product and L1 are Qdrant's `Cosine`,
+  `Euclid`, `Dot` and `Manhattan`; Hamming over bits becomes `Manhattan`,
+  which on 0 and 1 is the same distance; Jaccard has no equal and is left
+  out. Quantization becomes Qdrant's `int8`, `binary` or `pq` (`int4` becomes
+  `int8` and BBQ `binary`, said). Qdrant searches a sparse vector by inner
+  product with an inverted index of its own, so a sparse vector's index isn't
+  needed (one by another distance is said to search differently). Each vector
+  has one distance: a second index on it is left out, and a vector without
+  one gets `Euclid` (l2) with Qdrant's HNSW defaults, said: Qdrant needs a
+  distance per vector, and Euclid stores the values as they arrive. With
+  Cosine, Qdrant stores each vector normalized to length 1: the search results
+  are the same, but the stored values change for vectors that weren't length
+  1, and the migration plan warns about it. See
+  [Qdrant](#qdrant) for the point id and the payload.
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
   value; Cosmos DB's `flat` index over more than 505 dimensions becomes
@@ -236,7 +270,9 @@ that length; otherwise the generator has a dimensions setting (empty: the
 column's dimensions, or 8). The values are random unit vectors; `int8` and
 `uint8` columns get whole numbers in range. Sparse columns (pgvector
 `sparsevec`, Oracle `SPARSE`) get sparse vectors in their engine's text. This
-includes the vector fields of Redis, Valkey and Dragonfly search indexes. See
+includes the vector fields of Redis, Valkey and Dragonfly search indexes.
+Qdrant's sparse vectors and Elasticsearch's `sparse_vector` are left empty
+(NULL). See
 [`test-data.md`](test-data.md).
 
 ### Copy a subset
@@ -308,7 +344,9 @@ the table's indexes, where the table has one. See
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
-  Redis, MongoDB) ask for every read.
+  Redis, MongoDB, Qdrant) ask for every read. Qdrant can't prove a request is
+  a read: that depends on the connection's API key, which DBine can't check
+  (see [Qdrant](#qdrant)).
 
 See [`mcp.md`](mcp.md) and [`ai-assistant.md`](ai-assistant.md).
 
@@ -690,6 +728,86 @@ Particularities:
   and its index is left out.
 - A `text` column keeps text that looks like JSON as text, and receives
   another engine's JSON value as its JSON text.
+
+### Qdrant
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Qdrant | A point's vectors in a collection: dense (`float32`, `float16`, `uint8`), sparse and multivectors, unnamed or named | HNSW (or none, "flat") per dense vector: `Cosine`, `Euclid`, `Dot`, `Manhattan`; scalar (`int8`), binary or product quantization | Live on 1.20.2 |
+
+- **A collection is the table and a point is a row.** The columns are `id`,
+  the payload's keys (nested values as JSON text; a key named like `id`,
+  `score` or a vector shows as `payload.<key>`), `score` when the request
+  ranks, and one column per vector. The collection's unnamed vector is the
+  column `vector`. Qdrant has no databases: DBine shows one, `default`.
+- **Results.** A dense vector is marked with its dimensions and element type
+  (`float32`, `float16`, `uint8`), so the grid shows the badge and the cell
+  viewer the whole vector. A sparse vector is marked as sparse, with no
+  dimensions, and is written `{"indices": […], "values": […]}`. A multivector
+  (several vectors per point) shows as JSON text, a list of lists, not as one
+  vector.
+- **Designer.** Column types are `vector(768)`, `vector(768, float16)`,
+  `vector(768, uint8)`, `multivector(128)` and `sparse_vector`. Each dense
+  vector can have a vector index row with the algorithm (`hnsw`, or `flat`,
+  which is `m` = 0: no graph), the distance (`cosine`, `l2`, `ip`, `l1`, which
+  are Qdrant's `Cosine`, `Euclid`, `Dot` and `Manhattan`), the HNSW
+  parameters `m` (default 16) and `ef_construction` (Qdrant's `ef_construct`,
+  default 100) and the quantization (`int8`, `binary` or `pq`; empty takes
+  the collection's). A column also has **On disk**, and a sparse vector its
+  **Modifier** (`IDF`). The collection's own HNSW, quantization, optimizers,
+  WAL and strict mode are JSON options of the table, and the payload's indexes
+  (`keyword`, `integer`, `float`, `bool`, `geo`, `datetime`, `text`, `uuid`)
+  are the other indexes. A dense vector with no index row gets `Cosine` and
+  Qdrant's HNSW defaults, because Qdrant needs a distance; the script says so.
+  A vector of another engine with `float64`, `int8` or bit elements is
+  stored as `float32` (the values don't change), and the script says so.
+  Qdrant doesn't mix the unnamed vector with named ones: name all of them.
+- **Explorer and Indexes tab.** Each dense vector shows its HNSW index with
+  the metric, `m`, `ef_construct`, `full_scan_threshold`, `on_disk` and the
+  quantization; a sparse vector shows its inverted index. Qdrant counts no
+  use per index, so there are no counters; the tab says how many points have
+  each indexed field and how many vectors are in an HNSW index.
+- **Editing.** A dense vector is typed `[0.1, 0.2]`, a sparse one
+  `{"indices": […], "values": […]}` and a multivector as a list of lists. The
+  grid writes upserts, `set_payload` and `update_vectors`; a vector set to
+  null is deleted from the point (`points/vectors/delete`). A point's id
+  can't change: insert it with the new id and delete the old one.
+- **Schema compare and sync.** A vector's `on_disk`, HNSW and quantization,
+  and a sparse vector's modifier and index, are changed in place (one
+  `PATCH`). Adding or removing a vector, and changing a vector's size,
+  distance, datatype or multivector setting, aren't possible in a collection
+  that exists: the sync leaves a warning and touches nothing, because the
+  collection has to be created again and its points loaded again.
+- **Transfers.** A collection is read with typed scrolls and written with
+  upserts by `id`. A vector reaches it as a JSON array (sparse and
+  multivectors as their JSON).
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Qdrant, the source's key is the point id when it is one integer or
+  UUID column (renamed `id`). Any other key, or none, stays in the payload,
+  with a payload index per field, and each point gets a new UUID when copied,
+  so copying again duplicates the points; a column `id` that isn't the key
+  becomes the payload field `id` (column `payload.id`). A payload field has
+  no type unless it's indexed: each column's type is the payload index it
+  would take (text `keyword`, whole decimals `integer`, other numbers
+  `float`, dates and timestamps `datetime`, points `geo`, a list its
+  elements' type, JSON `object`), an index of several columns becomes one per
+  field, a unique one plain, and an index on JSON (or anything else without
+  a payload index type) is left out. The report lists the fields without an
+  index: when the collection is read back, their type comes from the values.
+  A date or timestamp goes as its text, which the `datetime` index takes as
+  it comes (date only, RFC 3339 or space-separated, with or without a zone:
+  checked on 1.20.2). Out of Qdrant, a field takes its index's type or the
+  JSON type its sample shows, so a field without an index may change type
+  (a timestamp can come back as text); `id` becomes a 64-bit integer or a UUID, and a
+  multivector JSON, its index left out.
+- **AI assistant and MCP.** Its reads ask for approval, like the other
+  engines whose reads aren't SQL. Qdrant can't prove a request only reads: it
+  depends on the connection's API key, which DBine can't check.
+- **Limits.** Sorting by a vector column covers the loaded rows. Test data
+  and masking leave a Qdrant sparse vector empty (NULL): DBine doesn't write
+  its sparse format there yet.
 
 ### MongoDB and document engines
 

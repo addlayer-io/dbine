@@ -509,3 +509,6 @@ dependencies.json:kind.file
 backend:no more {0} sessions for {1}/{2}: {3}
 ai.json:api.model
 ai.json:api.deployment
+backend:Optimizador
+backend:Traslado
+backend:optimizador

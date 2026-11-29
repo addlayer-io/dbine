@@ -80,6 +80,7 @@ When the catalog returns a CHECK, a column default or a computed column's expres
 | DynamoDB | table (keys, GSI and LSI) | indexes; no foreign keys | no (there are no databases) | Extension: `CREATE TABLE {json}`, `CREATE INDEX`, `DROP`. |
 | Elasticsearch, OpenSearch | index (mappings) | mapping fields | no (there are no databases) | Insertion through `_bulk`. |
 | Solr | collection / core | fields | no | Extension: `PUT` / `DELETE /solr/<name>`. In standalone mode, cores share the configset. |
+| Qdrant | collection (named, sparse and multi-vectors, payload indexes, settings) | vector and payload indexes; no foreign keys | no (there are no databases) | `PUT /collections/<name>` in the console. Qdrant has no payload schema: payload fields are only mentioned in a comment, and only their indexes are created. No unique or partial indexes: they are made plain and the script says so. |
 | Redis, Valkey, Dragonfly | key (type, values, TTL) | — (keys are not tables) | no | Databases are a fixed numbered set. |
 | Cassandra, ScyllaDB | table (partition and clustering) | indexes; no foreign keys | yes (keyspaces) | Materialized views and UDFs have to be enabled in cassandra.yaml. |
 | ODBC (39 presets) | table | yes in most | depends on the preset | Only the generic preset was tested against a server (SQL Server via ODBC). NetSuite has no designer. |
@@ -200,7 +201,7 @@ the generated statement (SQL and CQL), or in the driver's read-only mode
 | Cassandra, ScyllaDB, Keyspaces | in DBine | CQL has no subqueries |
 | KDB+ | server, its own: `n sublist keys xasc 0!select … by … from 0!(query)`; `count` of a column counts non-null cells, sum / avg / min / max skip nulls | tested live (`tests/live.rs`), through `reval`. Several statements, system commands and columns q-sql can't name are aggregated in DBine |
 | Power BI | server, its own: `GROUPBY` over the query as a `VAR`, with `SUMX(CURRENTGROUP(), …)` for the measures, `TOPN` over the groups and `ORDER BY`; a query with several `EVALUATE`s or a `START AT` is aggregated in DBine | unit tests with fixtures; `GROUPBY` over extension columns is still to be checked against a tenant. The chart is exact even when the raw result passes `executeQueries`' cap |
-| MongoDB and variants, Elasticsearch, OpenSearch, Solr, CouchDB, Neo4j, Memgraph, Neptune, InfluxDB 2 (Flux), Redis and variants, etcd | in DBine | not SQL; tested live on MongoDB and Redis |
+| MongoDB and variants, Elasticsearch, OpenSearch, Solr, Qdrant, CouchDB, Neo4j, Memgraph, Neptune, InfluxDB 2 (Flux), Redis and variants, etcd | in DBine | not SQL; tested live on MongoDB and Redis |
 
 Live tests: `src-tauri/src/commands/chart_live_tests.rs` (SQLite always; the
 others with `--ignored`): the server's numbers match a hand-written
@@ -269,6 +270,7 @@ up to 16 MiB).
 | MongoDB, FerretDB, Cosmos DB, Couchbase, CouchDB | GeoJSON fields (2dsphere) | GeoJSON documents as text; legacy `[lon, lat]` pairs in fields named location / coordinates / geo… |
 | Elasticsearch, OpenSearch | `geo_point`, `geo_shape` | `{lat, lon}`, `"lat,lon"`, `[lon, lat]`, WKT or GeoJSON, as indexed; geohash strings are not read |
 | Solr | `location`, `location_rpt` | `"lat,lon"` (fields named location / geo…) or WKT |
+| Qdrant | `geo` payload index type | The payload's `{lon, lat}` object, as JSON text. Whether the map draws it was not checked: explicit pending item. |
 | Neo4j, Memgraph | `Point` | `{srid, x, y}`; 4326 / 4979 drawn, cartesian points (7203, 9157) counted as another SRID |
 | ODBC | Whatever the source has | SQL Server's UDTs come as hex text (no `0x`), whole; other sources as text or bytes |
 | Redis, Valkey, Dragonfly | GEO sets | Not applicable: GEO members are sorted-set members whose score is a geohash, not a column; `GEOPOS` replies aren't tabular |
@@ -444,6 +446,7 @@ Anywhere ones. Another vendor's driver with 32-bit lengths would go undetected.
 | Ocient | text `EXPLAIN` | estimated + results | **untested** |
 | Exasol | **no**: it has no `EXPLAIN` | session profiling | fixture |
 | CUBRID (`cubrid`) | **no**: the estimated plan only exists in `csql` | `SET TRACE ON` | fixture |
+| Qdrant | **no**: its API has no explain | **no** | The time of each request is in the Monitor and the profiler. |
 | Informix, GBase 8s | **no** | **no** | `SET EXPLAIN` writes the plan to a file on the server, not over ODBC. |
 | Altibase | **no** | **no** | The plan only comes out through its iSQL client. |
 | Db2 for i | **no** | **no** | It has no `EXPLAIN` through SQL; plans are seen with Visual Explain. |
@@ -509,6 +512,7 @@ still appears.
 | Neo4j Community, Memgraph Community | cache hit rate, QPS, activity | Only in the Enterprise editions. |
 | OrientDB | CPU, memory, QPS | Only with the Enterprise profiler. |
 | FerretDB | memory, connections, network, `top`, replicas | FerretDB 2 does not implement those `serverStatus` sections. |
+| Qdrant | Open connections, cache hits | The API reports neither (the Monitor says so at the bottom). Resident memory and major page faults show whether the data fits in memory. Running optimizations, snapshots and shard transfers are in [Processes](#processes). |
 | **No monitor:** Spark Thrift, Kyuubi, Actian Zen, Mimer, NetSuite, Apache Calcite Avatica, generic ODBC with an unknown engine | everything | The metrics are only in the engine's own UI or API (Spark UI, Zen Monitor, `sqlmonitor`), or the protocol does not expose them. |
 | Power BI | CPU, memory, sessions, running queries | The REST APIs don't report them: they are in the Fabric Capacity Metrics app. The Monitor shows DBine's own query rate against the limit, the model's memory (needs model admin on capacity), the size and rows by table, and the last refreshes; the capacity's SKU only when the account may see it. |
 
@@ -522,7 +526,7 @@ FerretDB, Redis, Valkey, Dragonfly, Cassandra 5, ScyllaDB, CouchDB,
 Elasticsearch, OpenSearch, Open Distro, Solr (standalone and cloud), InfluxDB 1,
 2 and 3, IoTDB 1.3 and 2.0, DynamoDB Local, Cosmos DB emulator, Trino, Presto,
 Phoenix, ksqlDB, BigQuery emulator, Neo4j (Community and Enterprise),
-Memgraph, OrientDB, Couchbase, TDengine, Drill, Dremio, etcd and Flight SQL
+Memgraph, OrientDB, Couchbase, TDengine, Drill, Dremio, etcd, Qdrant 1.20 and Flight SQL
 (GizmoSQL). SQLite, DuckDB and files, with real files.
 
 Unit tests only: Redshift, Yellowbrick, Denodo, KingbaseES, OceanBase,
@@ -563,7 +567,8 @@ and SAP HANA (other schemas); TDengine; and Virtuoso.
   Spanner, Azure Cosmos DB, InfluxDB 3 (SQL), OrientDB, Power BI (a DAX
   query reads one semantic model).
 - **Not SQL, or no database prefix:** MongoDB, Amazon DocumentDB, FerretDB,
-  CouchDB, Redis, Valkey, Dragonfly, Neo4j, Memgraph, InfluxDB 2 (Flux).
+  CouchDB, Qdrant (one database, `default`), Redis, Valkey, Dragonfly, Neo4j,
+  Memgraph, InfluxDB 2 (Flux).
 - **Another syntax for the prefix:** IBM Informix and GBase 8s
   (`db:table`), InfluxDB 1 (InfluxQL) (`"db"."retention"."measurement"`),
   Apache IoTDB and TimechoDB (paths under `root`), Apache Drill (workspace
@@ -625,6 +630,8 @@ one exists.
 - **Documents, search and wide-column:** MongoDB (and FerretDB, DocumentDB),
   Cassandra (and ScyllaDB, Keyspaces), Couchbase, CouchDB, DynamoDB,
   Elasticsearch (and OpenSearch), Cosmos DB.
+- **Vector:** Qdrant (live on 1.20.2): each folder reads only `/collections`
+  or `/aliases`.
 - **Graph:** Neo4j, Memgraph, OrientDB.
 
 BigQuery answers each folder, search and lookup with an `INFORMATION_SCHEMA`
@@ -1084,6 +1091,7 @@ the chosen row limit) and says so in the filter bar, with the reason.
 | CouchDB | Mango selector | views, SQL conditions |
 | Elasticsearch, OpenSearch | `bool.filter` | SQL conditions |
 | Solr | one `fq` per filter | SQL conditions |
+| Qdrant | a `filter` of `must` conditions (`match`, `range`, `is_empty`, `has_id`) in the scroll request; NULL is `is_empty`, which also matches empty lists | "contains", "not contains", "starts with" and "ends with" (Qdrant's text match compares whole words, never a substring); SQL conditions; `>` and `<` on text that isn't a number or an RFC 3339 date; ranges on `id` (Qdrant only has `has_id`) |
 | InfluxDB 1 (InfluxQL) | regex for text | nulls |
 | InfluxDB 2 (Flux) | `filter()` after the pivot | SQL conditions |
 | Neo4j, Memgraph, Neptune | `WHERE n.prop …` before the `RETURN` | the grid shows the whole node in one column, so in practice it filters over the loaded rows; SQL conditions |
@@ -1095,7 +1103,7 @@ in the engines that filter in the grid, they are ignored.
 
 **Tested against real servers:** MySQL, Manticore, ClickHouse, Cassandra
 5, CouchDB, MongoDB, Neo4j, OrientDB, Solr, InfluxDB 2 and 3, TDengine, IoTDB,
-DynamoDB Local, the Spanner emulator, Elasticsearch 8, Couchbase and Drill.
+DynamoDB Local, the Spanner emulator, Elasticsearch 8, Qdrant 1.20, Couchbase and Drill.
 **Pending verification with a server:** BigQuery (the emulator evaluates
 LIKE wrongly), Databricks, Snowflake, Cosmos DB, ksqlDB, Phoenix and the
 Hive and Spark ODBC presets.
@@ -1152,7 +1160,7 @@ It does not appear where the driver reports no foreign keys:
   (SuiteAnalytics Connect): their catalogs do not report foreign keys.
 - **Document and search engines**: MongoDB, Amazon DocumentDB, FerretDB,
   Azure Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open
-  Distro for Elasticsearch, Apache Solr, Manticore Search: references
+  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant: references
   between documents are a convention of the application, not something the
   engine declares.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,
@@ -1222,6 +1230,7 @@ engine; the header arrow shows the order.
 | MongoDB, FerretDB, DocumentDB | `.sort({ "a": 1, "b": -1 })` chained to the `find` before its `.limit(n)`. A column name with a `.` (a path for the server) or starting with `$` is refused | yes |
 | Elasticsearch, OpenSearch | a `sort` array in the search body. The driver can't see the mapping when it builds the sort: a `text` field without `fielddata` (and a `nested` one) is rejected by the server; DBine then loads the data unsorted and sorts the loaded rows, showing the server's reason. Elasticsearch 8 can't sort by `_id`: refused there | yes (not `text` fields) |
 | Solr | the `sort=a asc,b desc` parameter. Sort syntax can't quote a name: only names of letters, digits, `_`, `.` and `-` go to the server. A tokenized or multi-valued text field (schemaless guessing makes strings `text_general`) is rejected by the server, as the driver can't see the schema; DBine then sorts the loaded rows, showing the server's reason | yes (not text fields) |
+| Qdrant | `order_by` in the scroll request, on one payload field that has a range index (`integer`, `float` or `datetime`). It can't go with an offset, and there is only one key: more than one key, `id` descending, and a field without a range index (the server refuses it when the request runs, and DBine shows the reason) use the loaded rows. `id` ascending is the browse's own order | one key; tested live on 1.20.2 |
 | CouchDB | only by `_id`, with the `_all_docs` index (`"_id": {"$gt": null}` joined to the selector). Any other field needs a Mango index over it, and views come sorted by their key: the loaded rows | `_id` only |
 | OrientDB | `ORDER BY` with backquotes (contract default); not tested against a server | yes |
 | Power BI | its own: `TOPN(n, FILTER(…), 'T'[c1], DESC, 'T'[c2], ASC)` plus `ORDER BY` (the `ASC`/`DESC` are always written: `TOPN`'s default order is descending) | yes; unit tests with fixtures, not tried against a tenant |
@@ -1265,6 +1274,7 @@ Shape of the code per engine:
 | DynamoDB | PartiQL `UPDATE … SET … REMOVE … WHERE <key>` |
 | Elasticsearch / OpenSearch | `POST /<index>/_update/<id>`; on data streams, `_update_by_query` |
 | Solr | atomic update `{"id": …, "field": {"set": …}}` |
+| Qdrant | `set_payload` and `update_vectors` by point id; a vector set to null is deleted from the point (`points/vectors/delete`) |
 | Redis / Valkey / Dragonfly | `HSET`/`HDEL`, `ZADD`/`ZREM` or an `EVAL` depending on the key's type |
 | etcd | `put` (and `del` + `put` if the key changes) |
 | Cassandra / ScyllaDB / Keyspaces | `UPDATE … SET … = fromJson(…) WHERE <primary key>;` |
@@ -1289,6 +1299,7 @@ Shape of the code per engine:
 - Manticore does not accept assigning NULL.
 - Cloud Spanner, Solr, TDengine and IoTDB need the full key.
 - Phoenix does not allow changing the key.
+- Qdrant does not change a point's id: the grid refuses it and says to insert the point with the new id and delete the original. `set_payload` with a null removes the key, which the grid shows as null again.
 - On OrientDB's `@` attributes and on etcd's revision and lease columns, the
   driver does not generate the change and explains why.
 - Some engines only update certain table types: Hive the ACID ones, Impala
@@ -1331,8 +1342,8 @@ Engines that do not delete rows (the item shows disabled with the reason):
 
 **Cases the engine rejects per row** (the reason shows in the changes bar):
 Manticore with a NULL key; TDengine needs the timestamp as the only key (and
-`tbname` on a supertable); Solr, Elasticsearch, CouchDB, Cassandra, Cosmos DB
-and DynamoDB need the key or the full document id.
+`tbname` on a supertable); Solr, Elasticsearch, Qdrant, CouchDB, Cassandra, Cosmos DB
+and DynamoDB need the key or the full document id (in Qdrant, the point's `id`).
 
 ### Adding rows and documents
 
@@ -1481,6 +1492,7 @@ paths, not the boundary.
 | Neo4j (5 and 2025) | yes | One Cypher statement in an auto-commit transaction in READ access mode (Bolt's `mode: "r"`), which the server enforces on a writable connection too ("Writing in read access mode not allowed"); DBine's read check runs first (procedures other than the index searches, `LOAD CSV`). Its function list is Neo4j's own, Cypher 25's vector functions included |
 | Memgraph, Amazon Neptune | no: approval | No read access mode the server enforces |
 | Power BI | yes (the API itself) | The query APIs only run DAX queries, which can't change a model, so there is no read-only transaction to open: the boundary is the service. A query that is one unit with one `EVALUATE` runs at once (through the driver's own splitter, at background priority, always with a timeout and a row limit); `DEFINE` plus several `EVALUATE`s, or anything else, asks for approval. The driver's `GRANT`, `REVOKE`, `RENAME` and `ALTER` commands are never read-only. Not tried against a tenant |
+| Qdrant | no: approval | Whether a request only reads depends on the connection's API key (a read-only key is the user's choice), which DBine can't check, and the API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
 | Every other engine | no: approval | Not implemented in its driver yet (`Unsupported`) |
 
 A driver downloaded before this version doesn't know the call and answers
@@ -1516,6 +1528,7 @@ app sends it with literals.
 | InfluxDB (Flux) | Literals: Flux strings (`\${` escaped), RFC 3339 times | NULL is refused |
 | Neo4j, Memgraph, Neptune | Literals: Cypher strings, `date('…')` / `localdatetime('…')` | Binding Cypher's `$name` parameters: explicit pending item |
 | Power BI | Literals: DAX strings (`"…"`, a quote doubled), `TRUE()` / `FALSE()`, `BLANK()` for NULL, `DATE(y, m, d)` and `DATE(…) + TIME(…)` for dates | The query APIs take no parameters. A value that can't be a DAX literal is refused; `{{name}}` is never replaced inside a `'table name'`, a `[column]` or a string |
+| Qdrant | Literals: each value is written as a JSON literal in the request | Qdrant takes no parameters apart from the JSON body |
 | Every other engine | Literals of its language and dialect | Binding in the drivers whose client takes bound values (Snowflake, BigQuery, Trino, Cassandra, Spanner, DuckDB…): explicit pending item |
 
 A driver downloaded before this version doesn't know `ExecuteBound` or
@@ -1623,6 +1636,7 @@ configuration.
 | ScyllaDB | full | `audit.audit_log` | The audit categories and keyspace; requires Scylla started with `audit: table` |
 | Couchbase | full | `system:completed_requests` | `queryCompletedThreshold` at 0 |
 | Elasticsearch, OpenSearch, Open Distro | sampling | `_tasks` of running searches | — |
+| Qdrant | sampling | `GET /profiler/slow_requests`: Qdrant's log of requests of 50 ms or more (the slowest of each group of equal requests and how many there were; the 32 slowest groups of each kind of request since the server started). Faster requests don't appear | — (needs a manage key or a JWT with access `m`) |
 | Neo4j | sampling | `SHOW TRANSACTIONS` | — |
 | Memgraph | sampling | `SHOW TRANSACTIONS` (the whole server) | — |
 | Neptune | sampling | openCypher, Gremlin and SPARQL status pages | — |
@@ -1716,7 +1730,7 @@ turns something on in the server, it also verifies that it ends up restored.
   MySQL 8.4 (and read-only), MariaDB 11, TiDB, StarRocks, Manticore,
   GreptimeDB, ClickHouse, Proton, Trino, Presto, TDengine, MongoDB 7 (and
   `currentOp` sampling), Redis 7, Valkey, Dragonfly, Cassandra 5,
-  ScyllaDB, Couchbase 8, Elasticsearch 8, OpenSearch 2, Open Distro, Neo4j 5
+  ScyllaDB, Couchbase 8, Elasticsearch 8, OpenSearch 2, Open Distro, Qdrant 1.20, Neo4j 5
   (Community and Enterprise), Memgraph, InfluxDB 1.8 and 3, IoTDB 1.3 and 2.0,
   Dremio 26, Drill 1.22 and the BigQuery emulator.
 - **Materialize:** the container does not allow turning on statement logging
@@ -1850,6 +1864,8 @@ them, the sync closes and reopens the index.
 
 **CouchDB.** `validate_doc_update` as a `CHECK`.
 
+**Qdrant.** Each collection's vectors (size, distance, datatype, `on_disk`), their HNSW and quantization settings, sparse vectors, the collection's replication, optimizer and strict-mode options, and the payload indexes with their type.
+
 **OrientDB.** `COLLATE` and Lucene engine and metadata. Sequences no longer
 differ by their current value.
 
@@ -1882,7 +1898,7 @@ What was tested against a real server:
   include); Spanner (emulator); DSQL (with PostgreSQL as a stand-in); SQLite,
   libSQL, DuckDB, Firebird and ClickHouse; MySQL 8.4, MariaDB 11.8, TiDB 7.5,
   StarRocks 4.1, GreptimeDB 1.2.1 and Manticore; MongoDB, Cassandra 5,
-  ScyllaDB, Neo4j 5, Memgraph, OpenSearch, Couchbase, CouchDB, OrientDB,
+  ScyllaDB, Neo4j 5, Memgraph, OpenSearch, Qdrant 1.20, Couchbase, CouchDB, OrientDB,
   DynamoDB Local, TDengine and the Cosmos DB emulator (which does not store
   its own index policies: Cosmos DB's spatial, full-text and vector indexes
   have unit tests only). Elasticsearch was tested through OpenSearch.
@@ -1945,6 +1961,7 @@ What was tested against a real server:
 | OrientDB | `min`, `max` and `regexp` of properties | Explicit pending item. |
 | Cosmos DB | Applying changes to spatial, full-text and vector indexes | There is no statement to modify a container: the sync only warns. |
 | Solr | Field types and `copyField` | Explicit pending item. |
+| Qdrant | Changing the vectors, shards or WAL of a collection that exists | Qdrant 1.20 rejects or silently ignores those changes in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The sync warns and touches nothing. |
 | InfluxDB | Sync | It has no DDL: measurements and fields appear when writing. |
 | IoTDB | Indexes and `CHECK` | The engine does not have them. |
 | Redis, Valkey, Dragonfly | Keys | Keys are data, with no schema: only the search indexes are compared. |
@@ -1996,6 +2013,7 @@ What was tested against a real server:
 | DynamoDB | tables, global indexes | Key schema: the table has to be recreated. Local indexes: no. | DynamoDB Local |
 | OrientDB | classes, properties, indexes | EXTENDS | yes |
 | Solr | collections, fields (with a reindex warning) | uniqueKey, configSet, shards | standalone and SolrCloud |
+| Qdrant | collections (create, drop) and payload indexes (created, dropped, and a changed one dropped and made again); in one `PATCH`, a vector's `on_disk`, HNSW and quantization, a sparse vector's modifier and index, and the collection's replication, write consistency, read fan-out, payload on disk, HNSW, optimizers, quantization and strict mode | adding or removing a vector or a sparse vector; a vector's size, distance, datatype or multivector setting; unnamed ↔ named vector; `shard_number`, `sharding_method` and WAL: they need the collection created again, so the sync warns | Qdrant 1.20.2 |
 | ksqlDB | streams, tables, add columns | dropping or changing columns, key | yes |
 | Elasticsearch, OpenSearch | new fields, replicas, aliases | Field type, dropped fields and shards: reindexing is needed. | yes |
 | Neo4j, Memgraph | indexes and constraints | properties are not declared | yes |
@@ -2217,6 +2235,7 @@ follows the vendor's documentation; it is below, in the limitations.
 | DynamoDB | `TransactWriteItems` with conditional puts | no | no | no |
 | Elasticsearch, OpenSearch, Open Distro | `_bulk` NDJSON (Open Distro not tested live) | no | no | no |
 | Solr | `/update` with JSON | no | no | no |
+| Qdrant | batched upserts by point id, with `wait=true` (no transactions) | no | no | yes, by rows: hash buckets of the point id |
 | Redis, Valkey, Dragonfly | `HSET` in `MULTI`/`EXEC` | no | no | no |
 | etcd | put transactions | no | no | no |
 | Neo4j, Memgraph | `UNWIND $rows CREATE (n:Label) SET n += r` | no | no | no |
@@ -2454,6 +2473,16 @@ saying so.
   not define, values that do not fit exactly (Solr truncates fractions and
   overflows integers without warning), empty or null-containing lists, and a
   `copyField` target whose value is not the one Solr would copy.
+- **Qdrant.** No transactions, so a transfer or a sync isn't atomic: what was
+  written before a failure stays, and the error says how many points were
+  written. Reads are typed scrolls; a payload key that shows up only while
+  copying fails the read (the collection changed meanwhile). **Insert** fails
+  if a point with that id exists (use Update or Upsert); a row without an `id`
+  gets a new UUID, so retrying such a load duplicates the points. The key of a
+  write is always `id`: Qdrant only addresses points by it. The read filter
+  has to be a Qdrant filter in JSON. `copy_native` and `clone_script` are not
+  implemented, as in CouchDB, Elasticsearch and Solr, so the migration's Clone
+  mode isn't offered; "Clone table…" works through the generic path.
 - **Redis, Valkey, Dragonfly.** No transactions that roll back: if a command
   in an `EXEC` fails (`WRONGTYPE`), the rest of the window stays written, is
   counted and the load fails naming the rows. The filter is not supported
@@ -2504,7 +2533,7 @@ tenant.
 - The source is always read-only, also in direct copy.
 - Loads never replace existing rows: a key that is already there fails the
   load in the engines that detect it (Cosmos, DynamoDB, Couchbase, CouchDB,
-  etcd, Solr, Phoenix).
+  etcd, Solr, Qdrant, Phoenix).
 - When the load fails or is cancelled, requests that were already on their
   way are awaited before returning control, so nothing is committed
   afterwards. Where the engine has no transactions (Cassandra, Redis,
@@ -2526,6 +2555,14 @@ PostgreSQL with 1,000,000 rows a side, SQL Server against PostgreSQL with
 with 30,000 rows a side (more than one page or scroll of each); DuckDB in the
 unit tests and through its driver host. The other engines use the same read
 the migration uses and are not tested live for the compare.
+
+**Qdrant** has no server-side hashing, so the sync by rows (`delta_summary`,
+the migration's Sync mode) sums each point's hash in DBine while it scrolls,
+grouped in buckets by a hash of the point id: it reads both collections
+whole. Range buckets are refused (Qdrant can't give the smallest and largest id
+without reading every point). There are no transactions: the changes apply as
+they are read, and if the sync is cut what was applied stays; running it
+again finishes it. Checked live on 1.20.2.
 
 Where the read is not batched, the compare reads the grid's browse query
 with no row limit, streamed, as before (one query for the whole table):
@@ -2692,7 +2729,7 @@ documentation, without a test server.
 | Trino, Presto, Starburst | Everything | It is a query engine without locks between queries; the waits are resource group queues. |
 | Redis, Valkey, Dragonfly, etcd | Everything | There are no transactions that wait for others: each command runs on its own. |
 | Cassandra, ScyllaDB, Amazon Keyspaces | Everything | There are no locks between sessions (lightweight transactions use Paxos, with no visible waits). |
-| Elasticsearch, OpenSearch, Solr | Everything | There are no transactions or locks between clients. |
+| Elasticsearch, OpenSearch, Solr, Qdrant | Everything | There are no transactions or locks between clients. |
 | InfluxDB, IoTDB, TDengine, ksqlDB, BigQuery, Athena, Dremio, Drill, Phoenix, Couchbase, CouchDB, DynamoDB, Flight SQL, libSQL, Aurora DSQL | Everything | They do not report lock waits between sessions that can be queried. |
 | SQLite, DuckDB | Everything | They are file databases without a server: there are no other sessions to see. |
 | Power BI | Everything | The REST APIs report no sessions or locks; they are XMLA's `DISCOVER_LOCKS` and `DISCOVER_SESSIONS` (out of scope: see [Power BI](#power-bi-semantic-models)). |
@@ -2737,6 +2774,7 @@ The rest was implemented following the vendor's documentation, with unit tests: 
 | InfluxDB 2 and 3 | Everything | They authorize with API tokens, not with users and permissions that can be changed through queries. |
 | Amazon Neptune, Amazon Keyspaces | Everything | Access is controlled with AWS IAM, not from the engine. |
 | Denodo | Everything | It manages users and roles from its server (VQL/console), not through PostgreSQL SQL. |
+| Qdrant | Everything | It has no users or roles on the server: access is given by the API keys of its configuration (`service.api_key`, `service.read_only_api_key`) or by JWTs signed with the admin key, which the server neither stores nor lists. |
 | Manticore | Everything | It has no users or permissions. |
 | GreptimeDB | Everything | Users come from the server configuration (static provider), not from SQL. |
 | SQLite, DuckDB | Everything | They are file databases without users. |
@@ -2916,7 +2954,7 @@ Dremio.
 | CrateDB | It has no `CREATE SCHEMA` or `DROP SCHEMA`: a schema exists while it has some table. |
 | Denodo | It has no schemas: a virtual database contains its views directly. |
 | Power BI | A model has no schemas: tables are objects of the model. |
-| The other document, key-value, search and time series engines; Cassandra, ScyllaDB (keyspaces), Apache Drill (workspaces) | Their explorer has no schema level. |
+| The other document, key-value, search, vector and time series engines; Cassandra, ScyllaDB (keyspaces), Apache Drill (workspaces) | Their explorer has no schema level. |
 
 ### Differences by engine
 
@@ -3034,6 +3072,7 @@ PostgreSQL.
 | Apache Drill, Apache Phoenix | create databases | They do not create databases from DBine. |
 | Aurora DSQL | create databases | It does not create databases from DBine. |
 | Arrow Flight SQL | create databases | It does not create databases from DBine. |
+| Qdrant | create and drop databases | It has no database level: its collections live right under the server and DBine shows one database, `default`. A collection is made with `PUT /collections/<name>` and dropped with `DELETE /collections/<name>`. |
 | Elasticsearch, Solr | create databases | They do not create databases from DBine. |
 | DynamoDB, ksqlDB, etcd, Redis | create databases | They do not create databases from DBine. |
 | SQLite, libSQL | create databases | They do not create databases from DBine. |
@@ -3097,6 +3136,7 @@ those not in it only have DBine copies.
 | etcd | `snapshot save`: the snapshot stays on this machine | No | No | No | Yes |
 | Elasticsearch, OpenSearch | Snapshots | Yes, under another name | Yes | Snapshots of each repository | Yes (Open Distro no) |
 | Solr | Collections (SolrCloud) or cores (standalone) | Yes | Yes | In standalone, only the last one | Yes |
+| Qdrant | Snapshots of a collection or of the whole storage | A collection's, into the same collection or a new one, from the server's snapshots folder (`file://`) or a URL. A full-storage one only when the server starts (`--storage-snapshot`): it is listed as not restorable | Yes | Every snapshot, newest first | Yes (1.20.2) |
 | Db2 LUW (ODBC) | `ADMIN_CMD('BACKUP DATABASE …')` | No | No | `DB_HISTORY` | No |
 | Sybase ASE (ODBC) | `DUMP DATABASE` | Yes (`LOAD` + `ONLINE`) | No | No | No |
 | SQL Anywhere, MonetDB, Virtuoso, Machbase (ODBC) | Each engine's backup command | No | No | No | No |
@@ -3149,6 +3189,7 @@ those not in it only have DBine copies.
 | Db2 for z/OS, Teradata, Netezza, Exasol, IRIS, OpenEdge, Ingres, CUBRID, Zen, MaxDB, NuoDB, Ignite, Ocient, SQream, HeavyDB, Altibase (ODBC) | Server backups | They are done with their own tools or outside SQL. On z/OS, `DSNUTILU` returns the result in an output parameter that the script runner does not bind. |
 | Hive, Impala, Spark, Kyuubi (ODBC) | Server backups | The data lives in HDFS or S3. Hive only has `EXPORT TABLE`, one table at a time. |
 | Access, dBase, NetSuite, generic ODBC | Server backups | Access and dBase: the file is copied. NetSuite: it is read-only. Generic ODBC: it is not known which engine is behind. |
+| Qdrant | Restoring a full-storage snapshot; downloading a snapshot | Qdrant restores a full-storage snapshot only at start (`qdrant --storage-snapshot <file>`), not through its API. The contract has no download action: the entry's location is the download URL, which is asked for with the API key. |
 | Power BI | Server backups and the DBine copy | The REST APIs have no backup call; semantic model backup and restore are XMLA commands on capacity, with an ADLS Gen2 account attached. A DBine copy needs the DDL and inserts that a model doesn't take. |
 
 **Not tested against a server, to be confirmed:**
@@ -3175,6 +3216,7 @@ A server backup or restore runs as a background task (**Tasks** panel), with the
 | SAP HANA | Restore progress | `RECOVER DATA` runs from SYSTEMDB with the database stopped; `M_BACKUP_PROGRESS` only reports backups. |
 | OceanBase, StarRocks, Apache Doris, Redis, Valkey, Dragonfly | Backup progress | The statement (`ALTER SYSTEM BACKUP`, `BACKUP SNAPSHOT`, `BGSAVE`) returns right away and the backup continues on the server: its status is seen in the history. |
 | CrateDB, H2, Manticore, GreptimeDB, DuckDB, SQLite, Memgraph, etcd, Solr, Snowflake, Databricks, BigQuery, Cloud Spanner, DynamoDB, Amazon Keyspaces, ODBC presets | Backup and restore progress | The engine does not publish the operation's progress while it runs: the task shows only the elapsed time. |
+| Qdrant | Backup and restore progress | **Explicit pending item.** Snapshots show as running processes in the Monitor with no percentage, and DBine reads no progress for them. |
 | SingleStore, ClickHouse, Elasticsearch, OpenSearch | Backup and restore progress | Explicit pending item: `MV_BACKUP_STATUS` (SingleStore), `system.backups` (ClickHouse) and `_snapshot/_status` (Elasticsearch, OpenSearch) could give the progress; what they report during the operation still has to be verified against a server. |
 
 ## Clone table
@@ -3199,6 +3241,9 @@ does not apply.
 | Power BI | Not cloned | The clone's table would have to be written, and a model has no row API or table DDL from DBine. |
 
 **Particulars:**
+- **Qdrant:** it has no `clone_script`: "Clone…" goes through the app's generic
+  path, and the copy came out with the same points, vector configuration and
+  payload indexes (checked live on 1.20.2).
 - **TDengine:** the clone of a normal table is created with its own `SHOW CREATE TABLE`
   (composite key, encoding, compression and level of each column, `TTL`,
   comment) and is compared against it before copying the rows.
@@ -3321,6 +3366,7 @@ Flight SQL, ksqlDB, Phoenix and libSQL have none of these actions.
 | Firebird | Dropping a database other than the connected one; creating databases in Firebird 4+ when the privilege is not seen | A system privilege granted by a role in the security database is not seen from the connected database. |
 | ClickHouse before 24.5, Timeplus | Everything | They do not have `CHECK GRANT`. |
 | SQLite, DuckDB | The backup's target folder | It is chosen at backup time. |
+| Qdrant | Create and drop databases, terminate sessions, users | Those actions don't exist in Qdrant (no databases, sessions or users), so they stay enabled and unchecked. |
 | libSQL | Everything | A Turso read-only token cannot be detected without writing. |
 | Athena | Create and drop databases | IAM has no cheap check for the caller, and Glue has no simulation. |
 | Databricks | Everything except enabling the profiler for administrators | Unity Catalog does not tell the user their own privileges, and querying them through SQL would wake the warehouse. |
@@ -3329,6 +3375,7 @@ Flight SQL, ksqlDB, Phoenix and libSQL have none of these actions.
 | Trino, Presto, Starburst | Users | They depend on the connector's access control. The profiler shows enabled even if the user only sees their own queries. |
 | Dremio | Users in OSS; dropping a space in Enterprise without an owner grant | OSS has no users; the grants list may not show the owner. |
 | Other engines through ODBC | Everything | Each engine has its own permission model; generic ODBC does not know which engine is behind. |
+| Qdrant | Backup, restore, profiler | With no key, everything is allowed. With a key, `GET /profiler/slow_requests` (it needs manage access) answers 200 for a manage key and 403 for anything less, and a JWT's claims (`access`: manage, read, or read / write per collection) fill in the rest. Nothing is written. |
 | Redis before 7, KeyDB, users without `ACL DRYRUN` | Everything | Without `ACL DRYRUN` there is no way to ask; that command is an administration one. |
 | Amazon Keyspaces, Amazon Neptune | Everything | IAM decides. |
 | Neo4j Community, Memgraph Community | Create and drop databases | Those editions have a single database. |
@@ -3349,7 +3396,8 @@ PostgreSQL, CockroachDB, H2, openGauss, Materialize, MySQL, MariaDB, TiDB,
 StarRocks, ClickHouse, Firebird, Trino, Drill, Dremio OSS, etcd, Redis,
 Valkey, Dragonfly, Cassandra, ScyllaDB, Neo4j (Enterprise and Community),
 Memgraph Community, InfluxDB 1, 2 and 3 Core, IoTDB, TDengine, MongoDB,
-FerretDB, Elasticsearch, OpenSearch, Solr, CouchDB, Couchbase, OrientDB, the
+FerretDB, Elasticsearch, OpenSearch, Solr, Qdrant (with an admin and a read-only
+key), CouchDB, Couchbase, OrientDB, the
 Cosmos DB emulator and DynamoDB Local. SQLite and DuckDB were tested with real
 files, including read-only files.
 
@@ -3368,7 +3416,7 @@ code and line, and cancellation. The exceptions are these.
 Tested against real servers: SQL Server, Babelfish, PostgreSQL, TimescaleDB,
 YugabyteDB, CockroachDB, MySQL, MariaDB, TiDB, Oracle, SQLite, DuckDB,
 Firebird, ClickHouse, Flight SQL (GizmoSQL), Drill, Phoenix, Trino, Dremio,
-InfluxDB 1, MongoDB, Neo4j, Redis, Elasticsearch, ScyllaDB, Couchbase and the
+InfluxDB 1, MongoDB, Neo4j, Redis, Elasticsearch, Qdrant, ScyllaDB, Couchbase and the
 Cloud Spanner emulator. Spanner and Phoenix are emulators or containers: their
 error codes may differ from the real service.
 
@@ -3395,7 +3443,7 @@ A comment above a statement names its result tab
 script of several statements is split into its named results where the app
 runs the statements one by one, and where the engine runs the text whole but
 numbers its statements and their place in the text itself (MongoDB, Redis,
-Neo4j, Cassandra, Elasticsearch, Solr, CouchDB, Cosmos DB, DynamoDB, etcd, Firebird, SAP
+Neo4j, Cassandra, Elasticsearch, Solr, Qdrant, CouchDB, Cosmos DB, DynamoDB, etcd, Firebird, SAP
 HANA, KDB+ and the ODBC presets that send the text whole). On those, the
 statements are the engine's own, so a MongoDB script without `;` or a Redis
 script of one command per line splits too. Where the engine's splitter
@@ -3420,6 +3468,7 @@ Trino, Spanner, Neo4j and Couchbase.
 |---|---|---|
 | StarRocks, Manticore, GreptimeDB and other analytical MySQL variants | Manual transactions | The engine has no multi-statement transactions. |
 | ClickHouse | Manual transactions | The engine has no multi-statement transactions (only an experimental feature, off by default). |
+| Qdrant | Manual transactions | Qdrant has no transactions: every request applies on its own. |
 | Snowflake | A transaction left open at the end of the script is lost | There is one API session per execution. DBine warns if the script ends with an open transaction. |
 | Spanner | `DDL` inside a transaction | Spanner does not support it; DBine rejects it with a message. |
 | Oracle | "Failed" state | Oracle does not have it: a failed statement rolls back only itself and the transaction stays open. In the editor the mode starts at Auto because the connection has autocommit on. |
@@ -3471,6 +3520,7 @@ In Power BI neither query API has a cancel call: Cancel stops the tab at once (i
 | Presto | `TABLE_NOT_FOUND` is located at the beginning of the statement | Presto does not report line or column. |
 | Dremio | Errors carry no code | The REST API does not return it. |
 | Spanner (emulator) | Some errors arrive as `failed to marshal error message` (`INTERNAL`) and a duplicate key error appears in the following statement | Emulator behavior; it was not tested against a real instance. |
+| Qdrant | Cancelling a running request | Qdrant has no request-cancel API: stopping relies on closing the HTTP connection, and a `timeout` in the request can bound a search. |
 | Redis | The error text keeps client prefixes (`ResponseError:`, `"WRONGTYPE":`) | Explicit pending item. |
 | Redis, Elasticsearch, MongoDB | A syntax error that prevents splitting rejects the whole script before running anything | Explicit pending item: the lines before the error are not run. |
 | Phoenix | An uncommitted `UPSERT` is not seen in a `COUNT` inside the transaction | Phoenix behavior with non-transactional tables. |
@@ -3568,6 +3618,7 @@ real servers", at the end of this section.
 | Azure Cosmos DB | The key (`id` with the partition key), the included paths of the indexing policy (range, with excluded ones as filter), unique keys, composite indexes and spatial, full-text and vector ones | There are no per-index counters (index metrics are per query): no counters, with a warning | — | — | — | — | No (unit tests only) | No size or foreign keys. **Drop index** is not possible: the indexing policy cannot be changed from a script (the sync warns about it); it is changed in the Azure portal or with the CLI. |
 | CouchDB | In `_all_docs`: the `_id` index as primary key and Mango indexes (`GET _index`, json or text, DESC, `partial_filter_selector` as filter) | It does not count usage per index: no counters, with a warning | — | — | — | — | Yes | Size from `_design/…/_info` when the design document has only that index. **Drop index** generates `DELETE _index/<name>`, a driver extension that looks up the design document when run. |
 | OrientDB | The class's indexes, from the database metadata (UNIQUE, NOTUNIQUE, FULLTEXT, hash, Lucene…) | It does not count usage per index: no counters, with a warning | — | — | — | — | Yes | Records are located by `@rid`, which is not an index: there is no primary key entry. LINK properties with a linked class are the foreign keys. **Drop index** generates `DROP INDEX`. |
+| Qdrant | The `id` (primary key), the payload indexes (type and parameters), per dense vector its HNSW index (metric, `m`, `ef_construct`, `full_scan_threshold`, `on_disk`, quantization) and per sparse vector its inverted index | It counts no use per index: no counters, with a warning | — | — | — | — | Yes (1.20.2) | The note gives the points covered by each indexed field and the vectors in an HNSW index against the total. |
 | Amazon DynamoDB | The primary key (partition and sort, with the table's size), GSIs and LSIs with their projection (`INCLUDE` as included columns, `KEYS_ONLY` in the type) and their size | It does not count reads per index (the capacity consumed per GSI is in CloudWatch): no counters, with a warning | — | — | — | — | DynamoDB Local | No foreign keys. **Drop index** drops a GSI; an LSI is not dropped without recreating the table (the sync warns about it). |
 | SQLite, libSQL / Turso | The same catalog read as **Compare schemas** (`pragma_index_list`, `pragma_index_xinfo`): the primary key (`ROWID` if it is an `INTEGER PRIMARY KEY`, `CLUSTERED` in a `WITHOUT ROWID` table, otherwise its automatic index), indexes with DESC, expressions and partial filter, and those of UNIQUE constraints with the name the sync uses | SQLite does not count index usage: no counters, with a warning | — | — | — | — | Yes (local file and libSQL server) | Size from `dbstat` (pages × page size) where the build has it. Foreign keys from `pragma_foreign_key_list`. **Drop index** generates `DROP INDEX` (a table UNIQUE is rebuilt). |
 | DuckDB | `duckdb_constraints()` and `duckdb_indexes()`: the primary key, UNIQUEs and `CREATE INDEX`es, all ART | It neither counts index usage nor reports its size: no counters, with a warning (the plan shows `INDEX_SCAN` when one is used) | — | — | — | — | Yes (local file) | Foreign keys from `duckdb_constraints()`. **Drop index** generates `DROP INDEX`. |
@@ -3811,6 +3862,9 @@ routines, triggers, packages, synonyms, aliases, streams, tasks and sinks
   CHECK constraints, expression indexes, computed columns), the foreign
   keys, and one query for the source that contains the name (lines, and
   `EXECUTE STATEMENT` text as **Probable** / **Review**). Native.
+- **Qdrant**: native. A collection's dependents are its aliases and a payload
+  field's dependent is its payload index, both **Confirmed**; an alias
+  references its collection. Live on 1.20.2.
 - **The other engines**: the default version. In a database with thousands
   of routines it is slow, because it reads each definition separately. The
   PostgreSQL (`pg_depend`) and Oracle (`ALL_DEPENDENCIES`) versions are
@@ -3852,6 +3906,8 @@ routines, triggers, packages, synonyms, aliases, streams, tasks and sinks
   is searched in the definitions of the object's schema and the session's with
   one server-side `LIKE`. Verified with unit tests only: there is no HANA
   container to run it against.
+- **Qdrant**: native. The lineage draws each collection with its aliases and,
+  when jobs are included, its optimizer.
 - **The other engines**: the default version. In a database with thousands
   of routines it is slow, because it reads each definition separately. The
   version with MySQL's `VIEW_TABLE_USAGE` is pending.
@@ -4506,6 +4562,8 @@ engine has no native way to turn an index off without dropping it:
 - **Apache Cassandra, ScyllaDB, Amazon Keyspaces, Couchbase, CouchDB, Azure
   Cosmos DB, Amazon DynamoDB, Neo4j, Memgraph, OrientDB**: no way to turn a
   secondary index off without dropping it.
+- **Qdrant**: a payload index can only be dropped (and made again); there is
+  no state to turn off.
 
 ### Tested against real servers
 
@@ -4579,7 +4637,8 @@ directly under the connection). Reason in all of them: a single database.
   Thrift Server, Cloudera CDP (Hive por HTTP), Oracle NetSuite
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
-  OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB.
+  OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
+  Qdrant (its collections live right under the server).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers
@@ -4740,7 +4799,7 @@ CockroachDB, Redshift, Yellowbrick, Materialize, RisingWave, CrateDB, H2,
 Denodo, Aurora DSQL; MySQL, MariaDB, Aurora MySQL, TiDB, OceanBase,
 SingleStore, StarRocks, Doris, VeloDB, Databend, Manticore, GreptimeDB; SQL
 Server, Azure SQL, Fabric and Babelfish; Oracle, SAP HANA, Firebird;
-MongoDB, FerretDB, DocumentDB, Elasticsearch, OpenSearch, Couchbase,
+MongoDB, FerretDB, DocumentDB, Elasticsearch, OpenSearch, Qdrant, Couchbase,
 CouchDB, Cassandra, ScyllaDB, OrientDB; Redis, Valkey, Dragonfly, Neo4j,
 Memgraph, Amazon Neptune, InfluxDB 1 and 3, IoTDB, TDengine, ksqlDB;
 ClickHouse, Trino, Presto, Starburst, Drill, Dremio, Databricks, Snowflake,
@@ -4762,7 +4821,7 @@ sessions", SQL Server and its family (also Fabric and Babelfish), Netezza,
 Redis, Valkey and Dragonfly (`CLIENT KILL`), Firebird, OrientDB and
 Snowflake (the chosen query's session). TDengine, ClickHouse, Trino, Presto,
 Starburst, Drill, Dremio, Databricks, BigQuery, Athena, Spanner, Couchbase,
-Elasticsearch, OpenSearch, CouchDB, InfluxDB, IoTDB, ksqlDB, Memgraph,
+Elasticsearch, OpenSearch, Qdrant, CouchDB, InfluxDB, IoTDB, ksqlDB, Memgraph,
 Neptune, Db2 for i, Teradata, Altibase, Manticore and GreptimeDB do not end
 sessions (or have no sessions to end).
 
@@ -4798,6 +4857,7 @@ responses.
 | TDengine | End | Its connections are taosAdapter's shared pool: closing one would cut other clients. |
 | Spanner (emulator) | Everything | The emulator implements neither `SPANNER_SYS` nor `cancel_query`: there are no running queries to list. Real Spanner does. |
 | Spanner, ClickHouse, Trino, Presto, Starburst, Drill, Dremio, Databricks, BigQuery, Athena, Couchbase, Elasticsearch, OpenSearch | End | Their protocol is HTTP/REST with no sessions the operator can close (Spanner's are a client pool): they list running queries or tasks, which can be cancelled. |
+| Qdrant | Cancel (except shard transfers) and end | It lists the running optimizations, snapshot creations and recoveries, and shard transfers, all marked as system. Only a shard transfer can be aborted: the API can't stop an optimization or a snapshot, and Qdrant has no sessions. Optimizations and snapshots were run live on 1.20.2; shard transfers only exist in a cluster and have unit tests. |
 | Solr | Everything | It keeps no list of queries or sessions: `/tasks/list` only sees, core by core, queries sent with `canCancel=true`. |
 | Azure Cosmos DB, DynamoDB | Everything | They are stateless HTTP services: they expose neither sessions nor running queries. |
 | etcd | Everything | It has no server sessions or a view of running requests: each request is independent (clients' "sessions" are leases) and another client's cannot be cancelled. |
@@ -4879,6 +4939,7 @@ The contract is `Driver::supports_jobs` (the `jobs` capability) plus the session
 | InfluxDB 3 Core / Enterprise | Processing-engine triggers | — | — | ✓ | ✓ | ✓ |
 | Elasticsearch | Transforms and watches | ✓ | — | ✓ | ✓ ¹⁹ | ✓ |
 | OpenSearch, Open Distro | Transforms and alerting monitors | ✓ | — | ✓ | — | ✓ |
+| Qdrant | Each collection's optimizer (system jobs) | ✓ (an empty optimizer `PATCH`) | — | ✓ (`max_optimization_threads` to `auto` or 0) | ✓ (the finished optimizations, kept in memory by the server) | ✓ |
 | Neo4j | APOC background jobs | — | ✓ ²⁰ | — | — | — |
 | SAP HANA | Scheduler jobs (`SYS.SCHEDULER_JOBS`) | — | ✓ | ✓ | ✓ | ✓ |
 | Db2 LUW | Administrative Task Scheduler tasks | — | — | — | ✓ | ✓ |
@@ -4947,6 +5008,7 @@ Some jobs come with the engine rather than from the user. DBine marks them and h
 - **Informix, GBase 8s:** the built-in tasks of the `sysadmin` scheduler.
 - **SAP HANA:** jobs in the `_SYS` schemas.
 - **Elasticsearch:** monitoring watches and managed transforms.
+- **Qdrant:** every job is a collection's optimizer.
 - **Db2 for i:** Operational Assistant's backup entries (`QEZBKMG<day>`, `QEZBKTM<day>`) and entries added by an IBM-supplied profile that nobody signs on with (`QSYS`, `QSRVAGT`, `QMGTC`, `QYPSJSVR`, `QPM400`). A name that starts with Q is not enough: IBM i only recommends leaving those names to its own objects, so a user's `QUARTERLY` is a normal entry.
 
 A job's own caveats, where the engine has any, show as notes in its tab.
@@ -4965,6 +5027,7 @@ These are limits of the engine, not missing work:
 - **Doris and StarRocks:** a user with only some databases sees only those jobs, and the list says so.
 - **HANA, Db2 for i, Db2 LUW, SAP ASE, Informix, Virtuoso:** the list is shorter or empty, with a note, when the scheduler is not installed or the user cannot read its catalog (for example `DB2_ATS_ENABLE` off, no `*JOBCTL`, `sybmgmtdb` missing, `sysadmin` unreadable).
 - **IRIS and Caché:** read only. Running, suspending and creating a task are `%SYS.Task` methods that SQL cannot reach. The data lives in `%SYS`; from another namespace the list is empty and the note asks to connect there.
+- **Qdrant:** the server keeps the last finished optimizations in memory, so the history is lost when it restarts. Only the optimizers of the first collections are listed, and a note says how many.
 - **Neo4j:** APOC's periodic jobs live in the server's memory, are lost on a restart and keep neither their statement nor their runs.
 - **Vertica:** when the catalog is refused to a non-superuser the list is empty and says only a superuser sees the triggers. The server keeps only counters, not runs, and only a superuser may call `EXECUTE_TRIGGER`.
 - **Dameng:** without the `SOI` role the list falls back to the user's own views, with a note.
@@ -5006,6 +5069,7 @@ These answer an empty list with a note (or `Unsupported`) and show no **On the s
 | Arrow Flight SQL (generic) | Jobs | The protocol defines no jobs API. Engines behind it have their own drivers (Dremio's reflection refreshes, Apache Doris jobs); use those. |
 | Apache Phoenix | Jobs | No scheduler. Async index builds and statistics run through external tools (IndexTool MapReduce, HBase), not a job catalog reachable through the Avatica query server. |
 | Apache Solr | Jobs | No scheduler since the DataImportHandler was removed in Solr 9. Solr 8's autoscaling scheduled triggers were removed in 9.0 and are not covered. |
+| Qdrant | A scheduler; stopping an optimization; run history after a restart | Qdrant schedules nothing: it optimizes by itself when its segments need it, so there is no schedule to create or edit. The API has no call to stop a running optimization or to clear the history. |
 
 ### Explicit pending items
 
@@ -5035,6 +5099,7 @@ Live tests (containers `dbine-test-*`):
 - TDengine 3.3.6.13 (`dbine-test-tdengine`) and 3.4.3.9 (`dbine-test-tdengine34`).
 - ksqlDB (`cp-ksqldb-server` 7.7.1).
 - Dremio 26.0.5: stopping the first full refresh of a 10M-row table, then Run now.
+- Qdrant 1.20.2: each collection's optimizer as a job: its runs, run now, enable and disable, and the script.
 
 Built from the vendor's documentation, not run against a real server through DBine: Cloud Spanner (only its emulator was available: it answers `UNIMPLEMENTED`, so the empty list with a note was tested live; list, detail, history, script and the permission notes are covered by fixture tests), Snowflake, Databricks and BigQuery's Data Transfer Service (the live tests skip without credentials), Azure SQL Managed Instance and SQL Server 2008 R2 / 2012 (the same code as SQL Server 2022), Autonomous Database (the same code as Oracle), Aurora, RDS, Cloud SQL, AlloyDB, Azure, Supabase and Neon variants of pg_cron and MySQL, VeloDB, EDB Postgres Advanced Server, KingbaseES, SAP HANA, Db2 (LUW, z/OS, i), Informix and GBase 8s, SAP ASE, SAP SQL Anywhere, InterSystems IRIS and Caché, Hive 4 and Cloudera, Dameng and Altibase. Vertica 25.4 and Virtuoso 7.2.14 had their catalogs and time-zone behaviour checked with the vendor's own client (`vsql`, `isql`), not through DBine's ODBC path. The ODBC-based engines have fixture and unit tests, and live tests in `crates/drivers/odbc/tests/jobs.rs` that need their ODBC driver.
 
@@ -5191,7 +5256,7 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | CQL (the common SQL ones that apply, plus the CQL ones) | Cassandra, ScyllaDB and Amazon Keyspaces |
 | MongoDB | MongoDB, FerretDB and Amazon DocumentDB |
 | CouchDB | CouchDB |
-| Search consoles | Elasticsearch, OpenSearch and Solr |
+| Search consoles | Elasticsearch, OpenSearch, Solr and Qdrant |
 | Redis | Redis, Valkey and Dragonfly |
 | etcd | etcd |
 | Cypher | Neo4j, Memgraph and Amazon Neptune |
@@ -5204,7 +5269,7 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | InfluxDB 2 (Flux) | All rules | Explicit pending item: a Flux lexical analyzer and rules for it are missing. The Flux profile has no rules. |
 | SQL engines without a family of their own (SQLite, libSQL, DuckDB, ClickHouse, Snowflake, BigQuery, Databricks, Spanner, Trino, Athena, SAP HANA, Firebird, Db2, Teradata, Vertica and the rest of the ODBC presets) | The engine's own rules | Explicit pending item: they only receive the common SQL rules. Each family's rules are missing. |
 | Cosmos DB, DynamoDB (PartiQL), Couchbase (N1QL), OrientDB, ksqlDB, IoTDB, TDengine | The engine's own rules | Explicit pending item: their languages look like SQL and receive the common SQL rules, but there are no rules of their own for each dialect. |
-| Elasticsearch, OpenSearch, Solr | Rules other than `leading-wildcard` and `write-all` | Explicit pending item: rules for their consoles are missing (for example, reads without a filter). |
+| Elasticsearch, OpenSearch, Solr, Qdrant | Rules other than `leading-wildcard` and `write-all` | Explicit pending item: rules for their consoles are missing (for example, reads without a filter). |
 | Power BI (DAX) | `unqualified-column` and `qualified-measure` for names the script doesn't show | The analysis doesn't read the model: `qualified-measure` knows only the measures the script defines (`DEFINE MEASURE`), each with its table, and flags one only when it's written with that table; `unqualified-column` only the columns it writes with their table where only a column fits, in one table. The model's own measures and columns need the explorer's names in the editor, as `unknown-table` and `unknown-column` do for SQL. **Explicit pending item.** |
 
 ## Document the database
@@ -5270,10 +5335,10 @@ What each engine offers (what is not in the table it offers in full: `INNER`, `L
 | Engine | What is missing | Reason |
 |---|---|---|
 | Cosmos DB, DynamoDB (PartiQL), ksqlDB, IoTDB, TDengine, InfluxDB 1 (InfluxQL), OrientDB, Couchbase (N1QL) | Rewrite rules | Their language lacks the constructs the rules rewrite (subqueries, `UNION`, joins in their general form) or treats `NULL` in its own way. The AI alternatives and their own remain. |
-| Non-SQL languages, except MongoDB (CQL, Cypher, Redis, etcd, Flux, Elasticsearch, OpenSearch, Solr, CouchDB) | Rewrite rules | Explicit pending item: there are no rules for those languages. The AI alternatives and their own remain. |
+| Non-SQL languages, except MongoDB (CQL, Cypher, Redis, etcd, Flux, Elasticsearch, OpenSearch, Solr, Qdrant, CouchDB) | Rewrite rules | Explicit pending item: there are no rules for those languages. The AI alternatives and their own remain. |
 | MongoDB, FerretDB, Amazon DocumentDB | All rules except `mongo_where` | Explicit pending item: only `$where` is rewritten, and only if it is comparisons of fields with constants joined by `&&`. |
 | All SQL engines except PostgreSQL (and its family), MySQL (and its family), SQL Server and Oracle | `function_to_range` rule | Explicit pending item: each dialect's date literal (`date_sql`) still has to be written. |
-| Those that give no plan: Redis, Valkey, Dragonfly, etcd, IoTDB, FerretDB, InfluxDB 2 (Flux), and through ODBC Exasol, CUBRID, Informix, GBase 8s, Altibase, Db2 for i, Ingres, Mimer, Caché, Zen, Access, dBase, NetSuite and OpenEdge | Suggested indexes, **Plan warnings** and the cost in **Compare** | The engine has no execution plans or does not deliver them through the available protocol. The reason for each is in [Execution plans](#execution-plans). **Compare** still measures times and result. |
+| Those that give no plan: Redis, Valkey, Dragonfly, etcd, IoTDB, FerretDB, Qdrant, InfluxDB 2 (Flux), and through ODBC Exasol, CUBRID, Informix, GBase 8s, Altibase, Db2 for i, Ingres, Mimer, Caché, Zen, Access, dBase, NetSuite and OpenEdge | Suggested indexes, **Plan warnings** and the cost in **Compare** | The engine has no execution plans or does not deliver them through the available protocol. The reason for each is in [Execution plans](#execution-plans). **Compare** still measures times and result. |
 | All except SQL Server | Index suggested by the engine itself | Only SQL Server reports missing indexes in its plan. In the others, the suggestion comes from a full scan of a table that the query filters or joins by columns that no index starts with (in MongoDB, a `COLLSCAN`). |
 | Those that write data (`INSERT`, `UPDATE`, `DELETE`, and everything non-SQL that writes) | Execution in **Compare** | A query that writes is never run: only its estimated plan is compared. In non-SQL languages the read-only session rejects the write. |
 | Power BI (DAX) | Suggested indexes and **Plan warnings** | The REST APIs return no plan and VertiPaq has no indexes. The DAX rewrite rules (`dax_*`, from the code quality matches; unit tests over text in `src-tauri/src/optimizer/dax.rs`, no tenant to run **Compare** against), the AI alternatives and **Compare** (times and result, on a read-only session) work. |
@@ -5313,6 +5378,8 @@ The **Health check** ([`health-check.md`](health-check.md)) works in **all engin
 | Long queries, locks and open transactions | Those without a process list (`capabilities().processes` false) | Without processes there is nothing to measure. See [Processes](#processes). |
 | Last backup | Those without their own backups (`Driver::backup()` empty) | Without engine backups there is no history to query. See [Backups](#backups). |
 
+In Qdrant the **Last backup** check counts only full-storage snapshots: a collection's snapshots belong to that collection, not to the connection's database (`default`), so they don't count.
+
 Own checks (one `health.rs` per driver):
 
 | Engine | What it checks | What it does not |
@@ -5329,6 +5396,7 @@ Own checks (one `health.rs` per driver):
 | Databricks | Auto-stop, predictive optimization, deleted file retention, non-Delta tables | Large tables without *clustering*: the size requires `DESCRIBE DETAIL` on a *warehouse*, and this check uses none |
 | ODBC: Db2 LUW, Sybase ASE, Informix and GBase 8s | See [`health-check.md`](health-check.md) | Db2 for i and z/OS, Teradata, Vertica and the other presets: their catalogs are not read yet (explicit pending item); the generic preset does not know the engine |
 | Power BI | A refresh that failed (the error code only) or none in 7 days, a disabled schedule, measures in an error state (SemanticError, EvaluationError, DependencyError, SyntaxError, Error, Invalid), bidirectional, many-to-many and inactive relationships, auto date/time tables (advice: turn *Auto date/time* off in Desktop), calculated columns on tables over 1 million rows, columns over 10 % of the model's memory, RLS roles without members on models that need an effective identity, the model's size against its capacity's limit | Each check is skipped, and listed under **Could not be checked**, when the account can't read what it needs (history, schedule and write-permission checks; memory checks need model admin; the size limit needs the SKU). The fixes are advice, never scripts: DBine doesn't edit models. No Monitor connections, processes or backups checks |
+| Qdrant | What the server notes in `/issues` (fields without an index, too many collections); collections that are red, grey or yellow, optimizer errors and collection warnings; indexing off (`indexing_threshold` 0) and the optimizer off (`max_optimization_threads` 0); payload fields without an index on collections of 10,000 points or more, and indexes on a field no point has; more than 1 GiB of vectors in RAM without quantization, and in-RAM vectors against the machine's RAM; no API key, or a key sent over plain HTTP to a non-loopback host; exceeded quotas; in a cluster, dead replicas and `replication_factor` 1 (cluster checks: unit tests with answers shaped like Qdrant's; the test server isn't a cluster). Each has its fix where one exists | The per-collection checks look at the first collections in alphabetical order and say how many were reviewed. What needs a manage key (the telemetry, the metrics) is skipped with a key per collection |
 | All the others (Cassandra, MongoDB, Redis, Neo4j, DuckDB, SQLite, etc.) | Only the common ones | Explicit pending item: there are no checks of their own; what is worth checking in each one still has to be defined |
 
 Each own check is a separate query: if it fails (old version, permissions), it is skipped and listed under **Could not be checked**.
@@ -5337,7 +5405,7 @@ Each own check is a separate query: if it fails (old version, permissions), it i
 
 **Generate test data…** ([`test-data.md`](test-data.md)) works in the engines that **insert from DBine with `insert_script`**. The generators live in DBine; the driver only provides the insert script, the columns and, where they exist, the foreign keys. It appears in the tables of connections that are not read-only.
 
-These have their own `insert_script`: Athena, BigQuery, Cassandra, ClickHouse, Cosmos DB, Couchbase, CouchDB, Databricks, Dremio, DynamoDB, Elasticsearch, etcd, Firebird, SAP HANA, ksqlDB, MongoDB, MySQL and its family, Neo4j, ODBC, Oracle, OrientDB, Phoenix, PostgreSQL and its family, Redis, Solr, Snowflake, Spanner, SQL Server, TDengine and Trino. The rest use the standard `INSERT` of SQL engines (SQLite, libSQL, DuckDB, Flight SQL, Aurora DSQL…).
+These have their own `insert_script`: Athena, BigQuery, Cassandra, ClickHouse, Cosmos DB, Couchbase, CouchDB, Databricks, Dremio, DynamoDB, Elasticsearch, etcd, Firebird, SAP HANA, ksqlDB, MongoDB, MySQL and its family, Neo4j, ODBC, Oracle, OrientDB, Phoenix, PostgreSQL and its family, Qdrant, Redis, Solr, Snowflake, Spanner, SQL Server, TDengine and Trino. The rest use the standard `INSERT` of SQL engines (SQLite, libSQL, DuckDB, Flight SQL, Aurora DSQL…).
 
 **Tested:** end to end, only SQL Server (`DBINE_TEST_SQLSERVER_URL`, a test marked as ignored that is run by hand). The other engines have no tests of their own for this feature.
 
@@ -5374,6 +5442,8 @@ Data only, with nothing to change:
 | Cosmos DB without its own throughput | With per-container or *serverless* throughput there is no database offer to change. |
 
 Power BI shows a model's facts (workspace, capacity, storage mode, compatibility level, who configured it, data sources, the query API in use, the metadata tier and what it can't read) and edits only its **description**, through Fabric (write permission on the model; public cloud; not for **Mi área de trabajo**). The rest isn't editable from the REST APIs without writing the model's definition.
+
+Qdrant (one database, `default`) shows the server's facts and its resource quotas (Qdrant 1.18 and later), which are edited as one JSON object because `PUT /quotas` replaces the whole configuration.
 
 With properties that are not offered even though they are shown: Firebird (read-only, forced writes and *sweep* interval go through the services API, which the client used does not have; encryption needs a plugin and a key that a connection does not see), Athena (its DDL does not change the description or the location, nor remove properties), Databricks (storage root, isolation and catalog type do not change through SQL), TDengine (`MAXROWS` and `KEEP_TIME_OFFSET`: 3.3 rejects the first and takes the second without applying it) and Couchbase (type, storage engine and conflict resolution are not edited after creating the *bucket*; auto-compaction and encryption at rest are left out).
 
@@ -5435,6 +5505,7 @@ not offer **Rename…** in that engine.
 | Amazon Keyspaces | no | — | — | — | its `ALTER TABLE` has no `RENAME` |
 | Elasticsearch, OpenSearch, Open Distro | yes | index by copy (`PUT /old/_block/write` → `POST /old/_clone/new` → wait for the copy → `DELETE /old`, or `_aliases` with `remove_index`); alias (`_aliases` atomic remove+add) | the index's aliases: they move to the new one in the same atomic step | — | the clone copies the data (it takes time, uses disk) and the index does not accept writes while it lasts; fields are not renamed (it requires reindexing); data streams are not renamed |
 | Apache Solr | yes | core in standalone mode (CoreAdmin `RENAME`) | — | — | the core's folder keeps the previous name; in SolrCloud it is not renamed (`RENAME` only adds an alias) and the server rejects it |
+| Qdrant | yes (aliases only) | alias (`rename_alias`, one atomic request: searches using the old name stop finding it at that moment) | — | — | collections aren't renamed (Qdrant has no API for it; the error suggests an alias or a copy) and neither are payload fields (every point keeps its own keys) |
 | Snowflake | yes (no live test) | tables, views, materialized views, sequences (`ALTER … RENAME TO`), functions and procedures (`ALTER FUNCTION\|PROCEDURE f(types) RENAME TO`, each overload), columns (`ALTER TABLE … RENAME COLUMN`), schemas (`ALTER SCHEMA … RENAME TO`) | foreign keys | — (nothing is re-created: views, materialized views, functions, procedures, tasks, streams and dynamic tables that name the object are only listed, to fix by hand; re-creating them would hand them to the renaming role and lose their security settings, the schedule of tasks, the offset of streams and the rows of materialized and dynamic tables) | no indexes or constraints; databases: see [Renaming a database](#renaming-a-database); DDL is committed statement by statement |
 | BigQuery | yes (no live test) | tables (`ALTER TABLE … RENAME TO`), columns (`ALTER TABLE … RENAME COLUMN`) | — | `CREATE OR REPLACE` | no views, routines or datasets; it does not rename partition, clustering or key columns or STRUCT fields; search and vector indexes are lost; it cannot be done with streaming active; references written as `project.dataset.table` inside a single pair of backticks are not detected |
 | Databricks | yes (no live test) | tables (`ALTER TABLE … RENAME TO`), views (`ALTER VIEW … RENAME TO`), columns (`ALTER TABLE … RENAME COLUMN`, with column mapping) | — | `CREATE OR REPLACE` | columns only in Delta tables with `delta.columnMapping.mode` = `name` or `id`; no schemas, functions or materialized views; with AWS Glue as metastore there is no `RENAME` |
@@ -5523,7 +5594,7 @@ All drivers implement it except Spanner, IoTDB, ksqlDB and InfluxDB 1/2
 Firebird; MySQL and MariaDB; ClickHouse and Timeplus; BigQuery (emulator);
 Trino (`memory` connector); Dremio, Drill, DSQL (as plain PostgreSQL), Flight
 SQL (GizmoSQL) and Phoenix; SQLite and DuckDB (files); libSQL, TDengine and
-InfluxDB 3; MongoDB, FerretDB, CouchDB, Elasticsearch and Redis. **Everything
+InfluxDB 3; MongoDB, FerretDB, CouchDB, Elasticsearch, Qdrant and Redis. **Everything
 else only has unit tests** and follows the vendor's documentation.
 
 | Driver | Rows (source) | Comments (source) |
@@ -5584,6 +5655,7 @@ else only has unit tests** and follows the vendor's documentation.
 | `dynamodb` | `ItemCount` from `DescribeTable`, of the table and its secondary indexes; the service refreshes it about every six hours, so it lags behind recent writes. A `Scan` with `COUNT` would read and bill the whole table | none: tags are not comments |
 | `elasticsearch` (and OpenSearch, Open Distro) | `docs.count` from `_cat/indices` (primary documents; it also counts nested ones); a data stream adds up its backing indexes; closed indexes and aliases are omitted | none |
 | `solr` | `index.numDocs` from `admin/cores?action=STATUS`. In SolrCloud the collection is only reported if all its shards have a replica on the node DBine connects to | none |
+| `qdrant` | `points_count` of each collection (the server's own count, approximate, no scan); a collection dropped while reading is skipped | none: aliases have no comments, and a collection's `metadata` belongs to its definition |
 | `orientdb` | `records` of each class in the database metadata (`GET /database/{db}`); it is polymorphic: it includes the subclasses' records | classes and their properties already bring their description with the schema; functions, sequences and indexes have none |
 | `neo4j` | nodes per label and relationships per type, from the count store (only the two exact forms of `count` that the planner answers without touching data). Memgraph: `count` of `SHOW INDEX INFO` on label-only or type-only indexes; a label without an index has no figure. Neptune: none, because its statistics summary gives graph totals and names, not a count per label | none: Neo4j, Memgraph and Neptune store no comments |
 | `redis` (and Valkey, Dragonfly) | number of keys in the logical database (`keys=` of `INFO keyspace`), **per database and not per collection**: it does not appear under any table in the document | none |
@@ -5639,6 +5711,7 @@ here: that is **Rename…**.
 | Cassandra, ScyllaDB, Keyspaces | Changing a column's type or the primary key | The engine has no `ALTER` for that: the table has to be recreated. The script warns and does not run. |
 | MongoDB, FerretDB, DocumentDB | Changing the fields of documents that already exist | Documents have no columns: they are modified by rewriting each one. The validator, indexes and options are changed; fields are left as a warning. |
 | Elasticsearch, OpenSearch | Changing the type or dropping a field, changing shards | The mapping is not modified in place: reindexing is needed. The script warns. |
+| Qdrant | Adding or removing a vector, changing a vector's size, distance, datatype or multivector setting, shards, sharding method and WAL | Qdrant 1.20 rejects or silently ignores them in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The script warns and doesn't run them. |
 | Explicit pending item | Modify… in the engines where it was not tested | Only the ten engines above were tested against a server. The rest still have to be tested: there are no containers or emulators for all of them. |
 
 ## Notebook write cells
@@ -5669,6 +5742,7 @@ mode, in the unit tests.
 | libSQL / Turso | all four | with Hrana 3 | as SQLite, over its HTTP stream (not tested live) |
 | DuckDB | all four | yes | appender into a table next to the target, dropped afterwards; `UPDATE … FROM` |
 | MongoDB, FerretDB, DocumentDB | all four | no | `insertMany`; `update` commands by key (`$set`, `upsert: true`); replace is `deleteMany({})` then the insert. What was written before a failure stays (the result says how much) |
+| Qdrant | all four | no | by point id (`id` is the key): Insert upserts after checking none of the batch's ids exists; Update sets the given payload keys and vectors of points that exist; Upsert does both; Replace deletes every point and loads. What was written before a failure stays |
 | Every other engine with a bulk load | Insert | no | its bulk load (see "Bulk transfer") |
 
 ### Engines and modes without it
@@ -5774,7 +5848,7 @@ first connection and accept only that one afterwards (`tls_pin`,
 the host name, on: PostgreSQL and its whole family (`sslmode=require`,
 `prefer`, `allow`), Aurora DSQL (always verified), the HTTP engines
 (ClickHouse, Couchbase, CouchDB, Dremio, Drill, Elasticsearch / OpenSearch,
-etcd, OrientDB, Trino, Solr, InfluxDB, IoTDB, ksqlDB, TDengine, Phoenix,
+etcd, OrientDB, Trino, Solr, Qdrant, InfluxDB, IoTDB, ksqlDB, TDengine, Phoenix,
 Cosmos DB), Neo4j and Memgraph (`bolt+ssc`), Neptune
 (`sslSkipCertValidation`), Redis / Valkey / Dragonfly (`insecure`) and
 Cassandra / ScyllaDB (`validate=false`; one pin per connection, so on a
@@ -5949,6 +6023,10 @@ The consoles' JSON lines (the query DSL) call no functions. Their SQL lines (tho
 
 **Tested against real servers:** Elasticsearch 8.15.3, OpenSearch 2.17.1, Open Distro 1.13.3 and SolrCloud 9.10; every function offered was run on the server.
 
+### Qdrant
+
+The console's query JSON (filter clauses and conditions, the Query API, recommendations, score formulas) is offered from a **static catalog** of the keys Qdrant's documentation describes, each marked with the release that brought it and filtered by the server's version. Qdrant lists none of them. Checked against a live 1.20.2 server only that the catalog loads and has the keys that release brings; the keys themselves were not run on the server, and the version filter has unit tests.
+
 ### Pending items
 
 | Engine | What is missing | Reason |
@@ -5976,9 +6054,9 @@ The consoles' JSON lines (the query DSL) call no functions. Their SQL lines (tho
 
 Vectors (embeddings) are described in [`vectors.md`](vectors.md). The driver marks `Capabilities::vectors`; the contract is `ResultColumn::vector`, `IndexDef::vector`, `IndexUsage::vector`, `DesignerSpec::vector_indexes` and the `*_script_typed` methods.
 
-**Engines that have vectors:** PostgreSQL with pgvector and its family (TimescaleDB, AlloyDB, Cloud SQL, Amazon Aurora PostgreSQL, Supabase, Neon, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, YugabyteDB, openGauss, Greenplum, Apache Cloudberry, Greengage, KingbaseES), CockroachDB, CrateDB, RisingWave; MySQL 9, MariaDB, TiDB, OceanBase, SingleStore, Apache Doris / VeloDB, StarRocks, GreptimeDB, Manticore Search, Databend; SQL Server 2025 and Azure SQL, Oracle 23ai / 26ai, SAP HANA Cloud, IBM Db2 LUW 12.1.2+; Elasticsearch, OpenSearch, Open Distro, Solr; Redis, Valkey, Dragonfly; Cassandra, ScyllaDB, DataStax Astra DB; MongoDB, Amazon DocumentDB, FerretDB, Azure Cosmos DB (NoSQL and MongoDB vCore), Couchbase; libSQL / Turso, SQLite (files libSQL wrote), DuckDB, ClickHouse, Timeplus; BigQuery, Cloud Spanner, Snowflake, Neo4j, Memgraph, Arrow Flight SQL (what the engine behind it sends).
+**Engines that have vectors:** PostgreSQL with pgvector and its family (TimescaleDB, AlloyDB, Cloud SQL, Amazon Aurora PostgreSQL, Supabase, Neon, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, YugabyteDB, openGauss, Greenplum, Apache Cloudberry, Greengage, KingbaseES), CockroachDB, CrateDB, RisingWave; MySQL 9, MariaDB, TiDB, OceanBase, SingleStore, Apache Doris / VeloDB, StarRocks, GreptimeDB, Manticore Search, Databend; SQL Server 2025 and Azure SQL, Oracle 23ai / 26ai, SAP HANA Cloud, IBM Db2 LUW 12.1.2+; Elasticsearch, OpenSearch, Open Distro, Solr; Qdrant; Redis, Valkey, Dragonfly; Cassandra, ScyllaDB, DataStax Astra DB; MongoDB, Amazon DocumentDB, FerretDB, Azure Cosmos DB (NoSQL and MongoDB vCore), Couchbase; libSQL / Turso, SQLite (files libSQL wrote), DuckDB, ClickHouse, Timeplus; BigQuery, Cloud Spanner, Snowflake, Neo4j, Memgraph, Arrow Flight SQL (what the engine behind it sends).
 
-**Tested against real servers** (`dbine-test-*` containers or a local server): PostgreSQL 17 with pgvector, YugabyteDB, openGauss, CrateDB, RisingWave, MySQL 9.7, MariaDB 11.8, TiDB 8.5 (the type), GreptimeDB 1.2, Manticore 29.9, OceanBase 4.4, IBM Db2 12.1.5, SQL Server (2019 for the TDS handshake, 2025 for vectors), Oracle 23.26, Elasticsearch 7.17 / 8.15 / 9.2 / 9.5, OpenSearch 2.17 / 2.18 / 2.19 / 3.10, Open Distro 1.13, Solr 9.10 (standalone and SolrCloud), Redis 8.10, Valkey 9.1, Dragonfly 2.0, Cassandra 5.0, ScyllaDB 2026.3 (index creation and options), MongoDB (Atlas Local), FerretDB 2, Cosmos DB (emulator, `diskANN`), Couchbase 8.0, libSQL (`sqld` 0.24), SQLite, DuckDB with `vss`, ClickHouse 25.3 and 26.9, BigQuery and Spanner (emulators; BigQuery's vector indexes are not in the emulator), Neo4j 5.26 and 2025.10.1 Enterprise, Memgraph, Flight SQL over DuckDB. CockroachDB passed live in an earlier round, and a migration into it that creates a vector index on `VECTOR(3072)` in this one; its latest changes (refusals, static functions, streamed results) are unit tests.
+**Tested against real servers** (`dbine-test-*` containers or a local server): PostgreSQL 17 with pgvector, YugabyteDB, openGauss, CrateDB, RisingWave, MySQL 9.7, MariaDB 11.8, TiDB 8.5 (the type), GreptimeDB 1.2, Manticore 29.9, OceanBase 4.4, IBM Db2 12.1.5, SQL Server (2019 for the TDS handshake, 2025 for vectors), Oracle 23.26, Elasticsearch 7.17 / 8.15 / 9.2 / 9.5, OpenSearch 2.17 / 2.18 / 2.19 / 3.10, Open Distro 1.13, Solr 9.10 (standalone and SolrCloud), Qdrant 1.20, Redis 8.10, Valkey 9.1, Dragonfly 2.0, Cassandra 5.0, ScyllaDB 2026.3 (index creation and options), MongoDB (Atlas Local), FerretDB 2, Cosmos DB (emulator, `diskANN`), Couchbase 8.0, libSQL (`sqld` 0.24), SQLite, DuckDB with `vss`, ClickHouse 25.3 and 26.9, BigQuery and Spanner (emulators; BigQuery's vector indexes are not in the emulator), Neo4j 5.26 and 2025.10.1 Enterprise, Memgraph, Flight SQL over DuckDB. CockroachDB passed live in an earlier round, and a migration into it that creates a vector index on `VECTOR(3072)` in this one; its latest changes (refusals, static functions, streamed results) are unit tests.
 
 **Unit tests only, following the vendor's documentation:** AlloyDB (ScaNN and IVF), Azure `pg_diskann`, Cloud SQL, Aurora, Supabase, Neon, EDB, Fujitsu, KingbaseES, Greenplum, Cloudberry and Greengage (the available images don't ship pgvector), Yellowbrick, SingleStore, Apache Doris, StarRocks, Databend, TiDB's vector index (it needs TiFlash), Azure SQL, SAP HANA Cloud, Snowflake, DataStax Astra DB, Amazon DocumentDB, Cosmos DB for MongoDB vCore (its `cosmosSearch` code ran live on FerretDB), Amazon Keyspaces' conversion, Turso cloud, ClickHouse before 25.3, Elasticsearch 7.x before 7.17 and 8.0–8.11, OpenSearch 1.x and 2.0–2.16 (and its IVF, Faiss PQ, `mode` and `compression_level`), Solr 9.4 above 1024 dimensions, Oracle HNSW over binary vectors (the test instance has no vector memory pool; IVF ran instead), Redis Stack 7 and Redis 8.0–8.3, ScyllaDB ANN queries (they need ScyllaDB's separate Vector Store service) and Cassandra's SAI graph settings (they need a server option the test container doesn't set).
 
@@ -6064,6 +6142,15 @@ Vectors (embeddings) are described in [`vectors.md`](vectors.md). The driver mar
 | BigQuery | Vector index live test; NULL arrays | The emulator has no vector indexes; BigQuery arrays can't hold or be NULL. |
 | Spanner | Marking the dimension of result columns | Results carry no `vector_length`. |
 | Neo4j | Vectors from other engines as the native `VECTOR` type; marking a vector inside a browsed node | They load as `LIST<FLOAT>`, which indexes take; table browsing shows whole nodes. |
+| Qdrant | Changing the vectors of a collection that exists (adding or removing one, its size, distance, datatype or multivector setting) | Qdrant 1.20 rejects or silently ignores them in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The sync warns. |
+| Qdrant | Vector elements other than `float32`, `float16` and `uint8` | Qdrant stores no others: a `float64`, `int8` or bit vector from another engine is stored as `float32`, and the script and the schema conversion say so (a loss only for `float64` and `int32`). A Hamming index over bits becomes `Manhattan` (the same distance on 0 and 1); a Jaccard one is left out. |
+| Qdrant | Typed payload fields and keys other than the point id, in schema conversion | Qdrant has no payload schema, and its only key is the point id (an unsigned integer or a UUID). A converted table keeps a type only on its indexed fields (the report lists the others), and a key that isn't one integer or UUID column stays in the payload, indexed: each point gets a new UUID when copied, so copying again duplicates the points. |
+| Qdrant | Multivectors in other engines | No other engine has several vectors per point: schema conversion takes a multivector out as JSON (a list of lists) and leaves its index out, said. |
+| Qdrant | The dimension of sparse vectors coming back to pgvector or Oracle | Qdrant keeps none. A column that declares one (`sparsevec(10)`) gets it; otherwise each row gets the smallest dimension that holds it, and pgvector's distance operators fail between rows of different dimensions. A table the migration creates from Qdrant has an undeclared `sparsevec`. |
+| Qdrant | The stored values of a vector without an index, and of Cosine vectors | A vector without an index becomes Euclid (l2) with the default HNSW, because Qdrant needs a distance per vector and Euclid stores values as they arrive. With Cosine, Qdrant stores each vector normalized to length 1: results are the same, but stored values change for vectors that weren't length 1 (the plan warns). |
+| Qdrant | Types of payload fields without a payload index | Qdrant keeps no type for them; in SQL their type comes from the values (a timestamp may come back as text). |
+| Qdrant, Elasticsearch | Test data and masking of sparse vectors | **Explicit pending item.** They leave a Qdrant sparse vector, and Elasticsearch's `sparse_vector`, empty (NULL): DBine doesn't write those engines' sparse format there yet. |
+| Qdrant | Marking a multivector as a vector | **Explicit pending item.** A point's several vectors show as JSON text (a list of lists), not as one vector with a dimension badge. |
 | Redis, Valkey, Dragonfly | Applying schema sync of search indexes from downloaded drivers | **Explicit pending item**: downloaded Redis drivers get it once republished. |
 
 ## DBine Enterprise: when the company's access ends

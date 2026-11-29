@@ -362,6 +362,13 @@ struct Picked {
     available: Vec<SourceTable>,
 }
 
+/// A source object a migration copies: a table, or the collection a document or vector store
+/// keeps its rows in (MongoDB, Cosmos DB, CouchDB, Couchbase, Qdrant…). Views and the rest
+/// aren't.
+fn migratable(t: &TableSchema) -> bool {
+    t.kind.is_empty() || t.kind == kinds::TABLE || t.kind == kinds::COLLECTION
+}
+
 async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
     let source = crate::commands::schema::driver_of(state, &args.connection_id)?;
     let target = dbine_drivers::find(&args.target_driver).ok_or_else(|| {
@@ -379,10 +386,7 @@ async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
             |s| Box::pin(s.database_schema()),
         )
         .await?;
-    let tables_only: Vec<TableSchema> = all
-        .into_iter()
-        .filter(|t| t.kind.is_empty() || t.kind == kinds::TABLE)
-        .collect();
+    let tables_only: Vec<TableSchema> = all.into_iter().filter(migratable).collect();
     let available = tables_only
         .iter()
         .map(|t| SourceTable {
@@ -1694,6 +1698,27 @@ fn converted_vector_columns(
     out
 }
 
+/// The columns a copy's check holds a table to (`described`: as the target describes it right
+/// after its CREATE; `loads`: the target columns the copy writes; `existed`: it was there
+/// before). An engine without a schema for its fields (Qdrant's payload, DynamoDB's attributes
+/// past the key) describes a collection it just created without them, though it takes them:
+/// there's no structure to hold the copy to, and no check (MongoDB describes no field at all,
+/// which is the same). A table that was already there is held to what it has.
+fn checked_columns(
+    described: Vec<TransferColumn>,
+    loads: &[String],
+    existed: bool,
+) -> Vec<TransferColumn> {
+    let described_all = loads
+        .iter()
+        .all(|l| described.iter().any(|c| c.name.eq_ignore_ascii_case(l)));
+    if existed || described_all {
+        described
+    } else {
+        Vec::new()
+    }
+}
+
 /// A statement's first line, short (for the list of those that failed).
 fn short_sql(sql: &str) -> String {
     let line = sql.trim().lines().next().unwrap_or("");
@@ -1899,7 +1924,7 @@ async fn structure(
                 continue;
             }
             // The structure just created (or found): checked again before each copy.
-            let expected: Vec<TransferColumn> = s
+            let described: Vec<TransferColumn> = s
                 .columns(&target_ref)
                 .await
                 .unwrap_or_default()
@@ -1907,6 +1932,7 @@ async fn structure(
                 .map(|c| TransferColumn { name: c.name, type_name: c.data_type, nullable: c.nullable })
                 .collect();
             let (src_cols, tgt_cols) = column_pairs(&mappings, source_t, target_t, tinfo.dialect);
+            let expected = checked_columns(described, &tgt_cols, existed);
             if src_cols.len() < source_t.columns.len() {
                 let left: Vec<&str> =
                     source_t.columns.iter().map(|c| c.name.as_str()).filter(|c| !src_cols.iter().any(|x| x == c)).collect();
@@ -2927,6 +2953,48 @@ mod tests {
             ["EMB"]
         );
         assert!(converted_vector_columns("postgres", &[], &made("bit(16)")).is_empty());
+    }
+
+    /// A migration's source tables are the tables and the collections document and vector
+    /// stores keep their rows in (Qdrant, MongoDB…), never views.
+    #[test]
+    fn collections_are_migrated_like_tables() {
+        let of = |kind: &str| TableSchema {
+            kind: kind.into(),
+            name: "t".into(),
+            ..Default::default()
+        };
+        for kind in ["", kinds::TABLE, kinds::COLLECTION] {
+            assert!(migratable(&of(kind)), "{kind}");
+        }
+        for kind in [kinds::VIEW, kinds::MATERIALIZED_VIEW, kinds::SEQUENCE] {
+            assert!(!migratable(&of(kind)), "{kind}");
+        }
+    }
+
+    /// The copy's check holds a table to its structure as the target describes it. An engine
+    /// without a schema for its fields (Qdrant's payload, DynamoDB's attributes past the key)
+    /// describes a collection it just created without them, though it takes them: no check
+    /// there, or every copy into one would fail on columns "missing" from it.
+    #[test]
+    fn a_new_collection_without_its_fields_is_not_checked() {
+        let col = |n: &str| TransferColumn {
+            name: n.into(),
+            type_name: String::new(),
+            nullable: true,
+        };
+        let loads: Vec<String> = ["id", "name", "emb"].map(String::from).to_vec();
+        // Qdrant, right after creating the collection: the id and the vectors only.
+        let described = vec![col("id"), col("emb")];
+        assert!(checked_columns(described.clone(), &loads, false).is_empty());
+        // A table with every column the copy writes (names ignoring case) keeps its check.
+        let full = vec![col("ID"), col("name"), col("emb"), col("extra")];
+        assert_eq!(checked_columns(full.clone(), &loads, false), full);
+        // One that was already there is held to what it has: a column it lacks is a
+        // difference the copy must stop at.
+        assert_eq!(checked_columns(described.clone(), &loads, true), described);
+        // MongoDB's empty collection describes nothing: no check either way.
+        assert!(checked_columns(Vec::new(), &loads, false).is_empty());
     }
 
     /// A migration's insert-script path is typed by the target: each
