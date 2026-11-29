@@ -399,7 +399,7 @@ fn slot(v: Variant, col: &ResultColumn) -> Slot {
 
 /// A JSON array as a PostgreSQL array literal's text (`{1,2.5,NULL}`,
 /// `{"a","b \"c\""}`, `{{1,2},{3,4}}`), each number as it came.
-fn pg_array_text(items: &[serde_json::Value]) -> String {
+pub(crate) fn pg_array_text(items: &[serde_json::Value]) -> String {
     use serde_json::Value as V;
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let parts: Vec<String> = items
@@ -418,7 +418,7 @@ fn pg_array_text(items: &[serde_json::Value]) -> String {
 
 /// A string holding a JSON array (`"[1,2.5]"`, a vector sent as text) as
 /// that array, its numbers as written.
-fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
+pub(crate) fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
     let s = s.trim();
     if !s.starts_with('[') {
         return None;
