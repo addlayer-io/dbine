@@ -911,10 +911,14 @@ Particularities:
 - **Limits.** Sorting by a vector column covers the loaded rows.
   Forks, attached functions, `indexing_status`, `search` and sparse vectors
   exist only on Chroma Cloud and haven't been tested there. A Chroma server
-  bug (seen on 1.4.4): deleting a whole collection leaves its list-valued
-  metadata orphaned on its own server, and records of other collections made
-  later inherit it. DBine's own drops delete the records first when the
-  collection has list-valued keys; a hand-written console `DELETE` doesn't.
+  bug (seen on 1.4.4): deleting a whole collection or database leaves its
+  list-valued metadata orphaned on its own server, and records of other
+  collections made later inherit it. On a local server, DBine's own drops
+  (the tree, the designer, schema sync, clone's replace, dropping a
+  database, the health fix for empty collections) first read the
+  collection's metadata and delete the records that hold a list, then the
+  collection; if that fails, nothing is dropped. A hand-written console
+  `DELETE` is sent as written.
 
 ### MongoDB and document engines
 
