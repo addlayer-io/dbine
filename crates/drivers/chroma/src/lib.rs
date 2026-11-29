@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod browse;
 mod collection;
 mod edit;
 mod paths;
@@ -257,6 +258,21 @@ impl Driver for Chroma {
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
         edit::delete_script(target, keys)
+    }
+
+    /// The grid's filters as the `get`'s `ids`, `where` and
+    /// `where_document` (see [`browse`]).
+    fn filtered_browse(
+        &self,
+        browse: &str,
+        filters: &[dbine_driver::ColumnFilter],
+    ) -> Result<String> {
+        browse::filtered_browse(browse, filters)
+    }
+
+    /// Chroma's `get` has no order: the grid sorts (see [`browse`]).
+    fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+        browse::sorted_browse(query, sort)
     }
 
     /// The console request [`Session::create_database`] sends.

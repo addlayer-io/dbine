@@ -221,3 +221,111 @@ async fn grid_edits_insert_update_and_delete_records() {
     })
     .await;
 }
+
+fn filter(
+    column: &str,
+    op: dbine_driver::FilterOp,
+    values: Vec<Value>,
+) -> dbine_driver::ColumnFilter {
+    dbine_driver::ColumnFilter {
+        column: column.into(),
+        op,
+        values,
+        sql: None,
+    }
+}
+
+/// The ids a browse query returns, in order.
+async fn ids_of(s: &mut Box<dyn Session>, query: &str) -> Vec<Value> {
+    let out = run(s, query).await.unwrap();
+    let r = &out.results[0];
+    let i = r.columns.iter().position(|c| c.name == "id").unwrap();
+    r.rows.iter().map(|row| row[i].clone()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn grid_filters_run_on_the_server_and_sort_says_why_not() {
+    use dbine_driver::FilterOp as Op;
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_CHROMA_URL not set; skipping");
+        return;
+    };
+    let a = "dbine_it_filter";
+    with_collections(&url, &[a], async {
+        let d = driver();
+        let mut s = connect(&url).await;
+        seed(&mut s, a).await;
+        let browse = s.browse_query(&coll(a), 100);
+        for (filters, want) in [
+            (vec![filter("title", Op::Eq, vec![json!("uno")])], vec!["a"]),
+            (vec![filter("n", Op::Ge, vec![json!(2)])], vec!["b", "c"]),
+            (vec![filter("price", Op::Lt, vec![json!("4")])], vec!["a"]),
+            (
+                vec![filter("n", Op::In, vec![json!(1), json!(3)])],
+                vec!["a", "c"],
+            ),
+            (vec![filter("ok", Op::FalseOrNull, vec![])], vec!["b", "c"]),
+            (vec![filter("ok", Op::IsTrue, vec![])], vec!["a"]),
+            (
+                vec![filter("document", Op::Contains, vec![json!("mundo")])],
+                vec!["a", "b"],
+            ),
+            (
+                vec![filter("document", Op::StartsWith, vec![json!("chau")])],
+                vec!["b"],
+            ),
+            (
+                vec![filter("document", Op::EndsWith, vec![json!("a mundo")])],
+                vec!["a"],
+            ),
+            (
+                vec![filter("document", Op::Eq, vec![json!("hola mundo")])],
+                vec!["a"],
+            ),
+            (vec![filter("document", Op::IsNull, vec![])], vec!["c"]),
+            (
+                vec![filter("document", Op::NotNull, vec![])],
+                vec!["a", "b"],
+            ),
+            (
+                vec![filter("id", Op::In, vec![json!("a"), json!("c")])],
+                vec!["a", "c"],
+            ),
+            (
+                vec![
+                    filter("document", Op::Contains, vec![json!("mundo")]),
+                    filter("n", Op::Gt, vec![json!(1)]),
+                ],
+                vec!["b"],
+            ),
+        ] {
+            let q = d.filtered_browse(&browse, &filters).unwrap();
+            let got = ids_of(&mut s, &q).await;
+            let want: Vec<Value> = want.iter().map(|w| json!(w)).collect();
+            assert_eq!(got, want, "{filters:?}\n{q}");
+        }
+        // What Chroma can't filter or sort: the reason, before anything runs.
+        let e = d
+            .filtered_browse(&browse, &[filter("title", Op::Contains, vec![json!("n")])])
+            .unwrap_err();
+        assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+        let e = d
+            .sorted_browse(
+                &browse,
+                &[dbine_driver::SortKey {
+                    column: "n".into(),
+                    descending: true,
+                }],
+            )
+            .unwrap_err();
+        assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+        // A read-only connection runs the filtered browse.
+        let mut ro = driver().connect(&cfg(&url, true), None).await.unwrap();
+        let q = d
+            .filtered_browse(&browse, &[filter("n", Op::Le, vec![json!(1)])])
+            .unwrap();
+        assert_eq!(ids_of(&mut ro, &q).await, vec![json!("a")]);
+    })
+    .await;
+}
