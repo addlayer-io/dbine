@@ -1,5 +1,5 @@
 //! The embeddings map: a sample of a vector column projected to 2D or 3D
-//! (PCA or t-SNE), clustered on the original vectors (k-means or
+//! (PCA, t-SNE or UMAP), clustered on the original vectors (k-means or
 //! DBSCAN), with each point's nearest neighbours in the sample. Pure
 //! functions over the vectors: the app reads the sample and draws the map.
 //!
@@ -8,11 +8,19 @@
 //! - Distances are cosine when `normalize` (vectors scaled to unit length,
 //!   where Euclidean distance orders as cosine does), else Euclidean.
 //! - Seeds are fixed: the same sample gives the same map.
-//! - No UMAP yet: the Rust implementation tried (umap-rs 0.4.5) spread
-//!   groups of near-identical vectors over the whole map; it comes back once
-//!   one keeps such groups together (the test below is the bar).
+//! - PCA is our own power iteration; t-SNE is bhtsne (exact below 50
+//!   points, Barnes-Hut above), started from the PCA coordinates.
+//! - UMAP is our own (`umap.rs`): umap-learn's algorithm and defaults (15
+//!   neighbours, min_dist 0.1, 500 epochs, PCA start) over the exact
+//!   neighbours. umap-rs 0.4.5 was tried first and spread groups of
+//!   near-identical vectors over the whole map. The bar every projection
+//!   has to meet: three tight groups stay apart (the test below), and real
+//!   product embeddings keep their categories by k-NN accuracy
+//!   (`tests/products.rs`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
+
+mod umap;
 
 /// The most points a map takes: exact neighbours are O(n²·d).
 pub const MAX_POINTS: usize = 5_000;
@@ -22,6 +30,7 @@ pub const MAX_POINTS: usize = 5_000;
 pub enum Projection {
     Pca,
     Tsne,
+    Umap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -112,7 +121,12 @@ pub fn map(
     };
     let stop = || cancel.load(Ordering::Relaxed);
     let k_out = req.neighbors.min(n - 1);
-    let near = knn(&rows, k_out);
+    // UMAP's graph needs its own neighbours; one pass serves both.
+    let k_graph = match req.projection {
+        Projection::Umap => umap::neighbours(n) - 1,
+        _ => 0,
+    };
+    let near = knn(&rows, k_out.max(k_graph));
     if stop() {
         return Err(MapError::Cancelled);
     }
@@ -120,6 +134,7 @@ pub fn map(
     let low = match req.projection {
         Projection::Pca => start,
         Projection::Tsne => tsne(&rows, req.dims, &start, &stop)?,
+        Projection::Umap => umap::umap(&near, &start, req.dims, &stop)?,
     };
     if stop() {
         return Err(MapError::Cancelled);
@@ -443,7 +458,7 @@ mod tests {
     fn every_projection_keeps_the_groups_apart() {
         let v = groups();
         let stop = AtomicBool::new(false);
-        for p in [Projection::Pca, Projection::Tsne] {
+        for p in [Projection::Pca, Projection::Tsne, Projection::Umap] {
             let r = map(&v, &req(p, None), &stop).unwrap();
             assert_eq!(r.points.len(), 60);
             assert!(
