@@ -210,6 +210,13 @@ included: `localhost o https://mi-cluster:9200` becomes `localhost or
 https://my-cluster:9200`. The test `every_driver_text_is_in_every_catalog`
 fails while any driver text is missing from a catalog.
 
+**Write whole sentences.**
+- **How the UI translates:** it matches a backend message as a whole, one line at a time, and translates each `{}` value on its own.
+- **Never build a message from Spanish pieces.** Don't put a Spanish word or phrase into a placeholder (`"no se puede {what}"` with `what = "borrar un namespace"`), and don't build a plural in code (`"{n} {piezas}"`). A placeholder takes only names, numbers and values.
+- **Fixed text varies, write each variant.** When the fixed text changes with the case, write one whole sentence per case, and let the helper take that sentence.
+- **Several sentences go on their own lines.** Join them with `\n`, not with a space.
+- **The extractor needs Spanish markers.** It only collects literals with an accent or a common Spanish word (`de`, `la`, `que`, `se`…), so a message without one isn't extracted, and it isn't translated.
+
 ## Tests
 
 - **Unit tests** for the pure helpers: value conversion, query building,
