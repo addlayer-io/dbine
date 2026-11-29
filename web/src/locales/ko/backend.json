@@ -12345,7 +12345,6 @@
   "Pid": "Pid",
   "Ping": "Ping",
   "Pinecone": "Pinecone",
-  "Pinecone (API {0} pedida; el servidor no dice la suya)": "Pinecone (API {0} 요청됨, 서버가 자체 버전을 알려 주지 않음)",
   "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": "Pinecone은 레코드를 범위가 아니라 id(텍스트)의 해시로 그룹화합니다",
   "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": "Pinecone은 가져오기만 취소할 수 있습니다. 인덱스의 생성이나 변경, 컬렉션, 복원은 저절로 완료됩니다.",
   "Pinecone compara con mayor y menor solo números: el filtro de «{0}» se aplica en la grilla": "Pinecone은 숫자에 대해서만 크기 비교를 합니다. '{0}'의 필터는 그리드에서 적용됩니다",

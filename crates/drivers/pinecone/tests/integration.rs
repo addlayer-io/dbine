@@ -117,7 +117,16 @@ async fn the_tree_the_columns_the_console_and_read_only() {
     drop_all(&url, &[a, copy]).await;
     let result = AssertUnwindSafe(async {
         let mut s = connect(&cfg(&url, false), None).await.expect("connect");
-        assert!(s.server_version().await.unwrap().starts_with("Pinecone"));
+        // Just the API version: the server's, or (the emulator says none)
+        // the one asked for.
+        let version = s.server_version().await.unwrap();
+        let api = version
+            .strip_prefix("Pinecone (API ")
+            .and_then(|v| v.strip_suffix(')'));
+        assert!(
+            api.is_some_and(|v| !v.is_empty() && !v.contains(' ')),
+            "{version}"
+        );
         seed(&mut s, a).await;
 
         // The namespaces are the databases, the default one first.
