@@ -567,8 +567,8 @@ and SAP HANA (other schemas); TDengine; and Virtuoso.
   Spanner, Azure Cosmos DB, InfluxDB 3 (SQL), OrientDB, Power BI (a DAX
   query reads one semantic model).
 - **Not SQL, or no database prefix:** MongoDB, Amazon DocumentDB, FerretDB,
-  CouchDB, Qdrant (one database, `default`), Redis, Valkey, Dragonfly, Neo4j,
-  Memgraph, InfluxDB 2 (Flux).
+  CouchDB, Qdrant (one database, `default`), Milvus (a request names one
+  database), Redis, Valkey, Dragonfly, Neo4j, Memgraph, InfluxDB 2 (Flux).
 - **Another syntax for the prefix:** IBM Informix and GBase 8s
   (`db:table`), InfluxDB 1 (InfluxQL) (`"db"."retention"."measurement"`),
   Apache IoTDB and TimechoDB (paths under `root`), Apache Drill (workspace
@@ -1160,7 +1160,7 @@ It does not appear where the driver reports no foreign keys:
   (SuiteAnalytics Connect): their catalogs do not report foreign keys.
 - **Document and search engines**: MongoDB, Amazon DocumentDB, FerretDB,
   Azure Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open
-  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant: references
+  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant, Milvus: references
   between documents are a convention of the application, not something the
   engine declares.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,

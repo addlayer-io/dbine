@@ -816,6 +816,7 @@ pub(crate) fn http_base(c: &PyConn) -> String {
                 | "opendistro"
                 | "solr"
                 | "qdrant"
+                | "milvus"
                 | "influxdb"
                 | "influxdb3"
         );

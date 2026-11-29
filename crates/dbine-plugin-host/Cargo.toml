@@ -53,6 +53,7 @@ default = [
     "influxdb",
     "iotdb",
     "ksqldb",
+    "milvus",
     "mongodb",
     "mysql",
     "odbc",
@@ -96,6 +97,7 @@ hana = ["dbine-drivers/hana"]
 influxdb = ["dbine-drivers/influxdb"]
 iotdb = ["dbine-drivers/iotdb"]
 ksqldb = ["dbine-drivers/ksqldb"]
+milvus = ["dbine-drivers/milvus"]
 mongodb = ["dbine-drivers/mongodb"]
 mysql = ["dbine-drivers/mysql"]
 odbc = ["dbine-drivers/odbc"]

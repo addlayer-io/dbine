@@ -1,0 +1,21 @@
+[package]
+name = "dbine-driver-milvus"
+version = "0.1.0"  # the driver's own version: bump it when the driver changes (docs/on-demand-drivers.md)
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dbine-driver = { path = "../../dbine-driver" }
+# Console parser, order-preserving JSON, HTTP and TLS helpers, as Qdrant and Solr use them.
+dbine-driver-elasticsearch = { path = "../elasticsearch" }
+tokio.workspace = true
+# Half-precision, int8 and binary vectors come back base64-encoded.
+base64.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+# "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
+dbine-transfer = { path = "../../dbine-transfer" }
+futures.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -84,6 +84,7 @@ packages! {
     "influxdb" => dbine_driver_influxdb,
     "iotdb" => dbine_driver_iotdb,
     "ksqldb" => dbine_driver_ksqldb,
+    "milvus" => dbine_driver_milvus,
     "mongodb" => dbine_driver_mongodb,
     "mysql" => dbine_driver_mysql,
     "odbc" => dbine_driver_odbc,
