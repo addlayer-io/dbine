@@ -20,7 +20,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { buildChanges, buildInserts, coerceNew, comparableType, inferTarget, resolveEditing, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
+const { buildChanges, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
 
 const target = { kind: 'table', schema: 'public', name: 'docs' };
 const columns = [
@@ -168,4 +168,22 @@ test("Weaviate: a Get's or a REST list's collection is the rows' (each unit its 
   assert.deepEqual(inferTarget('SEARCH {"limit": 1, "collection": "Book"}', 0, 'graphql'), col('Book'));
   assert.deepEqual(inferTarget('AGGREGATE {"collection": "Book", "objectsCount": true}', 0, 'graphql'), { target: null, reason: 'core:gridEdit.noTable' });
   assert.equal(inferTarget(two, 0, 'graphql').target, null);
+});
+
+test('a nested block comment is one comment where the dialect nests them, as the server reads it', () => {
+  const table = (name) => ({ target: { kind: 'table', schema: null, name }, reason: null });
+  for (const dialect of ['db2', 'postgres', 'mssql', 'sybase', 'clickhouse']) {
+    assert.deepEqual(inferTarget('SELECT * FROM /* a /* b */ c */ orders', 0, 'sql', dialect), table('orders'), dialect);
+    // A `;` inside it ends nothing.
+    assert.deepEqual(inferTarget('/* a /* b */ ; */ SELECT id FROM orders', 0, 'sql', dialect), table('orders'), dialect);
+    // Unclosed, it runs to the end.
+    assert.equal(inferTarget('SELECT * FROM /* a /* b */ orders', 0, 'sql', dialect).target, null, dialect);
+    const source = inferColumnSources('SELECT /* a /* b */ c */ id FROM orders', 0, dialect);
+    assert.equal(source?.('id'), 'id', dialect);
+  }
+  // Elsewhere the first `*/` closes it.
+  for (const dialect of ['mysql', 'oracle', 'sqlite', '']) {
+    assert.deepEqual(inferTarget('SELECT * FROM /* a /* b */ orders', 0, 'sql', dialect), table('orders'), dialect);
+    assert.equal(inferColumnSources('SELECT /* a /* b */ id FROM orders', 0, dialect)?.('id'), 'id', dialect);
+  }
 });
