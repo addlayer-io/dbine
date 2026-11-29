@@ -39,8 +39,9 @@ export function snippetFamily(d: DriverInfo | undefined | null): SnippetFamily |
     case 'cypher': return 'cypher';
     case 'flux': return 'flux';
     case 'dax': return 'dax';
-    // A language this app doesn't know (a newer driver's): no set fits it.
-    case 'unknown': return null;
+    // A language this app doesn't know (a newer driver's), or Weaviate's
+    // GraphQL: no set fits it (its completion offers Weaviate's own words).
+    case 'unknown': case 'graphql': return null;
     case 'redis': return d.dialect === 'etcd' ? 'etcd' : d.dialect === 'q' ? 'q' : 'redis';
     case 'json':
       if (['mongodb', 'ferretdb', 'documentdb'].includes(d.id)) return 'mongodb';

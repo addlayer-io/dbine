@@ -307,7 +307,7 @@ export function useFileDocument(tab: FileTab): TabDocument {
 // -- languages and file extensions ----------------------------------------------------
 
 /** Extensions opened as scripts (mirrors the backend's SCRIPT_EXTS). */
-export const SCRIPT_EXTS = ['sql', 'cql', 'js', 'json', 'txt', 'redis', 'cypher', 'flux', 'ksql', 'n1ql', 'psql', 'q', 'dax'];
+export const SCRIPT_EXTS = ['sql', 'cql', 'js', 'json', 'txt', 'redis', 'cypher', 'flux', 'ksql', 'n1ql', 'psql', 'q', 'dax', 'graphql', 'gql'];
 
 export const extOf = (path: string) => {
   const name = baseName(path);
@@ -329,6 +329,7 @@ export function languageForExt(ext: string): Language | undefined {
     case 'cypher': return 'cypher';
     case 'flux': return 'flux';
     case 'dax': return 'dax';
+    case 'graphql': case 'gql': return 'graphql';
     default: return undefined;
   }
 }
@@ -345,6 +346,7 @@ export function extFitsDriver(ext: string, d: DriverInfo | undefined): boolean {
     case 'cypher': return d.language === 'cypher';
     case 'flux': return d.language === 'flux';
     case 'dax': return d.language === 'dax';
+    case 'graphql': case 'gql': return d.language === 'graphql';
     default: return d.language === 'sql';
   }
 }

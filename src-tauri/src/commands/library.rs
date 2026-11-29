@@ -77,7 +77,7 @@ pub struct ImportOut {
 /// Extensions read as scripts (import, and the git copy).
 pub(crate) const SCRIPT_EXTS: &[&str] = &[
     "sql", "cql", "js", "json", "txt", "redis", "cypher", "flux", "ksql", "n1ql", "psql", "q",
-    "dax",
+    "dax", "graphql", "gql",
 ];
 
 /// A script's file extension, from the query language of the engines it's
@@ -125,6 +125,7 @@ pub(crate) fn engines_for_ext(ext: &str) -> Vec<String> {
         "cypher" => one("neo4j"),
         "flux" => one("influxdb"),
         "dax" => one("powerbi"),
+        "graphql" | "gql" => one("weaviate"),
         "json" => Vec::new(),
         _ => one("*sql"),
     }
@@ -140,6 +141,7 @@ pub(crate) fn line_comment(ext: &str) -> Option<&'static str> {
         "sql" | "cql" | "psql" | "ksql" | "n1ql" => Some("--"),
         "js" | "cypher" | "flux" | "dax" => Some("//"),
         "q" => Some("/"),
+        "graphql" | "gql" => Some("#"),
         _ => None,
     }
 }
@@ -344,5 +346,11 @@ mod ext_tests {
         assert_eq!(line_comment("js"), Some("//"));
         assert_eq!(engines_for_ext("JS"), vec!["mongodb".to_string()]);
         assert!(engines_for_ext("json").is_empty());
+        // Weaviate's GraphQL console: `.graphql`, and `.gql` read back too.
+        assert_eq!(e(&["weaviate"]), "graphql");
+        assert!(SCRIPT_EXTS.contains(&"graphql") && SCRIPT_EXTS.contains(&"gql"));
+        assert_eq!(engines_for_ext("graphql"), vec!["weaviate".to_string()]);
+        assert_eq!(engines_for_ext("gql"), vec!["weaviate".to_string()]);
+        assert_eq!(line_comment("graphql"), Some("#"));
     }
 }

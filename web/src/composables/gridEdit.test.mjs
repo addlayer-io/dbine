@@ -20,7 +20,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { buildChanges, buildInserts, coerceNew, comparableType, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
+const { buildChanges, buildInserts, coerceNew, comparableType, inferTarget, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
 
 const target = { kind: 'table', schema: 'public', name: 'docs' };
 const columns = [
@@ -92,4 +92,15 @@ test('a new row keeps a vector typed as text (the grid checks it)', () => {
   assert.equal(coerceNew('VECTOR(3, FLOAT32)', '[1,2,3]'), '[1,2,3]');
   assert.equal(coerceNew('vector(3)', '[1,2,3]'), '[1,2,3]');
   assert.equal(coerceNew('int', '42'), 42);
+});
+
+test("Weaviate: a Get's or a REST list's collection is the rows' (each unit its own result)", () => {
+  const col = (name) => ({ target: { kind: 'collection', schema: null, name }, reason: null });
+  assert.deepEqual(inferTarget('{ Get { Article(limit: 5) { title _additional { id } } } }', 0, 'graphql'), col('Article'));
+  assert.deepEqual(inferTarget('{\n  Get {\n    Book {\n      title\n    }\n  }\n}', 0, 'graphql'), col('Book'));
+  const two = 'GET /v1/schema\n\nGET /v1/objects?limit=3&class=Author';
+  assert.deepEqual(inferTarget(two, 1, 'graphql'), col('Author'));
+  // Nothing to edit: an Aggregate, the schema.
+  assert.deepEqual(inferTarget('{ Aggregate { Article { meta { count } } } }', 0, 'graphql'), { target: null, reason: 'core:gridEdit.noTable' });
+  assert.equal(inferTarget(two, 0, 'graphql').target, null);
 });

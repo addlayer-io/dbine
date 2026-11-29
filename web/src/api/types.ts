@@ -9,7 +9,7 @@ export type Family =
 
 /** `unknown`: a language a newer driver declares that this app doesn't
  *  know (Rust's `#[serde(other)]`); the editor treats it as plain text. */
-export type Language = 'sql' | 'cql' | 'json' | 'redis' | 'flux' | 'cypher' | 'dax' | 'unknown';
+export type Language = 'sql' | 'cql' | 'json' | 'redis' | 'flux' | 'cypher' | 'dax' | 'graphql' | 'unknown';
 
 /** What a function catalog entry is (crates/dbine-driver/src/functions.rs):
  *  where the editor offers it and what picking it inserts. */
