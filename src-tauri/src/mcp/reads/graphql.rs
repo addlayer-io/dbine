@@ -1,31 +1,153 @@
-//! Which Weaviate GraphQL reads may run without asking (docs/mcp.md,
-//! "Reads"). The server can't write through them: the driver's
-//! `run_read_only` sends the text to `/v1/graphql` and nowhere else, and
-//! Weaviate's GraphQL schema has no mutation or subscription type (its
-//! live test pins that). But some arguments and `_additional` fields make
-//! Weaviate call a model module (`nearText`, `nearImage`…, `ask`,
-//! `hybrid`'s vectorized query, `generate`, `rerank`, `summary`…), which
-//! bills the user's AI provider account. So, as for SQL and Cypher, an
-//! allowlist: one query (`{ … }` or `query [Name] { … }`) of `Get`,
-//! `Aggregate` or `Explore`; every argument one of [`ARGUMENTS`], each key
-//! of its input object one its [`Shape`] lists; every field of an
-//! `_additional` one of [`ADDITIONAL`]. Anything else (a name not listed,
-//! a variable, a directive, a fragment, text this reader can't read the
-//! way Weaviate's GraphQL library reads it) goes to the user's approval:
-//! this check only ever adds approval, so a name it doesn't know asks.
+//! Which Weaviate reads may run without asking (docs/mcp.md, "Reads"):
+//! one `SEARCH` (gRPC's `Search`, the search API Weaviate keeps now that
+//! its GraphQL is deprecated) or one GraphQL query. The server can't write
+//! through either: the driver's `run_read_only` sends a `SEARCH` to the
+//! `Search` RPC and a GraphQL query to `/v1/graphql`, and nowhere else;
+//! `Search` has no way to write, and Weaviate's GraphQL schema has no
+//! mutation or subscription type (their live tests pin that). But some
+//! fields make Weaviate call a model module (`nearText`, `nearImage`…,
+//! `ask`, `hybrid`'s vectorized query, `generate`, `rerank`, `summary`…),
+//! which bills the user's AI provider account. So, as for SQL and Cypher,
+//! an allowlist.
 //!
-//! The lists were checked against Weaviate 1.41's own schema (its
+//! - **`SEARCH`**: the keyword and one JSON object (Weaviate's
+//!   `SearchRequest` as proto3 JSON), nothing around them; every key of the
+//!   object one of [`SEARCH_FREE`], by its `.proto` name or its JSON name
+//!   (`near_vector`, `nearVector`), each once. Their messages hold no model
+//!   call (the driver's unit test walks the protocol's descriptors), and the
+//!   driver reads the request with the protocol's own JSON reader, which
+//!   refuses a name it doesn't know; it checks the fields again on the
+//!   message it sends.
+//! - **GraphQL**: one query (`{ … }` or `query [Name] { … }`) of `Get`,
+//!   `Aggregate` or `Explore`; every argument one of [`ARGUMENTS`], each key
+//!   of its input object one its [`Shape`] lists; every field of an
+//!   `_additional` one of [`ADDITIONAL`].
+//!
+//! Anything else (a name not listed, a variable, a directive, a fragment,
+//! `AGGREGATE`, text this reader can't read the way Weaviate reads it) goes
+//! to the user's approval: this check only ever adds approval, so a name it
+//! doesn't know asks.
+//!
+//! The GraphQL lists were checked against Weaviate 1.41's own schema (its
 //! introspection, with a collection using `text2vec-openai`,
 //! `multi2vec-google`, `generative-openai` and `reranker-cohere`, and one
 //! with multi-tenancy) and its source (`Explore`'s arguments, and
-//! `consistencyLevel` and `isConsistent`, which appear with replication).
+//! `consistencyLevel` and `isConsistent`, which appear with replication);
+//! the `SEARCH` list against the `SearchRequest` of Weaviate 1.41's
+//! `search_get.proto` (the driver's live test compares it with the one the
+//! server's version serves).
 //!
-//! The tokens are those of Weaviate's GraphQL library
+//! The GraphQL tokens are those of Weaviate's GraphQL library
 //! (`tailor-platform/graphql` 0.6): the same whitespace (commas and the
 //! BOM included), comments that end at the first control character, the
 //! same numbers (`1x` is the number 1 and the name `x`) and strings. A
 //! carriage return alone is refused: it ends a GraphQL comment but not a
 //! line of the driver's console.
+
+/// The fields of gRPC's `SearchRequest` that read stored data and compute
+/// on it, by their `.proto` names: the similarity search over a given
+/// vector or a stored object, filters, keyword search (BM25), sorting,
+/// groups, pages, the tenant and the consistency level, and which
+/// properties and metadata come back. Not here, because they call a model
+/// module: `hybrid_search`, `near_text`, `near_image`, `near_audio`,
+/// `near_video`, `near_depth`, `near_thermal`, `near_imu`, `generative`,
+/// `rerank`; nor `boost`, which nobody reviewed for that.
+const SEARCH_FREE: &[&str] = &[
+    "collection",
+    "tenant",
+    "consistency_level",
+    "properties",
+    "metadata",
+    "group_by",
+    "limit",
+    "offset",
+    "autocut",
+    "after",
+    "sort_by",
+    "filters",
+    "bm25_search",
+    "near_vector",
+    "near_object",
+    "uses_123_api",
+    "uses_125_api",
+    "uses_127_api",
+];
+
+/// A `.proto` field name as proto3 JSON writes it: each `_` dropped and
+/// the character after it in capitals (`uses_123_api` is `uses123Api`).
+fn json_name(proto: &str) -> String {
+    let mut out = String::new();
+    let mut upper = false;
+    for c in proto.chars() {
+        if c == '_' {
+            upper = true;
+        } else if upper {
+            out.extend(c.to_uppercase());
+            upper = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The JSON of a text that is one `SEARCH` (CRLF and the blanks around it
+/// aside), as the driver's console cuts it.
+fn search_body(text: &str) -> Option<String> {
+    let t = text.replace("\r\n", "\n");
+    let t = t.trim();
+    let rest = t
+        .get(..6)
+        .filter(|k| k.eq_ignore_ascii_case("SEARCH"))
+        .map(|_| &t[6..])?;
+    if !rest.starts_with(char::is_whitespace) && !rest.starts_with('{') {
+        return None;
+    }
+    Some(rest.trim().to_string())
+}
+
+/// The keys of a JSON object, every one as written (repeated ones too).
+struct Keys(Vec<String>);
+
+impl<'de> serde::Deserialize<'de> for Keys {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Keys;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Keys, A::Error> {
+                let mut keys = Vec::new();
+                while let Some(k) = m.next_key::<String>()? {
+                    m.next_value::<serde::de::IgnoredAny>()?;
+                    keys.push(k);
+                }
+                Ok(Keys(keys))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// Whether one `SEARCH` may skip the approval: `Ok` when every key of its
+/// request is one of [`SEARCH_FREE`], once.
+fn search_free(body: &str) -> Result<(), String> {
+    let Keys(keys) =
+        serde_json::from_str::<Keys>(body).map_err(|e| format!("not a JSON object: {e}"))?;
+    let mut seen: Vec<&str> = Vec::new();
+    for k in &keys {
+        let field = SEARCH_FREE
+            .iter()
+            .find(|f| **f == k.as_str() || json_name(f) == *k)
+            .ok_or_else(|| format!("field {k}"))?;
+        if seen.contains(field) {
+            return Err(format!("{k} twice"));
+        }
+        seen.push(field);
+    }
+    Ok(())
+}
 
 /// Weaviate's root fields that only read.
 const ROOT: &[&str] = &["Get", "Aggregate", "Explore"];
@@ -485,13 +607,17 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Whether a GraphQL read for `driver` may skip the approval: `Ok` when
-/// it's one query that calls no model (see the module's docs); `Err` says
-/// the first thing that isn't. Only Weaviate's: its are the lists, and it
-/// enforces the read on the server.
+/// Whether a read for `driver` (whose language is GraphQL) may skip the
+/// approval: `Ok` when it's one `SEARCH` or one GraphQL query that calls no
+/// model (see the module's docs); `Err` says the first thing that isn't.
+/// Only Weaviate's: its are the lists, and it enforces the read on the
+/// server.
 pub(crate) fn approval_free(driver: &str, query: &str) -> Result<(), String> {
     if driver != "weaviate" {
         return Err(format!("{driver}: GraphQL reads aren't checked"));
+    }
+    if let Some(body) = search_body(query) {
+        return search_free(&body);
     }
     Reader {
         t: tokens(query)?,
@@ -697,6 +823,77 @@ mod tests {
         );
         // Only Weaviate's GraphQL is checked.
         assert!(approval_free("other", "{ Get { A { x } } }").is_err());
+    }
+
+    /// gRPC searches over stored vectors and objects, with filters,
+    /// keyword search, sorting, groups and pages: nothing calls a model.
+    #[test]
+    fn mcp_weaviate_search_reads_without_model_calls_are_approval_free() {
+        for q in [
+            r#"SEARCH {"collection": "Article", "limit": 5, "nearVector": {"vector": [0.1, -0.2], "distance": 0.3}, "filters": {"operator": "OPERATOR_GREATER_THAN", "target": {"property": "year"}, "valueInt": 2000}, "metadata": {"uuid": true, "distance": true}}"#,
+            "SEARCH\n{\n  \"collection\": \"Article\",\n  \"bm25Search\": {\"query\": \"nearText\"},\n  \"sortBy\": [{\"path\": [\"year\"]}],\n  \"groupBy\": {\"path\": [\"year\"], \"numberOfGroups\": 2},\n  \"offset\": 10, \"autocut\": 1, \"after\": \"\", \"tenant\": \"t1\",\n  \"consistencyLevel\": \"CONSISTENCY_LEVEL_ONE\",\n  \"properties\": {\"nonRefProperties\": [\"hybrid\"]}\n}",
+            // The .proto's names, the API flags, CRLF and blanks around.
+            "\r\n search {\"collection\": \"A\", \"near_object\": {\"id\": \"x\"}, \"sort_by\": [], \"uses_123_api\": true, \"uses125Api\": true, \"uses127Api\": true}\r\n",
+            r#"SEARCH{"collection": "A", "group_by": {"path": ["y"]}, "bm25_search": {"query": "x"}}"#,
+        ] {
+            assert_eq!(weaviate(q), Ok(()), "{q:?}");
+        }
+    }
+
+    /// Searches that make Weaviate call a vectorizer, a generative model or
+    /// a reranker, and what isn't one plain `SEARCH`.
+    #[test]
+    fn mcp_weaviate_search_model_calls_and_the_rest_need_approval() {
+        for (field, why) in [
+            (r#""nearText": {"query": ["x"]}"#, "field nearText"),
+            (r#""near_text": {"query": ["x"]}"#, "field near_text"),
+            (r#""hybridSearch": {"query": "x"}"#, "field hybridSearch"),
+            (r#""hybrid_search": {"query": "x"}"#, "field hybrid_search"),
+            (r#""nearImage": {"image": "aGk="}"#, "field nearImage"),
+            (r#""nearAudio": {"audio": "aGk="}"#, "field nearAudio"),
+            (r#""nearVideo": {"video": "aGk="}"#, "field nearVideo"),
+            (r#""nearDepth": {"depth": "aGk="}"#, "field nearDepth"),
+            (r#""nearThermal": {"thermal": "aGk="}"#, "field nearThermal"),
+            (r#""nearImu": {"imu": "aGk="}"#, "field nearImu"),
+            (
+                r#""generative": {"single": {"prompt": "x"}}"#,
+                "field generative",
+            ),
+            (
+                r#""rerank": {"property": "t", "query": "x"}"#,
+                "field rerank",
+            ),
+            (r#""boost": {"weight": 1}"#, "field boost"),
+            (r#""foo": 1"#, "field foo"),
+            (r#""limit": 1, "limit": 2"#, "limit twice"),
+            (r#""limit": 1, "LIMIT": 2"#, "field LIMIT"),
+            (
+                r#""nearVector": {"vector": [1]}, "near_vector": {"vector": [1]}"#,
+                "near_vector twice",
+            ),
+        ] {
+            let q = format!("SEARCH {{\"collection\": \"A\", {field}}}");
+            assert_eq!(weaviate(&q), Err(why.to_string()), "{q}");
+        }
+        for q in [
+            // Not exactly one SEARCH: comments around, two, another kind.
+            "# a note\nSEARCH {\"collection\": \"A\"}",
+            "SEARCH {\"collection\": \"A\"}\n# after",
+            "SEARCH {\"collection\": \"A\"}\n\nSEARCH {\"collection\": \"B\"}",
+            "SEARCH {\"collection\": \"A\"} {}",
+            "AGGREGATE {\"collection\": \"A\", \"objectsCount\": true}",
+            "SEARCH [1]",
+            "SEARCH",
+            "SEARCHES {\"collection\": \"A\"}",
+            "SEARCH {\"collection\": \"A\"",
+            "SEARCH /v1/objects",
+        ] {
+            assert!(weaviate(q).is_err(), "{q:?}");
+        }
+        // Only Weaviate's.
+        assert!(approval_free("other", "SEARCH {\"collection\": \"A\"}").is_err());
+        assert_eq!(super::json_name("uses_123_api"), "uses123Api");
+        assert_eq!(super::json_name("near_imu"), "nearImu");
     }
 
     /// Deep nesting is refused, not a stack overflow.
