@@ -16,11 +16,18 @@
 //! `PREPROCESSACTION` is optional (DBine's addition): without it the model
 //! prepares the input (`modelpreprocessing`).
 
-use super::{clip, name, schema_clause, Command, ParseError, P, R};
+use super::{
+    clip, name, schema_clause, Command, Counted, ParseError, P, R, SCHEMA_NAME, STORE_NAME,
+};
 use crate::proto::ai::query as aq;
 use crate::proto::ai::{AiModel, PreprocessAction};
 use crate::proto::keyval::{AiStoreEntry, StoreInput};
 use crate::proto::metadata::{metadata_value::Value as Mv, MetadataValue};
+
+const CLOSEST_ENTRIES: Counted = Counted {
+    missing: "se esperaba cuántas entradas devolver, un número entero",
+    zero: "la cantidad de entradas a devolver tiene que ser mayor que cero",
+};
 
 /// A statement of the AI proxy, read.
 #[derive(Debug, Clone, PartialEq)]
@@ -148,10 +155,10 @@ impl P<'_> {
     fn input(&mut self) -> R<StoreInput> {
         self.expect(
             b'[',
-            "la entrada entre corchetes, por ejemplo [el perro ladra]",
+            "se esperaba la entrada entre corchetes, por ejemplo [el perro ladra]",
         )?;
         let v = self.value()?;
-        self.expect(b']', "«]» al final de la entrada")?;
+        self.expect(b']', "se esperaba «]» al final de la entrada")?;
         Ok(input_of(v))
     }
 
@@ -159,13 +166,13 @@ impl P<'_> {
     fn inputs(&mut self) -> R<Vec<StoreInput>> {
         self.expect(
             b'(',
-            "las entradas entre paréntesis, por ejemplo ([el perro ladra])",
+            "se esperaban las entradas entre paréntesis, por ejemplo ([el perro ladra])",
         )?;
         let mut out = vec![self.input()?];
         while self.eat(b',') {
             out.push(self.input()?);
         }
-        self.expect(b')', "«)»")?;
+        self.expect(b')', "se esperaba «)»")?;
         Ok(out)
     }
 
@@ -241,13 +248,16 @@ impl P<'_> {
         Ok(match word.as_str() {
             "PURGESTORES" => AiCommand::PurgeStores,
             "UPSERT" => {
-                self.expect(b'(', "(entrada nueva o NONE, valores nuevos o NONE)")?;
+                self.expect(
+                    b'(',
+                    "se esperaba (entrada nueva o NONE, valores nuevos o NONE)",
+                )?;
                 let new_input = if self.kw("none") {
                     None
                 } else {
                     Some(self.input()?)
                 };
-                self.expect(b',', "«,»")?;
+                self.expect(b',', "se esperaba «,»")?;
                 let new_value = if self.kw("none") {
                     None
                 } else {
@@ -258,7 +268,7 @@ impl P<'_> {
                         self.err("UPSERT cambia la entrada, los valores o ambos: no los dos NONE")
                     );
                 }
-                self.expect(b')', "«)»")?;
+                self.expect(b')', "se esperaba «)»")?;
                 self.expect_kw("where")?;
                 let condition = Some(self.condition()?);
                 let (store, mut schema) = self.in_store()?;
@@ -291,7 +301,7 @@ impl P<'_> {
                 }
             }
             "GETSIMN" => {
-                let closest_n = self.uint("cuántas entradas devolver")?;
+                let closest_n = self.uint(&CLOSEST_ENTRIES)?;
                 self.expect_kw("with")?;
                 let search_input = Some(self.input()?);
                 self.expect_kw("using")?;
@@ -317,15 +327,15 @@ impl P<'_> {
             "SET" => {
                 self.expect(
                     b'(',
-                    "las entradas entre paréntesis, por ejemplo (([el perro ladra], {lang: es}))",
+                    "se esperaban las entradas entre paréntesis, por ejemplo (([el perro ladra], {lang: es}))",
                 )?;
                 let mut inputs = Vec::new();
                 loop {
-                    self.expect(b'(', "una entrada: ([texto], {valores})")?;
+                    self.expect(b'(', "se esperaba una entrada: ([texto], {valores})")?;
                     let key = self.input()?;
-                    self.expect(b',', "«,» entre la entrada y sus valores")?;
+                    self.expect(b',', "se esperaba «,» entre la entrada y sus valores")?;
                     let value = self.store_value()?;
-                    self.expect(b')', "«)» al final de la entrada")?;
+                    self.expect(b')', "se esperaba «)» al final de la entrada")?;
                     inputs.push(AiStoreEntry {
                         key: Some(key),
                         value: Some(value),
@@ -333,7 +343,7 @@ impl P<'_> {
                     if self.eat(b')') {
                         break;
                     }
-                    self.expect(b',', "«,» entre entradas o «)»")?;
+                    self.expect(b',', "se esperaba «,» entre entradas o «)»")?;
                 }
                 let (store, mut schema) = self.in_store()?;
                 let mut r = aq::Set {
@@ -351,7 +361,7 @@ impl P<'_> {
             _ => {
                 // CREATESTORE
                 let error_if_exists = !self.if_not_exists();
-                let store = self.name("el nombre del almacén")?;
+                let store = self.name(&STORE_NAME)?;
                 self.expect_kw("querymodel")?;
                 let query_model = self.model()?;
                 self.expect_kw("indexmodel")?;
@@ -365,14 +375,14 @@ impl P<'_> {
                 };
                 loop {
                     if r.predicates.is_empty() && self.kw("predicates") {
-                        r.predicates = self.keys("las claves")?;
+                        r.predicates = self.keys()?;
                     } else if r.non_linear_indices.is_empty() && self.kw("nonlinearalgorithmindex")
                     {
                         r.non_linear_indices = self.indexes()?;
                     } else if !r.store_original && self.kw("storeoriginal") {
                         r.store_original = true;
                     } else if r.schema.is_none() && self.kw("schema") {
-                        r.schema = Some(self.name("el nombre del esquema")?);
+                        r.schema = Some(self.name(&SCHEMA_NAME)?);
                     } else {
                         break;
                     }
@@ -586,6 +596,17 @@ mod tests {
         assert!(parse("UPSERT (NONE, NONE) WHERE (a = b) IN docs").is_err());
         assert!(
             parse("GETSIMN 1 WITH [x] USING cosinesimilarity EXECUTIONPROVIDER cuda IN d").is_err()
+        );
+        // Whole sentences, not a noun put into a frame.
+        assert_eq!(
+            parse("GETSIMN 0 WITH [x] USING cosinesimilarity IN d")
+                .unwrap_err()
+                .message,
+            "la cantidad de entradas a devolver tiene que ser mayor que cero"
+        );
+        assert_eq!(
+            parse("SET (([x] {a: b})) IN d").unwrap_err().message,
+            "se esperaba «,» entre la entrada y sus valores"
         );
         assert_eq!(input_type(AiModel::Resnet50 as i32), "image");
         assert_eq!(input_type(AiModel::ClapAudio as i32), "audio");

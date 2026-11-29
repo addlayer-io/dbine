@@ -317,6 +317,60 @@ fn word_byte(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
 }
 
+// What the parser says, each a whole sentence: the UI translates whole
+// messages, and a noun put into a frame can't agree with it in another
+// language.
+
+/// A name's errors: missing, or empty between quotes.
+struct Named {
+    missing: &'static str,
+    empty: &'static str,
+}
+
+const STORE_NAME: Named = Named {
+    missing: "falta el nombre del almacén",
+    empty: "el nombre del almacén no puede ser vacío",
+};
+const SCHEMA_NAME: Named = Named {
+    missing: "falta el nombre del esquema",
+    empty: "el nombre del esquema no puede ser vacío",
+};
+const VALUE_KEY: Named = Named {
+    missing: "falta la clave del valor",
+    empty: "la clave del valor no puede ser vacía",
+};
+const CONDITION_KEY: Named = Named {
+    missing: "falta la clave de la condición",
+    empty: "la clave de la condición no puede ser vacía",
+};
+const HNSW_SETTING: Named = Named {
+    missing: "falta el ajuste de HNSW",
+    empty: "el ajuste de HNSW no puede ser vacío",
+};
+const LISTED_KEY: Named = Named {
+    missing: "falta una clave de la lista",
+    empty: "una clave de la lista no puede ser vacía",
+};
+
+/// A count's errors: not a number, or zero.
+struct Counted {
+    missing: &'static str,
+    zero: &'static str,
+}
+
+const LIMIT: Counted = Counted {
+    missing: "se esperaba el límite, un número entero",
+    zero: "el límite tiene que ser mayor que cero",
+};
+const DIMENSION: Counted = Counted {
+    missing: "se esperaba la dimensión, un número entero",
+    zero: "la dimensión tiene que ser mayor que cero",
+};
+const CLOSEST_VECTORS: Counted = Counted {
+    missing: "se esperaba cuántos vectores devolver, un número entero",
+    zero: "la cantidad de vectores a devolver tiene que ser mayor que cero",
+};
+
 /// A raw value ends at one of these (the CLI's `raw_string`), or at a line
 /// end.
 fn ends_raw(c: u8) -> bool {
@@ -379,11 +433,12 @@ impl P<'_> {
         }
     }
 
-    fn expect(&mut self, c: u8, what: &str) -> R<()> {
+    /// `c`, or the error `message` (a whole sentence).
+    fn expect(&mut self, c: u8, message: &'static str) -> R<()> {
         if self.eat(c) {
             Ok(())
         } else {
-            Err(self.err(format!("se esperaba {what}")))
+            Err(self.err(message))
         }
     }
 
@@ -445,20 +500,20 @@ impl P<'_> {
     }
 
     /// A store, schema or value key: a word, or text between quotes.
-    fn name(&mut self, what: &str) -> R<String> {
+    fn name(&mut self, what: &Named) -> R<String> {
         if let Some(q) = self.quoted()? {
             if q.is_empty() {
-                return Err(self.err(format!("{what} no puede ser vacío")));
+                return Err(self.err(what.empty));
             }
             return Ok(q);
         }
         match self.word() {
             Some(w) => Ok(w.to_string()),
-            None => Err(self.err(format!("falta {what}"))),
+            None => Err(self.err(what.missing)),
         }
     }
 
-    fn uint(&mut self, what: &str) -> R<u64> {
+    fn uint(&mut self, what: &Counted) -> R<u64> {
         self.ws();
         let start = self.i;
         while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
@@ -467,11 +522,11 @@ impl P<'_> {
         let digits = &self.s[start..self.i];
         let n: u64 = digits.parse().map_err(|_| {
             self.i = start;
-            self.err(format!("se esperaba {what}, un número entero"))
+            self.err(what.missing)
         })?;
         if n == 0 {
             self.i = start;
-            return Err(self.err(format!("{what} tiene que ser mayor que cero")));
+            return Err(self.err(what.zero));
         }
         Ok(n)
     }
@@ -523,7 +578,7 @@ impl P<'_> {
 
     /// `[0.1, 0.2, …]`.
     fn vector(&mut self) -> R<StoreKey> {
-        self.expect(b'[', "un vector, por ejemplo [0.1, 0.2]")?;
+        self.expect(b'[', "se esperaba un vector, por ejemplo [0.1, 0.2]")?;
         let mut key = Vec::new();
         if self.eat(b']') {
             return Err(self.err("un vector no puede estar vacío"));
@@ -533,7 +588,7 @@ impl P<'_> {
             if self.eat(b']') {
                 break;
             }
-            self.expect(b',', "«,» o «]»")?;
+            self.expect(b',', "se esperaba «,» o «]»")?;
         }
         Ok(StoreKey { key })
     }
@@ -590,32 +645,35 @@ impl P<'_> {
 
     /// `{key: value, …}`; `{}` (DBine's addition) has none.
     fn store_value(&mut self) -> R<StoreValue> {
-        self.expect(b'{', "los valores entre llaves, por ejemplo {autor: ana}")?;
+        self.expect(
+            b'{',
+            "se esperaban los valores entre llaves, por ejemplo {autor: ana}",
+        )?;
         let mut value = BTreeMap::new();
         if self.eat(b'}') {
             return Ok(StoreValue { value });
         }
         loop {
-            let key = self.name("la clave del valor")?;
-            self.expect(b':', "«:» después de la clave")?;
+            let key = self.name(&VALUE_KEY)?;
+            self.expect(b':', "se esperaba «:» después de la clave")?;
             let v = self.value()?;
             value.insert(key, v);
             if self.eat(b'}') {
                 break;
             }
-            self.expect(b',', "«,» o «}»")?;
+            self.expect(b',', "se esperaba «,» o «}»")?;
         }
         Ok(StoreValue { value })
     }
 
     /// `(a, b)` of values.
     fn values(&mut self) -> R<Vec<MetadataValue>> {
-        self.expect(b'(', "una lista de valores entre paréntesis")?;
+        self.expect(b'(', "se esperaba una lista de valores entre paréntesis")?;
         let mut out = vec![self.value()?];
         while self.eat(b',') {
             out.push(self.value()?);
         }
-        self.expect(b')', "«)»")?;
+        self.expect(b')', "se esperaba «)»")?;
         Ok(out)
     }
 
@@ -623,10 +681,10 @@ impl P<'_> {
     fn condition(&mut self) -> R<PredicateCondition> {
         self.expect(
             b'(',
-            "una condición entre paréntesis, por ejemplo (autor = ana)",
+            "se esperaba una condición entre paréntesis, por ejemplo (autor = ana)",
         )?;
         let c = self.expression()?;
-        self.expect(b')', "«)» al final de la condición")?;
+        self.expect(b')', "se esperaba «)» al final de la condición")?;
         Ok(c)
     }
 
@@ -638,7 +696,7 @@ impl P<'_> {
         }
         self.i += 1;
         let mut out = self.expression()?;
-        self.expect(b')', "«)»")?;
+        self.expect(b')', "se esperaba «)»")?;
         loop {
             if self.kw("and") {
                 let right = self.expression()?;
@@ -663,7 +721,7 @@ impl P<'_> {
     }
 
     fn comparison(&mut self) -> R<PredicateCondition> {
-        let key = self.name("la clave de la condición")?;
+        let key = self.name(&CONDITION_KEY)?;
         let kind = if self.kw("not") {
             self.expect_kw("in")?;
             Pk::NotIn(NotIn {
@@ -701,14 +759,14 @@ impl P<'_> {
     /// `IN store`, and `SCHEMA name` when it follows.
     fn in_store(&mut self) -> R<(String, Option<String>)> {
         self.expect_kw("in")?;
-        let store = self.name("el nombre del almacén")?;
+        let store = self.name(&STORE_NAME)?;
         let schema = self.schema_clause()?;
         Ok((store, schema))
     }
 
     fn schema_clause(&mut self) -> R<Option<String>> {
         if self.kw("schema") {
-            Ok(Some(self.name("el nombre del esquema")?))
+            Ok(Some(self.name(&SCHEMA_NAME)?))
         } else {
             Ok(None)
         }
@@ -758,8 +816,8 @@ impl P<'_> {
                 if self.peek() == Some(b'{') {
                     self.i += 1;
                     loop {
-                        let key = self.name("el ajuste de HNSW")?.to_ascii_lowercase();
-                        self.expect(b':', "«:»")?;
+                        let key = self.name(&HNSW_SETTING)?.to_ascii_lowercase();
+                        self.expect(b':', "se esperaba «:»")?;
                         let v = self.word().map(str::to_ascii_lowercase).unwrap_or_default();
                         let num = || v.parse::<u32>().ok().filter(|n| *n > 0);
                         let flag = || match v.as_str() {
@@ -802,7 +860,7 @@ impl P<'_> {
                         if self.eat(b'}') {
                             break;
                         }
-                        self.expect(b',', "«,» o «}»")?;
+                        self.expect(b',', "se esperaba «,» o «}»")?;
                     }
                 }
                 Ok(NonLinearIndex {
@@ -819,12 +877,15 @@ impl P<'_> {
     }
 
     fn indexes(&mut self) -> R<Vec<NonLinearIndex>> {
-        self.expect(b'(', "los índices entre paréntesis, por ejemplo (kdtree)")?;
+        self.expect(
+            b'(',
+            "se esperaban los índices entre paréntesis, por ejemplo (kdtree)",
+        )?;
         let mut out = vec![self.index()?];
         while self.eat(b',') {
             out.push(self.index()?);
         }
-        self.expect(b')', "«)»")?;
+        self.expect(b')', "se esperaba «)»")?;
         Ok(out)
     }
 
@@ -841,13 +902,16 @@ impl P<'_> {
     }
 
     /// `(key, key…)`.
-    fn keys(&mut self, what: &str) -> R<Vec<String>> {
-        self.expect(b'(', &format!("{what} entre paréntesis"))?;
-        let mut out = vec![self.name(what)?];
+    fn keys(&mut self) -> R<Vec<String>> {
+        self.expect(
+            b'(',
+            "se esperaban las claves entre paréntesis, por ejemplo (autor)",
+        )?;
+        let mut out = vec![self.name(&LISTED_KEY)?];
         while self.eat(b',') {
-            out.push(self.name(what)?);
+            out.push(self.name(&LISTED_KEY)?);
         }
-        self.expect(b')', "«)»")?;
+        self.expect(b')', "se esperaba «)»")?;
         Ok(out)
     }
 
@@ -865,7 +929,7 @@ impl P<'_> {
                 schema: self.schema_clause()?,
             }),
             "LISTSTOREENTRIES" => {
-                let store = self.name("el nombre del almacén")?;
+                let store = self.name(&STORE_NAME)?;
                 let mut r = q::ListStoreEntries {
                     store,
                     ..Default::default()
@@ -873,7 +937,7 @@ impl P<'_> {
                 // LIMIT, CURSOR, WHERE and SCHEMA, in any order.
                 loop {
                     if r.limit.is_none() && self.kw("limit") {
-                        let n = self.uint("el límite")?;
+                        let n = self.uint(&LIMIT)?;
                         r.limit = Some(
                             u32::try_from(n)
                                 .map_err(|_| self.err("el límite es demasiado grande"))?,
@@ -889,7 +953,7 @@ impl P<'_> {
                     } else if r.condition.is_none() && self.kw("where") {
                         r.condition = Some(self.condition()?);
                     } else if r.schema.is_none() && self.kw("schema") {
-                        r.schema = Some(self.name("el nombre del esquema")?);
+                        r.schema = Some(self.name(&SCHEMA_NAME)?);
                     } else {
                         break;
                     }
@@ -897,21 +961,21 @@ impl P<'_> {
                 Command::ListStoreEntries(r)
             }
             "CLEARSTORE" => {
-                let store = self.name("el nombre del almacén")?;
+                let store = self.name(&STORE_NAME)?;
                 Command::ClearStore(q::ClearStore {
                     store,
                     schema: self.schema_clause()?,
                 })
             }
             "GETSTORE" => {
-                let store = self.name("el nombre del almacén")?;
+                let store = self.name(&STORE_NAME)?;
                 Command::GetStore(q::GetStore {
                     store,
                     schema: self.schema_clause()?,
                 })
             }
             "DROPSTORE" => {
-                let store = self.name("el nombre del almacén")?;
+                let store = self.name(&STORE_NAME)?;
                 let exists = self.if_exists()?;
                 Command::DropStore(q::DropStore {
                     store,
@@ -920,10 +984,10 @@ impl P<'_> {
                 })
             }
             "DROPSCHEMA" => Command::DropSchema(q::DropSchema {
-                schema: self.name("el nombre del esquema")?,
+                schema: self.name(&SCHEMA_NAME)?,
             }),
             "CREATEPREDINDEX" => {
-                let predicates = self.keys("las claves")?;
+                let predicates = self.keys()?;
                 let (store, schema) = self.in_store()?;
                 Command::CreatePredIndex(q::CreatePredIndex {
                     store,
@@ -933,7 +997,7 @@ impl P<'_> {
             }
             "DROPPREDINDEX" => {
                 let exists = self.if_exists()?;
-                let predicates = self.keys("las claves")?;
+                let predicates = self.keys()?;
                 let (store, schema) = self.in_store()?;
                 Command::DropPredIndex(q::DropPredIndex {
                     store,
@@ -965,10 +1029,10 @@ impl P<'_> {
             "GETKEY" | "DELKEY" => {
                 self.expect(
                     b'(',
-                    "los vectores entre paréntesis, por ejemplo ([0.1, 0.2])",
+                    "se esperaban los vectores entre paréntesis, por ejemplo ([0.1, 0.2])",
                 )?;
                 let keys = self.vectors()?;
-                self.expect(b')', "«)»")?;
+                self.expect(b')', "se esperaba «)»")?;
                 let (store, schema) = self.in_store()?;
                 if word == "GETKEY" {
                     Command::GetKey(q::GetKey {
@@ -1002,7 +1066,7 @@ impl P<'_> {
                 }
             }
             "GETSIMN" => {
-                let closest_n = self.uint("cuántos vectores devolver")?;
+                let closest_n = self.uint(&CLOSEST_VECTORS)?;
                 self.expect_kw("with")?;
                 let search_input = Some(self.vector()?);
                 self.expect_kw("using")?;
@@ -1026,9 +1090,9 @@ impl P<'_> {
             }
             "CREATESTORE" => {
                 let error_if_exists = !self.if_not_exists();
-                let store = self.name("el nombre del almacén")?;
+                let store = self.name(&STORE_NAME)?;
                 self.expect_kw("dimension")?;
-                let dimension = u32::try_from(self.uint("la dimensión")?)
+                let dimension = u32::try_from(self.uint(&DIMENSION)?)
                     .map_err(|_| self.err("la dimensión es demasiado grande"))?;
                 let mut r = q::CreateStore {
                     store,
@@ -1038,12 +1102,12 @@ impl P<'_> {
                 };
                 loop {
                     if r.create_predicates.is_empty() && self.kw("predicates") {
-                        r.create_predicates = self.keys("las claves")?;
+                        r.create_predicates = self.keys()?;
                     } else if r.non_linear_indices.is_empty() && self.kw("nonlinearalgorithmindex")
                     {
                         r.non_linear_indices = self.indexes()?;
                     } else if r.schema.is_none() && self.kw("schema") {
-                        r.schema = Some(self.name("el nombre del esquema")?);
+                        r.schema = Some(self.name(&SCHEMA_NAME)?);
                     } else {
                         break;
                     }
@@ -1053,15 +1117,15 @@ impl P<'_> {
             "SET" => {
                 self.expect(
                     b'(',
-                    "las entradas entre paréntesis, por ejemplo (([0.1, 0.2], {autor: ana}))",
+                    "se esperaban las entradas entre paréntesis, por ejemplo (([0.1, 0.2], {autor: ana}))",
                 )?;
                 let mut inputs = Vec::new();
                 loop {
-                    self.expect(b'(', "una entrada: ([vector], {valores})")?;
+                    self.expect(b'(', "se esperaba una entrada: ([vector], {valores})")?;
                     let key = self.vector()?;
-                    self.expect(b',', "«,» entre el vector y sus valores")?;
+                    self.expect(b',', "se esperaba «,» entre el vector y sus valores")?;
                     let value = self.store_value()?;
-                    self.expect(b')', "«)» al final de la entrada")?;
+                    self.expect(b')', "se esperaba «)» al final de la entrada")?;
                     inputs.push(DbStoreEntry {
                         key: Some(key),
                         value: Some(value),
@@ -1069,7 +1133,7 @@ impl P<'_> {
                     if self.eat(b')') {
                         break;
                     }
-                    self.expect(b',', "«,» entre entradas o «)»")?;
+                    self.expect(b',', "se esperaba «,» entre entradas o «)»")?;
                 }
                 let (store, schema) = self.in_store()?;
                 Command::Set(q::Set {
@@ -1079,13 +1143,16 @@ impl P<'_> {
                 })
             }
             "UPSERT" => {
-                self.expect(b'(', "(vector nuevo o NONE, valores nuevos o NONE)")?;
+                self.expect(
+                    b'(',
+                    "se esperaba (vector nuevo o NONE, valores nuevos o NONE)",
+                )?;
                 let new_key = if self.kw("none") {
                     None
                 } else {
                     Some(self.vector()?)
                 };
-                self.expect(b',', "«,»")?;
+                self.expect(b',', "se esperaba «,»")?;
                 let new_value = if self.kw("none") {
                     None
                 } else {
@@ -1096,7 +1163,7 @@ impl P<'_> {
                         self.err("UPSERT cambia el vector, los valores o ambos: no los dos NONE")
                     );
                 }
-                self.expect(b')', "«)»")?;
+                self.expect(b')', "se esperaba «)»")?;
                 self.expect_kw("where")?;
                 let condition = Some(self.condition()?);
                 let (store, mut schema) = self.in_store()?;
@@ -1854,6 +1921,67 @@ mod tests {
             .message
             .contains("comilla"));
         assert!(parse("UPSERT (NONE, NONE) WHERE (a = b) IN s").is_err());
+    }
+
+    /// Each error is one whole sentence, written at the place that says it
+    /// (the UI translates whole messages: a noun put into a frame can't
+    /// agree with it in another language).
+    #[test]
+    fn errors_are_whole_sentences() {
+        for (text, message) in [
+            ("DROPSTORE", "falta el nombre del almacén"),
+            (
+                "CREATESTORE \"\" DIMENSION 3",
+                "el nombre del almacén no puede ser vacío",
+            ),
+            ("DROPSCHEMA", "falta el nombre del esquema"),
+            (
+                "CREATESTORE docs DIMENSION 0",
+                "la dimensión tiene que ser mayor que cero",
+            ),
+            (
+                "CREATESTORE docs DIMENSION x",
+                "se esperaba la dimensión, un número entero",
+            ),
+            (
+                "LISTSTOREENTRIES docs LIMIT 0",
+                "el límite tiene que ser mayor que cero",
+            ),
+            (
+                "GETSIMN 0 WITH [1] USING kdtree IN s",
+                "la cantidad de vectores a devolver tiene que ser mayor que cero",
+            ),
+            (
+                "GETSIMN x WITH [1] USING kdtree IN s",
+                "se esperaba cuántos vectores devolver, un número entero",
+            ),
+            (
+                "CREATEPREDINDEX autor IN docs",
+                "se esperaban las claves entre paréntesis, por ejemplo (autor)",
+            ),
+            (
+                "CREATEPREDINDEX (a, \"\") IN docs",
+                "una clave de la lista no puede ser vacía",
+            ),
+            (
+                "SET (([1], {\"\": b})) IN s",
+                "la clave del valor no puede ser vacía",
+            ),
+            (
+                "SET (([1] {a: b})) IN s",
+                "se esperaba «,» entre el vector y sus valores",
+            ),
+            (
+                "SET (([1], a: b)) IN s",
+                "se esperaban los valores entre llaves, por ejemplo {autor: ana}",
+            ),
+            (
+                "DELPRED ((\"\" = x)) IN s",
+                "la clave de la condición no puede ser vacía",
+            ),
+        ] {
+            assert_eq!(parse(text).unwrap_err().message, message, "{text}");
+        }
     }
 
     #[test]

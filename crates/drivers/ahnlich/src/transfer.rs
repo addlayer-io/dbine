@@ -520,11 +520,13 @@ impl AhnlichSession {
                 let old = found.get(&bits(&key));
                 match (spec.mode, old) {
                     (WriteMode::Insert, Some(_)) => {
-                        return Err(Error::Query(format!(
-                            "la entrada con el vector {} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»){}",
-                            dsl::vector(&key.key),
-                            written(&out)
-                        )));
+                        return Err(with_written(
+                            Error::Query(format!(
+                                "la entrada con el vector {} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»)",
+                                dsl::vector(&key.key)
+                            )),
+                            &out,
+                        ));
                     }
                     (WriteMode::Insert | WriteMode::Replace, None) | (WriteMode::Upsert, None) => {
                         out.inserted += 1;
@@ -560,35 +562,50 @@ impl AhnlichSession {
     }
 }
 
-/// What a failing write already wrote, for its message.
-fn written(out: &WriteResult) -> String {
-    let n = out.inserted + out.updated;
-    if n == 0 && out.deleted == 0 {
-        String::new()
-    } else {
-        format!(
-            " (Ahnlich no tiene transacciones: ya se escribieron {n} entradas{})",
-            if out.deleted > 0 {
-                format!(" y se borraron {}", out.deleted)
-            } else {
-                String::new()
-            }
-        )
-    }
-}
-
+/// A failing write's error, with what it already did (one whole sentence
+/// per case: the UI translates whole messages).
 fn with_written(e: Error, out: &WriteResult) -> Error {
-    let w = written(out);
-    if w.is_empty() {
-        e
-    } else {
-        Error::Query(format!("{e}{w}"))
-    }
+    let (n, d) = (out.inserted + out.updated, out.deleted);
+    Error::Query(match (n, d) {
+        (0, 0) => return e,
+        (n, 0) => format!("{e} (Ahnlich no tiene transacciones: ya se escribieron {n} entradas)"),
+        (0, d) => format!("{e} (Ahnlich no tiene transacciones: ya se borraron {d} entradas)"),
+        (n, d) => format!(
+            "{e} (Ahnlich no tiene transacciones: ya se escribieron {n} entradas y se borraron {d})"
+        ),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed write says what it already did in one whole sentence per
+    /// case (the UI translates whole messages).
+    #[test]
+    fn a_failed_write_says_what_it_did() {
+        let said = |inserted, deleted| {
+            let out = WriteResult {
+                inserted,
+                deleted,
+                ..Default::default()
+            };
+            with_written(Error::Query("falló".into()), &out).to_string()
+        };
+        assert_eq!(said(0, 0), "falló");
+        assert_eq!(
+            said(3, 0),
+            "falló (Ahnlich no tiene transacciones: ya se escribieron 3 entradas)"
+        );
+        assert_eq!(
+            said(0, 5),
+            "falló (Ahnlich no tiene transacciones: ya se borraron 5 entradas)"
+        );
+        assert_eq!(
+            said(3, 5),
+            "falló (Ahnlich no tiene transacciones: ya se escribieron 3 entradas y se borraron 5)"
+        );
+    }
 
     fn entry(key: &[f32], pairs: &[(&str, Mv)]) -> DbStoreEntry {
         DbStoreEntry {

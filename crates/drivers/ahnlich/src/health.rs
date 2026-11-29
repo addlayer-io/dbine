@@ -155,10 +155,14 @@ fn linear(out: &mut Vec<HealthCheck>, f: &Facts) {
         HealthCheck::new(
             "linear_search",
             PERFORMANCE,
-            format!(
-                "{} almacenes de {BIG} entradas o más se buscan sin índice",
-                slow.len()
-            ),
+            if slow.len() == 1 {
+                format!("1 almacén de {BIG} entradas o más se busca sin índice")
+            } else {
+                format!(
+                    "{} almacenes de {BIG} entradas o más se buscan sin índice",
+                    slow.len()
+                )
+            },
             Severity::Info,
         )
         .detail("Sin un índice de algoritmo, GETSIMN recorre todas las entradas del almacén en cada búsqueda. Un índice HNSW busca aproximado y mucho más rápido (GETSIMN … USING hnsw), a cambio de memoria; un KD-tree sirve para pocas dimensiones. El arreglo crea un HNSW con la distancia euclídea, la de Ahnlich por defecto.")
@@ -278,6 +282,15 @@ mod tests {
                 dsl::Command::CreateNonLinearAlgorithmIndex(_)
             ));
         }
+        assert_eq!(
+            slow.title,
+            format!("2 almacenes de {BIG} entradas o más se buscan sin índice")
+        );
+        f.stores.truncate(2);
+        assert_eq!(
+            of(&checks(&f), "linear_search").title,
+            format!("1 almacén de {BIG} entradas o más se busca sin índice")
+        );
         f.stores.truncate(1);
         assert_eq!(of(&checks(&f), "linear_search").severity, Severity::Ok);
 

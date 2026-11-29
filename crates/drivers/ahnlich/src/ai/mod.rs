@@ -254,7 +254,7 @@ impl AiSession {
                 let del: s::Del = c
                     .call("PurgeStores", crate::proto::ai::query::PurgeStores {})
                     .await?;
-                out.info(crate::dropped(del.deleted_count, "almacén", "almacenes"));
+                out.info(crate::dropped_stores(del.deleted_count));
             }
             AiCommand::Shared(cmd) => self.run_shared(cmd, max_rows, out).await?,
         }
@@ -317,11 +317,11 @@ impl AiSession {
             }
             Command::DropStore(r) => {
                 let del: s::Del = c.call("DropStore", r).await?;
-                out.info(crate::dropped(del.deleted_count, "almacén", "almacenes"));
+                out.info(crate::dropped_stores(del.deleted_count));
             }
             Command::DropSchema(r) => {
                 let del: s::Del = c.call("DropSchema", r).await?;
-                out.info(crate::dropped(del.deleted_count, "almacén", "almacenes"));
+                out.info(crate::dropped_stores(del.deleted_count));
             }
             Command::CreatePredIndex(r) => {
                 let made: s::CreateIndex = c.call("CreatePredIndex", r).await?;
@@ -333,11 +333,11 @@ impl AiSession {
             }
             Command::DropPredIndex(r) => {
                 let del: s::Del = c.call("DropPredIndex", r).await?;
-                out.info(crate::dropped(del.deleted_count, "índice", "índices"));
+                out.info(crate::dropped_indexes(del.deleted_count));
             }
             Command::DropNonLinearAlgorithmIndex(r) => {
                 let del: s::Del = c.call("DropNonLinearAlgorithmIndex", r).await?;
-                out.info(crate::dropped(del.deleted_count, "índice", "índices"));
+                out.info(crate::dropped_indexes(del.deleted_count));
             }
             // The AI proxy's own forms are read by `dsl::ai`.
             other => {

@@ -51,8 +51,10 @@ fn values(f: &ColumnFilter) -> Result<Vec<MetadataValue>> {
     Ok(f.values.iter().map(value_of).collect())
 }
 
-fn refused(why: &str) -> Error {
-    Error::Unsupported(format!("{why}: el filtro se aplica en la grilla"))
+/// A filter Ahnlich can't run, said in one whole sentence (the grid
+/// applies it instead).
+fn refused(message: &'static str) -> Error {
+    Error::Unsupported(message.into())
 }
 
 /// One column's filter as a condition; `None`: no condition (every entry
@@ -63,13 +65,13 @@ fn condition(f: &ColumnFilter) -> Result<Option<PredicateCondition>> {
             // Every entry has its key.
             FilterOp::NotNull => Ok(None),
             _ => Err(refused(
-                "Ahnlich no compara el vector de una entrada en una condición (se busca con GETKEY o por similitud con GETSIMN)",
+                "Ahnlich no compara el vector de una entrada en una condición (se busca con GETKEY o por similitud con GETSIMN): el filtro se aplica en la grilla",
             )),
         };
     }
     if f.column == rows::SIMILARITY {
         return Err(refused(
-            "la similitud la calcula cada búsqueda: no es un campo de la entrada",
+            "la similitud la calcula cada búsqueda, no es un campo de la entrada: el filtro se aplica en la grilla",
         ));
     }
     let key = rows::key_of(&f.column).to_string();
@@ -108,21 +110,21 @@ fn condition(f: &ColumnFilter) -> Result<Option<PredicateCondition>> {
         | FilterOp::TrueOrNull
         | FilterOp::FalseOrNull => {
             return Err(refused(
-                "Ahnlich no pregunta si una entrada tiene un campo: compara su valor",
+                "Ahnlich no pregunta si una entrada tiene un campo, solo compara su valor: el filtro se aplica en la grilla",
             ))
         }
         FilterOp::Gt | FilterOp::Ge | FilterOp::Lt | FilterOp::Le => {
             return Err(refused(
-                "Ahnlich compara los valores enteros, sin mayor ni menor (sus valores son texto)",
+                "Ahnlich compara los valores enteros, sin mayor ni menor (sus valores son texto): el filtro se aplica en la grilla",
             ))
         }
         FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith => {
             return Err(refused(
-                "Ahnlich compara los valores enteros, no busca un texto dentro de otro",
+                "Ahnlich compara los valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla",
             ))
         }
         FilterOp::Sql | FilterOp::SqlRight => {
-            return Err(refused("Ahnlich no toma condiciones SQL"))
+            return Err(refused("Ahnlich no toma condiciones SQL: el filtro se aplica en la grilla"))
         }
     };
     Ok(Some(dsl::predicate(p)))

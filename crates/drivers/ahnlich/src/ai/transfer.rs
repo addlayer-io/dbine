@@ -49,11 +49,50 @@ pub const PAGE: u32 = 512;
 /// Inputs per `SET`: each one runs through the model.
 pub const LOAD_ENTRIES: usize = 128;
 
-/// Why a store without its inputs can't do something.
-fn no_originals(store: &str, what: &str) -> Error {
-    Error::Unsupported(format!(
-        "el almacén «{store}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y {what}"
-    ))
+/// What a store without its inputs (made without `STOREORIGINAL`) can't do.
+enum Without {
+    /// Read each entry's key.
+    ReadKeys,
+    /// Say which entries are there already.
+    Existing,
+    /// Find an entry by its input (`GETKEY`).
+    FindByInput,
+    /// Compare and sync by rows.
+    SyncRows,
+}
+
+/// Why a store without its inputs can't do something: one whole sentence
+/// per case (the UI translates whole messages).
+fn no_originals(store: &str, why: Without) -> Error {
+    Error::Unsupported(match why {
+        Without::ReadKeys => format!(
+            "el almacén «{store}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y la clave de cada entrada (el texto o la imagen que el modelo convirtió en vector) no se puede leer: leé solo sus campos, o sus vectores desde la base"
+        ),
+        Without::Existing => format!(
+            "el almacén «{store}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y no dice cuáles de las entradas ya están: «Insertar», «Actualizar» y «Actualizar o insertar» necesitan saberlo («Reemplazar» y la carga sí funcionan)"
+        ),
+        Without::FindByInput => format!(
+            "el almacén «{store}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y GETKEY no encuentra sus entradas por su texto o su imagen: «Insertar», «Actualizar» y «Actualizar o insertar» no pueden saber cuáles ya están («Reemplazar» y la carga sí funcionan)"
+        ),
+        Without::SyncRows => format!(
+            "el almacén «{store}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y sin ellas no se puede sincronizar por filas"
+        ),
+    })
+}
+
+/// An insert that found its entry there already, with what it wrote before
+/// (one whole sentence per case).
+fn exists(key: &StoreInput, written: u64) -> Error {
+    let key = adsl::input(key);
+    Error::Query(if written == 0 {
+        format!(
+            "la entrada {key} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»)"
+        )
+    } else {
+        format!(
+            "la entrada {key} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar») (Ahnlich no tiene transacciones: ya se escribieron {written} entradas)"
+        )
+    })
 }
 
 /// An input as the bytes its identity is: a tag, then its text or bytes.
@@ -302,7 +341,7 @@ impl AiSession {
             let mut s = lock(&sink)?;
             for e in entries.iter().filter(|e| keep(e)) {
                 if wants_key && e.key.is_none() {
-                    return Err(no_originals(store, "la clave de cada entrada (el texto o la imagen que el modelo convirtió en vector) no se puede leer: leé solo sus campos, o sus vectores desde la base"));
+                    return Err(no_originals(store, Without::ReadKeys));
                 }
                 builder.push(row_of(e, &cols), &mut *s)?;
             }
@@ -364,11 +403,11 @@ impl AiSession {
             .collect()
     }
 
-    /// Refuses with `what` when the store's entries come without their
+    /// Refuses when the store's entries come without their
     /// inputs (made without `STOREORIGINAL`): `GETKEY` and `DELKEY` find
     /// nothing there, and a write by input would add a second entry. An
     /// empty store has nothing to find.
-    async fn needs_inputs(&self, table: &ObjectRef, what: &str) -> Result<()> {
+    async fn needs_inputs(&self, table: &ObjectRef) -> Result<()> {
         let (store, schema) = crate::target(table);
         let page: Entries = self
             .client
@@ -383,7 +422,7 @@ impl AiSession {
             )
             .await?;
         if page.entries.iter().any(|e| e.key.is_none()) {
-            return Err(no_originals(store, what));
+            return Err(no_originals(store, Without::FindByInput));
         }
         Ok(())
     }
@@ -479,7 +518,7 @@ impl AiSession {
             .into_iter()
             .map(|e| match e.key {
                 Some(k) => Ok((input_bytes(&k), e.value.unwrap_or_default())),
-                None => Err(no_originals(store, "no dice cuáles de las entradas ya están: «Insertar», «Actualizar» y «Actualizar o insertar» necesitan saberlo («Reemplazar» y la carga sí funcionan)")),
+                None => Err(no_originals(store, Without::Existing)),
             })
             .collect()
     }
@@ -507,7 +546,7 @@ impl AiSession {
             .map(|(_, n)| rows::key_of(n).to_string())
             .collect();
         if spec.mode != WriteMode::Replace {
-            self.needs_inputs(&spec.table, "GETKEY no encuentra sus entradas por su texto o su imagen: «Insertar», «Actualizar» y «Actualizar o insertar» no pueden saber cuáles ya están («Reemplazar» y la carga sí funcionan)").await?;
+            self.needs_inputs(&spec.table).await?;
         }
         let mut out = WriteResult::default();
         if spec.mode == WriteMode::Replace {
@@ -543,12 +582,10 @@ impl AiSession {
                 let id = input_bytes(e.key.as_ref().expect("made with one"));
                 match (spec.mode, found.get(&id)) {
                     (WriteMode::Insert, Some(_)) => {
-                        return Err(Error::Query(format!(
-                            "la entrada {} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»); se escribieron {} y se actualizaron {}",
-                            adsl::input(e.key.as_ref().expect("made with one")),
-                            out.inserted,
-                            out.updated
-                        )));
+                        return Err(exists(
+                            e.key.as_ref().expect("made with one"),
+                            out.inserted + out.updated,
+                        ));
                     }
                     (WriteMode::Update, None) => {}
                     (WriteMode::Insert | WriteMode::Replace | WriteMode::Upsert, None) => {
@@ -597,10 +634,7 @@ impl AiSession {
         self.each_page(&spec.table, None, |entries| {
             for e in entries {
                 let Some(key) = e.key.clone() else {
-                    return Err(no_originals(
-                        store,
-                        "sin ellas no se puede sincronizar por filas",
-                    ));
+                    return Err(no_originals(store, Without::SyncRows));
                 };
                 let bucket = bucket_of(&key, n);
                 if keep.is_some_and(|k| k.binary_search(&bucket).is_err()) {
@@ -726,6 +760,27 @@ fn compared(spec: &DeltaSpec) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::proto::ai::AiModel;
+
+    /// Each refusal and each conflict is one whole sentence per case (the
+    /// UI translates whole messages; a tail put into a frame isn't one).
+    #[test]
+    fn messages_are_whole_sentences() {
+        assert_eq!(
+            no_originals("docs", Without::SyncRows).to_string(),
+            "el almacén «docs» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y sin ellas no se puede sincronizar por filas"
+        );
+        let key = StoreInput {
+            value: Some(Iv::RawString("hola".into())),
+        };
+        assert_eq!(
+            exists(&key, 0).to_string(),
+            "la entrada [hola] ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»)"
+        );
+        assert_eq!(
+            exists(&key, 4).to_string(),
+            "la entrada [hola] ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar») (Ahnlich no tiene transacciones: ya se escribieron 4 entradas)"
+        );
+    }
 
     fn text(s: &str) -> StoreInput {
         StoreInput {

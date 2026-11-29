@@ -535,19 +535,19 @@ impl AhnlichSession {
             }
             Command::DropStore(r) => {
                 let del: s::Del = c.call("DropStore", r).await?;
-                out.info(dropped(del.deleted_count, "almacén", "almacenes"));
+                out.info(dropped_stores(del.deleted_count));
             }
             Command::DropSchema(r) => {
                 let del: s::Del = c.call("DropSchema", r).await?;
-                out.info(dropped(del.deleted_count, "almacén", "almacenes"));
+                out.info(dropped_stores(del.deleted_count));
             }
             Command::DropPredIndex(r) => {
                 let del: s::Del = c.call("DropPredIndex", r).await?;
-                out.info(dropped(del.deleted_count, "índice", "índices"));
+                out.info(dropped_indexes(del.deleted_count));
             }
             Command::DropNonLinearAlgorithmIndex(r) => {
                 let del: s::Del = c.call("DropNonLinearAlgorithmIndex", r).await?;
-                out.info(dropped(del.deleted_count, "índice", "índices"));
+                out.info(dropped_indexes(del.deleted_count));
             }
             Command::CreatePredIndex(r) => {
                 let made: s::CreateIndex = c.call("CreatePredIndex", r).await?;
@@ -600,11 +600,21 @@ fn upserted(out: &mut QueryOutcome, set: s::Set) {
     ));
 }
 
-fn dropped(n: u64, one: &str, many: &str) -> String {
+/// What a drop of stores did, one whole sentence per case.
+fn dropped_stores(n: u64) -> String {
     if n == 1 {
-        format!("Se borró 1 {one}.")
+        "Se borró 1 almacén.".to_string()
     } else {
-        format!("Se borraron {n} {many}.")
+        format!("Se borraron {n} almacenes.")
+    }
+}
+
+/// What a drop of indexes did, one whole sentence per case.
+fn dropped_indexes(n: u64) -> String {
+    if n == 1 {
+        "Se borró 1 índice.".to_string()
+    } else {
+        format!("Se borraron {n} índices.")
     }
 }
 
@@ -1001,6 +1011,16 @@ impl Session for AhnlichSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a drop says is one whole sentence per case (the UI translates
+    /// whole messages; a plural put into a frame is never extracted).
+    #[test]
+    fn drops_say_whole_sentences() {
+        assert_eq!(dropped_stores(1), "Se borró 1 almacén.");
+        assert_eq!(dropped_stores(3), "Se borraron 3 almacenes.");
+        assert_eq!(dropped_indexes(1), "Se borró 1 índice.");
+        assert_eq!(dropped_indexes(0), "Se borraron 0 índices.");
+    }
 
     #[test]
     fn the_connection_form() {

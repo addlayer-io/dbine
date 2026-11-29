@@ -54,27 +54,34 @@ fn alter(
     warnings: &mut Vec<String>,
 ) -> Result<()> {
     let (o, n) = (plan(old)?, plan(new)?);
-    let fixed = "se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está.";
-    for (what, a, b) in [
-        ("el modelo de consulta", o.query_model, n.query_model),
-        ("el modelo de índice", o.index_model, n.index_model),
-    ] {
-        if a != b {
-            warnings.push(format!(
-                "{}: {what} ({} → {}) {fixed}",
-                n.store,
-                adsl::model_name(a),
-                adsl::model_name(b)
-            ));
-        }
-    }
-    if o.store_original != n.store_original {
+    // Each warning a whole sentence (the UI translates whole messages).
+    let store = &n.store;
+    if o.query_model != n.query_model {
+        let (a, b) = (
+            adsl::model_name(o.query_model),
+            adsl::model_name(n.query_model),
+        );
         warnings.push(format!(
-            "{}: si guarda sus entradas originales (STOREORIGINAL: {} → {}) {fixed}",
-            n.store,
-            if o.store_original { "sí" } else { "no" },
-            if n.store_original { "sí" } else { "no" }
+            "{store}: el modelo de consulta ({a} → {b}) se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está."
         ));
+    }
+    if o.index_model != n.index_model {
+        let (a, b) = (
+            adsl::model_name(o.index_model),
+            adsl::model_name(n.index_model),
+        );
+        warnings.push(format!(
+            "{store}: el modelo de índice ({a} → {b}) se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está."
+        ));
+    }
+    match (o.store_original, n.store_original) {
+        (true, false) => warnings.push(format!(
+            "{store}: guarda sus entradas originales (STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, sin STOREORIGINAL, y volver a cargar sus entradas; se deja como está."
+        )),
+        (false, true) => warnings.push(format!(
+            "{store}: no guarda sus entradas originales (se creó sin STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, con STOREORIGINAL, y volver a cargar sus entradas; se deja como está."
+        )),
+        _ => {}
     }
     index_changes(
         Indexes {
@@ -155,10 +162,25 @@ mod tests {
         let new = store(&[], "", "bge-base-en-v1.5", false);
         let s = sync_script(&[TableChange::Alter { old, new }]).unwrap();
         assert!(s.statements.is_empty(), "{:?}", s.statements);
-        // Both models, and the inputs.
-        assert_eq!(s.warnings.len(), 3, "{:?}", s.warnings);
-        assert!(s.warnings.iter().any(|w| w.contains("bge-base-en-v1.5")));
-        assert!(s.warnings.iter().any(|w| w.contains("STOREORIGINAL")));
+        // Both models, and the inputs, each a whole sentence.
+        let fixed = "se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está.";
+        assert_eq!(
+            s.warnings,
+            [
+                format!("docs: el modelo de consulta (all-minilm-l6-v2 → bge-base-en-v1.5) {fixed}"),
+                format!("docs: el modelo de índice (all-minilm-l6-v2 → bge-base-en-v1.5) {fixed}"),
+                "docs: guarda sus entradas originales (STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, sin STOREORIGINAL, y volver a cargar sus entradas; se deja como está.".to_string(),
+            ]
+        );
+        let s = sync_script(&[TableChange::Alter {
+            old: store(&[], "", "all-minilm-l6-v2", false),
+            new: store(&[], "", "all-minilm-l6-v2", true),
+        }])
+        .unwrap();
+        assert_eq!(
+            s.warnings,
+            ["docs: no guarda sus entradas originales (se creó sin STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, con STOREORIGINAL, y volver a cargar sus entradas; se deja como está."]
+        );
         // Create and drop.
         let t = store(&["lang"], "kdtree", "all-minilm-l6-v2", true);
         let s = sync_script(&[
