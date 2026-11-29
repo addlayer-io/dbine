@@ -360,3 +360,26 @@ async fn a_local_table_is_not_renamed() {
     assert!(e.to_string().contains("LanceDB Cloud"), "{e}");
     assert_eq!(s.list_objects().await.unwrap()[0].name, "docs");
 }
+
+/// LanceDB SQL reads strings the standard way: a backslash is itself,
+/// `chr(92)` is one, and `||` joins (what an SQL export's literals need).
+#[tokio::test]
+async fn strings_are_standard() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = connect(&cfg(dir.path(), false)).await.unwrap();
+    let out = run(
+        &mut s,
+        r"SELECT 'a\b' AS s, chr(92) AS c, 'x' || chr(92) || 'y' AS d, 'it''s' AS q",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out.results[0].rows[0],
+        [
+            Value::from(r"a\b"),
+            Value::from(r"\"),
+            Value::from(r"x\y"),
+            Value::from("it's")
+        ]
+    );
+}

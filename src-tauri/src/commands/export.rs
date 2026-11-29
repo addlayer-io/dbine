@@ -905,6 +905,11 @@ mod tests {
             ("exasol", Exasol),
             ("netezza", Netezza),
             ("dremio", Dremio),
+            // LanceDB SQL (DataFusion) reads '…' the standard way and has
+            // `chr(92)` and `||` (checked live: the LanceDB driver's
+            // `strings_are_standard`), but SourceStrings has no form named
+            // for it yet: the dual-safe one.
+            ("lancedb", Unknown),
             // Unknown: the dual-safe form, or the standard one if the user
             // says the target reads strings the standard way.
             // No INSERT … VALUES on the engine, so the script never runs on
