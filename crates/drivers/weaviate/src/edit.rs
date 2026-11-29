@@ -116,19 +116,26 @@ pub fn slots(columns: &[String], types: &[ResultColumn]) -> Vec<Slot> {
         .collect()
 }
 
-/// An object id: a UUID in any spelling, written as Weaviate writes it.
+/// An object id: a UUID in any spelling, written as Weaviate writes it; a
+/// whole number from 0 up (another engine's integer key, a data compare's
+/// row) is the UUID that holds it (`1` is
+/// `00000000-0000-0000-0000-000000000001`), the same object every time.
 pub fn object_id(v: &Value) -> Result<String> {
     let text = match v {
         Value::String(s) => s.trim().to_string(),
         other => other.to_string(),
     };
-    uuid::Uuid::try_parse(&text)
-        .map(|u| u.hyphenated().to_string())
-        .map_err(|_| {
-            Error::Query(format!(
-                "«{text}» no es un id de Weaviate: tiene que ser un UUID."
-            ))
-        })
+    if let Ok(u) = uuid::Uuid::try_parse(&text) {
+        return Ok(u.hyphenated().to_string());
+    }
+    if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) {
+        if let Ok(n) = text.parse::<u128>() {
+            return Ok(uuid::Uuid::from_u128(n).hyphenated().to_string());
+        }
+    }
+    Err(Error::Query(format!(
+        "«{text}» no es un id de Weaviate: tiene que ser un UUID o un entero desde 0."
+    )))
 }
 
 /// A number as short JSON: whole numbers without a fraction.
@@ -565,7 +572,25 @@ mod tests {
             object_id(&json!("5C56C79369F34FBF87E6C4BF54C28C26")).unwrap(),
             "5c56c793-69f3-4fbf-87e6-c4bf54c28c26"
         );
-        for bad in [json!(1), json!("abc"), json!(null), json!("")] {
+        // A whole number is the UUID that holds it (another engine's
+        // integer key, a data compare's row): the same object each time.
+        assert_eq!(object_id(&json!(1)).unwrap(), U1);
+        assert_eq!(
+            object_id(&json!("255")).unwrap(),
+            "00000000-0000-0000-0000-0000000000ff"
+        );
+        assert_eq!(
+            object_id(&json!(u64::MAX)).unwrap(),
+            "00000000-0000-0000-ffff-ffffffffffff"
+        );
+        for bad in [
+            json!(-1),
+            json!(1.5),
+            json!("abc"),
+            json!(null),
+            json!(""),
+            json!("1e3"),
+        ] {
             let e = object_id(&bad).unwrap_err().to_string();
             assert!(e.contains("UUID"), "{bad}: {e}");
         }
