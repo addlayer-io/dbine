@@ -849,3 +849,84 @@ POST /v1/aliases
     })
     .await;
 }
+
+/// `__schema`'s mutation and subscription types, as the server answers.
+async fn root_types(url: &str, key: Option<&str>) -> serde_json::Value {
+    let mut rb = reqwest::Client::new()
+        .post(format!("{url}/v1/graphql"))
+        .json(&serde_json::json!({
+            "query": "{ __schema { queryType { name } mutationType { name } subscriptionType { name } } }"
+        }));
+    if let Some(k) = key {
+        rb = rb.bearer_auth(k);
+    }
+    let v: serde_json::Value = rb.send().await.unwrap().json().await.unwrap();
+    v["data"]["__schema"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn graphql_reads_are_enforced_by_the_server_and_rest_needs_approval() {
+    let Some(url) = url() else { return };
+    let c = "DbineOpsReadOnly";
+    // On the server with keys and RBAC too, with a collection of its own
+    // (without one, Weaviate has no GraphQL schema at all).
+    if let Ok(key_url) = std::env::var("DBINE_TEST_WEAVIATE_KEY_URL") {
+        let mut k = connect_with(&cfg(&key_url, Some("admin-key-123"), false)).await;
+        let _ = run(&mut k, &format!("DELETE /v1/schema/{c}")).await;
+        seed(&mut k, c, 1).await;
+        let types = root_types(&key_url, Some("admin-key-123")).await;
+        let _ = run(&mut k, &format!("DELETE /v1/schema/{c}")).await;
+        assert_eq!(types["queryType"]["name"], "WeaviateObj", "{types}");
+        assert!(
+            types["mutationType"].is_null() && types["subscriptionType"].is_null(),
+            "{types}"
+        );
+    }
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 3).await;
+        // The proof run_read_only rests on: Weaviate's GraphQL has queries
+        // only.
+        let types = root_types(&url, None).await;
+        assert_eq!(types["queryType"]["name"], "WeaviateObj", "{types}");
+        assert!(types["mutationType"].is_null(), "{types}");
+        assert!(types["subscriptionType"].is_null(), "{types}");
+        let mut out = QueryOutcome::default();
+        s.run_read_only(&format!("{{ Get {{ {c} {{ title n }} }} }}"), 100, &mut out)
+            .await
+            .expect("a GraphQL read");
+        assert_eq!(out.results[0].rows.len(), 3);
+        // A mutation is the server's error: it has none.
+        let e = s
+            .run_read_only(
+                "mutation { Delete { X } }",
+                100,
+                &mut QueryOutcome::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.to_string().to_lowercase().contains("mutation"), "{e}");
+        // REST, writes and reads alike, goes through approval.
+        for rest in [
+            format!("DELETE /v1/schema/{c}"),
+            "GET /v1/schema".to_string(),
+            format!("POST /v1/graphql\n{{\"query\": \"{{ Get {{ {c} {{ title }} }} }}\"}}"),
+        ] {
+            let e = s
+                .run_read_only(&rest, 100, &mut QueryOutcome::default())
+                .await
+                .unwrap_err();
+            assert!(matches!(e, Error::Unsupported(_)), "{rest}: {e:?}");
+        }
+        // Nothing was written: the collection is whole.
+        let out = run(
+            &mut s,
+            &format!("{{ Aggregate {{ {c} {{ meta {{ count }} }} }} }}"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.results[0].rows[0][0], serde_json::json!(3));
+    })
+    .await;
+}

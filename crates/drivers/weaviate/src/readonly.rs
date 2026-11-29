@@ -7,6 +7,11 @@
 //! - REST: `GET` and `HEAD`, and the `POST`s that only read: GraphQL sent
 //!   through `/v1/graphql` (and `/v1/graphql/batch`) with queries only, an
 //!   object's validation and a role's permission check.
+//!
+//! That guard is lexical. What the server itself enforces is narrower:
+//! Weaviate's GraphQL has no mutations at all, so a GraphQL query sent to
+//! `/v1/graphql` reads whatever its text ([`enforced_graphql`], what
+//! `Session::run_read_only` runs without approval).
 
 use crate::gql::{self, OpKind};
 use dbine_driver_elasticsearch::console::Request;
@@ -70,9 +75,70 @@ pub fn rest_reads(req: &Request) -> bool {
     }
 }
 
+/// Why a read that isn't GraphQL goes through approval.
+pub const NOT_GRAPHQL: &str = "Weaviate asegura en el servidor que solo se lea únicamente para una consulta GraphQL (su API GraphQL no tiene mutaciones): una petición REST depende de la clave de la conexión, que DBine no puede comprobar, y se aprueba antes de correr.";
+
+/// The one GraphQL query of `text` that `Session::run_read_only` sends to
+/// `/v1/graphql`, whatever it says: Weaviate's GraphQL schema has no
+/// mutation and no subscription type (`__schema { mutationType }` is null),
+/// so nothing sent there can write. A REST request, even
+/// `POST /v1/graphql`, is `Unsupported` (approved first), and so is
+/// anything but exactly one unit.
+pub fn enforced_graphql(text: &str) -> dbine_driver::Result<String> {
+    use crate::console::{parse_located, Unit};
+    use dbine_driver::Error;
+    let units = parse_located(text).map_err(|e| Error::Query(e.message))?;
+    let [one] = units.as_slice() else {
+        return Err(Error::Query(
+            "Una lectura admite una sola consulta GraphQL.".into(),
+        ));
+    };
+    match &one.unit {
+        Unit::Graphql(q) => Ok(q.trim().to_string()),
+        Unit::Rest(_) | Unit::Sql(_) => Err(Error::Unsupported(NOT_GRAPHQL.into())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_graphql_query_is_enforced_by_the_server() {
+        use dbine_driver::Error;
+        let q = "{ Get { A(limit: 2) { x } } }";
+        assert_eq!(enforced_graphql(q).unwrap(), q);
+        assert_eq!(enforced_graphql(&format!("\n  {q}  \n")).unwrap(), q);
+        // Even text that says mutation: the server has none, it's refused there.
+        assert_eq!(
+            enforced_graphql("mutation { x }").unwrap(),
+            "mutation { x }"
+        );
+        let multi = "query A { Get { A { x } } }\nquery B { Aggregate { A { meta { count } } } }";
+        // Two operations are two units of the console: two statements.
+        assert!(matches!(enforced_graphql(multi), Err(Error::Query(_))));
+        // REST, even GraphQL through REST, goes through approval.
+        for rest in [
+            "GET /v1/schema",
+            "POST /v1/graphql\n{\"query\": \"{ Get { A { x } } }\"}",
+            "DELETE /v1/schema/A",
+        ] {
+            match enforced_graphql(rest) {
+                Err(Error::Unsupported(m)) => assert!(m.contains("GraphQL"), "{m}"),
+                other => panic!("{rest}: {other:?}"),
+            }
+        }
+        // One unit only.
+        assert!(matches!(
+            enforced_graphql(&format!("{q}\n\n{q}")),
+            Err(Error::Query(_))
+        ));
+        assert!(matches!(enforced_graphql("   "), Err(Error::Query(_))));
+        assert!(matches!(
+            enforced_graphql("SELECT 1"),
+            Err(Error::Unsupported(_))
+        ));
+    }
 
     fn req(method: &str, path: &str, body: Option<&str>) -> Request {
         Request {

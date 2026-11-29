@@ -1064,6 +1064,25 @@ impl Session for WeaviateSession {
         unsupported::err(unsupported::TRANSACTIONS)
     }
 
+    /// A GraphQL query, sent to `/v1/graphql`: Weaviate's GraphQL has no
+    /// mutations, so the server can't write whatever the text says (see
+    /// `readonly::enforced_graphql`). REST is `Unsupported`: approved first.
+    async fn run_read_only(
+        &mut self,
+        statement: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let q = readonly::enforced_graphql(statement)?;
+        let defs = gql::parse(&q).ok();
+        let (data, errors) = self.graphql(&q).await?;
+        rows::push_graphql(out, &data, defs.as_deref(), &self.classes(), max_rows);
+        match errors.first() {
+            None => Ok(()),
+            Some(first) => Err(graphql_error(&q, first, errors.len())),
+        }
+    }
+
     async fn execute_bound(
         &mut self,
         _: &dbine_driver::BoundStatement,
