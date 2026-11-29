@@ -17,6 +17,12 @@
 //!   query needs fields the driver doesn't know (`df` / `qf`).
 //!
 //! The field type fixes the similarity, so a query names none.
+//!
+//! The request carries the server's version (`Apache Solr 9.7.0
+//! (SolrCloud)`): before 9.0 there are no dense vectors, before 9.1 the
+//! filters don't apply while searching and before 9.7 there is no
+//! threshold, so those are refused with the version needed; an unknown
+//! version gets the request above.
 
 use crate::ddl;
 use dbine_driver::{Error, ObjectRef, Result, VectorSearch, VectorSearchScript, VectorSearchSpec};
@@ -41,8 +47,43 @@ fn local_value(s: &str) -> String {
     format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
+/// "hace falta Solr <min> o posterior para <what>" when the request's
+/// server version is known and older than `min`.
+fn floor(req: &VectorSearch, min: &str, what: &str) -> Result<()> {
+    let older = req
+        .server_version
+        .as_deref()
+        .filter(|v| !dbine_driver::functions::version_numbers(v).is_empty())
+        .is_some_and(|v| !dbine_driver::functions::version_at_least(v, min));
+    if older {
+        return Err(Error::Unsupported(format!(
+            "hace falta Solr {min} o posterior para {what}"
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScript> {
     req.check(&spec())?;
+    floor(
+        req,
+        "9.0",
+        "la búsqueda vectorial (los campos DenseVectorField)",
+    )?;
+    if !req.filters.is_empty() {
+        floor(
+            req,
+            "9.1",
+            "filtrar mientras busca (Solr 9.0 filtra solo los más cercanos que encontró)",
+        )?;
+    }
+    if req.threshold.is_some() {
+        floor(
+            req,
+            "9.7",
+            "aplicar un umbral a la búsqueda vectorial (el parser vectorSimilarity)",
+        )?;
+    }
     let vector = req
         .dense_literal()
         .ok_or_else(|| Error::Unsupported("Solr busca solo con vectores densos".into()))?;
@@ -189,5 +230,43 @@ mod tests {
         assert!(search(&target(), &r).is_err());
         let spec = spec();
         assert!(spec.fusions.is_empty() && spec.metrics.is_empty() && !spec.sparse);
+    }
+
+    #[test]
+    fn older_servers_refuse_with_the_version_they_need() {
+        let at = |v: &str, mut r: VectorSearch| {
+            r.server_version = Some(v.into());
+            r
+        };
+        let refusal = |r: &VectorSearch| match search(&target(), r) {
+            Err(Error::Unsupported(m)) => m,
+            other => panic!("{other:?}"),
+        };
+        assert!(refusal(&at("Apache Solr 8.11.2", req(&[1.0]))).contains("Solr 9.0 o posterior"));
+        search(&target(), &at("Apache Solr 9.0.0", req(&[1.0]))).unwrap();
+        let mut r = at("Apache Solr 9.0.0 (SolrCloud)", req(&[1.0]));
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::Eq,
+            values: vec![json!("b")],
+            sql: None,
+        }];
+        assert_eq!(
+            refusal(&r),
+            "hace falta Solr 9.1 o posterior para filtrar mientras busca (Solr 9.0 filtra solo los más cercanos que encontró)"
+        );
+        r.server_version = Some("Apache Solr 9.1.1 (SolrCloud)".into());
+        search(&target(), &r).unwrap();
+        r.threshold = Some(0.8);
+        assert!(refusal(&r).contains("Solr 9.7 o posterior"));
+        // 9.7 and later, and an unknown version: the similarity parser.
+        for v in [
+            "Apache Solr 9.7.0",
+            "Apache Solr 10.1.0 (SolrCloud)",
+            "Apache Solr ",
+        ] {
+            let s = search(&target(), &at(v, r.clone())).unwrap();
+            assert!(s.text.contains("{!vectorSimilarity"), "{v}: {}", s.text);
+        }
     }
 }
