@@ -1525,6 +1525,30 @@ fn pinecone_reads_are_exported() {
     );
 }
 
+/// A document index's browse (DBine's `fetch=true&limit=` on
+/// `documents/list`) lists and fetches in the export too, and the 2026-07
+/// paths go with that version.
+#[test]
+fn pinecone_document_browse_lists_and_fetches() {
+    let browse = "POST /indexes/docs/namespaces/en/documents/list?fetch=true&limit=500\n{}";
+    let (method, path, _) = http_request(browse, Http::Pinecone, "").unwrap();
+    assert_eq!(
+        (method.as_str(), path.as_str()),
+        (
+            "POST",
+            "/indexes/docs/namespaces/en/documents/list?fetch=true&limit=500"
+        )
+    );
+    for needed in [
+        "parts[-2:] == [\"documents\", \"list\"]",
+        "\"/documents/fetch\"",
+        "\"pagination_token\"",
+        "parts[2] == \"namespace-aliases\"",
+    ] {
+        assert!(PINECONE_HELPER.contains(needed), "{needed}");
+    }
+}
+
 /// The export's list of `POST` reads is the driver's.
 #[test]
 fn pinecone_reads_are_the_drivers_allowlist() {

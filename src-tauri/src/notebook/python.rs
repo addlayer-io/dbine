@@ -1692,6 +1692,12 @@ def pinecone_frame(client, method, path, body=None):
     # DBine's own `fetch=true` on a list: the listed records are fetched too.
     fetch = method == "GET" and any(k == "fetch" and v.lower() in ("true", "1") for k, v in params)
     params = [(k, v) for k, v in params if k != "fetch"] if fetch else params
+    # A document index's browse: `fetch=true&limit=` on documents/list, DBine's too.
+    docs_fetch = method == "POST" and parts[-2:] == ["documents", "list"] and any(
+        k == "fetch" and v.lower() in ("true", "1") for k, v in params)
+    docs_limit = next((int(v) for k, v in params if k == "limit" and v.isdigit()), 100)
+    if docs_fetch:
+        params = [(k, v) for k, v in params if k not in ("fetch", "limit")]
     headers = {}
     if len(parts) > 2 and parts[0] == "indexes" and parts[2] in PINECONE_DATA:
         host = client.hosts.get(parts[1])
@@ -1704,15 +1710,37 @@ def pinecone_frame(client, method, path, body=None):
         if "://" not in host:
             host = client.base_url.split("://")[0] + "://" + host
         url = host.rstrip("/") + "/" + "/".join(parts[2:])
-        if parts[2] == "namespaces" and "documents" in parts[3:]:
+        if (parts[2] == "namespaces" and "documents" in parts[3:]) or parts[2] == "namespace-aliases":
             headers["X-Pinecone-API-Version"] = "2026-07"
     else:
         url = client.base_url + bare
     # Pinecone takes a POST's body as JSON, an empty one too.
     body = {} if body is None and method == "POST" else body
-    r = client.request(method, url, params=params, json=body, headers=headers, timeout=120)
-    r.raise_for_status()
-    data = r.json() if r.content else {}
+    if docs_fetch:
+        docs, token = [], None
+        while len(docs) < docs_limit:
+            page = dict(body or {})
+            page["limit"] = min(100, docs_limit - len(docs))
+            if token:
+                page["pagination_token"] = token
+            r = client.post(url, json=page, headers=headers, timeout=120)
+            r.raise_for_status()
+            listed = r.json()
+            ids = [d["_id"] for d in listed.get("documents", [])]
+            if not ids:
+                break
+            r = client.post(url.rsplit("/documents/", 1)[0] + "/documents/fetch", json={"ids": ids}, headers=headers, timeout=120)
+            r.raise_for_status()
+            got = r.json().get("documents", {})
+            docs.extend(got[i] for i in ids if i in got)
+            token = (listed.get("pagination") or {}).get("next")
+            if not token:
+                break
+        data = {"documents": {d["_id"]: d for d in docs[:docs_limit]}}
+    else:
+        r = client.request(method, url, params=params, json=body, headers=headers, timeout=120)
+        r.raise_for_status()
+        data = r.json() if r.content else {}
     if fetch and isinstance(data, dict) and isinstance(data.get("vectors"), list):
         ids = [("ids", v["id"]) for v in data["vectors"]]
         data = {"vectors": {}}
@@ -1746,8 +1774,8 @@ def pinecone_frame(client, method, path, body=None):
     rows, fields = [], []
     for x in recs:
         if "_id" in x and "metadata" not in x and "fields" not in x:
-            # A document: its fields beside `_id` and `_score`.
-            row = {"id": x["_id"], "score": x.get("_score")}
+            # A document: its fields beside `_id` and `_score`, as the driver shows them.
+            row = {"_id": x["_id"], "_score": x.get("_score")}
             meta, values, sparse = {k: v for k, v in x.items() if k not in ("_id", "_score")}, None, None
         else:
             row = {"id": x.get("id", x.get("_id")), "score": x.get("score", x.get("_score"))}
@@ -1764,7 +1792,8 @@ def pinecone_frame(client, method, path, body=None):
         if sparse is not None:
             row["sparse_values"] = sparse
         rows.append(row)
-    head = ["id"] + (["score"] if any(r["score"] is not None for r in rows) else [])
+    idk, sk = ("_id", "_score") if any("_id" in r for r in rows) else ("id", "score")
+    head = [idk] + ([sk] if any(r.get(sk) is not None for r in rows) else [])
     vectors = [c for c in ("values", "sparse_values") if any(c in r for r in rows)]
     return pd.DataFrame(rows, columns=head + fields + vectors)"##;
 
