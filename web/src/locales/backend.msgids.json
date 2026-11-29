@@ -28304,7 +28304,8 @@
  "Like": [
   "crates/drivers/weaviate/src/browse.rs",
   "crates/drivers/weaviate/src/filtered.rs",
-  "crates/drivers/weaviate/src/transfer.rs"
+  "crates/drivers/weaviate/src/transfer.rs",
+  "src-tauri/src/lint/vector.rs"
  ],
  "Lima": [
   "src-tauri/src/commands/datagen.rs"
@@ -37602,9 +37603,6 @@
  "Pinecone": [
   "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/drivers/pinecone/src/deps.rs",
-  "crates/drivers/pinecone/src/lib.rs"
- ],
- "Pinecone (API {0} pedida; el servidor no dice la suya)": [
   "crates/drivers/pinecone/src/lib.rs"
  ],
  "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": [

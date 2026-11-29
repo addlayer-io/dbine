@@ -19,6 +19,7 @@
 
 - **A quieter first launch:** the first thing DBine offers is to import the connections of the other database tools on the computer, when it finds any, and the notice about usage data comes after it. The reminder to support the project no longer appears the first time; it waits until DBine has been used on 7 different days, then appears once a month.
 - **Hidden tabs free their memory sooner:** a query editor you haven't looked at for 5 minutes, instead of 30, frees its results from memory, and brings them back from the encrypted copy on your computer when you open its tab again, without running anything ([#216](https://github.com/addlayer-io/dbine/issues/216)).
+- **Code quality for the vector databases:** the editor now flags risky requests in Qdrant, Chroma, Milvus, Pinecone, Weaviate, Ahnlich and LanceDB: a delete or update whose filter matches everything, dropping a whole collection, index, store or table, a full read without a limit, a LanceDB vector search without `LIMIT`, and the Weaviate searches that call a model your provider bills.
 
 ### Fixes
 

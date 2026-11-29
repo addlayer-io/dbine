@@ -380,6 +380,7 @@ pub(super) fn lint(script: &str, d: &ScriptDialect, flavor: Flavor, out: &mut Ve
                 oracle(&t, &bs, out);
             }
             Flavor::Influxql => influx(&t, out),
+            Flavor::Lancedb => lancedb(&t, &bs, out),
             Flavor::Generic => {}
         }
     }
@@ -1119,5 +1120,93 @@ fn influx(t: &[Tok], out: &mut Vec<Finding>) {
             Finding::new("drop-series", first.start, t[1].end)
                 .param("what", t[1].text.to_uppercase()),
         );
+    }
+}
+
+/// The tokens as written, one space apart (none around a `.`).
+fn as_written(t: &[Tok]) -> String {
+    let mut s = String::new();
+    for (k, x) in t.iter().enumerate() {
+        if k > 0 && !x.p('.') && !t[k - 1].p('.') {
+            s.push(' ');
+        }
+        s.push_str(x.text);
+    }
+    s
+}
+
+/// The last token of the (qualified) name at `at`: `ns.docs`.
+fn name_end(t: &[Tok], at: usize) -> Option<usize> {
+    let mut k = at;
+    t.get(k).filter(|x| x.named())?;
+    while t.get(k + 1).is_some_and(|x| x.p('.')) && t.get(k + 2).is_some_and(|x| x.named()) {
+        k += 2;
+    }
+    Some(k)
+}
+
+/// LanceDB (DataFusion SQL): DROP TABLE, a whole table read, and a vector
+/// search without LIMIT, which LanceDB only runs on its index as
+/// `ORDER BY distance(…) LIMIT k`.
+fn lancedb(t: &[Tok], bs: &[Block], out: &mut Vec<Finding>) {
+    if t.first().is_some_and(|x| x.is("drop")) && t.get(1).is_some_and(|x| x.is("table")) {
+        let at = if t.get(2).is_some_and(|x| x.is("if")) && t.get(3).is_some_and(|x| x.is("exists"))
+        {
+            4
+        } else {
+            2
+        };
+        if let Some(end) = name_end(t, at) {
+            out.push(
+                Finding::new("drop-collection", t[0].start, t[end].end)
+                    .param("call", as_written(&t[..=end])),
+            );
+        }
+    }
+    for b in bs {
+        let limited = b.clause("limit").is_some() || b.clause("fetch").is_some();
+        let distance = b.clause("order").and_then(|(o, e)| {
+            (o + 2..e)
+                .find(|&k| {
+                    t[k].depth == b.depth
+                        && t[k].is("distance")
+                        && t.get(k + 1).is_some_and(|n| n.p('('))
+                        && (k == o + 2 || t[k - 1].p(','))
+                })
+                .map(|k| (o, k))
+        });
+        if let Some((o, k)) = distance {
+            if !limited {
+                let close = closing(t, k + 1).min(t.len() - 1);
+                out.push(Finding::new(
+                    "distance-without-limit",
+                    t[o].start,
+                    t[close].end,
+                ));
+            }
+            continue;
+        }
+        // SELECT * FROM t as the whole statement: no filter, limit or
+        // grouping (an ORDER BY still reads every row).
+        let (a, e) = b.list(t);
+        let Some((from, from_end)) = b.clause("from") else {
+            continue;
+        };
+        let filtered = b.clauses.iter().any(|c| c.0 != "from" && c.0 != "order");
+        if b.select != 0 || e != a + 1 || !t[a].p('*') || filtered {
+            continue;
+        }
+        let Some(end) = name_end(t, from + 1) else {
+            continue;
+        };
+        let plain = t[end + 1..from_end]
+            .iter()
+            .all(|x| x.named() && !x.is_any(&["join", "cross", "natural"]) || x.p(';'));
+        if plain && !t.get(end + 1).is_some_and(|x| x.p('(')) {
+            out.push(
+                Finding::new("read-all", t[b.select].start, t[end].end)
+                    .param("call", as_written(&t[b.select..=end])),
+            );
+        }
     }
 }
