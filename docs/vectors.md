@@ -512,7 +512,7 @@ groups and outliers can be seen.
   dimensions). Every number on the map is about that sample.
 - The rows are read on a read-only session of their own, that Cancel stops.
 - The vector column is dense; sparse columns aren't offered.
-- **Projection:** PCA and t-SNE. Seeds are fixed, so the same sample gives
+- **Projection:** PCA, t-SNE or UMAP (UMAP keeps groups and their neighbours together best; PCA is the fastest). Seeds are fixed, so the same sample gives
   the same map.
 - **View:** 2D, or 3D (the 3D library loads only when 3D is asked for).
 - **Clusters:** none, k-means (k from 2 to 20) or DBSCAN (distance and minimum
