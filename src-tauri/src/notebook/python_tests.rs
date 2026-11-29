@@ -1334,3 +1334,275 @@ fn qdrant_paths_with_dot_segments_are_refused() {
         "{cell}"
     );
 }
+
+/// One Pinecone cell on «Vectores» (namespace `database`), exported.
+fn pinecone_export(
+    source: &str,
+    host: &str,
+    database: &str,
+    opts: &[(&str, &str)],
+) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "p",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg("pinecone", host, 0, database, "", opts);
+    let text = python(
+        &nb,
+        &HashMap::from([("p".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn pinecone_exports_with_its_api_key_from_the_environment() {
+    let (v, cell) = pinecone_export(
+        "POST /indexes/movies/query\n{\"vector\": [0.1, 0.2], \"topK\": 5, \"includeMetadata\": true}",
+        "",
+        "",
+        &[],
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_vectores = requests.Session()",
+        // No control plane: Pinecone's own, as the driver does.
+        "http_vectores.base_url = \"https://api.pinecone.io\"",
+        // The key from the environment, never the saved one.
+        "http_vectores.headers[\"Api-Key\"] = os.environ[\"DBINE_VECTORES_API_KEY\"]",
+        "http_vectores.headers[\"X-Pinecone-API-Version\"] = \"2026-04\"",
+        "http_vectores.private = False",
+        "def pinecone_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(!setup.contains("def http_frame("), "{setup}");
+    assert!(!setup.contains("def qdrant_frame("), "{setup}");
+    assert!(all[0].contains("DBINE_VECTORES_API_KEY"), "{}", all[0]);
+    assert_eq!(
+        cell,
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"vector\": [0.1, 0.2], \"topK\": 5, \"includeMetadata\": True})\ncercanos"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("pinecone", "", 0, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// Pinecone Local or a private endpoint: the control plane as typed, the
+/// API version the connection asks for, each index's private host, and the
+/// certificate check as the connection says.
+#[test]
+fn pinecone_exports_the_connections_control_plane_and_version() {
+    let (v, _) = pinecone_export(
+        "GET /indexes",
+        "http://127.0.0.1:25076/",
+        "",
+        &[("api_version", "2025-01"), ("private_endpoints", "true")],
+    );
+    let setup = &sources(&v)[1];
+    for want in [
+        "http_vectores.base_url = \"http://127.0.0.1:25076\"",
+        "http_vectores.headers[\"X-Pinecone-API-Version\"] = \"2025-01\"",
+        "http_vectores.private = True",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    let (v, _) = pinecone_export(
+        "GET /indexes",
+        "pinecone.internal.example.com",
+        "",
+        &[
+            ("https", "true"),
+            ("ssl_verify", "false"),
+            ("ssl_ca_certs", "/etc/ca.pem"),
+        ],
+    );
+    let setup = &sources(&v)[1];
+    assert!(
+        setup.contains("http_vectores.base_url = \"https://pinecone.internal.example.com:443\""),
+        "{setup}"
+    );
+    assert!(setup.contains("http_vectores.verify = False"), "{setup}");
+    // Verified against a CA of its own.
+    let (v, _) = pinecone_export(
+        "GET /indexes",
+        "pinecone.internal.example.com",
+        "",
+        &[("https", "true"), ("ssl_ca_certs", "/etc/ca.pem")],
+    );
+    let setup = &sources(&v)[1];
+    assert!(
+        setup.contains("http_vectores.verify = \"/etc/ca.pem\""),
+        "{setup}"
+    );
+}
+
+/// The tab's namespace goes where the driver puts it: in the body of a
+/// search, a write or a fetch by metadata, in the query of a fetch or a
+/// list, unless the request names one; the default namespace adds none.
+#[test]
+fn pinecone_cells_take_the_connections_namespace() {
+    let ns = |src: &str, db: &str| pinecone_export(src, "", db, &[]).1;
+    assert_eq!(
+        ns("POST /indexes/movies/query\n{\"topK\": 3}", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"topK\": 3, \"namespace\": \"en\"})\ncercanos"
+    );
+    assert_eq!(
+        ns("POST /indexes/movies/query\n{\"topK\": 3, \"namespace\": \"fr\"}", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"topK\": 3, \"namespace\": \"fr\"})\ncercanos"
+    );
+    assert_eq!(
+        ns("GET /indexes/movies/vectors/list?limit=5&fetch=true", "en es"),
+        "cercanos = pinecone_frame(http_vectores, \"GET\", \"/indexes/movies/vectors/list?limit=5&fetch=true&namespace=en%20es\")\ncercanos"
+    );
+    assert_eq!(
+        ns("GET /indexes/movies/vectors/fetch?ids=a&namespace=x", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"GET\", \"/indexes/movies/vectors/fetch?ids=a&namespace=x\")\ncercanos"
+    );
+    // The stats and the control plane take no namespace.
+    assert_eq!(
+        ns("POST /indexes/movies/describe_index_stats", "en"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/describe_index_stats\")\ncercanos"
+    );
+    assert_eq!(
+        ns("POST /indexes/movies/query\n{\"topK\": 3}", "__default__"),
+        "cercanos = pinecone_frame(http_vectores, \"POST\", \"/indexes/movies/query\", {\"topK\": 3})\ncercanos"
+    );
+}
+
+/// Every read the driver's read-only connections run
+/// (crates/drivers/pinecone/src/readonly.rs) is exported, and the document
+/// indexes' searches, fetches and lists (API 2026-07).
+#[test]
+fn pinecone_reads_are_exported() {
+    for (m, p) in [
+        ("GET", "/indexes"),
+        ("GET", "/indexes/movies"),
+        ("GET", "/collections"),
+        ("GET", "/backups"),
+        ("GET", "/restore-jobs"),
+        ("GET", "/indexes/movies/backups"),
+        ("GET", "/indexes/movies/vectors/fetch?ids=a"),
+        ("GET", "/indexes/movies/vectors/list?limit=5&fetch=true"),
+        ("GET", "/indexes/movies/namespaces"),
+        ("GET", "/indexes/movies/bulk/imports"),
+        ("POST", "/indexes/movies/query"),
+        ("POST", "/indexes/movies/describe_index_stats"),
+        ("POST", "/indexes/movies/vectors/fetch_by_metadata"),
+        ("POST", "/indexes/movies/records/namespaces/en/search"),
+        ("POST", "/indexes/docs/namespaces/en/documents/search"),
+        ("POST", "/indexes/docs/namespaces/en/documents/fetch"),
+        (
+            "POST",
+            "/indexes/docs/namespaces/__default__/documents/list",
+        ),
+        ("post", "/indexes/movies/query/"),
+    ] {
+        let (method, path, body) =
+            http_request(&format!("{m} {p}\n{{\"topK\": 10}}"), Http::Pinecone, "")
+                .unwrap_or_else(|e| panic!("{m} {p}: {e}"));
+        assert_eq!(
+            (method.as_str(), path.as_str(), body),
+            (
+                m.to_ascii_uppercase().as_str(),
+                p,
+                Some(json!({"topK": 10}))
+            )
+        );
+    }
+    // The console adds the leading slash.
+    let (_, cell) = pinecone_export("GET indexes/movies", "", "", &[]);
+    assert_eq!(
+        cell,
+        "cercanos = pinecone_frame(http_vectores, \"GET\", \"/indexes/movies\")\ncercanos"
+    );
+}
+
+/// The export's list of `POST` reads is the driver's.
+#[test]
+fn pinecone_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/pinecone/src/readonly.rs");
+    let list = driver
+        .split("const POST_READS: &[&str] = &[")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("POST_READS in readonly.rs");
+    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(names, PINECONE_POST_READS);
+}
+
+#[test]
+fn pinecone_writes_are_refused() {
+    for (m, p) in [
+        ("POST", "/indexes"),
+        ("POST", "/indexes/create-for-model"),
+        ("PATCH", "/indexes/movies"),
+        ("DELETE", "/indexes/movies"),
+        ("POST", "/indexes/movies/vectors/upsert"),
+        ("POST", "/indexes/movies/vectors/update"),
+        ("POST", "/indexes/movies/vectors/delete"),
+        ("POST", "/indexes/movies/records/namespaces/en/upsert"),
+        ("POST", "/indexes/movies/namespaces"),
+        ("DELETE", "/indexes/movies/namespaces/en"),
+        ("POST", "/indexes/movies/bulk/imports"),
+        ("DELETE", "/indexes/movies/bulk/imports/1"),
+        ("POST", "/indexes/movies/backups"),
+        ("POST", "/indexes/movies/backup-schedules"),
+        ("POST", "/backups/b1/create-index"),
+        ("DELETE", "/backups/b1"),
+        ("POST", "/collections"),
+        ("DELETE", "/collections/c1"),
+        ("POST", "/indexes/docs/namespaces/en/documents/upsert"),
+        ("POST", "/indexes/docs/namespaces/en/documents/update"),
+        ("POST", "/indexes/docs/namespaces/en/documents/delete"),
+        ("POST", "/indexes/docs/namespace-aliases"),
+        ("PUT", "/indexes/movies"),
+        ("HEAD", "/indexes"),
+    ] {
+        assert_eq!(
+            http_request(&format!("{m} {p}\n{{}}"), Http::Pinecone, ""),
+            Err(format!(
+                "`{m} {p}` changes data or settings: it isn't run from the exported notebook"
+            )),
+            "{m} {p}"
+        );
+    }
+    let (_, cell) = pinecone_export(
+        "POST /indexes/movies/vectors/upsert\n{\"vectors\": [{\"id\": \"a\", \"values\": [1, 0]}]}",
+        "",
+        "",
+        &[],
+    );
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `POST /indexes/movies/vectors/upsert` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}
+
+/// Paths a URL parser could read another way are refused whatever the
+/// method, as the driver's read-only check does.
+#[test]
+fn pinecone_paths_with_dot_segments_are_refused() {
+    for (m, p) in [
+        ("POST", "/indexes/movies/query/../vectors/delete"),
+        ("GET", "/indexes/movies/../../backups"),
+        ("POST", "/indexes/movies/%2e%2e/vectors/delete"),
+        ("POST", "/indexes//query"),
+        ("POST", "/indexes/movies/query#x"),
+        ("GET", "/"),
+    ] {
+        let err = http_request(&format!("{m} {p}"), Http::Pinecone, "").unwrap_err();
+        assert_eq!(
+            err,
+            format!("`{m} {p}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook")
+        );
+    }
+}

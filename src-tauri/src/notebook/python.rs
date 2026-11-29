@@ -35,6 +35,7 @@ use std::fmt::Write as _;
 const KEPT_OPTIONS: &[&str] = &[
     "account",
     "adb_service",
+    "api_version",
     "auth_source",
     "aws_profile",
     "aws_region",
@@ -54,6 +55,7 @@ const KEPT_OPTIONS: &[&str] = &[
     "odbc_driver",
     "org",
     "output_location",
+    "private_endpoints",
     "profile",
     "project_id",
     "region",
@@ -483,6 +485,9 @@ const RESERVED_NAMES: &[&str] = &[
     "redis_frame",
     "http_frame",
     "qdrant_frame",
+    "pinecone_frame",
+    "PINECONE_DATA",
+    "urllib",
     "dynamo_frame",
     "flight_frame",
     "dax_frame",
@@ -563,7 +568,30 @@ enum Http {
     Solr,
     Couch,
     Qdrant,
+    Pinecone,
 }
+
+/// What may follow `/indexes/<index>/` in a Pinecone read sent with `POST`:
+/// the driver's read-only allowlist (crates/drivers/pinecone/src/readonly.rs,
+/// `POST_READS`).
+const PINECONE_POST_READS: &[&str] =
+    &["query", "describe_index_stats", "vectors/fetch_by_metadata"];
+
+/// A document index's reads (API 2026-07), after
+/// `/indexes/<index>/namespaces/<namespace>/documents/`.
+const PINECONE_DOCUMENT_READS: &[&str] = &["search", "fetch", "list"];
+
+/// Where the Pinecone driver puts the tab's namespace when a request names
+/// none (crates/drivers/pinecone/src/route.rs): in the body of these `POST`s
+/// and in the query of these `GET`s, after `/indexes/<index>`.
+const PINECONE_NAMESPACE_IN_BODY: &[&str] = &[
+    "/query",
+    "/vectors/upsert",
+    "/vectors/update",
+    "/vectors/delete",
+    "/vectors/fetch_by_metadata",
+];
+const PINECONE_NAMESPACE_IN_QUERY: &[&str] = &["/vectors/fetch", "/vectors/list"];
 
 /// What may follow `/collections/<name>/` in a Qdrant read sent with
 /// `POST`: the driver's read-only allowlist
@@ -816,6 +844,7 @@ pub(crate) fn http_base(c: &PyConn) -> String {
                 | "opendistro"
                 | "solr"
                 | "qdrant"
+                | "pinecone"
                 | "influxdb"
                 | "influxdb3"
         );
@@ -1216,6 +1245,7 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             st.code.push(format!("{var} = InfluxDBClient3({})", kwargs(&[("host", Some(py_lit(&http_base(c)))), ("token", Some(token)), ("database", db)])));
             return st;
         }
+        "pinecone" => return pinecone_setup(c, var, sec),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "qdrant" => {
             let flavor = match id {
                 "solr" => Http::Solr,
@@ -1600,6 +1630,144 @@ const QDRANT_HELPER: &str = r##"def qdrant_frame(client, method, path, body=None
         rows.append(row)
     return pd.DataFrame(rows, columns=head + fields + vectors)"##;
 
+/// Pinecone as its driver reaches it: the control plane (the connection's
+/// host, else api.pinecone.io) with the API key and the API version, and
+/// each index's records on its own host (`pinecone_frame` looks it up).
+fn pinecone_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
+    let mut st = Setup {
+        packages: vec!["requests"],
+        imports: vec!["import os", "import requests", "import urllib.parse"],
+        helpers: vec![PINECONE_HELPER],
+        ..Setup::new(Kind::Http(Http::Pinecone))
+    };
+    let base = if c.host.trim().is_empty() {
+        "https://api.pinecone.io".to_string()
+    } else {
+        http_base(c).trim_end_matches('/').to_string()
+    };
+    let version = c.opt("api_version").unwrap_or("2026-04");
+    st.code.push(format!("{var} = requests.Session()"));
+    st.code.push(format!("{var}.base_url = {}", py_lit(&base)));
+    st.code.push(format!(
+        "{var}.headers[\"Api-Key\"] = {}",
+        sec.get("API_KEY", "the API key", true)
+    ));
+    st.code.push(format!(
+        "{var}.headers[\"X-Pinecone-API-Version\"] = {}",
+        py_lit(version)
+    ));
+    // Each index's host, as `GET /indexes/<index>` gives it.
+    st.code.push(format!("{var}.hosts = {{}}"));
+    st.code.push(format!(
+        "{var}.private = {}",
+        if c.opt("private_endpoints") == Some("true") {
+            "True"
+        } else {
+            "False"
+        }
+    ));
+    match (c.tls.level, &c.tls.ca_file) {
+        (Some(dbine_driver::TlsLevel::Unverified), _) => {
+            st.code.push(format!("{var}.verify = False"))
+        }
+        (_, Some(ca)) => st.code.push(format!("{var}.verify = {}", py_lit(ca))),
+        _ => {}
+    }
+    st
+}
+
+/// Pinecone's requests as the driver sends them (crates/drivers/pinecone/src/route.rs)
+/// and its answers as it shows them (rows.rs): one row per record (`id`,
+/// `score` when ranked, the metadata's keys, `values`, `sparse_values`), a
+/// document's fields (API 2026-07) as its columns, the stats one row per
+/// namespace, lists one row per item.
+const PINECONE_HELPER: &str = r##"PINECONE_DATA = ("query", "vectors", "describe_index_stats", "namespaces", "bulk", "records", "namespace-aliases")
+
+
+def pinecone_frame(client, method, path, body=None):
+    """One Pinecone request, sent where DBine sends it; its records as a DataFrame."""
+    bare, _, query = path.partition("?")
+    parts = [p for p in bare.split("/") if p]
+    params = urllib.parse.parse_qsl(query, keep_blank_values=True)
+    # DBine's own `fetch=true` on a list: the listed records are fetched too.
+    fetch = method == "GET" and any(k == "fetch" and v.lower() in ("true", "1") for k, v in params)
+    params = [(k, v) for k, v in params if k != "fetch"] if fetch else params
+    headers = {}
+    if len(parts) > 2 and parts[0] == "indexes" and parts[2] in PINECONE_DATA:
+        host = client.hosts.get(parts[1])
+        if host is None:
+            r = client.get(client.base_url + "/indexes/" + parts[1], timeout=60)
+            r.raise_for_status()
+            d = r.json()
+            host = (d.get("private_host") if client.private else None) or d["host"]
+            client.hosts[parts[1]] = host
+        if "://" not in host:
+            host = client.base_url.split("://")[0] + "://" + host
+        url = host.rstrip("/") + "/" + "/".join(parts[2:])
+        if parts[2] == "namespaces" and "documents" in parts[3:]:
+            headers["X-Pinecone-API-Version"] = "2026-07"
+    else:
+        url = client.base_url + bare
+    # Pinecone takes a POST's body as JSON, an empty one too.
+    body = {} if body is None and method == "POST" else body
+    r = client.request(method, url, params=params, json=body, headers=headers, timeout=120)
+    r.raise_for_status()
+    data = r.json() if r.content else {}
+    if fetch and isinstance(data, dict) and isinstance(data.get("vectors"), list):
+        ids = [("ids", v["id"]) for v in data["vectors"]]
+        data = {"vectors": {}}
+        if ids:
+            ns = [(k, v) for k, v in params if k == "namespace"]
+            r = client.get(url.rsplit("/", 1)[0] + "/fetch", params=ids + ns, timeout=120)
+            r.raise_for_status()
+            data = r.json()
+    recs = None
+    if isinstance(data, dict):
+        result = data.get("result")
+        if isinstance(data.get("matches"), list):
+            recs = data["matches"]
+        elif isinstance(data.get("vectors"), dict):
+            recs = list(data["vectors"].values())
+        elif isinstance(data.get("documents"), dict):
+            recs = list(data["documents"].values())
+        elif isinstance(result, dict) and isinstance(result.get("hits"), list):
+            recs = result["hits"]
+        elif isinstance(data.get("vectors"), list) or isinstance(data.get("documents"), list):
+            items = data["vectors"] if isinstance(data.get("vectors"), list) else data["documents"]
+            return pd.DataFrame({"id": [i.get("id", i.get("_id")) for i in items]})
+        elif isinstance(data.get("namespaces"), dict):
+            return pd.DataFrame([{"namespace": n or "__default__", "vectorCount": v.get("vectorCount")} for n, v in data["namespaces"].items()], columns=["namespace", "vectorCount"])
+        else:
+            for key in ("indexes", "collections", "data", "namespaces"):
+                if isinstance(data.get(key), list):
+                    return pd.json_normalize(data[key])
+    if recs is None:
+        return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})
+    rows, fields = [], []
+    for x in recs:
+        if "_id" in x and "metadata" not in x and "fields" not in x:
+            # A document: its fields beside `_id` and `_score`.
+            row = {"id": x["_id"], "score": x.get("_score")}
+            meta, values, sparse = {k: v for k, v in x.items() if k not in ("_id", "_score")}, None, None
+        else:
+            row = {"id": x.get("id", x.get("_id")), "score": x.get("score", x.get("_score"))}
+            meta = x.get("metadata", x.get("fields")) or {}
+            values = x.get("values") or None
+            sparse = x.get("sparseValues") or x.get("sparse_values") or None
+        for k, v in meta.items():
+            name = "metadata." + k if k in ("id", "score", "values", "sparse_values") else k
+            row[name] = v
+            if name not in fields:
+                fields.append(name)
+        if values is not None:
+            row["values"] = values
+        if sparse is not None:
+            row["sparse_values"] = sparse
+        rows.append(row)
+    head = ["id"] + (["score"] if any(r["score"] is not None for r in rows) else [])
+    vectors = [c for c in ("values", "sparse_values") if any(c in r for r in rows)]
+    return pd.DataFrame(rows, columns=head + fields + vectors)"##;
+
 const DYNAMO_HELPER: &str = r##"def dynamo_frame(client, statement):
     """A PartiQL statement, every page, as a DataFrame."""
     des, items, token = TypeDeserializer(), [], None
@@ -1927,20 +2095,7 @@ fn mongo_arg(v: &Value, imports: &mut BTreeSet<&'static str>) -> String {
 /// another way (dot segments, `%`, `\`, `#`, empty segments) is refused
 /// whatever its method.
 fn qdrant_reads(method: &str, path: &str) -> Result<bool, String> {
-    let p = path.split('?').next().unwrap_or_default();
-    let p = p.strip_suffix('/').unwrap_or(p);
-    let unsafe_char =
-        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
-    // Without the leading slash or with nothing after it: one empty segment.
-    let rest = p.strip_prefix('/').unwrap_or_default();
-    let segments: Vec<&str> = rest.split('/').collect();
-    if rest.contains(unsafe_char)
-        || segments
-            .iter()
-            .any(|s| s.is_empty() || *s == "." || *s == "..")
-    {
-        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
-    }
+    let segments = safe_segments(method, path)?;
     Ok(match method {
         "GET" => true,
         "POST" => {
@@ -1952,8 +2107,100 @@ fn qdrant_reads(method: &str, path: &str) -> Result<bool, String> {
     })
 }
 
+/// The segments of a path no URL parser reads another way, or why not (dot
+/// segments, `%`, `\`, `#`, empty segments), as the drivers' read-only
+/// checks refuse them whatever the method.
+fn safe_segments<'a>(method: &str, path: &'a str) -> Result<Vec<&'a str>, String> {
+    let p = path.split('?').next().unwrap_or_default();
+    let p = p.strip_suffix('/').unwrap_or(p);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
+    // Without the leading slash or with nothing after it: one empty segment.
+    let rest = p.strip_prefix('/').unwrap_or_default();
+    let segments: Vec<&str> = rest.split('/').collect();
+    if rest.contains(unsafe_char)
+        || path.contains('#')
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
+    }
+    Ok(segments)
+}
+
+/// Whether a Pinecone request only reads, as the driver's read-only
+/// connections decide it (crates/drivers/pinecone/src/readonly.rs): any
+/// `GET`, a `POST` to [`PINECONE_POST_READS`] or an integrated index's
+/// search, and a document index's searches, fetches and lists (API 2026-07).
+fn pinecone_reads(method: &str, path: &str) -> Result<bool, String> {
+    let segments = safe_segments(method, path)?;
+    Ok(match method {
+        "GET" => true,
+        "POST" => match segments.as_slice() {
+            ["indexes", _, "records", "namespaces", _, "search"] => true,
+            ["indexes", _, "namespaces", _, "documents", op] => {
+                PINECONE_DOCUMENT_READS.contains(op)
+            }
+            ["indexes", _, op @ ..] => PINECONE_POST_READS.contains(&op.join("/").as_str()),
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
+/// A Pinecone request with the connection's namespace where the driver puts
+/// the tab's (see [`PINECONE_NAMESPACE_IN_BODY`]), unless it names one; the
+/// default namespace (`""`, `__default__`) adds none.
+fn pinecone_namespace(
+    method: &str,
+    path: String,
+    body: Option<Value>,
+    namespace: &str,
+) -> (String, Option<Value>) {
+    let ns = namespace.trim();
+    let segments: Vec<&str> = path
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .split('/')
+        .collect();
+    // `["", "indexes", <index>, op…]`
+    if ns.is_empty() || ns == "__default__" || segments.len() < 4 || segments[1] != "indexes" {
+        return (path, body);
+    }
+    let op = format!("/{}", segments[3..].join("/"));
+    let op = op.trim_end_matches('/');
+    if method == "POST" && PINECONE_NAMESPACE_IN_BODY.contains(&op) {
+        let mut o = match body {
+            None => serde_json::Map::new(),
+            Some(Value::Object(o)) => o,
+            other => return (path, other),
+        };
+        o.entry("namespace").or_insert_with(|| json!(ns));
+        return (path, Some(Value::Object(o)));
+    }
+    let named = path.split_once('?').is_some_and(|(_, q)| {
+        q.split('&')
+            .any(|kv| kv.split('=').next() == Some("namespace"))
+    });
+    if method == "GET" && PINECONE_NAMESPACE_IN_QUERY.contains(&op) && !named {
+        let sep = if path.contains('?') { '&' } else { '?' };
+        let mut enc = String::new();
+        for b in ns.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                enc.push(b as char);
+            } else {
+                enc.push_str(&format!("%{b:02X}"));
+            }
+        }
+        return (format!("{path}{sep}namespace={enc}"), body);
+    }
+    (path, body)
+}
+
 /// An HTTP console request DBine accepts (Elasticsearch, OpenSearch, Solr,
-/// CouchDB, Qdrant).
+/// CouchDB, Qdrant, Pinecone).
 fn http_request(
     src: &str,
     flavor: Http,
@@ -2014,15 +2261,17 @@ fn http_request(
             "its body isn't one strict JSON document (or there are several requests)".to_string()
         })?)
     };
-    // Qdrant's console adds the leading slash: the check reads the path the
-    // driver gets.
-    let path = if flavor == Http::Qdrant && !path.starts_with('/') {
+    // Qdrant's and Pinecone's consoles add the leading slash: the check
+    // reads the path the driver gets.
+    let path = if matches!(flavor, Http::Qdrant | Http::Pinecone) && !path.starts_with('/') {
         format!("/{path}")
     } else {
         path
     };
     let read = if flavor == Http::Qdrant {
         qdrant_reads(&method, &path)?
+    } else if flavor == Http::Pinecone {
+        pinecone_reads(&method, &path)?
     } else {
         method == "GET"
             || (method == "POST"
@@ -2053,6 +2302,10 @@ fn http_request(
     } else {
         format!("/{path}")
     };
+    if flavor == Http::Pinecone {
+        let (path, body) = pinecone_namespace(&method, path, body, database);
+        return Ok((method, path, body));
+    }
     Ok((method, path, body))
 }
 
@@ -2106,7 +2359,11 @@ fn query_code(
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
-            let frame = if flavor == Http::Qdrant { "qdrant_frame" } else { "http_frame" };
+            let frame = match flavor {
+                Http::Qdrant => "qdrant_frame",
+                Http::Pinecone => "pinecone_frame",
+                _ => "http_frame",
+            };
             format!("{var} = {frame}({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
         }
         Kind::Mongo => match mongo_call(source).ok_or("only `db.<collection>.find(…)` and `.aggregate([…])` with strict JSON arguments are mapped")? {
