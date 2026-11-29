@@ -20,7 +20,7 @@ use dbine_driver_elasticsearch::json::{Obj, J};
 use serde_json::Value;
 
 /// The browse request's head line and its body as an object.
-fn split(browse: &str, what: &str) -> Result<(String, Obj)> {
+fn split(browse: &str, refusal: &str) -> Result<(String, Obj)> {
     let (head, body) = browse.split_once('\n').unwrap_or((browse, "{}"));
     let body = if body.trim().is_empty() { "{}" } else { body };
     let is_query = crate::readonly::endpoint(
@@ -33,9 +33,7 @@ fn split(browse: &str, what: &str) -> Result<(String, Obj)> {
     .is_some_and(|e| e == "entities/query" || e.ends_with("search"));
     match J::parse(body) {
         Ok(J::Obj(o)) if is_query => Ok((head.to_string(), o)),
-        _ => Err(Error::Unsupported(format!(
-            "no se pudo agregar {what} a la consulta de este objeto"
-        ))),
+        _ => Err(Error::Unsupported(refusal.into())),
     }
 }
 
@@ -169,7 +167,10 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
-    let (head, mut body) = split(browse, "el filtro")?;
+    let (head, mut body) = split(
+        browse,
+        "no se pudo agregar el filtro a la consulta de este objeto",
+    )?;
     let mut parts = Vec::new();
     if let Some(i) = body.iter().position(|(k, _)| k == "filter") {
         let (_, old) = body.remove(i);
@@ -210,7 +211,10 @@ pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
         let dir = if k.descending { "desc" } else { "asc" };
         keys.push(J::Str(format!("{}:{dir}", k.column)));
     }
-    let (head, mut body) = split(query, "el orden")?;
+    let (head, mut body) = split(
+        query,
+        "no se pudo agregar el orden a la consulta de este objeto",
+    )?;
     body.retain(|(k, _)| k != "orderByFields");
     body.push(("orderByFields".into(), J::Arr(keys)));
     Ok(join(&head, body))

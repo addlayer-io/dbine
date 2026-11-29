@@ -200,15 +200,13 @@ fn written(out: &WriteResult) -> String {
     let n = out.inserted + out.updated;
     if n == 0 && out.deleted == 0 {
         String::new()
-    } else {
+    } else if out.deleted > 0 {
         format!(
-            " (Milvus no tiene transacciones: ya se escribieron {n} entidades{})",
-            if out.deleted > 0 {
-                format!(" y se borraron {}", out.deleted)
-            } else {
-                String::new()
-            }
+            " (Milvus no tiene transacciones: ya se escribieron {n} entidades y se borraron {})",
+            out.deleted
         )
+    } else {
+        format!(" (Milvus no tiene transacciones: ya se escribieron {n} entidades)")
     }
 }
 

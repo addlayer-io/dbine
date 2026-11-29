@@ -122,13 +122,11 @@ pub fn insert_script(
 }
 
 /// The key of a change's row: its single column and value.
-fn key_pair<'a>(key: &'a [(String, Value)], what: &str) -> Result<(&'a str, &'a Value)> {
+fn key_pair<'a>(key: &'a [(String, Value)], refusal: &str) -> Result<(&'a str, &'a Value)> {
     let keyed: Vec<&(String, Value)> = key.iter().filter(|(_, v)| !v.is_null()).collect();
     match keyed.as_slice() {
         [(c, v)] => Ok((c.as_str(), v)),
-        _ => Err(Error::Unsupported(format!(
-            "para {what} una entidad de Milvus hace falta su clave primaria (un solo campo)"
-        ))),
+        _ => Err(Error::Unsupported(refusal.into())),
     }
 }
 
@@ -142,7 +140,10 @@ pub fn update_script(
     let name = collection(target)?;
     let mut reqs = Vec::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
-        let (pk, kv) = key_pair(&ch.key, "actualizar")?;
+        let (pk, kv) = key_pair(
+            &ch.key,
+            "para actualizar una entidad de Milvus hace falta su clave primaria (un solo campo)",
+        )?;
         let pk_field = field_for(pk, type_of(types, pk));
         let key = value(kv, pk_field.as_ref())?.unwrap_or(J::Null);
         let mut e: Obj = vec![(pk.to_string(), key.clone())];
@@ -187,7 +188,10 @@ pub fn delete_script(
     let mut pk: Option<String> = None;
     let mut literals = Vec::new();
     for k in keys {
-        let (c, v) = key_pair(k, "borrar")?;
+        let (c, v) = key_pair(
+            k,
+            "para borrar una entidad de Milvus hace falta su clave primaria (un solo campo)",
+        )?;
         match &pk {
             Some(p) if p != c => {
                 return Err(Error::Unsupported(

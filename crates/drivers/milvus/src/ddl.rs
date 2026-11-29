@@ -247,7 +247,7 @@ fn opt<'a>(m: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
 
 /// The name of a collection or field, checked as Milvus checks it: a
 /// letter or `_` first, then letters, digits and `_`, up to 255.
-pub fn check_name(what: &str, name: &str) -> Result<()> {
+pub fn check_name(field: bool, name: &str) -> Result<()> {
     let mut chars = name.chars();
     let ok = name.len() <= 255
         && chars
@@ -257,9 +257,11 @@ pub fn check_name(what: &str, name: &str) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(Error::Query(format!(
-            "El nombre de {what} «{name}» no es válido en Milvus: empieza con una letra o _, y sigue con letras, dígitos o _ (hasta 255)."
-        )))
+        Err(Error::Query(if field {
+            format!("El nombre de campo «{name}» no es válido en Milvus: empieza con una letra o _, y sigue con letras, dígitos o _ (hasta 255).")
+        } else {
+            format!("El nombre de colección «{name}» no es válido en Milvus: empieza con una letra o _, y sigue con letras, dígitos o _ (hasta 255).")
+        }))
     }
 }
 
@@ -490,7 +492,7 @@ fn default_json(v: &str, f: &Field, column: &str) -> Result<J> {
 /// The field a column is.
 fn field_of(t: &TableSchema, c: &ColumnDef, pk: &str, notes: &mut Vec<String>) -> Result<Field> {
     let name = c.name.trim();
-    check_name("campo", name)?;
+    check_name(true, name)?;
     let mut f = field_type(&c.data_type, notes, name).ok_or_else(|| {
         Error::Query(format!(
             "«{name}»: Milvus no tiene el tipo «{}» (por ejemplo Int64, VarChar(255), FloatVector(768), JSON).",
@@ -671,7 +673,7 @@ fn index_json(fields: &[Field], ix: &IndexDef, notes: &mut Vec<String>) -> Resul
 /// The collection `t` describes.
 pub fn plan(t: &TableSchema) -> Result<Plan> {
     let name = t.name.trim();
-    check_name("colección", name)?;
+    check_name(false, name)?;
     let pk = match t.primary_key.as_ref().map(|k| k.columns.as_slice()) {
         Some([one]) => one.trim().to_string(),
         Some([_, _, ..]) => {
@@ -707,21 +709,15 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
                 .into(),
         ));
     }
-    for (what, n) in [
-        (
-            "clave de partición",
-            out.fields.iter().filter(|f| f.partition_key).count(),
-        ),
-        (
-            "clave de clustering",
-            out.fields.iter().filter(|f| f.clustering_key).count(),
-        ),
-    ] {
-        if n > 1 {
-            return Err(Error::Query(format!(
-                "Milvus tiene una sola {what} por colección."
-            )));
-        }
+    if out.fields.iter().filter(|f| f.partition_key).count() > 1 {
+        return Err(Error::Query(
+            "Milvus tiene una sola clave de partición por colección.".into(),
+        ));
+    }
+    if out.fields.iter().filter(|f| f.clustering_key).count() > 1 {
+        return Err(Error::Query(
+            "Milvus tiene una sola clave de clustering por colección.".into(),
+        ));
     }
     out.auto_id = out.fields.iter().any(|f| f.primary && f.auto_id);
     out.dynamic = opt(&t.options, "enableDynamicField").map(|v| v == "true");
