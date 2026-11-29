@@ -397,7 +397,7 @@ fn json_num_text(x: &Value) -> Option<String> {
     }
 }
 
-fn std_metric(m: &str) -> String {
+pub(crate) fn std_metric(m: &str) -> String {
     atlas_metric(m)
         .map(str::to_string)
         .unwrap_or_else(|| m.to_string())
@@ -1838,13 +1838,19 @@ impl crate::MongoSession {
                 defs.extend(plain_index_def(&d));
             }
         }
+        let search = self.search_indexes(db, coll).await;
+        let complete = search.is_ok();
         defs.extend(
-            self.search_indexes(db, coll)
-                .await
+            search
                 .unwrap_or_default()
                 .iter()
                 .filter_map(search_index_def),
         );
+        // The vector search names these indexes (see `crate::search`);
+        // not when the search indexes couldn't be read.
+        if complete {
+            crate::search::note(coll, &defs);
+        }
         for ix in &defs {
             for (p, dims) in vector_fields_of(ix) {
                 paths.insert(p, VectorMeta::dense(dims, VectorElement::F32));
@@ -1892,6 +1898,11 @@ impl crate::MongoSession {
         }
         if let Some(c) = coll {
             note_binary_fields(c, &noted);
+        }
+        // A field of BinData vectors reads its collection's indexes too, so
+        // a search from the result knows them (see `crate::search`).
+        if let (Some(c), false, true) = (coll, out.is_empty(), arrays.is_empty()) {
+            self.vector_paths(db, c).await;
         }
         if let (false, Some(c)) = (arrays.is_empty(), coll) {
             let paths = self.vector_paths(db, c).await;
