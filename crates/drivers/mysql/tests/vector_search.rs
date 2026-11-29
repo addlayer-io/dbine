@@ -346,23 +346,26 @@ async fn mariadb_search() {
     .await;
 }
 
-async fn tidb(env: &str) {
+/// TiDB 8.4+ without TiFlash (where its vector index lives): the searches
+/// scan, with rows without a vector left out around them.
+#[tokio::test]
+#[ignore]
+async fn tidb8_search() {
     let setup = [
         "CREATE TABLE items (id int PRIMARY KEY, cat varchar(10), v VECTOR(3), w VECTOR(3))".into(),
         rows("items", quoted, true),
     ];
-    with_db("tidb", env, &setup, |mut s, d| async move {
-        let t = target();
-        checks(&mut s, &*d, &t, &["cosine", "l2", "ip", "l1"]).await;
-        null_checks(&mut s, &*d, &t).await;
-    })
+    with_db(
+        "tidb",
+        "DBINE_TEST_TIDB8_URL",
+        &setup,
+        |mut s, d| async move {
+            let t = target();
+            checks(&mut s, &*d, &t, &["cosine", "l2", "ip", "l1"]).await;
+            null_checks(&mut s, &*d, &t).await;
+        },
+    )
     .await;
-}
-
-#[tokio::test]
-#[ignore]
-async fn tidb8_search() {
-    tidb("DBINE_TEST_TIDB8_URL").await;
 }
 
 #[tokio::test]
