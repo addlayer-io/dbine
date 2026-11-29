@@ -235,6 +235,8 @@ without them, and the conversion report says why.
   8- and 32-bit integers become `FLOAT[n]` or `DOUBLE[n]`, which hold their
   values exactly, and bits become bytes of 0 and 1. A vector without a
   dimension becomes a list and a sparse one its source's text, said.
+- Into Faiss an index has one vector, the one of the source's first vector
+  index; see [Faiss](#faiss).
 - Into Ahnlich a store has one vector, its key, and other vectors become
   text fields; see [Ahnlich](#ahnlich-and-ahnlich-ai).
 - Into Weaviate a dense vector keeps its size and is stored as `float32`,
@@ -417,7 +419,8 @@ the table's indexes, where the table has one. See
   RisingWave, MySQL 9, MariaDB, TiDB, SingleStore, OceanBase, Doris / VeloDB,
   StarRocks, Databend, GreptimeDB, Manticore, Oracle 23ai, SQL Server
   2025 / Azure SQL, libSQL, ClickHouse / Timeplus, DuckDB, BigQuery, Spanner,
-  Snowflake, Databricks, Couchbase, Cosmos DB, SAP HANA and LanceDB).
+  Snowflake, Databricks, Couchbase, Cosmos DB, SAP HANA and LanceDB). Faiss
+  has no read path DBine can enforce, so each of its reads asks for approval.
 - pgvector's operators (`<->`, `<#>`, `<=>`, `<+>`, `<~>`, `<%>`) aren't
   function calls, so they never need approval on their own. pgvector's
   functions belong to an extension, so before such a read skips the approval
@@ -1171,6 +1174,98 @@ Particularities:
   `inner_product` and `fts`): none has a side effect and the context has no
   function of the user's.
 - **Limits.** Sorting by a vector column covers the loaded rows.
+
+### Faiss
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Faiss | The index file itself: `vector(n)` (float32) or `bit(n)` for a binary index. One vector per record | The index class is the index: Flat, HNSW, IVF, PQ and SQ, each with the distances Faiss gives it (`l2`, `ip`, `l1`, `linf`, `lp`, `canberra`, `braycurtis`, `jensenshannon`, `jaccard`, `naneuclidean`; `hamming` for binary) | Against faiss-cpu 1.16.0, both ways: the same search results, and identical files when DBine writes what Faiss writes. Live migrations with pgvector, both ways |
+
+- **What it is.** Faiss is Meta's vector index library, not a server. DBine
+  reads and writes the index files itself, in Rust, following Faiss's file
+  format: there is no native library and nothing to download.
+- **Connection.** A folder of `.faiss` or `.index` files, picked with the
+  folder dialog, or a single file. Each file is an index (a collection in the
+  tree), named after its file. The connection can be read-only. There is no
+  TLS (they are local files), and DBine Enterprise doesn't offer Faiss (it is
+  a local-file engine).
+- **Index classes DBine reads and writes.**
+  - Flat (every metric), IDMap and IDMap2.
+  - HNSW over Flat, SQ and PQ.
+  - IVF over Flat, SQ and PQ, with a Flat or an HNSW quantizer, and every
+    direct map.
+  - PQ and SQ (8, 4, 6, fp16, bf16, uniform and direct).
+  - Binary Flat, IDMap, HNSW and IVF.
+- **Index classes it refuses**, naming the class: PreTransform, OPQ and PCA,
+  LSH, Refine, NSG, FastScan, RaBitQ, Panorama and IVF with on-disk lists.
+  The index shows in the tree, and the health check lists it.
+- **Rows.** `id`, then `distance` or `score` when the read is a search, then
+  `vector`, then the fields of the sidecar. A binary vector is `bit(n)`, with
+  the bits most significant first like `np.packbits`.
+- **Sidecar (the fields).** Faiss stores vectors and ids only, so the fields
+  live in an optional file beside the index: `<name>.jsonl`, or
+  `<name>.json` (an object keyed by id, or an array). DBine creates it as
+  JSONL when a write needs it. Parquet isn't read (the DuckDB driver can read
+  it). LangChain's `.pkl` is never opened, because unpickling runs code; the
+  health check reports it.
+- **Ids follow Faiss's rules.** Without an IDMap or an IVF, an id is the
+  vector's position, so removing a vector renumbers the ones after it, and the
+  sidecar follows. Ids of your own need an IDMap, IDMap2 or an IVF.
+- **Console: one Faiss method per command.** Each command is the method, the
+  index name and a JSON body; blocks are separated by a blank line.
+  `search docs {"vector": [0.1, 0.2, 0.3], "k": 5}`.
+  - Reads: `search` (`"vector"`, `"vectors"`, or `"id"` to search as a stored
+    vector; `"nprobe"`, `"efSearch"`; `"exact": true` scans every vector),
+    `range_search`, `reconstruct`, `reconstruct_n`, `info` and `list`.
+  - Writes: `add` (alias `add_with_ids`), `update`, `remove_ids`,
+    `drop_field`, `train`, `create {"factory", "d", "metric"}`, `set {nprobe,
+    efSearch}`, `rename`, `drop`, `backup`, `restore` and `delete_backup`.
+  - A read-only connection allows only the reads. Searches run as Faiss's
+    do, with `efSearch` and `nprobe`.
+- **Refused by Faiss's own rules.** Removing from an HNSW, from an IVF with
+  an Array direct map, or from an IDMap over an IVF (Faiss corrupts its ids
+  there); changing a vector in an HNSW; and giving ids to an index without an
+  IDMap.
+- **Training.** An IVF, a PQ or an SQ8 must be trained before it takes
+  vectors (`train`). A load into an untrained index trains it first on the
+  incoming rows, and writes the file once, atomically.
+- **Designer and DDL.** `create` takes a factory string (`IDMap2,HNSW32,Flat`),
+  the dimension and the metric. Clone uses each index's own factory string.
+- **Editing.** A vector is typed as a JSON array. Each write replaces the
+  index file whole, atomically; Faiss has no transactions, so the way back is
+  the index's backup.
+- **Transfers.** The four modes work. A native copy from Faiss to Faiss copies
+  the file and its sidecar byte for byte. Data compare works, and sync by rows
+  too.
+- **Schema conversion** (see
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Faiss, the vector of the source's first vector index is the index's
+  vector, and any other stays a field as a list of numbers, said. pgvector
+  becomes `IDMap2,HNSW24,Flat` with the inner product. Cosine becomes the
+  inner product, which ranks the same on normalized vectors (DBine doesn't
+  normalize them), said. A vector without an index becomes Flat with L2. A
+  vector without a dimension, or a sparse one, stays a field. float64 and
+  int32 lose precision, said. A row without a vector stops the copy. Coming
+  back to pgvector, the result is an HNSW index with `vector_ip_ops`.
+- **Operations.** Properties (`nprobe` and `efSearch` can be edited), a health
+  check of 12 points, backups as file copies in `.faiss-backups` with restore
+  and delete, index usage (which Faiss doesn't count: the tab describes the
+  index and its lists or graph), row estimates, rename and a catalog of
+  functions.
+- **Notebooks.** The exported Python uses `faiss-cpu` (`faiss.read_index`) and
+  reads only.
+  See [`notebooks.md`](notebooks.md).
+- **AI assistant and MCP.** Every read needs the user's approval, like a
+  write.
+- **Limits.**
+  - PQ and SQ store a code, not the vector: what is read back is an
+    approximation, and so is an export.
+  - The whole file is read into memory, as `faiss.read_index` does; a session
+    keeps at most four indexes read.
+  - DBine's HNSW recall on inner-product data measured 0.89, against
+    0.93 to 0.98 in Faiss: the graph build differs slightly.
+  - Faiss has no grid filters, sort or aggregation: the grid works on the rows
+    it loaded.
 
 ### Milvus
 
