@@ -109,10 +109,11 @@ fn lit(s: &str) -> String {
 
 /// A date as Weaviate takes it: RFC 3339 (a date alone is its midnight, in
 /// UTC; a time without a zone, UTC).
-fn rfc3339(s: &str) -> Option<String> {
+pub(crate) fn rfc3339(s: &str) -> Option<String> {
     let t = s.trim();
-    if chrono::DateTime::parse_from_rfc3339(t).is_ok() {
-        return Some(t.to_string());
+    if let Ok(d) = chrono::DateTime::parse_from_rfc3339(t) {
+        // As Weaviate writes it: a `T`, and `Z` for UTC.
+        return Some(d.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true));
     }
     let utc = |d: chrono::NaiveDateTime| {
         let fmt = if d.and_utc().timestamp_subsec_nanos() == 0 {
@@ -122,6 +123,12 @@ fn rfc3339(s: &str) -> Option<String> {
         };
         d.format(fmt).to_string()
     };
+    // With a zone (`2024-01-31 10:00:00+02:00`, as transfers carry it).
+    for f in ["%Y-%m-%d %H:%M:%S%.f%:z", "%Y-%m-%d %H:%M:%S%.f%#z"] {
+        if let Ok(d) = chrono::DateTime::parse_from_str(t, f) {
+            return Some(d.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true));
+        }
+    }
     for f in [
         "%Y-%m-%d %H:%M:%S%.f",
         "%Y-%m-%dT%H:%M:%S%.f",

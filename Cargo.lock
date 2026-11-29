@@ -3457,6 +3457,7 @@ dependencies = [
 name = "dbine-driver-weaviate"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "dbine-driver",
  "dbine-driver-elasticsearch",

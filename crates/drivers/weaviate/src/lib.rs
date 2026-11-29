@@ -26,10 +26,16 @@ mod browse;
 mod class;
 mod collection;
 mod console;
+mod ddl;
+mod delta;
+mod edit;
 mod gql;
 mod objects_page;
 mod readonly;
 mod rows;
+mod schema;
+mod sync;
+mod transfer;
 
 /// A tenant of a collection with multi-tenancy, in the tree.
 pub const TENANT: &str = "tenant";
@@ -184,6 +190,104 @@ impl Driver for Weaviate {
     /// The browse's `sort` (see [`browse`]).
     fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
         browse::sorted_browse(query, sort)
+    }
+
+    /// Properties, vectors with their indexes, and the collection's
+    /// settings (see [`ddl`]).
+    fn designer(&self) -> Option<dbine_driver::DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<dbine_driver::CreateTemplate> {
+        ddl::templates()
+    }
+
+    fn table_ddl(
+        &self,
+        table: &dbine_driver::TableSchema,
+        parts: dbine_driver::DdlParts,
+    ) -> Result<String> {
+        ddl::table_ddl(table, parts)
+    }
+
+    /// New properties, indexes turned off and `PUT` of the class in place;
+    /// what Weaviate can't change, made again with a warning (see [`sync`]).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
+    }
+
+    /// Batches by id (see [`edit`]).
+    fn insert_script(
+        &self,
+        target: &ObjectRef,
+        columns: &[String],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        edit::insert_script(target, columns, &[], rows)
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        edit::insert_script(target, &names, columns, rows)
+    }
+
+    /// `PATCH` of each object (see [`edit`]).
+    fn update_script(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+    ) -> Result<String> {
+        edit::update_script(target, changes, &[])
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+        types: &[dbine_driver::ResultColumn],
+    ) -> Result<String> {
+        edit::update_script(target, changes, types)
+    }
+
+    fn delete_script(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+    ) -> Result<String> {
+        edit::delete_script(target, keys)
+    }
+
+    /// Batches of objects (see [`transfer`]).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// Every mode, by object id (see [`transfer`]); Weaviate has no
+    /// transactions, so a failed write keeps what it wrote.
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Hash buckets by object id, summed and filtered while reading by the
+    /// cursor (see [`delta`]).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        delta::filter_text(spec, buckets)
     }
 
     async fn connect(
@@ -646,6 +750,78 @@ impl Session for WeaviateSession {
             let _ = self.refresh_classes().await;
         }
         result
+    }
+
+    /// Every collection with its properties, vectors, indexes and settings
+    /// (see [`ddl`] and [`schema`]).
+    async fn database_schema(&mut self) -> Result<Vec<dbine_driver::TableSchema>> {
+        self.database_schema_of().await
+    }
+
+    /// One `Aggregate` for the collections, the shards for those with
+    /// tenants (see [`schema`]).
+    async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
+        self.row_estimates_of().await
+    }
+
+    /// Read by the cursor, typed cells (see [`transfer`]).
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    /// Ids are UUIDs: the sync groups by hash.
+    async fn key_range(
+        &mut self,
+        table: &ObjectRef,
+        column: &str,
+    ) -> Result<Option<(i64, i64, u64)>> {
+        let _ = (table, column);
+        Err(Error::Unsupported(
+            "Weaviate identifica sus objetos con UUID, que no tienen un rango de enteros".into(),
+        ))
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
     }
 }
 
