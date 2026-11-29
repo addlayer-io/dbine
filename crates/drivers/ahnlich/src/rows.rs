@@ -70,7 +70,6 @@ pub fn column_of(key: &str) -> String {
 }
 
 /// The value key a column stands for.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn key_of(column: &str) -> &str {
     match column.strip_prefix(METADATA_PREFIX) {
         Some(k) if k == KEY || k == SIMILARITY => k,

@@ -274,6 +274,24 @@ pub fn parse(text: &str) -> Result<Command, ParseError> {
     Ok(cmd)
 }
 
+/// Reads a condition alone, as `WHERE` takes it: `(lang = es)`.
+pub fn parse_condition(text: &str) -> Result<PredicateCondition, ParseError> {
+    let mut p = P {
+        s: text,
+        b: text.as_bytes(),
+        i: 0,
+    };
+    let c = p.condition()?;
+    p.ws();
+    if !p.eof() {
+        return Err(p.err(format!(
+            "sobra texto después de la condición: «{}»",
+            clip(&text[p.i..], 40)
+        )));
+    }
+    Ok(c)
+}
+
 fn clip(s: &str, n: usize) -> String {
     let t = s.trim();
     if t.chars().count() <= n {
@@ -1138,7 +1156,6 @@ fn from_hex(hex: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 fn to_hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -1183,7 +1200,6 @@ fn quote(s: &str) -> String {
 
 /// A vector: `[0.1, 0.2]`, each number the shortest way that reads back
 /// the same 32-bit float.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn vector(key: &[f32]) -> String {
     let parts: Vec<String> = key.iter().map(|x| number(*x)).collect();
     format!("[{}]", parts.join(", "))
@@ -1191,7 +1207,6 @@ pub fn vector(key: &[f32]) -> String {
 
 /// A 32-bit float the shortest way that reads back the same (`1`, `0.1`,
 /// `-2.5`); never as an exponent, which the CLI doesn't read.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn number(x: f32) -> String {
     if x == 0.0 {
         return "0".into();
@@ -1201,7 +1216,6 @@ pub fn number(x: f32) -> String {
 
 /// A text value as the CLI's raw text when it reads back the same, else
 /// between quotes.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 fn text(s: &str) -> String {
     let raw_ok = !s.is_empty()
         && s.trim() == s
@@ -1219,7 +1233,6 @@ fn text(s: &str) -> String {
 }
 
 /// A value: its text, `/x` + hex for an image, `/a` + hex for audio.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn value(v: &MetadataValue) -> String {
     match &v.value {
         Some(Mv::RawString(s)) => text(s),
@@ -1230,7 +1243,6 @@ pub fn value(v: &MetadataValue) -> String {
 }
 
 /// `{key: value, …}` (`{}` when it has none).
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn store_value(v: &StoreValue) -> String {
     let parts: Vec<String> = v
         .value
@@ -1241,7 +1253,6 @@ pub fn store_value(v: &StoreValue) -> String {
 }
 
 /// ` IN <store>`, and ` SCHEMA <schema>` unless it's `public`.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn in_store(store: &str, schema: Option<&str>) -> String {
     format!("IN {}{}", name(store), schema_clause(schema))
 }
@@ -1258,12 +1269,10 @@ pub fn schema_clause(schema: Option<&str>) -> String {
 }
 
 /// A condition between its parentheses: `(a = x)`, `((a = x) AND (b = y))`.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn condition(c: &PredicateCondition) -> String {
     format!("({})", expression(c))
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 fn expression(c: &PredicateCondition) -> String {
     match &c.kind {
         Some(Ck::Value(p)) => comparison(p),
@@ -1275,7 +1284,6 @@ fn expression(c: &PredicateCondition) -> String {
 
 /// `(left) OP right`: the right side is read whole, so it's left as an
 /// expression (another join keeps nesting to the right).
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 fn joined(
     left: Option<&PredicateCondition>,
     op: &str,
@@ -1290,7 +1298,6 @@ fn joined(
     format!("({}) {op} {r}", side(left))
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 fn comparison(p: &Predicate) -> String {
     let list = |vs: &[MetadataValue]| vs.iter().map(value).collect::<Vec<_>>().join(", ");
     let v = |x: &Option<MetadataValue>| x.as_ref().map(value).unwrap_or_default();
@@ -1304,7 +1311,6 @@ fn comparison(p: &Predicate) -> String {
 }
 
 /// Conditions that all hold: one, or joined by `AND` (`None` without any).
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn all_of(mut cs: Vec<PredicateCondition>) -> Option<PredicateCondition> {
     let last = cs.pop()?;
     Some(
@@ -1320,10 +1326,208 @@ pub fn all_of(mut cs: Vec<PredicateCondition>) -> Option<PredicateCondition> {
 }
 
 /// A comparison as a condition.
-#[cfg_attr(not(test), allow(dead_code))] // the edit scripts' (next part)
 pub fn predicate(kind: Pk) -> PredicateCondition {
     PredicateCondition {
         kind: Some(Ck::Value(Predicate { kind: Some(kind) })),
+    }
+}
+
+fn keys_text(keys: &[String]) -> String {
+    keys.iter().map(|k| name(k)).collect::<Vec<_>>().join(", ")
+}
+
+fn indexes_text(indexes: &[NonLinearIndex]) -> String {
+    indexes.iter().map(index).collect::<Vec<_>>().join(", ")
+}
+
+fn algorithms_text(algorithms: &[i32]) -> String {
+    algorithms
+        .iter()
+        .map(|a| match NonLinearAlgorithm::try_from(*a) {
+            Ok(NonLinearAlgorithm::Hnsw) => "hnsw",
+            _ => "kdtree",
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn vectors_text(keys: &[StoreKey]) -> String {
+    keys.iter()
+        .map(|k| vector(&k.key))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn algorithm_name(a: i32) -> &'static str {
+    match Algorithm::try_from(a) {
+        Ok(Algorithm::KdTree) => "kdtree",
+        Ok(Algorithm::Hnsw) => "hnsw",
+        Ok(Algorithm::CosineSimilarity) => "cosinesimilarity",
+        Ok(Algorithm::DotProductSimilarity) => "dotproductsimilarity",
+        _ => "euclideandistance",
+    }
+}
+
+/// `SET` of these entries.
+pub fn set_text(entries: &[DbStoreEntry], store: &str, schema: Option<&str>) -> String {
+    let items: Vec<String> = entries
+        .iter()
+        .map(|e| {
+            format!(
+                "({}, {})",
+                vector(e.key.as_ref().map_or(&[][..], |k| k.key.as_slice())),
+                store_value(&e.value.clone().unwrap_or_default())
+            )
+        })
+        .collect();
+    format!("SET ({}) {}", items.join(", "), in_store(store, schema))
+}
+
+/// A command as the language writes it (the CLI's syntax whenever its
+/// values allow it).
+pub fn text_of(cmd: &Command) -> String {
+    let opt_where = |c: &Option<PredicateCondition>| {
+        c.as_ref()
+            .map(|c| format!(" WHERE {}", condition(c)))
+            .unwrap_or_default()
+    };
+    match cmd {
+        Command::Ping => "PING".into(),
+        Command::InfoServer => "INFOSERVER".into(),
+        Command::ListClients => "LISTCLIENTS".into(),
+        Command::ListStores(r) => format!("LISTSTORES{}", schema_clause(r.schema.as_deref())),
+        Command::ListStoreEntries(r) => {
+            let mut t = format!("LISTSTOREENTRIES {}", name(&r.store));
+            if let Some(l) = r.limit {
+                t.push_str(&format!(" LIMIT {l}"));
+            }
+            if let Some(c) = &r.cursor {
+                t.push_str(&format!(" CURSOR {c}"));
+            }
+            t.push_str(&opt_where(&r.condition));
+            t.push_str(&schema_clause(r.schema.as_deref()));
+            t
+        }
+        Command::GetStore(r) => format!(
+            "GETSTORE {}{}",
+            name(&r.store),
+            schema_clause(r.schema.as_deref())
+        ),
+        Command::GetKey(r) => format!(
+            "GETKEY ({}) {}",
+            vectors_text(&r.keys),
+            in_store(&r.store, r.schema.as_deref())
+        ),
+        Command::DelKey(r) => format!(
+            "DELKEY ({}) {}",
+            vectors_text(&r.keys),
+            in_store(&r.store, r.schema.as_deref())
+        ),
+        Command::GetPred(r) => format!(
+            "GETPRED {} {}",
+            r.condition.as_ref().map(condition).unwrap_or_default(),
+            in_store(&r.store, r.schema.as_deref())
+        ),
+        Command::DelPred(r) => format!(
+            "DELPRED {} {}",
+            r.condition.as_ref().map(condition).unwrap_or_default(),
+            in_store(&r.store, r.schema.as_deref())
+        ),
+        Command::GetSimN(r) => format!(
+            "GETSIMN {} WITH {} USING {} {}{}",
+            r.closest_n,
+            vector(
+                r.search_input
+                    .as_ref()
+                    .map_or(&[][..], |k| k.key.as_slice())
+            ),
+            algorithm_name(r.algorithm),
+            in_store(&r.store, r.schema.as_deref()),
+            opt_where(&r.condition)
+        ),
+        Command::CreateStore(r) => {
+            let mut t = format!(
+                "CREATESTORE {}{} DIMENSION {}",
+                if r.error_if_exists {
+                    ""
+                } else {
+                    "IF NOT EXISTS "
+                },
+                name(&r.store),
+                r.dimension
+            );
+            if !r.create_predicates.is_empty() {
+                t.push_str(&format!(
+                    " PREDICATES ({})",
+                    keys_text(&r.create_predicates)
+                ));
+            }
+            if !r.non_linear_indices.is_empty() {
+                t.push_str(&format!(
+                    " NONLINEARALGORITHMINDEX ({})",
+                    indexes_text(&r.non_linear_indices)
+                ));
+            }
+            t.push_str(&schema_clause(r.schema.as_deref()));
+            t
+        }
+        Command::Set(r) => set_text(&r.inputs, &r.store, r.schema.as_deref()),
+        Command::Upsert(r) => {
+            format!(
+                "UPSERT ({}, {}) WHERE {} {}{}",
+                r.new_key.as_ref().map_or("NONE".into(), |k| vector(&k.key)),
+                r.new_value.as_ref().map_or("NONE".into(), store_value),
+                r.condition.as_ref().map(condition).unwrap_or_default(),
+                in_store(&r.store, None),
+                if r.merge_metadata { " MERGE" } else { "" }
+            ) + &schema_clause(r.schema.as_deref())
+        }
+        Command::DropStore(r) => format!(
+            "DROPSTORE {}{}{}",
+            name(&r.store),
+            if r.error_if_not_exists {
+                ""
+            } else {
+                " IF EXISTS"
+            },
+            schema_clause(r.schema.as_deref())
+        ),
+        Command::ClearStore(r) => format!(
+            "CLEARSTORE {}{}",
+            name(&r.store),
+            schema_clause(r.schema.as_deref())
+        ),
+        Command::DropSchema(r) => format!("DROPSCHEMA {}", name(&r.schema)),
+        Command::CreatePredIndex(r) => format!(
+            "CREATEPREDINDEX ({}) {}",
+            keys_text(&r.predicates),
+            in_store(&r.store, r.schema.as_deref())
+        ),
+        Command::DropPredIndex(r) => format!(
+            "DROPPREDINDEX {}({}) {}",
+            if r.error_if_not_exists {
+                ""
+            } else {
+                "IF EXISTS "
+            },
+            keys_text(&r.predicates),
+            in_store(&r.store, r.schema.as_deref())
+        ),
+        Command::CreateNonLinearAlgorithmIndex(r) => format!(
+            "CREATENONLINEARALGORITHMINDEX ({}) {}",
+            indexes_text(&r.non_linear_indices),
+            in_store(&r.store, r.schema.as_deref())
+        ),
+        Command::DropNonLinearAlgorithmIndex(r) => format!(
+            "DROPNONLINEARALGORITHMINDEX {}({}) {}",
+            if r.error_if_not_exists {
+                ""
+            } else {
+                "IF EXISTS "
+            },
+            algorithms_text(&r.non_linear_indices),
+            in_store(&r.store, r.schema.as_deref())
+        ),
     }
 }
 
@@ -1729,6 +1933,43 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(condition(&eq("a", "b")), "(a = b)");
+    }
+
+    #[test]
+    fn every_command_written_reads_back_the_same() {
+        for text in [
+            "PING",
+            "INFOSERVER",
+            "LISTCLIENTS",
+            "LISTSTORES SCHEMA a",
+            "LISTSTOREENTRIES docs LIMIT 10 CURSOR 0ab1 WHERE ((a = 1) AND (b != x)) SCHEMA s",
+            "GETSTORE docs",
+            "GETKEY ([1, 2], [-0.5, 3]) IN docs SCHEMA s",
+            "DELKEY ([1, 2]) IN docs",
+            "GETPRED (a IN (x, \"y, z\")) IN docs",
+            "DELPRED (a NOT IN (x)) IN docs",
+            "GETSIMN 3 WITH [0.1, 0.2] USING hnsw IN docs SCHEMA s WHERE (a = b)",
+            "GETSIMN 1 WITH [1] USING dotproductsimilarity IN docs",
+            "CREATESTORE IF NOT EXISTS docs DIMENSION 3 PREDICATES (a, \"b c\") NONLINEARALGORITHMINDEX (kdtree, hnsw {distance: cosine}) SCHEMA s",
+            "SET (([1, 2], {a: b}), ([3, 4], {})) IN docs",
+            "UPSERT (NONE, {a: b}) WHERE (a = c) IN docs MERGE SCHEMA s",
+            "UPSERT ([1, 2], NONE) WHERE (a = c) IN docs",
+            "DROPSTORE docs IF EXISTS SCHEMA s",
+            "DROPSTORE docs",
+            "CLEARSTORE docs",
+            "DROPSCHEMA s",
+            "CREATEPREDINDEX (a, b) IN docs",
+            "DROPPREDINDEX IF EXISTS (a) IN docs",
+            "CREATENONLINEARALGORITHMINDEX (hnsw {ef_construction: 200}) IN docs",
+            "DROPNONLINEARALGORITHMINDEX (kdtree, hnsw) IN docs",
+        ] {
+            let cmd = parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            let written = text_of(&cmd);
+            assert_eq!(written, text, "as written");
+            assert_eq!(parse(&written).unwrap(), cmd, "{text}");
+        }
+        assert_eq!(parse_condition("(a = b)").unwrap(), eq("a", "b"));
+        assert!(parse_condition("(a = b) extra").is_err());
     }
 
     #[test]

@@ -9,7 +9,6 @@ description = "DBine driver for Ahnlich, the in-memory vector key-value store (a
 dbine-driver = { path = "../../dbine-driver" }
 tokio.workspace = true
 serde_json.workspace = true
-tracing.workspace = true
 # Ahnlich's gRPC on the workspace's tonic and prost (the ones Flight SQL
 # and Phoenix use): the messages are in `src/proto.rs`. The official
 # `ahnlich_client_rs` is on tonic 0.12 and prost 0.13, a second gRPC stack.
@@ -21,5 +20,7 @@ prost = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 [dev-dependencies]
+# "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
+dbine-transfer = { path = "../../dbine-transfer" }
 futures.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

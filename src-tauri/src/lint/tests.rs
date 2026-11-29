@@ -958,3 +958,11 @@ fn big_scripts_are_fast() {
     eprintln!("lint 5000 lines Mongodb: {:?}", started.elapsed());
     assert!(started.elapsed().as_millis() < limit);
 }
+
+/// Ahnlich's commands look like Redis's to the editor, but Redis's rules
+/// would read them as Redis commands: none yet.
+#[test]
+fn ahnlich_gets_no_redis_rules() {
+    let d = dbine_drivers::find("ahnlich").unwrap();
+    assert_eq!(Profile::of(d.info(), d.script_dialect()), Profile::None);
+}

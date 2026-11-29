@@ -26,14 +26,21 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use steps::Step;
 
+mod browse;
 mod client;
+mod ddl;
+mod delta;
 mod dsl;
+mod edit;
 mod objects_page;
 mod proto;
 mod readonly;
 mod rows;
+mod schema;
 mod steps;
 mod store;
+mod sync;
+mod transfer;
 mod unsupported;
 
 pub const DEFAULT_PORT: u16 = 1369;
@@ -71,7 +78,9 @@ fn info() -> &'static DriverInfo {
         tls_port: None,
         id: "ahnlich",
         name: "Ahnlich",
-        family: Family::KeyValue,
+        // Stores of entries with fields, as Qdrant's collections: not a
+        // key-value engine's loose keys (they clone, browse and transfer).
+        family: Family::Search,
         language: Language::Redis,
         dialect: "ahnlich",
         default_port: DEFAULT_PORT,
@@ -164,6 +173,129 @@ impl Driver for Ahnlich {
             continue_on_error: true,
             ..dbine_driver::ScriptDefaults::for_language(self.info().language)
         }
+    }
+
+    /// The store's dimension (its key vector), predicate and non-linear
+    /// indexes (see [`ddl`]).
+    fn designer(&self) -> Option<dbine_driver::DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<dbine_driver::CreateTemplate> {
+        ddl::templates()
+    }
+
+    fn table_ddl(
+        &self,
+        table: &dbine_driver::TableSchema,
+        parts: dbine_driver::DdlParts,
+    ) -> Result<String> {
+        ddl::table_ddl(table, parts)
+    }
+
+    /// Predicate and non-linear indexes change in place; the dimension is a
+    /// warning (see [`sync`]).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
+    }
+
+    /// `SET` by vector (see [`edit`]).
+    fn insert_script(
+        &self,
+        target: &ObjectRef,
+        columns: &[String],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        edit::insert_script(target, columns, &[], rows)
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        edit::insert_script(target, &names, columns, rows)
+    }
+
+    /// The entry written again whole, its old key dropped when the vector
+    /// changed (see [`edit`]).
+    fn update_script(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+    ) -> Result<String> {
+        edit::update_script(target, changes, &[])
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+        types: &[dbine_driver::ResultColumn],
+    ) -> Result<String> {
+        edit::update_script(target, changes, types)
+    }
+
+    /// `DELKEY` by vector.
+    fn delete_script(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+    ) -> Result<String> {
+        edit::delete_script(target, keys, &[])
+    }
+
+    fn delete_script_typed(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+        types: &[dbine_driver::ResultColumn],
+    ) -> Result<String> {
+        edit::delete_script(target, keys, types)
+    }
+
+    /// The grid's filters as the browse's `WHERE` (see [`browse`]).
+    fn filtered_browse(
+        &self,
+        browse: &str,
+        filters: &[dbine_driver::ColumnFilter],
+    ) -> Result<String> {
+        browse::filtered_browse(browse, filters)
+    }
+
+    /// Ahnlich's own order only (see [`browse`]).
+    fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+        browse::sorted_browse(query, sort)
+    }
+
+    /// Batched `SET`s (see [`transfer`]).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// Every mode, by vector (see [`transfer`]); Ahnlich has no
+    /// transactions, so a failed write keeps what it wrote.
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Hash buckets by the key's bits, summed and filtered while paging
+    /// (see [`delta`]).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        delta::filter_text(spec, buckets)
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -501,6 +633,73 @@ impl Session for AhnlichSession {
             step.end(out, r)?;
         }
         Ok(())
+    }
+
+    /// Every store of the tree's schemas (see [`schema`]).
+    async fn database_schema(&mut self) -> Result<Vec<dbine_driver::TableSchema>> {
+        self.all_tables().await
+    }
+
+    /// Each store's `len`.
+    async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
+        self.store_counts().await
+    }
+
+    /// Paged by the store's cursor (see [`transfer`]).
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    /// A vector has no smallest or largest: the sync groups by hash.
+    async fn key_range(
+        &mut self,
+        _table: &ObjectRef,
+        _column: &str,
+    ) -> Result<Option<(i64, i64, u64)>> {
+        unsupported::err(unsupported::KEY_RANGE)
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
     }
 
     // What the protocol doesn't offer (see `unsupported`).

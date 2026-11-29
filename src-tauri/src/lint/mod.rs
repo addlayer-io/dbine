@@ -206,6 +206,9 @@ impl Profile {
             // KDB+'s q: no rules written for it yet (Redis's would read
             // `keys`, a q function, as the KEYS command).
             Language::Redis if info.dialect == "q" => Profile::None,
+            // Ahnlich's commands: no rules written for them yet (Redis's
+            // would read SET and GETKEY as its own).
+            Language::Redis if info.dialect == "ahnlich" => Profile::None,
             Language::Redis => Profile::Redis,
             Language::Cypher => Profile::Cypher,
             Language::Dax => Profile::Dax,

@@ -2830,6 +2830,7 @@ name = "dbine-driver-ahnlich"
 version = "0.1.0"
 dependencies = [
  "dbine-driver",
+ "dbine-transfer",
  "futures",
  "prost",
  "rustls",
@@ -2837,7 +2838,6 @@ dependencies = [
  "tokio",
  "tonic",
  "tonic-prost",
- "tracing",
 ]
 
 [[package]]
