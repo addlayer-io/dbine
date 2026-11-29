@@ -209,7 +209,8 @@ impl Profile {
             Language::Redis => Profile::Redis,
             Language::Cypher => Profile::Cypher,
             Language::Dax => Profile::Dax,
-            Language::Flux | Language::Unknown => Profile::None,
+            // No rules written for GraphQL yet.
+            Language::Flux | Language::Graphql | Language::Unknown => Profile::None,
         }
     }
 }

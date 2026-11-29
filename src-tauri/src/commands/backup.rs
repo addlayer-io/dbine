@@ -141,6 +141,7 @@ pub async fn backup_default_path(
         Language::Sql => "sql",
         Language::Cql => "cql",
         Language::Json => "js",
+        Language::Graphql => "graphql",
         _ => "txt",
     };
     let name = if args.database.is_empty() {

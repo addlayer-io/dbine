@@ -106,7 +106,7 @@ fn info() -> &'static DriverInfo {
         id: "weaviate",
         name: "Weaviate",
         family: Family::Search,
-        language: Language::Json,
+        language: Language::Graphql,
         dialect: "",
         default_port: DEFAULT_PORT,
         fields: vec![
@@ -1333,6 +1333,23 @@ mod tests {
 
     fn affected(out: &QueryOutcome) -> Option<u64> {
         out.results.last().and_then(|r| r.rows_affected)
+    }
+
+    #[test]
+    fn the_console_is_graphql_and_its_literals_fit_both_halves() {
+        use dbine_driver::ParamValue;
+        assert_eq!(info().language, Language::Graphql);
+        let d = Weaviate;
+        assert_eq!(
+            d.param_literal(&ParamValue::Text("a \"b\"".into()))
+                .unwrap(),
+            r#""a \"b\"""#
+        );
+        assert_eq!(
+            d.param_literal(&ParamValue::Date("2026-11-29".into()))
+                .unwrap(),
+            r#""2026-11-29T00:00:00Z""#
+        );
     }
 
     #[test]

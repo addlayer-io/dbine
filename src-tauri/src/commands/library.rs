@@ -99,6 +99,7 @@ pub(crate) fn script_ext(engines: &[String]) -> &'static str {
         Language::Flux => "flux",
         Language::Cypher => "cypher",
         Language::Dax => "dax",
+        Language::Graphql => "graphql",
         // A newer driver's language: plain text.
         Language::Unknown => "txt",
         Language::Json => match info.dialect {

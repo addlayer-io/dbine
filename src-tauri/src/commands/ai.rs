@@ -937,6 +937,7 @@ async fn build_system(
                 Language::Flux => "Flux (InfluxDB)".into(),
                 Language::Cypher => "Cypher".into(),
                 Language::Dax => "DAX (Power BI)".into(),
+                Language::Graphql => "GraphQL + REST (Weaviate)".into(),
                 Language::Unknown => info.name.into(),
             };
             s.push_str(&format!(

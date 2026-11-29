@@ -38,6 +38,10 @@ pub enum Language {
     /// DAX queries (Power BI and Fabric semantic models, Analysis Services
     /// Tabular): `EVALUATE`, `DEFINE`, `'Table'[Column]`, `[Measure]`.
     Dax,
+    /// GraphQL queries next to REST requests (`METHOD /path` and a JSON
+    /// body) in one console: Weaviate. An app older than this variant reads
+    /// it as [`Language::Unknown`].
+    Graphql,
     /// A language a newer driver declares that this app doesn't know: its
     /// manifest still reads, and the app treats the language as plain text
     /// (no parameters as literals, every script a possible write).
