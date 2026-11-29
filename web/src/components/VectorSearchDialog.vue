@@ -10,7 +10,7 @@ import { embedText, embeddingModels, vectorSearchQuery } from '../api/vectorSear
 import { newQuery } from '../composables/actions';
 import { findTable, relationsSchema } from '../composables/fkJump';
 import { vectorOfType } from '../composables/vector';
-import { indexMetric, parseSparse, SIMILAR_K, tableHints } from '../composables/vectorSearch';
+import { indexMetric, keywordFields, parseSparse, SIMILAR_K, tableHints } from '../composables/vectorSearch';
 import { rememberSearch } from '../composables/vectorSearchRuns';
 import { tb } from '../i18n/backend';
 import { useAiStore } from '../stores/ai';
@@ -56,6 +56,9 @@ const k = ref(SIMILAR_K);
 const metric = ref<string | null>(null);
 const threshold = ref<number | null>(null);
 const keywords = ref('');
+/** What the keywords search, where the engine names it. */
+const keywordsColumn = ref('');
+const keywordColumns = computed(() => keywordFields(table.value, column.value));
 const fusion = ref<'rrf' | 'weighted'>('rrf');
 const alpha = ref(0.5);
 
@@ -149,6 +152,8 @@ function request(): VectorSearch | null {
     alpha: fusion.value === 'weighted' && keywords.value.trim() ? alpha.value : null,
     column_type: meta.value,
     ...tableHints(table.value, column.value),
+    keywords_column: spec.value?.keyword_field && keywords.value.trim() && keywordsColumn.value ? keywordsColumn.value : null,
+    server_version: conns.live[props.connectionId]?.serverVersion || null,
   };
 }
 
@@ -278,6 +283,11 @@ watch(providers, (list) => {
               <el-input v-model="keywords" :placeholder="$t('vectors:search.keywordsHint')" />
             </el-form-item>
             <div v-if="keywords.trim()" class="vsd-row">
+              <el-form-item v-if="spec.keyword_field" :label="$t('vectors:search.keywordsColumn')">
+                <el-select v-model="keywordsColumn" clearable :placeholder="$t('vectors:search.keywordsColumnDefault')">
+                  <el-option v-for="c in keywordColumns" :key="c" :value="c" :label="c" />
+                </el-select>
+              </el-form-item>
               <el-form-item :label="$t('vectors:search.fusion')">
                 <el-select v-model="fusion">
                   <el-option v-for="f in spec.fusions" :key="f" :value="f" :label="$t(`vectors:search.fusions.${f}`)" />

@@ -50,6 +50,11 @@ pub struct VectorSearchSpec {
     /// The largest `k` the engine takes (0: no limit of its own).
     #[serde(default)]
     pub max_k: u32,
+    /// The hybrid search names what the keywords search
+    /// ([`VectorSearch::keywords_column`]): the UI offers the table's text
+    /// fields (and sparse vectors) for it.
+    #[serde(default)]
+    pub keyword_field: bool,
 }
 
 /// The vector to search with.
@@ -119,6 +124,20 @@ pub struct VectorSearch {
     /// select every column next to the score.
     #[serde(default)]
     pub columns: Vec<String>,
+    /// Each of [`VectorSearch::columns`]' declared types, in the same order
+    /// (empty: unknown): for engines whose filters are typed by the field.
+    #[serde(default)]
+    pub column_types: Vec<String>,
+    /// What [`VectorSearch::keywords`] search, for engines whose hybrid
+    /// search names it ([`VectorSearchSpec::keyword_field`]): a text field,
+    /// a sparse vector, a function's output. `None`: the engine's default.
+    #[serde(default)]
+    pub keywords_column: Option<String>,
+    /// The server's version as the session reported it: engines whose
+    /// syntax changed between versions write the form it takes, or refuse
+    /// with the version needed.
+    #[serde(default)]
+    pub server_version: Option<String>,
 }
 
 /// A vector index as the request carries it ([`VectorSearch::index`]).
@@ -305,6 +324,9 @@ mod tests {
             column_type: None,
             index: None,
             columns: vec![],
+            column_types: vec![],
+            keywords_column: None,
+            server_version: None,
         }
     }
 
@@ -317,6 +339,7 @@ mod tests {
             threshold: true,
             filters: true,
             max_k: 100,
+            keyword_field: false,
         }
     }
 

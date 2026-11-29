@@ -22,8 +22,9 @@ export function searchableColumns(columns: ResultColumn[], spec: VectorSearchSpe
   return out;
 }
 
-/** A sparse vector's text as pgvector writes it (`{1:0.5,4:2}/5`, one-based)
- *  or as JSON (`{"indices":[0,3],"values":[0.5,2]}`, zero-based). */
+/** A sparse vector's text as pgvector writes it (`{1:0.5,4:2}/5`, one-based),
+ *  as JSON (`{"indices":[0,3],"values":[0.5,2]}`, zero-based) or as Milvus
+ *  writes it (`{"0":0.5,"3":2}`, zero-based). */
 export function parseSparse(v: unknown): { indices: number[]; values: number[]; dims: number | null } | null {
   if (typeof v !== 'string') return null;
   const text = v.trim();
@@ -43,7 +44,17 @@ export function parseSparse(v: unknown): { indices: number[]; values: number[]; 
     const o = JSON.parse(text);
     const ok = o && Array.isArray(o.indices) && Array.isArray(o.values) && o.indices.length === o.values.length && o.indices.length > 0
       && o.indices.every((i: unknown) => Number.isInteger(i) && (i as number) >= 0) && o.values.every((x: unknown) => typeof x === 'number' && Number.isFinite(x));
-    return ok ? { indices: o.indices, values: o.values, dims: null } : null;
+    if (ok) return { indices: o.indices, values: o.values, dims: null };
+    // Milvus: position → value.
+    if (o && typeof o === 'object' && !Array.isArray(o)) {
+      const entries = Object.entries(o).map(([k, v]) => [Number(k), v] as const);
+      const fine = entries.length > 0 && entries.every(([k, v]) => Number.isInteger(k) && k >= 0 && typeof v === 'number' && Number.isFinite(v));
+      if (fine) {
+        entries.sort((a, b) => a[0] - b[0]);
+        return { indices: entries.map(([k]) => k), values: entries.map(([, v]) => v as number), dims: null };
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -91,9 +102,18 @@ export function indexHint(table: TableSchema | undefined, column: string): Vecto
   return ix ? { name: ix.name, metric: ix.vector?.metric ?? null, algorithm: ix.vector?.algorithm ?? null } : null;
 }
 
-/** What the table's describe tells a search (its index and columns). */
-export function tableHints(table: TableSchema | undefined, column: string): Pick<VectorSearch, 'index' | 'columns'> {
-  return { index: indexHint(table, column), columns: (table?.columns ?? []).map((c) => c.name) };
+/** What the table's describe tells a search (its index, columns and their types). */
+export function tableHints(table: TableSchema | undefined, column: string): Pick<VectorSearch, 'index' | 'columns' | 'column_types'> {
+  const cols = table?.columns ?? [];
+  return { index: indexHint(table, column), columns: cols.map((c) => c.name), column_types: cols.map((c) => c.data_type) };
+}
+
+/** Fields a hybrid search's keywords can search: text fields and sparse
+ *  vectors (by their declared type), never the dense vector searched. */
+export function keywordFields(table: TableSchema | undefined, column: string): string[] {
+  return (table?.columns ?? [])
+    .filter((c) => c.name !== column && /char|text|string|clob|sparse|keyword/i.test(c.data_type))
+    .map((c) => c.name);
 }
 
 /** "Buscar similares" for a cell's vector. */

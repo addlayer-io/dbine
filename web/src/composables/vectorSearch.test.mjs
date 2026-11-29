@@ -3,7 +3,7 @@
 // from web/. Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cellQuery, indexMetric, parseSparse, searchableColumns, similarRequest, SIMILAR_K, tableHints } from './vectorSearch.ts';
+import { cellQuery, indexMetric, parseSparse, searchableColumns, similarRequest, SIMILAR_K, tableHints, keywordFields } from './vectorSearch.ts';
 
 const spec = (over = {}) => ({ sparse: false, server_text: false, fusions: [], metrics: ['cosine', 'l2'], threshold: true, filters: true, max_k: 0, ...over });
 const dense = { name: 'v', type_name: 'vector(3)', vector: { dims: 3, element: 'f32' } };
@@ -30,6 +30,8 @@ test('sparse text: pgvector one-based or JSON zero-based', () => {
   assert.equal(parseSparse('{0:1}/3'), null);
   assert.equal(parseSparse('{}/3'), null);
   assert.equal(parseSparse('{"indices":[1],"values":[]}'), null);
+  assert.deepEqual(parseSparse('{"3":2,"0":0.5}'), { indices: [0, 3], values: [0.5, 2], dims: null });
+  assert.equal(parseSparse('{"a":1}'), null);
 });
 
 test('the metric of the column\'s vector index, when the query can pick it', () => {
@@ -54,6 +56,15 @@ test('the table tells the request its vector index and columns', () => {
     { name: 'pk', columns: ['id'], unique: true, kind: 'btree', filter: null },
     { name: 'ix_v', columns: ['v'], unique: false, kind: 'hnsw', filter: null, vector: { algorithm: 'hnsw', metric: 'l2' } },
   ] };
-  assert.deepEqual(tableHints(table, 'V'), { index: { name: 'ix_v', metric: 'l2', algorithm: 'hnsw' }, columns: ['id', 'v'] });
-  assert.deepEqual(tableHints(undefined, 'v'), { index: null, columns: [] });
+  assert.deepEqual(tableHints({ ...table, columns: [{ name: 'id', data_type: 'int4' }, { name: 'v', data_type: 'vector(3)' }] }, 'V'),
+    { index: { name: 'ix_v', metric: 'l2', algorithm: 'hnsw' }, columns: ['id', 'v'], column_types: ['int4', 'vector(3)'] });
+  assert.deepEqual(tableHints(undefined, 'v'), { index: null, columns: [], column_types: [] });
+});
+
+test('keywords search text fields and sparse vectors, not the searched vector', () => {
+  const table = { name: 't', columns: [
+    { name: 'id', data_type: 'integer' }, { name: 'title', data_type: 'text' }, { name: 'v', data_type: 'vector(3)' },
+    { name: 'bm25', data_type: 'sparse vector' }, { name: 'tag', data_type: 'varchar(20)' },
+  ] };
+  assert.deepEqual(keywordFields(table, 'v'), ['title', 'bm25', 'tag']);
 });

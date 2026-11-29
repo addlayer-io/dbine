@@ -109,6 +109,8 @@
     "none": "Ninguno",
     "keywords": "Palabras clave (búsqueda híbrida)",
     "keywordsHint": "Opcional: se combinan con la búsqueda por vector",
+    "keywordsColumn": "Campo de las palabras clave",
+    "keywordsColumnDefault": "El del motor",
     "fusion": "Cómo se combinan",
     "fusions": {
       "rrf": "Por posición (RRF)",

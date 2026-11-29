@@ -3718,6 +3718,9 @@ mod search_tests {
             column_type: None,
             index: None,
             columns: vec![],
+            column_types: vec![],
+            keywords_column: None,
+            server_version: None,
         }
     }
 

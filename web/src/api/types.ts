@@ -209,6 +209,8 @@ export interface VectorSearchSpec {
   filters: boolean;
   /** Largest k (0: no limit of its own). */
   max_k: number;
+  /** The hybrid search names what the keywords search (`keywords_column`). */
+  keyword_field?: boolean;
 }
 
 export type VectorQuery =
@@ -233,6 +235,12 @@ export interface VectorSearch {
   index?: { name?: string | null; metric?: string | null; algorithm?: string | null } | null;
   /** The table's columns, in order, when known. */
   columns?: string[];
+  /** Each column's declared type, in `columns`' order. */
+  column_types?: string[];
+  /** What the keywords search (a text field, a sparse vector). */
+  keywords_column?: string | null;
+  /** The server's version as the session reported it. */
+  server_version?: string | null;
 }
 
 /** A search's native query and how to read its result. */

@@ -461,7 +461,10 @@ async function findSimilar(row: number, col: number, panel = false) {
     .join(', ');
   const label = t('vectors:search.label.similar', { row: keyText || String(row + 1) });
   try {
-    const req = { ...similarRequest(column.name, query, metric, spec), ...tableHints(table, column.name), column_type: column.vector ?? null };
+    const req = {
+      ...similarRequest(column.name, query, metric, spec), ...tableHints(table, column.name),
+      column_type: column.vector ?? null, server_version: conns.live[src.connectionId]?.serverVersion || null,
+    };
     const script = await vectorSearchQuery(src.connectionId, s.target, req);
     rememberSearch(script, {
       connectionId: src.connectionId, database: src.database, table: s.target, column: column.name, k: req.k,

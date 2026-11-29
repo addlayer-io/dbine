@@ -99,6 +99,9 @@ fn near(column: &str, k: u32) -> VectorSearch {
         column_type: None,
         index: None,
         columns: vec![],
+        column_types: vec![],
+        keywords_column: None,
+        server_version: None,
     }
 }
 
