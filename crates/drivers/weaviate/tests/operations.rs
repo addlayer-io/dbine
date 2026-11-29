@@ -351,3 +351,157 @@ async fn a_read_only_shard_is_found_and_its_fix_puts_it_back() {
     })
     .await;
 }
+
+/// Empties the test server's backup folder of this test's backups:
+/// Weaviate's API can't delete a finished backup.
+fn remove_backups(prefix: &str) {
+    assert!(
+        prefix.starts_with("dbine-ops-"),
+        "not a test backup: {prefix}"
+    );
+    let container = std::env::var("DBINE_TEST_WEAVIATE_CONTAINER")
+        .unwrap_or_else(|_| "dbine-test-weaviate".into());
+    let _ = std::process::Command::new("docker")
+        .args([
+            "exec",
+            &container,
+            "sh",
+            "-c",
+            &format!("rm -rf /tmp/backups/{prefix}*"),
+        ])
+        .status();
+}
+
+/// The status of a backup as the history lists it, once it ends.
+async fn backup_done(s: &mut Box<dyn Session>, id: &str) -> dbine_driver::BackupEntry {
+    for _ in 0..150 {
+        let list = s.backups(None).await.expect("backups");
+        if let Some(e) = list.into_iter().find(|e| e.id == id) {
+            if !matches!(
+                e.status.as_deref(),
+                Some("STARTED" | "TRANSFERRING" | "TRANSFERRED")
+            ) {
+                return e;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    panic!("backup {id} didn't end");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_collection_is_backed_up_restored_and_a_running_backup_cancelled() {
+    use dbine_driver::BackupAction;
+    let Some(url) = url() else { return };
+    let c = "DbineOpsBackup";
+    let stamp = chrono::Utc::now().format("%Y%m%d%H%M%S%3f").to_string();
+    let prefix = format!("dbine-ops-{stamp}");
+    let (one, two) = (format!("{prefix}-a"), format!("{prefix}-b"));
+    let driver = dbine_driver_weaviate::drivers().remove(0);
+    let spec = driver.backup().expect("backups");
+    assert!(spec.server_wide && spec.history && spec.restore && spec.delete);
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 5).await;
+        let opts = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let backup = driver
+            .backup_script(&BackupAction::Backup {
+                database: None,
+                options: opts(&[("id", &one), ("include", c)]),
+            })
+            .unwrap();
+        run(&mut s, &backup).await.expect("backup");
+        let e = backup_done(&mut s, &format!("filesystem/{one}")).await;
+        assert_eq!(e.status.as_deref(), Some("SUCCESS"), "{e:?}");
+        assert!(e.restorable && e.size.is_some());
+        assert_eq!(e.location, Some(format!("/tmp/backups/{one}")));
+
+        // Gone, then back from the backup with its objects.
+        run(&mut s, &format!("DELETE /v1/schema/{c}"))
+            .await
+            .expect("drop");
+        let restore = driver
+            .backup_script(&BackupAction::Restore {
+                source: e.id.clone(),
+                database: Some("default".into()),
+                options: opts(&[("include", c)]),
+            })
+            .unwrap();
+        run(&mut s, &restore).await.expect("restore");
+        let mut restored = false;
+        for _ in 0..150 {
+            let out = run(&mut s, &format!("GET /v1/backups/filesystem/{one}/restore"))
+                .await
+                .expect("restore status");
+            let r = &out.results[0];
+            let col = r.columns.iter().position(|x| x.name == "status").unwrap();
+            match r.rows[0][col].as_str() {
+                Some("SUCCESS") => {
+                    restored = true;
+                    break;
+                }
+                Some("FAILED") => panic!("restore failed: {:?}", r.rows),
+                _ => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
+            }
+        }
+        assert!(restored, "the restore didn't end");
+        let out = run(
+            &mut s,
+            &format!("{{ Aggregate {{ {c} {{ meta {{ count }} }} }} }}"),
+        )
+        .await
+        .expect("count");
+        assert_eq!(
+            out.results[0].rows[0][0],
+            serde_json::json!(5),
+            "{:?}",
+            out.results[0]
+        );
+        // Restoring over a collection that exists is the server's error.
+        let mut out = QueryOutcome::default();
+        let _ = s.execute(&restore, 100, &mut out).await;
+
+        // A running backup is cancelled; one that already ended can't be.
+        let backup = driver
+            .backup_script(&BackupAction::Backup {
+                database: None,
+                options: opts(&[("id", &two)]),
+            })
+            .unwrap();
+        run(&mut s, &backup).await.expect("second backup");
+        let cancel = driver
+            .backup_script(&BackupAction::Delete {
+                source: format!("filesystem/{two}"),
+            })
+            .unwrap();
+        match run(&mut s, &cancel).await {
+            Ok(_) => {
+                let e = backup_done(&mut s, &format!("filesystem/{two}")).await;
+                assert!(
+                    matches!(e.status.as_deref(), Some("CANCELED" | "SUCCESS")),
+                    "{e:?}"
+                );
+            }
+            Err(e) => assert!(e.to_string().contains("already"), "{e}"),
+        }
+        let e = run(
+            &mut s,
+            &driver
+                .backup_script(&BackupAction::Delete {
+                    source: format!("filesystem/{one}"),
+                })
+                .unwrap(),
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains("already succeeded"), "{e}");
+    })
+    .await;
+    remove_backups(&prefix);
+}

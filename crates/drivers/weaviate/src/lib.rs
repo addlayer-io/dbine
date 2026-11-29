@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod backup;
 mod browse;
 mod class;
 mod collection;
@@ -196,6 +197,15 @@ impl Driver for Weaviate {
     /// numbers them.
     fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
         console::split(text)
+    }
+
+    /// The backup modules' backups, per collection or all (see `backup`).
+    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
+        Some(backup::spec())
+    }
+
+    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
+        backup::script(action, chrono::Utc::now())
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -866,6 +876,12 @@ impl Session for WeaviateSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         self.monitor_snapshot().await
+    }
+
+    /// Every backup of the server's backup modules; the server has one
+    /// database.
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        self.backup_list().await
     }
 
     /// Readiness, nodes, read-only shards with their fix, the indexing
