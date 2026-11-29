@@ -4,7 +4,10 @@
 //! `AUTHENTICATION_APIKEY_USERS=admin,reader` and RBAC with `admin` as root,
 //! `AUTHORIZATION_RBAC_ROOT_USERS=admin`; the test gives `reader` the viewer
 //! role itself). Each test makes its own collections (`DbineIt*`)
-//! and drops them at the end, even when a check fails.
+//! and drops them at the end, even when a check fails. The reads go
+//! through Weaviate's gRPC API: `DBINE_TEST_WEAVIATE_GRPC_PORT` and
+//! `DBINE_TEST_WEAVIATE_KEY_GRPC_PORT` name the servers' gRPC ports
+//! (without them the driver tries 50051, then gRPC-Web on the REST port).
 //!
 //! ```sh
 //! docker run -d --name dbine-test-weaviate -p 127.0.0.1:25067:8080 -p 127.0.0.1:25068:50051 \
@@ -12,7 +15,15 @@
 //!   -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e ENABLE_MODULES=backup-filesystem \
 //!   -e BACKUP_FILESYSTEM_PATH=/tmp/backups -e CLUSTER_HOSTNAME=node1 \
 //!   cr.weaviate.io/semitechnologies/weaviate:latest
-//! DBINE_TEST_WEAVIATE_URL=http://127.0.0.1:25067 \
+//! docker run -d --name dbine-test-weaviate-key -p 127.0.0.1:25074:8080 -p 127.0.0.1:25092:50051 \
+//!   -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=false -e AUTHENTICATION_APIKEY_ENABLED=true \
+//!   -e AUTHENTICATION_APIKEY_ALLOWED_KEYS=admin-key-123,read-key-456 \
+//!   -e AUTHENTICATION_APIKEY_USERS=admin,reader -e AUTHORIZATION_RBAC_ENABLED=true \
+//!   -e AUTHORIZATION_RBAC_ROOT_USERS=admin -e DEFAULT_VECTORIZER_MODULE=none \
+//!   -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e CLUSTER_HOSTNAME=node1 \
+//!   cr.weaviate.io/semitechnologies/weaviate:latest
+//! DBINE_TEST_WEAVIATE_URL=http://127.0.0.1:25067 DBINE_TEST_WEAVIATE_GRPC_PORT=25068 \
+//! DBINE_TEST_WEAVIATE_KEY_URL=http://127.0.0.1:25074 DBINE_TEST_WEAVIATE_KEY_GRPC_PORT=25092 \
 //!   cargo test -p dbine-driver-weaviate --test integration -- --ignored
 //! ```
 
@@ -72,13 +83,17 @@ async fn transport(s: &mut Box<dyn Session>) -> String {
 /// Whether the server at `url` has its GraphQL API (`DISABLE_GRAPHQL`
 /// off): without it, it answers 422 "graphql api is disabled".
 async fn graphql_on(url: &str) -> bool {
-    let r = reqwest::Client::new()
+    let body = reqwest::Client::new()
         .post(format!("{url}/v1/graphql"))
         .json(&json!({"query": "{ __typename }"}))
         .send()
         .await
+        .unwrap()
+        .text()
+        .await
         .unwrap();
-    r.status().as_u16() != 422
+    // (A server with no collection yet has no GraphQL schema: another error.)
+    !body.contains("graphql api is disabled")
 }
 
 fn driver() -> std::sync::Arc<dyn dbine_driver::Driver> {

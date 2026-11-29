@@ -7,7 +7,12 @@
 //! the server with API keys and RBAC (see `integration.rs`); and
 //! `DBINE_TEST_WEAVIATE_CONTAINER` (default `dbine-test-weaviate`), whose
 //! backup folder the backup test empties of its own backups at the end:
-//! Weaviate's API can't delete a finished backup.
+//! Weaviate's API can't delete a finished backup. `DBINE_TEST_WEAVIATE_GRPC_PORT`
+//! and `DBINE_TEST_WEAVIATE_KEY_GRPC_PORT` are the servers' gRPC ports,
+//! which the driver reads through (without them it tries 50051, then
+//! gRPC-Web on the REST port). The same suite runs against a server with
+//! GraphQL off (`-e DISABLE_GRAPHQL=true`, as new Weaviate Cloud clusters
+//! come): the GraphQL tests check what it answers instead.
 //!
 //! Every collection, alias, role, user and backup a test makes is named
 //! `DbineOps*` / `dbine-ops-*` and is removed at the end, even when a check
@@ -20,10 +25,15 @@
 //!   -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e ENABLE_MODULES=backup-filesystem \
 //!   -e BACKUP_FILESYSTEM_PATH=/tmp/backups -e CLUSTER_HOSTNAME=node1 \
 //!   cr.weaviate.io/semitechnologies/weaviate:latest
-//! DBINE_TEST_WEAVIATE_URL=http://127.0.0.1:25067 DBINE_TEST_WEAVIATE_METRICS_PORT=25075 \
-//! DBINE_TEST_WEAVIATE_KEY_URL=http://127.0.0.1:25074 \
+//! DBINE_TEST_WEAVIATE_URL=http://127.0.0.1:25067 DBINE_TEST_WEAVIATE_GRPC_PORT=25068 \
+//! DBINE_TEST_WEAVIATE_METRICS_PORT=25075 DBINE_TEST_WEAVIATE_KEY_URL=http://127.0.0.1:25074 \
+//! DBINE_TEST_WEAVIATE_KEY_GRPC_PORT=25092 \
 //!   cargo test -p dbine-driver-weaviate --test operations -- --ignored
 //! ```
+//!
+//! Without GraphQL: `dbine-test-weaviate-nogql`, the first server's
+//! settings plus `-e DISABLE_GRAPHQL=true`, on 25093 (REST), 25094 (gRPC)
+//! and 25095 (metrics), with `DBINE_TEST_WEAVIATE_CONTAINER` naming it.
 
 use dbine_driver::{ConnectionConfig, Error, QueryOutcome, Session};
 use futures::FutureExt;
@@ -1118,13 +1128,17 @@ async fn root_types(url: &str, key: Option<&str>) -> serde_json::Value {
 /// Whether the server at `url` has its GraphQL API (`DISABLE_GRAPHQL`
 /// off): without it, it answers 422 "graphql api is disabled".
 async fn graphql_on(url: &str) -> bool {
-    let r = reqwest::Client::new()
+    let body = reqwest::Client::new()
         .post(format!("{url}/v1/graphql"))
         .json(&serde_json::json!({"query": "{ __typename }"}))
         .send()
         .await
+        .unwrap()
+        .text()
+        .await
         .unwrap();
-    r.status().as_u16() != 422
+    // (A server with no collection yet has no GraphQL schema: another error.)
+    !body.contains("graphql api is disabled")
 }
 
 /// The fields of `message` in a `.proto` file's text.

@@ -199,14 +199,19 @@ SQL
     ;;
   weaviate)
     # One server with anonymous access, the backup-filesystem module and Prometheus on its own port,
-    # and one with API keys and RBAC (crates/drivers/weaviate/tests/integration.rs and
-    # operations.rs). The backup test empties its backups from the first one's folder.
-    start weaviate -p 25067:8080 -p 25068:50051 -p 25075:2112 \
-      -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true -e DEFAULT_VECTORIZER_MODULE=none \
-      -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e ENABLE_MODULES=backup-filesystem \
-      -e BACKUP_FILESYSTEM_PATH=/tmp/backups -e CLUSTER_HOSTNAME=node1 \
-      -e PROMETHEUS_MONITORING_ENABLED=true cr.weaviate.io/semitechnologies/weaviate:latest
-    start weaviate-key -p 25074:8080 \
+    # and one with API keys and RBAC, both with their gRPC port, which the driver reads through
+    # (crates/drivers/weaviate/tests/integration.rs and operations.rs). The backup test empties its
+    # backups from the first one's folder. Then the suite again against a server with GraphQL off
+    # (DISABLE_GRAPHQL, as new Weaviate Cloud clusters come): every read must go over gRPC.
+    weaviate_anonymous() {
+      start "$1" -p "$2:8080" -p "$3:50051" -p "$4:2112" "${@:5}" \
+        -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true -e DEFAULT_VECTORIZER_MODULE=none \
+        -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e ENABLE_MODULES=backup-filesystem \
+        -e BACKUP_FILESYSTEM_PATH=/tmp/backups -e CLUSTER_HOSTNAME=node1 \
+        -e PROMETHEUS_MONITORING_ENABLED=true cr.weaviate.io/semitechnologies/weaviate:latest
+    }
+    weaviate_anonymous weaviate 25067 25068 25075
+    start weaviate-key -p 25074:8080 -p 25092:50051 \
       -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=false -e AUTHENTICATION_APIKEY_ENABLED=true \
       -e AUTHENTICATION_APIKEY_ALLOWED_KEYS=admin-key-123,read-key-456 \
       -e AUTHENTICATION_APIKEY_USERS=admin,reader -e AUTHORIZATION_RBAC_ENABLED=true \
@@ -216,9 +221,21 @@ SQL
     ready weaviate curl -sf http://localhost:25067/v1/.well-known/ready
     ready weaviate-key curl -sf http://localhost:25074/v1/.well-known/ready
     export DBINE_TEST_WEAVIATE_URL=http://localhost:25067
+    export DBINE_TEST_WEAVIATE_GRPC_PORT=25068
     export DBINE_TEST_WEAVIATE_KEY_URL=http://localhost:25074
+    export DBINE_TEST_WEAVIATE_KEY_GRPC_PORT=25092
     export DBINE_TEST_WEAVIATE_METRICS_PORT=25075
     export DBINE_TEST_WEAVIATE_CONTAINER=dbine-test-ci-weaviate
+    run_tests weaviate
+    echo "Weaviate without GraphQL"
+    weaviate_anonymous weaviate-nogql 25093 25094 25095 -e DISABLE_GRAPHQL=true
+    ready weaviate-nogql curl -sf http://localhost:25093/v1/.well-known/ready
+    test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+      -d '{"query": "{ __typename }"}' http://localhost:25093/v1/graphql)" = 422
+    export DBINE_TEST_WEAVIATE_URL=http://localhost:25093
+    export DBINE_TEST_WEAVIATE_GRPC_PORT=25094
+    export DBINE_TEST_WEAVIATE_METRICS_PORT=25095
+    export DBINE_TEST_WEAVIATE_CONTAINER=dbine-test-ci-weaviate-nogql
     run_tests weaviate
     ;;
   *)
