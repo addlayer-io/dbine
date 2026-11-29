@@ -102,17 +102,24 @@ pub fn filter_text(spec: &DeltaSpec, buckets: &[i64]) -> Result<String> {
     Ok(J::Obj(vec![(MARKER.into(), inner)]).compact())
 }
 
-/// A read's filter: only a sync's buckets (Weaviate's cursor takes no
-/// `where`).
-pub fn read_filter(text: Option<&str>) -> Result<Option<BucketFilter>> {
+/// What a read's filter asks for.
+pub enum ReadFilter {
+    All,
+    /// A sync's buckets, filtered while reading by the cursor.
+    Buckets(BucketFilter),
+    /// A `where`, checked, as GraphQL writes it: read by keyset (see
+    /// `filtered`).
+    Where(String),
+}
+
+/// A read's filter: a sync's buckets, or the user's `where`.
+pub fn read_filter(text: Option<&str>) -> Result<ReadFilter> {
     let Some(t) = text.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
+        return Ok(ReadFilter::All);
     };
     let inner = J::parse(t).ok().and_then(|j| j.get(MARKER).cloned());
     let Some(inner) = inner else {
-        return Err(Error::Unsupported(
-            "Weaviate lee una colección entera con su cursor, que no toma un filtro (where): se copia completa".into(),
-        ));
+        return crate::filtered::where_of(t).map(ReadFilter::Where);
     };
     let n = inner.get("n").and_then(J::as_u64);
     let keep: Option<Vec<i64>> = inner.get("in").and_then(J::as_arr).and_then(|a| {
@@ -126,7 +133,7 @@ pub fn read_filter(text: Option<&str>) -> Result<Option<BucketFilter>> {
     match (n, keep) {
         (Some(n), Some(mut keep)) => {
             keep.sort_unstable();
-            Ok(Some(BucketFilter { n, keep }))
+            Ok(ReadFilter::Buckets(BucketFilter { n, keep }))
         }
         _ => Err(Error::Query("filtro de sincronización no válido".into())),
     }
@@ -394,16 +401,19 @@ mod tests {
         let b = bucket_of(&id_key(u), 7);
         assert!((0..7).contains(&b));
         let text = filter_text(&spec(DeltaDepth::Full), &[b, 3, b]).unwrap();
-        let f = read_filter(Some(&text)).unwrap().unwrap();
+        let ReadFilter::Buckets(f) = read_filter(Some(&text)).unwrap() else {
+            panic!("not buckets")
+        };
         assert_eq!(f.n, 7);
         let o = J::parse(&format!(r#"{{"id":"{u}"}}"#)).unwrap();
         assert!(f.holds(&o));
-        assert!(read_filter(None).unwrap().is_none());
-        // A where isn't something the cursor takes.
-        assert!(matches!(
-            read_filter(Some(r#"{"path":["n"],"operator":"Equal","valueInt":1}"#)),
-            Err(Error::Unsupported(_))
-        ));
+        assert!(matches!(read_filter(None).unwrap(), ReadFilter::All));
+        // A where is read by keyset (see `filtered`).
+        match read_filter(Some(r#"{"path":["n"],"operator":"Equal","valueInt":1}"#)).unwrap() {
+            ReadFilter::Where(w) => assert_eq!(w, r#"{path: ["n"], operator: Equal, valueInt: 1}"#),
+            _ => panic!("not a where"),
+        }
+        assert!(matches!(read_filter(Some("n = 1")), Err(Error::Query(_))));
         let mut ranged = spec(DeltaDepth::Full);
         ranged.buckets = Buckets::Range {
             column: "id".into(),

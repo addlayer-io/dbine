@@ -31,6 +31,7 @@ mod ddl;
 mod delta;
 mod deps;
 mod edit;
+mod filtered;
 mod functions;
 mod gql;
 mod health;
@@ -1090,6 +1091,11 @@ impl Session for WeaviateSession {
 
     async fn drop_database(&mut self, _name: &str) -> Result<()> {
         unsupported::err(unsupported::DROP_DATABASE)
+    }
+
+    /// No databases to create, so nothing to suggest for one.
+    async fn create_database_choices(&mut self) -> Result<Vec<dbine_driver::FieldChoices>> {
+        unsupported::err(unsupported::CREATE_DATABASE)
     }
 
     async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {

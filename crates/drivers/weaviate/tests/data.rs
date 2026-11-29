@@ -693,20 +693,99 @@ async fn transfers_read_typed_batches_and_load_them_back() {
             contents(&mut s, b, None).await,
             contents(&mut s, a, None).await
         );
-        // A where isn't something the cursor takes.
+        // A where reads by keyset over GraphQL: the same cells as the
+        // cursor, for the objects that pass it, in GraphQL or JSON.
+        let full = read_all(&mut s, coll(a), None, None).await;
+        for filter in [
+            r#"{path: ["n"], operator: GreaterThanEqual, valueInt: 2}"#,
+            r#"{"path":["n"],"operator":"GreaterThanEqual","valueInt":2}"#,
+        ] {
+            let some = read_all(&mut s, coll(a), None, Some(filter.into())).await;
+            assert_eq!(some.columns, full.columns);
+            let mut want: Vec<Vec<Cell>> = full
+                .rows
+                .iter()
+                .filter(|r| matches!(r[2], Cell::Int(n) if n >= 2))
+                .cloned()
+                .collect();
+            want.sort_by_key(|r| format!("{:?}", r[0]));
+            assert_eq!(some.rows, want, "{filter}");
+        }
         let sink = Arc::new(std::sync::Mutex::new(Collect::default()));
         let e = s
             .read_batches(
                 &dbine_driver::ReadSpec {
                     table: coll(a),
                     columns: None,
-                    filter: Some(r#"{"path":["n"],"operator":"Equal","valueInt":1}"#.into()),
+                    filter: Some("n >= 2".into()),
                 },
                 sink,
             )
             .await
             .unwrap_err();
-        assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+        assert!(matches!(e, Error::Query(_)), "{e:?}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_filtered_read_pages_by_keyset_past_one_page() {
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_WEAVIATE_URL not set; skipping");
+        return;
+    };
+    let c = "DbineItKeyset";
+    with_collections(&url, &[c], async {
+        let mut s = connect(&url).await;
+        run(
+            &mut s,
+            &format!(r#"POST /v1/schema
+{{"class":"{c}","multiTenancyConfig":{{"enabled":true}},"properties":[{{"name":"n","dataType":["int"]}}]}}
+
+POST /v1/schema/{c}/tenants
+[{{"name":"acme"}}]"#),
+        )
+        .await
+        .expect("schema");
+        // Ids out of order against n, so the keyset can't follow n.
+        for chunk in (0..1_300u32).collect::<Vec<_>>().chunks(500) {
+            let objects: Vec<String> = chunk
+                .iter()
+                .map(|i| {
+                    let id = uuid::Uuid::from_u128(u128::from(i.wrapping_mul(2_654_435_761)));
+                    format!(r#"{{"class":"{c}","tenant":"acme","id":"{id}","properties":{{"n":{i}}}}}"#)
+                })
+                .collect();
+            run(
+                &mut s,
+                &format!(
+                    "POST /v1/batch/objects\n{{\"objects\":[{}]}}",
+                    objects.join(",")
+                ),
+            )
+            .await
+            .expect("objects");
+        }
+        let got = read_all(
+            &mut s,
+            tenant(&format!("{c}/acme")),
+            Some(vec!["id".into(), "n".into()]),
+            Some(r#"{path: ["n"], operator: GreaterThanEqual, valueInt: 100}"#.into()),
+        )
+        .await;
+        assert_eq!(got.rows.len(), 1_200);
+        let mut ns: Vec<i64> = got
+            .rows
+            .iter()
+            .map(|r| match r[1] {
+                Cell::Int(n) => n,
+                ref other => panic!("{other:?}"),
+            })
+            .collect();
+        ns.sort_unstable();
+        ns.dedup();
+        assert_eq!(ns, (100..1_300).collect::<Vec<i64>>());
     })
     .await;
 }

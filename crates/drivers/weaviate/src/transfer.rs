@@ -11,8 +11,9 @@
 //!   `blob` bytes, `uuid` a UUID; lists, objects, geo coordinates, phone
 //!   numbers and references (their beacons) are JSON; a dense vector is its
 //!   JSON array text (`dbine_driver::vector`), several vectors per object
-//!   JSON. `ReadSpec::filter` only takes a sync's buckets: Weaviate's cursor
-//!   doesn't go with a `where`.
+//!   JSON. `ReadSpec::filter` is a sync's buckets, filtered while paging,
+//!   or the user's `where`: Weaviate's cursor doesn't take one, so that read
+//!   pages by keyset over GraphQL (see `filtered`).
 //! - **Loading** writes `POST /v1/batch/objects`, [`LOAD_OBJECTS`] objects
 //!   or [`LOAD_BYTES`] per request: the same columns, read back (`id` as the
 //!   object's id, the collection's vectors by their columns, the rest as
@@ -418,6 +419,67 @@ impl WeaviateSession {
         }
     }
 
+    /// Every page of the objects that pass `where_value`, by keyset on the
+    /// id (see `filtered`), in REST's shape and in id order, handed to
+    /// `each`.
+    pub(crate) async fn filtered_pages(
+        &self,
+        class: &Class,
+        tenant: Option<&str>,
+        where_value: &str,
+        vectors: bool,
+        mut each: impl FnMut(&[J]) -> Result<()>,
+    ) -> Result<()> {
+        let fail = |errors: &[J]| {
+            errors.first().map(|e| {
+                Error::Query(crate::explain(
+                    &e.get("message").map(J::text).unwrap_or_default(),
+                ))
+            })
+        };
+        let mut after: Option<String> = None;
+        loop {
+            let (data, errors) = self
+                .graphql(&crate::filtered::ids_query(
+                    &class.name,
+                    tenant,
+                    after.as_deref(),
+                ))
+                .await?;
+            if let Some(e) = fail(&errors) {
+                return Err(e);
+            }
+            let ids: Vec<String> = data
+                .at(&["Get", &class.name])
+                .and_then(J::as_arr)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|o| o.at(&["_additional", "id"]).map(J::text))
+                .collect();
+            if ids.is_empty() {
+                return Ok(());
+            }
+            let q = crate::filtered::page_query(class, tenant, where_value, &ids, vectors);
+            let (data, errors) = self.graphql(&q).await?;
+            if let Some(e) = fail(&errors) {
+                return Err(e);
+            }
+            let mut objects: Vec<J> = data
+                .at(&["Get", &class.name])
+                .and_then(J::as_arr)
+                .unwrap_or_default()
+                .iter()
+                .map(|o| crate::filtered::rest_object(o, class))
+                .collect();
+            objects.sort_by_key(|o| o.get("id").map(J::text));
+            each(&objects)?;
+            if ids.len() < PAGE {
+                return Ok(());
+            }
+            after = ids.last().cloned();
+        }
+    }
+
     /// The collection of a transfer, as the server has it now.
     pub(crate) async fn transfer_class(
         &self,
@@ -429,7 +491,7 @@ impl WeaviateSession {
 
     pub(crate) async fn transfer_read(&self, spec: &ReadSpec, sink: BatchSinkRef) -> Result<u64> {
         let (class, tenant) = self.transfer_class(&spec.table).await?;
-        let buckets = crate::delta::read_filter(spec.filter.as_deref())?;
+        let filter = crate::delta::read_filter(spec.filter.as_deref())?;
         let cols = layout(&class, spec.columns.as_deref());
         let dims = self.vector_dims(&class, tenant.as_deref()).await;
         let tcols = transfer_columns(&cols, &|v| {
@@ -440,19 +502,30 @@ impl WeaviateSession {
             .begin(&tcols)?;
         let wants_vectors = cols.iter().any(|(_, c)| matches!(c, Col::Vector { .. }));
         let mut builder = BatchBuilder::new();
-        self.pages(&class.name, tenant.as_deref(), wants_vectors, |objects| {
+        let push = |objects: &[J]| -> Result<()> {
             let mut s = sink
                 .lock()
                 .map_err(|_| Error::State("destino de lotes".into()))?;
-            for o in objects
-                .iter()
-                .filter(|o| buckets.as_ref().is_none_or(|b| b.holds(o)))
-            {
+            for o in objects {
+                if let crate::delta::ReadFilter::Buckets(b) = &filter {
+                    if !b.holds(o) {
+                        continue;
+                    }
+                }
                 builder.push(row_of(o, &cols), &mut *s)?;
             }
             Ok(())
-        })
-        .await?;
+        };
+        match &filter {
+            crate::delta::ReadFilter::Where(w) => {
+                self.filtered_pages(&class, tenant.as_deref(), w, wants_vectors, push)
+                    .await?
+            }
+            _ => {
+                self.pages(&class.name, tenant.as_deref(), wants_vectors, push)
+                    .await?
+            }
+        }
         builder.flush(
             &mut *sink
                 .lock()
