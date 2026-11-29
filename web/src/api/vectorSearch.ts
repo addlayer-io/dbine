@@ -19,7 +19,7 @@ export const embedText = (provider: AiProviderKind, model: string, text: string,
 export const embeddingModels = (provider: AiProviderKind) =>
   invoke<{ id: string; detail: string | null }[]>('ai_embed_models', { args: { provider } });
 
-export type MapProjection = 'pca' | 'tsne';
+export type MapProjection = 'pca' | 'tsne' | 'umap';
 export type MapClustering = { method: 'k_means'; k: number } | { method: 'dbscan'; eps: number; min_points: number };
 export interface VectorMapResult {
   points: [number, number, number][];

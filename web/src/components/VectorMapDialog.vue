@@ -16,8 +16,8 @@ import { useConnectionsStore } from '../stores/connections';
 import { CJK_FONTS } from '../styles/fonts';
 
 // "Mapa de embeddings…" on a table (docs/vectors.md): the first rows'
-// vectors projected to 2D or 3D (PCA or t-SNE), coloured by a column or by
-// clusters found on the original vectors, each point named by a column.
+// vectors projected to 2D or 3D (PCA, t-SNE or UMAP), coloured by a column
+// or by clusters found on the original vectors, each point named by a column.
 // Picking a point shows its nearest neighbours in the sample. It always
 // says it is the first N rows, never the whole table. 3D loads echarts-gl
 // only when asked for.
@@ -172,6 +172,7 @@ onBeforeUnmount(() => {
           <el-radio-group v-model="projection">
             <el-radio-button value="pca">PCA</el-radio-button>
             <el-radio-button value="tsne">t-SNE</el-radio-button>
+            <el-radio-button value="umap">UMAP</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <el-form-item :label="$t('vectors:map.view')">
