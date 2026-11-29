@@ -1,6 +1,7 @@
 import type { Cell, ObjectRef, ResultColumn } from '../api/types';
 import { t } from '../i18n';
 import { useConnectionsStore } from '../stores/connections';
+import { blockCommentEnd, nestsComments } from './sqlLexer';
 import { isDense, parseVector, scriptValue, vectorMeta } from './vector';
 
 // Editing cells of a result: which table the rows come from, which columns
@@ -50,8 +51,10 @@ function unquote(s: string) {
   return s;
 }
 
-/** Statements of a script, split on `;` outside quotes and comments. */
-function statements(sql: string): string[] {
+/** Statements of a script, split on `;` outside quotes and comments (which
+ *  nest where the `dialect` nests them: sqlLexer.ts), comments taken out. */
+function statements(sql: string, dialect: string): string[] {
+  const nested = nestsComments(dialect);
   const out: string[] = [];
   let cur = '';
   let q: string | null = null;
@@ -63,7 +66,7 @@ function statements(sql: string): string[] {
       continue;
     }
     if (ch === '-' && sql[i + 1] === '-') { const e = sql.indexOf('\n', i); i = e < 0 ? sql.length : e; cur += '\n'; continue; }
-    if (ch === '/' && sql[i + 1] === '*') { const e = sql.indexOf('*/', i + 2); i = e < 0 ? sql.length : e + 1; cur += ' '; continue; }
+    if (ch === '/' && sql[i + 1] === '*') { i = blockCommentEnd(sql, i, nested) - 1; cur += ' '; continue; }
     if (ch === "'" || ch === '"' || ch === '`' || ch === '[') { q = ch === '[' ? ']' : ch; cur += ch; continue; }
     if (ch === ';') { if (cur.trim()) out.push(cur.trim()); cur = ''; continue; }
     cur += ch;
@@ -76,9 +79,10 @@ function statements(sql: string): string[] {
  * The table a result comes from, when its statement is a plain
  * `SELECT … FROM one_table [WHERE / ORDER BY / LIMIT…]` (no joins, unions,
  * grouping), or a MongoDB `db.coll.find(…)`. `resultIndex` is the result set's
- * position among the script's results.
+ * position among the script's results; `dialect`, the editor's (how its
+ * comments nest).
  */
-export function inferTarget(script: string, resultIndex: number, language: string): { target: ObjectRef | null; reason: string | null } {
+export function inferTarget(script: string, resultIndex: number, language: string, dialect = ''): { target: ObjectRef | null; reason: string | null } {
   const none = (reason: string) => ({ target: null, reason });
   if (language === 'json') {
     const m = /db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([\p{L}_$][\p{L}\p{N}_$.-]*?))\.find(?:One)?\s*\(/u.exec(script)
@@ -97,7 +101,7 @@ export function inferTarget(script: string, resultIndex: number, language: strin
     return name ? { target: { kind: 'collection', schema: null, name }, reason: null } : none(t('core:gridEdit.noTable'));
   }
   if (language !== 'sql' && language !== 'cql') return none(t('core:gridEdit.engineCantEdit'));
-  const st = pickSelect(script, resultIndex);
+  const st = pickSelect(script, resultIndex, dialect);
   if (!st) return none(t('core:gridEdit.queryNotFound'));
   if (/^\s*with\b/i.test(st)) return none(t('core:gridEdit.usesWith'));
   if (/\b(join|union|intersect|except|group\s+by|having|distinct)\b/i.test(st)) return none(t('core:gridEdit.combinesRows'));
@@ -119,8 +123,8 @@ export function inferTarget(script: string, resultIndex: number, language: strin
 }
 
 /** The SELECT (or WITH) behind the script's `resultIndex`-th result. */
-function pickSelect(script: string, resultIndex: number): string | undefined {
-  const selects = statements(script).filter((s) => /^\(?\s*(select|with)\b/i.test(s));
+function pickSelect(script: string, resultIndex: number, dialect: string): string | undefined {
+  const selects = statements(script, dialect).filter((s) => /^\(?\s*(select|with)\b/i.test(s));
   return selects[resultIndex] ?? (selects.length === 1 ? selects[0] : undefined);
 }
 
@@ -166,8 +170,8 @@ const COLUMN_ITEM = new RegExp(String.raw`^(${IDENT}(?:\s*\.\s*${IDENT}){0,3})(?
  * A name that could be two things (`*` and an alias of the same name) is
  * none too. Returns null when the statement can't be read.
  */
-export function inferColumnSources(script: string, resultIndex: number): ((name: string) => string | null) | null {
-  const st = pickSelect(script, resultIndex);
+export function inferColumnSources(script: string, resultIndex: number, dialect = ''): ((name: string) => string | null) | null {
+  const st = pickSelect(script, resultIndex, dialect);
   if (!st) return null;
   const head = /^\(?\s*select\s+(?:all\s+)?(?:top\s*(?:\(\s*\d+\s*\)|\d+)(?:\s+percent)?\s+)?/i.exec(st);
   const from = topLevelFrom(st);

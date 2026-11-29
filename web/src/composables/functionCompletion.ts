@@ -540,14 +540,14 @@ export function exprSlot(before: string, flavor: CodeFlavor): boolean {
 const WORD: Record<CodeFlavor, RegExp> = { sql: /[\w$#]*$/, cypher: /\w*$/, flux: /\w*$/, dax: /[\w.]*$/ };
 const VALID: Record<CodeFlavor, RegExp> = { sql: /^[\w$#]*$/, cypher: /^\w*$/, flux: /^\w*$/, dax: /^[\w.]*$/ };
 
-function codeCompletion(ctx: CompletionContext, index: FunctionIndex, flavor: CodeFlavor): CompletionResult | null {
+function codeCompletion(ctx: CompletionContext, index: FunctionIndex, flavor: CodeFlavor, dialect: string): CompletionResult | null {
   const word = ctx.matchBefore(WORD[flavor]) ?? { from: ctx.pos, text: '' };
   // The cheap checks first: a number, or nothing typed where nothing was asked for.
   if (/^\d/.test(word.text) || idle(ctx, word.from, word.text)) return null;
   let before: string;
   if (flavor === 'sql') {
     if (inStringOrComment(ctx)) return null;
-    const masked = maskSql(ctx.state.sliceDoc(sqlReadFrom(ctx, word.from), word.from));
+    const masked = maskSql(ctx.state.sliceDoc(sqlReadFrom(ctx, word.from), word.from), dialect);
     before = masked.slice(statementAt(masked, masked.length).from);
   } else {
     const scan = scanCode(ctx.state.sliceDoc(readFrom(ctx, word.from), word.from), LEX[flavor]);
@@ -768,13 +768,14 @@ function jsonCompletion(ctx: CompletionContext, index: FunctionIndex): Completio
 }
 
 // -- the source -----------------------------------------------------------------------------------
-/** The catalog's entries that fit where the cursor is, or null. */
-export function functionCompletion(ctx: CompletionContext, index: FunctionIndex, flavor: FunctionFlavor): CompletionResult | null {
+/** The catalog's entries that fit where the cursor is, or null. `dialect`:
+ *  the editor's, for how SQL comments nest (sqlLexer.ts). */
+export function functionCompletion(ctx: CompletionContext, index: FunctionIndex, flavor: FunctionFlavor, dialect = ''): CompletionResult | null {
   if (!offersAny(index, flavor)) return null;
   switch (flavor) {
     case 'commands': return commandCompletion(ctx, index);
     case 'json': return jsonCompletion(ctx, index);
-    default: return codeCompletion(ctx, index, flavor);
+    default: return codeCompletion(ctx, index, flavor, dialect);
   }
 }
 
