@@ -4564,6 +4564,7 @@ engine has no native way to turn an index off without dropping it:
   secondary index off without dropping it.
 - **Qdrant**: a payload index can only be dropped (and made again); there is
   no state to turn off.
+- **Milvus**: an index can only be dropped (and made again); there is no state to turn off.
 
 ### Tested against real servers
 
