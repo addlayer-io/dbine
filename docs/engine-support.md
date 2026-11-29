@@ -4565,6 +4565,7 @@ engine has no native way to turn an index off without dropping it:
   secondary index off without dropping it.
 - **Qdrant**: a payload index can only be dropped (and made again); there is
   no state to turn off.
+- **Chroma**: a metadata key's index is set when the collection is made and never changes.
 
 ### Tested against real servers
 
