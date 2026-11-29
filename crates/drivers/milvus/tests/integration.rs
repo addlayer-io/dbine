@@ -4,10 +4,11 @@
 //! `Milvus`). Each test makes its own collections (`dbine_it_*`) and
 //! databases and drops them at the end, even when a check fails.
 //!
-//! The servers are the latest stable 2.6 (`latest` is a 3.0 nightly), and
-//! the same tests run against a stable 3.0 too (`dbine-test-milvus-next`
-//! on 25083 and 25084, `milvusdb/milvus:v3.0.6`): what only 3.0 has is
-//! refused on 2.x with the version, and checked on both.
+//! The servers are the latest stable 2.6 (`latest` is a 3.0 nightly). The
+//! same tests pass against a stable 3.0 (`milvusdb/milvus:v3.0.6`, as
+//! `dbine-test-milvus-next` on 25086 and 25087, started only when a 3.0-only
+//! feature needs it and stopped after): what only 3.0 has is refused on 2.x
+//! with the version.
 //!
 //! ```sh
 //! docker run -d --name dbine-test-milvus --security-opt seccomp:unconfined \

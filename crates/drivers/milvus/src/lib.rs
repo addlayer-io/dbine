@@ -35,6 +35,7 @@ pub mod browse;
 pub mod collection;
 pub mod ddl;
 mod delta;
+mod deps;
 pub mod edit;
 mod functions;
 mod grpc;
@@ -48,6 +49,7 @@ mod profiler;
 mod prom;
 mod properties;
 pub mod readonly;
+mod rename;
 pub mod rows;
 pub mod schema;
 mod security;
@@ -338,6 +340,30 @@ impl Driver for Milvus {
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<String> {
         properties::alter_script(database, changes)
+    }
+
+    /// Collections, also into another database, and aliases (see
+    /// `rename`).
+    fn rename_spec(&self) -> Option<dbine_driver::RenameSpec> {
+        Some(rename::spec())
+    }
+
+    fn rename_script(&self, req: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        rename::script(req)
+    }
+
+    fn rename_database_script(
+        &self,
+        _database: &str,
+        _new_name: &str,
+        _objects: &[dbine_driver::rename::DatabaseObject],
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(rename::NO_DATABASE)
+    }
+
+    /// Aliases, indexes and functions (see `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
     }
 
     /// Milvus 3.0's snapshots of a collection (see `backup`).
@@ -1082,6 +1108,34 @@ impl Session for MilvusSession {
 
     async fn job_script(&mut self, id: &str) -> Result<String> {
         self.job_script_of(id).await
+    }
+
+    /// A collection's aliases; a field's index and the functions that
+    /// read it (see `deps`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// An alias's collection; a function output's input fields.
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(scope).await
     }
 
     /// A collection's load, compaction, flush and index builds.

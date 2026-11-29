@@ -733,3 +733,142 @@ async fn the_function_catalog_follows_the_version() {
     assert!(f.iter().any(|x| x.name == "ST_DWITHIN"));
     assert_eq!(f.iter().any(|x| x.name == "orderByFields"), three);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn renames_and_dependencies() {
+    use dbine_driver::rename::{RenameRequest, RenameTarget};
+    let Some(url) = url() else { return };
+    let (a, b, alias, alias2, db) = (
+        "dbine_op_rn",
+        "dbine_op_rn2",
+        "dbine_op_rn_alias",
+        "dbine_op_rn_alias2",
+        "dbine_op_rn_db",
+    );
+    let cleanup = || async {
+        drop_all(&url, None, &[a, b], &[alias, alias2]).await;
+        drop_all(&url, Some(db), &[a, b], &[]).await;
+        if let Ok(mut s) = connect(&cfg(&url, false), None).await {
+            let _ = s.drop_database(db).await;
+        }
+    };
+    cleanup().await;
+    let test = async {
+        let d = &dbine_driver_milvus::drivers()[0];
+        let mut s = connect(&cfg(&url, false), None).await.unwrap();
+        seed_n(&mut s, a, 3).await;
+        run(&mut s, &format!("POST /v2/vectordb/aliases/create\n{{\"aliasName\":\"{alias}\",\"collectionName\":\"{a}\"}}")).await.unwrap();
+        let t = |kind: &str, name: &str, column: Option<&str>| dbine_driver::DependencyTarget {
+            object: object(kind, name),
+            column: column.map(str::to_string),
+        };
+        // A collection's alias, an alias's collection, a field's index.
+        let deps = s
+            .dependents(&t("collection", a, None), &scan())
+            .await
+            .unwrap();
+        assert_eq!(
+            deps.items
+                .iter()
+                .map(|x| x.name.as_str())
+                .collect::<Vec<_>>(),
+            [alias]
+        );
+        let uses = s
+            .references(&t("alias", alias, None), &scan())
+            .await
+            .unwrap();
+        assert_eq!(uses.items[0].name, a);
+        let v = s
+            .dependents(&t("collection", a, Some("v")), &scan())
+            .await
+            .unwrap();
+        assert!(
+            v.items[0].detail.as_deref().unwrap().contains("v_hnsw"),
+            "{v:?}"
+        );
+        let g = s
+            .lineage_graph("default", &Default::default(), &scan())
+            .await
+            .unwrap();
+        assert!(g
+            .edges
+            .iter()
+            .any(|e| e.from.name == a && e.to.name == alias));
+
+        // The alias: made again, the old one dropped.
+        let def = s.definition(&object("alias", alias)).await.unwrap();
+        let req = RenameRequest {
+            target: RenameTarget::Object {
+                object: object("alias", alias),
+                parent: None,
+            },
+            new_name: alias2.into(),
+            table: None,
+            definition: def,
+        };
+        for stmt in d.rename_script(&req).unwrap().statements {
+            run(&mut s, &stmt).await.expect(&stmt);
+        }
+        let uses = s
+            .references(&t("alias", alias2, None), &scan())
+            .await
+            .unwrap();
+        assert_eq!(uses.items[0].name, a);
+        // The collection, here (the alias follows it)…
+        let req = RenameRequest {
+            target: RenameTarget::Object {
+                object: object("collection", a),
+                parent: None,
+            },
+            new_name: b.into(),
+            table: None,
+            definition: None,
+        };
+        for stmt in d.rename_script(&req).unwrap().statements {
+            run(&mut s, &stmt).await.expect(&stmt);
+        }
+        let uses = s
+            .references(&t("alias", alias2, None), &scan())
+            .await
+            .unwrap();
+        assert_eq!(uses.items[0].name, b);
+        // …and into another database, once its alias is gone.
+        run(
+            &mut s,
+            &format!("POST /v2/vectordb/aliases/drop\n{{\"aliasName\":\"{alias2}\"}}"),
+        )
+        .await
+        .unwrap();
+        s.create_database(db).await.unwrap();
+        let req = RenameRequest {
+            target: RenameTarget::Object {
+                object: object("collection", b),
+                parent: None,
+            },
+            new_name: format!("{db}.{a}"),
+            table: None,
+            definition: None,
+        };
+        for stmt in d.rename_script(&req).unwrap().statements {
+            run(&mut s, &stmt).await.expect(&stmt);
+        }
+        let mut in_db = connect(&cfg(&url, false), Some(db)).await.unwrap();
+        let names: Vec<String> = in_db
+            .list_objects()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|o| o.name)
+            .collect();
+        assert!(names.contains(&a.to_string()), "{names:?}");
+        // What Milvus doesn't rename.
+        assert!(d
+            .rename_database_script(db, "otra", &[])
+            .unwrap_err()
+            .to_string()
+            .contains("no renombra bases"));
+    };
+    guarded(test, cleanup()).await;
+}
