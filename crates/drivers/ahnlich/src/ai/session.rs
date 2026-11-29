@@ -131,6 +131,20 @@ impl Driver for AhnlichAi {
         browse::sorted_browse(query, sort)
     }
 
+    /// `GETSIMN` with a text the store's query model embeds (see
+    /// `crate::vsearch`).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(crate::vsearch::ai_spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        crate::vsearch::ai_search(target, req)
+    }
+
     fn supports_index_usage(&self) -> bool {
         true
     }
