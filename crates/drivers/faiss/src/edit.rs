@@ -55,8 +55,11 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> Result<String> {
+    // Without a vector column there is nothing Faiss can store.
     let vi = columns.iter().position(|c| is_vector(c)).ok_or_else(|| {
-        Error::Query("Faiss guarda vectores: cada fila nueva necesita su «vector».".into())
+        Error::Unsupported(
+            "Faiss guarda vectores: las filas nuevas necesitan la columna «vector».".into(),
+        )
     })?;
     let ii = columns.iter().position(|c| is_id(c));
     let mut vectors = Vec::with_capacity(rows.len());

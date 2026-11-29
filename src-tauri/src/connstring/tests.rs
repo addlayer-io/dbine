@@ -1001,6 +1001,22 @@ fn chroma_url_python_and_node() {
 }
 
 #[test]
+fn faiss_folder_and_index_file() {
+    let ph = &Fill::Placeholder;
+    let folder = conn_of(&cfg("faiss", "/data/indices", 0, "", ""));
+    assert_eq!(text(&folder, "path", ph), "/data/indices");
+    assert_eq!(
+        text(&folder, "python", ph),
+        "{p: faiss.read_index(p) for p in glob.glob(os.path.join(\"/data/indices\", \"*.faiss\"))}"
+    );
+    let file = conn_of(&cfg("faiss", "/data/docs.faiss", 0, "", ""));
+    assert_eq!(
+        text(&file, "python", ph),
+        "faiss.read_index(\"/data/docs.faiss\")"
+    );
+}
+
+#[test]
 fn lancedb_directory_and_cloud() {
     let ph = &Fill::Placeholder;
     let local = conn_of(&cfg("lancedb", "/data/lance", 0, "", ""));

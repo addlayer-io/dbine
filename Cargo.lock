@@ -4461,6 +4461,7 @@ dependencies = [
  "dbine-driver-dynamodb",
  "dbine-driver-elasticsearch",
  "dbine-driver-etcd",
+ "dbine-driver-faiss",
  "dbine-driver-firebird",
  "dbine-driver-flightsql",
  "dbine-driver-hana",

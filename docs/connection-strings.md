@@ -171,6 +171,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Elasticsearch | URL; Node.js (@elastic/elasticsearch) · JSON; JDBC |
 | etcd | URL (endpoint) |
 | Exasol | ODBC; JDBC; Python (SQLAlchemy) |
+| Faiss | Path (a folder of indexes or one index file); Python (faiss) |
 | FerretDB | URI (mongodb://) |
 | Firebird | JDBC (Jaybird); ADO.NET (FirebirdSql.Data.FirebirdClient); Python (SQLAlchemy); ODBC |
 | Fujitsu Enterprise Postgres | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
