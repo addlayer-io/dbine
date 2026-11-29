@@ -369,14 +369,12 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
     for ix in std::mem::take(&mut t.indexes) {
         let name = ix.name.clone();
         let col = ix.columns.first().cloned().unwrap_or_default();
-        let left =
-            |sev: Severity, why: String| (sev, format!("El índice «{name}» no se crea: {why}."));
         let out = if ix.vector.is_some() {
             match field(t, &col) {
-                _ if ix.columns.len() != 1 => Some(left(Dropped, "Chroma indexa un solo vector, el embedding".into())),
+                _ if ix.columns.len() != 1 => Some((Dropped, format!("El índice «{name}» no se crea: Chroma indexa un solo vector, el embedding."))),
                 Field::Sparse => Some((Info, format!("El índice «{name}» no hace falta: Chroma Cloud indexa cada vector disperso por su cuenta."))),
-                _ if col != "embedding" => Some(left(Dropped, format!("«{col}» no es el embedding del registro, el único vector que Chroma indexa"))),
-                _ if kept.iter().any(|k| k.vector.is_some()) => Some(left(Dropped, "el embedding ya tiene su índice: Chroma busca cada colección con una sola distancia".into())),
+                _ if col != "embedding" => Some((Dropped, format!("El índice «{name}» no se crea: «{col}» no es el embedding del registro, el único vector que Chroma indexa."))),
+                _ if kept.iter().any(|k| k.vector.is_some()) => Some((Dropped, format!("El índice «{name}» no se crea: el embedding ya tiene su índice, y Chroma busca cada colección con una sola distancia."))),
                 _ => None,
             }
         } else if ix.columns.iter().all(|c| c == "id") {
