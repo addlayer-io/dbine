@@ -27,7 +27,9 @@ pub fn place(uri: &str) -> Place {
 
 pub fn fields() -> Vec<Field> {
     vec![
+        // The picker chooses a folder; a URI is typed.
         Field::file("Carpeta o URI de la base")
+            .directory()
             .placeholder("/ruta/a/mi-base, s3://bucket/ruta o db://mi-base")
             .help("Una carpeta con tablas Lance (se crea si no existe), una URI de almacenamiento (s3://, gs://, az://) o LanceDB Cloud / Enterprise (db://<base>)."),
         Field::new("api_key", "Clave de API", FieldKind::Password)
@@ -203,6 +205,13 @@ pub fn version_text(place: &Place) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_path_field_picks_a_folder() {
+        let f = &fields()[0];
+        assert_eq!(f.key, "host");
+        assert!(matches!(f.kind, FieldKind::File) && f.directory && f.required);
+    }
 
     #[test]
     fn places_by_scheme() {
