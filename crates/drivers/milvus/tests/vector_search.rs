@@ -9,12 +9,13 @@
 //! It makes `dbine_e2e_vsearch`: three entities near `[1,0,0]`, `[0,1,0]`
 //! and `[0.9,0.1,0]` in a COSINE field and an L2 one, a sparse field and a
 //! BM25 function's field over a text, then searches each and checks the
-//! order, the distance column and its direction, a filter and the radius.
+//! order, the distance column and its direction, a filter, the radius and a
+//! hybrid search (the vector with BM25 keywords, by rank and weighted).
 //! It's dropped first and at the end, also when a check fails.
 
 mod support;
 
-use dbine_driver::{ColumnFilter, Driver, FilterOp, VectorQuery, VectorSearch};
+use dbine_driver::{ColumnFilter, Driver, FilterOp, Fusion, VectorQuery, VectorSearch};
 use dbine_driver::{QueryOutcome, Session};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -94,6 +95,22 @@ async fn found(s: &mut Box<dyn Session>, d: &dyn Driver, req: &VectorSearch) -> 
     got
 }
 
+/// A hybrid search near `[1,0,0]` in `emb` for `words` in the BM25 field.
+fn hybrid(words: &str, fusion: Fusion, version: &str) -> VectorSearch {
+    let mut r = near("emb", Some("cosine"), 3);
+    r.keywords = Some(words.into());
+    r.fusion = Some(fusion);
+    r.keywords_column = Some("bm".into());
+    r.columns = vec!["id".into(), "emb".into(), "bm".into()];
+    r.column_types = vec![
+        "Int64".into(),
+        "FloatVector(3)".into(),
+        "SparseFloatVector".into(),
+    ];
+    r.server_version = Some(version.into());
+    r
+}
+
 fn ids(got: &[(i64, f64)]) -> Vec<i64> {
     got.iter().map(|r| r.0).collect()
 }
@@ -132,7 +149,8 @@ async fn milvus_search() {
     drop_all(&url, None, &[NAME], &[]).await;
     let test = async {
         let mut s = connect(&cfg(&url, false), None).await.unwrap();
-        eprintln!("{}", s.server_version().await.unwrap());
+        let version = s.server_version().await.unwrap();
+        eprintln!("{version}");
         ok(
             &mut s,
             &format!(
@@ -191,6 +209,37 @@ POST /v2/vectordb/entities/insert
             text: "shoes".into(),
         };
         assert_eq!(ids(&found(&mut s, &*d, &r).await), [1]);
+
+        // Hybrid: "hat" by BM25 with the vector. Entity 1 is the vector's
+        // first and no hat: by rank it comes after both hats.
+        let got = ids(&found(&mut s, &*d, &hybrid("hat", Fusion::Rrf, &version)).await);
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert_eq!(got[2], 1, "{got:?}");
+        // Weighted: the keywords alone rank the two hats first, the vector
+        // alone as above.
+        let mut r = hybrid("hat", Fusion::Weighted, &version);
+        r.alpha = Some(0.0);
+        let got = ids(&found(&mut s, &*d, &r).await);
+        assert!(got[..2].contains(&2) && got[..2].contains(&3), "{got:?}");
+        r.alpha = Some(1.0);
+        assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3, 2]);
+        // The filter goes in both searches.
+        let mut r = hybrid("hat", Fusion::Rrf, &version);
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::Eq,
+            values: vec![json!("a")],
+            sql: None,
+        }];
+        let mut got = ids(&found(&mut s, &*d, &r).await);
+        got.sort();
+        assert_eq!(got, [1, 3]);
+        // The text field itself: the driver points at the BM25 field.
+        let mut r = hybrid("hat", Fusion::Rrf, &version);
+        r.keywords_column = Some("body".into());
+        r.columns.push("body".into());
+        r.column_types.push("VarChar(200)".into());
+        assert!(d.vector_search(&object("collection", NAME), &r).is_err());
     };
     guarded(test, drop_all(&url, None, &[NAME], &[])).await;
 }

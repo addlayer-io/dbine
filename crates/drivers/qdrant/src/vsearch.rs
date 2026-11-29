@@ -20,10 +20,24 @@
 //!   no model on an open-source server (Qdrant Cloud's inference needs one
 //!   the request doesn't name): the server refuses it, and the unnamed
 //!   `vector`, always dense, is refused here.
-//! - **Filters:** the grid's, as the scroll's `filter` (see `browse`).
-//! - **Not offered:** keywords with the vector (hybrid search): Qdrant
-//!   ranks keywords through a BM25 sparse vector, as a second `prefetch`
-//!   fused with `rrf` or `dbsf`, and the request doesn't name that vector.
+//! - **Filters:** the grid's, as the scroll's `filter` (see `browse`). On a
+//!   hybrid search Qdrant applies the top-level `filter` to each `prefetch`
+//!   too.
+//! - **Hybrid:** two `prefetch`es, the vector's and the keywords', fused by
+//!   rank (`{"fusion": "rrf"}`); each fetches twice `k`. The keywords
+//!   search the column the request names ([`VectorSearch::keywords_column`]):
+//!   a sparse vector, with the server's BM25 (`{"text": …, "model":
+//!   "qdrant/bm25"}`), or a payload field with a full-text index that
+//!   scores (`{"text": …}`, Qdrant 1.20). With `alpha` the ranks weigh
+//!   `[alpha, 1 - alpha]` (Qdrant 1.17's weighted RRF). The fused score is
+//!   higher-is-closer and no similarity, so a threshold is refused there.
+//!   Not offered: a fusion by score. DBSF normalizes each side's scores
+//!   and adds them unweighted, and Qdrant documents an alpha-weighted sum
+//!   of raw scores as unreliable (cosine and BM25 live on different
+//!   scales).
+//! - **Versions:** the Query API since Qdrant 1.10, the server's BM25
+//!   since 1.15.2, weighted RRF since 1.17, BM25 on a full-text index since
+//!   1.20 ([`VectorSearch::server_version`]; unknown: the current forms).
 
 use dbine_driver::{
     Error, ObjectRef, Result, VectorQuery, VectorSearch, VectorSearchScript, VectorSearchSpec,
@@ -36,13 +50,130 @@ const DEFAULT_COLUMN: &str = "vector";
 /// Qdrant's BM25, inferred by the server.
 const BM25: &str = "qdrant/bm25";
 
+/// The column type of a sparse vector and of a payload field with a
+/// full-text index (`collection::columns`).
+const SPARSE_TYPE: &str = "sparse_vector";
+const TEXT_INDEX_TYPE: &str = "text";
+
+/// The first version of each form.
+const QUERY_API: [u32; 3] = [1, 10, 0];
+const SERVER_BM25: [u32; 3] = [1, 15, 2];
+const WEIGHTED_RRF: [u32; 3] = [1, 17, 0];
+const TEXT_INDEX_BM25: [u32; 3] = [1, 20, 0];
+
 pub fn spec() -> VectorSearchSpec {
     VectorSearchSpec {
         sparse: true,
         server_text: true,
+        fusions: vec![dbine_driver::Fusion::Rrf],
         threshold: true,
         filters: true,
+        keyword_field: true,
         ..Default::default()
+    }
+}
+
+/// A server version's numbers (`Qdrant 1.20.2` → `[1, 20, 2]`), read
+/// leniently: the first run of digits and dots, missing parts 0. `None`:
+/// no number in it.
+pub fn version_numbers(text: &str) -> Option<[u32; 3]> {
+    let start = text.find(|c: char| c.is_ascii_digit())?;
+    let mut out = [0; 3];
+    let run = text[start..]
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .next()?;
+    for (slot, part) in out.iter_mut().zip(run.split('.').filter(|p| !p.is_empty())) {
+        *slot = part.parse().ok()?;
+    }
+    Some(out)
+}
+
+/// `v` as people write it: without a trailing `.0` patch.
+fn shown(v: [u32; 3]) -> String {
+    match v {
+        [a, b, 0] => format!("{a}.{b}"),
+        [a, b, c] => format!("{a}.{b}.{c}"),
+    }
+}
+
+/// Refused with what needs `floor` when the server is older; an unknown
+/// version passes (the server answers).
+fn needs(req: &VectorSearch, floor: [u32; 3], what: &str) -> Result<()> {
+    let Some(text) = req.server_version.as_deref() else {
+        return Ok(());
+    };
+    match version_numbers(text) {
+        Some(v) if v < floor => Err(Error::Unsupported(format!(
+            "{what}: hace falta Qdrant {} o posterior (el servidor es {})",
+            shown(floor),
+            text.trim()
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// The declared type of `column`, from the request's columns.
+fn type_of<'a>(req: &'a VectorSearch, column: &str) -> Option<&'a str> {
+    let at = req.columns.iter().position(|c| c == column)?;
+    req.column_types.get(at).map(String::as_str)
+}
+
+/// The keywords' `prefetch`: their query and the column it searches.
+fn keywords_prefetch(req: &VectorSearch, words: &str) -> Result<(J, String)> {
+    let Some(column) = req
+        .keywords_column
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    else {
+        return Err(Error::Query(
+            "elegí dónde buscar las palabras clave: un vector disperso (Qdrant le aplica su BM25) o un campo con índice de texto completo".into(),
+        ));
+    };
+    let text = |model: bool| {
+        let mut q = vec![("text".to_string(), J::Str(words.to_string()))];
+        if model {
+            q.push(("model".into(), J::Str(BM25.into())));
+        }
+        J::Obj(q)
+    };
+    // Without the column's type, a sparse vector: Qdrant's BM25 form
+    // since 1.15.2 (the server says it when the column is something else).
+    match type_of(req, column) {
+        None | Some(SPARSE_TYPE) => {
+            needs(
+                req,
+                SERVER_BM25,
+                "las palabras clave en un vector disperso, con el BM25 del servidor",
+            )?;
+            Ok((text(true), column.to_string()))
+        }
+        Some(TEXT_INDEX_TYPE) => {
+            needs(
+                req,
+                TEXT_INDEX_BM25,
+                "las palabras clave en un campo con índice de texto completo",
+            )?;
+            Ok((text(false), column.to_string()))
+        }
+        Some(other) => Err(Error::Unsupported(format!(
+            "Qdrant busca las palabras clave en un vector disperso (con su BM25) o en un campo con índice de texto completo que puntúa (Qdrant 1.20): «{column}» es {other}"
+        ))),
+    }
+}
+
+/// The fusion of a hybrid search: by rank, with `alpha` the vector's
+/// weight.
+fn fusion(req: &VectorSearch) -> Result<J> {
+    match req.alpha {
+        None => Ok(J::Obj(vec![("fusion".into(), J::Str("rrf".into()))])),
+        Some(a) => {
+            needs(req, WEIGHTED_RRF, "el peso de cada lado (RRF ponderado)")?;
+            Ok(J::Obj(vec![(
+                "rrf".into(),
+                J::Obj(vec![("weights".into(), J::Arr(vec![num(a), num(1.0 - a)]))]),
+            )]))
+        }
     }
 }
 
@@ -58,11 +189,23 @@ fn num(x: f64) -> J {
 }
 
 /// A request body with one key per line, each value compact (a vector
-/// stays on its line).
+/// stays on its line); a `prefetch` list with one search per line.
 pub fn layout(body: &Obj) -> String {
     let lines: Vec<String> = body
         .iter()
-        .map(|(k, v)| format!("  {}: {}", J::Str(k.clone()).compact(), v.compact()))
+        .map(|(k, v)| {
+            let key = J::Str(k.clone()).compact();
+            match v {
+                J::Arr(items) if k == "prefetch" && !items.is_empty() => {
+                    let items: Vec<String> = items
+                        .iter()
+                        .map(|i| format!("    {}", i.compact()))
+                        .collect();
+                    format!("  {key}: [\n{}\n  ]", items.join(",\n"))
+                }
+                _ => format!("  {key}: {}", v.compact()),
+            }
+        })
         .collect();
     format!("{{\n{}\n}}", lines.join(",\n"))
 }
@@ -70,6 +213,14 @@ pub fn layout(body: &Obj) -> String {
 /// The search's request.
 pub fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScript> {
     req.check(&spec())?;
+    needs(
+        req,
+        QUERY_API,
+        "la búsqueda con la Query API (points/query)",
+    )?;
+    if matches!(req.query, VectorQuery::Text { .. }) && req.column != DEFAULT_COLUMN {
+        needs(req, SERVER_BM25, "el texto con el BM25 del servidor")?;
+    }
     let query = match &req.query {
         VectorQuery::Dense { values } => J::Arr(values.iter().map(|v| num(*v)).collect()),
         VectorQuery::Sparse {
@@ -94,14 +245,45 @@ pub fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScri
             ("model".into(), J::Str(BM25.into())),
         ]),
     };
-    let mut body: Obj = vec![("query".into(), query)];
+    let mut vector: Obj = vec![("query".into(), query)];
     if req.column != DEFAULT_COLUMN {
-        body.push(("using".into(), J::Str(req.column.clone())));
+        vector.push(("using".into(), J::Str(req.column.clone())));
     }
-    body.push(("limit".into(), J::Num(req.k.into())));
-    if let Some(t) = req.threshold {
-        body.push(("score_threshold".into(), num(t)));
-    }
+    let hybrid = req.keywords();
+    let mut body: Obj = match hybrid {
+        None => {
+            let mut body = vector;
+            body.push(("limit".into(), J::Num(req.k.into())));
+            if let Some(t) = req.threshold {
+                body.push(("score_threshold".into(), num(t)));
+            }
+            body
+        }
+        Some(words) => {
+            if req.threshold.is_some() {
+                return Err(Error::Unsupported(
+                    "Qdrant no aplica un umbral a la búsqueda híbrida (su puntaje es el de la fusión, no una similitud): buscá sin palabras clave para usar un umbral".into(),
+                ));
+            }
+            let (keywords, using) = keywords_prefetch(req, words)?;
+            let fused = fusion(req)?;
+            let each = J::Num(req.k.saturating_mul(2).into());
+            vector.push(("limit".into(), each.clone()));
+            let keywords: Obj = vec![
+                ("query".into(), keywords),
+                ("using".into(), J::Str(using)),
+                ("limit".into(), each),
+            ];
+            vec![
+                (
+                    "prefetch".into(),
+                    J::Arr(vec![J::Obj(vector), J::Obj(keywords)]),
+                ),
+                ("query".into(), fused),
+                ("limit".into(), J::Num(req.k.into())),
+            ]
+        }
+    };
     body.push(("with_payload".into(), J::Bool(true)));
     body.push(("with_vector".into(), J::Bool(true)));
     let head = format!(
@@ -120,11 +302,13 @@ pub fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScri
     }
     // Qdrant's score is the collection's distance function: a similarity
     // for Cosine and Dot, a distance for Euclid and Manhattan. The request
-    // carries the column's index (its distance) when the app read it.
-    let higher_is_closer = req
-        .effective_metric()
-        .and_then(dbine_driver::similarity_metric)
-        .unwrap_or(true);
+    // carries the column's index (its distance) when the app read it. A
+    // fusion's score is higher-is-closer.
+    let higher_is_closer = hybrid.is_some()
+        || req
+            .effective_metric()
+            .and_then(dbine_driver::similarity_metric)
+            .unwrap_or(true);
     Ok(VectorSearchScript {
         text: format!("{head}\n{}", layout(&body)),
         score_column: "score".into(),
@@ -134,8 +318,9 @@ pub fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScri
 
 /// A `points/query` body without `using` searches the unnamed vector; on a
 /// collection without one but with a vector named `vector` (both show as
-/// the `vector` column), the body with `"using": "vector"`. `None`:
-/// nothing to change.
+/// the `vector` column), the body with `"using": "vector"`, in the query
+/// and in each of its `prefetch`es (a hybrid search). `None`: nothing to
+/// change.
 pub fn resolve_default_using(
     path: &str,
     body: &str,
@@ -150,17 +335,34 @@ pub fn resolve_default_using(
     let J::Obj(mut o) = J::parse(body).ok()? else {
         return None;
     };
+    let mut changed = with_default_using(&mut o);
+    match o.iter_mut().find(|(k, _)| k == "prefetch") {
+        Some((_, J::Arr(items))) => {
+            for item in items {
+                if let J::Obj(p) = item {
+                    changed |= with_default_using(p);
+                }
+            }
+        }
+        Some((_, J::Obj(p))) => changed |= with_default_using(p),
+        _ => {}
+    }
+    changed.then(|| layout(&o))
+}
+
+/// `"using": "vector"` after the vector `query` of `o` that names none.
+fn with_default_using(o: &mut Obj) -> bool {
     // Only a vector query: a query by id, an order or a sample names none.
     let vector = matches!(o.iter().find(|(k, _)| k == "query"), Some((_, J::Arr(_))));
     if !vector || o.iter().any(|(k, _)| k == "using") {
-        return None;
+        return false;
     }
     let at = o
         .iter()
         .position(|(k, _)| k == "query")
         .map_or(0, |i| i + 1);
     o.insert(at, ("using".into(), J::Str(DEFAULT_COLUMN.into())));
-    Some(layout(&o))
+    true
 }
 
 #[cfg(test)]
@@ -310,9 +512,23 @@ mod tests {
 
     #[test]
     fn what_qdrant_cant_do_is_refused() {
-        let mut r = req("text", dense(&[1.0]));
-        r.keywords = Some("red shoes".into());
-        r.fusion = Some(Fusion::Rrf);
+        // A fusion by score: Qdrant has none that alpha weighs.
+        let mut r = hybrid("bm25", &[("bm25", "sparse_vector")]);
+        r.fusion = Some(Fusion::Weighted);
+        assert!(matches!(search(&target(), &r), Err(Error::Unsupported(_))));
+        // Keywords without the column they search.
+        let mut r = hybrid("bm25", &[("bm25", "sparse_vector")]);
+        r.keywords_column = None;
+        assert!(matches!(search(&target(), &r), Err(Error::Query(_))));
+        // A keyword index, a plain string, a dense vector.
+        for ty in ["keyword", "string", "vector(3)"] {
+            let r = hybrid("cat", &[("cat", ty)]);
+            let e = search(&target(), &r).unwrap_err().to_string();
+            assert!(e.contains(&format!("«cat» es {ty}")), "{e}");
+        }
+        // A threshold on the fused score.
+        let mut r = hybrid("bm25", &[("bm25", "sparse_vector")]);
+        r.threshold = Some(0.5);
         assert!(matches!(search(&target(), &r), Err(Error::Unsupported(_))));
         // Text goes to a sparse vector only: the unnamed one is dense.
         let r = req(
@@ -334,6 +550,147 @@ mod tests {
             sql: None,
         }];
         assert!(matches!(search(&target(), &r), Err(Error::Unsupported(_))));
+    }
+
+    /// A hybrid search near `[1, 0]` for "red shoes", the keywords in
+    /// `keywords_column`, the table's columns typed by `types`.
+    fn hybrid(keywords_column: &str, types: &[(&str, &str)]) -> VectorSearch {
+        let mut r = req("text", dense(&[1.0, 0.0]));
+        r.keywords = Some(" red shoes ".into());
+        r.fusion = Some(Fusion::Rrf);
+        r.keywords_column = Some(keywords_column.into());
+        r.columns = types.iter().map(|(c, _)| c.to_string()).collect();
+        r.column_types = types.iter().map(|(_, t)| t.to_string()).collect();
+        r
+    }
+
+    #[test]
+    fn keywords_are_a_bm25_prefetch_fused_by_rank() {
+        let mut r = hybrid("bm25", &[("id", "integer"), ("bm25", "sparse_vector")]);
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::Eq,
+            values: vec![json!("b")],
+            sql: None,
+        }];
+        let s = search(&target(), &r).unwrap();
+        assert_eq!(
+            s.text,
+            "POST /collections/docs/points/query\n{\n  \"prefetch\": [\n    {\"query\":[1,0],\"using\":\"text\",\"limit\":10},\n    {\"query\":{\"text\":\"red shoes\",\"model\":\"qdrant/bm25\"},\"using\":\"bm25\",\"limit\":10}\n  ],\n  \"query\": {\"fusion\":\"rrf\"},\n  \"limit\": 5,\n  \"with_payload\": true,\n  \"with_vector\": true,\n  \"filter\": {\"must\":[{\"key\":\"cat\",\"match\":{\"value\":\"b\"}}]}\n}"
+        );
+        assert_eq!(
+            (s.score_column.as_str(), s.higher_is_closer),
+            ("score", true)
+        );
+        // The console reads it as one request.
+        let (_, body) = s.text.split_once('\n').unwrap();
+        assert!(J::parse(body).is_ok());
+
+        // A full-text index: BM25 on the payload field, no model.
+        let s = search(&target(), &hybrid("body", &[("body", "text")])).unwrap();
+        assert!(
+            s.text
+                .contains("{\"query\":{\"text\":\"red shoes\"},\"using\":\"body\",\"limit\":10}"),
+            "{}",
+            s.text
+        );
+        // The column's type unknown: a sparse vector.
+        let s = search(&target(), &hybrid("kw", &[])).unwrap();
+        assert!(s
+            .text
+            .contains("\"model\":\"qdrant/bm25\"},\"using\":\"kw\""));
+
+        // Alpha weighs the ranks; the unnamed vector goes without `using`.
+        let mut r = hybrid("bm25", &[("bm25", "sparse_vector")]);
+        r.column = "vector".into();
+        r.alpha = Some(0.75);
+        let s = search(&target(), &r).unwrap();
+        assert!(
+            s.text.contains("    {\"query\":[1,0],\"limit\":10},\n"),
+            "{}",
+            s.text
+        );
+        assert!(
+            s.text
+                .contains("\"query\": {\"rrf\":{\"weights\":[0.75,0.25]}}"),
+            "{}",
+            s.text
+        );
+        // A sparse query vector with keywords.
+        let mut r = hybrid("bm25", &[("bm25", "sparse_vector")]);
+        r.column = "kw".into();
+        r.query = VectorQuery::Sparse {
+            indices: vec![3],
+            values: vec![1.0],
+            dims: None,
+        };
+        let s = search(&target(), &r).unwrap();
+        assert!(s.text.contains(
+            "{\"query\":{\"indices\":[3],\"values\":[1]},\"using\":\"kw\",\"limit\":10}"
+        ));
+    }
+
+    #[test]
+    fn a_server_too_old_for_the_form_is_refused_with_the_version() {
+        let at = |v: &str, mut r: VectorSearch| {
+            r.server_version = Some(v.into());
+            search(&target(), &r)
+        };
+        assert_eq!(version_numbers("Qdrant 1.20.2"), Some([1, 20, 2]));
+        assert_eq!(version_numbers("v1.9"), Some([1, 9, 0]));
+        assert_eq!(version_numbers("1.17.0-dev"), Some([1, 17, 0]));
+        assert_eq!(version_numbers("Qdrant"), None);
+        // The Query API.
+        let e = at("Qdrant 1.9.7", req("text", dense(&[1.0])))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("hace falta Qdrant 1.10 o posterior"), "{e}");
+        assert!(e.contains("Qdrant 1.9.7"), "{e}");
+        at("Qdrant 1.10.0", req("text", dense(&[1.0]))).unwrap();
+        // The server's BM25: text and keywords on a sparse vector.
+        let text = req(
+            "bm25",
+            VectorQuery::Text {
+                text: "shoes".into(),
+            },
+        );
+        let e = at("Qdrant 1.15.1", text.clone()).unwrap_err().to_string();
+        assert!(e.contains("hace falta Qdrant 1.15.2 o posterior"), "{e}");
+        at("Qdrant 1.15.2", text).unwrap();
+        let sparse = hybrid("bm25", &[("bm25", "sparse_vector")]);
+        assert!(at("Qdrant 1.14.1", sparse.clone()).is_err());
+        at("Qdrant 1.15.2", sparse.clone()).unwrap();
+        // Weighted RRF.
+        let mut weighted = sparse;
+        weighted.alpha = Some(0.5);
+        let e = at("Qdrant 1.16.3", weighted.clone())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("hace falta Qdrant 1.17 o posterior"), "{e}");
+        at("Qdrant 1.17.0", weighted).unwrap();
+        // BM25 on a full-text index.
+        let field = hybrid("body", &[("body", "text")]);
+        let e = at("Qdrant 1.19.2", field.clone()).unwrap_err().to_string();
+        assert!(e.contains("hace falta Qdrant 1.20 o posterior"), "{e}");
+        at("Qdrant 1.20.0", field.clone()).unwrap();
+        // A version without numbers: the current forms.
+        at("Qdrant", field).unwrap();
+    }
+
+    #[test]
+    fn the_vector_column_names_a_vector_called_vector_in_each_prefetch() {
+        let path = "/collections/docs/points/query";
+        let body = "{\"prefetch\":[{\"query\":[1,0],\"limit\":6},{\"query\":{\"text\":\"red\",\"model\":\"qdrant/bm25\"},\"using\":\"bm25\",\"limit\":6}],\"query\":{\"fusion\":\"rrf\"},\"limit\":3}";
+        assert_eq!(
+            resolve_default_using(path, body, &[spec_named("vector")]).unwrap(),
+            "{\n  \"prefetch\": [\n    {\"query\":[1,0],\"using\":\"vector\",\"limit\":6},\n    {\"query\":{\"text\":\"red\",\"model\":\"qdrant/bm25\"},\"using\":\"bm25\",\"limit\":6}\n  ],\n  \"query\": {\"fusion\":\"rrf\"},\n  \"limit\": 3\n}"
+        );
+        assert!(resolve_default_using(path, body, &[spec_named("")]).is_none());
+        // A single prefetch, as an object.
+        let one = "{\"prefetch\":{\"query\":[1,0],\"limit\":6},\"query\":{\"fusion\":\"rrf\"}}";
+        assert!(resolve_default_using(path, one, &[spec_named("vector")])
+            .unwrap()
+            .contains("{\"query\":[1,0],\"using\":\"vector\",\"limit\":6}"));
     }
 
     /// The score reads as a distance on a Euclid and Manhattan index, as a similarity

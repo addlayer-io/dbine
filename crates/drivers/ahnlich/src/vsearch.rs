@@ -12,6 +12,9 @@
 //!   doesn't say: the script says higher is closer, as its default
 //!   (cosine) is.
 //! - **Filters:** the grid's, as the browse's `WHERE` (see `browse`).
+//! - **Versions:** `hnsw` since Ahnlich 0.2 (DB and AI proxy alike; an
+//!   older server's algorithms end at `kdtree`), from
+//!   [`VectorSearch::server_version`]; unknown: written as asked.
 //! - **Not offered:** a threshold (`GETSIMN` takes the closest n only),
 //!   sparse vectors, keywords, and on the DB text (only the AI proxy
 //!   embeds); the AI proxy searches with text (or images) only, never a
@@ -26,6 +29,39 @@ use dbine_driver::{
 
 const KDTREE: &str = "kdtree";
 const HNSW: &str = "hnsw";
+
+/// The first version with the HNSW index (DB and AI proxy 0.2.0).
+const HNSW_SINCE: [u32; 3] = [0, 2, 0];
+
+/// A server version's numbers (`Ahnlich DB 0.4.3` → `[0, 4, 3]`), read
+/// leniently: the first run of digits and dots, missing parts 0. `None`:
+/// no number in it.
+pub fn version_numbers(text: &str) -> Option<[u32; 3]> {
+    let start = text.find(|c: char| c.is_ascii_digit())?;
+    let mut out = [0; 3];
+    let run = text[start..]
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .next()?;
+    for (slot, part) in out.iter_mut().zip(run.split('.').filter(|p| !p.is_empty())) {
+        *slot = part.parse().ok()?;
+    }
+    Some(out)
+}
+
+/// Refused when the server is older than the HNSW index; an unknown
+/// version passes (the server answers).
+fn hnsw_needs(req: &VectorSearch) -> Result<()> {
+    let Some(text) = req.server_version.as_deref() else {
+        return Ok(());
+    };
+    match version_numbers(text) {
+        Some(v) if v < HNSW_SINCE => Err(Error::Unsupported(format!(
+            "buscar con el índice hnsw: hace falta Ahnlich 0.2 o posterior (el servidor es {})",
+            text.trim()
+        ))),
+        _ => Ok(()),
+    }
+}
 
 fn spec_with(server_text: bool) -> VectorSearchSpec {
     VectorSearchSpec {
@@ -73,6 +109,7 @@ fn getsimn(target: &ObjectRef, req: &VectorSearch, with: &str) -> Result<VectorS
     // An HNSW index scores with its own distance: the column's index says
     // which, when the app read it.
     if algo == HNSW {
+        hnsw_needs(req)?;
         if let Some(h) = req
             .index
             .as_ref()
@@ -224,6 +261,41 @@ mod tests {
         );
         assert!(dsl::ai::parse(&s.text).is_ok(), "{}", s.text);
         assert!(ai_search(&target(None), &req(dense(&[1.0]))).is_err());
+    }
+
+    #[test]
+    fn hnsw_needs_ahnlich_0_2() {
+        assert_eq!(version_numbers("Ahnlich DB 0.4.3"), Some([0, 4, 3]));
+        assert_eq!(version_numbers("Ahnlich AI"), None);
+        let at = |v: &str, metric: &str, text: bool| {
+            let mut r = req(if text {
+                VectorQuery::Text { text: "x".into() }
+            } else {
+                dense(&[1.0])
+            });
+            r.metric = Some(metric.into());
+            r.server_version = Some(v.into());
+            if text {
+                ai_search(&target(None), &r)
+            } else {
+                search(&target(None), &r)
+            }
+        };
+        for text in [false, true] {
+            let v = if text {
+                "Ahnlich AI 0.1.0"
+            } else {
+                "Ahnlich DB 0.1.0"
+            };
+            let e = at(v, "hnsw", text).unwrap_err().to_string();
+            assert!(e.contains("hace falta Ahnlich 0.2 o posterior"), "{e}");
+            assert!(e.contains(v), "{e}");
+            // The linear ones and the k-d tree were there.
+            at(v, "kdtree", text).unwrap();
+            at(v, "cosine", text).unwrap();
+            at("Ahnlich DB 0.2.0", "hnsw", text).unwrap();
+            at("Ahnlich", "hnsw", text).unwrap();
+        }
     }
 
     #[test]

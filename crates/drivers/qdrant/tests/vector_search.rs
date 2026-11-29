@@ -9,11 +9,13 @@
 //! It makes collections named `dbine_e2e_vsearch*` (three points near
 //! `[1,0,0]`, `[0,1,0]` and `[0.9,0.1,0]`), searches near `[1,0,0]` and
 //! checks the order, the score column, a filter, a threshold, a sparse
-//! vector and the `vector` column on each kind of collection. They're
-//! dropped first and at the end, also when a check fails.
+//! vector, a hybrid search (keywords in a BM25 sparse vector and in a
+//! full-text index, fused by rank, weighted too) and the `vector` column on
+//! each kind of collection. They're dropped first and at the end, also when
+//! a check fails.
 
 use dbine_driver::{
-    ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, Session,
+    ColumnFilter, ConnectionConfig, Driver, FilterOp, Fusion, ObjectRef, QueryOutcome, Session,
     VectorQuery, VectorSearch,
 };
 use futures::FutureExt;
@@ -130,18 +132,30 @@ async fn drop_all(s: &mut Box<dyn Session>) {
 
 /// Three points; `vector` writes each one's vector from `[x,y,z]`.
 fn points(vector: impl Fn(&str) -> String) -> String {
-    let p = |id: u32, cat: &str, v: &str| {
+    let p = |id: u32, cat: &str, body: &str, v: &str| {
         format!(
-            r#"{{"id":{id},"payload":{{"cat":"{cat}"}},"vector":{}}}"#,
+            r#"{{"id":{id},"payload":{{"cat":"{cat}","body":"{body}"}},"vector":{}}}"#,
             vector(v)
         )
     };
     format!(
         r#"{{"points":[{},{},{}]}}"#,
-        p(1, "a", "[1,0,0]"),
-        p(2, "b", "[0,1,0]"),
-        p(3, "a", "[0.9,0.1,0]")
+        p(1, "a", "red shoes", "[1,0,0]"),
+        p(2, "b", "blue hat", "[0,1,0]"),
+        p(3, "a", "red hat", "[0.9,0.1,0]")
     )
+}
+
+/// A hybrid search near `[1,0,0]` for `words` in `keywords_column`.
+fn hybrid(words: &str, keywords_column: &str, ty: &str, version: &str) -> VectorSearch {
+    let mut r = near("text", 3);
+    r.keywords = Some(words.into());
+    r.fusion = Some(Fusion::Rrf);
+    r.keywords_column = Some(keywords_column.into());
+    r.columns = vec!["id".into(), keywords_column.into()];
+    r.column_types = vec!["integer".into(), ty.into()];
+    r.server_version = Some(version.into());
+    r
 }
 
 #[tokio::test]
@@ -158,7 +172,8 @@ async fn qdrant_search() {
     };
     let d = driver();
     let mut s = d.connect(&cfg, None).await.expect("connect");
-    eprintln!("Qdrant {}", s.server_version().await.unwrap());
+    let version = s.server_version().await.unwrap();
+    eprintln!("{version}");
     drop_all(&mut s).await;
     let body = async {
         // Named dense vectors and a sparse one; each point's sparse vector
@@ -168,6 +183,9 @@ async fn qdrant_search() {
             &format!(
                 r#"PUT /collections/{NAMED}
 {{"vectors":{{"text":{{"size":3,"distance":"Cosine"}}}},"sparse_vectors":{{"kw":{{}},"bm25":{{"modifier":"idf"}}}}}}
+
+PUT /collections/{NAMED}/index?wait=true
+{{"field_name":"body","field_schema":{{"type":"text","scoring":true}}}}
 
 PUT /collections/{NAMED}/points?wait=true
 {}"#,
@@ -224,6 +242,42 @@ PUT /collections/{NAMED}/points?wait=true
         };
         assert_eq!(ids(&found(&mut s, &*d, NAMED, &r, true).await), [1]);
 
+        // Hybrid: "hat" by BM25 with the vector, in the sparse vector and
+        // (Qdrant 1.20) in the full-text index. Point 1 is the vector's
+        // first and no hat: by rank it comes after both hats.
+        for (column, ty) in [("bm25", "sparse_vector"), ("body", "text")] {
+            let r = hybrid("hat", column, ty, &version);
+            let got = ids(&found(&mut s, &*d, NAMED, &r, true).await);
+            assert_eq!(got.len(), 3, "{column}: {got:?}");
+            assert_eq!(got[2], 1, "{column}: {got:?}");
+            // Weighted RRF: the keywords alone rank the two hats first, the
+            // vector alone as above.
+            let mut r = hybrid("hat", column, ty, &version);
+            r.alpha = Some(0.0);
+            let got = ids(&found(&mut s, &*d, NAMED, &r, true).await);
+            assert!(got[..2].contains(&2) && got[..2].contains(&3), "{got:?}");
+            r.alpha = Some(1.0);
+            assert_eq!(
+                ids(&found(&mut s, &*d, NAMED, &r, true).await),
+                [1, 3, 2],
+                "{column}"
+            );
+            // The filter reaches both prefetches.
+            let mut r = hybrid("hat", column, ty, &version);
+            r.filters = vec![ColumnFilter {
+                column: "cat".into(),
+                op: FilterOp::Eq,
+                values: vec![json!("a")],
+                sql: None,
+            }];
+            let mut got = ids(&found(&mut s, &*d, NAMED, &r, true).await);
+            got.sort();
+            assert_eq!(got, [1, 3], "{column}");
+        }
+        // A keyword index can't rank: the driver says so.
+        let r = hybrid("hat", "cat", "keyword", &version);
+        assert!(d.vector_search(&target(NAMED), &r).is_err());
+
         // The unnamed vector, as the `vector` column.
         run(
             &mut s,
@@ -247,17 +301,32 @@ PUT /collections/{UNNAMED}/points?wait=true
             &mut s,
             &format!(
                 r#"PUT /collections/{CALLED_VECTOR}
-{{"vectors":{{"vector":{{"size":3,"distance":"Cosine"}}}}}}
+{{"vectors":{{"vector":{{"size":3,"distance":"Cosine"}}}},"sparse_vectors":{{"bm25":{{"modifier":"idf"}}}}}}
 
 PUT /collections/{CALLED_VECTOR}/points?wait=true
 {}"#,
-                points(|v| format!(r#"{{"vector":{v}}}"#))
+                points(|v| {
+                    let words = match v {
+                        "[1,0,0]" => "red shoes",
+                        "[0,1,0]" => "blue hat",
+                        _ => "red hat",
+                    };
+                    format!(r#"{{"vector":{v},"bm25":{{"text":"{words}","model":"qdrant/bm25"}}}}"#)
+                })
             ),
         )
         .await;
         assert_eq!(
             ids(&found(&mut s, &*d, CALLED_VECTOR, &near("vector", 2), true).await),
             [1, 3]
+        );
+        // A hybrid search of it: the session names it in the prefetch.
+        let mut r = hybrid("hat", "bm25", "sparse_vector", &version);
+        r.column = "vector".into();
+        r.alpha = Some(1.0);
+        assert_eq!(
+            ids(&found(&mut s, &*d, CALLED_VECTOR, &r, true).await),
+            [1, 3, 2]
         );
 
         // Euclid: Qdrant's score is the distance, lower is closer, and the

@@ -7,6 +7,9 @@
 //!   `1 - dot`): lower is closer in every space, the `distance` column.
 //! - **Filters:** the grid's, as the browse's `ids`, `where` and
 //!   `where_document` (see `browse`), which `query` takes as `get` does.
+//!   `query` takes `ids` since Chroma 1.0: 0.6's server (which already
+//!   answers `/api/v2`) has no such field and drops it, so a filter on the
+//!   id is refused for it ([`VectorSearch::server_version`]; unknown: sent).
 //! - **Not offered:** a threshold (`query` has none), text (Chroma's
 //!   server embeds nothing: `query_texts` is the Python and JS clients'
 //!   own, run with their embedding function before the request), sparse
@@ -19,6 +22,24 @@ use dbine_driver_elasticsearch::json::{Obj, J};
 
 /// The column of a record's embedding.
 const EMBEDDING: &str = "embedding";
+
+/// The first version whose `query` takes `ids` (the Rust server).
+const QUERY_IDS: [u32; 3] = [1, 0, 0];
+
+/// A server version's numbers (`Chroma 1.4.4` → `[1, 4, 4]`), read
+/// leniently: the first run of digits and dots, missing parts 0. `None`:
+/// no number in it.
+pub fn version_numbers(text: &str) -> Option<[u32; 3]> {
+    let start = text.find(|c: char| c.is_ascii_digit())?;
+    let mut out = [0; 3];
+    let run = text[start..]
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .next()?;
+    for (slot, part) in out.iter_mut().zip(run.split('.').filter(|p| !p.is_empty())) {
+        *slot = part.parse().ok()?;
+    }
+    Some(out)
+}
 
 pub fn spec() -> VectorSearchSpec {
     VectorSearchSpec {
@@ -79,6 +100,17 @@ pub fn search(target: &ObjectRef, req: &VectorSearch) -> Result<VectorSearchScri
             .split_once('\n')
             .and_then(|(_, b)| J::parse(b).ok())
         {
+            let old = req
+                .server_version
+                .as_deref()
+                .and_then(|v| version_numbers(v).map(|n| (v, n)))
+                .filter(|(_, n)| *n < QUERY_IDS);
+            if let (Some((v, _)), true) = (old, o.iter().any(|(k, _)| k == "ids")) {
+                return Err(Error::Unsupported(format!(
+                    "filtrar la búsqueda por id: hace falta Chroma 1.0 o posterior (el servidor es {}, cuyo query no toma ids)",
+                    v.trim()
+                )));
+            }
             body.extend(o);
         }
     }
@@ -169,6 +201,35 @@ mod tests {
         );
         let (_, body) = s.text.split_once('\n').unwrap();
         assert!(J::parse(body).is_ok());
+    }
+
+    #[test]
+    fn an_id_filter_needs_chroma_1_0() {
+        assert_eq!(version_numbers("Chroma 1.4.4"), Some([1, 4, 4]));
+        assert_eq!(version_numbers("Chroma"), None);
+        let at = |v: &str, f: ColumnFilter| {
+            let mut r = req(&[1.0]);
+            r.filters = vec![f];
+            r.server_version = Some(v.into());
+            search(&target(), &r)
+        };
+        let id = || filter("id", FilterOp::In, vec![json!("a")]);
+        let e = at("Chroma 0.6.3", id()).unwrap_err().to_string();
+        assert!(e.contains("hace falta Chroma 1.0 o posterior"), "{e}");
+        assert!(e.contains("Chroma 0.6.3"), "{e}");
+        at("Chroma 1.0.0", id()).unwrap();
+        at("Chroma", id()).unwrap();
+        // The metadata and the document: every version.
+        at(
+            "Chroma 0.6.3",
+            filter("cat", FilterOp::Eq, vec![json!("b")]),
+        )
+        .unwrap();
+        at(
+            "Chroma 0.6.3",
+            filter("document", FilterOp::Contains, vec![json!("hat")]),
+        )
+        .unwrap();
     }
 
     #[test]

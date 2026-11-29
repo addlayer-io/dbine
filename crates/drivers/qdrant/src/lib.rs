@@ -528,7 +528,9 @@ impl QdrantSession {
         }
         // A vector search of the `vector` column (see `vsearch`).
         if let (Some(c), Some(b)) = (named.filter(|_| reads), req.body.as_deref()) {
-            if req.path.contains("/points/query") && !b.contains("\"using\"") {
+            if req.path.contains("/points/query")
+                && (!b.contains("\"using\"") || b.contains("\"prefetch\""))
+            {
                 let specs = self.specs_of(c).await;
                 body = vsearch::resolve_default_using(&req.path, b, &specs).or(body);
             }
