@@ -508,7 +508,7 @@ all of them. The exceptions, with their reason, are in
 | Wide-column | Cassandra · ScyllaDB · Amazon Keyspaces · Phoenix |
 | Time series | InfluxDB 1/2/3 · IoTDB · GreptimeDB · TDengine · KDB+ |
 | Search | Elasticsearch · OpenSearch · Solr · Manticore |
-| Vector | Qdrant |
+| Vector | Qdrant · Chroma |
 | Streaming | ksqlDB · Timeplus |
 
 No driver needs vendor libraries for the app to start:

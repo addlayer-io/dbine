@@ -67,7 +67,9 @@ for instance), read-only: see [Comparing two queries](#comparing-two-queries).
   Cassandra, MongoDB, Elasticsearch and Solr; the engines where the read
   isn't batched are in [engine-support.md](engine-support.md#data-compare).
   Qdrant has no server-side hashing, so its collections are read whole,
-  also for the migration's sync by rows.
+  also for the migration's sync by rows. Chroma has none either: DBine pages
+  each collection and hashes the records itself, by buckets of a hash of the
+  id (Chroma's ids are text, so there are no range buckets).
 - **The compared columns come first.** They are taken from each table's
   catalog (from a one-row read where the catalog lists none) before
   reading, so each side's rows are cut to them as they arrive, whatever the
