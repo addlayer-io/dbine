@@ -369,7 +369,7 @@ impl Session for LanceSession {
         }
         let many = units.len() > 1;
         for u in &units {
-            if let Err(e) = self.run_statement(&u.text, max_rows, out, false).await {
+            if let Err(e) = self.run_statement(&u.text, max_rows, out).await {
                 return Err(if many {
                     Error::from(
                         ScriptError::new(e.to_string())
@@ -456,9 +456,12 @@ impl Session for LanceSession {
             .await
     }
 
-    /// Only queries, planned by DataFusion with DDL, DML and `SET` refused
-    /// (its own read-only check), over LanceDB's table provider and
-    /// functions that only read: a path that can't write.
+    /// Every statement goes to DataFusion's planner with DDL, DML and
+    /// statements refused (`query::read_options`), which checks the whole
+    /// plan before anything runs, over LanceDB's table provider and
+    /// functions that only read. The console's own statements (and its
+    /// LanceDB calls that write) aren't reachable from here: a path that
+    /// can't write (see `exec::read_only_query`).
     async fn run_read_only(
         &mut self,
         text: &str,
@@ -472,7 +475,7 @@ impl Session for LanceSession {
             ));
         }
         for u in &units {
-            self.run_statement(&u.text, max_rows, out, true).await?;
+            self.read_only_query(&u.text, max_rows, out).await?;
         }
         Ok(())
     }

@@ -35,23 +35,66 @@ pub fn read_only_refusal(text: &str) -> Error {
     ))
 }
 
+/// Whether the planner's error is its refusal of what the read options
+/// don't allow (or of a write it can't plan), as against a mistake in a
+/// query: only the message depends on it.
+fn planner_refused(e: &Error, text: &str) -> bool {
+    let m = e.to_string();
+    // A write inside a CTE or a subquery: "Query INSERT INTO … not
+    // implemented yet".
+    let up = m.to_ascii_uppercase();
+    let nested = [
+        "QUERY INSERT",
+        "QUERY UPDATE",
+        "QUERY DELETE",
+        "QUERY MERGE",
+    ]
+    .iter()
+    .any(|w| up.contains(w));
+    nested
+        || m.contains("DDL not supported")
+        || m.contains("DML not supported")
+        || m.contains("Statement not supported")
+        || stmt::parse(text).map_or(true, |s| s.writes())
+}
+
 impl LanceSession {
-    /// Runs one statement; `read_only_path`: the MCP / assistant read, where
-    /// only queries run, always planned here.
+    /// The MCP and assistant read (`Session::run_read_only`): the statement
+    /// goes to DataFusion's planner with the read options, whatever it is.
+    /// The planner checks the whole plan (subqueries and `EXPLAIN`'s inner
+    /// plan too) and refuses DDL, DML, `COPY` and statements before
+    /// anything runs; the console's LanceDB calls that write aren't called
+    /// from here. Always planned here, even with LanceDB Enterprise's SQL
+    /// server.
+    pub(crate) async fn read_only_query(
+        &mut self,
+        text: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let stream = match query::run(&self.db, &self.ns, text, query::read_options()).await {
+            Ok(s) => s,
+            Err(e) if planner_refused(&e, text) => return Err(read_only_refusal(text)),
+            Err(e) => return Err(e),
+        };
+        let schema = stream.schema();
+        Self::push_stream(stream, &schema, max_rows, out).await
+    }
+
+    /// Runs one console statement.
     pub(crate) async fn run_statement(
         &mut self,
         text: &str,
         max_rows: usize,
         out: &mut QueryOutcome,
-        read_only_path: bool,
     ) -> Result<()> {
         let s = stmt::parse(text).map_err(Error::Query)?;
-        if (self.read_only || read_only_path) && s.writes() {
+        if self.read_only && s.writes() {
             return Err(read_only_refusal(text));
         }
         match s {
             Stmt::Query => {
-                if self.server_sql && !read_only_path {
+                if self.server_sql {
                     return self.server_query(text, max_rows, out).await;
                 }
                 let stream = query::run(&self.db, &self.ns, text, query::read_options()).await?;
