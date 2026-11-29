@@ -405,7 +405,7 @@ pub fn ready(mut r: Record, row: u64) -> Result<Record> {
 
 impl ChromaSession {
     fn refuse_writes(&self) -> Result<()> {
-        self.writable("escribir registros")
+        self.writable(crate::READ_ONLY_WRITE_RECORDS)
     }
 
     /// `POST …/<op>` on the collection of `info`.

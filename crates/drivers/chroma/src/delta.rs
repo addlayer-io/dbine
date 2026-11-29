@@ -321,7 +321,7 @@ impl ChromaSession {
         source: &mut dyn BatchSource,
         progress: Progress<'_>,
     ) -> Result<DeltaResult> {
-        self.writable("escribir registros")?;
+        self.writable(crate::READ_ONLY_WRITE_RECORDS)?;
         check_key(spec)?;
         let n = hash_buckets(&spec.buckets)?;
         let mut keep = buckets.to_vec();

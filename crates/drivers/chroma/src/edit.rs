@@ -316,13 +316,16 @@ pub fn insert_script(
     Ok(out)
 }
 
-/// The id of a change's row, from its key.
-fn key_id(key: &[(String, Value)], what: &str) -> Result<J> {
+/// What an update or a delete answers when a row has no id.
+pub const NO_ID_TO_UPDATE: &str = "Para actualizar un registro de Chroma hace falta su id.";
+pub const NO_ID_TO_DELETE: &str = "Para borrar un registro de Chroma hace falta su id.";
+
+/// The id of a change's row, from its key; `missing`: the refusal without
+/// one.
+fn key_id(key: &[(String, Value)], missing: &str) -> Result<J> {
     match key.iter().find(|(c, v)| c == "id" && !v.is_null()) {
         Some((_, v)) => record_id(v),
-        None => Err(Error::Unsupported(format!(
-            "para {what} un registro de Chroma hace falta su id"
-        ))),
+        None => Err(Error::Unsupported(missing.into())),
     }
 }
 
@@ -336,7 +339,7 @@ pub fn update_script(
     let path = collection_path(target)?;
     let mut reqs = Vec::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
-        let id = key_id(&ch.key, "actualizar")?;
+        let id = key_id(&ch.key, NO_ID_TO_UPDATE)?;
         let mut meta = Obj::new();
         let mut fields: Vec<(&str, J)> = vec![("ids", J::Arr(vec![id.clone()]))];
         for (c, v) in &ch.set {
@@ -396,7 +399,7 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
     let path = collection_path(target)?;
     let ids: Vec<J> = keys
         .iter()
-        .map(|k| key_id(k, "borrar"))
+        .map(|k| key_id(k, NO_ID_TO_DELETE))
         .collect::<Result<_>>()?;
     Ok(ids
         .chunks(DELETE_BATCH)
@@ -739,10 +742,15 @@ mod tests {
             set: vec![("title".into(), json!("x"))],
             row: vec![],
         };
-        assert!(matches!(
-            update_script(&target(), &[no_key], &[]),
-            Err(Error::Unsupported(_))
-        ));
+        // Each refusal for want of the id is its own whole sentence.
+        match update_script(&target(), &[no_key], &[]) {
+            Err(Error::Unsupported(m)) => assert_eq!(m, NO_ID_TO_UPDATE),
+            other => panic!("{other:?}"),
+        }
+        match delete_script(&target(), &[vec![]]) {
+            Err(Error::Unsupported(m)) => assert_eq!(m, NO_ID_TO_DELETE),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

@@ -182,6 +182,14 @@ pub fn busy(status: u16, body: &str) -> bool {
     status == 500 && body.contains("database is locked")
 }
 
+/// What a read-only connection answers, each a whole sentence.
+pub const READ_ONLY_CREATE_DATABASE: &str =
+    "Conexión de solo lectura: no se puede crear una base de datos.";
+pub const READ_ONLY_DROP_DATABASE: &str =
+    "Conexión de solo lectura: no se puede borrar una base de datos.";
+pub const READ_ONLY_WRITE_RECORDS: &str =
+    "Conexión de solo lectura: no se pueden escribir registros.";
+
 /// Tries a request again this many times while the server is [`busy`].
 const BUSY_RETRIES: u32 = 4;
 
@@ -204,8 +212,20 @@ pub fn error_text(status: u16, body: &str) -> String {
         // Chroma answers an unknown route with an empty 404.
         (true, 404) => "La API de Chroma no tiene esa ruta (HTTP 404)".into(),
         (true, _) => format!("HTTP {status}"),
+        // What only Chroma Cloud implements: a 501, or the 500 of
+        // indexing_status on Chroma's own server.
+        (false, 501) | (false, 500) if status == 501 || message.ends_with("is not implemented") => {
+            format!("Este servidor de Chroma no lo implementa: solo Chroma Cloud tiene forks, búsquedas con search, vectores dispersos, estado del índice y funciones adjuntas. Lo que dijo el servidor: {message} (HTTP {status})")
+        }
         (false, _) => format!("{message} (HTTP {status})"),
     }
+}
+
+/// The server answered that it doesn't implement the request: Chroma's own
+/// server, for what only Chroma Cloud has (see [`error_text`]).
+pub fn local_only(e: &Error) -> bool {
+    matches!(e, Error::Query(m)
+        if m.ends_with("(HTTP 501)") || m.ends_with("is not implemented (HTTP 500)"))
 }
 
 #[dbine_driver::async_trait]
@@ -226,8 +246,30 @@ impl Driver for Chroma {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
+            // The tenant's databases (`POST` and `DELETE /databases…`).
+            create_database: true,
+            drop_database: true,
             ..Capabilities::default()
         }
+    }
+
+    fn alter_database_script(
+        &self,
+        database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        let _ = (database, changes);
+        unsupported::err(unsupported::ALTER_DATABASE)
+    }
+
+    fn rename_database_script(
+        &self,
+        database: &str,
+        new_name: &str,
+        objects: &[dbine_driver::rename::DatabaseObject],
+    ) -> Result<dbine_driver::SyncScript> {
+        let _ = (database, new_name, objects);
+        unsupported::err(unsupported::RENAME_DATABASE)
     }
 
     /// The embedding's index, metadata keys and the collection's settings
@@ -543,12 +585,11 @@ impl ChromaSession {
         self.infos.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    /// A read-only connection refuses what `what` would change.
-    pub(crate) fn writable(&self, what: &str) -> Result<()> {
+    /// A read-only connection refuses a change with `refusal`, one of the
+    /// `READ_ONLY_*` sentences.
+    pub(crate) fn writable(&self, refusal: &str) -> Result<()> {
         if self.read_only {
-            return Err(Error::Query(format!(
-                "Conexión de solo lectura: no se puede {what}."
-            )));
+            return Err(Error::Query(refusal.into()));
         }
         Ok(())
     }
@@ -667,13 +708,13 @@ impl Session for ChromaSession {
 
     /// A database of the connection's tenant.
     async fn create_database(&mut self, name: &str) -> Result<()> {
-        self.writable("crear una base")?;
+        self.writable(READ_ONLY_CREATE_DATABASE)?;
         let mut out = QueryOutcome::default();
         self.execute(&database_request(name), 1, &mut out).await
     }
 
     async fn drop_database(&mut self, name: &str) -> Result<()> {
-        self.writable("borrar una base")?;
+        self.writable(READ_ONLY_DROP_DATABASE)?;
         self.call("DELETE", &paths::database_path(&self.tenant, name), None)
             .await
             .map(|_| ())
@@ -761,9 +802,7 @@ impl Session for ChromaSession {
         column: &str,
     ) -> Result<Option<(i64, i64, u64)>> {
         let _ = (table, column);
-        Err(Error::Unsupported(
-            "Chroma no da el menor ni el mayor id de una colección: sus ids son texto".into(),
-        ))
+        unsupported::err(unsupported::KEY_RANGE)
     }
 
     async fn delta_summary(
@@ -819,6 +858,185 @@ impl Session for ChromaSession {
 
     async fn kill_session(&mut self, _id: &str) -> Result<()> {
         unsupported::err(unsupported::SESSIONS)
+    }
+
+    /// Chroma applies each request at once: autocommit is all there is.
+    async fn set_autocommit(&mut self, on: bool) -> Result<()> {
+        if on {
+            Ok(())
+        } else {
+            unsupported::err(unsupported::TRANSACTIONS)
+        }
+    }
+
+    async fn commit(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn rollback(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn alter_database(
+        &mut self,
+        _database: &str,
+        _changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        unsupported::err(unsupported::ALTER_DATABASE)
+    }
+
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn grants(&mut self, _principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn unmapped_logins(&mut self) -> Result<Vec<String>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        unsupported::err(unsupported::PROCESSES)
+    }
+
+    async fn cancel_query(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::CANCEL)
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_detail(&mut self, _id: &str) -> Result<dbine_driver::JobDetail> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_runs(&mut self, _id: &str, _limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn run_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn stop_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn set_job_enabled(&mut self, _id: &str, _enabled: bool) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_script(&mut self, _id: &str) -> Result<String> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn run_job_from(&mut self, _id: &str, _step: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn clear_job_history(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_items(
+        &mut self,
+        _kind: &str,
+    ) -> Result<dbine_driver::scheduler::SchedulerList> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_form(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+    ) -> Result<dbine_driver::scheduler::ObjectForm> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_script(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_save(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<Option<String>> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_delete_script(&mut self, _kind: &str, _id: &str) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_delete(&mut self, _kind: &str, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action_form(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+    ) -> Result<dbine_driver::scheduler::ObjectForm> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action_script(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<()> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_logs(&mut self) -> Result<Vec<dbine_driver::MonitorTable>> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    /// Forks are collections like any other: nothing lists them as such.
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        unsupported::err(unsupported::BACKUP_LIST)
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
@@ -918,6 +1136,124 @@ mod tests {
         assert!(!busy(500, r#"{"error":"ChromaError","message":"boom"}"#));
     }
 
+    /// A session that reaches no server: for what answers without one.
+    pub(crate) fn offline(read_only: bool) -> ChromaSession {
+        ChromaSession {
+            tls_pin: None,
+            client: reqwest::Client::new(),
+            base: "http://127.0.0.1:9".into(),
+            tenant: DEFAULT_TENANT.into(),
+            database: DEFAULT_DATABASE.into(),
+            read_only,
+            version: "Chroma 1.0.0".into(),
+            infos: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn reason<T: std::fmt::Debug>(r: Result<T>) -> String {
+        match r {
+            Err(Error::Unsupported(m)) => m,
+            other => panic!("not Unsupported: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn databases_are_made_and_dropped_from_the_tree() {
+        let c = Chroma.capabilities();
+        assert!(c.create_database && c.drop_database && c.vectors);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_connection_refuses_with_a_whole_sentence() {
+        let mut s = offline(true);
+        let e = s.create_database("x").await.unwrap_err();
+        assert!(
+            matches!(&e, Error::Query(m) if m == READ_ONLY_CREATE_DATABASE),
+            "{e:?}"
+        );
+        let e = s.drop_database("x").await.unwrap_err();
+        assert!(
+            matches!(&e, Error::Query(m) if m == READ_ONLY_DROP_DATABASE),
+            "{e:?}"
+        );
+        for m in [
+            READ_ONLY_CREATE_DATABASE,
+            READ_ONLY_DROP_DATABASE,
+            READ_ONLY_WRITE_RECORDS,
+        ] {
+            assert!(m.starts_with("Conexión de solo lectura: ") && m.ends_with('.'));
+        }
+    }
+
+    /// Every contract method Chroma has nothing for says why, in Chroma's
+    /// terms: none falls to the contract's generic "este motor…".
+    #[tokio::test]
+    async fn every_method_without_an_api_says_why() {
+        use dbine_driver::scheduler::FormValues;
+        let mut s = offline(false);
+        let values = FormValues::default();
+        let obj = ObjectRef {
+            kind: kinds::COLLECTION.into(),
+            schema: None,
+            name: "docs".into(),
+        };
+        let mut out = QueryOutcome::default();
+        let reasons = vec![
+            reason(s.explain("x", false, 1, &mut out).await),
+            reason(s.run_read_only("x", 1, &mut out).await),
+            reason(s.blocking().await),
+            reason(s.kill_session("1").await),
+            reason(s.commit().await),
+            reason(s.rollback().await),
+            reason(s.set_autocommit(false).await),
+            reason(s.principals().await),
+            reason(s.grants("x").await),
+            reason(s.privileges().await),
+            reason(s.unmapped_logins().await),
+            reason(s.processes().await),
+            reason(s.cancel_query("1").await),
+            reason(
+                s.profiler_start(&dbine_driver::ProfilerOptions::default())
+                    .await,
+            ),
+            reason(s.profiler_poll().await),
+            reason(s.jobs().await),
+            reason(s.job_detail("x").await),
+            reason(s.job_runs("x", 5).await),
+            reason(s.run_job("x").await),
+            reason(s.stop_job("x").await),
+            reason(s.set_job_enabled("x", true).await),
+            reason(s.job_script("x").await),
+            reason(s.run_job_from("x", "1").await),
+            reason(s.clear_job_history("x").await),
+            reason(s.scheduler_info().await),
+            reason(s.scheduler_items("job").await),
+            reason(s.scheduler_form("job", None).await),
+            reason(s.scheduler_script("job", None, &values).await),
+            reason(s.scheduler_save("job", None, &values).await),
+            reason(s.scheduler_delete_script("job", "x").await),
+            reason(s.scheduler_delete("job", "x").await),
+            reason(s.scheduler_action_form("job", "x", "run").await),
+            reason(s.scheduler_action_script("job", "x", "run", &values).await),
+            reason(s.scheduler_action("job", "x", "run", &values).await),
+            reason(s.scheduler_logs().await),
+            reason(
+                s.alter_database("default_database", &Default::default())
+                    .await,
+            ),
+            reason(s.key_range(&obj, "id").await),
+            reason(s.backups(None).await),
+            reason(Chroma.rename_database_script("a", "b", &[])),
+            reason(Chroma.alter_database_script("a", &Default::default())),
+        ];
+        for r in reasons {
+            assert!(r.starts_with("Chroma "), "{r}");
+            assert!(!r.contains("este motor"), "{r}");
+        }
+        // Autocommit on is what Chroma always does.
+        assert!(s.set_autocommit(true).await.is_ok());
+    }
+
     #[test]
     fn chromas_errors() {
         assert_eq!(
@@ -933,5 +1269,26 @@ mod tests {
             "La API de Chroma no tiene esa ruta (HTTP 404)"
         );
         assert_eq!(error_text(502, "  "), "HTTP 502");
+    }
+
+    #[test]
+    fn what_only_chroma_cloud_has_says_so() {
+        let fork = error_text(
+            501,
+            r#"{"error":"ChromaError","message":"Collection forking is unsupported for local chroma"}"#,
+        );
+        assert_eq!(
+            fork,
+            "Este servidor de Chroma no lo implementa: solo Chroma Cloud tiene forks, búsquedas con search, vectores dispersos, estado del índice y funciones adjuntas. Lo que dijo el servidor: Collection forking is unsupported for local chroma (HTTP 501)"
+        );
+        assert!(local_only(&Error::Query(fork)));
+        // The local server's indexing_status: a 500 that says it isn't there.
+        let status = error_text(
+            500,
+            r#"{"error":"InternalError","message":"Method scout_logs is not implemented"}"#,
+        );
+        assert!(local_only(&Error::Query(status)));
+        assert!(!local_only(&Error::Query("boom (HTTP 500)".into())));
+        assert!(!local_only(&Error::Connect("x".into())));
     }
 }

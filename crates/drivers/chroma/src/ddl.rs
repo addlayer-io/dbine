@@ -449,13 +449,12 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
     };
     for ix in t.indexes.iter().filter(|i| i.vector.is_none()) {
         let col = ix.columns.first().map(|c| c.trim()).unwrap_or_default();
-        let why = if ix.unique {
-            "Chroma no tiene índices únicos; cada clave de los metadatos ya tiene su índice invertido"
+        let name = &ix.name;
+        out.notes.push(if ix.unique {
+            format!("Índice «{name}» ({col}): Chroma no tiene índices únicos; cada clave de los metadatos ya tiene su índice invertido.")
         } else {
-            "Chroma indexa cada clave de los metadatos por su cuenta"
-        };
-        out.notes
-            .push(format!("Índice «{}» ({col}): {why}.", ix.name));
+            format!("Índice «{name}» ({col}): Chroma indexa cada clave de los metadatos por su cuenta.")
+        });
     }
     if !metadata.is_empty() {
         out.notes.push(format!(
