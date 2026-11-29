@@ -220,6 +220,7 @@ mod tests {
             keywords: None,
             fusion: None,
             alpha: None,
+            column_type: None,
         }
     }
 
@@ -253,6 +254,7 @@ mod tests {
             "MATCH (n:Plain)\nWHERE n.emb IS NOT NULL\nWITH n, vector.similarity.cosine(n.emb, [1.0, 0.0, 0.5]) AS score\nRETURN n, score\nORDER BY score DESC\nLIMIT 5"
         );
         assert_eq!(s.score_column, "score");
+        assert_eq!(crate::cypher::write_reason(&s.text), None);
         assert!(s.higher_is_closer);
         r.metric = Some("l2".into());
         r.threshold = Some(0.5);
@@ -277,6 +279,7 @@ mod tests {
             s.text,
             "CALL db.index.vector.queryNodes('doc_emb', 5, [1.0]) YIELD node AS n, score\nRETURN n, score"
         );
+        assert_eq!(crate::cypher::write_reason(&s.text), None);
         r.threshold = Some(0.9);
         let s = search(Flavor::Neo4j, &target("Doc"), &r, &filtered).unwrap();
         assert_eq!(
@@ -309,6 +312,7 @@ mod tests {
             "CALL vector_search.show_index_info() YIELD index_name, label, property\nWITH index_name, label, property\nWHERE label IN [':My Doc', 'My Doc'] AND property = 'emb'\nWITH index_name LIMIT 1\nCALL vector_search.search(index_name, 5, [1.0, 2.0]) YIELD node, similarity\nWITH node AS n, similarity AS score\nWHERE score >= 0.8\nRETURN n, score\nORDER BY score DESC"
         );
         assert!(s.higher_is_closer);
+        assert_eq!(crate::cypher::write_reason(&s.text), None);
         let mut r = req(&[1.0]);
         r.filters = only_cat();
         assert!(search(Flavor::Memgraph, &target("Doc"), &r, &filtered).is_err());

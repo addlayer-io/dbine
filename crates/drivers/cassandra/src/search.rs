@@ -196,6 +196,7 @@ mod tests {
             keywords: None,
             fusion: None,
             alpha: None,
+            column_type: None,
         }
     }
 
@@ -239,6 +240,7 @@ mod tests {
             "SELECT id, cat, v, similarity_cosine(v, [1.0, 0.0, 0.5]) AS score FROM shop.vs_items ORDER BY v ANN OF [1.0, 0.0, 0.5] LIMIT 5;"
         );
         assert_eq!(s.score_column, "score");
+        assert_eq!(crate::cql::first_write(std::slice::from_ref(&s.text)), None);
         assert!(s.higher_is_closer);
         // The index's similarity, whatever the request; a `score` column
         // of the table keeps its name.
@@ -281,6 +283,7 @@ mod tests {
             s.text,
             "SELECT id, cat, v, similarity_cosine(v, [1.0]) AS score FROM shop.vs_f\nWHERE cat = fromJson('\"b\"')\nORDER BY v ANN OF [1.0] LIMIT 5 ALLOW FILTERING;"
         );
+        assert_eq!(crate::cql::first_write(std::slice::from_ref(&s.text)), None);
     }
 
     #[test]

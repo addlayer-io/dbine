@@ -117,6 +117,7 @@ mod tests {
             keywords: None,
             fusion: None,
             alpha: None,
+            column_type: None,
         }
     }
 
@@ -141,6 +142,7 @@ mod tests {
             "-- container: items\nSELECT TOP 5 c AS item, VectorDistance(c[\"emb\"], [1,0,0.5], false, {\"distanceFunction\": \"cosine\"}) AS score\nFROM c\nORDER BY VectorDistance(c[\"emb\"], [1,0,0.5], false, {\"distanceFunction\": \"cosine\"})"
         );
         assert_eq!(s.score_column, "score");
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
         assert!(s.higher_is_closer);
         r.metric = Some("l2".into());
         let s = search(&target(), &r, &filtered).unwrap();
@@ -165,6 +167,7 @@ mod tests {
             s.text,
             "-- container: items\nSELECT TOP 5 c AS item, VectorDistance(c[\"a\"][\"emb\"], [1], false, {\"distanceFunction\": \"cosine\"}) AS score\nFROM c\nWHERE c[\"cat\"] = \"b\"\nORDER BY VectorDistance(c[\"a\"][\"emb\"], [1], false, {\"distanceFunction\": \"cosine\"})"
         );
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
     }
 
     #[test]

@@ -127,6 +127,7 @@ mod tests {
             keywords: None,
             fusion: None,
             alpha: None,
+            column_type: None,
         }
     }
 
@@ -151,6 +152,7 @@ mod tests {
             "SELECT META(d).id AS _id, d.*, APPROX_VECTOR_DISTANCE(d.`emb`, [1,0,0.5], \"COSINE\") AS _distance\nFROM `shop`.`_default`.`items` AS d\nORDER BY APPROX_VECTOR_DISTANCE(d.`emb`, [1,0,0.5], \"COSINE\")\nLIMIT 5"
         );
         assert_eq!(s.score_column, "_distance");
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
         assert!(!s.higher_is_closer);
         for (m, sim) in [
             ("l2", "\"L2\""),
@@ -181,6 +183,7 @@ mod tests {
             s.text,
             "SELECT nearest.* FROM (\nSELECT META(d).id AS _id, d.*, APPROX_VECTOR_DISTANCE(d.`a`.`emb`, [1], \"COSINE\") AS _distance\nFROM `shop`.`_default`.`items` AS d\nWHERE d.`cat` = \"b\"\nORDER BY APPROX_VECTOR_DISTANCE(d.`a`.`emb`, [1], \"COSINE\")\nLIMIT 5\n) AS nearest\nWHERE nearest._distance <= 0.25\nORDER BY nearest._distance"
         );
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
     }
 
     #[test]
