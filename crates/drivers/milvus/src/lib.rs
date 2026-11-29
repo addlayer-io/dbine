@@ -39,6 +39,7 @@ mod grpc;
 mod monitor;
 mod objects_page;
 mod prom;
+mod properties;
 pub mod readonly;
 pub mod rows;
 pub mod schema;
@@ -279,8 +280,34 @@ impl Driver for Milvus {
             // The REST API's quota center and collections, plus the
             // management port's metrics (see `monitor`).
             monitor: true,
+            // `databases/create`, `databases/drop` and their properties
+            // (see `properties`).
+            create_database: true,
+            drop_database: true,
+            database_properties: true,
             ..Capabilities::default()
         }
+    }
+
+    /// A database's properties (see `properties`).
+    fn create_database_fields(&self) -> Vec<Field> {
+        properties::fields()
+    }
+
+    fn create_database_script(
+        &self,
+        name: &str,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        properties::create_script(name, options)
+    }
+
+    fn alter_database_script(
+        &self,
+        database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        properties::alter_script(database, changes)
     }
 
     /// Fields, vector and scalar indexes and the collection's settings
@@ -875,6 +902,40 @@ impl Session for MilvusSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         self.monitor_snapshot().await
+    }
+
+    async fn create_database(&mut self, name: &str) -> Result<()> {
+        self.database_create(name, &std::collections::BTreeMap::new())
+            .await
+    }
+
+    async fn create_database_with(
+        &mut self,
+        name: &str,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        self.database_create(name, options).await
+    }
+
+    /// Milvus drops only an empty database (and never `default`): its
+    /// refusal says so.
+    async fn drop_database(&mut self, name: &str) -> Result<()> {
+        self.database_drop(name).await
+    }
+
+    async fn database_properties(
+        &mut self,
+        database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        self.database_properties_of(database).await
+    }
+
+    async fn alter_database(
+        &mut self,
+        database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        self.alter_database_of(database, changes).await
     }
 
     // What the API doesn't offer (see `unsupported`).

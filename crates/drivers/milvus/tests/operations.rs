@@ -129,3 +129,85 @@ async fn the_monitor_with_and_without_the_management_port() {
     };
     guarded(test, drop_all(&url, None, &[a], &[])).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn databases_are_created_altered_and_dropped() {
+    let Some(url) = url() else { return };
+    let db = "dbine_op_db";
+    let c = "dbine_op_in_db";
+    let cleanup = async {
+        drop_all(&url, Some(db), &[c], &[]).await;
+        if let Ok(mut s) = connect(&cfg(&url, false), None).await {
+            let _ = s.drop_database(db).await;
+        }
+    };
+    cleanup.await;
+    let test = async {
+        let mut s = connect(&cfg(&url, false), None).await.unwrap();
+        let opts: std::collections::BTreeMap<String, String> = [
+            ("database.max.collections", "10"),
+            ("timezone", "America/Argentina/Buenos_Aires"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        s.create_database_with(db, &opts).await.unwrap();
+        assert!(s.list_databases().await.unwrap().contains(&db.to_string()));
+        let p = s.database_properties(db).await.unwrap();
+        assert_eq!(
+            p.values.get("database.max.collections").map(String::as_str),
+            Some("10")
+        );
+        assert_eq!(
+            p.values.get("timezone").map(String::as_str),
+            Some("America/Argentina/Buenos_Aires")
+        );
+        // Set one, drop another, and one of the others.
+        let changes: std::collections::BTreeMap<String, String> = [
+            ("database.max.collections", ""),
+            ("database.force.deny.writing", "false"),
+            ("properties", r#"{"dbine.note": "x"}"#),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        s.alter_database(db, &changes).await.unwrap();
+        let p = s.database_properties(db).await.unwrap();
+        assert_eq!(p.values.get("database.max.collections"), None);
+        assert_eq!(
+            p.values
+                .get("database.force.deny.writing")
+                .map(String::as_str),
+            Some("false")
+        );
+        assert!(p.values.get("properties").unwrap().contains("dbine.note"));
+        let gone: std::collections::BTreeMap<String, String> = [(
+            "properties".to_string(),
+            r#"{"dbine.note": null}"#.to_string(),
+        )]
+        .into();
+        s.alter_database(db, &gone).await.unwrap();
+        let p = s.database_properties(db).await.unwrap();
+        assert!(!p.values.get("properties").unwrap().contains("dbine.note"));
+        // A database with a collection isn't dropped: Milvus says why.
+        let mut in_db = connect(&cfg(&url, false), Some(db)).await.unwrap();
+        seed_n(&mut in_db, c, 3).await;
+        let e = s.drop_database(db).await.unwrap_err().to_string();
+        assert!(!e.is_empty());
+        drop_all(&url, Some(db), &[c], &[]).await;
+        // Read-only connections change nothing.
+        let mut ro = connect(&cfg(&url, true), None).await.unwrap();
+        let e = ro.drop_database(db).await.unwrap_err().to_string();
+        assert!(e.contains("solo lectura"), "{e}");
+        s.drop_database(db).await.unwrap();
+        assert!(!s.list_databases().await.unwrap().contains(&db.to_string()));
+    };
+    let cleanup = async {
+        drop_all(&url, Some(db), &[c], &[]).await;
+        if let Ok(mut s) = connect(&cfg(&url, false), None).await {
+            let _ = s.drop_database(db).await;
+        }
+    };
+    guarded(test, cleanup).await;
+}
