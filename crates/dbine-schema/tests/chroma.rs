@@ -191,7 +191,7 @@ fn pg_docs() -> TableSchema {
 /// pgvector → Chroma: the key is the record's id, as text; `document` is
 /// the record's document; one embedding (the indexed vector, renamed),
 /// with its index's space and parameters; the other dense vector stays in
-/// the metadata as text, said; the sparse vector is Chroma Cloud's, said;
+/// the metadata as a list of numbers, said; the sparse vector is Chroma Cloud's, said;
 /// metadata is flat: lists and JSON as their text, dates as text; the
 /// other indexes aren't needed. The Chroma driver's script takes it.
 #[test]
@@ -216,7 +216,7 @@ fn pgvector_table_into_a_chroma_collection() {
         ("tags", "string"),
         ("meta", "string"),
         ("embedding", "vector(768)"),
-        ("thumb", "string"),
+        ("thumb", "array"),
         ("sp", "sparse_vector"),
     ] {
         assert_eq!(ty(t, name), expected, "{name}");
@@ -588,9 +588,18 @@ async fn run(s: &mut S, q: &str) -> QueryOutcome {
     out
 }
 
+/// Drops the collection, its record first: Chroma 1.4's own server leaves a dropped
+/// collection's list metadata behind, and new records of any collection pick it up.
 async fn cleanup() {
     if let Some(mut s) = chroma().await {
-        common::exec_quiet(&mut s, &[&format!("DELETE /collections/{COLLECTION}")]).await;
+        common::exec_quiet(
+            &mut s,
+            &[
+                &format!("POST /collections/{COLLECTION}/delete\n{{\"ids\": [\"1\"]}}"),
+                &format!("DELETE /collections/{COLLECTION}"),
+            ],
+        )
+        .await;
     }
 }
 
@@ -606,7 +615,8 @@ async fn scenario() {
         run(&mut s, &script).await;
     }
     // A record as a migration loads it: the key as text, the metadata as
-    // flat values (JSON and lists as their text), the other vector as text.
+    // flat values (a JSON object and PostgreSQL's arrays as their text), the
+    // other vector as a list of numbers.
     let embedding: Vec<f32> = (0..768).map(|i| (i % 7) as f32 / 7.0).collect();
     run(
         &mut s,
@@ -617,7 +627,7 @@ async fn scenario() {
                 "embeddings": [embedding],
                 "documents": ["el documento"],
                 "metadatas": [{"title": "uno", "price": 12.5, "day": "2024-01-31",
-                               "meta": "{\"a\":1}", "tags": "{x,y}", "thumb": "[0.5,0.25,0,1]"}]
+                               "meta": "{\"a\":1}", "tags": "{x,y}", "thumb": [0.5, 0.25, 0.0, 1.0]}]
             })
         ),
     )

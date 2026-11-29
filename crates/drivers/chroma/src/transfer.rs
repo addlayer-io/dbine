@@ -247,7 +247,22 @@ pub fn bad_filter() -> Error {
     )
 }
 
-/// A cell as a metadata value (`None`: null).
+/// A list Chroma keeps as one in metadata: every item a scalar of one type.
+fn flat_list(items: &[J]) -> bool {
+    let kind = |j: &J| match j {
+        J::Str(_) => Some(0),
+        J::Num(_) => Some(1),
+        J::Bool(_) => Some(2),
+        _ => None,
+    };
+    let first = items.first().and_then(kind);
+    first.is_some() && items.iter().all(|i| kind(i) == first)
+}
+
+/// A cell as a metadata value (`None`: null). Metadata is flat: a JSON
+/// object goes as its text (Chroma refuses objects), unless it's a sparse
+/// vector; a list of one scalar type as a list, any other as its text; a
+/// text as a text, even when it reads as JSON.
 pub fn metadata_json(c: &Cell, column: &str, sparse: bool) -> Result<Option<J>> {
     let v = match c {
         Cell::Null => return Ok(None),
@@ -260,6 +275,18 @@ pub fn metadata_json(c: &Cell, column: &str, sparse: bool) -> Result<Option<J>> 
             |_| serde_json::Value::String(s.clone()),
             serde_json::Value::Number,
         ),
+        Cell::Text(s) if !sparse => return Ok(Some(J::Str(s.clone()))),
+        Cell::Json(s) if !sparse => {
+            return Ok(match J::parse(s) {
+                Ok(J::Null) => None,
+                Ok(j @ J::Obj(_)) if crate::rows::is_sparse(&j) => {
+                    Some(metadata_value(column, &j.cell(), true)?)
+                }
+                Ok(J::Arr(items)) if flat_list(&items) => Some(J::Arr(items)),
+                Ok(other) => Some(J::Str(other.compact())),
+                Err(_) => Some(J::Str(s.clone())),
+            })
+        }
         Cell::Json(s) => match serde_json::from_str::<serde_json::Value>(s) {
             Ok(v) if !v.is_null() => serde_json::Value::String(v.to_string()),
             Ok(_) => return Ok(None),
@@ -987,6 +1014,52 @@ mod tests {
         assert_eq!(
             J::Obj(r.metadata).compact(),
             r##"{"sp":{"#type":"sparse_vector","indices":[0],"values":[0.5]}}"##
+        );
+    }
+
+    /// Other engines' cells as flat metadata: JSON objects as their text
+    /// (Chroma refuses objects), lists of one scalar type as lists, other
+    /// lists as their text, and text as text even when it reads as JSON.
+    #[test]
+    fn other_engines_cells_as_flat_metadata() {
+        let meta = |c: Cell| metadata_json(&c, "m", false).unwrap();
+        assert_eq!(
+            meta(Cell::Json(r#"{"a": 1, "tags": ["x"]}"#.into())),
+            Some(J::Str(r#"{"a":1,"tags":["x"]}"#.into()))
+        );
+        assert_eq!(meta(Cell::Json("{}".into())), Some(J::Str("{}".into())));
+        assert_eq!(
+            meta(Cell::Json("[1, 2]".into())).unwrap().compact(),
+            "[1,2]"
+        );
+        assert_eq!(
+            meta(Cell::Json("[0.5,0.25,1]".into())).unwrap().compact(),
+            "[0.5,0.25,1]"
+        );
+        assert_eq!(
+            meta(Cell::Json(r#"[1, "a"]"#.into())),
+            Some(J::Str(r#"[1,"a"]"#.into()))
+        );
+        assert_eq!(
+            meta(Cell::Json("[[1, 2]]".into())),
+            Some(J::Str("[[1,2]]".into()))
+        );
+        assert_eq!(meta(Cell::Json("null".into())), None);
+        assert_eq!(
+            meta(Cell::Text("[1,2]".into())),
+            Some(J::Str("[1,2]".into()))
+        );
+        assert_eq!(
+            meta(Cell::Text(r#"{"a":1}"#.into())),
+            Some(J::Str(r#"{"a":1}"#.into()))
+        );
+        assert_eq!(meta(Cell::Int(3)), Some(J::Num(3.into())));
+        // A sparse vector of another engine is still one.
+        assert_eq!(
+            meta(Cell::Json(r#"{"indices":[1],"values":[0.5]}"#.into()))
+                .unwrap()
+                .compact(),
+            r##"{"#type":"sparse_vector","indices":[1],"values":[0.5]}"##
         );
     }
 

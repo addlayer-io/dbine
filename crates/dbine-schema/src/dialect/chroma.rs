@@ -23,17 +23,18 @@
 //!   key; the copy pairs columns by their target names, so it follows.
 //! - **The document and the uri**: a text column named `document` or `uri`
 //!   is the record's own.
-//! - **Flat metadata**: a key holds a text, an integer (64 bits), a float
-//!   or a boolean. What isn't one goes as its text, said: JSON and objects
-//!   as their JSON (Chroma refuses objects in metadata), lists as their text
-//!   (the copy writes each value whole, as JSON or as the source spells
-//!   it), dates and times as text (filtered by equality: Chroma's `$gt` and
-//!   `$lt` are for numbers), binaries as hex or base64. A NULL is a key
+//! - **Flat metadata**: a key holds a text, an integer (64 bits), a float,
+//!   a boolean or a list of one of them. What isn't one goes as its text,
+//!   said: a JSON object as its JSON (Chroma refuses objects in metadata),
+//!   a list the source gives as text (PostgreSQL's arrays) as that text,
+//!   dates and times as text (filtered by equality: Chroma's `$gt` and `$lt`
+//!   are for numbers), binaries as hex or base64. A list the source gives
+//!   as JSON stays a list when its values are of one type. A NULL is a key
 //!   left out of the record.
 //! - **One embedding per record**: the dense vector with a vector index (the
 //!   first, if several have one; else the first dense vector) is
-//!   `embedding`. The others stay in the metadata as the JSON text of their
-//!   numbers, without an index or similarity search: said. A table without
+//!   `embedding`. The others stay in the metadata as lists of numbers,
+//!   without an index or similarity search: said. A table without
 //!   a dense vector can't be loaded (Chroma needs an embedding in every
 //!   record), said.
 //! - **Vectors** are float32 lists: float64 and int32 lose precision; bits
@@ -456,11 +457,11 @@ impl Dialect for Chroma {
             L::Interval => text("Chroma no tiene intervalos: queda como texto."),
             L::Year => Rendered::exact("integer").with(Info, TypeChanged, "Año como integer."),
             L::Uuid => Rendered::exact("string"),
-            L::Json { .. } | L::Map { .. } => text("Los metadatos de Chroma son planos (textos, números y booleanos, sin objetos): el JSON queda como su texto, y no se filtra por sus campos."),
+            L::Json { .. } | L::Map { .. } => text("Los metadatos de Chroma son planos (textos, números, booleanos y listas de uno de ellos): un objeto JSON queda como su texto, y no se filtra por sus campos; una lista de valores de un mismo tipo queda como lista."),
             L::Xml => Rendered::exact("string").with(Info, TypeApproximated, "XML como texto."),
             L::Enum { values } => Rendered::exact("string").with(Info, TypeApproximated, format!("Enumerado como texto. Valores: {}.", values.join(", "))),
             L::Set { .. } => text("Conjunto como texto: los metadatos que DBine escribe en Chroma son valores sueltos."),
-            L::Array { .. } => text("Los metadatos que DBine escribe en Chroma son valores sueltos: la lista queda como su texto (su JSON, o como la escribe el origen), y se filtra por el texto entero."),
+            L::Array { .. } => text("Los metadatos de Chroma son planos: una lista de valores de un mismo tipo queda como lista cuando el origen la da como JSON, y como su texto cuando la da como texto (las de PostgreSQL, por ejemplo)."),
             L::Geometry { .. } => text("Chroma no tiene datos espaciales: el valor queda como texto (WKT o GeoJSON)."),
             L::Inet | L::MacAddr => Rendered::exact("string"),
             L::RowVersion => text("No hay versión de fila automática: el valor se copia como texto y no se actualiza solo."),
@@ -537,14 +538,14 @@ impl Dialect for Chroma {
             .collect();
         for o in &others {
             if let Some(c) = t.columns.iter_mut().find(|c| &c.name == o) {
-                c.data_type = "string".into();
+                c.data_type = "array".into();
             }
             report.push(
                 Severity::Warning,
                 IssueCode::TypeApproximated,
                 &table,
                 Some(o),
-                format!("Chroma guarda un solo embedding por registro: «{o}» queda en los metadatos como el texto JSON de sus números, sin índice vectorial ni búsqueda por similitud."),
+                format!("Chroma guarda un solo embedding por registro: «{o}» queda en los metadatos como una lista de números, sin índice vectorial ni búsqueda por similitud."),
             );
         }
         if embedding.is_none() {
