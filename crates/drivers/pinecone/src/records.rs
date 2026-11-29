@@ -219,6 +219,46 @@ impl PineconeSession {
             .0)
     }
 
+    /// `POST …/vectors/fetch_by_metadata` where the server has none (a pod
+    /// index, Pinecone Local): the records nearest to a fixed vector that
+    /// pass the filter, up to its `limit` (every one when fewer match).
+    pub(crate) async fn metadata_by_query(
+        &self,
+        info: &IndexInfo,
+        routed: &Routed,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let body = J::parse(routed.body.as_deref().unwrap_or("{}"))
+            .map_err(|e| Error::Query(format!("El cuerpo no es JSON: {e}")))?;
+        if body.get("paginationToken").is_some() {
+            return Err(Error::Unsupported(
+                "este servidor de Pinecone no tiene fetch_by_metadata, y una búsqueda no pagina"
+                    .into(),
+            ));
+        }
+        let limit = body
+            .get("limit")
+            .and_then(J::as_u64)
+            .map_or(LIST_PAGE, |l| l as usize);
+        let ns = body
+            .get("namespace")
+            .map(J::text)
+            .filter(|n| n != crate::index::DEFAULT_NAMESPACE)
+            .unwrap_or_default();
+        let records = self
+            .query_fixed(info, &ns, limit, body.get("filter"))
+            .await?;
+        let recs: Vec<_> = records.iter().map(record).collect();
+        push_records(out, &recs, Some(info), max_rows);
+        out.warning(format!(
+            "Este servidor de Pinecone (o un índice pod) no tiene fetch_by_metadata: se muestran los registros de «{}» que cumplen el filtro más cercanos a un vector fijo, hasta {} (todos, si son menos).",
+            info.name,
+            limit.min(QUERY_TOP)
+        ));
+        Ok(())
+    }
+
     /// `GET …/vectors/list?fetch=true`: the listed ids' records as rows.
     pub(crate) async fn list_and_fetch(
         &self,

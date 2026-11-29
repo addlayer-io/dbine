@@ -86,6 +86,7 @@ impl IndexInfo {
             .get("dimension")
             .or_else(|| dense_field.and_then(|f| f.get("dimension")))
             .and_then(J::as_u64)
+            .filter(|d| *d > 0)
             .and_then(|d| u32::try_from(d).ok());
         let mut metric = text("metric");
         if metric.is_empty() {
@@ -504,6 +505,12 @@ mod tests {
         let l = IndexInfo::parse(&j(LOCAL));
         assert_eq!(l.vector_type, VectorType::Dense);
         assert_eq!(l.dimension, Some(3));
+        // Pinecone Local describes a sparse index as `dimension: 0` in the
+        // shape of an API version it doesn't know.
+        let zero = IndexInfo::parse(&j(
+            r#"{"name":"s","dimension":0,"metric":"dotproduct","host":"h","spec":{"serverless":{}},"status":{"ready":true}}"#,
+        ));
+        assert_eq!(zero.dimension, None);
 
         let n = IndexInfo::parse(&j(V2026_07));
         assert_eq!(n.dimension, Some(768));

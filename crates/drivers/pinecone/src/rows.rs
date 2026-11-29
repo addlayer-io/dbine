@@ -181,7 +181,7 @@ pub fn push_records(
         if sparse {
             row.push(
                 r.sparse
-                    .map(|s| serde_json::Value::String(s.compact()))
+                    .map(|s| serde_json::Value::String(sparse_text(s)))
                     .unwrap_or_default(),
             );
         }
@@ -238,6 +238,27 @@ pub fn dense_cell(v: &J) -> serde_json::Value {
     match numbers {
         Some(n) => vector::json(n),
         None => serde_json::Value::String(v.compact()),
+    }
+}
+
+/// A sparse vector as its canonical text: `{"indices": […], "values": […]}`
+/// with the values written as the dense ones are (`1`, not `1.0`).
+pub fn sparse_text(v: &J) -> String {
+    let values: Option<Vec<f64>> = v.get("values").and_then(J::as_arr).and_then(|a| {
+        a.iter()
+            .map(|x| match x {
+                J::Num(n) => n.as_f64(),
+                _ => None,
+            })
+            .collect()
+    });
+    match (v.get("indices").filter(|i| i.as_arr().is_some()), values) {
+        (Some(i), Some(vals)) => format!(
+            "{{\"indices\":{},\"values\":{}}}",
+            i.compact(),
+            vector::text(vals)
+        ),
+        _ => v.compact(),
     }
 }
 
@@ -303,6 +324,16 @@ mod tests {
     }
 
     const DENSE: &str = r#"{"name":"m","dimension":3,"metric":"dotproduct","host":"h","spec":{"serverless":{}},"status":{"ready":true},"vector_type":"dense"}"#;
+
+    #[test]
+    fn sparse_vectors_are_written_one_way() {
+        assert_eq!(
+            sparse_text(&j(r#"{"indices":[9,2],"values":[1.0,0.25]}"#)),
+            r#"{"indices":[9,2],"values":[1,0.25]}"#
+        );
+        // Anything else stays as it came.
+        assert_eq!(sparse_text(&j(r#"{"indices":[1]}"#)), r#"{"indices":[1]}"#);
+    }
 
     #[test]
     fn a_querys_matches_are_ranked_rows() {

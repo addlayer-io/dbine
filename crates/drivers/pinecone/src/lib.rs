@@ -31,12 +31,19 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod browse;
+mod ddl;
+mod delta;
+mod edit;
 mod index;
 mod objects_page;
 mod readonly;
 mod records;
 mod route;
 mod rows;
+mod schema;
+mod sync;
+mod transfer;
 
 /// The API version DBine speaks (`X-Pinecone-API-Version`).
 pub const API_VERSION: &str = "2026-04";
@@ -194,6 +201,118 @@ impl Driver for Pinecone {
             vectors: true,
             ..dbine_driver::Capabilities::default()
         }
+    }
+
+    /// The vector, the metric, where it runs and the metadata indexed for
+    /// filtering (see [`ddl`]).
+    fn designer(&self) -> Option<dbine_driver::DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<dbine_driver::CreateTemplate> {
+        ddl::templates()
+    }
+
+    fn table_ddl(
+        &self,
+        table: &dbine_driver::TableSchema,
+        parts: dbine_driver::DdlParts,
+    ) -> Result<String> {
+        ddl::table_ddl(table, parts)
+    }
+
+    /// One `PATCH` for what Pinecone changes in place, a warning for what
+    /// needs the index made again (see [`sync`]).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
+    }
+
+    /// Upserts by id (see [`edit`]).
+    fn insert_script(
+        &self,
+        target: &ObjectRef,
+        columns: &[String],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        edit::insert_script(target, columns, &[], rows)
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        edit::insert_script(target, &names, columns, rows)
+    }
+
+    /// Updates by id, or the record written whole (see [`edit`]).
+    fn update_script(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+    ) -> Result<String> {
+        edit::update_script(target, changes, &[])
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+        types: &[dbine_driver::ResultColumn],
+    ) -> Result<String> {
+        edit::update_script(target, changes, types)
+    }
+
+    fn delete_script(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+    ) -> Result<String> {
+        edit::delete_script(target, keys)
+    }
+
+    /// Batched upserts (see [`transfer`]).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// Every mode, by record id (see [`transfer`]); Pinecone has no
+    /// transactions, so a failed write keeps what it wrote.
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Hash buckets by record id, summed and filtered while reading (see
+    /// [`delta`]).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        delta::filter_text(spec, buckets)
+    }
+
+    /// The grid's filters as Pinecone's metadata filter (see [`browse`]).
+    fn filtered_browse(
+        &self,
+        browse: &str,
+        filters: &[dbine_driver::ColumnFilter],
+    ) -> Result<String> {
+        browse::filtered_browse(browse, filters)
+    }
+
+    /// By id ascending only: the list's own order (see [`browse`]).
+    fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+        browse::sorted_browse(query, sort)
     }
 
     async fn connect(
@@ -488,9 +607,21 @@ impl PineconeSession {
                 if route::take_fetch_flag(&mut routed) {
                     return self.list_and_fetch(&info, &routed, max_rows, out).await;
                 }
-                let answer = self
+                let by_metadata = routed.method == "POST"
+                    && routed.path_only().trim_end_matches('/') == "/vectors/fetch_by_metadata";
+                if by_metadata && !info.lists() {
+                    return self.metadata_by_query(&info, &routed, max_rows, out).await;
+                }
+                let answer = match self
                     .data_call(&info, &routed.method, &routed.path, routed.body.as_deref())
-                    .await?;
+                    .await
+                {
+                    // A server without it (Pinecone Local): the query's way.
+                    Err(e) if by_metadata && transfer::no_endpoint(&e) => {
+                        return self.metadata_by_query(&info, &routed, max_rows, out).await;
+                    }
+                    r => r?,
+                };
                 rows::push_answer(out, &answer, Some(&info), max_rows);
             }
         }
@@ -603,6 +734,78 @@ impl Session for PineconeSession {
             step.end(out, r)?;
         }
         Ok(())
+    }
+
+    /// Every index with its settings and a sample of the tab's namespace
+    /// (see [`schema`]).
+    async fn database_schema(&mut self) -> Result<Vec<dbine_driver::TableSchema>> {
+        schema::database_schema(self).await
+    }
+
+    /// Each index's records in the tab's namespace.
+    async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
+        schema::row_estimates(self).await
+    }
+
+    /// Listed and fetched, typed cells (see [`transfer`]).
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    /// Pinecone's ids are text: the sync groups by hash.
+    async fn key_range(
+        &mut self,
+        table: &ObjectRef,
+        column: &str,
+    ) -> Result<Option<(i64, i64, u64)>> {
+        let _ = (table, column);
+        Err(Error::Unsupported(
+            "los ids de Pinecone son texto: no tienen un menor y un mayor por los que dividir"
+                .into(),
+        ))
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
     }
 }
 
