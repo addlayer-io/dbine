@@ -20,6 +20,12 @@ never runs: in `VALUES 1 /* off /* note */ ; DROP TABLE t; */` only
 as on the server. On the other engines the first `*/` ends the comment. The
 editor's parameters and name lookups read comments the same way.
 
+The ODBC engines get a procedure, function, trigger, view, package, type or
+module definition as written, comments included, so the source the server
+stores (and the explorer shows) keeps them. Their other statements are
+sent as before, with their comments taken out (Teradata's, and batches
+ended by `GO`, go as written).
+
 Each engine also has its own terminator, which DBine understands:
 
 | Terminator | Engines | What it does |
