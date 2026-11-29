@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 mod admin;
+mod backup;
 pub mod browse;
 pub mod collection;
 pub mod ddl;
@@ -238,7 +239,7 @@ pub fn too_old(version: &str, major: Option<u32>, endpoint: &str) -> Option<Stri
             "{version} no borra campos de una colección existente: collections/fields/drop llegó en Milvus 3.0. Para quitar el campo, creá la colección de nuevo sin él y copiá sus entidades."
         ));
     }
-    if endpoint.starts_with("snapshots/") {
+    if endpoint.starts_with("snapshots/") || endpoint.starts_with("jobs/snapshot/") {
         return Some(format!(
             "{version} no tiene snapshots: llegaron en Milvus 3.0. En 2.x una colección se respalda con la herramienta aparte milvus-backup."
         ));
@@ -336,6 +337,15 @@ impl Driver for Milvus {
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<String> {
         properties::alter_script(database, changes)
+    }
+
+    /// Milvus 3.0's snapshots of a collection (see `backup`).
+    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
+        Some(backup::spec())
+    }
+
+    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
+        backup::script(action)
     }
 
     /// From the slow-query log of the management port (see `profiler`).
@@ -1033,6 +1043,11 @@ impl Session for MilvusSession {
         Ok(())
     }
 
+    /// The snapshots of the database's collections (Milvus 3.0).
+    async fn backups(&mut self, database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        self.snapshot_list(database).await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
         self.job_list().await
     }
@@ -1192,6 +1207,7 @@ mod tests {
             drop.starts_with("Milvus 2.6.27 no borra campos") && drop.contains("Milvus 3.0"),
             "{drop}"
         );
+        assert!(too_old("Milvus 2.6.27", Some(2), "jobs/snapshot/list").is_some());
         let snap = too_old("Milvus 2.6.27", Some(2), "snapshots/create").unwrap();
         assert!(
             snap.contains("snapshots") && snap.contains("milvus-backup"),

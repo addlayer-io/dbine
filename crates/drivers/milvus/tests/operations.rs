@@ -616,3 +616,108 @@ async fn processes_and_the_profiler_from_the_slow_query_log() {
     };
     guarded(test, drop_all(&url, None, &[a], &[])).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn snapshots_on_3_0_and_the_reason_on_2_x() {
+    use dbine_driver::BackupAction;
+    let Some(url) = url() else { return };
+    let (a, restored) = ("dbine_op_snap", "dbine_op_snap_back");
+    drop_all(&url, None, &[a, restored], &[]).await;
+    let d = &dbine_driver_milvus::drivers()[0];
+    let opts = |pairs: &[(&str, &str)]| -> std::collections::BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let backup = d
+        .backup_script(&BackupAction::Backup {
+            database: None,
+            options: opts(&[("collection", a), ("name", "dbine_op_s1")]),
+        })
+        .unwrap();
+    let mut s = connect(&cfg(&url, false), None).await.unwrap();
+    if major(&mut s).await < 3 {
+        let e = s.backups(Some("default")).await.unwrap_err().to_string();
+        assert!(e.contains("milvus-backup") && e.contains("3.0"), "{e}");
+        let e = run(&mut s, &backup).await.unwrap_err().to_string();
+        assert!(e.contains("llegaron en Milvus 3.0"), "{e}");
+        return;
+    }
+    let test = async {
+        seed_n(&mut s, a, 10).await;
+        run(
+            &mut s,
+            &format!("POST /v2/vectordb/collections/flush\n{{\"collectionName\":\"{a}\"}}"),
+        )
+        .await
+        .unwrap();
+        run(&mut s, &backup).await.expect("snapshot");
+        let list = s.backups(Some("default")).await.unwrap();
+        let e = list
+            .iter()
+            .find(|e| e.id == format!("{a}/dbine_op_s1"))
+            .unwrap_or_else(|| panic!("{list:?}"));
+        assert!(e.restorable && e.started.is_some());
+        let restore = d
+            .backup_script(&BackupAction::Restore {
+                source: e.id.clone(),
+                database: None,
+                options: opts(&[("target", restored)]),
+            })
+            .unwrap();
+        run(&mut s, &restore).await.expect("restore");
+        let mut found = false;
+        for _ in 0..40 {
+            let out = run(&mut s, "POST /v2/vectordb/collections/list")
+                .await
+                .unwrap();
+            if out
+                .results
+                .iter()
+                .flat_map(|r| r.rows.iter())
+                .any(|r| r.iter().any(|c| c == &serde_json::json!(restored)))
+            {
+                found = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        assert!(found, "the restored collection");
+        let drop = d
+            .backup_script(&BackupAction::Delete {
+                source: e.id.clone(),
+            })
+            .unwrap();
+        // The restore pins the snapshot until it ends.
+        let mut dropped = Err(dbine_driver::Error::Query(String::new()));
+        for _ in 0..40 {
+            dropped = run(&mut s, &drop).await;
+            if dropped.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        dropped.expect("drop snapshot");
+        assert!(!s
+            .backups(Some("default"))
+            .await
+            .unwrap()
+            .iter()
+            .any(|x| x.id == e.id));
+    };
+    let cleanup = async {
+        if let Ok(mut s) = connect(&cfg(&url, false), None).await {
+            for _ in 0..40 {
+                let r = run(&mut s, &format!("POST /v2/vectordb/snapshots/drop\n{{\"collectionName\":\"{a}\",\"snapshotName\":\"dbine_op_s1\"}}")).await;
+                if r.is_ok() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+        drop_all(&url, None, &[a, restored], &[]).await;
+    };
+    guarded(test, cleanup).await;
+}
