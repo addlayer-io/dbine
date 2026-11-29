@@ -5,6 +5,13 @@
 //! the function catalog, permissions and what LanceDB has not. Each test
 //! makes its own temp dir and it goes at the end.
 
+// Namespaces and the MCP read path, in this binary: each test file links
+// all of LanceDB and DataFusion, which CI's runner pays in time and disk.
+#[path = "ops/namespaces.rs"]
+mod namespaces;
+#[path = "ops/read_only.rs"]
+mod read_only;
+
 use dbine_driver::{
     health::Severity, BackupAction, ConnectionConfig, Error, ObjectRef, QueryOutcome, Session,
 };
