@@ -149,6 +149,20 @@ async fn found(s: &mut Box<dyn Session>, d: &dyn Driver, req: &VectorSearch) -> 
         "{}",
         script.text
     );
+    // One statement, a read to the read-only guard (charts and exports
+    // run it again through it).
+    assert_eq!(d.split_script(&script.text).len(), 1, "{}", script.text);
+    assert_eq!(
+        dbine_driver::read_only::first_write_in(&script.text, &d.script_dialect()),
+        None
+    );
+    // A query can wrap it, as a chart's GROUP BY does.
+    let wrapped = run(
+        s,
+        &format!("SELECT COUNT(*) AS n FROM (\n{}\n) AS w", script.text),
+    )
+    .await;
+    assert!(wrapped.error.is_none(), "{:?}", wrapped.error);
     let mut plan = QueryOutcome::default();
     s.explain(&script.text, false, 0, &mut plan)
         .await

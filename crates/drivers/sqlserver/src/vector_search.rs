@@ -2,10 +2,12 @@
 //! 2025 and Azure SQL.
 //!
 //! Through the column's DiskANN index when the request names one that
-//! measures with the metric searched: `VECTOR_SEARCH`, with the query
-//! vector in a variable (`DECLARE @q vector(n) = …;` and the `SELECT` in
-//! the same batch: `SIMILAR_TO` takes only a variable or a column).
-//! `VECTOR_SEARCH` fails without an index of that metric on the column
+//! measures with the metric searched: `VECTOR_SEARCH`. `SIMILAR_TO` takes
+//! only a variable or a column, so the query vector is a one-row table's
+//! column the search is applied to (`CROSS APPLY`): one `SELECT`, which the
+//! read-only guard takes as a read and a chart's `GROUP BY` can wrap, where
+//! a `DECLARE` would be neither. `VECTOR_SEARCH` fails without an index of
+//! that metric on the column
 //! (Msg 42227), so the request's index decides, and the two index
 //! generations take different forms:
 //!
@@ -184,15 +186,16 @@ pub(crate) fn script(
         indexed.as_deref() == Some(m) && (ann == Ann::Approximate || filter.is_none());
     let text = if through_index {
         let k = req.k;
+        // The query vector as a column of a one-row table, one statement
+        // (no DECLARE: a read the read-only guard and a wrapping query take).
+        let vector = format!("FROM (SELECT CAST(N'{literal}' AS {ty}) AS q) AS qv\nCROSS APPLY ");
         let search = format!(
-            "VECTOR_SEARCH(TABLE = {table} AS t, COLUMN = {col}, SIMILAR_TO = @q, METRIC = '{name}'"
+            "VECTOR_SEARCH(TABLE = {table} AS t, COLUMN = {col}, SIMILAR_TO = qv.q, METRIC = '{name}'"
         );
-        let head = format!("DECLARE @q {ty} = N'{literal}';\n");
         match ann {
             Ann::TopN => {
-                let mut text = format!(
-                    "{head}SELECT TOP ({k}) t.*, s.{score}\nFROM {search}, TOP_N = {k}) AS s"
-                );
+                let mut text =
+                    format!("SELECT TOP ({k}) t.*, s.{score}\n{vector}{search}, TOP_N = {k}) AS s");
                 // Of the `k` found, those close enough (what the exact
                 // search keeps too).
                 if let Some(t) = req.threshold {
@@ -201,22 +204,22 @@ pub(crate) fn script(
                 text.push_str(&format!("\nORDER BY s.{score}"));
                 text
             }
+            // `WITH APPROXIMATE` takes no APPLY in its own FROM: the search
+            // goes in one, as Microsoft's documentation writes it, and a
+            // condition on the distance around it.
             Ann::Approximate => {
-                let mut inner = format!(
-                    "SELECT TOP ({k}) WITH APPROXIMATE t.*, s.{score}\nFROM {search}) AS s"
+                let mut text = format!(
+                    "SELECT nearest.*\n{vector}(\nSELECT TOP ({k}) WITH APPROXIMATE t.*, s.{score}\nFROM {search}) AS s"
                 );
                 if let Some(f) = &filter {
-                    inner.push_str(&format!("\nWHERE {f}"));
+                    text.push_str(&format!("\nWHERE {f}"));
                 }
-                inner.push_str(&format!("\nORDER BY s.{score}"));
-                // A condition on the distance goes around it, as
-                // Microsoft's examples write it.
-                match req.threshold {
-                    Some(t) => format!(
-                        "{head}SELECT * FROM (\n{inner}\n) AS nearest\nWHERE {score} <= {t}\nORDER BY {score}"
-                    ),
-                    None => format!("{head}{inner}"),
+                text.push_str(&format!("\nORDER BY s.{score}\n) AS nearest"));
+                if let Some(t) = req.threshold {
+                    text.push_str(&format!("\nWHERE nearest.{score} <= {t}"));
                 }
+                text.push_str(&format!("\nORDER BY nearest.{score}"));
+                text
             }
         }
     } else {
@@ -387,21 +390,22 @@ mod tests {
         assert!(s.text.contains("t.[my]]vec]"), "{}", s.text);
     }
 
-    /// SQL Server 2025's index: the query vector in a variable, `TOP_N`
-    /// in the call, the threshold over the `k` found.
+    /// SQL Server 2025's index: the query vector a one-row table's column,
+    /// `TOP_N` in the call, the threshold over the `k` found; one `SELECT`.
     #[test]
     fn sql_server_2025_searches_through_its_diskann_index() {
         let mut r = indexed(&[1.0, 2.5, -3.0], "cosine");
         let s = box_script(&r).unwrap();
         assert_eq!(
             s.text,
-            "DECLARE @q vector(3) = N'[1,2.5,-3]';\n\
-             SELECT TOP (5) t.*, s.[distance]\n\
-             FROM VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [embedding], SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 5) AS s\n\
+            "SELECT TOP (5) t.*, s.[distance]\n\
+             FROM (SELECT CAST(N'[1,2.5,-3]' AS vector(3)) AS q) AS qv\n\
+             CROSS APPLY VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [embedding], SIMILAR_TO = qv.q, METRIC = 'cosine', TOP_N = 5) AS s\n\
              ORDER BY s.[distance]"
         );
         assert_eq!(s.score_column, "distance");
         assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
         r.threshold = Some(0.25);
         r.metric = Some("cosine".into());
         assert!(
@@ -467,7 +471,8 @@ mod tests {
     }
 
     /// Azure SQL's version 3 indexes: `TOP (k) WITH APPROXIMATE`, no
-    /// `TOP_N`, the grid's filters applied while searching.
+    /// `TOP_N`, the grid's filters applied while searching; in an APPLY of
+    /// its own, the threshold around it.
     #[test]
     fn azure_sql_searches_with_approximate_and_its_filters() {
         let mut r = indexed(&[1.0, 0.0], "cosine");
@@ -475,24 +480,24 @@ mod tests {
         let s = azure_script(&r).unwrap();
         assert_eq!(
             s.text,
-            "DECLARE @q vector(2) = N'[1,0]';\n\
+            "SELECT nearest.*\n\
+             FROM (SELECT CAST(N'[1,0]' AS vector(2)) AS q) AS qv\n\
+             CROSS APPLY (\n\
              SELECT TOP (5) WITH APPROXIMATE t.*, s.[distance]\n\
-             FROM VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [embedding], SIMILAR_TO = @q, METRIC = 'cosine') AS s\n\
-             WHERE [cat] = N'b'\n\
-             ORDER BY s.[distance]"
-        );
-        r.threshold = Some(0.5);
-        assert_eq!(
-            azure_script(&r).unwrap().text,
-            "DECLARE @q vector(2) = N'[1,0]';\n\
-             SELECT * FROM (\n\
-             SELECT TOP (5) WITH APPROXIMATE t.*, s.[distance]\n\
-             FROM VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [embedding], SIMILAR_TO = @q, METRIC = 'cosine') AS s\n\
+             FROM VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [embedding], SIMILAR_TO = qv.q, METRIC = 'cosine') AS s\n\
              WHERE [cat] = N'b'\n\
              ORDER BY s.[distance]\n\
              ) AS nearest\n\
-             WHERE [distance] <= 0.5\n\
-             ORDER BY [distance]"
+             ORDER BY nearest.[distance]"
+        );
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
+        r.threshold = Some(0.5);
+        assert!(
+            azure_script(&r).unwrap().text.ends_with(
+                ") AS nearest\nWHERE nearest.[distance] <= 0.5\nORDER BY nearest.[distance]"
+            ),
+            "{}",
+            azure_script(&r).unwrap().text
         );
         // Its version says so whatever the driver: Azure SQL through the
         // SQL Server driver.
@@ -581,7 +586,7 @@ mod tests {
     }
 
     /// A float16 column gets a float16 query vector, in the exact search
-    /// and in the variable of the index's.
+    /// and in the index's.
     #[test]
     fn a_float16_column_gets_a_float16_query() {
         use dbine_driver::{VectorElement as E, VectorMeta};
@@ -601,7 +606,7 @@ mod tests {
         let s = d.vector_search(&target(), &r).unwrap();
         assert!(
             s.text
-                .starts_with("DECLARE @q vector(2, float16) = N'[1,2]';\n"),
+                .contains("FROM (SELECT CAST(N'[1,2]' AS vector(2, float16)) AS q) AS qv\n"),
             "{}",
             s.text
         );

@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn vector_search_without_preview_features_says_what_to_turn_on() {
         let syntax = "Incorrect syntax near the keyword 'TABLE'.";
-        let batch = "DECLARE @q vector(3) = N'[1,0,0]';\nSELECT TOP (3) t.*, s.[distance]\nFROM VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [v], SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 3) AS s";
+        let batch = "SELECT TOP (3) t.*, s.[distance]\nFROM (SELECT CAST(N'[1,0,0]' AS vector(3)) AS q) AS qv\nCROSS APPLY VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [v], SIMILAR_TO = qv.q, METRIC = 'cosine', TOP_N = 3) AS s";
         let hinted = with_hints(156, syntax, batch);
         assert!(hinted.starts_with(syntax), "{hinted}");
         assert!(hinted.contains("PREVIEW_FEATURES = ON"), "{hinted}");
