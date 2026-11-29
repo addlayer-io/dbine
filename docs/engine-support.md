@@ -6745,3 +6745,8 @@ has no grace.
 After a purge the app shows the signed-out state and a notice: «Tu acceso a
 DBine Enterprise terminó: se cerraron las conexiones de la empresa y se
 borraron sus datos locales.»
+
+
+## Vector search
+
+<!-- per-engine table added in the next pass -->
