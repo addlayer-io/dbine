@@ -83,7 +83,10 @@ async fn found(
     name: &str,
     req: &VectorSearch,
 ) -> Vec<(String, f64)> {
-    let script = d.vector_search(&target(name), req).unwrap();
+    // As the app sends it: with the session's version.
+    let mut req = req.clone();
+    req.server_version = Some(s.server_version().await.unwrap());
+    let script = d.vector_search(&target(name), &req).unwrap();
     eprintln!("{}", script.text);
     assert!(!script.higher_is_closer);
     let out = run(s, &script.text).await;
