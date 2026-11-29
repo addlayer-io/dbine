@@ -1600,7 +1600,9 @@ pub(crate) fn dax_approval_free(units: &[ScriptStatement]) -> Result<(), String>
 }
 
 /// `driver` is the driver's id (its vector functions, [`vector_functions`]);
-/// `hint` its dialect hint (the family's built-ins).
+/// `hint` its dialect hint (the family's built-ins). HelixDB's console takes
+/// Cypher, SQL and native queries: only a native read batch skips the
+/// approval ([`super::helixdb`]), whatever the driver's language says.
 pub(crate) fn approval_free(
     language: Language,
     driver: &str,
@@ -1608,6 +1610,9 @@ pub(crate) fn approval_free(
     dialect: &ScriptDialect,
     query: &str,
 ) -> Result<(), String> {
+    if driver == "helixdb" {
+        return super::helixdb::approval_free(query);
+    }
     if language == Language::Cypher {
         return super::cypher::approval_free(driver, query);
     }
@@ -2139,6 +2144,25 @@ mod tests {
         )
         .is_err());
         assert!(on("weaviate", "GET /v1/schema").is_err());
+    }
+
+    /// HelixDB, whose driver says Cypher, goes to its own check (`reads::helixdb`): a native
+    /// read batch skips the approval, which the server enforces; Cypher and SQL, which it only
+    /// plans as reads, ask, even calling nothing but Neo4j's built-ins.
+    #[test]
+    fn mcp_allowlist_helixdb_native_reads_go_to_their_own_check() {
+        let read = r#"{"request_type":"read","query":{"read":{"entries":[{"query":{"name":"n","root":{"count":{"input":{"nodes":{}}}}}}],"returns":["n"]}}}"#;
+        assert_eq!(on("helixdb", read), Ok(()));
+        assert_eq!(on("helixdb", &format!("POST /v2/query\n{read}")), Ok(()));
+        for q in [
+            "MATCH (d:Doc) RETURN count(d)",
+            "SELECT count(*) FROM Doc",
+            r#"{"request_type":"write","query":{"write":{"entries":[]}}}"#,
+        ] {
+            assert!(on("helixdb", q).is_err(), "{q}");
+        }
+        // The same Cypher skips it on Neo4j, which runs it in READ access mode.
+        assert_eq!(on("neo4j", "MATCH (d:Doc) RETURN count(d)"), Ok(()));
     }
 
     /// Similarity searches run without approval where the server enforces

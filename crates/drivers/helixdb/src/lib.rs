@@ -689,6 +689,13 @@ impl HelixSession {
         };
         match &one.unit {
             Unit::Rest(req) => match readonly::request(req) {
+                // A native read goes as one the server enforces, whatever else its text holds.
+                readonly::Verdict::Read if req.path_only().starts_with("/v2/query") => {
+                    match readonly::enforced(req) {
+                        Some(read) => self.run_request(&read, max_rows, out).await,
+                        None => unsupported::err(unsupported::READ_ONLY_QUERY_STRING),
+                    }
+                }
                 readonly::Verdict::Read => self.run_request(req, max_rows, out).await,
                 readonly::Verdict::Explain(..) => {
                     unsupported::err(unsupported::READ_ONLY_STATEMENT)

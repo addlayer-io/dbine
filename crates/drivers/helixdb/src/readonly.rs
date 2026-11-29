@@ -10,6 +10,11 @@
 //!   asks it before running the statement.
 //! - The explains themselves (they plan without running) and the health and
 //!   diagnostics `GET`s.
+//!
+//! `Session::run_read_only` (the reads MCP and the assistant run without
+//! asking) sends a native read rebuilt by [`enforced`]: `"request_type":
+//! "read"` and the read batch, once each, so the server reads it as a read
+//! whatever else the text repeats.
 
 use dbine_driver_elasticsearch::console::Request;
 use dbine_driver_elasticsearch::json::J;
@@ -71,6 +76,39 @@ pub fn request(req: &Request) -> Verdict {
         }
         _ => Verdict::Refused,
     }
+}
+
+/// A native read as `Session::run_read_only` sends it, so that the server enforces it whatever
+/// else the text holds: `POST /v2/query`, `"request_type": "read"` first, the read batch alone
+/// under `query`, and every other key once (the last of each, as [`request`] and serde_json
+/// read a repeated one).
+/// `None`: not a native read [`request`] runs (a write, a GET, an explain), or one with a query
+/// string, whose parameters DBine doesn't know.
+pub fn enforced(req: &Request) -> Option<Request> {
+    let path = req.path_only();
+    let path = path.strip_suffix('/').unwrap_or(path);
+    if path != "/v2/query" || req.path.contains('?') || request(req) != Verdict::Read {
+        return None;
+    }
+    let body = J::parse(req.body.as_deref()?).ok()?;
+    let read = body.at(&["query", "read"])?.clone();
+    let mut out: Vec<(String, J)> = vec![("request_type".into(), J::Str("read".into()))];
+    for (k, v) in body.as_obj()? {
+        if k == "request_type" {
+            continue;
+        }
+        let v = if k == "query" {
+            J::Obj(vec![("read".into(), read.clone())])
+        } else {
+            v.clone()
+        };
+        out.push((k.clone(), v));
+    }
+    Some(Request {
+        method: "POST".into(),
+        path: "/v2/query".into(),
+        body: Some(J::Obj(out).compact()),
+    })
 }
 
 /// The explain of a Cypher (`sql`: false) or SQL statement.
@@ -182,6 +220,55 @@ mod tests {
             request(&req("POST", "/v2/%71uery", Some("{}"))),
             Verdict::Refused
         );
+    }
+
+    /// What `run_read_only` sends for a native read: `POST /v2/query` with `request_type` read
+    /// and only the read batch, once each, whatever else the text repeats or holds.
+    #[test]
+    fn enforced_native_reads_are_rebuilt_as_reads() {
+        let read = r#"{"request_type":"read","query_name":"q","query":{"read":{"entries":[],"returns":["a"]}}}"#;
+        let sent = enforced(&req("POST", "/v2/query", Some(read))).unwrap();
+        assert_eq!(
+            (sent.method.as_str(), sent.path.as_str()),
+            ("POST", "/v2/query")
+        );
+        assert_eq!(
+            sent.body.as_deref(),
+            Some(
+                r#"{"request_type":"read","query_name":"q","query":{"read":{"entries":[],"returns":["a"]}}}"#
+            )
+        );
+        // A repeated key: the last one counts (as serde_json reads it), and goes once.
+        let twice = r#"{"request_type":"write","query":{"write":{"entries":[3]}},"request_type":"read","query":{"read":{"entries":[1]}}}"#;
+        assert_eq!(
+            enforced(&req("POST", "/v2/query", Some(twice)))
+                .unwrap()
+                .body
+                .as_deref(),
+            Some(r#"{"request_type":"read","query":{"read":{"entries":[1]}}}"#)
+        );
+        // `request_type` after the batch: still first in what goes.
+        let late = r#"{"query":{"read":{"entries":[]}},"request_type":"read"}"#;
+        assert_eq!(
+            enforced(&req("post", "/v2/query/", Some(late)))
+                .unwrap()
+                .body
+                .as_deref(),
+            Some(r#"{"request_type":"read","query":{"read":{"entries":[]}}}"#)
+        );
+        // Not a native read: a write, a query string, another path, no body.
+        let write = r#"{"request_type":"write","query":{"write":{"entries":[]}}}"#;
+        assert_eq!(enforced(&req("POST", "/v2/query", Some(write))), None);
+        let write_last = r#"{"request_type":"read","request_type":"write","query":{"read":{}}}"#;
+        assert_eq!(enforced(&req("POST", "/v2/query", Some(write_last))), None);
+        let both =
+            r#"{"request_type":"read","query":{"read":{"entries":[]},"write":{"entries":[]}}}"#;
+        assert_eq!(enforced(&req("POST", "/v2/query", Some(both))), None);
+        assert_eq!(enforced(&req("POST", "/v2/query?x=1", Some(read))), None);
+        assert_eq!(enforced(&req("POST", "/v2/cypher", Some(read))), None);
+        assert_eq!(enforced(&req("GET", "/healthz", None)), None);
+        assert_eq!(enforced(&req("POST", "/v2/query", None)), None);
+        assert_eq!(enforced(&req("POST", "/v2/query", Some("[1]"))), None);
     }
 
     #[test]

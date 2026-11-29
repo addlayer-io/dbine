@@ -18,6 +18,8 @@ const DOC: &str = "dbine_op_doc";
 const USER: &str = "dbine_op_user";
 const CITES: &str = "dbine_op_cites";
 const WROTE: &str = "dbine_op_wrote";
+/// What a mutation inside a read batch would make: never there.
+const PROBE: &str = "dbine_op_probe";
 
 fn vspec() -> String {
     format!(
@@ -43,7 +45,7 @@ async fn operations() {
     let Some(url) = url() else { return };
     let specs = [vspec()];
     let specs_ref: Vec<&str> = specs.iter().map(String::as_str).collect();
-    clean(&url, &[DOC, USER], &[CITES, WROTE], &specs_ref).await;
+    clean(&url, &[DOC, USER, PROBE], &[CITES, WROTE], &specs_ref).await;
     let result = AssertUnwindSafe(async {
         let mut s = connect(&cfg(&url, false)).await.expect("connect");
         run(
@@ -119,6 +121,46 @@ async fn operations() {
             .await
             .unwrap_err();
         assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+        // A mutation inside a read batch: the server refuses it (on a session that isn't
+        // read-only, which the driver doesn't check, too) and nothing is written, however the
+        // text spells the batch; an index build inside one, the same.
+        let add = format!(
+            r#"{{"query":{{"name":"w","root":{{"add_n":{{"label":"{PROBE}","properties":[["p",{{"value":{{"i64":1}}}}]]}}}}}}}}"#
+        );
+        let index = format!(
+            r#"{{"query":{{"name":"w","root":{{"create_index":{{"spec":{{"node_equality":{{"label":"{PROBE}","property":"p","unique":false}}}},"if_not_exists":true}}}}}}}}"#
+        );
+        let batch = |entry: &str| {
+            format!(r#"{{"request_type":"read","query":{{"read":{{"entries":[{entry}],"returns":["w"]}}}}}}"#)
+        };
+        for text in [
+            batch(&add),
+            format!("POST /v2/query\n{}", batch(&add)),
+            // `request_type` twice, the read's last (serde_json's reading): it goes once, read.
+            format!(
+                r#"{{"request_type":"write","query":{{"read":{{"entries":[{add}],"returns":["w"]}}}},"request_type":"read"}}"#
+            ),
+            batch(&index),
+        ] {
+            for session in [&mut s, &mut ro] {
+                let mut out = dbine_driver::QueryOutcome::default();
+                let r = session.run_read_only(&text, 10, &mut out).await;
+                assert!(r.is_err() || out.error.is_some(), "ran: {text}");
+            }
+        }
+        // A write batch isn't a read the server enforces: not run.
+        let write = format!(
+            r#"{{"request_type":"write","query":{{"write":{{"entries":[{add}],"returns":["w"]}}}}}}"#
+        );
+        let mut out = dbine_driver::QueryOutcome::default();
+        assert!(s.run_read_only(&write, 10, &mut out).await.is_err());
+        let count = run(&mut s, &format!("MATCH (n:{PROBE}) RETURN count(n) AS c"))
+            .await
+            .expect("count");
+        assert_eq!(count.results[0].rows, vec![vec![serde_json::json!(0)]]);
+        // No element and no index: the label isn't there.
+        let made = s.columns(&object("label", PROBE)).await.expect("columns");
+        assert!(made.is_empty(), "{made:?}");
 
         // Dependencies: edges use the labels at their ends.
         let deps = s.dependents(&target("label", DOC, None), &scan()).await.unwrap();
@@ -172,7 +214,7 @@ async fn operations() {
     })
     .catch_unwind()
     .await;
-    clean(&url, &[DOC, USER], &[CITES, WROTE], &specs_ref).await;
+    clean(&url, &[DOC, USER, PROBE], &[CITES, WROTE], &specs_ref).await;
     if let Err(p) = result {
         std::panic::resume_unwind(p);
     }
