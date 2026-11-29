@@ -21,6 +21,9 @@ mod objects_page;
 mod plan;
 mod stats;
 mod transfer;
+/// DuckDB's vector search SQL, shared with the DuckDB driver.
+#[path = "../../duckdb/src/vector_search.rs"]
+mod vector_search;
 
 use arrow_array::RecordBatch;
 use arrow_flight::sql::client::FlightSqlServiceClient;
@@ -216,6 +219,23 @@ impl Driver for FlightSqlDriver {
             vectors: true,
             ..Default::default()
         }
+    }
+
+    /// DuckDB's (`array_cosine_distance(col, [ … ]::FLOAT[n])`…), the engine
+    /// behind GizmoSQL: vector columns (fixed-size float lists) come from
+    /// it. The driver doesn't know which engine a server runs until a
+    /// session asks it, and on another one (Dremio, InfluxDB 3, Doris…) the
+    /// server refuses DuckDB's functions with its own error.
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::search_spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::search(target, req, &|q| self.filtered_browse(q, &req.filters))
     }
 
     /// Standard SQL `CREATE SCHEMA` / `DROP SCHEMA … [CASCADE]`, which the
