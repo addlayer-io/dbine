@@ -107,6 +107,8 @@
     "none": "无",
     "keywords": "关键词（混合搜索）",
     "keywordsHint": "可选：与向量搜索合并",
+    "keywordsColumn": "关键词字段",
+    "keywordsColumnDefault": "引擎默认字段",
     "fusion": "合并方式",
     "fusions": {
       "rrf": "按排名 (RRF)",
@@ -126,12 +128,14 @@
       "returned": "{{k}} 条结果中的 {{returned}} 条",
       "similarity": "相似度",
       "distance": "距离",
+      "fused": "混合搜索得分（向量与关键词合并）",
       "spread": "最小 {{min}} · 最大 {{max}} · 平均 {{avg}} · 中位数 {{median}}",
       "gap": "第 1 与第 2 名差距：{{gap}}",
       "gapHint": "第一个结果与第二个结果的差距：差距越大，第一个结果越明确。",
       "query": "搜索向量：{{dims}} 维，范数 {{norm}}",
       "normalized": "已归一化",
-      "notNormalized": "未归一化"
+      "notNormalized": "未归一化",
+      "time": "{{ms}} 毫秒"
     },
     "compare": {
       "show": "与“{{label}}”比较",
@@ -140,6 +144,35 @@
       "row": "行",
       "onlyPrevious": "仅在上一次中（{{n}}）：{{rows}}",
       "onlyThis": "仅在本次中（{{n}}）：{{rows}}"
-    }
+    },
+    "gridFilters": "使用网格筛选（{{n}} 个）：{{filters}}"
+  },
+  "map": {
+    "menu": "嵌入向量地图…",
+    "title": "{{table}} 的嵌入向量地图",
+    "noColumn": "此表没有可绘制的稠密向量列。",
+    "sample": "行数",
+    "projection": "投影",
+    "view": "视图",
+    "clusters": "聚类",
+    "epsHint": "相邻点之间的最大距离（向量已归一化时为余弦距离）。",
+    "minPoints": "最少点数",
+    "colorBy": "颜色依据",
+    "byCluster": "聚类",
+    "labelBy": "每个点的名称",
+    "draw": "绘制",
+    "sampleNote": "样本：表的前 {{n}} 行（{{shown}} 个点），不是整张表",
+    "skipped": "{{n}} 行没有向量或维度不同",
+    "pickHint": "点击某个点，可查看它在样本中的最近邻",
+    "rotateHint": "拖动可旋转地图，滚轮可缩放",
+    "spin": "旋转",
+    "stopSpin": "停止旋转",
+    "nearest": "样本中最近的",
+    "cluster": "聚类 {{n}}",
+    "others": "其他",
+    "noise": "噪声（无聚类）",
+    "all": "点",
+    "picked": "已选中",
+    "neighbors": "最近邻"
   }
 }

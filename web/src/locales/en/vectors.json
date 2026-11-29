@@ -108,6 +108,8 @@
     "none": "None",
     "keywords": "Keywords (hybrid search)",
     "keywordsHint": "Optional: combined with the vector search",
+    "keywordsColumn": "Keywords field",
+    "keywordsColumnDefault": "The engine's default",
     "fusion": "How they are combined",
     "fusions": {
       "rrf": "By rank (RRF)",
@@ -127,12 +129,14 @@
       "returned": "{{returned}} of {{k}} results",
       "similarity": "Similarity",
       "distance": "Distance",
+      "fused": "Hybrid search score (vector and keywords combined)",
       "spread": "min {{min}} · max {{max}} · mean {{avg}} · median {{median}}",
       "gap": "Gap 1st–2nd: {{gap}}",
       "gapHint": "How far the first result is from the second: the larger, the clearer the first one is.",
       "query": "Search vector: {{dims}} dimensions, norm {{norm}}",
       "normalized": "normalized",
-      "notNormalized": "not normalized"
+      "notNormalized": "not normalized",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "Compare with “{{label}}”",
@@ -141,6 +145,35 @@
       "row": "Row",
       "onlyPrevious": "Only in the previous ({{n}}): {{rows}}",
       "onlyThis": "Only in this one ({{n}}): {{rows}}"
-    }
+    },
+    "gridFilters": "With the grid filters ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Embeddings map…",
+    "title": "Embeddings map of {{table}}",
+    "noColumn": "This table has no dense vector column to plot.",
+    "sample": "Rows",
+    "projection": "Projection",
+    "view": "View",
+    "clusters": "Clusters",
+    "epsHint": "The maximum distance between neighbors (cosine distance with normalized vectors).",
+    "minPoints": "Minimum points",
+    "colorBy": "Color by",
+    "byCluster": "Cluster",
+    "labelBy": "Name of each point",
+    "draw": "Draw",
+    "sampleNote": "Sample: the first {{n}} rows of the table ({{shown}} points), not the whole table",
+    "skipped": "{{n}} without a vector or with other dimensions",
+    "pickHint": "Click a point to see its nearest neighbors in the sample",
+    "rotateHint": "Drag to rotate the map and use the wheel to zoom",
+    "spin": "Spin",
+    "stopSpin": "Stop spinning",
+    "nearest": "nearest in the sample",
+    "cluster": "Cluster {{n}}",
+    "others": "Others",
+    "noise": "Noise (no cluster)",
+    "all": "Points",
+    "picked": "Selected",
+    "neighbors": "Nearest neighbors"
   }
 }

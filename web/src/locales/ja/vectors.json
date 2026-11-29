@@ -107,6 +107,8 @@
     "none": "なし",
     "keywords": "キーワード（ハイブリッド検索）",
     "keywordsHint": "任意: ベクトル検索と組み合わせます",
+    "keywordsColumn": "キーワードのフィールド",
+    "keywordsColumnDefault": "エンジンの既定",
     "fusion": "組み合わせ方",
     "fusions": {
       "rrf": "順位ベース (RRF)",
@@ -126,12 +128,14 @@
       "returned": "{{k}} 件中 {{returned}} 件",
       "similarity": "類似度",
       "distance": "距離",
+      "fused": "ハイブリッド検索のスコア（ベクトルとキーワードを組み合わせたもの）",
       "spread": "最小 {{min}} · 最大 {{max}} · 平均 {{avg}} · 中央値 {{median}}",
       "gap": "1位と2位の差: {{gap}}",
       "gapHint": "1位の結果と2位の結果の離れ具合です。大きいほど1位が明確です。",
       "query": "検索ベクトル: {{dims}} 次元、ノルム {{norm}}",
       "normalized": "正規化済み",
-      "notNormalized": "未正規化"
+      "notNormalized": "未正規化",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "「{{label}}」と比較",
@@ -140,6 +144,35 @@
       "row": "行",
       "onlyPrevious": "前回のみ（{{n}}）: {{rows}}",
       "onlyThis": "今回のみ（{{n}}）: {{rows}}"
-    }
+    },
+    "gridFilters": "グリッドのフィルター（{{n}} 件）あり: {{filters}}"
+  },
+  "map": {
+    "menu": "埋め込みマップ…",
+    "title": "{{table}} の埋め込みマップ",
+    "noColumn": "このテーブルには、描画できる密ベクトル列がありません。",
+    "sample": "行数",
+    "projection": "射影",
+    "view": "表示",
+    "clusters": "クラスター",
+    "epsHint": "近傍点間の最大距離（正規化したベクトルではコサイン距離）です。",
+    "minPoints": "最小点数",
+    "colorBy": "色の基準",
+    "byCluster": "クラスター",
+    "labelBy": "各点の名前",
+    "draw": "描画",
+    "sampleNote": "サンプル: テーブルの先頭 {{n}} 行（{{shown}} 点）で、テーブル全体ではありません",
+    "skipped": "{{n}} 件はベクトルがないか、次元が異なります",
+    "pickHint": "点をクリックすると、サンプル内の最も近い近傍が表示されます",
+    "rotateHint": "ドラッグでマップを回転し、ホイールで拡大縮小します",
+    "spin": "回転",
+    "stopSpin": "回転を停止",
+    "nearest": "サンプル内で最も近いもの",
+    "cluster": "クラスター {{n}}",
+    "others": "その他",
+    "noise": "ノイズ（クラスターなし）",
+    "all": "点",
+    "picked": "選択中",
+    "neighbors": "最も近い近傍"
   }
 }

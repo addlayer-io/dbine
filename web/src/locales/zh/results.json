@@ -343,6 +343,7 @@
   },
   "similar": {
     "queryName": "{{table}} 中的相似项",
-    "failed": "无法查找相似项：{{error}}"
+    "failed": "无法查找相似项：{{error}}",
+    "noFilters": "此引擎不会将网格筛选与向量搜索结合：会搜索整张表。"
   }
 }

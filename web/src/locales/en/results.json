@@ -379,6 +379,7 @@
   },
   "similar": {
     "queryName": "Similar in {{table}}",
-    "failed": "Couldn't find similar rows: {{error}}"
+    "failed": "Couldn't find similar rows: {{error}}",
+    "noFilters": "This engine doesn't combine the grid filters with the vector search: it searches the whole table."
   }
 }

@@ -107,6 +107,8 @@
     "none": "Tidak ada",
     "keywords": "Kata kunci (pencarian hibrida)",
     "keywordsHint": "Opsional: digabungkan dengan pencarian vektor",
+    "keywordsColumn": "Kolom kata kunci",
+    "keywordsColumnDefault": "Bawaan mesin",
     "fusion": "Cara menggabungkan",
     "fusions": {
       "rrf": "Berdasarkan peringkat (RRF)",
@@ -126,12 +128,14 @@
       "returned": "{{returned}} dari {{k}} hasil",
       "similarity": "Kemiripan",
       "distance": "Jarak",
+      "fused": "Skor pencarian hibrida (vektor dan kata kunci digabung)",
       "spread": "min {{min}} · maks {{max}} · rata-rata {{avg}} · median {{median}}",
       "gap": "Selisih ke-1–ke-2: {{gap}}",
       "gapHint": "Seberapa jauh hasil pertama dari hasil kedua: semakin besar, semakin jelas hasil pertama.",
       "query": "Vektor pencarian: {{dims}} dimensi, norma {{norm}}",
       "normalized": "dinormalisasi",
-      "notNormalized": "tidak dinormalisasi"
+      "notNormalized": "tidak dinormalisasi",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "Bandingkan dengan “{{label}}”",
@@ -140,6 +144,35 @@
       "row": "Baris",
       "onlyPrevious": "Hanya di sebelumnya ({{n}}): {{rows}}",
       "onlyThis": "Hanya di ini ({{n}}): {{rows}}"
-    }
+    },
+    "gridFilters": "Dengan filter grid ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Peta embedding…",
+    "title": "Peta embedding {{table}}",
+    "noColumn": "Tabel ini tidak memiliki kolom vektor padat untuk digambar.",
+    "sample": "Baris",
+    "projection": "Proyeksi",
+    "view": "Tampilan",
+    "clusters": "Klaster",
+    "epsHint": "Jarak maksimum antartetangga (jarak kosinus dengan vektor yang dinormalisasi).",
+    "minPoints": "Titik minimum",
+    "colorBy": "Warna menurut",
+    "byCluster": "Klaster",
+    "labelBy": "Nama setiap titik",
+    "draw": "Gambar",
+    "sampleNote": "Sampel: {{n}} baris pertama tabel ({{shown}} titik), bukan seluruh tabel",
+    "skipped": "{{n}} tanpa vektor atau dengan dimensi lain",
+    "pickHint": "Klik sebuah titik untuk melihat tetangga terdekatnya dalam sampel",
+    "rotateHint": "Seret untuk memutar peta dan gunakan roda untuk memperbesar",
+    "spin": "Putar",
+    "stopSpin": "Hentikan putaran",
+    "nearest": "terdekat dalam sampel",
+    "cluster": "Klaster {{n}}",
+    "others": "Lainnya",
+    "noise": "Derau (tanpa klaster)",
+    "all": "Titik",
+    "picked": "Dipilih",
+    "neighbors": "Tetangga terdekat"
   }
 }

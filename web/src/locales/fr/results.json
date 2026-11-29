@@ -389,6 +389,7 @@
   },
   "similar": {
     "queryName": "Similaires dans {{table}}",
-    "failed": "Impossible de rechercher des similaires : {{error}}"
+    "failed": "Impossible de rechercher des similaires : {{error}}",
+    "noFilters": "Ce moteur ne combine pas les filtres de la grille avec la recherche vectorielle : il cherche dans toute la table."
   }
 }

@@ -109,6 +109,8 @@
     "none": "Nessuna",
     "keywords": "Parole chiave (ricerca ibrida)",
     "keywordsHint": "Facoltativo: vengono combinate con la ricerca per vettore",
+    "keywordsColumn": "Campo delle parole chiave",
+    "keywordsColumnDefault": "Quello del motore",
     "fusion": "Come si combinano",
     "fusions": {
       "rrf": "Per posizione (RRF)",
@@ -128,12 +130,14 @@
       "returned": "{{returned}} di {{k}} risultati",
       "similarity": "Similarità",
       "distance": "Distanza",
+      "fused": "Punteggio della ricerca ibrida (vettore e parole chiave combinati)",
       "spread": "min {{min}} · max {{max}} · media {{avg}} · mediana {{median}}",
       "gap": "Scarto 1º–2º: {{gap}}",
       "gapHint": "Quanto il primo risultato si stacca dal secondo: più è grande, più è netto il primo.",
       "query": "Vettore di ricerca: {{dims}} dimensioni, norma {{norm}}",
       "normalized": "normalizzato",
-      "notNormalized": "non normalizzato"
+      "notNormalized": "non normalizzato",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "Confronta con «{{label}}»",
@@ -142,6 +146,35 @@
       "row": "Riga",
       "onlyPrevious": "Solo nella precedente ({{n}}): {{rows}}",
       "onlyThis": "Solo in questa ({{n}}): {{rows}}"
-    }
+    },
+    "gridFilters": "Con i filtri della griglia ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Mappa degli embedding…",
+    "title": "Mappa degli embedding di {{table}}",
+    "noColumn": "Questa tabella non ha una colonna di vettori densi da rappresentare.",
+    "sample": "Righe",
+    "projection": "Proiezione",
+    "view": "Vista",
+    "clusters": "Cluster",
+    "epsHint": "La distanza massima tra vicini (distanza coseno con i vettori normalizzati).",
+    "minPoints": "Minimo di punti",
+    "colorBy": "Colore per",
+    "byCluster": "Cluster",
+    "labelBy": "Nome di ogni punto",
+    "draw": "Disegna",
+    "sampleNote": "Campione: le prime {{n}} righe della tabella ({{shown}} punti), non l'intera tabella",
+    "skipped": "{{n}} senza vettore o con altre dimensioni",
+    "pickHint": "Fai clic su un punto per vedere i suoi vicini più prossimi nel campione",
+    "rotateHint": "Trascina per ruotare la mappa e usa la rotellina per ingrandire",
+    "spin": "Ruota",
+    "stopSpin": "Ferma la rotazione",
+    "nearest": "più vicini nel campione",
+    "cluster": "Cluster {{n}}",
+    "others": "Altri",
+    "noise": "Rumore (senza cluster)",
+    "all": "Punti",
+    "picked": "Selezionato",
+    "neighbors": "Vicini più prossimi"
   }
 }

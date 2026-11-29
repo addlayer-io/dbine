@@ -343,6 +343,7 @@
   },
   "similar": {
     "queryName": "Yang mirip di {{table}}",
-    "failed": "Tidak dapat mencari yang mirip: {{error}}"
+    "failed": "Tidak dapat mencari yang mirip: {{error}}",
+    "noFilters": "Mesin ini tidak menggabungkan filter grid dengan pencarian vektor: pencarian dilakukan di seluruh tabel."
   }
 }

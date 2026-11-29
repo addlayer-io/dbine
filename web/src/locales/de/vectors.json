@@ -108,6 +108,8 @@
     "none": "Keiner",
     "keywords": "Schlüsselwörter (hybride Suche)",
     "keywordsHint": "Optional: werden mit der Vektorsuche kombiniert",
+    "keywordsColumn": "Feld für die Schlüsselwörter",
+    "keywordsColumnDefault": "Das der Engine",
     "fusion": "Wie sie kombiniert werden",
     "fusions": {
       "rrf": "Nach Rang (RRF)",
@@ -127,12 +129,14 @@
       "returned": "{{returned}} von {{k}} Ergebnissen",
       "similarity": "Ähnlichkeit",
       "distance": "Distanz",
+      "fused": "Punktzahl der hybriden Suche (Vektor und Schlüsselwörter kombiniert)",
       "spread": "min {{min}} · max {{max}} · Mittel {{avg}} · Median {{median}}",
       "gap": "Abstand 1.–2.: {{gap}}",
       "gapHint": "Wie weit das erste Ergebnis vom zweiten entfernt ist: Je größer, desto eindeutiger ist das erste.",
       "query": "Suchvektor: {{dims}} Dimensionen, Norm {{norm}}",
       "normalized": "normalisiert",
-      "notNormalized": "nicht normalisiert"
+      "notNormalized": "nicht normalisiert",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "Mit „{{label}}“ vergleichen",
@@ -141,6 +145,35 @@
       "row": "Zeile",
       "onlyPrevious": "Nur in der vorherigen ({{n}}): {{rows}}",
       "onlyThis": "Nur in dieser ({{n}}): {{rows}}"
-    }
+    },
+    "gridFilters": "Mit den Rasterfiltern ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Embedding-Karte…",
+    "title": "Embedding-Karte von {{table}}",
+    "noColumn": "Diese Tabelle hat keine Spalte mit dichten Vektoren zum Darstellen.",
+    "sample": "Zeilen",
+    "projection": "Projektion",
+    "view": "Ansicht",
+    "clusters": "Cluster",
+    "epsHint": "Der maximale Abstand zwischen Nachbarn (Kosinus-Distanz bei normalisierten Vektoren).",
+    "minPoints": "Mindestanzahl Punkte",
+    "colorBy": "Farbe nach",
+    "byCluster": "Cluster",
+    "labelBy": "Name jedes Punkts",
+    "draw": "Zeichnen",
+    "sampleNote": "Stichprobe: die ersten {{n}} Zeilen der Tabelle ({{shown}} Punkte), nicht die ganze Tabelle",
+    "skipped": "{{n}} ohne Vektor oder mit anderen Dimensionen",
+    "pickHint": "Klicken Sie auf einen Punkt, um seine nächsten Nachbarn in der Stichprobe zu sehen",
+    "rotateHint": "Ziehen Sie, um die Karte zu drehen, und zoomen Sie mit dem Mausrad",
+    "spin": "Drehen",
+    "stopSpin": "Drehung anhalten",
+    "nearest": "nächste in der Stichprobe",
+    "cluster": "Cluster {{n}}",
+    "others": "Andere",
+    "noise": "Rauschen (ohne Cluster)",
+    "all": "Punkte",
+    "picked": "Ausgewählt",
+    "neighbors": "Nächste Nachbarn"
   }
 }

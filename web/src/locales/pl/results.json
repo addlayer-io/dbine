@@ -412,6 +412,7 @@
   },
   "similar": {
     "queryName": "Podobne w {{table}}",
-    "failed": "Nie można wyszukać podobnych: {{error}}"
+    "failed": "Nie można wyszukać podobnych: {{error}}",
+    "noFilters": "Ten silnik nie łączy filtrów siatki z wyszukiwaniem wektorowym: przeszukuje całą tabelę."
   }
 }

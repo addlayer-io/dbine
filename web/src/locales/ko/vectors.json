@@ -107,6 +107,8 @@
     "none": "없음",
     "keywords": "키워드 (하이브리드 검색)",
     "keywordsHint": "선택 사항: 벡터 검색과 결합됩니다",
+    "keywordsColumn": "키워드 필드",
+    "keywordsColumnDefault": "엔진 기본값",
     "fusion": "결합 방식",
     "fusions": {
       "rrf": "순위 기준 (RRF)",
@@ -126,12 +128,14 @@
       "returned": "결과 {{k}}개 중 {{returned}}개",
       "similarity": "유사도",
       "distance": "거리",
+      "fused": "하이브리드 검색 점수(벡터와 키워드 결합)",
       "spread": "최소 {{min}} · 최대 {{max}} · 평균 {{avg}} · 중앙값 {{median}}",
       "gap": "1위–2위 격차: {{gap}}",
       "gapHint": "첫 번째 결과가 두 번째 결과와 얼마나 떨어져 있는지 나타냅니다. 클수록 첫 번째 결과가 더 뚜렷합니다.",
       "query": "검색 벡터: {{dims}}차원, 노름 {{norm}}",
       "normalized": "정규화됨",
-      "notNormalized": "정규화되지 않음"
+      "notNormalized": "정규화되지 않음",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "“{{label}}”와(과) 비교",
@@ -140,6 +144,35 @@
       "row": "행",
       "onlyPrevious": "이전 검색에만 있음 ({{n}}): {{rows}}",
       "onlyThis": "이번 검색에만 있음 ({{n}}): {{rows}}"
-    }
+    },
+    "gridFilters": "그리드 필터 적용({{n}}개): {{filters}}"
+  },
+  "map": {
+    "menu": "임베딩 지도…",
+    "title": "{{table}}의 임베딩 지도",
+    "noColumn": "이 테이블에는 그릴 수 있는 밀집 벡터 열이 없습니다.",
+    "sample": "행",
+    "projection": "투영",
+    "view": "보기",
+    "clusters": "클러스터",
+    "epsHint": "이웃 간 최대 거리입니다(정규화된 벡터에서는 코사인 거리).",
+    "minPoints": "최소 점 수",
+    "colorBy": "색상 기준",
+    "byCluster": "클러스터",
+    "labelBy": "각 점의 이름",
+    "draw": "그리기",
+    "sampleNote": "샘플: 테이블의 처음 {{n}}개 행({{shown}}개 점)이며 테이블 전체가 아닙니다",
+    "skipped": "{{n}}개는 벡터가 없거나 차원이 다릅니다",
+    "pickHint": "점을 클릭하면 샘플에서 가장 가까운 이웃을 볼 수 있습니다",
+    "rotateHint": "드래그하여 지도를 회전하고 휠로 확대합니다",
+    "spin": "회전",
+    "stopSpin": "회전 중지",
+    "nearest": "샘플에서 가장 가까운 항목",
+    "cluster": "클러스터 {{n}}",
+    "others": "기타",
+    "noise": "노이즈(클러스터 없음)",
+    "all": "점",
+    "picked": "선택됨",
+    "neighbors": "가장 가까운 이웃"
   }
 }

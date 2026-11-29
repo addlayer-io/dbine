@@ -109,6 +109,8 @@
     "none": "Aucun",
     "keywords": "Mots-clés (recherche hybride)",
     "keywordsHint": "Facultatif : combinés avec la recherche par vecteur",
+    "keywordsColumn": "Champ des mots-clés",
+    "keywordsColumnDefault": "Celui du moteur",
     "fusion": "Comment les combiner",
     "fusions": {
       "rrf": "Par rang (RRF)",
@@ -128,12 +130,14 @@
       "returned": "{{returned}} résultats sur {{k}}",
       "similarity": "Similarité",
       "distance": "Distance",
+      "fused": "Score de la recherche hybride (vecteur et mots-clés combinés)",
       "spread": "min {{min}} · max {{max}} · moyenne {{avg}} · médiane {{median}}",
       "gap": "Écart 1er–2e : {{gap}}",
       "gapHint": "Écart entre le premier résultat et le deuxième : plus il est grand, plus le premier est net.",
       "query": "Vecteur de recherche : {{dims}} dimensions, norme {{norm}}",
       "normalized": "normalisé",
-      "notNormalized": "non normalisé"
+      "notNormalized": "non normalisé",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "Comparer avec « {{label}} »",
@@ -142,6 +146,35 @@
       "row": "Ligne",
       "onlyPrevious": "Uniquement dans la précédente ({{n}}) : {{rows}}",
       "onlyThis": "Uniquement dans celle-ci ({{n}}) : {{rows}}"
-    }
+    },
+    "gridFilters": "Avec les filtres de la grille ({{n}}) : {{filters}}"
+  },
+  "map": {
+    "menu": "Carte des embeddings…",
+    "title": "Carte des embeddings de {{table}}",
+    "noColumn": "Cette table n’a pas de colonne de vecteurs denses à représenter.",
+    "sample": "Lignes",
+    "projection": "Projection",
+    "view": "Vue",
+    "clusters": "Clusters",
+    "epsHint": "La distance maximale entre voisins (distance cosinus avec les vecteurs normalisés).",
+    "minPoints": "Minimum de points",
+    "colorBy": "Couleur selon",
+    "byCluster": "Cluster",
+    "labelBy": "Nom de chaque point",
+    "draw": "Dessiner",
+    "sampleNote": "Échantillon : les {{n}} premières lignes de la table ({{shown}} points), pas la table entière",
+    "skipped": "{{n}} sans vecteur ou avec d’autres dimensions",
+    "pickHint": "Cliquez sur un point pour voir ses voisins les plus proches dans l’échantillon",
+    "rotateHint": "Faites glisser pour faire tourner la carte et utilisez la molette pour zoomer",
+    "spin": "Faire tourner",
+    "stopSpin": "Arrêter la rotation",
+    "nearest": "les plus proches dans l’échantillon",
+    "cluster": "Cluster {{n}}",
+    "others": "Autres",
+    "noise": "Bruit (sans cluster)",
+    "all": "Points",
+    "picked": "Sélectionné",
+    "neighbors": "Voisins les plus proches"
   }
 }

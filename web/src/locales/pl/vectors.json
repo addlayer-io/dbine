@@ -110,6 +110,8 @@
     "none": "Brak",
     "keywords": "Słowa kluczowe (wyszukiwanie hybrydowe)",
     "keywordsHint": "Opcjonalnie: są łączone z wyszukiwaniem po wektorze",
+    "keywordsColumn": "Pole słów kluczowych",
+    "keywordsColumnDefault": "Domyślne dla silnika",
     "fusion": "Sposób łączenia",
     "fusions": {
       "rrf": "Według pozycji (RRF)",
@@ -129,12 +131,14 @@
       "returned": "{{returned}} z {{k}} wyników",
       "similarity": "Podobieństwo",
       "distance": "Odległość",
+      "fused": "Wynik wyszukiwania hybrydowego (wektor i słowa kluczowe łącznie)",
       "spread": "min {{min}} · maks {{max}} · średnia {{avg}} · mediana {{median}}",
       "gap": "Różnica 1.–2.: {{gap}}",
       "gapHint": "Jak daleko pierwszy wynik jest od drugiego: im większa, tym wyraźniejszy pierwszy.",
       "query": "Wektor wyszukiwania: {{dims}} wymiarów, norma {{norm}}",
       "normalized": "znormalizowany",
-      "notNormalized": "nieznormalizowany"
+      "notNormalized": "nieznormalizowany",
+      "time": "{{ms}} ms"
     },
     "compare": {
       "show": "Porównaj z „{{label}}”",
@@ -143,6 +147,35 @@
       "row": "Wiersz",
       "onlyPrevious": "Tylko w poprzednim ({{n}}): {{rows}}",
       "onlyThis": "Tylko w tym ({{n}}): {{rows}}"
-    }
+    },
+    "gridFilters": "Z filtrami siatki ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Mapa embeddingów…",
+    "title": "Mapa embeddingów tabeli {{table}}",
+    "noColumn": "Ta tabela nie ma kolumny gęstych wektorów do narysowania.",
+    "sample": "Wiersze",
+    "projection": "Projekcja",
+    "view": "Widok",
+    "clusters": "Klastry",
+    "epsHint": "Maksymalna odległość między sąsiadami (odległość kosinusowa dla znormalizowanych wektorów).",
+    "minPoints": "Minimum punktów",
+    "colorBy": "Kolor wg",
+    "byCluster": "Klaster",
+    "labelBy": "Nazwa każdego punktu",
+    "draw": "Narysuj",
+    "sampleNote": "Próbka: pierwsze {{n}} wierszy tabeli ({{shown}} punktów), a nie cała tabela",
+    "skipped": "{{n}} bez wektora lub z innymi wymiarami",
+    "pickHint": "Kliknij punkt, aby zobaczyć jego najbliższych sąsiadów w próbce",
+    "rotateHint": "Przeciągnij, aby obrócić mapę, i użyj kółka do powiększania",
+    "spin": "Obracaj",
+    "stopSpin": "Zatrzymaj obracanie",
+    "nearest": "najbliższe w próbce",
+    "cluster": "Klaster {{n}}",
+    "others": "Pozostałe",
+    "noise": "Szum (bez klastra)",
+    "all": "Punkty",
+    "picked": "Wybrany",
+    "neighbors": "Najbliżsi sąsiedzi"
   }
 }

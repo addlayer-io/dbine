@@ -389,6 +389,7 @@
   },
   "similar": {
     "queryName": "Simili in {{table}}",
-    "failed": "Impossibile cercare simili: {{error}}"
+    "failed": "Impossibile cercare simili: {{error}}",
+    "noFilters": "Questo motore non combina i filtri della griglia con la ricerca vettoriale: cerca nell'intera tabella."
   }
 }

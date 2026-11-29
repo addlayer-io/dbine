@@ -366,6 +366,7 @@
   },
   "similar": {
     "queryName": "Ähnliche in {{table}}",
-    "failed": "Ähnliche konnten nicht gesucht werden: {{error}}"
+    "failed": "Ähnliche konnten nicht gesucht werden: {{error}}",
+    "noFilters": "Diese Engine kombiniert die Rasterfilter nicht mit der Vektorsuche: Sie sucht in der ganzen Tabelle."
   }
 }
