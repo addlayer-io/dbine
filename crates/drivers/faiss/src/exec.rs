@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-pub const READ_ONLY: &str = "Conexión de solo lectura: {} cambia el índice. Solo se permiten list, info, search, range_search, reconstruct y reconstruct_n.";
+pub const READ_ONLY: &str = "Conexión de solo lectura: {} cambia el índice.\nSolo se permiten list, info, search, range_search, reconstruct y reconstruct_n.";
 
 pub fn read_only_refusal(verb: Verb) -> Error {
     Error::Query(READ_ONLY.replacen("{}", verb.name(), 1))
@@ -441,12 +441,11 @@ impl FaissSession {
         let idx = self.loaded(&e)?;
         let start = usize_of(body, &["start", "i0"], Some(0))?.unwrap_or(0);
         let n = usize_of(body, &["n", "ni"], Some(100))?.unwrap_or(100);
-        let stored = engine::stored(&idx)?;
+        let stored = engine::stored_page(&idx, start, n)?;
         let sc = self.fields_or_warn(&e, out);
         let layout = Layout::new(&idx, sc.as_deref());
         out.begin_result(layout.columns(&idx));
-        let end = stored.len().min(start.saturating_add(n));
-        for i in start.min(end)..end {
+        for i in 0..stored.len() {
             let vector = match &stored.data {
                 Data::F32(_) => rows::float_cell(stored.f32_at(i).unwrap_or(&[])),
                 Data::Bits(_) => rows::bits_cell(stored.bits_at(i).unwrap_or(&[]), idx.d()),
@@ -554,7 +553,7 @@ impl FaissSession {
         })?;
         let data = vectors_of(&idx, body)?;
         let fields = fields_of(body, ids.len())?;
-        let present: HashSet<i64> = engine::stored(&idx)?.ids.into_iter().collect();
+        let present: HashSet<i64> = engine::ids(&idx)?.into_iter().collect();
         if let Some(missing) = ids.iter().find(|i| !present.contains(i)) {
             return Err(Error::Query(format!(
                 "No existe el id {missing} en «{}».",
@@ -606,8 +605,7 @@ impl FaissSession {
     /// `remove_ids` and the fields of those ids; saves both.
     pub(crate) fn remove_rows(&mut self, e: &Entry, idx: &mut Index, ids: &[i64]) -> Result<usize> {
         let set: HashSet<i64> = ids.iter().copied().collect();
-        let present: Vec<i64> = engine::stored(idx)?
-            .ids
+        let present: Vec<i64> = engine::ids(idx)?
             .into_iter()
             .filter(|i| set.contains(i))
             .collect();
@@ -822,7 +820,7 @@ pub fn new_index(body: &Value) -> Result<Index> {
         None => Metric::L2,
         Some(m) => Metric::from_short(m).ok_or_else(|| {
             Error::Query(format!(
-                "Faiss no tiene la distancia «{m}»: tiene l2, ip, l1, linf, lp, canberra, braycurtis, jensenshannon, jaccard y naneuclidean. Para coseno, ip sobre vectores normalizados."
+                "Faiss no tiene la distancia «{m}»: tiene l2, ip, l1, linf, lp, canberra, braycurtis, jensenshannon, jaccard y naneuclidean.\nPara el coseno, usá ip con vectores normalizados."
             ))
         })?,
     };
@@ -918,4 +916,4 @@ pub fn update_vectors(idx: &mut Index, ids: &[i64], qs: &[Data], rng: &mut Rng) 
     Ok(())
 }
 
-pub const NO_UPDATE_HNSW: &str = "Faiss no cambia un vector de un índice HNSW: su grafo lo enlaza por ese vector, y tampoco lo borra. Los campos sí se cambian; el vector, creando el índice de nuevo.";
+pub const NO_UPDATE_HNSW: &str = "Faiss no cambia un vector de un índice HNSW: su grafo lo enlaza por ese vector, y tampoco lo borra.\nLos campos sí se cambian; el vector, creando el índice de nuevo.";

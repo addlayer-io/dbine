@@ -425,7 +425,7 @@ impl FaissSession {
                 s.rows.clear();
             }
         }
-        let present: HashSet<i64> = engine::stored(&idx)?.ids.into_iter().collect();
+        let present: HashSet<i64> = engine::ids(&idx)?.into_iter().collect();
         let (mut updates, mut inserts) = (Vec::new(), Vec::new());
         for r in &inc {
             match (spec.mode, r.id) {
@@ -493,7 +493,7 @@ impl FaissSession {
             return Ok((n > 0).then(|| (0, n - 1, n as u64)));
         }
         let idx = self.loaded(&e)?;
-        let ids = engine::stored(&idx)?.ids;
+        let ids = engine::ids(&idx)?;
         Ok(match (ids.iter().min(), ids.iter().max()) {
             (Some(&lo), Some(&hi)) => Some((lo, hi, ids.len() as u64)),
             _ => None,

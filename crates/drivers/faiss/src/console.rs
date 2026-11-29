@@ -314,7 +314,7 @@ fn scan(text: &str) -> Vec<Result<Located, ParseError>> {
             None => {
                 bad = Some(ParseError {
                     message: format!(
-                        "Línea {no}: «{}» no es un comando de Faiss. Los comandos son list, info, search, range_search, reconstruct, reconstruct_n, add, update, remove_ids, drop_field, train, create, set, rename, drop, backup, restore y delete_backup.",
+                        "Línea {no}: «{}» no es un comando de Faiss.\nLos comandos son list, info, search, range_search, reconstruct, reconstruct_n, add, update, remove_ids, drop_field, train, create, set, rename, drop, backup, restore y delete_backup.",
                         first_word(line).chars().take(40).collect::<String>()
                     ),
                     offset: lead,

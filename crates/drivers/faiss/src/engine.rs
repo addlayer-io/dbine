@@ -80,10 +80,10 @@ pub const NO_STORAGE: &str = "Este índice HNSW se guardó sin sus vectores (IO_
 pub const NO_LISTS: &str = "Este índice IVF se guardó sin sus listas invertidas: no hay vectores que leer ni dónde buscar.";
 pub const UNTRAINED: &str =
     "El índice no está entrenado: primero hay que entrenarlo con vectores de ejemplo (train).";
-pub const NO_REMOVE_HNSW: &str = "Faiss no borra vectores de un índice HNSW: su grafo no lo permite. Hay que crear el índice de nuevo sin esos vectores.";
+pub const NO_REMOVE_HNSW: &str = "Faiss no borra vectores de un índice HNSW: su grafo no lo permite.\nHay que crear el índice de nuevo sin esos vectores.";
 pub const NO_REMOVE_ARRAY_MAP: &str = "Faiss no borra vectores de un índice IVF con el mapa directo de tipo arreglo: hay que cambiarlo a una tabla hash (make_direct_map con Hashtable) o quitarlo.";
-pub const NO_REMOVE_IDMAP_IVF: &str = "Un IDMap alrededor de un IVF no puede borrar vectores sin desordenar sus ids. El IVF ya guarda los ids él mismo: conviene usarlo sin el IDMap.";
-pub const IDS_NEED_IDMAP: &str = "Este índice no guarda ids: cada vector toma su posición. Para elegir los ids, el índice tiene que estar dentro de un IDMap (una fábrica que empiece con IDMap,).";
+pub const NO_REMOVE_IDMAP_IVF: &str = "Un IDMap alrededor de un IVF no puede borrar vectores sin desordenar sus ids.\nEl IVF ya guarda los ids él mismo: conviene usarlo sin el IDMap.";
+pub const IDS_NEED_IDMAP: &str = "Este índice no guarda ids: cada vector toma su posición.\nPara elegir los ids, el índice tiene que estar dentro de un IDMap (una fábrica que empiece con IDMap,).";
 pub const IDMAP_NEEDS_IDS: &str =
     "Un IDMap necesita el id de cada vector: Faiss no los inventa (add_with_ids).";
 pub const ARRAY_MAP_SEQUENTIAL: &str = "Este índice IVF tiene un mapa directo de tipo arreglo: Faiss solo le agrega vectores con ids seguidos desde su cantidad actual.";
@@ -235,23 +235,151 @@ pub fn width(idx: &Index) -> usize {
     }
 }
 
+/// The ids of the stored vectors, in the index's order, without decoding
+/// any vector.
+pub fn ids(idx: &Index) -> Result<Vec<i64>> {
+    match idx {
+        Index::IdMap { inner, ids, .. } | Index::BinIdMap { inner, ids, .. } => {
+            Ok(ids_core(inner)?
+                .into_iter()
+                .map(|i| ids.get(i as usize).copied().unwrap_or(i))
+                .collect())
+        }
+        other => ids_core(other),
+    }
+}
+
+fn ids_core(idx: &Index) -> Result<Vec<i64>> {
+    match idx {
+        Index::Ivf { invlists, .. } | Index::BinIvf { invlists, .. } => {
+            let il = invlists
+                .as_ref()
+                .ok_or_else(|| Error::Unsupported(NO_LISTS.into()))?;
+            Ok(il
+                .lists
+                .iter()
+                .flat_map(|l| l.ids.iter().copied())
+                .collect())
+        }
+        Index::Hnsw { storage: None, .. } => Err(Error::Unsupported(NO_STORAGE.into())),
+        Index::IdMap { .. } | Index::BinIdMap { .. } => ids(idx),
+        other => Ok((0..other.ntotal()).collect()),
+    }
+}
+
+/// The vector at position `pos` of the index's order (`None` past the end).
+pub fn decode_at(idx: &Index, pos: usize) -> Result<Option<Data>> {
+    let d = idx.d();
+    Ok(match idx {
+        Index::IdMap { inner, .. } | Index::BinIdMap { inner, .. } => return decode_at(inner, pos),
+        Index::Flat { codes, .. } => codes
+            .get(pos * d..(pos + 1) * d)
+            .map(|v| Data::F32(v.to_vec())),
+        Index::Pq { h, pq, codes, .. } => {
+            let cs = pq.code_size();
+            ((pos as i64) < h.ntotal)
+                .then(|| codes.get(pos * cs..(pos + 1) * cs))
+                .flatten()
+                .map(|c| Data::F32(quant::pq_decode(pq, c)))
+        }
+        Index::Sq { h, sq, codes } => {
+            let cs = sq.code_size as usize;
+            ((pos as i64) < h.ntotal)
+                .then(|| codes.get(pos * cs..(pos + 1) * cs))
+                .flatten()
+                .map(|c| Data::F32(quant::sq_decode(sq, c)))
+        }
+        Index::Hnsw { storage, .. } => match storage {
+            Some(s) => return decode_at(s, pos),
+            None => return Err(Error::Unsupported(NO_STORAGE.into())),
+        },
+        Index::BinHnsw { storage, .. } => return decode_at(storage, pos),
+        Index::BinFlat { h, xb } => {
+            let cs = h.code_size as usize;
+            xb.get(pos * cs..(pos + 1) * cs)
+                .map(|v| Data::Bits(v.to_vec()))
+        }
+        Index::Ivf {
+            quantizer,
+            codec,
+            invlists,
+            ..
+        } => {
+            let il = invlists
+                .as_ref()
+                .ok_or_else(|| Error::Unsupported(NO_LISTS.into()))?;
+            let Some((l, o)) = list_offset(il, pos) else {
+                return Ok(None);
+            };
+            let cs = il.code_size as usize;
+            let code = &il.lists[l].codes[o * cs..(o + 1) * cs];
+            let c = decode_at(quantizer, l)?;
+            let c = match &c {
+                Some(Data::F32(v)) => Some(v.as_slice()),
+                _ => None,
+            };
+            Some(Data::F32(decode_ivf(codec, code, c, d)))
+        }
+        Index::BinIvf { invlists, .. } => {
+            let il = invlists
+                .as_ref()
+                .ok_or_else(|| Error::Unsupported(NO_LISTS.into()))?;
+            let Some((l, o)) = list_offset(il, pos) else {
+                return Ok(None);
+            };
+            let cs = il.code_size as usize;
+            Some(Data::Bits(il.lists[l].codes[o * cs..(o + 1) * cs].to_vec()))
+        }
+    })
+}
+
+/// The list and the offset in it of position `pos` (lists one after the
+/// other).
+fn list_offset(il: &InvLists, mut pos: usize) -> Option<(usize, usize)> {
+    for (l, list) in il.lists.iter().enumerate() {
+        if pos < list.ids.len() {
+            return Some((l, pos));
+        }
+        pos -= list.ids.len();
+    }
+    None
+}
+
+/// Positions `start..start + n` of the index's order, with their ids.
+pub fn stored_page(idx: &Index, start: usize, n: usize) -> Result<Rows> {
+    let all = ids(idx)?;
+    let end = all.len().min(start.saturating_add(n));
+    let start = start.min(end);
+    let mut data = Data::empty_like(idx);
+    for pos in start..end {
+        match (decode_at(idx, pos)?, &mut data) {
+            (Some(Data::F32(v)), Data::F32(out)) => out.extend(v),
+            (Some(Data::Bits(v)), Data::Bits(out)) => out.extend(v),
+            _ => {}
+        }
+    }
+    Ok(Rows {
+        ids: all[start..end].to_vec(),
+        width: width(idx),
+        data,
+    })
+}
+
 /// The stored vectors of some ids (`reconstruct`), `None` for an id that
-/// isn't in the index.
-pub fn reconstruct(idx: &Index, ids: &[i64]) -> Result<Vec<Option<Data>>> {
-    let rows = stored(idx)?;
-    let mut at: HashMap<i64, usize> = HashMap::with_capacity(rows.len());
-    for (i, &id) in rows.ids.iter().enumerate() {
+/// isn't in the index; only those vectors are decoded.
+pub fn reconstruct(idx: &Index, ids_wanted: &[i64]) -> Result<Vec<Option<Data>>> {
+    let all = ids(idx)?;
+    let mut at: HashMap<i64, usize> = HashMap::with_capacity(all.len());
+    for (i, &id) in all.iter().enumerate() {
         at.entry(id).or_insert(i);
     }
-    Ok(ids
+    ids_wanted
         .iter()
-        .map(|id| {
-            at.get(id).map(|&i| match &rows.data {
-                Data::F32(v) => Data::F32(v[i * rows.width..(i + 1) * rows.width].to_vec()),
-                Data::Bits(v) => Data::Bits(v[i * rows.width..(i + 1) * rows.width].to_vec()),
-            })
+        .map(|id| match at.get(id) {
+            Some(&pos) => decode_at(idx, pos),
+            None => Ok(None),
         })
-        .collect())
+        .collect()
 }
 
 fn top_k(mut hits: Vec<(i64, f32, f32)>, k: usize) -> Vec<Hit> {
@@ -1049,7 +1177,7 @@ pub fn train(idx: &mut Index, data: &Data, seed: u64) -> Result<()> {
     }
 }
 
-pub const SQ_RANGESTAT: &str = "DBine entrena el cuantizador escalar con el mínimo y el máximo de cada dimensión (RS_minmax), el de Faiss por omisión. Este índice pide otra estadística: entrenalo con Faiss.";
+pub const SQ_RANGESTAT: &str = "DBine entrena el cuantizador escalar con el mínimo y el máximo de cada dimensión (RS_minmax), el de Faiss por omisión.\nEste índice pide otra estadística: entrenalo con Faiss.";
 
 fn too_few(k: usize) -> Error {
     Error::Query(format!(

@@ -189,7 +189,7 @@ pub fn create_body(table: &TableSchema) -> Result<Map<String, Value>> {
                 ("flat", false) => q.unwrap_or_else(|| "Flat".into()),
                 (other, _) => {
                     return Err(Error::Query(format!(
-                        "Faiss no tiene el algoritmo «{other}» en el diseñador: son hnsw, ivf y flat. Otros índices se crean con su cadena de fábrica."
+                        "Faiss no tiene el algoritmo «{other}» en el diseñador: son hnsw, ivf y flat.\nOtros índices se crean con su cadena de fábrica."
                     )))
                 }
             };
@@ -206,7 +206,7 @@ pub fn create_body(table: &TableSchema) -> Result<Map<String, Value>> {
     if !binary {
         let m = Metric::from_short(&metric_name).ok_or_else(|| {
             Error::Query(format!(
-                "Faiss no tiene la distancia «{metric_name}»: tiene l2, ip, l1, linf, lp, canberra, braycurtis, jensenshannon, jaccard y naneuclidean. Para coseno, ip sobre vectores normalizados."
+                "Faiss no tiene la distancia «{metric_name}»: tiene l2, ip, l1, linf, lp, canberra, braycurtis, jensenshannon, jaccard y naneuclidean.\nPara el coseno, usá ip con vectores normalizados."
             ))
         })?;
         body.insert("metric".into(), m.short().into());
@@ -293,7 +293,7 @@ pub fn sync_script(changes: &[TableChange]) -> Result<SyncScript> {
                 };
                 if fo != fnew || same_shape(&bo) != same_shape(&bn) {
                     warnings.push(format!(
-                        "Faiss no cambia el tipo, las dimensiones ni la distancia de un índice que ya existe: {} queda como está. Para cambiarlo hay que crearlo de nuevo y volver a agregar sus vectores (una migración lo hace).",
+                        "Faiss no cambia el tipo, las dimensiones ni la distancia de un índice que ya existe: {} queda como está.\nPara cambiarlo hay que crearlo de nuevo y volver a agregar sus vectores (una migración lo hace).",
                         new.name
                     ));
                 } else if let Some(bn) = &bn {

@@ -264,8 +264,8 @@ impl FaissSession {
                 Err(err) => bad_sidecar.push(format!("{}: {err}", e.name)),
                 Ok(Some(sc)) if !sc.rows.is_empty() => {
                     if let Ok(full) = self.store.load(&e.path) {
-                        if let Ok(rows) = engine::stored(&full) {
-                            let ids: HashSet<i64> = rows.ids.into_iter().collect();
+                        if let Ok(ids) = engine::ids(&full) {
+                            let ids: HashSet<i64> = ids.into_iter().collect();
                             let missing = sc.rows.keys().filter(|id| !ids.contains(id)).count();
                             if missing > 0 {
                                 orphans.push(format!("{} ({missing})", e.name));
@@ -390,7 +390,7 @@ impl FaissSession {
             "Pickles al lado de un índice",
             Severity::Info,
             pickles,
-            "Un .pkl con el nombre del índice (el docstore de LangChain) no se abre: leer un pickle ejecuta código. Los campos se leen de un .jsonl o .json.",
+            "Un .pkl con el nombre del índice (el docstore de LangChain) no se abre: leer un pickle ejecuta código.\nLos campos se leen de un .jsonl o .json.",
             None,
         ));
         Ok(out)
