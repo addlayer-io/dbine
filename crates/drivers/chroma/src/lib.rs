@@ -30,11 +30,15 @@ mod collection;
 mod ddl;
 mod delta;
 mod edit;
+mod health;
+mod monitor;
 mod objects_page;
 mod paths;
+mod properties;
 mod readonly;
 mod rows;
 mod schema;
+mod server;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -249,6 +253,11 @@ impl Driver for Chroma {
             // The tenant's databases (`POST` and `DELETE /databases…`).
             create_database: true,
             drop_database: true,
+            // The heartbeat, healthcheck, counts and, on Chroma Cloud, what
+            // is left to index (see `monitor`).
+            monitor: true,
+            // Read-only facts of a database and the key (see `properties`).
+            database_properties: true,
             ..Capabilities::default()
         }
     }
@@ -472,6 +481,7 @@ impl Driver for Chroma {
         }
         Ok(Box::new(ChromaSession {
             tls_pin: tls.pin_seen(),
+            has_key: auth_header(cfg).is_some(),
             client,
             base,
             tenant,
@@ -486,6 +496,8 @@ impl Driver for Chroma {
 pub struct ChromaSession {
     /// The certificate accepted on trust, to pin (`Session::tls_pin_seen`).
     tls_pin: Option<String>,
+    /// The connection sends an API key.
+    pub(crate) has_key: bool,
     pub(crate) client: reqwest::Client,
     /// `http(s)://host:port`.
     pub(crate) base: String,
@@ -605,6 +617,23 @@ impl ChromaSession {
         .await
     }
 
+    /// The tenant's databases, by name.
+    pub(crate) async fn list_databases_of_tenant(&self) -> Result<Vec<String>> {
+        let list = self
+            .list_all(&format!(
+                "{}/tenants/{}/databases",
+                paths::API,
+                paths::seg(&self.tenant)
+            ))
+            .await?;
+        let mut names: Vec<String> = list
+            .iter()
+            .filter_map(|d| d.get("name").map(J::text))
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        Ok(names)
+    }
+
     /// Every page of a listing (`limit` and `offset`).
     pub(crate) async fn list_all(&self, path: &str) -> Result<Vec<J>> {
         let mut out = Vec::new();
@@ -691,19 +720,7 @@ impl Session for ChromaSession {
 
     /// The tenant's databases.
     async fn list_databases(&mut self) -> Result<Vec<String>> {
-        let list = self
-            .list_all(&format!(
-                "{}/tenants/{}/databases",
-                paths::API,
-                paths::seg(&self.tenant)
-            ))
-            .await?;
-        let mut names: Vec<String> = list
-            .iter()
-            .filter_map(|d| d.get("name").map(J::text))
-            .collect();
-        names.sort_by_key(|n| n.to_lowercase());
-        Ok(names)
+        self.list_databases_of_tenant().await
     }
 
     /// A database of the connection's tenant.
@@ -831,6 +848,26 @@ impl Session for ChromaSession {
         query: &dbine_driver::ObjectQuery,
     ) -> Result<dbine_driver::ObjectPage> {
         self.objects_page(query).await
+    }
+
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
+    }
+
+    /// The server's healthcheck, the key and the database's collections
+    /// (see `health`).
+    async fn health_checks(
+        &mut self,
+        database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health(database).await
+    }
+
+    async fn database_properties(
+        &mut self,
+        database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        self.database_props(database).await
     }
 
     // What the API doesn't offer (see `unsupported`).
@@ -1140,6 +1177,7 @@ mod tests {
     pub(crate) fn offline(read_only: bool) -> ChromaSession {
         ChromaSession {
             tls_pin: None,
+            has_key: false,
             client: reqwest::Client::new(),
             base: "http://127.0.0.1:9".into(),
             tenant: DEFAULT_TENANT.into(),

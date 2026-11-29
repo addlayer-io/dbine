@@ -1,0 +1,278 @@
+//! The server's side against a real Chroma: the monitor, the health checks,
+//! the properties, index usage, functions, rename, permissions,
+//! dependencies and backups. Reads `DBINE_TEST_CHROMA_URL` and, for the
+//! checks with a key, `DBINE_TEST_CHROMA_KEY_URL` (the recipe is in
+//! `integration.rs`). Every collection and database a test makes is named
+//! `dbine_ops_*` and is dropped at the end, even when a check fails;
+//! nothing else is touched.
+//!
+//! No test writes a list of booleans into metadata: Chroma 1.4.4 leaves
+//! those behind when a collection is dropped, and new records pick them up.
+//!
+//! ```sh
+//! DBINE_TEST_CHROMA_URL=http://127.0.0.1:25064 DBINE_TEST_CHROMA_KEY_URL=http://127.0.0.1:25069 \
+//!   cargo test -p dbine-driver-chroma --test operations -- --ignored
+//! ```
+
+use dbine_driver::health::Severity;
+use dbine_driver::{ConnectionConfig, Error, QueryOutcome, Session};
+use futures::FutureExt;
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+
+const DB: &str = "default_database";
+
+fn cfg(url: &str, key: Option<&str>, read_only: bool) -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "chroma".into(),
+        host: url.into(),
+        read_only,
+        ..Default::default()
+    };
+    if let Some(k) = key {
+        c.options.insert("api_key".into(), k.into());
+    }
+    c
+}
+
+async fn connect(url: &str) -> Box<dyn Session> {
+    dbine_driver_chroma::drivers()[0]
+        .connect(&cfg(url, None, false), None)
+        .await
+        .expect("connect")
+}
+
+async fn run(s: &mut Box<dyn Session>, text: &str) -> Result<QueryOutcome, Error> {
+    let mut out = QueryOutcome::default();
+    s.execute(text, 1000, &mut out).await.map(|_| out)
+}
+
+/// Makes `name` (cosine) with three records of dimension 3.
+async fn seed(s: &mut Box<dyn Session>, name: &str) {
+    run(
+        s,
+        &format!(
+            r#"POST /collections
+{{"name":"{name}","configuration":{{"hnsw":{{"space":"cosine","max_neighbors":24,"ef_construction":120}}}}}}
+
+POST /collections/{name}/add
+{{"ids":["a","b","c"],"embeddings":[[0.1,0.2,0.3],[0.3,0.2,0.1],[0.2,0.2,0.2]],
+  "documents":["uno","dos","tres"],"metadatas":[{{"genre":"essay","n":1}},{{"genre":"novel","n":2}},{{"n":3}}]}}"#
+        ),
+    )
+    .await
+    .expect("seed");
+}
+
+/// Drops the collections and databases a test made: only `dbine_ops_*`.
+async fn clean(url: &str, collections: &[&str], databases: &[&str]) {
+    let mut s = connect(url).await;
+    for c in collections {
+        assert!(c.starts_with("dbine_ops_"), "not a test collection: {c}");
+        let _ = run(&mut s, &format!("DELETE /collections/{c}")).await;
+    }
+    for d in databases {
+        assert!(d.starts_with("dbine_ops_"), "not a test database: {d}");
+        let _ = run(&mut s, &format!("DELETE /databases/{d}")).await;
+    }
+}
+
+/// Runs `body` and cleans up after it, whether it passed or not.
+async fn with_cleanup<F: Future<Output = ()>>(
+    url: &str,
+    collections: &[&str],
+    databases: &[&str],
+    body: F,
+) {
+    clean(url, collections, databases).await;
+    let result = AssertUnwindSafe(body).catch_unwind().await;
+    clean(url, collections, databases).await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn url() -> Option<String> {
+    let url = std::env::var("DBINE_TEST_CHROMA_URL").ok();
+    if url.is_none() {
+        eprintln!("DBINE_TEST_CHROMA_URL not set; skipping");
+    }
+    url
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_monitor_shows_what_the_api_gives() {
+    let Some(url) = url() else { return };
+    let c = "dbine_ops_monitor";
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c).await;
+        let m = s.monitor().await.expect("monitor");
+        let metric = |k: &str| {
+            m.metrics
+                .iter()
+                .find(|x| x.key == k)
+                .unwrap_or_else(|| panic!("no {k}: {:?}", m.metrics))
+        };
+        assert!(metric("heartbeat_ms").value.is_some_and(|v| v > 0.0));
+        assert!(metric("collections").value.is_some_and(|v| v >= 1.0));
+        assert!(metric("databases").value.is_some_and(|v| v >= 1.0));
+        let info = |l: &str| m.info.iter().find(|(k, _)| k == l).map(|(_, v)| v.clone());
+        assert_eq!(info("Ejecutor").as_deref(), Some("listo"));
+        assert_eq!(info("Registro de escrituras").as_deref(), Some("listo"));
+        assert!(info("Registros por pedido, como máximo").is_some());
+        let t = &m.tables[0];
+        let row = t
+            .rows
+            .iter()
+            .find(|r| r[0] == c)
+            .unwrap_or_else(|| panic!("no row for {c}: {:?}", t.rows));
+        assert_eq!(row[1], 3, "{row:?}");
+        assert_eq!(row[2], 3, "{row:?}");
+        assert_eq!(row[3], "hnsw", "{row:?}");
+        assert_eq!(row[4], "cosine", "{row:?}");
+        // Chroma's own server: nothing unindexed to tell, and why.
+        assert!(row[5].is_null());
+        assert!(
+            m.notes.iter().any(|n| n.contains("/metrics")),
+            "{:?}",
+            m.notes
+        );
+        assert!(
+            m.notes.iter().any(|n| n.contains("indexing_status")),
+            "{:?}",
+            m.notes
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_health_checks_find_what_is_there() {
+    let Some(url) = url() else { return };
+    let (emptied, fresh, off) = ("dbine_ops_emptied", "dbine_ops_fresh", "dbine_ops_keys_off");
+    with_cleanup(&url, &[emptied, fresh, off], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, emptied).await;
+        run(
+            &mut s,
+            &format!(
+                "POST /collections/{emptied}/delete\n{{\"ids\":[\"a\",\"b\",\"c\"]}}\n\nPOST /collections\n{{\"name\":\"{fresh}\"}}"
+            ),
+        )
+        .await
+        .expect("emptied and fresh");
+        run(
+            &mut s,
+            &format!(
+                r##"POST /collections
+{{"name":"{off}","schema":{{"defaults":{{}},"keys":{{
+  "t":{{"string":{{"string_inverted_index":{{"enabled":false,"config":{{}}}}}}}},
+  "#document":{{"string":{{"fts_index":{{"enabled":false,"config":{{}}}}}}}}}}}}}}
+
+POST /collections/{off}/add
+{{"ids":["x"],"embeddings":[[0.5,0.5]],"metadatas":[{{"t":"hidden","n":1}}]}}"##
+            ),
+        )
+        .await
+        .expect("keys off");
+        let checks = s.health_checks(DB).await.expect("health");
+        let find = |id: &str| {
+            checks
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("no {id}: {checks:?}"))
+        };
+        assert_eq!(find("server").severity, Severity::Ok);
+        assert_eq!(find("api_key").severity, Severity::Warning);
+        let e = find("collections_empty");
+        assert!(e.objects.iter().any(|o| o == emptied), "{e:?}");
+        assert!(!e.objects.iter().any(|o| o == fresh), "{e:?}");
+        assert!(find("collections_unwritten")
+            .objects
+            .iter()
+            .any(|o| o == fresh));
+        assert!(find("keys_not_indexed")
+            .objects
+            .contains(&format!("{off}.t")));
+        assert!(find("document_fts_off")
+            .objects
+            .iter()
+            .any(|o| o == off));
+        // What the check says, the server does: a where on the key fails.
+        let e = run(
+            &mut s,
+            &format!("POST /collections/{off}/get\n{{\"where\":{{\"t\":\"hidden\"}}}}"),
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains("indexing is disabled"), "{e}");
+        // The fix drops the emptied collection; only ours is run here.
+        let fix = e_fix(&checks, emptied);
+        run(&mut s, &fix).await.expect("fix");
+        let again = s.health_checks(DB).await.expect("health");
+        assert!(!again
+            .iter()
+            .any(|c| c.id == "collections_empty" && c.objects.iter().any(|o| o == emptied)));
+
+        // With a key, to this machine: the key check is fine.
+        if let Ok(key_url) = std::env::var("DBINE_TEST_CHROMA_KEY_URL") {
+            let mut k = dbine_driver_chroma::drivers()[0]
+                .connect(&cfg(&key_url, Some("test-token-123"), false), None)
+                .await
+                .expect("connect with the key");
+            let checks = k.health_checks(DB).await.expect("health with the key");
+            let key = checks.iter().find(|c| c.id == "api_key").unwrap();
+            assert_eq!(key.severity, Severity::Ok, "{key:?}");
+        }
+    })
+    .await;
+}
+
+/// The request of the empty-collections fix that drops `name`.
+fn e_fix(checks: &[dbine_driver::health::HealthCheck], name: &str) -> String {
+    let fix = checks
+        .iter()
+        .find(|c| c.id == "collections_empty")
+        .and_then(|c| c.fix.clone())
+        .expect("a fix");
+    fix.split("\n\n")
+        .find(|r| r.trim() == format!("DELETE /collections/{name}"))
+        .unwrap_or_else(|| panic!("no request for {name}: {fix}"))
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_properties_say_what_chroma_knows() {
+    let Some(url) = url() else { return };
+    let db = "dbine_ops_props";
+    with_cleanup(&url, &[], &[db], async {
+        let mut s = connect(&url).await;
+        s.create_database(db).await.expect("create database");
+        let p = s.database_properties(db).await.expect("properties");
+        let value = |label: &str| {
+            p.info
+                .iter()
+                .find(|i| i.label == label && i.group.is_empty())
+                .map(|i| i.value.clone())
+        };
+        assert_eq!(value("Base de datos").as_deref(), Some(db));
+        assert_eq!(value("Tenant").as_deref(), Some("default_tenant"));
+        assert_eq!(value("Colecciones").as_deref(), Some("0"));
+        assert_eq!(value("Id").map(|v| v.len()), Some(36), "{p:?}");
+        assert!(p.fields.is_empty());
+        assert!(p
+            .info
+            .iter()
+            .any(|i| i.group == "Clave de API" && i.label == "Bases que alcanza"));
+        // A database that isn't there is the server's error.
+        assert!(s.database_properties("dbine_ops_nowhere").await.is_err());
+        // Nothing to change.
+        let e = s.alter_database(db, &Default::default()).await.unwrap_err();
+        assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+    })
+    .await;
+}
