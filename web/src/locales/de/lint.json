@@ -28,7 +28,14 @@
     "redis": "Redis, Valkey und Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j, Memgraph und Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich und Ahnlich AI",
+    "lancedb": "LanceDB"
   },
   "problems": {
     "button": "Probleme anzeigen",
@@ -183,8 +190,8 @@
     },
     "write-all": {
       "title": "Schreiben ohne Filter",
-      "message": "{{call}} hat keinen Filter: betrifft alles",
-      "why": "Ohne Filter ändert oder löscht die Operation alle Dokumente oder Schlüssel. Wenn Sie das wollen, schreiben Sie den expliziten Filter oder verwenden Sie die Truncate-Operation der Engine; andernfalls fügen Sie die Bedingung hinzu."
+      "message": "{{call}} filtert nichts: betrifft alles",
+      "why": "Ohne Filter, oder mit einem, der alles durchlässt, ändert oder löscht die Operation alle Dokumente, Datensätze oder Schlüssel. Wenn Sie das wollen, schreiben Sie den expliziten Filter oder verwenden Sie die Truncate-Operation der Engine; andernfalls fügen Sie die Bedingung hinzu."
     },
     "where-operator": {
       "title": "$where",
@@ -199,7 +206,7 @@
     "read-all": {
       "title": "Lesen ohne Filter",
       "message": "{{call}} ohne Filter liest alles",
-      "why": "Es holt alle Dokumente oder Schlüssel. Fügen Sie Filter, Projektion und Limit hinzu, um nur das Nötige zu holen."
+      "why": "Es holt alle Dokumente, Datensätze oder Schlüssel. Fügen Sie Filter, Projektion und Limit hinzu, um nur das Nötige zu holen."
     },
     "keys-command": {
       "title": "KEYS",
@@ -280,6 +287,21 @@
       "title": "EARLIER und EARLIEST",
       "message": "{{fn}}: Speichern Sie den Wert in einer Variablen",
       "why": "EARLIER und EARLIEST lesen einen früheren Zeilenkontext und erschweren das Nachvollziehen der Formel. Speichern Sie den Wert vor dem Iterator in einer Variablen (VAR) und verwenden Sie sie darin: Das Ergebnis ist dasselbe, und die Formel liest sich von oben nach unten."
+    },
+    "drop-collection": {
+      "title": "Eine ganze Collection löschen",
+      "message": "{{call}} löscht das Genannte vollständig, mit allen Daten",
+      "why": "Es löscht die Collection, den Index, den Namespace, den Store oder die Tabelle samt allen Datensätzen, und das lässt sich nicht rückgängig machen: Sie kommen nur aus einer Sicherung zurück. Stellen Sie sicher, dass Sie mit dem richtigen Server verbunden sind und der Name der gewünschte ist. Wollen Sie nur einige Datensätze entfernen, löschen Sie sie mit einem Filter."
+    },
+    "model-call": {
+      "title": "Suche, die ein Modell aufruft",
+      "message": "{{call}} lässt Weaviate ein Modell aufrufen, und der Anbieter berechnet das",
+      "why": "Bei nearText, hybrid, ask und den Suchen nach Bild, Audio oder Video schickt Weaviate den Text oder die Datei an den Vectorizer der Collection, um sie in einen Vektor umzuwandeln; bei generate an ein generatives Modell und bei rerank an einen Reranker. Gehört das Modul zu einem externen Anbieter, wird jede Suche Ihrem Konto berechnet. Um mit einem Vektor zu suchen, den Sie schon haben, verwenden Sie nearVector oder übergeben Sie den Vektor an hybrid."
+    },
+    "distance-without-limit": {
+      "title": "ORDER BY distance(…) ohne LIMIT",
+      "message": "ORDER BY distance(…) ohne LIMIT berechnet die Distanz jeder Zeile und sortiert die ganze Tabelle",
+      "why": "LanceDB führt die Vektorsuche mit seinem Index nur in der Form ORDER BY distance(…) LIMIT k aus. Ohne LIMIT berechnet die Abfrage die Distanz aller Zeilen und sortiert sie alle: ein vollständiger Scan, ohne Index. Fügen Sie LIMIT mit der Anzahl der benötigten Nachbarn hinzu."
     },
     "unknown-table": {
       "title": "Unbekannte Tabelle",

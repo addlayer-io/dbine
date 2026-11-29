@@ -60,6 +60,24 @@ fn every_rule_has_a_unique_id() {
     assert_eq!(ids.len(), RULES.len());
 }
 
+/// The UI has the texts of every rule and group (Spanish, the source:
+/// `scripts/i18n/check.py` holds the other languages to it).
+#[test]
+fn every_rule_and_group_has_its_texts() {
+    let lint: serde_json::Value =
+        serde_json::from_str(include_str!("../../../web/src/locales/es/lint.json")).unwrap();
+    for r in RULES {
+        for key in ["title", "message", "why"] {
+            assert!(lint["rules"][r.id][key].is_string(), "{} {key}", r.id);
+        }
+        for g in r.groups {
+            let id = serde_json::to_value(g).unwrap();
+            let id = id.as_str().unwrap();
+            assert!(lint["groups"][id].is_string(), "group {id}");
+        }
+    }
+}
+
 #[test]
 fn select_star() {
     hit(ansi(), "select * from t", "select-star", "*");
@@ -957,18 +975,792 @@ fn big_scripts_are_fast() {
     lint(&mongo, Profile::Mongodb);
     eprintln!("lint 5000 lines Mongodb: {:?}", started.elapsed());
     assert!(started.elapsed().as_millis() < limit);
+    // The vector consoles: five lines per unit, with its findings.
+    let consoles = [
+        (
+            Profile::Qdrant,
+            "POST /collections/docs/points/delete\n{\"filter\": {}}\n\nPOST /collections/docs/points/query\n{\"query\": [0.1, 0.2], \"limit\": 5, \"filter\": {\"must\": [{\"key\": \"a\", \"match\": {\"value\": 1}}]}}\n",
+            1,
+        ),
+        (
+            Profile::Chroma,
+            "POST /collections/docs/get\n{\"include\": [\"documents\"]}\n\nPOST /collections/docs/query\n{\"query_embeddings\": [[0.1, 0.2]], \"n_results\": 5, \"where\": {\"genero\": \"ensayo\"}}\n",
+            1,
+        ),
+        (
+            Profile::Milvus,
+            "POST /v2/vectordb/collections/drop\n{\"collectionName\": \"docs\"}\n\nPOST /v2/vectordb/entities/search\n{\"collectionName\": \"docs\", \"data\": [[0.1, 0.2]], \"annsField\": \"v\", \"limit\": 5}\n",
+            1,
+        ),
+        (
+            Profile::Pinecone,
+            "POST /indexes/docs/vectors/delete\n{\"deleteAll\": true}\n\nPOST /indexes/docs/query\n{\"vector\": [0.1, 0.2], \"topK\": 5, \"filter\": {\"genre\": {\"$eq\": \"drama\"}}}\n",
+            1,
+        ),
+        (
+            Profile::Weaviate,
+            "SEARCH {\"collection\": \"Article\", \"limit\": 5, \"hybridSearch\": {\"query\": \"texto\"}}\n\n{\n  Get { Article(limit: 10, where: {path: [\"n\"], operator: Equal, valueInt: 1}) { title } }\n}\n",
+            1,
+        ),
+        (
+            Profile::Ahnlich,
+            "CLEARSTORE docs\nGETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN docs WHERE (autor = ana)\nSET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN docs\nDELPRED ((autor = ana) OR (autor != luis)) IN docs\n# a comment\n",
+            1,
+        ),
+        (
+            lance(),
+            "SELECT * FROM docs;\nSELECT id, _distance FROM docs ORDER BY distance(vector, [0.1, 0.2, 0.3], 'metric=cosine');\nDELETE FROM docs WHERE id = 1;\n-- a comment\nUPDATE docs SET n = n + 1 WHERE id = 1;\n",
+            // select-star and read-all, distance-without-limit.
+            3,
+        ),
+    ];
+    for (p, unit, each) in consoles {
+        let script = unit.repeat(1000);
+        assert_eq!(script.lines().count(), 5000, "{p:?}");
+        let started = std::time::Instant::now();
+        let found = lint(&script, p);
+        let took = started.elapsed();
+        eprintln!("lint 5000 lines {p:?}: {took:?}");
+        assert_eq!(found.len(), 1000 * each, "{p:?}");
+        assert!(took.as_millis() < limit, "{p:?}: {took:?}");
+    }
 }
 
-/// Ahnlich's commands look like Redis's to the editor, but Redis's rules
-/// would read them as Redis commands: none yet.
+fn lance() -> Profile {
+    Profile::Sql(ScriptDialect::generic(), Flavor::Lancedb)
+}
+
+/// `script` breaks `rule`, and its message shows `value` as `key`.
+#[track_caller]
+fn shows(p: Profile, script: &str, rule: &str, key: &str, value: &str) {
+    let found = lint(script, p);
+    let f = found
+        .iter()
+        .find(|f| f.rule == rule)
+        .unwrap_or_else(|| panic!("{rule} not found in {script:?}: {found:?}"));
+    assert_eq!(
+        f.params
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.as_str()),
+        Some(value),
+        "{rule} in {script:?}"
+    );
+}
+
+/// The examples of a driver's QUERY_HELP, linted: the rules don't flag
+/// the ordinary requests the help teaches.
+#[track_caller]
+fn clean(p: Profile, script: &str) {
+    let found = lint(script, p);
+    assert!(found.is_empty(), "{p:?} flagged {script:?}: {found:?}");
+}
+
 #[test]
-fn ahnlich_gets_no_redis_rules() {
+fn qdrant_rules() {
+    let q = Profile::Qdrant;
+    // QUERY_HELP's requests.
+    clean(
+        q,
+        "GET /collections\n\nGET /collections/docs\n\n\
+         POST /collections/docs/points/scroll\n{\"limit\": 10, \"with_payload\": true, \"with_vector\": true}\n\n\
+         POST /collections/docs/points/query\n{\"query\": [0.1, 0.2], \"using\": \"text\", \"limit\": 5, \"with_payload\": true}\n\n\
+         POST /collections/docs/points/count\n{\"exact\": true}\n\n\
+         PUT /collections/docs/points?wait=true\n{\"points\": [{\"id\": 1, \"vector\": [0.1, 0.2], \"payload\": {\"a\": 1}}]}",
+    );
+    // An empty filter matches every point (Qdrant 1.17: `{}`, `must: []`,
+    // `should: []` and `must_not: []` each deleted all 30 points).
+    hit(
+        q,
+        "POST /collections/docs/points/delete?wait=true\n{\"filter\": {}}",
+        "write-all",
+        "POST /collections/docs/points/delete?wait=true",
+    );
+    shows(
+        q,
+        "POST /collections/docs/points/delete?wait=true\n{\"filter\": {}}",
+        "write-all",
+        "call",
+        "POST /collections/docs/points/delete?wait=true",
+    );
+    hit(
+        q,
+        "POST /collections/docs/points/delete\n{\"filter\": {\"must\": [], \"must_not\": []}}",
+        "write-all",
+        "POST /collections/docs/points/delete",
+    );
+    hit(
+        q,
+        "POST /collections/docs/points/payload/clear\n{\"filter\": {\"should\": []}}",
+        "write-all",
+        "POST /collections/docs/points/payload/clear",
+    );
+    hit(
+        q,
+        "PUT /collections/docs/points/payload\n{\"payload\": {\"a\": 1}, \"filter\": {}}",
+        "write-all",
+        "PUT /collections/docs/points/payload",
+    );
+    hit(
+        q,
+        "POST /collections/docs/points/vectors/delete\n{\"vector\": [\"text\"], \"filter\": {}}",
+        "write-all",
+        "POST /collections/docs/points/vectors/delete",
+    );
+    hit(
+        q,
+        "POST /collections/docs/points/batch\n{\"operations\": [{\"upsert\": {\"points\": []}}, {\"delete\": {\"filter\": {}}}]}",
+        "write-all",
+        "POST /collections/docs/points/batch",
+    );
+    miss(
+        q,
+        "POST /collections/docs/points/delete\n{\"points\": [1, 2]}",
+        "write-all",
+    );
+    miss(
+        q,
+        "POST /collections/docs/points/delete\n{\"filter\": {\"must\": [{\"key\": \"city\", \"match\": {\"value\": \"London\"}}]}}",
+        "write-all",
+    );
+    // Qdrant refuses a delete without points or filter (a format error).
+    miss(q, "POST /collections/docs/points/delete\n{}", "write-all");
+    // Reads with an empty filter read; scroll and query default to 10.
+    miss(
+        q,
+        "POST /collections/docs/points/scroll\n{\"filter\": {}}",
+        "write-all",
+    );
+    clean(q, "POST /collections/docs/points/scroll\n{}");
+    clean(
+        q,
+        "POST /collections/docs/points/query\n{\"query\": [0.1, 0.2]}",
+    );
+    // The body is the request's own: a filter further down is another's.
+    miss(
+        q,
+        "POST /collections/docs/points/delete\n{\"points\": [1]}\n\nPOST /collections/docs/points/scroll\n{\"filter\": {}}",
+        "write-all",
+    );
+    miss(
+        q,
+        "# POST /collections/docs/points/delete\n# {\"filter\": {}}\nGET /collections",
+        "write-all",
+    );
+
+    hit(
+        q,
+        "DELETE /collections/docs",
+        "drop-collection",
+        "DELETE /collections/docs",
+    );
+    shows(
+        q,
+        "DELETE /collections/docs?timeout=30",
+        "drop-collection",
+        "call",
+        "DELETE /collections/docs?timeout=30",
+    );
+    // A payload index and a snapshot keep the points.
+    miss(q, "DELETE /collections/docs/index/city", "drop-collection");
+    miss(
+        q,
+        "DELETE /collections/docs/snapshots/s1.snapshot",
+        "drop-collection",
+    );
+    miss(q, "GET /collections/docs", "drop-collection");
+}
+
+#[test]
+fn chroma_rules() {
+    let c = Profile::Chroma;
+    clean(
+        c,
+        "GET /collections\n\nGET /collections/docs\n\n\
+         POST /collections/docs/get\n{\"limit\": 10, \"include\": [\"documents\", \"metadatas\", \"embeddings\"]}\n\n\
+         POST /collections/docs/query\n{\"query_embeddings\": [[0.1, 0.2]], \"n_results\": 5, \"where\": {\"genero\": \"ensayo\"}}\n\n\
+         GET /collections/docs/count\n\n\
+         POST /collections/docs/upsert\n{\"ids\": [\"a\"], \"embeddings\": [[0.1, 0.2]], \"documents\": [\"x\"], \"metadatas\": [{\"a\": 1}]}",
+    );
+    // get without limit, ids or where returns every record (1.x: 150 of 150).
+    hit(
+        c,
+        "POST /collections/docs/get\n{\"include\": [\"documents\", \"embeddings\"]}",
+        "read-all",
+        "POST /collections/docs/get",
+    );
+    shows(
+        c,
+        "POST /collections/docs/get",
+        "read-all",
+        "call",
+        "POST /collections/docs/get",
+    );
+    hit(
+        c,
+        "POST /api/v2/tenants/t/databases/db/collections/docs/get\n{}",
+        "read-all",
+        "POST /api/v2/tenants/t/databases/db/collections/docs/get",
+    );
+    miss(
+        c,
+        "POST /collections/docs/get\n{\"ids\": [\"a\", \"b\"]}",
+        "read-all",
+    );
+    miss(
+        c,
+        "POST /collections/docs/get\n{\"where\": {\"genero\": \"ensayo\"}}",
+        "read-all",
+    );
+    miss(
+        c,
+        "POST /collections/docs/get\n{\"where_document\": {\"$contains\": \"gato\"}}",
+        "read-all",
+    );
+    // query's n_results defaults to 10.
+    clean(
+        c,
+        "POST /collections/docs/query\n{\"query_embeddings\": [[0.1, 0.2]]}",
+    );
+    // Chroma refuses a delete without ids or where (0.5, 0.6) or deletes
+    // nothing (1.x): not a write of everything.
+    clean(c, "POST /collections/docs/delete\n{}");
+
+    hit(
+        c,
+        "DELETE /collections/docs",
+        "drop-collection",
+        "DELETE /collections/docs",
+    );
+    hit(
+        c,
+        "DELETE /collections/docs?dbine_records_first=true",
+        "drop-collection",
+        "DELETE /collections/docs?dbine_records_first=true",
+    );
+    hit(
+        c,
+        "DELETE /api/v2/tenants/t/databases/db/collections/docs",
+        "drop-collection",
+        "DELETE /api/v2/tenants/t/databases/db/collections/docs",
+    );
+    // A database goes with its collections.
+    hit(
+        c,
+        "DELETE /databases/db",
+        "drop-collection",
+        "DELETE /databases/db",
+    );
+    miss(
+        c,
+        "POST /collections/docs/delete\n{\"ids\": [\"a\"]}",
+        "drop-collection",
+    );
+}
+
+#[test]
+fn milvus_rules() {
+    let m = Profile::Milvus;
+    clean(
+        m,
+        "POST /v2/vectordb/collections/list\n\n\
+         POST /v2/vectordb/collections/describe\n{\"collectionName\": \"docs\"}\n\n\
+         POST /v2/vectordb/entities/query\n{\"collectionName\": \"docs\", \"filter\": \"id > 0\", \"outputFields\": [\"*\"], \"limit\": 10}\n\n\
+         POST /v2/vectordb/entities/search\n{\"collectionName\": \"docs\", \"data\": [[0.1, 0.2]], \"annsField\": \"v\", \"limit\": 5, \"outputFields\": [\"*\"]}\n\n\
+         POST /v2/vectordb/entities/insert\n{\"collectionName\": \"docs\", \"data\": [{\"id\": 1, \"v\": [0.1, 0.2]}]}\n\n\
+         POST /v2/vectordb/collections/load\n{\"collectionName\": \"docs\"}",
+    );
+    hit(
+        m,
+        "POST /v2/vectordb/collections/drop\n{\"collectionName\": \"docs\"}",
+        "drop-collection",
+        "POST /v2/vectordb/collections/drop",
+    );
+    hit(
+        m,
+        "POST /v2/vectordb/partitions/drop\n{\"collectionName\": \"docs\", \"partitionName\": \"p1\"}",
+        "drop-collection",
+        "POST /v2/vectordb/partitions/drop",
+    );
+    // An index goes without the data; a database must be empty first.
+    miss(
+        m,
+        "POST /v2/vectordb/indexes/drop\n{\"collectionName\": \"docs\", \"indexName\": \"v\"}",
+        "drop-collection",
+    );
+    miss(
+        m,
+        "POST /v2/vectordb/databases/drop\n{\"dbName\": \"d\"}",
+        "drop-collection",
+    );
+    miss(
+        m,
+        "POST /v2/vectordb/collections/release\n{\"collectionName\": \"docs\"}",
+        "drop-collection",
+    );
+    // Milvus 2.6 refuses an empty, missing or always-true delete filter,
+    // and query and search default to 100 entities.
+    clean(
+        m,
+        "POST /v2/vectordb/entities/delete\n{\"collectionName\": \"docs\", \"filter\": \"\"}",
+    );
+    clean(
+        m,
+        "POST /v2/vectordb/entities/query\n{\"collectionName\": \"docs\", \"filter\": \"id > 0\"}",
+    );
+}
+
+#[test]
+fn pinecone_rules() {
+    let p = Profile::Pinecone;
+    clean(
+        p,
+        "GET /indexes\n\nGET /indexes/docs\n\n\
+         POST /indexes/docs/query\n{\"vector\": [0.1, 0.2], \"topK\": 5, \"includeMetadata\": true, \"filter\": {\"genre\": {\"$eq\": \"drama\"}}}\n\n\
+         GET /indexes/docs/vectors/fetch?ids=a&ids=b\n\n\
+         GET /indexes/docs/vectors/list?limit=100&fetch=true\n\n\
+         POST /indexes/docs/vectors/upsert\n{\"vectors\": [{\"id\": \"a\", \"values\": [0.1, 0.2], \"metadata\": {\"a\": 1}}]}\n\n\
+         POST /indexes/docs/describe_index_stats\n\n\
+         POST /indexes/docs/documents/search\n{\"score_by\": [{\"type\": \"dense_vector\", \"field\": \"embedding\", \"values\": [0.1, 0.2]}], \"top_k\": 5, \"include_fields\": [\"*\"]}",
+    );
+    // deleteAll empties the namespace (Pinecone Local: 20 records to 0).
+    hit(
+        p,
+        "POST /indexes/docs/vectors/delete\n{\"deleteAll\": true, \"namespace\": \"en\"}",
+        "write-all",
+        "POST /indexes/docs/vectors/delete",
+    );
+    hit(
+        p,
+        "POST /indexes/docs/vectors/delete\n{\"filter\": {}}",
+        "write-all",
+        "POST /indexes/docs/vectors/delete",
+    );
+    hit(
+        p,
+        "POST /indexes/docs/namespaces/en/documents/delete\n{\"delete_all\": true}",
+        "write-all",
+        "POST /indexes/docs/namespaces/en/documents/delete",
+    );
+    hit(
+        p,
+        "POST /indexes/docs/vectors/update\n{\"filter\": {}, \"setMetadata\": {\"a\": 1}}",
+        "write-all",
+        "POST /indexes/docs/vectors/update",
+    );
+    miss(
+        p,
+        "POST /indexes/docs/vectors/delete\n{\"ids\": [\"a\", \"b\"]}",
+        "write-all",
+    );
+    miss(
+        p,
+        "POST /indexes/docs/vectors/delete\n{\"filter\": {\"genre\": {\"$eq\": \"drama\"}}}",
+        "write-all",
+    );
+    miss(
+        p,
+        "POST /indexes/docs/vectors/delete\n{\"deleteAll\": false, \"ids\": [\"a\"]}",
+        "write-all",
+    );
+    // Without ids, filter or deleteAll a delete deletes nothing.
+    clean(
+        p,
+        "POST /indexes/docs/vectors/delete\n{\"namespace\": \"en\"}",
+    );
+    // A query's empty filter only reads.
+    miss(
+        p,
+        "POST /indexes/docs/query\n{\"vector\": [0.1, 0.2], \"topK\": 5, \"filter\": {}}",
+        "write-all",
+    );
+
+    hit(
+        p,
+        "DELETE /indexes/docs",
+        "drop-collection",
+        "DELETE /indexes/docs",
+    );
+    hit(
+        p,
+        "DELETE /indexes/docs/namespaces/en",
+        "drop-collection",
+        "DELETE /indexes/docs/namespaces/en",
+    );
+    miss(
+        p,
+        "DELETE /indexes/docs/namespace-aliases/latest",
+        "drop-collection",
+    );
+    miss(p, "GET /indexes/docs/namespaces/en", "drop-collection");
+}
+
+#[test]
+fn weaviate_rules() {
+    let w = Profile::Weaviate;
+    // QUERY_HELP's examples: only the hybrid search calls a model.
+    let help = "SEARCH {\"collection\": \"Article\", \"limit\": 10, \"metadata\": {\"vector\": true}}\n\n\
+                SEARCH {\"collection\": \"Article\", \"limit\": 5, \"nearVector\": {\"vector\": [0.1, 0.2]}, \"metadata\": {\"distance\": true}}\n\n\
+                SEARCH {\"collection\": \"Article\", \"filters\": {\"operator\": \"OPERATOR_EQUAL\", \"target\": {\"property\": \"title\"}, \"valueText\": \"x\"}, \"sortBy\": [{\"path\": [\"title\"], \"ascending\": true}], \"limit\": 10}\n\n\
+                SEARCH {\"collection\": \"Article\", \"limit\": 5, \"hybridSearch\": {\"query\": \"texto\", \"alphaParam\": 0.5, \"useAlphaParam\": true}}\n\n\
+                AGGREGATE {\"collection\": \"Article\", \"objectsCount\": true}\n\n\
+                POST /v1/search/Article/near-vector\n{\"vector\": [0.1, 0.2], \"limit\": 5}\n\n\
+                { Get { Article(limit: 10) { title _additional { id vector } } } }\n\n\
+                GET /v1/schema\n\n\
+                GET /v1/objects?class=Article&limit=10&include=vector\n\n\
+                POST /v1/objects\n{\"class\": \"Article\", \"properties\": {\"title\": \"Hola\"}, \"vector\": [0.1, 0.2]}";
+    assert_eq!(rules(w, help), ["model-call"]);
+    hit(w, help, "model-call", "\"hybridSearch\"");
+    shows(w, help, "model-call", "call", "hybridSearch");
+
+    // GraphQL.
+    hit(
+        w,
+        "{ Get { Article(nearText: {concepts: [\"gato\"]}, limit: 5) { title } } }",
+        "model-call",
+        "nearText",
+    );
+    hit(
+        w,
+        "{\n  Get {\n    Article(hybrid: {query: \"gato\", alpha: 0.5}) { title }\n  }\n}",
+        "model-call",
+        "hybrid",
+    );
+    hit(
+        w,
+        "{ Get { Article(limit: 3) { title _additional { generate(singleResult: {prompt: \"Resumí {title}\"}) { singleResult } } } } }",
+        "model-call",
+        "generate",
+    );
+    hit(
+        w,
+        "{ Get { Article(bm25: {query: \"gato\"}) { title _additional { rerank(property: \"title\", query: \"gato\") { score } } } } }",
+        "model-call",
+        "rerank",
+    );
+    hit(
+        w,
+        "{ Get { Article(ask: {question: \"¿Quién?\"}) { title } } }",
+        "model-call",
+        "ask",
+    );
+    hit(
+        w,
+        "{ Get { Photo(nearImage: {image: \"iVBORw0\"}) { name } } }",
+        "model-call",
+        "nearImage",
+    );
+    // A hybrid search with its vector doesn't vectorize the query.
+    miss(
+        w,
+        "{ Get { Article(hybrid: {query: \"gato\", vector: [0.1, 0.2]}) { title } } }",
+        "model-call",
+    );
+    // gRPC's SearchRequest.
+    hit(
+        w,
+        "SEARCH {\"collection\": \"Article\", \"nearText\": {\"query\": [\"gato\"]}, \"limit\": 5}",
+        "model-call",
+        "\"nearText\"",
+    );
+    hit(
+        w,
+        "SEARCH\n{\"collection\": \"Article\", \"limit\": 3, \"generative\": {\"single\": {\"prompt\": \"Resumí\"}}}",
+        "model-call",
+        "\"generative\"",
+    );
+    hit(
+        w,
+        "SEARCH {\"collection\": \"Article\", \"bm25Search\": {\"query\": \"gato\"}, \"rerank\": {\"property\": \"title\"}}",
+        "model-call",
+        "\"rerank\"",
+    );
+    hit(
+        w,
+        "SEARCH {\"collection\": \"Article\", \"near_text\": {\"query\": [\"gato\"]}}",
+        "model-call",
+        "\"near_text\"",
+    );
+    miss(
+        w,
+        "SEARCH {\"collection\": \"Article\", \"hybridSearch\": {\"query\": \"gato\", \"vectors\": [{\"vectorBytes\": \"AAAA\"}]}}",
+        "model-call",
+    );
+    // REST's search API.
+    hit(
+        w,
+        "POST /v1/search/Article/near-text\n{\"query\": \"gato\", \"limit\": 5}",
+        "model-call",
+        "POST /v1/search/Article/near-text",
+    );
+    hit(
+        w,
+        "POST /v1/search/Article/hybrid\n{\"query\": \"gato\"}",
+        "model-call",
+        "POST /v1/search/Article/hybrid",
+    );
+    clean(w, "POST /v1/search/Article/bm25\n{\"query\": \"gato\"}");
+    // Not a model call: a property named like one, strings, comments.
+    clean(
+        w,
+        "POST /v1/objects\n{\"class\": \"Article\", \"properties\": {\"rerank\": 1, \"generative\": \"x\"}}",
+    );
+    clean(
+        w,
+        "{ Get { Article(bm25: {query: \"nearText: gato\"}) { title generate } } }",
+    );
+    clean(
+        w,
+        "# SEARCH {\"collection\": \"Article\", \"nearText\": {\"query\": [\"gato\"]}}\nGET /v1/schema",
+    );
+
+    // Batch delete: Weaviate refuses one without where ("empty
+    // match.where clause"); Like "*" on the id matches every object.
+    hit(
+        w,
+        "DELETE /v1/batch/objects\n{\"match\": {\"class\": \"Article\", \"where\": {\"path\": [\"id\"], \"operator\": \"Like\", \"valueText\": \"*\"}}}",
+        "write-all",
+        "DELETE /v1/batch/objects",
+    );
+    miss(
+        w,
+        "DELETE /v1/batch/objects\n{\"match\": {\"class\": \"Article\", \"where\": {\"path\": [\"title\"], \"operator\": \"Like\", \"valueText\": \"gat*\"}}}",
+        "write-all",
+    );
+    miss(
+        w,
+        "DELETE /v1/batch/objects\n{\"match\": {\"class\": \"Article\", \"where\": {\"operator\": \"And\", \"operands\": [{\"path\": [\"id\"], \"operator\": \"Like\", \"valueText\": \"*\"}, {\"path\": [\"n\"], \"operator\": \"Equal\", \"valueInt\": 1}]}}}",
+        "write-all",
+    );
+    clean(
+        w,
+        "DELETE /v1/batch/objects\n{\"match\": {\"class\": \"Article\"}}",
+    );
+
+    hit(
+        w,
+        "DELETE /v1/schema/Article",
+        "drop-collection",
+        "DELETE /v1/schema/Article",
+    );
+    hit(
+        w,
+        "DELETE /v1/schema/Article/tenants\n[\"acme\"]",
+        "drop-collection",
+        "DELETE /v1/schema/Article/tenants",
+    );
+    miss(
+        w,
+        "DELETE /v1/objects/Article/36ddd591-2dee-4e7e-a3cc-eb86d30a4303",
+        "drop-collection",
+    );
+    miss(w, "GET /v1/schema/Article", "drop-collection");
+}
+
+#[test]
+fn ahnlich_rules() {
+    let a = Profile::Ahnlich;
+    // QUERY_HELP's commands (Redis's rules would read SET and GETKEY).
+    clean(
+        a,
+        "LISTSTORES\n\
+         GETSTORE docs\n\
+         CREATESTORE docs DIMENSION 3 PREDICATES (autor) NONLINEARALGORITHMINDEX (kdtree)\n\
+         SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN docs\n\
+         GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN docs WHERE (autor = ana)\n\
+         GETKEY ([0.1, 0.2, 0.3]) IN docs; GETPRED (autor IN (ana, luis)) IN docs\n\
+         LISTSTOREENTRIES docs LIMIT 100; DELKEY ([0.1, 0.2, 0.3]) IN docs",
+    );
+    // LIMIT defaults to 100.
+    clean(a, "LISTSTOREENTRIES docs");
+
+    hit(a, "CLEARSTORE docs", "write-all", "CLEARSTORE docs");
+    shows(
+        a,
+        "clearstore docs SCHEMA s",
+        "write-all",
+        "call",
+        "clearstore docs SCHEMA s",
+    );
+    hit(a, "PURGESTORES", "write-all", "PURGESTORES");
+    hit(
+        a,
+        "DELPRED ((autor = ana) OR (autor != ana)) IN docs",
+        "write-all",
+        "DELPRED ((autor = ana) OR (autor != ana)) IN docs",
+    );
+    shows(
+        a,
+        "DELPRED ((autor = ana) OR (autor != ana)) IN docs",
+        "write-all",
+        "call",
+        "DELPRED (…) IN docs",
+    );
+    hit(
+        a,
+        "DELPRED ((lang IN (es, en)) OR (lang NOT IN (en, es))) IN docs SCHEMA s",
+        "write-all",
+        "DELPRED ((lang IN (es, en)) OR (lang NOT IN (en, es))) IN docs SCHEMA s",
+    );
+    hit(
+        a,
+        "DELPRED ((a = 1) OR ((autor = \"Ana, B\") OR (autor NOT IN (\"Ana, B\")))) IN docs",
+        "write-all",
+        "DELPRED ((a = 1) OR ((autor = \"Ana, B\") OR (autor NOT IN (\"Ana, B\")))) IN docs",
+    );
+    miss(a, "DELPRED (autor = ana) IN docs", "write-all");
+    miss(a, "DELPRED (autor != ana) IN docs", "write-all");
+    miss(
+        a,
+        "DELPRED ((autor = ana) OR (autor != luis)) IN docs",
+        "write-all",
+    );
+    miss(
+        a,
+        "DELPRED ((autor = ana) OR (tema != ana)) IN docs",
+        "write-all",
+    );
+    miss(
+        a,
+        "DELPRED ((autor = ana) AND (autor != ana)) IN docs",
+        "write-all",
+    );
+    miss(a, "# CLEARSTORE docs\nLISTSTORES", "write-all");
+    // A statement goes on while its parentheses are open; ";" in a quoted
+    // value doesn't end it.
+    hit(
+        a,
+        "SET (([0.1, 0.2], {a: b}),\n  ([0.3, 0.4], {a: \"x;y\"})) IN docs\nCLEARSTORE docs",
+        "write-all",
+        "CLEARSTORE docs",
+    );
+    miss(
+        a,
+        "SET (([0.1, 0.2], {nota: \"CLEARSTORE docs\"})) IN docs",
+        "write-all",
+    );
+
+    hit(a, "DROPSTORE docs", "drop-collection", "DROPSTORE docs");
+    hit(
+        a,
+        "LISTSTORES; DROPSTORE docs IF EXISTS",
+        "drop-collection",
+        "DROPSTORE docs IF EXISTS",
+    );
+    hit(a, "DROPSCHEMA s", "drop-collection", "DROPSCHEMA s");
+    miss(a, "DROPPREDINDEX (autor) IN docs", "drop-collection");
+    miss(
+        a,
+        "DROPNONLINEARALGORITHMINDEX (kdtree) IN docs",
+        "drop-collection",
+    );
+}
+
+/// Ahnlich's commands look like Redis's to the editor, but they get their
+/// own rules, not Redis's.
+#[test]
+fn ahnlich_gets_its_own_rules() {
     for id in ["ahnlich", "ahnlich-ai"] {
         let d = dbine_drivers::find(id).unwrap();
         assert_eq!(
             Profile::of(d.info(), d.script_dialect()),
-            Profile::None,
+            Profile::Ahnlich,
             "{id}"
         );
     }
+}
+
+#[test]
+fn lancedb_rules() {
+    let l = lance();
+    // QUERY_HELP's statements: only SELECT * and the INSERT without a
+    // column list (every SQL engine's rules).
+    let help = "SELECT * FROM docs WHERE categoria = 'a' LIMIT 10;\n\
+                SELECT id, _distance FROM docs ORDER BY distance(vector, [0.1, 0.2, 0.3], 'metric=cosine,nprobes=20') LIMIT 5;\n\
+                SELECT * FROM fts('docs', '{\"match\": {\"column\": \"texto\", \"terms\": \"gato\"}}') LIMIT 10;\n\
+                INSERT INTO docs VALUES (1, 'a', [0.1, 0.2, 0.3]);\n\
+                UPDATE docs SET n = n + 1 WHERE id = 1;\n\
+                DELETE FROM docs WHERE id = 1;\n\
+                CREATE TABLE docs (id BIGINT NOT NULL, texto VARCHAR, vector FLOAT[3], PRIMARY KEY (id));\n\
+                ALTER TABLE docs ADD COLUMN c INT;\n\
+                CREATE INDEX vidx ON docs (vector) USING IVF_HNSW_SQ WITH (metric = 'cosine', m = 16, ef_construction = 150);\n\
+                DROP INDEX vidx ON docs;\n\
+                OPTIMIZE docs COMPACT;\n\
+                CREATE TAG 'antes' ON docs AT VERSION 3;\n\
+                DROP TAG 'antes' ON docs;\n\
+                RESTORE TABLE docs TO VERSION 3";
+    assert_eq!(
+        rules(l, help),
+        ["select-star", "select-star", "insert-without-columns"]
+    );
+
+    hit(l, "DROP TABLE docs", "drop-collection", "DROP TABLE docs");
+    shows(
+        l,
+        "drop table if exists ns.\"Docs\"",
+        "drop-collection",
+        "call",
+        "drop table if exists ns.\"Docs\"",
+    );
+    miss(l, "DROP INDEX vidx ON docs", "drop-collection");
+    miss(l, "SELECT 'DROP TABLE docs'", "drop-collection");
+
+    hit(l, "SELECT * FROM docs", "read-all", "SELECT * FROM docs");
+    shows(
+        l,
+        "select * from docs;",
+        "read-all",
+        "call",
+        "select * from docs",
+    );
+    miss(l, "SELECT * FROM docs LIMIT 10", "read-all");
+    miss(l, "SELECT * FROM docs WHERE categoria = 'a'", "read-all");
+    miss(l, "SELECT id, texto FROM docs", "read-all");
+    miss(l, "SELECT count(*) FROM docs", "read-all");
+    miss(l, "CREATE TABLE b AS SELECT * FROM docs", "read-all");
+    miss(l, "INSERT INTO b SELECT * FROM docs", "read-all");
+    miss(
+        l,
+        "SELECT * FROM fts('docs', '{\"match\": {\"column\": \"texto\", \"terms\": \"gato\"}}')",
+        "read-all",
+    );
+
+    // LanceDB searches with its index only in ORDER BY distance(…) LIMIT k.
+    hit(
+        l,
+        "SELECT id, _distance FROM docs ORDER BY distance(vector, [0.1, 0.2, 0.3], 'metric=cosine')",
+        "distance-without-limit",
+        "ORDER BY distance(vector, [0.1, 0.2, 0.3], 'metric=cosine')",
+    );
+    hit(
+        l,
+        "SELECT * FROM docs WHERE cat = 'a' ORDER BY distance(v, [1, -2]) DESC",
+        "distance-without-limit",
+        "ORDER BY distance(v, [1, -2])",
+    );
+    // Its own rule, not also read-all.
+    miss(
+        l,
+        "SELECT * FROM docs ORDER BY distance(v, [1, 2])",
+        "read-all",
+    );
+    miss(
+        l,
+        "SELECT id FROM docs ORDER BY distance(v, [1, 2]) LIMIT 3",
+        "distance-without-limit",
+    );
+    miss(
+        l,
+        "SELECT id, distance(v, [1, 2]) AS d FROM docs ORDER BY id LIMIT 3",
+        "distance-without-limit",
+    );
+
+    // The SQL rules every engine gets.
+    hit(l, "DELETE FROM docs", "dml-without-where", "DELETE");
+    hit(
+        l,
+        "SELECT id FROM docs WHERE texto LIKE '%gato' LIMIT 5",
+        "leading-wildcard",
+        "'%gato'",
+    );
 }
