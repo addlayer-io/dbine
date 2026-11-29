@@ -123,6 +123,8 @@ Each button appears only where the engine has the action (see
   optimizations, snapshot creations and recoveries, and shard transfers (in a
   cluster). Only a shard transfer can be cancelled (it is aborted): Qdrant has
   no sessions, and its API can't stop an optimization or a snapshot.
+- **Chroma** has no processes: its API has no sessions, running requests or
+  background jobs to list, and no call to stop one. The tab says so.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and

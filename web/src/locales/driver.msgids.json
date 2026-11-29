@@ -196,6 +196,7 @@
     "valkey"
   ],
   "Archivo PEM de la CA que firmó el certificado del servidor (como curl --cacert).": [
+    "chroma",
     "couchdb",
     "influxdb",
     "influxdb1",
@@ -288,6 +289,9 @@
   "Autenticación IAM (SigV4)": [
     "neptune"
   ],
+  "Authorization: Bearer": [
+    "chroma"
+  ],
   "Automática": [
     "powerbi"
   ],
@@ -359,6 +363,7 @@
     "azure_databricks",
     "azuresql",
     "babelfish",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudsql-mysql",
@@ -462,6 +467,7 @@
     "aurora_postgres",
     "azuresql",
     "babelfish",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudsql-mysql",
@@ -688,6 +694,9 @@
   "China (21Vianet)": [
     "powerbi"
   ],
+  "Chroma Cloud la lee de X-Chroma-Token; un servidor con token propio o un proxy suele leerla de Authorization: Bearer.": [
+    "chroma"
+  ],
   "Cifra la conexión (obligatorio en SAP HANA Cloud). Por un túnel SSH el certificado se verifica contra 127.0.0.1: el cliente no permite indicar el nombre real del servidor.": [
     "hana"
   ],
@@ -723,6 +732,7 @@
     "opensearch"
   ],
   "Clave de API": [
+    "chroma",
     "lancedb",
     "qdrant"
   ],
@@ -776,6 +786,7 @@
     "couchbase"
   ],
   "Colecciones": [
+    "chroma",
     "couchbase",
     "documentdb",
     "ferretdb",
@@ -1200,6 +1211,9 @@
   "En lugar de usuario y contraseña (Dremio Software 24 o posterior).": [
     "dremio"
   ],
+  "Encabezado de la clave": [
+    "chroma"
+  ],
   "Encabezados": [
     "flightsql"
   ],
@@ -1542,6 +1556,9 @@
   "La cuenta de Entra ID (usuario@dominio): obligatoria con la integrada, opcional con la interactiva.": [
     "fabric"
   ],
+  "La de Chroma Cloud, o el token que pide el servidor. Vacía si el servidor no pide.": [
+    "chroma"
+  ],
   "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
     "qdrant"
   ],
@@ -1556,6 +1573,9 @@
   ],
   "La predeterminada de TDengine es taosdata.": [
     "tdengine"
+  ],
+  "La que se abre primero; el árbol muestra todas las del tenant.": [
+    "chroma"
   ],
   "La que se eligió al descargar el wallet (no la del usuario ADMIN).": [
     "oracle_adb"
@@ -1846,6 +1866,7 @@
     "informix"
   ],
   "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
+    "chroma",
     "elasticsearch",
     "opendistro",
     "opensearch",
@@ -1877,6 +1898,7 @@
     "etcd"
   ],
   "Nueva colección": [
+    "chroma",
     "couchbase",
     "documentdb",
     "ferretdb",
@@ -1885,6 +1907,7 @@
     "solr"
   ],
   "Nueva colección (script)": [
+    "chroma",
     "qdrant",
     "solr"
   ],
@@ -2918,6 +2941,7 @@
     "babelfish",
     "cache",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudera",
@@ -3307,6 +3331,7 @@
     "babelfish",
     "cache",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudera",
@@ -3517,6 +3542,7 @@
     "bigquery",
     "cache",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudera",
@@ -3824,6 +3850,9 @@
   "Tareas": [
     "snowflake"
   ],
+  "Tenant": [
+    "chroma"
+  ],
   "Tenant ID (Entra ID)": [
     "azure_databricks"
   ],
@@ -4026,6 +4055,7 @@
     "sqlserver"
   ],
   "Una URL escrita en el servidor usa su propio esquema (http:// o https://).": [
+    "chroma",
     "couchdb",
     "elasticsearch",
     "opendistro",
@@ -4264,6 +4294,9 @@
   ],
   "Vacío si el servidor corre sin autenticación.": [
     "influxdb3"
+  ],
+  "Vacío: el de la clave (Chroma Cloud) o default_tenant.": [
+    "chroma"
   ],
   "Valor de CUSTOMDATA()": [
     "powerbi"
@@ -4513,6 +4546,9 @@
   ],
   "libsql://mibase-miorg.turso.io o http://localhost:8080": [
     "libsql"
+  ],
+  "localhost o https://api.trychroma.com": [
+    "chroma"
   ],
   "localhost o https://mi-cluster:9200": [
     "elasticsearch",

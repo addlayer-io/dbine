@@ -25,7 +25,7 @@ const ICON_OF: Record<string, string> = {
   mongodb: 'mongodb', ferretdb: 'ferretdb', couchdb: 'couchdb', couchbase: 'couchbase',
   redis: 'redis', etcd: 'etcd',
   cassandra: 'cassandra', scylladb: 'scylladb',
-  elasticsearch: 'elasticsearch', opensearch: 'opensearch', opendistro: 'opensearch', solr: 'apachesolr', qdrant: 'qdrant', lancedb: 'lancedb',
+  elasticsearch: 'elasticsearch', opensearch: 'opensearch', opendistro: 'opensearch', solr: 'apachesolr', qdrant: 'qdrant', chroma: 'chroma', lancedb: 'lancedb',
   clickhouse: 'clickhouse', influxdb: 'influxdb', influxdb1: 'influxdb', influxdb3: 'influxdb',
   trino: 'trino', starburst: 'trino', presto: 'presto', bigquery: 'googlebigquery', spanner: 'googlecloudspanner',
   snowflake: 'snowflake', databricks: 'databricks', hive: 'apachehive', spark: 'apachespark', spark_thrift: 'apachespark',

@@ -252,6 +252,16 @@ without them, and the conversion report says why.
   are the same, but the stored values change for vectors that weren't length
   1, and the migration plan warns about it. See
   [Qdrant](#qdrant) for the point id and the payload.
+- Into Chroma an HNSW index keeps `m` (`max_neighbors`), `ef_construction` and
+  `ef_search`; SPANN stays SPANN; another algorithm becomes HNSW without its
+  parameters, said. Chroma's spaces are `cosine`, `l2` and `ip` (inner
+  product); another distance leaves the index out. Hamming over bits becomes
+  `l2`, which on 0 and 1 counts the bits that differ. A vector without an
+  index gets `l2` (Chroma's default, which stores the values as they arrive),
+  said. Chroma quantizes nothing from its API. Only one vector per record is
+  an embedding (the first with a vector index, else the first dense vector);
+  the others stay in the metadata as lists of numbers, with no index, said.
+  See [Chroma](#chroma).
 - Into LanceDB an HNSW index becomes `IVF_HNSW_SQ` with `m` and
   `ef_construction`, and IVFFlat `IVF_FLAT` with its `lists` as partitions.
   Cosine, L2, inner product and Hamming are LanceDB's `cosine`, `l2`, `dot`
@@ -369,9 +379,9 @@ the table's indexes, where the table has one. See
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
-  Redis, MongoDB, Qdrant) ask for every read. Qdrant can't prove a request is
-  a read: that depends on the connection's API key, which DBine can't check
-  (see [Qdrant](#qdrant)).
+  Redis, MongoDB, Qdrant, Chroma) ask for every read. Qdrant and Chroma can't
+  prove a request is a read: that depends on the connection's API key, which
+  DBine can't check (see [Qdrant](#qdrant) and [Chroma](#chroma)).
 
 See [`mcp.md`](mcp.md) and [`ai-assistant.md`](ai-assistant.md).
 
@@ -833,6 +843,94 @@ Particularities:
 - **Limits.** Sorting by a vector column covers the loaded rows. Test data
   and masking leave a Qdrant sparse vector empty (NULL): DBine doesn't write
   its sparse format there yet.
+
+### Chroma
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Chroma | A record's one embedding in a collection (`float32`), and sparse vectors as metadata keys on Chroma Cloud | HNSW (Chroma's own server) or SPANN (Chroma Cloud) with the space `cosine`, `l2` or `ip` | Live on Chroma's own server 1.4.4; Chroma Cloud only follows its documentation |
+
+- **A collection is the table and a record is a row.** The columns are `id`,
+  `distance` when a query ranks (`score` for Chroma Cloud's `search`),
+  `document`, `uri` when any record has one, the metadata keys in
+  alphabetical order (Chroma keeps no order for them), the `embedding`
+  marked as a vector (the grid shows the badge and the cell viewer the whole
+  vector) and, on Chroma Cloud, each sparse vector, marked sparse. A
+  collection has one embedding per record and fixes its size with the first
+  one written. The database level is the tenant's Chroma databases, which
+  DBine can create and drop.
+- **Designer.** The embedding is `vector(768)` and a sparse vector (Chroma
+  Cloud only) `sparse_vector`; `id` and `document` are never created, and
+  metadata keys are only told about in a comment, because Chroma declares
+  none. The vector index row sets the algorithm (`hnsw` or `spann`), the
+  space (`cosine`, `l2`, `ip`) and the parameters by Chroma's names
+  (`m` is `max_neighbors`, `ef_construction`, `ef_search`…). A key's
+  **inverted index** can be turned off (its column option
+  `inverted_index`), and a sparse vector takes `bm25`. A collection's own
+  metadata (a JSON object) and its `embedding_function` are table options.
+  Without an index row the collection gets `l2` and the script says so.
+- **Explorer and Indexes tab.** The tab lists the definitions: the record id,
+  the document's full-text index, each metadata key's inverted index by value
+  type (from the schema, where Chroma records every key written; one turned
+  off shows as disabled), a sparse vector's index and the embedding's vector
+  index with its space and parameters. Chroma counts no use per index, so
+  there are no counters, and the tab says so.
+- **Editing.** An insert needs an embedding. The grid writes `add`,
+  `update` and `delete` by record id. Changing the id, emptying the
+  document, the uri or the embedding (Chroma can't remove those), and
+  writing `distance` are refused; a metadata key set to null is removed.
+- **Filters and sort.** The grid's filters run on the server as the `get`'s
+  `ids`, `where` and `where_document`. Chroma has no test for a missing key,
+  so "is null" and "contains" on a metadata value are refused, and so are
+  filters on the uri or the embeddings. Chroma's `get` has no order, so every
+  sort is refused with its reason and the grid sorts the rows it loaded.
+- **Schema compare and sync.** What Chroma changes in place is changed with
+  `PUT`: the collection's metadata, its embedding function and the index
+  parameters it allows (HNSW's `ef_search`, `max_neighbors`, `num_threads`,
+  `resize_factor`, `sync_threshold`, `batch_size`; SPANN's `ef_search` and
+  `search_nprobe`). The space, the algorithm, `ef_construction`, the
+  embedding's size and a key's index need the collection made again, and
+  the sync warns and touches nothing.
+- **Transfers.** A collection is read page by page with `get` (`limit` and
+  `offset`: Chroma has no cursor) and written with upserts by record id,
+  never over the server's largest batch. A row without an id gets a new
+  UUID, and every row needs its embedding. **Clone table** works.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Chroma, a key of one column is the id (renamed `id`, written as
+  text); any other key stays in the metadata and each record gets a new UUID
+  when copied, so copying again duplicates the records. Text columns named
+  `document` and `uri` are the record's own. The metadata is flat: a JSON
+  object becomes its text, a list given as text stays text, a list of one
+  type stays a list, and a NULL is a key left out of the record. Dates and
+  times go as text, so Chroma's `$gt` and `$lt` (numbers only) don't compare
+  them. One embedding per record: a second vector becomes a list of numbers
+  in the metadata, with a warning, and a table without a dense vector can't
+  be loaded. A column named like one of the record's own fields (`id`,
+  `document`, `uri`, `embedding`, `distance`, `score`) that isn't it is the
+  metadata key `metadata.<name>`.
+- **Data compare and sync by rows.** Chroma can't sum or filter by id on the
+  server, so DBine pages both collections and hashes the records in buckets
+  of a hash of the id. A cosine collection keeps its embeddings normalized
+  and returns them with float32 rounding, so a copy never matches its
+  source to the last digit.
+- **Notebooks.** The Python export uses `requests` with the `chromadb`
+  API's paths and reads only (`get`, `query`, `search`).
+- **AI assistant and MCP.** Its reads ask for approval, like the other
+  engines whose reads aren't SQL: Chroma's own server checks no key, and on
+  Chroma Cloud what a key may do depends on the key, which DBine can't check.
+- **Limits.** Sorting by a vector column covers the loaded rows.
+  Forks, attached functions, `indexing_status`, `search` and sparse vectors
+  exist only on Chroma Cloud and haven't been tested there. A Chroma server
+  bug (seen on 1.4.4): deleting a whole collection or database leaves its
+  list-valued metadata orphaned on its own server, and records of other
+  collections made later inherit it. On a local server, DBine's own drops
+  (the tree, the designer, schema sync, clone's replace, dropping a
+  database, the health fix for empty collections) first read the
+  collection's metadata and delete the records that hold a list, then the
+  collection; if that fails, nothing is dropped. A hand-written console
+  `DELETE` is sent as written.
 
 ### LanceDB
 

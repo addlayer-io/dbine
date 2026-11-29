@@ -11,6 +11,7 @@ use dbine_driver::TableSchema;
 
 mod bigquery;
 mod cassandra;
+mod chroma;
 mod clickhouse;
 mod cosmosdb;
 mod couchbase;
@@ -429,6 +430,7 @@ const LOOKUPS: &[Lookup] = &[
     core,
     bigquery::lookup,
     cassandra::lookup,
+    chroma::lookup,
     clickhouse::lookup,
     cosmosdb::lookup,
     couchbase::lookup,

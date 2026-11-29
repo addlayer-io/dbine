@@ -35,6 +35,7 @@ use std::fmt::Write as _;
 const KEPT_OPTIONS: &[&str] = &[
     "account",
     "adb_service",
+    "auth_header",
     "auth_source",
     "aws_profile",
     "aws_region",
@@ -484,6 +485,9 @@ const RESERVED_NAMES: &[&str] = &[
     "redis_frame",
     "http_frame",
     "qdrant_frame",
+    "chroma_frame",
+    "re",
+    "urllib",
     "dynamo_frame",
     "flight_frame",
     "dax_frame",
@@ -566,6 +570,7 @@ enum Http {
     Solr,
     Couch,
     Qdrant,
+    Chroma,
 }
 
 /// What may follow `/collections/<name>/` in a Qdrant read sent with
@@ -590,6 +595,11 @@ const QDRANT_POST_READS: &[&str] = &[
     "points/discover/batch",
     "facet",
 ];
+
+/// What may follow `/collections/<c>/` in a Chroma read sent with `POST`:
+/// the driver's read-only allowlist (crates/drivers/chroma/src/readonly.rs,
+/// `POST_READS`).
+const CHROMA_POST_READS: &[&str] = &["get", "query", "search"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -822,6 +832,7 @@ pub(crate) fn http_base(c: &PyConn) -> String {
                 | "opendistro"
                 | "solr"
                 | "qdrant"
+                | "chroma"
                 | "influxdb"
                 | "influxdb3"
         );
@@ -1221,6 +1232,29 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             let mut st = Setup { packages: vec!["influxdb3-python"], imports: vec!["import os", "from influxdb_client_3 import InfluxDBClient3"], ..Setup::new(Kind::Influx3) };
             let token = sec.get("TOKEN", "the token", true);
             st.code.push(format!("{var} = InfluxDBClient3({})", kwargs(&[("host", Some(py_lit(&http_base(c)))), ("token", Some(token)), ("database", db)])));
+            return st;
+        }
+        "chroma" => {
+            let mut st = Setup {
+                packages: vec!["requests"],
+                imports: vec!["import os", "import re", "import urllib.parse", "import requests"],
+                helpers: vec![CHROMA_HELPER],
+                ..Setup::new(Kind::Http(Http::Chroma))
+            };
+            st.code.push(format!("{var} = requests.Session()"));
+            st.code.push(format!("{var}.base_url = {}", py_lit(&http_base(c))));
+            // Empty: the key's own, from /auth/identity, as the driver does.
+            let or_none = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map_or("None".to_string(), py_lit);
+            st.code.push(format!("{var}.tenant = {}", or_none(c.opt("tenant"))));
+            st.code.push(format!("{var}.database = {}", or_none(Some(c.database.as_str()))));
+            // A server without a key doesn't ask for one.
+            st.code.push(format!("if {}:", sec.get("API_KEY", "the API key or token (optional)", false)));
+            let key = sec.get("API_KEY", "the API key or token (optional)", true);
+            if c.opt("auth_header") == Some("authorization") {
+                st.code.push(format!("    {var}.headers[\"Authorization\"] = \"Bearer \" + {key}"));
+            } else {
+                st.code.push(format!("    {var}.headers[\"X-Chroma-Token\"] = {key}"));
+            }
             return st;
         }
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "qdrant" => {
@@ -1971,6 +2005,82 @@ const QDRANT_HELPER: &str = r##"def qdrant_frame(client, method, path, body=None
         rows.append(row)
     return pd.DataFrame(rows, columns=head + fields + vectors)"##;
 
+/// Chroma's answers as the driver shows them (crates/drivers/chroma/src/rows.rs
+/// and paths.rs): the console's short paths under the connection's tenant
+/// and database (the key's, from `/auth/identity`, when it has none), a
+/// collection named by name where Chroma wants its id, and one row per
+/// record (`id`, `distance` or `score` when ranked, `document`, `uri`, the
+/// metadata keys by name, `embedding`; each field when the answer has it),
+/// with `query` for each embedding a query asks about when it asks about
+/// several.
+const CHROMA_HELPER: &str = r##"def chroma_frame(client, method, path, body=None):
+    """One Chroma request (API v2); its records as a DataFrame: id, distance or score, document, uri, metadata keys, embedding."""
+    if client.tenant is None or client.database is None:
+        who = client.get(client.base_url + "/api/v2/auth/identity", timeout=120)
+        who.raise_for_status()
+        who = who.json()
+        client.tenant = client.tenant or who.get("tenant") or "default_tenant"
+        client.database = client.database or next((d for d in who.get("databases") or [] if d and d != "*"), "default_database")
+    seg = lambda s: urllib.parse.quote(s, safe="")
+    head = path.split("?")[0].strip("/").split("/")[0]
+    if path == "/api/v2" or path.startswith(("/api/v2/", "/api/v2?")):
+        full = path
+    elif head in ("collections", "collections_count"):
+        full = "/api/v2/tenants/" + seg(client.tenant) + "/databases/" + seg(client.database) + path
+    elif head == "databases":
+        full = "/api/v2/tenants/" + seg(client.tenant) + path
+    else:
+        full = "/api/v2" + path
+    route, _, query = full.partition("?")
+    parts = route.split("/")
+    uuid = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    if len(parts) > 9 and parts[3] == "tenants" and parts[7] == "collections" and parts[9] and parts[8] != "by-id" and not re.fullmatch(uuid, parts[8]):
+        info = client.get(client.base_url + "/".join(parts[:9]), timeout=120)
+        info.raise_for_status()
+        parts[8] = info.json()["id"]
+        full = "/".join(parts) + ("?" + query if query else "")
+    r = client.request(method, client.base_url + full, json=body, timeout=120)
+    r.raise_for_status()
+    data = r.json() if r.content.strip() else None
+    if isinstance(data, dict) and isinstance(data.get("ids"), list) and ("include" in data or "select" in data):
+        fields = ("ids", "distances", "scores", "documents", "uris", "metadatas", "embeddings")
+        nested = any(isinstance(i, list) for i in data["ids"])
+        lists = [{k: (data.get(k) or [None] * len(data["ids"]))[n] for k in fields} for n in range(len(data["ids"]))] if nested else [{k: data.get(k) for k in fields}]
+        rank = "distance" if any(b.get("distances") for b in lists) else "score" if any(b.get("scores") for b in lists) else None
+        with_docs = any(b.get("documents") is not None for b in lists)
+        with_uris = any(u is not None for b in lists for u in b.get("uris") or [])
+        with_embeddings = any(b.get("embeddings") is not None for b in lists)
+        own = ("id", "distance", "score", "document", "uri", "embedding")
+        rows, keys = [], []
+        for n, b in enumerate(lists):
+            ids = b.get("ids") or []
+            at = lambda k, i: b[k][i] if isinstance(b.get(k), list) and i < len(b[k]) else None
+            for i, rid in enumerate(ids):
+                row = {"query": n} if len(lists) > 1 else {}
+                row["id"] = rid
+                if rank:
+                    row[rank] = at(rank + "s", i)
+                if with_docs:
+                    row["document"] = at("documents", i)
+                if with_uris:
+                    row["uri"] = at("uris", i)
+                for k, v in (at("metadatas", i) or {}).items():
+                    name = "metadata." + k if k in own else k
+                    row[name] = v
+                    if name not in keys:
+                        keys.append(name)
+                if with_embeddings:
+                    row["embedding"] = at("embeddings", i)
+                rows.append(row)
+        head = (["query"] if len(lists) > 1 else []) + ["id"] + ([rank] if rank else []) + (["document"] if with_docs else []) + (["uri"] if with_uris else [])
+        return pd.DataFrame(rows, columns=head + sorted(keys) + (["embedding"] if with_embeddings else []))
+    if isinstance(data, list):
+        return pd.json_normalize(data) if data and all(isinstance(x, dict) for x in data) else pd.DataFrame({"value": data})
+    if isinstance(data, dict):
+        return pd.json_normalize(data)
+    name = "count" if route.endswith(("/count", "/collections_count", "/fork_count")) else "value"
+    return pd.DataFrame({name: [] if data is None else [data]})"##;
+
 const DYNAMO_HELPER: &str = r##"def dynamo_frame(client, statement):
     """A PartiQL statement, every page, as a DataFrame."""
     des, items, token = TypeDeserializer(), [], None
@@ -2323,8 +2433,52 @@ fn qdrant_reads(method: &str, path: &str) -> Result<bool, String> {
     })
 }
 
+/// Whether a Chroma request only reads, as the driver's read-only
+/// connections decide it (crates/drivers/chroma/src/readonly.rs, on the path
+/// paths.rs makes of it): any `GET` of the API, and `POST` to a collection's
+/// [`CHROMA_POST_READS`]. A path a URL parser could read another way is
+/// refused whatever its method.
+fn chroma_reads(method: &str, path: &str) -> Result<bool, String> {
+    let p = path.split('?').next().unwrap_or_default();
+    let p = p.strip_suffix('/').unwrap_or(p);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
+    let rest = p.strip_prefix('/').unwrap_or_default();
+    let segments: Vec<&str> = rest.split('/').collect();
+    if rest.contains(unsafe_char)
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
+    }
+    // The path the driver sends (paths.rs `absolute`), with any tenant and
+    // database: only its shape is checked.
+    let full: Vec<&str> = match segments.first().copied() {
+        Some("api") if segments.get(1) == Some(&"v2") => segments.clone(),
+        Some("collections" | "collections_count") => [
+            &["api", "v2", "tenants", "t", "databases", "d"][..],
+            &segments,
+        ]
+        .concat(),
+        Some("databases") => [&["api", "v2", "tenants", "t"][..], &segments].concat(),
+        _ => [&["api", "v2"][..], &segments].concat(),
+    };
+    Ok(match method {
+        "GET" => true,
+        "POST" => {
+            full.len() == 9
+                && full[2] == "tenants"
+                && full[4] == "databases"
+                && full[6] == "collections"
+                && CHROMA_POST_READS.contains(&full[8])
+        }
+        _ => false,
+    })
+}
+
 /// An HTTP console request DBine accepts (Elasticsearch, OpenSearch, Solr,
-/// CouchDB, Qdrant).
+/// CouchDB, Qdrant, Chroma).
 fn http_request(
     src: &str,
     flavor: Http,
@@ -2385,15 +2539,17 @@ fn http_request(
             "its body isn't one strict JSON document (or there are several requests)".to_string()
         })?)
     };
-    // Qdrant's console adds the leading slash: the check reads the path the
-    // driver gets.
-    let path = if flavor == Http::Qdrant && !path.starts_with('/') {
+    // Qdrant's and Chroma's console adds the leading slash: the check reads
+    // the path the driver gets.
+    let path = if matches!(flavor, Http::Qdrant | Http::Chroma) && !path.starts_with('/') {
         format!("/{path}")
     } else {
         path
     };
     let read = if flavor == Http::Qdrant {
         qdrant_reads(&method, &path)?
+    } else if flavor == Http::Chroma {
+        chroma_reads(&method, &path)?
     } else {
         method == "GET"
             || (method == "POST"
@@ -2478,7 +2634,11 @@ fn query_code(
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
-            let frame = if flavor == Http::Qdrant { "qdrant_frame" } else { "http_frame" };
+            let frame = match flavor {
+                Http::Qdrant => "qdrant_frame",
+                Http::Chroma => "chroma_frame",
+                _ => "http_frame",
+            };
             format!("{var} = {frame}({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
         }
         Kind::Mongo => match mongo_call(source).ok_or("only `db.<collection>.find(…)` and `.aggregate([…])` with strict JSON arguments are mapped")? {

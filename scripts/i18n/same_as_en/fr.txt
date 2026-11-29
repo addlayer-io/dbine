@@ -352,6 +352,8 @@ backend:colecciones
 backend:colección
 backend:compresión
 backend:descripción
+backend:dimensión
+backend:distancia
 backend:documento
 backend:documentos
 backend:fase

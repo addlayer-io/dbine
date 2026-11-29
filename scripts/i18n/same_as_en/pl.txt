@@ -141,6 +141,7 @@ backend:Cloud SQL para MySQL
 backend:Cloud SQL para PostgreSQL
 backend:Delta (en línea)
 backend:Delta (fuera de línea)
+backend:Ejecutor
 backend:En línea
 backend:En línea (ONLINE)
 backend:Formato

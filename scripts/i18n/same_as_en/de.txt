@@ -26,6 +26,8 @@ backend:Delta (fuera de línea)
 backend:Detalle
 backend:Distribuidor
 backend:Edición
+backend:Ejecutor
+backend:Embeddings en base64
 backend:En línea
 backend:En línea (ONLINE)
 backend:Encrypt

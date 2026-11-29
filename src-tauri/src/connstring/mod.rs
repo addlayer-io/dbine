@@ -727,7 +727,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
-        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" => http(&mut b),
+        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -2506,6 +2506,78 @@ fn http(b: &mut B) {
                 pretty(&obj(vec![
                     ("url", js(&base)),
                     ("apiKey", jv(b.s("api_key"))),
+                ])),
+                vec![],
+            );
+        }
+        "chroma" => {
+            // The key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let authority = base
+                .split_once("://")
+                .map_or(base.as_str(), |(_, r)| r)
+                .split('/')
+                .next()
+                .unwrap_or_default();
+            let (host, port) = match authority.rsplit_once(':') {
+                Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.to_string()),
+                _ => (
+                    authority.to_string(),
+                    if tls { "443" } else { "8000" }.into(),
+                ),
+            };
+            let bearer = c.opt("auth_header") == Some("authorization");
+            let header = if bearer {
+                "Authorization"
+            } else {
+                "X-Chroma-Token"
+            };
+            let key = b.s("api_key").map(|v| match v {
+                V::T(k) if bearer => V::T(format!("Bearer {k}")),
+                V::R(k) if bearer => V::R(format!("Bearer {k}")),
+                other => other,
+            });
+            let py = python::py_lit;
+            let mut args = vec![
+                format!("host={}", py(&host)),
+                format!("port={port}"),
+                format!("ssl={}", if tls { "True" } else { "False" }),
+            ];
+            if let Some(V::T(k) | V::R(k)) = &key {
+                args.push(format!("headers={{{}: {}}}", py(header), py(k)));
+            }
+            for k in ["tenant", "database"] {
+                let v = if k == "database" {
+                    Some(c.database.as_str()).filter(|d| !d.is_empty())
+                } else {
+                    c.opt(k)
+                };
+                if let Some(v) = v {
+                    args.push(format!("{k}={}", py(v)));
+                }
+            }
+            b.push(
+                "chromadb",
+                "Python (chromadb)",
+                format!("chromadb.HttpClient({})", args.join(", ")),
+                vec![],
+            );
+            b.push(
+                "node",
+                "Node.js (chromadb) · JSON",
+                pretty(&obj(vec![
+                    ("host", js(&host)),
+                    ("port", json!(port.parse::<u16>().unwrap_or(8000))),
+                    ("ssl", json!(tls)),
+                    ("tenant", c.opt("tenant").map_or(Value::Null, |t| json!(t))),
+                    ("database", js(&c.database)),
+                    (
+                        "headers",
+                        match key {
+                            Some(k) => json!({ header: k.json() }),
+                            None => Value::Null,
+                        },
+                    ),
                 ])),
                 vec![],
             );
