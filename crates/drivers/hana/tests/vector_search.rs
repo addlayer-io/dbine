@@ -10,17 +10,21 @@
 //! It makes three rows (`[1,0,0]`, `[0,1,0]`, `[0.9,0.1,0]`), searches near
 //! the first and checks the order, the score column and its direction, a
 //! filter, a threshold and both functions, then again with an HNSW index
-//! (whose plan it prints). A server that isn't HANA Cloud is skipped. Its
-//! table is dropped first and at the end, also when a check fails.
+//! (whose plan it prints); where the server has `HALF_VECTOR` (QRC 2/2025),
+//! the same in a `HALF_VECTOR(3)` column, searched with a `HALF_VECTOR`
+//! query vector. A server that isn't HANA Cloud is skipped. Its tables are
+//! dropped first and at the end, also when a check fails.
 
 use dbine_driver::{
     ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, Session,
-    VectorQuery, VectorSearch,
+    VectorElement, VectorMeta, VectorQuery, VectorSearch,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 const TABLE: &str = "DBINE_E2E_VSEARCH";
+/// The `HALF_VECTOR` table.
+const HALF_TABLE: &str = "DBINE_E2E_VSEARCH_H";
 
 fn config() -> Option<ConnectionConfig> {
     let Ok(url) = std::env::var("DBINE_TEST_HANA_URL") else {
@@ -64,15 +68,33 @@ async fn run(s: &mut Box<dyn Session>, sql: &str) -> QueryOutcome {
 }
 
 async fn drop_table(s: &mut Box<dyn Session>) {
-    let mut out = QueryOutcome::default();
-    let _ = s.execute(&format!("DROP TABLE {TABLE}"), 0, &mut out).await;
+    for t in [TABLE, HALF_TABLE] {
+        let mut out = QueryOutcome::default();
+        let _ = s.execute(&format!("DROP TABLE {t}"), 0, &mut out).await;
+    }
 }
 
+/// The table searched and its column's element.
+#[derive(Clone, Copy)]
+struct Table {
+    name: &'static str,
+    element: VectorElement,
+}
+
+const REAL: Table = Table {
+    name: TABLE,
+    element: VectorElement::F32,
+};
+
 fn target() -> ObjectRef {
+    target_of(REAL)
+}
+
+fn target_of(t: Table) -> ObjectRef {
     ObjectRef {
         kind: "table".into(),
         schema: None,
-        name: TABLE.into(),
+        name: t.name.into(),
     }
 }
 
@@ -99,8 +121,15 @@ fn near(k: u32) -> VectorSearch {
 }
 
 /// The `ID`s and scores of a search's result, closest first.
-async fn found(s: &mut Box<dyn Session>, d: &dyn Driver, req: &VectorSearch) -> Vec<(i64, f64)> {
-    let script = d.vector_search(&target(), req).unwrap();
+async fn found(
+    s: &mut Box<dyn Session>,
+    d: &dyn Driver,
+    t: Table,
+    req: &VectorSearch,
+) -> Vec<(i64, f64)> {
+    let mut req = req.clone();
+    req.column_type = Some(VectorMeta::dense(Some(3), t.element));
+    let script = d.vector_search(&target_of(t), &req).unwrap();
     eprintln!("{}", script.text);
     let out = run(s, &script.text).await;
     let r = out
@@ -140,11 +169,11 @@ fn ids(rows: &[(i64, f64)]) -> Vec<i64> {
     rows.iter().map(|r| r.0).collect()
 }
 
-async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver) {
+async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, t: Table) {
     // Cosine similarity: 1 for the same vector.
-    let got = found(s, d, &near(2)).await;
+    let got = found(s, d, t, &near(2)).await;
     assert_eq!(ids(&got), [1, 3]);
-    assert!((got[0].1 - 1.0).abs() < 1e-6, "{got:?}");
+    assert!((got[0].1 - 1.0).abs() < 1e-3, "{got:?}");
     let mut r = near(3);
     r.filters = vec![ColumnFilter {
         column: "CAT".into(),
@@ -152,18 +181,18 @@ async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver) {
         values: vec![json!("b")],
         sql: None,
     }];
-    assert_eq!(ids(&found(s, d, &r).await), [2]);
+    assert_eq!(ids(&found(s, d, t, &r).await), [2]);
     let mut r = near(3);
     r.threshold = Some(0.999);
-    assert_eq!(ids(&found(s, d, &r).await), [1]);
+    assert_eq!(ids(&found(s, d, t, &r).await), [1]);
     // L2 distance: 0 for the same vector, the threshold the other way.
     let mut r = near(3);
     r.metric = Some("l2".into());
-    let got = found(s, d, &r).await;
+    let got = found(s, d, t, &r).await;
     assert_eq!(ids(&got), [1, 3, 2]);
-    assert!(got[0].1.abs() < 1e-6, "{got:?}");
+    assert!(got[0].1.abs() < 1e-3, "{got:?}");
     r.threshold = Some(0.2);
-    assert_eq!(ids(&found(s, d, &r).await), [1, 3]);
+    assert_eq!(ids(&found(s, d, t, &r).await), [1, 3]);
 }
 
 #[tokio::test]
@@ -210,7 +239,7 @@ async fn scenario(d: Arc<dyn Driver>, cfg: ConnectionConfig) {
         )
         .await;
     }
-    checks(&mut s, &*d).await;
+    checks(&mut s, &*d, REAL).await;
     // The same with an HNSW index of the cosine similarity.
     run(
         &mut s,
@@ -219,7 +248,7 @@ async fn scenario(d: Arc<dyn Driver>, cfg: ConnectionConfig) {
         ),
     )
     .await;
-    checks(&mut s, &*d).await;
+    checks(&mut s, &*d, REAL).await;
     let script = d.vector_search(&target(), &near(2)).unwrap();
     run(
         &mut s,
@@ -242,4 +271,35 @@ async fn scenario(d: Arc<dyn Driver>, cfg: ConnectionConfig) {
         &format!("DELETE FROM EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME = '{TABLE}'"),
     )
     .await;
+    // HALF_VECTOR, where the server has it.
+    let mut out = QueryOutcome::default();
+    let made = s
+        .execute(
+            &format!(
+                "CREATE COLUMN TABLE {HALF_TABLE} (ID INTEGER PRIMARY KEY, CAT NVARCHAR(10), V HALF_VECTOR(3))"
+            ),
+            0,
+            &mut out,
+        )
+        .await;
+    if made.is_err() || out.error.is_some() {
+        eprintln!("no HALF_VECTOR here (QRC 2/2025): {made:?} {:?}", out.error);
+        return;
+    }
+    for (id, cat, v) in [
+        (1, "a", "[1,0,0]"),
+        (2, "b", "[0,1,0]"),
+        (3, "a", "[0.9,0.1,0]"),
+    ] {
+        run(
+            &mut s,
+            &format!("INSERT INTO {HALF_TABLE} VALUES ({id}, '{cat}', TO_HALF_VECTOR('{v}'))"),
+        )
+        .await;
+    }
+    let half = Table {
+        name: HALF_TABLE,
+        element: VectorElement::F16,
+    };
+    checks(&mut s, &*d, half).await;
 }

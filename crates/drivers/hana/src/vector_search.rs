@@ -2,22 +2,27 @@
 //! Cloud: `SELECT TOP k … ORDER BY COSINE_SIMILARITY(column, vector) DESC`
 //! (or `L2DISTANCE … ASC`), the form an HNSW index of the same similarity
 //! function serves (SAP's SQL reference; DBine has no HANA Cloud at hand to
-//! check the plans, so this is covered by unit tests).
+//! check the plans, so this is covered by unit tests). With no metric asked
+//! for, the one of the column's index the request names.
 //!
 //! The two functions read in opposite directions: COSINE_SIMILARITY is a
 //! similarity (`score`, higher is closer), L2DISTANCE a distance
 //! (`distance`, lower is closer).
 //!
-//! The query vector is a `REAL_VECTOR` (`TO_REAL_VECTOR('[…]')`): HANA casts
-//! neither text nor the other vector type by itself, and the request
-//! doesn't say the column's type, so a `HALF_VECTOR` column can't be
-//! searched yet.
+//! The query vector is in the column's own type: `TO_REAL_VECTOR('[…]')`,
+//! or `TO_HALF_VECTOR('[…]')` for a `HALF_VECTOR` column (HANA Cloud QRC
+//! 2/2025) when the request's column type says its elements are float16.
+//! HANA casts neither text nor the other vector type by itself: SAP's own
+//! client (`langchain-hana`, `utils.py`: `_to_target_vector_type`) writes
+//! the query vector as `TO_<column type>(…)`, and turns `VECTOR_EMBEDDING`'s
+//! `REAL_VECTOR` into `TO_HALF_VECTOR(…)` for a `HALF_VECTOR` column.
 
-use crate::vector::{native_metric, TYPE};
+use crate::vector::{native_metric, HALF, TYPE};
 use dbine_driver::sql::{qualified_name, quote_ident, Quote};
 use dbine_driver::vector::metric;
 use dbine_driver::{
-    Error, ObjectRef, Result, VectorQuery, VectorSearch, VectorSearchScript, VectorSearchSpec,
+    Error, ObjectRef, Result, VectorElement, VectorQuery, VectorSearch, VectorSearchScript,
+    VectorSearchSpec,
 };
 
 /// What the search offers: the two similarity functions of the vector
@@ -65,7 +70,18 @@ pub(crate) fn script(
             "SAP HANA busca solo con vectores de números".into(),
         ));
     }
-    let m = req.metric.as_deref().unwrap_or(metric::COSINE);
+    // Vectors are SAP HANA Cloud's (`SYS.M_DATABASE.VERSION` 4.x); the
+    // on-premise 2.0 has none. An unreadable version searches.
+    let major = req
+        .server_version
+        .as_deref()
+        .and_then(|v| dbine_driver::functions::version_numbers(v).first().copied());
+    if major.is_some_and(|m| m < 4) {
+        return Err(Error::Unsupported(
+            "la búsqueda vectorial es de SAP HANA Cloud: hace falta SAP HANA Cloud (versión 4) o posterior".into(),
+        ));
+    }
+    let m = req.effective_metric().unwrap_or(metric::COSINE);
     let function = native_metric(m)
         .ok_or_else(|| Error::Unsupported(format!("este motor no busca con la métrica {m}")))?;
     let similarity = m == metric::COSINE;
@@ -77,7 +93,12 @@ pub(crate) fn script(
     let table = qualified_name(Quote::Double, target.schema(), &target.name);
     let col = quote_ident(Quote::Double, &req.column);
     let literal = req.dense_literal().unwrap_or_default();
-    let expr = format!("{function}(t.{col}, TO_{TYPE}('{literal}'))");
+    // The column's own vector type.
+    let kind = match req.column_type.as_ref().map(|t| t.element) {
+        Some(VectorElement::F16) => HALF,
+        _ => TYPE,
+    };
+    let expr = format!("{function}(t.{col}, TO_{kind}('{literal}'))");
     let alias = quote_ident(Quote::Double, score);
     let mut inner = format!(
         "SELECT TOP {} t.*, {expr} AS {alias}\nFROM {table} t",
@@ -228,6 +249,75 @@ mod tests {
             "{}",
             s.text
         );
+    }
+
+    /// A `HALF_VECTOR` column (float16 elements, as the result or the
+    /// describe marks it) gets a `HALF_VECTOR` query vector; a `REAL_VECTOR`
+    /// one, or an unknown column type, a `REAL_VECTOR`.
+    #[test]
+    fn a_half_vector_column_gets_a_half_vector_query() {
+        use dbine_driver::VectorMeta;
+        let mut r = req(&[1.0, 0.5]);
+        r.column_type = Some(VectorMeta::dense(Some(2), VectorElement::F16));
+        let s = script(&target(), &r, &where_cat).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT TOP 5 t.*, COSINE_SIMILARITY(t.\"EMBEDDING\", TO_HALF_VECTOR('[1,0.5]')) AS \"score\"\n\
+             FROM \"DBINE\".\"ITEMS\" t\n\
+             ORDER BY COSINE_SIMILARITY(t.\"EMBEDDING\", TO_HALF_VECTOR('[1,0.5]')) DESC"
+        );
+        r.metric = Some("l2".into());
+        r.threshold = Some(0.5);
+        let s = script(&target(), &r, &where_cat).unwrap();
+        assert!(
+            s.text.contains(
+                "L2DISTANCE(t.\"EMBEDDING\", TO_HALF_VECTOR('[1,0.5]')) ASC\n) AS nearest"
+            ),
+            "{}",
+            s.text
+        );
+        for other in [Some(VectorElement::F32), None] {
+            r.column_type = other.map(|e| VectorMeta::dense(Some(2), e));
+            let t = script(&target(), &r, &where_cat).unwrap().text;
+            assert!(
+                t.contains("TO_REAL_VECTOR('[1,0.5]')") && !t.contains("HALF"),
+                "{t}"
+            );
+        }
+    }
+
+    /// With no metric asked for, the column's index's, so its HNSW index
+    /// serves the search.
+    #[test]
+    fn the_indexs_function_when_none_is_asked_for() {
+        let mut r = req(&[1.0]);
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some("IX".into()),
+            metric: Some("l2".into()),
+            algorithm: Some("hnsw".into()),
+        });
+        let s = script(&target(), &r, &where_cat).unwrap();
+        assert!(s.text.contains("ORDER BY L2DISTANCE("), "{}", s.text);
+        assert_eq!(s.score_column, "distance");
+        r.metric = Some("cosine".into());
+        assert!(script(&target(), &r, &where_cat)
+            .unwrap()
+            .text
+            .contains("ORDER BY COSINE_SIMILARITY("));
+    }
+
+    /// Vectors are SAP HANA Cloud's: the on-premise 2.0 is refused with
+    /// what's needed; Cloud and unknown versions search.
+    #[test]
+    fn on_premise_hana_is_refused_with_what_is_needed() {
+        let mut r = req(&[1.0]);
+        r.server_version = Some("SAP HANA 2.00.076.00.1705400033".into());
+        let e = script(&target(), &r, &where_cat).unwrap_err().to_string();
+        assert!(e.contains("hace falta SAP HANA Cloud"), "{e}");
+        for ok in ["SAP HANA 4.00.000.00.1729232516", "SAP HANA ", ""] {
+            r.server_version = Some(ok.into());
+            script(&target(), &r, &where_cat).unwrap();
+        }
     }
 
     #[test]
