@@ -74,7 +74,7 @@ pub async fn optimize(t: &Table, what: &Optimize) -> Result<String> {
     }
     if let Some(p) = stats.prune {
         parts.push(format!(
-            "Limpieza: versiones viejas borradas: {}; bytes borrados: {}.",
+            "Limpieza: se borraron versiones viejas: {}; bytes: {}.",
             p.old_versions, p.bytes_removed
         ));
     }
@@ -86,7 +86,8 @@ pub async fn optimize(t: &Table, what: &Optimize) -> Result<String> {
             _ => "Índices al día con las filas nuevas.".to_string(),
         });
     }
-    Ok(format!("«{}»: {}", t.name(), parts.join(" ")))
+    // One line per sentence: the UI translates a message line by line.
+    Ok(format!("«{}»:\n{}", t.name(), parts.join("\n")))
 }
 
 pub async fn create_tag(t: &Table, tag: &str, version: Option<u64>) -> Result<u64> {

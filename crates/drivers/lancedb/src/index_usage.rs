@@ -14,15 +14,15 @@ pub fn report(table: &str, indexes: &[IndexInfo]) -> IndexUsageReport {
         .iter()
         .map(|ix| {
             if let (Some(done), Some(left)) = (ix.indexed_rows, ix.unindexed_rows) {
-                let segments = ix
-                    .segments
-                    .map(|n| format!("; piezas: {n}"))
-                    .unwrap_or_default();
-                covered.push(format!(
-                    "{}: {done} de {} filas{segments}",
-                    ix.name,
-                    done + left
-                ));
+                // Whole sentences, so each one is translated as is.
+                let total = done + left;
+                covered.push(match ix.segments {
+                    Some(n) => format!(
+                        "{}: {done} de {total} filas, en piezas del índice: {n}",
+                        ix.name
+                    ),
+                    None => format!("{}: {done} de {total} filas", ix.name),
+                });
             }
             let def = ix.def();
             IndexUsage {
@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(u.vector.as_ref().unwrap().metric.as_deref(), Some("cosine"));
         let note = r.note.unwrap();
         assert!(
-            note.contains("vec_idx: 90 de 100 filas; piezas: 2"),
+            note.contains("vec_idx: 90 de 100 filas, en piezas del índice: 2"),
             "{note}"
         );
         assert!(note.contains("OPTIMIZE \"docs\" INDEX"), "{note}");
