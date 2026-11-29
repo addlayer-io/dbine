@@ -295,6 +295,12 @@ impl LanceSession {
                 t.alter_columns(&[a]).await.map_err(lance_err)?;
             }
             AlterOp::RenameTable(to) => {
+                if self.place != crate::config::Place::Remote {
+                    return Err(Error::Unsupported(
+                        "LanceDB no renombra tablas en una carpeta ni en un bucket: solo LanceDB Cloud y Enterprise lo hacen. Una copia con otro nombre: CREATE TABLE <nueva> CLONE <tabla>."
+                            .into(),
+                    ));
+                }
                 let from = t.name().to_string();
                 self.db
                     .rename_table(&from, &to, &[], &[])

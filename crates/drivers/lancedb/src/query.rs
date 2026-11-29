@@ -52,6 +52,7 @@ pub fn lance_err(e: lancedb::Error) -> Error {
         lancedb::Error::TableAlreadyExists { name } => {
             Error::Query(format!("Ya existe la tabla «{name}»."))
         }
+        lancedb::Error::NotSupported { message } => Error::Unsupported(message),
         other => Error::Query(other.to_string()),
     }
 }

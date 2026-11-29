@@ -347,3 +347,16 @@ async fn scripts_run_statement_by_statement() {
         other => panic!("{other:?}"),
     }
 }
+
+#[tokio::test]
+async fn a_local_table_is_not_renamed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = connect(&cfg(dir.path(), false)).await.unwrap();
+    docs(&mut s).await;
+    let e = run(&mut s, "ALTER TABLE docs RENAME TO papers")
+        .await
+        .unwrap_err();
+    assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+    assert!(e.to_string().contains("LanceDB Cloud"), "{e}");
+    assert_eq!(s.list_objects().await.unwrap()[0].name, "docs");
+}
