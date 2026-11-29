@@ -1,17 +1,25 @@
 //! The requests DBine writes, checked against Pinecone's own OpenAPI
-//! specification of API 2026-04 (github.com/pinecone-io/pinecone-api),
-//! served by Prism, the mock Pinecone's docs recommend. Pinecone Local
-//! speaks an older shape, so this is what checks the requests against the
-//! version the driver sends. Prism refuses a request that breaks the spec
-//! (422, with the violations) and answers the rest with the spec's example.
+//! specifications (github.com/pinecone-io/pinecone-api) of API 2026-04, the
+//! vector indexes', and of API 2026-07, the document indexes' and the
+//! namespace aliases', served by Prism, the mock Pinecone's docs recommend.
+//! Pinecone Local speaks an older shape and none of the operations
+//! (backups, schedules, imports, namespaces) nor document indexes, so this
+//! is what checks the requests against the versions the driver sends.
+//! Prism refuses a request that breaks the spec (422, with the violations)
+//! and answers the rest with the spec's example. The session's own
+//! control-plane work (backups, jobs, dependencies) runs against the
+//! control mock too; nothing here reaches the example hosts the mock gives.
 //!
 //! ```sh
 //! git clone --depth 1 https://github.com/pinecone-io/pinecone-api.git /tmp/pinecone-api
-//! docker run -d --name dbine-test-pinecone-prism-control --platform linux/amd64 -p 127.0.0.1:25078:4010 \
-//!   -v /tmp/pinecone-api:/specs:ro stoplight/prism:5.14.3 mock -h 0.0.0.0 -p 4010 /specs/2026-04/db_control_2026-04.oas.yaml
-//! docker run -d --name dbine-test-pinecone-prism-data --platform linux/amd64 -p 127.0.0.1:25079:4010 \
-//!   -v /tmp/pinecone-api:/specs:ro stoplight/prism:5.14.3 mock -h 0.0.0.0 -p 4010 /specs/2026-04/db_data_2026-04.oas.yaml
-//! DBINE_TEST_PINECONE_SPEC_CONTROL=http://127.0.0.1:25078 DBINE_TEST_PINECONE_SPEC_DATA=http://127.0.0.1:25079 \
+//! for x in "25088 2026-04/db_control_2026-04" "25089 2026-04/db_data_2026-04" \
+//!          "25090 2026-07/db_control_2026-07" "25091 2026-07/db_data_2026-07"; do
+//!   set -- $x
+//!   docker run -d --name dbine-test-pinecone-prism-$1 -p 127.0.0.1:$1:4010 -v /tmp/pinecone-api:/specs:ro \
+//!     stoplight/prism:5.14.3 mock -h 0.0.0.0 -p 4010 /specs/$2.oas.yaml
+//! done   # or, without Docker: npx @stoplight/prism-cli@5.14.2 mock -p <port> /tmp/pinecone-api/<spec>
+//! DBINE_TEST_PINECONE_SPEC_CONTROL=http://127.0.0.1:25088 DBINE_TEST_PINECONE_SPEC_DATA=http://127.0.0.1:25089 \
+//! DBINE_TEST_PINECONE_SPEC07_CONTROL=http://127.0.0.1:25090 DBINE_TEST_PINECONE_SPEC07_DATA=http://127.0.0.1:25091 \
 //!   cargo test -p dbine-driver-pinecone --test spec -- --ignored
 //! ```
 
@@ -30,6 +38,7 @@ const DATA_OPS: &[&str] = &[
     "namespaces",
     "bulk",
     "records",
+    "namespace-aliases",
 ];
 
 fn driver() -> Arc<dyn Driver> {
@@ -96,6 +105,18 @@ async fn check(
     script: &str,
     ns: Option<&str>,
 ) -> Vec<String> {
+    check_as(client, control, data, script, ns, "2026-04").await
+}
+
+/// [`check`], with the API version `version`.
+async fn check_as(
+    client: &reqwest::Client,
+    control: &str,
+    data: &str,
+    script: &str,
+    ns: Option<&str>,
+    version: &str,
+) -> Vec<String> {
     let mut bad = Vec::new();
     for c in console::parse(script).unwrap_or_else(|e| panic!("{e}: {script}")) {
         let Command::Http(req) = c else { continue };
@@ -126,7 +147,7 @@ async fn check(
                 &url,
             )
             .header("Api-Key", "test-key")
-            .header("X-Pinecone-Api-Version", "2026-04");
+            .header("X-Pinecone-Api-Version", version);
         if let Some(b) = body {
             rb = rb.header("Content-Type", "application/json").body(b);
         }
@@ -374,6 +395,170 @@ DELETE /indexes/movies"#
     let mut bad = Vec::new();
     for (s, ns) in &scripts {
         bad.extend(check(&client, &control, &data, s, *ns).await);
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n\n"));
+}
+
+fn options(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// A session of a connection to the control plane's mock.
+async fn session(control: &str) -> Box<dyn dbine_driver::Session> {
+    let mut cfg = dbine_driver::ConnectionConfig {
+        driver: "pinecone".into(),
+        host: control.into(),
+        ..Default::default()
+    };
+    cfg.options.insert("api_key".into(), "test-key".into());
+    driver()
+        .connect(&cfg, None)
+        .await
+        .expect("connect to the mock")
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_operations_requests_follow_the_2026_04_spec() {
+    use dbine_driver::{BackupAction, DependencyScan, DependencyTarget};
+    let (Ok(control), Ok(data)) = (
+        std::env::var("DBINE_TEST_PINECONE_SPEC_CONTROL"),
+        std::env::var("DBINE_TEST_PINECONE_SPEC_DATA"),
+    ) else {
+        eprintln!("DBINE_TEST_PINECONE_SPEC_CONTROL / _DATA not set; skipping");
+        return;
+    };
+    let d = driver();
+    let client = reqwest::Client::new();
+    let backup = "backup:670e8400-e29b-41d4-a716-446655440001";
+    let collection = "collection:films-2026:us-east-1-aws:1536";
+    let mut scripts: Vec<String> = Vec::new();
+    // The Backups tab's scripts.
+    for action in [
+        BackupAction::Backup {
+            database: None,
+            options: options(&[
+                ("index", "movies"),
+                ("name", "nightly"),
+                ("description", "before v2"),
+            ]),
+        },
+        BackupAction::Backup {
+            database: None,
+            options: options(&[("index", "movies")]),
+        },
+        BackupAction::Backup {
+            database: None,
+            options: options(&[
+                ("index", "films"),
+                ("kind", "collection"),
+                ("name", "films-2026"),
+            ]),
+        },
+        BackupAction::Restore {
+            source: backup.into(),
+            database: None,
+            options: options(&[
+                ("index_name", "movies-restored"),
+                ("deletion_protection", "enabled"),
+                ("tags", r#"{"from":"backup"}"#),
+            ]),
+        },
+        BackupAction::Restore {
+            source: collection.into(),
+            database: None,
+            options: options(&[("index_name", "films-2"), ("metric", "dotproduct")]),
+        },
+        BackupAction::Delete {
+            source: backup.into(),
+        },
+        BackupAction::Delete {
+            source: collection.into(),
+        },
+    ] {
+        scripts.push(d.backup_script(&action).unwrap());
+    }
+    // What the session sends on its own: the imports, the namespaces, a
+    // namespace dropped by its records, the health checks' fixes.
+    scripts.push(
+        r#"GET /indexes/movies/bulk/imports?limit=100
+
+GET /indexes/movies/bulk/imports?limit=100&paginationToken=abc
+
+GET /indexes/movies/bulk/imports/101
+
+DELETE /indexes/movies/bulk/imports/101
+
+POST /indexes/movies/bulk/imports
+{"uri":"s3://bucket/movies/"}
+
+POST /indexes/movies/namespaces
+{"name":"fr"}
+
+GET /indexes/movies/namespaces/en
+
+DELETE /indexes/movies/namespaces/en
+
+POST /indexes/movies/vectors/delete
+{"deleteAll":true,"namespace":"en"}
+
+PATCH /indexes/movies
+{"deletion_protection":"enabled"}
+
+PATCH /indexes/films
+{"spec":{"pod":{"pod_type":"p1.x2"}}}
+
+POST /indexes/movies/backup-schedules
+{"name":"movies-weekly","schedule":{"type":"time-based","frequency":"weekly"},"retention":{"expire_after_days":30}}
+
+GET /backups?limit=100&paginationToken=abc
+
+GET /restore-jobs/670e8400-e29b-41d4-a716-446655440002"#
+            .into(),
+    );
+    // The session against the control plane's mock: the backups' history,
+    // a schedule's detail, runs, switch and script, a restore job, the
+    // dependencies and the lineage with its jobs. A request the spec
+    // refuses fails the call.
+    let mut s = session(&control).await;
+    assert!(!s.backups(None).await.unwrap().is_empty());
+    let sid = "schedule:semantic-search/e88f7273-42aa-47e9-af73-593827136867";
+    let detail = s.job_detail(sid).await.unwrap();
+    assert!(!detail.properties.is_empty());
+    assert!(!s.job_runs(sid, 10).await.unwrap().is_empty());
+    s.set_job_enabled(sid, false).await.unwrap();
+    scripts.push(s.job_script(sid).await.unwrap());
+    let restore = "restore:670e8400-e29b-41d4-a716-446655440002";
+    s.job_detail(restore).await.unwrap();
+    scripts.push(s.job_script(restore).await.unwrap());
+    let target = DependencyTarget {
+        object: index(),
+        column: None,
+    };
+    let scan = DependencyScan::new(d.info(), d.script_dialect(), false);
+    let r = s.references(&target, &scan).await.unwrap();
+    assert!(r.note.is_none(), "{:?}", r.note);
+    let r = s.dependents(&target, &scan).await.unwrap();
+    assert!(r.note.is_none(), "{:?}", r.note);
+    let g = s
+        .lineage_graph(
+            "",
+            &dbine_driver::dependencies::LineageScope {
+                jobs: true,
+                ..Default::default()
+            },
+            &scan,
+        )
+        .await
+        .unwrap();
+    assert!(g.notes.is_empty(), "{:?}", g.notes);
+    assert!(!g.jobs.is_empty());
+    let mut bad = Vec::new();
+    for script in &scripts {
+        bad.extend(check(&client, &control, &data, script, None).await);
     }
     assert!(bad.is_empty(), "{}", bad.join("\n\n"));
 }
