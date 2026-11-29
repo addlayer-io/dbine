@@ -1160,7 +1160,8 @@ It does not appear where the driver reports no foreign keys:
   (SuiteAnalytics Connect): their catalogs do not report foreign keys.
 - **Document and search engines**: MongoDB, Amazon DocumentDB, FerretDB,
   Azure Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open
-  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant, Ahnlich:
+  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant, Ahnlich,
+  Ahnlich AI:
   references between documents are a convention of the application, not
   something the engine declares.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,
@@ -3924,6 +3925,7 @@ no foreign keys or objects with code that could depend on others:
 
 - **Redis, Valkey, Dragonfly, etcd**: keys only.
 - **Ahnlich**: stores of vectors and their indexes; no store depends on another.
+- **Ahnlich AI**: the AI proxy's stores and their indexes; no store depends on another.
 - **Amazon DynamoDB, Azure Cosmos DB, Apache Solr, Manticore Search**: tables,
   collections and indexes without views, routines or foreign keys (Cosmos DB's
   procedures are JavaScript that the driver does not list).
@@ -4565,6 +4567,8 @@ engine has no native way to turn an index off without dropping it:
   secondary index off without dropping it.
 - **Qdrant**: a payload index can only be dropped (and made again); there is
   no state to turn off.
+- **Ahnlich, Ahnlich AI**: predicate and algorithm indexes can only be
+  dropped and made again; there is no state to turn off.
 
 ### Tested against real servers
 
@@ -4639,8 +4643,8 @@ directly under the connection). Reason in all of them: a single database.
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
-  Qdrant (its collections live right under the server), Ahnlich (its stores
-  live in schemas right under the server).
+  Qdrant (its collections live right under the server), Ahnlich and Ahnlich
+  AI (their stores live in schemas right under the server).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers

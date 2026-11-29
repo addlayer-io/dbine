@@ -1265,6 +1265,7 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
         }
         "powerbi" => return powerbi_setup(c, var, sec),
         "ahnlich" => return ahnlich_setup(c, var, sec),
+        "ahnlich-ai" => return Setup::none("DBine doesn't export the Ahnlich AI proxy's commands yet: call ahnlich-client-py's `AiServiceStub` (ahnlich_client_py.grpc.services.ai_service) with the requests of ahnlich_client_py.grpc.ai.query"),
         "iotdb" | "timechodb" => return Setup::none("DBine reads IoTDB through its REST API; the Python client (apache-iotdb) uses the session port and another API: write that query by hand"),
         "ksqldb" => return Setup::none("ksqlDB has no maintained Python client: post the statement to its REST API (`/query-stream`) with requests"),
         "orientdb" => return Setup::none("OrientDB has no maintained Python client for its current versions: run the query through its REST API with requests"),

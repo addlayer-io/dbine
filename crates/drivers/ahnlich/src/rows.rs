@@ -110,7 +110,7 @@ pub fn float_cell(x: f32) -> Value {
         .map_or(Value::Null, dbine_driver::json_f64)
 }
 
-fn plain(name: &str, type_name: &str) -> ResultColumn {
+pub(crate) fn plain(name: &str, type_name: &str) -> ResultColumn {
     ResultColumn {
         name: name.into(),
         type_name: type_name.into(),

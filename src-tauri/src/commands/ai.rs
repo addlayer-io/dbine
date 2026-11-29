@@ -935,6 +935,9 @@ async fn build_system(
                 Language::Json => p.text("assistant.language_json").into(),
                 // Its own commands, not Redis's (a product name: as is).
                 Language::Redis if info.dialect == "ahnlich" => "Ahnlich (ahnlich-cli)".into(),
+                Language::Redis if info.dialect == "ahnlich-ai" => {
+                    "Ahnlich AI (ahnlich-cli --agent ai)".into()
+                }
                 Language::Redis => p.text("assistant.language_redis").into(),
                 Language::Flux => "Flux (InfluxDB)".into(),
                 Language::Cypher => "Cypher".into(),

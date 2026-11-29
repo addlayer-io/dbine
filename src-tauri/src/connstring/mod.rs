@@ -722,7 +722,8 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "firebird" => firebird(&mut b),
         "tdengine" => tdengine(&mut b),
         "kdb" => kdb(&mut b),
-        "ahnlich" => ahnlich(&mut b),
+        "ahnlich" => ahnlich(&mut b, false),
+        "ahnlich-ai" => ahnlich(&mut b, true),
         "powerbi" => powerbi(&mut b),
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
@@ -3426,8 +3427,9 @@ fn tdengine(b: &mut B) {
 /// Ahnlich's DB server: its gRPC address (as the Rust client takes it), its
 /// CLI (which sends no credentials and has no TLS: only without them),
 /// Python's grpclib channel and the Node.js client. The user and key go in
-/// the `authorization` header, never in the address.
-fn ahnlich(b: &mut B) {
+/// the `authorization` header, never in the address. `ai`: the AI proxy
+/// (`ahnlich-ai`), whose CLI agent and Node.js client are its own.
+fn ahnlich(b: &mut B, ai: bool) {
     let c = b.c;
     let scheme = if c.encrypt { "https" } else { "http" };
     let creds = if c.user.is_empty() {
@@ -3441,7 +3443,8 @@ fn ahnlich(b: &mut B) {
             "cli",
             "CLI (ahnlich-cli)",
             format!(
-                "ahnlich-cli ahnlich --agent db --host {} --port {}",
+                "ahnlich-cli ahnlich --agent {} --host {} --port {}",
+                if ai { "ai" } else { "db" },
                 c.host_or_localhost(),
                 c.port
             ),
@@ -3486,10 +3489,15 @@ fn ahnlich(b: &mut B) {
         ));
     }
     let at = jstr(&c.hp());
-    let node = if opts.is_empty() {
-        format!("createDbClient({at})")
+    let create = if ai {
+        "createAiClient"
     } else {
-        format!("createDbClient({at}, {{\n{}\n}})", opts.join("\n"))
+        "createDbClient"
+    };
+    let node = if opts.is_empty() {
+        format!("{create}({at})")
+    } else {
+        format!("{create}({at}, {{\n{}\n}})", opts.join("\n"))
     };
     b.push(
         "node",

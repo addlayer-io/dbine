@@ -923,6 +923,29 @@ fn python_export_uses_the_same_sslmode() {
     assert_eq!(libpq_sslmode(&p.tls, false).as_deref(), Some("verify-full"));
 }
 
+/// Ahnlich's AI proxy: the CLI's AI agent, the Node.js AI client and its
+/// own default port.
+#[test]
+fn ahnlich_ai_has_its_own_cli_agent_and_node_client() {
+    let ph = &Fill::Placeholder;
+    let mut plain = cfg("ahnlich-ai", "ai.example.com", 25081, "", "");
+    plain.options.insert("tls".into(), "false".into());
+    let c = conn_of(&plain);
+    assert_eq!(text(&c, "uri", ph), "http://ai.example.com:25081");
+    assert_eq!(
+        text(&c, "cli", ph),
+        "ahnlich-cli ahnlich --agent ai --host ai.example.com --port 25081"
+    );
+    assert_eq!(
+        text(&c, "node", ph),
+        "createAiClient(\"ai.example.com:25081\")"
+    );
+    // Its own default port.
+    let mut d = cfg("ahnlich-ai", "ai.example.com", 0, "", "");
+    d.options.insert("tls".into(), "false".into());
+    assert_eq!(text(&conn_of(&d), "uri", ph), "http://ai.example.com:1370");
+}
+
 /// Ahnlich: its gRPC address (the Rust client's), its CLI without
 /// authentication, Python's grpclib channel and the Node.js client; the
 /// key goes in the `authorization` header, never in the address.

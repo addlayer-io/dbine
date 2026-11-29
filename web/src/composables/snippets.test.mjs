@@ -37,3 +37,17 @@ test('Ahnlich gets its own snippets, not Redis ones', () => {
   assert.equal(mine.filter((s) => s.abbr === 'sel').length, 1);
   assert.equal(mine[0].body, 'LISTSTOREENTRIES docs LIMIT 5');
 });
+
+// The AI proxy: its own commands, with text where the DB has a vector.
+test('the Ahnlich AI proxy gets its own snippets', () => {
+  const ai = { id: 'ahnlich-ai', language: 'redis', dialect: 'ahnlich-ai' };
+  assert.equal(snippetFamily(ai), 'ahnlich-ai');
+  assert.ok(SNIPPET_FAMILIES.includes('ahnlich-ai'));
+  const set = snippetsFor(ai, []);
+  assert.deepEqual(set.map((s) => s.abbr), ['ls', 'info', 'sel', 'sim', 'simw', 'key', 'pred', 'set', 'del', 'crt', 'idx']);
+  assert.equal(set.find((s) => s.abbr === 'sim').body, 'GETSIMN ${2:5} WITH [${3:a text}] USING ${4:cosinesimilarity} IN ${1:store}');
+  assert.match(set.find((s) => s.abbr === 'crt').body, /QUERYMODEL .* INDEXMODEL .* STOREORIGINAL/);
+  for (const s of set) assert.ok(!/\$\{\d+:[^}]*\$\{/.test(s.body), s.abbr);
+  // The DB's snippets stay the DB's.
+  assert.ok(snippetsFor({ id: 'ahnlich', language: 'redis', dialect: 'ahnlich' }, []).some((s) => s.body.includes('[${3:0.1, 0.2, 0.3}]')));
+});

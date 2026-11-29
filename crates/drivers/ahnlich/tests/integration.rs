@@ -88,6 +88,11 @@ async fn the_tree_the_columns_the_console_and_read_only() {
         let mut s = connect(&cfg(&url, false)).await.expect("connect");
         let version = s.server_version().await.unwrap();
         assert!(version.starts_with("Ahnlich DB "), "{version}");
+        // The AI engine on the DB says it's the DB.
+        let mut ai = cfg(&url, false);
+        ai.driver = "ahnlich-ai".into();
+        let e = dbine_driver_ahnlich::drivers()[1].connect(&ai, None).await;
+        assert!(matches!(e, Err(Error::Connect(m)) if m.contains("base de Ahnlich")));
         assert_eq!(s.list_databases().await.unwrap(), ["default"]);
         let schemas: Vec<String> = s
             .list_schemas()

@@ -11,7 +11,7 @@
 //!
 //! The AI proxy (`ahnlich-ai`, which embeds text and images with a model
 //! before storing them) is another server with its own service and
-//! language; it isn't this driver's.
+//! language: a second engine of this crate, `ahnlich-ai` (see [`ai`]).
 
 use client::Client;
 use dbine_driver::{
@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use steps::Step;
 
+mod ai;
 mod browse;
 mod client;
 mod ddl;
@@ -50,11 +51,14 @@ mod unsupported;
 
 pub const DEFAULT_PORT: u16 = 1369;
 
+/// What connecting to the AI proxy as its DB answers.
+const AI_NOT_DB: &str = "este es el proxy de IA de Ahnlich (ahnlich-ai), no su base: conectate a él como Ahnlich AI, o a la base (ahnlich-db), por defecto en el puerto 1369";
+
 /// Entries the sample of a store reads to know its value keys.
 const SAMPLE: u32 = 100;
 
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
-    vec![Arc::new(Ahnlich)]
+    vec![Arc::new(Ahnlich), ai::arc()]
 }
 
 struct Ahnlich;
@@ -350,13 +354,19 @@ impl Driver for Ahnlich {
         _database: Option<&str>,
     ) -> Result<Box<dyn Session>> {
         let client = Client::connect(cfg, &tls_fields(), DEFAULT_PORT).await?;
-        let info = client.info_server().await?.info.ok_or_else(|| {
+        let info = match client.info_server().await {
+            Ok(i) => i,
+            // The AI proxy answers its own service only: said as such.
+            Err(e) => match client.clone().for_ai().info_server().await {
+                Ok(_) => return Err(Error::Connect(AI_NOT_DB.into())),
+                Err(_) => return Err(e),
+            },
+        };
+        let info = info.info.ok_or_else(|| {
             Error::Connect("el servidor no dijo qué es (INFOSERVER vacío)".into())
         })?;
         if rows::server_type(&info) == "AI" {
-            return Err(Error::Connect(
-                "este es el proxy de IA de Ahnlich (ahnlich-ai), no su base: DBine se conecta a ahnlich-db, por defecto en el puerto 1369".into(),
-            ));
+            return Err(Error::Connect(AI_NOT_DB.into()));
         }
         Ok(Box::new(AhnlichSession {
             client,

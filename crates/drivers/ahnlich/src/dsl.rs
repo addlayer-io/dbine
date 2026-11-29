@@ -44,6 +44,8 @@ use crate::proto::predicates::{
 };
 use std::collections::BTreeMap;
 
+pub mod ai;
+
 /// The schema a store is in when a command names none.
 pub const PUBLIC: &str = "public";
 

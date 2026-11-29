@@ -828,3 +828,141 @@ pub mod db {
         }
     }
 }
+/// The AI proxy's own messages (`ai/query.proto`, `ai/server.proto`,
+/// `ai/models.proto`, `ai/preprocess.proto`) for the calls whose shape
+/// isn't the DB server's: the requests DBine sends to `ahnlich-ai` that
+/// are field for field the DB's (`ListStores`, `GetPred`, `DropStore`…)
+/// go as the DB's messages, the same bytes.
+pub mod ai {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum AiModel {
+        AllMiniLmL6V2 = 0,
+        AllMiniLmL12V2 = 1,
+        BgeBaseEnV15 = 2,
+        BgeLargeEnV15 = 3,
+        Resnet50 = 4,
+        ClipVitB32Image = 5,
+        ClipVitB32Text = 6,
+        BuffaloL = 7,
+        SfaceYunet = 8,
+        ClapAudio = 9,
+        ClapText = 10,
+        JinaEmbeddingsV2BaseCode = 11,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum PreprocessAction {
+        NoPreprocessing = 0,
+        ModelPreprocessing = 1,
+    }
+    pub mod query {
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct CreateStore {
+            #[prost(string, tag = "1")]
+            pub store: ::prost::alloc::string::String,
+            #[prost(enumeration = "super::AiModel", tag = "2")]
+            pub query_model: i32,
+            #[prost(enumeration = "super::AiModel", tag = "3")]
+            pub index_model: i32,
+            #[prost(string, repeated, tag = "4")]
+            pub predicates: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+            #[prost(message, repeated, tag = "5")]
+            pub non_linear_indices:
+                ::prost::alloc::vec::Vec<super::super::algorithm::nonlinear::NonLinearIndex>,
+            #[prost(bool, tag = "6")]
+            pub error_if_exists: bool,
+            #[prost(bool, tag = "7")]
+            pub store_original: bool,
+            #[prost(string, optional, tag = "8")]
+            pub schema: ::core::option::Option<::prost::alloc::string::String>,
+        }
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct GetSimN {
+            #[prost(string, tag = "1")]
+            pub store: ::prost::alloc::string::String,
+            #[prost(message, optional, tag = "2")]
+            pub search_input: ::core::option::Option<super::super::keyval::StoreInput>,
+            #[prost(message, optional, tag = "3")]
+            pub condition: ::core::option::Option<super::super::predicates::PredicateCondition>,
+            #[prost(uint64, tag = "4")]
+            pub closest_n: u64,
+            #[prost(
+                enumeration = "super::super::algorithm::algorithms::Algorithm",
+                tag = "5"
+            )]
+            pub algorithm: i32,
+            #[prost(enumeration = "super::PreprocessAction", tag = "6")]
+            pub preprocess_action: i32,
+            #[prost(string, optional, tag = "9")]
+            pub schema: ::core::option::Option<::prost::alloc::string::String>,
+        }
+        /// `GetKey` and `DelKey`: the same fields.
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct Keys {
+            #[prost(string, tag = "1")]
+            pub store: ::prost::alloc::string::String,
+            #[prost(message, repeated, tag = "2")]
+            pub keys: ::prost::alloc::vec::Vec<super::super::keyval::StoreInput>,
+            #[prost(string, optional, tag = "3")]
+            pub schema: ::core::option::Option<::prost::alloc::string::String>,
+        }
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct Set {
+            #[prost(string, tag = "1")]
+            pub store: ::prost::alloc::string::String,
+            #[prost(message, repeated, tag = "2")]
+            pub inputs: ::prost::alloc::vec::Vec<super::super::keyval::AiStoreEntry>,
+            #[prost(enumeration = "super::PreprocessAction", tag = "3")]
+            pub preprocess_action: i32,
+            #[prost(string, optional, tag = "6")]
+            pub schema: ::core::option::Option<::prost::alloc::string::String>,
+        }
+        #[derive(Clone, Copy, PartialEq, ::prost::Message)]
+        pub struct PurgeStores {}
+    }
+    pub mod server {
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct AiStoreInfo {
+            #[prost(string, tag = "1")]
+            pub name: ::prost::alloc::string::String,
+            #[prost(enumeration = "super::AiModel", tag = "2")]
+            pub query_model: i32,
+            #[prost(enumeration = "super::AiModel", tag = "3")]
+            pub index_model: i32,
+            #[prost(uint64, tag = "4")]
+            pub embedding_size: u64,
+            #[prost(string, repeated, tag = "5")]
+            pub predicate_indices: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+            #[prost(uint32, tag = "6")]
+            pub dimension: u32,
+            #[prost(message, optional, tag = "7")]
+            pub db_info: ::core::option::Option<super::super::db::server::StoreInfo>,
+            #[prost(string, optional, tag = "8")]
+            pub schema: ::core::option::Option<::prost::alloc::string::String>,
+        }
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct StoreList {
+            #[prost(message, repeated, tag = "1")]
+            pub stores: ::prost::alloc::vec::Vec<AiStoreInfo>,
+        }
+        /// An entry of `Get`, `ListStoreEntries` and `GetSimN` (whose
+        /// similarity is tag 3).
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct Entry {
+            #[prost(message, optional, tag = "1")]
+            pub key: ::core::option::Option<super::super::keyval::StoreInput>,
+            #[prost(message, optional, tag = "2")]
+            pub value: ::core::option::Option<super::super::keyval::StoreValue>,
+            #[prost(message, optional, tag = "3")]
+            pub similarity: ::core::option::Option<super::super::similarity::Similarity>,
+        }
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct Entries {
+            #[prost(message, repeated, tag = "1")]
+            pub entries: ::prost::alloc::vec::Vec<Entry>,
+            #[prost(string, optional, tag = "2")]
+            pub next_cursor: ::core::option::Option<::prost::alloc::string::String>,
+        }
+    }
+}

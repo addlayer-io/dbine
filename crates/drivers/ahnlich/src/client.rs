@@ -12,8 +12,10 @@ use tonic::codegen::http::uri::PathAndQuery;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
 
-/// The gRPC service of `ahnlich-db`.
+/// The gRPC service of `ahnlich-db`…
 const SERVICE: &str = "/services.db_service.DBService/";
+/// …and of the AI proxy, `ahnlich-ai`.
+const AI_SERVICE: &str = "/services.ai_service.AIService/";
 
 /// The largest answer read (tonic's own limit is 4 MB: a page of large
 /// vectors goes past it).
@@ -23,6 +25,7 @@ const MAX_ANSWER: usize = 512 * 1024 * 1024;
 pub struct Client {
     channel: Channel,
     auth: Option<MetadataValue<Ascii>>,
+    service: &'static str,
 }
 
 /// The TLS settings the connection asks for, `None` for plaintext. tonic
@@ -177,7 +180,17 @@ impl Client {
             }
             None => None,
         };
-        Ok(Client { channel, auth })
+        Ok(Client {
+            channel,
+            auth,
+            service: SERVICE,
+        })
+    }
+
+    /// The same connection, calling the AI proxy's service.
+    pub fn for_ai(mut self) -> Client {
+        self.service = AI_SERVICE;
+        self
     }
 
     /// One unary call of the DB service.
@@ -195,7 +208,7 @@ impl Client {
         if let Some(a) = &self.auth {
             request.metadata_mut().insert("authorization", a.clone());
         }
-        let path = PathAndQuery::try_from(format!("{SERVICE}{method}"))
+        let path = PathAndQuery::try_from(format!("{}{method}", self.service))
             .map_err(|e| Error::Query(e.to_string()))?;
         let codec = tonic_prost::ProstCodec::<Req, Resp>::default();
         grpc.unary(request, path, codec)

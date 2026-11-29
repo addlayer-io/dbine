@@ -963,6 +963,12 @@ fn big_scripts_are_fast() {
 /// would read them as Redis commands: none yet.
 #[test]
 fn ahnlich_gets_no_redis_rules() {
-    let d = dbine_drivers::find("ahnlich").unwrap();
-    assert_eq!(Profile::of(d.info(), d.script_dialect()), Profile::None);
+    for id in ["ahnlich", "ahnlich-ai"] {
+        let d = dbine_drivers::find(id).unwrap();
+        assert_eq!(
+            Profile::of(d.info(), d.script_dialect()),
+            Profile::None,
+            "{id}"
+        );
+    }
 }

@@ -208,7 +208,7 @@ impl Profile {
             Language::Redis if info.dialect == "q" => Profile::None,
             // Ahnlich's commands: no rules written for them yet (Redis's
             // would read SET and GETKEY as its own).
-            Language::Redis if info.dialect == "ahnlich" => Profile::None,
+            Language::Redis if matches!(info.dialect, "ahnlich" | "ahnlich-ai") => Profile::None,
             Language::Redis => Profile::Redis,
             Language::Cypher => Profile::Cypher,
             Language::Dax => Profile::Dax,

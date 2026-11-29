@@ -1,0 +1,71 @@
+# The AI proxy's command language (ahnlich-cli with --agent ai), for the
+# editor's completion: its commands, then the words they take. Ahnlich
+# doesn't list them: a static catalog.
+
+# Commands.
+c PING
+c INFOSERVER
+c LISTCLIENTS
+c LISTSTORES [SCHEMA schema]
+c LISTSTOREENTRIES store [LIMIT n] [CURSOR cursor] [WHERE (condition)] [SCHEMA schema]
+c GETSTORE store [SCHEMA schema]
+c CREATESTORE [IF NOT EXISTS] store QUERYMODEL model INDEXMODEL model [PREDICATES (key, ...)] [NONLINEARALGORITHMINDEX (kdtree, hnsw)] [STOREORIGINAL] [SCHEMA schema]
+c DROPSTORE store [IF EXISTS] [SCHEMA schema]
+c CLEARSTORE store [SCHEMA schema]
+c DROPSCHEMA schema
+c PURGESTORES
+c SET (([input], {key: value, ...}), ...) IN store [SCHEMA schema] [PREPROCESSACTION action]
+c GETKEY ([input], ...) IN store [SCHEMA schema]
+c GETPRED (condition) IN store [SCHEMA schema]
+c GETSIMN n WITH [input] USING algorithm [PREPROCESSACTION action] IN store [WHERE (condition)] [SCHEMA schema]
+c DELKEY ([input], ...) IN store [SCHEMA schema]
+c DELPRED (condition) IN store [SCHEMA schema]
+c CREATEPREDINDEX (key, ...) IN store [SCHEMA schema]
+c DROPPREDINDEX [IF EXISTS] (key, ...) IN store [SCHEMA schema]
+c CREATENONLINEARALGORITHMINDEX (kdtree, hnsw {setting: value, ...}) IN store [SCHEMA schema]
+c DROPNONLINEARALGORITHMINDEX [IF EXISTS] (kdtree, hnsw) IN store [SCHEMA schema]
+
+# GETSIMN's algorithms.
+o cosinesimilarity
+o euclideandistance
+o dotproductsimilarity
+o kdtree
+o hnsw
+
+# The models.
+o all-minilm-l6-v2
+o all-minilm-l12-v2
+o bge-base-en-v1.5
+o bge-large-en-v1.5
+o resnet-50
+o clip-vit-b32-image
+o clip-vit-b32-text
+o buffalo-l
+o sface-yunet
+o clap-audio
+o clap-text
+o jina-embeddings-v2-base-code
+
+# Preprocessing.
+o nopreprocessing
+o modelpreprocessing
+
+# Clauses and conditions.
+o QUERYMODEL
+o INDEXMODEL
+o STOREORIGINAL
+o PREPROCESSACTION
+o IN
+o WITH
+o USING
+o WHERE
+o LIMIT
+o CURSOR
+o SCHEMA
+o PREDICATES
+o NONLINEARALGORITHMINDEX
+o IF
+o NOT
+o EXISTS
+o AND
+o OR
