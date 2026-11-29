@@ -198,7 +198,7 @@ SQL
     run_tests qdrant
     ;;
   ahnlich)
-    # One server without authentication and one with a user and its key, which Ahnlich serves
+    # One server without authentication, one with a user and its key, which Ahnlich serves
     # only over TLS (crates/drivers/ahnlich/tests/auth.rs): a throwaway self-signed certificate
     # for localhost and 127.0.0.1, and an auth file with the key's SHA-256, made here.
     certs=$(mktemp -d)
@@ -216,8 +216,17 @@ SQL
       "ahnlich-db run --host 0.0.0.0 --port 1369"
     start ahnlich-key -p 25085:1369 -v "$certs:/certs:ro" ghcr.io/deven96/ahnlich-db:latest \
       "ahnlich-db run --host 0.0.0.0 --port 1369 --enable-auth --auth-config /certs/auth.toml --tls-cert /certs/server.crt --tls-key /certs/server.key"
+    # The AI proxy, with its own DB behind it and only the model the tests use
+    # (all-minilm-l6-v2, about 90 MB, downloaded when it starts).
+    docker network create dbine-test-ci-ahnlich >/dev/null
+    start ahnlich-ai-db --network dbine-test-ci-ahnlich ghcr.io/deven96/ahnlich-db:latest \
+      "ahnlich-db run --host 0.0.0.0 --port 1369"
+    start ahnlich-ai --network dbine-test-ci-ahnlich -p 25081:1370 ghcr.io/deven96/ahnlich-ai:latest \
+      "ahnlich-ai run --host 0.0.0.0 --port 1370 --db-host dbine-test-ci-ahnlich-ai-db --supported-models all-minilm-l6-v2"
     ready ahnlich nc -z 127.0.0.1 25080
     ready ahnlich-key nc -z 127.0.0.1 25085
+    ready ahnlich-ai sh -c 'docker logs dbine-test-ci-ahnlich-ai 2>&1 | grep -q "Authentication disabled for AI server" && nc -z 127.0.0.1 25081'
+    export DBINE_TEST_AHNLICH_AI_URL=127.0.0.1:25081
     export DBINE_TEST_AHNLICH_URL=127.0.0.1:25080
     export DBINE_TEST_AHNLICH_KEY_URL=127.0.0.1:25085
     export DBINE_TEST_AHNLICH_KEY_CA=$certs/server.crt
