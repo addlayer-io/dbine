@@ -1434,23 +1434,24 @@ async fn pg_into_milvus(tag: &str) -> Res<MigrationPlan> {
     Ok(p)
 }
 
-/// The pgvector source of the Qdrant tests, in its own database, with no negative value in a
-/// sparse vector: Milvus refuses them (the plan says so, and the driver before sending).
+/// The pgvector source of the Qdrant tests, in its own database, with a date and no negative
+/// value in a sparse vector: Milvus refuses them (the plan says so, and the driver before
+/// sending).
 async fn pg_mv_source() -> Res<()> {
     pg_db(MV_DB).await?;
     sql(
         &pgvector(MV_DB),
         &format!(
-            "CREATE TABLE {MV} ({QD_COLUMNS}); \
+            "CREATE TABLE {MV} ({QD_COLUMNS}, day date); \
              CREATE INDEX {MV}_emb ON {MV} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
              CREATE INDEX {MV}_name ON {MV} (name); \
              INSERT INTO {MV} VALUES \
              (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
-              '[1,0,0,0]', '[0.5,0.25,1]', '{{1:0.5,3:0.25}}/10'), \
-             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, '{{10:1}}/10'), \
-             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL), \
+              '[1,0,0,0]', '[0.5,0.25,1]', '{{1:0.5,3:0.25}}/10', '2024-01-31'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, '{{10:1}}/10', NULL), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL, '2023-06-01'), \
              (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]', \
-              '{{2:1.5,7:0.75}}/10')"
+              '{{2:1.5,7:0.75}}/10', '1999-12-31')"
         ),
     )
     .await
@@ -1523,6 +1524,16 @@ async fn vector_live_migration_moves_a_pgvector_table_into_milvus() {
                 .expect("entity")
         };
         check!(row(1)["name"] == "uno", "1: {:?}", row(1));
+        // A date is its midnight in UTC (Milvus has no date without a time), said.
+        check!(row(1)["day"] == "2024-01-31T00:00:00Z", "1: {:?}", row(1));
+        check!(row(2)["day"].is_null(), "2: {:?}", row(2));
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("day") && i.message.contains("medianoche")),
+            "the plan doesn't say dates go at midnight: {:?}",
+            p.issues
+        );
         check!(row(3)["name"].is_null(), "3: {:?}", row(3));
         check!(row(2)["active"] == false, "2: {:?}", row(2));
         let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
@@ -1664,6 +1675,66 @@ async fn vector_live_migration_moves_a_milvus_collection_back_into_pgvector() {
                 a.as_ref().is_none_or(|s| s.1 == Some(10)),
                 "{id}: terms {:?} hasn't the column's 10 dimensions",
                 g[8]
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Milvus → Qdrant: the collection migrated above goes on into Qdrant, its sparse vectors
+/// (Milvus's `{"0": 0.5}`) as Qdrant's, indices from 0, and its dense vectors as they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector, dbine-test-milvus and dbine-test-qdrant"]
+async fn vector_live_migration_moves_a_milvus_collection_into_qdrant() {
+    let clean = || async {
+        pg_db_drop(MV_DB).await?;
+        mv_drop(MV).await?;
+        qd_drop(MV).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_mv_source().await?;
+        pg_into_milvus("mv-qd-there").await?;
+        let e = env("mv-qd", &[("src", &milvus()), ("tgt", &qdrant())]);
+        let p = plan(&e.state, &plan_args("default", MV, "qdrant"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("qdrant plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "mv-qd", plan_args("default", MV, "qdrant"), "").await?;
+        println!("qdrant run: {:?}", r.notes);
+        let points = qd_rows(&format!(
+            "POST /collections/{MV}/points/scroll\n{{\"limit\": 100, \"with_payload\": true, \"with_vector\": true}}"
+        ))
+        .await?;
+        println!("points: {points:?}");
+        let mut ids: Vec<i64> = points
+            .iter()
+            .map(|p| int(p.get("id").unwrap_or(&Value::Null)))
+            .collect();
+        ids.sort();
+        check!(ids == [1, 2, 3, 4], "point ids: {ids:?}");
+        for (id, emb, _, terms) in want_vectors() {
+            let p = points
+                .iter()
+                .find(|p| int(p.get("id").unwrap_or(&Value::Null)) == id as i64)
+                .ok_or("point")?;
+            let terms = if id == 4 {
+                Some(vec![(1, 1.5), (6, 0.75)])
+            } else {
+                terms
+            };
+            let got = |k: &str| p.get(k).filter(|v| !v.is_null());
+            let t = got("terms").and_then(sparse_pairs).map(|(p, _)| p);
+            check!(t == terms, "{id}: terms {t:?}, want {terms:?}");
+            let e = got("emb").and_then(dense);
+            check!(
+                match (&e, &emb) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "{id}: emb {e:?}, want {emb:?}"
             );
         }
         Ok(())
