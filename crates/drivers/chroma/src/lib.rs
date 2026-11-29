@@ -49,6 +49,7 @@ mod server;
 mod sync;
 mod transfer;
 mod unsupported;
+mod vsearch;
 
 pub use collection::Info;
 
@@ -432,6 +433,19 @@ impl Driver for Chroma {
     /// Chroma's `get` has no order: the grid sorts (see [`browse`]).
     fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
         browse::sorted_browse(query, sort)
+    }
+
+    /// `query` with the collection's embedding (see [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::search(target, req)
     }
 
     /// The console request [`Session::create_database`] sends.

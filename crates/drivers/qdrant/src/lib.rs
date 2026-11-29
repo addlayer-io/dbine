@@ -47,6 +47,7 @@ mod schema;
 mod sync;
 mod transfer;
 mod unsupported;
+mod vsearch;
 
 /// An alias of a collection, in the tree.
 pub const ALIAS: &str = "alias";
@@ -324,6 +325,19 @@ impl Driver for Qdrant {
         browse::sorted_browse(query, sort)
     }
 
+    /// Dense and sparse vectors through the Query API (see [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::search(target, req)
+    }
+
     async fn connect(
         &self,
         cfg: &ConnectionConfig,
@@ -510,6 +524,13 @@ impl QdrantSession {
             if b.contains("\"\"") {
                 let specs = self.specs_of(c).await;
                 body = edit::resolve_default_vector(&req.path, b, &specs).or(body);
+            }
+        }
+        // A vector search of the `vector` column (see `vsearch`).
+        if let (Some(c), Some(b)) = (named.filter(|_| reads), req.body.as_deref()) {
+            if req.path.contains("/points/query") && !b.contains("\"using\"") {
+                let specs = self.specs_of(c).await;
+                body = vsearch::resolve_default_using(&req.path, b, &specs).or(body);
             }
         }
         if !reads {
