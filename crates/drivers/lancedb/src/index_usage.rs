@@ -16,7 +16,7 @@ pub fn report(table: &str, indexes: &[IndexInfo]) -> IndexUsageReport {
             if let (Some(done), Some(left)) = (ix.indexed_rows, ix.unindexed_rows) {
                 let segments = ix
                     .segments
-                    .map(|n| format!(", en {n} {}", if n == 1 { "pieza" } else { "piezas" }))
+                    .map(|n| format!("; piezas: {n}"))
                     .unwrap_or_default();
                 covered.push(format!(
                     "{}: {done} de {} filas{segments}",
@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(u.vector.as_ref().unwrap().metric.as_deref(), Some("cosine"));
         let note = r.note.unwrap();
         assert!(
-            note.contains("vec_idx: 90 de 100 filas, en 2 piezas"),
+            note.contains("vec_idx: 90 de 100 filas; piezas: 2"),
             "{note}"
         );
         assert!(note.contains("OPTIMIZE \"docs\" INDEX"), "{note}");

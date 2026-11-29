@@ -137,7 +137,7 @@ impl LanceSession {
     }
 
     pub(crate) async fn create_namespace(&self, name: &str) -> Result<()> {
-        self.refuse_on_read_only("crear un namespace")?;
+        self.refuse_on_read_only("Conexión de solo lectura: no se puede crear un namespace.")?;
         let path = path_of(Some(name))?;
         if path.is_empty() {
             return Err(Error::Query(format!(
@@ -170,7 +170,7 @@ impl LanceSession {
                 "«{ROOT}» es la raíz de la conexión (la carpeta, el bucket o la base de LanceDB Cloud): no se borra desde DBine. Sus tablas se borran con DROP TABLE."
             )));
         }
-        self.refuse_on_read_only("borrar un namespace")?;
+        self.refuse_on_read_only("Conexión de solo lectura: no se puede borrar un namespace.")?;
         if !exists(&self.db, &path).await? {
             return Err(not_found(&path));
         }
@@ -191,11 +191,10 @@ impl LanceSession {
         Ok(())
     }
 
-    fn refuse_on_read_only(&self, what: &str) -> Result<()> {
+    /// `refusal` is the whole sentence, so each one is translated as is.
+    fn refuse_on_read_only(&self, refusal: &str) -> Result<()> {
         if self.read_only {
-            return Err(Error::Query(format!(
-                "Conexión de solo lectura: no se puede {what}."
-            )));
+            return Err(Error::Query(refusal.to_string()));
         }
         Ok(())
     }

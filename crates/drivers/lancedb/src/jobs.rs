@@ -308,7 +308,10 @@ impl LanceSession {
             ));
         }
         let t = self.open(name).await?;
-        maint::native(&t, "optimizar una tabla")?;
+        maint::native(
+            &t,
+            "LanceDB Cloud y Enterprise no dejan optimizar una tabla desde el cliente: lo hace el servicio.",
+        )?;
         maint::optimize(&t, &kind.what()).await.map(|_| ())
     }
 

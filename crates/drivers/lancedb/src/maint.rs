@@ -23,16 +23,11 @@ pub const AUTO_DEFAULT_INTERVAL: &str = "20";
 pub const AUTO_DEFAULT_OLDER_THAN: &str = "14days";
 
 /// The table's own Lance dataset, where it is local or in a bucket.
-pub fn native<'a>(t: &'a Table, what: &str) -> Result<&'a NativeTable> {
-    t.as_native().ok_or_else(|| {
-        Error::Unsupported(format!(
-            "LanceDB Cloud y Enterprise no dejan {what} desde el cliente: lo hace el servicio."
-        ))
-    })
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+/// `refusal` is the whole sentence for LanceDB Cloud and Enterprise, so each
+/// one is translated as is.
+pub fn native<'a>(t: &'a Table, refusal: &str) -> Result<&'a NativeTable> {
+    t.as_native()
+        .ok_or_else(|| Error::Unsupported(refusal.to_string()))
 }
 
 /// Runs `OPTIMIZE`, and says what it did.
@@ -73,18 +68,14 @@ pub async fn optimize(t: &Table, what: &Optimize) -> Result<String> {
     let mut parts = Vec::new();
     if let Some(c) = stats.compaction {
         parts.push(format!(
-            "Compactación: {} en {}, {} en {}.",
-            plural(c.fragments_removed, "fragmento", "fragmentos"),
-            plural(c.fragments_added, "nuevo", "nuevos"),
-            plural(c.files_removed, "archivo", "archivos"),
-            plural(c.files_added, "nuevo", "nuevos"),
+            "Compactación: fragmentos {} → {}, archivos {} → {}.",
+            c.fragments_removed, c.fragments_added, c.files_removed, c.files_added,
         ));
     }
     if let Some(p) = stats.prune {
         parts.push(format!(
-            "Limpieza: {} y {} bytes borrados.",
-            plural(p.old_versions as usize, "versión vieja", "versiones viejas"),
-            p.bytes_removed
+            "Limpieza: versiones viejas borradas: {}; bytes borrados: {}.",
+            p.old_versions, p.bytes_removed
         ));
     }
     if matches!(what, Optimize::All | Optimize::Index { .. }) {
@@ -132,7 +123,10 @@ pub async fn restore(t: &Table, to: &CloneAt) -> Result<u64> {
 
 /// The table's configuration (Lance's manifest config).
 pub async fn config(t: &Table) -> Result<HashMap<String, String>> {
-    Ok(native(t, "leer la configuración de una tabla")?
+    Ok(native(
+        t,
+        "LanceDB Cloud y Enterprise no dejan leer la configuración de una tabla desde el cliente: lo hace el servicio.",
+    )?
         .manifest()
         .await
         .map_err(lance_err)?
@@ -140,7 +134,10 @@ pub async fn config(t: &Table) -> Result<HashMap<String, String>> {
 }
 
 pub async fn change_config(t: &Table, change: &MapChange) -> Result<()> {
-    let n = native(t, "cambiar la configuración de una tabla")?;
+    let n = native(
+        t,
+        "LanceDB Cloud y Enterprise no dejan cambiar la configuración de una tabla desde el cliente: lo hace el servicio.",
+    )?;
     let current = n.manifest().await.map_err(lance_err)?.config;
     let (set, unset): (Vec<(String, String)>, Vec<String>) = match change {
         MapChange::Set(p) => (p.clone(), Vec::new()),
@@ -169,7 +166,10 @@ pub async fn change_config(t: &Table, change: &MapChange) -> Result<()> {
 }
 
 pub async fn change_metadata(t: &Table, change: &MapChange) -> Result<()> {
-    let n = native(t, "cambiar los metadatos de una tabla")?;
+    let n = native(
+        t,
+        "LanceDB Cloud y Enterprise no dejan cambiar los metadatos de una tabla desde el cliente: lo hace el servicio.",
+    )?;
     let mut md: HashMap<String, String> = t.schema().await.map_err(lance_err)?.metadata().clone();
     match change {
         MapChange::Set(p) => md.extend(p.iter().cloned()),
