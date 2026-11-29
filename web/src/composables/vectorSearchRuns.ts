@@ -19,6 +19,9 @@ export interface SearchRun {
   vector: number[] | null;
   /** What the user sees as the search: "Similares a fila 3", "texto: zapatillas"… */
   label: string;
+  /** Keywords were fused with the vector (hybrid search): the score ranks
+   *  the fusion, it isn't a similarity or a distance. */
+  hybrid?: boolean;
 }
 
 /** One search's results as a comparison needs them. */

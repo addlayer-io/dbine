@@ -58,7 +58,7 @@ const comparing = ref(false);
       <span>{{ $t('vectors:search.stats.returned', { returned: stats.returned, k: stats.requested }) }}</span>
       <span v-if="stats.timeMs != null">{{ $t('vectors:search.stats.time', { ms: fmt(stats.timeMs) }) }}</span>
       <template v-if="stats.score">
-        <span>{{ $t(run.higherIsCloser ? 'vectors:search.stats.similarity' : 'vectors:search.stats.distance') }}:
+        <span>{{ $t(run.hybrid ? 'vectors:search.stats.fused' : run.higherIsCloser ? 'vectors:search.stats.similarity' : 'vectors:search.stats.distance') }}:
           {{ $t('vectors:search.stats.spread', { min: fmt(stats.score.min), max: fmt(stats.score.max), avg: fmt(stats.score.avg), median: fmt(stats.score.median) }) }}</span>
         <span v-if="stats.gap12 != null" :title="$t('vectors:search.stats.gapHint')">{{ $t('vectors:search.stats.gap', { gap: fmt(stats.gap12) }) }}</span>
       </template>

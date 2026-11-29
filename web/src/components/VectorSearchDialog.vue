@@ -189,6 +189,7 @@ async function open(run: boolean) {
     rememberSearch(got.script, {
       connectionId: props.connectionId, database: props.database, table: props.object, column: column.value, k: got.req.k,
       vector: got.req.query.kind === 'dense' ? got.req.query.values : null, label,
+      hybrid: !!got.req.keywords,
     });
     await newQuery(props.connectionId, props.database, got.script.text, t('results:similar.queryName', { table: props.object.name }), run);
     emit('close');

@@ -130,6 +130,7 @@
       "returned": "{{returned}} de {{k}} resultados",
       "similarity": "Similitud",
       "distance": "Distancia",
+      "fused": "Puntaje de la búsqueda híbrida (vector y palabras clave combinados)",
       "spread": "mín {{min}} · máx {{max}} · media {{avg}} · mediana {{median}}",
       "gap": "Brecha 1.º–2.º: {{gap}}",
       "gapHint": "Cuánto se separa el primer resultado del segundo: cuanto más grande, más claro es el primero.",
