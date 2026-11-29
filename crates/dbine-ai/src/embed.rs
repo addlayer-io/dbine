@@ -8,8 +8,10 @@
 //!   as the chats: OpenAI, Azure OpenAI (the deployment's name is the model),
 //!   Google Gemini (its OpenAI-compatible path), xAI and any OpenAI-compatible
 //!   server. Anthropic has no embeddings API.
-//! - The Claude Code and Codex CLIs only chat, and the built-in model doesn't
-//!   embed.
+//! - **The built-in model**: a second `llama-server` with one of
+//!   [`crate::embedded::EMBED_CATALOG`]'s models, the weights Ollama serves
+//!   under the same names. Nothing leaves the machine.
+//! - The Claude Code and Codex CLIs only chat.
 //!
 //! A vector only finds its neighbours next to vectors from the same model, so
 //! the answer's length is checked against the column's dimensions. When the
@@ -39,16 +41,13 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 pub fn supported(kind: ProviderKind) -> bool {
     !matches!(
         kind,
-        ProviderKind::Anthropic
-            | ProviderKind::ClaudeCode
-            | ProviderKind::Codex
-            | ProviderKind::Embedded
+        ProviderKind::Anthropic | ProviderKind::ClaudeCode | ProviderKind::Codex
     )
 }
 
 fn unsupported(kind: ProviderKind) -> AiError {
     AiError::NotAvailable(format!(
-        "{} no genera embeddings: usá Ollama, LM Studio o una clave de API de OpenAI, Azure OpenAI, Gemini o un servidor compatible con OpenAI",
+        "{} no genera embeddings: usá el modelo integrado, Ollama, LM Studio o una clave de API de OpenAI, Azure OpenAI, Gemini o un servidor compatible con OpenAI",
         kind.label()
     ))
 }
@@ -70,16 +69,19 @@ pub async fn embed(req: &EmbedRequest, endpoints: &Endpoints, cancel: &Cancel) -
         ));
     }
     let run = async {
-        let first = once(req, endpoints, None).await?;
+        let first = once(req, endpoints, None, cancel).await?;
         match req.dims {
-            Some(d) if first.len() > d => match once(req, endpoints, Some(d)).await {
-                Ok(v) if v.len() == d => Ok(v),
-                Ok(v) => Err(mismatch(req, v.len(), d)),
-                // The model doesn't take `dimensions`: what it gives is the
-                // first answer's length.
-                Err(AiError::Provider(_)) => Err(mismatch(req, first.len(), d)),
-                Err(e) => Err(e),
-            },
+            // The built-in models give their own length only.
+            Some(d) if first.len() > d && req.kind != ProviderKind::Embedded => {
+                match once(req, endpoints, Some(d), cancel).await {
+                    Ok(v) if v.len() == d => Ok(v),
+                    Ok(v) => Err(mismatch(req, v.len(), d)),
+                    // The model doesn't take `dimensions`: what it gives is the
+                    // first answer's length.
+                    Err(AiError::Provider(_)) => Err(mismatch(req, first.len(), d)),
+                    Err(e) => Err(e),
+                }
+            }
             Some(d) if first.len() != d => Err(mismatch(req, first.len(), d)),
             _ => Ok(first),
         }
@@ -97,8 +99,16 @@ fn mismatch(req: &EmbedRequest, got: usize, want: usize) -> AiError {
     ))
 }
 
-async fn once(req: &EmbedRequest, ep: &Endpoints, dims: Option<usize>) -> Result<Vec<f64>> {
+async fn once(
+    req: &EmbedRequest,
+    ep: &Endpoints,
+    dims: Option<usize>,
+    cancel: &Cancel,
+) -> Result<Vec<f64>> {
     match req.kind {
+        ProviderKind::Embedded => {
+            crate::embedded::embed(&ep.models_dir, &req.model, &req.text, cancel).await
+        }
         ProviderKind::Ollama => ollama(&ep.ollama, req, dims).await,
         ProviderKind::LmStudio => {
             openai_style(
@@ -227,6 +237,20 @@ pub async fn models(kind: ProviderKind, endpoints: &Endpoints) -> Result<Vec<Mod
         return Err(unsupported(kind));
     }
     match kind {
+        ProviderKind::Embedded => {
+            let have = crate::embedded::installed_embed(&endpoints.models_dir);
+            Ok(crate::embedded::EMBED_CATALOG
+                .iter()
+                .map(|m| ModelInfo {
+                    id: m.id.into(),
+                    detail: Some(if have.iter().any(|h| h.id == m.id) {
+                        format!("{} · descargado", m.detail)
+                    } else {
+                        format!("{} · se descarga la primera vez", m.detail)
+                    }),
+                })
+                .collect())
+        }
         ProviderKind::Ollama => Ok(crate::ollama::models(&endpoints.ollama)
             .await?
             .into_iter()
@@ -487,7 +511,6 @@ mod tests {
             ProviderKind::Anthropic,
             ProviderKind::ClaudeCode,
             ProviderKind::Codex,
-            ProviderKind::Embedded,
         ] {
             assert!(!supported(kind));
             let e = embed(&req(kind, None), &Endpoints::default(), &Cancel::new())
@@ -590,5 +613,32 @@ mod live {
             .map(|m| m.id)
             .collect();
         assert!(names.iter().any(|n| n.starts_with(&req.model)), "{names:?}");
+    }
+}
+
+#[cfg(test)]
+mod built_in {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_built_in_catalog_is_offered_and_a_missing_model_is_said() {
+        let d = tempfile::tempdir().unwrap();
+        let ep = Endpoints {
+            models_dir: d.path().to_path_buf(),
+            ..Endpoints::default()
+        };
+        assert!(supported(ProviderKind::Embedded));
+        let list = models(ProviderKind::Embedded, &ep).await.unwrap();
+        let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["nomic-embed-text-v1.5", "bge-m3"]);
+        assert!(list[0].detail.as_deref().unwrap().contains("se descarga"));
+        let req = EmbedRequest {
+            kind: ProviderKind::Embedded,
+            model: "bge-m3".into(),
+            text: "hola".into(),
+            dims: Some(1024),
+        };
+        let e = embed(&req, &ep, &Cancel::new()).await.unwrap_err();
+        assert!(e.to_string().contains("no está descargado"), "{e}");
     }
 }
