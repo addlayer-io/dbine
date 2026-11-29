@@ -30,12 +30,16 @@ mod collection;
 mod ddl;
 mod delta;
 mod edit;
+mod functions;
 mod health;
+mod index_usage;
 mod monitor;
 mod objects_page;
 mod paths;
+mod permissions;
 mod properties;
 mod readonly;
+mod rename;
 mod rows;
 mod schema;
 mod server;
@@ -260,6 +264,21 @@ impl Driver for Chroma {
             database_properties: true,
             ..Capabilities::default()
         }
+    }
+
+    /// The record id, the document's full-text index, each metadata key's
+    /// inverted index and the embedding's (see `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
+    }
+
+    /// Collections, with `PUT … new_name` (see `rename`).
+    fn rename_spec(&self) -> Option<dbine_driver::RenameSpec> {
+        Some(rename::spec())
+    }
+
+    fn rename_script(&self, req: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        rename::script(req)
     }
 
     fn alter_database_script(
@@ -868,6 +887,23 @@ impl Session for ChromaSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         self.database_props(database).await
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await
+    }
+
+    /// The keys of the request JSON (see `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog())
+    }
+
+    /// What a probe that writes nothing tells (see `permissions`).
+    async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        self.key_permissions(database).await
     }
 
     // What the API doesn't offer (see `unsupported`).

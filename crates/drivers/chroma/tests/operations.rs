@@ -276,3 +276,146 @@ async fn the_properties_say_what_chroma_knows() {
     })
     .await;
 }
+
+fn collection(name: &str) -> dbine_driver::ObjectRef {
+    dbine_driver::ObjectRef {
+        kind: "collection".into(),
+        schema: None,
+        name: name.into(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn index_usage_lists_the_definitions() {
+    let Some(url) = url() else { return };
+    let c = "dbine_ops_indexes";
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c).await;
+        let r = s
+            .index_usage(&collection(c))
+            .await
+            .expect("index usage")
+            .expect("a report");
+        let got: Vec<(&str, &str, bool)> = r
+            .indexes
+            .iter()
+            .map(|i| (i.name.as_str(), i.kind.as_str(), i.disabled))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("id", "id", false),
+                ("document", "fts_index", false),
+                ("genre", "string_inverted_index", false),
+                ("n", "int_inverted_index", false),
+                ("embedding", "HNSW", false),
+            ],
+            "{r:?}"
+        );
+        let e = r.indexes.last().unwrap().vector.clone().unwrap();
+        assert_eq!(e.metric.as_deref(), Some("cosine"));
+        assert_eq!(e.params.get("m").map(String::as_str), Some("24"));
+        assert_eq!(
+            e.params.get("ef_construction").map(String::as_str),
+            Some("120")
+        );
+        assert!(!r.stats_available);
+        // Chroma's own server has no indexing_status: the note says only
+        // that nothing is counted.
+        assert_eq!(
+            r.note.as_deref(),
+            Some("Chroma no cuenta cuántas veces se usa cada índice.")
+        );
+        // The completion's catalog.
+        let f = s.function_catalog().await.expect("functions");
+        assert!(f.iter().any(|x| x.name == "$regex"));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_collection_is_renamed_in_place() {
+    let Some(url) = url() else { return };
+    let (old, new) = ("dbine_ops_rename_old", "dbine_ops_rename_new");
+    with_cleanup(&url, &[old, new], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, old).await;
+        let id_of = |out: &QueryOutcome| {
+            let r = &out.results[0];
+            let at = r.columns.iter().position(|c| c.name == "id").unwrap();
+            r.rows[0][at].clone()
+        };
+        let before = id_of(
+            &run(&mut s, &format!("GET /collections/{old}"))
+                .await
+                .unwrap(),
+        );
+        let d = &dbine_driver_chroma::drivers()[0];
+        let req = dbine_driver::RenameRequest {
+            target: dbine_driver::RenameTarget::Object {
+                object: collection(old),
+                parent: None,
+            },
+            new_name: new.into(),
+            table: None,
+            definition: None,
+        };
+        let script = d.rename_script(&req).expect("script");
+        // A read-only connection refuses it.
+        let mut ro = dbine_driver_chroma::drivers()[0]
+            .connect(&cfg(&url, None, true), None)
+            .await
+            .unwrap();
+        let e = run(&mut ro, &script.statements[0]).await.unwrap_err();
+        assert!(e.to_string().contains("solo lectura"), "{e}");
+        for st in &script.statements {
+            run(&mut s, st).await.expect("rename");
+        }
+        let after = run(&mut s, &format!("GET /collections/{new}"))
+            .await
+            .unwrap();
+        assert_eq!(id_of(&after), before);
+        let count = run(&mut s, &format!("GET /collections/{new}/count"))
+            .await
+            .unwrap();
+        assert_eq!(count.results[0].rows[0][0], 3);
+        assert!(run(&mut s, &format!("GET /collections/{old}"))
+            .await
+            .is_err());
+        // A metadata key isn't renamed.
+        let key = dbine_driver::RenameRequest {
+            target: dbine_driver::RenameTarget::Column {
+                table: collection(new),
+                column: "genre".into(),
+            },
+            new_name: "kind".into(),
+            table: None,
+            definition: None,
+        };
+        assert!(matches!(d.rename_script(&key), Err(Error::Unsupported(_))));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn permissions_on_chromas_own_server() {
+    let Some(url) = url() else { return };
+    let (c, db) = ("dbine_ops_perms", "dbine_ops_perms_db");
+    with_cleanup(&url, &[c], &[db], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c).await;
+        let p = s.permissions(Some(DB)).await.expect("permissions");
+        assert_eq!(p.create_database, dbine_driver::Access::Allowed);
+        assert_eq!(p.drop_database, dbine_driver::Access::Allowed);
+        assert!(p.backup.is_denied() && p.restore.is_denied(), "{p:?}");
+        // A database without collections has nothing to ask about.
+        s.create_database(db).await.unwrap();
+        let p = s.permissions(Some(db)).await.expect("permissions");
+        assert_eq!(p, dbine_driver::Permissions::default());
+    })
+    .await;
+}
