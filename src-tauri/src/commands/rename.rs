@@ -225,7 +225,7 @@ fn stays_with_its_owner(
     let Some(schema) = dependent.schema.as_deref().filter(|s| !s.is_empty()) else {
         return true;
     };
-    if reads_ambiguously(definition) || executes_as_self(definition, dialect) {
+    if reads_ambiguously(definition, dialect) || executes_as_self(definition, dialect) {
         return false;
     }
     if rule == OwnerRule::OwnSchemaOnly {
@@ -240,16 +240,28 @@ fn stays_with_its_owner(
     headers_name(definition, dialect, rule, schema, &dependent.name)
 }
 
-/// Text with a character the server and DBine may read differently, which
-/// could end a comment for one of them and not the other: a lone carriage
-/// return, a control or an unusual space or line separator.
-fn reads_ambiguously(sql: &str) -> bool {
+/// Text the server and DBine may read differently, where a comment could end
+/// for one of them and not the other: a lone carriage return, a control or
+/// an unusual space or line separator, or block comments that read otherwise
+/// nested than not (engines don't agree on it, and a dialect may not say
+/// what its server does).
+fn reads_ambiguously(sql: &str, dialect: &ScriptDialect) -> bool {
     let b = sql.as_bytes();
     let lone_cr = b
         .iter()
         .enumerate()
         .any(|(i, &c)| c == b'\r' && b.get(i + 1) != Some(&b'\n'));
+    let read = |nested_comments| {
+        dbine_driver::sql::name_tokens(
+            sql,
+            &ScriptDialect {
+                nested_comments,
+                ..*dialect
+            },
+        )
+    };
     lone_cr
+        || read(true) != read(false)
         || sql.chars().any(|c| {
             (c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
                 || matches!(
@@ -1797,6 +1809,47 @@ mod tests {
         assert!(stays(
             "CREATE PROCEDURE mallory.p AS SELECT 'execute as self' -- execute as self"
         ));
+    }
+
+    /// Engines don't agree on whether block comments nest, and a dialect
+    /// may not say what its server does: code that reads otherwise one way
+    /// than the other is left to the user, whatever the dialect says.
+    #[test]
+    fn code_whose_comments_read_otherwise_nested_is_left_to_the_user() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("APP".into()),
+                name: "ORDERS".into(),
+            },
+            parent: None,
+        };
+        let stays = |definition: &str, dialect: &ScriptDialect| {
+            let mut d = dependent("view", "V", Relation::Code, Confidence::Probable);
+            d.schema = Some("MALLORY".into());
+            stays_with_its_owner(&d, definition, &target, dialect, OwnerRule::AnyCase)
+        };
+        for dialect in [
+            ScriptDialect::db2(),
+            ScriptDialect::generic(),
+            ScriptDialect::postgres(),
+            ScriptDialect::tsql(),
+        ] {
+            for definition in [
+                "CREATE /* /* */ VIEW MALLORY.V AS SELECT 1 */ VIEW V AS SELECT 1 FROM APP.ORDERS",
+                "CREATE VIEW MALLORY.V AS SELECT 1 /* /* */ */ FROM APP.ORDERS",
+            ] {
+                assert!(!stays(definition, &dialect), "{dialect:?}: {definition}");
+            }
+            // Comments that end where they end either way.
+            assert!(
+                stays(
+                    "/* v */ CREATE VIEW MALLORY.V /* a */ AS SELECT 1 /* b */ FROM APP.ORDERS -- /* c",
+                    &dialect
+                ),
+                "{dialect:?}"
+            );
+        }
     }
 
     /// What's dropped and re-created along with a dependent answers to the
