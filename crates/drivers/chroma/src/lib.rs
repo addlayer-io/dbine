@@ -28,12 +28,14 @@ use std::time::Duration;
 mod browse;
 mod collection;
 mod ddl;
+mod delta;
 mod edit;
 mod paths;
 mod readonly;
 mod rows;
 mod schema;
 mod sync;
+mod transfer;
 
 pub use collection::Info;
 
@@ -172,6 +174,15 @@ fn client(tls: &HttpTls, cfg: &ConnectionConfig) -> Result<reqwest::Client> {
     .map_err(|e| Error::Connect(format!("No se pudo crear el cliente HTTP: {e}")))
 }
 
+/// Chroma's own server keeps its catalog in SQLite, which refuses a write
+/// while another holds the lock ("database is locked"): worth a retry.
+pub fn busy(status: u16, body: &str) -> bool {
+    status == 500 && body.contains("database is locked")
+}
+
+/// Tries a request again this many times while the server is [`busy`].
+const BUSY_RETRIES: u32 = 4;
+
 /// `POST /databases` with the new database's name.
 fn database_request(name: &str) -> String {
     let body = J::Obj(vec![("name".into(), J::Str(name.to_string()))]);
@@ -292,6 +303,27 @@ impl Driver for Chroma {
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
         edit::delete_script(target, keys)
+    }
+
+    /// Batched upserts (see [`transfer`]).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// Every mode, by record id (see [`transfer`]); Chroma has no
+    /// transactions, so a failed write keeps what it wrote.
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Hash buckets by record id, summed and filtered while paging (see
+    /// [`delta`]).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        delta::filter_text(spec, buckets)
     }
 
     /// The grid's filters as the `get`'s `ids`, `where` and
@@ -429,13 +461,25 @@ impl ChromaSession {
     pub(crate) async fn call(&self, method: &str, path: &str, body: Option<&str>) -> Result<J> {
         let m = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| Error::Query(format!("Método HTTP no válido: {method}")))?;
-        let mut rb = self.client.request(m, format!("{}{path}", self.base));
-        if let Some(b) = body {
-            rb = rb
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(b.to_string());
-        }
-        let (status, text) = http::send(rb).await?;
+        let mut attempt = 0;
+        let (status, text) = loop {
+            let mut rb = self
+                .client
+                .request(m.clone(), format!("{}{path}", self.base));
+            if let Some(b) = body {
+                rb = rb
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body(b.to_string());
+            }
+            let (status, text) = http::send(rb).await?;
+            // A write refused while SQLite was locked didn't happen: again.
+            if busy(status, &text) && attempt < BUSY_RETRIES {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(50 << attempt)).await;
+                continue;
+            }
+            break (status, text);
+        };
         if status >= 400 {
             return Err(Error::Query(error_text(status, &text)));
         }
@@ -678,6 +722,67 @@ impl Session for ChromaSession {
         schema::row_estimates(self).await
     }
 
+    /// Paged by `limit` and `offset`, typed cells (see [`transfer`]).
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    /// Chroma's ids are text, with no smallest or largest one it can give:
+    /// the sync groups by hash.
+    async fn key_range(
+        &mut self,
+        table: &ObjectRef,
+        column: &str,
+    ) -> Result<Option<(i64, i64, u64)>> {
+        let _ = (table, column);
+        Err(Error::Unsupported(
+            "Chroma no da el menor ni el mayor id de una colección: sus ids son texto".into(),
+        ))
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
+    }
+
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         let cmds = console::parse_located(text).map_err(|e| {
             Error::from(
@@ -765,6 +870,14 @@ mod tests {
             .create_database_script("docs", &std::collections::BTreeMap::new())
             .unwrap();
         assert_eq!(script, "POST /databases\n{\n  \"name\": \"docs\"\n}");
+    }
+
+    #[test]
+    fn a_locked_sqlite_is_tried_again() {
+        let locked = r#"{"error":"ChromaError","message":"Database error: error returned from database: (code: 5) database is locked"}"#;
+        assert!(busy(500, locked));
+        assert!(!busy(400, locked));
+        assert!(!busy(500, r#"{"error":"ChromaError","message":"boom"}"#));
     }
 
     #[test]

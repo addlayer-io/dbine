@@ -55,8 +55,7 @@ pub fn slot(name: &str, ty: Option<&ResultColumn>) -> Slot {
         .filter(|k| RESERVED.contains(k))
         .unwrap_or(name);
     let sparse = ty.is_some_and(|c| {
-        c.vector.as_ref().is_some_and(|m| m.sparse)
-            || c.type_name.trim().starts_with("sparse_vector")
+        c.vector.as_ref().is_some_and(|m| m.sparse) || crate::ddl::is_sparse_type(&c.type_name)
     });
     Slot::Metadata {
         key: key.to_string(),
@@ -218,7 +217,7 @@ pub fn metadata_value(column: &str, v: &Value, sparse: bool) -> Result<J> {
 }
 
 /// A document or uri: text.
-fn text_of(v: &Value) -> J {
+pub fn text_of_value(v: &Value) -> J {
     match v {
         Value::Null => J::Null,
         Value::String(s) => J::Str(s.clone()),
@@ -273,8 +272,8 @@ pub fn insert_script(
                 match s {
                     Slot::Id if !v.is_null() => id = Some(record_id(v)?),
                     Slot::Id | Slot::Computed => {}
-                    Slot::Document => document = text_of(v),
-                    Slot::Uri => uri = text_of(v),
+                    Slot::Document => document = text_of_value(v),
+                    Slot::Uri => uri = text_of_value(v),
                     Slot::Embedding => emb = Some(embedding(c, v)?),
                     Slot::Metadata { .. } if v.is_null() => {}
                     Slot::Metadata { key, sparse } => {
@@ -374,8 +373,8 @@ pub fn update_script(
                         "Chroma necesita el embedding de cada registro: no se puede dejar vacío".into(),
                     ))
                 }
-                Slot::Document => ("documents", text_of(v)),
-                Slot::Uri => ("uris", text_of(v)),
+                Slot::Document => ("documents", text_of_value(v)),
+                Slot::Uri => ("uris", text_of_value(v)),
                 Slot::Embedding => ("embeddings", embedding(c, v)?),
             };
             fields.retain(|(k, _)| *k != field.0);

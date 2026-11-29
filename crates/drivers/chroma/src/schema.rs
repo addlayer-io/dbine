@@ -118,9 +118,12 @@ pub fn table_schema(info: &J, sample: &J) -> TableSchema {
     }
 }
 
-/// The server said the collection isn't there (dropped since it was listed).
+/// The server said the collection isn't there (dropped since it was
+/// listed): a 404, or the 412 Chroma answers while a collection being
+/// dropped is still listed without its segments.
 pub fn gone(e: &dbine_driver::Error) -> bool {
-    matches!(e, dbine_driver::Error::Query(m) if m.ends_with("(HTTP 404)"))
+    matches!(e, dbine_driver::Error::Query(m)
+        if m.ends_with("(HTTP 404)") || (m.ends_with("(HTTP 412)") && m.contains("segment")))
 }
 
 fn object(name: &str) -> ObjectRef {
@@ -343,6 +346,21 @@ mod tests {
                 .and_then(J::as_str),
             Some("default")
         );
+    }
+
+    #[test]
+    fn a_collection_dropped_meanwhile_is_gone() {
+        use dbine_driver::Error;
+        assert!(gone(&Error::Query(
+            "Collection [x] does not exist (HTTP 404)".into()
+        )));
+        assert!(gone(&Error::Query(
+            "Missing field: [Missing metadata segment] (HTTP 412)".into()
+        )));
+        assert!(!gone(&Error::Query(
+            "Invalid where clause (HTTP 400)".into()
+        )));
+        assert!(!gone(&Error::Connect("x".into())));
     }
 
     #[test]
