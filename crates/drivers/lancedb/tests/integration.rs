@@ -383,3 +383,22 @@ async fn strings_are_standard() {
         ]
     );
 }
+
+#[tokio::test]
+async fn catalog_reads_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = connect(&cfg(dir.path(), false)).await.unwrap();
+    docs(&mut s).await;
+    let out = run(&mut s, "SHOW TABLES").await.unwrap();
+    assert!(
+        col(&out, "table_name").contains(&&Value::from("docs")),
+        "{:?}",
+        out.results[0].rows
+    );
+    let out = run(&mut s, "DESCRIBE docs").await.unwrap();
+    assert_eq!(out.results[0].rows.len(), 3);
+    let out = run(&mut s, "EXPLAIN SELECT * FROM docs WHERE id = 1")
+        .await
+        .unwrap();
+    assert!(!out.results[0].rows.is_empty());
+}
