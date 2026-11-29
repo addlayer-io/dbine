@@ -8,6 +8,8 @@ pub const EXPLAIN: &str =
 pub const BOUND: &str = "Milvus no recibe parámetros aparte del cuerpo JSON: DBine escribe cada valor como un literal en el pedido.";
 pub const READ_ONLY: &str = "Milvus no asegura en el servidor que un pedido solo lea: depende de los privilegios del usuario o de la clave, que DBine no puede comprobar. Cada consulta del asistente o de MCP se aprueba antes de correr.";
 
+pub const KEY_RANGE: &str = "Milvus no da la menor ni la mayor clave de una colección sin leer todas sus entidades: la sincronización agrupa por un hash de la clave.";
+
 pub fn err<T>(reason: &str) -> dbine_driver::Result<T> {
     Err(Error::Unsupported(reason.into()))
 }

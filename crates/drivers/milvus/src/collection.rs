@@ -527,6 +527,8 @@ pub fn index_json(i: &Index) -> J {
         }
     }
     if !params.is_empty() {
+        // Sorted: Milvus keeps them in no fixed order.
+        params.sort_by(|a, b| a.0.cmp(&b.0));
         o.push(("params".into(), J::Obj(params)));
     }
     J::Obj(o)
