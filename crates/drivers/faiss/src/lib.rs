@@ -353,6 +353,18 @@ pub(crate) fn blocking<T>(f: impl FnOnce() -> T) -> T {
 
 #[dbine_driver::async_trait]
 impl Session for FaissSession {
+    /// Each command runs in the session's own task, on files: dropping
+    /// the run stops it before the next command, and a write is a rename
+    /// that happens whole or not at all.
+    fn interrupter(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        None
+    }
+
+    /// Files on this computer: no certificate to pin.
+    fn tls_pin_seen(&self) -> Option<String> {
+        None
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         Ok(VERSION.into())
     }

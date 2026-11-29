@@ -21,6 +21,9 @@ pub struct Entry {
 
 type Stamp = (Option<SystemTime>, u64);
 
+/// Whole indexes a session keeps read.
+const MAX_FULL: usize = 4;
+
 fn stamp(path: &Path) -> Stamp {
     match std::fs::metadata(path) {
         Ok(m) => (m.modified().ok(), m.len()),
@@ -187,11 +190,12 @@ impl Store {
             }
         }
         let idx = Arc::new(read::read_file(path, false)?);
-        self.cache
-            .lock()
-            .expect("cache")
-            .full
-            .insert(path.to_path_buf(), (st, idx.clone()));
+        let mut c = self.cache.lock().expect("cache");
+        // A session keeps a few whole indexes, not every one it read.
+        if c.full.len() >= MAX_FULL {
+            c.full.clear();
+        }
+        c.full.insert(path.to_path_buf(), (st, idx.clone()));
         Ok(idx)
     }
 
@@ -240,6 +244,9 @@ impl Store {
         write::write_file(path, &idx)?;
         let idx = Arc::new(idx);
         let mut c = self.cache.lock().expect("cache");
+        if c.full.len() >= MAX_FULL {
+            c.full.clear();
+        }
         c.full
             .insert(path.to_path_buf(), (stamp(path), idx.clone()));
         c.peek.remove(path);
