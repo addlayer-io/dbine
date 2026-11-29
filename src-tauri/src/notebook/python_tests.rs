@@ -1503,3 +1503,80 @@ fn ahnlich_writes_and_bad_commands_are_refused() {
         );
     }
 }
+
+/// One cell on the AI proxy «Textos», exported (no user, no TLS).
+fn ahnlich_ai_export(source: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "a",
+        CellKind::Sql,
+        source,
+        on("Textos"),
+        Some("hallados"),
+    )];
+    let mut c = cfg(
+        "ahnlich-ai",
+        "127.0.0.1",
+        25081,
+        "",
+        "",
+        &[("tls", "false")],
+    );
+    c.username = None;
+    let text = python(
+        &nb,
+        &HashMap::from([("a".to_string(), conn("Textos", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+/// The AI proxy's reads: its text (or image) inputs as `StoreInput`s, through
+/// its own service and query module; its writes refused.
+#[test]
+fn ahnlich_ai_exports_its_reads() {
+    let (v, cell) = ahnlich_ai_export(
+        "GETSIMN 2 WITH [\"a sleeping cat, really\"] USING cosinesimilarity PREPROCESSACTION nopreprocessing IN docs WHERE (lang = en)",
+    );
+    let setup = &sources(&v)[1];
+    for want in [
+        "from ahnlich_client_py.grpc.services.ai_service import AiServiceStub",
+        "from ahnlich_client_py.grpc.ai import preprocess as ahnlich_preprocess, query as ahnlich_ai_query",
+        "ahnlich_textos = AiServiceStub(Channel(host=\"127.0.0.1\", port=25081))",
+        "def ahnlich_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert_eq!(
+        cell,
+        "hallados = ahnlich_frame(await ahnlich_textos.get_sim_n(ahnlich_ai_query.GetSimN(store=\"docs\", search_input=ahnlich_keyval.StoreInput(raw_string=\"a sleeping cat, really\"), closest_n=2, algorithm=ahnlich_algorithms.Algorithm.CosineSimilarity, preprocess_action=ahnlich_preprocess.PreprocessAction.NoPreprocessing, condition=ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate(equals=ahnlich_predicates.Equals(key=\"lang\", value=ahnlich_metadata.MetadataValue(raw_string=\"en\")))))))\nhallados"
+    );
+    let (_, cell) = ahnlich_ai_export("GETKEY ([el perro], [/x00ff]) IN docs");
+    assert_eq!(
+        cell,
+        "hallados = ahnlich_frame(await ahnlich_textos.get_key(ahnlich_ai_query.GetKey(store=\"docs\", keys=[ahnlich_keyval.StoreInput(raw_string=\"el perro\"), ahnlich_keyval.StoreInput(image=bytes.fromhex(\"00ff\"))])))\nhallados"
+    );
+    let (_, cell) = ahnlich_ai_export("LISTSTORES; GETSTORE docs");
+    assert!(
+        cell.contains("await ahnlich_textos.get_store(ahnlich_ai_query.GetStore(store=\"docs\"))"),
+        "{cell}"
+    );
+    for src in [
+        "SET (([x], {a: b})) IN docs",
+        "UPSERT ([x], NONE) WHERE (a = b) IN docs",
+        "PURGESTORES",
+        "DELKEY ([x]) IN docs",
+        "CREATESTORE docs QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2",
+    ] {
+        let (_, cell) = ahnlich_ai_export(src);
+        assert!(
+            cell.contains("changes data or settings") && cell.lines().all(|l| l.starts_with('#')),
+            "{src}: {cell}"
+        );
+    }
+    let (what, reason) = mapping_of(&conn("Textos", cfg("ahnlich-ai", "h", 1370, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("ahnlich-client-py", None));
+}
