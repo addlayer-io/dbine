@@ -37604,9 +37604,6 @@
   "crates/drivers/pinecone/src/deps.rs",
   "crates/drivers/pinecone/src/lib.rs"
  ],
- "Pinecone (API {0} pedida; el servidor no dice la suya)": [
-  "crates/drivers/pinecone/src/lib.rs"
- ],
  "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": [
   "crates/drivers/pinecone/src/delta.rs"
  ],

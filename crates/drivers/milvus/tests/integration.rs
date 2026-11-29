@@ -110,7 +110,8 @@ POST /v2/vectordb/partitions/create
             .unwrap();
         assert_eq!(page.objects.len(), 1);
 
-        // Columns: the fields with their types, then the dynamic keys.
+        // Columns: the fields with their types, the dynamic keys before the
+        // vectors, as the browse shows them.
         let cols = s.columns(&object("collection", a)).await.unwrap();
         let got: Vec<(&str, &str)> = cols
             .iter()
@@ -126,12 +127,12 @@ POST /v2/vectordb/partitions/create
                 ("ok", "Bool"),
                 ("meta", "JSON"),
                 ("tags", "Array(VarChar(32), 8)"),
+                ("extra", "VarChar"),
                 ("emb", "FloatVector(4)"),
                 ("half", "Float16Vector(3)"),
                 ("bin", "BinaryVector(16)"),
                 ("sp", "SparseFloatVector"),
                 ("i8", "Int8Vector(4)"),
-                ("extra", "VarChar"),
             ]
         );
         assert!(cols[0].primary_key && !cols[0].auto_increment);
@@ -149,6 +150,11 @@ POST /v2/vectordb/partitions/create
                 "id", "title", "price", "n", "ok", "meta", "tags", "extra", "emb", "half", "bin",
                 "sp", "i8"
             ]
+        );
+        // The explorer's columns and the browse agree.
+        assert_eq!(
+            names(&out, 0),
+            got.iter().map(|(n, _)| *n).collect::<Vec<_>>()
         );
         let col = |n: &str| {
             out.results[0]
