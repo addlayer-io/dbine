@@ -657,6 +657,17 @@ fn index_json(fields: &[Field], ix: &IndexDef, notes: &mut Vec<String>) -> Resul
             if !said.is_empty() {
                 notes.push(format!("Índice «{index_name}»: {}.", said.join("; ")));
             }
+            // Milvus indexes a JSON field by the type its values are cast to.
+            let cast_given = ix
+                .options
+                .get("json_cast_type")
+                .is_some_and(|v| !v.trim().is_empty());
+            if f.ty == "JSON" && !cast_given {
+                params.push(("json_cast_type".into(), J::Str("JSON".into())));
+                notes.push(format!(
+                    "Índice «{index_name}» sobre el JSON «{col}»: Milvus pide el tipo al que convierte los valores (json_cast_type); queda JSON, que indexa todas sus rutas. Para una sola, poné json_path y json_cast_type (varchar, double, bool, array_varchar, array_double o array_bool) en las opciones del índice."
+                ));
+            }
         }
     }
     for (k, v) in &ix.options {
@@ -1138,6 +1149,65 @@ mod tests {
         .unwrap();
         assert!(text.starts_with("POST /v2/vectordb/collections/drop\n"));
         assert!(!text.contains("indexes/create"));
+    }
+
+    /// An index on a JSON field: Milvus needs the type it casts the values
+    /// to. Without one in the index's options, `JSON` (every path), said.
+    #[test]
+    fn a_json_index_gets_its_cast_type() {
+        let cols = || {
+            vec![
+                col("id", "Int64"),
+                col("meta", "JSON"),
+                col("emb", "FloatVector(2)"),
+            ]
+        };
+        let ix = |options: &[(&str, &str)]| IndexDef {
+            name: "meta_idx".into(),
+            columns: vec!["meta".into()],
+            kind: Some("INVERTED".into()),
+            options: options
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            ..Default::default()
+        };
+        let p = plan(&table(cols(), vec![ix(&[])])).unwrap();
+        let j = p
+            .indexes
+            .iter()
+            .find(|i| i.get("indexName").map(J::text).as_deref() == Some("meta_idx"))
+            .unwrap();
+        assert_eq!(
+            j.compact(),
+            r#"{"fieldName":"meta","indexName":"meta_idx","indexType":"INVERTED","params":{"json_cast_type":"JSON"}}"#
+        );
+        assert!(
+            p.notes
+                .iter()
+                .any(|n| n.contains("json_cast_type") && n.contains("«meta_idx»")),
+            "{:?}",
+            p.notes
+        );
+        // One given: as it is, with its path, unsaid.
+        let p = plan(&table(
+            cols(),
+            vec![ix(&[
+                ("json_cast_type", "varchar"),
+                ("json_path", "meta[\"a\"]"),
+            ])],
+        ))
+        .unwrap();
+        let j = p
+            .indexes
+            .iter()
+            .find(|i| i.get("indexName").map(J::text).as_deref() == Some("meta_idx"))
+            .unwrap();
+        assert_eq!(
+            j.get("params").unwrap().compact(),
+            r#"{"json_cast_type":"varchar","json_path":"meta[\"a\"]"}"#
+        );
+        assert!(!p.notes.iter().any(|n| n.contains("json_cast_type")));
     }
 
     #[test]
