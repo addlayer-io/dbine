@@ -34,7 +34,10 @@ import { bindingLabel, registerCommand } from '../composables/commands';
 import { inFocusedEditor } from '../stores/editorGroups';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
 import { useConnectionsStore } from '../stores/connections';
-import { jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
+import { findTable, jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
+import { cellQuery, indexMetric, searchableColumns, similarRequest } from '../composables/vectorSearch';
+import { vectorSearchQuery } from '../api/vectorSearch';
+import { newQuery } from '../composables/actions';
 import { rowsForScripts, scriptValue, vectorMeta } from '../composables/vector';
 
 // What a run produced: one sub-tab per result set, "Plan de ejecución" when
@@ -413,6 +416,38 @@ function follow(link: FkLink, row: number) {
   const filters = jumpFilters(link, values);
   if (!src || !filters) return;
   openFiltered(src.connectionId, src.database, link.table, filters);
+}
+
+// "Buscar similares" (docs/vectors.md): a vector cell of a table's rows
+// searches its nearest rows with the driver's native query, opened in a new
+// query that runs at once, so the user sees what ran.
+const searchSpec = computed(() => (props.editSource ? conns.driverOf(props.editSource.connectionId)?.vector_search ?? null : null));
+const similarColumns = computed(() => {
+  const s = setup.value;
+  if (!s || typeof s === 'string' || !current.value) return [];
+  return searchableColumns(current.value.columns, searchSpec.value);
+});
+async function findSimilar(row: number, col: number) {
+  const src = props.editSource;
+  const s = setup.value;
+  const spec = searchSpec.value;
+  const r = current.value;
+  if (!src || !s || typeof s === 'string' || !spec || !r) return;
+  const column = r.columns[col];
+  const query = cellQuery(column, r.rows[row]?.[col]);
+  if (!query) return;
+  let metric: string | null = null;
+  if (spec.metrics.length) {
+    try {
+      metric = indexMetric(findTable(await relationsSchema(src.connectionId, src.database), s.target), column.name, spec);
+    } catch { /* no schema: the driver's default */ }
+  }
+  try {
+    const script = await vectorSearchQuery(src.connectionId, s.target, similarRequest(column.name, query, metric, spec));
+    await newQuery(src.connectionId, src.database, script.text, t('results:similar.queryName', { table: s.target.name }), true);
+  } catch (e) {
+    ElMessage.error(t('results:similar.failed', { error: errorMessage(e) }));
+  }
 }
 
 const canEdit = computed(() => !!setup.value && typeof setup.value !== 'string');
@@ -1275,7 +1310,9 @@ defineExpose({ busy, capture });
         :current="searchCurrent"
         :only-columns="finder.columnsShown"
         :marks="searchMarks"
+        :similar-columns="similarColumns"
         @follow="(l, r) => follow(l, toFull(r))"
+        @similar="(r, c) => findSimilar(toFull(r), c)"
         @edit="(r, c, v) => onEdit(toFull(r), c, v)"
         @delete="(rows, mark) => onDelete(rows.map(toFull), mark)"
         @add="addRow"

@@ -66,6 +66,9 @@ const props = defineProps<{
   sort?: SortKey[];
   /** Foreign keys from and to the rows' table: the menu offers the jumps
    *  and ⌘/Ctrl+click on a key cell goes to the referenced row. */
+  /** Vector columns "Buscar similares" can search with, by index (empty:
+   *  not offered). */
+  similarColumns?: number[];
   links?: GridLinks | null;
   // -- the pane's search (useGridSearch) --
   /** The number each row shows (0-based), when the rows are some of the
@@ -99,6 +102,8 @@ const emit = defineEmits<{
   sort: [keys: SortKey[]];
   /** Open the rows `link` leads to from row `row` (its key isn't NULL). */
   follow: [link: FkLink, row: number];
+  /** "Buscar similares": a vector search with row `row`'s vector in column `col`. */
+  similar: [row: number, col: number];
 }>();
 
 /** Row height for the grid font size (Configuración › General): 22px at 12px. */
@@ -995,6 +1000,26 @@ onBeforeUnmount(() => {
 });
 const tableName = (l: FkLink) => (l.table.schema ? `${l.table.schema}.${l.table.name}` : l.table.name);
 const clickKey = () => t('results:grid.modClick', { key: isMac ? '⌘' : 'Ctrl' });
+/** "Buscar similares" on a vector cell (or, on the row number, on each of
+ *  the row's searchable vector columns). */
+function similarItems(r: number, c: number | null): MenuItem[] {
+  const cols = props.similarColumns ?? [];
+  const at = c === null ? cols : cols.filter((x) => x === c);
+  if (!at.length || isAdded(r)) return [];
+  const item = (x: number, label: string): MenuItem => ({
+    label,
+    disabled: props.rows[r]?.[x] == null,
+    hint: props.rows[r]?.[x] == null ? t('results:grid.similarNull') : undefined,
+    action: () => emit('similar', r, x),
+  });
+  if (at.length === 1) return [{ ...item(at[0], t('results:grid.findSimilar')), divided: true }];
+  return [{
+    label: t('results:grid.findSimilar'),
+    divided: true,
+    children: at.map((x) => item(x, t('results:grid.findSimilarBy', { column: props.columns[x].name }))),
+  }];
+}
+
 function linkItems(r: number, c: number): MenuItem[] {
   const items: MenuItem[] = [];
   const parents = parentsAt(c);
@@ -1062,6 +1087,7 @@ function onContext(e: MouseEvent, r: number, c: number | null) {
   if (c !== null) items.push({ label: t('results:grid.copyCell'), shortcut: copyFormat.value === 'tsv' ? '⌘C' : undefined, action: () => copy(tsv(props.rows[r][c])) });
   if (c !== null) items.push({ label: t('results:grid.viewValue'), action: () => openViewer(r, c) });
   if (c !== null) items.push(...linkItems(r, c));
+  items.push(...similarItems(r, c));
   if (c !== null) {
     items.push({ label: t('results:grid.editCell'), shortcut: 'F2', divided: true, disabled: !canEditCell(r, c), action: () => startEdit(r, c) });
     items.push({ label: t('results:grid.setNull'), disabled: !canEditCell(r, c) || isDeleted(r), action: () => setNull(r, c) });

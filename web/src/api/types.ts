@@ -187,6 +187,55 @@ export interface DriverInfo {
    *  finds the row by its float32 numbers, so the grid edits and deletes by
    *  it (dbine-schema's `Dialect::vector_is_key`). */
   vector_is_key?: boolean;
+  /** The vector search ("Buscar similares", the search panel;
+   *  `Driver::vector_search_spec`); absent or null: not offered. */
+  vector_search?: VectorSearchSpec | null;
+}
+
+/** How a hybrid search merges its keyword and vector rankings. */
+export type Fusion = 'rrf' | 'weighted';
+
+/** What a driver's vector search can do (`dbine_driver::VectorSearchSpec`);
+ *  dense vectors always. */
+export interface VectorSearchSpec {
+  sparse: boolean;
+  /** The engine turns text into the query vector itself. */
+  server_text: boolean;
+  /** Hybrid search's fusions; empty: no hybrid search. */
+  fusions: Fusion[];
+  /** Metrics a query can choose; empty: the column's index fixes it. */
+  metrics: string[];
+  threshold: boolean;
+  filters: boolean;
+  /** Largest k (0: no limit of its own). */
+  max_k: number;
+}
+
+export type VectorQuery =
+  | { kind: 'dense'; values: number[] }
+  | { kind: 'sparse'; indices: number[]; values: number[]; dims?: number | null }
+  | { kind: 'text'; text: string };
+
+/** A vector search over one table or collection (`dbine_driver::VectorSearch`). */
+export interface VectorSearch {
+  column: string;
+  query: VectorQuery;
+  k: number;
+  metric?: string | null;
+  threshold?: number | null;
+  filters?: { column: string; op: string; values?: unknown[]; sql?: string | null }[];
+  keywords?: string | null;
+  fusion?: Fusion | null;
+  alpha?: number | null;
+}
+
+/** A search's native query and how to read its result. */
+export interface VectorSearchScript {
+  text: string;
+  /** The result column with each row's score or distance. */
+  score_column: string;
+  /** Higher is closer (a similarity); false: a distance. */
+  higher_is_closer: boolean;
 }
 
 /** One index and how it's used (`dbine_driver::IndexUsage`). The last four
