@@ -198,6 +198,35 @@ pub fn classes(schema: &J) -> Vec<Class> {
         .collect()
 }
 
+/// `(alias, collection)` of `GET /v1/aliases`.
+pub fn aliases(list: &J) -> Vec<(String, String)> {
+    list.get("aliases")
+        .and_then(J::as_arr)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| {
+            Some((
+                a.get("alias")?.as_str()?.to_string(),
+                a.get("class")?.as_str()?.to_string(),
+            ))
+        })
+        .collect()
+}
+
+/// Every cross-reference of `classes`: `(collection, property, the
+/// collection it points at)`, one per target.
+pub fn references(classes: &[Class]) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for c in classes {
+        for p in c.properties.iter().filter(|p| p.is_ref()) {
+            for t in &p.data_type {
+                out.push((c.name.clone(), p.name.clone(), t.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// A tenant object's name: its collection and its own name. Weaviate's
 /// collection and tenant names have no `/`, so the first one splits them.
 pub fn tenant_name(class: &str, tenant: &str) -> String {

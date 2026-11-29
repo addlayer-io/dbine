@@ -674,7 +674,14 @@ pub fn class_json(t: &TableSchema) -> Result<(J, Vec<String>)> {
             None => {}
         }
     }
-    if !t.foreign_keys.is_empty() {
+    // A cross-reference is a property already; any other key can't be made.
+    let is_reference = |fk: &dbine_driver::ForeignKeyDef| {
+        fk.columns.len() == 1
+            && t.columns.iter().any(|c| {
+                c.name == fk.columns[0] && c.data_type.split(',').any(|x| x.trim() == fk.ref_table)
+            })
+    };
+    if !t.foreign_keys.iter().all(is_reference) {
         notes.push(
             "Weaviate no tiene claves foráneas: una referencia entre colecciones es una propiedad cuyo tipo es la colección (por ejemplo Author).".into(),
         );
@@ -868,6 +875,7 @@ pub fn table_schema(c: &Class, dims: &dyn Fn(&str) -> Option<u32>) -> TableSchem
             .filter(|d| !d.is_empty())
             .map(str::to_string),
         options,
+        foreign_keys: crate::deps::foreign_keys(c),
         ..Default::default()
     }
 }

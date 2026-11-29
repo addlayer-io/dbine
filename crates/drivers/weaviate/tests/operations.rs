@@ -471,7 +471,8 @@ async fn a_collection_is_backed_up_restored_and_a_running_backup_cancelled() {
         let backup = driver
             .backup_script(&BackupAction::Backup {
                 database: None,
-                options: opts(&[("id", &two)]),
+                // Only this test's collection: the others run in parallel.
+                options: opts(&[("id", &two), ("include", c)]),
             })
             .unwrap();
         run(&mut s, &backup).await.expect("second backup");
@@ -689,4 +690,162 @@ async fn rbac_roles_users_grants_and_what_each_key_may_do() {
     if let Err(e) = result {
         std::panic::resume_unwind(e);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn aliases_references_dependencies_rename_and_the_jump_along_a_reference() {
+    use dbine_driver::dependencies::LineageScope;
+    use dbine_driver::{kinds, DependencyScan, DependencyTarget, FilterOp, ObjectRef, Relation};
+    let Some(url) = url() else { return };
+    let (author, book) = ("DbineOpsAuthor", "DbineOpsBook");
+    let (live, current) = ("DbineOpsLive", "DbineOpsCurrent");
+    const ANA: &str = "00000000-0000-0000-0000-00000000000a";
+    const BO: &str = "00000000-0000-0000-0000-00000000000b";
+    let obj = |kind: &str, name: &str| ObjectRef {
+        kind: kind.into(),
+        schema: None,
+        name: name.into(),
+    };
+    with_cleanup(&url, &[book, author], &[live, current], async {
+        let mut s = connect(&url).await;
+        run(
+            &mut s,
+            &format!(
+                r#"POST /v1/schema
+{{"class":"{author}","properties":[{{"name":"name","dataType":["text"]}}]}}
+
+POST /v1/schema
+{{"class":"{book}","properties":[{{"name":"title","dataType":["text"]}},{{"name":"by","dataType":["{author}"]}}]}}
+
+POST /v1/batch/objects
+{{"objects":[{{"class":"{author}","id":"{ANA}","properties":{{"name":"Ana"}}}},{{"class":"{author}","id":"{BO}","properties":{{"name":"Bo"}}}}]}}
+
+POST /v1/batch/objects
+{{"objects":[
+ {{"class":"{book}","id":"00000000-0000-0000-0000-000000000001","properties":{{"title":"uno","by":[{{"beacon":"weaviate://localhost/{author}/{ANA}"}}]}}}},
+ {{"class":"{book}","id":"00000000-0000-0000-0000-000000000002","properties":{{"title":"dos","by":[{{"beacon":"weaviate://localhost/{author}/{BO}"}}]}}}}]}}
+
+POST /v1/aliases
+{{"alias":"{live}","class":"{book}"}}"#
+            ),
+        )
+        .await
+        .expect("seed");
+
+        // The alias in the tree, answering for its collection.
+        let all = s.list_objects().await.unwrap();
+        assert!(all.iter().any(|o| o.kind == "alias" && o.name == live), "{all:?}");
+        let page = s
+            .list_objects_page(&dbine_driver::ObjectQuery {
+                kind: Some("alias".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(page.objects.iter().any(|o| o.name == live));
+        let alias = obj("alias", live);
+        let def = s.definition(&alias).await.unwrap().unwrap();
+        assert!(def.starts_with("POST /v1/aliases") && def.contains(book), "{def}");
+        let names = |c: Vec<dbine_driver::ColumnInfo>| c.into_iter().map(|x| x.name).collect::<Vec<_>>();
+        assert_eq!(
+            names(s.columns(&alias).await.unwrap()),
+            names(s.columns(&obj(kinds::COLLECTION, book)).await.unwrap())
+        );
+        let q = s.browse_query(&alias, 10);
+        let out = run(&mut s, &q).await.expect("browse the alias");
+        assert_eq!(out.results[0].rows.len(), 2);
+
+        // References are foreign keys to the target's id.
+        let schema = s.database_schema().await.unwrap();
+        let b = schema.iter().find(|t| t.name == book).unwrap();
+        assert_eq!(b.foreign_keys.len(), 1);
+        assert_eq!(
+            (b.foreign_keys[0].columns[0].as_str(), b.foreign_keys[0].ref_table.as_str()),
+            ("by", author)
+        );
+        let driver = dbine_driver_weaviate::drivers().remove(0);
+        assert!(driver.capabilities().foreign_keys && driver.supports_dependencies());
+        let scan = DependencyScan::new(driver.info(), driver.script_dialect(), true);
+
+        // Dependencies, both ways, and the lineage.
+        let target = |o: ObjectRef| DependencyTarget { object: o, column: None };
+        let d = s.dependents(&target(obj(kinds::COLLECTION, author)), &scan).await.unwrap();
+        assert!(d.items.iter().any(|x| x.name == book && x.relation == Relation::ForeignKey), "{d:?}");
+        let d = s.dependents(&target(obj(kinds::COLLECTION, book)), &scan).await.unwrap();
+        assert!(d.items.iter().any(|x| x.name == live && x.kind == "alias"), "{d:?}");
+        let r = s.references(&target(obj(kinds::COLLECTION, book)), &scan).await.unwrap();
+        assert!(r.items.iter().any(|x| x.name == author), "{r:?}");
+        let r = s.references(&target(alias.clone()), &scan).await.unwrap();
+        assert_eq!(r.items.len(), 1);
+        assert_eq!(r.items[0].name, book);
+        let g = s.lineage_graph("default", &LineageScope::default(), &scan).await.unwrap();
+        assert!(g.edges.iter().any(|e| e.from.name == author && e.to.name == book));
+        assert!(g.edges.iter().any(|e| e.from.name == book && e.to.name == live));
+
+        // The jump: from a book's reference to its author, and back.
+        let browse_books = s.browse_query(&obj(kinds::COLLECTION, book), 10);
+        let out = run(&mut s, &browse_books).await.unwrap();
+        let r = &out.results[0];
+        let by = r.columns.iter().position(|c| c.name == "by").unwrap();
+        let title = r.columns.iter().position(|c| c.name == "title").unwrap();
+        let uno = r.rows.iter().find(|row| row[title] == serde_json::json!("uno")).unwrap();
+        let filter = |column: &str, v: serde_json::Value| dbine_driver::ColumnFilter {
+            column: column.into(),
+            op: FilterOp::Eq,
+            values: vec![v],
+            sql: None,
+        };
+        let to_author = driver
+            .filtered_browse(
+                &s.browse_query(&obj(kinds::COLLECTION, author), 10),
+                &[filter("id", uno[by].clone())],
+            )
+            .unwrap();
+        let out = run(&mut s, &to_author).await.unwrap();
+        let rows = &out.results[0].rows;
+        assert_eq!(rows.len(), 1, "{to_author}");
+        let name = out.results[0].columns.iter().position(|c| c.name == "name").unwrap();
+        assert_eq!(rows[0][name], serde_json::json!("Ana"));
+        let back = driver
+            .filtered_browse(&browse_books, &[filter("by", serde_json::json!(ANA))])
+            .unwrap();
+        let out = run(&mut s, &back).await.unwrap();
+        assert_eq!(out.results[0].rows.len(), 1, "{back}");
+        assert_eq!(out.results[0].rows[0][title], serde_json::json!("uno"));
+
+        // Rename the alias: the new one first, then the old one goes.
+        let spec = driver.rename_spec().unwrap();
+        assert_eq!(spec.kinds, ["alias"]);
+        let script = driver
+            .rename_script(&dbine_driver::RenameRequest {
+                target: dbine_driver::RenameTarget::Object {
+                    object: alias.clone(),
+                    parent: None,
+                },
+                new_name: current.into(),
+                table: None,
+                definition: Some(def),
+            })
+            .unwrap();
+        for st in &script.statements {
+            run(&mut s, st).await.expect("rename step");
+        }
+        let out = run(&mut s, "GET /v1/aliases").await.unwrap();
+        let text = format!("{:?}", out.results[0].rows);
+        assert!(text.contains(current) && !text.contains(live), "{text}");
+        let e = driver
+            .rename_script(&dbine_driver::RenameRequest {
+                target: dbine_driver::RenameTarget::Object {
+                    object: obj(kinds::COLLECTION, book),
+                    parent: None,
+                },
+                new_name: "DbineOpsNovel".into(),
+                table: None,
+                definition: None,
+            })
+            .unwrap_err();
+        assert!(matches!(e, Error::Unsupported(_)));
+    })
+    .await;
 }

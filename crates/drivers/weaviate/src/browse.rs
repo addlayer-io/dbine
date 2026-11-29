@@ -13,6 +13,11 @@
 //!   is refused, and so are SQL conditions and properties it can't filter
 //!   (geo coordinates, phone numbers, blobs, objects, references, vectors):
 //!   the grid filters the rows it loaded.
+//! - **References** filter by the id they point at, which is how the grid
+//!   jumps along them (they're foreign keys to the target's `id`, see
+//!   `deps`): a reference column by `path: [<property>, <Target>, "id"]` on
+//!   each collection it points at, and `id` by a reference cell's beacons
+//!   (those that name this collection).
 //! - **Sort** is the `sort` argument, by one or more properties (`_id` for
 //!   the id) of a type Weaviate sorts.
 
@@ -274,8 +279,114 @@ fn like(f: &ColumnFilter, p: &Prop, prefix: &str, suffix: &str) -> Result<String
     ))
 }
 
+/// The object ids a filter value names: a UUID, a beacon
+/// (`weaviate://localhost/<Class>/<uuid>` or `weaviate://localhost/<uuid>`)
+/// or a reference cell's beacons (a JSON list, or its text). With `class`,
+/// only the beacons of that collection (or of none).
+fn ids_of(v: &Value, class: Option<&str>) -> Vec<String> {
+    let one = |s: &str, out: &mut Vec<String>| {
+        let s = s.trim();
+        let (named, id) = match s.strip_prefix("weaviate://") {
+            Some(rest) => {
+                let parts: Vec<&str> = rest.split('/').collect();
+                match parts.as_slice() {
+                    [_, c, id] => (Some(*c), *id),
+                    [_, id] => (None, *id),
+                    _ => return,
+                }
+            }
+            None => (None, s),
+        };
+        if uuid::Uuid::parse_str(id).is_err() {
+            return;
+        }
+        if class.is_none_or(|c| named.is_none_or(|n| n == c)) && !out.iter().any(|x| x == id) {
+            out.push(id.to_lowercase());
+        }
+    };
+    let mut out = Vec::new();
+    match v {
+        Value::String(s) if s.trim_start().starts_with(['[', '{']) => {
+            if let Ok(parsed) = serde_json::from_str::<Value>(s) {
+                return ids_of(&parsed, class);
+            }
+        }
+        Value::String(s) => one(s, &mut out),
+        Value::Array(items) => {
+            for i in items {
+                for id in ids_of(i, class) {
+                    if !out.contains(&id) {
+                        out.push(id);
+                    }
+                }
+            }
+        }
+        Value::Object(o) => {
+            if let Some(Value::String(b)) = o.get("beacon") {
+                one(b, &mut out);
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// A reference column's filter: by the id it points at, on each of its
+/// target collections.
+fn reference_condition(f: &ColumnFilter, p: &Prop) -> Result<String> {
+    let mut ids = Vec::new();
+    for v in values(f)? {
+        let found = ids_of(v, None);
+        if found.is_empty() {
+            return Err(Error::Unsupported(format!(
+                "Weaviate filtra la referencia «{}» por el id del objeto al que apunta, y «{}» no lo es: el filtro se aplica en la grilla",
+                f.column,
+                match v {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                }
+            )));
+        }
+        for id in found {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    let (op, value) = match (f.op, ids.as_slice()) {
+        (FilterOp::Eq, [one]) => ("Equal", lit(one)),
+        (FilterOp::Eq | FilterOp::In, _) => (
+            "ContainsAny",
+            format!("[{}]", ids.iter().map(|i| lit(i)).collect::<Vec<_>>().join(", ")),
+        ),
+        _ => {
+            return Err(Error::Unsupported(format!(
+                "Weaviate filtra la referencia «{}» solo por los ids a los que apunta: el filtro se aplica en la grilla",
+                f.column
+            )))
+        }
+    };
+    let targets: Vec<String> =
+        p.ty.split(',')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| {
+                format!(
+                    "{{path: [{}, {}, \"id\"], operator: {op}, valueText: {value}}}",
+                    lit(&p.name),
+                    lit(t)
+                )
+            })
+            .collect();
+    Ok(match targets.as_slice() {
+        [one] => one.clone(),
+        many => group("Or", many),
+    })
+}
+
 /// One column's filter as a `where` operand; `None`: no condition.
-fn condition(f: &ColumnFilter, props: &[Prop]) -> Result<Option<String>> {
+/// `class`: the browsed collection.
+fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<String>> {
     let name = f.column.strip_prefix("properties.").unwrap_or(&f.column);
     let id;
     let p = if f.column == "id" {
@@ -323,6 +434,28 @@ fn condition(f: &ColumnFilter, props: &[Prop]) -> Result<Option<String>> {
     };
     let is_null = |yes: bool| operand(&p.name, "IsNull", "valueBoolean", &yes.to_string());
     if base == "id" {
+        // A reference cell, or a beacon: the ids of this collection it names.
+        let beacons: Vec<String> = values(f)
+            .map(|vs| vs.iter().flat_map(|v| ids_of(v, Some(class))).collect())
+            .unwrap_or_default();
+        let plain = f
+            .values
+            .iter()
+            .all(|v| matches!(v, Value::String(s) if uuid::Uuid::parse_str(s.trim()).is_ok()));
+        if matches!(f.op, FilterOp::Eq | FilterOp::In) && !plain && !beacons.is_empty() {
+            return Ok(Some(match beacons.as_slice() {
+                [one] => operand("id", "Equal", "valueText", &lit(one)),
+                many => operand(
+                    "id",
+                    "ContainsAny",
+                    "valueText",
+                    &format!(
+                        "[{}]",
+                        many.iter().map(|i| lit(i)).collect::<Vec<_>>().join(", ")
+                    ),
+                ),
+            }));
+        }
         return Ok(Some(match f.op {
             FilterOp::Eq => eq(first(f)?, "Equal")?,
             FilterOp::Ne => eq(first(f)?, "NotEqual")?,
@@ -335,6 +468,9 @@ fn condition(f: &ColumnFilter, props: &[Prop]) -> Result<Option<String>> {
                 ))
             }
         }));
+    }
+    if base.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return reference_condition(f, p).map(Some);
     }
     let filterable = matches!(
         base,
@@ -389,12 +525,13 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     let defs = parse(browse, "el filtro")?;
     let field = class_field(&defs, "el filtro")?;
     let props = props(browse);
+    let class = field.name.clone();
     let mut operands = Vec::new();
     if let Some(old) = field.arg("where") {
         operands.push(browse[old.value_start..old.value_end].to_string());
     }
     for f in filters {
-        operands.extend(condition(f, &props)?);
+        operands.extend(condition(f, &props, &class)?);
     }
     let value = match operands.as_slice() {
         [] => return Ok(browse.to_string()),
@@ -575,6 +712,57 @@ mod tests {
                 r#"{operator:Or,operands:[{path:["ok"],operator:Equal,valueBoolean:false},{path:["ok"],operator:IsNull,valueBoolean:true}]}]}"#
             )),
             "{q}"
+        );
+    }
+
+    #[test]
+    fn references_filter_by_the_id_they_point_at_both_ways() {
+        const A: &str = "00000000-0000-0000-0000-00000000000a";
+        const B: &str = "00000000-0000-0000-0000-00000000000b";
+        // Rows that reference an object: its id on each target.
+        assert_eq!(
+            where_of(&[f("by", FilterOp::Eq, vec![json!(A)])]),
+            format!(
+                r#"{{operator:Or,operands:[{{path:["by","Author","id"],operator:Equal,valueText:"{A}"}},{{path:["by","Editor","id"],operator:Equal,valueText:"{A}"}}]}}"#
+            )
+        );
+        assert_eq!(
+            where_of(&[f("by", FilterOp::In, vec![json!(A), json!(B)])]),
+            format!(
+                r#"{{operator:Or,operands:[{{path:["by","Author","id"],operator:ContainsAny,valueText:["{A}","{B}"]}},{{path:["by","Editor","id"],operator:ContainsAny,valueText:["{A}","{B}"]}}]}}"#
+            )
+        );
+        // The referenced object: a reference cell's beacons, of this
+        // collection only.
+        let cell = json!([
+            {"beacon": format!("weaviate://localhost/Article/{A}")},
+            {"beacon": format!("weaviate://localhost/Other/{B}")}
+        ]);
+        assert_eq!(
+            where_of(&[f("id", FilterOp::Eq, vec![cell.clone()])]),
+            format!(r#"{{path:["id"],operator:Equal,valueText:"{A}"}}"#)
+        );
+        assert_eq!(
+            where_of(&[f("id", FilterOp::Eq, vec![json!(cell.to_string())])]),
+            format!(r#"{{path:["id"],operator:Equal,valueText:"{A}"}}"#)
+        );
+        let both = json!([
+            {"beacon": format!("weaviate://localhost/Article/{A}")},
+            {"beacon": format!("weaviate://localhost/{B}")}
+        ]);
+        assert_eq!(
+            where_of(&[f("id", FilterOp::Eq, vec![both])]),
+            format!(r#"{{path:["id"],operator:ContainsAny,valueText:["{A}","{B}"]}}"#)
+        );
+        assert_eq!(
+            where_of(&[f(
+                "by",
+                FilterOp::Eq,
+                vec![json!(format!("weaviate://localhost/Author/{B}"))]
+            )]),
+            format!(
+                r#"{{operator:Or,operands:[{{path:["by","Author","id"],operator:Equal,valueText:"{B}"}},{{path:["by","Editor","id"],operator:Equal,valueText:"{B}"}}]}}"#
+            )
         );
     }
 

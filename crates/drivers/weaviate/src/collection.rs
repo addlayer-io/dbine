@@ -103,6 +103,15 @@ pub fn tenant_definition(class: &str, tenant: &J) -> String {
     format!("POST /v1/schema/{class}/tenants\n{}", body.pretty())
 }
 
+/// An alias's definition: the request that makes it again.
+pub fn alias_definition(alias: &str, class: &str) -> String {
+    let body = J::Obj(vec![
+        ("alias".into(), J::Str(alias.to_string())),
+        ("class".into(), J::Str(class.to_string())),
+    ]);
+    format!("POST /v1/aliases\n{}", body.pretty())
+}
+
 /// A string as a GraphQL literal.
 pub fn gql_string(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())

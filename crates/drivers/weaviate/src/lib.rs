@@ -29,6 +29,7 @@ mod collection;
 mod console;
 mod ddl;
 mod delta;
+mod deps;
 mod edit;
 mod functions;
 mod gql;
@@ -40,6 +41,7 @@ mod permissions;
 mod prom;
 mod properties;
 mod readonly;
+mod rename;
 mod rows;
 mod schema;
 mod sync;
@@ -130,6 +132,7 @@ fn info() -> &'static DriverInfo {
         object_kinds: vec![
             ObjectKindInfo::new(kinds::COLLECTION, "Colecciones", true, true, true),
             ObjectKindInfo::new(TENANT, "Tenants", true, true, true),
+            ObjectKindInfo::new(ALIAS, "Alias", true, true, true),
         ],
     })
 }
@@ -213,6 +216,21 @@ impl Driver for Weaviate {
         backup::script(action, chrono::Utc::now())
     }
 
+    /// Cross-references, aliases and each property's inverted indexes (see
+    /// `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
+    }
+
+    /// Aliases only (see `rename`).
+    fn rename_spec(&self) -> Option<dbine_driver::RenameSpec> {
+        Some(rename::spec())
+    }
+
+    fn rename_script(&self, req: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        rename::script(req)
+    }
+
     /// Roles and users with RBAC: roles get permissions, users get roles
     /// (see `permissions`).
     fn security(&self) -> Option<dbine_driver::SecuritySpec> {
@@ -237,6 +255,9 @@ impl Driver for Weaviate {
             monitor: true,
             // What /v1/meta says, read-only (see `properties`).
             database_properties: true,
+            // Cross-references, to the referenced collection's id (see
+            // `deps`).
+            foreign_keys: true,
             ..Capabilities::default()
         }
     }
@@ -399,6 +420,13 @@ impl Driver for Weaviate {
         if status >= 400 {
             return Err(Error::Connect(error_text(status, &body)));
         }
+        // Aliases (Weaviate 1.32 on): none on an older server.
+        let aliases = match http::send(get("/v1/aliases")).await {
+            Ok((200, body)) => J::parse(&body)
+                .map(|a| class::aliases(&a))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let classes = J::parse(&body)
             .map(|s| class::classes(&s))
             .unwrap_or_default();
@@ -411,6 +439,7 @@ impl Driver for Weaviate {
             version,
             metrics_url,
             classes: Mutex::new(Arc::new(classes)),
+            aliases: Mutex::new(Arc::new(aliases)),
             schema_dirty: AtomicBool::new(false),
         }))
     }
@@ -431,6 +460,8 @@ pub struct WeaviateSession {
     /// The schema as last read: the tree, the browse queries (which name
     /// every property) and the types of results.
     classes: Mutex<Arc<Vec<Class>>>,
+    /// The aliases as last read: `(alias, collection)`.
+    aliases: Mutex<Arc<Vec<(String, String)>>>,
     /// A request may have changed the schema (Weaviate adds the properties
     /// an object brings): read again when the script ends.
     schema_dirty: AtomicBool,
@@ -504,12 +535,36 @@ impl WeaviateSession {
         Ok(classes)
     }
 
-    /// One collection as the server has it now.
+    /// The aliases as last read.
+    pub(crate) fn aliases(&self) -> Arc<Vec<(String, String)>> {
+        self.aliases
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// The aliases read again (none on a server without them).
+    pub(crate) async fn refresh_aliases(&self) -> Arc<Vec<(String, String)>> {
+        let Ok(list) = self.get("/v1/aliases").await else {
+            return self.aliases();
+        };
+        let aliases = Arc::new(class::aliases(&list));
+        *self.aliases.lock().unwrap_or_else(|e| e.into_inner()) = aliases.clone();
+        aliases
+    }
+
+    /// One collection as the server has it now; an alias names its
+    /// collection.
     pub(crate) async fn class_of(&self, name: &str) -> Result<Class> {
         let classes = self.refresh_classes().await?;
-        classes
+        if let Some(c) = classes.iter().find(|c| c.name == name) {
+            return Ok(c.clone());
+        }
+        let aliases = self.refresh_aliases().await;
+        aliases
             .iter()
-            .find(|c| c.name == name)
+            .find(|(a, _)| a == name)
+            .and_then(|(_, c)| classes.iter().find(|x| x.name == *c))
             .cloned()
             .ok_or_else(|| Error::Query(format!("No existe la colección «{name}».")))
     }
@@ -745,7 +800,8 @@ impl Session for WeaviateSession {
     async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
         let classes = self.refresh_classes().await?;
         let tenants = self.all_tenants(&classes).await?;
-        let mut all = objects_page::objects(&classes, true, &tenants);
+        let aliases = self.refresh_aliases().await;
+        let mut all = objects_page::objects(&classes, true, &tenants, &aliases);
         all.sort_by_key(|o| o.name.to_lowercase());
         Ok(all)
     }
@@ -768,6 +824,13 @@ impl Session for WeaviateSession {
     }
 
     async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
+        if obj.kind == ALIAS {
+            let aliases = self.refresh_aliases().await;
+            return Ok(aliases
+                .iter()
+                .find(|(a, _)| *a == obj.name)
+                .map(|(a, c)| collection::alias_definition(a, c)));
+        }
         let (name, tenant) = Self::target(obj);
         match tenant {
             Some(t) => {
@@ -779,7 +842,13 @@ impl Session for WeaviateSession {
     }
 
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
-        let (name, tenant) = Self::target(obj);
+        let (mut name, tenant) = Self::target(obj);
+        // An alias browses its collection, which says its properties.
+        if obj.kind == ALIAS {
+            if let Some((_, c)) = self.aliases().iter().find(|(a, _)| *a == obj.name) {
+                name = c.clone();
+            }
+        }
         let classes = self.classes();
         match classes.iter().find(|c| c.name == name) {
             Some(c) => collection::browse(c, tenant.as_deref(), limit),
@@ -1077,6 +1146,34 @@ impl Session for WeaviateSession {
 
     async fn clear_job_history(&mut self, _id: &str) -> Result<()> {
         unsupported::err(unsupported::JOBS)
+    }
+
+    /// The aliases of a collection, the collections that reference it and
+    /// a property's inverted indexes (see `deps`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// The collections a collection references; an alias's collection.
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(scope).await
     }
 
     /// No jobs, so none uses an object.
