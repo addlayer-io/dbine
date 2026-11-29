@@ -12,6 +12,8 @@ pub const KEY_RANGE: &str = "Milvus no da la menor ni la mayor clave de una cole
 
 pub const LOGINS: &str = "Milvus no separa logins de usuarios: cada usuario del servidor entra con su contraseña y sus roles valen en todas las bases.";
 
+pub const SCHEDULER: &str = "Milvus no tiene un planificador: no programa tareas. Sus compactaciones, flush y construcciones de índices corren solas y se ven como jobs del servidor.";
+
 pub fn err<T>(reason: &str) -> dbine_driver::Result<T> {
     Err(Error::Unsupported(reason.into()))
 }

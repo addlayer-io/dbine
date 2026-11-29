@@ -38,6 +38,7 @@ pub mod edit;
 mod grpc;
 mod health;
 mod index_usage;
+mod jobs;
 mod monitor;
 mod objects_page;
 mod prom;
@@ -304,6 +305,9 @@ impl Driver for Milvus {
             create_database: true,
             drop_database: true,
             database_properties: true,
+            // Each collection's load, compaction, flush and index builds,
+            // and the imports (see `jobs`).
+            jobs: true,
             ..Capabilities::default()
         }
     }
@@ -982,6 +986,59 @@ impl Session for MilvusSession {
         table: &ObjectRef,
     ) -> Result<Option<dbine_driver::IndexUsageReport>> {
         self.index_report(table).await
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        self.job_list().await
+    }
+
+    async fn job_detail(&mut self, id: &str) -> Result<dbine_driver::JobDetail> {
+        self.job_detail_of(id).await
+    }
+
+    async fn job_runs(&mut self, id: &str, limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        self.job_runs_of(id, limit).await
+    }
+
+    async fn run_job(&mut self, id: &str) -> Result<()> {
+        self.run_job_of(id).await
+    }
+
+    async fn stop_job(&mut self, id: &str) -> Result<()> {
+        jobs::Id::parse(id)?;
+        unsupported::err(jobs::NO_STOP)
+    }
+
+    async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
+        self.enable_job_of(id, enabled).await
+    }
+
+    async fn job_script(&mut self, id: &str) -> Result<String> {
+        self.job_script_of(id).await
+    }
+
+    /// A collection's load, compaction, flush and index builds.
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        Ok(jobs::dependents(target))
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        let import = self.import_collection(job_id).await;
+        jobs::references(job_id, import)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
     }
 
     async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {

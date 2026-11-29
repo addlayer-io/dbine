@@ -18,6 +18,11 @@ mod support;
 use dbine_driver::{ConnectionConfig, Session};
 use support::*;
 
+fn scan() -> dbine_driver::DependencyScan {
+    let d = &dbine_driver_milvus::drivers()[0];
+    dbine_driver::DependencyScan::new(d.info(), d.script_dialect(), false)
+}
+
 fn admin() -> Option<String> {
     std::env::var("DBINE_TEST_MILVUS_ADMIN").ok()
 }
@@ -493,4 +498,61 @@ async fn roots_factory_password_is_critical() {
     assert_eq!(c.severity, dbine_driver::health::Severity::Critical);
     assert!(checks.iter().any(|c| c.id == "plain_http"));
     assert!(!checks.iter().any(|c| c.id == "no_auth"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn jobs_load_release_compact_and_flush() {
+    let Some(url) = url() else { return };
+    let a = "dbine_op_jobs";
+    drop_all(&url, None, &[a], &[]).await;
+    let test = async {
+        let mut s = connect(&with_admin(&url), None).await.unwrap();
+        seed_n(&mut s, a, 30).await;
+        let list = s.jobs().await.unwrap();
+        let ids: Vec<&str> = list.jobs.iter().map(|j| j.id.as_str()).collect();
+        for k in ["load", "compaction", "flush", "indexes"] {
+            assert!(ids.contains(&format!("{k}:{a}").as_str()), "{ids:?}");
+        }
+        let load_id = format!("load:{a}");
+        // Disabling the load releases the collection; enabling loads it.
+        s.set_job_enabled(&load_id, false).await.unwrap();
+        let d = s.job_detail(&load_id).await.unwrap();
+        assert!(!d.job.enabled, "{:?}", d.job);
+        s.set_job_enabled(&load_id, true).await.unwrap();
+        for _ in 0..30 {
+            if s.job_detail(&load_id).await.unwrap().job.enabled {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        }
+        assert!(s.job_detail(&load_id).await.unwrap().job.enabled);
+        // Run now: reload, compact, flush.
+        s.run_job(&load_id).await.unwrap();
+        s.run_job(&format!("compaction:{a}")).await.unwrap();
+        s.run_job(&format!("flush:{a}")).await.unwrap();
+        // Automatic compaction off and on again.
+        let comp = format!("compaction:{a}");
+        s.set_job_enabled(&comp, false).await.unwrap();
+        assert!(!s.job_detail(&comp).await.unwrap().job.enabled);
+        s.set_job_enabled(&comp, true).await.unwrap();
+        assert!(s.job_detail(&comp).await.unwrap().job.enabled);
+        // The index builds, with the management port.
+        let idx = format!("indexes:{a}");
+        let d = s.job_detail(&idx).await.unwrap();
+        assert_eq!(d.steps.len(), 1, "{:?}", d.steps);
+        if admin().is_some() {
+            s.job_runs(&comp, 10).await.unwrap();
+            s.job_runs(&idx, 10).await.unwrap();
+        }
+        assert!(s.job_script(&idx).await.unwrap().contains("v_hnsw"));
+        let e = s.stop_job(&comp).await.unwrap_err().to_string();
+        assert!(e.contains("no detiene"), "{e}");
+        let refs = s.job_references("default", &comp, &scan()).await.unwrap();
+        assert_eq!(refs.items[0].name, a);
+        // Read only: no job runs.
+        let mut ro = connect(&cfg(&url, true), None).await.unwrap();
+        assert!(ro.run_job(&format!("flush:{a}")).await.is_err());
+    };
+    guarded(test, drop_all(&url, None, &[a], &[])).await;
 }
