@@ -1120,8 +1120,29 @@ async fn vector_live_migration_moves_a_pgvector_table_into_qdrant() {
     guarded(body, clean()).await;
 }
 
+/// The type `table.column` has in pgvector database `db` (`sparsevec(10)`).
+async fn pg_type(db: &str, table: &str, column: &str) -> Res<String> {
+    let r = rows(
+        &pgvector(db),
+        &format!(
+            "SELECT format_type(atttypid, atttypmod) FROM pg_attribute \
+             WHERE attrelid = '{table}'::regclass AND attname = '{column}'"
+        ),
+    )
+    .await?;
+    r.first()
+        .and_then(|r| r.first())
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or(format!("no column {table}.{column} in {db}"))
+}
+
 /// Qdrant → pgvector: the collection migrated above goes back into a new database, and the
 /// rows, the dense vectors and the sparse ones (positions back from 0 to 1) are the source's.
+/// Qdrant keeps no dimension for a sparse vector: the new column takes the one of the highest
+/// index in the data (9, from 0: `sparsevec(10)`), so every row has it and pgvector's distances
+/// work between them. A table that was already there keeps its own; an empty collection leaves
+/// `sparsevec` without one, as the run says.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs dbine-test-pgvector and dbine-test-qdrant"]
 async fn vector_live_migration_moves_a_qdrant_collection_back_into_pgvector() {
@@ -1131,102 +1152,204 @@ async fn vector_live_migration_moves_a_qdrant_collection_back_into_pgvector() {
         qd_drop(QD).await
     };
     clean().await.expect("clean up first");
-    let body = async {
-        pg_qd_source().await?;
-        pg_into_qdrant("qd-there").await?;
-        pg_db(QD_BACK_DB).await?;
-        let e = env(
-            "qd-back",
-            &[("src", &qdrant()), ("tgt", &pgvector(QD_BACK_DB))],
-        );
-        let p = plan(&e.state, &plan_args("", QD, "postgres"))
-            .await
-            .map_err(|e| e.to_string())?;
-        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
-        let r = migrate(&e, "qd-back", plan_args("", QD, "postgres"), QD_BACK_DB).await?;
-        println!(
-            "postgres run: {:?} {:?}",
-            r.tables
-                .iter()
-                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
-                .collect::<Vec<_>>(),
-            r.notes
-        );
-        // Qdrant keeps no type for a payload field without an index (the plan into Qdrant
-        // says so): `created` comes back as text, whose value is the timestamp's.
-        let q = |created: &str| {
-            format!(
-                "SELECT id, name, price::float8, active, {created}, meta::text, emb::text, \
-                 half::text, terms::text FROM {QD} ORDER BY id"
-            )
-        };
-        let want = rows(&pgvector(QD_DB), &q("created::text")).await?;
-        let got = rows(&pgvector(QD_BACK_DB), &q("created::timestamp::text")).await?;
-        println!("source: {want:?}\nback:   {got:?}");
-        check!(got.len() == want.len(), "rows: {got:?}");
-        for (g, w) in got.iter().zip(&want) {
-            let id = int(&w[0]);
-            check!(int(&g[0]) == id, "ids: {got:?}");
-            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
-            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
-            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
-            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
-            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
-            check!(
-                json_cell(&g[5]) == json_cell(&w[5]),
-                "{id}: meta {:?} / {:?}",
-                g[5],
-                w[5]
+    let body =
+        async {
+            pg_qd_source().await?;
+            pg_into_qdrant("qd-there").await?;
+            pg_db(QD_BACK_DB).await?;
+            let e = env(
+                "qd-back",
+                &[("src", &qdrant()), ("tgt", &pgvector(QD_BACK_DB))],
             );
-            for (k, name) in [(6, "emb"), (7, "half")] {
-                let (a, b) = (dense(&g[k]), dense(&w[k]));
+            let p = plan(&e.state, &plan_args("", QD, "postgres"))
+                .await
+                .map_err(|e| e.to_string())?;
+            println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+            check!(
+                p.issues.iter().any(|i| i.object.as_deref() == Some("terms")
+                    && i.message.contains("índice más alto")),
+                "the plan doesn't say terms takes its dimension from the data: {:?}",
+                p.issues
+            );
+            let r = migrate(&e, "qd-back", plan_args("", QD, "postgres"), QD_BACK_DB).await?;
+            println!(
+                "postgres run: {:?} {:?}",
+                r.tables
+                    .iter()
+                    .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                    .collect::<Vec<_>>(),
+                r.notes
+            );
+            let terms = pg_type(QD_BACK_DB, QD, "terms").await?;
+            check!(terms == "sparsevec(10)", "terms is {terms}");
+            check!(
+                r.notes
+                    .iter()
+                    .any(|n| n.contains("sparsevec(10)") && n.contains("índice más alto")),
+                "the run doesn't say the dimension it took: {:?}",
+                r.notes
+            );
+            // Qdrant keeps no type for a payload field without an index (the plan into Qdrant
+            // says so): `created` comes back as text, whose value is the timestamp's.
+            let q = |created: &str| {
+                format!(
+                    "SELECT id, name, price::float8, active, {created}, meta::text, emb::text, \
+                 half::text, terms::text FROM {QD} ORDER BY id"
+                )
+            };
+            let want = rows(&pgvector(QD_DB), &q("created::text")).await?;
+            let got = rows(&pgvector(QD_BACK_DB), &q("created::timestamp::text")).await?;
+            println!("source: {want:?}\nback:   {got:?}");
+            check!(got.len() == want.len(), "rows: {got:?}");
+            for (g, w) in got.iter().zip(&want) {
+                let id = int(&w[0]);
+                check!(int(&g[0]) == id, "ids: {got:?}");
+                check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+                let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+                check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+                check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+                check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
                 check!(
-                    match (&a, &b) {
-                        (Some(a), Some(b)) => close(a, b),
-                        (None, None) => true,
-                        _ => false,
-                    },
-                    "{id}: {name} {:?} / {:?}",
-                    g[k],
-                    w[k]
+                    json_cell(&g[5]) == json_cell(&w[5]),
+                    "{id}: meta {:?} / {:?}",
+                    g[5],
+                    w[5]
+                );
+                for (k, name) in [(6, "emb"), (7, "half")] {
+                    let (a, b) = (dense(&g[k]), dense(&w[k]));
+                    check!(
+                        match (&a, &b) {
+                            (Some(a), Some(b)) => close(a, b),
+                            (None, None) => true,
+                            _ => false,
+                        },
+                        "{id}: {name} {:?} / {:?}",
+                        g[k],
+                        w[k]
+                    );
+                }
+                // Each one with the column's dimension (Qdrant's highest index, 9, plus one).
+                let (a, b) = (sparse_pairs(&g[8]), sparse_pairs(&w[8]));
+                check!(
+                    a.as_ref().map(|s| &s.0) == b.as_ref().map(|s| &s.0),
+                    "{id}: terms {:?} / {:?}",
+                    g[8],
+                    w[8]
+                );
+                check!(
+                    a.as_ref().is_none_or(|s| s.1 == Some(10)),
+                    "{id}: terms {:?} hasn't the column's 10 dimensions",
+                    g[8]
                 );
             }
-            // Qdrant keeps no dimensions for a sparse vector, so the conversion's `sparsevec`
-            // declares none either and each one has the fewest that hold it.
-            let (a, b) = (sparse_pairs(&g[8]), sparse_pairs(&w[8]));
+            // A distance between any two migrated rows: pgvector refuses vectors of different
+            // dimensions. Row 1 by itself: 0.5² + 0.25², negated by `<#>`; rows 1 and 4 share no
+            // position.
+            let d = rows(
+                &pgvector(QD_BACK_DB),
+                &format!(
+                "SELECT a.id, b.id, (a.terms <#> b.terms)::float8 FROM {QD} a CROSS JOIN {QD} b \
+                 WHERE a.terms IS NOT NULL AND b.terms IS NOT NULL ORDER BY 1, 2"
+            ),
+            )
+            .await?;
+            println!("inner products: {d:?}");
+            check!(d.len() == 9, "pairs: {d:?}");
+            let ip = |a: i64, b: i64| {
+                d.iter()
+                    .find(|r| int(&r[0]) == a && int(&r[1]) == b)
+                    .and_then(|r| r[2].as_f64().or_else(|| r[2].as_str()?.parse().ok()))
+            };
             check!(
-                a.as_ref().map(|s| &s.0) == b.as_ref().map(|s| &s.0),
-                "{id}: terms {:?} / {:?}",
-                g[8],
-                w[8]
+                ip(1, 1).is_some_and(|x| (x + 0.3125).abs() < 1e-6),
+                "1·1: {d:?}"
             );
-        }
+            check!(ip(1, 4).is_some_and(|x| x.abs() < 1e-6), "1·4: {d:?}");
 
-        // Into a table that declares the source's types (`sparsevec(10)` among them): a sparse
-        // vector takes the column's dimensions, and every row comes back as it was.
-        sql(
-            &pgvector(QD_BACK_DB),
-            &format!("DROP TABLE {QD}; CREATE TABLE {QD} ({QD_COLUMNS})"),
-        )
-        .await?;
-        let r = migrate(
-            &e,
-            "qd-back-typed",
-            plan_args("", QD, "postgres"),
-            QD_BACK_DB,
-        )
-        .await?;
-        println!(
-            "postgres run (declared types): {:?}",
-            r.tables
-                .iter()
-                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
-                .collect::<Vec<_>>()
-        );
-        let got = rows(&pgvector(QD_BACK_DB), &q("created::text")).await?;
-        println!("back (declared types): {got:?}");
-        check!(got == want, "declared types: {got:?}\nwant: {want:?}");
-        Ok(())
-    };
+            // Into a table that declares the source's types (`sparsevec(10)` among them): a sparse
+            // vector takes the column's dimensions, and every row comes back as it was.
+            sql(
+                &pgvector(QD_BACK_DB),
+                &format!("DROP TABLE {QD}; CREATE TABLE {QD} ({QD_COLUMNS})"),
+            )
+            .await?;
+            let r = migrate(
+                &e,
+                "qd-back-typed",
+                plan_args("", QD, "postgres"),
+                QD_BACK_DB,
+            )
+            .await?;
+            println!(
+                "postgres run (declared types): {:?}",
+                r.tables
+                    .iter()
+                    .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                    .collect::<Vec<_>>()
+            );
+            let got = rows(&pgvector(QD_BACK_DB), &q("created::text")).await?;
+            println!("back (declared types): {got:?}");
+            check!(got == want, "declared types: {got:?}\nwant: {want:?}");
+
+            // A table that was already there keeps its dimension, other than the data's: the
+            // source isn't read for it.
+            sql(
+                &pgvector(QD_BACK_DB),
+                &format!(
+                    "DROP TABLE {QD}; CREATE TABLE {QD} ({})",
+                    QD_COLUMNS.replace("sparsevec(10)", "sparsevec(12)")
+                ),
+            )
+            .await?;
+            let r = migrate(&e, "qd-back-12", plan_args("", QD, "postgres"), QD_BACK_DB).await?;
+            let terms = pg_type(QD_BACK_DB, QD, "terms").await?;
+            check!(terms == "sparsevec(12)", "terms is {terms}");
+            check!(
+                !r.notes.iter().any(|n| n.contains("índice más alto")),
+                "a table that was there took the data's dimension: {:?}",
+                r.notes
+            );
+            let got = rows(
+                &pgvector(QD_BACK_DB),
+                &format!("SELECT id, terms::text FROM {QD} WHERE terms IS NOT NULL ORDER BY id"),
+            )
+            .await?;
+            check!(
+                got.len() == 3
+                    && got
+                        .iter()
+                        .all(|r| sparse_pairs(&r[1]).is_some_and(|s| s.1 == Some(12))),
+                "into sparsevec(12): {got:?}"
+            );
+
+            // An empty collection has no index to take it from: `sparsevec` stays without a
+            // dimension, as before, and the run says so.
+            sql(
+                &qdrant(),
+                &format!(
+                    "POST /collections/{QD}/points/delete?wait=true\n{{\"points\": [1, 2, 3, 4]}}"
+                ),
+            )
+            .await?;
+            sql(&pgvector(QD_BACK_DB), &format!("DROP TABLE {QD}")).await?;
+            let r = migrate(
+                &e,
+                "qd-back-empty",
+                plan_args("", QD, "postgres"),
+                QD_BACK_DB,
+            )
+            .await?;
+            println!("postgres run (empty): {:?}", r.notes);
+            let terms = pg_type(QD_BACK_DB, QD, "terms").await?;
+            check!(terms == "sparsevec", "terms is {terms}");
+            check!(
+                r.notes
+                    .iter()
+                    .any(|n| n.contains("terms") && n.contains("no tiene datos")),
+                "the run doesn't say the source had no data: {:?}",
+                r.notes
+            );
+            Ok(())
+        };
     guarded(body, clean()).await;
 }
