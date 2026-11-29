@@ -205,6 +205,15 @@ struct Incoming {
 fn cell_value(c: &Cell) -> Value {
     match c {
         Cell::Json(s) => serde_json::from_str(s).unwrap_or_else(|_| Value::String(s.clone())),
+        // A field keeps JSON numbers: a decimal becomes one (the migration
+        // plan says it may round).
+        Cell::Decimal(s) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|f| f.is_finite())
+            .map(dbine_driver::json_f64)
+            .unwrap_or_else(|| Value::String(s.clone())),
         other => other.to_json(),
     }
 }
