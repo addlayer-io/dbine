@@ -291,10 +291,16 @@ fn atlas(
                 ))
             })?
     };
-    // A BinData int8 or bit field is searched with a vector of its type.
-    let query = match crate::vector::binary_fields(name).get(&req.column) {
+    // A BinData int8 or bit field is searched with a vector of its type:
+    // the column's, else what recent results of the collection showed.
+    let element = req
+        .column_type
+        .as_ref()
+        .map(|m| m.element)
+        .or_else(|| crate::vector::binary_fields(name).get(&req.column).copied());
+    let query = match element {
         Some(el @ (VectorElement::I8 | VectorElement::Bit)) => {
-            crate::vector::binary_literal(values, *el)
+            crate::vector::binary_literal(values, el)
         }
         _ => dbine_driver::vector::text(values.iter().copied()),
     };
@@ -506,6 +512,7 @@ mod tests {
             keywords: None,
             fusion: None,
             alpha: None,
+            column_type: None,
         }
     }
 
@@ -529,6 +536,15 @@ mod tests {
                 ..Default::default()
             }),
             ..Default::default()
+        }
+    }
+
+    /// The shell parses the query and finds no write in it (the app runs it
+    /// as a read).
+    fn reads(text: &str) {
+        let st = crate::shell::parse_script(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        for s in st {
+            assert_eq!(crate::shell::write_reason(&s.cmd), None, "{text}");
         }
     }
 
@@ -719,6 +735,42 @@ mod tests {
         let mut z = req(&[0.0, 0.0]);
         z.metric = Some("cosine".into());
         assert!(search(Flavor::DocumentDb, &on("vs_docdb"), &z).is_err());
+    }
+
+    #[test]
+    fn every_query_parses_as_a_read() {
+        note(
+            "vs_reads",
+            &[ix("vix", SEARCH, &["emb", "cat"], "cosine", "hnsw")],
+        );
+        note("vs_reads_c", &[ix("vix", COSMOS, &["emb"], "l2", "hnsw")]);
+        let mut r = req(&[1.0, 0.0, 0.5]);
+        r.threshold = Some(0.5);
+        r.filters = only("cat", FilterOp::Eq, vec![json!("b")]);
+        reads(&search(Flavor::Mongo, &on("vs_reads"), &r).unwrap().text);
+        r.filters = only("cat", FilterOp::Contains, vec![json!("b")]);
+        reads(&search(Flavor::Ferret, &on("vs_reads_c"), &r).unwrap().text);
+        r.filters.clear();
+        for m in ["cosine", "l2", "ip"] {
+            r.metric = Some(m.into());
+            reads(
+                &search(Flavor::DocumentDb, &on("vs_reads_d"), &r)
+                    .unwrap()
+                    .text,
+            );
+        }
+    }
+
+    #[test]
+    fn the_columns_type_says_the_query_vectors_form() {
+        note("vs_i8", &[ix("vix", SEARCH, &["emb"], "cosine", "hnsw")]);
+        let mut r = req(&[1.0, -2.0, 3.0]);
+        let s = search(Flavor::Mongo, &on("vs_i8"), &r).unwrap();
+        assert!(s.text.contains("queryVector: [1,-2,3]"), "{}", s.text);
+        r.column_type = Some(dbine_driver::VectorMeta::dense(Some(3), VectorElement::I8));
+        let s = search(Flavor::Mongo, &on("vs_i8"), &r).unwrap();
+        assert!(s.text.contains("queryVector: BinData(9, \""), "{}", s.text);
+        reads(&s.text);
     }
 
     #[test]
