@@ -345,7 +345,15 @@ impl tonic::codegen::Service<Uri> for TlsConnect {
 }
 
 /// The channel to `addr`, opened (5 s at most).
-async fn open(addr: &Address, tls: GrpcTls) -> std::result::Result<Channel, String> {
+/// Why the channel didn't open.
+enum OpenFail {
+    /// The server didn't answer in time.
+    Timeout,
+    /// What tonic says (the transport's own text).
+    Failed(String),
+}
+
+async fn open(addr: &Address, tls: GrpcTls) -> std::result::Result<Channel, OpenFail> {
     let scheme = if matches!(tls, GrpcTls::Verified(_)) {
         "https"
     } else {
@@ -353,12 +361,14 @@ async fn open(addr: &Address, tls: GrpcTls) -> std::result::Result<Channel, Stri
     };
     let url = format!("{scheme}://{addr}");
     let mut ep = Endpoint::from_shared(url.clone())
-        .map_err(|e| chain(&e))?
+        .map_err(|e| OpenFail::Failed(chain(&e)))?
         .connect_timeout(CONNECT_TIMEOUT)
         .tcp_keepalive(Some(Duration::from_secs(30)))
         .http2_keep_alive_interval(Duration::from_secs(30));
     if let GrpcTls::Verified(t) = &tls {
-        ep = ep.tls_config(t.clone()).map_err(|e| chain(&e))?;
+        ep = ep
+            .tls_config(t.clone())
+            .map_err(|e| OpenFail::Failed(chain(&e)))?;
     }
     let opening = async {
         match tls {
@@ -373,8 +383,8 @@ async fn open(addr: &Address, tls: GrpcTls) -> std::result::Result<Channel, Stri
         }
     };
     match tokio::time::timeout(CONNECT_TIMEOUT * 2, opening).await {
-        Err(_) => Err("tiempo de espera agotado".into()),
-        Ok(Err(e)) => Err(chain(&e)),
+        Err(_) => Err(OpenFail::Timeout),
+        Ok(Err(e)) => Err(OpenFail::Failed(chain(&e))),
         Ok(Ok(ch)) => Ok(ch),
     }
 }
@@ -468,8 +478,10 @@ impl Grpc {
             client: client.clone(),
             base: base.to_string(),
         };
-        let why = if tunnelled {
-            "la conexión pasa por un túnel SSH, que lleva solo el puerto REST".to_string()
+        // Why there's no gRPC port, if there's no gRPC-Web either: one
+        // sentence per reason.
+        let unavailable = if tunnelled {
+            "DBine lee Weaviate por su API gRPC, pero la conexión pasa por un túnel SSH, que lleva solo el puerto REST, y ese puerto no responde gRPC-Web (Weaviate 1.38.3 o posterior). Usá un Weaviate 1.38.3 o posterior, o conectate sin túnel a su puerto gRPC.".to_string()
         } else {
             match open(&addr, grpc_tls(cfg, fields, tls, &addr.host)?).await {
                 Ok(ch) => {
@@ -478,7 +490,12 @@ impl Grpc {
                         auth,
                     })
                 }
-                Err(e) => format!("no se pudo abrir {addr}: {e}"),
+                Err(OpenFail::Timeout) => format!(
+                    "DBine lee Weaviate por su API gRPC y {addr} no respondió a tiempo; tampoco hay gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior). Revisá el puerto gRPC de la conexión (50051 por omisión, 443 en Weaviate Cloud) y que el servidor lo publique."
+                ),
+                Err(OpenFail::Failed(e)) => format!(
+                    "DBine lee Weaviate por su API gRPC y no pudo abrir {addr} ({e}); tampoco hay gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior). Revisá el puerto gRPC de la conexión (50051 por omisión, 443 en Weaviate Cloud) y que el servidor lo publique."
+                ),
             }
         };
         let g = Grpc {
@@ -486,13 +503,11 @@ impl Grpc {
             auth: auth.clone(),
         };
         if g.web_served().await {
-            tracing::debug!("Weaviate: gRPC-Web on the REST port ({why})");
+            tracing::debug!("Weaviate: gRPC-Web on the REST port (tunnelled: {tunnelled})");
             return Ok(g);
         }
         Ok(Grpc {
-            transport: Transport::Unavailable(format!(
-                "DBine lee Weaviate por su API gRPC y {why}; tampoco hay gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior). Revisá el puerto gRPC de la conexión (50051 por omisión, 443 en Weaviate Cloud) y que el servidor lo publique."
-            )),
+            transport: Transport::Unavailable(unavailable),
             auth,
         })
     }
@@ -504,8 +519,9 @@ impl Grpc {
             return false;
         };
         match self.web_call("TenantsGet", Vec::new()).await {
-            Ok(_) => true,
-            Err(e) => !matches!(e, Error::Connect(_)) && !e.to_string().contains(WEB_MISSING),
+            Ok(WebAnswer::Message(_)) => true,
+            Ok(WebAnswer::NotServed(..)) => false,
+            Err(e) => !matches!(e, Error::Connect(_)),
         }
     }
 
@@ -548,7 +564,14 @@ impl Grpc {
                     .map_err(|st| status_error(method, st.code(), st.message()))
             }
             Transport::Web { .. } => {
-                let bytes = self.web_call(method, req.encode_to_vec()).await?;
+                let bytes = match self.web_call(method, req.encode_to_vec()).await? {
+                    WebAnswer::Message(b) => b,
+                    WebAnswer::NotServed(status, text) => {
+                        return Err(Error::Query(format!(
+                            "El puerto REST no respondió como gRPC-Web (HTTP {status}): {text}"
+                        )))
+                    }
+                };
                 Resp::decode(bytes.as_slice()).map_err(|e| {
                     Error::Query(format!(
                         "Weaviate respondió {method} con un mensaje que DBine no entiende: {e}"
@@ -560,7 +583,7 @@ impl Grpc {
     }
 
     /// One unary call as gRPC-Web: the answer's message.
-    async fn web_call(&self, method: &str, message: Vec<u8>) -> Result<Vec<u8>> {
+    async fn web_call(&self, method: &str, message: Vec<u8>) -> Result<WebAnswer> {
         let Transport::Web { client, base } = &self.transport else {
             return Err(Error::State("gRPC-Web".into()));
         };
@@ -584,14 +607,14 @@ impl Grpc {
             .await
             .map_err(dbine_driver_elasticsearch::http::net_err)?;
         match web_answer(&headers, &body) {
-            None => Err(Error::Query(format!(
-                "{WEB_MISSING} (HTTP {status}): {}",
-                crate::error_text(status, &String::from_utf8_lossy(&body))
-            ))),
+            None => Ok(WebAnswer::NotServed(
+                status,
+                crate::error_text(status, &String::from_utf8_lossy(&body)),
+            )),
             Some((_, code, text)) if code != 0 => {
                 Err(status_error(method, tonic::Code::from_i32(code), &text))
             }
-            Some((message, _, _)) => Ok(message.unwrap_or_default()),
+            Some((message, _, _)) => Ok(WebAnswer::Message(message.unwrap_or_default())),
         }
     }
 
@@ -637,8 +660,13 @@ impl Grpc {
     }
 }
 
-/// What a REST 404 says when the server has no gRPC-Web.
-const WEB_MISSING: &str = "El puerto REST no respondió como gRPC-Web";
+/// What the REST port answered a gRPC-Web call: the message, or an answer
+/// that isn't gRPC-Web (REST's own, when the server doesn't serve it) with
+/// its status and text.
+enum WebAnswer {
+    Message(Vec<u8>),
+    NotServed(u16, String),
+}
 
 /// The flags Weaviate's clients send on every search: properties as
 /// `Value`s (1.25), vectors with their name and type (1.27).

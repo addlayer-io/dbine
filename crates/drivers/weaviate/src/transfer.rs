@@ -343,29 +343,29 @@ pub fn batch_errors(answer: &J) -> Vec<String> {
         .collect()
 }
 
-/// What a failing write already wrote, for its message.
-fn written(out: &WriteResult) -> String {
+/// What a failing write already wrote (Weaviate has no transactions), as a
+/// sentence of its own; `None` when it wrote nothing.
+fn written(out: &WriteResult) -> Option<String> {
     let n = out.inserted + out.updated;
-    if n == 0 && out.deleted == 0 {
-        String::new()
-    } else {
-        format!(
-            " (Weaviate no tiene transacciones: ya se escribieron {n} objetos{})",
-            if out.deleted > 0 {
-                format!(" y se borraron {}", out.deleted)
-            } else {
-                String::new()
-            }
-        )
+    match (n, out.deleted) {
+        (0, 0) => None,
+        (n, 0) => Some(format!(
+            "Weaviate no tiene transacciones: ya se escribieron {n} objetos."
+        )),
+        (0, d) => Some(format!(
+            "Weaviate no tiene transacciones: ya se borraron {d} objetos."
+        )),
+        (n, d) => Some(format!(
+            "Weaviate no tiene transacciones: ya se escribieron {n} objetos y se borraron {d}."
+        )),
     }
 }
 
+/// `e`, and on its own line what the write already wrote.
 fn with_written(e: Error, out: &WriteResult) -> Error {
-    let w = written(out);
-    if w.is_empty() {
-        e
-    } else {
-        Error::Query(format!("{e}{w}"))
+    match written(out) {
+        None => e,
+        Some(w) => Error::Query(format!("{e}\n{w}")),
     }
 }
 
@@ -766,10 +766,12 @@ impl WeaviateSession {
             match spec.mode {
                 WriteMode::Insert | WriteMode::Replace => {
                     if let Some(id) = found.first() {
-                        return Err(Error::Query(format!(
-                            "el objeto {id} ya existe: «Insertar» no cambia objetos que ya están (usá «Actualizar o insertar»){}",
-                            written(&out)
-                        )));
+                        return Err(with_written(
+                            Error::Query(format!(
+                                "el objeto {id} ya existe: «Insertar» no cambia objetos que ya están (usá «Actualizar o insertar»)."
+                            )),
+                            &out,
+                        ));
                     }
                     let n = rows.len() as u64;
                     let objects = rows
@@ -785,10 +787,13 @@ impl WeaviateSession {
                     let mut inserts = Vec::new();
                     for (id, props, vectors, default) in rows {
                         let Some(id) = id else {
-                            return Err(Error::Query(format!(
-                                "una fila no tiene id: «Actualizar» va por el id de cada objeto{}",
-                                written(&out)
-                            )));
+                            return Err(with_written(
+                                Error::Query(
+                                    "una fila no tiene id: «Actualizar» va por el id de cada objeto."
+                                        .into(),
+                                ),
+                                &out,
+                            ));
                         };
                         if found.contains(&id) {
                             self.patch(&class.name, tenant, &id, props, vectors, default)
@@ -943,6 +948,27 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("entero"), "{e}");
+    }
+
+    #[test]
+    fn a_failed_write_says_what_it_wrote_on_its_own_line() {
+        let e = || Error::Query("el objeto 1 ya existe.".into());
+        let mut out = WriteResult::default();
+        assert_eq!(with_written(e(), &out).to_string(), e().to_string());
+        out.inserted = 3;
+        out.updated = 2;
+        assert!(with_written(e(), &out).to_string().ends_with(
+            "ya existe.\nWeaviate no tiene transacciones: ya se escribieron 5 objetos."
+        ));
+        out.deleted = 7;
+        assert!(with_written(e(), &out).to_string().ends_with(
+            "\nWeaviate no tiene transacciones: ya se escribieron 5 objetos y se borraron 7."
+        ));
+        out.inserted = 0;
+        out.updated = 0;
+        assert!(with_written(e(), &out)
+            .to_string()
+            .ends_with("\nWeaviate no tiene transacciones: ya se borraron 7 objetos."));
     }
 
     #[test]

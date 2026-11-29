@@ -156,25 +156,25 @@ fn text_of(v: &Value) -> String {
 
 /// One element of a primitive type as Weaviate takes it.
 fn scalar(column: &str, base: &str, v: &Value) -> Result<J> {
-    let bad = |want: &str| {
+    // Each type's own sentence.
+    let shown = text_of(v);
+    let not_int = || Error::Query(format!("«{column}» es int: «{shown}» no es un entero."));
+    let not_number = || Error::Query(format!("«{column}» es number: «{shown}» no es un número."));
+    let not_bool = || {
         Error::Query(format!(
-            "«{column}» es {base}: «{}» no es {want}.",
-            text_of(v)
+            "«{column}» es boolean: «{shown}» no es true ni false."
         ))
     };
+    let not_date = || Error::Query(format!("«{column}» es date: «{shown}» no es una fecha."));
+    let not_uuid = || Error::Query(format!("«{column}» es uuid: «{shown}» no es un UUID."));
     Ok(match base {
         "int" => match v {
             Value::Number(n) if n.as_i64().is_some() => J::Num(n.clone()),
             Value::Number(n) if n.as_f64().is_some_and(|f| f.fract() == 0.0) => {
                 number(n.as_f64().unwrap_or_default())
             }
-            Value::String(s) => J::Num(
-                s.trim()
-                    .parse::<i64>()
-                    .map_err(|_| bad("un entero"))?
-                    .into(),
-            ),
-            _ => return Err(bad("un entero")),
+            Value::String(s) => J::Num(s.trim().parse::<i64>().map_err(|_| not_int())?.into()),
+            _ => return Err(not_int()),
         },
         "number" => {
             let n = match v {
@@ -183,16 +183,16 @@ fn scalar(column: &str, base: &str, v: &Value) -> Result<J> {
                 _ => None,
             }
             .filter(|n| n.is_finite())
-            .ok_or_else(|| bad("un número"))?;
+            .ok_or_else(not_number)?;
             number(n)
         }
         "boolean" => J::Bool(match v {
             Value::Bool(b) => *b,
-            Value::String(s) => s.trim().parse::<bool>().map_err(|_| bad("true ni false"))?,
-            _ => return Err(bad("true ni false")),
+            Value::String(s) => s.trim().parse::<bool>().map_err(|_| not_bool())?,
+            _ => return Err(not_bool()),
         }),
-        "date" => J::Str(crate::browse::rfc3339(&text_of(v)).ok_or_else(|| bad("una fecha"))?),
-        "uuid" => J::Str(object_id(v).map_err(|_| bad("un UUID"))?),
+        "date" => J::Str(crate::browse::rfc3339(&text_of(v)).ok_or_else(not_date)?),
+        "uuid" => J::Str(object_id(v).map_err(|_| not_uuid())?),
         // text, blob: as written.
         _ => J::Str(text_of(v)),
     })
@@ -409,13 +409,11 @@ pub fn insert_script(
     Ok(out)
 }
 
-/// The id of a change's row, from its key.
-fn key_id(key: &[(String, Value)], what: &str) -> Result<String> {
+/// The id of a change's row, from its key; `missing` says why it's needed.
+fn key_id(key: &[(String, Value)], missing: &str) -> Result<String> {
     match key.iter().find(|(c, v)| c == "id" && !v.is_null()) {
         Some((_, v)) => object_id(v),
-        None => Err(Error::Unsupported(format!(
-            "para {what} un objeto de Weaviate hace falta su id"
-        ))),
+        None => Err(Error::Unsupported(missing.to_string())),
     }
 }
 
@@ -432,7 +430,10 @@ pub fn update_script(
     let (class, tenant) = target_of(target)?;
     let mut reqs = Vec::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
-        let id = key_id(&ch.key, "actualizar")?;
+        let id = key_id(
+            &ch.key,
+            "para actualizar un objeto de Weaviate hace falta su id",
+        )?;
         let columns: Vec<String> = ch.set.iter().map(|(c, _)| c.clone()).collect();
         let values: Vec<Value> = ch.set.iter().map(|(_, v)| v.clone()).collect();
         let slots = slots(&columns, types);
@@ -470,7 +471,7 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
     let (class, tenant) = target_of(target)?;
     let ids: Vec<J> = keys
         .iter()
-        .map(|k| key_id(k, "borrar").map(J::Str))
+        .map(|k| key_id(k, "para borrar un objeto de Weaviate hace falta su id").map(J::Str))
         .collect::<Result<_>>()?;
     Ok(ids
         .chunks(DELETE_BATCH)

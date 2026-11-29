@@ -117,34 +117,56 @@ const DROPPABLE: &[(&str, &str)] = &[
 ];
 
 /// A vector's settings Weaviate fixes when it's created.
+/// What can't change in place in a vector (`name`, `""` for the default
+/// one): each change found, as its own sentence.
 fn vector_fixed(name: &str, old: &J, new: &J, why: &mut Vec<String>) {
-    let label = if name.is_empty() {
-        "el vector por defecto".to_string()
-    } else {
-        format!("el vector «{name}»")
-    };
-    for (path, what) in [
-        (&["vectorIndexType"][..], "su índice"),
-        (&["vectorIndexConfig", "distance"][..], "su distancia"),
-        (
-            &["vectorIndexConfig", "maxConnections"][..],
-            "su maxConnections",
-        ),
-        (
-            &["vectorIndexConfig", "efConstruction"][..],
-            "su efConstruction",
-        ),
-        (
-            &["vectorIndexConfig", "multivector", "enabled"][..],
-            "si guarda varios vectores por objeto",
-        ),
-        (&["vectorizer"][..], "su vectorizador"),
-    ] {
+    let changed = |path: &[&str]| {
         let (a, b) = (get(old, path), get(new, path));
         // Unset on one side: the server keeps what it has.
-        if a.is_some() && b.is_some() && !same(a, b) {
-            why.push(format!("{what} ({label})"));
-        }
+        a.is_some() && b.is_some() && !same(a, b)
+    };
+    let default = name.is_empty();
+    if changed(&["vectorIndexType"]) {
+        why.push(if default {
+            "Cambia el tipo de índice del vector por defecto.".to_string()
+        } else {
+            format!("Cambia el tipo de índice del vector «{name}».")
+        });
+    }
+    if changed(&["vectorIndexConfig", "distance"]) {
+        why.push(if default {
+            "Cambia la distancia del vector por defecto.".to_string()
+        } else {
+            format!("Cambia la distancia del vector «{name}».")
+        });
+    }
+    if changed(&["vectorIndexConfig", "maxConnections"]) {
+        why.push(if default {
+            "Cambia el maxConnections del vector por defecto.".to_string()
+        } else {
+            format!("Cambia el maxConnections del vector «{name}».")
+        });
+    }
+    if changed(&["vectorIndexConfig", "efConstruction"]) {
+        why.push(if default {
+            "Cambia el efConstruction del vector por defecto.".to_string()
+        } else {
+            format!("Cambia el efConstruction del vector «{name}».")
+        });
+    }
+    if changed(&["vectorIndexConfig", "multivector", "enabled"]) {
+        why.push(if default {
+            "Cambia si el vector por defecto guarda varios vectores por objeto.".to_string()
+        } else {
+            format!("Cambia si el vector «{name}» guarda varios vectores por objeto.")
+        });
+    }
+    if changed(&["vectorizer"]) {
+        why.push(if default {
+            "Cambia el vectorizador del vector por defecto.".to_string()
+        } else {
+            format!("Cambia el vectorizador del vector «{name}».")
+        });
     }
 }
 
@@ -165,17 +187,20 @@ fn alter(
     for p in &old_p {
         let pname = p.get("name").map(J::text).unwrap_or_default();
         let Some(q) = named(&new_p, &pname) else {
-            why.push(format!("quitar la propiedad «{pname}»"));
+            why.push(format!("Se quita la propiedad «{pname}»."));
             continue;
         };
-        for (key, what) in [
-            ("dataType", "su tipo"),
-            ("tokenization", "su tokenización"),
-            ("nestedProperties", "sus propiedades anidadas"),
-        ] {
-            if q.get(key).is_some() && !same(p.get(key), q.get(key)) {
-                why.push(format!("{what} («{pname}»)"));
-            }
+        let changed = |key: &str| q.get(key).is_some() && !same(p.get(key), q.get(key));
+        if changed("dataType") {
+            why.push(format!("Cambia el tipo de la propiedad «{pname}»."));
+        }
+        if changed("tokenization") {
+            why.push(format!("Cambia la tokenización de la propiedad «{pname}»."));
+        }
+        if changed("nestedProperties") {
+            why.push(format!(
+                "Cambian las propiedades anidadas de la propiedad «{pname}»."
+            ));
         }
         for (flag, index) in DROPPABLE {
             match (
@@ -186,7 +211,7 @@ fn alter(
                     "DELETE /v1/schema/{name}/properties/{pname}/index/{index}"
                 )),
                 (Some(false) | None, Some(true)) => {
-                    why.push(format!("encender {flag} («{pname}»)"));
+                    why.push(format!("Se enciende {flag} en la propiedad «{pname}»."));
                 }
                 _ => {}
             }
@@ -202,7 +227,7 @@ fn alter(
     let has_default =
         |c: &J| c.get("vectorIndexConfig").is_some() || c.get("vectorIndexType").is_some();
     if has_default(&old_c) != has_default(&new_c) {
-        why.push("el vector por defecto (un vector sin nombre y uno con nombre no se cambian uno por otro)".into());
+        why.push("Cambia el vector por defecto: un vector sin nombre y uno con nombre no se cambian uno por otro.".into());
     } else if has_default(&old_c) {
         vector_fixed("", &old_c, &new_c, &mut why);
     }
@@ -215,25 +240,37 @@ fn alter(
     let (old_v, new_v) = (vectors(&old_c), vectors(&new_c));
     for (vname, v) in &old_v {
         match new_v.iter().find(|(n, _)| n == vname) {
-            None => why.push(format!("quitar el vector «{vname}»")),
+            None => why.push(format!("Se quita el vector «{vname}».")),
             Some((_, w)) => vector_fixed(vname, v, w, &mut why),
         }
     }
     // The collection.
-    for (path, what) in [
-        (&["multiTenancyConfig", "enabled"][..], "la multi-tenancy"),
-        (&["shardingConfig"][..], "los shards"),
+    for (path, sentence) in [
+        (
+            &["multiTenancyConfig", "enabled"][..],
+            "Cambia la multi-tenancy de la colección.",
+        ),
+        (
+            &["shardingConfig"][..],
+            "Cambian los shards de la colección.",
+        ),
     ] {
         let (a, b) = (get(&old_c, path), get(&new_c, path));
         if b.is_some() && !same(a, b) && !(a.is_none() && b.is_some_and(|x| *x == J::Bool(false))) {
-            why.push(what.to_string());
+            why.push(sentence.to_string());
         }
     }
     if !why.is_empty() {
-        warnings.push(format!(
-            "Weaviate no puede cambiar en una colección que existe {}: el script borra {name} y la crea de nuevo, y se pierden sus objetos.",
-            why.join(", ")
-        ));
+        // The reasons, each a sentence of its own on its line.
+        let head = format!(
+            "Weaviate no puede cambiar esto en una colección que existe: el script borra {name} y la crea de nuevo, y se pierden sus objetos."
+        );
+        warnings.push(
+            std::iter::once(head)
+                .chain(why)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
         out.push(table_ddl(
             new,
             DdlParts {
@@ -399,14 +436,40 @@ mod tests {
                 "{}",
                 s.statements[0]
             );
+            // One sentence per line: what happens, then each reason.
+            let w = s
+                .warnings
+                .iter()
+                .find(|w| w.contains("se pierden sus objetos"))
+                .unwrap_or_else(|| panic!("{:?}", s.warnings));
+            let lines: Vec<&str> = w.lines().collect();
+            assert!(lines.len() >= 2, "{w}");
             assert!(
-                s.warnings
+                lines[0].starts_with("Weaviate no puede cambiar esto en una colección que existe:"),
+                "{w}"
+            );
+            assert!(
+                lines[1..]
                     .iter()
-                    .any(|w| w.contains("se pierden sus objetos")),
-                "{:?}",
-                s.warnings
+                    .all(|l| l.ends_with('.') && l.starts_with(|c: char| c.is_uppercase())),
+                "{w}"
             );
         }
+        // Two of them, word for word.
+        let mut new = article();
+        new.options.insert("multi_tenancy".into(), "true".into());
+        let ix = new.indexes.iter_mut().find(|i| i.name == "text").unwrap();
+        ix.vector.as_mut().unwrap().metric = Some("l2".into());
+        let s = sync(article(), new);
+        let w = s
+            .warnings
+            .iter()
+            .find(|w| w.contains("se pierden"))
+            .unwrap();
+        assert!(
+            w.ends_with("\nCambia la distancia del vector «text».\nCambia la multi-tenancy de la colección."),
+            "{w}"
+        );
     }
 
     #[test]

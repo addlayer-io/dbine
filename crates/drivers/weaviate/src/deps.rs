@@ -114,23 +114,29 @@ pub fn dependents(
             else {
                 return r;
             };
-            for (key, what) in [
-                ("indexFilterable", "índice filtrable"),
-                ("indexSearchable", "índice de búsqueda (BM25)"),
-                ("indexRangeFilters", "índice de rangos"),
-            ] {
-                if p.raw
+            let on = |key: &str| {
+                p.raw
                     .get(key)
                     .and_then(dbine_driver_elasticsearch::json::J::as_bool)
                     == Some(true)
-                {
-                    r.items.push(confirmed(
-                        kinds::COLLECTION,
-                        &o.name,
-                        Relation::Index,
-                        format!("{what} de {name}"),
-                    ));
-                }
+            };
+            // Each index's own sentence.
+            let mut push = |detail: String| {
+                r.items.push(confirmed(
+                    kinds::COLLECTION,
+                    &o.name,
+                    Relation::Index,
+                    detail,
+                ))
+            };
+            if on("indexFilterable") {
+                push(format!("{name} tiene un índice filtrable"));
+            }
+            if on("indexSearchable") {
+                push(format!("{name} tiene un índice de búsqueda (BM25)"));
+            }
+            if on("indexRangeFilters") {
+                push(format!("{name} tiene un índice de rangos"));
             }
         }
     }
@@ -340,8 +346,8 @@ mod tests {
                 .map(|d| d.detail.as_deref().unwrap())
                 .collect::<Vec<_>>(),
             [
-                "índice filtrable de name",
-                "índice de búsqueda (BM25) de name"
+                "name tiene un índice filtrable",
+                "name tiene un índice de búsqueda (BM25)"
             ]
         );
         assert!(

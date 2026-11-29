@@ -562,9 +562,9 @@ async fn index_usage_is_the_structure_and_the_shards_state() {
             names,
             [
                 "id",
-                "title (filtrable)",
-                "title (búsqueda)",
-                "n (filtrable)",
+                "title (indexFilterable)",
+                "title (indexSearchable)",
+                "n (indexFilterable)",
                 "v"
             ],
             "{r:?}"
@@ -577,7 +577,10 @@ async fn index_usage_is_the_structure_and_the_shards_state() {
         assert!(v.params.contains_key("m"), "{v:?}");
         assert!(!r.stats_available);
         assert!(
-            r.note.as_deref().unwrap().contains("objetos, índice READY"),
+            r.note
+                .as_deref()
+                .unwrap()
+                .contains("objetos, índice vectorial READY."),
             "{:?}",
             r.note
         );

@@ -54,11 +54,11 @@ pub fn report(class: &Class, shards: &[&J]) -> IndexUsageReport {
             });
         };
         if flag(&p.raw, "indexFilterable") {
-            add("filtrable", "filterable".into());
+            add("indexFilterable", "filterable".into());
         }
         if flag(&p.raw, "indexSearchable") {
             add(
-                "búsqueda",
+                "indexSearchable",
                 match &p.tokenization {
                     Some(t) => format!("searchable (BM25, {t})"),
                     None => "searchable (BM25)".into(),
@@ -66,7 +66,7 @@ pub fn report(class: &Class, shards: &[&J]) -> IndexUsageReport {
             );
         }
         if flag(&p.raw, "indexRangeFilters") {
-            add("rango", "rangeable".into());
+            add("indexRangeFilters", "rangeable".into());
         }
     }
     let inverted = class.raw.get("invertedIndexConfig");
@@ -159,36 +159,34 @@ pub fn report(class: &Class, shards: &[&J]) -> IndexUsageReport {
             ..Default::default()
         });
     }
-    let mut note = String::from("Weaviate no cuenta cuántas veces se usa cada índice.");
-    if !shards.is_empty() {
-        let state: Vec<String> = shards
-            .iter()
-            .map(|s| {
-                let text = |k: &str| s.get(k).map(J::text).unwrap_or_default();
-                let mut t = format!(
-                    "{}: {} objetos, índice {}",
-                    text("name"),
-                    text("objectCount"),
-                    text("vectorIndexingStatus")
-                );
-                if let Some(q) = s
-                    .get("vectorQueueLength")
-                    .and_then(J::as_u64)
-                    .filter(|q| *q > 0)
-                {
-                    t.push_str(&format!(", {q} vectores por indexar"));
-                }
-                if s.get("compressed").and_then(J::as_bool) == Some(true) {
-                    t.push_str(", comprimido");
-                }
-                if s.get("loaded").and_then(J::as_bool) == Some(false) {
-                    t.push_str(", sin cargar");
-                }
-                t
-            })
-            .collect();
-        note.push_str(&format!(" Shards: {}.", state.join("; ")));
+    // One sentence per line: the counters Weaviate lacks, then each
+    // shard's state.
+    let mut note = vec!["Weaviate no cuenta cuántas veces se usa cada índice.".to_string()];
+    for s in shards {
+        let text = |k: &str| s.get(k).map(J::text).unwrap_or_default();
+        let name = text("name");
+        note.push(format!(
+            "Shard {name}: {} objetos, índice vectorial {}.",
+            text("objectCount"),
+            text("vectorIndexingStatus")
+        ));
+        if let Some(q) = s
+            .get("vectorQueueLength")
+            .and_then(J::as_u64)
+            .filter(|q| *q > 0)
+        {
+            note.push(format!("Shard {name}: {q} vectores esperan su índice."));
+        }
+        if s.get("compressed").and_then(J::as_bool) == Some(true) {
+            note.push(format!(
+                "Shard {name}: su índice vectorial está comprimido."
+            ));
+        }
+        if s.get("loaded").and_then(J::as_bool) == Some(false) {
+            note.push(format!("Shard {name}: no está cargado."));
+        }
     }
+    let note = note.join("\n");
     IndexUsageReport {
         since: None,
         stats_available: false,
@@ -252,10 +250,10 @@ mod tests {
             got,
             [
                 ("id", "id"),
-                ("title (filtrable)", "filterable"),
-                ("title (búsqueda)", "searchable (BM25, word)"),
-                ("n (filtrable)", "filterable"),
-                ("n (rango)", "rangeable"),
+                ("title (indexFilterable)", "filterable"),
+                ("title (indexSearchable)", "searchable (BM25, word)"),
+                ("n (indexFilterable)", "filterable"),
+                ("n (indexRangeFilters)", "rangeable"),
                 ("indexTimestamps", "timestamps"),
                 ("text", "HNSW"),
                 ("img", "FLAT"),
@@ -297,7 +295,7 @@ mod tests {
         let note = r.note.unwrap();
         assert!(note.contains("no cuenta"), "{note}");
         assert!(
-            note.contains("s1: 7 objetos, índice INDEXING, 3 vectores por indexar, comprimido"),
+            note.contains("\nShard s1: 7 objetos, índice vectorial INDEXING.\nShard s1: 3 vectores esperan su índice.\nShard s1: su índice vectorial está comprimido."),
             "{note}"
         );
     }

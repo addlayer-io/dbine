@@ -53,13 +53,18 @@ pub fn checks(f: &Facts) -> Vec<HealthCheck> {
 
     // Liveness and readiness.
     let ok = |s: Option<u16>| s.is_some_and(|s| (200..300).contains(&s));
-    let state = |s: Option<u16>| s.map_or("no respondió".to_string(), |s| format!("HTTP {s}"));
     out.push(if !ok(f.live) {
         HealthCheck::new("live", AVAILABILITY, "Weaviate no responde que está vivo", Severity::Critical)
-            .detail(format!("GET /v1/.well-known/live: {}. El proceso no atiende bien: revisá su log y reinicialo si no vuelve.", state(f.live)))
+            .detail(match f.live {
+                Some(s) => format!("GET /v1/.well-known/live: HTTP {s}. El proceso no atiende bien: revisá su log y reinicialo si no vuelve."),
+                None => "GET /v1/.well-known/live no respondió. El proceso no atiende bien: revisá su log y reinicialo si no vuelve.".to_string(),
+            })
     } else if !ok(f.ready) {
         HealthCheck::new("ready", AVAILABILITY, "Weaviate no está listo para atender", Severity::Critical)
-            .detail(format!("GET /v1/.well-known/ready: {}. Está vivo pero todavía no atiende: carga sus shards al arrancar o no encuentra al resto del cluster (el quórum de Raft).", state(f.ready)))
+            .detail(match f.ready {
+                Some(s) => format!("GET /v1/.well-known/ready: HTTP {s}. Está vivo pero todavía no atiende: carga sus shards al arrancar o no encuentra al resto del cluster (el quórum de Raft)."),
+                None => "GET /v1/.well-known/ready no respondió. Está vivo pero todavía no atiende: carga sus shards al arrancar o no encuentra al resto del cluster (el quórum de Raft).".to_string(),
+            })
     } else {
         HealthCheck::new("ready", AVAILABILITY, "Weaviate está vivo y listo", Severity::Ok)
             .detail("GET /v1/.well-known/live y ready responden 200.")

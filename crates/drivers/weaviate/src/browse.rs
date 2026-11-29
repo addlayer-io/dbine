@@ -87,24 +87,24 @@ fn props(browse: &str) -> Vec<Prop> {
         .collect()
 }
 
+/// Why the grid's filters can't go on this query: they're applied to the
+/// loaded rows.
+const NO_FILTER: &str =
+    "no se pudo agregar el filtro a la consulta de este objeto: se aplica en la grilla";
+/// Why the grid's sort can't go on this query.
+const NO_SORT: &str =
+    "no se pudo agregar el orden a la consulta de este objeto: se ordenan las filas cargadas";
+
 /// The browse's collection field, parsed: what the filters and the sort go
-/// on.
-fn class_field<'a>(defs: &'a [gql::Definition], what: &str) -> Result<&'a gql::Field> {
+/// on; `why` when it has none.
+fn class_field<'a>(defs: &'a [gql::Definition], why: &str) -> Result<&'a gql::Field> {
     gql::top_field(defs, "Get")
         .and_then(|g| g.fields().into_iter().next())
-        .ok_or_else(|| {
-            Error::Unsupported(format!(
-                "no se pudo agregar {what} a la consulta de este objeto: se aplica en la grilla"
-            ))
-        })
+        .ok_or_else(|| Error::Unsupported(why.to_string()))
 }
 
-fn parse(browse: &str, what: &str) -> Result<Vec<gql::Definition>> {
-    gql::parse(browse).map_err(|_| {
-        Error::Unsupported(format!(
-            "no se pudo agregar {what} a la consulta de este objeto: se aplica en la grilla"
-        ))
-    })
+fn parse(browse: &str, why: &str) -> Result<Vec<gql::Definition>> {
+    gql::parse(browse).map_err(|_| Error::Unsupported(why.to_string()))
 }
 
 /// The query with argument `name` set to `value`: in place of the one it
@@ -170,15 +170,19 @@ fn text_j(s: &str) -> J {
 
 /// The `value…` key and the value of `v` for a property of type `base`.
 fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, J)> {
-    let bad = |want: &str| {
+    // Each type's own sentence.
+    let shown = match v {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let not_int = || Error::Query(format!("«{column}» es int: «{shown}» no es un entero."));
+    let not_number = || Error::Query(format!("«{column}» es number: «{shown}» no es un número."));
+    let not_bool = || {
         Error::Query(format!(
-            "«{column}» es {base}: «{}» no es {want}.",
-            match v {
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            }
+            "«{column}» es boolean: «{shown}» no es true ni false."
         ))
     };
+    let not_date = || Error::Query(format!("«{column}» es date: «{shown}» no es una fecha."));
     let text = |v: &Value| match v {
         Value::String(s) => s.clone(),
         other => other.to_string(),
@@ -191,10 +195,7 @@ fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, J)> {
                 Value::String(s) => s.trim().parse::<i64>().ok(),
                 _ => None,
             };
-            (
-                "valueInt",
-                J::Num(n.ok_or_else(|| bad("un entero"))?.into()),
-            )
+            ("valueInt", J::Num(n.ok_or_else(not_int)?.into()))
         }
         "number" => {
             let n = match v {
@@ -203,7 +204,7 @@ fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, J)> {
                 _ => None,
             }
             .filter(|n| n.is_finite())
-            .ok_or_else(|| bad("un número"))?;
+            .ok_or_else(not_number)?;
             let j = if n.fract() == 0.0 && n.abs() < 9e15 {
                 J::Num((n as i64).into())
             } else {
@@ -217,14 +218,11 @@ fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, J)> {
                 Value::String(s) => s.trim().parse::<bool>().ok(),
                 _ => None,
             };
-            (
-                "valueBoolean",
-                J::Bool(b.ok_or_else(|| bad("true ni false"))?),
-            )
+            ("valueBoolean", J::Bool(b.ok_or_else(not_bool)?))
         }
         "date" => (
             "valueDate",
-            text_j(&rfc3339(&text(v)).ok_or_else(|| bad("una fecha"))?),
+            text_j(&rfc3339(&text(v)).ok_or_else(not_date)?),
         ),
         _ => {
             return Err(Error::Unsupported(format!(
@@ -678,19 +676,15 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     if let Some(s) = SearchText::read(browse) {
         return s.filtered(filters);
     }
-    let defs = parse(browse, "el filtro")?;
-    let field = class_field(&defs, "el filtro")?;
+    let defs = parse(browse, NO_FILTER)?;
+    let field = class_field(&defs, NO_FILTER)?;
     let props = props(browse);
     let class = field.name.clone();
     let mut operands = Vec::new();
     if let Some(old) = field.arg("where") {
         operands.push(
-            gql_value(&browse[old.value_start..old.value_end]).ok_or_else(|| {
-                Error::Unsupported(
-                "no se pudo agregar el filtro a la consulta de este objeto: se aplica en la grilla"
-                    .into(),
-            )
-            })?,
+            gql_value(&browse[old.value_start..old.value_end])
+                .ok_or_else(|| Error::Unsupported(NO_FILTER.into()))?,
         );
     }
     for f in filters {
@@ -718,8 +712,8 @@ pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
     if let Some(s) = SearchText::read(query) {
         return s.sorted(sort);
     }
-    let defs = parse(query, "el orden")?;
-    let field = class_field(&defs, "el orden")?;
+    let defs = parse(query, NO_SORT)?;
+    let field = class_field(&defs, NO_SORT)?;
     if [
         "nearVector",
         "nearObject",

@@ -162,7 +162,9 @@ fn render_vector(t: &L) -> Rendered {
 
 /// A name Weaviate takes: letters, digits and `_`, not starting with a
 /// digit; `first` sets the first letter's case (upper for a collection,
-/// lower for a property).
+/// lower for a property). `fallback`, for a name with nothing Weaviate
+/// keeps, is an identifier (with a `_`, so the message extractor doesn't
+/// take it for a UI label).
 fn graphql_name(name: &str, upper: bool, fallback: &str) -> String {
     let mut s: String = name
         .chars()
@@ -316,18 +318,21 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
                 .columns
                 .iter()
                 .any(|c| c.name == col && is_vector_type(&c.data_type));
+            // Why it isn't made, each case its own sentence.
             let why = if ix.columns.len() != 1 {
-                Some("Weaviate lo crea sobre un vector solo".to_string())
+                Some(format!(
+                    "El índice vectorial «{name}» no se crea: Weaviate lo crea sobre un vector solo."
+                ))
             } else if !vector {
                 Some(format!(
-                    "Weaviate lo crea sobre un vector, y «{col}» no lo es en el destino"
+                    "El índice vectorial «{name}» no se crea: Weaviate lo crea sobre un vector, y «{col}» no lo es en el destino."
                 ))
             } else if kept
                 .iter()
                 .any(|k| k.vector.is_some() && k.columns == ix.columns)
             {
                 Some(format!(
-                    "«{col}» ya tiene su índice vectorial: Weaviate busca cada vector con uno"
+                    "El índice vectorial «{name}» no se crea: «{col}» ya tiene su índice vectorial, y Weaviate busca cada vector con uno."
                 ))
             } else {
                 None
@@ -338,13 +343,7 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
                     filter: None,
                     ..ix
                 }),
-                Some(w) => report.push(
-                    Dropped,
-                    IndexDropped,
-                    table,
-                    Some(&name),
-                    format!("El índice vectorial «{name}» no se crea: {w}."),
-                ),
+                Some(w) => report.push(Dropped, IndexDropped, table, Some(&name), w),
             }
             continue;
         }
@@ -480,7 +479,14 @@ impl Dialect for Weaviate {
                     r.notes = inner.notes;
                     r
                 } else {
-                    Rendered::exact("text").with(Warning, TypeApproximated, format!("Weaviate no tiene listas de {}: el arreglo queda como su texto JSON.", of.describe()))
+                    // Each case its own sentence: a type Weaviate has no
+                    // lists of (by its name), or elements that change.
+                    let note = if LISTABLE.contains(&base) && base != "object" {
+                        "Los elementos del arreglo no quedan tal cual en Weaviate: el arreglo queda como su texto JSON.".to_string()
+                    } else {
+                        format!("Weaviate no tiene listas de {base}: el arreglo queda como su texto JSON.")
+                    };
+                    Rendered::exact("text").with(Warning, TypeApproximated, note)
                 }
             }
             L::Geometry { kind: Some(k), .. } if k == "point" => Rendered::exact("geoCoordinates").with(Info, TypeChanged, "Punto como geoCoordinates: los valores van como {\"latitude\": …, \"longitude\": …}."),
@@ -526,7 +532,7 @@ impl Dialect for Weaviate {
         let table = t.name.clone();
         t.kind = dbine_driver::kinds::COLLECTION.into();
         t.schema = None;
-        let name = graphql_name(&t.name, true, "Coleccion");
+        let name = graphql_name(&t.name, true, "Unnamed_collection");
         if name != t.name {
             report.push(
                 Severity::Info,
@@ -543,7 +549,12 @@ impl Dialect for Weaviate {
             .columns
             .iter()
             .filter(|c| c.name != "id")
-            .map(|c| (c.name.clone(), graphql_name(&c.name, false, "propiedad")))
+            .map(|c| {
+                (
+                    c.name.clone(),
+                    graphql_name(&c.name, false, "unnamed_property"),
+                )
+            })
             .filter(|(a, b)| a != b)
             .collect();
         for (from, to) in renames {
@@ -821,6 +832,17 @@ mod tests {
             })
             .native,
             "text"
+        );
+        // Why a list becomes its JSON text: whole sentences, names only in
+        // their placeholders.
+        let note = |l: L| r(L::Array { of: Box::new(l) }).notes[0].message.clone();
+        assert_eq!(
+            note(L::Json { binary: true }),
+            "Los elementos del arreglo no quedan tal cual en Weaviate: el arreglo queda como su texto JSON."
+        );
+        assert_eq!(
+            note(L::Blob),
+            "Weaviate no tiene listas de blob: el arreglo queda como su texto JSON."
         );
         assert_eq!(r(v(Some(4), E::F32)).native, "vector(4)");
         assert_eq!(r(v(None, E::F32)).native, "vector");

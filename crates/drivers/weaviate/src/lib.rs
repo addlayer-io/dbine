@@ -773,11 +773,16 @@ fn grpc_request<T: prost::Message + Default>(
 
 /// A GraphQL error, placed where the server says it is in `text`.
 fn graphql_error(text: &str, e: &J, count: usize) -> Error {
-    let mut message = e.get("message").map(J::text).unwrap_or_default();
-    if count > 1 {
-        message.push_str(&format!(" (y {} errores más)", count - 1));
+    let mut message = explain(&e.get("message").map(J::text).unwrap_or_default());
+    // How many more there are, a sentence on its own line.
+    let more = match count {
+        0 | 1 => None,
+        2 => Some("Hay un error más.".to_string()),
+        n => Some(format!("Hay {} errores más.", n - 1)),
+    };
+    if let Some(more) = more {
+        message = format!("{message}\n{more}");
     }
-    let message = explain(&message);
     let at = e
         .get("locations")
         .and_then(J::as_arr)
@@ -1490,7 +1495,11 @@ mod tests {
         };
         assert_eq!(se.line, Some(3));
         assert_eq!(se.offset, Some(text.find("x: 1").unwrap()));
-        assert!(se.message.contains("y 1 errores más"), "{}", se.message);
+        assert!(
+            se.message.ends_with("\nHay un error más."),
+            "{}",
+            se.message
+        );
     }
 
     #[test]

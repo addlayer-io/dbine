@@ -388,18 +388,32 @@ pub fn from_own(own: Option<&J>, rbac: bool) -> Permissions {
     }
 }
 
-/// Weaviate's rule for role and user names.
-fn check_name(name: &str, what: &str) -> Result<()> {
-    if name.is_empty()
-        || !name
+/// Whether `name` follows Weaviate's rule for role and user names.
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '@'))
-    {
-        return Err(Error::Query(format!(
-            "«{name}» no es un nombre de {what} válido en Weaviate: letras, números, -, _, . y @."
-        )));
+}
+
+/// A user's name, checked.
+fn check_user(name: &str) -> Result<()> {
+    if valid_name(name) {
+        return Ok(());
     }
-    Ok(())
+    Err(Error::Query(format!(
+        "«{name}» no es un nombre de usuario válido en Weaviate: letras, números, -, _, . y @."
+    )))
+}
+
+/// A role's name, checked.
+fn check_role(name: &str) -> Result<()> {
+    if valid_name(name) {
+        return Ok(());
+    }
+    Err(Error::Query(format!(
+        "«{name}» no es un nombre de rol válido en Weaviate: letras, números, -, _, . y @."
+    )))
 }
 
 /// The permission JSON of `action` on `object` (`None`: everything).
@@ -474,14 +488,14 @@ fn roles_body(role: &str) -> String {
 pub fn script(action: &SecurityAction) -> Result<String> {
     Ok(match action {
         SecurityAction::CreateUser { name, password } => {
-            check_name(name, "usuario")?;
+            check_user(name)?;
             if password.as_deref().is_some_and(|p| !p.is_empty()) {
                 return Err(Error::Unsupported("Weaviate genera la clave de API de cada usuario: la muestra una sola vez, en la respuesta de la petición que lo crea.".into()));
             }
             format!("POST /v1/users/db/{name}\n")
         }
         SecurityAction::CreateRole { name } => {
-            check_name(name, "rol")?;
+            check_role(name)?;
             let body = J::Obj(vec![
                 ("name".into(), J::Str(name.clone())),
                 ("permissions".into(), J::Arr(Vec::new())),
@@ -491,7 +505,7 @@ pub fn script(action: &SecurityAction) -> Result<String> {
         SecurityAction::Drop { name, kind } => {
             match kind {
                 PrincipalKind::Role => {
-                    check_name(name, "rol")?;
+                    check_role(name)?;
                     if BUILT_IN.contains(&name.as_str()) {
                         return Err(Error::Query(format!(
                             "«{name}» es un rol de Weaviate: no se puede borrar."
@@ -500,7 +514,7 @@ pub fn script(action: &SecurityAction) -> Result<String> {
                     format!("DELETE /v1/authz/roles/{name}\n")
                 }
                 PrincipalKind::User => {
-                    check_name(name, "usuario")?;
+                    check_user(name)?;
                     format!("DELETE /v1/users/db/{name}\n")
                 }
             }
@@ -511,7 +525,7 @@ pub fn script(action: &SecurityAction) -> Result<String> {
             )))
         }
         SecurityAction::SetLogin { name, enabled } => {
-            check_name(name, "usuario")?;
+            check_user(name)?;
             format!(
                 "POST /v1/users/db/{name}/{}\n",
                 if *enabled { "activate" } else { "deactivate" }
@@ -523,7 +537,7 @@ pub fn script(action: &SecurityAction) -> Result<String> {
             to,
             grantable,
         } => {
-            check_name(to, "rol")?;
+            check_role(to)?;
             if *grantable {
                 return Err(Error::Unsupported(
                     "Weaviate no tiene permisos «con opción de otorgar»: quien tiene update_roles da cualquier permiso que él mismo tenga.".into(),
@@ -539,20 +553,20 @@ pub fn script(action: &SecurityAction) -> Result<String> {
             object,
             from,
         } => {
-            check_name(from, "rol")?;
+            check_role(from)?;
             format!(
                 "POST /v1/authz/roles/{from}/remove-permissions\n{}\n",
                 permissions_body(privileges, object.as_ref())?
             )
         }
         SecurityAction::AddMember { role, member } => {
-            check_name(role, "rol")?;
-            check_name(member, "usuario")?;
+            check_role(role)?;
+            check_user(member)?;
             format!("POST /v1/authz/users/{member}/assign\n{}\n", roles_body(role))
         }
         SecurityAction::RemoveMember { role, member } => {
-            check_name(role, "rol")?;
-            check_name(member, "usuario")?;
+            check_role(role)?;
+            check_user(member)?;
             format!("POST /v1/authz/users/{member}/revoke\n{}\n", roles_body(role))
         }
     })

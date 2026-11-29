@@ -150,8 +150,8 @@ fn target_of(path: &[String]) -> std::result::Result<FilterTarget, String> {
             ))),
         }),
         _ => Err(format!(
-            "el path {:?} no es una propiedad ni una referencia, su colección y una propiedad de esa",
-            path
+            "El path {} no es válido: tiene que nombrar una propiedad, o una referencia seguida de la colección a la que apunta y de una propiedad de esa colección.",
+            J::Arr(path.iter().map(|p| J::Str(p.clone())).collect()).compact()
         )),
     }
 }
@@ -173,7 +173,17 @@ fn integer(j: &J) -> Option<i64> {
 
 /// A `where`'s value (its key and its JSON) as gRPC's.
 fn test_value(key: &str, v: &J) -> std::result::Result<TestValue, String> {
-    let bad = || format!("{key} no lleva {}", v.compact());
+    let shown = v.compact();
+    // What each key takes, in its own sentence.
+    let not_text = || format!("{key} lleva un texto o una lista de textos, no {shown}.");
+    let not_int = || format!("valueInt lleva un entero o una lista de enteros, no {shown}.");
+    let not_number = || format!("valueNumber lleva un número o una lista de números, no {shown}.");
+    let not_bool = || format!("valueBoolean lleva true, false o una lista de ellos, no {shown}.");
+    let not_geo = || {
+        format!(
+            "valueGeoRange lleva {{geoCoordinates: {{latitude, longitude}}, distance: {{max}}}}, no {shown}."
+        )
+    };
     let list = |v: &J| v.as_arr().map(<[J]>::to_vec);
     Ok(match key {
         "valueText" | "valueString" | "valueDate" => match v {
@@ -183,9 +193,9 @@ fn test_value(key: &str, v: &J) -> std::result::Result<TestValue, String> {
                     .iter()
                     .map(|x| x.as_str().map(str::to_string))
                     .collect::<Option<_>>()
-                    .ok_or_else(bad)?,
+                    .ok_or_else(not_text)?,
             }),
-            _ => return Err(bad()),
+            _ => return Err(not_text()),
         },
         "valueInt" => match list(v) {
             Some(a) => TestValue::ValueIntArray(pb::IntArray {
@@ -193,9 +203,9 @@ fn test_value(key: &str, v: &J) -> std::result::Result<TestValue, String> {
                     .iter()
                     .map(integer)
                     .collect::<Option<_>>()
-                    .ok_or_else(bad)?,
+                    .ok_or_else(not_int)?,
             }),
-            None => TestValue::ValueInt(integer(v).ok_or_else(bad)?),
+            None => TestValue::ValueInt(integer(v).ok_or_else(not_int)?),
         },
         "valueNumber" => match list(v) {
             Some(a) => TestValue::ValueNumberArray(pb::NumberArray {
@@ -203,9 +213,9 @@ fn test_value(key: &str, v: &J) -> std::result::Result<TestValue, String> {
                     .iter()
                     .map(number)
                     .collect::<Option<_>>()
-                    .ok_or_else(bad)?,
+                    .ok_or_else(not_number)?,
             }),
-            None => TestValue::ValueNumber(number(v).ok_or_else(bad)?),
+            None => TestValue::ValueNumber(number(v).ok_or_else(not_number)?),
         },
         "valueBoolean" => match v {
             J::Bool(b) => TestValue::ValueBoolean(*b),
@@ -214,19 +224,19 @@ fn test_value(key: &str, v: &J) -> std::result::Result<TestValue, String> {
                     .iter()
                     .map(J::as_bool)
                     .collect::<Option<_>>()
-                    .ok_or_else(bad)?,
+                    .ok_or_else(not_bool)?,
             }),
-            _ => return Err(bad()),
+            _ => return Err(not_bool()),
         },
         "valueGeoRange" => {
             let at = |p: &[&str]| v.at(p).and_then(number).map(|x| x as f32);
             TestValue::ValueGeo(pb::GeoCoordinatesFilter {
-                latitude: at(&["geoCoordinates", "latitude"]).ok_or_else(bad)?,
-                longitude: at(&["geoCoordinates", "longitude"]).ok_or_else(bad)?,
-                distance: at(&["distance", "max"]).ok_or_else(bad)?,
+                latitude: at(&["geoCoordinates", "latitude"]).ok_or_else(not_geo)?,
+                longitude: at(&["geoCoordinates", "longitude"]).ok_or_else(not_geo)?,
+                distance: at(&["distance", "max"]).ok_or_else(not_geo)?,
             })
         }
-        other => return Err(format!("Weaviate no tiene {other} en un where")),
+        other => return Err(format!("Weaviate no tiene {other} en un where.")),
     })
 }
 
@@ -234,7 +244,7 @@ fn test_value(key: &str, v: &J) -> std::result::Result<TestValue, String> {
 /// `Filters`.
 pub fn from_where(w: &J) -> std::result::Result<Filters, String> {
     let Some(o) = w.as_obj() else {
-        return Err("un where es un objeto".into());
+        return Err("Un where es un objeto JSON.".into());
     };
     let mut f = Filters::default();
     let mut path: Option<Vec<String>> = None;
@@ -246,11 +256,14 @@ pub fn from_where(w: &J) -> std::result::Result<Filters, String> {
                     .iter()
                     .find(|(n, _)| *n == name)
                     .map(|(_, o)| *o)
-                    .ok_or_else(|| format!("Weaviate no tiene el operador {}", v.compact()))?;
+                    .ok_or_else(|| format!("Weaviate no tiene el operador {}.", v.compact()))?;
                 f.operator = op as i32;
             }
             "operands" => {
-                for x in v.as_arr().ok_or("operands es una lista de condiciones")? {
+                for x in v
+                    .as_arr()
+                    .ok_or("operands lleva una lista de condiciones.")?
+                {
                     f.filters.push(from_where(x)?);
                 }
             }
@@ -261,8 +274,8 @@ pub fn from_where(w: &J) -> std::result::Result<Filters, String> {
                         .iter()
                         .map(|x| x.as_str().map(str::to_string))
                         .collect::<Option<Vec<_>>>()
-                        .ok_or("path es una lista de nombres")?,
-                    _ => return Err("path es una lista de nombres".into()),
+                        .ok_or("path lleva una lista de nombres.")?,
+                    _ => return Err("path lleva una lista de nombres.".into()),
                 };
                 path = Some(p);
             }
@@ -270,7 +283,7 @@ pub fn from_where(w: &J) -> std::result::Result<Filters, String> {
         }
     }
     if f.operator == 0 {
-        return Err("falta el operator".into());
+        return Err("Al where le falta su operator.".into());
     }
     if let Some(p) = path {
         f.target = Some(target_of(&p)?);
@@ -298,18 +311,21 @@ fn is_grpc_json(j: &J) -> bool {
 pub fn where_of(text: &str) -> Result<Filters> {
     let t = text.trim();
     let t = t.strip_prefix("where:").map(str::trim).unwrap_or(t);
+    // What it is, then why, each a sentence on its own line.
     let bad = |why: &str| {
-        Error::Query(format!(
-            "El filtro «{}» no es un where de Weaviate ({why}): escribilo como en GraphQL, por ejemplo {{path: [\"n\"], operator: GreaterThan, valueInt: 3}}, o como un Filters de gRPC.",
+        let head = format!(
+            "El filtro «{}» no es un where de Weaviate: escribilo como en GraphQL, por ejemplo {{path: [\"n\"], operator: GreaterThan, valueInt: 3}}, o como un Filters de gRPC.",
             dbine_driver_elasticsearch::http::clip(text.trim(), 120)
-        ))
+        );
+        Error::Query([head.as_str(), why].join("\n"))
     };
     let parsed = match J::parse(t) {
         Ok(j) => j,
-        Err(_) => gql_value(t).ok_or_else(|| bad("no es un valor de GraphQL ni JSON"))?,
+        Err(_) => gql_value(t)
+            .ok_or_else(|| bad("No se puede leer como un valor de GraphQL ni como JSON."))?,
     };
     if !matches!(parsed, J::Obj(_)) {
-        return Err(bad("no es un objeto"));
+        return Err(bad("Un where es un objeto JSON."));
     }
     if is_grpc_json(&parsed) {
         return json::parse::<Filters>(FILTERS, &parsed.compact()).map_err(|e| bad(&e.message));
@@ -392,6 +408,36 @@ mod tests {
 
     #[test]
     fn what_isnt_a_where_is_refused() {
+        // What it is on the first line, why on the second: whole sentences.
+        for (text, why) in [
+            (
+                r#"{path: ["n"], operator: Equal, valueInt: "x"}"#,
+                r#"valueInt lleva un entero o una lista de enteros, no "x"."#,
+            ),
+            (
+                r#"{path: ["a", "B"], operator: Equal, valueInt: 1}"#,
+                r#"El path ["a","B"] no es válido: tiene que nombrar una propiedad, o una referencia seguida de la colección a la que apunta y de una propiedad de esa colección."#,
+            ),
+            (
+                r#"{path: ["n"], valueInt: 1}"#,
+                "Al where le falta su operator.",
+            ),
+            ("[1, 2]", "Un where es un objeto JSON."),
+            (
+                "n > 3",
+                "No se puede leer como un valor de GraphQL ni como JSON.",
+            ),
+        ] {
+            let e = where_of(text).unwrap_err().to_string();
+            let lines: Vec<&str> = e.lines().collect();
+            assert_eq!(lines.len(), 2, "{e}");
+            assert!(
+                lines[0].starts_with("El filtro «")
+                    && lines[0].ends_with("o como un Filters de gRPC."),
+                "{e}"
+            );
+            assert_eq!(lines[1], why);
+        }
         for bad in [
             "",
             "n > 3",
