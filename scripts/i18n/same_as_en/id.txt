@@ -523,3 +523,5 @@ snippets.json:families.ahnlich-ai
 backend:almacén
 backend:término
 backend:la multi-tenancy
+backend:detalle
+backend:etiqueta

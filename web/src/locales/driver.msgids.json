@@ -214,6 +214,7 @@
   "Archivo PEM de la CA que firmó el certificado del servidor (como curl --cacert).": [
     "chroma",
     "couchdb",
+    "helixdb",
     "influxdb",
     "influxdb1",
     "lancedb",
@@ -235,6 +236,7 @@
     "duckdb_files"
   ],
   "Aristas": [
+    "helixdb",
     "orientdb"
   ],
   "Atributos adicionales": [
@@ -755,6 +757,7 @@
     "ahnlich",
     "ahnlich-ai",
     "chroma",
+    "helixdb",
     "lancedb",
     "pinecone",
     "qdrant",
@@ -1175,6 +1178,9 @@
     "azure_databricks",
     "databricks"
   ],
+  "El ID de la base en Helix Cloud, para un gateway compartido (X-Helix-Database-Id). Vacío para un servidor local o el gateway propio de un clúster.": [
+    "helixdb"
+  ],
   "El certificado de la CA en PEM (Drill JDBC usa un almacén JKS).": [
     "drill"
   ],
@@ -1483,6 +1489,9 @@
     "fabric",
     "sqlserver"
   ],
+  "ID de la base": [
+    "helixdb"
+  ],
   "ID de rol": [
     "netsuite"
   ],
@@ -1615,6 +1624,9 @@
   ],
   "La clave de ese usuario. Vacía si el servidor no pide autenticación.": [
     "ahnlich"
+  ],
+  "La clave del clúster de Helix Cloud. Vacía para un servidor local, que no pide autenticación.": [
+    "helixdb"
   ],
   "La cuenta de Entra ID (usuario@dominio): obligatoria con la integrada, opcional con la interactiva.": [
     "fabric"
@@ -1809,6 +1821,7 @@
     "influxdb3"
   ],
   "Nodos": [
+    "helixdb",
     "memgraph",
     "neo4j",
     "neptune"
@@ -1948,6 +1961,7 @@
   "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
     "chroma",
     "elasticsearch",
+    "helixdb",
     "milvus",
     "opendistro",
     "opensearch",
@@ -2008,6 +2022,15 @@
   ],
   "Nueva copia de campo (copyField)": [
     "solr"
+  ],
+  "Nueva etiqueta de aristas (script)": [
+    "helixdb"
+  ],
+  "Nueva etiqueta de nodos": [
+    "helixdb"
+  ],
+  "Nueva etiqueta de nodos (script)": [
+    "helixdb"
   ],
   "Nueva fuente": [
     "materialize",
@@ -3111,6 +3134,7 @@
     "h2",
     "hana",
     "heavydb",
+    "helixdb",
     "hive",
     "ignite",
     "ignite3",
@@ -3514,6 +3538,7 @@
     "h2",
     "hana",
     "heavydb",
+    "helixdb",
     "hive",
     "ignite",
     "ignite3",
@@ -3739,6 +3764,7 @@
     "h2",
     "hana",
     "heavydb",
+    "helixdb",
     "hive",
     "ignite",
     "ignite3",
@@ -4235,6 +4261,9 @@
     "qdrant",
     "solr",
     "weaviate"
+  ],
+  "Una URL escrita en el servidor usa su propio esquema (http:// o https://). Un servidor local de HelixDB atiende en http.": [
+    "helixdb"
   ],
   "Una aplicación cliente pública con permisos delegados de Power BI y la URI de redirección http://localhost.": [
     "powerbi"
@@ -4737,6 +4766,9 @@
   ],
   "libsql://mibase-miorg.turso.io o http://localhost:8080": [
     "libsql"
+  ],
+  "localhost o https://<gateway de Helix Cloud>": [
+    "helixdb"
   ],
   "localhost o https://api.trychroma.com": [
     "chroma"
