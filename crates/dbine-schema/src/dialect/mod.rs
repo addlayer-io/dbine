@@ -31,6 +31,7 @@ mod informix;
 mod iotdb;
 mod kdb;
 mod ksqldb;
+mod lancedb;
 mod manticore;
 mod mongodb;
 mod mssql;
@@ -222,6 +223,13 @@ pub trait Dialect: Send + Sync {
     /// ORDER BY, Cassandra partition key…) from what's already there.
     fn finalize(&self, t: &mut TableSchema, report: &mut Report) {
         let _ = (t, report);
+    }
+
+    /// [`Self::finalize`] for a table of this same family, which may need
+    /// less (LanceDB adds no index to a vector that had none). The default
+    /// is `finalize`.
+    fn finalize_same_family(&self, t: &mut TableSchema, report: &mut Report) {
+        self.finalize(t, report);
     }
 
     /// A vector index of another family as this family's: its index kind
@@ -441,6 +449,7 @@ const LOOKUPS: &[Lookup] = &[
     iotdb::lookup,
     kdb::lookup,
     ksqldb::lookup,
+    lancedb::lookup,
     manticore::lookup,
     mongodb::lookup,
     netezza::lookup,
