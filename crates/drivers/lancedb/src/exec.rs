@@ -1,0 +1,332 @@
+//! Running one console statement (see `stmt`): queries and INSERT through
+//! DataFusion (or LanceDB Enterprise's own SQL), everything else through the
+//! LanceDB call that does it.
+
+use crate::query::{self, lance_err};
+use crate::stmt::{self, AlterOp, CloneAt, ColumnSpec, Stmt};
+use crate::LanceSession;
+use dbine_driver::{Error, QueryOutcome, Result};
+use futures::TryStreamExt;
+use lancedb::arrow::arrow_array::{RecordBatch, RecordBatchIterator, RecordBatchReader};
+use lancedb::arrow::arrow_schema::{Field, Schema};
+use lancedb::database::CreateTableMode;
+use lancedb::table::{ColumnAlteration, NewColumnTransform};
+use std::sync::Arc;
+
+fn field(c: &ColumnSpec) -> Field {
+    Field::new(&c.name, c.data_type.clone(), c.nullable)
+}
+
+fn done(out: &mut QueryOutcome, n: u64, tag: &str) {
+    out.push_affected(n);
+    if let Some(r) = out.results.last_mut() {
+        r.tag = Some(tag.to_string());
+    }
+}
+
+pub fn read_only_refusal(text: &str) -> Error {
+    let first: String = text
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ");
+    Error::Query(format!(
+        "Conexión de solo lectura: se bloqueó «{first}…». Solo se permiten consultas (SELECT, WITH, VALUES, EXPLAIN, DESCRIBE, SHOW)."
+    ))
+}
+
+impl LanceSession {
+    /// Runs one statement; `read_only_path`: the MCP / assistant read, where
+    /// only queries run, always planned here.
+    pub(crate) async fn run_statement(
+        &mut self,
+        text: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+        read_only_path: bool,
+    ) -> Result<()> {
+        let s = stmt::parse(text).map_err(Error::Query)?;
+        if (self.read_only || read_only_path) && s.writes() {
+            return Err(read_only_refusal(text));
+        }
+        match s {
+            Stmt::Query => {
+                if self.server_sql && !read_only_path {
+                    return self.server_query(text, max_rows, out).await;
+                }
+                let stream = query::run(&self.db, text, query::read_options()).await?;
+                let schema = stream.schema();
+                Self::push_stream(stream, &schema, max_rows, out).await
+            }
+            Stmt::Insert => {
+                if self.server_sql {
+                    return self.server_query(text, max_rows, out).await;
+                }
+                let stream = query::run(&self.db, text, query::insert_options()).await?;
+                let batches: Vec<RecordBatch> =
+                    stream.try_collect().await.map_err(query::df_err)?;
+                let n = batches
+                    .first()
+                    .and_then(|b| b.columns().first().cloned())
+                    .and_then(|c| {
+                        lancedb::arrow::arrow_cast::cast(
+                            &c,
+                            &lancedb::arrow::arrow_schema::DataType::UInt64,
+                        )
+                        .ok()
+                    })
+                    .and_then(|c| {
+                        c.as_any()
+                            .downcast_ref::<lancedb::arrow::arrow_array::UInt64Array>()
+                            .map(|a| a.iter().flatten().sum::<u64>())
+                    })
+                    .unwrap_or(0);
+                done(out, n, "INSERT");
+                Ok(())
+            }
+            Stmt::Update { table, set, filter } => {
+                let t = self.open(&table).await?;
+                let schema = t.schema().await.map_err(lance_err)?;
+                let mut u = t.update();
+                if let Some(f) = filter {
+                    u = u.only_if(f);
+                }
+                for (col, expr) in set {
+                    let real = query::resolve_field(&schema, &col)
+                        .map(|f| f.name().clone())
+                        .ok_or_else(|| Error::Query(format!("No existe la columna «{col}».")))?;
+                    u = u.column(real, expr);
+                }
+                let r = u.execute().await.map_err(lance_err)?;
+                done(out, r.rows_updated, "UPDATE");
+                Ok(())
+            }
+            Stmt::Delete { table, filter } => {
+                let t = self.open(&table).await?;
+                let r = t
+                    .delete(filter.as_deref().unwrap_or("true"))
+                    .await
+                    .map_err(lance_err)?;
+                done(out, r.num_deleted_rows, "DELETE");
+                Ok(())
+            }
+            Stmt::CreateTable {
+                name,
+                if_not_exists,
+                columns,
+                primary_key,
+            } => {
+                let names = self.table_names().await?;
+                if names.contains(&name) {
+                    if if_not_exists {
+                        out.info(format!("La tabla «{name}» ya existe."));
+                        done(out, 0, "CREATE TABLE");
+                        return Ok(());
+                    }
+                    return Err(Error::Query(format!("Ya existe la tabla «{name}».")));
+                }
+                let schema = Arc::new(Schema::new(columns.iter().map(field).collect::<Vec<_>>()));
+                let t = self
+                    .db
+                    .create_empty_table(&name, schema)
+                    .execute()
+                    .await
+                    .map_err(lance_err)?;
+                if !primary_key.is_empty() {
+                    t.set_unenforced_primary_key(primary_key)
+                        .await
+                        .map_err(lance_err)?;
+                }
+                done(out, 0, "CREATE TABLE");
+                Ok(())
+            }
+            Stmt::CreateTableAs {
+                name,
+                if_not_exists,
+                query: sql,
+            } => {
+                let stream = query::run(&self.db, &sql, query::read_options()).await?;
+                let schema = stream.schema();
+                let batches: Vec<RecordBatch> =
+                    stream.try_collect().await.map_err(query::df_err)?;
+                let n: u64 = batches.iter().map(|b| b.num_rows() as u64).sum();
+                let reader: Box<dyn RecordBatchReader + Send> = Box::new(RecordBatchIterator::new(
+                    batches.into_iter().map(Ok),
+                    schema,
+                ));
+                let mut b = self.db.create_table(&name, reader);
+                if if_not_exists {
+                    b = b.mode(CreateTableMode::exist_ok(|r| r));
+                }
+                b.execute().await.map_err(lance_err)?;
+                done(out, n, "CREATE TABLE");
+                Ok(())
+            }
+            Stmt::CloneTable { name, source, at } => {
+                let src = self.open(&source).await?;
+                let uri = src.uri().await.map_err(lance_err)?;
+                let mut b = self.db.clone_table(&name, uri).is_shallow(true);
+                match at {
+                    Some(CloneAt::Version(v)) => b = b.source_version(v),
+                    Some(CloneAt::Tag(tag)) => b = b.source_tag(tag),
+                    None => {}
+                }
+                b.execute().await.map_err(lance_err)?;
+                done(out, 0, "CREATE TABLE");
+                Ok(())
+            }
+            Stmt::DropTable { name, if_exists } => {
+                let names = self.table_names().await?;
+                let Some(real) = query::resolve_name(&names, &name) else {
+                    if if_exists {
+                        done(out, 0, "DROP TABLE");
+                        return Ok(());
+                    }
+                    return Err(Error::Query(format!("No existe la tabla «{name}».")));
+                };
+                self.db.drop_table(&real, &[]).await.map_err(lance_err)?;
+                done(out, 0, "DROP TABLE");
+                Ok(())
+            }
+            Stmt::AlterTable { name, ops } => {
+                let mut t = self.open(&name).await?;
+                for op in ops {
+                    t = self.alter(t, op).await?;
+                }
+                done(out, 0, "ALTER TABLE");
+                Ok(())
+            }
+            Stmt::CreateIndex {
+                name,
+                table,
+                columns,
+                using,
+                with,
+                if_not_exists,
+            } => {
+                let t = self.open(&table).await?;
+                if if_not_exists {
+                    if let Some(n) = &name {
+                        let existing = t.list_indices().await.map_err(lance_err)?;
+                        if existing.iter().any(|i| &i.name == n) {
+                            out.info(format!("El índice «{n}» ya existe."));
+                            done(out, 0, "CREATE INDEX");
+                            return Ok(());
+                        }
+                    }
+                }
+                let schema = t.schema().await.map_err(lance_err)?;
+                let cols: Vec<String> = columns
+                    .iter()
+                    .map(|c| {
+                        query::resolve_field(&schema, c)
+                            .map(|f| f.name().clone())
+                            .ok_or_else(|| Error::Query(format!("No existe la columna «{c}».")))
+                    })
+                    .collect::<Result<_>>()?;
+                let index = crate::index::builder(using.as_deref(), &with)?;
+                let mut b = t.create_index(&cols, index);
+                if let Some(n) = name {
+                    b = b.name(n);
+                }
+                b.execute().await.map_err(lance_err)?;
+                done(out, 0, "CREATE INDEX");
+                Ok(())
+            }
+            Stmt::DropIndex { name, table } => {
+                let t = self.open(&table).await?;
+                t.drop_index(&name).await.map_err(lance_err)?;
+                done(out, 0, "DROP INDEX");
+                Ok(())
+            }
+        }
+    }
+
+    /// One ALTER TABLE operation; a rename gives the table back by its new
+    /// name for the next one.
+    async fn alter(&self, t: lancedb::Table, op: AlterOp) -> Result<lancedb::Table> {
+        let schema = t.schema().await.map_err(lance_err)?;
+        let column = |c: &str| -> Result<String> {
+            query::resolve_field(&schema, c)
+                .map(|f| f.name().clone())
+                .ok_or_else(|| Error::Query(format!("No existe la columna «{c}».")))
+        };
+        match op {
+            AlterOp::AddColumn(c) => {
+                let s = Arc::new(Schema::new(vec![field(&c)]));
+                t.add_columns()
+                    .transform(NewColumnTransform::AllNulls(s))
+                    .execute()
+                    .await
+                    .map_err(lance_err)?;
+            }
+            AlterOp::AddColumnAs { name, expr } => {
+                t.add_columns()
+                    .transform(NewColumnTransform::SqlExpressions(vec![(name, expr)]))
+                    .execute()
+                    .await
+                    .map_err(lance_err)?;
+            }
+            AlterOp::DropColumn(c) => {
+                let c = column(&c)?;
+                t.drop_columns(&[c.as_str()]).await.map_err(lance_err)?;
+            }
+            AlterOp::RenameColumn { from, to } => {
+                let mut a = ColumnAlteration::new(column(&from)?);
+                a.rename = Some(to);
+                t.alter_columns(&[a]).await.map_err(lance_err)?;
+            }
+            AlterOp::SetType {
+                column: c,
+                data_type,
+            } => {
+                let mut a = ColumnAlteration::new(column(&c)?);
+                a.data_type = Some(data_type);
+                t.alter_columns(&[a]).await.map_err(lance_err)?;
+            }
+            AlterOp::DropNotNull(c) => {
+                let mut a = ColumnAlteration::new(column(&c)?);
+                a.nullable = Some(true);
+                t.alter_columns(&[a]).await.map_err(lance_err)?;
+            }
+            AlterOp::SetNotNull(c) => {
+                let mut a = ColumnAlteration::new(column(&c)?);
+                a.nullable = Some(false);
+                t.alter_columns(&[a]).await.map_err(lance_err)?;
+            }
+            AlterOp::RenameTable(to) => {
+                let from = t.name().to_string();
+                self.db
+                    .rename_table(&from, &to, &[], &[])
+                    .await
+                    .map_err(lance_err)?;
+                return self.open(&to).await;
+            }
+            AlterOp::SetPrimaryKey(cols) => {
+                let cols: Vec<String> = cols.iter().map(|c| column(c)).collect::<Result<_>>()?;
+                t.set_unenforced_primary_key(cols)
+                    .await
+                    .map_err(lance_err)?;
+            }
+        }
+        Ok(t)
+    }
+
+    /// A statement for LanceDB Enterprise's SQL engine.
+    async fn server_query(
+        &self,
+        text: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let q = self
+            .db
+            .execute_query_async(text)
+            .execute()
+            .await
+            .map_err(lance_err)?;
+        let stream = q.reader().await.map_err(lance_err)?;
+        let schema = stream.schema();
+        Self::push_stream(stream, &schema, max_rows, out).await
+    }
+}

@@ -1150,7 +1150,7 @@ It does not appear where the driver reports no foreign keys:
   TDengine, GreptimeDB, Machbase, HeavyDB (OmniSciDB), SQream DB, Ocient,
   Materialize, RisingWave, Timeplus Proton, Apache Ignite 2, Apache Ignite
   3, Archivos dBase (DBF), InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux),
-  InfluxDB 3 (SQL), Apache IoTDB, TimechoDB, ksqlDB.
+  InfluxDB 3 (SQL), Apache IoTDB, TimechoDB, ksqlDB, LanceDB.
 - **Greenplum, Apache Cloudberry, Greengage DB**: they accept `REFERENCES`
   but do not keep foreign keys as constraints.
 - **Query engines over other sources**: Amazon Athena, Trino, Presto,
@@ -3932,6 +3932,7 @@ no foreign keys or objects with code that could depend on others:
 - **InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), InfluxDB 3 (SQL), Apache IoTDB,
   TimechoDB**: measurements and series without objects that depend on others
   (InfluxDB's continuous queries and tasks are not listed).
+- **LanceDB**: pending (phase B).
 
 ### Tested against real servers
 
@@ -4638,7 +4639,8 @@ directly under the connection). Reason in all of them: a single database.
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
-  Qdrant (its collections live right under the server).
+  Qdrant (its collections live right under the server), LanceDB (its
+  tables live right under the directory or URI).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers
