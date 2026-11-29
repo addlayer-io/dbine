@@ -82,12 +82,14 @@ export function inferTarget(script: string, resultIndex: number, language: strin
     const name = m?.[1] ?? m?.[2];
     return name ? { target: { kind: 'collection', schema: null, name }, reason: null } : none(t('core:gridEdit.notFind'));
   }
-  // Weaviate: a GraphQL Get of one collection, or a REST list of one.
+  // Weaviate: a SEARCH (gRPC) or a GraphQL Get of one collection, or a REST
+  // list of one.
   if (language === 'graphql') {
     const unit = script.split(/\n\s*\n/).filter((u) => u.trim())[resultIndex] ?? script;
+    const search = /^\s*SEARCH\b[^]*?"collection"\s*:\s*"([A-Za-z_]\w*)"/im.exec(unit);
     const get = /\bGet\s*\{\s*([A-Za-z_]\w*)\s*(?:\(|\{)/.exec(unit);
     const rest = /^\s*GET\s+\/v1\/objects\?(?:[^\s]*&)?class=([A-Za-z_]\w*)/im.exec(unit);
-    const name = get?.[1] ?? rest?.[1];
+    const name = search?.[1] ?? get?.[1] ?? rest?.[1];
     return name ? { target: { kind: 'collection', schema: null, name }, reason: null } : none(t('core:gridEdit.noTable'));
   }
   if (language !== 'sql' && language !== 'cql') return none(t('core:gridEdit.engineCantEdit'));

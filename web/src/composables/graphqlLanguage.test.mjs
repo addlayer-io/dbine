@@ -15,7 +15,7 @@ export async function resolve(spec, ctx, next) {
 const { EditorState } = await import('@codemirror/state');
 const { CompletionContext } = await import('@codemirror/autocomplete');
 const { StringStream } = await import('@codemirror/language');
-const { graphqlCompletion, graphqlLanguage, graphqlParser, unitAt, framesAt } = await import('./graphqlLanguage.ts');
+const { graphqlCompletion, graphqlLanguage, graphqlParser, unitAt, framesAt, jsonPathAt } = await import('./graphqlLanguage.ts');
 
 // -- highlighting ---------------------------------------------------------------------------------
 
@@ -83,6 +83,30 @@ test('a REST request: its method, its path and its JSON body, until a blank line
   // A blank line inside a query's braces is the query's own.
   const q = '{\n  Get {\n\n    A { x }\n  }\n}';
   assert.equal(styleOf(q, 'A'), 'typeName');
+});
+
+test('a gRPC call: SEARCH or AGGREGATE, its JSON on its line or below, blank lines inside it', () => {
+  const t = 'SEARCH {"collection": "Article", "limit": 2}\nAGGREGATE\n{\n  "collection": "Article",\n\n  "objectsCount": true\n}\n\n{ Get { A { x } } }';
+  assert.equal(styleOf(t, 'SEARCH'), 'keyword');
+  assert.equal(styleOf(t, 'AGGREGATE'), 'keyword');
+  assert.equal(styleOf(t, '"collection"'), 'propertyName');
+  assert.equal(styleOf(t, '"Article"'), 'string');
+  assert.equal(styleOf(t, '2'), 'number');
+  // The blank line inside the open JSON is its own: still JSON after it.
+  assert.equal(styleOf(t, '"objectsCount"'), 'propertyName');
+  assert.equal(styleOf(t, 'true'), 'bool');
+  // After the JSON closed and a blank line, GraphQL again.
+  assert.equal(styleOf(t, 'Get'), 'keyword');
+  // A line that only looks like it isn't one.
+  assert.notEqual(styleOf('SEARCHES', 'SEARCHES'), 'keyword');
+  const u = unitAt('GET /v1/meta\n\nSEARCH\n{"collection": "A", "filters": {"operator": ');
+  assert.equal(u.mode, 'body');
+  assert.equal(u.call, 'SEARCH');
+  assert.equal(unitAt('POST /v1/objects\n{"class": "A"').call, null);
+  const p = jsonPathAt('{"collection": "A", "filters": {"target": {"property": "ti');
+  assert.deepEqual(p, { path: ['filters', 'target', 'property'], at: 'value', inString: true });
+  assert.deepEqual(jsonPathAt('{"properties": {"nonRefProperties": ["a", '), { path: ['properties', 'nonRefProperties'], at: 'value', inString: false });
+  assert.deepEqual(jsonPathAt('{"limit": 1, "ne'), { path: [], at: 'key', inString: true });
 });
 
 test('units and frames', () => {
@@ -174,6 +198,34 @@ test('REST: methods at a new unit, paths after the method, collections in "class
   assert.deepEqual(labels(complete('POST /v1/objects\n{"class": "Ar‸')), ['Article', 'Author']);
   // Elsewhere in a body, nothing.
   assert.equal(complete('POST /v1/objects\n{"properties": {"t‸').result, null);
+});
+
+test("in a SEARCH: each message's fields, enums, collections and properties", () => {
+  const top = labels(complete('SEARCH {"ne‸'));
+  assert.ok(top.includes('nearVector') && top.includes('filters') && top.includes('collection'), top);
+  assert.equal(option(complete('SEARCH {"ne‸'), 'nearVector').apply, 'nearVector": ');
+  assert.equal(option(complete('SEARCH {"collection": "A", ‸', { explicit: true }), 'limit').apply, '"limit": ');
+  // Deeper: a filter's fields, its operator's values, its target's property.
+  assert.ok(labels(complete('SEARCH\n{"collection": "Article", "filters": {"op‸')).includes('operator'));
+  const ops = complete('SEARCH {"collection": "Article", "filters": {"operator": ‸', { explicit: true });
+  assert.ok(labels(ops).includes('OPERATOR_EQUAL'), labels(ops));
+  assert.equal(option(ops, 'OPERATOR_EQUAL').apply, '"OPERATOR_EQUAL"');
+  assert.deepEqual(
+    labels(complete('SEARCH {"collection": "Article", "filters": {"target": {"property": "ti‸')),
+    ['title', 'n', 'by'],
+  );
+  assert.deepEqual(labels(complete('SEARCH {"collection": "Article", "properties": {"nonRefProperties": ["t‸')), ['title', 'n', 'by']);
+  assert.deepEqual(labels(complete('SEARCH {"collection": "Ar‸')), ['Article', 'Author']);
+  assert.deepEqual(labels(complete('SEARCH {"collection": "Article", "metadata": {"uuid": ‸', { explicit: true })), ['true', 'false']);
+  assert.ok(labels(complete('SEARCH {"collection": "Article", "sortBy": [{"as‸')).includes('ascending'));
+  // An AGGREGATE's own fields; its properties' statistics.
+  assert.ok(labels(complete('AGGREGATE {"ob‸')).includes('objectsCount'));
+  assert.ok(labels(complete('AGGREGATE {"collection": "Article", "aggregations": [{"property": "n", "int": {"me‸')).includes('mean'));
+  // Properties not loaded yet: asked for.
+  assert.deepEqual(complete('SEARCH {"collection": "Author", "sortBy": [{"path": ["‸', { explicit: true }).needColumns, ['Author']);
+  // A new unit offers the calls.
+  const fresh = complete('GET /v1/meta\n\nSE‸');
+  assert.equal(option(fresh, 'SEARCH').apply, 'SEARCH {"collection": "');
 });
 
 test('nothing in comments and plain strings', () => {

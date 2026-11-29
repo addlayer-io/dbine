@@ -102,5 +102,10 @@ test("Weaviate: a Get's or a REST list's collection is the rows' (each unit its 
   assert.deepEqual(inferTarget(two, 1, 'graphql'), col('Author'));
   // Nothing to edit: an Aggregate, the schema.
   assert.deepEqual(inferTarget('{ Aggregate { Article { meta { count } } } }', 0, 'graphql'), { target: null, reason: 'core:gridEdit.noTable' });
+  // The browse: a SEARCH (gRPC), its properties' types in comments above it.
+  const search = '# title: text (word)\n# by: Author\nSEARCH\n{\n  "collection": "Article",\n  "limit": 100,\n  "properties": {"refProperties": [{"referenceProperty": "by", "targetCollection": "Author"}]}\n}';
+  assert.deepEqual(inferTarget(search, 0, 'graphql'), col('Article'));
+  assert.deepEqual(inferTarget('SEARCH {"limit": 1, "collection": "Book"}', 0, 'graphql'), col('Book'));
+  assert.deepEqual(inferTarget('AGGREGATE {"collection": "Book", "objectsCount": true}', 0, 'graphql'), { target: null, reason: 'core:gridEdit.noTable' });
   assert.equal(inferTarget(two, 0, 'graphql').target, null);
 });
