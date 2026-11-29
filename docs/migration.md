@@ -46,7 +46,7 @@ for that pair of engines are enabled; the others show why.
 ## The Migrate tab
 
 1. **Target:**
-   - The source's collections count as tables: Qdrant, MongoDB, Cosmos DB,
+   - The source's collections count as tables: Qdrant, Weaviate, MongoDB, Cosmos DB,
      CouchDB and Couchbase collections are listed and migrated like tables.
    - The target engine. Those that only work as a source (Drill, InfluxDB,
      NetSuite…) appear disabled, with the reason.

@@ -123,6 +123,9 @@ Each button appears only where the engine has the action (see
   optimizations, snapshot creations and recoveries, and shard transfers (in a
   cluster). Only a shard transfer can be cancelled (it is aborted): Qdrant has
   no sessions, and its API can't stop an optimization or a snapshot.
+- **Weaviate** has no processes: it doesn't list the requests it is serving
+  or let them be cancelled, and it has no sessions. What runs on its own
+  (backups, the indexing queue) is in the Monitor and in Backups.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and

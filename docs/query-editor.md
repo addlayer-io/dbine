@@ -46,6 +46,14 @@ Comments and blank lines belong to no statement.
   method line (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`) with its path, and its
   JSON body up to a blank line. An SQL line is refused with a hint, since
   Qdrant has no SQL. Lines starting with `#` or `//` are comments.
+- **Weaviate (console).** Two kinds of statement in one script. A GraphQL
+  query starts at a line that begins with `{` or with `query` (also
+  `mutation`, `subscription` or `fragment`) and ends where its braces close;
+  blank lines inside it belong to it. A REST request is a `METHOD /v1/…` line
+  (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`) with its JSON body below,
+  up to a blank line once the braces close. After a whole body, a `{` starts a
+  GraphQL query. An SQL line is refused with a hint, since Weaviate has no SQL.
+  Whole lines starting with `#` or `//` between statements are comments.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -169,6 +177,20 @@ completed as keywords, not as functions.
 - **Qdrant.** The keys of the query JSON (filter clauses and conditions, the
   Query API, recommendations, score formulas), offered from a static
   catalog filtered by the server's version.
+- **Weaviate.** The editor has a GraphQL language: highlighting of the query
+  (comments, strings, `$variables`, directives, enums) and of the REST
+  request lines (method, path and the JSON body). Completion follows where the
+  cursor is: `Get`, `Aggregate` and `Explore` at the top; the connection's
+  collections inside them (never a tenant); a collection's arguments in its
+  parentheses (`where`, `limit`, `nearVector`, `hybrid`…); the keys of each
+  argument; the operators after `operator:`; the properties in its braces and
+  inside `path: ["…"]`, plus `_additional` and its fields (or `meta` and
+  `groupedBy` in an `Aggregate`). In a REST request: the methods at the start
+  of a statement, the paths after a method, and the collections in `"class"`.
+  The arguments and fields come from a static catalog filtered by the
+  server's version and its modules (`nearText` only shows with a vectorizer).
+  Nothing is offered inside comments or plain strings. `.graphql` and `.gql`
+  files open with this language.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

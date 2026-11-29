@@ -2,7 +2,7 @@
 
 Right-click a database › **Backups…** opens a tab with everything about that
 database's backups: the history, making a new one and restoring. On engines
-whose backups cover the whole server (Redis, Elasticsearch snapshots…), the
+whose backups cover the whole server (Redis, Elasticsearch snapshots, Weaviate…), the
 option is also in the connection's menu.
 
 The tab has two parts.
@@ -34,7 +34,7 @@ structure and, if requested, its data, saved to a local file.
 ## Server backups
 
 These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
-`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch and Qdrant snapshots…),
+`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch and Qdrant snapshots, Weaviate's backup modules…),
 where they exist:
 
 - **History:** what the server has on record (date, type, database, size,
@@ -45,7 +45,8 @@ where they exist:
   **Run**. The script can be copied to run elsewhere.
 - The files stay where the server leaves them, not on this machine. The tab
   says what each engine needs (for example, a configured backup disk in
-  ClickHouse or a registered repository in Elasticsearch).
+  ClickHouse, a registered repository in Elasticsearch, or a backup module
+  enabled on the server in Weaviate).
 - These scripts aren't saved in the query history.
 
 **Read-only** connections show the history, but don't offer making backups or

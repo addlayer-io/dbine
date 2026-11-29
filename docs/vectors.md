@@ -209,6 +209,12 @@ without them, and the conversion report says why.
   list of numbers in the payload. A Qdrant multivector (several vectors per
   point) has no counterpart in other engines: it leaves Qdrant as JSON, a
   list of lists.
+- Into Weaviate a dense vector keeps its size and is stored as `float32`,
+  its only element: a loss for float64 and int32, said; int8, bfloat16 and
+  bits keep their values (bits as 0 and 1). A vector without a size is
+  still a vector: Weaviate's index takes the size of its first one. A sparse
+  vector isn't Weaviate's: it becomes text, said. A Weaviate multivector
+  (several vectors per object) leaves Weaviate as JSON, a list of lists.
 
 **Indexes**
 
@@ -247,6 +253,15 @@ without them, and the conversion report says why.
   are the same, but the stored values change for vectors that weren't length
   1, and the migration plan warns about it. See
   [Qdrant](#qdrant) for the point id and the payload.
+- Into Weaviate each vector is a named vector with its own index. `hnsw`
+  keeps `m` and `ef_construction`, and `flat` and `dynamic` stay; another
+  algorithm becomes HNSW, said. Cosine, L2, inner product, L1 and Hamming
+  are Weaviate's `cosine`, `l2-squared`, `dot`, `manhattan` and `hamming`
+  (`l2-squared` ranks as the Euclidean distance does). Quantization becomes
+  `pq`, `bq`, `sq` or `rq` (`int8` is `sq`, binary `bq`). Each vector has one
+  index: a vector without one gets `l2-squared` (Euclid), said, because the
+  values aren't assumed normalized and Weaviate's own default would be
+  cosine. See [Weaviate](#weaviate) for the object id and the properties.
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
   value; Cosmos DB's `flat` index over more than 505 dimensions becomes
@@ -822,6 +837,116 @@ Particularities:
   and masking leave a Qdrant sparse vector empty (NULL): DBine doesn't write
   its sparse format there yet.
 
+### Weaviate
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Weaviate | An object's vectors in a collection: dense `float32`, or several per object (multivectors), as the collection's default vector or as named vectors | `hnsw`, `flat` or `dynamic` per vector: `cosine`, `dot`, `l2-squared`, `manhattan`, `hamming`; product (`pq`), binary (`bq`), scalar (`sq`) or rotational (`rq`) quantization | Live on 1.41 |
+
+- **A collection is the table and an object is a row.** The columns are `id`
+  (the object's UUID), then `distance`, `certainty` and `score` when the
+  search ranks, the properties (nested values as JSON text; a property named
+  like `id` or a vector shows as `properties.<name>`), the other metadata the
+  query asked for as `_additional.<key>`, and one column per vector. The
+  collection's default vector is the column `vector`; a named vector, its
+  name. A cross-reference shows as its beacons
+  (`[{"beacon": "weaviate://localhost/<Collection>/<id>"}]`). Weaviate has no
+  databases: DBine shows one, `default`. A collection with multi-tenancy has
+  a **Tenants** folder, with each tenant as `Collection/tenant`, and its
+  objects read and write per tenant; aliases are a folder of their own.
+- **Results.** A dense vector is marked with its dimensions and `float32`, so
+  the grid shows the badge and the cell viewer the whole vector. Weaviate's
+  schema holds no size: the dimensions are read from the collection's first
+  objects, so a collection without objects has none (`vector`). A multivector
+  shows as JSON text, a list of lists, not as one vector.
+- **Console.** A script mixes GraphQL queries (`{ Get { … } }`, `Aggregate`,
+  `Explore`) with REST requests (`METHOD /v1/…` and a JSON body), separated by
+  a blank line. A search by vector is the `nearVector` argument:
+  `{ Get { Article(nearVector: {vector: [0.1, 0.2]}, limit: 5) { title
+  _additional { id distance } } } }`. See
+  [Statements on other engines](query-editor.md#statements-on-other-engines).
+- **Designer.** Column types are `vector(768)` (or `vector`) and
+  `multivector(128)`, besides the properties' own types (`text`, `int`,
+  `number`, `boolean`, `date`, `uuid`, `blob`, `geoCoordinates`,
+  `phoneNumber`, `object`, their `[]` lists, or the collections a
+  cross-reference points at). Each vector can have a vector index row with
+  the algorithm (`hnsw`, `flat` or `dynamic`), the distance (`cosine`, `ip`,
+  `l2`, `hamming` and `l1` are Weaviate's `cosine`, `dot`, `l2-squared`,
+  `hamming` and `manhattan`), the HNSW parameters `m` (`maxConnections`) and
+  `ef_construction` (`efConstruction`) and the quantization (`pq`, `bq`, `sq`
+  or `rq`). The rest of the vector index's configuration travels as JSON in
+  the index option `config`, and a vector's **Vectorizer** is the module that
+  computes it (JSON, as `vectorConfig` takes it; empty: none, the vectors are
+  written with the objects). A lone vector column named `vector` is the
+  collection's default vector; any other is a named vector. Properties have
+  their tokenization, inverted indexes (filterable, searchable, range) and
+  nested properties. The collection's table options are multi-tenancy
+  (which can't be changed afterwards), automatic creation and activation of
+  tenants, and the inverted index, replication, sharding and module
+  configurations as JSON. A vector with no index row gets Weaviate's
+  defaults (HNSW and cosine); the script says so. Unique and partial indexes
+  are made plain, and the script says so.
+- **Explorer and Indexes tab.** The tab lists the object id, each property's
+  inverted indexes (filterable, searchable with its tokenization, range), the
+  collection-wide ones (timestamps, null state, property length) and each
+  vector's index with its distance, build settings and compression, or none.
+  The state is each shard's: its objects, its vector index status (`READY`,
+  `INDEXING`, `READONLY`), the vectors waiting for the index and whether it
+  is compressed. Weaviate counts no use per index, so there are no counters;
+  the tab says so.
+- **Editing.** A dense vector is typed `[0.1, 0.2]` and a multivector as a
+  list of lists. The grid inserts with batch upserts, updates with `PATCH`
+  (only the given properties and vectors change; a property set to null is
+  removed) and deletes by id. A vector can't be removed from an object:
+  Weaviate keeps it, and the grid refuses with the reason. An object's id
+  can't change: insert the object with the new id and delete the original. An id given as a whole number is turned into the UUID that
+  holds it (`1` is `00000000-0000-0000-0000-000000000001`), so the same
+  number always means the same object.
+- **Filters and sort.** A column filter becomes a typed `where` (`valueText`,
+  `valueInt`, `valueNumber`, `valueBoolean`, `valueDate`). "Is empty" is
+  refused (Weaviate doesn't index empty texts), and so are SQL conditions and
+  the properties it can't filter (geo coordinates, phone numbers, blobs,
+  objects, references, vectors): the grid filters the rows it loaded. Null
+  filters work only where the collection indexes the null state
+  (`indexNullState`). Sort is GraphQL's `sort`, by properties of text,
+  number, date, boolean or UUID type and by `id`; it isn't applied to a
+  similarity search or a cursor read, and the loaded rows are sorted then.
+- **Schema compare and sync.** What Weaviate changes in place goes in place:
+  a new property, a property's inverted index turned off, and, in one `PUT`
+  of the collection, descriptions, a new named vector, the vector index's
+  mutable settings (`ef`, `flatSearchCutoff`, quantization…), the inverted
+  index, replication and the tenants' automatic creation and activation. A
+  property's type, tokenization or nested properties, an index turned on, a
+  removed property or vector, a vector's index type, distance,
+  `maxConnections`, `efConstruction` or vectorizer, multi-tenancy and the
+  shards can't change in a collection that exists: the script drops the
+  collection and creates it again, with a warning that **its objects are
+  lost** (a migration copies them).
+- **Transfers.** A collection (or a tenant) is read with Weaviate's cursor,
+  with the vectors, and written with batches by `id` (an object that exists
+  is replaced). A vector reaches the other side as a JSON array and
+  several vectors per object as JSON. A filtered read (a transfer's `where`,
+  a subset) pages the ids with the cursor and then asks for the objects among
+  them that pass the filter: Weaviate's cursor takes no filter, and with a
+  `where` and a `sort` it sorts only the first `limit` results (checked on
+  1.41). The write modes (Insert, Update, Upsert, Replace) go by `id`; Update
+  leaves a null vector as it is, said.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Weaviate, the source's key is the object's id when it is one UUID
+  column (renamed `id`). Any other key, or none, stays a property, and each
+  object gets a new UUID when copied, so copying again duplicates the
+  objects; a column `id` that isn't the key becomes `source_id`. Properties
+  keep their types (`int`, `number`, `text`, `blob`, `date`, `geoCoordinates`,
+  lists), and JSON becomes `text` with its JSON, said. Out of Weaviate, a
+  cross-reference is the column with its beacons (JSON), a multivector JSON,
+  and vectors keep `float32`.
+- **Notebooks.** The Python export reads Weaviate with `requests`, the key
+  from the environment: see [notebooks.md](notebooks.md).
+- **Limits.** Sorting by a vector column covers the loaded rows. Weaviate has
+  no sparse vectors (its keyword search is BM25 on text): a conversion turns
+  them into text.
 ### MongoDB and document engines
 
 | Engine | Vector support | Tested |
