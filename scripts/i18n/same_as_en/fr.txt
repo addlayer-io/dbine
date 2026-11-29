@@ -540,3 +540,6 @@ backend:Clientes
 backend:almacén
 backend:Módulos
 backend:Módulos (JSON)
+backend:<índice> {"ids": [...], "vectors": [[...]], "fields": [{0}]}
+backend:<índice> {"vectors": [[...]], "ids": [...], "fields": [{0}]}
+backend:train <índice> {0}
