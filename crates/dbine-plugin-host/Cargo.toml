@@ -40,6 +40,7 @@ default = [
     "athena",
     "bigquery",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cosmosdb",
     "couchdb",
@@ -83,6 +84,7 @@ default = [
 athena = ["dbine-drivers/athena"]
 bigquery = ["dbine-drivers/bigquery"]
 cassandra = ["dbine-drivers/cassandra"]
+chroma = ["dbine-drivers/chroma"]
 clickhouse = ["dbine-drivers/clickhouse"]
 cosmosdb = ["dbine-drivers/cosmosdb"]
 couchdb = ["dbine-drivers/couchdb"]

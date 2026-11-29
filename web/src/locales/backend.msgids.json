@@ -29,6 +29,9 @@
  "  -- argumento {0}: su valor no es texto, hay que asignarlo a mano\n": [
   "crates/drivers/oracle/src/jobs.rs"
  ],
+ " (Chroma no tiene transacciones: ya se escribieron {0} registros{1})": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
  " (Qdrant no tiene transacciones: ya se escribieron {0} puntos{1})": [
   "crates/drivers/qdrant/src/transfer.rs"
  ],
@@ -90,6 +93,9 @@
  ],
  " Es de solo lectura: por MCP nunca pasa de lectura.": [
   "src-tauri/src/mcp/write.rs"
+ ],
+ " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": [
+  "crates/drivers/chroma/src/index_usage.rs"
  ],
  " La política de indexación está en «none»: solo se busca por id y clave de partición.": [
   "crates/drivers/cosmosdb/src/index_usage.rs"
@@ -172,6 +178,7 @@
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
  " y se borraron {0}": [
+  "crates/drivers/chroma/src/transfer.rs",
   "crates/drivers/qdrant/src/transfer.rs"
  ],
  " y vacío": [
@@ -222,6 +229,9 @@
  ],
  "# Las filas sin id reciben un UUID nuevo como id del punto.\n": [
   "crates/drivers/qdrant/src/edit.rs"
+ ],
+ "# Las filas sin id reciben un UUID nuevo como id del registro.\n": [
+  "crates/drivers/chroma/src/edit.rs"
  ],
  "# Los permisos van en roles: «{0}» tiene que ser un rol. Se agregan a los que ya tiene.\nPATCH {1}/roles/{2}\n{3}": [
   "crates/drivers/elasticsearch/src/security.rs"
@@ -1651,6 +1661,7 @@
   "crates/drivers/athena/src/monitor.rs",
   "crates/drivers/bigquery/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/couchdb/src/monitor.rs",
@@ -2188,6 +2199,7 @@
   "crates/drivers/bigquery/src/monitor.rs",
   "crates/drivers/bigquery/src/properties.rs",
   "crates/drivers/cassandra/src/monitor.rs",
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/clickhouse/src/security.rs",
   "crates/drivers/cosmosdb/src/monitor.rs",
@@ -2383,6 +2395,9 @@
  "Antes de 19c, los jobs de DBMS_JOB están aparte del Scheduler: se crean, cambian y borran con DBMS_JOB, y solo los del propio usuario.": [
   "crates/drivers/oracle/src/scheduler/mod.rs"
  ],
+ "Antes de borrar la colección «{0}» {1} en los metadatos: si no, el servidor propio de Chroma deja esas listas huérfanas y aparecen en registros de otras colecciones.": [
+  "crates/drivers/chroma/src/drop_guard.rs"
+ ],
  "Anthropic": [
   "crates/dbine-ai/src/api.rs",
   "crates/dbine-ai/src/lib.rs"
@@ -2527,6 +2542,7 @@
  ],
  "Archivo PEM de la CA que firmó el certificado del servidor (como curl --cacert).": [
   "crates/dbine-driver/src/info.rs",
+  "driver chroma",
   "driver couchdb",
   "driver influxdb",
   "driver influxdb1",
@@ -3056,6 +3072,9 @@
   "src-tauri/src/secret_sources/cyberark.rs",
   "src-tauri/src/secret_sources/zoho.rs"
  ],
+ "Authorization: Bearer": [
+  "driver chroma"
+ ],
  "Auto vacuum": [
   "crates/drivers/sqlite/src/monitor.rs",
   "crates/drivers/sqlite/src/properties.rs"
@@ -3356,6 +3375,7 @@
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
  "Año como integer.": [
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Año como pint.": [
@@ -3609,6 +3629,8 @@
  ],
  "Base de datos": [
   "crates/dbine-driver/src/info.rs",
+  "crates/drivers/chroma/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs",
   "crates/drivers/clickhouse/src/scheduler/refresh.rs",
   "crates/drivers/clickhouse/src/scheduler/task.rs",
   "crates/drivers/cosmosdb/src/monitor.rs",
@@ -3644,6 +3666,7 @@
   "driver azure_databricks",
   "driver azuresql",
   "driver babelfish",
+  "driver chroma",
   "driver clickhouse",
   "driver cloudberry",
   "driver cloudsql-mysql",
@@ -3832,6 +3855,8 @@
  ],
  "Bases de datos": [
   "crates/drivers/athena/src/lib.rs",
+  "crates/drivers/chroma/src/lib.rs",
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/clickhouse/src/lib.rs",
   "crates/drivers/cosmosdb/src/lib.rs",
   "crates/drivers/cosmosdb/src/monitor.rs",
@@ -3862,6 +3887,7 @@
   "driver aurora_postgres",
   "driver azuresql",
   "driver babelfish",
+  "driver chroma",
   "driver clickhouse",
   "driver cloudberry",
   "driver cloudsql-mysql",
@@ -3923,8 +3949,17 @@
  "Bases de datos de la cuenta, sobre el máximo que permite.": [
   "crates/drivers/cosmosdb/src/monitor.rs"
  ],
+ "Bases de datos del tenant de la conexión.": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
+ "Bases de la clave": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Bases máximas": [
   "crates/drivers/cosmosdb/src/monitor.rs"
+ ],
+ "Bases que alcanza": [
+  "crates/drivers/chroma/src/properties.rs"
  ],
  "Bases que la componen (constituents)": [
   "crates/drivers/neo4j/src/properties.rs"
@@ -3964,6 +3999,7 @@
  ],
  "Bearer {0}": [
   "crates/drivers/bigquery/src/gcp.rs",
+  "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/couchdb/src/replication/doc.rs",
   "crates/drivers/databricks/src/lib.rs",
   "crates/drivers/dremio/src/lib.rs",
@@ -5864,6 +5900,9 @@
  "Cada página se escribe a disco al confirmar: una caída del sistema no deja la base inconsistente.": [
   "crates/drivers/firebird/src/health.rs"
  ],
+ "Cada registro de Chroma tiene un id de texto: al copiar, cada fila recibe un UUID nuevo (copiar de nuevo duplica los registros).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "Cada regla necesita una condición (TRUE, «PASO1 COMPLETED»…) y una acción («START PASO2», «END»…).": [
   "crates/drivers/oracle/src/scheduler/chain.rs"
  ],
@@ -5917,6 +5956,7 @@
  ],
  "Cadena de bits como texto de 0 y 1.": [
   "crates/dbine-schema/src/dialect/cassandra.rs",
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/couchdb.rs",
   "crates/dbine-schema/src/dialect/dynamodb.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -6799,6 +6839,226 @@
  "China (21Vianet)": [
   "driver powerbi"
  ],
+ "Chroma": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
+ "Chroma Cloud (el servidor propio de Chroma no hace forks)": [
+  "crates/drivers/chroma/src/permissions.rs"
+ ],
+ "Chroma Cloud indexa en segundo plano: hasta que una escritura entra al índice, las búsquedas la recorren sin índice, más lento. Suele ponerse al día sola; si no baja, la colección recibe más escrituras de las que se indexan.": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "Chroma Cloud la lee de X-Chroma-Token; un servidor con token propio o un proxy suele leerla de Authorization: Bearer.": [
+  "crates/drivers/chroma/src/lib.rs",
+  "driver chroma"
+ ],
+ "Chroma Cloud permite 256 forks por árbol, y cuentan también los de colecciones borradas; pasado el límite, un fork nuevo falla con NUM_FORKS. Para empezar un árbol nuevo, copiá la colección entera (Clonar tabla).": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "Chroma actualiza registros por su id: la clave tiene que ser la columna «id»": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
+ "Chroma agrupa los registros por un hash de su id, no por rangos": [
+  "crates/drivers/chroma/src/delta.rs"
+ ],
+ "Chroma busca en el documento por texto, no lo compara con mayor y menor ni como booleano: el filtro se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma busca un texto dentro del documento, no dentro de un valor de los metadatos: el filtro se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma cambia el nombre de una colección en un solo paso: quien la busca por el nombre viejo deja de encontrarla en ese momento; su id, sus registros y sus índices no cambian.": [
+  "crates/drivers/chroma/src/rename.rs"
+ ],
+ "Chroma compara con mayor y menor solo números: el filtro de «{0}» se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma contesta con un error a un where sobre una clave con el índice invertido apagado («indexing is disabled»). Apagarlo hace más rápidas las escrituras, y suele ser a propósito. El índice no se vuelve a encender en la misma colección: para filtrar por esas claves, creá una colección con el índice encendido y copiá los registros (Clonar tabla).": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "Chroma fija el tamaño de los embeddings ({0}) con el primero que se escribe.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "Chroma fija el tamaño de los embeddings de una colección con el primero que se escribe: hasta entonces acepta cualquiera, y el primero que llegue manda.": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "Chroma filtra el id solo por igualdad o por una lista de ids: el filtro se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma guarda los embeddings en float32: los valores de 64 bits pierden precisión.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma guarda un solo embedding por registro, y la colección tiene {0} columnas vector: {1}.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "Chroma guarda un solo embedding por registro: «{0}» queda en los metadatos como una lista de números, sin índice vectorial ni búsqueda por similitud.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma identifica cada registro por un id de texto, y la clave ({0}) tiene varias columnas: quedan en los metadatos, y al copiar cada registro recibe un UUID nuevo (copiar de nuevo duplica los registros).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma identifica cada registro por un texto: los valores de la clave ({0}) van como texto, por ejemplo 1 como «1».": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma indexa los vectores con HNSW o SPANN, no con «{0}».": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "Chroma necesita el embedding de cada registro: la carga no trae la columna «embedding»": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
+ "Chroma necesita el embedding de cada registro: no se puede dejar vacío": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
+ "Chroma necesita el embedding de cada registro: sin la columna «embedding» no se insertan filas": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
+ "Chroma no acepta claves de los metadatos que empiezan con «#» o «$»: «{0}» pasa a llamarse «{1}».": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no asegura en el servidor que un pedido solo lea: su propio servidor no tiene permisos, y en Chroma Cloud depende de la clave, que DBine no puede comprobar. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no busca registros a los que les falta una clave de los metadatos: el filtro se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma no cambia el id de un registro: insertalo con el id nuevo y borrá el original": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
+ "Chroma no cambia nada de una base de datos: una base solo tiene su nombre, y no se renombra.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no cancela pedidos de otros clientes: su API no tiene consultas en curso que detener.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no contestó GET /api/v2/healthcheck, que dice si el servidor puede atender lecturas y escrituras: {0}": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "Chroma no cuantiza los vectores de «{0}» desde su API (Chroma Cloud lo decide): «{1}» no se aplica.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "Chroma no cuantiza los vectores desde su API: la cuantización «{0}» no se aplica": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no cuenta cuántas veces se usa cada índice.": [
+  "crates/drivers/chroma/src/index_usage.rs"
+ ],
+ "Chroma no da el menor ni el mayor id de una colección: sus ids son texto.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no declara las claves de los metadatos ({0}): su tipo sale de los valores que se escriben, y un NULL queda como clave ausente del registro.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no devolvió la colección «{0}»: {1}": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
+ "Chroma no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no filtra por el embedding (los vecinos se buscan con /query): el filtro se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma no filtra por uri: el filtro se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma no lista los forks de una colección: un fork es una colección más de la base, y la API no dice de cuál salió (solo cuántos tiene, con fork_count).": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no muestra el plan de una búsqueda: su API no tiene explain.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no muestra lo que está haciendo: su API no tiene procesos, consultas en curso ni trabajos en segundo plano que listar.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no muestra los pedidos de otros clientes: no guarda un registro de consultas ni de pedidos lentos.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no ordena los registros en el servidor: se ordenan las filas cargadas": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma no quita el documento, la uri ni el embedding de un registro: un valor nulo los dejó como estaban.": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
+ "Chroma no quita «{0}» de un registro, solo lo reemplaza: escribí un texto vacío": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
+ "Chroma no recibe parámetros aparte del cuerpo JSON: DBine escribe cada valor como un literal JSON en el pedido.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no renombra bases de datos: creá una base nueva, copiá cada colección (Clonar tabla) y borrá la vieja.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no renombra claves de los metadatos: cada registro guarda las suyas. Hay que reescribirlas registro por registro, con un update que ponga la clave nueva y la vieja en null.": [
+  "crates/drivers/chroma/src/rename.rs"
+ ],
+ "Chroma no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/query con un cuerpo JSON.": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
+ "Chroma no tiene búsqueda exacta: el índice flat queda HNSW": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene datos espaciales: el valor queda como texto (WKT o GeoJSON).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene decimales exactos: float (coma flotante de 64 bits) pierde precisión pasados los 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene decimales exactos: float (coma flotante de 64 bits), exacto hasta 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene el parámetro «{0}» en un índice {1}.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "Chroma no tiene fechas: la fecha queda como texto (AAAA-MM-DD), que se filtra por igualdad, no por rango ($gt y $lt son solo para números).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene fechas: la fecha y hora queda como texto, que se filtra por igualdad, no por rango ($gt y $lt son solo para números).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene hora del día: queda como texto, que se filtra por igualdad, no por rango.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene intervalos: queda como texto.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene jobs. Las funciones adjuntas de Chroma Cloud, que procesan los registros nuevos de una colección y escriben otra, no se pueden listar desde su API: se leen de a una con GET /collections/<colección>/functions/<nombre>.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no tiene la distancia «{0}» (tiene cosine, l2 e ip)": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene la distancia «{0}»: usá cosine, l2 o ip.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "Chroma no tiene métricas del proceso ni telemetría (no expone /metrics): no hay CPU, memoria, conexiones ni pedidos por segundo que mostrar.": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
+ "Chroma no tiene sesiones ni bloqueos que mostrar: cada pedido HTTP es independiente.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no tiene transacciones: cada pedido se aplica en el momento y no se puede deshacer.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no tiene transacciones: los cambios se aplican a medida que se leen; si la sincronización se corta, lo aplicado queda y volver a correrla la termina.": [
+  "crates/drivers/chroma/src/delta.rs"
+ ],
+ "Chroma no tiene un planificador: no programa tareas.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no tiene usuarios ni roles que administrar: su propio servidor no pide credenciales, y las claves de API de Chroma Cloud se crean y se revocan en su panel. Lo que alcanza la clave de la conexión se ve en las propiedades de la base.": [
+  "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no toma condiciones SQL: se filtran en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma sincroniza por el id de cada registro: la clave tiene que ser «id»": [
+  "crates/drivers/chroma/src/delta.rs"
+ ],
+ "Chroma solo renombra colecciones.": [
+  "crates/drivers/chroma/src/rename.rs"
+ ],
+ "Chroma {0}": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "Chunks": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
@@ -6968,7 +7228,10 @@
   "driver opensearch"
  ],
  "Clave de API": [
+  "crates/drivers/chroma/src/lib.rs",
+  "crates/drivers/chroma/src/properties.rs",
   "crates/drivers/qdrant/src/lib.rs",
+  "driver chroma",
   "driver qdrant"
  ],
  "Clave de cifrado": [
@@ -7092,6 +7355,9 @@
   "driver dsql",
   "driver dynamodb",
   "driver neptune"
+ ],
+ "Claves de los metadatos: {0}. Chroma no las declara: se guardan como llegan.": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "Claves desalojadas": [
   "crates/drivers/redis/src/monitor.rs"
@@ -7494,6 +7760,9 @@
  ],
  "Colecciones": [
   "crates/dbine-driver/src/info.rs",
+  "crates/drivers/chroma/src/lib.rs",
+  "crates/drivers/chroma/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/mongodb/src/lib.rs",
   "crates/drivers/mongodb/src/properties.rs",
@@ -7502,6 +7771,7 @@
   "crates/drivers/qdrant/src/properties.rs",
   "crates/drivers/solr/src/lib.rs",
   "crates/drivers/solr/src/monitor.rs",
+  "driver chroma",
   "driver couchbase",
   "driver documentdb",
   "driver ferretdb",
@@ -7511,6 +7781,9 @@
  ],
  "Colecciones con más actividad (top)": [
   "crates/drivers/mongodb/src/monitor.rs"
+ ],
+ "Colecciones de la base de la conexión.": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "Colecciones definidas en el cluster de SolrCloud.": [
   "crates/drivers/solr/src/monitor.rs"
@@ -7522,10 +7795,14 @@
   "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Colección": [
+  "crates/drivers/chroma/src/backup.rs",
   "crates/drivers/qdrant/src/backup.rs"
  ],
  "Colección (destino)": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "Colección de destino": [
+  "crates/drivers/chroma/src/backup.rs"
  ],
  "Colección de tamaño fijo (capped)": [
   "crates/drivers/mongodb/src/ddl.rs"
@@ -8608,6 +8885,9 @@
  "Conexión de solo lectura: no se puede borrar el historial de un job.": [
   "crates/dbine-driver/src/read_only.rs"
  ],
+ "Conexión de solo lectura: no se puede borrar una base de datos.": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "Conexión de solo lectura: no se puede borrar una base.": [
   "crates/drivers/couchdb/src/lib.rs",
   "crates/drivers/mongodb/src/lib.rs",
@@ -8617,6 +8897,9 @@
  "Conexión de solo lectura: no se puede cargar datos.": [
   "crates/drivers/etcd/src/transfer.rs",
   "crates/drivers/redis/src/transfer.rs"
+ ],
+ "Conexión de solo lectura: no se puede crear una base de datos.": [
+  "crates/drivers/chroma/src/lib.rs"
  ],
  "Conexión de solo lectura: no se puede crear una base.": [
   "crates/drivers/couchdb/src/create_db.rs",
@@ -8743,6 +9026,9 @@
   "crates/drivers/qdrant/src/delta.rs",
   "crates/drivers/qdrant/src/transfer.rs"
  ],
+ "Conexión de solo lectura: no se pueden escribir registros.": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "Conexión de solo lectura: no se pueden habilitar ni deshabilitar jobs del servidor.": [
   "crates/dbine-driver/src/read_only.rs",
   "crates/drivers/couchbase/src/jobs.rs",
@@ -8820,6 +9106,9 @@
  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las búsquedas, conteos y lecturas de puntos.": [
   "crates/drivers/qdrant/src/lib.rs"
  ],
+ "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET y las lecturas y búsquedas de registros (get, query, search).": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten GET, HEAD y POST a _search, _count, _msearch, _sql, _mget, _field_caps, _validate y _explain.": [
   "crates/drivers/elasticsearch/src/lib.rs"
  ],
@@ -8860,6 +9149,7 @@
   "crates/drivers/solr/src/ddl.rs"
  ],
  "Configuración": [
+  "crates/drivers/chroma/src/health.rs",
   "crates/drivers/couchbase/src/backup/mod.rs",
   "crates/drivers/couchdb/src/replication/mod.rs",
   "crates/drivers/firebird/src/health.rs",
@@ -8967,6 +9257,9 @@
   "crates/dbine-schema/src/dialect/iotdb.rs",
   "crates/dbine-schema/src/dialect/manticore.rs",
   "crates/dbine-schema/src/dialect/tdengine.rs"
+ ],
+ "Conjunto como texto: los metadatos que DBine escribe en Chroma son valores sueltos.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "Conjur": [
   "crates/dbine-core/src/secret_accounts.rs",
@@ -13936,6 +14229,9 @@
  "Ejecutarlo ahora crea un job de una sola vez: hace falta el privilegio CREATE JOB.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
+ "Ejecutor": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Ejecutá la celda para calcular el gráfico sobre todo su resultado": [
   "src-tauri/src/notebook/local.rs"
  ],
@@ -14560,6 +14856,9 @@
  "El editor no admite {0}: deja la conexión ocupada.": [
   "crates/drivers/redis/src/lib.rs"
  ],
+ "El ejecutor no está listo: las lecturas y búsquedas fallan hasta que arranque.": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "El elemento {0} necesita su vector como valor por defecto: p. ej. [0.1, 0.2, 0.3].": [
   "crates/drivers/redis/src/ddl.rs"
  ],
@@ -14988,6 +15287,9 @@
  "El nombre de campo «{0}» tiene un tramo vacío.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "El nombre de colección «{0}» no es válido en Chroma: de 3 a 512 caracteres, solo letras, números, «.», «_» y «-», empezando y terminando con letra o número, sin «..».": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
  "El nombre de colección «{0}» no es válido: sin barras ni caracteres de control, hasta 255 bytes.": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
@@ -14999,6 +15301,9 @@
  ],
  "El nombre de la carpeta del repositorio dentro del archivo (el UUID del repositorio).": [
   "crates/drivers/couchbase/src/backup/repo.rs"
+ ],
+ "El nombre de la colección nueva, único en la base.": [
+  "crates/drivers/chroma/src/backup.rs"
  ],
  "El nombre de la instancia, como en la variable INFORMIXSERVER o en sqlhosts.": [
   "crates/drivers/odbc/src/presets.rs",
@@ -15208,6 +15513,9 @@
  ],
  "El parámetro «{0}» está repetido.": [
   "crates/drivers/odbc/src/scheduler/informix.rs"
+ ],
+ "El parámetro «{0}» tiene que ser un número: «{1}».": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "El parámetro «{0}»{1}: {2}": [
   "src-tauri/src/notebook/params.rs"
@@ -15462,6 +15770,9 @@
  "El registro de consultas lentas de TiDB solo guarda las de más de {0} ms y la conexión es de solo lectura: se muestrean las consultas en curso.": [
   "crates/drivers/mysql/src/profiler.rs"
  ],
+ "El registro de escrituras no está listo: las escrituras fallan hasta que arranque.": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "El registro son los últimos errores que ksqlDB guarda en memoria de cada consulta persistente (ksql.query.error.max.queue.size): se pierden al reiniciar el servidor.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
@@ -15601,6 +15912,12 @@
  "El servidor cerró la conexión y no se pudo abrir otra: {0}": [
   "crates/drivers/sqlserver/src/script.rs"
  ],
+ "El servidor de Chroma está listo": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "El servidor de Chroma no está listo": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "El servidor donde corre. Vacío: este servidor.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
  ],
@@ -15682,6 +15999,9 @@
  "El servidor no respondió SHOW GLOBAL STATUS: no hay contadores de actividad.": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "El servidor no respondió como Chroma (API v2, /api/v2/heartbeat): {0}": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "El servidor no respondió como Elasticsearch: {0}": [
   "crates/drivers/elasticsearch/src/lib.rs"
  ],
@@ -15715,6 +16035,9 @@
  ],
  "El servidor pide clave de API": [
   "crates/drivers/qdrant/src/health.rs"
+ ],
+ "El servidor propio de Chroma no pide credenciales: cualquiera que llegue a su puerto lee, cambia o borra colecciones. Dejalo solo en una red privada, o ponele delante un proxy que pida un token (y TLS); Chroma Cloud pide su clave siempre.": [
+  "crates/drivers/chroma/src/health.rs"
  ],
  "El servidor rechaza escrituras: pasó el límite de disco": [
   "crates/drivers/qdrant/src/health.rs"
@@ -16144,8 +16467,14 @@
  "El índice de la hipertabla por el que se reordenan los chunks.": [
   "crates/drivers/postgres/src/scheduler/timescale.rs"
  ],
+ "El índice de texto completo del documento está apagado: un where_document ($contains, $regex) sobre esas colecciones falla. No se vuelve a encender en la misma colección: hace falta una colección nueva con el índice y copiar los registros (Clonar tabla).": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "El índice de tiempo no admite nulos: la columna queda NOT NULL.": [
   "crates/dbine-schema/src/dialect/greptimedb.rs"
+ ],
+ "El índice de «{0}» no dice su distancia: Chroma usa l2 (euclídea).": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "El índice está UNUSABLE: habilitarlo lo reconstruye (REBUILD), lo que recorre toda la tabla y bloquea sus escrituras mientras dura.": [
   "crates/drivers/oracle/src/index_usage.rs"
@@ -16340,15 +16669,36 @@
  "El índice «{0}» es sobre el vector «{1}»: marcalo como vectorial.": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
+ "El índice «{0}» no hace falta: Chroma Cloud indexa cada vector disperso por su cuenta.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "El índice «{0}» no hace falta: Chroma indexa cada clave de los metadatos con un índice invertido.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "El índice «{0}» no hace falta: Chroma indexa el id de cada registro.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "El índice «{0}» no hace falta: Qdrant busca cada vector disperso con su propio índice invertido, por producto interno.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "El índice «{0}» no se crea sobre «{1}»: {2}.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "El índice «{0}» no se crea: Chroma indexa un solo vector, el embedding.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "El índice «{0}» no se crea: Chroma no tiene índices únicos (el id es lo único que no se repite); cada clave de los metadatos tiene su propio índice invertido.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "El índice «{0}» no se crea: el embedding ya tiene su índice, y Chroma busca cada colección con una sola distancia.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "El índice «{0}» no se crea: {1}.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
+ ],
+ "El índice «{0}» no se crea: «{1}» no es el embedding del registro, el único vector que Chroma indexa.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "El índice «{0}»: el parámetro {1} tiene que ser un número, no «{2}».": [
   "crates/drivers/postgres/src/vectors.rs"
@@ -16488,6 +16838,9 @@
  "Elegí el tipo de schedule.": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
  ],
+ "Elegí la colección de la que hacer el fork.": [
+  "crates/drivers/chroma/src/backup.rs"
+ ],
  "Elegí la colección en la que restaurar el snapshot": [
   "crates/drivers/qdrant/src/backup.rs"
  ],
@@ -16574,6 +16927,10 @@
  ],
  "Embedded {0}": [
   "crates/drivers/powerbi/src/catalog.rs"
+ ],
+ "Embeddings en base64": [
+  "crates/drivers/chroma/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs"
  ],
  "Emma": [
   "src-tauri/src/commands/datagen.rs"
@@ -16959,6 +17316,10 @@
   "crates/drivers/dynamodb/src/admin.rs",
   "crates/drivers/dynamodb/src/ddl.rs"
  ],
+ "Encabezado de la clave": [
+  "crates/drivers/chroma/src/lib.rs",
+  "driver chroma"
+ ],
  "Encabezados": [
   "crates/drivers/flightsql/src/lib.rs",
   "driver flightsql"
@@ -17119,6 +17480,7 @@
   "crates/dbine-schema/src/dialect/mongodb.rs"
  ],
  "Entero de más de 8 bytes como float: pierde precisión pasados los 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Entero de más de 8 bytes como pdouble: pierde precisión pasados los 15 dígitos.": [
@@ -17126,6 +17488,9 @@
  ],
  "Entero de {0} dígitos como Int256: no entran los valores mayores a 5,7 × 10^76.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
+ ],
+ "Entero sin signo de 8 bytes: los enteros de Chroma son de 64 bits con signo y no toman los valores pasados de 9223372036854775807.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "Entero sin signo de 8 bytes: los índices integer de Qdrant son de 64 bits con signo y no toman los valores pasados de 9223372036854775807 (como id de punto, sí).": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
@@ -17229,6 +17594,7 @@
  ],
  "Enumerado como texto. Valores: {0}.": [
   "crates/dbine-schema/src/dialect/cassandra.rs",
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/couchdb.rs",
   "crates/dbine-schema/src/dialect/dynamodb.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
@@ -17493,6 +17859,12 @@
  "Escribí al menos una tabla.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
+ "Escribí el nombre del fork que querés borrar.": [
+  "crates/drivers/chroma/src/backup.rs"
+ ],
+ "Escribí el nombre del fork que querés restaurar.": [
+  "crates/drivers/chroma/src/backup.rs"
+ ],
  "Escribí el nombre del usuario.": [
   "crates/drivers/redis/src/security.rs"
  ],
@@ -17629,6 +18001,9 @@
  "Escrituras locales": [
   "crates/drivers/cassandra/src/monitor.rs"
  ],
+ "Escrituras que Chroma Cloud todavía no pasó a los índices: las búsquedas las recorren una por una hasta que entran. Si crece sin parar, el indexado no da abasto.": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Escrituras que este nodo aplicó a sus propios datos, como réplica, sumando todas las tablas.": [
   "crates/drivers/cassandra/src/monitor.rs"
  ],
@@ -17658,6 +18033,7 @@
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
  ],
  "Espacio": [
+  "crates/drivers/chroma/src/health.rs",
   "crates/drivers/clickhouse/src/health.rs",
   "crates/drivers/dremio/src/properties.rs",
   "crates/drivers/mysql/src/health.rs",
@@ -18640,6 +19016,9 @@
  "Este servidor ({0}) solo acepta TLS 1.0 o 1.1, versiones inseguras que DBine no usa sin tu permiso. Para conectar igual, activá «Permitir TLS antiguo (1.0/1.1) para servidores viejos» en la conexión; mejor aún, actualizá el servidor a TLS 1.2 (SQL Server 2012 SP4 o KB3135244). Detalle: {1}": [
   "crates/drivers/sqlserver/src/lib.rs"
  ],
+ "Este servidor de Chroma no lo implementa: solo Chroma Cloud tiene forks, búsquedas con search, vectores dispersos, estado del índice y funciones adjuntas. Lo que dijo el servidor: {0} (HTTP {1})": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "Este servidor de Qdrant no tiene el registro de pedidos lentos (GET /profiler/slow_requests, de las versiones nuevas).": [
   "crates/drivers/qdrant/src/profiler.rs"
  ],
@@ -19496,6 +19875,7 @@
   "crates/drivers/orientdb/src/ddl.rs"
  ],
  "Falta el nombre de la colección.": [
+  "crates/drivers/chroma/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
@@ -19649,6 +20029,7 @@
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
  "Falta la colección de destino.": [
+  "crates/drivers/chroma/src/edit.rs",
   "crates/drivers/qdrant/src/edit.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
@@ -19967,8 +20348,14 @@
  "Fila {0}, columna «{1}»: la clave tiene un campo que empieza con «$», que MongoDB leería como operador.": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
+ "Fila {0}: Chroma necesita el embedding de cada registro, y la fila no lo trae": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
  "Fila {0}: un punto sin id no se puede sincronizar": [
   "crates/drivers/qdrant/src/delta.rs"
+ ],
+ "Fila {0}: un registro sin id no se puede sincronizar": [
+  "crates/drivers/chroma/src/delta.rs"
  ],
  "Filas": [
   "crates/drivers/bigquery/src/monitor.rs",
@@ -20651,6 +21038,12 @@
   "driver yellowbrick",
   "driver yugabytedb"
  ],
+ "Funciones adjuntas de Chroma Cloud escriben estas colecciones de la base: {0}. Su API no dice de qué colección lee cada función, así que puede que alguna lea esta.": [
+  "crates/drivers/chroma/src/deps.rs"
+ ],
+ "Funciones adjuntas de Chroma Cloud escriben estas colecciones: {0}. Su API no dice de qué colección lee cada función, así que el gráfico no las une con ninguna.": [
+  "crates/drivers/chroma/src/deps.rs"
+ ],
  "Funciones de usuario (Query)": [
   "crates/drivers/couchbase/src/backup/plan.rs"
  ],
@@ -20658,6 +21051,9 @@
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs",
   "crates/drivers/orientdb/src/jobs.rs",
   "crates/drivers/orientdb/src/scheduler/mod.rs"
+ ],
+ "Función de embedding (JSON)": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "Función de filtro": [
   "crates/drivers/couchdb/src/replication/doc.rs"
@@ -20684,11 +21080,17 @@
   "crates/drivers/powerbi/src/lib.rs",
   "driver powerbi"
  ],
+ "GET /api/v2/heartbeat: tiempo de ida y vuelta": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "GET /metrics: Σ object_store_transfer_bytes_total{0} with result=\"success\" or no result label": [
   "crates/drivers/influxdb/src/monitor.rs"
  ],
  "GET de documentos": [
   "crates/drivers/elasticsearch/src/monitor.rs"
+ ],
+ "GET …/collections/<id>/count de cada colección": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "GO: número de repeticiones inválido": [
   "crates/dbine-driver/src/sql/script.rs"
@@ -23530,6 +23932,9 @@
   "crates/drivers/snowflake/src/lib.rs",
   "driver snowflake"
  ],
+ "La API de Chroma no tiene esa ruta (HTTP 404)": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "La API de Fabric aceptó el pedido sin decir dónde seguirlo.": [
   "crates/drivers/powerbi/src/definition/mod.rs"
  ],
@@ -23959,7 +24364,11 @@
  "La clave autoincremental de SQLite es INTEGER (hasta 2^63 - 1): «{0}» pasa a INTEGER.": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
  ],
+ "La clave de API tiene caracteres inválidos.": [
+  "crates/drivers/chroma/src/lib.rs"
+ ],
  "La clave de API viaja sin cifrar (HTTP)": [
+  "crates/drivers/chroma/src/health.rs",
   "crates/drivers/qdrant/src/health.rs"
  ],
  "La clave de DynamoDB tiene hasta dos atributos: queda ({0}, {1}) y la unicidad de ({2}) no se controla.": [
@@ -24040,6 +24449,9 @@
  "La clave «{0}» es el id de cada punto: pasa a llamarse «id».": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "La clave «{0}» es el id de cada registro: pasa a llamarse «id».": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "La clave «{0}» trae un lease que no es un id: {1}": [
   "crates/drivers/etcd/src/transfer.rs"
  ],
@@ -24058,8 +24470,17 @@
  "La colección": [
   "crates/drivers/solr/src/lib.rs"
  ],
+ "La colección de la que se hace el fork: Chroma Cloud la copia entera al instante, como una colección nueva de la misma base.": [
+  "crates/drivers/chroma/src/backup.rs"
+ ],
  "La colección no existía; no se borró nada.": [
   "crates/drivers/mongodb/src/lib.rs"
+ ],
+ "La colección no tiene columna vector: Chroma necesita un embedding en cada registro.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "La colección que se crea con lo que tiene el fork. Chroma no reemplaza una colección: para volver al nombre original, borrá o renombrá antes la que lo tiene.": [
+  "crates/drivers/chroma/src/backup.rs"
  ],
  "La colección se identifica por «id» (uniqueKey del configset): al copiar hay que llenarlo con la clave ({0}).": [
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -24183,8 +24604,17 @@
  "La conexión es de solo lectura: {0} no se hace desde ella. Desmarcá «Solo lectura» en la conexión para hacerlo.": [
   "crates/drivers/powerbi/src/meta/service.rs"
  ],
+ "La conexión no usa clave de API": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "La conexión usa clave de API": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "La conexión usa http: la clave va en texto plano y cualquiera en la red puede copiarla. Activá TLS en Qdrant (service.enable_tls) o poné un proxy con HTTPS delante.": [
   "crates/drivers/qdrant/src/health.rs"
+ ],
+ "La conexión usa http: la clave va en texto plano y cualquiera en la red puede copiarla. Usá https (TLS) hacia el servidor o el proxy que la pide.": [
+  "crates/drivers/chroma/src/health.rs"
  ],
  "La conexión verifica también el nombre del servidor en el certificado, más estricta que la cadena (verify-ca).": [
   "crates/dbine-core/src/conn_import/mod.rs"
@@ -24334,6 +24764,10 @@
  ],
  "La cuenta inició sesión en otro inquilino ({0}) que el de la conexión ({1}).": [
   "crates/drivers/powerbi/src/auth/mod.rs"
+ ],
+ "La de Chroma Cloud, o el token que pide el servidor. Vacía si el servidor no pide.": [
+  "crates/drivers/chroma/src/lib.rs",
+  "driver chroma"
  ],
  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
   "crates/drivers/qdrant/src/lib.rs",
@@ -24608,6 +25042,7 @@
   "crates/drivers/qdrant/src/ddl.rs"
  ],
  "La opción «{0}» tiene que ser un objeto JSON.": [
+  "crates/drivers/chroma/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs"
  ],
  "La papelera de reciclaje está vacía": [
@@ -24725,6 +25160,10 @@
  ],
  "La que guardó el servidor al crearlo; vacía: la de la conexión.": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
+ ],
+ "La que se abre primero; el árbol muestra todas las del tenant.": [
+  "crates/drivers/chroma/src/lib.rs",
+  "driver chroma"
  ],
  "La que se eligió al descargar el wallet (no la del usuario ADMIN).": [
   "crates/drivers/oracle/src/lib.rs",
@@ -24861,6 +25300,7 @@
   "crates/drivers/odbc/src/monitor.rs"
  ],
  "La tabla de colecciones muestra {0} de {1}.": [
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/qdrant/src/monitor.rs"
  ],
  "La tabla de destino ya existe: TAGS lleva solo los nombres de sus tags (TDengine no acepta definirlos de nuevo).": [
@@ -24900,6 +25340,9 @@
  ],
  "La tabla no tiene la columna «{0}».": [
   "crates/drivers/spanner/src/transfer.rs"
+ ],
+ "La tabla no tiene un vector denso: Chroma necesita el embedding de cada registro, y las filas se pueden copiar solo si alguien agrega una columna «embedding» con un vector por fila.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "La tabla o supertabla cuyos datos disparan el stream; vacío en un PERIOD sin tabla.": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
@@ -25579,6 +26022,9 @@
  "Latencia": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "Latencia del servidor": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Latencia media de commit": [
   "crates/drivers/spanner/src/monitor.rs"
  ],
@@ -25959,6 +26405,9 @@
  "Lo que espera a los documentos que llegan tarde; vacío: 60s.": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
+ "Lo que falta indexar de cada colección (indexing_status) lo informa Chroma Cloud: este servidor no lo tiene.": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Lo que lleva ejecutándose la sentencia activa más antigua. Aurora DSQL corta las transacciones que pasan de cinco minutos.": [
   "crates/drivers/dsql/src/monitor.rs"
  ],
@@ -25994,6 +26443,9 @@
  ],
  "Lo que se puede renombrar lo decide el conector del catálogo (memory e Iceberg renombran tablas, vistas y columnas; Hive no renombra algunas cosas): si el conector no puede, el servidor rechaza la sentencia. Las vistas y vistas materializadas que nombran lo renombrado no se actualizan solas, y DBine solo las lista para corregirlas a mano: recrearlas las pasaría al usuario que renombra, y una vista SECURITY DEFINER leería con sus permisos en lugar de los de su dueño. Las sentencias no son transaccionales: si una falla, las anteriores quedan hechas.": [
   "crates/drivers/trino/src/rename.rs"
+ ],
+ "Lo que tarda Chroma en contestar el heartbeat, ida y vuelta desde DBine: la red más el servidor. Si sube y se queda alto, el servidor está ocupado o la red, lenta.": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "Lo que usa sale de su definición, sin confirmar: confirmarlo con OBJECT_DEPENDENCIES necesita acceso a SNOWFLAKE.ACCOUNT_USAGE (IMPORTED PRIVILEGES sobre la base SNOWFLAKE).": [
   "crates/drivers/snowflake/src/references.rs"
@@ -26139,6 +26591,9 @@
  "Los backups con el mismo nombre son puntos incrementales del mismo backup. El historial lista los que se llaman como la colección.": [
   "crates/drivers/solr/src/backup.rs"
  ],
+ "Los backups de Chroma son forks de Chroma Cloud: copias instantáneas de una colección que quedan como colecciones nuevas de la misma base (Chroma Cloud cobra cada fork y permite 256 por árbol). Para restaurar, se hace un fork del fork con el nombre que elijas; un fork se borra como cualquier colección. Un fork no dice de qué colección salió, así que no hay historial que listar. El servidor propio de Chroma no hace forks.": [
+  "crates/drivers/chroma/src/backup.rs"
+ ],
  "Los backups que ya hizo se conservan.": [
   "crates/drivers/spanner/src/scheduler.rs"
  ],
@@ -26188,10 +26643,14 @@
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
  "Los chequeos por colección miran las primeras en orden alfabético; las demás no se revisaron.": [
+  "crates/drivers/chroma/src/health.rs",
   "crates/drivers/qdrant/src/health.rs"
  ],
  "Los clientes que usan «{0}» dejan de encontrar la colección hasta que usen «{1}».": [
   "crates/drivers/qdrant/src/rename.rs"
+ ],
+ "Los clientes que usan «{0}» dejan de encontrar la colección hasta que usen «{1}»; los que la nombran por su id siguen andando.": [
+  "crates/drivers/chroma/src/rename.rs"
  ],
  "Los conectores de Trino no guardan geometrías: queda como texto (WKT).": [
   "crates/dbine-schema/src/dialect/trino.rs"
@@ -26339,6 +26798,15 @@
  ],
  "Los jobs y programas que lo usan dejan de tenerlo asignado: {0}.": [
   "crates/drivers/oracle/src/scheduler/resource.rs"
+ ],
+ "Los metadatos de Chroma no tienen binarios: el valor va como texto (hexadecimal o base64).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Los metadatos de Chroma son planos (textos, números, booleanos y listas de uno de ellos): un objeto JSON queda como su texto, y no se filtra por sus campos; una lista de valores de un mismo tipo queda como lista.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Los metadatos de Chroma son planos: una lista de valores de un mismo tipo queda como lista cuando el origen la da como JSON, y como su texto cuando la da como texto (las de PostgreSQL, por ejemplo).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "Los miembros tienen que ser del tipo del grupo: destinos de base de datos o destinos externos (agentes), además de LOCAL.": [
   "crates/drivers/oracle/src/scheduler/destination.rs"
@@ -27964,6 +28432,9 @@
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs",
   "crates/drivers/elasticsearch/src/scheduler/lifecycle.rs"
  ],
+ "Metadatos de la colección (JSON)": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
  "Metadatos del snapshot": [
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs"
@@ -28417,6 +28888,7 @@
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
  "Moneda como float (coma flotante).": [
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Moneda como numeric(19, 4): el tipo money de PostgreSQL depende de la configuración regional.": [
@@ -28780,6 +29252,7 @@
   "crates/drivers/snowflake/src/backup.rs"
  ],
  "Método HTTP no válido: {0}": [
+  "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs"
  ],
  "Método de refresco": [
@@ -29485,6 +29958,7 @@
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
  "No hay ninguna petición para ejecutar.": [
+  "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs"
@@ -29554,6 +30028,7 @@
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
  "No hay versión de fila automática: el valor se copia como texto y no se actualiza solo.": [
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/couchdb.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -29603,6 +30078,15 @@
  ],
  "No reintentar": [
   "crates/drivers/databricks/src/scheduler/form.rs"
+ ],
+ "No se borró la base de datos «{0}». {1}": [
+  "crates/drivers/chroma/src/drop_guard.rs"
+ ],
+ "No se borró la colección «{0}»: falló el borrado de sus registros con listas en los metadatos, que van antes para que el servidor propio de Chroma no deje esas listas huérfanas. Se borraron {1} de {2}, y esos no vuelven: Chroma no tiene transacciones. Lo que dijo el servidor: {3}": [
+  "crates/drivers/chroma/src/drop_guard.rs"
+ ],
+ "No se borró la colección «{0}»: no se pudieron leer sus registros para borrar antes los que tienen listas en los metadatos. Sin ese paso, el servidor propio de Chroma deja esas listas huérfanas y aparecen en registros de otras colecciones. Lo que dijo el servidor: {1}": [
+  "crates/drivers/chroma/src/drop_guard.rs"
  ],
  "No se cambia lo que nombra la base desde afuera: vistas, rutinas y triggers de otras bases, eventos, jobs y las aplicaciones (cadenas de conexión, consultas con {0}.tabla) siguen apuntando a la base vieja.": [
   "crates/drivers/mysql/src/rename_db.rs"
@@ -29936,6 +30420,7 @@
   "crates/drivers/powerbi/src/properties.rs"
  ],
  "No se pudieron leer: {0}.": [
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/solr/src/lib.rs"
  ],
  "No se pudieron listar las bases": [
@@ -29986,6 +30471,7 @@
   "crates/drivers/athena/src/transfer.rs"
  ],
  "No se pudo crear el cliente HTTP: {0}": [
+  "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/elasticsearch/src/http.rs"
  ],
  "No se pudo crear el core {0}: {1}{2}": [
@@ -30137,6 +30623,9 @@
  ],
  "No se pudo leer el estado del warehouse (hace falta el permiso CAN_MONITOR o CAN_MANAGE sobre él): {0}": [
   "crates/drivers/databricks/src/monitor.rs"
+ ],
+ "No se pudo leer el healthcheck del servidor": [
+  "crates/drivers/chroma/src/health.rs"
  ],
  "No se pudo leer el historial de consultas (stl_query)": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -30565,6 +31054,9 @@
   "driver influxdb1",
   "driver influxdb3"
  ],
+ "No: Chroma no indexa esta clave de los metadatos (no se puede filtrar por ella, y escribir es más rápido).": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
  "No: ahorra disco en campos que no se ordenan ni se agregan.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
@@ -30850,6 +31342,9 @@
  "Nombre de cada subtabla (SUBTABLE)": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
  ],
+ "Nombre de colección válido para Chroma: «{0}».": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "Nombre de colección válido para Qdrant: «{0}».": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -30891,6 +31386,9 @@
  "Nombre de los snapshots": [
   "crates/drivers/elasticsearch/src/jobs.rs",
   "crates/drivers/elasticsearch/src/scheduler/slm.rs"
+ ],
+ "Nombre de recurso": [
+  "crates/drivers/chroma/src/properties.rs"
  ],
  "Nombre de servicio": [
   "crates/drivers/oracle/src/lib.rs",
@@ -31067,6 +31565,9 @@
  "Nombre del entorno": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
+ "Nombre del fork": [
+  "crates/drivers/chroma/src/backup.rs"
+ ],
  "Nombre del parámetro": [
   "crates/drivers/odbc/src/scheduler/informix.rs"
  ],
@@ -31087,9 +31588,11 @@
   "driver informix"
  ],
  "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
+  "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
+  "driver chroma",
   "driver elasticsearch",
   "driver opendistro",
   "driver opensearch",
@@ -31227,10 +31730,12 @@
   "driver etcd"
  ],
  "Nueva colección": [
+  "crates/drivers/chroma/src/ddl.rs",
   "crates/drivers/couchbase/src/ddl.rs",
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs",
+  "driver chroma",
   "driver couchbase",
   "driver documentdb",
   "driver ferretdb",
@@ -31239,8 +31744,10 @@
   "driver solr"
  ],
  "Nueva colección (script)": [
+  "crates/drivers/chroma/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs",
+  "driver chroma",
   "driver qdrant",
   "driver solr"
  ],
@@ -32720,6 +33227,9 @@
  "Operaciones que recibió el servidor: inserciones (contadas por documento), consultas, actualizaciones, borrados, getMore y comandos. Es la carga total; los contadores por tipo dicen de dónde viene.": [
   "crates/drivers/mongodb/src/monitor.rs"
  ],
+ "Operaciones sin indexar": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Operaciones sobre documentos (lecturas, escrituras y borrados) que atiende el servicio de datos, sumando los nodos. Couchbase ya lo da como ritmo por segundo.": [
   "crates/drivers/couchbase/src/lib.rs"
  ],
@@ -33264,11 +33774,17 @@
  "Para SQL, las sentencias; para los demás tipos, el comando como lo arma el manager de DM.": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
  ],
+ "Para actualizar un registro de Chroma hace falta su id.": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
  "Para almacenamientos compatibles con S3 que no aceptan el bucket en el nombre del host.": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
  "Para bases de SQL Remote o MobiLink. Cambiarlo vuelve a crear el evento.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
+ ],
+ "Para borrar un registro de Chroma hace falta su id.": [
+  "crates/drivers/chroma/src/edit.rs"
  ],
  "Para borrar un índice de Neo4j hace falta su nombre.": [
   "crates/drivers/neo4j/src/ddl.rs"
@@ -34416,6 +34932,7 @@
   "crates/drivers/cassandra/src/properties.rs"
  ],
  "Por defecto": [
+  "crates/drivers/chroma/src/ddl.rs",
   "crates/drivers/couchdb/src/replication/settings.rs",
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs",
@@ -35531,6 +36048,7 @@
   "driver babelfish",
   "driver cache",
   "driver cassandra",
+  "driver chroma",
   "driver clickhouse",
   "driver cloudberry",
   "driver cloudera",
@@ -36802,6 +37320,9 @@
  "Registro actual": [
   "crates/drivers/sqlserver/src/agent/logs.rs"
  ],
+ "Registro de escrituras": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Registro de eventos": [
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
@@ -36824,11 +37345,15 @@
   "crates/drivers/mysql/src/scheduler/events.rs"
  ],
  "Registros": [
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/orientdb/src/monitor.rs",
   "crates/drivers/orientdb/src/properties.rs"
  ],
  "Registros de la base actual, sin los de las clases del sistema: vértices, aristas y documentos, cada uno contado una vez.": [
   "crates/drivers/orientdb/src/monitor.rs"
+ ],
+ "Registros de las colecciones de la base: la suma de lo que cuenta cada una.": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "Registros escritos": [
   "crates/drivers/bigquery/src/plan.rs"
@@ -36838,6 +37363,10 @@
  ],
  "Registros leídos.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "Registros por pedido, como máximo": [
+  "crates/drivers/chroma/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs"
  ],
  "Región": [
   "crates/drivers/athena/src/monitor.rs",
@@ -37025,6 +37554,7 @@
   "crates/drivers/hana/src/processes.rs"
  ],
  "Rendimiento": [
+  "crates/drivers/chroma/src/health.rs",
   "crates/drivers/clickhouse/src/health.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
   "crates/drivers/databricks/src/health.rs",
@@ -38731,6 +39261,9 @@
  "Se creó la consulta continua nueva, pero no se pudo borrar la anterior: {0}": [
   "crates/drivers/influxdb/src/scheduler/cq.rs"
  ],
+ "Se cuentan los registros de {0} de {1} colecciones.": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "Se describen las primeras {0} de {1} tablas.": [
   "crates/drivers/dynamodb/src/monitor.rs"
  ],
@@ -39012,6 +39545,7 @@
   "crates/drivers/postgres/src/backup.rs"
  ],
  "Se revisaron {0} de {1} colecciones": [
+  "crates/drivers/chroma/src/health.rs",
   "crates/drivers/qdrant/src/health.rs"
  ],
  "Se transfiere con GRANT OWNERSHIP … COPY CURRENT GRANTS.": [
@@ -39256,6 +39790,7 @@
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
  "Seguridad": [
+  "crates/drivers/chroma/src/health.rs",
   "crates/drivers/clickhouse/src/scheduler/refresh.rs",
   "crates/drivers/couchdb/src/properties.rs",
   "crates/drivers/firebird/src/properties.rs",
@@ -39599,6 +40134,7 @@
   "crates/dbine-driver/src/info.rs",
   "crates/drivers/bigquery/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs",
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/couchdb/src/monitor.rs",
@@ -39647,6 +40183,7 @@
   "driver babelfish",
   "driver cache",
   "driver cassandra",
+  "driver chroma",
   "driver clickhouse",
   "driver cloudberry",
   "driver cloudera",
@@ -41465,6 +42002,7 @@
   "driver bigquery",
   "driver cache",
   "driver cassandra",
+  "driver chroma",
   "driver clickhouse",
   "driver cloudberry",
   "driver cloudera",
@@ -41789,6 +42327,9 @@
  ],
  "Solo una tabla (un dataset físico) tiene política de refresco: las reflexiones de una vista se refrescan con las de sus tablas.": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
+ ],
+ "Solo vectores dispersos (Chroma Cloud): Sí, el vector es de BM25.": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "Solo vectores dispersos: IDF pondera cada término por su rareza en la colección, como BM25.": [
   "crates/drivers/qdrant/src/ddl.rs"
@@ -42287,6 +42828,9 @@
  "Su dueño (DEFINER)": [
   "crates/drivers/firebird/src/properties.rs"
  ],
+ "Su ejecutor atiende las lecturas y búsquedas, y su registro de escrituras las recibe (GET /api/v2/healthcheck).": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "Su historial de ejecuciones (cq_query en _internal) queda con el nombre anterior: con el nombre nuevo empieza vacío.": [
   "crates/drivers/influxdb/src/scheduler/cq.rs"
  ],
@@ -42356,6 +42900,9 @@
  ],
  "Suele pasar después de reiniciar el servidor en medio de una optimización: quedan segmentos sin optimizar, que buscan más lento, hasta que llegue una actualización. Un PATCH vacío del optimizador las arranca.": [
   "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Suele pasar mientras el servidor arranca; si sigue así, mirá su log.": [
+  "crates/drivers/chroma/src/health.rs"
  ],
  "Sufijo ignorado al repartir tablas (TABLE_SUFFIX)": [
   "crates/drivers/tdengine/src/properties.rs"
@@ -43645,7 +44192,11 @@
   "crates/drivers/postgres/src/monitor.rs"
  ],
  "Tenant": [
-  "crates/drivers/couchbase/src/backup/repo.rs"
+  "crates/drivers/chroma/src/lib.rs",
+  "crates/drivers/chroma/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs",
+  "crates/drivers/couchbase/src/backup/repo.rs",
+  "driver chroma"
  ],
  "Tenant ID (Entra ID)": [
   "driver azure_databricks"
@@ -45340,6 +45891,9 @@
   "crates/drivers/libsql/src/lib.rs",
   "driver libsql"
  ],
+ "Tuvieron registros y ya no tienen ninguno; conservan el tamaño de sus embeddings, sus índices y su configuración. Si nadie las usa, se pueden borrar: revisá el script antes de correrlo.": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "Type": [
   "crates/drivers/clickhouse/src/plan.rs",
   "crates/drivers/duckdb/src/plan.rs",
@@ -45778,6 +46332,9 @@
   "crates/drivers/snowflake/src/scheduler/graph.rs",
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
+ "Un objeto JSON, como lo toma la API de Chroma. Vacío: ninguno.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
  "Un objeto JSON, como lo toma la API de Qdrant. Vacío: el valor por defecto del servidor.": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
@@ -46008,11 +46565,13 @@
   "crates/drivers/sqlserver/src/health.rs"
  ],
  "Una URL escrita en el servidor usa su propio esquema (http:// o https://).": [
+  "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/couchdb/src/lib.rs",
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/orientdb/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
+  "driver chroma",
   "driver couchdb",
   "driver elasticsearch",
   "driver opendistro",
@@ -46172,6 +46731,9 @@
  ],
  "Una función (config jsonb) que valida la configuración cada vez que cambia. Vacía: ninguna.": [
   "crates/drivers/postgres/src/scheduler/timescale.rs"
+ ],
+ "Una función adjunta de Chroma Cloud escribe esta colección; su API no dice de qué colección lee.": [
+  "crates/drivers/chroma/src/deps.rs"
  ],
  "Una incompatibilidad necesita al menos dos jobs o programas.": [
   "crates/drivers/oracle/src/scheduler/resource.rs"
@@ -46819,6 +47381,7 @@
  "Usuario": [
   "crates/dbine-driver/src/info.rs",
   "crates/drivers/bigquery/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs",
   "crates/drivers/couchdb/src/replication/doc.rs",
   "crates/drivers/databricks/src/monitor.rs",
   "crates/drivers/databricks/src/scheduler/form.rs",
@@ -46999,6 +47562,9 @@
  ],
  "Usuario de la base de datos con el que se ejecuta el paso. Solo un miembro de sysadmin puede elegirlo.": [
   "crates/drivers/sqlserver/src/agent/job.rs"
+ ],
+ "Usuario de la clave": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "Usuario de las credenciales específicas del servicio (IAM → Credenciales de Amazon Keyspaces).": [
   "crates/drivers/cassandra/src/lib.rs",
@@ -47456,6 +48022,10 @@
  ],
  "Vacío: el DATA_BACKUP_DEST que ya tiene el tenant.": [
   "crates/drivers/mysql/src/backup.rs"
+ ],
+ "Vacío: el de la clave (Chroma Cloud) o default_tenant.": [
+  "crates/drivers/chroma/src/lib.rs",
+  "driver chroma"
  ],
  "Vacío: el de la cuenta.": [
   "crates/drivers/snowflake/src/properties.rs"
@@ -47931,6 +48501,9 @@
  "Vector de bfloat16 como float32 (sin pérdida).": [
   "crates/dbine-schema/src/dialect/mssql.rs"
  ],
+ "Vector de bits como float32, un 0 o un 1 por dimensión: Chroma no tiene vectores de bits.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "Vector de bits como float32, un 0 o un 1 por dimensión: Qdrant no tiene vectores de bits.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -47951,6 +48524,7 @@
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
  "Vector de enteros de 32 bits como float32: los valores pasados de 16777216 (2^24) se redondean.": [
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/hana.rs",
   "crates/dbine-schema/src/dialect/mssql.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
@@ -47960,6 +48534,9 @@
  ],
  "Vector de enteros de 32 bits como vector<float>: los índices vectoriales de CQL son de floats, y los valores pasados de 16777216 (2^24) se redondean.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
+ ],
+ "Vector de enteros de 8 bits como float32: Chroma guarda los embeddings en float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "Vector de enteros de 8 bits como vector de float32: los valores se conservan.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
@@ -47974,6 +48551,9 @@
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
+ "Vector de media precisión como float32: Chroma guarda los embeddings en float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "Vector de medios floats como vector<float>: CQL no los tiene, y los valores caben exactos.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
@@ -47982,6 +48562,9 @@
  ],
  "Vector disperso con valores float32 (los valores no cambian).": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "Vector disperso de Chroma Cloud: el servidor propio de Chroma no guarda vectores dispersos y rechaza los registros que lo traen.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "Vector sin dimensión fija: Elasticsearch la toma del primer documento.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
@@ -48253,6 +48836,10 @@
  ],
  "Versión de intercalación registrada": [
   "crates/drivers/postgres/src/properties.rs"
+ ],
+ "Versión de la API": [
+  "crates/drivers/chroma/src/monitor.rs",
+  "crates/drivers/chroma/src/properties.rs"
  ],
  "Versión de la base": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -48796,6 +49383,7 @@
  "XML como texto.": [
   "crates/dbine-schema/src/dialect/bigquery.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs",
+  "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/clickhouse.rs",
   "crates/dbine-schema/src/dialect/databend.rs",
   "crates/dbine-schema/src/dialect/dremio.rs",
@@ -49768,6 +50356,7 @@
   "crates/drivers/mongodb/src/monitor.rs"
  ],
  "colección": [
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/qdrant/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs"
@@ -50326,6 +50915,7 @@
   "crates/drivers/athena/src/transfer.rs",
   "crates/drivers/bigquery/src/transfer.rs",
   "crates/drivers/cassandra/src/transfer.rs",
+  "crates/drivers/chroma/src/transfer.rs",
   "crates/drivers/clickhouse/src/transfer.rs",
   "crates/drivers/cosmosdb/src/transfer.rs",
   "crates/drivers/couchbase/src/transfer.rs",
@@ -50382,6 +50972,9 @@
  ],
  "dice ser la versión {0} y se esperaba la {1}": [
   "crates/dbine-plugin/src/remote.rs"
+ ],
+ "dimensión": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "dirección": [
   "crates/drivers/cassandra/src/monitor.rs",
@@ -50484,6 +51077,9 @@
  ],
  "dispositivo del log": [
   "crates/drivers/odbc/src/create_db.rs"
+ ],
+ "distancia": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "distinct necesita el nombre del campo": [
   "crates/drivers/mongodb/src/shell.rs"
@@ -50771,11 +51367,17 @@
  "el adjunto «{0}» llega sin su contenido (solo la referencia al original); no se puede copiar": [
   "crates/drivers/couchdb/src/transfer.rs"
  ],
+ "el algoritmo del índice ({0} → {1})": [
+  "crates/drivers/chroma/src/sync.rs"
+ ],
  "el algoritmo {0}": [
   "crates/drivers/mongodb/src/vector.rs"
  ],
  "el algoritmo «{0}» queda HNSW, sin sus parámetros: Qdrant indexa con HNSW": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "el algoritmo «{0}» queda HNSW, sin sus parámetros: el servidor propio de Chroma indexa con HNSW": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "el alias de ~/.ssh/config no es válido": [
   "src-tauri/src/commands/ssh_profiles.rs"
@@ -51298,12 +51900,19 @@
  "el filtro": [
   "crates/drivers/qdrant/src/browse.rs"
  ],
+ "el filtro de la lectura no puede tener «{0}»: solo where, where_document e ids": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
+ "el filtro de la lectura tiene que ser un filtro de Chroma en JSON, por ejemplo {\"where\": {0}}": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
  "el filtro de la lectura tiene que ser un filtro de Qdrant en JSON, por ejemplo {\"must\": [{\"key\": \"color\", \"match\": {0}}]}": [
   "crates/drivers/qdrant/src/transfer.rs"
  ],
  "el filtro de «{0}» necesita al menos un valor": [
   "crates/dbine-driver/src/filter.rs",
   "crates/drivers/cassandra/src/ddl.rs",
+  "crates/drivers/chroma/src/browse.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
   "crates/drivers/couchbase/src/ddl.rs",
   "crates/drivers/couchdb/src/ddl.rs",
@@ -51321,6 +51930,7 @@
  "el filtro de «{0}» necesita un valor": [
   "crates/dbine-driver/src/filter.rs",
   "crates/drivers/cassandra/src/ddl.rs",
+  "crates/drivers/chroma/src/browse.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
   "crates/drivers/couchbase/src/ddl.rs",
   "crates/drivers/couchdb/src/ddl.rs",
@@ -51701,6 +52311,9 @@
  "el origen no dice su distancia (la de su motor por defecto) y Qdrant pide una: queda cosine": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "el origen no dice su distancia: queda l2, la de Chroma por defecto": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "el origen no es una sesión DuckDB": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
@@ -51914,6 +52527,12 @@
  ],
  "el punto {0} ya existe: «Insertar» no cambia puntos que ya están (usá «Actualizar o insertar»){1}": [
   "crates/drivers/qdrant/src/transfer.rs"
+ ],
+ "el registro {0} tiene la clave «{1}», que apareció mientras se copiaba (la colección cambió durante la copia); volvé a copiarla": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
+ "el registro {0} ya existe: «Insertar» no cambia registros que ya están (usá «Actualizar o insertar»){1}": [
+  "crates/drivers/chroma/src/transfer.rs"
  ],
  "el remoto tiene cambios que no tenés: hacé Pull o Sincronizar primero": [
   "src-tauri/src/commands/git_cli.rs"
@@ -52242,6 +52861,9 @@
  "el tamaño de los archivos": [
   "crates/drivers/sqlserver/src/monitor.rs"
  ],
+ "el tamaño de los embeddings ({0} → {1}), que Chroma fija con el primero que se escribe": [
+  "crates/drivers/chroma/src/sync.rs"
+ ],
  "el tamaño, la distancia, el tipo o los vectores por punto de «{0}» no cambian en una colección existente.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
@@ -52465,6 +53087,9 @@
  ],
  "el índice de texto completo del original usa como clave un índice que el clon no tiene; no se clona": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
+ ],
+ "el índice de {0}": [
+  "crates/drivers/chroma/src/sync.rs"
  ],
  "el índice espacial «{0}» del original está en {1}, distinto del de la tabla, y el clon no puede reproducirlo; no se clona": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
@@ -54660,6 +55285,7 @@
   "crates/drivers/powerbi/src/lineage.rs"
  ],
  "filtro de sincronización no válido": [
+  "crates/drivers/chroma/src/delta.rs",
   "crates/drivers/qdrant/src/delta.rs"
  ],
  "filtro de {0}": [
@@ -54734,6 +55360,12 @@
  ],
  "función": [
   "crates/drivers/sqlserver/src/clone.rs"
+ ],
+ "función adjunta": [
+  "crates/drivers/chroma/src/deps.rs"
+ ],
+ "función adjunta que escribe esta colección": [
+  "crates/drivers/chroma/src/deps.rs"
  ],
  "función de kdb+ sin texto": [
   "crates/drivers/kdb/src/ipc.rs"
@@ -56284,6 +56916,9 @@
   "src-tauri/src/enterprise/mod.rs",
   "src-tauri/src/enterprise/signin.rs"
  ],
+ "la distancia ({0} → {1})": [
+  "crates/drivers/chroma/src/sync.rs"
+ ],
  "la distancia hamming queda coseno en libSQL, que no tiene hamming: sobre vectores de 1 bit su distancia coseno cuenta los bits distintos, que es la distancia de Hamming": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
  ],
@@ -56298,6 +56933,9 @@
  ],
  "la distancia hamming queda l2 (euclidean: sobre vectores de bits los vecinos más cercanos son los mismos)": [
   "crates/drivers/mongodb/src/vector.rs"
+ ],
+ "la distancia hamming queda l2: sobre los 0 y 1 de un vector de bits, la distancia al cuadrado que usa Chroma es la cantidad de bits que difieren": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "la distancia {0} (queda cosine)": [
   "crates/drivers/mongodb/src/vector.rs"
@@ -56430,6 +57068,9 @@
  "la función": [
   "crates/drivers/mysql/src/rename_db.rs",
   "src-tauri/src/commands/compare.rs"
+ ],
+ "la función de embedding no se quita": [
+  "crates/drivers/chroma/src/sync.rs"
  ],
  "la generación": [
   "crates/drivers/hana/src/transfer.rs"
@@ -57334,6 +57975,9 @@
  "lo vuelve a «sin empezar» (NOT_STARTED)": [
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
+ "localhost o https://api.trychroma.com": [
+  "driver chroma"
+ ],
  "localhost o https://mi-cluster:9200": [
   "driver elasticsearch",
   "driver opendistro",
@@ -57963,6 +58607,9 @@
  "no está instalada": [
   "crates/drivers/powerbi/src/auth/service.rs",
   "crates/drivers/sqlserver/src/entra.rs"
+ ],
+ "no está listo": [
+  "crates/drivers/chroma/src/monitor.rs"
  ],
  "no está su columna «{0}»": [
   "crates/dbine-schema/src/dialect/starrocks.rs"
@@ -58725,6 +59372,7 @@
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/bigquery/src/ddl.rs",
   "crates/drivers/cassandra/src/ddl.rs",
+  "crates/drivers/chroma/src/browse.rs",
   "crates/drivers/clickhouse/src/schema.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
   "crates/drivers/couchbase/src/ddl.rs",
@@ -60230,6 +60878,9 @@
  "para sincronizar puntos hace falta la columna «id»": [
   "crates/drivers/qdrant/src/delta.rs"
  ],
+ "para sincronizar registros hace falta la columna «id»": [
+  "crates/drivers/chroma/src/delta.rs"
+ ],
  "para un archivo local usá la conexión SQLite (libSQL local es un archivo SQLite)": [
   "crates/drivers/libsql/src/hrana.rs"
  ],
@@ -60744,6 +61395,7 @@
   "src-tauri/src/commands/migration.rs"
  ],
  "registros": [
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/orientdb/src/monitor.rs"
  ],
  "registros leídos {0}": [
@@ -61108,8 +61760,14 @@
  "se aplicaron {0} de {1} cambios; falló: {2} {3}\n{4}": [
   "crates/drivers/couchdb/src/properties.rs"
  ],
+ "se borraron sus {0} registros con listas": [
+  "crates/drivers/chroma/src/drop_guard.rs"
+ ],
  "se borraron {0} documentos y la carga falló: {1}": [
   "crates/drivers/mongodb/src/transfer.rs"
+ ],
+ "se borró su registro con listas": [
+  "crates/drivers/chroma/src/drop_guard.rs"
  ],
  "se canceló": [
   "crates/dbine-ai/src/lib.rs",
@@ -61496,6 +62154,9 @@
  "sin identidad": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
+ "sin indexar": [
+  "crates/drivers/chroma/src/monitor.rs"
+ ],
  "sin instalar nada: descargá un modelo (una sola vez)": [
   "crates/dbine-ai/src/detect.rs"
  ],
@@ -61747,6 +62408,9 @@
   "crates/dbine-schema/src/convert.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
+ "su columna no es un vector en Chroma": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "su columna no es un vector en Qdrant": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -61797,6 +62461,9 @@
  ],
  "sus archivos {0}_*.xel, de hasta 60 MB en total (se borran al detener; si el servidor no lo permite, quedan en su carpeta de logs)": [
   "crates/drivers/sqlserver/src/profiler.rs"
+ ],
+ "sus metadatos no quedan vacíos (Chroma no deja una colección sin metadatos)": [
+  "crates/drivers/chroma/src/sync.rs"
  ],
  "sys.dm_db_resource_stats está vacío en master: conectate a una base de usuario para ver CPU, memoria y E/S.": [
   "crates/drivers/sqlserver/src/monitor.rs"
@@ -62519,6 +63186,9 @@
  "una fila no tiene id: «Actualizar» va por el id de cada punto{0}": [
   "crates/drivers/qdrant/src/transfer.rs"
  ],
+ "una fila no tiene id: «Actualizar» va por el id de cada registro{0}": [
+  "crates/drivers/chroma/src/transfer.rs"
+ ],
  "una fila no tiene su fila padre para la clave foránea {0} (ORA-02291)": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
@@ -62685,8 +63355,14 @@
  "vacío = <base>-<fecha y hora>": [
   "crates/drivers/spanner/src/backup.rs"
  ],
+ "vacío = <colección>_fork_<fecha y hora>": [
+  "crates/drivers/chroma/src/backup.rs"
+ ],
  "vacío = <dataset>_backups": [
   "crates/drivers/bigquery/src/backup.rs"
+ ],
+ "vacío = <fork>_restore_<fecha y hora>": [
+  "crates/drivers/chroma/src/backup.rs"
  ],
  "vacío = ahora (2026-09-29 10:00:00 UTC)": [
   "crates/drivers/bigquery/src/backup.rs"
@@ -63072,6 +63748,9 @@
  "{0} ({1} de {2} réplicas activas)": [
   "crates/drivers/clickhouse/src/health.rs"
  ],
+ "{0} ({1} de {2} sin indexar)": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "{0} ({1} días)": [
   "crates/drivers/databricks/src/health.rs"
  ],
@@ -63239,6 +63918,9 @@
  "{0} caracteres superan los 32 MB de LONG VARCHAR.": [
   "crates/dbine-schema/src/dialect/vertica.rs"
  ],
+ "{0} claves de los metadatos sin índice: no se puede filtrar por ellas": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "{0} claves foráneas NOT VALID en el original, {1} en el clon": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
@@ -63250,6 +63932,12 @@
   "crates/drivers/oracle/src/health.rs",
   "crates/drivers/postgres/src/health.rs",
   "crates/drivers/sqlserver/src/health.rs"
+ ],
+ "{0} colecciones cerca del límite de forks de Chroma Cloud": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "{0} colecciones con escrituras sin indexar": [
+  "crates/drivers/chroma/src/health.rs"
  ],
  "{0} colecciones con más de 1 GiB de vectores sin cuantizar en memoria": [
   "crates/drivers/qdrant/src/health.rs"
@@ -63263,8 +63951,17 @@
  "{0} colecciones optimizándose (amarillo)": [
   "crates/drivers/qdrant/src/health.rs"
  ],
+ "{0} colecciones sin búsqueda de texto en el documento": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
+ "{0} colecciones sin ningún embedding todavía": [
+  "crates/drivers/chroma/src/health.rs"
+ ],
  "{0} colecciones sin réplicas en un cluster de {1} nodos": [
   "crates/drivers/qdrant/src/health.rs"
+ ],
+ "{0} colecciones vacías": [
+  "crates/drivers/chroma/src/health.rs"
  ],
  "{0} columnas en el original, {1} en el clon": [
   "crates/dbine-transfer/src/clone_table.rs",
@@ -65719,11 +66416,17 @@
  "«ejecutar ahora» usa exectask_async, que solo se puede llamar con la conexión abierta en la base sysadmin": [
   "crates/drivers/odbc/src/jobs/informix.rs"
  ],
+ "«embedding» no tiene índice vectorial: Chroma lo indexa con HNSW y la distancia l2 (euclídea), que guarda los valores como llegan.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "«gcloud config list» no devolvió JSON": [
   "src-tauri/src/secret_sources/gcp.rs"
  ],
  "«id» no es el id de los puntos: queda en el payload con ese nombre, como la columna «{0}».": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "«id» no es el id de los registros: queda en los metadatos, como la columna «metadata.id».": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "«op whoami» no dijo con qué cuenta inició sesión": [
   "src-tauri/src/secret_sources/onepassword.rs"
@@ -65829,6 +66532,9 @@
  "«{0}» = «{1}» no es un número entero: queda el valor por defecto de Qdrant": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "«{0}» = «{1}» no es un número: queda el valor por defecto de Chroma": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
  "«{0}» admite como máximo {1} caracteres (tiene {2}).": [
   "crates/drivers/sqlserver/src/agent/mod.rs"
  ],
@@ -65849,6 +66555,12 @@
  ],
  "«{0}» deja de ser la predeterminada cuando otra política pasa a serlo: marcá esa otra como predeterminada.": [
   "crates/drivers/influxdb/src/properties.rs"
+ ],
+ "«{0}» del índice": [
+  "crates/drivers/chroma/src/sync.rs"
+ ],
+ "«{0}» del índice ({1} → {2})": [
+  "crates/drivers/chroma/src/sync.rs"
  ],
  "«{0}» en «{1}» no es una duración de InfluxQL (por ejemplo 30m, 1h, 1d).": [
   "crates/drivers/influxdb/src/scheduler/cq.rs"
@@ -65893,6 +66605,12 @@
   "crates/drivers/couchbase/src/backup/repo.rs",
   "crates/drivers/dremio/src/scheduler/mod.rs",
   "crates/drivers/ksqldb/src/scheduler.rs"
+ ],
+ "«{0}» es el embedding de cada registro: Chroma lo muestra como «embedding».": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "«{0}» es el embedding de cada registro: en Chroma se llama «embedding».": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "«{0}» es el índice de _id de CouchDB y no se borra.": [
   "crates/drivers/couchdb/src/lib.rs"
@@ -66006,6 +66724,12 @@
  "«{0}» existe y no es una carpeta": [
   "src-tauri/src/commands/notebook.rs"
  ],
+ "«{0}» la calcula la consulta: el filtro se aplica en la grilla": [
+  "crates/drivers/chroma/src/browse.rs"
+ ],
+ "«{0}» la calcula la consulta: no se guarda en el registro": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
  "«{0}» lee archivos solo con la ruta escrita entre comillas simples: '…' o una lista ['…', '…']": [
   "src-tauri/src/notebook/files.rs"
  ],
@@ -66069,6 +66793,9 @@
  ],
  "«{0}» no es JSON válido: {1}": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
+ ],
+ "«{0}» no es el campo propio del registro de Chroma con ese nombre: queda en los metadatos, como la columna «{1}».": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "«{0}» no es el e-mail de una cuenta de servicio.": [
   "crates/drivers/bigquery/src/scheduler.rs"
@@ -66400,6 +67127,9 @@
  "«{0}» no es un id de reflexión de Dremio": [
   "crates/drivers/dremio/src/jobs.rs"
  ],
+ "«{0}» no es un id de registro de Chroma: tiene que ser un texto.": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
  "«{0}» no es un id de replicación": [
   "crates/drivers/couchdb/src/processes.rs"
  ],
@@ -66686,6 +67416,9 @@
  ],
  "«{0}» no es un par [clave, valor]": [
   "crates/drivers/flightsql/src/transfer.rs"
+ ],
+ "«{0}» no es un parámetro de un índice {1} de Chroma: se deja": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "«{0}» no es un parámetro del job: recargá el formulario.": [
   "crates/drivers/databricks/src/scheduler/run.rs"
@@ -67450,6 +68183,9 @@
  "«{0}» no tiene {1} elementos": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
+ "«{0}» no tiene índice vectorial: Chroma lo indexa con HNSW y la distancia l2 (euclídea), que no normaliza los vectores.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
  "«{0}» no tiene índice vectorial: Qdrant pide una distancia para cada vector, queda Euclid (l2) con el HNSW por defecto, que guarda los valores como llegan (con Cosine, Qdrant los guardaría normalizados).": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -67719,6 +68455,18 @@
  "«{0}» ya tiene su índice vectorial: Qdrant busca cada vector con una sola distancia": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "«{0}»: Chroma apaga el índice de una clave de texto, entero, decimal o booleano, no de «{1}».": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "«{0}»: Chroma guarda en los metadatos textos, números, booleanos y listas de uno de ellos, no objetos.": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
+ "«{0}»: Chroma necesita el embedding de cada registro, como una lista de números.": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
+ "«{0}»: Chroma no cambia en una colección ya creada {1}. Hay que crearla de nuevo y copiar sus registros.": [
+  "crates/drivers/chroma/src/sync.rs"
+ ],
  "«{0}»: Databricks admite solo caracteres ASCII en estos argumentos.": [
   "crates/drivers/databricks/src/scheduler/run.rs"
  ],
@@ -67862,6 +68610,9 @@
  "«{0}»: tiene {1} decimales y «{2}» guarda {3}: se redondean": [
   "src-tauri/src/notebook/write.rs"
  ],
+ "«{0}»: un embedding se escribe como una lista de números, por ejemplo [0.1, 0.2].": [
+  "crates/drivers/chroma/src/edit.rs"
+ ],
  "«{0}»: un espacio de nombres se renombra a otro de primer nivel, como .ns2.": [
   "crates/drivers/kdb/src/rename.rs"
  ],
@@ -67872,6 +68623,7 @@
   "crates/drivers/qdrant/src/transfer.rs"
  ],
  "«{0}»: un vector disperso se escribe {\"indices\": […], \"values\": […]}.": [
+  "crates/drivers/chroma/src/edit.rs",
   "crates/drivers/qdrant/src/edit.rs"
  ],
  "«{0}»: un vector es una lista de números, por ejemplo [0.1, 0.2].": [
@@ -67888,6 +68640,9 @@
  ],
  "«{0}»: una URL https:// no puede ser un patrón; los patrones (*.parquet) van solo en s3://, gs:// y az://": [
   "src-tauri/src/notebook/remote.rs"
+ ],
+ "«{0}»: una lista de los metadatos de Chroma tiene solo textos, números o booleanos.": [
+  "crates/drivers/chroma/src/edit.rs"
  ],
  "«{0}»: varios vectores por punto se escriben como una lista de listas, por ejemplo [[0.1, 0.2], [0.3, 0.4]].": [
   "crates/drivers/qdrant/src/edit.rs"
@@ -68155,6 +68910,9 @@
  "Índice faltante (impacto {0}%): {1}": [
   "crates/drivers/sqlserver/src/plan.rs"
  ],
+ "Índice invertido": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
  "Índice por etiqueta/propiedad": [
   "crates/drivers/neo4j/src/ddl.rs"
  ],
@@ -68183,6 +68941,12 @@
  "Índice {0} creado en {1}.": [
   "crates/drivers/dynamodb/src/admin.rs"
  ],
+ "Índice «{0}» ({1}): Chroma indexa cada clave de los metadatos por su cuenta.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
+ "Índice «{0}» ({1}): Chroma no tiene índices únicos; cada clave de los metadatos ya tiene su índice invertido.": [
+  "crates/drivers/chroma/src/ddl.rs"
+ ],
  "Índice «{0}»: Solr indexa cada campo por su propia definición; aparte solo se definen los índices vectoriales. Marcalo como vectorial o quitalo.": [
   "crates/drivers/solr/src/ddl.rs"
  ],
@@ -68199,6 +68963,7 @@
   "crates/dbine-schema/src/convert.rs"
  ],
  "Índices": [
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/cosmosdb/src/monitor.rs",
   "crates/drivers/couchbase/src/backup/plan.rs",
   "crates/drivers/couchbase/src/lib.rs",
@@ -68525,6 +69290,7 @@
   "crates/drivers/mongodb/src/monitor.rs"
  ],
  "índice": [
+  "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
@@ -68536,6 +69302,9 @@
  ],
  "índice de payload {0} sobre {1}": [
   "crates/drivers/qdrant/src/deps.rs"
+ ],
+ "índice {0} sobre {1}": [
+  "crates/drivers/chroma/src/deps.rs"
  ],
  "índice {0}: TTL inválido «{1}»": [
   "crates/drivers/mongodb/src/ddl.rs"

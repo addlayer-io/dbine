@@ -151,6 +151,27 @@ why:
     that creates the pgvector or Oracle column reads the vector from the
     source first and declares the dimension of its highest index. Details in
     [vectors.md](vectors.md#qdrant).
+- **Chroma:**
+  - Each table is a collection and each row a record. A key of one column
+    is the record's id, renamed `id` and written as text (`1` becomes
+    `"1"`); any other key stays in the metadata and each record gets a new
+    UUID when copied, so copying again duplicates the records.
+  - A text column named `document` or `uri` is the record's own field. Any
+    other column is a metadata key, flat: text, integer, float, boolean or a
+    list of one of them. A JSON object becomes its text, a list that comes
+    as text stays text, dates and times go as text, and a NULL is a key left
+    out of the record; the plan says each change.
+  - One embedding per record: the dense vector with a vector index (else the
+    first dense vector) is `embedding`. The others stay in the metadata as
+    lists of numbers, with no index, and the plan warns. A table without a
+    dense vector can't be loaded into Chroma: every record needs an
+    embedding.
+  - The vector index is HNSW (SPANN on Chroma Cloud) with the space
+    `cosine`, `l2` or `ip`; a vector without an index gets `l2`, which stores
+    the values as they arrive. Chroma doesn't quantize from its API.
+  - Chroma indexes every metadata key by itself, so the other indexes are
+    left out, and it has no unique indexes. Details in
+    [vectors.md](vectors.md#chroma).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
@@ -191,7 +212,7 @@ cargo test -p dbine-schema          # unit and end-to-end, no servers
 Tests against real servers are marked `#[ignore]`. They read the same
 `DBINE_TEST_<ENGINE>_URL` variables as the drivers' tests. How to run them is
 in the header of each file: `live_core.rs`, `analytics.rs`, `enterprise.rs`,
-`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs` and `qdrant.rs`.
+`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs`, `qdrant.rs` and `chroma.rs`.
 
 Each live test does the same:
 
