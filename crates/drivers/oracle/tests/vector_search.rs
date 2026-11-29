@@ -94,6 +94,7 @@ fn near(column: &str, values: &[f64], k: u32) -> VectorSearch {
         keywords: None,
         fusion: None,
         alpha: None,
+        column_type: None,
     }
 }
 

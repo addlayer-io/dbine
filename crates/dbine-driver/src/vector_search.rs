@@ -103,6 +103,12 @@ pub struct VectorSearch {
     /// [`Fusion::Weighted`]'s weight of the vector side, 0 to 1.
     #[serde(default)]
     pub alpha: Option<f64>,
+    /// The vector column's type as the result or the describe marks it
+    /// (element, dimensions, sparse): engines that want the query vector in
+    /// the column's own element (float16, int8, binary…) write it so.
+    /// `None`: unknown; the driver writes its default (float32).
+    #[serde(default)]
+    pub column_type: Option<crate::VectorMeta>,
 }
 
 /// The native query of a search, in the driver's language, and how to read
@@ -252,6 +258,7 @@ mod tests {
             keywords: None,
             fusion: None,
             alpha: None,
+            column_type: None,
         }
     }
 
