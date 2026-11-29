@@ -565,8 +565,8 @@ impl Dialect for Pinecone {
             L::Enum { values } => Rendered::exact("string").with(Info, TypeApproximated, format!("Enumerado como texto. Valores: {}.", values.join(", "))),
             L::Set { .. } => Rendered::exact("list").with(Info, TypeChanged, "Conjunto como lista de textos: un filtro $in encuentra cualquiera de sus valores."),
             L::Array { of } => match self.render_type(of).native.as_str() {
-                "string" if matches!(**of, L::Char { .. } | L::Varchar { .. } | L::Text { .. } | L::Uuid | L::Enum { .. }) => Rendered::exact("list"),
-                _ => text("Pinecone guarda solo listas de textos: la lista queda como texto JSON."),
+                "string" if matches!(**of, L::Char { .. } | L::Varchar { .. } | L::Text { .. } | L::Uuid) => Rendered::exact("list"),
+                _ => text("Pinecone guarda solo listas de textos: la lista queda como su texto."),
             },
             L::Geometry { .. } => text("Pinecone no tiene datos espaciales: el valor queda como texto (GeoJSON)."),
             L::RowVersion => text("No hay versión de fila automática: el valor se copia como texto y no se actualiza solo."),
