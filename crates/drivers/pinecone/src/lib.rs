@@ -31,12 +31,22 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod backup;
 mod browse;
 mod ddl;
 mod delta;
+mod deps;
 mod edit;
+mod functions;
+mod health;
 mod index;
+mod jobs;
+#[cfg(test)]
+mod mock;
+mod monitor;
+mod namespaces;
 mod objects_page;
+mod processes;
 mod readonly;
 mod records;
 mod route;
@@ -44,6 +54,7 @@ mod rows;
 mod schema;
 mod sync;
 mod transfer;
+mod unsupported;
 
 /// The API version DBine speaks (`X-Pinecone-API-Version`).
 pub const API_VERSION: &str = "2026-04";
@@ -121,6 +132,10 @@ fn info() -> &'static DriverInfo {
             .default_value(API_VERSION)
             .help("La que DBine manda en X-Pinecone-API-Version. Pinecone Local entiende hasta 2025-01.")
             .advanced(),
+            Field::new("project_id", "ID del proyecto", FieldKind::Text)
+                .placeholder("0ce9acea-7e07-4eb3-aa61-3a24f11e29aa")
+                .help("Opcional: el ID del proyecto de la clave (en la consola de Pinecone, Settings). Con él, el Monitor muestra dónde leer las métricas de Prometheus del proyecto.")
+                .advanced(),
         ]
         .into_iter()
         .chain(tls_fields())
@@ -231,8 +246,53 @@ impl Driver for Pinecone {
     fn capabilities(&self) -> dbine_driver::Capabilities {
         dbine_driver::Capabilities {
             vectors: true,
+            // A namespace in every index (see `namespaces`).
+            create_database: true,
+            drop_database: true,
+            // The indexes' state and stats (see `monitor`).
+            monitor: true,
+            // Imports, restores, indexes and collections in the making; only
+            // an import is canceled (see `processes`).
+            processes: true,
+            cancel_query: true,
+            // Backup schedules, imports and restore jobs (see `jobs`).
+            jobs: true,
+            // A namespace's records and fields in each index.
+            database_properties: true,
             ..dbine_driver::Capabilities::default()
         }
+    }
+
+    /// Indexes and the backups and collections they came from (see `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
+    }
+
+    /// Backups of serverless indexes and collections of pod ones (see
+    /// `backup`).
+    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
+        Some(backup::spec())
+    }
+
+    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
+        backup::script(action)
+    }
+
+    /// One request per index, so no script without the session.
+    fn create_database_script(
+        &self,
+        _name: &str,
+        _options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        unsupported::err(unsupported::CREATE_DATABASE_SCRIPT)
+    }
+
+    fn alter_database_script(
+        &self,
+        _database: &str,
+        _changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        unsupported::err(unsupported::ALTER_DATABASE)
     }
 
     /// The vector, the metric, where it runs and the metadata indexed for
@@ -352,6 +412,12 @@ impl Driver for Pinecone {
         cfg: &ConnectionConfig,
         database: Option<&str>,
     ) -> Result<Box<dyn Session>> {
+        Ok(Box::new(Pinecone::session(cfg, database).await?))
+    }
+}
+
+impl Pinecone {
+    async fn session(cfg: &ConnectionConfig, database: Option<&str>) -> Result<PineconeSession> {
         let key = cfg
             .option("api_key")
             .map(str::trim)
@@ -420,7 +486,7 @@ impl Driver for Pinecone {
             Some(v) => format!("Pinecone (API {v})"),
             None => format!("Pinecone (API {version} pedida; el servidor no dice la suya)"),
         };
-        Ok(Box::new(PineconeSession {
+        Ok(PineconeSession {
             tls_pin: tls.pin_seen(),
             scheme: if control.starts_with("http://") {
                 "http"
@@ -433,8 +499,13 @@ impl Driver for Pinecone {
             namespace: namespace_of(database),
             read_only: cfg.read_only,
             version: server,
+            project_id: cfg
+                .option("project_id")
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(str::to_string),
             indexes: Mutex::new(HashMap::new()),
-        }))
+        })
     }
 }
 
@@ -451,7 +522,10 @@ pub struct PineconeSession {
     /// The tab's namespace (`""`: the default one).
     pub(crate) namespace: String,
     pub(crate) read_only: bool,
-    version: String,
+    /// What `server_version` says.
+    pub(crate) version: String,
+    /// The project's id, when the connection gives it (Prometheus).
+    pub(crate) project_id: Option<String>,
     /// Each index's description, read once until a request may change it.
     indexes: Mutex<HashMap<String, Arc<IndexInfo>>>,
 }
@@ -460,9 +534,23 @@ impl PineconeSession {
     /// Sends a request to `url`; an answer of 400 and up is the server's
     /// error.
     pub(crate) async fn send(&self, method: &str, url: &str, body: Option<&str>) -> Result<J> {
+        self.send_as(method, url, body, None).await
+    }
+
+    /// [`Self::send`] with another API version than the connection's.
+    pub(crate) async fn send_as(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<&str>,
+        version: Option<&str>,
+    ) -> Result<J> {
         let m = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| Error::Query(format!("Método HTTP no válido: {method}")))?;
         let mut rb = self.client.request(m, url);
+        if let Some(v) = version {
+            rb = rb.header("X-Pinecone-API-Version", v);
+        }
         if let Some(b) = body {
             let ndjson = b.trim_start().starts_with('{')
                 && serde_json::Deserializer::from_str(b)
@@ -517,7 +605,8 @@ impl PineconeSession {
             )));
         }
         let url = format!("{}{path}", index::host_url(host, self.scheme));
-        self.send(method, &url, body).await
+        self.send_as(method, &url, body, route::version_for(path))
+            .await
     }
 
     /// Every index's description (`GET /indexes`), kept for the requests
@@ -839,11 +928,311 @@ impl Session for PineconeSession {
         self.delta_apply_to(spec, buckets, columns, source, progress)
             .await
     }
+
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
+    }
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        self.process_list().await
+    }
+
+    async fn cancel_query(&mut self, id: &str) -> Result<()> {
+        self.cancel_process(id).await
+    }
+
+    /// The project's indexes (see `health`): every namespace shares them.
+    async fn health_checks(
+        &mut self,
+        _database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health().await
+    }
+
+    /// An index's backups and what was restored from them (see `deps`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// The backup or collection an index came from.
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(scope).await
+    }
+
+    /// An index's backup schedules and imports.
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.job_dependents_of(target).await
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.job_references_of(job_id).await
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        self.job_list().await
+    }
+
+    async fn job_detail(&mut self, id: &str) -> Result<dbine_driver::JobDetail> {
+        self.job_detail_of(id).await
+    }
+
+    async fn job_runs(&mut self, id: &str, limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        self.job_runs_of(id, limit).await
+    }
+
+    async fn run_job(&mut self, id: &str) -> Result<()> {
+        self.job_run(id).await
+    }
+
+    async fn stop_job(&mut self, id: &str) -> Result<()> {
+        self.job_stop(id).await
+    }
+
+    async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
+        self.job_enable(id, enabled).await
+    }
+
+    async fn job_script(&mut self, id: &str) -> Result<String> {
+        self.job_script_of(id).await
+    }
+
+    async fn database_properties(
+        &mut self,
+        database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        self.namespace_properties(database).await
+    }
+
+    async fn alter_database(
+        &mut self,
+        _database: &str,
+        _changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        unsupported::err(unsupported::ALTER_DATABASE)
+    }
+
+    /// A namespace in every serverless index (see `namespaces`).
+    async fn create_database(&mut self, name: &str) -> Result<()> {
+        self.create_namespace(name).await
+    }
+
+    async fn drop_database(&mut self, name: &str) -> Result<()> {
+        self.drop_namespace(name).await
+    }
+
+    /// Every backup and collection of the project; a namespace has none of
+    /// its own.
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        self.backup_list().await
+    }
+
+    /// The filter operators and the requests' keys (see `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog())
+    }
+
+    // What the API doesn't offer (see `unsupported`).
+
+    async fn index_usage(
+        &mut self,
+        _table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        unsupported::err(unsupported::INDEX_USAGE)
+    }
+
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn grants(&mut self, _principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn explain(&mut self, _: &str, _: bool, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::EXPLAIN)
+    }
+
+    async fn execute_bound(
+        &mut self,
+        _: &dbine_driver::BoundStatement,
+        _: usize,
+        _: &mut QueryOutcome,
+    ) -> Result<()> {
+        unsupported::err(unsupported::BOUND)
+    }
+
+    async fn run_read_only(&mut self, _: &str, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::READ_ONLY)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_document_indexs_records_and_the_aliases_go_with_api_2026_07() {
+        let m = mock::serve(|host, r| match r.path.as_str() {
+            "/indexes" => (
+                200,
+                format!(r#"{{"indexes":[{}]}}"#, mock::serverless("docs", host)),
+            ),
+            "/indexes/docs" => (200, mock::serverless("docs", host)),
+            _ => (200, "{}".into()),
+        })
+        .await;
+        let mut s: Box<dyn Session> = Box::new(m.session(false, None).await);
+        let mut out = QueryOutcome::default();
+        s.execute(
+            "POST /indexes/docs/namespaces/en/documents/search\n{\"top_k\": 1}\n\nGET /indexes/docs/namespace-aliases\n\nPOST /indexes/docs/query\n{\"topK\": 1}\n\nGET /indexes/docs",
+            10,
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let versions: Vec<(String, String)> = m
+            .seen()
+            .into_iter()
+            .map(|r| (r.path.split('?').next().unwrap().to_string(), r.version))
+            .collect();
+        let of = |p: &str| {
+            versions
+                .iter()
+                .find(|(x, _)| x == p)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(of("/namespaces/en/documents/search"), Some("2026-07"));
+        assert_eq!(of("/namespace-aliases"), Some("2026-07"));
+        assert_eq!(of("/query"), Some(API_VERSION));
+        assert_eq!(of("/indexes/docs"), Some(API_VERSION));
+    }
+
+    #[test]
+    fn every_operation_is_offered_or_refused_with_its_reason() {
+        let d = Pinecone;
+        let c = d.capabilities();
+        assert!(c.vectors && c.create_database && c.drop_database && c.monitor);
+        assert!(c.processes && c.cancel_query && c.jobs && c.database_properties);
+        assert!(!c.blocking && !c.kill_session && !c.scheduler && !c.foreign_keys);
+        assert!(d.supports_dependencies() && d.backup().is_some());
+        assert!(!d.supports_profiler() && !d.supports_explain() && !d.supports_index_usage());
+        for e in [
+            d.create_database_script("x", &Default::default())
+                .unwrap_err(),
+            d.alter_database_script("x", &Default::default())
+                .unwrap_err(),
+        ] {
+            assert!(
+                matches!(e, Error::Unsupported(ref m) if m.contains("Pinecone") || m.contains("namespace")),
+                "{e:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn what_pinecone_has_not_says_why() {
+        let m = mock::serve(|_, r| match r.path.as_str() {
+            "/indexes" => (200, r#"{"indexes":[]}"#.into()),
+            _ => (404, "Not Found".into()),
+        })
+        .await;
+        let mut s: Box<dyn Session> = Box::new(m.session(false, None).await);
+        let mut out = QueryOutcome::default();
+        let obj = ObjectRef {
+            kind: kinds::COLLECTION.into(),
+            schema: None,
+            name: "x".into(),
+        };
+        let reasons = [
+            s.index_usage(&obj).await.map(|_| ()).unwrap_err(),
+            s.permissions(None).await.map(|_| ()).unwrap_err(),
+            s.principals().await.map(|_| ()).unwrap_err(),
+            s.grants("k").await.map(|_| ()).unwrap_err(),
+            s.privileges().await.map(|_| ()).unwrap_err(),
+            s.profiler_start(&Default::default())
+                .await
+                .map(|_| ())
+                .unwrap_err(),
+            s.profiler_poll().await.map(|_| ()).unwrap_err(),
+            s.explain("GET /indexes", false, 10, &mut out)
+                .await
+                .unwrap_err(),
+            s.run_read_only("GET /indexes", 10, &mut out)
+                .await
+                .unwrap_err(),
+            s.blocking().await.map(|_| ()).unwrap_err(),
+            s.kill_session("1").await.unwrap_err(),
+            s.scheduler_info().await.map(|_| ()).unwrap_err(),
+            s.alter_database("en", &Default::default())
+                .await
+                .unwrap_err(),
+        ];
+        for e in reasons {
+            assert!(
+                matches!(e, Error::Unsupported(ref m) if m.starts_with("Pinecone")),
+                "{e:?}"
+            );
+        }
+        assert!(!s.function_catalog().await.unwrap().is_empty());
+    }
 
     #[test]
     fn the_form_asks_for_the_key_and_an_optional_control_plane() {

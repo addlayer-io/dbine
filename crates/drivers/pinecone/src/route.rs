@@ -31,6 +31,23 @@ pub const DATA: &[&str] = &[
     "namespace-aliases",
 ];
 
+/// The API version of document indexes and namespace aliases.
+pub const DOCUMENTS_VERSION: &str = "2026-07";
+
+/// The API version a data-plane request needs when it isn't the
+/// connection's: API 2026-07's own paths (a document index's records,
+/// `/namespaces/<namespace>/documents/…`, and the namespace aliases).
+/// Everything else goes with the connection's version, the one the legacy
+/// vector indexes answer.
+pub fn version_for(data_path: &str) -> Option<&'static str> {
+    let only = data_path.split('?').next().unwrap_or_default();
+    let segments: Vec<&str> = only.split('/').filter(|s| !s.is_empty()).collect();
+    match segments.as_slice() {
+        ["namespaces", _, "documents", ..] | ["namespace-aliases", ..] => Some(DOCUMENTS_VERSION),
+        _ => None,
+    }
+}
+
 /// The plane a request goes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plane {

@@ -13,6 +13,8 @@ futures.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 tracing.workspace = true
+# The times Pinecone reports (backups, schedules, imports, restore jobs).
+chrono.workspace = true
 # Records inserted without an id get a new UUID as their id.
 uuid.workspace = true
 
