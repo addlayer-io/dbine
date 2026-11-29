@@ -65,4 +65,5 @@ pub(crate) mod typed_scripts;
 pub mod updates;
 #[cfg(test)]
 mod vector_live_tests;
+pub mod vector_search;
 pub(crate) mod vectors;
