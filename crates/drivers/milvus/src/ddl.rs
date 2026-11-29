@@ -167,20 +167,26 @@ pub fn designer() -> DesignerSpec {
         ],
         columns_required: true,
         vector_indexes: Some(VectorIndexSpec {
+            // Every index Milvus builds (see `vector_index_metrics` for
+            // which takes which type and metric).
             algorithms: vec![
                 "autoindex",
                 "hnsw",
+                "hnsw_sq",
+                "hnsw_pq",
+                "hnsw_prq",
                 "ivf_flat",
                 "ivf_sq8",
                 "ivf_pq",
+                "ivf_rabitq",
                 "diskann",
                 "scann",
                 "flat",
-                "hnsw_sq",
-                "hnsw_pq",
                 "bin_flat",
                 "bin_ivf_flat",
+                "minhash_lsh",
                 "sparse_inverted_index",
+                "sparse_wand",
             ],
             metrics: vec![
                 metric::COSINE,
@@ -188,12 +194,15 @@ pub fn designer() -> DesignerSpec {
                 metric::IP,
                 metric::HAMMING,
                 metric::JACCARD,
+                "mhjaccard",
+                "substructure",
+                "superstructure",
                 "bm25",
             ],
             params: vec![
                 p(param::M, &hnsw, "16"),
                 p(param::EF_CONSTRUCTION, &hnsw, "200"),
-                p(param::LISTS, &["ivf_flat", "ivf_sq8", "ivf_pq", "scann", "bin_ivf_flat"], "128"),
+                p(param::LISTS, &["ivf_flat", "ivf_sq8", "ivf_pq", "ivf_rabitq", "scann", "bin_ivf_flat"], "128"),
             ],
             filter_columns: false,
         }),
@@ -551,19 +560,66 @@ fn field_of(t: &TableSchema, c: &ColumnDef, pk: &str, notes: &mut Vec<String>) -
     Ok(f)
 }
 
-/// The metrics a vector type takes.
-fn metrics_for(f: &Field) -> &'static [&'static str] {
-    match f.ty.as_str() {
-        "BinaryVector" => &[
-            "HAMMING",
-            "JACCARD",
-            "MHJACCARD",
-            "SUBSTRUCTURE",
-            "SUPERSTRUCTURE",
-        ],
-        "SparseFloatVector" => &["IP", "BM25"],
-        _ => &["L2", "IP", "COSINE"],
+/// The vector indexes Milvus builds, loads and searches, by vector type,
+/// with the metrics each takes (every combination tried against Milvus
+/// 2.6.27). A sparse vector made by BM25 is searched by BM25, any other by
+/// inner product. GPU indexes (`GPU_*`) aren't here: a server without a GPU
+/// refuses them, and they're passed as written.
+pub fn vector_index_metrics(f: &Field, algorithm: &str) -> Option<&'static [&'static str]> {
+    const FLOATS: &[&str] = &["L2", "IP", "COSINE"];
+    const BINARY_ALL: &[&str] = &[
+        "HAMMING",
+        "JACCARD",
+        "MHJACCARD",
+        "SUBSTRUCTURE",
+        "SUPERSTRUCTURE",
+    ];
+    match (f.ty.as_str(), algorithm) {
+        (
+            "FloatVector" | "Float16Vector" | "BFloat16Vector",
+            "FLAT" | "IVF_FLAT" | "IVF_SQ8" | "IVF_PQ" | "IVF_RABITQ" | "HNSW" | "HNSW_SQ"
+            | "HNSW_PQ" | "HNSW_PRQ" | "DISKANN" | "SCANN" | "AUTOINDEX",
+        ) => Some(FLOATS),
+        ("Int8Vector", "HNSW" | "HNSW_SQ" | "HNSW_PQ" | "HNSW_PRQ" | "AUTOINDEX") => Some(FLOATS),
+        ("BinaryVector", "HNSW" | "BIN_FLAT" | "MINHASH_LSH") => Some(BINARY_ALL),
+        ("BinaryVector", "AUTOINDEX") => Some(&["HAMMING", "JACCARD", "MHJACCARD"]),
+        ("BinaryVector", "BIN_IVF_FLAT") => Some(&["HAMMING", "JACCARD"]),
+        ("SparseFloatVector", "AUTOINDEX" | "SPARSE_INVERTED_INDEX" | "SPARSE_WAND") => {
+            Some(if f.function_output {
+                &["BM25"]
+            } else {
+                &["IP"]
+            })
+        }
+        _ => None,
     }
+}
+
+/// The vector indexes a type takes, for the reason a refusal gives.
+fn algorithms_for(f: &Field) -> Vec<&'static str> {
+    const ALL: &[&str] = &[
+        "AUTOINDEX",
+        "HNSW",
+        "HNSW_SQ",
+        "HNSW_PQ",
+        "HNSW_PRQ",
+        "IVF_FLAT",
+        "IVF_SQ8",
+        "IVF_PQ",
+        "IVF_RABITQ",
+        "DISKANN",
+        "SCANN",
+        "FLAT",
+        "BIN_FLAT",
+        "BIN_IVF_FLAT",
+        "MINHASH_LSH",
+        "SPARSE_INVERTED_INDEX",
+        "SPARSE_WAND",
+    ];
+    ALL.iter()
+        .copied()
+        .filter(|a| vector_index_metrics(f, a).is_some())
+        .collect()
 }
 
 /// An index of `t` as `indexes/create` takes it.
@@ -600,28 +656,30 @@ fn index_json(fields: &[Field], ix: &IndexDef, notes: &mut Vec<String>) -> Resul
                 .filter(|a| !a.is_empty())
                 .unwrap_or("autoindex")
                 .to_ascii_uppercase();
-            let allowed = metrics_for(f);
+            let gpu = algorithm.starts_with("GPU_");
+            let allowed: &[&str] = match vector_index_metrics(f, &algorithm) {
+                Some(m) => m,
+                None if gpu => {
+                    notes.push(format!(
+                        "Índice «{index_name}»: {algorithm} se arma solo en un servidor de Milvus con GPU; va como está escrito."
+                    ));
+                    &["L2", "IP", "COSINE"]
+                }
+                None => return Err(Error::Query(format!(
+                    "El índice «{index_name}»: Milvus no indexa un {} con {algorithm} (sí con {}).",
+                    f.ty,
+                    algorithms_for(f).join(", ")
+                ))),
+            };
             let metric = match v.metric.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
                 Some(m) => metric_type(m),
                 None => allowed[0].to_string(),
             };
             if !allowed.contains(&metric.as_str()) {
                 return Err(Error::Query(format!(
-                    "El índice «{index_name}»: un {} no se compara con {metric} en Milvus (usá {}).",
+                    "El índice «{index_name}»: con {algorithm}, un {} se compara con {} en Milvus, no con {metric}.",
                     f.ty,
                     allowed.join(", ")
-                )));
-            }
-            let sparse_alg = algorithm.starts_with("SPARSE_");
-            let binary_alg = algorithm.starts_with("BIN_") || algorithm == "MINHASH_LSH";
-            let fits = algorithm == "AUTOINDEX"
-                || (f.is_sparse() && sparse_alg)
-                || (f.ty == "BinaryVector" && binary_alg)
-                || (!f.is_sparse() && f.ty != "BinaryVector" && !sparse_alg && !binary_alg);
-            if !fits {
-                return Err(Error::Query(format!(
-                    "El índice «{index_name}»: Milvus no indexa un {} con {algorithm}.",
-                    f.ty
                 )));
             }
             o.push(("metricType".into(), J::Str(metric)));
@@ -782,6 +840,19 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
             }
         }
     }
+    // A function's output (BM25's sparse vector…) is searched its way.
+    for func in &out.functions {
+        for name in func
+            .get("outputFieldNames")
+            .and_then(J::as_arr)
+            .unwrap_or_default()
+        {
+            let name = name.text();
+            if let Some(f) = out.fields.iter_mut().find(|f| f.name == name) {
+                f.function_output = true;
+            }
+        }
+    }
     let mut indexed: Vec<String> = Vec::new();
     for ix in &t.indexes {
         let j = index_json(&out.fields, ix, &mut out.notes)?;
@@ -803,6 +874,7 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
         }
         let metric = match f.ty.as_str() {
             "BinaryVector" => "HAMMING",
+            "SparseFloatVector" if f.function_output => "BM25",
             "SparseFloatVector" => "IP",
             _ => "L2",
         };
@@ -1272,6 +1344,180 @@ mod tests {
             r#"{"fieldName":"sparse","indexName":"sparse","metricType":"BM25","indexType":"SPARSE_INVERTED_INDEX"}"#
         );
         assert!(p.notes.is_empty(), "{:?}", p.notes);
+    }
+
+    /// Every vector type against every algorithm and metric: the designer's
+    /// DDL takes exactly what Milvus 2.6.27 builds, loads and searches
+    /// (each combination tried live), and refuses the rest with the reason.
+    #[test]
+    fn vector_indexes_are_exactly_milvuss_matrix() {
+        const DENSE: &[&str] = &[
+            "FLAT",
+            "IVF_FLAT",
+            "IVF_SQ8",
+            "IVF_PQ",
+            "IVF_RABITQ",
+            "HNSW",
+            "HNSW_SQ",
+            "HNSW_PQ",
+            "HNSW_PRQ",
+            "DISKANN",
+            "SCANN",
+            "AUTOINDEX",
+        ];
+        const INT8: &[&str] = &["HNSW", "HNSW_SQ", "HNSW_PQ", "HNSW_PRQ", "AUTOINDEX"];
+        const FLOATS: &[&str] = &["L2", "IP", "COSINE"];
+        const BINARY: &[(&str, &[&str])] = &[
+            (
+                "HNSW",
+                &[
+                    "HAMMING",
+                    "JACCARD",
+                    "MHJACCARD",
+                    "SUBSTRUCTURE",
+                    "SUPERSTRUCTURE",
+                ],
+            ),
+            ("AUTOINDEX", &["HAMMING", "JACCARD", "MHJACCARD"]),
+            (
+                "BIN_FLAT",
+                &[
+                    "HAMMING",
+                    "JACCARD",
+                    "MHJACCARD",
+                    "SUBSTRUCTURE",
+                    "SUPERSTRUCTURE",
+                ],
+            ),
+            ("BIN_IVF_FLAT", &["HAMMING", "JACCARD"]),
+            (
+                "MINHASH_LSH",
+                &[
+                    "HAMMING",
+                    "JACCARD",
+                    "MHJACCARD",
+                    "SUBSTRUCTURE",
+                    "SUPERSTRUCTURE",
+                ],
+            ),
+        ];
+        const SPARSE: &[&str] = &["AUTOINDEX", "SPARSE_INVERTED_INDEX", "SPARSE_WAND"];
+        const ALGORITHMS: &[&str] = &[
+            "FLAT",
+            "IVF_FLAT",
+            "IVF_SQ8",
+            "IVF_PQ",
+            "IVF_RABITQ",
+            "HNSW",
+            "HNSW_SQ",
+            "HNSW_PQ",
+            "HNSW_PRQ",
+            "DISKANN",
+            "SCANN",
+            "AUTOINDEX",
+            "BIN_FLAT",
+            "BIN_IVF_FLAT",
+            "MINHASH_LSH",
+            "SPARSE_INVERTED_INDEX",
+            "SPARSE_WAND",
+        ];
+        const METRICS: &[&str] = &[
+            "L2",
+            "IP",
+            "COSINE",
+            "HAMMING",
+            "JACCARD",
+            "MHJACCARD",
+            "SUBSTRUCTURE",
+            "SUPERSTRUCTURE",
+            "BM25",
+        ];
+        let expected = |ty: &str, bm25: bool, alg: &str, metric: &str| -> bool {
+            match ty {
+                "Int8Vector" => INT8.contains(&alg) && FLOATS.contains(&metric),
+                "BinaryVector" => BINARY
+                    .iter()
+                    .any(|(a, ms)| *a == alg && ms.contains(&metric)),
+                "SparseFloatVector" => {
+                    SPARSE.contains(&alg) && metric == if bm25 { "BM25" } else { "IP" }
+                }
+                _ => DENSE.contains(&alg) && FLOATS.contains(&metric),
+            }
+        };
+        let types = [
+            ("FloatVector(16)", false),
+            ("Float16Vector(16)", false),
+            ("BFloat16Vector(16)", false),
+            ("Int8Vector(16)", false),
+            ("BinaryVector(64)", false),
+            ("SparseFloatVector", false),
+            ("SparseFloatVector", true),
+        ];
+        let mut wrong = Vec::new();
+        for (ty, bm25) in types {
+            let base = ty.split('(').next().unwrap();
+            for alg in ALGORITHMS {
+                for metric in METRICS {
+                    let mut cols = vec![col("id", "Int64"), col("v", ty)];
+                    if bm25 {
+                        let mut text = col("text", "VarChar(100)");
+                        text.options.insert("enable_analyzer".into(), "true".into());
+                        cols.push(text);
+                    }
+                    let mut t = table(
+                        cols,
+                        vec![vix(
+                            "v",
+                            "v",
+                            &alg.to_ascii_lowercase(),
+                            &metric.to_ascii_lowercase(),
+                            &[],
+                        )],
+                    );
+                    if bm25 {
+                        t.options.insert(
+                            "functions".into(),
+                            r#"[{"name":"bm25","type":"BM25","inputFieldNames":["text"],"outputFieldNames":["v"]}]"#.into(),
+                        );
+                    }
+                    let got = plan(&t);
+                    let want = expected(base, bm25, alg, metric);
+                    if got.is_ok() != want {
+                        wrong.push(format!(
+                            "{ty}{} {alg}/{metric}: {}",
+                            if bm25 { " (BM25)" } else { "" },
+                            match &got {
+                                Ok(_) => "taken".to_string(),
+                                Err(e) => format!("refused: {e}"),
+                            }
+                        ));
+                    }
+                    if let Err(e) = got {
+                        assert!(e.to_string().contains(base), "{e}");
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+        // The designer offers every algorithm and metric there is.
+        let spec = designer().vector_indexes.unwrap();
+        for a in ALGORITHMS {
+            assert!(
+                spec.algorithms.contains(&a.to_ascii_lowercase().as_str()),
+                "{a}"
+            );
+        }
+        for m in METRICS {
+            assert!(
+                spec.metrics.contains(&m.to_ascii_lowercase().as_str()),
+                "{m}"
+            );
+        }
     }
 
     #[test]

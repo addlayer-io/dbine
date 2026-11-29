@@ -771,9 +771,10 @@ fn index_algorithm(kind: Kind, asked: Option<&str>, notes: &mut Vec<String>) -> 
             _ => to("sparse_inverted_index", Some(format!("el algoritmo «{a}» queda SPARSE_INVERTED_INDEX, el índice de Milvus para vectores dispersos")), notes),
         },
         Kind::Binary => match a {
-            "autoindex" | "bin_flat" | "bin_ivf_flat" => a.into(),
+            "autoindex" | "bin_flat" | "bin_ivf_flat" | "hnsw" | "minhash_lsh" => a.into(),
             "flat" => "bin_flat".into(),
             _ if a.starts_with("ivf") => "bin_ivf_flat".into(),
+            _ if a.contains("hnsw") => "hnsw".into(),
             _ => to("autoindex", Some(format!("el algoritmo «{a}» queda AUTOINDEX, sin sus parámetros: Milvus elige el índice de un vector binario")), notes),
         },
         Kind::Int8 => match a {
@@ -1692,10 +1693,17 @@ mod tests {
             ivf.index,
             ix(Some("bin_ivf_flat"), Some("hamming"), &[("lists", "8")])
         );
-        // A graph index of bits: AUTOINDEX, Milvus's pick, said.
+        // HNSW on bits: Milvus builds it, with its parameters.
         let hnsw = get(ix(Some("hnsw"), Some("hamming"), &[("m", "16")]), &bits).unwrap();
-        assert_eq!(hnsw.index, ix(Some("autoindex"), Some("hamming"), &[]));
-        assert!(hnsw.notes[0].contains("hnsw"));
+        assert_eq!(
+            hnsw.index,
+            ix(Some("hnsw"), Some("hamming"), &[("m", "16")])
+        );
+        assert!(hnsw.notes.is_empty(), "{:?}", hnsw.notes);
+        // Another graph index of bits: AUTOINDEX, Milvus's pick, said.
+        let other = get(ix(Some("vamana"), Some("hamming"), &[]), &bits).unwrap();
+        assert_eq!(other.index, ix(Some("autoindex"), Some("hamming"), &[]));
+        assert!(other.notes[0].contains("vamana"));
         // l2 between bits ranks as hamming does; cosine has no meaning.
         let l2 = get(ix(Some("flat"), Some("l2"), &[]), &bits).unwrap();
         assert_eq!(l2.index.metric.as_deref(), Some("hamming"));

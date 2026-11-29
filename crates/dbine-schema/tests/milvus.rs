@@ -1109,11 +1109,9 @@ fn vectors_from_other_engines() {
     let c = convert(&[bits], "postgres", "milvus", &Options::default()).unwrap();
     let t = &c.tables[0];
     assert_eq!(ty(t, "a"), "BinaryVector(16)");
-    assert_eq!(
-        *vector_of(t, "a"),
-        vix(Some("autoindex"), Some("hamming"), &[])
-    );
-    assert!(has(&c, IssueCode::IndexChanged, Some("fp_a"), "hnsw"));
+    // Milvus builds HNSW on bits too: it stays.
+    assert_eq!(*vector_of(t, "a"), vix(Some("hnsw"), Some("hamming"), &[]));
+    assert!(!has(&c, IssueCode::IndexChanged, Some("fp_a"), "hnsw"));
     assert_eq!(
         *vector_of(t, "b"),
         vix(Some("bin_ivf_flat"), Some("jaccard"), &[("lists", "4")])
@@ -1129,7 +1127,7 @@ fn vectors_from_other_engines() {
     let script = ddl("milvus", &c.tables);
     assert_eq!(
         index_param(&script, "fp", "a"),
-        json!({"fieldName": "a", "indexName": "fp_a", "metricType": "HAMMING", "indexType": "AUTOINDEX"})
+        json!({"fieldName": "a", "indexName": "fp_a", "metricType": "HAMMING", "indexType": "HNSW"})
     );
     assert_eq!(
         index_param(&script, "fp", "b"),

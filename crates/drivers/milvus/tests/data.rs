@@ -1035,3 +1035,108 @@ async fn what_milvus_takes_its_own_way() {
     };
     guarded(test, drop_all(&url, None, &[a], &[])).await;
 }
+
+/// The designer's DDL takes the indexes Milvus builds that it used to
+/// refuse (HNSW and MinHash LSH on bits, IVF_RABITQ, HNSW_PRQ, SPARSE_WAND)
+/// and the collection loads; what Milvus refuses (FLAT on an Int8Vector)
+/// is refused before it's sent, with the indexes the type takes.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_designer_takes_every_index_milvus_builds() {
+    let Some(url) = url() else { return };
+    let a = "dbine_it_matrix";
+    drop_all(&url, None, &[a], &[]).await;
+    let test = async {
+        let mut s = connect(&cfg(&url, false), None).await.unwrap();
+        let col = |name: &str, ty: &str| dbine_driver::ColumnDef {
+            name: name.into(),
+            data_type: ty.into(),
+            ..Default::default()
+        };
+        let vix =
+            |col: &str, alg: &str, metric: &str, params: &[(&str, &str)]| dbine_driver::IndexDef {
+                name: format!("{col}_idx"),
+                columns: vec![col.into()],
+                vector: Some(dbine_driver::VectorIndex {
+                    algorithm: Some(alg.into()),
+                    metric: Some(metric.into()),
+                    params: params
+                        .iter()
+                        .map(|(k, v)| (k.to_string(), v.to_string()))
+                        .collect(),
+                }),
+                ..Default::default()
+            };
+        let table =
+            |cols: Vec<dbine_driver::ColumnDef>, ix: Vec<dbine_driver::IndexDef>| TableSchema {
+                kind: "collection".into(),
+                name: a.into(),
+                columns: cols,
+                primary_key: Some(dbine_driver::KeyDef {
+                    name: None,
+                    columns: vec!["id".into()],
+                }),
+                indexes: ix,
+                ..Default::default()
+            };
+        let t = table(
+            vec![
+                col("id", "Int64"),
+                col("bits", "BinaryVector(64)"),
+                col("mh", "BinaryVector(64)"),
+                col("rq", "FloatVector(16)"),
+                col("prq", "FloatVector(16)"),
+                col("sp", "SparseFloatVector"),
+            ],
+            vec![
+                vix(
+                    "bits",
+                    "hnsw",
+                    "jaccard",
+                    &[("m", "8"), ("ef_construction", "32")],
+                ),
+                vix("mh", "minhash_lsh", "mhjaccard", &[]),
+                vix("rq", "ivf_rabitq", "cosine", &[("lists", "4")]),
+                vix("prq", "hnsw_prq", "l2", &[("m", "8")]),
+                vix("sp", "sparse_wand", "ip", &[]),
+            ],
+        );
+        run(&mut s, &ddl(&t))
+            .await
+            .expect("every index Milvus builds");
+        // Loaded at the end of the script: the browse runs.
+        let browse = s.browse_query(&coll(a), 10);
+        run(&mut s, &browse).await.expect("loaded");
+        let def = s.definition(&coll(a)).await.unwrap().unwrap();
+        for want in [
+            "\"HNSW\"",
+            "\"MINHASH_LSH\"",
+            "\"IVF_RABITQ\"",
+            "\"HNSW_PRQ\"",
+            "\"SPARSE_WAND\"",
+        ] {
+            assert!(def.contains(want), "{want}: {def}");
+        }
+        // What Milvus refuses never reaches it.
+        let bad = table(
+            vec![col("id", "Int64"), col("q", "Int8Vector(16)")],
+            vec![vix("q", "flat", "l2", &[])],
+        );
+        let e = driver()
+            .table_ddl(
+                &bad,
+                DdlParts {
+                    create: true,
+                    indexes: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Int8Vector") && e.contains("FLAT") && e.contains("HNSW"),
+            "{e}"
+        );
+    };
+    guarded(test, drop_all(&url, None, &[a], &[])).await;
+}
