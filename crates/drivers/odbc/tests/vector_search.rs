@@ -196,4 +196,11 @@ async fn scenario(d: Arc<dyn Driver>, cfg: ConnectionConfig) {
     let mut r = near(1);
     r.metric = Some("ip".into());
     assert!((found(&mut s, &*d, &r).await[0].1 + 1.0).abs() < 1e-6);
+    // HAMMING counts the coordinates that differ (FLOAT32 too): rows 2
+    // and 3 tie at 2.
+    let mut r = near(3);
+    r.metric = Some("hamming".into());
+    let got = found(&mut s, &*d, &r).await;
+    assert_eq!(got[0], (1, 0.0));
+    assert!(got[1..].iter().all(|r| r.1 == 2.0), "{got:?}");
 }

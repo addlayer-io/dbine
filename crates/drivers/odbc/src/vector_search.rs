@@ -6,8 +6,9 @@
 //!
 //! The query vector is `VECTOR('[…]', n, FLOAT32)`, as the edit scripts
 //! write it when they don't know the column: the request doesn't say the
-//! column's coordinate type, so an INT8 column's search is Db2's to
-//! refuse or convert.
+//! column's coordinate type, and Db2 compares only vectors of the same one
+//! (an INT8 column refuses it with SQL0461N), so INT8 columns can't be
+//! searched yet.
 
 use crate::design::{eng, Eng};
 use crate::presets::Preset;
