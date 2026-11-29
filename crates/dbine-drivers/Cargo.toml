@@ -11,6 +11,7 @@ dbine-plugin = { path = "../dbine-plugin", optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
+dbine-driver-ahnlich = { path = "../drivers/ahnlich", optional = true }
 dbine-driver-athena = { path = "../drivers/athena", optional = true }
 dbine-driver-bigquery = { path = "../drivers/bigquery", optional = true }
 dbine-driver-cassandra = { path = "../drivers/cassandra", optional = true }
@@ -67,6 +68,7 @@ dbine-driver-powerbi = { path = "../drivers/powerbi", optional = true }
 # time), so a build without the default features still has them.
 plugins = ["dep:dbine-plugin", "dep:serde", "dep:serde_json", "dep:tracing", "sqlite"]
 default = [
+    "ahnlich",
     "athena",
     "bigquery",
     "cassandra",
@@ -110,6 +112,7 @@ default = [
     "kdb",
     "powerbi",
 ]
+ahnlich = ["dep:dbine-driver-ahnlich"]
 athena = ["dep:dbine-driver-athena"]
 bigquery = ["dep:dbine-driver-bigquery"]
 cassandra = ["dep:dbine-driver-cassandra"]

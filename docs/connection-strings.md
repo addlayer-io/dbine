@@ -118,6 +118,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Actian Ingres | ODBC |
 | Actian Zen (Pervasive PSQL) | ODBC; JDBC |
 | AlloyDB para PostgreSQL | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
+| Ahnlich | URL (gRPC); CLI (ahnlich-cli, without authentication); Python (ahnlich-client-py, grpclib); Node.js (@deven96/ahnlich-client-node) |
 | Altibase | ODBC; JDBC |
 | Amazon Athena | JDBC (Athena JDBC 3); ODBC; Python (SQLAlchemy) |
 | Amazon Aurora DSQL | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |

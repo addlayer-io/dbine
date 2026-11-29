@@ -722,6 +722,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "firebird" => firebird(&mut b),
         "tdengine" => tdengine(&mut b),
         "kdb" => kdb(&mut b),
+        "ahnlich" => ahnlich(&mut b),
         "powerbi" => powerbi(&mut b),
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
@@ -3422,6 +3423,82 @@ fn tdengine(b: &mut B) {
 }
 
 /// KDB+: the handle q opens (`hopen`), and PyKX's connection.
+/// Ahnlich's DB server: its gRPC address (as the Rust client takes it), its
+/// CLI (which sends no credentials and has no TLS: only without them),
+/// Python's grpclib channel and the Node.js client. The user and key go in
+/// the `authorization` header, never in the address.
+fn ahnlich(b: &mut B) {
+    let c = b.c;
+    let scheme = if c.encrypt { "https" } else { "http" };
+    let creds = if c.user.is_empty() {
+        vec![]
+    } else {
+        vec![note("credentials_apart", &[])]
+    };
+    b.push("uri", "URL (gRPC)", format!("{scheme}://{}", c.hp()), creds);
+    if c.user.is_empty() && !c.encrypt {
+        b.push(
+            "cli",
+            "CLI (ahnlich-cli)",
+            format!(
+                "ahnlich-cli ahnlich --agent db --host {} --port {}",
+                c.host_or_localhost(),
+                c.port
+            ),
+            vec![],
+        );
+    }
+    let py = python::py_lit;
+    let ca = c.opt("ca_cert");
+    let mut args = vec![
+        format!("host={}", py(c.host_or_localhost())),
+        format!("port={}", c.port),
+    ];
+    if c.encrypt {
+        args.push(match ca {
+            Some(path) => format!("ssl=ssl.create_default_context(cafile={})", py(path)),
+            None => "ssl=True".into(),
+        });
+    }
+    let token = b
+        .pw()
+        .map(|pw| format!("Bearer {}:{}", c.user, pw.esc(|s| s.to_string())));
+    let mut text = format!("channel = Channel({})", args.join(", "));
+    if let Some(t) = &token {
+        text.push_str(&format!("\nmetadata = {{\"authorization\": {}}}", py(t)));
+    }
+    b.push(
+        "python",
+        "Python (ahnlich-client-py, grpclib)",
+        text,
+        vec![],
+    );
+    let jstr = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let mut opts = Vec::new();
+    if let (true, Some(path)) = (c.encrypt, ca) {
+        opts.push(format!("  caCert: fs.readFileSync({}),", jstr(path)));
+    }
+    if let Some(pw) = b.pw() {
+        opts.push(format!(
+            "  auth: {{ username: {}, apiKey: {} }},",
+            jstr(&c.user),
+            jstr(&pw.esc(|s| s.to_string()))
+        ));
+    }
+    let at = jstr(&c.hp());
+    let node = if opts.is_empty() {
+        format!("createDbClient({at})")
+    } else {
+        format!("createDbClient({at}, {{\n{}\n}})", opts.join("\n"))
+    };
+    b.push(
+        "node",
+        "Node.js (@deven96/ahnlich-client-node)",
+        node,
+        vec![],
+    );
+}
+
 fn kdb(b: &mut B) {
     let c = b.c;
     let host = c.host_or_localhost();

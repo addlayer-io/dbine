@@ -1,0 +1,612 @@
+//! Ahnlich, the in-memory vector key-value store (github.com/deven96/ahnlich):
+//! its DB server, `ahnlich-db`, through its gRPC service, with the command
+//! language of its own CLI (`ahnlich-cli`) as the console (see [`dsl`]).
+//!
+//! A store holds vectors of one dimension; each vector is the key of an
+//! entry, and its value a map of text (or image, or audio) fields. Stores
+//! live in schemas (`public` when a command names none); Ahnlich can't list
+//! its schemas, so the tree shows `public` and the ones the connection
+//! names. An entry is a row: its key, the similarity when the command
+//! ranks, and its value's fields (see [`rows`]).
+//!
+//! The AI proxy (`ahnlich-ai`, which embeds text and images with a model
+//! before storing them) is another server with its own service and
+//! language; it isn't this driver's.
+
+use client::Client;
+use dbine_driver::{
+    kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
+    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ScriptError,
+    ScriptStatement, Session, TlsLevel, TlsSupport,
+};
+use dsl::{Command, PUBLIC};
+use proto::db::{query as q, server as s};
+use rows::Entry;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use steps::Step;
+
+mod client;
+mod dsl;
+mod objects_page;
+mod proto;
+mod readonly;
+mod rows;
+mod steps;
+mod store;
+mod unsupported;
+
+pub const DEFAULT_PORT: u16 = 1369;
+
+/// Entries the sample of a store reads to know its value keys.
+const SAMPLE: u32 = 100;
+
+pub fn drivers() -> Vec<Arc<dyn Driver>> {
+    vec![Arc::new(Ahnlich)]
+}
+
+struct Ahnlich;
+
+/// TLS as Ahnlich's clients name it: on or off, and the CA (`caCert`).
+fn tls_fields() -> Vec<Field> {
+    vec![
+        Field::tls_switch(
+            "tls",
+            "TLS",
+            TlsLevel::VerifyFull,
+            TlsLevel::Off,
+            true,
+            ["false", "false", "true", "true"],
+        )
+        .help("Ahnlich usa TLS cuando el servidor pide autenticación (--enable-auth). Un servidor sin ella habla sin cifrar: desmarcalo."),
+        Field::tls_ca_file("ca_cert", "caCert")
+            .help("Opcional: la CA que firmó el certificado del servidor (su --tls-cert si es autofirmado), en PEM."),
+    ]
+}
+
+fn info() -> &'static DriverInfo {
+    static INFO: OnceLock<DriverInfo> = OnceLock::new();
+    INFO.get_or_init(|| DriverInfo {
+        tls: TlsSupport::Configurable,
+        tls_port: None,
+        id: "ahnlich",
+        name: "Ahnlich",
+        family: Family::KeyValue,
+        language: Language::Redis,
+        dialect: "ahnlich",
+        default_port: DEFAULT_PORT,
+        fields: [
+            Field::host().placeholder("localhost"),
+            Field::port().default_value("1369"),
+            Field::username()
+                .help("Solo si el servidor pide autenticación (--enable-auth): un usuario de su archivo --auth-config."),
+            Field {
+                label: "Clave de API",
+                ..Field::password()
+            }
+            .help("La clave de ese usuario. Vacía si el servidor no pide autenticación."),
+        ]
+        .into_iter()
+        .chain(tls_fields())
+        .chain([
+            Field::new("schemas", "Esquemas", FieldKind::Text)
+                .placeholder("analytics, tenant_1")
+                .help("Los esquemas que muestra el árbol además de public, separados por comas: Ahnlich no los lista.")
+                .advanced(),
+            Field::read_only(),
+        ])
+        .collect(),
+        databases_label: "",
+        has_schemas: true,
+        object_kinds: vec![ObjectKindInfo::new(
+            kinds::COLLECTION,
+            "Almacenes",
+            true,
+            true,
+            true,
+        )],
+    })
+}
+
+pub const QUERY_HELP: &str = "Lenguaje de comandos de Ahnlich (el de ahnlich-cli): un comando por línea o separados por «;»; uno que abre paréntesis sigue hasta cerrarlos.\n\
+  LISTSTORES\n\
+  GETSTORE <almacén>\n\
+  CREATESTORE <almacén> DIMENSION 3 PREDICATES (autor) NONLINEARALGORITHMINDEX (kdtree)\n\
+  SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>\n\
+  GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN <almacén> WHERE (autor = ana)\n\
+  GETKEY ([0.1, 0.2, 0.3]) IN <almacén>      GETPRED (autor IN (ana, luis)) IN <almacén>\n\
+  LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([0.1, 0.2, 0.3]) IN <almacén>\n\
+Los algoritmos: cosinesimilarity, euclideandistance, dotproductsimilarity, kdtree y hnsw (con su índice). Un almacén de otro esquema lleva SCHEMA <esquema> al final. \
+Un valor con comas, paréntesis o espacios en los extremos va entre comillas dobles. \
+Cada entrada es una fila: su vector (la clave), la similitud si el comando la da y los campos de su valor.";
+
+/// A store's place: its name and its schema (`None`: `public`).
+fn target(obj: &ObjectRef) -> (&str, Option<&str>) {
+    let schema = obj
+        .schema
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != PUBLIC);
+    (obj.name.as_str(), schema)
+}
+
+/// The schemas the connection names, after `public`.
+fn schemas_of(cfg: &ConnectionConfig) -> Vec<String> {
+    let mut out = vec![PUBLIC.to_string()];
+    for s in cfg.option("schemas").unwrap_or_default().split([',', '\n']) {
+        let s = s.trim();
+        if !s.is_empty() && !out.iter().any(|x| x == s) {
+            out.push(s.to_string());
+        }
+    }
+    out
+}
+
+#[dbine_driver::async_trait]
+impl Driver for Ahnlich {
+    fn info(&self) -> &DriverInfo {
+        info()
+    }
+
+    fn query_help(&self) -> &'static str {
+        QUERY_HELP
+    }
+
+    /// One unit per command, numbered as `execute` numbers them.
+    fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
+        dsl::split(text)
+    }
+
+    /// As `ahnlich-cli`: a failed command doesn't stop the script (the
+    /// tab's toggle overrides it).
+    fn script_defaults(&self) -> dbine_driver::ScriptDefaults {
+        dbine_driver::ScriptDefaults {
+            continue_on_error: true,
+            ..dbine_driver::ScriptDefaults::for_language(self.info().language)
+        }
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            vectors: true,
+            ..Capabilities::default()
+        }
+    }
+
+    async fn connect(
+        &self,
+        cfg: &ConnectionConfig,
+        _database: Option<&str>,
+    ) -> Result<Box<dyn Session>> {
+        let client = Client::connect(cfg, &tls_fields(), DEFAULT_PORT).await?;
+        let info = client.info_server().await?.info.ok_or_else(|| {
+            Error::Connect("el servidor no dijo qué es (INFOSERVER vacío)".into())
+        })?;
+        if rows::server_type(&info) == "AI" {
+            return Err(Error::Connect(
+                "este es el proxy de IA de Ahnlich (ahnlich-ai), no su base: DBine se conecta a ahnlich-db, por defecto en el puerto 1369".into(),
+            ));
+        }
+        Ok(Box::new(AhnlichSession {
+            client,
+            read_only: cfg.read_only,
+            version: format!("Ahnlich DB {}", info.version),
+            schemas: schemas_of(cfg),
+            dims: Mutex::new(HashMap::new()),
+        }))
+    }
+}
+
+pub struct AhnlichSession {
+    pub(crate) client: Client,
+    read_only: bool,
+    version: String,
+    /// `public` and the schemas the connection names.
+    schemas: Vec<String>,
+    /// Each store's dimension (by schema and name), read once until a
+    /// command may change it.
+    dims: Mutex<HashMap<(String, String), u32>>,
+}
+
+impl AhnlichSession {
+    /// A store's dimension, read once.
+    pub(crate) async fn dims_of(&self, store: &str, schema: Option<&str>) -> Option<u32> {
+        let k = (schema.unwrap_or(PUBLIC).to_string(), store.to_string());
+        if let Some(d) = self.dims.lock().unwrap_or_else(|e| e.into_inner()).get(&k) {
+            return Some(*d);
+        }
+        let d = self.client.get_store(store, schema).await.ok()?.dimension;
+        self.dims
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(k, d);
+        Some(d)
+    }
+
+    fn forget_dims(&self) {
+        self.dims.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    /// The first entries of a store.
+    async fn sample(
+        &self,
+        store: &str,
+        schema: Option<&str>,
+    ) -> Result<Vec<crate::proto::keyval::DbStoreEntry>> {
+        Ok(self
+            .client
+            .list_entries(q::ListStoreEntries {
+                store: store.to_string(),
+                limit: Some(SAMPLE),
+                schema: schema.map(str::to_string),
+                ..Default::default()
+            })
+            .await?
+            .entries)
+    }
+
+    /// Every store of `schema`, by name.
+    pub(crate) async fn stores_of(&self, schema: &str) -> Result<Vec<s::StoreInfo>> {
+        let schema = (schema != PUBLIC).then_some(schema);
+        let mut stores = self.client.list_stores(schema).await?.stores;
+        stores.sort_by_key(|s| s.name.to_lowercase());
+        Ok(stores)
+    }
+
+    async fn run(&self, cmd: Command, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        if self.read_only && !readonly::allows(&cmd) {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: se bloqueó {}. Solo se permiten los comandos que leen: {}.",
+                cmd.keyword(),
+                readonly::READS
+            )));
+        }
+        if !readonly::allows(&cmd) {
+            // It may create or drop a store.
+            self.forget_dims();
+        }
+        let dims = match cmd.store() {
+            Some((store, schema)) if readonly::allows(&cmd) => self.dims_of(store, schema).await,
+            _ => None,
+        };
+        let c = &self.client;
+        match cmd {
+            Command::Ping => {
+                let _: s::Pong = c.call("Ping", q::Ping {}).await?;
+                out.info("PONG");
+            }
+            Command::InfoServer => {
+                let info = c.info_server().await?.info.unwrap_or_default();
+                rows::push_server(out, &info);
+            }
+            Command::ListClients => {
+                let list: s::ClientList = c.call("ListClients", q::ListClients {}).await?;
+                rows::push_clients(out, &list.clients, max_rows);
+            }
+            Command::ListStores(r) => {
+                let mut stores = c.list_stores(r.schema.as_deref()).await?.stores;
+                stores.sort_by_key(|s| s.name.to_lowercase());
+                rows::push_stores(out, &stores, max_rows);
+            }
+            Command::GetStore(r) => {
+                let info = c.get_store(&r.store, r.schema.as_deref()).await?;
+                rows::push_stores(out, &[info], max_rows);
+            }
+            Command::ListStoreEntries(r) => {
+                let page = c.list_entries(r).await?;
+                push_db_entries(out, &page.entries, dims, max_rows);
+                if let Some(next) = page.next_cursor {
+                    out.info(format!(
+                        "Hay más entradas: la página siguiente se pide con CURSOR {next}."
+                    ));
+                }
+            }
+            Command::GetKey(r) => {
+                let got = c.get_key(r).await?;
+                push_db_entries(out, &got.entries, dims, max_rows);
+            }
+            Command::GetPred(r) => {
+                let got: s::Get = c.call("GetPred", r).await?;
+                push_db_entries(out, &got.entries, dims, max_rows);
+            }
+            Command::GetSimN(r) => {
+                let got: s::GetSimN = c.call("GetSimN", r).await?;
+                let entries: Vec<Entry<'_>> = got
+                    .entries
+                    .iter()
+                    .map(|e| Entry {
+                        key: e.key.as_ref().map_or(&[][..], |k| k.key.as_slice()),
+                        value: e.value.as_ref(),
+                        similarity: e.similarity.as_ref().map(|x| x.value),
+                    })
+                    .collect();
+                rows::push_entries(out, &entries, dims, true, max_rows);
+            }
+            Command::CreateStore(r) => {
+                let _: s::Unit = c.call("CreateStore", r).await?;
+                out.info("Almacén creado.");
+            }
+            Command::Set(r) => {
+                let set = c.set(r).await?;
+                upserted(out, set);
+            }
+            Command::Upsert(r) => {
+                let set: s::Set = c.call("Upsert", r).await?;
+                upserted(out, set);
+            }
+            Command::DelKey(r) => {
+                let del = c.del_key(r).await?;
+                out.push_affected(del.deleted_count);
+            }
+            Command::DelPred(r) => {
+                let del: s::Del = c.call("DelPred", r).await?;
+                out.push_affected(del.deleted_count);
+            }
+            Command::ClearStore(r) => {
+                let del = c.clear_store(r).await?;
+                out.push_affected(del.deleted_count);
+            }
+            Command::DropStore(r) => {
+                let del: s::Del = c.call("DropStore", r).await?;
+                out.info(dropped(del.deleted_count, "almacén", "almacenes"));
+            }
+            Command::DropSchema(r) => {
+                let del: s::Del = c.call("DropSchema", r).await?;
+                out.info(dropped(del.deleted_count, "almacén", "almacenes"));
+            }
+            Command::DropPredIndex(r) => {
+                let del: s::Del = c.call("DropPredIndex", r).await?;
+                out.info(dropped(del.deleted_count, "índice", "índices"));
+            }
+            Command::DropNonLinearAlgorithmIndex(r) => {
+                let del: s::Del = c.call("DropNonLinearAlgorithmIndex", r).await?;
+                out.info(dropped(del.deleted_count, "índice", "índices"));
+            }
+            Command::CreatePredIndex(r) => {
+                let made: s::CreateIndex = c.call("CreatePredIndex", r).await?;
+                out.info(format!("Índices creados: {}.", made.created_indexes));
+            }
+            Command::CreateNonLinearAlgorithmIndex(r) => {
+                let made: s::CreateIndex = c.call("CreateNonLinearAlgorithmIndex", r).await?;
+                out.info(format!("Índices creados: {}.", made.created_indexes));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The first entries of a store, in Ahnlich's own order (its paging).
+fn browse_text(obj: &ObjectRef, limit: u32) -> String {
+    let (name, schema) = target(obj);
+    format!(
+        "LISTSTOREENTRIES {} LIMIT {}{}",
+        dsl::name(name),
+        limit.max(1),
+        dsl::schema_clause(schema)
+    )
+}
+
+fn push_db_entries(
+    out: &mut QueryOutcome,
+    entries: &[crate::proto::keyval::DbStoreEntry],
+    dims: Option<u32>,
+    max_rows: usize,
+) {
+    let rows: Vec<Entry<'_>> = entries
+        .iter()
+        .map(|e| Entry {
+            key: e.key.as_ref().map_or(&[][..], |k| k.key.as_slice()),
+            value: e.value.as_ref(),
+            similarity: None,
+        })
+        .collect();
+    rows::push_entries(out, &rows, dims, false, max_rows);
+}
+
+/// What a `SET` or an `UPSERT` did.
+fn upserted(out: &mut QueryOutcome, set: s::Set) {
+    let u = set.upsert.unwrap_or_default();
+    out.push_affected(u.inserted + u.updated);
+    out.info(format!(
+        "Entradas nuevas: {}; actualizadas: {}.",
+        u.inserted, u.updated
+    ));
+}
+
+fn dropped(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("Se borró 1 {one}.")
+    } else {
+        format!("Se borraron {n} {many}.")
+    }
+}
+
+#[dbine_driver::async_trait]
+impl Session for AhnlichSession {
+    async fn server_version(&mut self) -> Result<String> {
+        Ok(self.version.clone())
+    }
+
+    /// Ahnlich has no databases: its schemas are right under the server.
+    async fn list_databases(&mut self) -> Result<Vec<String>> {
+        Ok(vec!["default".into()])
+    }
+
+    /// `public` and the schemas the connection names (Ahnlich can't list
+    /// them).
+    async fn list_schemas(&mut self) -> Result<Option<Vec<dbine_driver::SchemaInfo>>> {
+        Ok(Some(
+            self.schemas
+                .iter()
+                .map(|name| dbine_driver::SchemaInfo {
+                    name: name.clone(),
+                    system: false,
+                })
+                .collect(),
+        ))
+    }
+
+    async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
+        let mut out = Vec::new();
+        for schema in &self.schemas {
+            for st in self.stores_of(schema).await? {
+                out.push(objects_page::object(schema, st.name));
+            }
+        }
+        Ok(out)
+    }
+
+    /// A folder reads only its schema's stores (see `objects_page`).
+    async fn list_objects_page(
+        &mut self,
+        query: &dbine_driver::ObjectQuery,
+    ) -> Result<dbine_driver::ObjectPage> {
+        self.objects_page(query).await
+    }
+
+    async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
+        let (name, schema) = target(obj);
+        let info = self.client.get_store(name, schema).await?;
+        let sample = self.sample(name, schema).await?;
+        Ok(store::columns(&info, &sample))
+    }
+
+    async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
+        let (name, schema) = target(obj);
+        let info = self.client.get_store(name, schema).await?;
+        Ok(Some(store::definition(name, schema, &info)))
+    }
+
+    fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
+        browse_text(obj, limit)
+    }
+
+    async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        let statements = dsl::statements(text);
+        if statements.is_empty() {
+            return Err(Error::Query("No hay ningún comando para ejecutar.".into()));
+        }
+        let own = out.current_statement.is_none();
+        for (i, p) in statements.iter().enumerate() {
+            let step = Step::start(out, own, i, p.start, p.line);
+            let stmt = &text[p.start..p.end];
+            let r = match dsl::parse(stmt) {
+                Ok(cmd) => self.run(cmd, max_rows, out).await,
+                Err(e) => Err(Error::from(
+                    ScriptError::new(e.message)
+                        .at_offset(e.at)
+                        .at_line(steps::line_at(stmt, e.at)),
+                )),
+            };
+            step.end(out, r)?;
+        }
+        Ok(())
+    }
+
+    // What the protocol doesn't offer (see `unsupported`).
+
+    async fn create_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn drop_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::DROP_DATABASE)
+    }
+
+    async fn explain(&mut self, _: &str, _: bool, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::EXPLAIN)
+    }
+
+    async fn execute_bound(
+        &mut self,
+        _: &dbine_driver::BoundStatement,
+        _: usize,
+        _: &mut QueryOutcome,
+    ) -> Result<()> {
+        unsupported::err(unsupported::BOUND)
+    }
+
+    async fn run_read_only(&mut self, _: &str, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::READ_ONLY)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_connection_form() {
+        let i = info();
+        assert_eq!(i.id, "ahnlich");
+        assert_eq!(i.default_port, 1369);
+        let keys: Vec<&str> = i.fields.iter().map(|f| f.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "host",
+                "port",
+                "username",
+                "password",
+                "tls",
+                "ca_cert",
+                "schemas",
+                "read_only"
+            ]
+        );
+        // A new connection is TLS, verified.
+        let cfg = ConnectionConfig {
+            driver: "ahnlich".into(),
+            ..Default::default()
+        };
+        let mut cfg = cfg;
+        for f in &i.fields {
+            if !f.default.is_empty() {
+                cfg.options.insert(f.key.into(), f.default.into());
+            }
+        }
+        assert_eq!(cfg.tls_level(&i.fields), Some(TlsLevel::VerifyFull));
+        cfg.options.insert("tls".into(), "false".into());
+        assert_eq!(cfg.tls_level(&i.fields), Some(TlsLevel::Off));
+    }
+
+    #[test]
+    fn the_schemas_of_the_tree() {
+        let mut cfg = ConnectionConfig::default();
+        assert_eq!(schemas_of(&cfg), ["public"]);
+        cfg.options.insert(
+            "schemas".into(),
+            " analytics, tenant_1,,public, analytics".into(),
+        );
+        assert_eq!(schemas_of(&cfg), ["public", "analytics", "tenant_1"]);
+        let obj = |schema: Option<&str>| ObjectRef {
+            kind: kinds::COLLECTION.into(),
+            schema: schema.map(str::to_string),
+            name: "docs".into(),
+        };
+        assert_eq!(target(&obj(Some("public"))), ("docs", None));
+        assert_eq!(target(&obj(None)), ("docs", None));
+        assert_eq!(target(&obj(Some("a"))), ("docs", Some("a")));
+    }
+
+    #[test]
+    fn browsing_is_the_store_s_entries() {
+        let obj = |schema: Option<&str>, name: &str| ObjectRef {
+            kind: kinds::COLLECTION.into(),
+            schema: schema.map(str::to_string),
+            name: name.into(),
+        };
+        assert_eq!(
+            browse_text(&obj(Some("public"), "docs"), 200),
+            "LISTSTOREENTRIES docs LIMIT 200"
+        );
+        assert_eq!(
+            browse_text(&obj(Some("tenant_1"), "my docs"), 50),
+            "LISTSTOREENTRIES \"my docs\" LIMIT 50 SCHEMA tenant_1"
+        );
+        assert!(matches!(
+            dsl::parse(&browse_text(&obj(None, "x"), 10)).unwrap(),
+            Command::ListStoreEntries(_)
+        ));
+    }
+}

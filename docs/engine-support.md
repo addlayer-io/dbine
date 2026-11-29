@@ -1160,9 +1160,9 @@ It does not appear where the driver reports no foreign keys:
   (SuiteAnalytics Connect): their catalogs do not report foreign keys.
 - **Document and search engines**: MongoDB, Amazon DocumentDB, FerretDB,
   Azure Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open
-  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant: references
-  between documents are a convention of the application, not something the
-  engine declares.
+  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant, Ahnlich:
+  references between documents are a convention of the application, not
+  something the engine declares.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,
   Amazon Keyspaces, Amazon DynamoDB, Redis, Valkey, Dragonfly, etcd: no
   relations between tables or keys.
@@ -3923,6 +3923,7 @@ The option does not appear (`supports_dependencies` is false) where there are
 no foreign keys or objects with code that could depend on others:
 
 - **Redis, Valkey, Dragonfly, etcd**: keys only.
+- **Ahnlich**: stores of vectors and their indexes; no store depends on another.
 - **Amazon DynamoDB, Azure Cosmos DB, Apache Solr, Manticore Search**: tables,
   collections and indexes without views, routines or foreign keys (Cosmos DB's
   procedures are JavaScript that the driver does not list).
@@ -4638,7 +4639,8 @@ directly under the connection). Reason in all of them: a single database.
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
-  Qdrant (its collections live right under the server).
+  Qdrant (its collections live right under the server), Ahnlich (its stores
+  live in schemas right under the server).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers

@@ -2826,6 +2826,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-ahnlich"
+version = "0.1.0"
+dependencies = [
+ "dbine-driver",
+ "futures",
+ "prost",
+ "rustls",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "tonic-prost",
+ "tracing",
+]
+
+[[package]]
 name = "dbine-driver-athena"
 version = "0.1.16"
 dependencies = [
@@ -3458,6 +3473,7 @@ name = "dbine-drivers"
 version = "1.7.2"
 dependencies = [
  "dbine-driver",
+ "dbine-driver-ahnlich",
  "dbine-driver-athena",
  "dbine-driver-bigquery",
  "dbine-driver-cassandra",
@@ -11460,6 +11476,7 @@ dependencies = [
  "hyper-util",
  "percent-encoding",
  "pin-project",
+ "rustls-native-certs",
  "socket2",
  "sync_wrapper",
  "tokio",
