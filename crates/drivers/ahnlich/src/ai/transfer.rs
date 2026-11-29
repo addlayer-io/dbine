@@ -133,20 +133,28 @@ pub fn table_schema(name: &str, schema: &str, info: &AiStoreInfo, sample: &[Entr
             ..Default::default()
         })
         .collect();
-    let mut indexes: Vec<IndexDef> = info
-        .db_info
-        .iter()
-        .flat_map(|d| d.non_linear_indices.iter())
-        .map(crate::schema::vector_index)
-        .collect();
     let mut predicates = info.predicate_indices.clone();
     predicates.sort();
-    indexes.extend(predicates.iter().map(|k| IndexDef {
-        name: rows::column_of(k),
-        columns: vec![rows::column_of(k)],
-        ..Default::default()
-    }));
+    let indexes: Vec<IndexDef> = predicates
+        .iter()
+        .map(|k| IndexDef {
+            name: rows::column_of(k),
+            columns: vec![rows::column_of(k)],
+            ..Default::default()
+        })
+        .collect();
     let mut options = BTreeMap::new();
+    // The algorithm indexes are of the keys' vectors, not of a column.
+    if let Some(db) = info
+        .db_info
+        .as_ref()
+        .filter(|d| !d.non_linear_indices.is_empty())
+    {
+        options.insert(
+            super::edit::ALGORITHM_INDEXES.to_string(),
+            rows::indexes_text(db),
+        );
+    }
     options.insert(
         super::edit::QUERY_MODEL.to_string(),
         adsl::model_name(info.query_model).to_string(),

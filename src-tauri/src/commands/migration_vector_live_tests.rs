@@ -1752,3 +1752,111 @@ async fn vector_live_migration_into_ahnlich_stops_at_a_row_without_its_vector() 
     };
     guarded(body, clean()).await;
 }
+
+// -- Ahnlich's AI proxy: a text column is what its model embeds -------------------------------
+
+fn ahnlich_ai() -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "ahnlich-ai".into(),
+        host: env_or("DBINE_TEST_AHNLICH_AI_URL", "127.0.0.1:25081"),
+        ..Default::default()
+    };
+    c.options.insert("tls".into(), "false".into());
+    c
+}
+
+/// PostgreSQL → the AI proxy and back, through the migration: the text column is the store's
+/// key, which the model embeds (a search by meaning finds it); the integer key and the rest are
+/// fields; back in PostgreSQL the key is a text primary key and every row comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-ahnlich-ai"]
+async fn vector_live_migration_moves_texts_through_the_ahnlich_ai_proxy() {
+    const T: &str = "zz_migai";
+    const DB: &str = "dbine_e2e_migai";
+    const BACK: &str = "dbine_e2e_migai_back";
+    let clean = || async {
+        pg_db_drop(DB).await?;
+        pg_db_drop(BACK).await?;
+        sql(&ahnlich_ai(), &format!("DROPSTORE {T} IF EXISTS"))
+            .await
+            .map(|_| ())
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_db(DB).await?;
+        sql(
+            &pgvector(DB),
+            &format!(
+                "CREATE TABLE {T} (id int PRIMARY KEY, body text NOT NULL, lang char(2), n int); \
+                 CREATE INDEX {T}_lang ON {T} (lang); \
+                 INSERT INTO {T} VALUES (1, 'the dog barks at the mailman', 'en', 10), \
+                 (2, 'stock prices fell sharply today', 'en', NULL), (3, 'el gato duerme', 'es', 30)"
+            ),
+        )
+        .await?;
+        let e = env("ai-in", &[("src", &pgvector(DB)), ("tgt", &ahnlich_ai())]);
+        let p = plan(&e.state, &plan_args(DB, T, "ahnlich-ai"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("ai plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("body") && i.message.contains("«key»")),
+            "body → key: {:?}",
+            p.issues
+        );
+        migrate(&e, "ai-in", plan_args(DB, T, "ahnlich-ai"), "").await?;
+        let out = sql(
+            &ahnlich_ai(),
+            &format!("GETSIMN 1 WITH [falling share prices] USING cosinesimilarity IN {T}"),
+        )
+        .await?;
+        let r = &out.results[0];
+        check!(
+            r.rows.len() == 1 && r.rows[0][0] == "stock prices fell sharply today",
+            "search: {:?}",
+            r.rows
+        );
+        let id = r
+            .columns
+            .iter()
+            .position(|c| c.name == "id")
+            .ok_or("no id field")?;
+        check!(r.rows[0][id] == "2", "the old key as a field: {:?}", r.rows);
+        let info = sql(&ahnlich_ai(), &format!("GETSTORE {T}")).await?;
+        let preds = info.results[0].rows[0][6]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        check!(
+            preds.contains("id") && preds.contains("lang"),
+            "predicates: {preds}"
+        );
+
+        // And back into PostgreSQL.
+        pg_db(BACK).await?;
+        let e = env(
+            "ai-back",
+            &[("src", &ahnlich_ai()), ("tgt", &pgvector(BACK))],
+        );
+        migrate(&e, "ai-back", plan_args("", T, "postgres"), BACK).await?;
+        let key = pg_type(BACK, T, "key").await?;
+        check!(key == "text", "key is {key}");
+        let got = rows(
+            &pgvector(BACK),
+            &format!("SELECT key, id, lang, n FROM {T} ORDER BY id"),
+        )
+        .await?;
+        println!("back: {got:?}");
+        check!(got.len() == 3, "rows: {got:?}");
+        check!(
+            got[0][0] == "the dog barks at the mailman" && got[0][1] == "1" && got[0][3] == "10",
+            "row 1: {:?}",
+            got[0]
+        );
+        check!(got[1][3].is_null(), "a NULL stays NULL: {:?}", got[1]);
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}

@@ -47,11 +47,11 @@ use dbine_driver::{ColumnDef, IndexDef, KeyDef, TableSchema, VectorElement as E,
 use std::collections::BTreeMap;
 
 /// The column of every entry's vector.
-const KEY: &str = "key";
+pub(super) const KEY: &str = "key";
 /// What the driver calls a ranked entry's score: never a field's column.
-const SIMILARITY: &str = "similarity";
+pub(super) const SIMILARITY: &str = "similarity";
 /// How the driver shows a field named like one of those columns.
-const METADATA_PREFIX: &str = "metadata.";
+pub(super) const METADATA_PREFIX: &str = "metadata.";
 
 pub struct Ahnlich;
 
@@ -122,7 +122,7 @@ fn dims_of(ty: &str) -> Option<u32> {
 }
 
 /// Renames column `from` to `to`, and the key and indexes that name it.
-fn rename_column(t: &mut TableSchema, from: &str, to: &str) {
+pub(super) fn rename_column(t: &mut TableSchema, from: &str, to: &str) {
     for c in t.columns.iter_mut().filter(|c| c.name == from) {
         c.name = to.to_string();
     }
@@ -141,7 +141,7 @@ fn rename_column(t: &mut TableSchema, from: &str, to: &str) {
 }
 
 /// A name Ahnlich takes for a store: no control characters.
-fn store_name(name: &str) -> String {
+pub(super) fn store_name(name: &str) -> String {
     let s: String = name
         .chars()
         .map(|c| if c.is_control() { '_' } else { c })
@@ -185,7 +185,12 @@ fn key_vector(t: &TableSchema) -> Option<String> {
 
 /// The fields named like the driver's own columns (`key`, `similarity`)
 /// as the driver shows them (`metadata.key`), said.
-fn reserved_fields(t: &mut TableSchema, key: Option<&str>, table: &str, report: &mut Report) {
+pub(super) fn reserved_fields(
+    t: &mut TableSchema,
+    key: Option<&str>,
+    table: &str,
+    report: &mut Report,
+) {
     for reserved in [KEY, SIMILARITY] {
         if key == Some(reserved) || !t.columns.iter().any(|c| c.name == reserved) {
             continue;
@@ -252,7 +257,7 @@ fn identity(
 
 /// The indexes Ahnlich makes: up to one KD-tree and one HNSW on the key,
 /// and predicate indexes of one field each.
-fn indexes(t: &mut TableSchema, key: Option<&str>, table: &str, report: &mut Report) {
+pub(super) fn indexes(t: &mut TableSchema, key: Option<&str>, table: &str, report: &mut Report) {
     use IssueCode::*;
     use Severity::*;
     super::couchdb::unique_to_plain(t, report, "Ahnlich");

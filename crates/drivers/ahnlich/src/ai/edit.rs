@@ -27,6 +27,9 @@ use std::collections::BTreeMap;
 pub const QUERY_MODEL: &str = "query_model";
 pub const INDEX_MODEL: &str = "index_model";
 pub const STORE_ORIGINAL: &str = "store_original";
+/// The store's algorithm indexes, as `NONLINEARALGORITHMINDEX` takes them:
+/// they index the vectors the model makes of the keys, not a column.
+pub const ALGORITHM_INDEXES: &str = "algorithm_indexes";
 
 /// `0x…` as bytes.
 fn hex_bytes(s: &str) -> Option<Vec<u8>> {
@@ -226,6 +229,9 @@ pub fn designer() -> DesignerSpec {
         Field::new(INDEX_MODEL, "Modelo de índice", FieldKind::Select(model_options()))
             .default_value("all-minilm-l6-v2")
             .help("El modelo que convierte en vector la clave de cada entrada: texto, imagen o audio según el modelo. Tiene que dar vectores del mismo tamaño que el de consulta."),
+        Field::new(ALGORITHM_INDEXES, "Índices de algoritmo", FieldKind::Text)
+            .placeholder("kdtree, hnsw {distance: cosine}")
+            .help("Los índices que buscan entre los vectores que el modelo hace de cada clave: kdtree, hnsw, o hnsw con sus ajustes. Vacío: ninguno, y cada búsqueda recorre todas las entradas."),
         Field::new(STORE_ORIGINAL, "Guardar la entrada original", FieldKind::Bool)
             .default_value("true")
             .help("Guarda el texto o la imagen de cada entrada (STOREORIGINAL): sin eso el almacén no los muestra y no se puede borrar una entrada por su clave."),
@@ -270,7 +276,7 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
         .filter(|s| !s.is_empty() && *s != crate::dsl::PUBLIC)
         .map(str::to_string);
     let mut predicates: Vec<String> = Vec::new();
-    let mut indexes = Vec::new();
+    let mut indexes = algorithm_option(t)?;
     for ix in &t.indexes {
         if ix.vector.is_some() {
             indexes.push(algorithm_index(ix));
@@ -331,6 +337,26 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
         }
     }
     Ok(out.join("\n"))
+}
+
+/// The algorithm indexes of the store's option ([`ALGORITHM_INDEXES`]).
+fn algorithm_option(
+    t: &TableSchema,
+) -> Result<Vec<crate::proto::algorithm::nonlinear::NonLinearIndex>> {
+    let Some(text) = t
+        .options
+        .get(ALGORITHM_INDEXES)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(Vec::new());
+    };
+    match crate::dsl::parse(&format!("CREATENONLINEARALGORITHMINDEX ({text}) IN x")) {
+        Ok(crate::dsl::Command::CreateNonLinearAlgorithmIndex(r)) => Ok(r.non_linear_indices),
+        _ => Err(Error::Query(format!(
+            "«{text}» no son índices de algoritmo de Ahnlich: kdtree, hnsw o hnsw {{distance: cosine, …}}."
+        ))),
+    }
 }
 
 /// A vector index row as the store's algorithm index: KD-tree, or HNSW
@@ -468,12 +494,25 @@ mod tests {
             table_ddl(&t, only).unwrap(),
             "CREATEPREDINDEX (autor) IN fotos"
         );
+        t.options.insert(
+            ALGORITHM_INDEXES.into(),
+            "kdtree, hnsw {distance: cosine}".into(),
+        );
+        assert!(table_ddl(&t, parts)
+            .unwrap()
+            .contains("NONLINEARALGORITHMINDEX (kdtree, hnsw {distance: cosine})"));
+        t.options.insert(ALGORITHM_INDEXES.into(), "flat".into());
+        assert!(table_ddl(&t, parts).is_err());
+        t.options.remove(ALGORITHM_INDEXES);
         t.options.insert(STORE_ORIGINAL.into(), "false".into());
         t.options.insert(INDEX_MODEL.into(), "gpt".into());
         assert!(table_ddl(&t, parts).is_err());
         let d = designer();
         let keys: Vec<&str> = d.table_options.iter().map(|f| f.key).collect();
-        assert_eq!(keys, [QUERY_MODEL, INDEX_MODEL, STORE_ORIGINAL]);
+        assert_eq!(
+            keys,
+            [QUERY_MODEL, INDEX_MODEL, ALGORITHM_INDEXES, STORE_ORIGINAL]
+        );
         assert!(templates()[0].template.contains("STOREORIGINAL"));
     }
 }

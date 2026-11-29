@@ -123,8 +123,9 @@ impl Driver for AhnlichAi {
     }
 
     fn capabilities(&self) -> Capabilities {
+        // No vectors of its own to show or write: its keys are what the
+        // models embed.
         Capabilities {
-            vectors: true,
             monitor: true,
             processes: true,
             database_properties: true,

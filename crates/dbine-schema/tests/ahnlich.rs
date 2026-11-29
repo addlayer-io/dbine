@@ -564,6 +564,85 @@ fn vectors_from_other_engines() {
     ddl("ahnlich", &c.tables);
 }
 
+/// Into the AI proxy: a text column is what the model embeds (the key),
+/// the source's key a field with its predicate index, a vector a text
+/// field without its index, and the store keeps its inputs with the text
+/// model; the AI driver's script takes it. And back into PostgreSQL.
+#[test]
+fn a_table_into_the_ai_proxy_and_back() {
+    let t = table(
+        "notas",
+        vec![
+            not_null(col("id", "integer")),
+            col("n", "integer"),
+            not_null(col("body", "text")),
+            col("lang", "character(2)"),
+            col("emb", "vector(3)"),
+        ],
+        &["id"],
+        vec![
+            index("notas_lang", &["lang"], None, false),
+            vector_index(
+                "notas_emb",
+                "emb",
+                Some("hnsw"),
+                vix(Some("hnsw"), Some("cosine"), &[]),
+            ),
+        ],
+    );
+    let c = convert(&[t], "postgres", "ahnlich-ai", &Options::default()).unwrap();
+    let n = &c.tables[0];
+    assert_eq!(target_of(&c, "body"), "key");
+    assert_eq!(n.primary_key.as_ref().unwrap().columns, ["key"]);
+    assert_eq!(ty(n, "emb"), "string");
+    assert!(has(
+        &c,
+        IssueCode::IndexDropped,
+        Some("notas_emb"),
+        "vector"
+    ));
+    assert!(has(&c, IssueCode::PrimaryKeyDropped, None, "(id)"));
+    assert!(index_on(n, "id", false).is_some() && index_on(n, "lang", false).is_some());
+    assert!(has(&c, IssueCode::OptionAdded, None, "all-minilm-l6-v2"));
+    assert!(!has(&c, IssueCode::NullabilityChanged, Some("body"), ""));
+    assert_eq!(n.options["store_original"], "true");
+    let script = ddl("ahnlich-ai", &c.tables);
+    assert_eq!(
+        create_line(&script),
+        "CREATESTORE notas QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (lang, id) STOREORIGINAL",
+        "{script}"
+    );
+    // Back: the key is text, the store's options stay behind.
+    let pg = convert(&c.tables, "ahnlich-ai", "postgres", &Options::default()).unwrap();
+    let p = &pg.tables[0];
+    assert_eq!(ty(p, "key"), "text");
+    assert_eq!(p.primary_key.as_ref().unwrap().columns, ["key"]);
+    ddl("postgres", &pg.tables);
+
+    // Only numbers: no input for a model, said; only bytes: images.
+    let nums = table("m", vec![not_null(col("id", "integer"))], &["id"], vec![]);
+    let c = convert(&[nums], "postgres", "ahnlich-ai", &Options::default()).unwrap();
+    assert_eq!(
+        severity_of(&c, IssueCode::TableChanged, None),
+        Some(Severity::Dropped)
+    );
+    let pics = table(
+        "fotos",
+        vec![not_null(col("id", "integer")), col("foto", "bytea")],
+        &["id"],
+        vec![],
+    );
+    let c = convert(&[pics], "postgres", "ahnlich-ai", &Options::default()).unwrap();
+    assert_eq!(target_of(&c, "foto"), "key");
+    assert_eq!(c.tables[0].options["index_model"], "resnet-50");
+    assert!(has(
+        &c,
+        IssueCode::NullabilityChanged,
+        Some("foto"),
+        "sin clave"
+    ));
+}
+
 // ---- against a real Ahnlich ------------------------------------------------
 
 type S = Box<dyn Session>;

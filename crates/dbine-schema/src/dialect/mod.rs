@@ -10,6 +10,7 @@ use crate::parse::TypeSpec;
 use dbine_driver::TableSchema;
 
 mod ahnlich;
+mod ahnlich_ai;
 mod bigquery;
 mod cassandra;
 mod clickhouse;
@@ -432,6 +433,7 @@ type Lookup = fn(&str) -> Option<&'static dyn Dialect>;
 const LOOKUPS: &[Lookup] = &[
     core,
     ahnlich::lookup,
+    ahnlich_ai::lookup,
     bigquery::lookup,
     cassandra::lookup,
     clickhouse::lookup,
