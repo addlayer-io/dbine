@@ -76,7 +76,7 @@ pub fn rest_reads(req: &Request) -> bool {
 }
 
 /// Why a read that isn't GraphQL goes through approval.
-pub const NOT_GRAPHQL: &str = "Weaviate asegura en el servidor que solo se lea únicamente para una consulta GraphQL (su API GraphQL no tiene mutaciones): una petición REST depende de la clave de la conexión, que DBine no puede comprobar, y se aprueba antes de correr.";
+pub const NOT_GRAPHQL: &str = "Weaviate asegura en el servidor que una lectura no escriba solo cuando es una consulta GraphQL (su API GraphQL no tiene mutaciones): una petición REST depende de la clave de la conexión, que DBine no puede comprobar, y se aprueba antes de correr.";
 
 /// The one GraphQL query of `text` that `Session::run_read_only` sends to
 /// `/v1/graphql`, whatever it says: Weaviate's GraphQL schema has no
