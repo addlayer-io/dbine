@@ -54,12 +54,15 @@ pub const LOAD_BYTES: usize = 1_800_000;
 pub enum Col {
     Id,
     Metadata(String),
+    /// A metadata key a PostgreSQL text array fills: its literal (`{a,b}`)
+    /// is a list of texts.
+    TextList(String),
     Values,
     Sparse,
 }
 
 /// What column `name` is: `id`, a vector (by its name, or a vector type),
-/// or metadata.
+/// or metadata (a list of texts from a PostgreSQL text array).
 pub fn col_of(name: &str, type_name: Option<&str>) -> Col {
     match name {
         ID => return Col::Id,
@@ -67,14 +70,85 @@ pub fn col_of(name: &str, type_name: Option<&str>) -> Col {
         SPARSE => return Col::Sparse,
         _ => {}
     }
+    let list = type_name.is_some_and(text_array);
     if let Some(k) = name.strip_prefix("metadata.") {
-        return Col::Metadata(k.to_string());
+        return if list {
+            Col::TextList(k.to_string())
+        } else {
+            Col::Metadata(k.to_string())
+        };
     }
     match type_name.and_then(crate::ddl::vector_type) {
         Some(v) if v.kind == crate::ddl::VecKind::Sparse => Col::Sparse,
         Some(_) => Col::Values,
+        None if list => Col::TextList(name.to_string()),
         None => Col::Metadata(name.to_string()),
     }
+}
+
+/// A PostgreSQL array of texts, as its catalog spells it (`text[]`,
+/// `character varying(20)[]`, `_text`).
+fn text_array(type_name: &str) -> bool {
+    let t = type_name.trim().to_ascii_lowercase();
+    let Some(element) = t.strip_suffix("[]").or_else(|| t.strip_prefix('_')) else {
+        return false;
+    };
+    [
+        "text",
+        "varchar",
+        "character",
+        "char",
+        "bpchar",
+        "citext",
+        "name",
+        "uuid",
+    ]
+    .iter()
+    .any(|p| element.starts_with(p))
+}
+
+/// The texts of a one-dimensional PostgreSQL array literal (`{a,"b c",NULL}`,
+/// its NULLs left out: a Pinecone list holds texts only); `None` when it
+/// isn't one.
+fn pg_text_list(s: &str) -> Option<Vec<J>> {
+    let inner = s.trim().strip_prefix('{')?.strip_suffix('}')?;
+    let mut out = Vec::new();
+    let mut chars = inner.chars().peekable();
+    while chars.peek().is_some() {
+        let mut item = String::new();
+        let quoted = chars.peek() == Some(&'"');
+        if quoted {
+            chars.next();
+            loop {
+                match chars.next()? {
+                    '\\' => item.push(chars.next()?),
+                    '"' => break,
+                    c => item.push(c),
+                }
+            }
+        } else {
+            while let Some(&c) = chars.peek() {
+                if c == ',' {
+                    break;
+                }
+                // A nested array or a quote inside a bare item: not one list.
+                if matches!(c, '{' | '}' | '"') {
+                    return None;
+                }
+                item.push(c);
+                chars.next();
+            }
+            item = item.trim().to_string();
+        }
+        match chars.next() {
+            None | Some(',') => {}
+            Some(_) => return None,
+        }
+        if quoted || !item.eq_ignore_ascii_case("NULL") {
+            out.push(J::Str(item));
+        }
+    }
+    Some(out)
 }
 
 /// The read's columns: the asked ones, or `id`, `keys` and the vectors.
@@ -123,7 +197,7 @@ pub fn row_of(r: &J, layout: &[(String, Col)]) -> Vec<Cell> {
         .iter()
         .map(|(_, c)| match c {
             Col::Id => r.get("id").map_or(Cell::Null, |i| Cell::Text(i.text())),
-            Col::Metadata(k) => metadata_cell(r.at(&["metadata", k])),
+            Col::Metadata(k) | Col::TextList(k) => metadata_cell(r.at(&["metadata", k])),
             Col::Values => match crate::rows::some_vector(r.get("values")).and_then(J::as_arr) {
                 Some(a) => {
                     let nums: Option<Vec<f64>> = a
@@ -155,7 +229,7 @@ pub fn transfer_columns(
         .map(|(name, c)| {
             let type_name = match c {
                 Col::Id => "string".to_string(),
-                Col::Metadata(k) => types
+                Col::Metadata(k) | Col::TextList(k) => types
                     .iter()
                     .find(|(n, _)| n == k)
                     .map(|(_, t)| t.to_string())
@@ -267,6 +341,14 @@ pub fn parts_of(row: &[Cell], cols: &[(String, Col)]) -> Result<Parts> {
                 }
             }
             Col::Metadata(k) => p.metadata.push((k.clone(), metadata_json(c))),
+            Col::TextList(k) => {
+                let list = match c {
+                    Cell::Text(s) => pg_text_list(s).map(J::Arr),
+                    _ => None,
+                };
+                p.metadata
+                    .push((k.clone(), list.or_else(|| metadata_json(c))));
+            }
             Col::Values => p.values = Some(vector_json(c, false, name)?),
             Col::Sparse => p.sparse = Some(vector_json(c, true, name)?),
         }
@@ -758,6 +840,56 @@ mod tests {
     }
 
     const HYBRID: &str = r#"{"name":"m","dimension":3,"metric":"dotproduct","host":"h","spec":{"serverless":{}},"status":{"ready":true},"vector_type":"dense"}"#;
+
+    /// A PostgreSQL text array comes as its literal (`{x,y}`): it's a list
+    /// of texts here, the one list Pinecone keeps. Other arrays, and a
+    /// literal that isn't one list of texts, stay as their text.
+    #[test]
+    fn a_postgres_text_array_is_a_list() {
+        for ty in [
+            "text[]",
+            "character varying(20)[]",
+            "_text",
+            "_varchar",
+            "uuid[]",
+        ] {
+            assert_eq!(
+                col_of("tags", Some(ty)),
+                Col::TextList("tags".into()),
+                "{ty}"
+            );
+        }
+        assert_eq!(
+            col_of("metadata.id", Some("text[]")),
+            Col::TextList("id".into())
+        );
+        assert_eq!(
+            col_of("nums", Some("integer[]")),
+            Col::Metadata("nums".into())
+        );
+        let cols = [("tags".to_string(), Col::TextList("tags".into()))];
+        let list = |cell: Cell| parts_of(&[cell], &cols).unwrap().metadata[0].1.clone();
+        assert_eq!(
+            list(Cell::Text(r#"{x,"y z","q\"t",NULL,"NULL"}"#.into())),
+            Some(j(r#"["x","y z","q\"t","NULL"]"#))
+        );
+        assert_eq!(list(Cell::Text("{}".into())), Some(j("[]")));
+        assert_eq!(list(Cell::Null), None);
+        // Not one list: as it came.
+        assert_eq!(
+            list(Cell::Text("{{a,b},{c,d}}".into())),
+            Some(J::Str("{{a,b},{c,d}}".into()))
+        );
+        assert_eq!(
+            list(Cell::Text("[1:2]={a,b}".into())),
+            Some(J::Str("[1:2]={a,b}".into()))
+        );
+        // From an engine that sends it as JSON.
+        assert_eq!(
+            list(Cell::Json(r#"["a","b"]"#.into())),
+            Some(j(r#"["a","b"]"#))
+        );
+    }
 
     #[test]
     fn columns_and_cells() {
