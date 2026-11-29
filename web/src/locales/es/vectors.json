@@ -143,5 +143,30 @@
       "onlyPrevious": "Solo en la anterior ({{n}}): {{rows}}",
       "onlyThis": "Solo en esta ({{n}}): {{rows}}"
     }
+  },
+  "map": {
+    "menu": "Mapa de embeddings…",
+    "title": "Mapa de embeddings de {{table}}",
+    "noColumn": "Esta tabla no tiene una columna de vectores densos para dibujar.",
+    "sample": "Filas",
+    "projection": "Proyección",
+    "view": "Vista",
+    "clusters": "Clusters",
+    "epsHint": "La distancia máxima entre vecinos (distancia coseno con los vectores normalizados).",
+    "minPoints": "Mínimo de puntos",
+    "colorBy": "Color por",
+    "byCluster": "Cluster",
+    "labelBy": "Nombre de cada punto",
+    "draw": "Dibujar",
+    "sampleNote": "Muestra: las primeras {{n}} filas de la tabla ({{shown}} puntos), no la tabla entera",
+    "skipped": "{{n}} sin vector o con otras dimensiones",
+    "pickHint": "Hacé clic en un punto para ver sus vecinos más cercanos en la muestra",
+    "nearest": "más cercanos en la muestra",
+    "cluster": "Cluster {{n}}",
+    "others": "Otros",
+    "noise": "Ruido (sin cluster)",
+    "all": "Puntos",
+    "picked": "Elegido",
+    "neighbors": "Vecinos más cercanos"
   }
 }

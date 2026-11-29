@@ -18,3 +18,24 @@ export const embedText = (provider: AiProviderKind, model: string, text: string,
  *  whether they're downloaded). */
 export const embeddingModels = (provider: AiProviderKind) =>
   invoke<{ id: string; detail: string | null }[]>('ai_embed_models', { args: { provider } });
+
+export type MapProjection = 'pca' | 'tsne';
+export type MapClustering = { method: 'k_means'; k: number } | { method: 'dbscan'; eps: number; min_points: number };
+export interface VectorMapResult {
+  points: [number, number, number][];
+  clusters: number[] | null;
+  neighbors: number[][];
+  labels: string[];
+  colors: unknown[];
+  /** Rows read (the sample). */
+  read: number;
+  /** Rows left out: no vector, or one of other dimensions. */
+  skipped: number;
+}
+
+/** The embeddings map of the first `sample` rows (src-tauri commands/vector_map.rs). */
+export const vectorMap = (a: {
+  connectionId: string; database: string; object: ObjectRef; column: string; sample: number;
+  request: { projection: MapProjection; dims: 2 | 3; clustering: MapClustering | null; neighbors: number; normalize: boolean };
+  labelColumn: string | null; colorColumn: string | null; mapId: string;
+}) => invoke<VectorMapResult>('vector_map', { args: a });

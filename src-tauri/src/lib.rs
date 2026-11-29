@@ -461,6 +461,7 @@ pub fn run() {
             commands::explorer::browse_query,
             commands::explorer::filtered_browse_query,
             commands::vector_search::vector_search_query,
+            commands::vector_map::vector_map,
             commands::query::execute_query,
             commands::results::results_status,
             commands::results::results_runs,

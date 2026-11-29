@@ -11,3 +11,6 @@ declare module 'leaflet' {
   const L: any;
   export = L;
 }
+
+/** echarts-gl ships no types; it is only imported for its side effect (3D series). */
+declare module 'echarts-gl';
