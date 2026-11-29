@@ -3,7 +3,7 @@
 // Run: `node --test src/composables/vectorMapOption.test.mjs` from web/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOrder, mapOption, MAP_PALETTE } from './vectorMapOption.ts';
+import { DEFAULT_VIEW, groupOrder, mapOption, MAP_PALETTE, project } from './vectorMapOption.ts';
 
 const ink = { primary: '#111', secondary: '#666', grid: '#eee', axis: '#ddd', tip: '#fff', tipBorder: '#ccc', other: '#bbb' };
 const texts = { group: (k) => `G${k}`, others: 'Otros', noise: 'Ruido', all: 'Todos', picked: 'Elegido', neighbors: 'Vecinos' };
@@ -41,10 +41,27 @@ test('a picked point brings its neighbours on top', () => {
   assert.deepEqual(o.series[2].data.map((p) => p.idx), [0]);
 });
 
-test('3D uses scatter3D with three coordinates', () => {
-  const d = { points: pts(2), labels: ['a', 'b'], groups: null, neighbors: [[1], [0]] };
-  const o = mapOption(d, 3, null, ink, texts, 'f');
-  assert.equal(o.series[0].type, 'scatter3D');
-  assert.equal(o.series[0].data[0].value.length, 3);
-  assert.ok(o.grid3D && o.xAxis3D && !o.xAxis);
+test('3D is a 2D scatter of the points through the view, with three axes under them', () => {
+  const d = { points: [[0, 0, -1], [0, 0, 1], [0.5, 0.5, 0]], labels: ['far', 'near', 'mid'], groups: null, neighbors: [[1], [0], [0]] };
+  const o = mapOption(d, 3, null, ink, texts, 'f', { yaw: 0, pitch: 0, zoom: 1 });
+  assert.deepEqual(o.series.map((x) => x.type), ['line', 'line', 'line', 'scatter']);
+  assert.deepEqual(o.legend.data, ['Todos']);
+  const pts = o.series[3].data;
+  assert.deepEqual(pts.map((p) => p.name), ['far', 'mid', 'near'], 'far ones first');
+  assert.ok(pts[2].symbolSize > pts[0].symbolSize, 'nearer is bigger');
+  assert.ok(pts[2].itemStyle.opacity > pts[0].itemStyle.opacity, 'nearer is more opaque');
+  assert.equal(pts[0].value.length, 2);
+  assert.ok(!o.grid3D && !o.dataZoom);
+});
+
+test('the view turns and zooms the points', () => {
+  const p = [1, 0, 0];
+  const front = project(p, { yaw: 0, pitch: 0, zoom: 1 });
+  assert.ok(Math.abs(front.x - 1) < 1e-9 && Math.abs(front.y) < 1e-9 && Math.abs(front.depth) < 1e-9);
+  // A quarter turn takes the x axis away from the viewer.
+  const turned = project(p, { yaw: Math.PI / 2, pitch: 0, zoom: 1 });
+  assert.ok(Math.abs(turned.x) < 1e-9 && turned.depth < -0.99);
+  // Zoom scales what's shown.
+  assert.ok(Math.abs(project(p, { yaw: 0, pitch: 0, zoom: 2 }).x - 2) < 1e-9);
+  assert.ok(DEFAULT_VIEW.zoom === 1);
 });

@@ -165,6 +165,7 @@
     "sampleNote": "Muestra: las primeras {{n}} filas de la tabla ({{shown}} puntos), no la tabla entera",
     "skipped": "{{n}} sin vector o con otras dimensiones",
     "pickHint": "Hacé clic en un punto para ver sus vecinos más cercanos en la muestra",
+    "rotateHint": "Arrastrá para girar el mapa y usá la rueda para acercar",
     "nearest": "más cercanos en la muestra",
     "cluster": "Cluster {{n}}",
     "others": "Otros",

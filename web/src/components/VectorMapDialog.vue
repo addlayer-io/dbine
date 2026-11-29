@@ -10,7 +10,7 @@ import { INKS } from '../composables/chartOption';
 import { echarts } from '../composables/chartRender';
 import { findTable, relationsSchema } from '../composables/fkJump';
 import { vectorOfType } from '../composables/vector';
-import { mapOption, type MapData } from '../composables/vectorMapOption';
+import { DEFAULT_VIEW, mapOption, type MapData, type View3D } from '../composables/vectorMapOption';
 import { tb } from '../i18n/backend';
 import { useConnectionsStore } from '../stores/connections';
 import { CJK_FONTS } from '../styles/fonts';
@@ -19,8 +19,8 @@ import { CJK_FONTS } from '../styles/fonts';
 // vectors projected to 2D or 3D (PCA, t-SNE or UMAP), coloured by a column
 // or by clusters found on the original vectors, each point named by a column.
 // Picking a point shows its nearest neighbours in the sample. It always
-// says it is the first N rows, never the whole table. 3D loads echarts-gl
-// only when asked for.
+// says it is the first N rows, never the whole table. 3D is turned by
+// dragging and zoomed with the wheel (drawn by vectorMapOption, no WebGL).
 
 const props = defineProps<{ connectionId: string; database: string; object: ObjectRef }>();
 /** "Color por" the clusters (not a column name: no column starts with U+0001). */
@@ -49,12 +49,35 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 const result = shallowRef<VectorMapResult | null>(null);
 const picked = ref<number | null>(null);
+/** The drawn map is 3D (its points have a third coordinate). */
+const is3D = computed(() => !!result.value?.points.some((p) => p[2] !== 0));
 let mapId = '';
 
 const host = ref<HTMLDivElement | null>(null);
 const chart = shallowRef<ReturnType<typeof echarts.init> | null>(null);
 let ro: ResizeObserver | null = null;
-let glLoaded = false;
+/** The 3D view: dragging turns it, the wheel zooms it. */
+const view = ref<View3D>({ ...DEFAULT_VIEW });
+let drag: { x: number; y: number; yaw: number; pitch: number } | null = null;
+function onPointerDown(e: PointerEvent) {
+  if (!is3D.value) return;
+  drag = { x: e.clientX, y: e.clientY, yaw: view.value.yaw, pitch: view.value.pitch };
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+function onPointerMove(e: PointerEvent) {
+  if (!drag) return;
+  const pitch = Math.max(-1.5, Math.min(1.5, drag.pitch + (e.clientY - drag.y) * 0.01));
+  view.value = { ...view.value, yaw: drag.yaw + (e.clientX - drag.x) * 0.01, pitch };
+}
+function onPointerUp() {
+  drag = null;
+}
+function onWheel(e: WheelEvent) {
+  if (!is3D.value) return;
+  e.preventDefault();
+  const zoom = Math.max(0.5, Math.min(4, view.value.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+  view.value = { ...view.value, zoom };
+}
 
 const clustering = computed<MapClustering | null>(() =>
   clusterMethod.value === 'k_means' ? { method: 'k_means', k: k.value }
@@ -68,10 +91,7 @@ async function draw() {
   picked.value = null;
   mapId = crypto.randomUUID();
   try {
-    if (dims.value === 3 && !glLoaded) {
-      await import('echarts-gl');
-      glLoaded = true;
-    }
+    view.value = { ...DEFAULT_VIEW };
     result.value = await vectorMap({
       connectionId: props.connectionId, database: props.database, object: props.object, column: column.value, sample: sample.value,
       request: { projection: projection.value, dims: dims.value, clustering: clustering.value, neighbors: 10, normalize: normalize.value },
@@ -107,7 +127,7 @@ const option = computed(() => {
   if (!data.value || !result.value) return null;
   const ink = INKS[resolvedTheme.value];
   const font = `-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif, ${CJK_FONTS}`;
-  return mapOption(data.value, result.value.points.some((p) => p[2] !== 0) ? 3 : 2, picked.value, ink, texts.value, font);
+  return mapOption(data.value, is3D.value ? 3 : 2, picked.value, ink, texts.value, font, view.value);
 });
 
 watch(option, async (o) => {
@@ -123,7 +143,7 @@ watch(option, async (o) => {
     ro = new ResizeObserver(() => chart.value?.resize());
     ro.observe(host.value);
   }
-  chart.value.setOption(o, true);
+  chart.value.setOption(o, { notMerge: true, lazyUpdate: true });
 });
 
 const pickedNear = computed(() => {
@@ -220,8 +240,12 @@ onBeforeUnmount(() => {
         {{ $t('vectors:map.sampleNote', { n: result.read.toLocaleString(), shown: result.points.length.toLocaleString() }) }}
         <template v-if="result.skipped">· {{ $t('vectors:map.skipped', { n: result.skipped }) }}</template>
         · {{ $t('vectors:map.pickHint') }}
+        <template v-if="is3D">· {{ $t('vectors:map.rotateHint') }}</template>
       </p>
-      <div v-show="result" ref="host" class="vm-chart" />
+      <div
+        v-show="result" ref="host" :class="['vm-chart', { 'vm-3d': is3D }]"
+        @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp" @wheel="onWheel"
+      />
       <p v-if="picked !== null && result" class="vm-note vm-near nm-selectable">
         <strong>{{ result.labels[picked] }}</strong> — {{ $t('vectors:map.nearest') }}: {{ pickedNear.join(' · ') }}
       </p>
@@ -235,6 +259,8 @@ onBeforeUnmount(() => {
 .vm-note { margin: 0 0 6px; color: var(--nm-text-dim); font-size: 12px; }
 .vm-near { margin-top: 6px; color: var(--nm-text); }
 .vm-chart { width: 100%; height: min(62vh, 640px); border: 1px solid var(--nm-border); border-radius: 4px; }
+.vm-3d { cursor: grab; touch-action: none; }
+.vm-3d:active { cursor: grabbing; }
 .vm-error {
   margin-bottom: 8px; padding: 6px 10px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--nm-danger) 50%, transparent);
   background: color-mix(in srgb, var(--nm-danger) 10%, transparent); color: var(--nm-text); font-size: 12px; white-space: pre-wrap;

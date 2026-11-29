@@ -514,7 +514,7 @@ groups and outliers can be seen.
 - The vector column is dense; sparse columns aren't offered.
 - **Projection:** PCA, t-SNE or UMAP (UMAP keeps groups and their neighbours together best; PCA is the fastest). Seeds are fixed, so the same sample gives
   the same map.
-- **View:** 2D, or 3D (the 3D library loads only when 3D is asked for).
+- **View:** 2D, or 3D: dragging turns the 3D view and the wheel zooms it; nearer points are drawn bigger.
 - **Clusters:** none, k-means (k from 2 to 20) or DBSCAN (distance and minimum
   points). They are found on the original vectors, not on the projection.
 - **Colour** by a column of the table or by cluster. Each point is named by
