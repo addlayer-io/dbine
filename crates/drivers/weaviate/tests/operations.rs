@@ -40,7 +40,27 @@ fn cfg(url: &str, key: Option<&str>, read_only: bool) -> ConnectionConfig {
     if let Some(k) = key {
         c.options.insert("api_key".into(), k.into());
     }
+    if let Some(p) = grpc_port(url) {
+        c.options.insert("grpc_port".into(), p);
+    }
     c
+}
+
+/// The gRPC port of the server at `url`, when the environment names it
+/// (`DBINE_TEST_WEAVIATE_GRPC_PORT`, `DBINE_TEST_WEAVIATE_KEY_GRPC_PORT`):
+/// without it the driver tries 50051 and then gRPC-Web on the REST port.
+fn grpc_port(url: &str) -> Option<String> {
+    let of = |u: &str, p: &str| {
+        (std::env::var(u).ok().as_deref() == Some(url))
+            .then(|| std::env::var(p).ok())
+            .flatten()
+    };
+    of("DBINE_TEST_WEAVIATE_URL", "DBINE_TEST_WEAVIATE_GRPC_PORT").or_else(|| {
+        of(
+            "DBINE_TEST_WEAVIATE_KEY_URL",
+            "DBINE_TEST_WEAVIATE_KEY_GRPC_PORT",
+        )
+    })
 }
 
 async fn connect_with(c: &ConnectionConfig) -> Box<dyn Session> {
@@ -133,7 +153,7 @@ async fn the_monitor_reads_the_nodes_the_cluster_and_prometheus() {
         seed(&mut s, c, 5).await;
         run(
             &mut s,
-            &format!("{{ Get {{ {c}(limit: 2) {{ title }} }} }}"),
+            &format!("SEARCH {{\"collection\": \"{c}\", \"limit\": 2}}"),
         )
         .await
         .expect("query");
@@ -453,7 +473,7 @@ async fn a_collection_is_backed_up_restored_and_a_running_backup_cancelled() {
         assert!(restored, "the restore didn't end");
         let out = run(
             &mut s,
-            &format!("{{ Aggregate {{ {c} {{ meta {{ count }} }} }} }}"),
+            &format!("AGGREGATE {{\"collection\": \"{c}\", \"objectsCount\": true}}"),
         )
         .await
         .expect("count");
@@ -937,6 +957,10 @@ fn names(list: &[&str]) -> std::collections::BTreeSet<String> {
 #[ignore]
 async fn graphql_names_are_the_ones_mcp_classifies() {
     let Some(url) = url() else { return };
+    if !graphql_on(&url).await {
+        eprintln!("the server has no GraphQL (DISABLE_GRAPHQL): nothing to classify");
+        return;
+    }
     let c = "DbineOpsGqlNames";
     with_cleanup(&url, &[c], &[], async {
         let mut s = connect(&url).await;
@@ -1091,14 +1115,182 @@ async fn root_types(url: &str, key: Option<&str>) -> serde_json::Value {
     v["data"]["__schema"].clone()
 }
 
+/// Whether the server at `url` has its GraphQL API (`DISABLE_GRAPHQL`
+/// off): without it, it answers 422 "graphql api is disabled".
+async fn graphql_on(url: &str) -> bool {
+    let r = reqwest::Client::new()
+        .post(format!("{url}/v1/graphql"))
+        .json(&serde_json::json!({"query": "{ __typename }"}))
+        .send()
+        .await
+        .unwrap();
+    r.status().as_u16() != 422
+}
+
+/// The fields of `message` in a `.proto` file's text.
+fn proto_fields(proto: &str, message: &str) -> std::collections::BTreeSet<String> {
+    let start = proto
+        .find(&format!("message {message} {{"))
+        .unwrap_or_else(|| panic!("no {message} in the .proto"));
+    let mut depth = 0;
+    let mut out = std::collections::BTreeSet::new();
+    for line in proto[start..].lines() {
+        let line = line.split("//").next().unwrap_or_default().trim();
+        if depth == 1 && !line.starts_with("message") && !line.starts_with("enum") {
+            // `[optional|repeated] <type> <name> = <number> …;`
+            if let Some((left, _)) = line.split_once('=') {
+                if let Some(name) = left.split_whitespace().last() {
+                    if line.ends_with(';') || line.contains(';') {
+                        out.insert(name.to_string());
+                    }
+                }
+            }
+        }
+        depth += line.matches('{').count() as i32;
+        depth -= line.matches('}').count() as i32;
+        if depth == 0 && line.contains('}') {
+            break;
+        }
+    }
+    out
+}
+
+/// MCP runs a `SEARCH` without approval only when every field of its
+/// `SearchRequest` is on the app's list (`src-tauri/src/mcp/reads/graphql.rs`,
+/// `SEARCH_FREE`, and the driver's own in `readonly.rs`); the rest call a
+/// model or nobody reviewed them, and ask. These are every field of the
+/// `SearchRequest` the server's version serves (its `.proto` at its release
+/// tag, as Weaviate has no gRPC reflection): one Weaviate adds fails here
+/// until it is classified there and here.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
-async fn graphql_reads_are_enforced_by_the_server_and_rest_needs_approval() {
+async fn search_fields_are_the_ones_mcp_classifies() {
+    let Some(url) = url() else { return };
+    let meta: serde_json::Value = reqwest::Client::new()
+        .get(format!("{url}/v1/meta"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let version = meta["version"].as_str().unwrap().to_string();
+    let proto = reqwest::Client::new()
+        .get(format!(
+            "https://raw.githubusercontent.com/weaviate/weaviate/v{version}/grpc/proto/v1/search_get.proto"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let free = [
+        "after",
+        "autocut",
+        "bm25_search",
+        "collection",
+        "consistency_level",
+        "filters",
+        "group_by",
+        "limit",
+        "metadata",
+        "near_object",
+        "near_vector",
+        "offset",
+        "properties",
+        "sort_by",
+        "tenant",
+        "uses_123_api",
+        "uses_125_api",
+        "uses_127_api",
+    ];
+    let asks = [
+        "boost",
+        "generative",
+        "hybrid_search",
+        "near_audio",
+        "near_depth",
+        "near_image",
+        "near_imu",
+        "near_text",
+        "near_thermal",
+        "near_video",
+        "rerank",
+    ];
+    let all: Vec<&str> = free.iter().chain(&asks).copied().collect();
+    assert_eq!(
+        proto_fields(&proto, "SearchRequest"),
+        names(&all),
+        "Weaviate {version}'s SearchRequest"
+    );
+    // The messages under the free fields hold no model's search: their
+    // fields are these.
+    for (message, fields) in [
+        (
+            "NearVector",
+            &[
+                "certainty",
+                "distance",
+                "selection",
+                "target_vectors",
+                "targets",
+                "vector",
+                "vector_bytes",
+                "vector_for_targets",
+                "vector_per_target",
+                "vectors",
+            ][..],
+        ),
+        (
+            "NearObject",
+            &[
+                "certainty",
+                "distance",
+                "id",
+                "selection",
+                "target_vectors",
+                "targets",
+            ][..],
+        ),
+        ("BM25", &["properties", "query", "search_operator"][..]),
+    ] {
+        let base = reqwest::Client::new()
+            .get(format!(
+                "https://raw.githubusercontent.com/weaviate/weaviate/v{version}/grpc/proto/v1/base_search.proto"
+            ))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(proto_fields(&base, message), names(fields), "{message}");
+    }
+    assert_eq!(
+        proto_fields(&proto, "GroupBy"),
+        names(&["number_of_groups", "objects_per_group", "path"])
+    );
+    assert_eq!(
+        proto_fields(&proto, "SortBy"),
+        names(&["ascending", "path"])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn reads_are_enforced_by_the_server_and_rest_needs_approval() {
     let Some(url) = url() else { return };
     let c = "DbineOpsReadOnly";
+    let gql = graphql_on(&url).await;
     // On the server with keys and RBAC too, with a collection of its own
     // (without one, Weaviate has no GraphQL schema at all).
-    if let Ok(key_url) = std::env::var("DBINE_TEST_WEAVIATE_KEY_URL") {
+    if let Some(key_url) = std::env::var("DBINE_TEST_WEAVIATE_KEY_URL")
+        .ok()
+        .filter(|_| gql)
+    {
         let mut k = connect_with(&cfg(&key_url, Some("admin-key-123"), false)).await;
         let _ = run(&mut k, &format!("DELETE /v1/schema/{c}")).await;
         seed(&mut k, c, 1).await;
@@ -1113,24 +1305,14 @@ async fn graphql_reads_are_enforced_by_the_server_and_rest_needs_approval() {
     with_cleanup(&url, &[c], &[], async {
         let mut s = connect(&url).await;
         seed(&mut s, c, 3).await;
-        // The proof run_read_only rests on: Weaviate's GraphQL has queries
-        // only.
-        let types = root_types(&url, None).await;
-        assert_eq!(types["queryType"]["name"], "WeaviateObj", "{types}");
-        assert!(types["mutationType"].is_null(), "{types}");
-        assert!(types["subscriptionType"].is_null(), "{types}");
-        let mut out = QueryOutcome::default();
-        s.run_read_only(&format!("{{ Get {{ {c} {{ title n }} }} }}"), 100, &mut out)
-            .await
-            .expect("a GraphQL read");
-        assert_eq!(out.results[0].rows.len(), 3);
         // The reads MCP runs without approval (the app's
-        // `mcp::reads::graphql`): a similarity search over a given vector
-        // with a filter, an aggregate over one.
+        // `mcp::reads::graphql`): a SEARCH sent to gRPC's Search, which has
+        // no way to write: a similarity search over a given vector with a
+        // filter, keyword search, groups.
         let mut out = QueryOutcome::default();
         s.run_read_only(
             &format!(
-                "{{ Get {{ {c}(nearVector: {{vector: [1, 0, 0.5], targetVectors: [\"v\"]}}, where: {{path: [\"n\"], operator: GreaterThan, valueInt: 0}}, limit: 5) {{ title n _additional {{ id distance }} }} }} }}"
+                "SEARCH\n{{\"collection\": \"{c}\", \"limit\": 5, \"nearVector\": {{\"vector\": [1, 0, 0.5], \"targets\": {{\"targetVectors\": [\"v\"]}}}},\n \"filters\": {{\"operator\": \"OPERATOR_GREATER_THAN\", \"target\": {{\"property\": \"n\"}}, \"valueInt\": 0}}, \"metadata\": {{\"distance\": true}}}}"
             ),
             100,
             &mut out,
@@ -1140,15 +1322,78 @@ async fn graphql_reads_are_enforced_by_the_server_and_rest_needs_approval() {
         assert_eq!(out.results[0].rows.len(), 2);
         let mut out = QueryOutcome::default();
         s.run_read_only(
-            &format!(
-                "query Near {{\n  # objects near a vector\n  Aggregate {{ {c}(nearVector: {{vector: [1, 0, 0.5], targetVectors: [\"v\"]}}, objectLimit: 2) {{ meta {{ count }} }} }}\n}}"
-            ),
+            &format!("SEARCH {{\"collection\": \"{c}\", \"bm25Search\": {{\"query\": \"t1\"}}, \"groupBy\": {{\"path\": [\"n\"], \"numberOfGroups\": 1, \"objectsPerGroup\": 1}}}}"),
             100,
             &mut out,
         )
         .await
-        .expect("an aggregate over a similarity search");
-        assert_eq!(out.results[0].rows[0][0], serde_json::json!(2));
+        .expect("keyword search, grouped");
+        // One that would call a model, an aggregate, lines around the
+        // search: approved first.
+        for text in [
+            format!("SEARCH {{\"collection\": \"{c}\", \"nearText\": {{\"query\": [\"x\"]}}}}"),
+            format!("SEARCH {{\"collection\": \"{c}\", \"hybridSearch\": {{\"query\": \"x\"}}}}"),
+            format!("AGGREGATE {{\"collection\": \"{c}\", \"objectsCount\": true}}"),
+            format!("# the books\nSEARCH {{\"collection\": \"{c}\"}}"),
+        ] {
+            let e = s
+                .run_read_only(&text, 100, &mut QueryOutcome::default())
+                .await
+                .unwrap_err();
+            assert!(matches!(e, Error::Unsupported(_)), "{text}: {e:?}");
+        }
+        if gql {
+            // The proof the GraphQL path rests on: Weaviate's GraphQL has
+            // queries only.
+            let types = root_types(&url, None).await;
+            assert_eq!(types["queryType"]["name"], "WeaviateObj", "{types}");
+            assert!(types["mutationType"].is_null(), "{types}");
+            assert!(types["subscriptionType"].is_null(), "{types}");
+            let mut out = QueryOutcome::default();
+            s.run_read_only(&format!("{{ Get {{ {c} {{ title n }} }} }}"), 100, &mut out)
+                .await
+                .expect("a GraphQL read");
+            assert_eq!(out.results[0].rows.len(), 3);
+            let mut out = QueryOutcome::default();
+            s.run_read_only(
+                &format!(
+                    "{{ Get {{ {c}(nearVector: {{vector: [1, 0, 0.5], targetVectors: [\"v\"]}}, where: {{path: [\"n\"], operator: GreaterThan, valueInt: 0}}, limit: 5) {{ title n _additional {{ id distance }} }} }} }}"
+                ),
+                100,
+                &mut out,
+            )
+            .await
+            .expect("a similarity search");
+            assert_eq!(out.results[0].rows.len(), 2);
+            let mut out = QueryOutcome::default();
+            s.run_read_only(
+                &format!(
+                    "query Near {{\n  # objects near a vector\n  Aggregate {{ {c}(nearVector: {{vector: [1, 0, 0.5], targetVectors: [\"v\"]}}, objectLimit: 2) {{ meta {{ count }} }} }}\n}}"
+                ),
+                100,
+                &mut out,
+            )
+            .await
+            .expect("an aggregate over a similarity search");
+            assert_eq!(out.results[0].rows[0][0], serde_json::json!(2));
+            // A mutation is the server's error: it has none.
+            let e = s
+                .run_read_only(
+                    "mutation { Delete { X } }",
+                    100,
+                    &mut QueryOutcome::default(),
+                )
+                .await
+                .unwrap_err();
+            assert!(e.to_string().to_lowercase().contains("mutation"), "{e}");
+        } else {
+            // Without GraphQL its read fails, saying what to write.
+            let e = s
+                .run_read_only(&format!("{{ Get {{ {c} {{ title }} }} }}"), 100, &mut QueryOutcome::default())
+                .await
+                .unwrap_err();
+            assert!(e.to_string().contains("SEARCH {"), "{e}");
+        }
         // The server gets the text the app checked, or nothing: a comment
         // line around the query (which the console leaves out of it) is
         // approved first.
@@ -1161,21 +1406,12 @@ async fn graphql_reads_are_enforced_by_the_server_and_rest_needs_approval() {
             .await
             .unwrap_err();
         assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
-        // A mutation is the server's error: it has none.
-        let e = s
-            .run_read_only(
-                "mutation { Delete { X } }",
-                100,
-                &mut QueryOutcome::default(),
-            )
-            .await
-            .unwrap_err();
-        assert!(e.to_string().to_lowercase().contains("mutation"), "{e}");
         // REST, writes and reads alike, goes through approval.
         for rest in [
             format!("DELETE /v1/schema/{c}"),
             "GET /v1/schema".to_string(),
             format!("POST /v1/graphql\n{{\"query\": \"{{ Get {{ {c} {{ title }} }} }}\"}}"),
+            format!("POST /v1/search/{c}/near-vector\n{{\"vector\": [1, 0, 0.5], \"limit\": 1}}"),
         ] {
             let e = s
                 .run_read_only(&rest, 100, &mut QueryOutcome::default())
@@ -1186,7 +1422,7 @@ async fn graphql_reads_are_enforced_by_the_server_and_rest_needs_approval() {
         // Nothing was written: the collection is whole.
         let out = run(
             &mut s,
-            &format!("{{ Aggregate {{ {c} {{ meta {{ count }} }} }} }}"),
+            &format!("AGGREGATE {{\"collection\": \"{c}\", \"objectsCount\": true}}"),
         )
         .await
         .unwrap();

@@ -1,8 +1,13 @@
-//! The console's script: GraphQL queries and REST requests, one after the
-//! other.
+//! The console's script: gRPC searches, GraphQL queries and REST requests,
+//! one after the other.
 //!
 //! ```text
 //! # a comment
+//! SEARCH
+//! {"collection": "Article", "limit": 5, "nearVector": {"vector": [0.1, 0.2]}}
+//!
+//! AGGREGATE {"collection": "Article", "objectsCount": true}
+//!
 //! {
 //!   Get {
 //!     Article(limit: 5) { title _additional { id } }
@@ -15,6 +20,11 @@
 //! {"class": "Article", "properties": {"title": "Hola"}}
 //! ```
 //!
+//! - **`SEARCH` and `AGGREGATE`** send Weaviate's gRPC `Search` and
+//!   `Aggregate` (its search API since GraphQL is deprecated): the keyword,
+//!   then the `SearchRequest` or `AggregateRequest` as JSON (proto3 JSON,
+//!   the form grpcurl takes), on the same line or below it, up to a blank
+//!   line once its braces close, like a REST body.
 //! - **GraphQL** (Weaviate's own query language: `Get`, `Aggregate`,
 //!   `Explore`) starts at a line that begins with `{` or with `query`,
 //!   `mutation`, `subscription` or `fragment`, and ends where its braces
@@ -37,6 +47,10 @@ pub enum Unit {
     Rest(Request),
     /// The GraphQL document's text, as written.
     Graphql(String),
+    /// gRPC's `Search`: the `SearchRequest` as JSON.
+    Search(String),
+    /// gRPC's `Aggregate`: the `AggregateRequest` as JSON.
+    Aggregate(String),
     Sql(String),
 }
 
@@ -62,6 +76,8 @@ pub struct ParseError {
 }
 
 const METHODS: &[&str] = &["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH"];
+/// The gRPC calls: a keyword and the request as JSON.
+const GRPC: &[&str] = &["SEARCH", "AGGREGATE"];
 const SQL_WORDS: &[&str] = &["SELECT", "SHOW", "DESCRIBE", "DESC"];
 const GQL_WORDS: &[&str] = &["query", "mutation", "subscription", "fragment"];
 
@@ -83,7 +99,11 @@ fn is_comment(line: &str) -> bool {
 fn method_of(line: &str) -> Option<String> {
     let (w, rest) = first_word(line);
     let w = w.to_ascii_uppercase();
-    (METHODS.contains(&w.as_str()) && (rest.is_empty() || rest.starts_with(char::is_whitespace)))
+    // After `SEARCH`: nothing, or the JSON's start.
+    let after = rest.trim_start();
+    let grpc = GRPC.contains(&w.as_str()) && (after.is_empty() || after.starts_with('{'));
+    ((METHODS.contains(&w.as_str()) && (rest.is_empty() || rest.starts_with(char::is_whitespace)))
+        || grpc)
         .then_some(w)
 }
 
@@ -216,6 +236,27 @@ fn finish(cur: Cur, at: Span, out: &mut Vec<Result<Located, ParseError>>) {
             }));
             return;
         }
+        Cur::Rest(method, _, body) if GRPC.contains(&method.as_str()) => {
+            let body = body.join("\n");
+            let body = body.trim();
+            if body.is_empty() {
+                out.push(Err(ParseError {
+                    message: format!(
+                        "Línea {}: después de {method} va el pedido en JSON, por ejemplo {method} {{\"collection\": \"<Colección>\", \"limit\": 10}}.",
+                        at.line
+                    ),
+                    offset: at.start,
+                    line: at.line,
+                    end: at.end,
+                }));
+                return;
+            }
+            if method == "SEARCH" {
+                Unit::Search(body.to_string())
+            } else {
+                Unit::Aggregate(body.to_string())
+            }
+        }
         Cur::Rest(method, path, body) => {
             let body = body.join("\n");
             let body = body.trim();
@@ -333,12 +374,22 @@ fn scan(text: &str) -> Vec<Result<Located, ParseError>> {
         if let Some(m) = method_of(line) {
             finish(std::mem::replace(&mut cur, Cur::None), at, &mut out);
             let path = line.trim_start()[m.len()..].trim().to_string();
+            at = here;
+            if GRPC.contains(&m.as_str()) {
+                // The JSON may start on the keyword's line.
+                let body = if path.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![path]
+                };
+                cur = Cur::Rest(m, String::new(), body);
+                continue;
+            }
             cur = if path.is_empty() {
                 Cur::Bad(format!("Línea {}: falta la ruta después de {m}.", n + 1))
             } else {
                 Cur::Rest(m, path, Vec::new())
             };
-            at = here;
             continue;
         }
         if starts_gql && !matches!(cur, Cur::Sql(_)) {
@@ -368,7 +419,7 @@ fn scan(text: &str) -> Vec<Result<Located, ParseError>> {
             Cur::Bad(_) | Cur::Gql(..) => {}
             Cur::None => {
                 cur = Cur::Bad(format!(
-                    "Línea {}: se esperaba una consulta GraphQL ({{ Get {{ … }} }}) o una petición (GET /v1/…, POST /v1/…): {}",
+                    "Línea {}: se esperaba una búsqueda (SEARCH {{ … }}), una consulta GraphQL ({{ Get {{ … }} }}) o una petición (GET /v1/…, POST /v1/…): {}",
                     n + 1,
                     line.trim()
                 ));
@@ -516,6 +567,33 @@ mod tests {
             units("mutation { x }"),
             [Unit::Graphql("mutation { x }".into())]
         );
+    }
+
+    #[test]
+    fn searches_and_aggregates_take_their_json_below_or_on_their_line() {
+        let script = "SEARCH\n{\n  \"collection\": \"A\",\n\n  \"limit\": 2\n}\nAGGREGATE {\"collection\": \"A\",\n  \"objectsCount\": true}\n\nsearch {\"collection\": \"B\"}\n# the next one\nSEARCH\n# its body below\n{\"collection\": \"C\"}\nGET /v1/meta";
+        assert_eq!(
+            units(script),
+            [
+                Unit::Search("{\n  \"collection\": \"A\",\n\n  \"limit\": 2\n}".into()),
+                Unit::Aggregate("{\"collection\": \"A\",\n  \"objectsCount\": true}".into()),
+                Unit::Search("{\"collection\": \"B\"}".into()),
+                Unit::Search("{\"collection\": \"C\"}".into()),
+                rest("GET", "/v1/meta", None),
+            ]
+        );
+        let at: Vec<u32> = parse_located(script)
+            .unwrap()
+            .iter()
+            .map(|l| l.line)
+            .collect();
+        assert_eq!(at, [1, 7, 10, 12, 15]);
+        // Without its JSON, or with something else after the keyword.
+        let e = parse_located("SEARCH\n\nGET /v1/meta").unwrap_err();
+        assert!(e.message.contains("JSON"), "{}", e.message);
+        assert!(parse_located("SEARCH Article").is_err());
+        // `SEARCH` isn't a REST method.
+        assert!(parse_located("SEARCH /v1/objects").is_err());
     }
 
     #[test]

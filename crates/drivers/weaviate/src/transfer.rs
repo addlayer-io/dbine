@@ -2,8 +2,9 @@
 //! cell (`dbine_driver::write`) for Weaviate.
 //!
 //! - **Reading** pages the collection (or the tenant) with Weaviate's
-//!   cursor, `GET /v1/objects?class=<C>&after=<last id>` ([`PAGE`] objects
-//!   per request, vectors included). The columns come from the schema, which
+//!   cursor, a gRPC search with `after` (the last id; [`PAGE`] objects per
+//!   request, every property by name and the vectors as bytes, see
+//!   `search`). The columns come from the schema, which
 //!   names every property (Weaviate adds a property an object brings): `id`,
 //!   the properties (one named like a vector is `properties.<name>`, as the
 //!   browse shows it) and one per vector. Cells keep each property's type:
@@ -12,8 +13,8 @@
 //!   numbers and references (their beacons) are JSON; a dense vector is its
 //!   JSON array text (`dbine_driver::vector`), several vectors per object
 //!   JSON. `ReadSpec::filter` is a sync's buckets, filtered while paging,
-//!   or the user's `where`: Weaviate's cursor doesn't take one, so that read
-//!   pages by keyset over GraphQL (see `filtered`).
+//!   or the user's filter: Weaviate's cursor doesn't take one, so that read
+//!   pages by keyset on the id (see `filtered`).
 //! - **Loading** writes `POST /v1/batch/objects`, [`LOAD_OBJECTS`] objects
 //!   or [`LOAD_BYTES`] per request: the same columns, read back (`id` as the
 //!   object's id, the collection's vectors by their columns, the rest as
@@ -31,6 +32,7 @@
 
 use crate::class::Class;
 use crate::edit::{object_id, prop_value, vector_value};
+use crate::grpc::proto::Filters;
 use crate::rows::vector_type;
 use crate::WeaviateSession;
 use base64::Engine;
@@ -153,7 +155,7 @@ fn date_cell(s: &str) -> Cell {
     }
 }
 
-/// A reference's beacons without the `href` REST adds (as GraphQL's rows
+/// A reference's beacons without the `href` REST adds (as the searches'
 /// and the writes have them).
 fn without_hrefs(v: &J) -> J {
     match v {
@@ -367,21 +369,6 @@ fn with_written(e: Error, out: &WriteResult) -> Error {
     }
 }
 
-/// The page of a cursor read.
-pub fn page_path(class: &str, tenant: Option<&str>, after: Option<&str>, vectors: bool) -> String {
-    let mut p = format!("/v1/objects?class={class}&limit={PAGE}");
-    if vectors {
-        p.push_str("&include=vector");
-    }
-    if let Some(t) = tenant {
-        p.push_str(&format!("&tenant={t}"));
-    }
-    if let Some(a) = after {
-        p.push_str(&format!("&after={a}"));
-    }
-    p
-}
-
 impl WeaviateSession {
     pub(crate) fn refuse_writes(&self) -> Result<()> {
         if self.read_only {
@@ -392,91 +379,93 @@ impl WeaviateSession {
         Ok(())
     }
 
-    /// Every page of a collection's (or tenant's) objects, by the cursor,
-    /// handed to `each`.
+    /// Every page of a collection's (or tenant's) objects, by the cursor
+    /// (a gRPC search with `after`, in id order), in REST's shape (see
+    /// `search`), handed to `each`.
     pub(crate) async fn pages(
         &self,
-        class: &str,
+        class: &Class,
         tenant: Option<&str>,
         vectors: bool,
         mut each: impl FnMut(&[J]) -> Result<()>,
     ) -> Result<()> {
-        let mut after: Option<String> = None;
+        let mut after = String::new();
         loop {
-            let answer = self
-                .get(&page_path(class, tenant, after.as_deref(), vectors))
-                .await?;
-            let objects = answer
-                .get("objects")
-                .and_then(J::as_arr)
-                .map(<[J]>::to_vec)
-                .unwrap_or_default();
+            let mut req = crate::search::request(&class.name, tenant);
+            req.limit = PAGE as u32;
+            req.after = after.clone();
+            req.properties = Some(crate::search::properties_request(class));
+            req.metadata = Some(crate::search::metadata_request(class, vectors));
+            let reply = self.grpc.search(req).await?;
+            let objects: Vec<J> = reply
+                .results
+                .iter()
+                .map(crate::search::rest_object)
+                .collect();
             each(&objects)?;
-            match objects.last().and_then(|o| o.get("id")).map(J::text) {
-                Some(last) if objects.len() >= PAGE => after = Some(last),
+            match reply.results.last().and_then(|r| r.metadata.as_ref()) {
+                Some(m) if reply.results.len() >= PAGE => after = m.id.clone(),
                 _ => return Ok(()),
             }
         }
     }
 
-    /// Every page of the objects that pass `where_value`, by keyset on the
-    /// id (see `filtered`), in REST's shape and in id order, handed to
-    /// `each`.
+    /// The cursor's next [`PAGE`] ids after `after` (the first ones with
+    /// an empty one).
+    async fn next_ids(
+        &self,
+        class: &str,
+        tenant: Option<&str>,
+        after: &str,
+    ) -> Result<Vec<String>> {
+        let mut req = crate::search::request(class, tenant);
+        req.limit = PAGE as u32;
+        req.after = after.to_string();
+        (req.properties, req.metadata) = crate::search::ids_only();
+        let reply = self.grpc.search(req).await?;
+        Ok(reply
+            .results
+            .iter()
+            .filter_map(|r| r.metadata.as_ref().map(|m| m.id.clone()))
+            .collect())
+    }
+
+    /// Every page of the objects that pass `filter`, by keyset on the id
+    /// (see `filtered`), in REST's shape and in id order, handed to `each`.
     pub(crate) async fn filtered_pages(
         &self,
         class: &Class,
         tenant: Option<&str>,
-        where_value: &str,
+        filter: &Filters,
         vectors: bool,
         mut each: impl FnMut(&[J]) -> Result<()>,
     ) -> Result<()> {
-        let fail = |errors: &[J]| {
-            errors.first().map(|e| {
-                Error::Query(crate::explain(
-                    &e.get("message").map(J::text).unwrap_or_default(),
-                ))
-            })
-        };
-        let mut after: Option<String> = None;
+        let mut after = String::new();
         loop {
-            let (data, errors) = self
-                .graphql(&crate::filtered::ids_query(
-                    &class.name,
-                    tenant,
-                    after.as_deref(),
-                ))
-                .await?;
-            if let Some(e) = fail(&errors) {
-                return Err(e);
-            }
-            let ids: Vec<String> = data
-                .at(&["Get", &class.name])
-                .and_then(J::as_arr)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|o| o.at(&["_additional", "id"]).map(J::text))
-                .collect();
+            let ids = self.next_ids(&class.name, tenant, &after).await?;
             if ids.is_empty() {
                 return Ok(());
             }
-            let q = crate::filtered::page_query(class, tenant, where_value, &ids, vectors);
-            let (data, errors) = self.graphql(&q).await?;
-            if let Some(e) = fail(&errors) {
-                return Err(e);
-            }
-            let mut objects: Vec<J> = data
-                .at(&["Get", &class.name])
-                .and_then(J::as_arr)
-                .unwrap_or_default()
+            let mut req = crate::search::request(&class.name, tenant);
+            req.limit = ids.len() as u32;
+            req.filters = Some(crate::filtered::and(
+                filter.clone(),
+                crate::grpc::id_in(&ids),
+            ));
+            req.properties = Some(crate::search::properties_request(class));
+            req.metadata = Some(crate::search::metadata_request(class, vectors));
+            let reply = self.grpc.search(req).await?;
+            let mut objects: Vec<J> = reply
+                .results
                 .iter()
-                .map(|o| crate::filtered::rest_object(o, class))
+                .map(crate::search::rest_object)
                 .collect();
             objects.sort_by_key(|o| o.get("id").map(J::text));
             each(&objects)?;
             if ids.len() < PAGE {
                 return Ok(());
             }
-            after = ids.last().cloned();
+            after = ids.last().cloned().unwrap_or_default();
         }
     }
 
@@ -522,7 +511,7 @@ impl WeaviateSession {
                     .await?
             }
             _ => {
-                self.pages(&class.name, tenant.as_deref(), wants_vectors, push)
+                self.pages(&class, tenant.as_deref(), wants_vectors, push)
                     .await?
             }
         }
@@ -638,30 +627,15 @@ impl WeaviateSession {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let list: Vec<String> = ids
+        let mut req = crate::search::request(class, tenant);
+        req.limit = ids.len() as u32;
+        req.filters = Some(crate::grpc::id_in(ids));
+        (req.properties, req.metadata) = crate::search::ids_only();
+        let reply = self.grpc.search(req).await?;
+        Ok(reply
+            .results
             .iter()
-            .map(|i| crate::collection::gql_string(i))
-            .collect();
-        let tenant_arg = tenant
-            .map(|t| format!(", tenant: {}", crate::collection::gql_string(t)))
-            .unwrap_or_default();
-        let q = format!(
-            "{{ Get {{ {class}(where: {{path: [\"id\"], operator: ContainsAny, valueText: [{}]}}, limit: {}{tenant_arg}) {{ _additional {{ id }} }} }} }}",
-            list.join(", "),
-            ids.len()
-        );
-        let (data, errors) = self.graphql(&q).await?;
-        if let Some(e) = errors.first() {
-            return Err(Error::Query(
-                e.get("message").map(J::text).unwrap_or_default(),
-            ));
-        }
-        Ok(data
-            .at(&["Get", class])
-            .and_then(J::as_arr)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|o| o.at(&["_additional", "id"]).map(J::text))
+            .filter_map(|r| r.metadata.as_ref().map(|m| m.id.clone()))
             .collect())
     }
 
@@ -978,9 +952,5 @@ mod tests {
         );
         assert_eq!(batch_errors(&answer), ["2: bad"]);
         assert!(batch_errors(&j("[]")).is_empty());
-        assert_eq!(
-            page_path("A", Some("t"), Some("x"), true),
-            format!("/v1/objects?class=A&limit={PAGE}&include=vector&tenant=t&after=x")
-        );
     }
 }

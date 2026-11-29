@@ -34,7 +34,51 @@ fn cfg(url: &str, key: Option<&str>, read_only: bool) -> ConnectionConfig {
     if let Some(k) = key {
         c.options.insert("api_key".into(), k.into());
     }
+    if let Some(p) = grpc_port(url) {
+        c.options.insert("grpc_port".into(), p);
+    }
     c
+}
+
+/// The gRPC port of the server at `url`, when the environment names it
+/// (`DBINE_TEST_WEAVIATE_GRPC_PORT`, `DBINE_TEST_WEAVIATE_KEY_GRPC_PORT`):
+/// without it the driver tries 50051 and then gRPC-Web on the REST port.
+fn grpc_port(url: &str) -> Option<String> {
+    let of = |u: &str, p: &str| {
+        (std::env::var(u).ok().as_deref() == Some(url))
+            .then(|| std::env::var(p).ok())
+            .flatten()
+    };
+    of("DBINE_TEST_WEAVIATE_URL", "DBINE_TEST_WEAVIATE_GRPC_PORT").or_else(|| {
+        of(
+            "DBINE_TEST_WEAVIATE_KEY_URL",
+            "DBINE_TEST_WEAVIATE_KEY_GRPC_PORT",
+        )
+    })
+}
+
+/// How the session reads: the server's properties say it.
+async fn transport(s: &mut Box<dyn Session>) -> String {
+    s.database_properties("default")
+        .await
+        .unwrap()
+        .info
+        .into_iter()
+        .find(|p| p.label == "Lecturas y búsquedas")
+        .map(|p| p.value)
+        .unwrap_or_default()
+}
+
+/// Whether the server at `url` has its GraphQL API (`DISABLE_GRAPHQL`
+/// off): without it, it answers 422 "graphql api is disabled".
+async fn graphql_on(url: &str) -> bool {
+    let r = reqwest::Client::new()
+        .post(format!("{url}/v1/graphql"))
+        .json(&json!({"query": "{ __typename }"}))
+        .send()
+        .await
+        .unwrap();
+    r.status().as_u16() != 422
 }
 
 fn driver() -> std::sync::Arc<dyn dbine_driver::Driver> {
@@ -217,8 +261,9 @@ POST /v1/objects
         .await
         .expect("its tenant back");
 
-        // Browsing: one row per object, the vectors marked.
+        // Browsing: one row per object, the vectors marked, over gRPC.
         let browse = s.browse_query(&object("collection", a), 50);
+        assert!(browse.contains("SEARCH\n{"), "{browse}");
         let out = run(&mut s, &browse).await.unwrap();
         assert_eq!(
             names(&out, 0),
@@ -312,11 +357,11 @@ POST /v1/objects
         let ns: Vec<_> = out.results[0].rows.iter().map(|r| r[2].clone()).collect();
         assert_eq!(ns, [json!(3), json!(2), json!(1)]);
 
-        // A similarity search: ranked, with the distance.
+        // A similarity search over gRPC: ranked, with the distance.
         let out = run(
             &mut s,
             &format!(
-                "{{ Get {{ {a}(nearVector: {{vector: [0.1, 0.2, 0.3, 0.4], targetVectors: [\"text\"]}}, limit: 2) {{ title _additional {{ id distance }} }} }} }}"
+                "SEARCH\n{{\"collection\": \"{a}\", \"limit\": 2, \"nearVector\": {{\"vector\": [0.1, 0.2, 0.3, 0.4], \"targets\": {{\"targetVectors\": [\"text\"]}}}},\n \"properties\": {{\"nonRefProperties\": [\"title\"]}}, \"metadata\": {{\"distance\": true}}}}"
             ),
         )
         .await
@@ -326,52 +371,146 @@ POST /v1/objects
             out.results[0].rows[0][0],
             json!("00000000-0000-0000-0000-000000000001")
         );
-        // bm25: the score, as a number.
+        assert!(out.results[0].rows[0][1].is_number(), "{:?}", out.results[0].rows);
+        // bm25: the score, as a number; filters, sort and groups.
         let out = run(
             &mut s,
-            &format!("{{ Get {{ {a}(bm25: {{query: \"dos\"}}) {{ title _additional {{ id score }} }} }} }}"),
+            &format!("SEARCH {{\"collection\": \"{a}\", \"bm25Search\": {{\"query\": \"dos\"}}, \"properties\": {{\"nonRefProperties\": [\"title\"]}}, \"metadata\": {{\"score\": true}}}}"),
         )
         .await
         .unwrap();
+        assert_eq!(names(&out, 0), ["id", "score", "title"]);
         assert!(out.results[0].rows[0][1].is_number(), "{:?}", out.results[0].rows);
-
-        // Two units: two results, each in its place; an aggregate.
         let out = run(
             &mut s,
-            &format!("{{ Aggregate {{ {a} {{ meta {{ count }} }} }} }}\n\nGET /v1/schema/{a}"),
+            &format!("SEARCH {{\"collection\": \"{a}\", \"filters\": {{\"operator\": \"OPERATOR_GREATER_THAN\", \"target\": {{\"property\": \"n\"}}, \"valueInt\": 1}},\n \"sortBy\": [{{\"path\": [\"n\"], \"ascending\": false}}], \"properties\": {{\"nonRefProperties\": [\"n\"]}}}}"),
+        )
+        .await
+        .unwrap();
+        let ns: Vec<_> = out.results[0].rows.iter().map(|r| r[1].clone()).collect();
+        assert_eq!(ns, [json!(3), json!(2)]);
+        let out = run(
+            &mut s,
+            &format!("SEARCH {{\"collection\": \"{a}\", \"nearVector\": {{\"vector\": [0.1, 0.2, 0.3, 0.4], \"targets\": {{\"targetVectors\": [\"text\"]}}}}, \"groupBy\": {{\"path\": [\"title\"], \"numberOfGroups\": 2, \"objectsPerGroup\": 1}}, \"properties\": {{\"nonRefProperties\": [\"title\"]}}}}"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(names(&out, 0), ["id", "title", "_additional.group"]);
+        assert_eq!(out.results[0].rows.len(), 2);
+
+        // Two units: two results, each in its place; an aggregate over gRPC,
+        // counted and grouped, with each property's statistics.
+        let out = run(
+            &mut s,
+            &format!("AGGREGATE {{\"collection\": \"{a}\", \"objectsCount\": true}}\n\nGET /v1/schema/{a}"),
         )
         .await
         .unwrap();
         assert_eq!(out.results.len(), 2);
+        assert_eq!(names(&out, 0), ["meta.count"]);
         assert_eq!(out.results[0].rows[0][0], json!(3));
-        // Errors: the server's, placed; SQL is refused; tenants explained.
-        let e = run(&mut s, &format!("{{ Get {{ {a}(nope: 1) {{ title }} }} }}"))
+        let out = run(
+            &mut s,
+            &format!("AGGREGATE\n{{\"collection\": \"{a}\", \"objectsCount\": true, \"aggregations\": [{{\"property\": \"n\", \"int\": {{\"mean\": true, \"maximum\": true}}}}],\n \"groupBy\": {{\"collection\": \"{a}\", \"property\": \"title\"}}}}"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.results[0].rows.len(), 3);
+        assert_eq!(
+            names(&out, 0),
+            ["groupedBy.path", "groupedBy.value", "meta.count", "n.type", "n.mean", "n.maximum"]
+        );
+        // What isn't a request, placed in its JSON; the server's errors.
+        let e = run(&mut s, &format!("SEARCH\n{{\"collection\": \"{a}\",\n \"limitt\": 2}}"))
             .await
             .unwrap_err();
         let Error::Statement(se) = &e else {
             panic!("{e:?}")
         };
-        assert!(se.message.contains("nope"), "{}", se.message);
-        assert_eq!(se.line, Some(1));
-        let e = run(&mut s, "SELECT * FROM x").await.unwrap_err().to_string();
-        assert!(e.contains("no tiene SQL"), "{e}");
-        let e = run(&mut s, &format!("{{ Get {{ {mt} {{ title }} }} }}"))
+        assert!(se.message.contains("limitt"), "{}", se.message);
+        assert_eq!(se.line, Some(3));
+        let e = run(&mut s, &format!("SEARCH {{\"collection\": \"{mt}\", \"limit\": 1}}"))
             .await
             .unwrap_err()
             .to_string();
         assert!(e.contains("tiene tenants"), "{e}");
+        let out = run(
+            &mut s,
+            &format!("SEARCH {{\"collection\": \"{mt}\", \"tenant\": \"t2\"}}"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.results[0].rows.len(), 1);
+
+        if graphql_on(&url).await {
+            // GraphQL, where the server has it.
+            let out = run(
+                &mut s,
+                &format!(
+                    "{{ Get {{ {a}(nearVector: {{vector: [0.1, 0.2, 0.3, 0.4], targetVectors: [\"text\"]}}, limit: 2) {{ title _additional {{ id distance }} }} }} }}"
+                ),
+            )
+            .await
+            .unwrap();
+            assert_eq!(names(&out, 0), ["id", "distance", "title"]);
+            let out = run(
+                &mut s,
+                &format!("{{ Get {{ {a}(bm25: {{query: \"dos\"}}) {{ title _additional {{ id score }} }} }} }}"),
+            )
+            .await
+            .unwrap();
+            assert!(out.results[0].rows[0][1].is_number(), "{:?}", out.results[0].rows);
+            let out = run(
+                &mut s,
+                &format!("{{ Aggregate {{ {a} {{ meta {{ count }} }} }} }}\n\nGET /v1/schema/{a}"),
+            )
+            .await
+            .unwrap();
+            assert_eq!(out.results.len(), 2);
+            assert_eq!(out.results[0].rows[0][0], json!(3));
+            let e = run(&mut s, &format!("{{ Get {{ {a}(nope: 1) {{ title }} }} }}"))
+                .await
+                .unwrap_err();
+            let Error::Statement(se) = &e else {
+                panic!("{e:?}")
+            };
+            assert!(se.message.contains("nope"), "{}", se.message);
+            assert_eq!(se.line, Some(1));
+            let e = run(&mut s, &format!("{{ Get {{ {mt} {{ title }} }} }}"))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("tiene tenants"), "{e}");
+        } else {
+            // Without GraphQL: what to write instead.
+            let e = run(&mut s, &format!("{{ Get {{ {a}(limit: 1) {{ title }} }} }}"))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("SEARCH {") && e.contains("422"), "{e}");
+        }
+        // SQL is refused; REST's errors.
+        let e = run(&mut s, "SELECT * FROM x").await.unwrap_err().to_string();
+        assert!(e.contains("no tiene SQL"), "{e}");
         let e = run(&mut s, "GET /v1/schema/DbineItMissing")
             .await
             .unwrap_err()
             .to_string();
         assert!(e.contains("404"), "{e}");
 
-        // Read-only: GraphQL and GET read; writes are refused before they're sent.
+        // Read-only: searches, GraphQL and GET read; writes are refused
+        // before they're sent.
         let mut ro = connect(&cfg(&url, None, true)).await.unwrap();
         run(&mut ro, &browse).await.expect("reads");
         run(&mut ro, &format!("GET /v1/objects?class={a}"))
             .await
             .expect("REST reads");
+        run(
+            &mut ro,
+            &format!("AGGREGATE {{\"collection\": \"{a}\", \"objectsCount\": true}}"),
+        )
+        .await
+        .expect("an aggregate reads");
         for w in [
             format!("DELETE /v1/schema/{a}"),
             format!("POST /v1/objects\n{{\"class\":\"{a}\"}}"),
@@ -382,10 +521,44 @@ POST /v1/objects
             let e = run(&mut ro, &w).await.unwrap_err().to_string();
             assert!(e.contains("solo lectura"), "{w}: {e}");
         }
-        let out = run(&mut s, &format!("{{ Aggregate {{ {a} {{ meta {{ count }} }} }} }}"))
-            .await
-            .unwrap();
+        let out = run(
+            &mut s,
+            &format!("AGGREGATE {{\"collection\": \"{a}\", \"objectsCount\": true}}"),
+        )
+        .await
+        .unwrap();
         assert_eq!(out.results[0].rows[0][0], json!(3));
+
+        // How the reads travel: gRPC on its port when the test names it…
+        let how = transport(&mut s).await;
+        match grpc_port(&url) {
+            Some(p) => assert!(how.starts_with("gRPC en") && how.ends_with(&p), "{how}"),
+            None => assert!(how.starts_with("gRPC"), "{how}"),
+        }
+        // …else gRPC-Web on the REST port (a closed gRPC port, a tunnel),
+        // with the same rows.
+        let mut closed = cfg(&url, None, false);
+        closed.options.insert("grpc_port".into(), "1".into());
+        let mut tunnelled = cfg(&url, None, false);
+        tunnelled
+            .options
+            .insert(dbine_driver::TUNNEL_ORIGIN_HOST.into(), "127.0.0.1".into());
+        let want = run(&mut s, &browse).await.unwrap();
+        for c in [closed, tunnelled] {
+            let mut web = connect(&c).await.expect("connects anyway");
+            let how = transport(&mut web).await;
+            assert!(how.starts_with("gRPC-Web"), "{how}");
+            let got = run(&mut web, &browse).await.unwrap();
+            let cols = |o: &QueryOutcome| {
+                o.results[0]
+                    .columns
+                    .iter()
+                    .map(|c| (c.name.clone(), c.type_name.clone(), c.vector.clone()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(cols(&got), cols(&want));
+            assert_eq!(got.results[0].rows, want.results[0].rows);
+        }
     })
     .catch_unwind()
     .await;
@@ -446,6 +619,23 @@ async fn the_api_keys() {
             .unwrap_err()
             .to_string();
         assert!(e.contains("403"), "{e}");
+        // The searches carry the key: over gRPC when the test names its
+        // port, else over gRPC-Web on the REST port.
+        run(
+            &mut s,
+            &format!("POST /v1/objects\n{{\"class\":\"{name}\",\"id\":\"00000000-0000-0000-0000-000000000001\",\"vector\":[1,2]}}"),
+        )
+        .await
+        .expect("an object");
+        let browse = ro.browse_query(&object("collection", name), 10);
+        let out = run(&mut ro, &browse).await.expect("the viewer searches");
+        assert_eq!(out.results[0].rows.len(), 1);
+        assert_eq!(names(&out, 0), ["id", "vector"]);
+        let how = transport(&mut ro).await;
+        match grpc_port(&url) {
+            Some(p) => assert!(how.starts_with("gRPC en") && how.ends_with(&p), "{how}"),
+            None => assert!(how.starts_with("gRPC-Web"), "{how}"),
+        }
         let _ = run(&mut s, &format!("DELETE /v1/schema/{name}")).await;
     })
     .catch_unwind()

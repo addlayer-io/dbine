@@ -15,11 +15,32 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 fn cfg(url: &str) -> ConnectionConfig {
-    ConnectionConfig {
+    let mut c = ConnectionConfig {
         driver: "weaviate".into(),
         host: url.into(),
         ..Default::default()
+    };
+    if let Some(p) = grpc_port(url) {
+        c.options.insert("grpc_port".into(), p);
     }
+    c
+}
+
+/// The gRPC port of the server at `url`, when the environment names it
+/// (`DBINE_TEST_WEAVIATE_GRPC_PORT`, `DBINE_TEST_WEAVIATE_KEY_GRPC_PORT`):
+/// without it the driver tries 50051 and then gRPC-Web on the REST port.
+fn grpc_port(url: &str) -> Option<String> {
+    let of = |u: &str, p: &str| {
+        (std::env::var(u).ok().as_deref() == Some(url))
+            .then(|| std::env::var(p).ok())
+            .flatten()
+    };
+    of("DBINE_TEST_WEAVIATE_URL", "DBINE_TEST_WEAVIATE_GRPC_PORT").or_else(|| {
+        of(
+            "DBINE_TEST_WEAVIATE_KEY_URL",
+            "DBINE_TEST_WEAVIATE_KEY_GRPC_PORT",
+        )
+    })
 }
 
 fn driver() -> Arc<dyn Driver> {

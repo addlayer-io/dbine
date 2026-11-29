@@ -4,8 +4,9 @@
 //!
 //! - A vector's size comes from the collection's first objects (its first
 //!   tenant's, with multi-tenancy): Weaviate's schema has none.
-//! - Row estimates: one `Aggregate` counts every collection without
-//!   tenants exactly; those with tenants add up their tenants' shards as
+//! - Row estimates: gRPC's aggregate counts each collection without
+//!   tenants exactly; those with tenants (and every one on a server older
+//!   than 1.29, whose gRPC API has no aggregate) add up their shards as
 //!   `/v1/nodes` reports them (loaded tenants only, updated by the server
 //!   every few seconds).
 
@@ -14,29 +15,6 @@ use crate::ddl::table_schema;
 use dbine_driver::stats::RowEstimate;
 use dbine_driver::{kinds, ObjectRef, Result, TableSchema};
 use dbine_driver_elasticsearch::json::J;
-
-/// The `Aggregate` that counts the objects of `classes`.
-pub fn count_query(classes: &[&Class]) -> String {
-    let parts: Vec<String> = classes
-        .iter()
-        .map(|c| format!("{} {{ meta {{ count }} }}", c.name))
-        .collect();
-    format!("{{ Aggregate {{ {} }} }}", parts.join(" "))
-}
-
-/// Each collection's count from that `Aggregate`'s data.
-pub fn counts(data: &J) -> Vec<(String, u64)> {
-    data.get("Aggregate")
-        .and_then(J::as_obj)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|(class, v)| {
-            let n = v.as_arr()?.first()?.at(&["meta", "count"])?.as_u64()?;
-            Some((class.clone(), n))
-        })
-        .collect()
-}
 
 /// Each collection's objects in `/v1/nodes?output=verbose`, every shard
 /// (a tenant is one) of every node added up.
@@ -106,19 +84,51 @@ impl crate::WeaviateSession {
         Ok(out)
     }
 
+    /// How many objects `class` has: gRPC's aggregate (Weaviate 1.29 on).
+    async fn count(&self, class: &Class) -> Result<u64> {
+        let reply = self
+            .grpc
+            .aggregate(crate::grpc::proto::AggregateRequest {
+                collection: class.name.clone(),
+                objects_count: true,
+                ..Default::default()
+            })
+            .await?;
+        match reply.result {
+            Some(crate::grpc::proto::aggregate_reply::Result::SingleResult(r)) => {
+                Ok(r.objects_count.unwrap_or(0).max(0) as u64)
+            }
+            _ => Ok(0),
+        }
+    }
+
     pub(crate) async fn row_estimates_of(&self) -> Result<Vec<RowEstimate>> {
         let classes = self.refresh_classes().await?;
         let (tenanted, plain): (Vec<&Class>, Vec<&Class>) =
             classes.iter().partition(|c| c.multi_tenancy);
         let mut out = Vec::new();
-        if !plain.is_empty() {
-            let (data, _) = self.graphql(&count_query(&plain)).await?;
-            out.extend(counts(&data).into_iter().map(|(c, n)| estimate(&c, n)));
+        // Each collection's aggregate, a few at a time; the shards' counts
+        // for those an older server can't aggregate over gRPC.
+        let mut counts: Vec<Result<u64>> = Vec::with_capacity(plain.len());
+        for chunk in plain.chunks(8) {
+            let mut asks = Vec::with_capacity(chunk.len());
+            for c in chunk {
+                asks.push(self.count(c));
+            }
+            counts.extend(futures::future::join_all(asks).await);
         }
-        if !tenanted.is_empty() {
+        let counted: Vec<(&Class, Result<u64>)> = plain.into_iter().zip(counts).collect();
+        let mut by_shards: Vec<&Class> = tenanted;
+        for (c, n) in counted {
+            match n {
+                Ok(n) => out.push(estimate(&c.name, n)),
+                Err(_) => by_shards.push(c),
+            }
+        }
+        if !by_shards.is_empty() {
             let nodes = self.get("/v1/nodes?output=verbose").await?;
             let shards = shard_counts(&nodes);
-            for c in tenanted {
+            for c in by_shards {
                 let n = shards
                     .iter()
                     .find(|(name, _)| *name == c.name)
@@ -133,21 +143,9 @@ impl crate::WeaviateSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::class::parse;
 
     #[test]
-    fn counts_from_one_aggregate_and_from_the_shards() {
-        let a = parse(&J::parse(r#"{"class":"A"}"#).unwrap());
-        let b = parse(&J::parse(r#"{"class":"B"}"#).unwrap());
-        assert_eq!(
-            count_query(&[&a, &b]),
-            "{ Aggregate { A { meta { count } } B { meta { count } } } }"
-        );
-        let data = J::parse(
-            r#"{"Aggregate":{"A":[{"meta":{"count":3}}],"B":[{"meta":{"count":0}}],"C":null}}"#,
-        )
-        .unwrap();
-        assert_eq!(counts(&data), [("A".to_string(), 3), ("B".to_string(), 0)]);
+    fn counts_from_the_shards() {
         let nodes = J::parse(
             r#"{"nodes":[{"name":"n1","shards":[{"class":"T","name":"t1","objectCount":4},{"class":"T","name":"t2","objectCount":1},{"class":"U","name":"x","objectCount":7}]},
                          {"name":"n2","shards":[{"class":"T","name":"t3","objectCount":2}]},{"name":"n3","shards":null}]}"#,

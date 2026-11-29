@@ -18,11 +18,32 @@ fn url() -> Option<String> {
 }
 
 fn cfg(url: &str) -> ConnectionConfig {
-    ConnectionConfig {
+    let mut c = ConnectionConfig {
         driver: "weaviate".into(),
         host: url.into(),
         ..Default::default()
+    };
+    if let Some(p) = grpc_port(url) {
+        c.options.insert("grpc_port".into(), p);
     }
+    c
+}
+
+/// The gRPC port of the server at `url`, when the environment names it
+/// (`DBINE_TEST_WEAVIATE_GRPC_PORT`, `DBINE_TEST_WEAVIATE_KEY_GRPC_PORT`):
+/// without it the driver tries 50051 and then gRPC-Web on the REST port.
+fn grpc_port(url: &str) -> Option<String> {
+    let of = |u: &str, p: &str| {
+        (std::env::var(u).ok().as_deref() == Some(url))
+            .then(|| std::env::var(p).ok())
+            .flatten()
+    };
+    of("DBINE_TEST_WEAVIATE_URL", "DBINE_TEST_WEAVIATE_GRPC_PORT").or_else(|| {
+        of(
+            "DBINE_TEST_WEAVIATE_KEY_URL",
+            "DBINE_TEST_WEAVIATE_KEY_GRPC_PORT",
+        )
+    })
 }
 
 fn driver() -> Arc<dyn Driver> {
@@ -1008,4 +1029,174 @@ POST /v1/objects
         assert_eq!((r.inserted, r.updated, r.deleted), (0, 0, 0));
     })
     .await;
+}
+
+/// A result's rows by their column names, each cell as JSON (a JSON
+/// text parsed, a reference's beacons without REST's `href`), the
+/// `_additional.*` columns left out.
+fn by_column(out: &QueryOutcome) -> Vec<std::collections::BTreeMap<String, Value>> {
+    fn plain(v: &Value) -> Value {
+        match v {
+            Value::String(s) if s.starts_with(['[', '{']) => {
+                serde_json::from_str::<Value>(s).map_or_else(|_| v.clone(), |x| plain(&x))
+            }
+            Value::Array(a) => Value::Array(a.iter().map(plain).collect()),
+            Value::Object(o) => Value::Object(
+                o.iter()
+                    .filter(|(k, _)| *k != "href")
+                    .map(|(k, x)| (k.clone(), plain(x)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    let r = &out.results[0];
+    r.rows
+        .iter()
+        .map(|row| {
+            r.columns
+                .iter()
+                .zip(row)
+                .filter(|(c, _)| !c.name.starts_with("_additional."))
+                .map(|(c, v)| (c.name.clone(), plain(v)))
+                .collect()
+        })
+        .collect()
+}
+
+/// Every kind of value Weaviate keeps, read over gRPC (the browse, a
+/// transfer's read), is what REST gives: lists of numbers from their
+/// bytes, geo coordinates and phone numbers, blobs, nested objects, dates,
+/// a reference to one collection and one to two (which gRPC answers per
+/// collection), named and multi-vectors.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn grpc_reads_give_what_rest_gives() {
+    let Some(url) = url() else { return };
+    let (c, au, ed) = ("DbineItKinds", "DbineItKindsAuthor", "DbineItKindsEditor");
+    with_collections(&url, &[c, au, ed], async {
+        let mut s = connect(&url).await;
+        const A: &str = "00000000-0000-0000-0000-0000000000a1";
+        const E: &str = "00000000-0000-0000-0000-0000000000e1";
+        run(
+            &mut s,
+            &format!(
+                r#"POST /v1/schema
+{{"class":"{au}","properties":[{{"name":"name","dataType":["text"]}}],"vectorizer":"none"}}
+
+POST /v1/schema
+{{"class":"{ed}","properties":[{{"name":"name","dataType":["text"]}}],"vectorizer":"none"}}
+
+POST /v1/schema
+{{"class":"{c}","properties":[
+  {{"name":"title","dataType":["text"]}},{{"name":"tags","dataType":["text[]"]}},
+  {{"name":"n","dataType":["int"]}},{{"name":"ns","dataType":["int[]"]}},
+  {{"name":"price","dataType":["number"]}},{{"name":"ps","dataType":["number[]"]}},
+  {{"name":"ok","dataType":["boolean"]}},{{"name":"oks","dataType":["boolean[]"]}},
+  {{"name":"when","dataType":["date"]}},{{"name":"whens","dataType":["date[]"]}},
+  {{"name":"u","dataType":["uuid"]}},{{"name":"us","dataType":["uuid[]"]}},
+  {{"name":"geo","dataType":["geoCoordinates"]}},{{"name":"phone","dataType":["phoneNumber"]}},
+  {{"name":"img","dataType":["blob"]}},
+  {{"name":"meta","dataType":["object"],"nestedProperties":[{{"name":"a","dataType":["text"]}},{{"name":"b","dataType":["object"],"nestedProperties":[{{"name":"c","dataType":["int"]}}]}}]}},
+  {{"name":"items","dataType":["object[]"],"nestedProperties":[{{"name":"k","dataType":["text"]}}]}},
+  {{"name":"one","dataType":["{au}"]}},{{"name":"by","dataType":["{au}","{ed}"]}}],
+ "vectorConfig":{{
+  "text":{{"vectorizer":{{"none":{{}}}},"vectorIndexType":"hnsw"}},
+  "colbert":{{"vectorizer":{{"none":{{}}}},"vectorIndexType":"hnsw","vectorIndexConfig":{{"multivector":{{"enabled":true}}}}}}}}}}
+
+POST /v1/batch/objects
+{{"objects":[
+ {{"class":"{au}","id":"{A}","properties":{{"name":"ana"}}}},
+ {{"class":"{ed}","id":"{E}","properties":{{"name":"eva"}}}}]}}
+
+POST /v1/batch/objects
+{{"objects":[
+ {{"class":"{c}","id":"00000000-0000-0000-0000-000000000001","properties":{{
+   "title":"uno dos","tags":["x","y"],"n":3,"ns":[1,-2],"price":7,"ps":[1.5,2],"ok":true,"oks":[true,false],
+   "when":"2024-01-31T10:00:00Z","whens":["2024-01-31T10:00:00Z","2025-06-01T00:00:00.5Z"],
+   "u":"00000000-0000-0000-0000-0000000000ff","us":["00000000-0000-0000-0000-0000000000fe"],
+   "geo":{{"latitude":52.3,"longitude":4.9}},"phone":{{"input":"+31 20 1234567"}},"img":"aGVsbG8=",
+   "meta":{{"a":"x","b":{{"c":5}}}},"items":[{{"k":"p"}},{{"k":"q"}}],
+   "one":[{{"beacon":"weaviate://localhost/{au}/{A}"}}],
+   "by":[{{"beacon":"weaviate://localhost/{au}/{A}"}},{{"beacon":"weaviate://localhost/{ed}/{E}"}}]}},
+  "vectors":{{"text":[0.1,0.2,0.3],"colbert":[[1,0],[0,1],[0.5,0.25]]}}}},
+ {{"class":"{c}","id":"00000000-0000-0000-0000-000000000002","properties":{{"title":"tres","price":0.1}},
+  "vectors":{{"text":[0.3,0.2,0.1]}}}}]}}"#
+            ),
+        )
+        .await
+        .expect("the collections");
+        let browse = s.browse_query(&coll(c), 100);
+        let grpc = run(&mut s, &browse).await.unwrap();
+        let rest = run(
+            &mut s,
+            &format!("GET /v1/objects?class={c}&limit=100&include=vector"),
+        )
+        .await
+        .unwrap();
+        let (g, r) = (by_column(&grpc), by_column(&rest));
+        assert_eq!(g.len(), 2);
+        for (go, ro) in g.iter().zip(&r) {
+            for (k, rv) in ro {
+                assert_eq!(go.get(k), Some(rv), "{k}");
+            }
+        }
+        // Both targets of `by`, in the order gRPC asks for them.
+        assert_eq!(
+            g[0]["by"],
+            json!([
+                {"beacon": format!("weaviate://localhost/{au}/{A}")},
+                {"beacon": format!("weaviate://localhost/{ed}/{E}")}
+            ])
+        );
+        // A transfer's read: the same values, typed.
+        let sink = Arc::new(std::sync::Mutex::new(Named::default()));
+        let n = s
+            .read_batches(
+                &dbine_driver::ReadSpec {
+                    table: coll(c),
+                    columns: None,
+                    filter: None,
+                },
+                sink.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
+        let rows = sink.lock().unwrap();
+        let col = |name: &str| rows.columns.iter().position(|c| c == name).unwrap();
+        let first = &rows.rows[0];
+        assert_eq!(first[col("ns")], Cell::Json("[1,-2]".into()));
+        assert_eq!(first[col("ps")], Cell::Json("[1.5,2]".into()));
+        assert_eq!(first[col("price")], Cell::Float(7.0));
+        assert_eq!(first[col("img")], Cell::Bytes(b"hello".to_vec()));
+        assert_eq!(
+            first[col("when")],
+            Cell::DateTimeTz("2024-01-31 10:00:00+00:00".into())
+        );
+        assert_eq!(first[col("geo")], Cell::Json(r#"{"latitude":52.3,"longitude":4.9}"#.into()));
+        assert_eq!(first[col("text")], Cell::Text("[0.1,0.2,0.3]".into()));
+        assert_eq!(first[col("colbert")], Cell::Json("[[1,0],[0,1],[0.5,0.25]]".into()));
+        assert_eq!(rows.rows[1][col("price")], Cell::Float(0.1));
+    })
+    .await;
+}
+
+/// A transfer's rows, kept.
+#[derive(Default)]
+struct Named {
+    columns: Vec<String>,
+    rows: Vec<Vec<Cell>>,
+}
+
+impl dbine_driver::transfer::BatchSink for Named {
+    fn begin(&mut self, columns: &[dbine_driver::TransferColumn]) -> std::io::Result<()> {
+        self.columns = columns.iter().map(|c| c.name.clone()).collect();
+        Ok(())
+    }
+
+    fn batch(&mut self, batch: dbine_driver::transfer::RowBatch) -> std::io::Result<()> {
+        self.rows.extend(batch.rows);
+        Ok(())
+    }
 }

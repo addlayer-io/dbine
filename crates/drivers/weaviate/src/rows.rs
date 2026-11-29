@@ -1,4 +1,5 @@
-//! Weaviate's answers as result rows.
+//! Weaviate's answers as result rows: gRPC's searches and aggregates,
+//! GraphQL's `Get`, `Aggregate` and `Explore`, and REST's.
 //!
 //! An object is one row: `id`, then `distance`, `certainty` and `score`
 //! when the search ranks, then its properties (nested values as JSON text;
@@ -13,6 +14,8 @@
 
 use crate::class::{Class, VectorDef};
 use crate::gql::{self, Field};
+use crate::grpc::proto as pb;
+use crate::search;
 use dbine_driver::vector::{self, VectorElement, VectorMeta};
 use dbine_driver::{QueryOutcome, ResultColumn};
 use dbine_driver_elasticsearch::json::J;
@@ -590,6 +593,170 @@ pub fn push_graphql(
     }
 }
 
+/// The order a search asked for an object's parts: its properties (the
+/// plain ones, the nested objects, the references), its named vectors.
+fn asked_search(req: &pb::SearchRequest) -> (Vec<String>, Vec<String>) {
+    let mut props: Vec<String> = Vec::new();
+    if let Some(p) = &req.properties {
+        for n in p
+            .non_ref_properties
+            .iter()
+            .chain(p.object_properties.iter().map(|o| &o.prop_name))
+            .chain(p.ref_properties.iter().map(|r| &r.reference_property))
+        {
+            push_unique(&mut props, n);
+        }
+    }
+    let vectors = req
+        .metadata
+        .as_ref()
+        .map(|m| m.vectors.clone())
+        .unwrap_or_default();
+    (props, vectors)
+}
+
+/// Pushes a gRPC search's answer: one row per object as `Get` gives them
+/// (see [`push_objects`]); grouped, each object with its group's name
+/// (`_additional.group`). `class`: the searched collection (an alias's
+/// own), for the order and the types of its columns.
+pub fn push_search(
+    out: &mut QueryOutcome,
+    reply: &pb::SearchReply,
+    req: &pb::SearchRequest,
+    class: Option<&Class>,
+    max_rows: usize,
+) {
+    let mut items: Vec<J> = reply.results.iter().map(search::graphql_item).collect();
+    for g in &reply.group_by_results {
+        for o in &g.objects {
+            let mut item = search::graphql_item(o);
+            if let J::Obj(fields) = &mut item {
+                if let Some((_, J::Obj(add))) = fields.iter_mut().find(|(k, _)| k == "_additional")
+                {
+                    add.push(("group".into(), J::Str(g.name.clone())));
+                }
+            }
+            items.push(item);
+        }
+    }
+    let (props, vectors) = asked_search(req);
+    let asked = Asked {
+        props: props.iter().map(String::as_str).collect(),
+        extras: vec!["group"],
+        vectors: vectors.iter().map(String::as_str).collect(),
+    };
+    let objects: Vec<Object> = items.iter().map(from_graphql).collect();
+    push_objects(out, &objects, class, &asked, max_rows);
+    let grouped = reply
+        .generative_grouped_results
+        .as_ref()
+        .and_then(|g| g.values.first())
+        .map(|v| v.result.clone())
+        .filter(|t| !t.is_empty());
+    if let Some(text) = grouped {
+        out.info(format!("Respuesta generada para todo el resultado: {text}"));
+    }
+}
+
+/// An aggregate's statistics of one property: what its kind gives
+/// (`count`, `mean`… for numbers, `topOccurences` for texts…).
+fn stats_j(a: &J) -> Option<(String, J)> {
+    let property = a.get("property")?.as_str()?.to_string();
+    let stats = a
+        .as_obj()?
+        .iter()
+        .find(|(k, _)| k != "property")
+        .map(|(_, v)| v.clone())
+        .unwrap_or(J::Obj(Vec::new()));
+    Some((property, stats))
+}
+
+/// One aggregate (the whole collection's, or a group's) as a row's JSON:
+/// `groupedBy` (its path and value), `meta.count` and each property's
+/// statistics.
+fn aggregate_item(g: &J) -> J {
+    let mut o: Vec<(String, J)> = Vec::new();
+    if let Some(by) = g.get("groupedBy") {
+        let value = by
+            .as_obj()
+            .and_then(|b| b.iter().find(|(k, _)| k != "path"))
+            .map(|(_, v)| v.clone())
+            .unwrap_or(J::Null);
+        o.push((
+            "groupedBy".into(),
+            J::Obj(vec![
+                ("path".into(), by.get("path").cloned().unwrap_or(J::Null)),
+                ("value".into(), value),
+            ]),
+        ));
+    }
+    if let Some(n) = g.get("objectsCount") {
+        o.push(("meta".into(), J::Obj(vec![("count".into(), n.clone())])));
+    }
+    for a in g
+        .at(&["aggregations", "aggregations"])
+        .and_then(J::as_arr)
+        .unwrap_or_default()
+    {
+        if let Some((p, stats)) = stats_j(a) {
+            o.push((p, stats));
+        }
+    }
+    J::Obj(o)
+}
+
+/// Pushes a gRPC aggregate's answer as GraphQL's `Aggregate` shows it: one
+/// row, or one per group, each statistic its dotted column.
+pub fn push_aggregate(out: &mut QueryOutcome, reply: &pb::AggregateReply, max_rows: usize) {
+    let j = J::parse(&crate::grpc::json::to_numbers(
+        "weaviate.v1.AggregateReply",
+        reply,
+    ))
+    .unwrap_or(J::Null);
+    let items: Vec<J> = if let Some(single) = j.get("singleResult") {
+        vec![aggregate_item(single)]
+    } else {
+        j.at(&["groupedResults", "groups"])
+            .and_then(J::as_arr)
+            .unwrap_or_default()
+            .iter()
+            .map(aggregate_item)
+            .collect()
+    };
+    push_flat(out, &items, None, max_rows);
+}
+
+/// An object of REST's search API (`POST /v1/search/<C>/…`): its id, its
+/// properties and references, its `metadata` (ranks, times).
+fn from_rest_search(item: &J) -> Object<'_> {
+    let mut o = Object {
+        id: item.get("id"),
+        ..Default::default()
+    };
+    for key in ["properties", "references"] {
+        for (k, v) in item
+            .get(key)
+            .and_then(J::as_obj)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
+            o.props.push((k, v));
+        }
+    }
+    for (k, v) in item
+        .get("metadata")
+        .and_then(J::as_obj)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        match RANKS.iter().find(|r| **r == k.as_str()) {
+            Some(r) => o.ranks.push((r, v)),
+            None => o.extras.push((k, v)),
+        }
+    }
+    o
+}
+
 /// Pushes a REST answer.
 pub fn push_rest(out: &mut QueryOutcome, answer: &J, classes: &[Class], max_rows: usize) {
     let class_of = |items: &[J]| {
@@ -604,6 +771,15 @@ pub fn push_rest(out: &mut QueryOutcome, answer: &J, classes: &[Class], max_rows
     };
     match answer {
         J::Obj(o) => {
+            // REST's search API: `{"results": [{id, properties, metadata}], "tookMs"}`.
+            if let Some(items) = answer
+                .get("results")
+                .and_then(J::as_arr)
+                .filter(|a| a.iter().all(|i| i.get("id").is_some()))
+            {
+                let objs: Vec<Object> = items.iter().map(from_rest_search).collect();
+                return push_objects(out, &objs, None, &Asked::default(), max_rows);
+            }
             if let Some(items) = answer.get("objects").and_then(J::as_arr) {
                 let objs: Vec<Object> = items.iter().map(from_rest).collect();
                 return push_objects(out, &objs, class_of(items), &Asked::default(), max_rows);

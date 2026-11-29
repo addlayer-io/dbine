@@ -34,6 +34,7 @@ mod edit;
 mod filtered;
 mod functions;
 mod gql;
+mod grpc;
 mod health;
 mod index_usage;
 mod monitor;
@@ -45,6 +46,7 @@ mod readonly;
 mod rename;
 mod rows;
 mod schema;
+mod search;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -121,6 +123,13 @@ fn info() -> &'static DriverInfo {
         .into_iter()
         .chain(tls_fields())
         .chain([
+            Field::new(grpc::GRPC_PORT, "Puerto gRPC", FieldKind::Number)
+                .placeholder("50051")
+                .help("El puerto de la API gRPC de Weaviate, por donde DBine lee los objetos y busca (su API GraphQL está en desuso). Vacío: 50051, o 443 en Weaviate Cloud. Si no responde, DBine usa gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior)."),
+            Field::new(grpc::GRPC_HOST, "Servidor gRPC", FieldKind::Text)
+                .placeholder("el mismo servidor")
+                .advanced()
+                .help("Solo si la API gRPC está en otro nombre que la REST (otro balanceador, otro dominio). Vacío: el mismo servidor; en Weaviate Cloud, grpc-<servidor>. Usa el mismo TLS, la misma CA y la misma clave que REST."),
             Field::new(METRICS_PORT, "Puerto de métricas", FieldKind::Number)
                 .placeholder("2112")
                 .advanced()
@@ -138,16 +147,20 @@ fn info() -> &'static DriverInfo {
     })
 }
 
-pub const QUERY_HELP: &str = "Consola de Weaviate: consultas GraphQL (Get, Aggregate, Explore) y peticiones REST, separadas por una línea en blanco. \
-Una consulta GraphQL empieza en una línea con { o con query y termina donde cierran sus llaves; una petición REST es `MÉTODO /v1/ruta` con un cuerpo JSON opcional en las líneas de abajo.\n\
+pub const QUERY_HELP: &str = "Consola de Weaviate: búsquedas por su API gRPC (SEARCH y AGGREGATE), consultas GraphQL y peticiones REST, separadas por una línea en blanco. \
+SEARCH y AGGREGATE llevan el pedido de gRPC de Weaviate (SearchRequest o AggregateRequest) en JSON, en la misma línea o en las de abajo, y funcionan aunque el servidor no tenga GraphQL, que Weaviate dejó en desuso y Weaviate Cloud apaga. \
+Una consulta GraphQL empieza en una línea con { o con query; una petición REST es `MÉTODO /v1/ruta` con un cuerpo JSON opcional en las líneas de abajo.\n\
+  SEARCH {\"collection\": \"<Colección>\", \"limit\": 10, \"metadata\": {\"vector\": true}}\n\
+  SEARCH {\"collection\": \"<Colección>\", \"limit\": 5, \"nearVector\": {\"vector\": [0.1, 0.2, …]}, \"metadata\": {\"distance\": true}}\n\
+  SEARCH {\"collection\": \"<Colección>\", \"filters\": {\"operator\": \"OPERATOR_EQUAL\", \"target\": {\"property\": \"<propiedad>\"}, \"valueText\": \"x\"}, \"sortBy\": [{\"path\": [\"<propiedad>\"], \"ascending\": true}], \"limit\": 10}\n\
+  SEARCH {\"collection\": \"<Colección>\", \"limit\": 5, \"hybridSearch\": {\"query\": \"texto\", \"alphaParam\": 0.5, \"useAlphaParam\": true}}\n\
+  AGGREGATE {\"collection\": \"<Colección>\", \"objectsCount\": true}\n\
+  POST /v1/search/<Colección>/near-vector   + {\"vector\": [0.1, 0.2, …], \"limit\": 5}   (API REST de búsqueda, Weaviate 1.39.8 o posterior)\n\
   { Get { <Colección>(limit: 10) { <propiedad> _additional { id vector } } } }\n\
-  { Get { <Colección>(nearVector: {vector: [0.1, 0.2, …]}, limit: 5) { <propiedad> _additional { id distance } } } }\n\
-  { Get { <Colección>(hybrid: {query: \"texto\"}, where: {path: [\"<propiedad>\"], operator: Equal, valueText: \"x\"}) { <propiedad> _additional { id score } } } }\n\
-  { Aggregate { <Colección> { meta { count } } } }\n\
   GET /v1/schema\n\
   GET /v1/objects?class=<Colección>&limit=10&include=vector\n\
   POST /v1/objects   + {\"class\": \"<Colección>\", \"properties\": {…}, \"vector\": […]}\n\
-En una colección con tenants, la consulta lleva tenant: \"<nombre>\" (o &tenant=<nombre> en REST). \
+En una colección con tenants, la búsqueda lleva \"tenant\": \"<nombre>\" (tenant: \"<nombre>\" en GraphQL, &tenant=<nombre> en REST). \
 Cada objeto es una fila: su id, distance, certainty o score si la búsqueda los da, sus propiedades y una columna por vector.";
 
 fn auth(cfg: &ConnectionConfig) -> http::Auth<'_> {
@@ -411,23 +424,29 @@ impl Driver for Weaviate {
             "Weaviate {}",
             meta.get("version").map(J::text).unwrap_or_default()
         );
-        // The schema: the tree, and the browse of each collection.
-        let (status, body) = http::send(get("/v1/schema"))
-            .await
-            .map_err(|e| tls.explain(e))?;
+        // The schema (the tree, and the browse of each collection), the
+        // aliases (Weaviate 1.32 on: none on an older server) and the gRPC
+        // API (the reads), at once.
+        let fields = &info().fields;
+        let (schema, aliases, grpc) = tokio::join!(
+            http::send(get("/v1/schema")),
+            http::send(get("/v1/aliases")),
+            grpc::Grpc::connect(cfg, fields, &tls, &client, &base)
+        );
+        let (status, body) = schema.map_err(|e| tls.explain(e))?;
         if status == 401 || status == 403 {
             return Err(Error::AuthFailed(error_text(status, &body)));
         }
         if status >= 400 {
             return Err(Error::Connect(error_text(status, &body)));
         }
-        // Aliases (Weaviate 1.32 on): none on an older server.
-        let aliases = match http::send(get("/v1/aliases")).await {
+        let aliases = match aliases {
             Ok((200, body)) => J::parse(&body)
                 .map(|a| class::aliases(&a))
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        let grpc = grpc?;
         let classes = J::parse(&body)
             .map(|s| class::classes(&s))
             .unwrap_or_default();
@@ -435,6 +454,7 @@ impl Driver for Weaviate {
             tls_pin: tls.pin_seen(),
             client,
             base,
+            grpc,
             read_only: cfg.read_only,
             has_key: cfg.option("api_key").is_some_and(|k| !k.is_empty()),
             version,
@@ -451,6 +471,8 @@ pub struct WeaviateSession {
     tls_pin: Option<String>,
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
+    /// The reads: Weaviate's gRPC API (see `grpc`).
+    pub(crate) grpc: grpc::Grpc,
     read_only: bool,
     /// The connection sends an API key or a token (see `health`).
     has_key: bool,
@@ -584,41 +606,21 @@ impl WeaviateSession {
         if class.vectors.is_empty() || (class.multi_tenancy && tenant.is_none()) {
             return Vec::new();
         }
-        let mut wanted = Vec::new();
-        if class.vectors.iter().any(|v| v.name.is_empty()) {
-            wanted.push("vector".to_string());
-        }
-        let named: Vec<&str> = class
-            .vectors
-            .iter()
-            .filter(|v| !v.name.is_empty())
-            .map(|v| v.name.as_str())
-            .collect();
-        if !named.is_empty() {
-            wanted.push(format!("vectors {{ {} }}", named.join(" ")));
-        }
-        let tenant_arg = tenant
-            .map(|t| format!(", tenant: {}", collection::gql_string(t)))
-            .unwrap_or_default();
-        let q = format!(
-            "{{ Get {{ {}(limit: {SAMPLE}{tenant_arg}) {{ _additional {{ {} }} }} }} }}",
-            class.name,
-            wanted.join(" ")
-        );
-        let Ok((data, _)) = self.graphql(&q).await else {
+        let mut req = search::request(&class.name, tenant);
+        req.limit = SAMPLE;
+        req.properties = search::ids_only().0;
+        req.metadata = Some(search::metadata_request(class, true));
+        let Ok(reply) = self.grpc.search(req).await else {
             return Vec::new();
         };
-        let items = data
-            .at(&["Get", &class.name])
-            .and_then(J::as_arr)
-            .unwrap_or_default();
+        let items: Vec<J> = reply.results.iter().map(search::rest_object).collect();
         let mut out = Vec::new();
         for v in &class.vectors {
             let found = items.iter().find_map(|i| {
                 let x = if v.name.is_empty() {
-                    i.at(&["_additional", "vector"])
+                    i.get("vector")
                 } else {
-                    i.at(&["_additional", "vectors", &v.name])
+                    i.at(&["vectors", &v.name])
                 }?;
                 let a = x.as_arr()?;
                 let a = if v.multi { a.first()?.as_arr()? } else { a };
@@ -679,6 +681,45 @@ impl WeaviateSession {
         Ok(())
     }
 
+    /// The collection a search names, an alias's own too.
+    fn class_named(&self, name: &str) -> Option<Class> {
+        let classes = self.classes();
+        if let Some(c) = classes.iter().find(|c| c.name == name) {
+            return Some(c.clone());
+        }
+        let aliases = self.aliases();
+        let target = aliases.iter().find(|(a, _)| a == name).map(|(_, c)| c)?;
+        classes.iter().find(|c| c.name == *target).cloned()
+    }
+
+    /// A `SEARCH`: its request read and sent to gRPC's `Search` (the id
+    /// always asked for: the rows go by it).
+    async fn run_search(
+        &self,
+        req: grpc::proto::SearchRequest,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let mut req = req;
+        req.metadata.get_or_insert_with(Default::default).uuid = true;
+        let reply = self.grpc.search(req.clone()).await?;
+        let class = self.class_named(&req.collection);
+        rows::push_search(out, &reply, &req, class.as_ref(), max_rows);
+        Ok(())
+    }
+
+    /// An `AGGREGATE`: its request sent to gRPC's `Aggregate`.
+    async fn run_aggregate(
+        &self,
+        req: grpc::proto::AggregateRequest,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let reply = self.grpc.aggregate(req).await?;
+        rows::push_aggregate(out, &reply, max_rows);
+        Ok(())
+    }
+
     async fn run_graphql(&self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         if self.read_only && !readonly::graphql_reads(text) {
             return Err(Error::Query(
@@ -694,6 +735,40 @@ impl WeaviateSession {
             Some(first) => Err(graphql_error(text, first, errors.len())),
         }
     }
+}
+
+/// A `SEARCH`'s or `AGGREGATE`'s JSON (`body`, of unit `u` of the script
+/// `text`) as the request `name`; what isn't one, placed where it is.
+fn grpc_request<T: prost::Message + Default>(
+    text: &str,
+    u: &console::Located,
+    body: &str,
+    name: &str,
+) -> Result<T> {
+    grpc::json::parse::<T>(name, body).map_err(|e| {
+        let what = name.rsplit('.').next().unwrap_or(name);
+        let mut se = ScriptError::new(format!(
+            "No es un {what} de Weaviate en JSON: {}",
+            e.message
+        ));
+        // Where the JSON starts in the script, and the error in it.
+        let unit = &text[u.offset..u.end.max(u.offset)];
+        if let Some(start) = unit.find(body.lines().next().unwrap_or_default()) {
+            let json_at = u.offset + start;
+            if e.line > 0 {
+                let local = &text[json_at..];
+                let line = u32::try_from(e.line).unwrap_or(1);
+                let column = u32::try_from(e.column).unwrap_or(1);
+                let before = text[..json_at].matches('\n').count() as u32;
+                se = se
+                    .at_offset(json_at + offset_of(local, line, column))
+                    .at_line(before + line);
+            } else {
+                se = se.at_offset(json_at).at_line(u.line);
+            }
+        }
+        Error::from(se)
+    })
 }
 
 /// A GraphQL error, placed where the server says it is in `text`.
@@ -720,6 +795,11 @@ fn graphql_error(text: &str, e: &J, count: usize) -> Error {
 
 /// The server's message, with what to do in Spanish when DBine knows.
 pub fn explain(message: &str) -> String {
+    if message.contains("graphql api is disabled") {
+        return format!(
+            "Este servidor tiene apagada la API GraphQL de Weaviate, que Weaviate dejó en desuso y Weaviate Cloud apaga. Escribí la búsqueda como SEARCH con el pedido de gRPC en JSON, por ejemplo SEARCH {{\"collection\": \"<Colección>\", \"limit\": 10}}, y los conteos como AGGREGATE {{\"collection\": \"<Colección>\", \"objectsCount\": true}}. ({message})"
+        );
+    }
     if let Some(i) = message.find("has multi-tenancy enabled, but request was without tenant") {
         let class = message[..i]
             .trim_end()
@@ -877,8 +957,18 @@ impl Session for WeaviateSession {
             let r = match &u.unit {
                 Unit::Rest(req) => self.run_rest(req, max_rows, out).await,
                 Unit::Graphql(q) => self.run_graphql(q, max_rows, out).await,
+                Unit::Search(body) => match grpc_request(text, u, body, grpc::json::SEARCH_REQUEST) {
+                    Ok(req) => self.run_search(req, max_rows, out).await,
+                    Err(e) => Err(e),
+                },
+                Unit::Aggregate(body) => {
+                    match grpc_request(text, u, body, grpc::json::AGGREGATE_REQUEST) {
+                        Ok(req) => self.run_aggregate(req, max_rows, out).await,
+                        Err(e) => Err(e),
+                    }
+                }
                 Unit::Sql(_) => Err(Error::Query(
-                    "Weaviate no tiene SQL: escribí una consulta GraphQL, por ejemplo { Get { <Colección>(limit: 10) { <propiedad> } } }, o una petición REST como GET /v1/schema."
+                    "Weaviate no tiene SQL: escribí una búsqueda, por ejemplo SEARCH {\"collection\": \"<Colección>\", \"limit\": 10}, una consulta GraphQL o una petición REST como GET /v1/schema."
                         .into(),
                 )),
             };
@@ -1015,7 +1105,13 @@ impl Session for WeaviateSession {
         &mut self,
         _database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
-        Ok(properties::properties(&self.get("/v1/meta").await?))
+        let mut p = properties::properties(&self.get("/v1/meta").await?);
+        p.info.push(dbine_driver::PropertyInfo {
+            group: "Servidor".into(),
+            label: "Lecturas y búsquedas".into(),
+            value: self.grpc.describe(),
+        });
+        Ok(p)
     }
 
     async fn alter_database(
@@ -1064,15 +1160,21 @@ impl Session for WeaviateSession {
         unsupported::err(unsupported::TRANSACTIONS)
     }
 
-    /// A GraphQL query, sent to `/v1/graphql`: Weaviate's GraphQL has no
-    /// mutations, so the server can't write whatever the text says (see
-    /// `readonly::enforced_graphql`). REST is `Unsupported`: approved first.
+    /// A `SEARCH`, sent to gRPC's `Search` and nowhere else, or a GraphQL
+    /// query, sent to `/v1/graphql`: neither can write, whatever the text
+    /// says (see `readonly::enforced_search` and `enforced_graphql`). A
+    /// search that would call a model, `AGGREGATE` and REST are
+    /// `Unsupported`: approved first.
     async fn run_read_only(
         &mut self,
         statement: &str,
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
+        if readonly::search_body(statement).is_some() {
+            let req = readonly::enforced_search(statement)?;
+            return self.run_search(req, max_rows, out).await;
+        }
         let q = readonly::enforced_graphql(statement)?;
         let defs = gql::parse(&q).ok();
         let (data, errors) = self.graphql(&q).await?;
@@ -1389,6 +1491,50 @@ mod tests {
         assert_eq!(se.line, Some(3));
         assert_eq!(se.offset, Some(text.find("x: 1").unwrap()));
         assert!(se.message.contains("y 1 errores más"), "{}", se.message);
+    }
+
+    #[test]
+    fn a_server_without_graphql_says_what_to_write() {
+        let m = explain(&error_text(
+            422,
+            r#"{"error":[{"message":"graphql api is disabled"}]}"#,
+        ));
+        assert!(m.contains("SEARCH {\"collection\""), "{m}");
+        assert!(m.contains("AGGREGATE"), "{m}");
+        assert!(m.ends_with("(graphql api is disabled (HTTP 422))"), "{m}");
+    }
+
+    #[test]
+    fn a_search_that_isnt_one_is_placed_in_its_json() {
+        let text = "GET /v1/meta\n\nSEARCH\n{\n  \"collection\": \"A\",\n  \"nearVectr\": {}\n}";
+        let units = console::parse_located(text).unwrap();
+        let console::Unit::Search(body) = &units[1].unit else {
+            panic!("{units:?}")
+        };
+        let e = grpc_request::<grpc::proto::SearchRequest>(
+            text,
+            &units[1],
+            body,
+            grpc::json::SEARCH_REQUEST,
+        )
+        .unwrap_err();
+        let Error::Statement(se) = e else {
+            panic!("{e:?}")
+        };
+        assert!(
+            se.message.contains("SearchRequest") && se.message.contains("nearVectr"),
+            "{}",
+            se.message
+        );
+        assert_eq!(se.line, Some(6));
+        let at = se.offset.unwrap();
+        // On the field's line, at the field.
+        let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        assert!(
+            text[line_start..at].contains("nearVectr"),
+            "{:?}",
+            &text[..at]
+        );
     }
 
     #[test]

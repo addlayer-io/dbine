@@ -1,28 +1,38 @@
-//! The data grid's column filters and sort on the browse query (a GraphQL
-//! `Get` of every property, see `collection::browse`).
+//! The data grid's column filters and sort on the browse (the console's
+//! `SEARCH` of every property, see `collection::browse`; a GraphQL `Get`,
+//! as the browse was before and as a user may write it, takes them too).
 //!
-//! - **Filters** become the `where` argument, one operand per column
-//!   joined with `And`. Weaviate types each value by the property's data
-//!   type (`valueText`, `valueInt`, `valueNumber`, `valueBoolean`,
-//!   `valueDate`), which the browse says in a comment after each property.
-//!   `id` filters by `path: ["id"]`. "Contains", "starts with" and "ends
-//!   with" are `Like` with `*`: Weaviate matches it against each word of
-//!   the text as the property tokenizes it, so the three work on a whole
-//!   value (`field` tokenization), and "contains" also on words when what is
-//!   sought is one word. Weaviate doesn't index empty texts, so "is empty"
-//!   is refused, and so are SQL conditions and properties it can't filter
-//!   (geo coordinates, phone numbers, blobs, objects, references, vectors):
-//!   the grid filters the rows it loaded.
+//! - **Filters** become the search's `filters` (the `Get`'s `where`), one
+//!   condition per column joined with `And`. Weaviate types each value by
+//!   the property's data type (text, integer, number, boolean, a date as
+//!   RFC 3339 text), which the browse says in a comment line per property
+//!   (`# name: type`; after each property in a `Get`). `id` filters by
+//!   `_id`. "Contains", "starts with" and "ends with" are `Like` with `*`:
+//!   Weaviate matches it against each word of the text as the property
+//!   tokenizes it, so the three work on a whole value (`field`
+//!   tokenization), and "contains" also on words when what is sought is one
+//!   word. Weaviate doesn't index empty texts, so "is empty" is refused, and
+//!   so are SQL conditions and properties it can't filter (geo coordinates,
+//!   phone numbers, blobs, objects, vectors): the grid filters the rows it
+//!   loaded.
 //! - **References** filter by the id they point at, which is how the grid
 //!   jumps along them (they're foreign keys to the target's `id`, see
-//!   `deps`): a reference column by `path: [<property>, <Target>, "id"]` on
-//!   each collection it points at, and `id` by a reference cell's beacons
-//!   (those that name this collection).
-//! - **Sort** is the `sort` argument, by one or more properties (`_id` for
-//!   the id) of a type Weaviate sorts.
+//!   `deps`): a reference column by the target collection's `_id` (path
+//!   `[<property>, <Target>, "id"]`) on each collection it points at, and
+//!   `id` by a reference cell's beacons (those that name this collection).
+//! - **Sort** is the search's `sortBy` (the `Get`'s `sort`), by one or
+//!   more properties (`_id` for the id) of a type Weaviate sorts.
+//!
+//! The conditions are written as `where`s (REST's JSON) and then sent as
+//! gRPC's `Filters` (see `filtered`) or as a GraphQL literal.
 
+use crate::console::{parse_located, Unit};
+use crate::filtered::{from_where, gql_value, graphql_literal};
 use crate::gql;
+use crate::grpc::json::{self, FILTERS};
+use crate::grpc::proto::{filters::Operator, Filters};
 use dbine_driver::{ColumnFilter, Error, FilterOp, Result, SortKey};
+use dbine_driver_elasticsearch::json::J;
 use serde_json::Value;
 
 /// A property as the browse's comment describes it.
@@ -39,31 +49,40 @@ impl Prop {
     }
 }
 
-/// The properties the browse's comments name: `name … # type (tokenization)`.
+/// A property's type as a comment writes it: `type (tokenization)`.
+fn prop_of(name: &str, comment: &str) -> Option<Prop> {
+    let name: String = name
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    if name.is_empty() {
+        return None;
+    }
+    let comment = comment.trim();
+    let (ty, tokenization) = match comment.strip_suffix(')').and_then(|c| c.split_once(" (")) {
+        Some((t, k)) => (t.to_string(), Some(k.to_string())),
+        None => (comment.to_string(), None),
+    };
+    Some(Prop {
+        name,
+        ty,
+        tokenization,
+    })
+}
+
+/// The properties the browse's comments name: `# name: type (tokenization)`
+/// above a `SEARCH`, or `name … # type (tokenization)` in a `Get`.
 fn props(browse: &str) -> Vec<Prop> {
     browse
         .lines()
         .filter_map(|l| {
-            let (field, comment) = l.split_once(" # ")?;
-            let name: String = field
-                .trim()
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if name.is_empty() {
-                return None;
+            if let Some(rest) = l.trim_start().strip_prefix("# ") {
+                let (name, comment) = rest.split_once(": ")?;
+                return prop_of(name, comment);
             }
-            let comment = comment.trim();
-            let (ty, tokenization) =
-                match comment.strip_suffix(')').and_then(|c| c.split_once(" (")) {
-                    Some((t, k)) => (t.to_string(), Some(k.to_string())),
-                    None => (comment.to_string(), None),
-                };
-            Some(Prop {
-                name,
-                ty,
-                tokenization,
-            })
+            let (field, comment) = l.split_once(" # ")?;
+            prop_of(field, comment)
         })
         .collect()
 }
@@ -108,10 +127,6 @@ fn set_arg(text: &str, field: &gql::Field, name: &str, value: &str) -> String {
     }
 }
 
-fn lit(s: &str) -> String {
-    crate::collection::gql_string(s)
-}
-
 /// A date as Weaviate takes it: RFC 3339 (a date alone is its midnight, in
 /// UTC; a time without a zone, UTC).
 pub(crate) fn rfc3339(s: &str) -> Option<String> {
@@ -149,8 +164,12 @@ pub(crate) fn rfc3339(s: &str) -> Option<String> {
         .map(utc)
 }
 
-/// The `value…` key and the literal of `v` for a property of type `base`.
-fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, String)> {
+fn text_j(s: &str) -> J {
+    J::Str(s.to_string())
+}
+
+/// The `value…` key and the value of `v` for a property of type `base`.
+fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, J)> {
     let bad = |want: &str| {
         Error::Query(format!(
             "«{column}» es {base}: «{}» no es {want}.",
@@ -165,14 +184,17 @@ fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, String)> 
         other => other.to_string(),
     };
     Ok(match base {
-        "text" | "uuid" | "id" => ("valueText", lit(&text(v))),
+        "text" | "uuid" | "id" => ("valueText", text_j(&text(v))),
         "int" => {
             let n = match v {
                 Value::Number(n) => n.as_i64(),
                 Value::String(s) => s.trim().parse::<i64>().ok(),
                 _ => None,
             };
-            ("valueInt", n.ok_or_else(|| bad("un entero"))?.to_string())
+            (
+                "valueInt",
+                J::Num(n.ok_or_else(|| bad("un entero"))?.into()),
+            )
         }
         "number" => {
             let n = match v {
@@ -182,19 +204,12 @@ fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, String)> 
             }
             .filter(|n| n.is_finite())
             .ok_or_else(|| bad("un número"))?;
-            (
-                "valueNumber",
-                serde_json::Number::from_f64(n).map_or_else(
-                    || n.to_string(),
-                    |x| {
-                        if n.fract() == 0.0 && n.abs() < 9e15 {
-                            (n as i64).to_string()
-                        } else {
-                            x.to_string()
-                        }
-                    },
-                ),
-            )
+            let j = if n.fract() == 0.0 && n.abs() < 9e15 {
+                J::Num((n as i64).into())
+            } else {
+                serde_json::Number::from_f64(n).map_or(J::Null, J::Num)
+            };
+            ("valueNumber", j)
         }
         "boolean" => {
             let b = match v {
@@ -204,12 +219,12 @@ fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, String)> 
             };
             (
                 "valueBoolean",
-                b.ok_or_else(|| bad("true ni false"))?.to_string(),
+                J::Bool(b.ok_or_else(|| bad("true ni false"))?),
             )
         }
         "date" => (
             "valueDate",
-            lit(&rfc3339(&text(v)).ok_or_else(|| bad("una fecha"))?),
+            text_j(&rfc3339(&text(v)).ok_or_else(|| bad("una fecha"))?),
         ),
         _ => {
             return Err(Error::Unsupported(format!(
@@ -219,12 +234,24 @@ fn typed(column: &str, base: &str, v: &Value) -> Result<(&'static str, String)> 
     })
 }
 
-fn operand(path: &str, op: &str, key: &str, value: &str) -> String {
-    format!("{{path: [{}], operator: {op}, {key}: {value}}}", lit(path))
+/// A `where` on one path.
+fn operand(path: &[&str], op: &str, key: &str, value: J) -> J {
+    J::Obj(vec![
+        (
+            "path".into(),
+            J::Arr(path.iter().map(|p| text_j(p)).collect()),
+        ),
+        ("operator".into(), text_j(op)),
+        (key.into(), value),
+    ])
 }
 
-fn group(op: &str, items: &[String]) -> String {
-    format!("{{operator: {op}, operands: [{}]}}", items.join(", "))
+/// A `where` joining others.
+fn group(op: &str, items: Vec<J>) -> J {
+    J::Obj(vec![
+        ("operator".into(), text_j(op)),
+        ("operands".into(), J::Arr(items)),
+    ])
 }
 
 fn first(f: &ColumnFilter) -> Result<&Value> {
@@ -245,7 +272,7 @@ fn values(f: &ColumnFilter) -> Result<&[Value]> {
 
 /// `Like`'s pattern for a text, or why Weaviate can't: it matches the
 /// pattern against each token of the text.
-fn like(f: &ColumnFilter, p: &Prop, prefix: &str, suffix: &str) -> Result<String> {
+fn like(f: &ColumnFilter, p: &Prop, prefix: &str, suffix: &str) -> Result<J> {
     let v = match first(f)? {
         Value::String(s) => s.clone(),
         other => other.to_string(),
@@ -272,10 +299,10 @@ fn like(f: &ColumnFilter, p: &Prop, prefix: &str, suffix: &str) -> Result<String
         }
     };
     Ok(operand(
-        &p.name,
+        &[&p.name],
         "Like",
         "valueText",
-        &lit(&format!("{prefix}{needle}{suffix}")),
+        text_j(&format!("{prefix}{needle}{suffix}")),
     ))
 }
 
@@ -333,7 +360,7 @@ fn ids_of(v: &Value, class: Option<&str>) -> Vec<String> {
 
 /// A reference column's filter: by the id it points at, on each of its
 /// target collections.
-fn reference_condition(f: &ColumnFilter, p: &Prop) -> Result<String> {
+fn reference_condition(f: &ColumnFilter, p: &Prop) -> Result<J> {
     let mut ids = Vec::new();
     for v in values(f)? {
         let found = ids_of(v, None);
@@ -354,10 +381,10 @@ fn reference_condition(f: &ColumnFilter, p: &Prop) -> Result<String> {
         }
     }
     let (op, value) = match (f.op, ids.as_slice()) {
-        (FilterOp::Eq, [one]) => ("Equal", lit(one)),
+        (FilterOp::Eq, [one]) => ("Equal", text_j(one)),
         (FilterOp::Eq | FilterOp::In, _) => (
             "ContainsAny",
-            format!("[{}]", ids.iter().map(|i| lit(i)).collect::<Vec<_>>().join(", ")),
+            J::Arr(ids.iter().map(|i| text_j(i)).collect()),
         ),
         _ => {
             return Err(Error::Unsupported(format!(
@@ -366,27 +393,21 @@ fn reference_condition(f: &ColumnFilter, p: &Prop) -> Result<String> {
             )))
         }
     };
-    let targets: Vec<String> =
+    let targets: Vec<J> =
         p.ty.split(',')
             .map(str::trim)
             .filter(|t| !t.is_empty())
-            .map(|t| {
-                format!(
-                    "{{path: [{}, {}, \"id\"], operator: {op}, valueText: {value}}}",
-                    lit(&p.name),
-                    lit(t)
-                )
-            })
+            .map(|t| operand(&[&p.name, t, "id"], op, "valueText", value.clone()))
             .collect();
-    Ok(match targets.as_slice() {
-        [one] => one.clone(),
-        many => group("Or", many),
+    Ok(match targets.len() {
+        1 => targets.into_iter().next().unwrap_or(J::Null),
+        _ => group("Or", targets),
     })
 }
 
 /// One column's filter as a `where` operand; `None`: no condition.
 /// `class`: the browsed collection.
-fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<String>> {
+fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<J>> {
     let name = f.column.strip_prefix("properties.").unwrap_or(&f.column);
     let id;
     let p = if f.column == "id" {
@@ -406,9 +427,10 @@ fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<Str
     };
     let base = p.base();
     let is_text = base == "text";
+    let path: [&str; 1] = [&p.name];
     let sql =
         || Error::Unsupported("Weaviate no toma condiciones SQL: se filtran en la grilla".into());
-    let cmp = |op: &str| -> Result<String> {
+    let cmp = |op: &str| -> Result<J> {
         if !matches!(base, "text" | "int" | "number" | "date") || p.ty.ends_with("[]") {
             return Err(Error::Unsupported(format!(
                 "Weaviate compara con mayor y menor solo textos, números y fechas: el filtro de «{}» se aplica en la grilla",
@@ -416,23 +438,23 @@ fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<Str
             )));
         }
         let (k, v) = typed(&f.column, base, first(f)?)?;
-        Ok(operand(&p.name, op, k, &v))
+        Ok(operand(&path, op, k, v))
     };
-    let eq = |v: &Value, op: &str| -> Result<String> {
+    let eq = |v: &Value, op: &str| -> Result<J> {
         let (k, v) = typed(&f.column, base, v)?;
-        Ok(operand(&p.name, op, k, &v))
+        Ok(operand(&path, op, k, v))
     };
-    let list = |op: &str| -> Result<String> {
+    let list = |op: &str| -> Result<J> {
         let mut key = "valueText";
-        let mut lits = Vec::new();
+        let mut items = Vec::new();
         for v in values(f)? {
             let (k, l) = typed(&f.column, base, v)?;
             key = k;
-            lits.push(l);
+            items.push(l);
         }
-        Ok(operand(&p.name, op, key, &format!("[{}]", lits.join(", "))))
+        Ok(operand(&path, op, key, J::Arr(items)))
     };
-    let is_null = |yes: bool| operand(&p.name, "IsNull", "valueBoolean", &yes.to_string());
+    let is_null = |yes: bool| operand(&path, "IsNull", "valueBoolean", J::Bool(yes));
     if base == "id" {
         // A reference cell, or a beacon: the ids of this collection it names.
         let beacons: Vec<String> = values(f)
@@ -444,15 +466,12 @@ fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<Str
             .all(|v| matches!(v, Value::String(s) if uuid::Uuid::parse_str(s.trim()).is_ok()));
         if matches!(f.op, FilterOp::Eq | FilterOp::In) && !plain && !beacons.is_empty() {
             return Ok(Some(match beacons.as_slice() {
-                [one] => operand("id", "Equal", "valueText", &lit(one)),
+                [one] => operand(&["id"], "Equal", "valueText", text_j(one)),
                 many => operand(
-                    "id",
+                    &["id"],
                     "ContainsAny",
                     "valueText",
-                    &format!(
-                        "[{}]",
-                        many.iter().map(|i| lit(i)).collect::<Vec<_>>().join(", ")
-                    ),
+                    J::Arr(many.iter().map(|i| text_j(i)).collect()),
                 ),
             }));
         }
@@ -490,7 +509,7 @@ fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<Str
         FilterOp::Lt => cmp("LessThan")?,
         FilterOp::Le => cmp("LessThanEqual")?,
         FilterOp::Contains if is_text => like(f, p, "*", "*")?,
-        FilterOp::NotContains if is_text => group("Not", &[like(f, p, "*", "*")?]),
+        FilterOp::NotContains if is_text => group("Not", vec![like(f, p, "*", "*")?]),
         FilterOp::StartsWith if is_text => like(f, p, "", "*")?,
         FilterOp::EndsWith if is_text => like(f, p, "*", "")?,
         FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith => {
@@ -510,17 +529,154 @@ fn condition(f: &ColumnFilter, props: &[Prop], class: &str) -> Result<Option<Str
         FilterOp::NotIn => list("ContainsNone")?,
         FilterOp::IsTrue => eq(&Value::Bool(true), "Equal")?,
         FilterOp::IsFalse => eq(&Value::Bool(false), "Equal")?,
-        FilterOp::TrueOrNull => group("Or", &[eq(&Value::Bool(true), "Equal")?, is_null(true)]),
-        FilterOp::FalseOrNull => group("Or", &[eq(&Value::Bool(false), "Equal")?, is_null(true)]),
+        FilterOp::TrueOrNull => group("Or", vec![eq(&Value::Bool(true), "Equal")?, is_null(true)]),
+        FilterOp::FalseOrNull => group("Or", vec![eq(&Value::Bool(false), "Equal")?, is_null(true)]),
         FilterOp::Sql | FilterOp::SqlRight => return Err(sql()),
     }))
 }
 
-/// The browse query with the grid's filters as its `where` (joined with
-/// one it already had).
+/// The browse as the console's `SEARCH`: the lines above it (the types'
+/// comments) and its request.
+struct SearchText<'a> {
+    head: &'a str,
+    request: Vec<(String, J)>,
+}
+
+impl<'a> SearchText<'a> {
+    /// `text` when it's one `SEARCH` with a JSON object.
+    fn read(text: &'a str) -> Option<Self> {
+        let units = parse_located(text).ok()?;
+        let [one] = units.as_slice() else {
+            return None;
+        };
+        let Unit::Search(body) = &one.unit else {
+            return None;
+        };
+        let J::Obj(request) = J::parse(body).ok()? else {
+            return None;
+        };
+        Some(SearchText {
+            head: &text[..one.offset],
+            request,
+        })
+    }
+
+    fn get(&self, key: &str) -> Option<&J> {
+        self.request.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    /// `key` set to `value`, in place of `others` too (the same field's
+    /// other spelling).
+    fn set(&mut self, key: &str, others: &[&str], value: J) {
+        let at = self
+            .request
+            .iter()
+            .position(|(k, _)| k == key || others.contains(&k.as_str()));
+        self.request
+            .retain(|(k, _)| k != key && !others.contains(&k.as_str()));
+        let at = at.unwrap_or(self.request.len()).min(self.request.len());
+        self.request.insert(at, (key.to_string(), value));
+    }
+
+    fn write(&self) -> String {
+        format!(
+            "{}SEARCH\n{}",
+            self.head,
+            crate::collection::layout(&J::Obj(self.request.clone()))
+        )
+    }
+
+    fn filtered(mut self, filters: &[ColumnFilter]) -> Result<String> {
+        let props = props(self.head);
+        let class = self
+            .get("collection")
+            .and_then(J::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let mut parts: Vec<Filters> = Vec::new();
+        if let Some(old) = self.get("filters") {
+            parts.push(
+                json::parse::<Filters>(FILTERS, &old.compact()).map_err(|e| {
+                    Error::Unsupported(format!(
+                        "el filtro que la búsqueda ya tiene no es un Filters de Weaviate ({}): el de la grilla se aplica en las filas cargadas",
+                        e.message
+                    ))
+                })?,
+            );
+        }
+        for f in filters {
+            if let Some(w) = condition(f, &props, &class)? {
+                parts.push(from_where(&w).map_err(Error::Query)?);
+            }
+        }
+        let all = match parts.len() {
+            0 => return Ok(self.write()),
+            1 => parts.remove(0),
+            _ => Filters {
+                operator: Operator::And as i32,
+                filters: parts,
+                ..Default::default()
+            },
+        };
+        let value = J::parse(&json::to_text(FILTERS, &all)).unwrap_or(J::Null);
+        self.set("filters", &[], value);
+        Ok(self.write())
+    }
+
+    fn sorted(mut self, sort: &[SortKey]) -> Result<String> {
+        if self.request.iter().any(|(k, _)| {
+            let k = k.to_ascii_lowercase();
+            k.starts_with("near")
+                || k.starts_with("hybrid")
+                || k.starts_with("bm25")
+                || k == "after"
+        }) {
+            return Err(Error::Unsupported(
+                "Weaviate no ordena una búsqueda por similitud ni una lectura con cursor: se ordenan las filas cargadas".into(),
+            ));
+        }
+        let props = props(self.head);
+        let mut keys = Vec::new();
+        for k in sort {
+            let path = sort_path(k, &props)?;
+            keys.push(J::Obj(vec![
+                ("path".into(), J::Arr(vec![text_j(&path)])),
+                ("ascending".into(), J::Bool(!k.descending)),
+            ]));
+        }
+        self.set("sortBy", &["sort_by"], J::Arr(keys));
+        Ok(self.write())
+    }
+}
+
+/// What Weaviate sorts `k` by: a property of a type it sorts, or `_id`.
+fn sort_path(k: &SortKey, props: &[Prop]) -> Result<String> {
+    if k.column == "id" {
+        return Ok("_id".into());
+    }
+    let name = k.column.strip_prefix("properties.").unwrap_or(&k.column);
+    match props.iter().find(|p| p.name == name) {
+        Some(p)
+            if !p.ty.ends_with("[]")
+                && matches!(p.base(), "text" | "int" | "number" | "boolean" | "date" | "uuid") =>
+        {
+            Ok(p.name.clone())
+        }
+        _ => Err(Error::Unsupported(format!(
+            "Weaviate ordena solo por propiedades de texto, números, fechas, booleanos o UUID, y por id: «{}» se ordena en las filas cargadas",
+            k.column
+        ))),
+    }
+}
+
+/// The browse with the grid's filters (joined with any it already had):
+/// the `SEARCH`'s `filters`, or the `Get`'s `where`.
 pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String> {
     if filters.is_empty() {
         return Ok(browse.to_string());
+    }
+    if let Some(s) = SearchText::read(browse) {
+        return s.filtered(filters);
     }
     let defs = parse(browse, "el filtro")?;
     let field = class_field(&defs, "el filtro")?;
@@ -528,23 +684,39 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     let class = field.name.clone();
     let mut operands = Vec::new();
     if let Some(old) = field.arg("where") {
-        operands.push(browse[old.value_start..old.value_end].to_string());
+        operands.push(
+            gql_value(&browse[old.value_start..old.value_end]).ok_or_else(|| {
+                Error::Unsupported(
+                "no se pudo agregar el filtro a la consulta de este objeto: se aplica en la grilla"
+                    .into(),
+            )
+            })?,
+        );
     }
     for f in filters {
         operands.extend(condition(f, &props, &class)?);
     }
-    let value = match operands.as_slice() {
-        [] => return Ok(browse.to_string()),
-        [one] => one.clone(),
-        many => group("And", many),
+    let value = match operands.len() {
+        0 => return Ok(browse.to_string()),
+        1 => operands.remove(0),
+        _ => group("And", operands),
     };
-    Ok(set_arg(browse, field, "where", &value))
+    Ok(set_arg(
+        browse,
+        field,
+        "where",
+        &graphql_literal(&value, None),
+    ))
 }
 
-/// The browse query sorted by the grid's columns.
+/// The browse sorted by the grid's columns: the `SEARCH`'s `sortBy`, or
+/// the `Get`'s `sort`.
 pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
     if sort.is_empty() {
         return Ok(query.to_string());
+    }
+    if let Some(s) = SearchText::read(query) {
+        return s.sorted(sort);
     }
     let defs = parse(query, "el orden")?;
     let field = class_field(&defs, "el orden")?;
@@ -566,28 +738,12 @@ pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
     let props = props(query);
     let mut keys = Vec::new();
     for k in sort {
-        let path = if k.column == "id" {
-            "_id".to_string()
-        } else {
-            let name = k.column.strip_prefix("properties.").unwrap_or(&k.column);
-            let p = props.iter().find(|p| p.name == name);
-            match p {
-                Some(p)
-                    if !p.ty.ends_with("[]")
-                        && matches!(p.base(), "text" | "int" | "number" | "boolean" | "date" | "uuid") =>
-                {
-                    p.name.clone()
-                }
-                _ => {
-                    return Err(Error::Unsupported(format!(
-                        "Weaviate ordena solo por propiedades de texto, números, fechas, booleanos o UUID, y por id: «{}» se ordena en las filas cargadas",
-                        k.column
-                    )))
-                }
-            }
-        };
+        let path = sort_path(k, &props)?;
         let order = if k.descending { "desc" } else { "asc" };
-        keys.push(format!("{{path: [{}], order: {order}}}", lit(&path)));
+        keys.push(format!(
+            "{{path: [{}], order: {order}}}",
+            J::Str(path).compact()
+        ));
     }
     Ok(set_arg(
         query,
@@ -601,7 +757,7 @@ pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
 mod tests {
     use super::*;
     use crate::class::tests::article;
-    use crate::collection::browse;
+    use crate::collection::{browse, browse_graphql};
     use crate::gql;
     use dbine_driver::FilterOp;
     use serde_json::{json, Value};
@@ -617,7 +773,7 @@ mod tests {
 
     /// The `where` argument of a filtered browse, without spaces.
     fn where_of(filters: &[ColumnFilter]) -> String {
-        let q = filtered_browse(&browse(&article(), None, 100), filters).unwrap();
+        let q = filtered_browse(&browse_graphql(&article(), None, 100), filters).unwrap();
         let defs = gql::parse(&q).expect(&q);
         let class = gql::top_field(&defs, "Get").unwrap().fields()[0];
         assert!(class.arg("limit").is_some());
@@ -699,7 +855,7 @@ mod tests {
             .unwrap(),
         );
         let q = filtered_browse(
-            &browse(&c, None, 5),
+            &browse_graphql(&c, None, 5),
             &[
                 f("ok", FilterOp::IsTrue, vec![]),
                 f("ok", FilterOp::FalseOrNull, vec![]),
@@ -768,7 +924,7 @@ mod tests {
 
     #[test]
     fn what_weaviate_cant_filter_is_refused_with_the_reason() {
-        let b = browse(&article(), None, 100);
+        let b = browse_graphql(&article(), None, 100);
         for (col, op, v) in [
             ("title", FilterOp::StartsWith, vec![json!("un")]),
             ("title", FilterOp::Contains, vec![json!("uno dos")]),
@@ -817,7 +973,7 @@ mod tests {
 
     #[test]
     fn a_where_already_there_is_kept() {
-        let b = browse(&article(), None, 100);
+        let b = browse_graphql(&article(), None, 100);
         let once = filtered_browse(&b, &[f("n", FilterOp::Eq, vec![json!(1)])]).unwrap();
         let twice = filtered_browse(&once, &[f("price", FilterOp::Gt, vec![json!(2.5)])]).unwrap();
         let defs = gql::parse(&twice).unwrap();
@@ -840,7 +996,7 @@ mod tests {
 
     #[test]
     fn sort_is_weaviates_sort_argument() {
-        let b = browse(&article(), None, 100);
+        let b = browse_graphql(&article(), None, 100);
         let filtered = filtered_browse(&b, &[f("n", FilterOp::NotNull, vec![])]).unwrap();
         let out = sorted_browse(&filtered, &[key("price", true), key("id", false)]).unwrap();
         let defs = gql::parse(&out).unwrap();
@@ -870,5 +1026,125 @@ mod tests {
             );
         }
         assert_eq!(sorted_browse(&b, &[]).unwrap(), b);
+    }
+
+    /// The `filters` of a filtered `SEARCH` browse, as JSON.
+    fn search_filters(filters: &[ColumnFilter]) -> String {
+        let q = filtered_browse(&browse(&article(), None, 100), filters).unwrap();
+        let s = SearchText::read(&q).expect(&q);
+        // The types stay above it, for the next filter.
+        assert!(q.starts_with("# title: text (word)\n"), "{q}");
+        assert_eq!(s.get("limit").and_then(J::as_u64), Some(100));
+        s.get("filters").expect(&q).compact()
+    }
+
+    #[test]
+    fn the_search_browse_takes_the_filters_as_grpc_filters() {
+        assert_eq!(
+            search_filters(&[f("title", FilterOp::Eq, vec![json!("uno")])]),
+            r#"{"operator":"OPERATOR_EQUAL","valueText":"uno","target":{"property":"title"}}"#
+        );
+        assert_eq!(
+            search_filters(&[
+                f("n", FilterOp::Ge, vec![json!(3)]),
+                f("price", FilterOp::Lt, vec![json!(2.5)]),
+                f("when", FilterOp::Gt, vec![json!("2024-01-31 10:00:00")]),
+                f("tags", FilterOp::In, vec![json!("a"), json!("b")]),
+                f(
+                    "id",
+                    FilterOp::Eq,
+                    vec![json!("00000000-0000-0000-0000-000000000001")]
+                ),
+                f("n", FilterOp::IsNull, vec![]),
+            ]),
+            concat!(
+                r#"{"operator":"OPERATOR_AND","filters":["#,
+                r#"{"operator":"OPERATOR_GREATER_THAN_EQUAL","valueInt":"3","target":{"property":"n"}},"#,
+                r#"{"operator":"OPERATOR_LESS_THAN","valueNumber":2.5,"target":{"property":"price"}},"#,
+                r#"{"operator":"OPERATOR_GREATER_THAN","valueText":"2024-01-31T10:00:00Z","target":{"property":"when"}},"#,
+                r#"{"operator":"OPERATOR_CONTAINS_ANY","valueTextArray":{"values":["a","b"]},"target":{"property":"tags"}},"#,
+                r#"{"operator":"OPERATOR_EQUAL","valueText":"00000000-0000-0000-0000-000000000001","target":{"property":"_id"}},"#,
+                r#"{"operator":"OPERATOR_IS_NULL","valueBoolean":true,"target":{"property":"n"}}]}"#
+            )
+        );
+        // A reference, by the id it points at on each target collection.
+        const A: &str = "00000000-0000-0000-0000-00000000000a";
+        assert_eq!(
+            search_filters(&[f("by", FilterOp::Eq, vec![json!(A)])]),
+            format!(
+                r#"{{"operator":"OPERATOR_OR","filters":[{{"operator":"OPERATOR_EQUAL","valueText":"{A}","target":{{"multiTarget":{{"on":"by","target":{{"property":"_id"}},"targetCollection":"Author"}}}}}},{{"operator":"OPERATOR_EQUAL","valueText":"{A}","target":{{"multiTarget":{{"on":"by","target":{{"property":"_id"}},"targetCollection":"Editor"}}}}}}]}}"#
+            )
+        );
+        // What it can't filter, refused as in GraphQL.
+        let b = browse(&article(), None, 100);
+        for (col, op) in [
+            ("geo", FilterOp::Eq),
+            ("title", FilterOp::IsEmpty),
+            ("nope", FilterOp::Eq),
+        ] {
+            assert!(
+                matches!(
+                    filtered_browse(&b, &[f(col, op, vec![json!("x")])]),
+                    Err(Error::Unsupported(_))
+                ),
+                "{col}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_search_keeps_its_own_filter_and_takes_a_sort() {
+        let b = browse(&article(), Some("acme"), 10);
+        let once = filtered_browse(&b, &[f("n", FilterOp::Eq, vec![json!(1)])]).unwrap();
+        let twice = filtered_browse(&once, &[f("price", FilterOp::Gt, vec![json!(2)])]).unwrap();
+        let s = SearchText::read(&twice).unwrap();
+        assert_eq!(s.get("tenant").and_then(J::as_str), Some("acme"));
+        assert_eq!(
+            s.get("filters").unwrap().compact(),
+            concat!(
+                r#"{"operator":"OPERATOR_AND","filters":["#,
+                r#"{"operator":"OPERATOR_EQUAL","valueInt":"1","target":{"property":"n"}},"#,
+                r#"{"operator":"OPERATOR_GREATER_THAN","valueNumber":2.0,"target":{"property":"price"}}]}"#
+            )
+        );
+        let sorted = sorted_browse(&twice, &[key("price", true), key("id", false)]).unwrap();
+        let s = SearchText::read(&sorted).unwrap();
+        assert!(s.get("filters").is_some());
+        assert_eq!(
+            s.get("sortBy").unwrap().compact(),
+            r#"[{"path":["price"],"ascending":false},{"path":["_id"],"ascending":true}]"#
+        );
+        // Again: in place of the one it had (and of `sort_by`).
+        let again =
+            sorted_browse(&sorted.replace("sortBy", "sort_by"), &[key("title", false)]).unwrap();
+        let s = SearchText::read(&again).unwrap();
+        assert!(s.get("sort_by").is_none());
+        assert_eq!(
+            s.get("sortBy").unwrap().compact(),
+            r#"[{"path":["title"],"ascending":true}]"#
+        );
+        // The console reads it back as Weaviate's request.
+        let crate::console::Unit::Search(body) =
+            &crate::console::parse_located(&again).unwrap()[0].unit
+        else {
+            panic!("{again}")
+        };
+        let req: crate::grpc::proto::SearchRequest =
+            crate::grpc::json::parse(crate::grpc::json::SEARCH_REQUEST, body).unwrap();
+        assert_eq!(req.sort_by.len(), 1);
+        assert_eq!(req.tenant, "acme");
+        // A similarity search isn't sorted.
+        let near = b.replace(
+            "\"limit\": 10,",
+            "\"limit\": 10, \"nearVector\": {\"vector\": [1]},",
+        );
+        assert!(matches!(
+            sorted_browse(&near, &[key("n", false)]),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(matches!(
+            sorted_browse(&b, &[key("geo", false)]),
+            Err(Error::Unsupported(_))
+        ));
     }
 }

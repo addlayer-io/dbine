@@ -107,9 +107,9 @@ pub enum ReadFilter {
     All,
     /// A sync's buckets, filtered while reading by the cursor.
     Buckets(BucketFilter),
-    /// A `where`, checked, as GraphQL writes it: read by keyset (see
+    /// The user's filter, checked, as gRPC takes it: read by keyset (see
     /// `filtered`).
-    Where(String),
+    Where(crate::grpc::proto::Filters),
 }
 
 /// A read's filter: a sync's buckets, or the user's `where`.
@@ -232,7 +232,7 @@ impl WeaviateSession {
         let picked = compared(spec, &cols);
         let vectors: Vec<bool> = picked.iter().map(|(_, v)| *v).collect();
         let wants_vectors = spec.depth != DeltaDepth::Keys && vectors.iter().any(|v| *v);
-        self.pages(&class.name, tenant.as_deref(), wants_vectors, |objects| {
+        self.pages(&class, tenant.as_deref(), wants_vectors, |objects| {
             for o in objects {
                 let Some(id) = o.get("id").and_then(J::as_str) else {
                     continue;
@@ -410,7 +410,11 @@ mod tests {
         assert!(matches!(read_filter(None).unwrap(), ReadFilter::All));
         // A where is read by keyset (see `filtered`).
         match read_filter(Some(r#"{"path":["n"],"operator":"Equal","valueInt":1}"#)).unwrap() {
-            ReadFilter::Where(w) => assert_eq!(w, r#"{path: ["n"], operator: Equal, valueInt: 1}"#),
+            ReadFilter::Where(w) => assert_eq!(
+                w,
+                crate::filtered::where_of(r#"{path: ["n"], operator: Equal, valueInt: 1}"#)
+                    .unwrap()
+            ),
             _ => panic!("not a where"),
         }
         assert!(matches!(read_filter(Some("n = 1")), Err(Error::Query(_))));

@@ -13,7 +13,8 @@
 //!   `postgres://crate@127.0.0.1:25021/doc`);
 //! - Qdrant: `dbine-test-qdrant` (`DBINE_TEST_QDRANT_URL`, default `http://127.0.0.1:25061`);
 //! - Weaviate: `dbine-test-weaviate` (`DBINE_TEST_WEAVIATE_URL`, default
-//!   `http://127.0.0.1:25067`).
+//!   `http://127.0.0.1:25067`, and its gRPC port `DBINE_TEST_WEAVIATE_GRPC_PORT`,
+//!   default 25068).
 //!
 //! Ignored by default:
 //!
@@ -1366,14 +1367,20 @@ const WV_DB: &str = "dbine_e2e_migvec_wv";
 const WV_BACK_DB: &str = "dbine_e2e_migvec_wvback";
 
 fn weaviate() -> ConnectionConfig {
-    ConnectionConfig {
+    let mut c = ConnectionConfig {
         driver: "weaviate".into(),
         host: env_or("DBINE_TEST_WEAVIATE_URL", "http://127.0.0.1:25067"),
         ..Default::default()
-    }
+    };
+    // The reads go through its gRPC API (`DBINE_TEST_WEAVIATE_GRPC_PORT`).
+    c.options.insert(
+        "grpc_port".into(),
+        env_or("DBINE_TEST_WEAVIATE_GRPC_PORT", "25068"),
+    );
+    c
 }
 
-/// The first result of a Weaviate request or GraphQL query, each row as its values by column.
+/// The first result of a Weaviate request or search, each row as its values by column.
 async fn wv_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
     let out = sql(&weaviate(), text).await?;
     let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
