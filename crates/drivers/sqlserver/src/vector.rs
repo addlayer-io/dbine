@@ -143,6 +143,24 @@ pub(crate) fn with_release_hint(number: u32, message: &str) -> String {
     }
 }
 
+/// A server error with what to do about the vector feature behind it:
+/// [`with_release_hint`], and `VECTOR_SEARCH` (the search through a
+/// DiskANN index) on a SQL Server 2025 database without `PREVIEW_FEATURES`,
+/// which doesn't parse it and says only "Incorrect syntax near the keyword
+/// 'TABLE'" (Msg 156): told apart by the batch, which calls it.
+pub(crate) fn with_hints(number: u32, message: &str, batch: &str) -> String {
+    let preview = number == 156
+        && message.contains("'TABLE'")
+        && batch.to_ascii_uppercase().contains("VECTOR_SEARCH(");
+    if preview {
+        format!(
+            "{message} — VECTOR_SEARCH es una función preliminar en SQL Server 2025: la base la reconoce con PREVIEW_FEATURES activado (ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON)."
+        )
+    } else {
+        with_release_hint(number, message)
+    }
+}
+
 /// The table a browse query (`SELECT TOP (n) *\nFROM [s].[t]`, then maybe
 /// its grid filter and sort) reads, as the bracketed name `OBJECT_ID`
 /// takes; `None` for any other query.
@@ -297,6 +315,26 @@ mod tests {
             with_release_hint(208, "Invalid object name 'vector'."),
             "Invalid object name 'vector'."
         );
+    }
+
+    /// What SQL Server 2025 says to `VECTOR_SEARCH` without
+    /// `PREVIEW_FEATURES` (seen on 17.0 RTM-CU11) gets what to turn on; the
+    /// same syntax error elsewhere stays as it is.
+    #[test]
+    fn vector_search_without_preview_features_says_what_to_turn_on() {
+        let syntax = "Incorrect syntax near the keyword 'TABLE'.";
+        let batch = "DECLARE @q vector(3) = N'[1,0,0]';\nSELECT TOP (3) t.*, s.[distance]\nFROM VECTOR_SEARCH(TABLE = [dbo].[items] AS t, COLUMN = [v], SIMILAR_TO = @q, METRIC = 'cosine', TOP_N = 3) AS s";
+        let hinted = with_hints(156, syntax, batch);
+        assert!(hinted.starts_with(syntax), "{hinted}");
+        assert!(hinted.contains("PREVIEW_FEATURES = ON"), "{hinted}");
+        assert_eq!(with_hints(156, syntax, "SELECT * FROM TABLE t"), syntax);
+        assert_eq!(
+            with_hints(208, "Invalid object name 'x'.", batch),
+            "Invalid object name 'x'."
+        );
+        // The release hint still applies.
+        assert!(with_hints(2715, "Cannot find data type vector.", "")
+            .ends_with("son de SQL Server 2025 y Azure SQL."));
     }
 
     #[test]
