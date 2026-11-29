@@ -694,7 +694,18 @@ pub fn copy_native(
     let sidx = src.loaded(&se)?;
     let ssc = src.store.sidecar(&se.path)?;
     let keep = Keep::parse(spec.source.filter.as_deref())?;
-    let all_columns = spec.source.columns.is_none();
+    // Some columns only: the app copies by batches instead.
+    if let Some(cols) = &spec.source.columns {
+        let all = transfer_columns(&sidx, ssc.as_deref());
+        let every = all
+            .iter()
+            .all(|c| cols.iter().any(|w| w.eq_ignore_ascii_case(&c.name)));
+        if !every {
+            return Err(Error::Unsupported(
+                "La copia directa de Faiss lleva el índice con todos sus campos; para algunas columnas se copia por lotes.".into(),
+            ));
+        }
+    }
     let dst = target
         .as_any()
         .and_then(|a| a.downcast_mut::<FaissSession>())
@@ -710,11 +721,8 @@ pub fn copy_native(
         name: spec.target.table.name.clone(),
         path: dpath.clone(),
     };
-    if matches!(keep, Keep::All) && all_columns {
-        let bytes = std::fs::read(&se.path).map_err(crate::format::io::write_err)?;
-        let idx = crate::format::read::read_file(&se.path, false)?;
-        crate::format::write::write_file(&dpath, &idx)?;
-        let _ = bytes;
+    if matches!(keep, Keep::All) {
+        crate::backup::copy(&se.path, &dpath)?;
         for (p, _) in crate::sidecar::candidates(&dpath) {
             if p.is_file() {
                 let _ = std::fs::remove_file(&p);

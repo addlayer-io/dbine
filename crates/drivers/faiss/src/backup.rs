@@ -102,7 +102,8 @@ fn parse_name(file: &str) -> Option<(String, String, String)> {
     Some((name.to_string(), when, ext.to_string()))
 }
 
-fn copy(from: &Path, to: &Path) -> Result<()> {
+/// A file copied whole beside its target, then renamed over it.
+pub fn copy(from: &Path, to: &Path) -> Result<()> {
     let dir = to.parent().unwrap_or_else(|| Path::new("."));
     let tmp = dir.join(format!(".dbine-copy-{}.tmp", std::process::id()));
     std::fs::copy(from, &tmp).map_err(write_err)?;
