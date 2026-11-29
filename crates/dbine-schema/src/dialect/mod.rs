@@ -39,6 +39,7 @@ mod netezza;
 mod odbc_engines;
 mod oracle;
 mod phoenix;
+mod pinecone;
 mod postgres;
 mod powerbi;
 mod qdrant;
@@ -446,6 +447,7 @@ const LOOKUPS: &[Lookup] = &[
     netezza::lookup,
     odbc_engines::lookup,
     phoenix::lookup,
+    pinecone::lookup,
     powerbi::lookup,
     qdrant::lookup,
     snowflake::lookup,
@@ -545,6 +547,7 @@ mod tests {
             ("oracle", "VECTOR(*, FLOAT32)"),
             // Engines that keep no dimension for sparse vectors.
             ("qdrant", "sparse_vector"),
+            ("pinecone", "sparse_vector"),
             ("duckdb", "VARCHAR"),
             ("no-such-engine", "sparsevec"),
         ] {
