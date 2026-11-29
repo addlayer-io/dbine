@@ -554,6 +554,7 @@ impl PineconeSession {
 
     pub(crate) async fn transfer_read(&self, spec: &ReadSpec, sink: BatchSinkRef) -> Result<u64> {
         let info = self.index(&spec.table.name, true).await?;
+        crate::documents::no_transfers(&info)?;
         let filter = crate::delta::read_filter(spec.filter.as_deref())?;
         let (pfilter, buckets) = (filter.pinecone.as_ref(), filter.buckets.as_ref());
         let asked = spec.columns.as_deref();
@@ -679,6 +680,7 @@ impl PineconeSession {
             spec.columns.clone()
         };
         let info = self.index(&spec.table.name, true).await?;
+        crate::documents::no_transfers(&info)?;
         let cols = Self::write_columns(&names, columns);
         let mut loaded = 0u64;
         while let Some(batch) = source.next().await {
@@ -735,6 +737,7 @@ impl PineconeSession {
             ));
         }
         let info = self.index(&spec.table.name, true).await?;
+        crate::documents::no_transfers(&info)?;
         let cols = Self::write_columns(&spec.columns, columns);
         let mut out = WriteResult {
             notes: vec![

@@ -11,7 +11,7 @@
 //! per item; a write the count it reports.
 
 use crate::index::{
-    metadata_column, observed_type, IndexInfo, DEFAULT_NAMESPACE, ID, SCORE, SPARSE, VALUES,
+    metadata_column, observed_type, IndexInfo, DEFAULT_NAMESPACE, DOC_ID, ID, SCORE, SPARSE, VALUES,
 };
 use dbine_driver::vector::{self, VectorElement, VectorMeta};
 use dbine_driver::{QueryOutcome, ResultColumn};
@@ -51,7 +51,27 @@ pub fn push_answer(out: &mut QueryOutcome, answer: &J, info: Option<&IndexInfo>,
         other => return out.info(other.text()),
     };
     let get = |k: &str| o.iter().find(|(n, _)| n == k).map(|(_, v)| v);
-    if let Some(J::Arr(m)) = get("matches") {
+    let documents = |items: Vec<&J>| -> bool {
+        items.iter().any(|d| d.get(DOC_ID).is_some()) && items.iter().all(|d| d.get(ID).is_none())
+    };
+    if let Some(J::Arr(m)) =
+        get("matches").filter(|m| documents(m.as_arr().unwrap_or_default().iter().collect()))
+    {
+        // A document index's search.
+        let docs: Vec<&J> = m.iter().collect();
+        crate::documents::push_documents(out, &docs, info, max_rows);
+    } else if let Some(J::Obj(map)) = get("documents") {
+        let docs: Vec<&J> = map.iter().map(|(_, d)| d).collect();
+        crate::documents::push_documents(out, &docs, info, max_rows);
+    } else if let Some(J::Arr(list)) = get("documents") {
+        let docs: Vec<&J> = list.iter().collect();
+        crate::documents::push_documents(out, &docs, info, max_rows);
+    } else if let Some(n) = get("upserted_count")
+        .or_else(|| get("matched_records"))
+        .and_then(J::as_u64)
+    {
+        out.push_affected(n);
+    } else if let Some(J::Arr(m)) = get("matches") {
         let recs: Vec<Record> = m.iter().map(record).collect();
         push_records(out, &recs, info, max_rows);
     } else if let Some(J::Obj(map)) = get("vectors") {

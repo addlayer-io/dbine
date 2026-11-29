@@ -64,8 +64,49 @@ pub struct IndexInfo {
     pub state: String,
     /// Pinecone embeds text with a hosted model (`embed`).
     pub integrated: bool,
+    /// A document index (API 2026-07): its records are documents of the
+    /// fields its schema declares, read and written with the Documents API.
+    pub document: bool,
     /// The description as it came.
     pub raw: J,
+}
+
+/// The id and the score of a document, as the Documents API names them.
+pub const DOC_ID: &str = "_id";
+pub const DOC_SCORE: &str = "_score";
+
+/// Whether a description in API 2026-07's shape is a document index's: a
+/// top-level schema whose fields aren't the reserved `_values` /
+/// `_sparse_values` of a legacy vector index, nor a legacy integrated
+/// index's `semantic_text`.
+pub fn is_document(j: &J) -> bool {
+    let Some(fields) = j.at(&["schema", "fields"]).and_then(J::as_obj) else {
+        return false;
+    };
+    j.get("dimension").is_none()
+        && j.get("spec").is_none()
+        && !fields.is_empty()
+        && fields.iter().all(|(k, v)| {
+            k != "_values"
+                && k != "_sparse_values"
+                && v.get("type").and_then(J::as_str) != Some("semantic_text")
+        })
+}
+
+/// A document field's column type.
+pub fn field_type(field: &J) -> String {
+    match field.get("type").and_then(J::as_str).unwrap_or_default() {
+        "dense_vector" => match field.get("dimension").and_then(J::as_u64) {
+            Some(d) => format!("vector({d})"),
+            None => "vector".into(),
+        },
+        "sparse_vector" => "sparse_vector".into(),
+        "string_list" => "list".into(),
+        "float" => "number".into(),
+        "integer" => "integer".into(),
+        "boolean" => "boolean".into(),
+        _ => "string".into(),
+    }
 }
 
 impl IndexInfo {
@@ -131,8 +172,21 @@ impl IndexInfo {
                 .unwrap_or(false),
             state: j.at(&["status", "state"]).map(J::text).unwrap_or_default(),
             integrated: j.get("embed").is_some_and(|e| e.as_obj().is_some()),
+            document: is_document(j),
             raw: j.clone(),
         }
+    }
+
+    /// A document index's fields, in the schema's order.
+    pub fn fields(&self) -> Vec<(&str, &J)> {
+        if !self.document {
+            return Vec::new();
+        }
+        self.raw
+            .at(&["schema", "fields"])
+            .and_then(J::as_obj)
+            .map(|f| f.iter().map(|(k, v)| (k.as_str(), v)).collect())
+            .unwrap_or_default()
     }
 
     /// Dense and by dot product: its records may carry sparse values too

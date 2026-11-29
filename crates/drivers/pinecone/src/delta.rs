@@ -215,6 +215,7 @@ impl PineconeSession {
         mut each: impl FnMut(String, i64, u64),
     ) -> Result<()> {
         let info = self.index(&spec.table.name, true).await?;
+        crate::documents::no_transfers(&info)?;
         let mut names = vec!["id".to_string()];
         names.extend(spec.columns.iter().filter(|c| *c != "id").cloned());
         let cols = layout(&info, &[], Some(&names));
@@ -273,6 +274,7 @@ impl PineconeSession {
         keep.sort_unstable();
         let keep = (!keep.is_empty()).then_some(keep);
         let info = self.index(&spec.table.name, true).await?;
+        crate::documents::no_transfers(&info)?;
         // The target's records of those buckets.
         let mut target: HashMap<String, u64> = HashMap::new();
         self.record_hashes(spec, n, keep.as_deref(), |id, _, h| {

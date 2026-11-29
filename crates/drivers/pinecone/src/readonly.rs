@@ -35,6 +35,11 @@ pub fn allows(req: &Request) -> bool {
         "GET" => true,
         "POST" => match segments.as_slice() {
             ["indexes", _, "records", "namespaces", _, "search"] => true,
+            // A document index's reads (API 2026-07), with the namespace in
+            // the path or DBine's shorthand for the tab's.
+            ["indexes", _, "namespaces", _, "documents", op] | ["indexes", _, "documents", op] => {
+                matches!(*op, "search" | "fetch" | "list")
+            }
             ["indexes", _, op @ ..] => POST_READS.contains(&op.join("/").as_str()),
             _ => false,
         },

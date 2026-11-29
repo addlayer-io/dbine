@@ -29,6 +29,7 @@ pub const DATA: &[&str] = &[
     "bulk",
     "records",
     "namespace-aliases",
+    "documents",
 ];
 
 /// The API version of document indexes and namespace aliases.
@@ -134,7 +135,22 @@ const IN_QUERY: &[&str] = &["/vectors/fetch", "/vectors/list"];
 /// The request with the namespace `ns` (`""`: the default one) when it
 /// reads or writes records and names none.
 pub fn with_namespace(r: &mut Routed, ns: &str) {
-    if ns.is_empty() || r.plane == Plane::Control {
+    if r.plane == Plane::Control {
+        return;
+    }
+    // A document index's request written without its namespace (DBine's
+    // shorthand): the namespace goes in the path, `__default__` for the
+    // default one.
+    if r.path.starts_with("/documents/") {
+        let ns = if ns.is_empty() {
+            crate::index::DEFAULT_NAMESPACE
+        } else {
+            ns
+        };
+        r.path = format!("/namespaces/{}{}", seg(ns), r.path);
+        return;
+    }
+    if ns.is_empty() {
         return;
     }
     let op = r.path_only().trim_end_matches('/').to_string();
@@ -158,6 +174,22 @@ pub fn with_namespace(r: &mut Routed, ns: &str) {
     {
         r.path = add_param(&r.path, "namespace", ns);
     }
+}
+
+/// Takes DBine's `fetch=true` and `limit` off a document index's
+/// `POST …/documents/list`: the documents to list and fetch, when `fetch`
+/// was there (100 without a limit).
+pub fn take_documents_fetch(r: &mut Routed) -> Option<usize> {
+    let only = r.path_only().trim_end_matches('/').to_string();
+    if r.method != "POST"
+        || !(only.starts_with("/namespaces/") && only.ends_with("/documents/list"))
+    {
+        return None;
+    }
+    let fetch = param(&r.path, "fetch")?;
+    let limit = param(&r.path, "limit").and_then(|l| l.parse::<usize>().ok());
+    r.path = remove_param(&remove_param(&r.path, "fetch"), "limit");
+    (fetch.eq_ignore_ascii_case("true") || fetch == "1").then(|| limit.unwrap_or(100).max(1))
 }
 
 /// Takes DBine's `fetch=true` off a `GET …/vectors/list`: whether it was

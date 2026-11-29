@@ -36,6 +36,7 @@ mod browse;
 mod ddl;
 mod delta;
 mod deps;
+mod documents;
 mod edit;
 mod functions;
 mod health;
@@ -49,6 +50,7 @@ mod objects_page;
 mod processes;
 mod readonly;
 mod records;
+mod rename;
 mod route;
 mod rows;
 mod schema;
@@ -158,7 +160,11 @@ y DBine las manda al host de ese índice. Sin \"namespace\", van al namespace de
   GET /indexes/<índice>/vectors/list?limit=100&fetch=true   (fetch=true es de DBine: trae también los registros listados)\n\
   POST /indexes/<índice>/vectors/upsert   + {\"vectors\": [{\"id\": \"a\", \"values\": […], \"metadata\": {…}}]}\n\
   POST /indexes/<índice>/describe_index_stats\n\
-Cada registro es una fila: su id, el puntaje si la búsqueda lo da, los campos de la metadata, values (el vector denso) y sparse_values.";
+Cada registro es una fila: su id, el puntaje si la búsqueda lo da, los campos de la metadata, values (el vector denso) y sparse_values.\n\
+Índices de documentos (API 2026-07): POST /indexes/<índice>/namespaces/<namespace>/documents/search (o fetch, list, upsert, update, delete); \
+sin /namespaces/<namespace> van al namespace de la pestaña. Cada documento es una fila: _id, _score si la búsqueda lo da y sus campos. \
+DBine manda esos pedidos, y los alias de namespace (/indexes/<índice>/namespace-aliases), con la versión 2026-07.\n\
+  POST /indexes/<índice>/documents/search   + {\"score_by\": [{\"type\": \"dense_vector\", \"field\": \"embedding\", \"values\": [0.1, 0.2, …]}], \"top_k\": 5, \"include_fields\": [\"*\"]}";
 
 /// Pinecone's error text: the control plane's `{"error": {"message": …}}`,
 /// the data plane's `{"message": …}`, else the body.
@@ -263,6 +269,24 @@ impl Driver for Pinecone {
         }
     }
 
+    /// Namespaces only, by an alias (see `rename`).
+    fn rename_spec(&self) -> Option<dbine_driver::RenameSpec> {
+        Some(rename::spec())
+    }
+
+    fn rename_script(&self, req: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        rename::script(req)
+    }
+
+    fn rename_database_script(
+        &self,
+        database: &str,
+        new_name: &str,
+        objects: &[dbine_driver::rename::DatabaseObject],
+    ) -> Result<dbine_driver::SyncScript> {
+        rename::database_script(database, new_name, objects)
+    }
+
     /// Indexes and the backups and collections they came from (see `deps`).
     fn supports_dependencies(&self) -> bool {
         true
@@ -333,6 +357,9 @@ impl Driver for Pinecone {
         columns: &[String],
         rows: &[Vec<serde_json::Value>],
     ) -> Result<String> {
+        if documents::keyed_by_doc_id(columns) {
+            return documents::insert_script(target, columns, &[], rows);
+        }
         edit::insert_script(target, columns, &[], rows)
     }
 
@@ -343,6 +370,9 @@ impl Driver for Pinecone {
         rows: &[Vec<serde_json::Value>],
     ) -> Result<String> {
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        if documents::keyed_by_doc_id(&names) {
+            return documents::insert_script(target, &names, columns, rows);
+        }
         edit::insert_script(target, &names, columns, rows)
     }
 
@@ -352,6 +382,9 @@ impl Driver for Pinecone {
         target: &ObjectRef,
         changes: &[dbine_driver::RowChange],
     ) -> Result<String> {
+        if documents::changes_by_doc_id(changes) {
+            return documents::update_script(target, changes, &[]);
+        }
         edit::update_script(target, changes, &[])
     }
 
@@ -361,6 +394,9 @@ impl Driver for Pinecone {
         changes: &[dbine_driver::RowChange],
         types: &[dbine_driver::ResultColumn],
     ) -> Result<String> {
+        if documents::changes_by_doc_id(changes) {
+            return documents::update_script(target, changes, types);
+        }
         edit::update_script(target, changes, types)
     }
 
@@ -369,6 +405,12 @@ impl Driver for Pinecone {
         target: &ObjectRef,
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
+        if keys
+            .first()
+            .is_some_and(|k| k.iter().any(|(c, _)| c == index::DOC_ID))
+        {
+            return documents::delete_script(target, keys);
+        }
         edit::delete_script(target, keys)
     }
 
@@ -499,6 +541,7 @@ impl Pinecone {
             namespace: namespace_of(database),
             read_only: cfg.read_only,
             version: server,
+            api_version: version,
             project_id: cfg
                 .option("project_id")
                 .map(str::trim)
@@ -524,6 +567,8 @@ pub struct PineconeSession {
     pub(crate) read_only: bool,
     /// What `server_version` says.
     pub(crate) version: String,
+    /// The API version the connection sends (`X-Pinecone-API-Version`).
+    pub(crate) api_version: String,
     /// The project's id, when the connection gives it (Prometheus).
     pub(crate) project_id: Option<String>,
     /// Each index's description, read once until a request may change it.
@@ -586,6 +631,48 @@ impl PineconeSession {
             .await
     }
 
+    /// The connection asks for API 2026-04 or later, so it can also speak
+    /// 2026-07 to the document indexes (Pinecone Local, on 2025-01, has none).
+    pub(crate) fn speaks_documents(&self) -> bool {
+        self.api_version.as_str() >= API_VERSION
+    }
+
+    /// Whether `name` is a document index the session knows of.
+    pub(crate) fn is_document(&self, name: &str) -> bool {
+        self.indexes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .is_some_and(|i| i.document)
+    }
+
+    /// The API version a control-plane request needs when it isn't the
+    /// connection's: 2026-07 to create a document index (a body with a
+    /// `schema` and neither `dimension` nor `spec`), for the requests about
+    /// one, to convert an index and for the conversion jobs.
+    pub(crate) fn control_version(&self, r: &route::Routed) -> Option<&'static str> {
+        if !self.speaks_documents() {
+            return None;
+        }
+        let only = r.path_only().trim_end_matches('/');
+        let segments: Vec<&str> = only.split('/').filter(|s| !s.is_empty()).collect();
+        let documents = match segments.as_slice() {
+            ["indexes"] if r.method == "POST" => r
+                .body
+                .as_deref()
+                .and_then(|b| J::parse(b).ok())
+                .is_some_and(|b| {
+                    b.get("schema").is_some()
+                        && b.get("dimension").is_none()
+                        && b.get("spec").is_none()
+                }),
+            ["indexes", _, "convert"] | ["conversion-jobs", ..] => true,
+            ["indexes", name, ..] => self.is_document(name),
+            _ => false,
+        };
+        documents.then_some(route::DOCUMENTS_VERSION)
+    }
+
     /// A data-plane request to `info`'s host.
     pub(crate) async fn data_call(
         &self,
@@ -613,14 +700,33 @@ impl PineconeSession {
     /// that follow.
     pub(crate) async fn list_indexes(&self) -> Result<Vec<Arc<IndexInfo>>> {
         let answer = self.control_call("GET", "/indexes", None).await?;
-        let list: Vec<Arc<IndexInfo>> = answer
-            .get("indexes")
-            .and_then(J::as_arr)
-            .unwrap_or_default()
-            .iter()
-            .map(|i| Arc::new(IndexInfo::parse(i)))
-            .filter(|i| !i.name.is_empty())
-            .collect();
+        let parse = |answer: &J| -> Vec<Arc<IndexInfo>> {
+            answer
+                .get("indexes")
+                .and_then(J::as_arr)
+                .unwrap_or_default()
+                .iter()
+                .map(|i| Arc::new(IndexInfo::parse(i)))
+                .filter(|i| !i.name.is_empty())
+                .collect()
+        };
+        let mut list = parse(&answer);
+        // API 2026-07 tells the document indexes apart: theirs is the
+        // description DBine keeps; the legacy ones keep the 2026-04 one.
+        if self.speaks_documents() {
+            let url = format!("{}/indexes", self.control);
+            if let Ok(newer) = self
+                .send_as("GET", &url, None, Some(route::DOCUMENTS_VERSION))
+                .await
+            {
+                for d in parse(&newer).into_iter().filter(|i| i.document) {
+                    match list.iter_mut().find(|i| i.name == d.name) {
+                        Some(slot) => *slot = d,
+                        None => list.push(d),
+                    }
+                }
+            }
+        }
         let mut cache = self.indexes.lock().unwrap_or_else(|e| e.into_inner());
         for i in &list {
             cache.insert(i.name.clone(), i.clone());
@@ -642,10 +748,27 @@ impl PineconeSession {
             return Ok(i.clone());
         }
         let started = std::time::Instant::now();
+        let path = format!("/indexes/{}", index::seg(name));
         loop {
-            let answer = self
-                .control_call("GET", &format!("/indexes/{}", index::seg(name)), None)
-                .await?;
+            // A document index describes itself with 2026-07; a legacy one,
+            // with the connection's version.
+            let newer = if self.speaks_documents() {
+                self.send_as(
+                    "GET",
+                    &format!("{}{path}", self.control),
+                    None,
+                    Some(route::DOCUMENTS_VERSION),
+                )
+                .await
+                .ok()
+                .filter(index::is_document)
+            } else {
+                None
+            };
+            let answer = match newer {
+                Some(n) => n,
+                None => self.control_call("GET", &path, None).await?,
+            };
             let info = Arc::new(IndexInfo::parse(&answer));
             if info.ready || !wait {
                 self.indexes
@@ -713,8 +836,32 @@ impl PineconeSession {
         }
         match routed.plane.clone() {
             Plane::Control => {
+                // A request about an index the session hasn't described yet:
+                // whether it's a document index decides the version.
+                if let ["indexes", name, ..] = routed
+                    .path_only()
+                    .split('/')
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .as_slice()
+                {
+                    let known = self
+                        .indexes
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .contains_key(*name);
+                    if !known && self.speaks_documents() && *name != "create-for-model" {
+                        let _ = self.index(name, false).await;
+                    }
+                }
+                let url = format!("{}{}", self.control, routed.path);
                 let answer = self
-                    .control_call(&routed.method, &routed.path, routed.body.as_deref())
+                    .send_as(
+                        &routed.method,
+                        &url,
+                        routed.body.as_deref(),
+                        self.control_version(&routed),
+                    )
                     .await?;
                 if routed.method != "GET" {
                     // It may create, change or delete an index.
@@ -725,6 +872,11 @@ impl PineconeSession {
             Plane::Data(name) => {
                 let info = self.index(&name, true).await?;
                 route::with_namespace(&mut routed, &self.namespace);
+                if let Some(limit) = route::take_documents_fetch(&mut routed) {
+                    return self
+                        .list_and_fetch_documents(&info, &routed, limit, max_rows, out)
+                        .await;
+                }
                 if route::take_fetch_flag(&mut routed) {
                     return self.list_and_fetch(&info, &routed, max_rows, out).await;
                 }
@@ -765,15 +917,24 @@ impl Session for PineconeSession {
     async fn list_databases(&mut self) -> Result<Vec<String>> {
         let indexes = self.list_indexes().await?;
         let this: &PineconeSession = self;
+        let aliases = self.speaks_documents();
         let found: Vec<Vec<(String, u64)>> = futures::stream::iter(indexes)
             .map(|i| async move {
-                match this.namespaces(&i).await {
+                let mut ns = match this.namespaces(&i).await {
                     Ok(ns) => ns,
                     Err(e) => {
                         tracing::warn!("pinecone: namespaces of {}: {e}", i.name);
                         Vec::new()
                     }
+                };
+                // A namespace alias (API 2026-07) is a database of its own:
+                // a tab on it reaches its namespace.
+                if aliases && i.ready {
+                    if let Ok(a) = this.aliases_of(&i).await {
+                        ns.extend(a.into_iter().map(|(n, _)| (n, 0)));
+                    }
                 }
+                ns
             })
             .buffer_unordered(PARALLEL)
             .collect()
@@ -811,6 +972,14 @@ impl Session for PineconeSession {
 
     async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
         let info = self.index(&obj.name, false).await?;
+        if info.document {
+            let sample = if info.ready {
+                self.document_sample(&info).await?
+            } else {
+                Vec::new()
+            };
+            return Ok(documents::columns(&info, &sample));
+        }
         let sample = if info.ready {
             self.sample(&info).await?
         } else {
@@ -821,11 +990,17 @@ impl Session for PineconeSession {
 
     async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
         let info = self.index(&obj.name, false).await?;
+        if info.document {
+            return Ok(Some(documents::definition(&info)));
+        }
         Ok(Some(index::definition(&info)))
     }
 
     /// DBine's read of records: list the ids (in order) and fetch them.
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
+        if self.is_document(&obj.name) {
+            return documents::browse_query(&obj.name, &self.namespace, limit);
+        }
         records::browse_query(&obj.name, &self.namespace, limit)
     }
 
@@ -1162,7 +1337,11 @@ mod tests {
         assert_eq!(of("/namespaces/en/documents/search"), Some("2026-07"));
         assert_eq!(of("/namespace-aliases"), Some("2026-07"));
         assert_eq!(of("/query"), Some(API_VERSION));
-        assert_eq!(of("/indexes/docs"), Some(API_VERSION));
+        // A legacy index is described with the connection's version (after
+        // 2026-07 says it isn't a document index).
+        assert!(versions
+            .iter()
+            .any(|(p, v)| p == "/indexes/docs" && v == API_VERSION));
     }
 
     #[test]

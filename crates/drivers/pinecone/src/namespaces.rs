@@ -85,6 +85,37 @@ fn has_namespaces_api(i: &IndexInfo) -> bool {
 }
 
 impl PineconeSession {
+    /// An index's namespace aliases, `(alias, namespace)` (API 2026-07,
+    /// paged).
+    pub(crate) async fn aliases_of(&self, info: &IndexInfo) -> Result<Vec<(String, String)>> {
+        let mut out = Vec::new();
+        let mut token: Option<String> = None;
+        for _ in 0..crate::backup::MAX_PAGES {
+            let answer = self
+                .data_call(
+                    info,
+                    "GET",
+                    &crate::backup::page_path("/namespace-aliases", token.as_deref()),
+                    None,
+                )
+                .await?;
+            for a in answer
+                .get("namespace_aliases")
+                .and_then(J::as_arr)
+                .unwrap_or_default()
+            {
+                if let (Some(n), Some(t)) = (a.get("name"), a.get("target_namespace")) {
+                    out.push((n.text(), t.text()));
+                }
+            }
+            token = crate::backup::next_token(&answer);
+            if token.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     fn may_write(&self, refusal: &str) -> Result<()> {
         if self.read_only {
             return Err(Error::Query(refusal.into()));
@@ -190,6 +221,29 @@ impl PineconeSession {
         self.may_write("Conexión de solo lectura: no se puede borrar el namespace.")?;
         let holding = self.holding(&ns).await?;
         if holding.is_empty() {
+            // An alias (API 2026-07) is dropped as an alias: its namespace stays.
+            let mut dropped = false;
+            if self.speaks_documents() {
+                for i in self.list_indexes().await?.iter().filter(|i| i.ready) {
+                    let has = self
+                        .aliases_of(i)
+                        .await
+                        .is_ok_and(|a| a.iter().any(|(n, _)| *n == ns));
+                    if has {
+                        self.data_call(
+                            i,
+                            "DELETE",
+                            &format!("/namespace-aliases/{}", seg(&ns)),
+                            None,
+                        )
+                        .await?;
+                        dropped = true;
+                    }
+                }
+            }
+            if dropped {
+                return Ok(());
+            }
             return Err(Error::Query(format!(
                 "Ningún índice tiene el namespace «{ns}»."
             )));
@@ -365,5 +419,34 @@ mod tests {
             .iter()
             .any(|i| i.group == "Índice «movies»" && i.label == "Tamaño"));
         assert_eq!(m.sent("GET", "/namespaces/en").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_alias_is_a_database_too_and_is_dropped_as_one() {
+        use dbine_driver::Session;
+        let m = mock::serve(|host, r| {
+            let ok = |b: &str| (200, b.to_string());
+            match (r.method.as_str(), r.path.split('?').next().unwrap_or_default(), r.version.as_str()) {
+                ("GET", "/indexes", _) => ok(&format!(r#"{{"indexes":[{}]}}"#, mock::serverless("movies", host))),
+                ("POST", "/describe_index_stats", _) => ok(r#"{"namespaces":{"en":{"vectorCount":3}},"totalVectorCount":3}"#),
+                ("GET", "/namespace-aliases", "2026-07") => ok(
+                    r#"{"namespace_aliases":[{"name":"english","target_namespace":"en","created_at":"x","updated_at":"x"}],"total_count":1}"#,
+                ),
+                ("DELETE", "/namespace-aliases/english", "2026-07") => ok("{}"),
+                _ => (404, "Not Found".into()),
+            }
+        })
+        .await;
+        let mut s: Box<dyn Session> = Box::new(m.session(false, None).await);
+        assert_eq!(
+            s.list_databases().await.unwrap(),
+            ["__default__", "en", "english"]
+        );
+        s.drop_database("english").await.unwrap();
+        assert_eq!(m.sent("DELETE", "/namespace-aliases/english").len(), 1);
+        assert!(
+            m.sent("DELETE", "/namespaces").is_empty()
+                && m.sent("POST", "/vectors/delete").is_empty()
+        );
     }
 }

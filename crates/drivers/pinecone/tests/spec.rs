@@ -562,3 +562,104 @@ GET /restore-jobs/670e8400-e29b-41d4-a716-446655440002"#
     }
     assert!(bad.is_empty(), "{}", bad.join("\n\n"));
 }
+
+#[tokio::test]
+#[ignore]
+async fn the_document_indexes_requests_follow_the_2026_07_spec() {
+    use dbine_driver::rename::DatabaseObject;
+    let (Ok(control), Ok(data)) = (
+        std::env::var("DBINE_TEST_PINECONE_SPEC07_CONTROL"),
+        std::env::var("DBINE_TEST_PINECONE_SPEC07_DATA"),
+    ) else {
+        eprintln!("DBINE_TEST_PINECONE_SPEC07_CONTROL / _DATA not set; skipping");
+        return;
+    };
+    let d = driver();
+    let client = reqwest::Client::new();
+    // The spec's example index is a document index: its definition is
+    // API 2026-07's create request.
+    let mut s = session(&control).await;
+    let names: Vec<String> = s
+        .list_objects()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|o| o.name)
+        .collect();
+    let doc = ObjectRef {
+        kind: "collection".into(),
+        schema: None,
+        name: names[0].clone(),
+    };
+    let def = s.definition(&doc).await.unwrap().unwrap();
+    assert!(def.contains("\"schema\""), "{def}");
+    let browse = s.browse_query(&doc, 10);
+    assert!(browse.contains("/documents/list"), "{browse}");
+    let mut scripts = vec![def];
+    // The grid's scripts, written with DBine's shorthand: the session puts
+    // the tab's namespace in the path, as here.
+    let cols = ["_id".to_string(), "title".into(), "your_vector".into()];
+    for script in [
+        d.insert_script(
+            &doc,
+            &cols,
+            &[vec![json!("a"), json!("x"), json!([0.1, 0.2])]],
+        )
+        .unwrap(),
+        d.update_script(
+            &doc,
+            &[RowChange {
+                key: vec![("_id".into(), json!("a"))],
+                set: vec![
+                    ("title".into(), json!("y")),
+                    ("genre".into(), serde_json::Value::Null),
+                ],
+                row: vec![],
+            }],
+        )
+        .unwrap(),
+        d.delete_script(&doc, &[vec![("_id".into(), json!("a"))]])
+            .unwrap(),
+    ] {
+        scripts.push(script.replace("/documents/", "/namespaces/en/documents/"));
+    }
+    // What the session sends on its own: the browse's list and fetch, a
+    // search, the aliases (listed, made by a rename, dropped).
+    let rename = d
+        .rename_database_script(
+            "en",
+            "english",
+            &[DatabaseObject {
+                kind: "collection".into(),
+                name: doc.name.clone(),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    scripts.extend(rename.statements);
+    scripts.push(format!(
+        r#"POST /indexes/{i}/namespaces/en/documents/list
+{{"limit":100}}
+
+POST /indexes/{i}/namespaces/en/documents/list
+{{"limit":100,"pagination_token":"abc"}}
+
+POST /indexes/{i}/namespaces/en/documents/fetch
+{{"ids":["a","b"]}}
+
+POST /indexes/{i}/namespaces/en/documents/search
+{{"score_by":[{{"type":"dense_vector","field":"your_vector","values":[0.1,0.2]}}],"top_k":5,"include_fields":["*"]}}
+
+GET /indexes/{i}/namespace-aliases?limit=100
+
+DELETE /indexes/{i}/namespace-aliases/english
+
+GET /indexes/{i}"#,
+        i = doc.name
+    ));
+    let mut bad = Vec::new();
+    for script in &scripts {
+        bad.extend(check_as(&client, &control, &data, script, None, "2026-07").await);
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n\n"));
+}

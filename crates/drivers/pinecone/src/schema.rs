@@ -113,6 +113,15 @@ pub fn table_schema(info: &IndexInfo, sample: &[J]) -> TableSchema {
 pub(crate) async fn database_schema(s: &crate::PineconeSession) -> Result<Vec<TableSchema>> {
     let mut out = Vec::new();
     for info in s.list_indexes().await? {
+        if info.document {
+            let sample = if info.ready {
+                s.document_sample(&info).await.unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            out.push(crate::documents::table_schema(&info, &sample));
+            continue;
+        }
         let sample = if info.ready {
             s.sample(&info).await.unwrap_or_default()
         } else {
