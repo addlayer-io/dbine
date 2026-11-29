@@ -142,10 +142,23 @@ exact (see the table below for what was tested where).
   (`[10,[0,2],[0.5,0.25]]`) numbers from 0, as Qdrant does, so its indices
   pass unchanged. Both drop the dimension, which Qdrant doesn't keep. Coming
   back from Qdrant, a vector takes the dimension its target column declares
-  (`sparsevec(10)`, `SPARSE(10)`). With none declared, each row gets the
-  smallest dimension that holds it, and pgvector's distance operators fail
-  between rows of different dimensions. A table the migration creates from
-  Qdrant has an undeclared `sparsevec`, because Qdrant keeps no dimension.
+  (`sparsevec(10)`, `SPARSE(10)`).
+- **The dimension of a sparse vector, from its data.** When a migration
+  creates a pgvector `sparsevec` or an Oracle `VECTOR(…, SPARSE)` column from
+  a sparse vector whose source declares no dimension (Qdrant keeps none), the
+  column declares the dimension of the highest index in the source's data
+  (indices from 0, so highest + 1: index 9 gives `sparsevec(10)`). Every row
+  then has the same dimension, and pgvector's and Oracle's distances work
+  between rows. Before creating the table, the run reads only that column
+  from the source (on Qdrant, a scroll of just that vector, without the
+  payload). The plan reads no data: it says the dimension will come from the
+  data, and the run's report says which one it took. The column stays without
+  a dimension, as the report says, when the source is empty, when the
+  source's vectors carry dimensions of their own that differ, or when the
+  dimension is more than the type takes (Oracle's 65,535); each row then gets
+  the smallest dimension that holds it, and distances fail between rows of
+  different dimensions. A table that was already there keeps the dimension it
+  declares, and the source isn't read for it.
 
 ### Schema conversion between engines
 
