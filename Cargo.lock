@@ -3998,7 +3998,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-influxdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
