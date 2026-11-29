@@ -9,7 +9,7 @@ _Updated 2026-11-29._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 0 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 2 | 3 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 1 | 0 | 0 |
 
@@ -18,6 +18,8 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
 | CQ-471 | HIGH | codeql | Static analysis finding | `crates/drivers/postgres` | pending |
+| OSV-RUSTSEC-2026-0194-quick-xml-13ee4b | HIGH | osv | quick-xml 0.40.1: Quadratic run time when checking a start tag for duplicate attribute names | `Cargo.lock` | upgrade to 0.41.0 |
+| OSV-RUSTSEC-2026-0195-quick-xml-13ee4b | HIGH | osv | quick-xml 0.40.1: Unbounded namespace-declaration allocation in `NsReader` enables memory-exhaustion denial of service | `Cargo.lock` | upgrade to 0.41.0 |
 | CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
 | CS-558ce1fe26 | MEDIUM | claude-security | Improper Privilege Management | `crates/drivers/sqlserver` | pending |
 | CS-74fb77b700 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/drivers/postgres` | pending |
@@ -25,6 +27,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | CS-cd117acc17 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/dbine-driver` | pending |
 | CS-e085c93d5f | MEDIUM | claude-security | SQL Injection | `src-tauri` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
+| OSV-RUSTSEC-2026-0620-curve25519-dalek-13ee4b | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `Cargo.lock` | upgrade to 5.1.0 |
+| OSV-RUSTSEC-2026-0620-curve25519-dalek-9761a8 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `mobile/src-tauri/Cargo.lock` | upgrade to 5.1.0 |
+| OSV-RUSTSEC-2026-0620-curve25519-dalek-c4afe4 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `fuzz/Cargo.lock` | upgrade to 5.1.0 |
 | CS-0909acef9d | LOW | claude-security | Server-Side Request Forgery (SSRF) | `crates/dbine-core` | pending |
 | CS-15cdebe8dc | LOW | claude-security | Server-Side Request Forgery (SSRF) | `src-tauri` | pending |
 | CS-178228fab1 | LOW | claude-security | Improper Restriction of Rendered UI Layers or Frames | `crates/dbine-core` | pending |
@@ -53,9 +58,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
 | codeql | 2026-11-29 | Rust, TypeScript/Vue and workflows | 1 open | — |
-| osv | 2026-11-29 | every lockfile (Cargo, npm) at [`fa4e18115`](https://github.com/addlayer-io/dbine/commit/fa4e18115716) | 0 open | — |
-| scorecard | 2026-11-29 | repository settings and workflows at [`55d7da4e5`](https://github.com/addlayer-io/dbine/commit/55d7da4e5876) | score 7.6/10 | — |
-| trivy | 2026-11-29 | whole repository at [`fa4e18115`](https://github.com/addlayer-io/dbine/commit/fa4e18115716) | 0 open | — |
+| osv | 2026-11-29 | every lockfile (Cargo, npm) at [`3e34e87e4`](https://github.com/addlayer-io/dbine/commit/3e34e87e4744) | 5 open | — |
+| scorecard | 2026-11-29 | repository settings and workflows at [`3e34e87e4`](https://github.com/addlayer-io/dbine/commit/3e34e87e4744) | score 7.2/10 | — |
+| trivy | 2026-11-29 | whole repository at [`3e34e87e4`](https://github.com/addlayer-io/dbine/commit/3e34e87e4744) | 0 open | — |
 
 ## Not counted, and why
 
@@ -421,20 +426,23 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 | Dependency | Where | Advisory |
 |---|---|---|
+| unsafe-libyaml 0.2.11: unsafe-libyaml is unmaintained | `Cargo.lock` | RUSTSEC-2024-0449 |
+| humantime 2.4.0: humantime is unmaintained | `Cargo.lock` | RUSTSEC-2026-0542 |
 | chrono 0.4.45: chrono is unmaintained | `Cargo.lock` | RUSTSEC-2026-0543 |
 | chrono 0.4.45: chrono is unmaintained | `mobile/src-tauri/Cargo.lock` | RUSTSEC-2026-0543 |
 | chrono 0.4.45: chrono is unmaintained | `fuzz/Cargo.lock` | RUSTSEC-2026-0543 |
+| chrono-tz 0.10.4: chrono-tz is unmaintained | `Cargo.lock` | RUSTSEC-2026-0555 |
 
 ## Repository practices
 
-OpenSSF Scorecard: **7.6/10** (2026-11-29). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **7.2/10** (2026-11-29). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/2 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
-| Vulnerabilities: 9/10 — 1 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
+| Vulnerabilities: 3/10 — 7 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
