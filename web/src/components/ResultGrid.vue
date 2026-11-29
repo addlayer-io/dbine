@@ -1001,11 +1001,12 @@ onBeforeUnmount(() => {
 });
 const tableName = (l: FkLink) => (l.table.schema ? `${l.table.schema}.${l.table.name}` : l.table.name);
 const clickKey = () => t('results:grid.modClick', { key: isMac ? '⌘' : 'Ctrl' });
-/** "Buscar similares" on a vector cell (or, on the row number, on each of
- *  the row's searchable vector columns). */
+/** "Buscar similares" anywhere on a row: by the clicked vector cell, or (on
+ *  any other cell and on the row number) by each of the row's searchable
+ *  vector columns. */
 function similarItems(r: number, c: number | null): MenuItem[] {
   const cols = props.similarColumns ?? [];
-  const at = c === null ? cols : cols.filter((x) => x === c);
+  const at = c !== null && cols.includes(c) ? [c] : cols;
   if (!at.length || isAdded(r)) return [];
   const item = (x: number, label: string, panel = false): MenuItem => ({
     label,
