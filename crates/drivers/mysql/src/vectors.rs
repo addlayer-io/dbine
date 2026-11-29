@@ -2346,9 +2346,10 @@ struct Scoring {
     /// The score is a similarity: higher is closer.
     similarity: bool,
     nulls: Nulls,
-    /// The threshold goes in the search's WHERE, as a range search the
-    /// index serves; else around it.
-    threshold_inside: bool,
+    /// The threshold as a range in the search's WHERE, which the index
+    /// serves: the expression it bounds, and whether that is the squared
+    /// distance. `None`: the threshold goes around the search.
+    range: Option<(String, bool)>,
 }
 
 /// The search as SQL. `filtered` adds the grid's filters to a
@@ -2407,7 +2408,7 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
         order: format!("{f}({col}, {lit})"),
         similarity: false,
         nulls,
-        threshold_inside: false,
+        range: None,
     };
     let unsupported = || Error::Unsupported(format!("{} no busca con la métrica {m}", engine(v)));
     Ok(match v {
@@ -2426,7 +2427,7 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                 order: format!("VEC_NEGATIVE_INNER_PRODUCT({col}, {lit})"),
                 similarity: true,
                 nulls: Nulls::Inside,
-                threshold_inside: false,
+                range: None,
             },
             _ => return Err(unsupported()),
         },
@@ -2444,7 +2445,7 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                 order: format!("{order}({col}, {lit}) APPROXIMATE"),
                 similarity,
                 nulls: Nulls::Inside,
-                threshold_inside: false,
+                range: None,
             }
         }
         Variant::SingleStore => {
@@ -2458,14 +2459,14 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                     order: format!("DOT_PRODUCT({col}, {lit}) DESC"),
                     similarity: true,
                     nulls: Nulls::Around,
-                    threshold_inside: false,
+                    range: None,
                 },
                 metric::L2 => Scoring {
                     score: format!("EUCLIDEAN_DISTANCE({col}, {lit})"),
                     order: format!("EUCLIDEAN_DISTANCE({col}, {lit})"),
                     similarity: false,
                     nulls: Nulls::Around,
-                    threshold_inside: false,
+                    range: None,
                 },
                 _ => return Err(unsupported()),
             }
@@ -2484,35 +2485,42 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                 _ => return Err(unsupported()),
             };
             let alias = if similarity { "score DESC" } else { "distance" };
+            let score = format!("{f}({col}, {lit})");
             Scoring {
-                score: format!("{f}({col}, {lit})"),
+                range: Some((score.clone(), false)),
+                score,
                 order: alias.into(),
                 similarity,
                 nulls: Nulls::Inside,
-                threshold_inside: true,
             }
         }
         // StarRocks' index takes the query vector first, and no WHERE but
-        // a range on the distance, which it serves.
-        Variant::StarRocks => {
-            let (f, similarity) = match m {
-                metric::L2 => ("approx_l2_distance", false),
-                metric::COSINE => ("approx_cosine_similarity", true),
-                _ => return Err(unsupported()),
-            };
-            let score = format!("{f}({lit}, {col})");
-            Scoring {
-                order: if similarity {
-                    format!("{score} DESC")
-                } else {
-                    score.clone()
-                },
-                score,
-                similarity,
-                nulls: Nulls::Around,
-                threshold_inside: true,
+        // a range on the distance, which it serves (even `IS NOT NULL`
+        // turns it off). Its L2 is squared: the result shows the distance
+        // itself.
+        Variant::StarRocks => match m {
+            metric::L2 => {
+                let f = format!("approx_l2_distance({lit}, {col})");
+                Scoring {
+                    score: format!("sqrt({f})"),
+                    order: f.clone(),
+                    similarity: false,
+                    nulls: Nulls::Around,
+                    range: Some((f, true)),
+                }
             }
-        }
+            metric::COSINE => {
+                let f = format!("approx_cosine_similarity({lit}, {col})");
+                Scoring {
+                    score: f.clone(),
+                    order: format!("{f} DESC"),
+                    similarity: true,
+                    nulls: Nulls::Around,
+                    range: Some((f, false)),
+                }
+            }
+            _ => return Err(unsupported()),
+        },
         // Ordered by the alias, as Databend documents its vector index.
         Variant::Databend => {
             let lit = format!("{lit}::VECTOR({dims})");
@@ -2528,7 +2536,7 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                 order: (if similarity { "score DESC" } else { "distance" }).into(),
                 similarity,
                 nulls,
-                threshold_inside: false,
+                range: None,
             }
         }
         // GreptimeDB's L2 is squared: the index orders by it, the result
@@ -2539,7 +2547,7 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                 order: format!("vec_l2sq_distance({col}, {lit})"),
                 similarity: false,
                 nulls: Nulls::Around,
-                threshold_inside: false,
+                range: None,
             },
             metric::COSINE => plain("vec_cos_distance", Nulls::Around),
             metric::IP => Scoring {
@@ -2547,7 +2555,7 @@ fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
                 order: format!("vec_dot_product({col}, {lit}) DESC"),
                 similarity: true,
                 nulls: Nulls::Around,
-                threshold_inside: false,
+                range: None,
             },
             _ => return Err(unsupported()),
         },
@@ -2572,7 +2580,13 @@ fn scored_search(
     };
     let has_grid = grid.is_some();
     let threshold = req.threshold;
-    let range = threshold.filter(|_| s.threshold_inside);
+    let range = match (threshold, &s.range) {
+        (Some(t), Some((expr, squared))) => {
+            let bound = if *squared && t >= 0.0 { t * t } else { t };
+            Some(format!("{expr} {cmp} {bound}"))
+        }
+        _ => None,
+    };
     // A range on the distance leaves NULLs out by itself.
     let around = s.nulls == Nulls::Around && !has_grid && range.is_none();
     let mut parts = Vec::new();
@@ -2581,9 +2595,7 @@ fn scored_search(
     }
     let grid_at = parts.len();
     parts.extend(grid);
-    if let Some(t) = range {
-        parts.push(format!("{} {cmp} {t}", s.score));
-    }
+    parts.extend(range);
     if has_grid && parts.len() > 1 {
         parts[grid_at] = format!("({})", parts[grid_at]);
     }
@@ -2597,7 +2609,7 @@ fn scored_search(
         s.score, s.order, req.k
     );
     // A distance at most the threshold is never NULL.
-    let outer = match threshold.filter(|_| !s.threshold_inside) {
+    let outer = match threshold.filter(|_| s.range.is_none()) {
         Some(t) => Some(format!("{alias} {cmp} {t}")),
         None => around.then(|| format!("{alias} IS NOT NULL")),
     };
@@ -3877,7 +3889,7 @@ mod search_tests {
         let mut r = req(&[1.0, 0.5]);
         assert_eq!(
             text(Variant::StarRocks, &r),
-            "SELECT * FROM (\nSELECT *, approx_l2_distance([1,0.5], `v`) AS distance FROM `db`.`items`\nORDER BY approx_l2_distance([1,0.5], `v`)\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
+            "SELECT * FROM (\nSELECT *, sqrt(approx_l2_distance([1,0.5], `v`)) AS distance FROM `db`.`items`\nORDER BY approx_l2_distance([1,0.5], `v`)\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
         );
         r.metric = Some("cosine".into());
         r.threshold = Some(0.9);
@@ -3887,6 +3899,20 @@ mod search_tests {
             "SELECT *, approx_cosine_similarity([1,0.5], `v`) AS score FROM `db`.`items`\nWHERE approx_cosine_similarity([1,0.5], `v`) >= 0.9\nORDER BY approx_cosine_similarity([1,0.5], `v`) DESC\nLIMIT 5"
         );
         assert!(s.higher_is_closer);
+        // The L2 range bounds the squared distance the index computes.
+        r.metric = Some("l2".into());
+        r.threshold = Some(0.5);
+        assert_eq!(
+            text(Variant::StarRocks, &r),
+            "SELECT *, sqrt(approx_l2_distance([1,0.5], `v`)) AS distance FROM `db`.`items`\nWHERE approx_l2_distance([1,0.5], `v`) <= 0.25\nORDER BY approx_l2_distance([1,0.5], `v`)\nLIMIT 5"
+        );
+        // With the grid's filters (the index is off anyway), NULLs inside.
+        r.threshold = None;
+        r.filters = cat_is_null();
+        assert_eq!(
+            text(Variant::StarRocks, &r),
+            "SELECT *, sqrt(approx_l2_distance([1,0.5], `v`)) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY approx_l2_distance([1,0.5], `v`)\nLIMIT 5"
+        );
         r.metric = Some("ip".into());
         assert!(search(Variant::StarRocks, &target(), &r, &where_is_null).is_err());
     }

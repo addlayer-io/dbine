@@ -460,9 +460,32 @@ async fn starrocks_search() {
         |mut s, d| async move {
             let t = target();
             checks(&mut s, &*d, &t, &["l2", "cosine"]).await;
-            null_checks(&mut s, &*d, &t).await;
-            let p = plan(&mut s, &d.vector_search(&t, &near("v", 2)).unwrap().text).await;
-            eprintln!("{p}");
+            // The distance shown is L2's own, not the squared one it orders by.
+            let got = found(&mut s, &*d, &t, &near("v", 3)).await;
+            assert!((got[1].1 - 0.141421).abs() < 1e-4, "{got:?}");
+            let mut r = near("v", 4);
+            r.threshold = Some(0.2);
+            assert_eq!(ids(&mut s, &*d, &t, &r).await, [1, 3]);
+            // The L2 index serves the search, also with a range; any other
+            // WHERE turns it off.
+            let p = plan(&mut s, &d.vector_search(&t, &r).unwrap().text).await;
+            assert!(p.contains("VECTORINDEX: ON"), "{p}");
+            r.threshold = None;
+            let p = plan(&mut s, &d.vector_search(&t, &r).unwrap().text).await;
+            assert!(p.contains("VECTORINDEX: ON"), "{p}");
+            // A nullable column, which takes no vector index: StarRocks
+            // refuses its NULLs in the distance, unless the grid's filters
+            // (which leave them out) are there.
+            let mut r = near("w", 3);
+            r.filters = cat_is("a");
+            assert_eq!(ids(&mut s, &*d, &t, &r).await, [1, 3]);
+            let script = d.vector_search(&t, &near("w", 4)).unwrap();
+            let mut out = QueryOutcome::default();
+            let err = match s.execute(&script.text, 100, &mut out).await {
+                Err(e) => e.to_string(),
+                Ok(()) => out.error.unwrap_or_default(),
+            };
+            assert!(err.contains("null"), "{err}");
         },
     )
     .await;
