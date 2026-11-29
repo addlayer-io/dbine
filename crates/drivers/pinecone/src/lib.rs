@@ -162,6 +162,38 @@ pub fn error_text(status: u16, body: &str) -> String {
     }
 }
 
+/// How many times a request Pinecone turned away for its rate limits
+/// (429) or as unavailable (503) is sent again.
+const RETRIES: u32 = 4;
+
+/// Sends `rb`; a 429 or 503 is sent again, after the `Retry-After` the
+/// server asks for (else 1, 2, 4… seconds, at most 30). Pinecone refuses
+/// such a request whole, so sending it again writes nothing twice.
+async fn send_with_retry(rb: reqwest::RequestBuilder) -> Result<(u16, String)> {
+    let mut attempt = 0u32;
+    loop {
+        // A body that streams can't be sent twice: once, as it is.
+        let Some(this) = rb.try_clone() else {
+            return http::send(rb).await;
+        };
+        let resp = this.send().await.map_err(http::net_err)?;
+        let status = resp.status().as_u16();
+        let wait = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(1 << attempt)
+            .min(30);
+        let body = resp.text().await.map_err(http::net_err)?;
+        if !matches!(status, 429 | 503) || attempt >= RETRIES {
+            return Ok((status, body));
+        }
+        attempt += 1;
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+    }
+}
+
 /// The namespace a database of the tree is (`""`: the default one).
 pub fn namespace_of(database: Option<&str>) -> String {
     match database.map(str::trim) {
@@ -448,7 +480,7 @@ impl PineconeSession {
                 )
                 .body(b.to_string());
         }
-        let (status, text) = http::send(rb).await?;
+        let (status, text) = send_with_retry(rb).await?;
         if status >= 400 {
             return Err(Error::Query(error_text(status, &text)));
         }
@@ -832,6 +864,41 @@ mod tests {
         assert!(i.fields.iter().any(|f| f.key == "ssl_ca_certs"));
         assert_eq!(i.object_kinds.len(), 1);
         assert_eq!(i.object_kinds[0].id, kinds::COLLECTION);
+    }
+
+    /// A local server that answers 429 `times` times, then 200.
+    async fn busy_server(times: usize) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            for i in 0.. {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    return;
+                };
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let reply = if i < times {
+                    "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}".to_string()
+                };
+                let _ = s.write_all(reply.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}/x")
+    }
+
+    #[tokio::test]
+    async fn a_request_turned_away_for_the_rate_limit_is_sent_again() {
+        let client = reqwest::Client::new();
+        let url = busy_server(2).await;
+        let (status, body) = send_with_retry(client.post(&url).body("{}")).await.unwrap();
+        assert_eq!((status, body.as_str()), (200, "{\"ok\":true}"));
+        // Past the retries, the server's answer.
+        let url = busy_server(10).await;
+        let (status, _) = send_with_retry(client.get(&url)).await.unwrap();
+        assert_eq!(status, 429);
     }
 
     #[test]
