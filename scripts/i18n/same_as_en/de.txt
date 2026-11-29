@@ -461,3 +461,4 @@ snippets.json:families.ahnlich-ai
 backend:Almacenes
 backend:Clientes
 backend:Término
+vectors.json:search.label.text

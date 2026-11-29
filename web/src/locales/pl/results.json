@@ -155,6 +155,10 @@
     "goToReferencedIn": "Przejdź do wiersza, do którego prowadzi odwołanie w {{table}}",
     "referencingRows": "Wiersze, które się do niej odwołują",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Znajdź podobne",
+    "findSimilarBy": "Według {{column}}",
+    "similarNull": "Komórka jest pusta",
+    "vectorSearch": "Wyszukiwanie wektorowe…",
     "linkNull": "Wartość to NULL: brak powiązanych wierszy",
     "linkNewRow": "Wiersz jest nowy: nie ma go jeszcze w tabeli",
     "modClick": "{{key}}+kliknięcie",
@@ -405,5 +409,9 @@
     "loaded_other": "W pobranych wierszach ({{rows}})",
     "loadedHelp": "Zapytanie zwróciło więcej wierszy, niż pobrano: wyszukiwanie nie widzi pozostałych.",
     "close": "Zamknij wyszukiwanie (Esc)"
+  },
+  "similar": {
+    "queryName": "Podobne w {{table}}",
+    "failed": "Nie można wyszukać podobnych: {{error}}"
   }
 }

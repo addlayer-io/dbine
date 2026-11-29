@@ -136,6 +136,10 @@
     "goToReferencedIn": "Go to referenced row in {{table}}",
     "referencingRows": "Rows that reference it",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Find similar",
+    "findSimilarBy": "By {{column}}",
+    "similarNull": "The cell is empty",
+    "vectorSearch": "Vector search…",
     "linkNull": "The value is NULL: there are no related rows",
     "linkNewRow": "The row is new: it is not in the table yet",
     "modClick": "{{key}}+click",
@@ -372,5 +376,9 @@
     "loaded_other": "In the {{rows}} fetched rows",
     "loadedHelp": "The query returned more rows than were fetched: the search can't see the rest.",
     "close": "Close search (Esc)"
+  },
+  "similar": {
+    "queryName": "Similar in {{table}}",
+    "failed": "Couldn't find similar rows: {{error}}"
   }
 }

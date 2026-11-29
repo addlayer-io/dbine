@@ -75,5 +75,74 @@
   "index": {
     "summary": "Wektorowy: {{text}}",
     "column": "Indeks wektorowy"
+  },
+  "search": {
+    "menu": "Wyszukiwanie wektorowe…",
+    "title": "Wyszukiwanie wektorowe w {{table}}",
+    "noColumn": "Ta tabela nie ma kolumny wektorów, w której ten silnik mógłby wyszukiwać.",
+    "column": "Kolumna wektorów",
+    "source": {
+      "vector": "Wektor",
+      "text": "Tekst z modelem AI",
+      "server": "Tekst (wektoryzuje go silnik)"
+    },
+    "vector": {
+      "label": "Wektor wyszukiwania (JSON)",
+      "sparseLabel": "Wektor rzadki",
+      "bad": "Wektor musi być tablicą JSON liczb, na przykład [0.1, -2, 3].",
+      "badSparse": "Wektor rzadki musi mieć postać {1:0.5,4:2}/5 lub {\"indices\":[0,3],\"values\":[0.5,2]}.",
+      "dims": "Wektor ma {{got}} wymiarów, a kolumna {{want}}."
+    },
+    "text": {
+      "label": "Tekst do wyszukania",
+      "provider": "Dostawca",
+      "model": "Model embeddingów",
+      "prefix": "Prefiks (opcjonalnie)",
+      "sameModel": "Użyj tego samego modelu, którym wygenerowano wektory kolumny: przy innym modelu wyszukiwanie nie znajdzie nic przydatnego.",
+      "remote": "Tekst jest wysyłany do {{vendor}}, aby zamienić go na wektor.",
+      "download": "Pobierz model",
+      "downloading": "Pobieranie… {{pct}} %",
+      "make": "Wygeneruj wektor"
+    },
+    "k": "Wyniki",
+    "metric": "Metryka",
+    "threshold": "Próg",
+    "none": "Brak",
+    "keywords": "Słowa kluczowe (wyszukiwanie hybrydowe)",
+    "keywordsHint": "Opcjonalnie: są łączone z wyszukiwaniem po wektorze",
+    "fusion": "Sposób łączenia",
+    "fusions": {
+      "rrf": "Według pozycji (RRF)",
+      "weighted": "Według wyniku, z wagą"
+    },
+    "alpha": "Waga wektora",
+    "preview": "Pokaż zapytanie",
+    "openInQuery": "Otwórz w zapytaniu",
+    "run": "Szukaj",
+    "label": {
+      "similar": "Podobne do wiersza {{row}}",
+      "vector": "Wklejony wektor",
+      "text": "Tekst: {{text}}"
+    },
+    "stats": {
+      "title": "Wyszukiwanie wektorowe",
+      "returned": "{{returned}} z {{k}} wyników",
+      "similarity": "Podobieństwo",
+      "distance": "Odległość",
+      "spread": "min {{min}} · maks {{max}} · średnia {{avg}} · mediana {{median}}",
+      "gap": "Różnica 1.–2.: {{gap}}",
+      "gapHint": "Jak daleko pierwszy wynik jest od drugiego: im większa, tym wyraźniejszy pierwszy.",
+      "query": "Wektor wyszukiwania: {{dims}} wymiarów, norma {{norm}}",
+      "normalized": "znormalizowany",
+      "notNormalized": "nieznormalizowany"
+    },
+    "compare": {
+      "show": "Porównaj z „{{label}}”",
+      "hide": "Ukryj porównanie",
+      "overlap": "Wspólnych wyników: {{n}} ({{pct}} % tego wyszukiwania); poprzednie miało {{a}}, to {{b}}.",
+      "row": "Wiersz",
+      "onlyPrevious": "Tylko w poprzednim ({{n}}): {{rows}}",
+      "onlyThis": "Tylko w tym ({{n}}): {{rows}}"
+    }
   }
 }

@@ -113,6 +113,10 @@
     "goToReferencedIn": "Ke baris yang dirujuk di {{table}}",
     "referencingRows": "Baris yang merujuknya",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Cari yang mirip",
+    "findSimilarBy": "Berdasarkan {{column}}",
+    "similarNull": "Sel kosong",
+    "vectorSearch": "Pencarian vektor…",
     "linkNull": "Nilainya NULL: tidak ada baris terkait",
     "linkNewRow": "Baris ini baru: belum ada di tabel",
     "modClick": "{{key}}+klik",
@@ -336,5 +340,9 @@
     "loaded_other": "Di {{rows}} baris yang dimuat",
     "loadedHelp": "Kueri mengembalikan lebih banyak baris daripada yang dimuat: pencarian tidak melihat sisanya.",
     "close": "Tutup pencarian (Esc)"
+  },
+  "similar": {
+    "queryName": "Yang mirip di {{table}}",
+    "failed": "Tidak dapat mencari yang mirip: {{error}}"
   }
 }

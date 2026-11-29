@@ -113,6 +113,10 @@
     "goToReferencedIn": "{{table}}의 참조된 행으로 이동",
     "referencingRows": "이 행을 참조하는 행",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "유사 항목 찾기",
+    "findSimilarBy": "{{column}} 기준",
+    "similarNull": "셀이 비어 있습니다",
+    "vectorSearch": "벡터 검색…",
     "linkNull": "값이 NULL이므로 관련된 행이 없습니다",
     "linkNewRow": "새 행이므로 아직 테이블에 없습니다",
     "modClick": "{{key}}+클릭",
@@ -336,5 +340,9 @@
     "loaded_other": "가져온 행 {{rows}}개에서",
     "loadedHelp": "쿼리가 가져온 행보다 더 많은 행을 반환했습니다. 검색은 나머지 행을 보지 못합니다.",
     "close": "검색 닫기(Esc)"
+  },
+  "similar": {
+    "queryName": "{{table}}의 유사 항목",
+    "failed": "유사 항목을 검색할 수 없습니다: {{error}}"
   }
 }

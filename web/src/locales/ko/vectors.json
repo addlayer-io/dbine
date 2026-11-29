@@ -72,5 +72,74 @@
   "index": {
     "summary": "벡터: {{text}}",
     "column": "벡터 인덱스"
+  },
+  "search": {
+    "menu": "벡터 검색…",
+    "title": "{{table}}에서 벡터 검색",
+    "noColumn": "이 테이블에는 이 엔진이 검색할 수 있는 벡터 열이 없습니다.",
+    "column": "벡터 열",
+    "source": {
+      "vector": "벡터",
+      "text": "AI 모델로 변환할 텍스트",
+      "server": "텍스트 (엔진이 벡터화)"
+    },
+    "vector": {
+      "label": "검색 벡터 (JSON)",
+      "sparseLabel": "희소 벡터",
+      "bad": "벡터는 [0.1, -2, 3]처럼 숫자로 된 JSON 배열이어야 합니다.",
+      "badSparse": "희소 벡터는 {1:0.5,4:2}/5 또는 {\"indices\":[0,3],\"values\":[0.5,2]} 형식이어야 합니다.",
+      "dims": "벡터는 {{got}}차원이고 열은 {{want}}차원입니다."
+    },
+    "text": {
+      "label": "검색할 텍스트",
+      "provider": "공급자",
+      "model": "임베딩 모델",
+      "prefix": "접두사 (선택 사항)",
+      "sameModel": "열의 벡터를 생성할 때 사용한 것과 같은 모델을 사용하십시오. 다른 모델을 사용하면 검색에서 유용한 결과를 찾을 수 없습니다.",
+      "remote": "텍스트를 벡터로 변환하기 위해 {{vendor}}(으)로 전송됩니다.",
+      "download": "모델 다운로드",
+      "downloading": "다운로드 중… {{pct}} %",
+      "make": "벡터 생성"
+    },
+    "k": "결과 수",
+    "metric": "메트릭",
+    "threshold": "임계값",
+    "none": "없음",
+    "keywords": "키워드 (하이브리드 검색)",
+    "keywordsHint": "선택 사항: 벡터 검색과 결합됩니다",
+    "fusion": "결합 방식",
+    "fusions": {
+      "rrf": "순위 기준 (RRF)",
+      "weighted": "점수 기준 (가중치 적용)"
+    },
+    "alpha": "벡터 가중치",
+    "preview": "쿼리 보기",
+    "openInQuery": "쿼리에서 열기",
+    "run": "검색",
+    "label": {
+      "similar": "{{row}}행과 유사",
+      "vector": "붙여넣은 벡터",
+      "text": "텍스트: {{text}}"
+    },
+    "stats": {
+      "title": "벡터 검색",
+      "returned": "결과 {{k}}개 중 {{returned}}개",
+      "similarity": "유사도",
+      "distance": "거리",
+      "spread": "최소 {{min}} · 최대 {{max}} · 평균 {{avg}} · 중앙값 {{median}}",
+      "gap": "1위–2위 격차: {{gap}}",
+      "gapHint": "첫 번째 결과가 두 번째 결과와 얼마나 떨어져 있는지 나타냅니다. 클수록 첫 번째 결과가 더 뚜렷합니다.",
+      "query": "검색 벡터: {{dims}}차원, 노름 {{norm}}",
+      "normalized": "정규화됨",
+      "notNormalized": "정규화되지 않음"
+    },
+    "compare": {
+      "show": "“{{label}}”와(과) 비교",
+      "hide": "비교 숨기기",
+      "overlap": "공통 결과 {{n}}개(이번 검색의 {{pct}} %). 이전 검색은 {{a}}개, 이번 검색은 {{b}}개였습니다.",
+      "row": "행",
+      "onlyPrevious": "이전 검색에만 있음 ({{n}}): {{rows}}",
+      "onlyThis": "이번 검색에만 있음 ({{n}}): {{rows}}"
+    }
   }
 }

@@ -415,3 +415,4 @@ snippets.json:families.ahnlich
 snippets.json:families.ahnlich-ai
 backend:almacén
 backend:esquema
+vectors.json:search.text.provider

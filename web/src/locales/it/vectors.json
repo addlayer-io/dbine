@@ -74,5 +74,74 @@
   "index": {
     "summary": "Vettoriale: {{text}}",
     "column": "Indice vettoriale"
+  },
+  "search": {
+    "menu": "Ricerca vettoriale…",
+    "title": "Ricerca vettoriale in {{table}}",
+    "noColumn": "Questa tabella non ha una colonna di vettori in cui questo motore possa cercare.",
+    "column": "Colonna di vettori",
+    "source": {
+      "vector": "Vettore",
+      "text": "Testo con un modello di IA",
+      "server": "Testo (lo vettorizza il motore)"
+    },
+    "vector": {
+      "label": "Vettore di ricerca (JSON)",
+      "sparseLabel": "Vettore sparso",
+      "bad": "Il vettore deve essere un array JSON di numeri, come [0.1, -2, 3].",
+      "badSparse": "Il vettore sparso deve essere come {1:0.5,4:2}/5 oppure {\"indices\":[0,3],\"values\":[0.5,2]}.",
+      "dims": "Il vettore ha {{got}} dimensioni e la colonna {{want}}."
+    },
+    "text": {
+      "label": "Testo da cercare",
+      "provider": "Provider",
+      "model": "Modello di embedding",
+      "prefix": "Prefisso (facoltativo)",
+      "sameModel": "Usa lo stesso modello con cui sono stati generati i vettori della colonna: con un altro modello la ricerca non trova nulla di utile.",
+      "remote": "Il testo viene inviato a {{vendor}} per convertirlo in vettore.",
+      "download": "Scarica il modello",
+      "downloading": "Download in corso… {{pct}} %",
+      "make": "Genera il vettore"
+    },
+    "k": "Risultati",
+    "metric": "Metrica",
+    "threshold": "Soglia",
+    "none": "Nessuna",
+    "keywords": "Parole chiave (ricerca ibrida)",
+    "keywordsHint": "Facoltativo: vengono combinate con la ricerca per vettore",
+    "fusion": "Come si combinano",
+    "fusions": {
+      "rrf": "Per posizione (RRF)",
+      "weighted": "Per punteggio, con peso"
+    },
+    "alpha": "Peso del vettore",
+    "preview": "Vedi la query",
+    "openInQuery": "Apri in una query",
+    "run": "Cerca",
+    "label": {
+      "similar": "Simili alla riga {{row}}",
+      "vector": "Vettore incollato",
+      "text": "Testo: {{text}}"
+    },
+    "stats": {
+      "title": "Ricerca vettoriale",
+      "returned": "{{returned}} di {{k}} risultati",
+      "similarity": "Similarità",
+      "distance": "Distanza",
+      "spread": "min {{min}} · max {{max}} · media {{avg}} · mediana {{median}}",
+      "gap": "Scarto 1º–2º: {{gap}}",
+      "gapHint": "Quanto il primo risultato si stacca dal secondo: più è grande, più è netto il primo.",
+      "query": "Vettore di ricerca: {{dims}} dimensioni, norma {{norm}}",
+      "normalized": "normalizzato",
+      "notNormalized": "non normalizzato"
+    },
+    "compare": {
+      "show": "Confronta con «{{label}}»",
+      "hide": "Nascondi il confronto",
+      "overlap": "{{n}} risultati in comune ({{pct}} % di questa ricerca); la precedente ne aveva {{a}} e questa {{b}}.",
+      "row": "Riga",
+      "onlyPrevious": "Solo nella precedente ({{n}}): {{rows}}",
+      "onlyThis": "Solo in questa ({{n}}): {{rows}}"
+    }
   }
 }

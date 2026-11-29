@@ -540,3 +540,4 @@ backend:Clientes
 backend:almacén
 backend:Módulos
 backend:Módulos (JSON)
+vectors.json:search.stats.distance

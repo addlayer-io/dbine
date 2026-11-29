@@ -141,6 +141,10 @@
     "goToReferencedIn": "Vai alla riga referenziata in {{table}}",
     "referencingRows": "Righe che la referenziano",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Trova simili",
+    "findSimilarBy": "Per {{column}}",
+    "similarNull": "La cella è vuota",
+    "vectorSearch": "Ricerca vettoriale…",
     "linkNull": "Il valore è NULL: nessuna riga collegata",
     "linkNewRow": "La riga è nuova: non è ancora nella tabella",
     "modClick": "{{key}}+clic",
@@ -382,5 +386,9 @@
     "loaded_other": "Nelle {{rows}} righe caricate",
     "loadedHelp": "La query ha restituito più righe di quelle caricate: la ricerca non vede le altre.",
     "close": "Chiudi la ricerca (Esc)"
+  },
+  "similar": {
+    "queryName": "Simili in {{table}}",
+    "failed": "Impossibile cercare simili: {{error}}"
   }
 }

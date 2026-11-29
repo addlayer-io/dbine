@@ -113,6 +113,10 @@
     "goToReferencedIn": "{{table}} の参照先の行へ移動",
     "referencingRows": "これを参照している行",
     "referencingIn": "{{table}}({{columns}})",
+    "findSimilar": "類似を検索",
+    "findSimilarBy": "{{column}} で検索",
+    "similarNull": "セルが空です",
+    "vectorSearch": "ベクトル検索…",
     "linkNull": "値は NULL です。関連する行はありません",
     "linkNewRow": "新しい行です。まだテーブルにはありません",
     "modClick": "{{key}}+クリック",
@@ -336,5 +340,9 @@
     "loaded_other": "取得済みの {{rows}} 行内",
     "loadedHelp": "クエリは取得した行数より多くの行を返しました。検索は残りの行を対象にしません。",
     "close": "検索を閉じる（Esc）"
+  },
+  "similar": {
+    "queryName": "{{table}} の類似項目",
+    "failed": "類似項目を検索できませんでした: {{error}}"
   }
 }

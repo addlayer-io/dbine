@@ -72,5 +72,74 @@
   "index": {
     "summary": "向量：{{text}}",
     "column": "向量索引"
+  },
+  "search": {
+    "menu": "向量搜索…",
+    "title": "{{table}} 中的向量搜索",
+    "noColumn": "此表没有该引擎可搜索的向量列。",
+    "column": "向量列",
+    "source": {
+      "vector": "向量",
+      "text": "使用 AI 模型的文本",
+      "server": "文本（由引擎向量化）"
+    },
+    "vector": {
+      "label": "搜索向量 (JSON)",
+      "sparseLabel": "稀疏向量",
+      "bad": "向量必须是由数字组成的 JSON 数组，例如 [0.1, -2, 3]。",
+      "badSparse": "稀疏向量必须形如 {1:0.5,4:2}/5 或 {\"indices\":[0,3],\"values\":[0.5,2]}。",
+      "dims": "向量有 {{got}} 维，而该列为 {{want}} 维。"
+    },
+    "text": {
+      "label": "要搜索的文本",
+      "provider": "提供商",
+      "model": "嵌入模型",
+      "prefix": "前缀（可选）",
+      "sameModel": "请使用生成该列向量时所用的同一模型：使用其他模型，搜索不会找到有用的结果。",
+      "remote": "文本将发送到 {{vendor}}，以转换为向量。",
+      "download": "下载模型",
+      "downloading": "正在下载… {{pct}} %",
+      "make": "生成向量"
+    },
+    "k": "结果数",
+    "metric": "度量",
+    "threshold": "阈值",
+    "none": "无",
+    "keywords": "关键词（混合搜索）",
+    "keywordsHint": "可选：与向量搜索合并",
+    "fusion": "合并方式",
+    "fusions": {
+      "rrf": "按排名 (RRF)",
+      "weighted": "按得分，带权重"
+    },
+    "alpha": "向量权重",
+    "preview": "查看查询",
+    "openInQuery": "在查询中打开",
+    "run": "搜索",
+    "label": {
+      "similar": "与第 {{row}} 行相似",
+      "vector": "粘贴的向量",
+      "text": "文本：{{text}}"
+    },
+    "stats": {
+      "title": "向量搜索",
+      "returned": "{{k}} 条结果中的 {{returned}} 条",
+      "similarity": "相似度",
+      "distance": "距离",
+      "spread": "最小 {{min}} · 最大 {{max}} · 平均 {{avg}} · 中位数 {{median}}",
+      "gap": "第 1 与第 2 名差距：{{gap}}",
+      "gapHint": "第一个结果与第二个结果的差距：差距越大，第一个结果越明确。",
+      "query": "搜索向量：{{dims}} 维，范数 {{norm}}",
+      "normalized": "已归一化",
+      "notNormalized": "未归一化"
+    },
+    "compare": {
+      "show": "与“{{label}}”比较",
+      "hide": "隐藏比较",
+      "overlap": "共有 {{n}} 条相同结果（占本次搜索的 {{pct}} %）；上一次有 {{a}} 条，本次有 {{b}} 条。",
+      "row": "行",
+      "onlyPrevious": "仅在上一次中（{{n}}）：{{rows}}",
+      "onlyThis": "仅在本次中（{{n}}）：{{rows}}"
+    }
   }
 }

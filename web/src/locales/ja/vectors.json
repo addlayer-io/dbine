@@ -72,5 +72,74 @@
   "index": {
     "summary": "ベクトル: {{text}}",
     "column": "ベクトルインデックス"
+  },
+  "search": {
+    "menu": "ベクトル検索…",
+    "title": "{{table}} のベクトル検索",
+    "noColumn": "このテーブルには、このエンジンで検索できるベクトル列がありません。",
+    "column": "ベクトル列",
+    "source": {
+      "vector": "ベクトル",
+      "text": "AI モデルによるテキスト",
+      "server": "テキスト（エンジンがベクトル化）"
+    },
+    "vector": {
+      "label": "検索ベクトル (JSON)",
+      "sparseLabel": "スパースベクトル",
+      "bad": "ベクトルは [0.1, -2, 3] のような数値の JSON 配列にしてください。",
+      "badSparse": "スパースベクトルは {1:0.5,4:2}/5 または {\"indices\":[0,3],\"values\":[0.5,2]} の形式にしてください。",
+      "dims": "ベクトルは {{got}} 次元ですが、列は {{want}} 次元です。"
+    },
+    "text": {
+      "label": "検索するテキスト",
+      "provider": "プロバイダー",
+      "model": "埋め込みモデル",
+      "prefix": "プレフィックス（任意）",
+      "sameModel": "列のベクトルの生成に使ったものと同じモデルを使用してください。別のモデルでは、有用な結果は見つかりません。",
+      "remote": "テキストはベクトルに変換するため {{vendor}} に送信されます。",
+      "download": "モデルをダウンロード",
+      "downloading": "ダウンロード中… {{pct}} %",
+      "make": "ベクトルを生成"
+    },
+    "k": "結果数",
+    "metric": "メトリック",
+    "threshold": "しきい値",
+    "none": "なし",
+    "keywords": "キーワード（ハイブリッド検索）",
+    "keywordsHint": "任意: ベクトル検索と組み合わせます",
+    "fusion": "組み合わせ方",
+    "fusions": {
+      "rrf": "順位ベース (RRF)",
+      "weighted": "スコアベース（重み付き）"
+    },
+    "alpha": "ベクトルの重み",
+    "preview": "クエリを表示",
+    "openInQuery": "クエリで開く",
+    "run": "検索",
+    "label": {
+      "similar": "行 {{row}} に類似",
+      "vector": "貼り付けたベクトル",
+      "text": "テキスト: {{text}}"
+    },
+    "stats": {
+      "title": "ベクトル検索",
+      "returned": "{{k}} 件中 {{returned}} 件",
+      "similarity": "類似度",
+      "distance": "距離",
+      "spread": "最小 {{min}} · 最大 {{max}} · 平均 {{avg}} · 中央値 {{median}}",
+      "gap": "1位と2位の差: {{gap}}",
+      "gapHint": "1位の結果と2位の結果の離れ具合です。大きいほど1位が明確です。",
+      "query": "検索ベクトル: {{dims}} 次元、ノルム {{norm}}",
+      "normalized": "正規化済み",
+      "notNormalized": "未正規化"
+    },
+    "compare": {
+      "show": "「{{label}}」と比較",
+      "hide": "比較を非表示",
+      "overlap": "共通の結果は {{n}} 件です（この検索の {{pct}} %）。前回は {{a}} 件、今回は {{b}} 件でした。",
+      "row": "行",
+      "onlyPrevious": "前回のみ（{{n}}）: {{rows}}",
+      "onlyThis": "今回のみ（{{n}}）: {{rows}}"
+    }
   }
 }
