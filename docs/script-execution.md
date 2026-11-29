@@ -12,6 +12,14 @@ DBine splits the text with a single lexer, configured with the engine's
 dialect. A `;` inside a comment, a quoted string, a quoted identifier or a
 body (`$$ … $$`, `BEGIN … END`) never splits.
 
+Block comments nest where the server nests them: PostgreSQL, SQL Server,
+Sybase, ClickHouse and Db2 (LUW, IBM i and z/OS; checked live on Db2 LUW
+12.1). There `/* a /* b */ c */` is a single comment, and what it holds
+never runs: in `VALUES 1 /* off /* note */ ; DROP TABLE t; */` only
+`VALUES 1` runs. An unclosed nested comment runs to the end of the script,
+as on the server. On the other engines the first `*/` ends the comment. The
+editor's parameters and name lookups read comments the same way.
+
 Each engine also has its own terminator, which DBine understands:
 
 | Terminator | Engines | What it does |

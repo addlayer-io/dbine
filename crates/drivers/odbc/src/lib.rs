@@ -2755,6 +2755,22 @@ mod tests {
             vec![proc.to_string(), "VALUES 1".to_string()]
         );
 
+        // Db2 nests `/* */` on every platform: code commented out inside a
+        // nested comment stays out, and the comment goes whole.
+        for id in ["db2", "db2i", "db2zos"] {
+            let d = script_dialect(preset(id));
+            assert_eq!(
+                unit_statements("VALUES 1 /* off /* a */ ; DROP TABLE T; */", &d),
+                vec!["VALUES 1".to_string()],
+                "{id}"
+            );
+            assert_eq!(
+                unit_statements("SELECT 1 /* a /* b */ c */ FROM T", &d),
+                vec!["SELECT 1   FROM T".to_string()],
+                "{id}"
+            );
+        }
+
         // Hive: backslash escapes.
         let d = script_dialect(preset("hive"));
         assert_eq!(
