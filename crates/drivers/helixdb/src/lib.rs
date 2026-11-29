@@ -660,7 +660,7 @@ impl HelixSession {
             } else {
                 readonly::Verdict::Read
             },
-            "la sentencia",
+            None,
         )
         .await?;
         let path = if sql { "/v2/sql" } else { "/v2/cypher" };
@@ -721,24 +721,35 @@ impl HelixSession {
     }
 
     /// Refuse what a read-only connection can't run: the verdict, and for
-    /// a Cypher or SQL statement its explain.
-    pub(crate) async fn guard(&self, verdict: readonly::Verdict, what: &str) -> Result<()> {
+    /// a Cypher or SQL statement its explain. `request` names the native
+    /// request (`POST /v2/query`); `None` is a Cypher or SQL statement.
+    pub(crate) async fn guard(
+        &self,
+        verdict: readonly::Verdict,
+        request: Option<&str>,
+    ) -> Result<()> {
         if !self.read_only {
             return Ok(());
         }
         match verdict {
             readonly::Verdict::Read => Ok(()),
-            readonly::Verdict::Refused => Err(Error::Query(format!(
-                "Conexión de solo lectura: se bloqueó {what}. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado."
-            ))),
+            readonly::Verdict::Refused => Err(Error::Query(match request {
+                Some(req) => format!(
+                    "Conexión de solo lectura: se bloqueó {req}. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado."
+                ),
+                None => "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.".to_string(),
+            })),
             readonly::Verdict::Explain(path, body) => {
                 let plan = self.api.call("POST", path, Some(&body)).await?;
                 if readonly::reads(&plan) {
                     Ok(())
                 } else {
-                    Err(Error::Query(format!(
-                        "Conexión de solo lectura: HelixDB planifica {what} como una escritura, y no se ejecutó."
-                    )))
+                    Err(Error::Query(match request {
+                        Some(req) => format!(
+                            "Conexión de solo lectura: HelixDB planifica {req} como una escritura, y no se ejecutó."
+                        ),
+                        None => "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.".to_string(),
+                    }))
                 }
             }
         }
@@ -761,7 +772,7 @@ impl HelixSession {
         out: &mut QueryOutcome,
     ) -> Result<Option<f64>> {
         let what = format!("{} {}", req.method, req.path_only());
-        self.guard(readonly::request(req), &what).await?;
+        self.guard(readonly::request(req), Some(&what)).await?;
         let path = req.path_only().to_string();
         let body = req.body.as_deref();
         let parsed = body.and_then(|b| J::parse(b).ok());
@@ -831,8 +842,7 @@ impl HelixSession {
                     .into(),
             ));
         }
-        self.guard(readonly::statement(text, sql), "la sentencia")
-            .await?;
+        self.guard(readonly::statement(text, sql), None).await?;
         let path = if sql { "/v2/sql" } else { "/v2/cypher" };
         let body = J::Obj(vec![("query".into(), J::Str(text.to_string()))]).compact();
         let (status, answer, timing) = self.api.send_timed("POST", path, Some(&body)).await?;
