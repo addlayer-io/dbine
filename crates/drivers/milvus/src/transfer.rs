@@ -36,6 +36,18 @@ use dbine_driver::transfer::{
 use dbine_driver::{Error, Result, WriteMode, WriteResult, WriteSpec};
 use dbine_driver_elasticsearch::json::{Obj, J};
 
+/// The property that lets an autoID collection take the keys it's given.
+pub const ALLOW_GIVEN_KEYS: &str = "allow_insert_auto_id";
+
+/// Whether writing `columns` into `c` gives keys its autoID primary key
+/// would refuse (it lacks [`ALLOW_GIVEN_KEYS`]).
+pub fn needs_given_keys(c: &Collection, columns: &[String]) -> bool {
+    let Some(pk) = c.pk() else { return false };
+    (pk.auto_id || c.auto_id)
+        && columns.contains(&pk.name)
+        && c.property(ALLOW_GIVEN_KEYS) != Some("true")
+}
+
 /// Entities per read page.
 pub const PAGE: u64 = 512;
 /// Entities per page of the dynamic keys' pass.
@@ -427,13 +439,47 @@ impl MilvusSession {
         };
         let c = self.describe(&spec.table.name).await?;
         let cols = self.load_columns(&c, &names, spec.keep_identity)?;
-        let mut loaded = 0u64;
-        while let Some(batch) = source.next().await {
-            loaded = self
-                .load_batch(&c.name, &cols, batch, loaded, progress)
-                .await?;
+        // The source's keys into an autoID collection: allowed for the load,
+        // then as it was.
+        let given = spec.keep_identity && needs_given_keys(&c, &names);
+        if given {
+            self.given_keys(&c.name, true).await?;
         }
-        Ok(loaded)
+        let loaded = async {
+            let mut loaded = 0u64;
+            while let Some(batch) = source.next().await {
+                loaded = self
+                    .load_batch(&c.name, &cols, batch, loaded, progress)
+                    .await?;
+            }
+            Ok(loaded)
+        }
+        .await;
+        if given {
+            let _ = self.given_keys(&c.name, false).await;
+        }
+        loaded
+    }
+
+    /// Turns `allow_insert_auto_id` on (or drops it) in `collection`.
+    async fn given_keys(&self, collection: &str, on: bool) -> Result<()> {
+        let mut body: Obj = vec![("collectionName".into(), J::Str(collection.into()))];
+        let endpoint = if on {
+            body.push((
+                "properties".into(),
+                J::Obj(vec![(ALLOW_GIVEN_KEYS.into(), J::Str("true".into()))]),
+            ));
+            "collections/alter_properties"
+        } else {
+            body.push((
+                "propertyKeys".into(),
+                J::Arr(vec![J::Str(ALLOW_GIVEN_KEYS.into())]),
+            ));
+            "collections/drop_properties"
+        };
+        self.post(endpoint, &J::Obj(body)).await?;
+        self.forget_specs();
+        Ok(())
     }
 
     /// Inserts one batch in requests of [`LOAD_ROWS`] / [`LOAD_BYTES`]; the
@@ -576,10 +622,39 @@ impl MilvusSession {
                 pk.name
             )));
         };
-        let cols = self.load_columns(&c, &spec.columns, true)?;
+        let given = needs_given_keys(&c, &spec.columns);
+        if given {
+            self.given_keys(&c.name, true).await?;
+        }
+        let written = self.write_by_key(&c, &pk, at, spec, source, progress).await;
+        if given {
+            let _ = self.given_keys(&c.name, false).await;
+        }
+        let mut out = written?;
+        if given {
+            out.notes.push(format!(
+                "«{}» genera sus claves (autoID): para escribir las dadas, DBine activó allow_insert_auto_id mientras escribía y lo volvió a dejar como estaba.",
+                c.name
+            ));
+        }
+        Ok(out)
+    }
+
+    /// The write by key of [`Self::transfer_write`].
+    #[allow(clippy::too_many_arguments)]
+    async fn write_by_key(
+        &self,
+        c: &Collection,
+        pk: &Field,
+        at: usize,
+        spec: &WriteSpec,
+        source: &mut dyn BatchSource,
+        progress: Progress<'_>,
+    ) -> Result<WriteResult> {
+        let cols = self.load_columns(c, &spec.columns, true)?;
         let mut out = WriteResult::default();
         if spec.mode == WriteMode::Replace {
-            out.deleted = self.delete_all(&c).await?;
+            out.deleted = self.delete_all(c).await?;
         }
         let mut done = 0u64;
         while let Some(batch) = source.next().await {
@@ -589,7 +664,7 @@ impl MilvusSession {
                     .map_err(|e| Error::Query(format!("Fila {}: {e}", done + i as u64 + 1)))?;
                 let key = row
                     .get(at)
-                    .and_then(|k| cell_to_milvus(k, &pk).ok().flatten())
+                    .and_then(|k| cell_to_milvus(k, pk).ok().flatten())
                     .ok_or_else(|| {
                         Error::Query(format!(
                             "Fila {}: falta la clave «{}»{}",
@@ -604,11 +679,11 @@ impl MilvusSession {
             let found = match spec.mode {
                 WriteMode::Replace => Vec::new(),
                 _ => self
-                    .existing(&c, &keys)
+                    .existing(c, &keys)
                     .await
                     .map_err(|e| with_written(e, &out))?,
             };
-            let has = |k: &J| found.contains(&pk_literal(&pk, k));
+            let has = |k: &J| found.contains(&pk_literal(pk, k));
             match spec.mode {
                 WriteMode::Insert | WriteMode::Replace => {
                     if let Some((k, _)) = rows.iter().find(|(k, _)| has(k)) {
@@ -715,6 +790,21 @@ impl MilvusSession {
 mod tests {
     use super::*;
     use crate::collection::tests::{j, probe};
+
+    /// Given keys go into an autoID collection only with
+    /// `allow_insert_auto_id`: a load that keeps them turns it on for the
+    /// load, unless the collection already has it.
+    #[test]
+    fn given_keys_into_an_autoid_collection_need_the_property() {
+        let mut c = probe();
+        assert!(!needs_given_keys(&c, &["id".into(), "title".into()]));
+        c.auto_id = true;
+        assert!(needs_given_keys(&c, &["id".into(), "title".into()]));
+        // Without the key column, Milvus makes the keys.
+        assert!(!needs_given_keys(&c, &["title".into()]));
+        c.properties.push((ALLOW_GIVEN_KEYS.into(), "true".into()));
+        assert!(!needs_given_keys(&c, &["id".into()]));
+    }
 
     #[test]
     fn the_read_takes_every_readable_field_then_the_dynamic_keys() {

@@ -865,3 +865,173 @@ async fn write_modes_go_by_primary_key() {
     };
     guarded(test, drop_all(&url, None, &[a], &[])).await;
 }
+
+/// What Milvus takes only its own way, written that way by the designer,
+/// the grid, a load and a write: an index on a JSON field with its cast
+/// type, a date without its time into a Timestamptz (its midnight UTC),
+/// geometry as WKT (an EWKT's SRID left out), text past a VarChar's bytes
+/// refused with the column and the limit, and the keys of an autoID
+/// collection given by a load or a write (allowed for it, then as it was).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn what_milvus_takes_its_own_way() {
+    let Some(url) = url() else { return };
+    let a = "dbine_it_ownway";
+    drop_all(&url, None, &[a], &[]).await;
+    let test = async {
+        let mut s = connect(&cfg(&url, false), None).await.unwrap();
+        let col = |name: &str, ty: &str, nullable: bool| dbine_driver::ColumnDef {
+            name: name.into(),
+            data_type: ty.into(),
+            nullable,
+            auto_increment: name == "id",
+            ..Default::default()
+        };
+        let t = TableSchema {
+            kind: "collection".into(),
+            name: a.into(),
+            columns: vec![
+                col("id", "Int64", false),
+                col("ts", "Timestamptz", true),
+                col("g", "Geometry", true),
+                col("s", "VarChar(4)", true),
+                col("meta", "JSON", true),
+                col("v", "FloatVector(2)", false),
+            ],
+            primary_key: Some(dbine_driver::KeyDef {
+                name: None,
+                columns: vec!["id".into()],
+            }),
+            indexes: vec![dbine_driver::IndexDef {
+                name: "meta_idx".into(),
+                columns: vec!["meta".into()],
+                kind: Some("INVERTED".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        // The JSON index, with the cast type Milvus asks for.
+        run(&mut s, &ddl(&t)).await.expect("the designer's DDL");
+
+        // The grid (Milvus makes the key).
+        let types: Vec<ResultColumn> = [
+            ("ts", "Timestamptz"),
+            ("g", "Geometry"),
+            ("s", "VarChar(4)"),
+            ("meta", "JSON"),
+            ("v", "FloatVector(2)"),
+        ]
+        .iter()
+        .map(|(n, t)| ResultColumn {
+            name: n.to_string(),
+            type_name: t.to_string(),
+            vector: None,
+        })
+        .collect();
+        let names: Vec<String> = types.iter().map(|c| c.name.clone()).collect();
+        let row = |ts: &str, g: &str, s: &str| -> Vec<Value> {
+            names
+                .iter()
+                .map(|n| match n.as_str() {
+                    "ts" => json!(ts),
+                    "g" => json!(g),
+                    "s" => json!(s),
+                    "meta" => json!({"k": 1}),
+                    "v" => json!("[1,2]"),
+                    _ => Value::Null,
+                })
+                .collect()
+        };
+        let insert = driver()
+            .insert_script_typed(
+                &coll(a),
+                &types,
+                &[row("2024-01-31", "SRID=4326;POINT (1 2)", "ññ")],
+            )
+            .unwrap();
+        run(&mut s, &insert).await.expect("the grid's insert");
+        let too_long = driver().insert_script_typed(
+            &coll(a),
+            &types,
+            &[row("2024-02-01", "POINT (3 4)", "ñññ")],
+        );
+        let e = match too_long {
+            Err(e) => e.to_string(),
+            Ok(script) => run(&mut s, &script).await.unwrap_err().to_string(),
+        };
+        assert!(
+            e.contains("«s»") && e.contains("6 bytes") && e.contains("4 bytes"),
+            "{e}"
+        );
+
+        // A load that keeps the keys, with a date and an EWKT.
+        let cols: Vec<TransferColumn> = ["id", "ts", "g", "s", "v"]
+            .iter()
+            .map(|n| TransferColumn {
+                name: n.to_string(),
+                type_name: String::new(),
+                nullable: true,
+            })
+            .collect();
+        let rows = vec![vec![
+            Cell::Int(77),
+            Cell::Date("2024-03-01".into()),
+            Cell::Text("SRID=3857;POINT (5 6)".into()),
+            Cell::Text("ab".into()),
+            Cell::Text("[3,4]".into()),
+        ]];
+        let n = s
+            .bulk_load(&load_spec(a, &cols), &cols, &mut Rows(rows, 10), &|_| {})
+            .await
+            .expect("the load keeps the keys");
+        assert_eq!(n, 1);
+        // A write by key into it: the same, said.
+        let spec = WriteSpec {
+            table: coll(a),
+            columns: cols.iter().map(|c| c.name.clone()).collect(),
+            key: vec![],
+            mode: WriteMode::Insert,
+        };
+        let r = s
+            .write_rows(
+                &spec,
+                &cols,
+                &mut Rows(
+                    vec![vec![
+                        Cell::Int(78),
+                        Cell::Date("2024-03-02".into()),
+                        Cell::Null,
+                        Cell::Null,
+                        Cell::Text("[5,6]".into()),
+                    ]],
+                    10,
+                ),
+                &|_| {},
+            )
+            .await
+            .expect("the write keeps the keys");
+        assert_eq!(r.inserted, 1);
+        assert!(
+            r.notes.iter().any(|n| n.contains("allow_insert_auto_id")),
+            "{:?}",
+            r.notes
+        );
+        // And the collection is as it was.
+        let def = s.definition(&coll(a)).await.unwrap().unwrap();
+        assert!(!def.contains("allow_insert_auto_id"), "{def}");
+
+        let got = entities(&mut s, a).await;
+        let by_ts = |ts: &str| {
+            got.values()
+                .find(|e| e.get("ts") == Some(&json!(ts)))
+                .cloned()
+        };
+        let grid = by_ts("2024-01-31T00:00:00Z").unwrap_or_else(|| panic!("{got:?}"));
+        assert_eq!(grid["g"], json!("POINT (1 2)"), "{grid:?}");
+        let loaded = &got["77"];
+        assert_eq!(loaded["ts"], json!("2024-03-01T00:00:00Z"), "{loaded:?}");
+        assert_eq!(loaded["g"], json!("POINT (5 6)"), "{loaded:?}");
+        assert_eq!(got["78"]["ts"], json!("2024-03-02T00:00:00Z"));
+    };
+    guarded(test, drop_all(&url, None, &[a], &[])).await;
+}
