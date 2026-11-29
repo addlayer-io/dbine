@@ -38,6 +38,12 @@
 //!   euclidean, which supposes nothing about the vectors' length (the
 //!   designer's own default stays cosine, said). With a sparse vector next
 //!   to it, the index is by dot product, said.
+//! - **More vectors than that** (two dense, or two sparse): a document
+//!   index (API 2026-07, which Pinecone Local doesn't have), where each
+//!   vector is a field with its own metric (euclidean without an index),
+//!   the key is `_id`, and the rest is metadata, every field filterable (the
+//!   other indexes go, said). Names starting with `_` or `$` are Pinecone's:
+//!   the character goes.
 
 use super::{Caps, Dialect, IdentCase, Rendered, VectorIndexCtx, VectorIndexMapping};
 use crate::default::DefaultValue;
@@ -76,6 +82,11 @@ fn metadata_type(t: &str) -> L {
     match t {
         "string" => L::Text { unicode: true },
         "number" => L::Float { bytes: 8 },
+        // A document index's integer field (an older index's type).
+        "integer" => L::Int {
+            bytes: 8,
+            unsigned: false,
+        },
         "boolean" => L::Bool,
         "list" => L::Array {
             of: Box::new(L::Text { unicode: true }),
@@ -620,6 +631,11 @@ impl Dialect for Pinecone {
             );
             t.name = name;
         }
+        // More vectors than a vector index holds: a document index.
+        let count = |k: Kind| t.columns.iter().filter(|c| kind_of(c) == k).count();
+        if count(Kind::Dense) > 1 || count(Kind::Sparse) > 1 {
+            return documents(t, &table, report);
+        }
         // A metadata column named like one of the record's own: by the
         // name the driver gives it (the key and the vectors keep theirs).
         let key: Vec<String> = t
@@ -899,6 +915,162 @@ fn required(t: &mut TableSchema, table: &str, source: &str, now: &str, report: &
             table,
             Some(source),
             format!("Pinecone pide «{now}» en cada registro de este índice: una fila con «{source}» nulo no se puede copiar."),
+        );
+    }
+}
+
+/// A document index (API 2026-07), for a table with more vectors than a
+/// vector index holds: each vector is a field with its own metric, the key
+/// is `_id`, the rest is metadata, every field of it filterable.
+fn documents(t: &mut TableSchema, table: &str, report: &mut Report) {
+    use IssueCode::*;
+    use Severity::*;
+    t.options.insert("api".into(), "documents".into());
+    report.push(
+        Info,
+        TableChanged,
+        table,
+        None,
+        "Con más de un vector, el destino es un índice de documentos (API 2026-07): cada vector es un campo con nombre y su propia métrica, y lo demás es metadata. Pinecone Local no los tiene, y la conexión tiene que usar la API 2026-04 o posterior.",
+    );
+    // Names starting with `_` or `$` are Pinecone's.
+    let reserved: Vec<String> = t
+        .columns
+        .iter()
+        .filter(|c| c.name.starts_with(['_', '$']))
+        .map(|c| c.name.clone())
+        .collect();
+    for from in reserved {
+        let base = from.trim_start_matches(['_', '$']).to_string();
+        let mut to = if base.is_empty() {
+            "campo".to_string()
+        } else {
+            base
+        };
+        while t.columns.iter().any(|c| c.name == to) {
+            to.push('_');
+        }
+        rename_column(t, &from, &to);
+        report.push(
+            Info,
+            IdentifierRenamed,
+            table,
+            Some(&from),
+            format!("Pinecone reserva los nombres que empiezan con _ o $: «{from}» queda «{to}»."),
+        );
+    }
+    // The key: one column is the `_id`, as text.
+    let key: Vec<String> = t
+        .primary_key
+        .as_ref()
+        .map(|k| k.columns.clone())
+        .unwrap_or_default();
+    match key.as_slice() {
+        [k] => {
+            rename_column(t, k, "_id");
+            if let Some(c) = t.columns.iter_mut().find(|c| c.name == "_id") {
+                c.data_type = "string".into();
+                c.nullable = false;
+            }
+            report.push(
+                Info,
+                IdentifierRenamed,
+                table,
+                Some(k),
+                format!("La clave «{k}» es el _id de cada documento, como texto."),
+            );
+        }
+        [] => report.push(
+            Warning,
+            TableChanged,
+            table,
+            None,
+            "Cada documento de Pinecone tiene un _id: al copiar, cada fila recibe un UUID nuevo (copiar de nuevo duplica los documentos).",
+        ),
+        many => {
+            t.primary_key = None;
+            report.push(
+                Warning,
+                TableChanged,
+                table,
+                None,
+                format!(
+                    "Pinecone identifica cada documento por un _id solo, y la clave ({}) es de varias columnas: queda en la metadata, filtrable, y al copiar cada documento recibe un UUID nuevo (copiar de nuevo duplica los documentos).",
+                    many.join(", ")
+                ),
+            );
+        }
+    }
+    // Each vector, its field and its metric.
+    let columns: Vec<(String, Kind)> = t
+        .columns
+        .iter()
+        .map(|c| (c.name.clone(), kind_of(c)))
+        .collect();
+    for (name, kind) in columns {
+        match kind {
+            Kind::Dense if vector_index_of(t, &name).is_none() => {
+                report.push(
+                    Warning,
+                    IndexChanged,
+                    table,
+                    Some(&name),
+                    format!("«{name}» no tiene índice vectorial: Pinecone pide una métrica para cada campo vectorial; queda euclidean (l2), que no supone vectores de largo 1."),
+                );
+                t.indexes.push(vector_on(&name, metric::L2));
+            }
+            Kind::Sparse => match t
+                .indexes
+                .iter_mut()
+                .find(|i| i.vector.is_some() && i.columns.first() == Some(&name))
+            {
+                None => t.indexes.push(vector_on(&name, metric::IP)),
+                Some(ix) => {
+                    let v = ix.vector.as_mut().unwrap();
+                    if let Some(m) = metric_name(v).filter(|m| m != metric::IP) {
+                        report.push(
+                            Warning,
+                            IndexChanged,
+                            table,
+                            Some(&ix.name),
+                            format!("El índice vectorial «{}» queda por dotproduct (ip) en lugar de «{m}»: Pinecone busca los vectores dispersos solo por dotproduct.", ix.name),
+                        );
+                    }
+                    v.metric = Some(metric::IP.into());
+                }
+            },
+            Kind::Unindexable => {
+                if let Some(c) = t.columns.iter_mut().find(|c| c.name == name) {
+                    c.data_type = "string".into();
+                }
+                t.indexes
+                    .retain(|i| !(i.vector.is_some() && i.columns.first() == Some(&name)));
+                report.push(
+                    Warning,
+                    TypeChanged,
+                    table,
+                    Some(&name),
+                    format!("Pinecone indexa solo vectores densos con dimensión, de hasta {MAX_DIMENSION}: «{name}» queda en la metadata como texto JSON, sin búsqueda vectorial."),
+                );
+            }
+            _ => {}
+        }
+    }
+    // Every metadata field is filterable: no other index.
+    let dropped: Vec<String> = t
+        .indexes
+        .iter()
+        .filter(|i| i.vector.is_none())
+        .map(|i| i.name.clone())
+        .collect();
+    t.indexes.retain(|i| i.vector.is_some());
+    for n in dropped {
+        report.push(
+            Info,
+            IndexDropped,
+            table,
+            Some(&n),
+            format!("Un índice de documentos filtra por todos sus campos de metadata: el índice «{n}» no hace falta."),
         );
     }
 }

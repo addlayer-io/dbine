@@ -166,7 +166,6 @@ fn pg_docs() -> TableSchema {
             col("meta", "jsonb"),
             col("values", "text"),
             col("embedding", "vector(768)"),
-            col("thumb", "halfvec(4)"),
             col("sp", "sparsevec(30000)"),
         ],
         &["doc_id"],
@@ -182,12 +181,6 @@ fn pg_docs() -> TableSchema {
                 ),
             ),
             vector_index(
-                "docs_thumb_idx",
-                "thumb",
-                Some("ivfflat"),
-                vix(Some("ivfflat"), Some("l2"), &[("lists", "100")]),
-            ),
-            vector_index(
                 "docs_sp_idx",
                 "sp",
                 Some("hnsw"),
@@ -199,10 +192,10 @@ fn pg_docs() -> TableSchema {
     )
 }
 
-/// pgvector → Pinecone: the key is the record id (a text), the indexed
-/// dense vector is `values` with its metric, the sparse one is
-/// `sparse_values` next to it (by dot product), a second dense vector stays
-/// in the metadata as text, the metadata takes Pinecone's types and the
+/// pgvector → Pinecone: the key is the record id (a text), the dense vector
+/// is `values` with its metric, the sparse one is `sparse_values` next to
+/// it (by dot product; a second dense vector makes a document index, see
+/// `several_vectors_go_into_a_document_index`), the metadata takes Pinecone's types and the
 /// ordinary indexes become the fields indexed for filtering. The Pinecone
 /// driver's script takes it.
 #[test]
@@ -219,7 +212,6 @@ fn pgvector_table_into_a_pinecone_index() {
     assert_eq!(target_of(&c, "doc_id"), "id");
     assert_eq!(target_of(&c, "embedding"), "values");
     assert_eq!(target_of(&c, "sp"), "sparse_values");
-    assert_eq!(target_of(&c, "thumb"), "metadata.thumb");
     assert_eq!(target_of(&c, "values"), "metadata.values");
     assert!(!column(t, "id").nullable);
     for (name, expected) in [
@@ -239,7 +231,6 @@ fn pgvector_table_into_a_pinecone_index() {
         ("meta", "string"),
         ("metadata.values", "string"),
         ("values", "vector(768)"),
-        ("metadata.thumb", "string"),
         ("sparse_values", "sparse_vector"),
     ] {
         assert_eq!(ty(t, name), expected, "{name}");
@@ -258,14 +249,6 @@ fn pgvector_table_into_a_pinecone_index() {
     ));
     assert!(has(&c, IssueCode::TypeApproximated, Some("meta"), "texto"));
     assert!(has(&c, IssueCode::TypeApproximated, Some("nums"), "texto"));
-    // The half-precision vector is float32 here, but it isn't the index's.
-    assert!(has(
-        &c,
-        IssueCode::TypeApproximated,
-        Some("thumb"),
-        "un solo vector denso"
-    ));
-    assert!(has(&c, IssueCode::IndexDropped, Some("docs_thumb_idx"), ""));
 
     // One vector index: the dense vector's, by dot product (with the sparse
     // vector next to it Pinecone takes only dotproduct). Pinecone picks its
@@ -528,14 +511,18 @@ fn vectors_from_other_engines() {
     );
     q.kind = "collection".into();
     q.schema = None;
+    // Two dense vectors: a document index (API 2026-07), each searchable.
     let c = pinecone(&[q], "qdrant");
     let d = &c.tables[0];
-    assert_eq!(names(d), ["id", "title", "values", "metadata.image"]);
+    assert_eq!(d.options.get("api").map(String::as_str), Some("documents"));
+    assert_eq!(names(d), ["_id", "title", "text", "image"]);
     assert_eq!(
         indexes(d),
-        [("values".to_string(), Some("cosine".to_string()))]
+        [
+            ("text".to_string(), Some("cosine".to_string())),
+            ("image".to_string(), Some("ip".to_string()))
+        ]
     );
-    assert!(has(&c, IssueCode::IndexDropped, Some("image"), ""));
 
     // A distance Pinecone doesn't have: the index goes, euclidean stays.
     let t = table(
@@ -749,4 +736,85 @@ fn what_pinecone_holds() {
     assert!(!c.foreign_keys && !c.defaults && !c.nullability && !c.comments);
     assert!(!c.auto_increment && !c.partial_indexes && !c.supports_include);
     assert!(d.target_refusal("pinecone").is_none());
+}
+
+/// A table with more vectors than a vector index holds: a document index,
+/// each vector its own field with its own metric, the key as `_id`, and the
+/// rest metadata (every field filterable there).
+#[test]
+fn several_vectors_go_into_a_document_index() {
+    let t = table(
+        "Docs",
+        vec![
+            not_null(col("id", "bigint")),
+            col("title", "text"),
+            col("_internal", "text"),
+            col("emb", "vector(3)"),
+            col("img", "vector(4)"),
+            col("kw", "sparsevec(10)"),
+            col("huge", "vector(30000)"),
+        ],
+        &["id"],
+        vec![
+            vector_index(
+                "docs_emb_idx",
+                "emb",
+                Some("hnsw"),
+                vix(Some("hnsw"), Some("cosine"), &[]),
+            ),
+            index("docs_title_idx", &["title"], false),
+        ],
+    );
+    let c = pinecone(&[t], "postgres");
+    let d = &c.tables[0];
+    assert_eq!(d.name, "docs");
+    assert_eq!(d.options.get("api").map(String::as_str), Some("documents"));
+    assert_eq!(
+        names(d),
+        ["_id", "title", "internal", "emb", "img", "kw", "huge"]
+    );
+    assert_eq!(ty(d, "_id"), "string");
+    assert_eq!(ty(d, "emb"), "vector(3)");
+    assert_eq!(ty(d, "kw"), "sparse_vector");
+    assert_eq!(ty(d, "huge"), "string");
+    assert_eq!(d.primary_key.as_ref().unwrap().columns, ["_id"]);
+    assert_eq!(target_of(&c, "id"), "_id");
+    assert_eq!(
+        indexes(d),
+        [
+            ("emb".to_string(), Some("cosine".to_string())),
+            ("img".to_string(), Some("l2".to_string())),
+            ("kw".to_string(), Some("ip".to_string()))
+        ]
+    );
+    assert!(has(
+        &c,
+        IssueCode::TableChanged,
+        None,
+        "índice de documentos"
+    ));
+    assert!(has(&c, IssueCode::IndexChanged, Some("img"), "euclidean"));
+    assert!(has(
+        &c,
+        IssueCode::IndexDropped,
+        Some("docs_title_idx"),
+        "filtra"
+    ));
+    assert!(has(
+        &c,
+        IssueCode::IdentifierRenamed,
+        Some("_internal"),
+        "internal"
+    ));
+    // The driver makes it: every vector declared, the rest metadata.
+    let body = create_body(&ddl("pinecone", &c.tables));
+    let fields = &body["schema"]["fields"];
+    assert_eq!(
+        fields["emb"],
+        json!({"type": "dense_vector", "dimension": 3, "metric": "cosine"})
+    );
+    assert_eq!(fields["img"]["metric"], "euclidean");
+    assert_eq!(fields["kw"], json!({"type": "sparse_vector"}));
+    assert!(fields.get("title").is_none() && fields.get("_id").is_none());
+    assert!(body.get("dimension").is_none() && body.get("spec").is_none());
 }
