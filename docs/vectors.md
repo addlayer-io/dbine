@@ -371,16 +371,17 @@ the table's indexes, where the table has one. See
   (`db.index.vector.queryNodes`…) runs without approval. APOC, GDS, any other
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
-- **Weaviate** GraphQL queries can't write (Weaviate's GraphQL has no
-  mutations). A similarity search over a vector the query gives
-  (`nearVector`) or an object's stored vector (`nearObject`), with filters,
-  BM25, sorting, grouping and `Aggregate`, runs without approval when the
-  text is exactly one query. Anything that makes Weaviate call a model
-  module asks, because it bills the user's AI provider: `nearText`,
-  `nearImage` and the other modules' `near…` searches, `ask`, `hybrid`
-  (its query is vectorized), and `_additional` fields such as `generate`,
-  `rerank` or `summary`. So do REST requests. The full list is in
-  [`mcp.md`](mcp.md#reads).
+- **Weaviate** `SEARCH` requests (gRPC's `Search`, which has no way to
+  write) and GraphQL queries (Weaviate's GraphQL has no mutations) can't
+  write. A similarity search over a vector the request gives (`nearVector`)
+  or an object's stored vector (`nearObject`), with filters, BM25, sorting
+  and grouping (and GraphQL's `Aggregate`), runs without approval when the
+  text is exactly one search or one query. Anything that makes Weaviate call
+  a model module asks, because it bills the user's AI provider: `nearText`,
+  `nearImage` and the other modules' `near…` searches, `hybrid` (its query is
+  vectorized), `generative` and `rerank` (in GraphQL also `ask` and
+  `_additional` fields such as `generate` or `summary`). So do `AGGREGATE`
+  and REST requests. The full list is in [`mcp.md`](mcp.md#reads).
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
   Redis, MongoDB, Qdrant) ask for every read. Qdrant can't prove a request is
   a read: that depends on the connection's API key, which DBine can't check
@@ -851,7 +852,24 @@ Particularities:
 
 | Engine | Where vectors live | Vector index | Tested |
 |---|---|---|---|
-| Weaviate | An object's vectors in a collection: dense `float32`, or several per object (multivectors), as the collection's default vector or as named vectors | `hnsw`, `flat` or `dynamic` per vector: `cosine`, `dot`, `l2-squared`, `manhattan`, `hamming`; product (`pq`), binary (`bq`), scalar (`sq`) or rotational (`rq`) quantization | Live on 1.41 |
+| Weaviate | An object's vectors in a collection: dense `float32`, or several per object (multivectors), as the collection's default vector or as named vectors | `hnsw`, `flat` or `dynamic` per vector: `cosine`, `dot`, `l2-squared`, `manhattan`, `hamming`; product (`pq`), binary (`bq`), scalar (`sq`) or rotational (`rq`) quantization | Live on 1.41, with GraphQL and with GraphQL off |
+
+- **gRPC, not GraphQL.** Weaviate deprecated its GraphQL API on October 26,
+  2026: new Weaviate Cloud clusters are created without it, clusters that
+  haven't used it in 30 days lose it on December 1, 2026 and every Cloud
+  cluster on May 1, 2027; self-hosted Weaviate keeps it until at least
+  May 1, 2027. A server without it answers HTTP 422 "graphql api is
+  disabled". DBine reads through Weaviate's gRPC API, the search API its
+  own clients use: the browse, the filters and sort, transfers, clone and
+  sync, the vectors' sizes and the row estimates. REST stays for the schema,
+  objects, batch writes, backups, RBAC and nodes. The connection's
+  **Puerto gRPC** is 50051 by default (443 on Weaviate Cloud, whose gRPC
+  name is `grpc-<host>`), and an advanced **Servidor gRPC** names another
+  host; TLS, the CA file and the API key are REST's. When the gRPC port
+  doesn't answer (not published, a firewall) or the connection goes through
+  an SSH tunnel (which carries the REST port only), DBine uses gRPC-Web on
+  the REST port (`/v1/grpc-web/`, Weaviate 1.38.3 or later). The server's
+  **Propiedades** say which one it uses.
 
 - **A collection is the table and an object is a row.** The columns are `id`
   (the object's UUID), then `distance`, `certainty` and `score` when the
@@ -869,12 +887,14 @@ Particularities:
   schema holds no size: the dimensions are read from the collection's first
   objects, so a collection without objects has none (`vector`). A multivector
   shows as JSON text, a list of lists, not as one vector.
-- **Console.** A script mixes GraphQL queries (`{ Get { … } }`, `Aggregate`,
-  `Explore`) with REST requests (`METHOD /v1/…` and a JSON body), separated by
-  a blank line. A search by vector is the `nearVector` argument:
-  `{ Get { Article(nearVector: {vector: [0.1, 0.2]}, limit: 5) { title
-  _additional { id distance } } } }`. See
-  [Statements on other engines](query-editor.md#statements-on-other-engines).
+- **Console.** A script mixes gRPC searches (`SEARCH` and `AGGREGATE`,
+  Weaviate's `SearchRequest` and `AggregateRequest` as JSON), GraphQL queries
+  (`{ Get { … } }`, `Aggregate`, `Explore`, where the server has GraphQL) and
+  REST requests (`METHOD /v1/…` and a JSON body), separated by a blank line.
+  A search by vector is `nearVector`:
+  `SEARCH {"collection": "Article", "limit": 5, "nearVector": {"vector": [0.1, 0.2]}, "metadata": {"distance": true}}`
+  (in GraphQL, `{ Get { Article(nearVector: {vector: [0.1, 0.2]}, limit: 5) { title _additional { id distance } } } }`).
+  See [Statements on other engines](query-editor.md#statements-on-other-engines).
 - **Designer.** Column types are `vector(768)` (or `vector`) and
   `multivector(128)`, besides the properties' own types (`text`, `int`,
   `number`, `boolean`, `date`, `uuid`, `blob`, `geoCoordinates`,
@@ -912,15 +932,19 @@ Particularities:
   can't change: insert the object with the new id and delete the original. An id given as a whole number is turned into the UUID that
   holds it (`1` is `00000000-0000-0000-0000-000000000001`), so the same
   number always means the same object.
-- **Filters and sort.** A column filter becomes a typed `where` (`valueText`,
-  `valueInt`, `valueNumber`, `valueBoolean`, `valueDate`). "Is empty" is
+- **Filters and sort.** The browse is a `SEARCH` of every property (each
+  one's type in a comment line above it). A column filter becomes a typed
+  condition of its `filters` (`valueText`, `valueInt`, `valueNumber`,
+  `valueBoolean`, a date as RFC 3339 text; in a GraphQL `Get`, its `where`).
+  "Is empty" is
   refused (Weaviate doesn't index empty texts), and so are SQL conditions and
   the properties it can't filter (geo coordinates, phone numbers, blobs,
   objects, references, vectors): the grid filters the rows it loaded. Null
   filters work only where the collection indexes the null state
-  (`indexNullState`). Sort is GraphQL's `sort`, by properties of text,
-  number, date, boolean or UUID type and by `id`; it isn't applied to a
-  similarity search or a cursor read, and the loaded rows are sorted then.
+  (`indexNullState`). Sort is the search's `sortBy` (GraphQL's `sort`), by
+  properties of text, number, date, boolean or UUID type and by `id`; it
+  isn't applied to a similarity search or a cursor read, and the loaded rows
+  are sorted then.
 - **Schema compare and sync.** What Weaviate changes in place goes in place:
   a new property, a property's inverted index turned off, and, in one `PUT`
   of the collection, descriptions, a new named vector, the vector index's
@@ -932,15 +956,20 @@ Particularities:
   shards can't change in a collection that exists: the script drops the
   collection and creates it again, with a warning that **its objects are
   lost** (a migration copies them).
-- **Transfers.** A collection (or a tenant) is read with Weaviate's cursor,
-  with the vectors, and written with batches by `id` (an object that exists
-  is replaced). A vector reaches the other side as a JSON array and
-  several vectors per object as JSON. A filtered read (a transfer's `where`,
-  a subset) pages the ids with the cursor and then asks for the objects among
-  them that pass the filter: Weaviate's cursor takes no filter, and with a
-  `where` and a `sort` it sorts only the first `limit` results (checked on
-  1.41). The write modes (Insert, Update, Upsert, Replace) go by `id`; Update
-  leaves a null vector as it is, said.
+- **Transfers.** A collection (or a tenant) is read with Weaviate's cursor
+  over gRPC (`after`, every property by name, the vectors as bytes), and
+  written with REST batches by `id` (an object that exists is replaced). A
+  vector reaches the other side as a JSON array and several vectors per
+  object as JSON; every value reads as REST gives it (checked against REST
+  for every data type). A filtered read (a transfer's filter, a subset)
+  pages the ids with the cursor and then asks for the objects among them
+  that pass the filter: Weaviate's cursor takes no filter, and with a filter
+  and a sort it sorts only the first `limit` results (checked on 1.41). The
+  filter is a `where` as GraphQL or REST writes it, or gRPC's `Filters` as
+  JSON. A reference to several collections is asked once per collection
+  (Weaviate 1.41 answers every ask in one search with the first one's
+  objects) and merged by object. The write modes (Insert, Update, Upsert,
+  Replace) go by `id`; Update leaves a null vector as it is, said.
 - **Schema conversion** (migrations to and from other engines; vectors and
   their indexes as in
   [Schema conversion between engines](#schema-conversion-between-engines)).
@@ -952,8 +981,10 @@ Particularities:
   lists), and JSON becomes `text` with its JSON, said. Out of Weaviate, a
   cross-reference is the column with its beacons (JSON), a multivector JSON,
   and vectors keep `float32`.
-- **Notebooks.** The Python export reads Weaviate with `requests`, the key
-  from the environment: see [notebooks.md](notebooks.md).
+- **Notebooks.** The Python export runs `SEARCH` and `AGGREGATE` cells with
+  Weaviate's official client (`weaviate-client` v4, over gRPC) and GraphQL
+  and REST cells with `requests`, the key from the environment: see
+  [notebooks.md](notebooks.md).
 - **Limits.** Sorting by a vector column covers the loaded rows. Weaviate has
   no sparse vectors (its keyword search is BM25 on text): a conversion turns
   them into text.

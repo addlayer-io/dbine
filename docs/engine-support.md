@@ -448,7 +448,7 @@ Anywhere ones. Another vendor's driver with 32-bit lengths would go undetected.
 | Exasol | **no**: it has no `EXPLAIN` | session profiling | fixture |
 | CUBRID (`cubrid`) | **no**: the estimated plan only exists in `csql` | `SET TRACE ON` | fixture |
 | Qdrant | **no**: its API has no explain | **no** | The time of each request is in the Monitor and the profiler. |
-| Weaviate | **no**: its API has no explain | **no** | In a hybrid or BM25 search, `_additional { explainScore }` says where each score comes from. The time of each kind of request is in the Monitor, with the metrics port. |
+| Weaviate | **no**: its API has no explain | **no** | In a hybrid or BM25 search, the `explainScore` metadata (`"metadata": {"explainScore": true}` in a `SEARCH`, `_additional { explainScore }` in GraphQL) says where each score comes from. The time of each kind of request is in the Monitor, with the metrics port. |
 | Informix, GBase 8s | **no** | **no** | `SET EXPLAIN` writes the plan to a file on the server, not over ODBC. |
 | Altibase | **no** | **no** | The plan only comes out through its iSQL client. |
 | Db2 for i | **no** | **no** | It has no `EXPLAIN` through SQL; plans are seen with Visual Explain. |
@@ -1098,7 +1098,7 @@ the chosen row limit) and says so in the filter bar, with the reason.
 | Elasticsearch, OpenSearch | `bool.filter` | SQL conditions |
 | Solr | one `fq` per filter | SQL conditions |
 | Qdrant | a `filter` of `must` conditions (`match`, `range`, `is_empty`, `has_id`) in the scroll request; NULL is `is_empty`, which also matches empty lists | "contains", "not contains", "starts with" and "ends with" (Qdrant's text match compares whole words, never a substring); SQL conditions; `>` and `<` on text that isn't a number or an RFC 3339 date; ranges on `id` (Qdrant only has `has_id`) |
-| Weaviate | a typed `where` in the browse's GraphQL `Get`, one operand per column joined with `And` (`Equal`, `NotEqual`, `GreaterThan`…, `Like` with `*` for contains, starts with and ends with, `ContainsAny`, `ContainsNone`, `IsNull`); a reference column filters by the id it points at | "is empty" (Weaviate doesn't index empty texts); SQL conditions; properties it can't filter (geo coordinates, phone numbers, blobs, objects, references' own values, vectors); `id` by anything but equality or a list; null on a collection that doesn't index the null state (`indexNullState`) |
+| Weaviate | typed `filters` in the browse's `SEARCH` (gRPC; a `where` in a GraphQL `Get`), one condition per column joined with `And` (`Equal`, `NotEqual`, `GreaterThan`…, `Like` with `*` for contains, starts with and ends with, `ContainsAny`, `ContainsNone`, `IsNull`); a reference column filters by the id it points at | "is empty" (Weaviate doesn't index empty texts); SQL conditions; properties it can't filter (geo coordinates, phone numbers, blobs, objects, references' own values, vectors); `id` by anything but equality or a list; null on a collection that doesn't index the null state (`indexNullState`) |
 | InfluxDB 1 (InfluxQL) | regex for text | nulls |
 | InfluxDB 2 (Flux) | `filter()` after the pivot | SQL conditions |
 | Neo4j, Memgraph, Neptune | `WHERE n.prop …` before the `RETURN` | the grid shows the whole node in one column, so in practice it filters over the loaded rows; SQL conditions |
@@ -1238,7 +1238,7 @@ engine; the header arrow shows the order.
 | Elasticsearch, OpenSearch | a `sort` array in the search body. The driver can't see the mapping when it builds the sort: a `text` field without `fielddata` (and a `nested` one) is rejected by the server; DBine then loads the data unsorted and sorts the loaded rows, showing the server's reason. Elasticsearch 8 can't sort by `_id`: refused there | yes (not `text` fields) |
 | Solr | the `sort=a asc,b desc` parameter. Sort syntax can't quote a name: only names of letters, digits, `_`, `.` and `-` go to the server. A tokenized or multi-valued text field (schemaless guessing makes strings `text_general`) is rejected by the server, as the driver can't see the schema; DBine then sorts the loaded rows, showing the server's reason | yes (not text fields) |
 | Qdrant | `order_by` in the scroll request, on one payload field that has a range index (`integer`, `float` or `datetime`). It can't go with an offset, and there is only one key: more than one key, `id` descending, and a field without a range index (the server refuses it when the request runs, and DBine shows the reason) use the loaded rows. `id` ascending is the browse's own order | one key; tested live on 1.20.2 |
-| Weaviate | the `sort` argument of the browse's `Get`, by one or more properties (`_id` for the id) | text, number, date, boolean and UUID properties and `id`; the loaded rows are sorted for lists, geo coordinates, phone numbers, blobs, objects, references and vectors, and for a similarity search or a cursor read, which Weaviate doesn't sort; tested live on 1.41 |
+| Weaviate | the `sortBy` of the browse's `SEARCH` (gRPC; the `sort` argument of a GraphQL `Get`), by one or more properties (`_id` for the id) | text, number, date, boolean and UUID properties and `id`; the loaded rows are sorted for lists, geo coordinates, phone numbers, blobs, objects, references and vectors, and for a similarity search or a cursor read, which Weaviate doesn't sort; tested live on 1.41 |
 | CouchDB | only by `_id`, with the `_all_docs` index (`"_id": {"$gt": null}` joined to the selector). Any other field needs a Mango index over it, and views come sorted by their key: the loaded rows | `_id` only |
 | OrientDB | `ORDER BY` with backquotes (contract default); not tested against a server | yes |
 | Power BI | its own: `TOPN(n, FILTER(…), 'T'[c1], DESC, 'T'[c2], ASC)` plus `ORDER BY` (the `ASC`/`DESC` are always written: `TOPN`'s default order is descending) | yes; unit tests with fixtures, not tried against a tenant |
@@ -1503,7 +1503,7 @@ paths, not the boundary.
 | Memgraph, Amazon Neptune | no: approval | No read access mode the server enforces |
 | Power BI | yes (the API itself) | The query APIs only run DAX queries, which can't change a model, so there is no read-only transaction to open: the boundary is the service. A query that is one unit with one `EVALUATE` runs at once (through the driver's own splitter, at background priority, always with a timeout and a row limit); `DEFINE` plus several `EVALUATE`s, or anything else, asks for approval. The driver's `GRANT`, `REVOKE`, `RENAME` and `ALTER` commands are never read-only. Not tried against a tenant |
 | Qdrant | no: approval | Whether a request only reads depends on the connection's API key (a read-only key is the user's choice), which DBine can't check, and the API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
-| Weaviate | yes (GraphQL queries) | Weaviate's GraphQL schema has no mutation or subscription type, so a query sent to `/v1/graphql` can't write whatever its text says (the live test checks the schema). The driver sends only a text that is exactly one GraphQL query, nothing around it. Some arguments and `_additional` fields call a model module (`nearText` and the other modules' `near…` searches, `ask`, `hybrid`, `generate`, `rerank`, `summary`…), which bills the user's AI provider, so DBine's check runs first: every argument, input key and `_additional` field must be one that reads stored data (`where`, `limit`, `offset`, `after`, `sort`, `nearVector`, `nearObject`, `bm25`, `groupBy`, `group`, `autocut`, `objectLimit`, `tenant`, `consistencyLevel`; `id`, `vector`, `vectors`, `distance`, `certainty`, `score`, `explainScore`, `creationTimeUnix`, `lastUpdateTimeUnix`, `isConsistent`, `group`), checked against Weaviate 1.41's schema. Anything else, and every REST request, asks for approval. Tested live on 1.41 |
+| Weaviate | yes (`SEARCH` and GraphQL queries) | A `SEARCH` (Weaviate's gRPC `SearchRequest` as JSON) goes only to gRPC's `Search` call, which has no way to write; it runs without approval when the text is exactly one `SEARCH` and every field it sets reads stored data (`collection`, `tenant`, `consistency_level`, `properties`, `metadata`, `group_by`, `limit`, `offset`, `autocut`, `after`, `sort_by`, `filters`, `bm25_search`, `near_vector`, `near_object` and the API flags; `hybrid_search`, `near_text` and the other `near_*` media, `generative`, `rerank` and `boost` ask), checked by the app on the text and by the driver on the message it sends, and pinned by a live test to the `SearchRequest` the server's version serves. Weaviate's GraphQL schema has no mutation or subscription type, so a query sent to `/v1/graphql` can't write whatever its text says (the live test checks the schema). The driver sends only a text that is exactly one GraphQL query, nothing around it. Some arguments and `_additional` fields call a model module (`nearText` and the other modules' `near…` searches, `ask`, `hybrid`, `generate`, `rerank`, `summary`…), which bills the user's AI provider, so DBine's check runs first: every argument, input key and `_additional` field must be one that reads stored data (`where`, `limit`, `offset`, `after`, `sort`, `nearVector`, `nearObject`, `bm25`, `groupBy`, `group`, `autocut`, `objectLimit`, `tenant`, `consistencyLevel`; `id`, `vector`, `vectors`, `distance`, `certainty`, `score`, `explainScore`, `creationTimeUnix`, `lastUpdateTimeUnix`, `isConsistent`, `group`), checked against Weaviate 1.41's schema. Anything else, `AGGREGATE` and every REST request ask for approval. Tested live on 1.41, with GraphQL and with it off |
 | Every other engine | no: approval | Not implemented in its driver yet (`Unsupported`) |
 
 A driver downloaded before this version doesn't know the call and answers
@@ -1540,7 +1540,7 @@ app sends it with literals.
 | Neo4j, Memgraph, Neptune | Literals: Cypher strings, `date('…')` / `localdatetime('…')` | Binding Cypher's `$name` parameters: explicit pending item |
 | Power BI | Literals: DAX strings (`"…"`, a quote doubled), `TRUE()` / `FALSE()`, `BLANK()` for NULL, `DATE(y, m, d)` and `DATE(…) + TIME(…)` for dates | The query APIs take no parameters. A value that can't be a DAX literal is refused; `{{name}}` is never replaced inside a `'table name'`, a `[column]` or a string |
 | Qdrant | Literals: each value is written as a JSON literal in the request | Qdrant takes no parameters apart from the JSON body |
-| Weaviate | Literals: each value is written as a literal in the GraphQL or in the request's JSON | Weaviate takes no parameters apart from the query |
+| Weaviate | Literals: each value is written as a literal in the GraphQL or in the search's or the request's JSON | Weaviate takes no parameters apart from the query |
 | Every other engine | Literals of its language and dialect | Binding in the drivers whose client takes bound values (Snowflake, BigQuery, Trino, Cassandra, Spanner, DuckDB…): explicit pending item |
 
 A driver downloaded before this version doesn't know `ExecuteBound` or
@@ -2504,14 +2504,18 @@ saying so.
 - **Weaviate.** No transactions, so a transfer or a sync isn't atomic: what
   was written before a failure stays, and a batch that fails part of its
   objects says which. Reads page the collection (or one tenant) with
-  Weaviate's cursor, vectors included, with typed cells: `int` an integer,
+  Weaviate's cursor over its gRPC API (`after`; every property by name, the
+  vectors as bytes), vectors included, with typed cells: `int` an integer,
   `number` a float, `date` a timestamp with its zone, `blob` bytes, `uuid` a
   UUID; lists, objects, geo coordinates, phone numbers and references (their
   beacons) go as JSON, a dense vector as its JSON array. A read with a filter
   (a sync's buckets, a subset, the user's `where`) pages by keyset on the id
   instead, because Weaviate's cursor takes no filter and a `where` with a
   `sort` only sorts the first `limit` objects that pass it (checked on 1.41);
-  the filter is Weaviate's own `where`, as GraphQL or REST's JSON write it.
+  the filter is Weaviate's own `where`, as GraphQL or REST's JSON write it,
+  or gRPC's `Filters` as JSON. Writes stay REST batches
+  (`/v1/batch/objects`, which isn't deprecated). Live on 1.41, with GraphQL
+  and with it off.
   **Insert** fails if an object with that id exists (use Update or Upsert); a
   row without an id gets a new UUID, so retrying such a load duplicates the
   objects. The key of a write is always `id`. Update patches the objects that

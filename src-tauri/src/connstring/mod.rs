@@ -2480,21 +2480,36 @@ fn http(b: &mut B) {
                 ),
             };
             let cloud = host.ends_with(".weaviate.cloud") || host.ends_with(".weaviate.network");
-            let mut args = if cloud {
+            let mut args = if cloud && c.opt("grpc_host").is_none() && c.opt("grpc_port").is_none()
+            {
                 vec![format!("cluster_url={}", py(&base))]
             } else {
-                // The v4 client also speaks gRPC: Weaviate's own port for it.
+                // The v4 client searches over gRPC: the connection's gRPC
+                // server and port (the driver's own fields), else the same
+                // server on Weaviate's port.
+                let (grpc_host, own) = match c.opt("grpc_host").map(|h| h.rsplit_once(':')) {
+                    Some(Some((h, p))) if p.bytes().all(|b| b.is_ascii_digit()) => {
+                        (h.to_string(), Some(p.to_string()))
+                    }
+                    Some(_) => (c.opt("grpc_host").unwrap_or(host).to_string(), None),
+                    None => (host.to_string(), None),
+                };
+                let grpc_port = c
+                    .opt("grpc_port")
+                    .map(str::to_string)
+                    .or(own)
+                    .unwrap_or_else(|| "50051".into());
                 vec![
                     format!("http_host={}", py(host)),
                     format!("http_port={port}"),
                     format!("http_secure={secure}"),
-                    format!("grpc_host={}", py(host)),
-                    "grpc_port=50051".to_string(),
+                    format!("grpc_host={}", py(&grpc_host)),
+                    format!("grpc_port={grpc_port}"),
                     format!("grpc_secure={secure}"),
                 ]
             };
             args.extend(auth.map(|a| format!("auth_credentials={a}")));
-            let call = if cloud {
+            let call = if args[0].starts_with("cluster_url=") {
                 "connect_to_weaviate_cloud"
             } else {
                 "connect_to_custom"

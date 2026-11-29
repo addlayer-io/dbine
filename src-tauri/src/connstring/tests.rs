@@ -963,4 +963,26 @@ fn weaviate_url_and_python() {
     let none = values(&[]);
     let built = build(&c, "weaviate_client", &Fill::Values(&none)).unwrap();
     assert!(!built.text.contains("auth_credentials"), "{}", built.text);
+    // The connection's gRPC port and server, as the driver reads through them.
+    let mut x = cfg("weaviate", "localhost", 25067, "", "");
+    x.options.insert("grpc_port".into(), "25068".into());
+    let built = build(&conn_of(&x), "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(
+        built
+            .text
+            .contains("grpc_host=\"localhost\", grpc_port=25068,"),
+        "{}",
+        built.text
+    );
+    let mut x = cfg("weaviate", "rest.example.com", 0, "", "");
+    x.options
+        .insert("grpc_host".into(), "grpc.example.com:9443".into());
+    let built = build(&conn_of(&x), "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(
+        built
+            .text
+            .contains("grpc_host=\"grpc.example.com\", grpc_port=9443,"),
+        "{}",
+        built.text
+    );
 }
