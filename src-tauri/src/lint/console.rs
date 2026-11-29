@@ -8,14 +8,14 @@ use super::Finding;
 const METHODS: &[&str] = &["get", "post", "put", "delete", "head", "patch"];
 
 /// A request: its method token, its path (rest of the line) and its body.
-struct Request<'s, 't> {
-    method: &'t Tok<'s>,
-    path: &'s str,
-    path_end: usize,
-    body: &'t [Tok<'s>],
+pub(super) struct Request<'s, 't> {
+    pub method: &'t Tok<'s>,
+    pub path: &'s str,
+    pub path_end: usize,
+    pub body: &'t [Tok<'s>],
 }
 
-fn requests<'s, 't>(script: &'s str, t: &'t [Tok<'s>]) -> Vec<Request<'s, 't>> {
+pub(super) fn requests<'s, 't>(script: &'s str, t: &'t [Tok<'s>]) -> Vec<Request<'s, 't>> {
     let starts: Vec<usize> = (0..t.len())
         .filter(|&i| {
             let first_on_line = i == 0 || script[t[i - 1].end..t[i].start].contains('\n');
@@ -53,7 +53,7 @@ fn leading_term_wildcard(s: &str) -> bool {
     })
 }
 
-fn keyed<'a>(t: &'a [Tok<'a>], key: &str) -> impl Iterator<Item = usize> + 'a {
+pub(super) fn keyed<'a>(t: &'a [Tok<'a>], key: &str) -> impl Iterator<Item = usize> + 'a {
     let key = key.to_string();
     (0..t.len()).filter(move |&i| is_key(t, i, &key))
 }
