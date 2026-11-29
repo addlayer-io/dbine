@@ -4,11 +4,10 @@
 //! indexes). The other ODBC presets have no vector type DBine drives, so no
 //! search.
 //!
-//! The query vector is `VECTOR('[…]', n, FLOAT32)`, as the edit scripts
-//! write it when they don't know the column: the request doesn't say the
-//! column's coordinate type, and Db2 compares only vectors of the same one
-//! (an INT8 column refuses it with SQL0461N), so INT8 columns can't be
-//! searched yet.
+//! Db2 compares only vectors of the same coordinate type (SQL0461N), so the
+//! query vector is `VECTOR('[…]', n, INT8)` for an INT8 column when the
+//! request carries the column's type (`column_type`), and
+//! `VECTOR('[…]', n, FLOAT32)` otherwise, as the edit scripts write it.
 
 use crate::design::{eng, Eng};
 use crate::presets::Preset;

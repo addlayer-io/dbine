@@ -7,14 +7,15 @@
 //! index distance (else COSINE, or HAMMING for BINARY vectors).
 //!
 //! `VECTOR_DISTANCE` needs both vectors in the same format (ORA-51812) and
-//! converts no text between dense and sparse (ORA-51833), and the request
-//! doesn't say the column's format, so the query vector is:
+//! converts no text between dense and sparse (ORA-51833), so the query
+//! vector is written in the column's own format when the request carries
+//! the column's type (`column_type`: FLOAT64, INT8, BINARY, FLOAT32).
+//! Without it:
 //! - SPARSE FLOAT32 for a sparse query (Oracle's `[dims,[indices],[values]]`);
 //! - BINARY (one 0 / 1 per dimension, packed in bytes) for JACCARD, which
 //!   takes nothing else, and for HAMMING or no metric when the values are
 //!   all 0 / 1 in whole bytes, as a BINARY column's cells are;
-//! - FLOAT32 otherwise. An INT8 or FLOAT64 column refuses it with Oracle's
-//!   error, which names both formats.
+//! - FLOAT32 otherwise.
 
 use crate::vector::{native_metric, text_literal};
 use dbine_driver::sql::{qualified_name, quote_ident, Quote};

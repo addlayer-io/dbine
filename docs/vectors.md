@@ -413,7 +413,9 @@ edited or copied. The row itself is usually the first result, at distance 0.
 With several vector columns the menu offers each one. A row whose vector is
 NULL can't search. Sparse vectors search only where the engine searches
 sparse vectors. The metric is the one the column's vector index uses, when
-the table has one.
+the table has one. If the grid has column filters, they go with the search
+where the engine narrows a search with filters; where it doesn't, DBine says
+the search covers the whole table.
 
 **The panel.** "Vector search…" ("Búsqueda vectorial…") is in the table's menu
 in the explorer, where the engine has a vector search, and in the same cell
@@ -433,12 +435,16 @@ menu (filled with that cell's column and vector). It asks for:
   measures) where the engine applies one.
 - **Keywords**, where the engine mixes them with the vector (hybrid search):
   the fusion (reciprocal rank, or weighted with a 0 to 1 weight for the
-  vector side) and, where the engine names it, the field the keywords search.
+  vector side, as far as the engine offers each) and, where the engine names
+  it, the field the keywords search: the panel lists the table's text fields
+  and sparse vectors, and leaving it empty uses the engine's own default.
 - "View the query", "Open in a query" (without running it) and "Search".
 
-The grid's column filters aren't part of the panel; the driver's
-`VectorSearchSpec` says whether an engine can narrow a search with filters
-(see [Contract](#contract)).
+- **The grid's filters.** When the panel is opened from a cell of a filtered
+  grid, it lists those filters with a checkbox (on by default) where the
+  engine applies filters together with the search. Where it doesn't, the panel
+  says the search covers the whole table. The driver's `VectorSearchSpec`
+  says which (see [Vector search (contract)](#vector-search-contract)).
 
 **Text to vector with an AI model.** The panel uses the providers set up for
 the [AI assistant](ai-assistant.md#providers); DBine has no service of its own
@@ -486,10 +492,12 @@ read-only mode and approvals apply unchanged.
 **Statistics and comparison.** The result of a search DBine wrote shows a
 strip above the grid:
 
-- how many results came back out of the K asked;
+- how many results came back out of the K asked, and how long the search took;
 - the spread of the scores (minimum, maximum, average and median), called
   similarity or distance as the query reads, and the gap between the first
-  two results, which says how clearly the first wins;
+  two results, which says how clearly the first wins. For a hybrid search
+  (keywords with the vector) the score is the fusion's, and the strip labels
+  it so: it is neither a similarity nor a distance;
 - the query vector's dimensions and norm, and whether it is normalized (cosine
   and inner product then rank alike).
 
@@ -512,9 +520,15 @@ groups and outliers can be seen.
   dimensions). Every number on the map is about that sample.
 - The rows are read on a read-only session of their own, that Cancel stops.
 - The vector column is dense; sparse columns aren't offered.
-- **Projection:** PCA, t-SNE or UMAP (UMAP keeps groups and their neighbours together best; PCA is the fastest). Seeds are fixed, so the same sample gives
-  the same map.
-- **View:** 2D, or 3D: dragging turns the 3D view and the wheel zooms it; nearer points are drawn bigger.
+- **Projection:** PCA, t-SNE or UMAP. UMAP is DBine's own implementation
+  (`crates/dbine-vecmap/src/umap.rs`), built on the sample's exact
+  neighbours; it keeps groups and their neighbours together best, and PCA is
+  the fastest. Everything is seeded, so the same sample gives the same map.
+- **View:** 2D, or 3D. The 3D view is drawn by DBine itself, with no WebGL
+  and no 3D library: a perspective view of shaded balls (nearer ones are
+  bigger and more opaque) inside a faint wireframe cube. Dragging turns it,
+  the wheel zooms it, and it turns slowly by itself until you touch it (a
+  button beside the map stops and restarts the turn).
 - **Clusters:** none, k-means (k from 2 to 20) or DBSCAN (distance and minimum
   points). They are found on the original vectors, not on the projection.
 - **Colour** by a column of the table or by cluster. Each point is named by
@@ -2087,8 +2101,9 @@ offers no vector type or index.
   offer it. The spec has `sparse` (sparse query vectors), `server_text` (the
   engine vectorizes a text), `fusions` (`rrf`, `weighted`; empty: no hybrid
   search), `metrics` (empty: the column's index or definition fixes it),
-  `threshold`, `filters`, `max_k` (0: no limit of its own) and
-  `keyword_field` (the hybrid search names what the keywords search).
+  `threshold`, `filters` (column filters narrow the search on the server),
+  `max_k` (0: no limit of its own) and `keyword_field` (the hybrid search
+  names what the keywords search, so the panel offers the field).
 - `Driver::vector_search(target, &VectorSearch) -> VectorSearchScript`: the
   native query, in the driver's language. The driver only writes it; the app
   runs it as any read. The result is the `text`, the `score_column` and
@@ -2098,10 +2113,26 @@ offers no vector type or index.
   `Text` for a server-side vectorizer; a text the app vectorizes arrives as
   `Dense`), `k`, `metric`, `threshold`, `filters`, `keywords`, `fusion`,
   `alpha`, and what the app already knows, so a driver can write the form its
-  engine needs: `column_type` (`VectorMeta`: element, dimensions, sparse),
-  `index` (`SearchIndex`: name, metric, algorithm), `columns` and
-  `column_types` (the table's, in order), `keywords_column` and
-  `server_version`.
+  engine needs:
+  - `column_type` (`VectorMeta`: element, dimensions, sparse): engines that
+    want the query vector in the column's own element (float16, int8, binary…)
+    write it so; `None` keeps the driver's default (float32).
+  - `index` (`SearchIndex`: `name`, `metric`, `algorithm`): the column's
+    vector index as the describe read it, for engines that name the index in
+    the query or whose score's direction depends on it. It is informative: the
+    metric asked for is `metric`.
+  - `columns` and `column_types`: the table's columns and their declared
+    types, in order (empty: unknown), for engines that can't select every
+    column next to the score or whose filters are typed by the field.
+  - `keywords_column`: what the keywords search, for engines whose hybrid
+    search names it (`keyword_field`); `None`: the engine's default.
+  - `server_version`: the version the session reported, so a driver writes
+    the form its version takes or refuses with the version needed.
+- `VectorSearch::effective_metric()` is the metric the search measures with:
+  the one asked for, else the column's index's. `similarity_metric(name)` says
+  whether an engine that reports a metric's own value as the score scores
+  closer results higher (cosine and inner product: yes; L2, L1, Hamming,
+  Jaccard: no) and gives `None` for any other name.
 - `VectorSearch::check(&spec)` is what every driver runs first: a column, a
   `k` of at least 1 and within `max_k`, a vector with finite numbers, and only
   what the spec offers (sparse, text, metric, threshold, filters, fusion,
