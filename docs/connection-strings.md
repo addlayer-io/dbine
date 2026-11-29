@@ -148,6 +148,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Azure Databricks | JDBC (Databricks); ODBC; Python (SQLAlchemy); Go (databricks-sql-go); Node.js (@databricks/sql) · JSON |
 | Azure SQL Database | ADO.NET (Microsoft.Data.SqlClient); JDBC (Microsoft JDBC Driver); ODBC; Python (SQLAlchemy); Node.js (mssql, tedious) · JSON; Go (go-mssqldb) |
 | Babelfish for PostgreSQL | ADO.NET (Microsoft.Data.SqlClient); JDBC (Microsoft JDBC Driver); ODBC; Python (SQLAlchemy); Node.js (mssql, tedious) · JSON; Go (go-mssqldb) |
+| Chroma | URL; Python (chromadb); Node.js (chromadb) · JSON |
 | ClickHouse | URL (HTTP); ADO.NET (ClickHouse.Client); JDBC (clickhouse-jdbc); Python (SQLAlchemy, clickhouse-connect); Node.js (@clickhouse/client) · JSON |
 | Cloud SQL para MySQL | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
 | Cloud SQL para PostgreSQL | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |

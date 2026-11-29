@@ -1,0 +1,667 @@
+//! Chroma, the vector database: its REST API v2, written in the console as
+//! `METHOD /path` and a JSON body, parsed by the Elasticsearch crate's
+//! console as Qdrant and Solr do.
+//!
+//! The tree: the connection is one tenant (a field, or the key's own on
+//! Chroma Cloud); its databases are DBine's database level, and each
+//! holds collections. Chroma has no request that lists tenants, a Cloud key
+//! belongs to one tenant, and databases are listed, made and dropped like
+//! any engine's, so the database level is Chroma's database.
+//!
+//! A record is a row: its id, the distance when a query ranks, its
+//! document, its metadata keys and its embedding (see `rows`).
+
+use dbine_driver::{
+    kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
+    Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ScriptError,
+    ScriptStatement, Session, TlsLevel, TlsSupport,
+};
+use dbine_driver_elasticsearch::console::{self, Command, Request};
+use dbine_driver_elasticsearch::http;
+use dbine_driver_elasticsearch::json::J;
+use dbine_driver_elasticsearch::steps::Step;
+use dbine_driver_elasticsearch::tls::HttpTls;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+mod collection;
+mod paths;
+mod readonly;
+mod rows;
+
+pub use collection::Info;
+
+pub const DEFAULT_PORT: u16 = 8000;
+
+/// Records the sample of a collection reads to know its metadata keys.
+const SAMPLE: u32 = 100;
+
+/// Collections and databases read per request when listing them.
+const PAGE: usize = 1000;
+
+pub const DEFAULT_TENANT: &str = "default_tenant";
+pub const DEFAULT_DATABASE: &str = "default_database";
+
+pub fn drivers() -> Vec<Arc<dyn Driver>> {
+    vec![Arc::new(Chroma)]
+}
+
+struct Chroma;
+
+/// TLS as Chroma's clients name it: `ssl` and `ssl_verify`
+/// (`chroma_server_ssl_verify`), plus a CA file.
+fn tls_fields() -> Vec<Field> {
+    vec![
+        Field::tls_switch(
+            "ssl",
+            "ssl",
+            TlsLevel::VerifyFull,
+            TlsLevel::Off,
+            true,
+            ["false", "false", "true", "true"],
+        )
+        .help("Una URL escrita en el servidor usa su propio esquema (http:// o https://)."),
+        Field::tls_skip_verify(
+            "ssl_verify",
+            "ssl_verify",
+            true,
+            ["true", "false", "true", "false"],
+        ),
+        Field::tls_cacert(),
+    ]
+}
+
+fn info() -> &'static DriverInfo {
+    static INFO: OnceLock<DriverInfo> = OnceLock::new();
+    INFO.get_or_init(|| DriverInfo {
+        tls: TlsSupport::Configurable,
+        tls_port: None,
+        id: "chroma",
+        name: "Chroma",
+        family: Family::Search,
+        language: Language::Json,
+        dialect: "",
+        default_port: DEFAULT_PORT,
+        fields: vec![
+            Field::host()
+                .placeholder("localhost o https://api.trychroma.com")
+                .help("Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto."),
+            Field::port().default_value("8000"),
+            Field::new("api_key", "Clave de API", FieldKind::Password)
+                .secret()
+                .help("La de Chroma Cloud, o el token que pide el servidor. Vacía si el servidor no pide."),
+            Field::new(
+                "auth_header",
+                "Encabezado de la clave",
+                FieldKind::Select(vec![
+                    ("x-chroma-token", "X-Chroma-Token"),
+                    ("authorization", "Authorization: Bearer"),
+                ]),
+            )
+            .default_value("x-chroma-token")
+            .help("Chroma Cloud la lee de X-Chroma-Token; un servidor con token propio o un proxy suele leerla de Authorization: Bearer."),
+            Field::new("tenant", "Tenant", FieldKind::Text)
+                .placeholder("default_tenant")
+                .help("Vacío: el de la clave (Chroma Cloud) o default_tenant."),
+            Field::database()
+                .placeholder("default_database")
+                .help("La que se abre primero; el árbol muestra todas las del tenant."),
+        ]
+        .into_iter()
+        .chain(tls_fields())
+        .chain([Field::read_only()])
+        .collect(),
+        databases_label: "Bases de datos",
+        has_schemas: false,
+        object_kinds: vec![ObjectKindInfo::new(
+            kinds::COLLECTION,
+            "Colecciones",
+            true,
+            true,
+            true,
+        )],
+    })
+}
+
+pub const QUERY_HELP: &str = "Sintaxis de consola de Chroma (API v2): una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; \
+los bloques se separan con una línea en blanco. Las rutas /collections… van a la base y el tenant de la conexión, /databases… a su tenant, \
+y las demás a /api/v2 (también se aceptan las rutas completas /api/v2/…). Una colección se nombra por su nombre o por su id.\n\
+  GET /collections\n\
+  GET /collections/<colección>\n\
+  POST /collections/<colección>/get     + {\"limit\": 10, \"include\": [\"documents\", \"metadatas\", \"embeddings\"]}\n\
+  POST /collections/<colección>/query   + {\"query_embeddings\": [[0.1, 0.2, …]], \"n_results\": 5, \"where\": {\"genero\": \"ensayo\"}}\n\
+  GET /collections/<colección>/count\n\
+  POST /collections/<colección>/upsert  + {\"ids\": [\"a\"], \"embeddings\": [[…]], \"documents\": [\"…\"], \"metadatas\": [{…}]}\n\
+Cada registro es una fila: su id, la distancia si la consulta la da, el documento, las claves de los metadatos y el embedding.";
+
+/// The key's header: `X-Chroma-Token` (Chroma Cloud) or `Authorization:
+/// Bearer`.
+fn auth_header(cfg: &ConnectionConfig) -> Option<(&'static str, String)> {
+    let key = cfg
+        .option("api_key")
+        .map(str::trim)
+        .filter(|k| !k.is_empty())?;
+    Some(match cfg.option("auth_header") {
+        Some("authorization") => ("authorization", format!("Bearer {key}")),
+        _ => ("x-chroma-token", key.to_string()),
+    })
+}
+
+/// A client that sends the key on every request, with the connection's TLS
+/// settings.
+fn client(tls: &HttpTls, cfg: &ConnectionConfig) -> Result<reqwest::Client> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some((name, value)) = auth_header(cfg) {
+        let mut hv = reqwest::header::HeaderValue::from_str(&value)
+            .map_err(|_| Error::Connect("La clave de API tiene caracteres inválidos.".into()))?;
+        hv.set_sensitive(true);
+        headers.insert(name, hv);
+    }
+    tls.builder(
+        reqwest::Client::builder()
+            .default_headers(headers)
+            .connect_timeout(http::CONNECT_TIMEOUT),
+    )?
+    .build()
+    .map_err(|e| Error::Connect(format!("No se pudo crear el cliente HTTP: {e}")))
+}
+
+/// `POST /databases` with the new database's name.
+fn database_request(name: &str) -> String {
+    let body = J::Obj(vec![("name".into(), J::Str(name.to_string()))]);
+    format!("POST /databases\n{}", body.pretty())
+}
+
+/// Chroma's error text: `{"error": "…", "message": "…"}`, else the body.
+pub fn error_text(status: u16, body: &str) -> String {
+    let parsed = J::parse(body).ok();
+    let message = parsed
+        .as_ref()
+        .and_then(|j| j.get("message"))
+        .map(J::text)
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| http::clip(body.trim(), 300));
+    match (message.is_empty(), status) {
+        // Chroma answers an unknown route with an empty 404.
+        (true, 404) => "La API de Chroma no tiene esa ruta (HTTP 404)".into(),
+        (true, _) => format!("HTTP {status}"),
+        (false, _) => format!("{message} (HTTP {status})"),
+    }
+}
+
+#[dbine_driver::async_trait]
+impl Driver for Chroma {
+    fn info(&self) -> &DriverInfo {
+        info()
+    }
+
+    fn query_help(&self) -> &'static str {
+        QUERY_HELP
+    }
+
+    /// One unit per request, numbered as `execute` numbers them.
+    fn split_script(&self, text: &str) -> Vec<ScriptStatement> {
+        console::split(text)
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            vectors: true,
+            ..Capabilities::default()
+        }
+    }
+
+    /// The console request [`Session::create_database`] sends.
+    fn create_database_script(
+        &self,
+        name: &str,
+        options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        let _ = options;
+        Ok(database_request(name))
+    }
+
+    async fn connect(
+        &self,
+        cfg: &ConnectionConfig,
+        database: Option<&str>,
+    ) -> Result<Box<dyn Session>> {
+        let tls = http::tls_for(cfg, &tls_fields())?;
+        let base = http::base_url(cfg, DEFAULT_PORT, &tls);
+        let client = client(&tls, cfg)?;
+        let get = |path: &str| {
+            let rb = client
+                .get(format!("{base}{}{path}", paths::API))
+                .timeout(Duration::from_secs(20));
+            async { http::send(rb).await.map_err(|e| tls.explain(e)) }
+        };
+        let (status, body) = get("/heartbeat").await?;
+        if status == 401 || status == 403 {
+            return Err(Error::AuthFailed(error_text(status, &body)));
+        }
+        if status >= 400 || !body.contains("heartbeat") {
+            return Err(Error::Connect(format!(
+                "El servidor no respondió como Chroma (API v2, /api/v2/heartbeat): {}",
+                http::clip(&error_text(status, &body), 200)
+            )));
+        }
+        let (_, body) = get("/version").await?;
+        let version = format!(
+            "Chroma {}",
+            J::parse(&body).map(|v| v.text()).unwrap_or(body)
+        );
+        // Who the key is: its tenant and databases (Chroma Cloud).
+        let (status, body) = get("/auth/identity").await?;
+        if status == 401 || status == 403 {
+            return Err(Error::AuthFailed(error_text(status, &body)));
+        }
+        let identity = J::parse(&body).ok().filter(|_| status < 400);
+        let tenant = cfg
+            .option("tenant")
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                identity
+                    .as_ref()
+                    .and_then(|i| i.get("tenant"))
+                    .map(J::text)
+                    .filter(|t| !t.is_empty())
+            })
+            .unwrap_or_else(|| DEFAULT_TENANT.into());
+        let database = database
+            .map(str::to_string)
+            .map(|d| d.trim().to_string())
+            .filter(|d| !d.is_empty())
+            .or_else(|| Some(cfg.database.trim().to_string()).filter(|d| !d.is_empty()))
+            .or_else(|| {
+                identity
+                    .as_ref()
+                    .and_then(|i| i.get("databases"))
+                    .and_then(J::as_arr)
+                    .and_then(|d| d.iter().map(J::text).find(|d| !d.is_empty() && d != "*"))
+            })
+            .unwrap_or_else(|| DEFAULT_DATABASE.into());
+        // Chroma lists nothing for a tenant or database that isn't there:
+        // say so instead of showing an empty tree.
+        let (status, body) = get(&format!(
+            "/tenants/{}/databases/{}",
+            paths::seg(&tenant),
+            paths::seg(&database)
+        ))
+        .await?;
+        if status == 401 || status == 403 {
+            return Err(Error::AuthFailed(error_text(status, &body)));
+        }
+        if status >= 400 {
+            return Err(Error::Connect(error_text(status, &body)));
+        }
+        Ok(Box::new(ChromaSession {
+            tls_pin: tls.pin_seen(),
+            client,
+            base,
+            tenant,
+            database,
+            read_only: cfg.read_only,
+            version,
+            infos: Mutex::new(HashMap::new()),
+        }))
+    }
+}
+
+pub struct ChromaSession {
+    /// The certificate accepted on trust, to pin (`Session::tls_pin_seen`).
+    tls_pin: Option<String>,
+    pub(crate) client: reqwest::Client,
+    /// `http(s)://host:port`.
+    pub(crate) base: String,
+    pub(crate) tenant: String,
+    pub(crate) database: String,
+    read_only: bool,
+    version: String,
+    /// Each collection's info (id, dimension, configuration), by its
+    /// collections path and name; forgotten by any request that may change
+    /// one.
+    infos: Mutex<HashMap<String, Arc<Info>>>,
+}
+
+impl ChromaSession {
+    /// Sends a request to an [`paths::absolute`] path; an answer of 400 and
+    /// up is the server's error.
+    pub(crate) async fn call(&self, method: &str, path: &str, body: Option<&str>) -> Result<J> {
+        let m = reqwest::Method::from_bytes(method.as_bytes())
+            .map_err(|_| Error::Query(format!("Método HTTP no válido: {method}")))?;
+        let mut rb = self.client.request(m, format!("{}{path}", self.base));
+        if let Some(b) = body {
+            rb = rb
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(b.to_string());
+        }
+        let (status, text) = http::send(rb).await?;
+        if status >= 400 {
+            return Err(Error::Query(error_text(status, &text)));
+        }
+        if text.trim().is_empty() {
+            return Ok(J::Null);
+        }
+        Ok(J::parse(&text).unwrap_or(J::Str(text)))
+    }
+
+    /// The connection's database's collections path.
+    pub(crate) fn collections(&self) -> String {
+        paths::collections(&self.tenant, &self.database)
+    }
+
+    /// A collection's info, read once until a request may change it.
+    pub(crate) async fn info_at(&self, collections: &str, name: &str) -> Result<Arc<Info>> {
+        let key = format!("{collections}/{name}");
+        if let Some(i) = self
+            .infos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+        {
+            return Ok(i.clone());
+        }
+        let raw = self
+            .call("GET", &format!("{collections}/{}", paths::seg(name)), None)
+            .await?;
+        let info = Arc::new(Info::from_json(&raw).ok_or_else(|| {
+            Error::Query(format!(
+                "Chroma no devolvió la colección «{name}»: {}",
+                http::clip(&raw.compact(), 200)
+            ))
+        })?);
+        self.infos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, info.clone());
+        Ok(info)
+    }
+
+    /// A collection of the connection's database.
+    pub(crate) async fn info(&self, name: &str) -> Result<Arc<Info>> {
+        self.info_at(&self.collections(), name).await
+    }
+
+    fn forget(&self) {
+        self.infos.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    /// A read-only connection refuses what `what` would change.
+    pub(crate) fn writable(&self, what: &str) -> Result<()> {
+        if self.read_only {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: no se puede {what}."
+            )));
+        }
+        Ok(())
+    }
+
+    /// The first records of a collection: metadata and uris.
+    async fn sample(&self, info: &Info) -> Result<J> {
+        let body = format!(r#"{{"limit":{SAMPLE},"include":["metadatas","uris"]}}"#);
+        self.call(
+            "POST",
+            &format!("{}/{}/get", self.collections(), info.id),
+            Some(&body),
+        )
+        .await
+    }
+
+    /// Every page of a listing (`limit` and `offset`).
+    async fn list_all(&self, path: &str) -> Result<Vec<J>> {
+        let mut out = Vec::new();
+        loop {
+            let page = self
+                .call(
+                    "GET",
+                    &format!("{path}?limit={PAGE}&offset={}", out.len()),
+                    None,
+                )
+                .await?;
+            let items = page.as_arr().map(<[J]>::to_vec).unwrap_or_default();
+            let n = items.len();
+            out.extend(items);
+            if n < PAGE {
+                return Ok(out);
+            }
+        }
+    }
+
+    async fn run_request(
+        &self,
+        req: &Request,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let method = req.method.to_ascii_uppercase();
+        let mut path = paths::absolute(&req.path, &self.tenant, &self.database);
+        if self.read_only && !readonly::allows(&method, &path) {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: se bloqueó {} {}. Solo se permiten GET y las lecturas y búsquedas de registros (get, query, search).",
+                req.method,
+                req.path_only()
+            )));
+        }
+        // The collection named where Chroma wants its id.
+        let mut dims = None;
+        if let Some(by) = paths::needs_id(&method, &path) {
+            let info = self.info_at(&by.collections, &by.name).await?;
+            dims = info.dimension;
+            path = format!("{}/{}{}", by.collections, info.id, by.rest);
+        }
+        let reads = readonly::allows(&method, &path);
+        if !reads {
+            // It may create, change or drop a collection.
+            self.forget();
+        }
+        let answer = self.call(&method, &path, req.body.as_deref()).await?;
+        let path_only = path.split('?').next().unwrap_or_default();
+        let last = path_only.rsplit('/').next().unwrap_or_default();
+        // A write's empty answer: the records it sent.
+        if matches!(&answer, J::Obj(o) if o.is_empty())
+            && method == "POST"
+            && matches!(last, "add" | "upsert" | "update")
+        {
+            let sent = req
+                .body
+                .as_deref()
+                .and_then(|b| J::parse(b).ok())
+                .and_then(|b| b.get("ids").and_then(J::as_arr).map(<[J]>::len))
+                .unwrap_or(0);
+            out.push_affected(sent as u64);
+            return Ok(());
+        }
+        let scalar = match last {
+            "count" | "collections_count" | "fork_count" => "count",
+            "" => "value",
+            other => other,
+        };
+        rows::push_answer(out, &answer, dims, scalar, max_rows);
+        Ok(())
+    }
+}
+
+#[dbine_driver::async_trait]
+impl Session for ChromaSession {
+    fn tls_pin_seen(&self) -> Option<String> {
+        self.tls_pin.clone()
+    }
+
+    async fn server_version(&mut self) -> Result<String> {
+        Ok(self.version.clone())
+    }
+
+    /// The tenant's databases.
+    async fn list_databases(&mut self) -> Result<Vec<String>> {
+        let list = self
+            .list_all(&format!(
+                "{}/tenants/{}/databases",
+                paths::API,
+                paths::seg(&self.tenant)
+            ))
+            .await?;
+        let mut names: Vec<String> = list
+            .iter()
+            .filter_map(|d| d.get("name").map(J::text))
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        Ok(names)
+    }
+
+    /// A database of the connection's tenant.
+    async fn create_database(&mut self, name: &str) -> Result<()> {
+        self.writable("crear una base")?;
+        let mut out = QueryOutcome::default();
+        self.execute(&database_request(name), 1, &mut out).await
+    }
+
+    async fn drop_database(&mut self, name: &str) -> Result<()> {
+        self.writable("borrar una base")?;
+        self.call("DELETE", &paths::database_path(&self.tenant, name), None)
+            .await
+            .map(|_| ())
+    }
+
+    async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
+        let list = self.list_all(&self.collections()).await?;
+        let mut out: Vec<DbObject> = list
+            .iter()
+            .filter_map(|c| c.get("name").map(J::text))
+            .map(|name| DbObject {
+                kind: kinds::COLLECTION.into(),
+                schema: None,
+                name,
+                parent: None,
+            })
+            .collect();
+        out.sort_by_key(|o| o.name.to_lowercase());
+        Ok(out)
+    }
+
+    async fn columns(&mut self, obj: &ObjectRef) -> Result<Vec<ColumnInfo>> {
+        let info = self.info(&obj.name).await?;
+        let sample = self.sample(&info).await?;
+        Ok(collection::columns(&info.raw, &sample))
+    }
+
+    async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
+        let info = self.info(&obj.name).await?;
+        Ok(Some(collection::definition(&info.raw)))
+    }
+
+    fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
+        format!(
+            "POST /collections/{}/get\n{{\n  \"limit\": {limit},\n  \"include\": [\"documents\", \"metadatas\", \"embeddings\", \"uris\"]\n}}",
+            paths::seg(&obj.name)
+        )
+    }
+
+    async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        let cmds = console::parse_located(text).map_err(|e| {
+            Error::from(
+                ScriptError::new(e.message)
+                    .at_offset(e.offset)
+                    .at_line(e.line),
+            )
+        })?;
+        if cmds.is_empty() {
+            return Err(Error::Query(
+                "No hay ninguna petición para ejecutar.".into(),
+            ));
+        }
+        let own = out.current_statement.is_none();
+        for (i, c) in cmds.iter().enumerate() {
+            let step = Step::start(out, own, i, c.offset, c.line);
+            let r = match &c.command {
+                Command::Http(req) => self.run_request(req, max_rows, out).await,
+                Command::Sql(_) => Err(Error::Query(
+                    "Chroma no tiene SQL: escribí una petición de su API, por ejemplo POST /collections/<colección>/query con un cuerpo JSON."
+                        .into(),
+                )),
+            };
+            step.end(out, r)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_form_and_tls_defaults() {
+        let i = info();
+        let keys: Vec<&str> = i.fields.iter().map(|f| f.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "host",
+                "port",
+                "api_key",
+                "auth_header",
+                "tenant",
+                "database",
+                "ssl",
+                "ssl_verify",
+                "cacert",
+                "read_only"
+            ]
+        );
+        let field = |k: &str| i.fields.iter().find(|f| f.key == k).unwrap();
+        assert!(field("api_key").secret);
+        assert_eq!(field("port").default, "8000");
+        // A new connection: TLS on and verified.
+        assert_eq!(field("ssl").default, "true");
+        assert_eq!(field("ssl_verify").default, "true");
+        assert_eq!(i.databases_label, "Bases de datos");
+        assert_eq!(i.object_kinds.len(), 1);
+    }
+
+    #[test]
+    fn the_key_goes_in_the_header_chosen() {
+        let mut cfg = ConnectionConfig::default();
+        assert_eq!(auth_header(&cfg), None);
+        cfg.options.insert("api_key".into(), "ck-123".into());
+        assert_eq!(
+            auth_header(&cfg),
+            Some(("x-chroma-token", "ck-123".to_string()))
+        );
+        cfg.options
+            .insert("auth_header".into(), "authorization".into());
+        assert_eq!(
+            auth_header(&cfg),
+            Some(("authorization", "Bearer ck-123".to_string()))
+        );
+        cfg.options.insert("api_key".into(), "  ".into());
+        assert_eq!(auth_header(&cfg), None);
+    }
+
+    #[test]
+    fn the_request_that_makes_a_database() {
+        let script = Chroma
+            .create_database_script("docs", &std::collections::BTreeMap::new())
+            .unwrap();
+        assert_eq!(script, "POST /databases\n{\n  \"name\": \"docs\"\n}");
+    }
+
+    #[test]
+    fn chromas_errors() {
+        assert_eq!(
+            error_text(
+                404,
+                r#"{"error":"NotFoundError","message":"Collection [x] does not exist"}"#
+            ),
+            "Collection [x] does not exist (HTTP 404)"
+        );
+        assert_eq!(error_text(500, "boom"), "boom (HTTP 500)");
+        assert_eq!(
+            error_text(404, ""),
+            "La API de Chroma no tiene esa ruta (HTTP 404)"
+        );
+        assert_eq!(error_text(502, "  "), "HTTP 502");
+    }
+}

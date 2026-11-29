@@ -2872,6 +2872,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-chroma"
+version = "0.1.0"
+dependencies = [
+ "dbine-driver",
+ "dbine-driver-elasticsearch",
+ "futures",
+ "reqwest",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "dbine-driver-clickhouse"
 version = "0.1.18"
 dependencies = [
@@ -3461,6 +3473,7 @@ dependencies = [
  "dbine-driver-athena",
  "dbine-driver-bigquery",
  "dbine-driver-cassandra",
+ "dbine-driver-chroma",
  "dbine-driver-clickhouse",
  "dbine-driver-cosmosdb",
  "dbine-driver-couchbase",

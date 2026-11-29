@@ -71,6 +71,7 @@ packages! {
     "athena" => dbine_driver_athena,
     "bigquery" => dbine_driver_bigquery,
     "cassandra" => dbine_driver_cassandra,
+    "chroma" => dbine_driver_chroma,
     "clickhouse" => dbine_driver_clickhouse,
     "cosmosdb" => dbine_driver_cosmosdb,
     "couchdb" => dbine_driver_couchdb,
