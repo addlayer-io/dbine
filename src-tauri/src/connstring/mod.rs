@@ -726,7 +726,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
-        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" => http(&mut b),
+        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "pinecone" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -2458,6 +2458,45 @@ fn http(b: &mut B) {
                     ("url", js(&base)),
                     ("apiKey", jv(b.s("api_key"))),
                 ])),
+                vec![],
+            );
+        }
+        "pinecone" => {
+            // The control plane: api.pinecone.io unless the connection names
+            // another (Pinecone Local, a private endpoint). The API key goes
+            // in a header, never in the URL.
+            let host = c.py.host.trim();
+            let custom = !host.is_empty();
+            let base = if !custom {
+                "https://api.pinecone.io".to_string()
+            } else if host.contains("://") {
+                host.trim_end_matches('/').to_string()
+            } else {
+                format!("https://{}", host.trim_end_matches('/'))
+            };
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let mut args = Vec::new();
+            if let Some(V::T(k) | V::R(k)) = b.s("api_key") {
+                args.push(format!("api_key={}", py(&k)));
+            }
+            if custom {
+                args.push(format!("host={}", py(&base)));
+            }
+            b.push(
+                "pinecone",
+                "Python (pinecone)",
+                format!("Pinecone({})", args.join(", ")),
+                vec![],
+            );
+            let mut fields = vec![("apiKey", jv(b.s("api_key")))];
+            if custom {
+                fields.push(("controllerHostUrl", js(&base)));
+            }
+            b.push(
+                "node",
+                "Node.js (@pinecone-database/pinecone) · JSON",
+                pretty(&obj(fields)),
                 vec![],
             );
         }

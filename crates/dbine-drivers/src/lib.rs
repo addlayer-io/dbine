@@ -89,6 +89,7 @@ packages! {
     "odbc" => dbine_driver_odbc,
     "oracle" => dbine_driver_oracle,
     "phoenix" => dbine_driver_phoenix,
+    "pinecone" => dbine_driver_pinecone,
     "postgres" => dbine_driver_postgres,
     "qdrant" => dbine_driver_qdrant,
     "redis" => dbine_driver_redis,

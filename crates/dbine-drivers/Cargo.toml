@@ -32,6 +32,7 @@ dbine-driver-mysql = { path = "../drivers/mysql", optional = true }
 dbine-driver-odbc = { path = "../drivers/odbc", optional = true }
 dbine-driver-oracle = { path = "../drivers/oracle", optional = true }
 dbine-driver-phoenix = { path = "../drivers/phoenix", optional = true }
+dbine-driver-pinecone = { path = "../drivers/pinecone", optional = true }
 dbine-driver-postgres = { path = "../drivers/postgres", optional = true }
 dbine-driver-qdrant = { path = "../drivers/qdrant", optional = true }
 dbine-driver-redis = { path = "../drivers/redis", optional = true }
@@ -88,6 +89,7 @@ default = [
     "odbc",
     "oracle",
     "phoenix",
+    "pinecone",
     "postgres",
     "qdrant",
     "redis",
@@ -131,6 +133,7 @@ mysql = ["dep:dbine-driver-mysql"]
 odbc = ["dep:dbine-driver-odbc"]
 oracle = ["dep:dbine-driver-oracle"]
 phoenix = ["dep:dbine-driver-phoenix"]
+pinecone = ["dep:dbine-driver-pinecone"]
 postgres = ["dep:dbine-driver-postgres"]
 qdrant = ["dep:dbine-driver-qdrant"]
 redis = ["dep:dbine-driver-redis"]

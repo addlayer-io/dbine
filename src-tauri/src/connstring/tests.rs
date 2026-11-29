@@ -505,6 +505,40 @@ fn every_engine_has_a_format_and_is_documented() {
 }
 
 #[test]
+fn pinecone_control_plane_python_and_node() {
+    let mut x = cfg("pinecone", "", 0, "", "");
+    x.options.insert("api_key".into(), "pcsk-secret".into());
+    let c = conn_of(&x);
+    // api.pinecone.io by default: the clients need only the key.
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "https://api.pinecone.io"
+    );
+    assert_eq!(
+        text(&c, "pinecone", &Fill::Placeholder),
+        "Pinecone(api_key=\"${DB_API_KEY}\")"
+    );
+    let node: Value = serde_json::from_str(&text(&c, "node", &Fill::Placeholder)).unwrap();
+    assert_eq!(node, json!({"apiKey": "${DB_API_KEY}"}));
+    for fill in [Fill::Placeholder, Fill::Masked] {
+        for b in build_all(&c, &fill) {
+            assert!(!b.text.contains("pcsk-secret"), "{}: {}", b.id, b.text);
+        }
+    }
+    // Pinecone Local: its control plane goes to the clients too.
+    let mut local = cfg("pinecone", "http://localhost:5080", 0, "", "");
+    local.options.insert("api_key".into(), "k".into());
+    let c = conn_of(&local);
+    assert_eq!(text(&c, "uri", &Fill::Placeholder), "http://localhost:5080");
+    assert_eq!(
+        text(&c, "pinecone", &Fill::Placeholder),
+        "Pinecone(api_key=\"${DB_API_KEY}\", host=\"http://localhost:5080\")"
+    );
+    let node: Value = serde_json::from_str(&text(&c, "node", &Fill::Placeholder)).unwrap();
+    assert_eq!(node["controllerHostUrl"], json!("http://localhost:5080"));
+}
+
+#[test]
 fn power_bi_xmla_rest_and_python() {
     let mut x = cfg("powerbi", "", 0, "Finanzas › Ventas; 2026", "");
     x.options.insert("auth_mode".into(), "entra_sp".into());

@@ -58,6 +58,7 @@ default = [
     "odbc",
     "oracle",
     "phoenix",
+    "pinecone",
     "postgres",
     "qdrant",
     "redis",
@@ -101,6 +102,7 @@ mysql = ["dbine-drivers/mysql"]
 odbc = ["dbine-drivers/odbc"]
 oracle = ["dbine-drivers/oracle"]
 phoenix = ["dbine-drivers/phoenix"]
+pinecone = ["dbine-drivers/pinecone"]
 postgres = ["dbine-drivers/postgres"]
 qdrant = ["dbine-drivers/qdrant"]
 redis = ["dbine-drivers/redis"]

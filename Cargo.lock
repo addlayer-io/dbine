@@ -3271,6 +3271,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-pinecone"
+version = "0.1.0"
+dependencies = [
+ "dbine-driver",
+ "dbine-driver-elasticsearch",
+ "dbine-transfer",
+ "futures",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "dbine-driver-postgres"
 version = "0.1.25"
 dependencies = [
@@ -3488,6 +3503,7 @@ dependencies = [
  "dbine-driver-oracle",
  "dbine-driver-orientdb",
  "dbine-driver-phoenix",
+ "dbine-driver-pinecone",
  "dbine-driver-postgres",
  "dbine-driver-powerbi",
  "dbine-driver-qdrant",

@@ -568,7 +568,7 @@ and SAP HANA (other schemas); TDengine; and Virtuoso.
   query reads one semantic model).
 - **Not SQL, or no database prefix:** MongoDB, Amazon DocumentDB, FerretDB,
   CouchDB, Qdrant (one database, `default`), Redis, Valkey, Dragonfly, Neo4j,
-  Memgraph, InfluxDB 2 (Flux).
+  Memgraph, InfluxDB 2 (Flux), Pinecone (a request reads one namespace).
 - **Another syntax for the prefix:** IBM Informix and GBase 8s
   (`db:table`), InfluxDB 1 (InfluxQL) (`"db"."retention"."measurement"`),
   Apache IoTDB and TimechoDB (paths under `root`), Apache Drill (workspace
@@ -1160,7 +1160,7 @@ It does not appear where the driver reports no foreign keys:
   (SuiteAnalytics Connect): their catalogs do not report foreign keys.
 - **Document and search engines**: MongoDB, Amazon DocumentDB, FerretDB,
   Azure Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open
-  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant: references
+  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant, Pinecone: references
   between documents are a convention of the application, not something the
   engine declares.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,
@@ -3926,6 +3926,7 @@ no foreign keys or objects with code that could depend on others:
 - **Amazon DynamoDB, Azure Cosmos DB, Apache Solr, Manticore Search**: tables,
   collections and indexes without views, routines or foreign keys (Cosmos DB's
   procedures are JavaScript that the driver does not list).
+- **Pinecone**: indexes of records, without views, routines or foreign keys.
 - **Amazon Keyspaces**: no materialized views or functions (Cassandra and
   ScyllaDB do have them and go through the default version).
 - **Amazon Neptune**: labels and relationships without saved queries.
