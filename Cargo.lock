@@ -4007,6 +4007,7 @@ name = "dbine-driver-lancedb"
 version = "0.1.0"
 dependencies = [
  "dbine-driver",
+ "dbine-transfer",
  "futures",
  "half",
  "lance",

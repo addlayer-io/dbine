@@ -9,20 +9,28 @@
 //! fixed-size list, marked with its `VectorMeta`.
 
 use dbine_driver::{
-    kinds, Capabilities, ColumnInfo, ConnectionConfig, DbObject, Driver, DriverInfo, Error, Family,
-    Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ScriptDefaults, ScriptError,
-    ScriptMode, Session, TlsSupport,
+    kinds, Capabilities, ColumnInfo, ConnectionConfig, CreateTemplate, DbObject, DdlParts,
+    DesignerSpec, Driver, DriverInfo, Error, Family, Language, ObjectKindInfo, ObjectRef,
+    QueryOutcome, Result, ResultColumn, RowChange, ScriptDefaults, ScriptError, ScriptMode,
+    Session, TableSchema, TlsSupport,
 };
 use futures::StreamExt;
 use std::sync::{Arc, OnceLock};
 
+mod arrow_cells;
 pub mod cells;
 pub mod config;
+pub mod ddl;
+mod delta;
+pub mod edit;
 mod exec;
 pub mod index;
 pub mod query;
+mod schema;
 pub mod stmt;
+pub mod sync;
 pub mod table;
+mod transfer;
 pub mod types;
 pub mod vsearch;
 
@@ -90,6 +98,115 @@ impl Driver for LanceDb {
             vectors: true,
             ..Capabilities::default()
         }
+    }
+
+    /// Columns with LanceDB's types (vectors `FLOAT[n]`…), the unenforced
+    /// primary key, and vector, scalar and full-text indexes (see [`ddl`]).
+    fn designer(&self) -> Option<DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<CreateTemplate> {
+        vec![CreateTemplate {
+            kind: kinds::TABLE,
+            label: "Nueva tabla (script)",
+            template: "-- Una tabla con un vector, su índice y uno de texto completo.\n\
+CREATE TABLE \"{name}\" (\n    id BIGINT NOT NULL,\n    texto VARCHAR,\n    vector FLOAT[768],\n    PRIMARY KEY (id)\n);\n\
+CREATE INDEX vector_idx ON \"{name}\" (vector) USING IVF_HNSW_SQ WITH (metric = 'cosine');\n\
+CREATE INDEX texto_idx ON \"{name}\" (texto) USING FTS;\n"
+                .into(),
+        }]
+    }
+
+    fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
+        ddl::table_ddl(table, parts)
+    }
+
+    /// Columns added, dropped and retyped in place, indexes made again (see
+    /// [`sync`]).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
+    }
+
+    /// Vectors as array literals (see [`edit`]).
+    fn insert_script(
+        &self,
+        target: &ObjectRef,
+        columns: &[String],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        Ok(edit::insert_script(target, columns, &[], rows))
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        Ok(edit::insert_script(target, &names, columns, rows))
+    }
+
+    fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
+        Ok(edit::update_script(target, changes, &[]))
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[RowChange],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        Ok(edit::update_script(target, changes, types))
+    }
+
+    fn delete_script(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+    ) -> Result<String> {
+        Ok(edit::delete_script(target, keys, &[]))
+    }
+
+    fn delete_script_typed(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, serde_json::Value)>],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        Ok(edit::delete_script(target, keys, types))
+    }
+
+    /// LanceDB's `add`, a commit every `commit_rows` (see [`transfer`]).
+    fn supports_bulk_load(&self) -> bool {
+        true
+    }
+
+    /// `add`, `merge_insert` and `delete` (see [`transfer`]).
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        dbine_driver::WriteMode::ALL.to_vec()
+    }
+
+    /// Insert, Update and Upsert are one commit; Replace says it isn't.
+    fn atomic_writes(&self) -> bool {
+        true
+    }
+
+    /// Hash buckets of the key, summed while LanceDB scans (see [`delta`]).
+    fn supports_delta(&self) -> bool {
+        true
+    }
+
+    fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
+        delta::filter_text(spec, buckets)
     }
 
     async fn connect(
@@ -238,6 +355,78 @@ impl Session for LanceSession {
             }
         }
         Ok(())
+    }
+
+    /// Every table with its columns, primary key and indexes (see
+    /// [`table`]).
+    async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
+        self.schema_of_all().await
+    }
+
+    /// From the manifest: LanceDB counts a table's rows without reading
+    /// them.
+    async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
+        self.row_counts().await
+    }
+
+    async fn read_batches(
+        &mut self,
+        spec: &dbine_driver::ReadSpec,
+        sink: dbine_driver::BatchSinkRef,
+    ) -> Result<u64> {
+        self.transfer_read(spec, sink).await
+    }
+
+    async fn bulk_load(
+        &mut self,
+        spec: &dbine_driver::LoadSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<u64> {
+        self.transfer_load(spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        self.transfer_write(spec, columns, source, progress).await
+    }
+
+    /// LanceDB gives no key range without scanning the column: the sync
+    /// groups by hash.
+    async fn key_range(
+        &mut self,
+        _table: &ObjectRef,
+        _column: &str,
+    ) -> Result<Option<(i64, i64, u64)>> {
+        Err(Error::Unsupported(
+            "LanceDB no da el menor ni el mayor valor de una clave sin leer la columna entera"
+                .into(),
+        ))
+    }
+
+    async fn delta_summary(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+    ) -> Result<Vec<dbine_driver::BucketSum>> {
+        self.delta_summary_of(spec).await
+    }
+
+    async fn delta_apply(
+        &mut self,
+        spec: &dbine_driver::DeltaSpec,
+        buckets: &[i64],
+        columns: &[dbine_driver::TransferColumn],
+        source: &mut dyn dbine_driver::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::DeltaResult> {
+        self.delta_apply_to(spec, buckets, columns, source, progress)
+            .await
     }
 
     /// Only queries, planned by DataFusion with DDL, DML and `SET` refused
