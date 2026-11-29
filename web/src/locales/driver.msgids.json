@@ -136,6 +136,9 @@
     "postgres",
     "sqlserver"
   ],
+  "2026-04 (la que usa DBine)": [
+    "pinecone"
+  ],
   "3<instancia>15 en una base única; 3<instancia>41 (SQL del tenant) o 3<instancia>13 (SYSTEMDB) en contenedores; 443 en SAP HANA Cloud.": [
     "hana"
   ],
@@ -716,6 +719,7 @@
     "opensearch"
   ],
   "Clave de API": [
+    "pinecone",
     "qdrant"
   ],
   "Clave de cuenta de servicio (JSON)": [
@@ -951,6 +955,9 @@
   ],
   "Contraseña o un token de IAM pegado. Para no pegar tokens que vencen, elegí Autenticación → Google Cloud IAM.": [
     "cloudsql-mysql"
+  ],
+  "Convertir un índice de vectores en uno de documentos (script)": [
+    "pinecone"
   ],
   "Credencial predeterminada (variables de entorno, identidad administrada, Azure CLI)": [
     "powerbi"
@@ -1217,6 +1224,9 @@
     "dynamodb",
     "spanner"
   ],
+  "Endpoints privados": [
+    "pinecone"
+  ],
   "Entidad de servicio (Client ID y certificado)": [
     "powerbi"
   ],
@@ -1416,6 +1426,7 @@
   ],
   "ID del proyecto": [
     "bigquery",
+    "pinecone",
     "spanner"
   ],
   "Identidad administrada de Azure": [
@@ -1537,6 +1548,9 @@
   "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
     "qdrant"
   ],
+  "La de la consola de Pinecone (API keys). Cada clave es de un proyecto: la conexión ve los índices de ese proyecto.": [
+    "pinecone"
+  ],
   "La del PFX o la de la clave privada cifrada. Vacía si no tiene.": [
     "powerbi"
   ],
@@ -1548,6 +1562,9 @@
   ],
   "La predeterminada de TDengine es taosdata.": [
     "tdengine"
+  ],
+  "La que DBine manda en X-Pinecone-API-Version. Pinecone Local entiende hasta 2025-01.": [
+    "pinecone"
   ],
   "La que se eligió al descargar el wallet (no la del usuario ADMIN).": [
     "oracle_adb"
@@ -1652,6 +1669,9 @@
     "elasticsearch",
     "opendistro",
     "opensearch"
+  ],
+  "Namespaces": [
+    "pinecone"
   ],
   "Necesaria si el workgroup no define una.": [
     "athena"
@@ -2565,7 +2585,11 @@
     "opendistro",
     "opensearch",
     "orientdb",
-    "phoenix"
+    "phoenix",
+    "pinecone"
+  ],
+  "Nuevo índice (script)": [
+    "pinecone"
   ],
   "Nuevo índice Mango": [
     "couchdb"
@@ -2573,11 +2597,20 @@
   "Nuevo índice SAI": [
     "cassandra"
   ],
+  "Nuevo índice con modelo de embeddings (script)": [
+    "pinecone"
+  ],
+  "Nuevo índice de documentos (script)": [
+    "pinecone"
+  ],
   "Nuevo índice de payload": [
     "qdrant"
   ],
   "Nuevo índice de texto completo": [
     "neo4j"
+  ],
+  "Nuevo índice disperso (script)": [
+    "pinecone"
   ],
   "Nuevo índice primario": [
     "couchbase"
@@ -2639,6 +2672,9 @@
   ],
   "Opcional. Reemplaza servidor, puerto y servicio. Acepta un descriptor completo, una cadena Easy Connect (host:puerto/servicio) o un alias de tnsnames.ora.": [
     "oracle"
+  ],
+  "Opcional: el ID del proyecto de la clave (en la consola de Pinecone, Settings). Con él, el Monitor muestra dónde leer las métricas de Prometheus del proyecto.": [
+    "pinecone"
   ],
   "Opcional: el certificado del servidor o la CA que lo firmó (PEM o DER), además de los del sistema.": [
     "babelfish",
@@ -2773,6 +2809,9 @@
   ],
   "Perspectivas": [
     "powerbi"
+  ],
+  "Plano de control": [
+    "pinecone"
   ],
   "Prefer": [
     "teradata"
@@ -3570,6 +3609,7 @@
     "oracle_adb",
     "orientdb",
     "phoenix",
+    "pinecone",
     "postgres",
     "powerbi",
     "presto",
@@ -3986,6 +4026,9 @@
     "fabric",
     "sqlserver"
   ],
+  "Una URL escrita en el plano de control usa su propio esquema (http:// para Pinecone Local).": [
+    "pinecone"
+  ],
   "Una URL escrita en el servidor usa su propio esquema (http:// o https://).": [
     "couchdb",
     "elasticsearch",
@@ -4045,6 +4088,9 @@
   "Uno o más nodos de contacto, separados por comas.": [
     "cassandra",
     "scylladb"
+  ],
+  "Usa el host privado de cada índice (private_host, por AWS PrivateLink o Private Service Connect): DBine tiene que estar en esa red.": [
+    "pinecone"
   ],
   "Usuario": [
     "alloydb",
@@ -4220,6 +4266,9 @@
   "Vacío si el servidor corre sin autenticación.": [
     "influxdb3"
   ],
+  "Vacío: api.pinecone.io. Para Pinecone Local o un endpoint privado, su URL (por ejemplo http://localhost:5080).": [
+    "pinecone"
+  ],
   "Valor de CUSTOMDATA()": [
     "powerbi"
   ],
@@ -4244,6 +4293,9 @@
     "cassandra",
     "keyspaces",
     "scylladb"
+  ],
+  "Versión de la API": [
+    "pinecone"
   ],
   "Vertica": [
     "vertica"
@@ -4605,7 +4657,8 @@
     "neo4j",
     "opendistro",
     "opensearch",
-    "orientdb"
+    "orientdb",
+    "pinecone"
   ],
   "Índices de búsqueda": [
     "dragonfly",
