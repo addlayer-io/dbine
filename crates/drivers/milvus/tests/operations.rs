@@ -211,3 +211,194 @@ async fn databases_are_created_altered_and_dropped() {
     };
     guarded(test, cleanup).await;
 }
+
+fn key_cfg(user: &str, password: &str) -> Option<ConnectionConfig> {
+    let url = std::env::var("DBINE_TEST_MILVUS_KEY_URL").ok()?;
+    let mut c = cfg(&url, false);
+    c.username = Some(user.into());
+    c.password = Some(password.into());
+    Some(c)
+}
+
+async fn security(s: &mut Box<dyn Session>, a: dbine_driver::SecurityAction) {
+    let script = dbine_driver_milvus::drivers()[0]
+        .security_script(&a)
+        .unwrap();
+    run(s, &script)
+        .await
+        .unwrap_or_else(|e| panic!("{script}: {e}"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn users_roles_grants_and_what_a_user_may_do() {
+    use dbine_driver::{Access, ObjectRef, PrincipalKind, SecurityAction as A};
+    let Some(root) = key_cfg("root", "Milvus") else {
+        eprintln!("DBINE_TEST_MILVUS_KEY_URL not set; skipping");
+        return;
+    };
+    let (user, role, coll) = ("dbine_op_user", "dbine_op_role", "dbine_op_sec");
+    let cleanup = || async {
+        if let Ok(mut s) = dbine_driver_milvus::drivers()[0].connect(&root, None).await {
+            for p in ["ClusterReadOnly", "DatabaseReadOnly", "Query"] {
+                for (db, c) in [("*", "*"), ("default", "*"), ("default", coll)] {
+                    let _ = run(&mut s, &format!("POST /v2/vectordb/roles/revoke_privilege_v2\n{{\"roleName\":\"{role}\",\"privilege\":\"{p}\",\"dbName\":\"{db}\",\"collectionName\":\"{c}\"}}")).await;
+                }
+            }
+            let _ = run(&mut s, &format!("POST /v2/vectordb/users/revoke_role\n{{\"userName\":\"{user}\",\"roleName\":\"{role}\"}}")).await;
+            let _ = run(
+                &mut s,
+                &format!("POST /v2/vectordb/roles/drop\n{{\"roleName\":\"{role}\"}}"),
+            )
+            .await;
+            let _ = run(
+                &mut s,
+                &format!("POST /v2/vectordb/users/drop\n{{\"userName\":\"{user}\"}}"),
+            )
+            .await;
+            let _ = run(
+                &mut s,
+                &format!("POST /v2/vectordb/collections/drop\n{{\"collectionName\":\"{coll}\"}}"),
+            )
+            .await;
+        }
+    };
+    cleanup().await;
+    let test = async {
+        let mut s = dbine_driver_milvus::drivers()[0]
+            .connect(&root, None)
+            .await
+            .unwrap();
+        let p = s.principals().await.unwrap();
+        let root_p = p.iter().find(|x| x.name == "root").unwrap();
+        assert!(root_p.system && root_p.superuser == Some(true));
+        assert!(p
+            .iter()
+            .any(|x| x.name == "admin" && x.kind == PrincipalKind::Role));
+        assert_eq!(
+            s.permissions(None).await.unwrap().manage_security,
+            Access::Allowed
+        );
+        seed_n(&mut s, coll, 2).await;
+
+        security(
+            &mut s,
+            A::CreateUser {
+                name: user.into(),
+                password: Some("Secreto123".into()),
+            },
+        )
+        .await;
+        security(&mut s, A::CreateRole { name: role.into() }).await;
+        security(
+            &mut s,
+            A::AddMember {
+                role: role.into(),
+                member: user.into(),
+            },
+        )
+        .await;
+        security(
+            &mut s,
+            A::Grant {
+                privileges: vec!["ClusterReadOnly".into()],
+                object: None,
+                to: role.into(),
+                grantable: false,
+            },
+        )
+        .await;
+        security(
+            &mut s,
+            A::Grant {
+                privileges: vec!["DatabaseReadOnly".into()],
+                object: Some(ObjectRef {
+                    kind: "database".into(),
+                    schema: None,
+                    name: "default".into(),
+                }),
+                to: role.into(),
+                grantable: false,
+            },
+        )
+        .await;
+        // A collection from the explorer: the tab's database.
+        security(
+            &mut s,
+            A::Grant {
+                privileges: vec!["Query".into()],
+                object: Some(ObjectRef {
+                    kind: "collection".into(),
+                    schema: None,
+                    name: coll.into(),
+                }),
+                to: role.into(),
+                grantable: false,
+            },
+        )
+        .await;
+
+        let p = s.principals().await.unwrap();
+        let u = p.iter().find(|x| x.name == user).unwrap();
+        assert_eq!(u.member_of, [role.to_string()]);
+        let g = s.grants(role).await.unwrap();
+        let find = |priv_: &str| g.iter().find(|x| x.privilege == priv_).cloned().unwrap();
+        assert_eq!(find("ClusterReadOnly").object, None);
+        assert_eq!(find("DatabaseReadOnly").object.as_deref(), Some("default"));
+        assert_eq!(
+            find("Query").object.as_deref(),
+            Some(format!("default.{coll}").as_str())
+        );
+        let via = s.grants(user).await.unwrap();
+        assert!(
+            via.iter().all(|x| x.via.as_deref() == Some(role)),
+            "{via:?}"
+        );
+        assert_eq!(via.len(), 3);
+        let privs = s.privileges().await.unwrap();
+        assert!(privs.iter().any(|p| p.name == "CollectionReadOnly"));
+
+        // What the new user may do: ClusterReadOnly lets it read its
+        // roles' privileges, which hold no database creation.
+        let mut as_user = dbine_driver_milvus::drivers()[0]
+            .connect(&key_cfg(user, "Secreto123").unwrap(), None)
+            .await
+            .unwrap();
+        let perms = as_user.permissions(None).await.unwrap();
+        assert!(perms.create_database.is_denied(), "{perms:?}");
+        assert!(perms.manage_security.is_denied());
+        run(&mut as_user, &format!("POST /v2/vectordb/entities/query\n{{\"collectionName\":\"{coll}\",\"filter\":\"id >= 0\",\"limit\":1}}")).await.expect("its Query grant");
+
+        // The revoke the UI writes from a grant it read back.
+        let q = find("Query");
+        let (db, name) = q.object.as_deref().unwrap().split_once('.').unwrap();
+        security(
+            &mut s,
+            A::Revoke {
+                privileges: vec!["Query".into()],
+                object: Some(ObjectRef {
+                    kind: "collection".into(),
+                    schema: Some(db.into()),
+                    name: name.into(),
+                }),
+                from: role.into(),
+            },
+        )
+        .await;
+        assert!(!s
+            .grants(role)
+            .await
+            .unwrap()
+            .iter()
+            .any(|x| x.privilege == "Query"));
+        let e = dbine_driver_milvus::drivers()[0]
+            .security_script(&A::SetPassword {
+                name: user.into(),
+                password: "x".into(),
+            })
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("update_password"), "{e}");
+    };
+    guarded(test, cleanup()).await;
+}

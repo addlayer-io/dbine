@@ -43,6 +43,7 @@ mod properties;
 pub mod readonly;
 pub mod rows;
 pub mod schema;
+mod security;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -163,7 +164,6 @@ fn token(cfg: &ConnectionConfig) -> Option<String> {
 
 /// The user the connection signs in as: the user field, or the user of a
 /// `user:password` token; `None` with an API key or no credentials.
-#[cfg_attr(not(test), allow(dead_code))]
 fn user_of(cfg: &ConnectionConfig) -> Option<String> {
     if let Some(k) = cfg
         .option("api_key")
@@ -241,6 +241,23 @@ pub fn too_old(version: &str, major: Option<u32>, endpoint: &str) -> Option<Stri
     None
 }
 
+/// A grant or revoke without `dbName` goes to the tab's database: Milvus
+/// takes `default` for it, not the request's database.
+fn with_grant_database(endpoint: &str, body: J, db: &str) -> J {
+    match body {
+        J::Obj(mut o)
+            if matches!(
+                endpoint,
+                "roles/grant_privilege_v2" | "roles/revoke_privilege_v2"
+            ) && !o.iter().any(|(k, _)| k == "dbName") =>
+        {
+            o.push(("dbName".into(), J::Str(db.to_string())));
+            J::Obj(o)
+        }
+        other => other,
+    }
+}
+
 /// The server's refusal to read a collection that isn't loaded, said in
 /// Spanish with what to do (a read-only connection never loads it).
 pub(crate) fn explain_not_loaded(e: Error, collection: Option<&str>, read_only: bool) -> Error {
@@ -308,6 +325,15 @@ impl Driver for Milvus {
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<String> {
         properties::alter_script(database, changes)
+    }
+
+    /// Users, roles, privileges and privilege groups (see `security`).
+    fn security(&self) -> Option<dbine_driver::SecuritySpec> {
+        Some(security::spec())
+    }
+
+    fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {
+        security::script(action)
     }
 
     /// Fields, vector and scalar indexes and the collection's settings
@@ -474,6 +500,8 @@ impl Driver for Milvus {
         Ok(Box::new(MilvusSession {
             tls_pin: tls.pin_seen(),
             admin: admin::url(cfg.option(admin::FIELD), &base),
+            user: user_of(cfg),
+            authenticated: token.is_some(),
             client,
             base,
             database,
@@ -494,6 +522,11 @@ pub struct MilvusSession {
     /// The management port's base URL (see [`admin`]), when the connection
     /// has one.
     pub(crate) admin: Option<String>,
+    /// The user the connection signs in as (`None` with an API key or no
+    /// credentials).
+    pub(crate) user: Option<String>,
+    /// The connection sends credentials (a user or a key).
+    pub(crate) authenticated: bool,
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
     /// The database every request goes to (the `DB-Name` header), unless
@@ -706,6 +739,7 @@ impl MilvusSession {
             .map(J::text)
             .filter(|d| !d.is_empty())
             .unwrap_or_else(|| self.database.clone());
+        let body = with_grant_database(&endpoint, body, &db);
         let name = body.get("collectionName").map(J::text);
         if !reads {
             // It may create, change or drop a collection.
@@ -923,6 +957,28 @@ impl Session for MilvusSession {
         self.database_drop(name).await
     }
 
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        self.principal_list().await
+    }
+
+    async fn grants(&mut self, principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        self.grant_list(principal).await
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        self.privilege_list().await
+    }
+
+    /// From the user's roles (see `security`); Milvus's users and roles are
+    /// the server's, not a database's.
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        self.connection_permissions().await
+    }
+
+    async fn unmapped_logins(&mut self) -> Result<Vec<String>> {
+        unsupported::err(unsupported::LOGINS)
+    }
+
     async fn database_properties(
         &mut self,
         database: &str,
@@ -1016,6 +1072,33 @@ mod tests {
         // Unknown version: the server answers.
         assert_eq!(too_old("Milvus", None, "collections/fields/drop"), None);
         assert_eq!(too_old("Milvus 2.6.27", Some(2), "collections/list"), None);
+    }
+
+    #[test]
+    fn a_grant_goes_to_the_tabs_database() {
+        let b = |t: &str| J::parse(t).unwrap();
+        assert_eq!(
+            with_grant_database(
+                "roles/grant_privilege_v2",
+                b(r#"{"roleName":"r","privilege":"Query","collectionName":"docs"}"#),
+                "ventas"
+            )
+            .compact(),
+            r#"{"roleName":"r","privilege":"Query","collectionName":"docs","dbName":"ventas"}"#
+        );
+        assert_eq!(
+            with_grant_database(
+                "roles/revoke_privilege_v2",
+                b(r#"{"dbName":"*"}"#),
+                "ventas"
+            )
+            .compact(),
+            r#"{"dbName":"*"}"#
+        );
+        assert_eq!(
+            with_grant_database("collections/list", b("{}"), "ventas").compact(),
+            "{}"
+        );
     }
 
     #[test]

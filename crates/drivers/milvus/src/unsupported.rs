@@ -10,6 +10,8 @@ pub const READ_ONLY: &str = "Milvus no asegura en el servidor que un pedido solo
 
 pub const KEY_RANGE: &str = "Milvus no da la menor ni la mayor clave de una colección sin leer todas sus entidades: la sincronización agrupa por un hash de la clave.";
 
+pub const LOGINS: &str = "Milvus no separa logins de usuarios: cada usuario del servidor entra con su contraseña y sus roles valen en todas las bases.";
+
 pub fn err<T>(reason: &str) -> dbine_driver::Result<T> {
     Err(Error::Unsupported(reason.into()))
 }
