@@ -565,7 +565,8 @@ and SAP HANA (other schemas); TDengine; and Virtuoso.
   Enterprise Postgres, KingbaseES, openGauss), Azure SQL Database and
   Babelfish for PostgreSQL (one database per connection), Google Cloud
   Spanner, Azure Cosmos DB, InfluxDB 3 (SQL), OrientDB, Power BI (a DAX
-  query reads one semantic model).
+  query reads one semantic model), LanceDB (a query reads the tables of
+  its namespace).
 - **Not SQL, or no database prefix:** MongoDB, Amazon DocumentDB, FerretDB,
   CouchDB, Qdrant (one database, `default`), Redis, Valkey, Dragonfly, Neo4j,
   Memgraph, InfluxDB 2 (Flux).

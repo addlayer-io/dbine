@@ -25,6 +25,7 @@ mod delta;
 pub mod edit;
 mod exec;
 pub mod index;
+pub mod namespace;
 pub mod query;
 mod schema;
 pub mod stmt;
@@ -53,7 +54,8 @@ fn info() -> &'static DriverInfo {
         dialect: "standard",
         default_port: 0,
         fields: config::fields(),
-        databases_label: "",
+        // The root and the namespaces below it (see `namespace`).
+        databases_label: "Namespaces",
         has_schemas: false,
         object_kinds: vec![ObjectKindInfo::tables()],
     })
@@ -96,6 +98,9 @@ impl Driver for LanceDb {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
+            // Namespaces (see `namespace`).
+            create_database: true,
+            drop_database: true,
             ..Capabilities::default()
         }
     }
@@ -212,15 +217,23 @@ CREATE INDEX texto_idx ON \"{name}\" (texto) USING FTS;\n"
     async fn connect(
         &self,
         cfg: &ConnectionConfig,
-        _database: Option<&str>,
+        database: Option<&str>,
     ) -> Result<Box<dyn Session>> {
+        let ns = namespace::path_of(database)?;
         let (db, place, uri) = config::open(cfg).await?;
+        if !namespace::exists(&db, &ns).await? {
+            return Err(Error::Connect(format!(
+                "No existe el namespace «{}».",
+                namespace::name_of(&ns)
+            )));
+        }
         let server_sql = place == config::Place::Remote
             && cfg
                 .option("sql_host_override")
                 .is_some_and(|h| !h.trim().is_empty());
         Ok(Box::new(LanceSession {
             db,
+            ns,
             place,
             uri,
             read_only: cfg.read_only,
@@ -231,6 +244,8 @@ CREATE INDEX texto_idx ON \"{name}\" (texto) USING FTS;\n"
 
 pub struct LanceSession {
     pub(crate) db: lancedb::Connection,
+    /// The session's namespace (empty: the root, «default»).
+    pub(crate) ns: Vec<String>,
     pub(crate) place: config::Place,
     #[allow(dead_code)]
     pub(crate) uri: String,
@@ -243,6 +258,7 @@ impl LanceSession {
     pub(crate) async fn table_names(&self) -> Result<Vec<String>> {
         self.db
             .table_names()
+            .namespace(self.ns.clone())
             .execute()
             .await
             .map_err(query::lance_err)
@@ -255,6 +271,7 @@ impl LanceSession {
             .ok_or_else(|| Error::Query(format!("No existe la tabla «{name}».")))?;
         self.db
             .open_table(&real)
+            .namespace(self.ns.clone())
             .execute()
             .await
             .map_err(query::lance_err)
@@ -294,9 +311,19 @@ impl Session for LanceSession {
         Ok(config::version_text(&self.place))
     }
 
-    /// LanceDB has no level between the connection and its tables.
+    /// The root, «default», and its namespaces (see `namespace`).
     async fn list_databases(&mut self) -> Result<Vec<String>> {
-        Ok(vec!["default".into()])
+        self.namespace_names().await
+    }
+
+    /// A namespace, below the root or another one (`sales/eu`).
+    async fn create_database(&mut self, name: &str) -> Result<()> {
+        self.create_namespace(name).await
+    }
+
+    /// A namespace with its tables and the namespaces below it.
+    async fn drop_database(&mut self, name: &str) -> Result<()> {
+        self.drop_namespace(name).await
     }
 
     async fn list_objects(&mut self) -> Result<Vec<DbObject>> {

@@ -74,6 +74,7 @@ pub fn resolve_name(names: &[String], name: &str) -> Option<String> {
 /// them; `overrides` stand for a table in one query (a vector search's hits).
 struct LanceSchema {
     db: Connection,
+    ns: Vec<String>,
     names: Vec<String>,
     overrides: Mutex<HashMap<String, Arc<dyn TableProvider>>>,
 }
@@ -110,6 +111,7 @@ impl SchemaProvider for LanceSchema {
         let table = self
             .db
             .open_table(&real)
+            .namespace(self.ns.clone())
             .execute()
             .await
             .map_err(|e| DataFusionError::External(Box::new(e)))?;
@@ -206,11 +208,21 @@ pub fn insert_options() -> SQLOptions {
 
 /// A DataFusion context over the connection's tables, with LanceDB's
 /// functions.
-async fn context(db: &Connection, sql: &str) -> Result<(SessionContext, Arc<LanceSchema>)> {
-    let names = db.table_names().execute().await.map_err(lance_err)?;
+async fn context(
+    db: &Connection,
+    ns: &[String],
+    sql: &str,
+) -> Result<(SessionContext, Arc<LanceSchema>)> {
+    let names = db
+        .table_names()
+        .namespace(ns.to_vec())
+        .execute()
+        .await
+        .map_err(lance_err)?;
     let ctx = SessionContext::new_with_config(SessionConfig::new().with_information_schema(true));
     let schema = Arc::new(LanceSchema {
         db: db.clone(),
+        ns: ns.to_vec(),
         names: names.clone(),
         overrides: Mutex::new(HashMap::new()),
     });
@@ -233,7 +245,12 @@ async fn context(db: &Connection, sql: &str) -> Result<(SessionContext, Arc<Lanc
         let Some(real) = resolve_name(&names, &name) else {
             continue;
         };
-        let table = db.open_table(&real).execute().await.map_err(lance_err)?;
+        let table = db
+            .open_table(&real)
+            .namespace(ns.to_vec())
+            .execute()
+            .await
+            .map_err(lance_err)?;
         let adapter = BaseTableAdapter::try_new(table.base_table().clone())
             .await
             .map_err(lance_err)?;
@@ -251,13 +268,14 @@ async fn context(db: &Connection, sql: &str) -> Result<(SessionContext, Arc<Lanc
 /// first.
 pub async fn run(
     db: &Connection,
+    ns: &[String],
     sql: &str,
     opts: SQLOptions,
 ) -> Result<SendableRecordBatchStream> {
-    let (ctx, schema) = context(db, sql).await?;
+    let (ctx, schema) = context(db, ns, sql).await?;
     if let Some(search) = vsearch::detect(sql) {
         if let Some(real) = resolve_name(&schema.names, &search.table) {
-            let hits = nearest(db, &real, &search).await?;
+            let hits = nearest(db, ns, &real, &search).await?;
             let mem = MemTable::try_new(hits.0, vec![hits.1]).map_err(df_err)?;
             schema
                 .register_table(search.table.clone(), Arc::new(mem))
@@ -271,10 +289,16 @@ pub async fn run(
 /// LanceDB's vector search for `search`: its hits, with `_distance`.
 async fn nearest(
     db: &Connection,
+    ns: &[String],
     table: &str,
     search: &Search,
 ) -> Result<(lancedb::arrow::arrow_schema::SchemaRef, Vec<RecordBatch>)> {
-    let t = db.open_table(table).execute().await.map_err(lance_err)?;
+    let t = db
+        .open_table(table)
+        .namespace(ns.to_vec())
+        .execute()
+        .await
+        .map_err(lance_err)?;
     let schema = t.schema().await.map_err(lance_err)?;
     let field = crate::query::resolve_field(&schema, &search.column)
         .ok_or_else(|| Error::Query(format!("No existe la columna «{}».", search.column)))?;

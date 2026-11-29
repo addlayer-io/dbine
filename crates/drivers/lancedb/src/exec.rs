@@ -54,7 +54,7 @@ impl LanceSession {
                 if self.server_sql && !read_only_path {
                     return self.server_query(text, max_rows, out).await;
                 }
-                let stream = query::run(&self.db, text, query::read_options()).await?;
+                let stream = query::run(&self.db, &self.ns, text, query::read_options()).await?;
                 let schema = stream.schema();
                 Self::push_stream(stream, &schema, max_rows, out).await
             }
@@ -62,7 +62,7 @@ impl LanceSession {
                 if self.server_sql {
                     return self.server_query(text, max_rows, out).await;
                 }
-                let stream = query::run(&self.db, text, query::insert_options()).await?;
+                let stream = query::run(&self.db, &self.ns, text, query::insert_options()).await?;
                 let batches: Vec<RecordBatch> =
                     stream.try_collect().await.map_err(query::df_err)?;
                 let n = batches
@@ -129,6 +129,7 @@ impl LanceSession {
                 let t = self
                     .db
                     .create_empty_table(&name, schema)
+                    .namespace(self.ns.clone())
                     .execute()
                     .await
                     .map_err(lance_err)?;
@@ -145,7 +146,7 @@ impl LanceSession {
                 if_not_exists,
                 query: sql,
             } => {
-                let stream = query::run(&self.db, &sql, query::read_options()).await?;
+                let stream = query::run(&self.db, &self.ns, &sql, query::read_options()).await?;
                 let schema = stream.schema();
                 let batches: Vec<RecordBatch> =
                     stream.try_collect().await.map_err(query::df_err)?;
@@ -154,7 +155,10 @@ impl LanceSession {
                     batches.into_iter().map(Ok),
                     schema,
                 ));
-                let mut b = self.db.create_table(&name, reader);
+                let mut b = self
+                    .db
+                    .create_table(&name, reader)
+                    .namespace(self.ns.clone());
                 if if_not_exists {
                     b = b.mode(CreateTableMode::exist_ok(|r| r));
                 }
@@ -163,9 +167,19 @@ impl LanceSession {
                 Ok(())
             }
             Stmt::CloneTable { name, source, at } => {
+                if !self.ns.is_empty() && self.place != crate::config::Place::Remote {
+                    return Err(Error::Unsupported(
+                        "En una carpeta o un bucket, LanceDB clona tablas solo en la raíz («default»), no dentro de un namespace. Una copia aquí: CREATE TABLE <nueva> AS SELECT * FROM <tabla>."
+                            .into(),
+                    ));
+                }
                 let src = self.open(&source).await?;
                 let uri = src.uri().await.map_err(lance_err)?;
-                let mut b = self.db.clone_table(&name, uri).is_shallow(true);
+                let mut b = self
+                    .db
+                    .clone_table(&name, uri)
+                    .target_namespace(self.ns.clone())
+                    .is_shallow(true);
                 match at {
                     Some(CloneAt::Version(v)) => b = b.source_version(v),
                     Some(CloneAt::Tag(tag)) => b = b.source_tag(tag),
@@ -184,7 +198,10 @@ impl LanceSession {
                     }
                     return Err(Error::Query(format!("No existe la tabla «{name}».")));
                 };
-                self.db.drop_table(&real, &[]).await.map_err(lance_err)?;
+                self.db
+                    .drop_table(&real, &self.ns)
+                    .await
+                    .map_err(lance_err)?;
                 done(out, 0, "DROP TABLE");
                 Ok(())
             }
@@ -303,7 +320,7 @@ impl LanceSession {
                 }
                 let from = t.name().to_string();
                 self.db
-                    .rename_table(&from, &to, &[], &[])
+                    .rename_table(&from, &to, &self.ns, &self.ns)
                     .await
                     .map_err(lance_err)?;
                 return self.open(&to).await;

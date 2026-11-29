@@ -27,6 +27,8 @@ lance-datafusion = { version = "=14.0.2", default-features = false, features = [
 # Lance's own distance functions, so `distance()` and friends give the
 # numbers a vector search gives.
 lance-linalg = { version = "=14.0.2", default-features = false }
+# The namespace requests (create, list, describe) of the connection's API.
+lance-namespace = { version = "=14.0.2", default-features = false }
 half = "2.7"
 
 [dev-dependencies]

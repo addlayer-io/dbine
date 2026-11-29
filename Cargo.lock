@@ -4013,6 +4013,7 @@ dependencies = [
  "lance",
  "lance-datafusion",
  "lance-linalg",
+ "lance-namespace",
  "lancedb",
  "serde_json",
  "tempfile",
