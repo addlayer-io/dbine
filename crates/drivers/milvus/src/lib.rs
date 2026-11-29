@@ -29,13 +29,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod admin;
 pub mod browse;
 pub mod collection;
 pub mod ddl;
 mod delta;
 pub mod edit;
 mod grpc;
+mod monitor;
 mod objects_page;
+mod prom;
 pub mod readonly;
 pub mod rows;
 pub mod schema;
@@ -117,7 +120,13 @@ fn info() -> &'static DriverInfo {
         ]
         .into_iter()
         .chain(tls_fields())
-        .chain([Field::read_only()])
+        .chain([
+            Field::new(admin::FIELD, "Puerto de administración (métricas)", FieldKind::Text)
+                .placeholder("9091 o http://servidor:9091")
+                .help("El puerto de administración de Milvus (9091 en una instalación estándar) o su URL: de ahí salen el Monitor, los procesos, el profiler y las tareas de índices. Vacío, esas partes lo piden. Zilliz Cloud no lo expone.")
+                .advanced(),
+            Field::read_only(),
+        ])
         .collect(),
         databases_label: "Bases de datos",
         has_schemas: false,
@@ -149,6 +158,27 @@ fn token(cfg: &ConnectionConfig) -> Option<String> {
         .as_deref()
         .filter(|u| !u.is_empty())
         .map(|u| format!("{u}:{}", cfg.password_or_empty()))
+}
+
+/// The user the connection signs in as: the user field, or the user of a
+/// `user:password` token; `None` with an API key or no credentials.
+#[cfg_attr(not(test), allow(dead_code))]
+fn user_of(cfg: &ConnectionConfig) -> Option<String> {
+    if let Some(k) = cfg
+        .option("api_key")
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    {
+        return k
+            .split_once(':')
+            .map(|(u, _)| u.to_string())
+            .filter(|u| !u.is_empty());
+    }
+    cfg.username
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
 }
 
 /// Milvus's error code in a message this driver wrote (`… [1800]`).
@@ -246,6 +276,9 @@ impl Driver for Milvus {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
+            // The REST API's quota center and collections, plus the
+            // management port's metrics (see `monitor`).
+            monitor: true,
             ..Capabilities::default()
         }
     }
@@ -413,6 +446,7 @@ impl Driver for Milvus {
         let version = grpc::version(&tls, &base, token.as_deref()).await;
         Ok(Box::new(MilvusSession {
             tls_pin: tls.pin_seen(),
+            admin: admin::url(cfg.option(admin::FIELD), &base),
             client,
             base,
             database,
@@ -430,6 +464,9 @@ impl Driver for Milvus {
 pub struct MilvusSession {
     /// The certificate accepted on trust, to pin (`Session::tls_pin_seen`).
     tls_pin: Option<String>,
+    /// The management port's base URL (see [`admin`]), when the connection
+    /// has one.
+    pub(crate) admin: Option<String>,
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
     /// The database every request goes to (the `DB-Name` header), unless
@@ -836,6 +873,10 @@ impl Session for MilvusSession {
             .await
     }
 
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
+    }
+
     // What the API doesn't offer (see `unsupported`).
 
     async fn explain(&mut self, _: &str, _: bool, _: usize, _: &mut QueryOutcome) -> Result<()> {
@@ -923,8 +964,13 @@ mod tests {
         cfg.username = Some("root".into());
         cfg.password = Some("Milvus".into());
         assert_eq!(token(&cfg).as_deref(), Some("root:Milvus"));
+        assert_eq!(user_of(&cfg).as_deref(), Some("root"));
         cfg.options.insert("api_key".into(), " key-123 ".into());
         assert_eq!(token(&cfg).as_deref(), Some("key-123"));
+        // An API key names no user; a user:password token does.
+        assert_eq!(user_of(&cfg), None);
+        cfg.options.insert("api_key".into(), "ana:secreto".into());
+        assert_eq!(user_of(&cfg).as_deref(), Some("ana"));
     }
 
     #[test]

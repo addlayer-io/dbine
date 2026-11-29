@@ -13,6 +13,8 @@ tokio.workspace = true
 base64.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
+# The management port's times (uptime, the slow-query log).
+chrono.workspace = true
 
 [dev-dependencies]
 # "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
