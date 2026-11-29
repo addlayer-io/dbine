@@ -104,8 +104,8 @@ async fn the_tree_the_columns_the_console_and_read_only() {
         // The definition: counts, properties, and the indexes it found.
         let def = s.definition(&doc).await.unwrap().unwrap();
         assert!(def.contains("Nodos con esta etiqueta: 3."), "{def}");
-        assert!(def.contains(r#""node_vector""#) && def.contains(r#""metric": "cosine""#), "{def}");
-        assert!(def.contains(r#""node_equality""#) && def.contains(r#""unique": true"#), "{def}");
+        assert!(def.contains(r#""node_vector""#) && def.contains(r#""metric":"cosine""#), "{def}");
+        assert!(def.contains(r#""node_equality""#) && def.contains(r#""unique":true"#), "{def}");
         assert!(def.contains(r#""node_text""#), "{def}");
 
         // The browse: a row per node, the vector marked.

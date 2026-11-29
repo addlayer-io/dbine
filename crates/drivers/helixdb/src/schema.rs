@@ -634,34 +634,8 @@ pub fn definition(
         return text;
     }
     text.push_str("// Sus índices:\n");
-    text.push_str(&create_indexes(indexes));
+    text.push_str(&crate::ddl::create_request(indexes, true));
     text
-}
-
-/// The native request that creates `indexes` (each `if_not_exists`).
-pub fn create_indexes(indexes: &[Index]) -> String {
-    let entries: Vec<(String, J)> = indexes
-        .iter()
-        .enumerate()
-        .map(|(i, idx)| {
-            (
-                format!("index_{}", i + 1),
-                obj([(
-                    "create_index",
-                    obj([("spec", idx.spec()), ("if_not_exists", J::Bool(true))]),
-                )]),
-            )
-        })
-        .collect();
-    let request = native::request(
-        true,
-        "dbine_create_indexes",
-        entries
-            .iter()
-            .map(|(n, j)| (n.as_str(), j.clone()))
-            .collect(),
-    );
-    native::console_text(&request)
 }
 
 #[cfg(test)]

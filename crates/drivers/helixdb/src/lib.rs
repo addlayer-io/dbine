@@ -29,11 +29,13 @@ mod api;
 mod browse;
 mod catalog;
 mod console;
+mod ddl;
 mod edit;
 mod native;
 mod readonly;
 mod rows;
 mod schema;
+mod sync;
 mod unsupported;
 mod value;
 
@@ -194,6 +196,37 @@ impl Driver for HelixDb {
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
         edit::delete_script(target, keys)
+    }
+
+    /// A label's indexes: vector (HNSW with HelixDB's fixed settings),
+    /// equality, range and text (see `ddl`).
+    fn designer(&self) -> Option<dbine_driver::DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<dbine_driver::CreateTemplate> {
+        ddl::templates()
+    }
+
+    fn table_ddl(
+        &self,
+        table: &dbine_driver::TableSchema,
+        parts: dbine_driver::DdlParts,
+    ) -> Result<String> {
+        ddl::table_ddl(table, parts)
+    }
+
+    /// Indexes created, dropped, and dropped and made again when their
+    /// settings change (see `sync`).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
     }
 
     fn capabilities(&self) -> dbine_driver::Capabilities {
@@ -637,9 +670,14 @@ impl Session for HelixSession {
             )
         })?;
         if units.is_empty() {
-            return Err(Error::Query(
-                "No hay ninguna sentencia ni petición para ejecutar.".into(),
-            ));
+            if text.trim().is_empty() {
+                return Err(Error::Query(
+                    "No hay ninguna sentencia ni petición para ejecutar.".into(),
+                ));
+            }
+            // Only comments: a label's script without indexes to create.
+            out.info("El script solo tiene comentarios: no hay nada que ejecutar.");
+            return Ok(());
         }
         let own = out.current_statement.is_none();
         for (i, u) in units.iter().enumerate() {
