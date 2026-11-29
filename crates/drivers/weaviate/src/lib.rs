@@ -31,6 +31,7 @@ mod delta;
 mod edit;
 mod functions;
 mod gql;
+mod health;
 mod monitor;
 mod objects_page;
 mod prom;
@@ -375,6 +376,7 @@ impl Driver for Weaviate {
             client,
             base,
             read_only: cfg.read_only,
+            has_key: cfg.option("api_key").is_some_and(|k| !k.is_empty()),
             version,
             metrics_url,
             classes: Mutex::new(Arc::new(classes)),
@@ -389,6 +391,8 @@ pub struct WeaviateSession {
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
     read_only: bool,
+    /// The connection sends an API key or a token (see `health`).
+    has_key: bool,
     version: String,
     /// Where the Prometheus metrics are, when the connection names their
     /// port (see `monitor`).
@@ -862,6 +866,16 @@ impl Session for WeaviateSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         self.monitor_snapshot().await
+    }
+
+    /// Readiness, nodes, read-only shards with their fix, the indexing
+    /// queue, replicas and the key (see `health`); the server has one
+    /// database.
+    async fn health_checks(
+        &mut self,
+        _database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health().await
     }
 
     /// What `/v1/meta` says (see `properties`); the server has one database.

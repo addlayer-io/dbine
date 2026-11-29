@@ -279,3 +279,75 @@ async fn what_weaviate_doesnt_have_says_why() {
     assert!(s.set_autocommit(true).await.is_ok());
     assert!(s.transaction_state().await.unwrap().is_none());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_read_only_shard_is_found_and_its_fix_puts_it_back() {
+    use dbine_driver::health::Severity;
+    let Some(url) = url() else { return };
+    let c = "DbineOpsHealth";
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 3).await;
+        let checks = s.health_checks("default").await.expect("health");
+        let one = |list: &[dbine_driver::health::HealthCheck], id: &str| {
+            list.iter()
+                .find(|x| x.id == id)
+                .cloned()
+                .unwrap_or_else(|| panic!("no {id}: {list:?}"))
+        };
+        assert_eq!(one(&checks, "ready").severity, Severity::Ok);
+        assert_eq!(one(&checks, "nodes").severity, Severity::Ok);
+        assert_eq!(one(&checks, "readonly_shards").severity, Severity::Ok);
+        // The test server lets anyone in.
+        assert_eq!(one(&checks, "anonymous").severity, Severity::Warning);
+
+        // A shard goes read-only, as Weaviate does when its disk fills up.
+        let shards = run(&mut s, &format!("GET /v1/schema/{c}/shards"))
+            .await
+            .expect("shards");
+        let col = shards.results[0]
+            .columns
+            .iter()
+            .position(|x| x.name == "name")
+            .expect("name column");
+        let shard = shards.results[0].rows[0][col].as_str().unwrap().to_string();
+        run(
+            &mut s,
+            &format!("PUT /v1/schema/{c}/shards/{shard}\n{{\"status\": \"READONLY\"}}"),
+        )
+        .await
+        .expect("readonly");
+        let checks = s.health_checks("default").await.expect("health");
+        let ro = one(&checks, "readonly_shards");
+        assert_eq!(ro.severity, Severity::Critical, "{ro:?}");
+        assert_eq!(ro.objects, [format!("{c}/{shard}")]);
+        // Writes fail meanwhile.
+        let e = run(
+            &mut s,
+            &format!("POST /v1/objects\n{{\"class\":\"{c}\",\"properties\":{{\"title\":\"x\"}}}}"),
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().to_lowercase().contains("read"), "{e}");
+        // The fix, as the app runs it.
+        run(&mut s, ro.fix.as_deref().unwrap()).await.expect("fix");
+        let checks = s.health_checks("default").await.expect("health");
+        assert_eq!(one(&checks, "readonly_shards").severity, Severity::Ok);
+        run(
+            &mut s,
+            &format!("POST /v1/objects\n{{\"class\":\"{c}\",\"properties\":{{\"title\":\"x\"}}}}"),
+        )
+        .await
+        .expect("writes again");
+
+        // A key over plain HTTP is a warning.
+        if let Ok(key_url) = std::env::var("DBINE_TEST_WEAVIATE_KEY_URL") {
+            let mut k = connect_with(&cfg(&key_url, Some("admin-key-123"), false)).await;
+            let checks = k.health_checks("default").await.expect("health");
+            assert_eq!(one(&checks, "plain_http").severity, Severity::Warning);
+            assert!(checks.iter().all(|x| x.id != "anonymous"));
+        }
+    })
+    .await;
+}
