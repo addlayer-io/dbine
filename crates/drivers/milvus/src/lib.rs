@@ -57,6 +57,7 @@ mod sync;
 mod transfer;
 mod unsupported;
 pub mod values;
+mod vsearch;
 
 use collection::Collection;
 
@@ -483,6 +484,19 @@ impl Driver for Milvus {
     /// `orderByFields`, Milvus 3.0 and later (see [`browse`]).
     fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
         browse::sorted_browse(query, sort)
+    }
+
+    /// `entities/search` with one vector or text (see [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::search(target, req)
     }
 
     /// Batched inserts (see [`transfer`]).
