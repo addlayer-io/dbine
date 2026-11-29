@@ -193,6 +193,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | KDB+ | q (hopen); Python (PyKX) |
 | KingbaseES | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | ksqlDB | URL |
+| LanceDB | URI (directory, s3://, gs://, az://, db://); Python (lancedb); Node.js (@lancedb/lancedb) · JSON |
 | libSQL / Turso | URI (libsql://); Python (SQLAlchemy); Node.js (@libsql/client) · JSON |
 | Machbase | ODBC; JDBC |
 | Manticore Search | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |

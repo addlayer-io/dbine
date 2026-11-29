@@ -82,6 +82,7 @@ When the catalog returns a CHECK, a column default or a computed column's expres
 | Solr | collection / core | fields | no | Extension: `PUT` / `DELETE /solr/<name>`. In standalone mode, cores share the configset. |
 | Qdrant | collection (named, sparse and multi-vectors, payload indexes, settings) | vector and payload indexes; no foreign keys | no (there are no databases) | `PUT /collections/<name>` in the console. Qdrant has no payload schema: payload fields are only mentioned in a comment, and only their indexes are created. No unique or partial indexes: they are made plain and the script says so. |
 | Chroma | collection (embedding, sparse vectors on Chroma Cloud, per-key inverted indexes, metadata, embedding function) | vector index (HNSW or SPANN; space `cosine`, `l2` or `ip`); no foreign keys, no other indexes | yes: the tenant's Chroma databases | `POST /collections` in the console. Chroma declares no metadata keys: they are only mentioned in a comment. Every metadata key already has an inverted index, which only the schema's `inverted_index` option turns off when the collection is made. No unique indexes. A collection without an index row gets `l2`, and the script says so. |
+| LanceDB | table (Arrow columns, vectors as `FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]` or `UTINYINT[n]`, the unenforced primary key) | vector, scalar and full-text indexes; no foreign keys, defaults, comments or unique indexes | yes: namespaces (`default` is the root; the levels of a nested one are joined with `/`) | LanceDB SQL in the console. A new column can't be NOT NULL, and an existing one can't become NOT NULL. The key is one column and can't change once set. |
 | Redis, Valkey, Dragonfly | key (type, values, TTL) | — (keys are not tables) | no | Databases are a fixed numbered set. |
 | Cassandra, ScyllaDB | table (partition and clustering) | indexes; no foreign keys | yes (keyspaces) | Materialized views and UDFs have to be enabled in cassandra.yaml. |
 | ODBC (39 presets) | table | yes in most | depends on the preset | Only the generic preset was tested against a server (SQL Server via ODBC). NetSuite has no designer. |
@@ -385,6 +386,7 @@ on the right, and arrows that get thicker the more rows pass through.
 | Engine | Estimated | Real | Verified |
 |---|---|---|---|
 | DuckDB | `EXPLAIN (FORMAT JSON)` | `EXPLAIN ANALYZE` | live |
+| LanceDB | DataFusion's `EXPLAIN`; for a vector search, LanceDB's own plan (the KNN, the index it uses and the prefilter) | DataFusion's `EXPLAIN ANALYZE`; `analyze_plan` for a vector search. A write goes through LanceDB's calls and has no plan: the estimated plan skips it and the real one runs it and says there is none | live (local folder) |
 | ClickHouse, Timeplus | `EXPLAIN json=1, indexes=1` (SELECT only) | estimated + results | live (ClickHouse) |
 | Trino, Presto, Starburst | `EXPLAIN (FORMAT JSON)` | `EXPLAIN ANALYZE` | live (Trino) |
 | BigQuery | dry run: bytes and tables. There is no operator tree yet, because BigQuery builds the stages only when it runs. | job stages | emulator without plans + fixture |
@@ -516,6 +518,7 @@ still appears.
 | FerretDB | memory, connections, network, `top`, replicas | FerretDB 2 does not implement those `serverStatus` sections. |
 | Qdrant | Open connections, cache hits | The API reports neither (the Monitor says so at the bottom). Resident memory and major page faults show whether the data fits in memory. Running optimizations, snapshots and shard transfers are in [Processes](#processes). |
 | Chroma | CPU, memory, connections, QPS, cache | It has no `/metrics` and no telemetry: the Monitor shows the heartbeat's round trip, the healthcheck, the pre-flight checks (largest batch, base64), the key's identity, the tenant's databases and the database's collections with their counts and settings, and says so at the bottom. On Chroma Cloud it adds how much of each collection is still unindexed (`indexing_status`, untested there). |
+| LanceDB | CPU, memory, sessions and queries | It is embedded: there is no server to measure. The Monitor shows what the tables' manifests say, in total and per table (the first 500 tables, and a note says when there are more): tables, rows, bytes, fragments, small fragments, deleted rows still on disk, indexes and rows no index covers yet. |
 | **No monitor:** Spark Thrift, Kyuubi, Actian Zen, Mimer, NetSuite, Apache Calcite Avatica, generic ODBC with an unknown engine | everything | The metrics are only in the engine's own UI or API (Spark UI, Zen Monitor, `sqlmonitor`), or the protocol does not expose them. |
 | Power BI | CPU, memory, sessions, running queries | The REST APIs don't report them: they are in the Fabric Capacity Metrics app. The Monitor shows DBine's own query rate against the limit, the model's memory (needs model admin on capacity), the size and rows by table, and the last refreshes; the capacity's SKU only when the account may see it. |
 
@@ -568,7 +571,8 @@ and SAP HANA (other schemas); TDengine; and Virtuoso.
   Enterprise Postgres, KingbaseES, openGauss), Azure SQL Database and
   Babelfish for PostgreSQL (one database per connection), Google Cloud
   Spanner, Azure Cosmos DB, InfluxDB 3 (SQL), OrientDB, Power BI (a DAX
-  query reads one semantic model).
+  query reads one semantic model), LanceDB (a query reads the tables of
+  its namespace).
 - **Not SQL, or no database prefix:** MongoDB, Amazon DocumentDB, FerretDB,
   CouchDB, Qdrant (one database, `default`), Chroma (a request names one
   collection), Redis, Valkey, Dragonfly, Neo4j, Memgraph, InfluxDB 2 (Flux).
@@ -638,6 +642,8 @@ one exists.
   folder or a search reads the database's list and cuts it in the tree's
   order (Chroma pages by `limit` and `offset`, not by name, and has no name
   filter), and a lookup by name asks for that collection alone.
+  LanceDB (local folder): a namespace's tables are listed and DBine pages
+  the list.
 - **Graph:** Neo4j, Memgraph, OrientDB.
 
 BigQuery answers each folder, search and lookup with an `INFORMATION_SCHEMA`
@@ -1157,7 +1163,7 @@ It does not appear where the driver reports no foreign keys:
   TDengine, GreptimeDB, Machbase, HeavyDB (OmniSciDB), SQream DB, Ocient,
   Materialize, RisingWave, Timeplus Proton, Apache Ignite 2, Apache Ignite
   3, Archivos dBase (DBF), InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux),
-  InfluxDB 3 (SQL), Apache IoTDB, TimechoDB, ksqlDB.
+  InfluxDB 3 (SQL), Apache IoTDB, TimechoDB, ksqlDB, LanceDB.
 - **Greenplum, Apache Cloudberry, Greengage DB**: they accept `REFERENCES`
   but do not keep foreign keys as constraints.
 - **Query engines over other sources**: Amazon Athena, Trino, Presto,
@@ -1284,6 +1290,7 @@ Shape of the code per engine:
 | Solr | atomic update `{"id": …, "field": {"set": …}}` |
 | Qdrant | `set_payload` and `update_vectors` by point id; a vector set to null is deleted from the point (`points/vectors/delete`) |
 | Chroma | `add`, `update` and `delete` by record id (`POST /collections/<c>/add`, `update` and `delete`): `update` changes the given metadata keys (one set to null is removed) and replaces the document, the uri and the embedding |
+| LanceDB | `INSERT … VALUES`, `UPDATE … SET … WHERE` and `DELETE … WHERE` by key; a vector is an array literal (`[0.1, 0.2]`) that LanceDB casts to the column's fixed-size list, a binary `X'…'` and a struct `named_struct(…)` |
 | Redis / Valkey / Dragonfly | `HSET`/`HDEL`, `ZADD`/`ZREM` or an `EVAL` depending on the key's type |
 | etcd | `put` (and `del` + `put` if the key changes) |
 | Cassandra / ScyllaDB / Keyspaces | `UPDATE … SET … = fromJson(…) WHERE <primary key>;` |
@@ -1504,6 +1511,7 @@ paths, not the boundary.
 | Power BI | yes (the API itself) | The query APIs only run DAX queries, which can't change a model, so there is no read-only transaction to open: the boundary is the service. A query that is one unit with one `EVALUATE` runs at once (through the driver's own splitter, at background priority, always with a timeout and a row limit); `DEFINE` plus several `EVALUATE`s, or anything else, asks for approval. The driver's `GRANT`, `REVOKE`, `RENAME` and `ALTER` commands are never read-only. Not tried against a tenant |
 | Qdrant | no: approval | Whether a request only reads depends on the connection's API key (a read-only key is the user's choice), which DBine can't check, and the API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
 | Chroma | no: approval | Chroma's own server checks no key, and on Chroma Cloud what a key may do depends on the key, which DBine can't check; the API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
+| LanceDB | yes (DataFusion's planner) | DBine plans the read itself (`run_read_only`) with DDL, DML and statements disallowed, so a write can't run. A read that calls only DataFusion's built-ins and LanceDB's own `distance`, `exact_distance`, `cosine_distance`, `inner_product` and `fts` needs no approval: none has a side effect, and the context has no user functions. Any other function asks. |
 | Every other engine | no: approval | Not implemented in its driver yet (`Unsupported`) |
 
 A driver downloaded before this version doesn't know the call and answers
@@ -1541,6 +1549,7 @@ app sends it with literals.
 | Power BI | Literals: DAX strings (`"…"`, a quote doubled), `TRUE()` / `FALSE()`, `BLANK()` for NULL, `DATE(y, m, d)` and `DATE(…) + TIME(…)` for dates | The query APIs take no parameters. A value that can't be a DAX literal is refused; `{{name}}` is never replaced inside a `'table name'`, a `[column]` or a string |
 | Qdrant | Literals: each value is written as a JSON literal in the request | Qdrant takes no parameters apart from the JSON body |
 | Chroma | Literals: each value is written as a JSON literal in the request | Chroma takes no parameters apart from the JSON body |
+| LanceDB | Literals: each value is written in the statement's text | The console takes no bound values |
 | Every other engine | Literals of its language and dialect | Binding in the drivers whose client takes bound values (Snowflake, BigQuery, Trino, Cassandra, Spanner, DuckDB…): explicit pending item |
 
 A driver downloaded before this version doesn't know `ExecuteBound` or
@@ -1719,6 +1728,7 @@ minimum, p95 and maximum of each figure, in addition to the duration.
 | Engine | Reason |
 |---|---|
 | SQLite, DuckDB, local libSQL | They are embedded databases: queries from other processes do not go through any server that shows them |
+| LanceDB | It is embedded (and a service in LanceDB Cloud and Enterprise): there is no server that records other clients' queries. The plan of your own query is in **Explain** |
 | Remote libSQL (Turso) | Its protocol does not expose other clients' queries |
 | Chroma | It keeps no log of requests or of slow ones, and its API has no running requests to list |
 | Aurora DSQL | It has no `pg_stat_activity` or query history |
@@ -1881,6 +1891,8 @@ them, the sync closes and reopens the index.
 
 **Chroma.** Each collection's embedding (its size, once records exist), its vector index (HNSW or SPANN, the space and the parameters), the document and the metadata keys that have records, each key's inverted index (on or off), the sparse vectors of Chroma Cloud, and the collection's metadata and embedding function.
 
+**LanceDB.** Each table's columns with their Arrow types (vectors as `FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]` or `UTINYINT[n]`), the unenforced primary key, and the vector, scalar and full-text indexes with their type, metric and parameters.
+
 **OrientDB.** `COLLATE` and Lucene engine and metadata. Sequences no longer
 differ by their current value.
 
@@ -1978,6 +1990,7 @@ What was tested against a real server:
 | Solr | Field types and `copyField` | Explicit pending item. |
 | Qdrant | Changing the vectors, shards or WAL of a collection that exists | Qdrant 1.20 rejects or silently ignores those changes in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The sync warns and touches nothing. |
 | Chroma | Changing the space, the algorithm, `ef_construction`, the embedding's size or a key's index of a collection that exists | Chroma sets its index and schema when the collection is made, and its API changes none of them (`PUT /collections/<name>` takes the collection's metadata, its embedding function and a few index parameters). The collection has to be created again and its records copied; the sync warns and touches nothing. A collection can't be left without metadata either. |
+| LanceDB | A new NOT NULL column, a column that becomes NOT NULL, and changing or removing the primary key once set (or a key of several columns) | Lance adds a column as nulls because the rows already there have no value, can't stop a column that exists from accepting nulls, and keeps one unenforced single-column key per table that it doesn't change. The sync warns and touches nothing for them. |
 | InfluxDB | Sync | It has no DDL: measurements and fields appear when writing. |
 | IoTDB | Indexes and `CHECK` | The engine does not have them. |
 | Redis, Valkey, Dragonfly | Keys | Keys are data, with no schema: only the search indexes are compared. |
@@ -2031,6 +2044,7 @@ What was tested against a real server:
 | Solr | collections, fields (with a reindex warning) | uniqueKey, configSet, shards | standalone and SolrCloud |
 | Qdrant | collections (create, drop) and payload indexes (created, dropped, and a changed one dropped and made again); in one `PATCH`, a vector's `on_disk`, HNSW and quantization, a sparse vector's modifier and index, and the collection's replication, write consistency, read fan-out, payload on disk, HNSW, optimizers, quantization and strict mode | adding or removing a vector or a sparse vector; a vector's size, distance, datatype or multivector setting; unnamed ↔ named vector; `shard_number`, `sharding_method` and WAL: they need the collection created again, so the sync warns | Qdrant 1.20.2 |
 | Chroma | collections (create, drop) and, with `PUT /collections/<name>`, the collection's metadata (whole), its embedding function and the index parameters Chroma allows (HNSW's `ef_search`, `max_neighbors`, `num_threads`, `resize_factor`, `sync_threshold` and `batch_size`; SPANN's `ef_search` and `search_nprobe`). Metadata keys need no request: Chroma declares none | the space, the algorithm, `ef_construction` and the rest of the index, the embedding's size and a key's index: they need the collection created again, so the sync warns | Chroma 1.4.4 |
+| LanceDB | tables (create, drop); in place, columns added (as nulls), dropped and retyped (the values are cast, and it fails if one doesn't fit), a column that takes nulls, the unenforced key set where there was none, and indexes (dropped and made again) | a NOT NULL change, a change of key | yes (local folder) |
 | ksqlDB | streams, tables, add columns | dropping or changing columns, key | yes |
 | Elasticsearch, OpenSearch | new fields, replicas, aliases | Field type, dropped fields and shards: reindexing is needed. | yes |
 | Neo4j, Memgraph | indexes and constraints | properties are not declared | yes |
@@ -2254,6 +2268,7 @@ follows the vendor's documentation; it is below, in the limitations.
 | Solr | `/update` with JSON | no | no | no |
 | Qdrant | batched upserts by point id, with `wait=true` (no transactions) | no | no | yes, by rows: hash buckets of the point id |
 | Chroma | batched upserts by record id (never over the server's largest batch) | no | no | yes, by rows: hash buckets of the record id |
+| LanceDB | `add` in Arrow batches of the table's own types, one commit (one version) every `commit_rows` rows | no | no | yes, by rows: hash buckets of the key |
 | Redis, Valkey, Dragonfly | `HSET` in `MULTI`/`EXEC` | no | no | no |
 | etcd | put transactions | no | no | no |
 | Neo4j, Memgraph | `UNWIND $rows CREATE (n:Label) SET n += r` | no | no | no |
@@ -2519,6 +2534,7 @@ saying so.
   so the migration's Clone mode isn't offered; "Clone table…" works through
   the generic path (checked live on 1.4.4: the copy came out with the same
   records, embeddings and index).
+- **LanceDB.** Every write is one atomic commit, a new version of the table: Insert, Update and Upsert (`merge_insert`) commit their rows together, a bulk load commits every `commit_rows` rows, and a notebook's write gathers its rows and commits once, so a failure leaves the table as it was. **Replace** deletes and then adds: two versions, and it says it isn't atomic. Reads are LanceDB's scan with the read's filter as a SQL filter. `copy_native` and `clone_script` are not implemented, so the migration's Clone mode isn't offered and "Clone table…" goes through the generic path; `CREATE TABLE … CLONE` in the console makes a shallow clone (see [Backups](#backups)).
 - **Redis, Valkey, Dragonfly.** No transactions that roll back: if a command
   in an `EXEC` fails (`WRONGTYPE`), the rest of the window stays written, is
   counted and the load fails naming the rows. The filter is not supported
@@ -2613,6 +2629,8 @@ whole, so metadata keys the source doesn't have go too. There are no
 transactions: what was applied before a failure stays, and running the sync
 again finishes it. Checked live on 1.4.4.
 
+**LanceDB** is embedded, so its sync by rows is computed while LanceDB scans the table (only the key and the compared columns are read): the rows' cells are hashed and summed in buckets by a hash of the key. Range buckets aren't offered: LanceDB can't give a key's range without scanning the column, so the sync groups by hash. The changed buckets travel in the read's filter. The sync inserts or updates the source's rows in one `merge_insert` (one commit) and then deletes the target's keys the source doesn't have (another commit), so it isn't one transaction; running it again finishes a cut one.
+
 Where the read is not batched, the compare reads the grid's browse query
 with no row limit, streamed, as before (one query for the whole table):
 
@@ -2678,6 +2696,7 @@ not depend on the driver.
 | Engine | Reason |
 |---|---|
 | SQLite, DuckDB and other local-file engines | There is no server: a file on the machine is opened. |
+| LanceDB | A folder is a path on the machine; object storage (`s3://`, `gs://`, `az://`) and LanceDB Cloud and Enterprise (`db://`) are HTTPS services that the LanceDB library reaches itself, with the storage options' credentials or the API key. |
 | ODBC with DSN | The connection is built by the system's ODBC driver from the DSN; DBine does not see the server to redirect it. A tunnel can be used with a DSN that points to `127.0.0.1`. |
 | Power BI | It reaches fixed Microsoft cloud hosts over HTTPS: there is no server of yours to tunnel to. A corporate proxy comes from the environment (`HTTPS_PROXY`). |
 
@@ -2781,6 +2800,7 @@ documentation, without a test server.
 | Elasticsearch, OpenSearch, Solr, Qdrant, Chroma | Everything | There are no transactions or locks between clients. |
 | InfluxDB, IoTDB, TDengine, ksqlDB, BigQuery, Athena, Dremio, Drill, Phoenix, Couchbase, CouchDB, DynamoDB, Flight SQL, libSQL, Aurora DSQL | Everything | They do not report lock waits between sessions that can be queried. |
 | SQLite, DuckDB | Everything | They are file databases without a server: there are no other sessions to see. |
+| LanceDB | Everything | It is embedded, and has no transactions or sessions of other clients to see: each statement makes its own version of the table. |
 | Power BI | Everything | The REST APIs report no sessions or locks; they are XMLA's `DISCOVER_LOCKS` and `DISCOVER_SESSIONS` (out of scope: see [Power BI](#power-bi-semantic-models)). |
 
 ## Users and permissions
@@ -2828,6 +2848,7 @@ The rest was implemented following the vendor's documentation, with unit tests: 
 | Manticore | Everything | It has no users or permissions. |
 | GreptimeDB | Everything | Users come from the server configuration (static provider), not from SQL. |
 | SQLite, DuckDB | Everything | They are file databases without users. |
+| LanceDB | Everything | It has no users or permissions: in a folder the file system decides, in a bucket the storage credentials, and in LanceDB Cloud and Enterprise the API key. A read-only connection can't tag, restore, or make or drop namespaces: DBine disables those actions. |
 | libSQL | Everything | It authorizes with JWT tokens, not with SQL users. |
 | Drill, ksqlDB | Everything | Users come from the server configuration (PAM, JAAS), they are not managed through queries. |
 | Flight SQL | Everything | It is a generic protocol: permissions depend on the server behind it. |
@@ -3189,6 +3210,7 @@ those not in it only have DBine copies.
 | Solr | Collections (SolrCloud) or cores (standalone) | Yes | Yes | In standalone, only the last one | Yes |
 | Qdrant | Snapshots of a collection or of the whole storage | A collection's, into the same collection or a new one, from the server's snapshots folder (`file://`) or a URL. A full-storage one only when the server starts (`--storage-snapshot`): it is listed as not restorable | Yes | Every snapshot, newest first | Yes (1.20.2) |
 | Chroma Cloud | Forks of a collection (`POST /collections/<c>/fork`, copy-on-write into a new collection of the same database) | A fork of the fork, under the name given: Chroma replaces no collection, so the original is dropped or renamed by hand first | Yes: drops the fork's collection | None: a fork is a collection like any other, and the API doesn't say which one it came from (only how many forks a collection has, `fork_count`) | **No**: implemented from the vendor's documentation, never run on Chroma Cloud. Chroma's own server answers 501, and the console shows the reason (only Chroma Cloud has them) |
+| LanceDB | A tag on a version of a table (`CREATE TAG`); every table's versions (the newest 50) and tags are listed | Yes: `RESTORE TABLE … TO VERSION n` or `TO TAG 'x'` makes a new version equal to the old one (the later ones stay in the history), or a shallow clone of it in another table (`CREATE TABLE … CLONE … AT …`) | Tags (`DROP TAG`); a single version only with `OPTIMIZE … PRUNE` | Every version and tag of each table | Yes (local folder) |
 | Db2 LUW (ODBC) | `ADMIN_CMD('BACKUP DATABASE …')` | No | No | `DB_HISTORY` | No |
 | Sybase ASE (ODBC) | `DUMP DATABASE` | Yes (`LOAD` + `ONLINE`) | No | No | No |
 | SQL Anywhere, MonetDB, Virtuoso, Machbase (ODBC) | Each engine's backup command | No | No | No | No |
@@ -3243,6 +3265,7 @@ those not in it only have DBine copies.
 | Access, dBase, NetSuite, generic ODBC | Server backups | Access and dBase: the file is copied. NetSuite: it is read-only. Generic ODBC: it is not known which engine is behind. |
 | Qdrant | Restoring a full-storage snapshot; downloading a snapshot | Qdrant restores a full-storage snapshot only at start (`qdrant --storage-snapshot <file>`), not through its API. The contract has no download action: the entry's location is the download URL, which is asked for with the API key. |
 | Chroma | Backups on Chroma's own server; the history of forks | The local server doesn't fork: the request answers 501. On Chroma Cloud a fork is a collection like any other and the API lists none (only how many a collection has), so there is no history to show. |
+| LanceDB | Deleting one version; a copy of the data | A tag only names a version of the table's own files, so it undoes a bad write but doesn't survive losing the table or its folder; a shallow clone reads the original's files too. Old versions without a tag go with the cleanup (`OPTIMIZE … PRUNE`, by age), never one by one. |
 | Power BI | Server backups and the DBine copy | The REST APIs have no backup call; semantic model backup and restore are XMLA commands on capacity, with an ADLS Gen2 account attached. A DBine copy needs the DDL and inserts that a model doesn't take. |
 
 **Not tested against a server, to be confirmed:**
@@ -3295,6 +3318,7 @@ does not apply.
 | Power BI | Not cloned | The clone's table would have to be written, and a model has no row API or table DDL from DBine. |
 
 **Particulars:**
+- **LanceDB:** it has no `clone_script` either, so "Clone…" goes through the app's generic path. A shallow clone of one version, which reads the original's files, is `CREATE TABLE b CLONE a [AT <version> | AT TAG '<tag>']` in the console or **Restore** into another table in Backups.
 - **Qdrant:** it has no `clone_script`: "Clone…" goes through the app's generic
   path, and the copy came out with the same points, vector configuration and
   payload indexes (checked live on 1.20.2).
@@ -3426,6 +3450,7 @@ Flight SQL, ksqlDB, Phoenix and libSQL have none of these actions.
 | SQLite, DuckDB | The backup's target folder | It is chosen at backup time. |
 | Qdrant | Create and drop databases, terminate sessions, users | Those actions don't exist in Qdrant (no databases, sessions or users), so they stay enabled and unchecked. |
 | Chroma | Terminate sessions, users | Those actions don't exist in Chroma (no sessions or users), so they stay enabled and unchecked. |
+| LanceDB | Everything except backup, restore, and creating and dropping databases | It has no users or permissions. Those four follow whether the connection is read-only. |
 | libSQL | Everything | A Turso read-only token cannot be detected without writing. |
 | Athena | Create and drop databases | IAM has no cheap check for the caller, and Glue has no simulation. |
 | Databricks | Everything except enabling the profiler for administrators | Unity Catalog does not tell the user their own privileges, and querying them through SQL would wake the warehouse. |
@@ -3530,6 +3555,7 @@ Trino, Spanner, Neo4j and Couchbase.
 | ClickHouse | Manual transactions | The engine has no multi-statement transactions (only an experimental feature, off by default). |
 | Qdrant | Manual transactions | Qdrant has no transactions: every request applies on its own. |
 | Chroma | Manual transactions | Chroma has no transactions: every request applies on its own and can't be undone. |
+| LanceDB | Manual transactions | LanceDB has no transactions: every statement makes its own version of the table. To go back: `RESTORE TABLE <table> TO VERSION <n>`. A script stops at the first error. |
 | Snowflake | A transaction left open at the end of the script is lost | There is one API session per execution. DBine warns if the script ends with an open transaction. |
 | Spanner | `DDL` inside a transaction | Spanner does not support it; DBine rejects it with a message. |
 | Oracle | "Failed" state | Oracle does not have it: a failed statement rolls back only itself and the transaction stays open. In the editor the mode starts at Auto because the connection has autocommit on. |
@@ -3681,6 +3707,7 @@ real servers", at the end of this section.
 | OrientDB | The class's indexes, from the database metadata (UNIQUE, NOTUNIQUE, FULLTEXT, hash, Lucene…) | It does not count usage per index: no counters, with a warning | — | — | — | — | Yes | Records are located by `@rid`, which is not an index: there is no primary key entry. LINK properties with a linked class are the foreign keys. **Drop index** generates `DROP INDEX`. |
 | Qdrant | The `id` (primary key), the payload indexes (type and parameters), per dense vector its HNSW index (metric, `m`, `ef_construct`, `full_scan_threshold`, `on_disk`, quantization) and per sparse vector its inverted index | It counts no use per index: no counters, with a warning | — | — | — | — | Yes (1.20.2) | The note gives the points covered by each indexed field and the vectors in an HNSW index against the total. |
 | Chroma | The record `id` (primary key), the document's full-text index, each metadata key's inverted index by value type (one turned off is listed as disabled), a sparse vector's index (Chroma Cloud) and the embedding's vector index (HNSW, or SPANN on Chroma Cloud) with its space and parameters | It counts no use per index: no counters, with a warning | — | — | — | — | Yes (1.4.4) | On Chroma Cloud the note adds how many writes the indexes have taken in (`indexing_status`, untested there). |
+| LanceDB | Each vector, scalar and full-text index of a table, with its columns, its size on disk, the pieces it is in and, for a vector index, its algorithm, metric and parameters | It counts no use per index: no counters, with a warning. The report says how many rows each index covers and how many it doesn't yet (rows added after it was built, which a search reads apart until `OPTIMIZE … INDEX`) | — | — | — | — | Yes (local folder) | **Drop index** generates `DROP INDEX … ON …`. |
 | Amazon DynamoDB | The primary key (partition and sort, with the table's size), GSIs and LSIs with their projection (`INCLUDE` as included columns, `KEYS_ONLY` in the type) and their size | It does not count reads per index (the capacity consumed per GSI is in CloudWatch): no counters, with a warning | — | — | — | — | DynamoDB Local | No foreign keys. **Drop index** drops a GSI; an LSI is not dropped without recreating the table (the sync warns about it). |
 | SQLite, libSQL / Turso | The same catalog read as **Compare schemas** (`pragma_index_list`, `pragma_index_xinfo`): the primary key (`ROWID` if it is an `INTEGER PRIMARY KEY`, `CLUSTERED` in a `WITHOUT ROWID` table, otherwise its automatic index), indexes with DESC, expressions and partial filter, and those of UNIQUE constraints with the name the sync uses | SQLite does not count index usage: no counters, with a warning | — | — | — | — | Yes (local file and libSQL server) | Size from `dbstat` (pages × page size) where the build has it. Foreign keys from `pragma_foreign_key_list`. **Drop index** generates `DROP INDEX` (a table UNIQUE is rebuilt). |
 | DuckDB | `duckdb_constraints()` and `duckdb_indexes()`: the primary key, UNIQUEs and `CREATE INDEX`es, all ART | It neither counts index usage nor reports its size: no counters, with a warning (the plan shows `INDEX_SCAN` when one is used) | — | — | — | — | Yes (local file) | Foreign keys from `duckdb_constraints()`. **Drop index** generates `DROP INDEX`. |
@@ -3924,6 +3951,7 @@ routines, triggers, packages, synonyms, aliases, streams, tasks and sinks
   CHECK constraints, expression indexes, computed columns), the foreign
   keys, and one query for the source that contains the name (lines, and
   `EXECUTE STATEMENT` text as **Probable** / **Review**). Native.
+- **LanceDB**: native. A shallow clone (`CREATE TABLE … CLONE`) keeps its source's location in its manifest, so it depends on the source: the source's dependents are its clones, and a clone references its source. Every edge is LanceDB's own record.
 - **Qdrant**: native. A collection's dependents are its aliases and a payload
   field's dependent is its payload index, both **Confirmed**; an alias
   references its collection. Live on 1.20.2.
@@ -3979,6 +4007,7 @@ routines, triggers, packages, synonyms, aliases, streams, tasks and sinks
   is searched in the definitions of the object's schema and the session's with
   one server-side `LIKE`. Verified with unit tests only: there is no HANA
   container to run it against.
+- **LanceDB**: native. The lineage draws each table with its shallow clones.
 - **Qdrant**: native. The lineage draws each collection with its aliases and,
   when jobs are included, its optimizer.
 - **Chroma**: native. The lineage draws each collection and, on Chroma Cloud,
@@ -4009,6 +4038,7 @@ no foreign keys or objects with code that could depend on others:
 - **InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), InfluxDB 3 (SQL), Apache IoTDB,
   TimechoDB**: measurements and series without objects that depend on others
   (InfluxDB's continuous queries and tasks are not listed).
+- **LanceDB**: only a shallow clone depends on something: its source, whose files it reads, so dropping or pruning the source breaks it (see above). There are no views, routines or foreign keys.
 
 ### Tested against real servers
 
@@ -4616,8 +4646,8 @@ engine has no native way to turn an index off without dropping it:
   Yellowbrick): there is no supported way; marking the index as invalid by
   touching `pg_index` by hand is not reasonable to offer. **Babelfish for
   PostgreSQL** does not accept `ALTER INDEX … DISABLE` either.
-- **SQLite, libSQL / Turso, DuckDB, Archivos dBase (DBF), Microsoft Access**:
-  no index state; they are only created and dropped.
+- **SQLite, libSQL / Turso, DuckDB, Archivos dBase (DBF), Microsoft Access,
+  LanceDB**: no index state; they are only created and dropped.
 - **IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, SAP ASE
   (Sybase), SAP SQL Anywhere, SAP HANA, Teradata, Actian Ingres, Actian Zen
   (Pervasive PSQL), Mimer SQL, CUBRID, Altibase, InterSystems IRIS,
@@ -4716,7 +4746,8 @@ directly under the connection). Reason in all of them: a single database.
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
-  Qdrant (its collections live right under the server).
+  Qdrant (its collections live right under the server), LanceDB (its
+  tables live right under the directory or URI).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers
@@ -4937,6 +4968,7 @@ responses.
 | Spanner (emulator) | Everything | The emulator implements neither `SPANNER_SYS` nor `cancel_query`: there are no running queries to list. Real Spanner does. |
 | Spanner, ClickHouse, Trino, Presto, Starburst, Drill, Dremio, Databricks, BigQuery, Athena, Couchbase, Elasticsearch, OpenSearch | End | Their protocol is HTTP/REST with no sessions the operator can close (Spanner's are a client pool): they list running queries or tasks, which can be cancelled. |
 | Qdrant | Cancel (except shard transfers) and end | It lists the running optimizations, snapshot creations and recoveries, and shard transfers, all marked as system. Only a shard transfer can be aborted: the API can't stop an optimization or a snapshot, and Qdrant has no sessions. Optimizations and snapshots were run live on 1.20.2; shard transfers only exist in a cluster and have unit tests. |
+| LanceDB | Everything | It is embedded: there is no server with other clients' sessions to list, no queries to cancel and nothing to end. |
 | Solr | Everything | It keeps no list of queries or sessions: `/tasks/list` only sees, core by core, queries sent with `canCancel=true`. |
 | Azure Cosmos DB, DynamoDB | Everything | They are stateless HTTP services: they expose neither sessions nor running queries. |
 | etcd | Everything | It has no server sessions or a view of running requests: each request is independent (clients' "sessions" are leases) and another client's cannot be cancelled. |
@@ -5019,6 +5051,7 @@ The contract is `Driver::supports_jobs` (the `jobs` capability) plus the session
 | Elasticsearch | Transforms and watches | ✓ | — | ✓ | ✓ ¹⁹ | ✓ |
 | OpenSearch, Open Distro | Transforms and alerting monitors | ✓ | — | ✓ | — | ✓ |
 | Qdrant | Each collection's optimizer (system jobs) | ✓ (an empty optimizer `PATCH`) | — | ✓ (`max_optimization_threads` to `auto` or 0) | ✓ (the finished optimizations, kept in memory by the server) | ✓ |
+| LanceDB | Four jobs per table (the first 100 tables): optimize, compact, prune and index | ✓ (not on LanceDB Cloud or Enterprise, which run this upkeep themselves) | — | ✓ prune only: it turns Lance's auto cleanup (`lance.auto_cleanup.*`) on or off | ✓ from the table's versions (not prune) | ✓ |
 | Neo4j | APOC background jobs | — | ✓ ²⁰ | — | — | — |
 | SAP HANA | Scheduler jobs (`SYS.SCHEDULER_JOBS`) | — | ✓ | ✓ | ✓ | ✓ |
 | Db2 LUW | Administrative Task Scheduler tasks | — | — | — | ✓ | ✓ |
@@ -5106,6 +5139,7 @@ These are limits of the engine, not missing work:
 - **Doris and StarRocks:** a user with only some databases sees only those jobs, and the list says so.
 - **HANA, Db2 for i, Db2 LUW, SAP ASE, Informix, Virtuoso:** the list is shorter or empty, with a note, when the scheduler is not installed or the user cannot read its catalog (for example `DB2_ATS_ENABLE` off, no `*JOBCTL`, `sybmgmtdb` missing, `sysadmin` unreadable).
 - **IRIS and Caché:** read only. Running, suspending and creating a task are `%SYS.Task` methods that SQL cannot reach. The data lives in `%SYS`; from another namespace the list is empty and the note asks to connect there.
+- **LanceDB:** a job is one `OPTIMIZE` statement of one table, run when asked: `OPTIMIZE t` (everything), `COMPACT`, `PRUNE OLDER THAN 7 DAYS` or `INDEX`. A run is synchronous and can't be stopped. Only the prune has a schedule, Lance's auto cleanup: enabling it sets Lance's defaults (every 20 versions, those older than 14 days). The history of a job is the table's versions (a compaction is a `Rewrite`, an index update a `CreateIndex`); a prune commits nothing, so it has none.
 - **Qdrant:** the server keeps the last finished optimizations in memory, so the history is lost when it restarts. Only the optimizers of the first collections are listed, and a note says how many.
 - **Neo4j:** APOC's periodic jobs live in the server's memory, are lost on a restart and keep neither their statement nor their runs.
 - **Vertica:** when the catalog is refused to a non-superuser the list is empty and says only a superuser sees the triggers. The server keeps only counters, not runs, and only a superuser may call `EXECUTE_TRIGGER`.
@@ -5150,6 +5184,7 @@ These answer an empty list with a note (or `Unsupported`) and show no **On the s
 | Apache Solr | Jobs | No scheduler since the DataImportHandler was removed in Solr 9. Solr 8's autoscaling scheduled triggers were removed in 9.0 and are not covered. |
 | Qdrant | A scheduler; stopping an optimization; run history after a restart | Qdrant schedules nothing: it optimizes by itself when its segments need it, so there is no schedule to create or edit. The API has no call to stop a running optimization or to clear the history. |
 | Chroma | Jobs and a scheduler | It has no jobs and schedules nothing. Chroma Cloud's attached functions, which process a collection's new records and write another, can't be listed from its API: they are read one at a time with `GET /collections/<collection>/functions/<name>`. |
+| LanceDB | A scheduler for compaction, optimization and index updates; stopping a run; the history of a prune | Lance has no scheduler: those run when asked, and only the cleanup of old versions has Lance's own auto cleanup. Its optimize call runs to the end before it returns, and a prune removes files without committing a version, so there is nothing to read back. |
 
 ### Explicit pending items
 
@@ -5478,6 +5513,7 @@ Own checks (one `health.rs` per driver):
 | Power BI | A refresh that failed (the error code only) or none in 7 days, a disabled schedule, measures in an error state (SemanticError, EvaluationError, DependencyError, SyntaxError, Error, Invalid), bidirectional, many-to-many and inactive relationships, auto date/time tables (advice: turn *Auto date/time* off in Desktop), calculated columns on tables over 1 million rows, columns over 10 % of the model's memory, RLS roles without members on models that need an effective identity, the model's size against its capacity's limit | Each check is skipped, and listed under **Could not be checked**, when the account can't read what it needs (history, schedule and write-permission checks; memory checks need model admin; the size limit needs the SKU). The fixes are advice, never scripts: DBine doesn't edit models. No Monitor connections, processes or backups checks |
 | Qdrant | What the server notes in `/issues` (fields without an index, too many collections); collections that are red, grey or yellow, optimizer errors and collection warnings; indexing off (`indexing_threshold` 0) and the optimizer off (`max_optimization_threads` 0); payload fields without an index on collections of 10,000 points or more, and indexes on a field no point has; more than 1 GiB of vectors in RAM without quantization, and in-RAM vectors against the machine's RAM; no API key, or a key sent over plain HTTP to a non-loopback host; exceeded quotas; in a cluster, dead replicas and `replication_factor` 1 (cluster checks: unit tests with answers shaped like Qdrant's; the test server isn't a cluster). Each has its fix where one exists | The per-collection checks look at the first collections in alphabetical order and say how many were reviewed. What needs a manage key (the telemetry, the metrics) is skipped with a key per collection |
 | Chroma | The server's own healthcheck (its executor, for reads and searches, and its log client, for writes, ready); no API key, or a key sent over plain HTTP; per collection: emptied (its records deleted, its size kept), never written (no embedding yet, so no size), metadata keys whose inverted index is off (a `where` on them fails) and the document's full-text index off (a `where_document` fails); on Chroma Cloud, writes its indexes haven't taken in yet (`indexing_status`) and collections near the 256 forks a fork tree allows (`fork_count`; the local server answers 501, so it isn't checked there). Each has its fix where one exists (Chroma 1.4.4 live; the Chroma Cloud checks are untested there) | Chroma keeps no metrics: there is no memory or load figure to check |
+| LanceDB | Small files that a compaction would merge (2 or more small fragments is a note, 10 or more a warning), too many fragments (100 or more), deleted rows still on disk (a warning from 10% of what the table holds) and, per index, rows it doesn't cover yet (a warning from 10% of its rows or from 100,000 rows). Each has its fix: the `OPTIMIZE` of that table (`COMPACT`, or `INDEX`), with `OPTIMIZE … INDEX` first when a compaction finds unindexed rows | Everything a server would report: LanceDB is embedded, so the checks read the tables' manifests only. The first 500 tables are reviewed, and a note says when there are more |
 | All the others (Cassandra, MongoDB, Redis, Neo4j, DuckDB, SQLite, etc.) | Only the common ones | Explicit pending item: there are no checks of their own; what is worth checking in each one still has to be defined |
 
 Each own check is a separate query: if it fails (old version, permissions), it is skipped and listed under **Could not be checked**.
@@ -5527,6 +5563,8 @@ Power BI shows a model's facts (workspace, capacity, storage mode, compatibility
 Qdrant (one database, `default`) shows the server's facts and its resource quotas (Qdrant 1.18 and later), which are edited as one JSON object because `PUT /quotas` replaces the whole configuration.
 
 Chroma shows a database's id, its tenant and its collections, the server's facts (the API version, the largest batch, base64 embeddings) and the connection's key (`/auth/identity`: its user, its tenant and the databases it reaches). Everything is read-only: a Chroma database has only its name, which doesn't change (checked live on 1.4.4).
+
+LanceDB shows, for each namespace, where the connection points and, per table, its version and history, the Lance file format, its rows and files. What is edited is each table's configuration (Lance's key-value config, where the auto cleanup of old versions lives) and its schema's metadata, each as a JSON object of texts; saving runs `ALTER TABLE … REPLACE CONFIG` or `REPLACE METADATA`, which leaves exactly the keys given.
 
 With properties that are not offered even though they are shown: Firebird (read-only, forced writes and *sweep* interval go through the services API, which the client used does not have; encryption needs a plugin and a key that a connection does not see), Athena (its DDL does not change the description or the location, nor remove properties), Databricks (storage root, isolation and catalog type do not change through SQL), TDengine (`MAXROWS` and `KEEP_TIME_OFFSET`: 3.3 rejects the first and takes the second without applying it) and Couchbase (type, storage engine and conflict resolution are not edited after creating the *bucket*; auto-compaction and encryption at rest are left out).
 
@@ -5590,6 +5628,7 @@ not offer **Rename…** in that engine.
 | Apache Solr | yes | core in standalone mode (CoreAdmin `RENAME`) | — | — | the core's folder keeps the previous name; in SolrCloud it is not renamed (`RENAME` only adds an alias) and the server rejects it |
 | Qdrant | yes (aliases only) | alias (`rename_alias`, one atomic request: searches using the old name stop finding it at that moment) | — | — | collections aren't renamed (Qdrant has no API for it; the error suggests an alias or a copy) and neither are payload fields (every point keeps its own keys) |
 | Chroma | yes (collections) | collection, in place: one `PUT /collections/<c>` with its `new_name` (its id, records and indexes stay) | — (no collection's code names another, and Chroma has no foreign keys) | — | a metadata key isn't renamed (every record keeps its own keys) and neither is a database (its only property is its name); the error says what to do instead |
+| LanceDB | yes | columns, with `ALTER TABLE … RENAME COLUMN`, everywhere; tables, with `ALTER TABLE … RENAME TO`, only on LanceDB Cloud and Enterprise | — (nothing names a table or a column in code: there are no views, routines or foreign keys) | — | in a folder or a bucket LanceDB rejects the table rename (the console says so and how to copy the table instead); LanceDB has no index rename: drop the index and make it again |
 | Snowflake | yes (no live test) | tables, views, materialized views, sequences (`ALTER … RENAME TO`), functions and procedures (`ALTER FUNCTION\|PROCEDURE f(types) RENAME TO`, each overload), columns (`ALTER TABLE … RENAME COLUMN`), schemas (`ALTER SCHEMA … RENAME TO`) | foreign keys | — (nothing is re-created: views, materialized views, functions, procedures, tasks, streams and dynamic tables that name the object are only listed, to fix by hand; re-creating them would hand them to the renaming role and lose their security settings, the schedule of tasks, the offset of streams and the rows of materialized and dynamic tables) | no indexes or constraints; databases: see [Renaming a database](#renaming-a-database); DDL is committed statement by statement |
 | BigQuery | yes (no live test) | tables (`ALTER TABLE … RENAME TO`), columns (`ALTER TABLE … RENAME COLUMN`) | — | `CREATE OR REPLACE` | no views, routines or datasets; it does not rename partition, clustering or key columns or STRUCT fields; search and vector indexes are lost; it cannot be done with streaming active; references written as `project.dataset.table` inside a single pair of backticks are not detected |
 | Databricks | yes (no live test) | tables (`ALTER TABLE … RENAME TO`), views (`ALTER VIEW … RENAME TO`), columns (`ALTER TABLE … RENAME COLUMN`, with column mapping) | — | `CREATE OR REPLACE` | columns only in Delta tables with `delta.columnMapping.mode` = `name` or `id`; no schemas, functions or materialized views; with AWS Glue as metastore there is no `RENAME` |
@@ -5741,6 +5780,7 @@ else only has unit tests** and follows the vendor's documentation.
 | `solr` | `index.numDocs` from `admin/cores?action=STATUS`. In SolrCloud the collection is only reported if all its shards have a replica on the node DBine connects to | none |
 | `qdrant` | `points_count` of each collection (the server's own count, approximate, no scan); a collection dropped while reading is skipped | none: aliases have no comments, and a collection's `metadata` belongs to its definition |
 | `chroma` | the count of each collection | none: a collection has no comment, and its `metadata` belongs to its definition |
+| `lancedb` | the live rows of each table, from its manifest (no scan) | none: LanceDB tables carry no comments |
 | `orientdb` | `records` of each class in the database metadata (`GET /database/{db}`); it is polymorphic: it includes the subclasses' records | classes and their properties already bring their description with the schema; functions, sequences and indexes have none |
 | `neo4j` | nodes per label and relationships per type, from the count store (only the two exact forms of `count` that the planner answers without touching data). Memgraph: `count` of `SHOW INDEX INFO` on label-only or type-only indexes; a label without an index has no figure. Neptune: none, because its statistics summary gives graph totals and names, not a count per label | none: Neo4j, Memgraph and Neptune store no comments |
 | `redis` (and Valkey, Dragonfly) | number of keys in the logical database (`keys=` of `INFO keyspace`), **per database and not per collection**: it does not appear under any table in the document | none |
@@ -5798,6 +5838,7 @@ here: that is **Rename…**.
 | Elasticsearch, OpenSearch | Changing the type or dropping a field, changing shards | The mapping is not modified in place: reindexing is needed. The script warns. |
 | Qdrant | Adding or removing a vector, changing a vector's size, distance, datatype or multivector setting, shards, sharding method and WAL | Qdrant 1.20 rejects or silently ignores them in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The script warns and doesn't run them. |
 | Chroma | Changing a collection's space, algorithm, `ef_construction`, embedding size or a key's index | Chroma sets its index and schema when it makes the collection, and `PUT /collections/<name>` takes only its metadata, its embedding function and a few index parameters. The collection has to be created again and its records copied: the script warns and doesn't run them. Chroma can't leave a collection without metadata either. |
+| LanceDB | A new NOT NULL column, a column that becomes NOT NULL, and changing or removing the primary key once set | Lance adds columns as nulls, can't stop one that exists from accepting nulls, and keeps one unenforced single-column key per table that it doesn't change. The script warns and doesn't run them. A table is renamed only on LanceDB Cloud and Enterprise. |
 | Explicit pending item | Modify… in the engines where it was not tested | Only the ten engines above were tested against a server. The rest still have to be tested: there are no containers or emulators for all of them. |
 
 ## Notebook write cells
@@ -5830,6 +5871,7 @@ mode, in the unit tests.
 | MongoDB, FerretDB, DocumentDB | all four | no | `insertMany`; `update` commands by key (`$set`, `upsert: true`); replace is `deleteMany({})` then the insert. What was written before a failure stays (the result says how much) |
 | Qdrant | all four | no | by point id (`id` is the key): Insert upserts after checking none of the batch's ids exists; Update sets the given payload keys and vectors of points that exist; Upsert does both; Replace deletes every point and loads. What was written before a failure stays |
 | Chroma | all four | no | by record id (`id` is the key): Insert adds after checking none of the batch's ids exists; Update changes the given fields of records that exist (a null metadata value removes the key; a null document, uri or embedding leaves it as it was, because Chroma can't remove those); Upsert does both; Replace deletes every record and loads. Every row needs its embedding. What was written before a failure stays |
+| LanceDB | all four | yes (Replace: no) | `add`, and `merge_insert` by the key for Update and Upsert: a notebook's write gathers its rows and commits once, so a failure leaves the table as it was; Replace deletes and then adds, two versions |
 | Every other engine with a bulk load | Insert | no | its bulk load (see "Bulk transfer") |
 
 ### Engines and modes without it
@@ -6118,6 +6160,10 @@ The console's request JSON (the `where` and `where_document` operators, the `inc
 
 The console's query JSON (filter clauses and conditions, the Query API, recommendations, score formulas) is offered from a **static catalog** of the keys Qdrant's documentation describes, each marked with the release that brought it and filtered by the server's version. Qdrant lists none of them. Checked against a live 1.20.2 server only that the catalog loads and has the keys that release brings; the keys themselves were not run on the server, and the version filter has unit tests.
 
+### LanceDB
+
+The functions are read from the console's own DataFusion context: its scalar, aggregate, window and table functions, with DataFusion's own documentation, plus LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`.
+
 ### Pending items
 
 | Engine | What is missing | Reason |
@@ -6145,11 +6191,11 @@ The console's query JSON (filter clauses and conditions, the Query API, recommen
 
 Vectors (embeddings) are described in [`vectors.md`](vectors.md). The driver marks `Capabilities::vectors`; the contract is `ResultColumn::vector`, `IndexDef::vector`, `IndexUsage::vector`, `DesignerSpec::vector_indexes` and the `*_script_typed` methods.
 
-**Engines that have vectors:** PostgreSQL with pgvector and its family (TimescaleDB, AlloyDB, Cloud SQL, Amazon Aurora PostgreSQL, Supabase, Neon, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, YugabyteDB, openGauss, Greenplum, Apache Cloudberry, Greengage, KingbaseES), CockroachDB, CrateDB, RisingWave; MySQL 9, MariaDB, TiDB, OceanBase, SingleStore, Apache Doris / VeloDB, StarRocks, GreptimeDB, Manticore Search, Databend; SQL Server 2025 and Azure SQL, Oracle 23ai / 26ai, SAP HANA Cloud, IBM Db2 LUW 12.1.2+; Elasticsearch, OpenSearch, Open Distro, Solr; Qdrant, Chroma; Redis, Valkey, Dragonfly; Cassandra, ScyllaDB, DataStax Astra DB; MongoDB, Amazon DocumentDB, FerretDB, Azure Cosmos DB (NoSQL and MongoDB vCore), Couchbase; libSQL / Turso, SQLite (files libSQL wrote), DuckDB, ClickHouse, Timeplus; BigQuery, Cloud Spanner, Snowflake, Neo4j, Memgraph, Arrow Flight SQL (what the engine behind it sends).
+**Engines that have vectors:** PostgreSQL with pgvector and its family (TimescaleDB, AlloyDB, Cloud SQL, Amazon Aurora PostgreSQL, Supabase, Neon, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, YugabyteDB, openGauss, Greenplum, Apache Cloudberry, Greengage, KingbaseES), CockroachDB, CrateDB, RisingWave; MySQL 9, MariaDB, TiDB, OceanBase, SingleStore, Apache Doris / VeloDB, StarRocks, GreptimeDB, Manticore Search, Databend; SQL Server 2025 and Azure SQL, Oracle 23ai / 26ai, SAP HANA Cloud, IBM Db2 LUW 12.1.2+; Elasticsearch, OpenSearch, Open Distro, Solr; Qdrant, Chroma, LanceDB; Redis, Valkey, Dragonfly; Cassandra, ScyllaDB, DataStax Astra DB; MongoDB, Amazon DocumentDB, FerretDB, Azure Cosmos DB (NoSQL and MongoDB vCore), Couchbase; libSQL / Turso, SQLite (files libSQL wrote), DuckDB, ClickHouse, Timeplus; BigQuery, Cloud Spanner, Snowflake, Neo4j, Memgraph, Arrow Flight SQL (what the engine behind it sends).
 
-**Tested against real servers** (`dbine-test-*` containers or a local server): PostgreSQL 17 with pgvector, YugabyteDB, openGauss, CrateDB, RisingWave, MySQL 9.7, MariaDB 11.8, TiDB 8.5 (the type), GreptimeDB 1.2, Manticore 29.9, OceanBase 4.4, IBM Db2 12.1.5, SQL Server (2019 for the TDS handshake, 2025 for vectors), Oracle 23.26, Elasticsearch 7.17 / 8.15 / 9.2 / 9.5, OpenSearch 2.17 / 2.18 / 2.19 / 3.10, Open Distro 1.13, Solr 9.10 (standalone and SolrCloud), Qdrant 1.20, Chroma 1.4.4 (its own server, with and without a token proxy), Redis 8.10, Valkey 9.1, Dragonfly 2.0, Cassandra 5.0, ScyllaDB 2026.3 (index creation and options), MongoDB (Atlas Local), FerretDB 2, Cosmos DB (emulator, `diskANN`), Couchbase 8.0, libSQL (`sqld` 0.24), SQLite, DuckDB with `vss`, ClickHouse 25.3 and 26.9, BigQuery and Spanner (emulators; BigQuery's vector indexes are not in the emulator), Neo4j 5.26 and 2025.10.1 Enterprise, Memgraph, Flight SQL over DuckDB. CockroachDB passed live in an earlier round, and a migration into it that creates a vector index on `VECTOR(3072)` in this one; its latest changes (refusals, static functions, streamed results) are unit tests.
+**Tested against real servers** (`dbine-test-*` containers or a local server): PostgreSQL 17 with pgvector, YugabyteDB, openGauss, CrateDB, RisingWave, MySQL 9.7, MariaDB 11.8, TiDB 8.5 (the type), GreptimeDB 1.2, Manticore 29.9, OceanBase 4.4, IBM Db2 12.1.5, SQL Server (2019 for the TDS handshake, 2025 for vectors), Oracle 23.26, Elasticsearch 7.17 / 8.15 / 9.2 / 9.5, OpenSearch 2.17 / 2.18 / 2.19 / 3.10, Open Distro 1.13, Solr 9.10 (standalone and SolrCloud), Qdrant 1.20, Chroma 1.4.4 (its own server, with and without a token proxy), LanceDB 0.41 (Lance 14, on a local folder), Redis 8.10, Valkey 9.1, Dragonfly 2.0, Cassandra 5.0, ScyllaDB 2026.3 (index creation and options), MongoDB (Atlas Local), FerretDB 2, Cosmos DB (emulator, `diskANN`), Couchbase 8.0, libSQL (`sqld` 0.24), SQLite, DuckDB with `vss`, ClickHouse 25.3 and 26.9, BigQuery and Spanner (emulators; BigQuery's vector indexes are not in the emulator), Neo4j 5.26 and 2025.10.1 Enterprise, Memgraph, Flight SQL over DuckDB. CockroachDB passed live in an earlier round, and a migration into it that creates a vector index on `VECTOR(3072)` in this one; its latest changes (refusals, static functions, streamed results) are unit tests.
 
-**Unit tests only, following the vendor's documentation:** Chroma Cloud (SPANN, sparse vectors and `search`), AlloyDB (ScaNN and IVF), Azure `pg_diskann`, Cloud SQL, Aurora, Supabase, Neon, EDB, Fujitsu, KingbaseES, Greenplum, Cloudberry and Greengage (the available images don't ship pgvector), Yellowbrick, SingleStore, Apache Doris, StarRocks, Databend, TiDB's vector index (it needs TiFlash), Azure SQL, SAP HANA Cloud, Snowflake, DataStax Astra DB, Amazon DocumentDB, Cosmos DB for MongoDB vCore (its `cosmosSearch` code ran live on FerretDB), Amazon Keyspaces' conversion, Turso cloud, ClickHouse before 25.3, Elasticsearch 7.x before 7.17 and 8.0–8.11, OpenSearch 1.x and 2.0–2.16 (and its IVF, Faiss PQ, `mode` and `compression_level`), Solr 9.4 above 1024 dimensions, Oracle HNSW over binary vectors (the test instance has no vector memory pool; IVF ran instead), Redis Stack 7 and Redis 8.0–8.3, ScyllaDB ANN queries (they need ScyllaDB's separate Vector Store service) and Cassandra's SAI graph settings (they need a server option the test container doesn't set).
+**Unit tests only, following the vendor's documentation:** Chroma Cloud (SPANN, sparse vectors and `search`), AlloyDB (ScaNN and IVF), Azure `pg_diskann`, Cloud SQL, Aurora, Supabase, Neon, EDB, Fujitsu, KingbaseES, Greenplum, Cloudberry and Greengage (the available images don't ship pgvector), Yellowbrick, SingleStore, Apache Doris, StarRocks, Databend, TiDB's vector index (it needs TiFlash), Azure SQL, SAP HANA Cloud, Snowflake, DataStax Astra DB, Amazon DocumentDB, Cosmos DB for MongoDB vCore (its `cosmosSearch` code ran live on FerretDB), Amazon Keyspaces' conversion, Turso cloud, ClickHouse before 25.3, Elasticsearch 7.x before 7.17 and 8.0–8.11, OpenSearch 1.x and 2.0–2.16 (and its IVF, Faiss PQ, `mode` and `compression_level`), Solr 9.4 above 1024 dimensions, Oracle HNSW over binary vectors (the test instance has no vector memory pool; IVF ran instead), LanceDB Cloud, LanceDB Enterprise and LanceDB on object storage (`s3://`, `gs://`, `az://`), Redis Stack 7 and Redis 8.0–8.3, ScyllaDB ANN queries (they need ScyllaDB's separate Vector Store service) and Cassandra's SAI graph settings (they need a server option the test container doesn't set).
 
 ### Engines without vectors
 
@@ -6248,6 +6294,10 @@ Vectors (embeddings) are described in [`vectors.md`](vectors.md). The driver mar
 | Chroma | Typed, nested metadata and keys other than the record id in schema conversion | Chroma's metadata is flat (text, integer, float, boolean or a list of one of them) and its only key is the record id (text). A JSON object becomes its text, a NULL is a key left out, dates and times go as text (Chroma's `$gt` and `$lt` are for numbers), and a key that isn't one column stays in the metadata with a new UUID per record when copied, so copying again duplicates the records. |
 | Chroma | Sparse vectors, `search` and `indexing_status` on Chroma's own server | They exist only on Chroma Cloud, which refuses them on the local server, and none was run on Chroma Cloud: they follow the vendor's documentation. |
 | Chroma | A whole-collection `DELETE` typed in the console, on Chroma's own server | A bug seen on Chroma 1.4.4: deleting a whole collection or database leaves its list-valued metadata orphaned, and records of other collections made later inherit it. On a local server, DBine's own drops first delete the records that hold a list (after reading the collection's metadata), then the collection, and drop nothing if that fails; a hand-written `DELETE /collections/<name>` is sent as written. The fix is Chroma's. |
+| LanceDB | The L1 and Jaccard distances; sparse vectors and their indexes | LanceDB's vector indexes search by L2, cosine, dot (inner product) and Hamming, and its vector columns are fixed-size lists: there is no sparse type. A conversion leaves the index out, or keeps a sparse vector as its source's text, and says so. |
+| LanceDB | An index on a vector without a fixed dimension | LanceDB indexes only a fixed-size list (`FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]`, `UTINYINT[n]`): a vector without a dimension becomes a plain list and its index is left out, said. |
+| LanceDB | Vector elements other than float32, float16, float64 and unsigned bytes | LanceDB stores no others: bfloat16 and 8- and 32-bit integers become `FLOAT[n]` or `DOUBLE[n]`, which hold their values exactly, and bits become bytes of 0 and 1, whose Hamming distance is the bits' own. |
+| LanceDB | LanceDB Cloud, LanceDB Enterprise and object storage (`s3://`, `gs://`, `az://`) | **Explicit pending item.** The test setup has no LanceDB Cloud or Enterprise account and no cloud bucket, so these connections run the same library code paths the local tests cover but haven't been run against the real services. The tests run on a local folder, against the real library. |
 | Redis, Valkey, Dragonfly | Applying schema sync of search indexes from downloaded drivers | **Explicit pending item**: downloaded Redis drivers get it once republished. |
 
 ## DBine Enterprise: when the company's access ends

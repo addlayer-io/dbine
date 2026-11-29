@@ -47,6 +47,7 @@ const KEPT_OPTIONS: &[&str] = &[
     "datacenter",
     "dsn",
     "endpoint_url",
+    "host_override",
     "http_path",
     "iam",
     "informix_server",
@@ -490,6 +491,8 @@ const RESERVED_NAMES: &[&str] = &[
     "dynamo_frame",
     "flight_frame",
     "dax_frame",
+    "lancedb",
+    "lancedb_frame",
     "azure",
     "display",
 ];
@@ -619,6 +622,9 @@ enum Kind {
     Flight,
     /// Power BI's REST API (`executeQueries`) with azure-identity: `dax_frame`.
     PowerBi,
+    /// LanceDB: DuckDB over the tables' Lance data (`lancedb_frame`), and
+    /// LanceDB's own search for a vector search.
+    Lance,
     /// The client is set up but its queries need something the cell doesn't say.
     Cosmos,
     /// No client: the cells are commented.
@@ -969,6 +975,7 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             st.code.push(format!("{var} = duckdb.connect({}, read_only=True)", py_lit(&c.host)));
             return st;
         }
+        "lancedb" => return lance_setup(c, var, sec),
         "duckdb_files" => {
             return Setup::none("DBine shows the files of a folder as its tables: read them in a DataFrame SQL cell instead (`read_csv`, `read_parquet`…)")
         }
@@ -1509,6 +1516,353 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
 }
 
 /// pyodbc with the driver's ODBC driver name (or the DSN).
+/// LanceDB: a folder, a bucket, or LanceDB Cloud / Enterprise (`db://`).
+fn lance_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
+    let mut st = Setup {
+        packages: vec!["lancedb", "duckdb"],
+        imports: vec!["import os", "import duckdb", "import lancedb"],
+        helpers: vec![LANCEDB_HELPER],
+        ..Setup::new(Kind::Lance)
+    };
+    let uri = c.host.trim();
+    let scheme = uri.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
+    match scheme.as_deref() {
+        Some("db") => {
+            let key = sec.get("API_KEY", "the LanceDB Cloud or Enterprise API key", true);
+            let mut args = vec![
+                py_lit(uri),
+                format!("api_key={key}"),
+                format!("region={}", py_lit(c.opt("region").unwrap_or("us-east-1"))),
+            ];
+            if let Some(h) = c.opt("host_override") {
+                args.push(format!("host_override={}", py_lit(h)));
+            }
+            st.code
+                .push(format!("{var} = lancedb.connect({})", args.join(", ")));
+            st.notes.push(format!("«{}» is LanceDB Cloud or Enterprise: DuckDB reads each table a cell names whole (to_arrow); a vector search uses LanceDB's own search.", c.name));
+        }
+        Some(s) if s != "file" => {
+            st.code
+                .push(format!("{var} = lancedb.connect({})", py_lit(uri)));
+            st.notes.push(format!("«{}» keeps its storage options (the bucket's credentials) with DBine's secrets: set them for Python, as the cloud's environment variables (AWS_ACCESS_KEY_ID…) or `storage_options=` in `lancedb.connect`.", c.name));
+        }
+        _ => {
+            let path = if uri.starts_with("~/") {
+                format!("os.path.expanduser({})", py_lit(uri))
+            } else {
+                py_lit(uri)
+            };
+            st.code.push(format!("{var} = lancedb.connect({path})"));
+        }
+    }
+    st
+}
+
+/// The connection's namespace (its database), as LanceDB's path.
+fn lance_ns(c: &PyConn) -> Vec<String> {
+    let d = c.database.trim();
+    if d.is_empty() || d == "default" {
+        Vec::new()
+    } else {
+        d.split('/').map(str::to_string).collect()
+    }
+}
+
+fn py_list(items: &[String]) -> String {
+    let lits: Vec<String> = items.iter().map(|s| py_lit(s)).collect();
+    format!("[{}]", lits.join(", "))
+}
+
+/// Where `kw` (lower case, one word) starts in `s` at depth 0, outside
+/// quotes, as a whole word, from byte `from`.
+fn top_kw(s: &str, kw: &str, from: usize) -> Option<usize> {
+    let lower = s.to_ascii_lowercase();
+    let b = s.as_bytes();
+    let (mut depth, mut quote) = (0i32, None::<u8>);
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => match c {
+                b'\'' | b'"' => quote = Some(c),
+                b'(' | b'[' => depth += 1,
+                b')' | b']' => depth -= 1,
+                _ if depth == 0
+                    && i >= from
+                    && lower[i..].starts_with(kw)
+                    && (i == 0 || !word(b[i - 1]))
+                    && b.get(i + kw.len()).is_none_or(|n| !word(*n)) =>
+                {
+                    return Some(i)
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    None
+}
+
+/// A name as the console takes it, bare or in double quotes, and the rest.
+fn lance_name(s: &str) -> Option<(String, &str)> {
+    let s = s.trim_start();
+    if let Some(rest) = s.strip_prefix('"') {
+        let mut out = String::new();
+        let mut it = rest.char_indices().peekable();
+        while let Some((i, ch)) = it.next() {
+            if ch == '"' {
+                if matches!(it.peek(), Some((_, '"'))) {
+                    out.push('"');
+                    it.next();
+                    continue;
+                }
+                return Some((out, &rest[i + 1..]));
+            }
+            out.push(ch);
+        }
+        return None;
+    }
+    let end = s
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '$')))
+        .unwrap_or(s.len());
+    (end > 0).then(|| (s[..end].to_string(), &s[end..]))
+}
+
+/// `kw` (lower case) at the start of `s`, as a whole word: the rest.
+fn strip_kw<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
+    let s = s.trim_start();
+    let head = s.get(..kw.len())?;
+    let rest = &s[kw.len()..];
+    (head.eq_ignore_ascii_case(kw)
+        && !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    .then_some(rest)
+}
+
+/// The console's vector search, `SELECT <columns> FROM <table> [WHERE …]
+/// ORDER BY distance(<column>, [<vector>] [, '<options>']) [ASC] LIMIT k
+/// [OFFSET n]`, as LanceDB's search in Python; `None` when the query isn't
+/// one.
+fn lance_search(sql: &str, client: &str, ns: &[String]) -> Option<String> {
+    let rest = strip_kw(sql, "select")?;
+    let from = top_kw(rest, "from", 0)?;
+    let cols = rest[..from].trim();
+    let (table, mut rest) = lance_name(&rest[from + 4..])?;
+    let mut filter = None;
+    if let Some(after) = strip_kw(rest, "where") {
+        let order = top_kw(after, "order", 0)?;
+        filter = Some(after[..order].trim().to_string());
+        rest = &after[order..];
+    }
+    let rest = strip_kw(strip_kw(rest, "order")?, "by")?;
+    let rest = strip_kw(rest, "distance")?.trim_start().strip_prefix('(')?;
+    let close = {
+        let (mut depth, mut quote) = (1i32, None::<char>);
+        let mut at = None;
+        for (i, ch) in rest.char_indices() {
+            match quote {
+                Some(q) if ch == q => quote = None,
+                Some(_) => {}
+                None => match ch {
+                    '\'' | '"' => quote = Some(ch),
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            at = Some(i);
+                            break;
+                        }
+                    }
+                    _ => {}
+                },
+            }
+        }
+        at?
+    };
+    let args = &rest[..close];
+    let mut rest = &rest[close + 1..];
+    let (column, after) = lance_name(args)?;
+    let after = after.trim_start().strip_prefix(',')?.trim_start();
+    let inner = after.strip_prefix('[')?;
+    let end = inner.find(']')?;
+    let items: Vec<&str> = inner[..end].split(',').map(str::trim).collect();
+    if items.is_empty() || items.iter().any(|x| x.parse::<f64>().is_err()) {
+        return None;
+    }
+    let vector = items.join(", ");
+    let after = inner[end + 1..].trim_start();
+    let opts = match after.strip_prefix(',') {
+        Some(o) => {
+            let o = o.trim();
+            let text = o.strip_prefix('\'')?.strip_suffix('\'')?;
+            if text.contains('\'') {
+                return None;
+            }
+            Some(text.to_string())
+        }
+        None if after.is_empty() => None,
+        None => return None,
+    };
+    if let Some(r) = strip_kw(rest, "asc") {
+        rest = r;
+    }
+    let rest_limit = strip_kw(rest, "limit")?.trim_start();
+    let digits = rest_limit
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest_limit.len());
+    let limit: u64 = rest_limit[..digits].parse().ok()?;
+    let mut rest = &rest_limit[digits..];
+    let mut offset = None;
+    if let Some(o) = strip_kw(rest, "offset") {
+        let o = o.trim_start();
+        let d = o.find(|c: char| !c.is_ascii_digit()).unwrap_or(o.len());
+        offset = Some(o[..d].parse::<u64>().ok()?);
+        rest = &o[d..];
+    }
+    if !rest.trim().is_empty() {
+        return None;
+    }
+    let mut metric = "l2".to_string();
+    let mut tail = String::new();
+    let mut bypass = false;
+    for part in opts
+        .iter()
+        .flat_map(|o| o.split(','))
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        let (k, v) = part.split_once('=')?;
+        let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
+        match k.as_str() {
+            "metric"
+                if ["l2", "cosine", "dot", "hamming"]
+                    .contains(&v.to_ascii_lowercase().as_str()) =>
+            {
+                metric = v.to_ascii_lowercase()
+            }
+            "nprobes" | "refine_factor" | "ef" => {
+                let n: u64 = v.parse().ok()?;
+                tail.push_str(&format!(".{k}({n})"));
+            }
+            "use_index" if v.eq_ignore_ascii_case("false") => bypass = true,
+            "use_index" if v.eq_ignore_ascii_case("true") => {}
+            _ => return None,
+        }
+    }
+    let columns: Option<Vec<String>> = if cols == "*" {
+        None
+    } else {
+        let mut names = Vec::new();
+        for part in cols.split(',') {
+            let (n, r) = lance_name(part)?;
+            if !r.trim().is_empty() {
+                return None;
+            }
+            names.push(n);
+        }
+        Some(names)
+    };
+    let ns_arg = if ns.is_empty() {
+        String::new()
+    } else {
+        format!(", namespace_path={}", py_list(ns))
+    };
+    let mut code = format!(
+        "{client}.open_table({}{ns_arg}).search([{vector}], vector_column_name={}).distance_type({})",
+        py_lit(&table),
+        py_lit(&column),
+        py_lit(&metric)
+    );
+    if let Some(f) = filter {
+        code.push_str(&format!(".where({}, prefilter=True)", py_lit(&f)));
+    }
+    code.push_str(&tail);
+    if bypass {
+        code.push_str(".bypass_vector_index()");
+    }
+    code.push_str(&format!(".limit({limit})"));
+    if let Some(o) = offset {
+        code.push_str(&format!(".offset({o})"));
+    }
+    code.push_str(".to_pandas()");
+    if let Some(names) = columns {
+        code.push_str(&format!("[{}]", py_list(&names)));
+    }
+    Some(code)
+}
+
+/// `name(` in `lower`, as a call.
+fn calls(lower: &str, name: &str) -> bool {
+    lower.match_indices(name).any(|(i, _)| {
+        let before = lower[..i].chars().next_back();
+        let after = lower[i + name.len()..].trim_start();
+        !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') && after.starts_with('(')
+    })
+}
+
+/// A LanceDB console read as Python: LanceDB's search for a vector search,
+/// DuckDB over the tables for the rest. What writes, or needs the
+/// console's own functions, says why it isn't exported.
+fn lance_query(client: &str, c: &PyConn, source: &str) -> Result<String, String> {
+    let sql = source.trim().trim_end_matches(';').trim_end();
+    let first: String = sql
+        .trim_start_matches(|ch: char| ch == '(' || ch.is_whitespace())
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .collect::<String>()
+        .to_ascii_uppercase();
+    match first.as_str() {
+        "SELECT" | "WITH" | "VALUES" | "SHOW" | "DESCRIBE" | "DESC" => {}
+        "EXPLAIN" => {
+            return Err(
+                "plans are DataFusion's, from LanceDB's console: see them with «Explicar» in DBine"
+                    .into(),
+            )
+        }
+        _ => {
+            let head: Vec<&str> = sql.split_whitespace().take(3).collect();
+            return Err(format!(
+                "`{}…` changes data or structure: it isn't run from the exported notebook",
+                head.join(" ")
+            ));
+        }
+    }
+    if let Some(w) = dbine_driver::read_only::first_write(sql) {
+        return Err(format!(
+            "`{w}` changes data or structure: it isn't run from the exported notebook"
+        ));
+    }
+    let ns = lance_ns(c);
+    if let Some(code) = lance_search(sql, client, &ns) {
+        return Ok(code);
+    }
+    let lower = sql.to_ascii_lowercase();
+    if calls(&lower, "fts") {
+        return Err("`fts()` is LanceDB's console's: in Python, `table.search(\"<terms>\", query_type=\"fts\", fts_columns=\"<column>\").to_pandas()`".into());
+    }
+    for f in [
+        "distance",
+        "exact_distance",
+        "cosine_distance",
+        "inner_product",
+    ] {
+        if calls(&lower, f) {
+            return Err(format!("`{f}()` is LanceDB's console's, outside `ORDER BY distance(…) LIMIT k`: in Python, `table.search([…], vector_column_name=\"<column>\")`, or DuckDB's `array_distance` / `array_cosine_distance`"));
+        }
+    }
+    let ns_arg = if ns.is_empty() {
+        String::new()
+    } else {
+        format!(", namespace={}", py_list(&ns))
+    };
+    Ok(format!(
+        "lancedb_frame({client}, {}{ns_arg})",
+        py_block(sql)
+    ))
+}
+
 fn odbc_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
     let mut parts: Vec<String> = Vec::new();
     match (c.driver.as_str(), c.opt("dsn"), c.opt("odbc_driver")) {
@@ -1588,6 +1942,23 @@ const HTTP_HELPER: &str = r##"def http_frame(client, method, path, body=None):
             if isinstance(data.get(key), list):
                 return pd.json_normalize(data[key])
     return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})"##;
+
+/// LanceDB SQL as DBine's console runs it (DataFusion over the tables), run
+/// by DuckDB over the Lance data of the tables the query names: no access to
+/// files, and a registered table is a view DuckDB only reads.
+const LANCEDB_HELPER: &str = r##"def lancedb_frame(db, sql, namespace=None):
+    """A LanceDB SQL read, run by DuckDB over the tables it names (read only, no files); one DataFrame."""
+    con = duckdb.connect(config={"enable_external_access": False})
+    ns = namespace or []
+    for name in db.list_tables(namespace_path=ns).tables:
+        if name.lower() in sql.lower():
+            table = db.open_table(name, namespace_path=ns)
+            try:
+                con.register(name, table.to_lance())
+            except (AttributeError, NotImplementedError):
+                # LanceDB Cloud or Enterprise: the table is read whole.
+                con.register(name, table.to_arrow())
+    return con.sql(sql).df()"##;
 
 /// Qdrant's answers as the driver shows them (crates/drivers/qdrant/src/rows.rs):
 /// one row per point (`id`, `score` when ranked, the payload's fields, one
@@ -2259,6 +2630,7 @@ fn query_code(
         Kind::Couchbase => format!("{var} = pd.DataFrame(list({client}.query({lit})))"),
         Kind::Flight => format!("{var} = flight_frame({client}, {lit})"),
         Kind::PowerBi => format!("{var} = dax_frame({client}, {lit})"),
+        Kind::Lance => format!("{var} = {}", lance_query(client, c, source)?),
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
@@ -2626,6 +2998,7 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
             Kind::Couchbase => "cb",
             Kind::Flight => "flight",
             Kind::PowerBi => "pbi",
+            Kind::Lance => "lance",
             Kind::Cosmos => "cosmos",
             Kind::None => "conn",
         };
@@ -3014,6 +3387,7 @@ pub fn mapping_of(c: &PyConn) -> (String, Option<String>) {
         Kind::Couchbase => "couchbase",
         Kind::Flight => "adbc-driver-flightsql",
         Kind::PowerBi => "requests + azure-identity",
+        Kind::Lance => "lancedb + duckdb",
         Kind::Cosmos => "azure-cosmos (commented cells)",
         Kind::None => "none",
     };

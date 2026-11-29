@@ -182,6 +182,7 @@ completed as keywords, not as functions.
   settings and Chroma Cloud's search expressions), offered from a static
   catalog: Chroma lists none of them, and its `/version` is the API's (1.0.0
   on every 1.x server), so nothing is filtered by version.
+- **LanceDB.** DataFusion's scalar, aggregate, window and table functions and LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`, read from the console's own context.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

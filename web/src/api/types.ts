@@ -61,6 +61,8 @@ export interface Field {
   /** What a saved connection without this option behaves as, by its legacy
    *  (encrypt, trust_server_certificate): [ff, ft, tf, tt]; '' : not set. */
   legacy?: [string, string, string, string] | null;
+  /** A `file` field whose picker chooses a folder (absent: a file). */
+  directory?: boolean;
 }
 
 /** How sure a TLS setting is about the server (dbine_driver::TlsLevel). */

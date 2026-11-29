@@ -70,6 +70,9 @@ for instance), read-only: see [Comparing two queries](#comparing-two-queries).
   also for the migration's sync by rows. Chroma has none either: DBine pages
   each collection and hashes the records itself, by buckets of a hash of the
   id (Chroma's ids are text, so there are no range buckets).
+  also for the migration's sync by rows.
+  LanceDB hashes the key's buckets in DBine while its scan reads only the
+  key and the compared columns, with no range buckets.
 - **The compared columns come first.** They are taken from each table's
   catalog (from a one-row read where the catalog lists none) before
   reading, so each side's rows are cut to them as they arrive, whatever the

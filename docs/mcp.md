@@ -128,6 +128,9 @@ use `execute`.
 A similarity search over vectors runs without approval where the server
 enforces the read and every function it calls is a side-effect-free built-in;
 the tools also describe each vector index (algorithm, distance, parameters).
+In LanceDB, DBine plans the read itself with DataFusion, with DDL, DML and
+statements disallowed, so no write can run. A read runs without approval when
+it calls only DataFusion's built-ins and LanceDB's own distances and `fts`.
 Details: [vectors.md](vectors.md#ai-assistant-and-mcp).
 
 ## Approvals
