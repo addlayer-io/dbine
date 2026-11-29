@@ -170,6 +170,46 @@ fn sq_name(sq: &Sq) -> String {
 
 /// The console's `create` and, as comments, the same in Python.
 pub fn definition(name: &str, idx: &Index) -> String {
+    let (body, extra) = create_parts(idx);
+    let f = factory::describe(idx);
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(body)).unwrap_or_default();
+    let mut s = format!("create {}\n{json}\n", crate::console::quote(name));
+    s.push_str("\n# Python:\n# import faiss\n");
+    if idx.is_binary() {
+        s.push_str(&format!(
+            "# index = faiss.index_binary_factory({}, \"{f}\")\n",
+            idx.d()
+        ));
+    } else {
+        s.push_str(&format!(
+            "# index = faiss.index_factory({}, \"{f}\", faiss.{})\n",
+            idx.d(),
+            idx.metric().faiss_name()
+        ));
+    }
+    for e in extra {
+        s.push_str(&format!("# {e}\n"));
+    }
+    if !idx.is_trained() || needs_training(idx) {
+        s.push_str("# index.train(xt)\n");
+    }
+    s
+}
+
+/// The console's `create` of an index like `idx` (`if_not_exists` for a
+/// clone, which may run again).
+pub fn create_command(name: &str, idx: &Index, if_not_exists: bool) -> String {
+    let (mut body, _) = create_parts(idx);
+    if if_not_exists {
+        body.insert("if_not_exists".into(), true.into());
+    }
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(body)).unwrap_or_default();
+    format!("create {}\n{json}", crate::console::quote(name))
+}
+
+/// `create`'s body for an index like `idx`, and the Python lines that set
+/// the same search settings.
+fn create_parts(idx: &Index) -> (serde_json::Map<String, serde_json::Value>, Vec<String>) {
     let f = factory::describe(idx);
     let mut body = serde_json::Map::new();
     body.insert("factory".into(), f.clone().into());
@@ -218,28 +258,7 @@ pub fn definition(name: &str, idx: &Index) -> String {
         body.insert("by_residual".into(), false.into());
         extra.push(format!("{inner}.by_residual = False"));
     }
-    let json = serde_json::to_string_pretty(&serde_json::Value::Object(body)).unwrap_or_default();
-    let mut s = format!("create {}\n{json}\n", crate::console::quote(name));
-    s.push_str("\n# Python:\n# import faiss\n");
-    if idx.is_binary() {
-        s.push_str(&format!(
-            "# index = faiss.index_binary_factory({}, \"{f}\")\n",
-            idx.d()
-        ));
-    } else {
-        s.push_str(&format!(
-            "# index = faiss.index_factory({}, \"{f}\", faiss.{})\n",
-            idx.d(),
-            idx.metric().faiss_name()
-        ));
-    }
-    for e in extra {
-        s.push_str(&format!("# {e}\n"));
-    }
-    if !idx.is_trained() || needs_training(idx) {
-        s.push_str("# index.train(xt)\n");
-    }
-    s
+    (body, extra)
 }
 
 /// The index type trains before it takes vectors (IVF, PQ, most SQ).

@@ -792,3 +792,34 @@ pub fn copy_native(
     progress(ids.len() as u64);
     Ok(ids.len() as u64)
 }
+
+/// What makes a Faiss target identical to the source: each index's
+/// `create` with its factory string, metric and search settings, as its
+/// definition says; the data then goes by the native copy, the whole file.
+pub fn clone_script(
+    source: &mut dyn dbine_driver::Session,
+    tables: &[dbine_driver::ObjectRef],
+) -> Result<dbine_driver::transfer::CloneScript> {
+    let src = source
+        .as_any()
+        .and_then(|a| a.downcast_mut::<FaissSession>())
+        .ok_or_else(|| {
+            Error::Unsupported("La copia directa es entre dos conexiones de Faiss.".into())
+        })?;
+    let mut out = dbine_driver::transfer::CloneScript::default();
+    for t in tables {
+        let e = src.entry(&t.name)?;
+        let idx = src.store.peek(&e.path)?;
+        let create = describe::create_command(&e.name, &idx, true);
+        out.tables.push(dbine_driver::transfer::CloneTable {
+            table: t.clone(),
+            create,
+            before_data: Vec::new(),
+            after_data: Vec::new(),
+        });
+    }
+    out.notes.push(
+        "Cada índice de Faiss se copia entero, archivo y campos: el grafo, las listas y el entrenamiento quedan iguales.".into(),
+    );
+    Ok(out)
+}

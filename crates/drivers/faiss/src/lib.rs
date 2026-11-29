@@ -265,6 +265,42 @@ impl Driver for Faiss {
         true
     }
 
+    /// A same-engine migration leaves the target identical: each index is
+    /// created with its own factory string and settings, then copied byte
+    /// for byte (see `transfer::copy_native`).
+    fn supports_clone(&self) -> bool {
+        true
+    }
+
+    async fn clone_script(
+        &self,
+        source: &mut dyn Session,
+        _target: &mut dyn Session,
+        tables: &[ObjectRef],
+    ) -> Result<dbine_driver::transfer::CloneScript> {
+        transfer::clone_script(source, tables)
+    }
+
+    /// Faiss has no query log to profile.
+    fn supports_profiler(&self) -> bool {
+        false
+    }
+
+    /// A Faiss index is the table itself: it can't be switched off.
+    fn supports_index_toggle(&self) -> bool {
+        false
+    }
+
+    /// One folder per connection: nothing names another.
+    fn cross_database(&self) -> bool {
+        false
+    }
+
+    /// No transactions: each command writes its file whole.
+    fn supports_manual_transactions(&self) -> bool {
+        false
+    }
+
     fn delta_filter(&self, spec: &dbine_driver::DeltaSpec, buckets: &[i64]) -> Result<String> {
         transfer::delta_filter(spec, buckets)
     }

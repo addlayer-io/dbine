@@ -372,6 +372,13 @@ async fn the_native_copy_is_the_same_file() {
             commit_bytes: 1 << 20,
         },
     };
+    let clone = d.clone_script(&mut *s, &mut *t, &[obj("h")]).await.unwrap();
+    let create = &clone.tables[0].create;
+    assert!(
+        create.contains("\"factory\": \"IDMap,HNSW8,Flat\""),
+        "{create}"
+    );
+    assert!(create.contains("\"if_not_exists\": true"), "{create}");
     let n = d
         .copy_native(&mut *s, &mut *t, &spec, &progress)
         .await
