@@ -170,6 +170,7 @@ backend:Códec
 backend:Delta (en línea)
 backend:Delta (fuera de línea)
 backend:Diseño
+backend:Ejecutor
 backend:En línea
 backend:En línea (ONLINE)
 backend:Encrypt
