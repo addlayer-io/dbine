@@ -13,7 +13,9 @@
 //! - **Vector indexes** are LanceDB's IVF ones: HNSW becomes `IVF_HNSW_SQ`
 //!   (the graph inside IVF partitions, with scalar quantization), keeping
 //!   `m` and `ef_construction`; IVFFlat `IVF_FLAT` with its `lists` as
-//!   partitions; LanceDB's own types stay. Metrics: L2, cosine, dot (the
+//!   partitions; LanceDB's own types stay. A vector of bytes (or bits) is
+//!   indexed with `IVF_FLAT` and Hamming, the only index LanceDB builds on
+//!   bytes (on bits Hamming ranks as L2 does). Metrics: L2, cosine, dot (the
 //!   inner product) and Hamming; L1 has none. A vector without an index
 //!   gets `IVF_HNSW_SQ` with L2, the four drivers' rule (so values are
 //!   never normalized): a migration builds it after the rows, and a search
@@ -367,10 +369,40 @@ impl Dialect for LanceDb {
             })
         );
         let mut notes = Vec::new();
+        if binary {
+            // LanceDB indexes bytes with IVF_FLAT and Hamming only.
+            let metric = match v.metric.as_deref() {
+                None | Some(metric::HAMMING) => metric::HAMMING,
+                Some(metric::L2) => {
+                    notes.push("Sobre bits, LanceDB indexa con Hamming, que ordena igual que L2 (la distancia L2 al cuadrado de dos vectores de 0 y 1 es su distancia Hamming).".to_string());
+                    metric::HAMMING
+                }
+                Some(m) => {
+                    return Err(format!(
+                        "LanceDB indexa vectores de bytes con Hamming, y el índice usa «{m}»"
+                    ))
+                }
+            };
+            notes.push(
+                "Un vector de bytes queda con IVF_FLAT, el índice que LanceDB arma sobre ellos."
+                    .into(),
+            );
+            let mut m = VectorIndexMapping::new(
+                Some("ivf_flat".into()),
+                VectorIndex {
+                    algorithm: Some("ivf_flat".into()),
+                    metric: Some(metric.into()),
+                    params: Default::default(),
+                },
+            );
+            for n in notes {
+                m = m.note(n);
+            }
+            return Ok(m);
+        }
         let metric = match v.metric.as_deref() {
             None => None,
             Some(m) if [metric::L2, metric::COSINE, metric::IP].contains(&m) => Some(m.to_string()),
-            Some(m) if m == metric::HAMMING && binary => Some(m.to_string()),
             Some(m) if m == metric::HAMMING => {
                 return Err("LanceDB mide la distancia Hamming solo sobre vectores de bytes (UTINYINT[n])".into())
             }
@@ -491,37 +523,49 @@ impl Dialect for LanceDb {
         }
         t.indexes = out;
         // A vector without an index gets L2 (see the module).
-        let bare: Vec<String> = t
+        let logical = |ty: &str| crate::convert::logical_of(self, &crate::parse::parse(ty));
+        let bare: Vec<(String, bool)> = t
             .columns
             .iter()
-            .filter(|c| {
-                matches!(
-                    crate::convert::logical_of(self, &crate::parse::parse(&c.data_type)),
-                    L::Vector { .. }
-                )
-            })
+            .filter(|c| matches!(logical(&c.data_type), L::Vector { .. }))
             .filter(|c| {
                 !t.indexes
                     .iter()
                     .any(|i| i.vector.is_some() && i.columns == [c.name.clone()])
             })
-            .map(|c| c.name.clone())
+            .map(|c| {
+                let bytes = matches!(
+                    logical(&c.data_type),
+                    L::Vector {
+                        element: E::U8 | E::Bit,
+                        ..
+                    }
+                );
+                (c.name.clone(), bytes)
+            })
             .collect();
-        for col in bare {
+        for (col, bytes) in bare {
+            // Bytes: IVF_FLAT with Hamming, the one LanceDB has for them,
+            // which ranks bits as L2 does.
+            let (kind, metric, text) = if bytes {
+                ("ivf_flat", metric::HAMMING, format!("«{col}» no tiene índice vectorial: queda IVF_FLAT con distancia Hamming, la que LanceDB usa con bytes (sobre bits ordena igual que L2)."))
+            } else {
+                ("ivf_hnsw_sq", metric::L2, format!("«{col}» no tiene índice vectorial: queda IVF_HNSW_SQ con distancia L2, que no cambia los valores; una búsqueda con otra distancia la pide (distance(…, 'metric=cosine')) y recorre la tabla sin el índice."))
+            };
             report.push(
                 Severity::Warning,
                 IssueCode::IndexChanged,
                 &table,
                 Some(&col),
-                format!("«{col}» no tiene índice vectorial: queda IVF_HNSW_SQ con distancia L2, que no cambia los valores; una búsqueda con otra distancia la pide (distance(…, 'metric=cosine')) y recorre la tabla sin el índice."),
+                text,
             );
             t.indexes.push(IndexDef {
                 name: format!("{col}_idx"),
                 columns: vec![col],
-                kind: Some("ivf_hnsw_sq".into()),
+                kind: Some(kind.into()),
                 vector: Some(VectorIndex {
-                    algorithm: Some("ivf_hnsw_sq".into()),
-                    metric: Some(metric::L2.into()),
+                    algorithm: Some(kind.into()),
+                    metric: Some(metric.into()),
                     params: Default::default(),
                 }),
                 ..Default::default()

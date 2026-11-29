@@ -204,7 +204,9 @@ fn pgvector_table_into_lancedb() {
     assert_eq!(th.algorithm.as_deref(), Some("ivf_flat"));
     assert_eq!(th.metric.as_deref(), Some("l2"));
     assert_eq!(th.params["lists"], "100");
+    // Bytes: IVF_FLAT and Hamming, the index LanceDB builds on them.
     let f = index_on(t, "flags", true).unwrap().vector.as_ref().unwrap();
+    assert_eq!(f.algorithm.as_deref(), Some("ivf_flat"));
     assert_eq!(f.metric.as_deref(), Some("hamming"));
     // No index in the source: L2, said.
     let p = index_on(t, "plain", true).unwrap().vector.as_ref().unwrap();
