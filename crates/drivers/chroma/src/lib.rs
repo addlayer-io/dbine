@@ -27,10 +27,13 @@ use std::time::Duration;
 
 mod browse;
 mod collection;
+mod ddl;
 mod edit;
 mod paths;
 mod readonly;
 mod rows;
+mod schema;
+mod sync;
 
 pub use collection::Info;
 
@@ -212,6 +215,37 @@ impl Driver for Chroma {
             vectors: true,
             ..Capabilities::default()
         }
+    }
+
+    /// The embedding's index, metadata keys and the collection's settings
+    /// (see [`ddl`]).
+    fn designer(&self) -> Option<dbine_driver::DesignerSpec> {
+        Some(ddl::designer())
+    }
+
+    fn create_templates(&self) -> Vec<dbine_driver::CreateTemplate> {
+        ddl::templates()
+    }
+
+    fn table_ddl(
+        &self,
+        table: &dbine_driver::TableSchema,
+        parts: dbine_driver::DdlParts,
+    ) -> Result<String> {
+        ddl::table_ddl(table, parts)
+    }
+
+    /// `PUT` what Chroma changes in place, a warning for what needs the
+    /// collection made again (see [`sync`]).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        sync::sync_script(changes)
     }
 
     /// `add` requests (see [`edit`]).
@@ -448,6 +482,17 @@ impl ChromaSession {
         self.info_at(&self.collections(), name).await
     }
 
+    /// A collection's info read again, for what must not be stale (the
+    /// schema).
+    pub(crate) async fn fresh_info(&self, name: &str) -> Result<Arc<Info>> {
+        let key = format!("{}/{name}", self.collections());
+        self.infos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
+        self.info(name).await
+    }
+
     fn forget(&self) {
         self.infos.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
@@ -463,7 +508,7 @@ impl ChromaSession {
     }
 
     /// The first records of a collection: metadata and uris.
-    async fn sample(&self, info: &Info) -> Result<J> {
+    pub(crate) async fn sample(&self, info: &Info) -> Result<J> {
         let body = format!(r#"{{"limit":{SAMPLE},"include":["metadatas","uris"]}}"#);
         self.call(
             "POST",
@@ -474,7 +519,7 @@ impl ChromaSession {
     }
 
     /// Every page of a listing (`limit` and `offset`).
-    async fn list_all(&self, path: &str) -> Result<Vec<J>> {
+    pub(crate) async fn list_all(&self, path: &str) -> Result<Vec<J>> {
         let mut out = Vec::new();
         loop {
             let page = self
@@ -620,6 +665,17 @@ impl Session for ChromaSession {
             "POST /collections/{}/get\n{{\n  \"limit\": {limit},\n  \"include\": [\"documents\", \"metadatas\", \"embeddings\", \"uris\"]\n}}",
             paths::seg(&obj.name)
         )
+    }
+
+    /// Every collection with its index, metadata keys and settings (see
+    /// [`schema`]).
+    async fn database_schema(&mut self) -> Result<Vec<dbine_driver::TableSchema>> {
+        schema::database_schema(self).await
+    }
+
+    /// Each collection's count.
+    async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
+        schema::row_estimates(self).await
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {

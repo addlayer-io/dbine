@@ -329,3 +329,217 @@ async fn grid_filters_run_on_the_server_and_sort_says_why_not() {
     })
     .await;
 }
+
+fn column(name: &str, ty: &str, opts: &[(&str, &str)]) -> dbine_driver::ColumnDef {
+    dbine_driver::ColumnDef {
+        name: name.into(),
+        data_type: ty.into(),
+        options: opts
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn vector_index(metric: &str, params: &[(&str, &str)]) -> dbine_driver::IndexDef {
+    dbine_driver::IndexDef {
+        name: "embedding".into(),
+        columns: vec!["embedding".into()],
+        vector: Some(dbine_driver::VectorIndex {
+            algorithm: Some("hnsw".into()),
+            metric: Some(metric.into()),
+            params: params
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }),
+        ..Default::default()
+    }
+}
+
+const CREATE: dbine_driver::DdlParts = dbine_driver::DdlParts {
+    drop: false,
+    if_exists: false,
+    create: true,
+    indexes: true,
+    foreign_keys: false,
+};
+
+async fn schema_of(s: &mut Box<dyn Session>, name: &str) -> dbine_driver::TableSchema {
+    s.database_schema()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("{name} in the schema"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_designer_s_collection_reads_back_and_copies_the_same() {
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_CHROMA_URL not set; skipping");
+        return;
+    };
+    let (a, b) = ("dbine_it_designed", "dbine_it_designed_copy");
+    with_collections(&url, &[a, b], async {
+        let d = driver();
+        let mut s = connect(&url).await;
+        let mut t = dbine_driver::TableSchema {
+            kind: "collection".into(),
+            name: a.into(),
+            columns: vec![
+                column("id", "string", &[]),
+                column("document", "string", &[]),
+                column("title", "string", &[]),
+                column("n", "integer", &[("inverted_index", "false")]),
+                column("embedding", "vector(3)", &[]),
+            ],
+            indexes: vec![vector_index(
+                "cosine",
+                &[("m", "24"), ("ef_construction", "150"), ("ef_search", "60")],
+            )],
+            ..Default::default()
+        };
+        t.options
+            .insert("metadata".into(), r#"{"owner":"it"}"#.into());
+        let script = d.table_ddl(&t, CREATE).unwrap();
+        run(&mut s, &script).await.expect("the designer's script runs");
+        run(
+            &mut s,
+            &format!(
+                "POST /collections/{a}/add\n{{\"ids\":[\"x\",\"y\"],\"embeddings\":[[1,0,0],[0,1,0]],\"metadatas\":[{{\"title\":\"t\",\"n\":1}},{{\"n\":2}}]}}"
+            ),
+        )
+        .await
+        .unwrap();
+
+        // What the schema reads is what the designer wrote.
+        let read = schema_of(&mut s, a).await;
+        let cols: Vec<(&str, &str)> = read
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.data_type.as_str()))
+            .collect();
+        assert_eq!(
+            cols,
+            [
+                ("id", "string"),
+                ("document", "string"),
+                ("n", "integer"),
+                ("title", "string"),
+                ("embedding", "vector(3)"),
+            ]
+        );
+        let n = read.columns.iter().find(|c| c.name == "n").unwrap();
+        assert_eq!(n.options.get("inverted_index").map(String::as_str), Some("false"));
+        let vi = read.indexes[0].vector.as_ref().unwrap();
+        assert_eq!(vi.metric.as_deref(), Some("cosine"));
+        assert_eq!(vi.params.get("m").map(String::as_str), Some("24"));
+        assert_eq!(vi.params.get("ef_construction").map(String::as_str), Some("150"));
+        assert_eq!(vi.params.get("ef_search").map(String::as_str), Some("60"));
+        assert_eq!(
+            read.options.get("metadata").map(String::as_str),
+            Some(r#"{"owner":"it"}"#)
+        );
+
+        // Its DDL makes the same collection again.
+        let mut copy = read.clone();
+        copy.name = b.into();
+        run(&mut s, &d.table_ddl(&copy, CREATE).unwrap())
+            .await
+            .expect("the copy's script runs");
+        let again = schema_of(&mut s, b).await;
+        let n = again.columns.iter().find(|c| c.name == "n").unwrap();
+        assert_eq!(n.options.get("inverted_index").map(String::as_str), Some("false"));
+        assert_eq!(again.indexes, read.indexes);
+        assert_eq!(again.options, read.options);
+
+        // The tree's row counts.
+        let counts = s.row_estimates().await.unwrap();
+        let of = |name: &str| counts.iter().find(|r| r.object.name == name).map(|r| r.rows);
+        assert_eq!(of(a), Some(2));
+        assert_eq!(of(b), Some(0));
+        // "If not exists" runs twice.
+        let twice = d
+            .table_ddl(
+                &copy,
+                dbine_driver::DdlParts {
+                    if_exists: true,
+                    ..CREATE
+                },
+            )
+            .unwrap();
+        run(&mut s, &twice).await.expect("get_or_create");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn schema_sync_changes_in_place_and_warns_about_the_rest() {
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_CHROMA_URL not set; skipping");
+        return;
+    };
+    let (a, created) = ("dbine_it_sync", "dbine_it_sync_new");
+    with_collections(&url, &[a, created], async {
+        let d = driver();
+        assert!(d.supports_schema_sync());
+        let mut s = connect(&url).await;
+        run(
+            &mut s,
+            &format!(
+                r#"POST /collections
+{{"name":"{a}","metadata":{{"a":1}},"configuration":{{"hnsw":{{"space":"cosine","max_neighbors":16}}}}}}"#
+            ),
+        )
+        .await
+        .unwrap();
+        let old = schema_of(&mut s, a).await;
+        let mut new = old.clone();
+        new.options
+            .insert("metadata".into(), r#"{"a":2,"b":"x"}"#.into());
+        let vi = new.indexes[0].vector.as_mut().unwrap();
+        vi.params.insert("m".into(), "32".into());
+        vi.params.insert("ef_search".into(), "77".into());
+        let mut fresh = new.clone();
+        fresh.name = created.into();
+        let script = d
+            .sync_script(&[
+                dbine_driver::TableChange::Alter {
+                    old: old.clone(),
+                    new: new.clone(),
+                },
+                dbine_driver::TableChange::Create { table: fresh },
+            ])
+            .unwrap();
+        assert!(script.warnings.is_empty(), "{:?}", script.warnings);
+        for st in &script.statements {
+            run(&mut s, st).await.unwrap_or_else(|e| panic!("{st}: {e}"));
+        }
+        let after = schema_of(&mut s, a).await;
+        assert_eq!(
+            after.options.get("metadata").map(String::as_str),
+            Some(r#"{"a":2,"b":"x"}"#)
+        );
+        let vi = after.indexes[0].vector.as_ref().unwrap();
+        assert_eq!(vi.params.get("m").map(String::as_str), Some("32"));
+        assert_eq!(vi.params.get("ef_search").map(String::as_str), Some("77"));
+        assert_eq!(schema_of(&mut s, created).await.indexes, after.indexes);
+
+        // The space can't change in place: a warning, nothing to run.
+        let mut l2 = after.clone();
+        l2.indexes[0].vector.as_mut().unwrap().metric = Some("l2".into());
+        let script = d
+            .sync_script(&[dbine_driver::TableChange::Alter {
+                old: after,
+                new: l2,
+            }])
+            .unwrap();
+        assert!(script.statements.is_empty());
+        assert!(script.warnings[0].contains("cosine → l2"), "{:?}", script.warnings);
+    })
+    .await;
+}

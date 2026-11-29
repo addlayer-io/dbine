@@ -63,6 +63,25 @@ fn schema_type(value_types: &J) -> Option<&'static str> {
         .map(|(_, t)| *t)
 }
 
+/// Chroma's value type (the schema's `string`, `int`, `float`, `bool`)
+/// for a metadata column's type, as this driver or another engine spells
+/// it.
+pub fn metadata_value_type(data_type: &str) -> Option<&'static str> {
+    let t = data_type.trim().to_ascii_lowercase();
+    let head = t.split(['(', ' ']).next().unwrap_or_default();
+    Some(match head {
+        "string" | "text" | "varchar" | "char" | "nvarchar" | "nchar" | "character" | "citext"
+        | "varchar2" | "nvarchar2" | "keyword" | "uuid" | "enum" | "str" => "string",
+        "integer" | "int" | "int2" | "int4" | "int8" | "bigint" | "smallint" | "tinyint"
+        | "mediumint" | "long" | "short" | "serial" | "bigserial" => "int",
+        "float" | "double" | "real" | "float4" | "float8" | "numeric" | "decimal" | "number" => {
+            "float"
+        }
+        "boolean" | "bool" | "bit" => "bool",
+        _ => return None,
+    })
+}
+
 /// The metadata keys: the schema's (Chroma records every key written,
 /// with its type) and the sample's, by name, with their column type.
 pub fn metadata_keys(info: &J, sample: &J) -> Vec<(String, String)> {
@@ -164,6 +183,21 @@ pub fn without_nulls(v: &J) -> J {
     }
 }
 
+/// `v` with every object's keys by name, at any depth: Chroma keeps no
+/// order for a collection's metadata, so two reads of the same one would
+/// differ otherwise.
+pub fn sorted(v: &J) -> J {
+    match v {
+        J::Obj(o) => {
+            let mut o: Vec<(String, J)> = o.iter().map(|(k, x)| (k.clone(), sorted(x))).collect();
+            o.sort_by(|a, b| a.0.cmp(&b.0));
+            J::Obj(o)
+        }
+        J::Arr(a) => J::Arr(a.iter().map(sorted).collect()),
+        other => other.clone(),
+    }
+}
+
 /// The schema's keys whose indexes aren't as the defaults have them for
 /// their value type (an inverted index turned off, a sparse vector index
 /// turned on). Chroma's own keys (`#document`, `#embedding`) aren't.
@@ -217,7 +251,7 @@ pub fn definition(info: &J) -> String {
     let mut body: Vec<(String, J)> = vec![("name".into(), J::Str(name))];
     if let Some(m @ J::Obj(o)) = info.get("metadata") {
         if !o.is_empty() {
-            body.push(("metadata".into(), m.clone()));
+            body.push(("metadata".into(), sorted(m)));
         }
     }
     let overrides = schema_overrides(info);
