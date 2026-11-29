@@ -407,21 +407,27 @@ pub fn param_json(v: &str) -> J {
     }
 }
 
-/// The columns of a collection: its fields in the schema's order, then
-/// the dynamic keys a sample shows (`sample`: the entities of a query),
-/// with the type their values have.
+/// The columns of a collection, in the order its entities show
+/// ([`crate::rows::push_entities`]), as in DBine's other vector drivers:
+/// the primary key, the scalar fields, the dynamic keys a sample shows
+/// (`sample`: the entities of a query) with the type their values have,
+/// then the vectors. Fields keep the schema's order within each group.
 pub fn columns(c: &Collection, sample: &[J]) -> Vec<ColumnInfo> {
-    let mut out: Vec<ColumnInfo> = c
-        .fields
+    let column = |f: &Field| ColumnInfo {
+        name: f.name.clone(),
+        data_type: f.type_text(),
+        nullable: f.nullable,
+        primary_key: f.primary,
+        auto_increment: f.primary && (f.auto_id || c.auto_id),
+        default_value: f.default.as_ref().map(J::text),
+    };
+    let (vectors, scalars): (Vec<&Field>, Vec<&Field>) =
+        c.fields.iter().partition(|f| f.is_vector());
+    let mut out: Vec<ColumnInfo> = scalars
         .iter()
-        .map(|f| ColumnInfo {
-            name: f.name.clone(),
-            data_type: f.type_text(),
-            nullable: f.nullable,
-            primary_key: f.primary,
-            auto_increment: f.primary && (f.auto_id || c.auto_id),
-            default_value: f.default.as_ref().map(J::text),
-        })
+        .filter(|f| f.primary)
+        .chain(scalars.iter().filter(|f| !f.primary))
+        .map(|f| column(f))
         .collect();
     if c.dynamic {
         for (k, t) in dynamic_keys(c, sample) {
@@ -438,6 +444,7 @@ pub fn columns(c: &Collection, sample: &[J]) -> Vec<ColumnInfo> {
             });
         }
     }
+    out.extend(vectors.into_iter().map(column));
     out
 }
 
@@ -798,7 +805,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn columns_are_the_fields_then_the_dynamic_keys() {
+    fn columns_are_the_scalars_the_dynamic_keys_then_the_vectors() {
         let c = probe();
         let cols = columns(
             &c,
@@ -822,13 +829,15 @@ pub(crate) mod tests {
         assert_eq!(got[3], ("price", "Float", true, false));
         assert_eq!(cols[4].default_value.as_deref(), Some("7"));
         assert_eq!(
-            &got[13..],
+            &got[7..10],
             [
                 ("extra", "VarChar", false, false),
                 ("$meta.distance", "Int64", true, false),
                 ("n2", "Double", true, false)
             ]
         );
+        let vectors: Vec<&str> = got[10..].iter().map(|c| c.0).collect();
+        assert_eq!(vectors, ["emb", "half", "bf", "bin", "sp", "i8"]);
         // Without the dynamic field, the sample's extra keys aren't columns.
         let mut fixed = probe();
         fixed.dynamic = false;
@@ -842,6 +851,30 @@ pub(crate) mod tests {
         let cols = columns(&auto, &[]);
         assert!(cols[0].auto_increment && cols[0].primary_key);
         assert_eq!(cols[0].data_type, "VarChar(36)");
+    }
+
+    #[test]
+    fn columns_come_in_the_browses_order() {
+        // The schema has the vector before a scalar and the key second.
+        let c = Collection::parse(
+            "films",
+            &j(r#"{"enableDynamicField":true,"fields":[
+                {"name":"vector","type":"FloatVector","params":[{"key":"dim","value":"2"}]},
+                {"name":"id","type":"Int64","primaryKey":true},
+                {"name":"name","type":"VarChar","params":[{"key":"max_length","value":"64"}]}]}"#),
+        );
+        let sample = [j(r#"{"id":1,"name":"a","vector":[0.5,0.25],"extra":true}"#)];
+        let cols: Vec<String> = columns(&c, &sample).into_iter().map(|c| c.name).collect();
+        // The key, the scalar fields, the dynamic keys, then the vectors.
+        assert_eq!(cols, ["id", "name", "extra", "vector"]);
+        let mut out = dbine_driver::QueryOutcome::default();
+        crate::rows::push_entities(&mut out, &sample, Some(&c), false, 10);
+        let browse: Vec<&str> = out.results[0]
+            .columns
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(browse, cols);
     }
 
     #[test]
