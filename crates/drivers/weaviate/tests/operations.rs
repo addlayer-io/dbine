@@ -850,6 +850,233 @@ POST /v1/aliases
     .await;
 }
 
+/// A GraphQL query to `url` (anonymous server), its `data`.
+async fn graphql_data(url: &str, query: &str) -> serde_json::Value {
+    let v: serde_json::Value = reqwest::Client::new()
+        .post(format!("{url}/v1/graphql"))
+        .json(&serde_json::json!({ "query": query }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(v["errors"].is_null(), "{v}");
+    v["data"].clone()
+}
+
+/// The names of a type's fields (or of an input type's fields).
+async fn type_fields(url: &str, ty: &str) -> std::collections::BTreeSet<String> {
+    let d = graphql_data(
+        url,
+        &format!("{{ __type(name: \"{ty}\") {{ fields {{ name }} inputFields {{ name }} }} }}"),
+    )
+    .await;
+    let t = &d["__type"];
+    let list = if t["fields"].is_array() {
+        &t["fields"]
+    } else {
+        &t["inputFields"]
+    };
+    list.as_array()
+        .unwrap_or_else(|| panic!("{ty}: {d}"))
+        .iter()
+        .map(|f| f["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A field's arguments under `parent`: each name and its input type's
+/// name (lists and non-nulls unwrapped).
+async fn field_args(
+    url: &str,
+    parent: &str,
+    field: &str,
+) -> std::collections::BTreeMap<String, String> {
+    let d = graphql_data(
+        url,
+        &format!("{{ __type(name: \"{parent}\") {{ fields {{ name args {{ name type {{ name ofType {{ name ofType {{ name ofType {{ name }} }} }} }} }} }} }} }}"),
+    )
+    .await;
+    let f = d["__type"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == field)
+        .unwrap_or_else(|| panic!("{parent}.{field}: {d}"))
+        .clone();
+    f["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            let mut t = &a["type"];
+            while t["name"].is_null() {
+                t = &t["ofType"];
+            }
+            (
+                a["name"].as_str().unwrap().to_string(),
+                t["name"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn names(list: &[&str]) -> std::collections::BTreeSet<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+/// MCP runs a GraphQL read without approval only when every argument,
+/// input key and `_additional` field it uses is on the app's lists
+/// (`src-tauri/src/mcp/reads/graphql.rs`); the rest call a model module and
+/// ask. These are every name the server offers for a collection with a
+/// vectorizer, a multimodal vectorizer, a generative and a reranker module
+/// and multi-tenancy (API-based modules are on by default). A name Weaviate
+/// adds fails here: classify it there (listed only if it reads stored data
+/// and calls no module) and add it here.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn graphql_names_are_the_ones_mcp_classifies() {
+    let Some(url) = url() else { return };
+    let c = "DbineOpsGqlNames";
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        run(
+            &mut s,
+            &format!(
+                r#"POST /v1/schema
+{{"class":"{c}","multiTenancyConfig":{{"enabled":true}},
+ "properties":[{{"name":"title","dataType":["text"]}},{{"name":"img","dataType":["blob"]}}],
+ "vectorConfig":{{
+   "text":{{"vectorizer":{{"text2vec-openai":{{"properties":["title"]}}}},"vectorIndexType":"hnsw"}},
+   "media":{{"vectorizer":{{"multi2vec-google":{{"imageFields":["img"],"projectId":"p","location":"us-central1"}}}},"vectorIndexType":"hnsw"}},
+   "own":{{"vectorizer":{{"none":{{}}}},"vectorIndexType":"hnsw"}}}},
+ "moduleConfig":{{"generative-openai":{{}},"reranker-cohere":{{}}}}}}"#
+            ),
+        )
+        .await
+        .expect("the collection");
+        // Listed in the app: read stored data, call nothing.
+        let free_get = [
+            "after",
+            "autocut",
+            "bm25",
+            "group",
+            "groupBy",
+            "limit",
+            "nearObject",
+            "nearVector",
+            "offset",
+            "sort",
+            "tenant",
+            "where",
+        ];
+        let free_aggregate = [
+            "groupBy",
+            "limit",
+            "nearObject",
+            "nearVector",
+            "objectLimit",
+            "tenant",
+            "where",
+        ];
+        // Not listed: they vectorize a text, an image… with a model.
+        let modules = ["hybrid", "nearAudio", "nearImage", "nearText", "nearVideo"];
+        let get = field_args(&url, "GetObjectsObj", c).await;
+        let all: Vec<&str> = free_get.iter().chain(&modules).copied().collect();
+        assert_eq!(get.keys().cloned().collect::<std::collections::BTreeSet<_>>(), names(&all));
+        let aggregate = field_args(&url, "AggregateObjectsObj", c).await;
+        let all: Vec<&str> = free_aggregate.iter().chain(&modules).copied().collect();
+        assert_eq!(
+            aggregate.keys().cloned().collect::<std::collections::BTreeSet<_>>(),
+            names(&all)
+        );
+        // The keys of the listed arguments' input objects: all of them on
+        // the app's lists (`Shape`).
+        let near_vector = [
+            "certainty",
+            "distance",
+            "targetVectors",
+            "targets",
+            "vector",
+            "vectorPerTarget",
+        ];
+        let near_object = [
+            "beacon",
+            "certainty",
+            "distance",
+            "id",
+            "targetVectors",
+            "targets",
+        ];
+        let filter = [
+            "operands",
+            "operator",
+            "path",
+            "valueBoolean",
+            "valueDate",
+            "valueGeoRange",
+            "valueInt",
+            "valueNumber",
+            "valueString",
+            "valueText",
+        ];
+        for (arg, keys) in [
+            ("nearVector", &near_vector[..]),
+            ("nearObject", &near_object[..]),
+            ("where", &filter[..]),
+            ("bm25", &["properties", "query", "searchOperator"][..]),
+            ("sort", &["order", "path"][..]),
+            ("groupBy", &["groups", "objectsPerGroup", "path"][..]),
+            ("group", &["force", "type"][..]),
+        ] {
+            assert_eq!(type_fields(&url, &get[arg]).await, names(keys), "Get {arg}");
+        }
+        // Aggregate's take no `targets`.
+        for (arg, keys) in [
+            (
+                "nearVector",
+                &["certainty", "distance", "targetVectors", "vector", "vectorPerTarget"][..],
+            ),
+            (
+                "nearObject",
+                &["beacon", "certainty", "distance", "id", "targetVectors"][..],
+            ),
+            ("where", &filter[..]),
+        ] {
+            assert_eq!(
+                type_fields(&url, &aggregate[arg]).await,
+                names(keys),
+                "Aggregate {arg}"
+            );
+        }
+        // `_additional`: stored or from the search itself (`group` is
+        // groupBy's), and what modules compute.
+        let additional = type_fields(&url, &format!("{c}Additional")).await;
+        let free = [
+            "certainty",
+            "creationTimeUnix",
+            "distance",
+            "explainScore",
+            "group",
+            "id",
+            "lastUpdateTimeUnix",
+            "score",
+            "vector",
+            "vectors",
+        ];
+        let computed = [
+            "classification",
+            "featureProjection",
+            "generate",
+            "queryProfile",
+            "rerank",
+        ];
+        let all: Vec<&str> = free.iter().chain(&computed).copied().collect();
+        assert_eq!(additional, names(&all));
+    })
+    .await;
+}
+
 /// `__schema`'s mutation and subscription types, as the server answers.
 async fn root_types(url: &str, key: Option<&str>) -> serde_json::Value {
     let mut rb = reqwest::Client::new()
@@ -897,6 +1124,43 @@ async fn graphql_reads_are_enforced_by_the_server_and_rest_needs_approval() {
             .await
             .expect("a GraphQL read");
         assert_eq!(out.results[0].rows.len(), 3);
+        // The reads MCP runs without approval (the app's
+        // `mcp::reads::graphql`): a similarity search over a given vector
+        // with a filter, an aggregate over one.
+        let mut out = QueryOutcome::default();
+        s.run_read_only(
+            &format!(
+                "{{ Get {{ {c}(nearVector: {{vector: [1, 0, 0.5], targetVectors: [\"v\"]}}, where: {{path: [\"n\"], operator: GreaterThan, valueInt: 0}}, limit: 5) {{ title n _additional {{ id distance }} }} }} }}"
+            ),
+            100,
+            &mut out,
+        )
+        .await
+        .expect("a similarity search");
+        assert_eq!(out.results[0].rows.len(), 2);
+        let mut out = QueryOutcome::default();
+        s.run_read_only(
+            &format!(
+                "query Near {{\n  # objects near a vector\n  Aggregate {{ {c}(nearVector: {{vector: [1, 0, 0.5], targetVectors: [\"v\"]}}, objectLimit: 2) {{ meta {{ count }} }} }}\n}}"
+            ),
+            100,
+            &mut out,
+        )
+        .await
+        .expect("an aggregate over a similarity search");
+        assert_eq!(out.results[0].rows[0][0], serde_json::json!(2));
+        // The server gets the text the app checked, or nothing: a comment
+        // line around the query (which the console leaves out of it) is
+        // approved first.
+        let e = s
+            .run_read_only(
+                &format!("# the books\n{{ Get {{ {c} {{ title }} }} }}"),
+                100,
+                &mut QueryOutcome::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
         // A mutation is the server's error: it has none.
         let e = s
             .run_read_only(

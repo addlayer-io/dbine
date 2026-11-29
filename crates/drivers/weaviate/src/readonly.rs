@@ -78,12 +78,22 @@ pub fn rest_reads(req: &Request) -> bool {
 /// Why a read that isn't GraphQL goes through approval.
 pub const NOT_GRAPHQL: &str = "Weaviate asegura en el servidor que una lectura no escriba solo cuando es una consulta GraphQL (su API GraphQL no tiene mutaciones): una petición REST depende de la clave de la conexión, que DBine no puede comprobar, y se aprueba antes de correr.";
 
+/// Why a GraphQL query with lines around it goes through approval.
+pub const NOT_WHOLE: &str = "Weaviate corre sin aprobación solo un texto que sea entero una consulta GraphQL, sin comentarios ni otras líneas fuera de sus llaves: así el servidor recibe exactamente lo que DBine revisó. Este se aprueba antes de correr.";
+
 /// The one GraphQL query of `text` that `Session::run_read_only` sends to
 /// `/v1/graphql`, whatever it says: Weaviate's GraphQL schema has no
 /// mutation and no subscription type (`__schema { mutationType }` is null),
 /// so nothing sent there can write. A REST request, even
 /// `POST /v1/graphql`, is `Unsupported` (approved first), and so is
 /// anything but exactly one unit.
+///
+/// The unit has to be the whole text (CRLF line ends and the blanks around
+/// it aside): MCP's approval-free check (the app's `mcp::reads::graphql`)
+/// reads the text it was given as GraphQL, so the server must get that
+/// text. Comment lines the console leaves out of the unit could make the
+/// two read it differently (a carriage return alone ends a GraphQL comment
+/// but not a console line): `Unsupported`, approved first.
 pub fn enforced_graphql(text: &str) -> dbine_driver::Result<String> {
     use crate::console::{parse_located, Unit};
     use dbine_driver::Error;
@@ -94,7 +104,13 @@ pub fn enforced_graphql(text: &str) -> dbine_driver::Result<String> {
         ));
     };
     match &one.unit {
-        Unit::Graphql(q) => Ok(q.trim().to_string()),
+        Unit::Graphql(q) => {
+            let q = q.trim();
+            if q != text.replace("\r\n", "\n").trim() {
+                return Err(Error::Unsupported(NOT_WHOLE.into()));
+            }
+            Ok(q.to_string())
+        }
         Unit::Rest(_) | Unit::Sql(_) => Err(Error::Unsupported(NOT_GRAPHQL.into())),
     }
 }
@@ -138,6 +154,37 @@ mod tests {
             enforced_graphql("SELECT 1"),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    /// The app checks the text it was given (MCP's approval-free reads):
+    /// the server must get that text, not a unit cut out of it. Lines the
+    /// console leaves out of the unit (comments around it) are refused,
+    /// approved first.
+    #[test]
+    fn only_a_text_that_is_the_whole_query_is_enforced() {
+        use dbine_driver::Error;
+        for text in [
+            "# a note\n{ Get { A { x } } }",
+            "{ Get { A { x } } }\n# after it",
+            "// a note\n{ Get { A { x } } }",
+            // A carriage return alone ends a GraphQL comment, not a console
+            // line: the app reads a `where` with a block string, the console
+            // a `nearText` query between two comment lines.
+            "# c\r{ Get { A(where: {path: [\"t\"], operator: Equal, valueText: \"\"\"\n{ Get { A(nearText: {concepts: [\"x\"]}) { t } } }\n# \"\"\"}) { t } } }",
+        ] {
+            match enforced_graphql(text) {
+                Err(Error::Unsupported(m)) => assert!(m.contains("GraphQL"), "{m}"),
+                other => panic!("{text:?}: {other:?}"),
+            }
+        }
+        // Comments inside the query are part of it; CRLF line ends and the
+        // blanks around it don't change the text.
+        let inside = "{\n  # the books\n  Get { A { x } }\n}";
+        assert_eq!(enforced_graphql(inside).unwrap(), inside);
+        assert_eq!(
+            enforced_graphql("\r\n{ Get {\r\n  A { x } } }\r\n").unwrap(),
+            "{ Get {\n  A { x } } }"
+        );
     }
 
     fn req(method: &str, path: &str, body: Option<&str>) -> Request {

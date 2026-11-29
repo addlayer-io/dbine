@@ -371,6 +371,16 @@ the table's indexes, where the table has one. See
   (`db.index.vector.queryNodes`…) runs without approval. APOC, GDS, any other
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
+- **Weaviate** GraphQL queries can't write (Weaviate's GraphQL has no
+  mutations). A similarity search over a vector the query gives
+  (`nearVector`) or an object's stored vector (`nearObject`), with filters,
+  BM25, sorting, grouping and `Aggregate`, runs without approval when the
+  text is exactly one query. Anything that makes Weaviate call a model
+  module asks, because it bills the user's AI provider: `nearText`,
+  `nearImage` and the other modules' `near…` searches, `ask`, `hybrid`
+  (its query is vectorized), and `_additional` fields such as `generate`,
+  `rerank` or `summary`. So do REST requests. The full list is in
+  [`mcp.md`](mcp.md#reads).
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
   Redis, MongoDB, Qdrant) ask for every read. Qdrant can't prove a request is
   a read: that depends on the connection's API key, which DBine can't check
