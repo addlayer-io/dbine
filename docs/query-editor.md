@@ -46,6 +46,17 @@ Comments and blank lines belong to no statement.
   method line (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`) with its path, and its
   JSON body up to a blank line. An SQL line is refused with a hint, since
   Qdrant has no SQL. Lines starting with `#` or `//` are comments.
+- **Ahnlich and Ahnlich AI (console).** The language of `ahnlich-cli`: a
+  statement is a command (`LISTSTORES`, `CREATESTORE`, `SET`, `GETSIMN`,
+  `GETKEY`, `GETPRED`, `DELKEY`, `DROPSTORE`, `INFOSERVER`…) that ends at a `;`
+  or at the end of its line, and goes on while a parenthesis, bracket or
+  brace is open. Vectors are written `[0.1, 0.2]`, values `{author: ana}`,
+  and a value with commas, parentheses or spaces at its ends goes in double
+  quotes. A store of another schema takes `SCHEMA <name>` at the end. Lines
+  starting with `#` are comments. A failed command doesn't stop the script
+  (the tab's switch changes that). In Ahnlich AI the keys are texts, or
+  images as `/x` followed by their bytes in hexadecimal:
+  `GETSIMN 5 WITH [a small animal] USING cosinesimilarity IN notes`.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -169,6 +180,9 @@ completed as keywords, not as functions.
 - **Qdrant.** The keys of the query JSON (filter clauses and conditions, the
   Query API, recommendations, score formulas), offered from a static
   catalog filtered by the server's version.
+- **Ahnlich and Ahnlich AI.** The commands and the words they take
+  (algorithms, models, `WHERE`, `SCHEMA`), from a static catalog: Ahnlich
+  lists none of them.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

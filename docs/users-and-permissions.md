@@ -91,6 +91,10 @@ After it runs, the list is refreshed and the new user is selected.
 - **Solr:** reads users, roles and permissions from `security.json`. The
   scripts are requests to `/admin/authentication`. Granting permissions or
   roles is done from the console, because Solr replaces the whole list.
+- **Ahnlich and Ahnlich AI:** the tab isn't offered. The users are in the
+  server's `--auth-config` file, read when it starts, and the protocol neither
+  lists nor changes them; it has no roles or permissions, so every user can do
+  everything.
 - **Qdrant:** the tab isn't offered. It has no users or roles on the server: access is
   given by API keys in its configuration (`service.api_key`,
   `service.read_only_api_key`) or by JWTs signed with the admin key, which the

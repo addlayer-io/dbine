@@ -123,6 +123,10 @@ In addition to `select-star`, `dml-without-where` and `leading-wildcard`:
 
 `leading-wildcard` and `write-all`.
 
+### Ahnlich and Ahnlich AI
+
+No rules yet: their commands aren't analyzed.
+
 ### Redis, Valkey and Dragonfly
 
 | Rule | Severity | Detects |

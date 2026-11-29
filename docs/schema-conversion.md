@@ -151,6 +151,31 @@ why:
     that creates the pgvector or Oracle column reads the vector from the
     source first and declares the dimension of its highest index. Details in
     [vectors.md](vectors.md#qdrant).
+- **Ahnlich:**
+  - Each table is a store and each row an entry. The store's one vector is
+    its key (the column named `key`, else the source's key when it is one
+    vector, else the first vector with a vector index, else the first
+    vector), renamed `key`; rows with the same vector become one entry. A
+    table with no dense vector with a dimension can't be a store.
+  - The value has no schema: everything else is text, binaries are `image`
+    fields, and a second vector or a sparse one is a text field. The source's
+    key, when it isn't the vector, stays as fields with a predicate index each.
+  - An HNSW index keeps `m` and `ef_construction`; `kdtree` stays. The
+    distances are `l2`, `cosine` and `ip`; an index without a distance gets
+    `l2`, because Ahnlich has no distance per store.
+  - A key vector that can be null gets a warning, and the copy stops at the
+    first row without one. Details in
+    [vectors.md](vectors.md#ahnlich-and-ahnlich-ai).
+- **Ahnlich AI:**
+  - A text column is the key (the one named `key`, else a single text primary
+    key, else the first text column), or a binary column becomes an image
+    key. The store's model is `all-minilm-l6-v2` for text and `resnet-50` for
+    images, and it keeps the original input (`STOREORIGINAL`); both are
+    options to change.
+  - Vectors from other engines stay as text fields, and their vector indexes
+    are left out: the proxy stores what its model makes of each key. The
+    primary key, when it isn't the input, becomes plain fields with a
+    predicate index each.
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the

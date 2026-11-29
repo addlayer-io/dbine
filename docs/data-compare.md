@@ -68,6 +68,11 @@ for instance), read-only: see [Comparing two queries](#comparing-two-queries).
   isn't batched are in [engine-support.md](engine-support.md#data-compare).
   Qdrant has no server-side hashing, so its collections are read whole,
   also for the migration's sync by rows.
+- **Ahnlich** keys each entry by its vector, so `key` is the default key and
+  entries match on the exact `float32` numbers of the vector (a vector is
+  never the default key in other engines). Ahnlich can't hash on the server
+  either: the sync by rows pages each store and buckets entries by a hash of
+  the vector's bits.
 - **The compared columns come first.** They are taken from each table's
   catalog (from a one-row read where the catalog lists none) before
   reading, so each side's rows are cut to them as they arrive, whatever the

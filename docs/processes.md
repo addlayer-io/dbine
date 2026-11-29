@@ -123,6 +123,9 @@ Each button appears only where the engine has the action (see
   optimizations, snapshot creations and recoveries, and shard transfers (in a
   cluster). Only a shard transfer can be cancelled (it is aborted): Qdrant has
   no sessions, and its API can't stop an optimization or a snapshot.
+- **Ahnlich and Ahnlich AI** list the connected clients and since when
+  (`LISTCLIENTS`). Ahnlich runs no work of its own that a client can see, and
+  its protocol has no call to disconnect a client or cancel its commands.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and
