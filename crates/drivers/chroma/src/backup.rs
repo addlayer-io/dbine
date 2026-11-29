@@ -107,7 +107,7 @@ pub fn script_at(action: &BackupAction, now: &str) -> Result<String> {
                 ));
             }
             check_name(source)?;
-            Ok(format!("DELETE /collections/{}", seg(source)))
+            Ok(crate::drop_guard::request(source))
         }
     }
 }
@@ -212,7 +212,10 @@ mod tests {
             "x",
         )
         .unwrap();
-        assert_eq!(d, "DELETE /collections/docs_fork_1");
+        assert_eq!(
+            d,
+            "DELETE /collections/docs_fork_1?dbine_records_first=true"
+        );
         assert!(script_at(&BackupAction::Delete { source: " ".into() }, "x").is_err());
     }
 }

@@ -1,7 +1,8 @@
 //! Schema sync: the requests that turn one collection into another.
 //!
 //! - **Create** and **drop**: the collection's `POST` (see [`crate::ddl`])
-//!   and its `DELETE`.
+//!   and its `DELETE`, its records with a list first (see
+//!   [`crate::drop_guard`]).
 //! - **Alter**, with `PUT /collections/<c>`, what Chroma changes in place:
 //!   the collection's metadata (`new_metadata`, whole), the embedding
 //!   function, and the index parameters it allows (HNSW's `ef_search`,
@@ -39,7 +40,7 @@ pub fn sync_script(changes: &[TableChange]) -> Result<SyncScript> {
             )?),
             TableChange::Drop { table } => out
                 .statements
-                .push(format!("DELETE /collections/{}", seg(table.name.trim()))),
+                .push(crate::drop_guard::request(table.name.trim())),
             TableChange::Alter { old, new } => alter(old, new, &mut out)?,
         }
     }
@@ -248,7 +249,7 @@ mod tests {
         assert_eq!(reqs[0].1, "/collections");
         assert_eq!(reqs[0].2.get("name").and_then(J::as_str), Some("docs"));
         assert_eq!(reqs[1].0, "DELETE");
-        assert_eq!(reqs[1].1, "/collections/old");
+        assert_eq!(reqs[1].1, "/collections/old?dbine_records_first=true");
     }
 
     #[test]

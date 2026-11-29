@@ -151,11 +151,13 @@ fn key(out: &mut Vec<HealthCheck>, has_key: bool, base: &str) {
     });
 }
 
-/// `DELETE` of each collection, a request per collection.
+/// DBine's `DELETE` of each collection, a request per collection (see
+/// [`crate::drop_guard`]: a record written since the count goes first if it
+/// holds a list).
 fn drops(names: &[String]) -> String {
     names
         .iter()
-        .map(|n| format!("DELETE /collections/{}", crate::paths::seg(n)))
+        .map(|n| crate::drop_guard::request(n))
         .collect::<Vec<_>>()
         .join("\n\n")
 }
@@ -396,7 +398,10 @@ mod tests {
         let emptied = find(&c, "collections_empty").unwrap();
         assert_eq!(emptied.objects, ["emptied"]);
         assert_eq!(emptied.severity, Severity::Info);
-        assert_eq!(emptied.fix.as_deref(), Some("DELETE /collections/emptied"));
+        assert_eq!(
+            emptied.fix.as_deref(),
+            Some("DELETE /collections/emptied?dbine_records_first=true")
+        );
         let fresh = find(&c, "collections_unwritten").unwrap();
         assert_eq!(fresh.objects, ["fresh"]);
         assert!(fresh.fix.is_none());

@@ -31,6 +31,7 @@ mod collection;
 mod ddl;
 mod delta;
 mod deps;
+mod drop_guard;
 mod edit;
 mod functions;
 mod health;
@@ -152,7 +153,10 @@ y las demás a /api/v2 (también se aceptan las rutas completas /api/v2/…). Un
   POST /collections/<colección>/query   + {\"query_embeddings\": [[0.1, 0.2, …]], \"n_results\": 5, \"where\": {\"genero\": \"ensayo\"}}\n\
   GET /collections/<colección>/count\n\
   POST /collections/<colección>/upsert  + {\"ids\": [\"a\"], \"embeddings\": [[…]], \"documents\": [\"…\"], \"metadatas\": [{…}]}\n\
-Cada registro es una fila: su id, la distancia si la consulta la da, el documento, las claves de los metadatos y el embedding.";
+Cada registro es una fila: su id, la distancia si la consulta la da, el documento, las claves de los metadatos y el embedding.\n\
+Cuidado con DELETE /collections/<colección> en el servidor propio de Chroma (visto en la 1.4.4): deja en su SQLite las listas de los metadatos de la colección, \
+y los registros nuevos de otras colecciones las muestran como suyas; para evitarlo, borrá antes sus registros (POST /collections/<colección>/delete con sus ids). \
+Los borrados de DBine lo hacen solos: su DELETE lleva ?dbine_records_first=true y borra antes los registros que tienen listas.";
 
 /// The key's header: `X-Chroma-Token` (Chroma Cloud) or `Authorization:
 /// Bearer`.
@@ -690,6 +694,27 @@ impl ChromaSession {
         }
     }
 
+    /// Before a marked `DELETE` of a collection itself (an [`paths::absolute`]
+    /// path): the records with a list go first, and the run says how many.
+    async fn records_before_drop_at(&self, path: &str, out: &mut QueryOutcome) -> Result<()> {
+        let path_only = path.split('?').next().unwrap_or_default();
+        let Some((collections, name)) = paths::collection_of(path)
+            .filter(|(c, n)| path_only.trim_end_matches('/') == format!("{c}/{n}"))
+        else {
+            return Ok(());
+        };
+        let info = self.info_at(&collections, &name).await?;
+        // The drop follows: what was just read of it is not to be kept.
+        self.forget();
+        let n = self
+            .records_before_drop(&collections, &info, &mut None)
+            .await?;
+        if n > 0 {
+            out.info(drop_guard::deleted_first(&info.name, n));
+        }
+        Ok(())
+    }
+
     async fn run_request(
         &self,
         req: &Request,
@@ -698,6 +723,15 @@ impl ChromaSession {
     ) -> Result<()> {
         let method = req.method.to_ascii_uppercase();
         let mut path = paths::absolute(&req.path, &self.tenant, &self.database);
+        // DBine's own drop of a collection: its records with a list go
+        // first (see `drop_guard`).
+        let records_first = match drop_guard::take_marker(&path) {
+            Some(p) => {
+                path = p;
+                true
+            }
+            None => false,
+        };
         if self.read_only && !readonly::allows(&method, &path) {
             return Err(Error::Query(format!(
                 "Conexión de solo lectura: se bloqueó {} {}. Solo se permiten GET y las lecturas y búsquedas de registros (get, query, search).",
@@ -716,6 +750,9 @@ impl ChromaSession {
         if !reads {
             // It may create, change or drop a collection.
             self.forget();
+        }
+        if records_first && method == "DELETE" {
+            self.records_before_drop_at(&path, out).await?;
         }
         let answer = self.call(&method, &path, req.body.as_deref()).await?;
         let path_only = path.split('?').next().unwrap_or_default();
@@ -766,8 +803,12 @@ impl Session for ChromaSession {
         self.execute(&database_request(name), 1, &mut out).await
     }
 
+    /// Its collections' records with a list first: Chroma's own server
+    /// leaves them behind too (see `drop_guard`).
     async fn drop_database(&mut self, name: &str) -> Result<()> {
         self.writable(READ_ONLY_DROP_DATABASE)?;
+        self.records_before_database_drop(name).await?;
+        self.forget();
         self.call("DELETE", &paths::database_path(&self.tenant, name), None)
             .await
             .map(|_| ())
@@ -1324,6 +1365,22 @@ mod tests {
         ] {
             assert!(m.starts_with("Conexión de solo lectura: ") && m.ends_with('.'));
         }
+    }
+
+    #[tokio::test]
+    async fn dbines_own_drop_is_still_refused_on_a_read_only_connection() {
+        let mut s = offline(true);
+        let mut out = QueryOutcome::default();
+        let e = s
+            .execute(&drop_guard::request("docs"), 1, &mut out)
+            .await
+            .unwrap_err();
+        // Refused before any request, without the marker in the reason.
+        assert!(
+            e.to_string()
+                .starts_with("Conexión de solo lectura: se bloqueó DELETE /collections/docs."),
+            "{e:?}"
+        );
     }
 
     /// Every contract method Chroma has nothing for says why, in Chroma's

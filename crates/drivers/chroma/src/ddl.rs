@@ -26,7 +26,6 @@
 //! vector index), with the `schema` (Chroma takes one or the other).
 
 use crate::collection::{metadata_value_type, without_nulls};
-use crate::paths::seg;
 use dbine_driver::vector::{metric, param};
 use dbine_driver::{
     kinds, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, Error, Field, FieldKind, IndexDef,
@@ -517,13 +516,15 @@ pub fn comment(s: &str) -> String {
     format!("# {}", s.replace(['\n', '\r'], " "))
 }
 
-/// `DELETE` and `POST` of the collection. Its indexes are made with it.
+/// `DELETE` (DBine's, its records with a list first: see
+/// [`crate::drop_guard`]) and `POST` of the collection. Its indexes are
+/// made with it.
 pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
     let name = t.name.trim();
     check_name(name)?;
     let mut out = Vec::new();
     if parts.drop {
-        out.push(format!("DELETE /collections/{}", seg(name)));
+        out.push(crate::drop_guard::request(name));
     }
     if parts.create {
         let mut plan = plan(t)?;
@@ -669,7 +670,7 @@ pub(crate) mod tests {
         let parts = DdlParts { drop: true, ..ALL };
         let reqs = requests(&table_ddl(&t, parts).unwrap());
         assert_eq!(reqs[0].0, "DELETE");
-        assert_eq!(reqs[0].1, "/collections/docs");
+        assert_eq!(reqs[0].1, "/collections/docs?dbine_records_first=true");
         assert_eq!(
             reqs[1].2.at(&["configuration", "spann"]).unwrap().compact(),
             r#"{"space":"ip","search_nprobe":64}"#
@@ -691,7 +692,10 @@ pub(crate) mod tests {
             create: false,
             ..ALL
         };
-        assert_eq!(table_ddl(&t, parts).unwrap(), "DELETE /collections/docs");
+        assert_eq!(
+            table_ddl(&t, parts).unwrap(),
+            "DELETE /collections/docs?dbine_records_first=true"
+        );
     }
 
     #[test]

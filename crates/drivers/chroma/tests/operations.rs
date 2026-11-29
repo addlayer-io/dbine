@@ -239,7 +239,7 @@ fn e_fix(checks: &[dbine_driver::health::HealthCheck], name: &str) -> String {
         .and_then(|c| c.fix.clone())
         .expect("a fix");
     fix.split("\n\n")
-        .find(|r| r.trim() == format!("DELETE /collections/{name}"))
+        .find(|r| r.trim() == format!("DELETE /collections/{name}?dbine_records_first=true"))
         .unwrap_or_else(|| panic!("no request for {name}: {fix}"))
         .to_string()
 }
