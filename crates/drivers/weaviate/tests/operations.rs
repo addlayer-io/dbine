@@ -1,0 +1,281 @@
+//! The server's side against a real Weaviate: monitor, properties, the
+//! function catalog, health checks, backups, index usage, permissions,
+//! dependencies and what Weaviate doesn't have. Reads
+//! `DBINE_TEST_WEAVIATE_URL`; `DBINE_TEST_WEAVIATE_METRICS_PORT` for the
+//! Prometheus port (the server started with
+//! `PROMETHEUS_MONITORING_ENABLED=true`); `DBINE_TEST_WEAVIATE_KEY_URL` for
+//! the server with API keys and RBAC (see `integration.rs`); and
+//! `DBINE_TEST_WEAVIATE_CONTAINER` (default `dbine-test-weaviate`), whose
+//! backup folder the backup test empties of its own backups at the end:
+//! Weaviate's API can't delete a finished backup.
+//!
+//! Every collection, alias, role, user and backup a test makes is named
+//! `DbineOps*` / `dbine-ops-*` and is removed at the end, even when a check
+//! fails; nothing else is touched.
+//!
+//! ```sh
+//! docker run -d --name dbine-test-weaviate -p 127.0.0.1:25067:8080 -p 127.0.0.1:25068:50051 \
+//!   -p 127.0.0.1:25075:2112 -e PROMETHEUS_MONITORING_ENABLED=true \
+//!   -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true -e DEFAULT_VECTORIZER_MODULE=none \
+//!   -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e ENABLE_MODULES=backup-filesystem \
+//!   -e BACKUP_FILESYSTEM_PATH=/tmp/backups -e CLUSTER_HOSTNAME=node1 \
+//!   cr.weaviate.io/semitechnologies/weaviate:latest
+//! DBINE_TEST_WEAVIATE_URL=http://127.0.0.1:25067 DBINE_TEST_WEAVIATE_METRICS_PORT=25075 \
+//! DBINE_TEST_WEAVIATE_KEY_URL=http://127.0.0.1:25074 \
+//!   cargo test -p dbine-driver-weaviate --test operations -- --ignored
+//! ```
+
+use dbine_driver::{ConnectionConfig, Error, QueryOutcome, Session};
+use futures::FutureExt;
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+
+fn cfg(url: &str, key: Option<&str>, read_only: bool) -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "weaviate".into(),
+        host: url.into(),
+        read_only,
+        ..Default::default()
+    };
+    if let Some(k) = key {
+        c.options.insert("api_key".into(), k.into());
+    }
+    c
+}
+
+async fn connect_with(c: &ConnectionConfig) -> Box<dyn Session> {
+    dbine_driver_weaviate::drivers()[0]
+        .connect(c, None)
+        .await
+        .expect("connect")
+}
+
+async fn connect(url: &str) -> Box<dyn Session> {
+    connect_with(&cfg(url, None, false)).await
+}
+
+async fn run(s: &mut Box<dyn Session>, text: &str) -> Result<QueryOutcome, Error> {
+    let mut out = QueryOutcome::default();
+    s.execute(text, 1000, &mut out).await.map(|_| out)
+}
+
+fn url() -> Option<String> {
+    let url = std::env::var("DBINE_TEST_WEAVIATE_URL").ok();
+    if url.is_none() {
+        eprintln!("DBINE_TEST_WEAVIATE_URL not set; skipping");
+    }
+    url
+}
+
+/// Makes `name`: a text and an int property, one named cosine vector `v`
+/// and `objects` objects.
+async fn seed(s: &mut Box<dyn Session>, name: &str, objects: usize) {
+    let body: Vec<String> = (0..objects)
+        .map(|i| {
+            format!(
+                r#"{{"class":"{name}","id":"00000000-0000-0000-0000-{i:012}","properties":{{"title":"t{i}","n":{i}}},"vectors":{{"v":[{},{},0.5]}}}}"#,
+                (i % 7) as f32 / 7.0,
+                (i % 3) as f32 / 3.0
+            )
+        })
+        .collect();
+    run(
+        s,
+        &format!(
+            r#"POST /v1/schema
+{{"class":"{name}","properties":[{{"name":"title","dataType":["text"]}},{{"name":"n","dataType":["int"]}}],
+ "vectorConfig":{{"v":{{"vectorizer":{{"none":{{}}}},"vectorIndexType":"hnsw","vectorIndexConfig":{{"distance":"cosine"}}}}}}}}
+
+POST /v1/batch/objects
+{{"objects":[{}]}}"#,
+            body.join(",")
+        ),
+    )
+    .await
+    .expect("seed");
+}
+
+/// Drops the aliases and the collections a test made. Only `DbineOps*`.
+async fn clean(url: &str, collections: &[&str], aliases: &[&str]) {
+    let mut s = connect(url).await;
+    for a in aliases {
+        assert!(a.starts_with("DbineOps"), "not a test alias: {a}");
+        let _ = run(&mut s, &format!("DELETE /v1/aliases/{a}")).await;
+    }
+    for c in collections {
+        assert!(c.starts_with("DbineOps"), "not a test collection: {c}");
+        let _ = run(&mut s, &format!("DELETE /v1/schema/{c}")).await;
+    }
+}
+
+/// Runs `body` and cleans up after it, whether it passed or not.
+async fn with_cleanup<F: Future<Output = ()>>(
+    url: &str,
+    collections: &[&str],
+    aliases: &[&str],
+    body: F,
+) {
+    clean(url, collections, aliases).await;
+    let result = AssertUnwindSafe(body).catch_unwind().await;
+    clean(url, collections, aliases).await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_monitor_reads_the_nodes_the_cluster_and_prometheus() {
+    let Some(url) = url() else { return };
+    let c = "DbineOpsMonitor";
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 5).await;
+        run(
+            &mut s,
+            &format!("{{ Get {{ {c}(limit: 2) {{ title }} }} }}"),
+        )
+        .await
+        .expect("query");
+        let snap = s.monitor().await.expect("monitor");
+        let metric = |k: &str| snap.metrics.iter().find(|m| m.key == k);
+        assert_eq!(metric("nodes_healthy").and_then(|m| m.value), Some(1.0));
+        assert!(metric("shards").and_then(|m| m.value).unwrap() >= 1.0);
+        let shards = snap.tables.iter().find(|t| t.key == "shards").unwrap();
+        assert!(
+            shards.rows.iter().any(|r| r[1] == serde_json::json!(c)),
+            "{shards:?}"
+        );
+        assert!(snap.tables.iter().any(|t| t.key == "raft"));
+        // No metrics port: the note says how to get the rest.
+        assert!(metric("cpu").is_none());
+        assert!(
+            snap.notes
+                .iter()
+                .any(|n| n.contains("PROMETHEUS_MONITORING_ENABLED")),
+            "{:?}",
+            snap.notes
+        );
+
+        // With the port: memory, CPU, requests and queries.
+        let Ok(port) = std::env::var("DBINE_TEST_WEAVIATE_METRICS_PORT") else {
+            eprintln!("DBINE_TEST_WEAVIATE_METRICS_PORT not set; Prometheus not checked");
+            return;
+        };
+        let mut c2 = cfg(&url, None, false);
+        c2.options.insert("metrics_port".into(), port);
+        let mut m = connect_with(&c2).await;
+        let snap = m.monitor().await.expect("monitor with metrics");
+        let metric = |k: &str| snap.metrics.iter().find(|m| m.key == k);
+        assert!(
+            metric("mem_resident").and_then(|m| m.value).unwrap() > 0.0,
+            "{:?}",
+            snap.notes
+        );
+        assert!(metric("cpu").and_then(|m| m.value).is_some());
+        assert!(metric("requests").and_then(|m| m.value).unwrap() > 0.0);
+        assert!(metric("queries").and_then(|m| m.value).unwrap() >= 1.0);
+        assert!(snap.tables.iter().any(|t| t.key == "requests"));
+        let q = snap.tables.iter().find(|t| t.key == "queries").unwrap();
+        assert!(q.rows.iter().any(|r| r[0] == serde_json::json!(c)), "{q:?}");
+        assert!(
+            snap.notes.iter().all(|n| !n.contains("PROMETHEUS")),
+            "{:?}",
+            snap.notes
+        );
+
+        // A port nobody serves: a note, the rest of the snapshot all the same.
+        let mut c3 = cfg(&url, None, false);
+        c3.options.insert("metrics_port".into(), "1".into());
+        let mut bad = connect_with(&c3).await;
+        let snap = bad.monitor().await.expect("monitor without metrics");
+        assert!(
+            snap.notes[0].contains("http://127.0.0.1:1/metrics")
+                || snap.notes[0].contains(":1/metrics"),
+            "{:?}",
+            snap.notes
+        );
+        assert!(snap.tables.iter().any(|t| t.key == "nodes"));
+        // Not a port: refused when connecting.
+        let mut c4 = cfg(&url, None, false);
+        c4.options.insert("metrics_port".into(), "abc".into());
+        let e = dbine_driver_weaviate::drivers()[0]
+            .connect(&c4, None)
+            .await
+            .err()
+            .expect("a bad port is refused");
+        assert!(e.to_string().contains("abc"), "{e}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_properties_and_the_function_catalog() {
+    let Some(url) = url() else { return };
+    let mut s = connect(&url).await;
+    let p = s.database_properties("default").await.expect("properties");
+    let fact = |l: &str| {
+        p.info
+            .iter()
+            .find(|i| i.label == l)
+            .map(|i| i.value.clone())
+    };
+    assert!(fact("Versión").unwrap().starts_with("1."), "{p:?}");
+    assert_eq!(
+        fact("backup-filesystem").as_deref(),
+        Some("backupsPath: /tmp/backups")
+    );
+    assert!(p.fields.is_empty());
+    let e = s
+        .alter_database("default", &Default::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
+
+    let f = s.function_catalog().await.expect("catalog");
+    for n in [
+        "Get",
+        "nearVector",
+        "hybrid",
+        "ContainsAny",
+        "backup-filesystem",
+    ] {
+        assert!(f.iter().any(|x| x.name == n), "{n}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn what_weaviate_doesnt_have_says_why() {
+    let Some(url) = url() else { return };
+    let mut s = connect(&url).await;
+    let unsupported = |r: Result<(), Error>, what: &str| match r {
+        Err(Error::Unsupported(m)) => assert!(m.contains("Weaviate"), "{what}: {m}"),
+        other => panic!("{what}: {other:?}"),
+    };
+    unsupported(s.create_database("x").await, "create_database");
+    unsupported(s.drop_database("x").await, "drop_database");
+    unsupported(s.processes().await.map(|_| ()), "processes");
+    unsupported(s.cancel_query("x").await, "cancel_query");
+    unsupported(s.jobs().await.map(|_| ()), "jobs");
+    unsupported(s.blocking().await.map(|_| ()), "blocking");
+    unsupported(s.scheduler_info().await.map(|_| ()), "scheduler");
+    unsupported(
+        s.profiler_start(&Default::default()).await.map(|_| ()),
+        "profiler",
+    );
+    unsupported(s.commit().await, "commit");
+    unsupported(
+        s.explain(
+            "{ Get { X { a } } }",
+            false,
+            10,
+            &mut QueryOutcome::default(),
+        )
+        .await,
+        "explain",
+    );
+    assert!(s.set_autocommit(true).await.is_ok());
+    assert!(s.transaction_state().await.unwrap().is_none());
+}

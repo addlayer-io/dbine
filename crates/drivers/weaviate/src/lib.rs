@@ -29,18 +29,38 @@ mod console;
 mod ddl;
 mod delta;
 mod edit;
+mod functions;
 mod gql;
+mod monitor;
 mod objects_page;
+mod prom;
+mod properties;
 mod readonly;
 mod rows;
 mod schema;
 mod sync;
 mod transfer;
+mod unsupported;
 
 /// A tenant of a collection with multi-tenancy, in the tree.
 pub const TENANT: &str = "tenant";
 
 pub const DEFAULT_PORT: u16 = 8080;
+
+/// The connection's option with the Prometheus port (see `monitor`).
+pub const METRICS_PORT: &str = "metrics_port";
+
+/// The metrics port of `cfg`: empty is none, anything else must be a port.
+fn metrics_port(cfg: &ConnectionConfig) -> Result<Option<u16>> {
+    match cfg.option(METRICS_PORT).map(str::trim).filter(|p| !p.is_empty()) {
+        None => Ok(None),
+        Some(p) => p.parse::<u16>().ok().filter(|p| *p > 0).map(Some).ok_or_else(|| {
+            Error::Connect(format!(
+                "«{p}» no es un puerto: el puerto de métricas es un número entre 1 y 65535, o vacío."
+            ))
+        }),
+    }
+}
 
 /// Objects the sample of a collection reads to learn its vectors' sizes.
 const SAMPLE: u32 = 20;
@@ -90,7 +110,13 @@ fn info() -> &'static DriverInfo {
         ]
         .into_iter()
         .chain(tls_fields())
-        .chain([Field::read_only()])
+        .chain([
+            Field::new(METRICS_PORT, "Puerto de métricas", FieldKind::Number)
+                .placeholder("2112")
+                .advanced()
+                .help("El puerto donde Weaviate sirve sus métricas de Prometheus (PROMETHEUS_MONITORING_ENABLED=true, 2112 por omisión), en el mismo servidor y sin la clave. Vacío: el Monitor muestra los nodos y el cluster, pero no la memoria, la CPU ni los tiempos de las consultas."),
+            Field::read_only(),
+        ])
         .collect(),
         databases_label: "",
         has_schemas: false,
@@ -174,6 +200,11 @@ impl Driver for Weaviate {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
+            // The nodes, the cluster and, with its port, Prometheus (see
+            // `monitor`).
+            monitor: true,
+            // What /v1/meta says, read-only (see `properties`).
+            database_properties: true,
             ..Capabilities::default()
         }
     }
@@ -297,6 +328,7 @@ impl Driver for Weaviate {
     ) -> Result<Box<dyn Session>> {
         let tls = http::tls_for(cfg, &tls_fields())?;
         let base = http::base_url(cfg, DEFAULT_PORT, &tls);
+        let metrics_url = metrics_port(cfg)?.and_then(|p| monitor::metrics_url(&base, p));
         let client = http::client(&tls, auth(cfg))?;
         let get = |path: &str| {
             client
@@ -344,6 +376,7 @@ impl Driver for Weaviate {
             base,
             read_only: cfg.read_only,
             version,
+            metrics_url,
             classes: Mutex::new(Arc::new(classes)),
             schema_dirty: AtomicBool::new(false),
         }))
@@ -357,6 +390,9 @@ pub struct WeaviateSession {
     pub(crate) base: String,
     read_only: bool,
     version: String,
+    /// Where the Prometheus metrics are, when the connection names their
+    /// port (see `monitor`).
+    metrics_url: Option<String>,
     /// The schema as last read: the tree, the browse queries (which name
     /// every property) and the types of results.
     classes: Mutex<Arc<Vec<Class>>>,
@@ -822,6 +858,274 @@ impl Session for WeaviateSession {
     ) -> Result<dbine_driver::DeltaResult> {
         self.delta_apply_to(spec, buckets, columns, source, progress)
             .await
+    }
+
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
+    }
+
+    /// What `/v1/meta` says (see `properties`); the server has one database.
+    async fn database_properties(
+        &mut self,
+        _database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        Ok(properties::properties(&self.get("/v1/meta").await?))
+    }
+
+    async fn alter_database(
+        &mut self,
+        _database: &str,
+        _changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        unsupported::err(unsupported::ALTER_DATABASE)
+    }
+
+    /// The GraphQL catalog and the server's modules (see `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        let meta = self.get("/v1/meta").await?;
+        Ok(functions::catalog(
+            Some(&self.version),
+            &functions::modules(&meta),
+        ))
+    }
+
+    // What there is nothing of in Weaviate, said rather than left to the
+    // trait's defaults.
+
+    /// No schemas: the collections live right under the server.
+    async fn list_schemas(&mut self) -> Result<Option<Vec<dbine_driver::SchemaInfo>>> {
+        Ok(None)
+    }
+
+    /// No transactions to report.
+    async fn transaction_state(&mut self) -> Result<Option<dbine_driver::TxState>> {
+        Ok(None)
+    }
+
+    async fn set_autocommit(&mut self, on: bool) -> Result<()> {
+        if on {
+            Ok(())
+        } else {
+            unsupported::err(unsupported::TRANSACTIONS)
+        }
+    }
+
+    async fn commit(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn rollback(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn execute_bound(
+        &mut self,
+        _: &dbine_driver::BoundStatement,
+        _: usize,
+        _: &mut QueryOutcome,
+    ) -> Result<()> {
+        unsupported::err(unsupported::BOUND)
+    }
+
+    async fn explain(&mut self, _: &str, _: bool, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::EXPLAIN)
+    }
+
+    async fn create_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn create_database_with(
+        &mut self,
+        _name: &str,
+        _options: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn drop_database(&mut self, _name: &str) -> Result<()> {
+        unsupported::err(unsupported::DROP_DATABASE)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        unsupported::err(unsupported::PROCESSES)
+    }
+
+    async fn cancel_query(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::PROCESSES)
+    }
+
+    async fn unmapped_logins(&mut self) -> Result<Vec<String>> {
+        unsupported::err(unsupported::LOGINS)
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_detail(&mut self, _id: &str) -> Result<dbine_driver::JobDetail> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_runs(&mut self, _id: &str, _limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn run_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn stop_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn set_job_enabled(&mut self, _id: &str, _enabled: bool) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_script(&mut self, _id: &str) -> Result<String> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn run_job_from(&mut self, _id: &str, _step: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn clear_job_history(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    /// No jobs, so none uses an object.
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        _target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        Ok(dbine_driver::DependencyReport::default())
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        _job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_items(&mut self, _kind: &str) -> Result<dbine_driver::SchedulerList> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_form(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+    ) -> Result<dbine_driver::ObjectForm> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_script(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+        _values: &dbine_driver::FormValues,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_save(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+        _values: &dbine_driver::FormValues,
+    ) -> Result<Option<String>> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_delete_script(&mut self, _kind: &str, _id: &str) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_delete(&mut self, _kind: &str, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action_form(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+    ) -> Result<dbine_driver::ObjectForm> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action_script(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+        _values: &dbine_driver::FormValues,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+        _values: &dbine_driver::FormValues,
+    ) -> Result<()> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_logs(&mut self) -> Result<Vec<dbine_driver::MonitorTable>> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    /// Nothing to stop: the profiler never starts.
+    async fn profiler_stop(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    /// Weaviate keeps no comments besides the collections' and properties'
+    /// descriptions, which come with `database_schema`.
+    async fn object_comments(&mut self) -> Result<Vec<dbine_driver::stats::ObjectComment>> {
+        Ok(Vec::new())
+    }
+
+    /// No code lives in the server (no views, routines or triggers): the
+    /// app's own search reads each collection's definition.
+    async fn search_code(
+        &mut self,
+        _query: &dbine_driver::search::CodeSearch,
+    ) -> Result<Option<dbine_driver::search::CodeSearchReport>> {
+        Ok(None)
     }
 }
 
