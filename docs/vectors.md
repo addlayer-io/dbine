@@ -136,6 +136,12 @@ exact (see the table below for what was tested where).
 - **Sparse vectors.** Oracle's `SPARSE` vectors (`[n,[i…],[v…]]`, indices from
   0) load into pgvector's `sparsevec` as `{i+1:v}/n`, in transfers, clones and
   insert scripts.
+- **Sparse vectors with Milvus.** Milvus's sparse vector is a dict of position
+  to value (`{"3": 0.5}`), positions from 0, like Qdrant's. It takes no
+  negative value and no position at or above 4294967295: such a vector is
+  refused before it is sent, and the migration plan says so. Into pgvector
+  it loads as `sparsevec`, with its column's dimensions (positions are
+  renumbered from 1).
 - **Sparse vectors with Qdrant.** pgvector's `sparsevec` numbers positions
   from 1 and Qdrant from 0, so `{1:0.5,3:0.25}/10` becomes
   `{"indices":[0,2],"values":[0.5,0.25]}`. Oracle's sparse text
@@ -145,7 +151,8 @@ exact (see the table below for what was tested where).
   (`sparsevec(10)`, `SPARSE(10)`).
 - **The dimension of a sparse vector, from its data.** When a migration
   creates a pgvector `sparsevec` or an Oracle `VECTOR(…, SPARSE)` column from
-  a sparse vector whose source declares no dimension (Qdrant keeps none), the
+  a sparse vector whose source declares no dimension (Qdrant and Milvus keep
+  none), the
   column declares the dimension of the highest index in the source's data
   (indices from 0, so highest + 1: index 9 gives `sparsevec(10)`). Every row
   then has the same dimension, and pgvector's and Oracle's distances work
@@ -201,6 +208,9 @@ without them, and the conversion report says why.
 - The dimension a source index holds (Manticore's `knn_dims`, Doris and
   StarRocks' `dim`, ClickHouse's `vector_similarity` dimension) becomes the
   target column's where the target declares it in the column.
+- Into Milvus a dense vector keeps its size and its element (`float32`,
+  `float16`, `bfloat16`, `int8`, bits); other elements are `float32`, said.
+  See [Milvus](#milvus).
 - Into Qdrant a dense vector keeps its size, and `float16` and `uint8` keep
   their element. Any other element is stored as `float32`: a loss for
   float64 and int32, said; int8, bfloat16 and bits keep their values (bits
@@ -231,6 +241,10 @@ without them, and the conversion report says why.
 - Into Elasticsearch, OpenSearch, Open Distro and Solr a vector index is mapped
   by the vector field its column becomes there; see
   [their section](#elasticsearch-opensearch-open-distro-and-solr).
+- Into Milvus an HNSW index keeps `m` and `ef_construction`; the metrics are
+  `cosine`, `l2` and `ip` (`hamming` and `jaccard` for bits), and a vector
+  without an index gets AUTOINDEX with `l2`, said, because Milvus loads no
+  collection with an unindexed vector.
 - Into Qdrant an HNSW index keeps `m` and `ef_construction`; another
   algorithm becomes HNSW without its parameters, said, and `flat` stays exact
   (no graph). Cosine, L2, inner product and L1 are Qdrant's `Cosine`,
@@ -357,7 +371,7 @@ the table's indexes, where the table has one. See
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
-  Redis, MongoDB, Qdrant) ask for every read. Qdrant can't prove a request is
+  Redis, MongoDB, Qdrant, Milvus) ask for every read. Qdrant can't prove a request is
   a read: that depends on the connection's API key, which DBine can't check
   (see [Qdrant](#qdrant)).
 
@@ -821,6 +835,124 @@ Particularities:
 - **Limits.** Sorting by a vector column covers the loaded rows. Test data
   and masking leave a Qdrant sparse vector empty (NULL): DBine doesn't write
   its sparse format there yet.
+
+### Milvus
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Milvus (standalone, cluster and Zilliz Cloud) | A collection's vector fields: `FloatVector`, `Float16Vector`, `BFloat16Vector`, `Int8Vector`, `BinaryVector` and `SparseFloatVector` | One index per vector: HNSW, IVF_FLAT, FLAT, DiskANN, ScaNN, AUTOINDEX (and the 8-bit quantized HNSW_SQ and IVF_SQ8); BIN_FLAT and BIN_IVF_FLAT for bits; SPARSE_INVERTED_INDEX for sparse vectors; `cosine`, `l2`, `ip`, `hamming`, `jaccard`, `bm25` | Live on 2.6.27 (the stable 2.6); checked on 3.0.6 |
+
+- **A collection is the table and an entity is a row.** The columns are the
+  primary key, `distance` when the request ranks (a search), the fields in the
+  collection's order, the keys of the dynamic field (one named like a field or
+  `distance` shows as `$meta.<key>`) and one column per vector, last. A
+  search with several query vectors gives one result per vector. Milvus has
+  databases: the tree is databases, then each one's collections, aliases and
+  the partitions a user made.
+- **Results.** Every vector type is decoded and marked as a vector, so the
+  grid shows the badge and the cell viewer the whole vector: `float32`,
+  `float16`, `bfloat16` and `int8` as numbers, a binary vector as one 0 or 1
+  per dimension, and a sparse vector as Milvus's own text (`{"3": 0.5}`,
+  positions from 0).
+- **Loaded collections only.** Milvus queries and searches a collection only
+  while it is loaded in memory. DBine never loads one silently: on a
+  collection that isn't loaded the error says so and gives the load request
+  (`POST /v2/vectordb/collections/load`), which you run yourself. A
+  read-only connection refuses load and release too, because they change what
+  the server holds in memory.
+- **Designer.** Column types are Milvus's: `FloatVector(768)`,
+  `Float16Vector(768)`, `BFloat16Vector(768)`, `Int8Vector(768)`,
+  `BinaryVector(256)` (bits, a multiple of 8) and `SparseFloatVector`. The
+  designer also has the primary key (`Int64` or `VarChar`, with `autoID`), the
+  partition key and the clustering key (one of each), analyzers and BM25
+  functions, the dynamic field, the TTL, `mmap` and the functions. A vector
+  index row takes the algorithm, the metric, `m` and `ef_construction` (HNSW's
+  `M` and `efConstruction`), `lists` (`nlist`) and any other parameter by
+  Milvus's name. Milvus loads no collection with an unindexed vector, so a
+  vector with no index row gets AUTOINDEX with `l2` (`hamming` for a binary
+  vector, `ip` for a sparse one), and the script says so. Scalar indexes keep
+  their Milvus type (`INVERTED`, `BITMAP`, `STL_SORT`, `TRIE`, `NGRAM`…);
+  unique and partial indexes don't exist, so they are made plain and the
+  script says so.
+- **Explorer and Indexes tab.** Each vector's index shows its type, metric and
+  parameters, and how far its build went (indexed, total and pending rows, the
+  state and why it failed). Milvus counts no use per index, so there are no
+  counters.
+- **Editing.** A dense vector is typed `[0.1, 0.2]`, a binary one as 0 and 1
+  per dimension and a sparse one as `{"3": 0.5}`. The grid inserts, updates
+  and deletes: an update is an upsert by primary key that changes only the
+  fields given (`partialUpdate`, Milvus 2.6 and later); a delete is by key.
+  The primary key can't change: insert the entity with the new key and
+  delete the old one. `distance` is never written.
+- **Filters and sort.** The grid's filters are one Milvus expression (`==`,
+  `like` with `%`, `is null`, `in [...]`; a dynamic key is `$meta["key"]`),
+  and a vector column isn't filtered by it. The sort runs on the server only
+  on Milvus 3.0 (`orderByFields`); on 2.x, and for a vector or JSON field,
+  the grid sorts the rows it loaded.
+- **Schema compare and sync.** In place where Milvus allows it: adding a field
+  (it takes nulls or has a default, so the entities there get it empty),
+  dropping a field (Milvus 3.0), widening a `VarChar` or an `Array`, changing
+  indexes (a vector index only changes with the collection released, so the
+  script releases it first and loads it again at the end), properties
+  (`mmap` also with a release and reload) and turning the dynamic field on.
+  A field's type, dimension or element, the primary key and `autoID`, the
+  partition and clustering keys, nullability, defaults and analyzers, the
+  shards, partitions and consistency, and turning the dynamic field off can't
+  change: the sync leaves a warning and touches nothing, because the
+  collection has to be created again and its entities loaded again.
+- **Transfers.** A collection is read by pages of primary key (as Milvus's
+  query iterator does) and written with inserts. A vector reaches it as a
+  JSON array (a binary one with a 0 or 1 per dimension), a sparse one as
+  Milvus's dict. A function's output, such as BM25's sparse vector, can't be
+  read and is left out. The collection has to be loaded.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  - Types: integers keep their size (an unsigned one takes the next signed
+    size), whole decimals up to 18 digits are `Int64` and other numbers
+    `Double`. Text is `VarChar`, whose limit Milvus counts in **bytes**: n
+    characters take `VarChar(4n)`, up to 65,535, and longer or unbounded text
+    may not fit (said). Timestamps are `Timestamptz`; dates, times,
+    intervals, UUIDs, binaries (as `0x…` hex), enums and sets are text, a
+    date as `VarChar(10)`. JSON and maps are `JSON`.
+  - The primary key: one integer column is an `Int64` key and one text column
+    a `VarChar` key, with their names. An auto-increment key is `autoID`, and
+    the collection takes given keys too (`allow_insert_auto_id`), so a copy
+    keeps the source's and new entities get one from Milvus. Any other key
+    (of several columns or of another type), or none, gives way to a new
+    `Int64` key Milvus makes (`autoID`), named `id` (`pk` when `id` is
+    taken); the old key's columns stay as fields, indexed one by one, and
+    copying again duplicates the entities.
+  - Vectors keep their size and element where Milvus has it (`float32`,
+    `float16`, `bfloat16`, `int8`, bits); the rest are `float32`, a loss for
+    `float64` and `int32` (said). Bits whose count isn't a multiple of 8 are
+    a `FloatVector` of 0 and 1. A vector without a dimension is JSON. A
+    collection left without a vector gets one, `vector`, a
+    `FloatVector(768)` that accepts nulls and stays empty.
+  - Indexes: an HNSW index keeps `m` and `ef_construction`; IVF_FLAT keeps
+    `lists`; 8-bit quantization is HNSW_SQ or IVF_SQ8. Cosine, L2 and inner
+    product are `cosine`, `l2` and `ip`; bits take `hamming` or `jaccard`;
+    int8 vectors only HNSW; sparse vectors `ip` with SPARSE_INVERTED_INDEX.
+    Milvus keeps the vectors as they come with every distance (a cosine index
+    doesn't normalize them: checked on 2.6 and 3.0). A scalar index is of one
+    field and never unique: one of several columns becomes one per field, and
+    a JSON field isn't indexed whole.
+  - Sparse vectors: positions count from 0 (pgvector's, from 1, are
+    renumbered), Milvus takes no negative value and no position at or above
+    4294967295. DBine refuses such a vector before sending it, and the
+    migration plan warns that Milvus takes neither. Milvus keeps no dimension
+    for them: a migration that creates a pgvector `sparsevec` or an Oracle
+    sparse column reads the vector from the source first and declares the
+    dimension of its highest position plus one. PostgreSQL loads Milvus's
+    sparse format (`{"3": 0.5}`) into `sparsevec`, with the column's
+    dimensions.
+  - Names: letters, digits and `_`, not starting with a digit, up to 255
+    bytes; any other character becomes `_`.
+- **AI assistant and MCP.** Its reads ask for approval, like the other
+  engines whose reads aren't SQL. Milvus can't prove a request only reads: it
+  depends on the user's privileges or the API key, which DBine can't check.
+- **Limits.** Sorting by a vector column covers the loaded rows. Milvus has no
+  explain: it shows no plan for a search.
 
 ### MongoDB and document engines
 

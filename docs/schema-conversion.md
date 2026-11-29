@@ -151,6 +151,30 @@ why:
     that creates the pgvector or Oracle column reads the vector from the
     source first and declares the dimension of its highest index. Details in
     [vectors.md](vectors.md#qdrant).
+- **Milvus:**
+  - Each table is a collection and each row an entity, with one primary key,
+    typed fields and at least one vector, each vector with its index. Names
+    take letters, digits and `_`; any other character becomes `_`.
+  - Types: integers keep their size (an unsigned one takes the next signed
+    size), whole decimals of up to 18 digits are `Int64` and other numbers
+    `Double`. Text is `VarChar`, which Milvus measures in bytes (up to 65,535):
+    n characters take `VarChar(4n)`, so longer or unbounded text may not fit,
+    said. Timestamps become `Timestamptz`; dates become `VarChar(10)`, and
+    times, intervals, UUIDs, binaries (as `0x…` hex), enums and sets are text.
+  - The key: one integer or text column is the primary key (`Int64` or
+    `VarChar`); an auto-increment key is `autoID`, and the collection takes
+    given keys too (`allow_insert_auto_id`). Any other key, or none, gives way
+    to a new `Int64` key Milvus makes, named `id` (`pk` if taken); the old
+    key's columns stay as indexed fields, and copying again duplicates the
+    entities. Indexes are of one field, never unique.
+  - Vectors keep their size and element where Milvus has it; a vector
+    without an index gets AUTOINDEX with `l2` (`hamming` for bits, `ip` for
+    sparse ones), because Milvus loads no collection with an unindexed vector.
+  - Sparse vectors: positions count from 0, and Milvus takes no negative value
+    and no position at or above 4294967295: such a vector is refused before
+    it's sent, and the plan warns. A pgvector `sparsevec` loaded from Milvus
+    (`{"3": 0.5}`) takes the column's dimensions. Details in
+    [vectors.md](vectors.md#milvus).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
@@ -191,7 +215,7 @@ cargo test -p dbine-schema          # unit and end-to-end, no servers
 Tests against real servers are marked `#[ignore]`. They read the same
 `DBINE_TEST_<ENGINE>_URL` variables as the drivers' tests. How to run them is
 in the header of each file: `live_core.rs`, `analytics.rs`, `enterprise.rs`,
-`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs` and `qdrant.rs`.
+`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs`, `qdrant.rs` and `milvus.rs`.
 
 Each live test does the same:
 

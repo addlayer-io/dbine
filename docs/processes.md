@@ -123,6 +123,13 @@ Each button appears only where the engine has the action (see
   optimizations, snapshot creations and recoveries, and shard transfers (in a
   cluster). Only a shard transfer can be cancelled (it is aborted): Qdrant has
   no sessions, and its API can't stop an optimization or a snapshot.
+- **Milvus** has no list of running requests, so it lists its background work
+  and its clients: collections that are loading, index builds with rows
+  pending and bulk imports in progress (from the REST API), and, with the
+  connection's management port, the query coordinator's tasks (loads and
+  balances), compaction plans, index builds, import tasks and the connected
+  SDK clients (shown idle). Nothing can be cancelled and there are no sessions
+  or locks: its API has none.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and

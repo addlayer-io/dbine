@@ -95,6 +95,14 @@ After it runs, the list is refreshed and the new user is selected.
   given by API keys in its configuration (`service.api_key`,
   `service.read_only_api_key`) or by JWTs signed with the admin key, which the
   server neither stores nor lists.
+- **Milvus:** users, roles, privileges and privilege groups, granted over the
+  whole server, a database or one collection (`roles/grant_privilege_v2`).
+  Cluster privileges are granted only over "everything". Changing a password
+  needs the old one, so DBine can't do it; disabling a user and the grant
+  option don't exist in Milvus. The tab works with authorization off too (the
+  users and roles exist and are managed the same), but Milvus only checks them
+  with `common.security.authorizationEnabled`. What a connection may do comes
+  from its user's roles.
 - **Couchbase:** uses SQL++ user commands, which exist since version 8.0.
 - **Power BI:** the tab is the model's. It lists the workspace's users and
   groups with their role (Admin, Member, Contributor, Viewer), the model's

@@ -46,6 +46,11 @@ Comments and blank lines belong to no statement.
   method line (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`) with its path, and its
   JSON body up to a blank line. An SQL line is refused with a hint, since
   Qdrant has no SQL. Lines starting with `#` or `//` are comments.
+- **Milvus (console).** A request is `POST /v2/vectordb/<category>/<action>`
+  (REST API v2: every request is a `POST`) with its JSON body, up to a blank
+  line; for example `POST /v2/vectordb/entities/search`. The database is the
+  tab's, or the body's `dbName`. Milvus queries and searches only collections
+  loaded in memory. Lines starting with `#` or `//` are comments.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -169,6 +174,10 @@ completed as keywords, not as functions.
 - **Qdrant.** The keys of the query JSON (filter clauses and conditions, the
   Query API, recommendations, score formulas), offered from a static
   catalog filtered by the server's version.
+- **Milvus.** The functions and operators of its boolean expressions (the
+  `filter` of queries and searches), `count(*)` and the keys of its search
+  requests, from a static catalog filtered by the server's version (Milvus
+  doesn't list them).
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

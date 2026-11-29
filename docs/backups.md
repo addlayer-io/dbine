@@ -34,7 +34,7 @@ structure and, if requested, its data, saved to a local file.
 ## Server backups
 
 These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
-`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch and Qdrant snapshots…),
+`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch, Qdrant and Milvus 3.0 snapshots…),
 where they exist:
 
 - **History:** what the server has on record (date, type, database, size,
@@ -47,6 +47,12 @@ where they exist:
   says what each engine needs (for example, a configured backup disk in
   ClickHouse or a registered repository in Elasticsearch).
 - These scripts aren't saved in the query history.
+
+**Milvus** backs up with snapshots, which arrived in Milvus 3.0. A snapshot is
+of one collection, stays in the server's object storage until it is deleted
+and is restored into a new collection (a job the Jobs window shows). On Milvus
+2.x the tab says snapshots don't exist and points to the separate
+`milvus-backup` tool.
 
 **Read-only** connections show the history, but don't offer making backups or
 restoring.
