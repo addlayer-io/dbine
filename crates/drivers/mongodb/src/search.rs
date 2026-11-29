@@ -20,19 +20,44 @@
 //!   similarity (`$reduce` over the vector). It takes no filter.
 //!
 //! The query names the index (Atlas), and the index's similarity decides how
-//! a `cosmosSearch` score reads, but a search request carries neither: both
-//! come from the vector indexes the sessions read last ([`note`]), by
-//! collection name. A result with a vector field, the schema of the
-//! collections and the describe of one note them.
+//! a `cosmosSearch` score reads. Both come from the vector indexes the
+//! sessions read last ([`note`]), by collection name: a result with a
+//! vector field, the schema of the collections and the describe of one note
+//! them, and the one the request names (`index`, the app's describe) is
+//! preferred among them. With none noted, the request's index is searched
+//! as the server's kind (Atlas on MongoDB, unless its algorithm is vCore's
+//! `ivf` / `diskann` or DocumentDB's `ivfflat`).
+//!
+//! # Hybrid search (MongoDB 8.0+ with Atlas Search / mongot)
+//!
+//! Keywords search the request's text field (`keywords_column`) with
+//! `$search`'s `text` operator over an Atlas Search (`search`) index that
+//! indexes it as a string (by its mapping, or a dynamic one; noted with the
+//! vector ones, [`note_text`]), next to the `$vectorSearch`:
+//!
+//! - [`Fusion::Rrf`]: `$rankFusion` (MongoDB 8.0+; introduced in 8.1 and
+//!   backported to 8.0) of the two pipelines;
+//! - [`Fusion::Weighted`]: `$scoreFusion` (MongoDB 8.3+), the scores
+//!   normalized with `minMaxScaler` and weighted `alpha` (vector) and
+//!   `1 - alpha` (keywords).
+//!
+//! Either fusion's `{ $meta: "score" }` is the score (higher is closer).
+//! Each pipeline returns `k`; the grid's filters are the `$vectorSearch`'s
+//! pre-filter (the index's filter fields) and a `$match` after `$search`.
+//! The request's `server_version` refuses an older server with the version
+//! needed (unknown: the query is written). No threshold: the fused score
+//! isn't a similarity. FerretDB, vCore (`cosmosSearch`) and DocumentDB have
+//! no fusion stage: refused with the reason.
 
 use crate::ddl::q;
 use crate::vector::{COSMOS, DOCDB, FTS, SEARCH};
 use crate::Flavor;
 use dbine_driver::vector::metric;
 use dbine_driver::{
-    ColumnFilter, Error, FilterOp, IndexDef, ObjectRef, Result, VectorElement, VectorQuery,
+    ColumnFilter, Error, FilterOp, Fusion, IndexDef, ObjectRef, Result, VectorElement, VectorQuery,
     VectorSearch, VectorSearchScript, VectorSearchSpec,
 };
+use mongodb::bson::Document;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -59,6 +84,8 @@ pub(crate) fn spec(flavor: Flavor) -> VectorSearchSpec {
             threshold: true,
             filters: true,
             max_k: ATLAS_MAX,
+            fusions: vec![Fusion::Rrf, Fusion::Weighted],
+            keyword_field: true,
             ..Default::default()
         },
         Flavor::Ferret => VectorSearchSpec {
@@ -193,6 +220,146 @@ fn noted(coll: &str) -> Option<Vec<Searchable>> {
     })
 }
 
+/// The request's own index (`index`, the app's describe) as a vector
+/// field to search, for a collection with none noted: of the server's kind
+/// (see the module). Its filter fields aren't known: the request's are
+/// taken, and the server refuses one the index doesn't filter by.
+fn from_request(flavor: Flavor, req: &VectorSearch) -> Option<Searchable> {
+    let i = req.index.as_ref()?;
+    let name = i.name.clone().filter(|n| !n.trim().is_empty())?;
+    let algorithm = i.algorithm.as_deref().map(str::to_ascii_lowercase);
+    let kind = match flavor {
+        Flavor::DocumentDb => DOCDB,
+        Flavor::Ferret => COSMOS,
+        Flavor::Mongo => match algorithm.as_deref() {
+            Some("ivf" | "diskann") => COSMOS,
+            Some("ivfflat") => DOCDB,
+            _ => SEARCH,
+        },
+    };
+    Some(Searchable {
+        name,
+        kind,
+        path: req.column.clone(),
+        metric: i.metric.as_deref().map(crate::vector::std_metric),
+        algorithm,
+        filters: req.filters.iter().map(|f| f.column.clone()).collect(),
+    })
+}
+
+// ---------------------------------------------------------------- text indexes
+
+/// An Atlas Search (`search`) index's text fields, which `$search`'s `text`
+/// operator searches: the fields its mapping declares `string`, and every
+/// string field under a dynamic mapping.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TextIndex {
+    name: String,
+    /// The paths whose documents are mapped dynamically (`""`: the root).
+    dynamic: Vec<String>,
+    /// The fields mapped as `string`.
+    fields: Vec<String>,
+}
+
+impl TextIndex {
+    fn covers(&self, path: &str) -> bool {
+        self.fields.iter().any(|f| f == path)
+            || self.dynamic.iter().any(|p| {
+                p.is_empty()
+                    || path
+                        .strip_prefix(p.as_str())
+                        .is_some_and(|rest| rest.starts_with('.'))
+            })
+    }
+}
+
+/// A `$listSearchIndexes` entry's text fields; `None` for an index that
+/// isn't an Atlas Search one (a `vectorSearch` index).
+fn text_index(spec: &Document) -> Option<TextIndex> {
+    if crate::vector::search_type(spec) != FTS {
+        return None;
+    }
+    fn walk(mapping: &Value, prefix: &str, ix: &mut TextIndex) {
+        // `dynamic: true`, or `{ typeSet: … }` (its types: the server
+        // says when a string isn't among them).
+        if matches!(mapping["dynamic"], Value::Bool(true) | Value::Object(_)) {
+            ix.dynamic.push(prefix.to_string());
+        }
+        for (k, spec) in mapping["fields"].as_object().into_iter().flatten() {
+            let path = if prefix.is_empty() {
+                k.clone()
+            } else {
+                format!("{prefix}.{k}")
+            };
+            // A field maps to one type or a list of them.
+            let specs: Vec<&Value> = match spec {
+                Value::Array(a) => a.iter().collect(),
+                other => vec![other],
+            };
+            for s in specs {
+                match s["type"].as_str() {
+                    Some("string") => ix.fields.push(path.clone()),
+                    Some("document") => walk(s, &path, ix),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut ix = TextIndex {
+        name: spec.get_str("name").ok()?.to_string(),
+        dynamic: Vec::new(),
+        fields: Vec::new(),
+    };
+    walk(
+        &crate::vector::definition_of(spec)?["mappings"],
+        "",
+        &mut ix,
+    );
+    Some(ix)
+}
+
+type TextNotes = HashMap<String, (Instant, Vec<TextIndex>)>;
+
+fn text_notes() -> &'static Mutex<TextNotes> {
+    static NOTES: OnceLock<Mutex<TextNotes>> = OnceLock::new();
+    NOTES.get_or_init(Default::default)
+}
+
+/// Notes the Atlas Search indexes a session read for `coll`
+/// (`$listSearchIndexes`, all of them), for the hybrid search's `$search`;
+/// like [`note`], the last read wins.
+pub(crate) fn note_text(coll: &str, search: &[Document]) {
+    let found: Vec<TextIndex> = search.iter().filter_map(text_index).collect();
+    if let Ok(mut m) = text_notes().lock() {
+        m.retain(|_, (at, _)| at.elapsed() < NOTE_TTL);
+        m.insert(coll.to_string(), (Instant::now(), found));
+    }
+}
+
+/// `coll`'s noted Atlas Search indexes; `None` when none were read.
+fn noted_text(coll: &str) -> Option<Vec<TextIndex>> {
+    text_notes().lock().ok().and_then(|m| {
+        m.get(coll)
+            .filter(|(at, _)| at.elapsed() < NOTE_TTL)
+            .map(|(_, f)| f.clone())
+    })
+}
+
+/// The server's version from the request (`MongoDB 8.2.1` → `(8, 2)`);
+/// `None` when it doesn't say or can't be read.
+fn version(req: &VectorSearch) -> Option<(u32, u32)> {
+    let text = req.server_version.as_deref()?;
+    // FerretDB and DocumentDB say "compatible con MongoDB x.y": that one.
+    let text = text.rsplit("MongoDB").next().unwrap_or(text);
+    let token = text
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .find(|t| t.starts_with(|c: char| c.is_ascii_digit()))?;
+    let mut parts = token.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    Some((major, minor))
+}
+
 // ---------------------------------------------------------------- the query
 
 /// The search as the shell's aggregation (see the module).
@@ -209,24 +376,40 @@ pub(crate) fn search(
         ));
     };
     let coll = format!("db.getCollection({})", q(&target.name));
-    let indexes = noted(&target.name);
-    let on_path: Vec<&Searchable> = indexes
+    // The noted indexes; with none read, the request's own.
+    let indexes = noted(&target.name).or_else(|| from_request(flavor, req).map(|s| vec![s]));
+    let mut on_path: Vec<&Searchable> = indexes
         .iter()
         .flatten()
         .filter(|s| s.path == req.column)
         .collect();
+    // The index the request names first (a stable sort keeps the rest).
+    if let Some(name) = req.index.as_ref().and_then(|i| i.name.as_deref()) {
+        on_path.sort_by_key(|s| s.name != name);
+    }
     if flavor == Flavor::DocumentDb {
         let ix = on_path.iter().find(|s| s.kind == DOCDB).copied();
         return docdb(&coll, req, values, ix);
     }
     let pick = |kind: &'static str| on_path.iter().filter(move |s| s.kind == kind).copied();
+    let hybrid_on = |what: &str| {
+        Error::Unsupported(format!(
+            "la búsqueda híbrida de DBine en MongoDB combina $vectorSearch con Atlas Search ($rankFusion): este servidor busca vectores con {what}"
+        ))
+    };
     if let Some(ix) = pick(COSMOS).next() {
+        if req.keywords().is_some() {
+            return Err(hybrid_on("cosmosSearch (Azure DocumentDB / vCore)"));
+        }
         return cosmos(&coll, req, values, ix);
     }
     if pick(SEARCH).next().is_some() {
         return atlas(&coll, &target.name, req, values, pick(SEARCH).collect());
     }
     if let Some(ix) = pick(DOCDB).next() {
+        if req.keywords().is_some() {
+            return Err(hybrid_on("el vectorSearch de Amazon DocumentDB"));
+        }
         // A DocumentDB server reached through the MongoDB driver.
         return docdb(&coll, req, values, Some(ix));
     }
@@ -271,6 +454,12 @@ fn atlas(
     values: &[f64],
     indexes: Vec<&Searchable>,
 ) -> Result<VectorSearchScript> {
+    // What a hybrid search needs before the indexes: the server, the text
+    // field and no threshold.
+    let hybrid = match req.keywords() {
+        None => None,
+        Some(words) => Some((words, hybrid_column(req)?)),
+    };
     let ix = if req.filters.is_empty() {
         indexes[0]
     } else {
@@ -311,16 +500,132 @@ fn atlas(
     } else {
         format!(", filter: {}", crate::ddl::filter_doc(&req.filters)?)
     };
+    let vector = format!(
+        "{{ $vectorSearch: {{ index: {}, path: {}, queryVector: {query}, numCandidates: {candidates}, limit: {}{filter} }} }}",
+        q(&ix.name),
+        q(&req.column),
+        req.k
+    );
+    if let Some((words, column)) = hybrid {
+        return fused(coll, name, req, vector, words, column);
+    }
     let mut stages = vec![
-        format!(
-            "{{ $vectorSearch: {{ index: {}, path: {}, queryVector: {query}, numCandidates: {candidates}, limit: {}{filter} }} }}",
-            q(&ix.name),
-            q(&req.column),
-            req.k
-        ),
+        vector,
         format!("{{ $addFields: {{ {SCORE}: {{ $meta: \"vectorSearchScore\" }} }} }}"),
     ];
     stages.extend(threshold_stage(req, true));
+    Ok(script(pipeline(coll, &stages), true))
+}
+
+/// `$rankFusion` / `$scoreFusion`'s minimum server version.
+const RANK_FUSION: (u32, u32) = (8, 0);
+const SCORE_FUSION: (u32, u32) = (8, 3);
+
+/// The checks of a hybrid search that come before its indexes: a server
+/// with the fusion stage (when the request says which), no threshold, and
+/// the text field the keywords search, which it returns.
+fn hybrid_column(req: &VectorSearch) -> Result<&str> {
+    let (needed, stage) = match req.fusion.unwrap_or(Fusion::Rrf) {
+        Fusion::Rrf => (RANK_FUSION, "la búsqueda híbrida ($rankFusion)"),
+        Fusion::Weighted => (
+            SCORE_FUSION,
+            "la combinación ponderada por puntaje ($scoreFusion)",
+        ),
+    };
+    if let Some(v) = version(req).filter(|v| *v < needed) {
+        let rrf = if needed == SCORE_FUSION && v >= RANK_FUSION {
+            ": esta versión combina por posición (RRF)"
+        } else {
+            ""
+        };
+        return Err(Error::Unsupported(format!(
+            "{stage} necesita MongoDB {}.{} o posterior; este servidor es {}.{}{rrf}",
+            needed.0, needed.1, v.0, v.1
+        )));
+    }
+    if req.threshold.is_some() {
+        return Err(Error::Unsupported(
+            "la búsqueda híbrida no aplica un umbral: su puntaje combina las dos búsquedas y no es una similitud"
+                .into(),
+        ));
+    }
+    req.keywords_column
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .ok_or_else(|| {
+            Error::Query(
+                "elegí el campo de texto donde buscar las palabras clave (uno de un índice de Atlas Search)"
+                    .into(),
+            )
+        })
+}
+
+/// The hybrid search: the `$vectorSearch` and a `$search` of `words` over
+/// `column`, fused (see the module).
+fn fused(
+    coll: &str,
+    name: &str,
+    req: &VectorSearch,
+    vector: String,
+    words: &str,
+    column: &str,
+) -> Result<VectorSearchScript> {
+    let text = noted_text(name).ok_or_else(|| {
+        Error::Query(format!(
+            "DBine no conoce los índices de Atlas Search de «{name}»: abrí la colección para que lea sus índices y volvé a buscar"
+        ))
+    })?;
+    let ix = text.iter().find(|ix| ix.covers(column)).ok_or_else(|| {
+        let known = if text.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " (sus índices: {})",
+                text.iter()
+                    .map(|i| format!("«{}»", i.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        Error::Unsupported(format!(
+            "ningún índice de Atlas Search de «{name}» indexa «{column}» como texto{known}: creá uno de tipo search que lo mapee como string (o con mapeo dinámico) para buscar palabras clave"
+        ))
+    })?;
+    let mut keywords = vec![format!(
+        "{{ $search: {{ index: {}, text: {{ query: {}, path: {} }} }} }}",
+        q(&ix.name),
+        q(words),
+        q(column)
+    )];
+    if !req.filters.is_empty() {
+        keywords.push(format!(
+            "{{ $match: {} }}",
+            crate::ddl::filter_doc(&req.filters)?
+        ));
+    }
+    keywords.push(format!("{{ $limit: {} }}", req.k));
+    let pipelines = format!(
+        "pipelines: {{\n    vector: [{vector}],\n    keywords: [{}]\n  }}",
+        keywords.join(", ")
+    );
+    let fusion = match req.fusion.unwrap_or(Fusion::Rrf) {
+        Fusion::Rrf => format!("{{ $rankFusion: {{ input: {{ {pipelines} }} }} }}"),
+        Fusion::Weighted => {
+            let w = |x: f64| ((x * 1e6).round() / 1e6).to_string();
+            let a = req.alpha.unwrap_or(0.5);
+            format!(
+                "{{ $scoreFusion: {{ input: {{ {pipelines}, normalization: \"minMaxScaler\" }}, combination: {{ weights: {{ vector: {}, keywords: {} }} }} }} }}",
+                w(a),
+                w(1.0 - a)
+            )
+        }
+    };
+    let stages = [
+        fusion,
+        format!("{{ $limit: {} }}", req.k),
+        format!("{{ $addFields: {{ {SCORE}: {{ $meta: \"score\" }} }} }}"),
+    ];
     Ok(script(pipeline(coll, &stages), true))
 }
 
@@ -791,6 +1096,234 @@ mod tests {
         let mut r = req(&[1.0]);
         r.metric = Some("cosine".into());
         assert!(search(Flavor::Mongo, &target(), &r).is_err());
+    }
+
+    // ------------------------------------------------------------ hybrid
+
+    /// An Atlas Search index entry as `$listSearchIndexes` returns it.
+    fn fts(name: &str, mappings: Value) -> Document {
+        let def = mongodb::bson::to_document(&json!({ "mappings": mappings })).unwrap();
+        mongodb::bson::doc! { "name": name, "type": "search", "status": "READY", "latestDefinition": def }
+    }
+
+    /// A collection with a `vectorSearch` index on `emb` (filter `cat`) and
+    /// an Atlas Search index `text` mapping `desc` as a string.
+    fn hybrid_on(coll: &str) -> ObjectRef {
+        note(
+            coll,
+            &[ix("vix", SEARCH, &["emb", "cat"], "cosine", "hnsw")],
+        );
+        note_text(
+            coll,
+            &[fts(
+                "text",
+                json!({ "dynamic": false, "fields": { "desc": { "type": "string" } } }),
+            )],
+        );
+        on(coll)
+    }
+
+    fn keywords(words: &str, column: &str) -> VectorSearch {
+        let mut r = req(&[1.0, 0.0]);
+        r.keywords = Some(words.into());
+        r.keywords_column = Some(column.into());
+        r
+    }
+
+    #[test]
+    fn the_text_fields_of_an_atlas_search_mapping() {
+        let ix = text_index(&fts(
+            "t",
+            json!({ "dynamic": false, "fields": {
+                "title": [{ "type": "token" }, { "type": "string" }],
+                "code": { "type": "token" },
+                "info": { "type": "document", "fields": { "notes": { "type": "string" } } },
+                "extra": { "type": "document", "dynamic": true },
+                "kids": { "type": "embeddedDocuments", "dynamic": true }
+            }}),
+        ))
+        .unwrap();
+        for (path, covered) in [
+            ("title", true),
+            ("code", false),
+            ("info.notes", true),
+            ("info", false),
+            ("extra.anything", true),
+            ("extras", false),
+            ("kids.name", false),
+        ] {
+            assert_eq!(ix.covers(path), covered, "{path}");
+        }
+        let dynamic = text_index(&fts("d", json!({ "dynamic": true }))).unwrap();
+        assert!(dynamic.covers("whatever.nested"));
+        let typed = text_index(&fts("d", json!({ "dynamic": { "typeSet": "s" } }))).unwrap();
+        assert!(typed.covers("desc"));
+        // A vectorSearch index isn't a text one.
+        let vs = mongodb::bson::doc! { "name": "v", "type": "vectorSearch", "latestDefinition": { "fields": [] } };
+        assert_eq!(text_index(&vs), None);
+    }
+
+    #[test]
+    fn rrf_fuses_the_vector_search_with_atlas_search() {
+        let t = hybrid_on("vs_h_rrf");
+        let mut r = keywords("red shoes", "desc");
+        let s = search(Flavor::Mongo, &t, &r).unwrap();
+        assert_eq!(
+            s.text,
+            "db.getCollection(\"vs_h_rrf\").aggregate([\n  { $rankFusion: { input: { pipelines: {\n    vector: [{ $vectorSearch: { index: \"vix\", path: \"emb\", queryVector: [1,0], numCandidates: 100, limit: 5 } }],\n    keywords: [{ $search: { index: \"text\", text: { query: \"red shoes\", path: \"desc\" } } }, { $limit: 5 }]\n  } } } },\n  { $limit: 5 },\n  { $addFields: { _score: { $meta: \"score\" } } }\n])"
+        );
+        assert_eq!(s.score_column, "_score");
+        assert!(s.higher_is_closer);
+        reads(&s.text);
+        // The filters: the vector side's pre-filter, a $match on the
+        // keywords side.
+        r.filters = only("cat", FilterOp::Eq, vec![json!("b")]);
+        let s = search(Flavor::Mongo, &t, &r).unwrap();
+        assert!(
+            s.text
+                .contains("limit: 5, filter: { \"cat\": \"b\" } } }],")
+                && s.text.contains(
+                    "path: \"desc\" } } }, { $match: { \"cat\": \"b\" } }, { $limit: 5 }]"
+                ),
+            "{}",
+            s.text
+        );
+        reads(&s.text);
+    }
+
+    #[test]
+    fn weighted_is_score_fusion_with_alpha() {
+        let t = hybrid_on("vs_h_w");
+        let mut r = keywords("red", "desc");
+        r.fusion = Some(Fusion::Weighted);
+        r.alpha = Some(0.7);
+        let s = search(Flavor::Mongo, &t, &r).unwrap();
+        assert_eq!(
+            s.text,
+            "db.getCollection(\"vs_h_w\").aggregate([\n  { $scoreFusion: { input: { pipelines: {\n    vector: [{ $vectorSearch: { index: \"vix\", path: \"emb\", queryVector: [1,0], numCandidates: 100, limit: 5 } }],\n    keywords: [{ $search: { index: \"text\", text: { query: \"red\", path: \"desc\" } } }, { $limit: 5 }]\n  }, normalization: \"minMaxScaler\" }, combination: { weights: { vector: 0.7, keywords: 0.3 } } } },\n  { $limit: 5 },\n  { $addFields: { _score: { $meta: \"score\" } } }\n])"
+        );
+        reads(&s.text);
+        r.alpha = None;
+        let s = search(Flavor::Mongo, &t, &r).unwrap();
+        assert!(
+            s.text.contains("weights: { vector: 0.5, keywords: 0.5 }"),
+            "{}",
+            s.text
+        );
+    }
+
+    #[test]
+    fn the_servers_version_says_which_fusion_it_has() {
+        let t = hybrid_on("vs_h_ver");
+        let mut r = keywords("red", "desc");
+        for (v, rrf, weighted) in [
+            (None, true, true),
+            (Some("MongoDB 7.0.14"), false, false),
+            (Some("MongoDB 8.0.4"), true, false),
+            (Some("MongoDB 8.2.1"), true, false),
+            (Some("MongoDB 8.3.0"), true, true),
+            (Some("MongoDB 9.0.0-rc1"), true, true),
+            (Some("algo sin versión"), true, true),
+        ] {
+            r.server_version = v.map(str::to_string);
+            r.fusion = Some(Fusion::Rrf);
+            assert_eq!(search(Flavor::Mongo, &t, &r).is_ok(), rrf, "{v:?}");
+            r.fusion = Some(Fusion::Weighted);
+            assert_eq!(search(Flavor::Mongo, &t, &r).is_ok(), weighted, "{v:?}");
+        }
+        r.server_version = Some("MongoDB 7.0.14".into());
+        r.fusion = None;
+        let e = search(Flavor::Mongo, &t, &r).unwrap_err().to_string();
+        assert!(
+            e.contains("MongoDB 8.0 o posterior") && e.contains("7.0"),
+            "{e}"
+        );
+        r.server_version = Some("MongoDB 8.2.1".into());
+        r.fusion = Some(Fusion::Weighted);
+        let e = search(Flavor::Mongo, &t, &r).unwrap_err().to_string();
+        assert!(
+            e.contains("MongoDB 8.3 o posterior") && e.contains("RRF"),
+            "{e}"
+        );
+        // A plain vector search doesn't depend on it.
+        let mut plain = req(&[1.0, 0.0]);
+        plain.server_version = Some("MongoDB 7.0.14".into());
+        assert!(search(Flavor::Mongo, &t, &plain).is_ok());
+    }
+
+    #[test]
+    fn what_a_hybrid_search_lacks_is_said() {
+        let t = hybrid_on("vs_h_lack");
+        // No text field chosen.
+        let mut r = keywords("red", " ");
+        let e = search(Flavor::Mongo, &t, &r).unwrap_err().to_string();
+        assert!(e.contains("campo de texto"), "{e}");
+        // A field no Atlas Search index maps as text: its indexes are named.
+        r.keywords_column = Some("title".into());
+        let e = search(Flavor::Mongo, &t, &r).unwrap_err().to_string();
+        assert!(e.contains("«title»") && e.contains("«text»"), "{e}");
+        // No threshold on the fused score.
+        let mut r = keywords("red", "desc");
+        r.threshold = Some(0.5);
+        assert!(search(Flavor::Mongo, &t, &r).is_err());
+        // Atlas Search indexes never read for the collection.
+        note(
+            "vs_h_unread",
+            &[ix("vix", SEARCH, &["emb"], "cosine", "hnsw")],
+        );
+        let e = search(Flavor::Mongo, &on("vs_h_unread"), &keywords("red", "desc"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("abrí la colección"), "{e}");
+        // vCore / FerretDB's cosmosSearch, DocumentDB: no fusion stage.
+        note("vs_h_cos", &[ix("vix", COSMOS, &["emb"], "cosine", "hnsw")]);
+        let e = search(Flavor::Mongo, &on("vs_h_cos"), &keywords("red", "desc"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("cosmosSearch"), "{e}");
+        note("vs_h_doc", &[ix("vix", DOCDB, &["emb"], "cosine", "hnsw")]);
+        let e = search(Flavor::Mongo, &on("vs_h_doc"), &keywords("red", "desc"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("DocumentDB"), "{e}");
+        for f in [Flavor::Ferret, Flavor::DocumentDb] {
+            assert!(search(f, &on("vs_h_cos"), &keywords("red", "desc")).is_err());
+        }
+    }
+
+    #[test]
+    fn the_requests_index_is_preferred_and_stands_in_for_unread_ones() {
+        note(
+            "vs_pref",
+            &[
+                ix("first", SEARCH, &["emb"], "cosine", "hnsw"),
+                ix("second", SEARCH, &["emb"], "cosine", "hnsw"),
+            ],
+        );
+        let mut r = req(&[1.0]);
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some("second".into()),
+            metric: Some("cosine".into()),
+            algorithm: Some("hnsw".into()),
+        });
+        let s = search(Flavor::Mongo, &on("vs_pref"), &r).unwrap();
+        assert!(s.text.contains("index: \"second\""), "{}", s.text);
+        // Never read: the request's index, as the server's kind.
+        let s = search(Flavor::Mongo, &on("vs_pref_unread"), &r).unwrap();
+        assert!(
+            s.text.contains("$vectorSearch: { index: \"second\""),
+            "{}",
+            s.text
+        );
+        r.index.as_mut().unwrap().algorithm = Some("diskann".into());
+        r.index.as_mut().unwrap().metric = Some("l2".into());
+        let s = search(Flavor::Mongo, &on("vs_pref_unread"), &r).unwrap();
+        assert!(s.text.contains("cosmosSearch") && !s.higher_is_closer);
+        let s = search(Flavor::Ferret, &on("vs_pref_unread"), &r).unwrap();
+        assert!(s.text.contains("cosmosSearch"), "{}", s.text);
+        r.index.as_mut().unwrap().algorithm = Some("ivfflat".into());
+        let s = search(Flavor::Mongo, &on("vs_pref_unread"), &r).unwrap();
+        assert!(s.text.contains("vectorSearch: { vector:") && s.text.contains("euclidean"));
     }
 
     use serde_json::json;

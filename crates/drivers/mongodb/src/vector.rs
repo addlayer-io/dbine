@@ -405,7 +405,7 @@ pub(crate) fn std_metric(m: &str) -> String {
 
 /// A search index's definition (`latestDefinition`, the one being built,
 /// else `definition`) as relaxed Extended JSON.
-fn definition_of(spec: &Document) -> Option<Value> {
+pub(crate) fn definition_of(spec: &Document) -> Option<Value> {
     spec.get_document("latestDefinition")
         .or_else(|_| spec.get_document("definition"))
         .ok()
@@ -413,7 +413,7 @@ fn definition_of(spec: &Document) -> Option<Value> {
 }
 
 /// The type of a `$listSearchIndexes` entry (`search` when it doesn't say).
-fn search_type(spec: &Document) -> &str {
+pub(crate) fn search_type(spec: &Document) -> &str {
     spec.get_str("type").unwrap_or(FTS)
 }
 
@@ -1840,16 +1840,14 @@ impl crate::MongoSession {
         }
         let search = self.search_indexes(db, coll).await;
         let complete = search.is_ok();
-        defs.extend(
-            search
-                .unwrap_or_default()
-                .iter()
-                .filter_map(search_index_def),
-        );
-        // The vector search names these indexes (see `crate::search`);
-        // not when the search indexes couldn't be read.
+        let search = search.unwrap_or_default();
+        defs.extend(search.iter().filter_map(search_index_def));
+        // The vector search names these indexes, and the hybrid search the
+        // text ones (see `crate::search`); not when the search indexes
+        // couldn't be read.
         if complete {
             crate::search::note(coll, &defs);
+            crate::search::note_text(coll, &search);
         }
         for ix in &defs {
             for (p, dims) in vector_fields_of(ix) {
