@@ -583,3 +583,27 @@ async fn sync_by_rows_leaves_the_target_like_the_source() {
         s.delta_summary(&spec("b")).await.unwrap()
     );
 }
+
+#[tokio::test]
+async fn charts_aggregate_in_lancedb() {
+    use dbine_driver::{AggFn, AggregateSpec, Measure};
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = connect(dir.path()).await;
+    docs(&mut s, "docs").await;
+    let sql = driver()
+        .aggregate_query(
+            "SELECT * FROM docs",
+            &AggregateSpec {
+                x: Some("title".into()),
+                split: None,
+                measures: vec![Measure {
+                    column: Some("n".into()),
+                    func: AggFn::Sum,
+                }],
+                max_groups: 100,
+            },
+        )
+        .unwrap();
+    let out = run(&mut s, &sql).await;
+    assert_eq!(out.results[0].rows.len(), 3, "{sql}");
+}
