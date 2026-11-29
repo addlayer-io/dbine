@@ -27,6 +27,9 @@ export interface LexSyntax {
   q?: boolean;
   /** `'…'` is a quoted name, not a string (DAX's table names). */
   singleQuoteIdent?: boolean;
+  /** `/* /* … *\/ *\/` nests, as the server reads it (PostgreSQL, SQL Server,
+   *  Sybase, Db2, ClickHouse: the dialects whose script lexer nests). */
+  nestedComments?: boolean;
 }
 
 export type RegionKind = 'code' | 'string' | 'comment' | 'ident';
@@ -39,6 +42,7 @@ export interface Region {
 
 const BACKSLASH_DIALECTS = new Set(['mysql', 'mariadb', 'clickhouse', 'bigquery', 'spanner', 'hive', 'sparksql', 'databricks', 'cosmos', 'n1ql']);
 const DOUBLE_QUOTE_STRING = new Set(['mysql', 'mariadb', 'bigquery', 'spanner', 'hive', 'sparksql', 'databricks', 'n1ql', 'cosmos']);
+const NESTED_COMMENTS = new Set(['postgres', 'mssql', 'sybase', 'db2', 'clickhouse']);
 
 /** How `language` + `dialect` writes literals and comments. */
 export function lexSyntax(language: Language | undefined, dialect: string): LexSyntax {
@@ -55,6 +59,7 @@ export function lexSyntax(language: Language | undefined, dialect: string): LexS
       brackets: ['mssql', 'sybase', 'access'].includes(dialect),
       dollarQuotes: true,
       oracleQ: dialect === 'oracle',
+      nestedComments: NESTED_COMMENTS.has(dialect),
     };
   }
   if (language === 'dax') {
@@ -113,6 +118,23 @@ export function lexRegions(doc: string, syn: LexSyntax): Region[] {
     const e = doc.indexOf('\n', i);
     return e < 0 ? n : e;
   };
+  /** The end of a `/* … *\/` opened at `i` (unclosed: the end of the text). */
+  const blockEnd = (i: number): number => {
+    let depth = 0;
+    let j = i;
+    while (j < n) {
+      if (doc[j] === '/' && doc[j + 1] === '*') {
+        if (depth === 0 || syn.nestedComments) depth++;
+        j += 2;
+      } else if (doc[j] === '*' && doc[j + 1] === '/') {
+        j += 2;
+        if (--depth === 0) return j;
+      } else {
+        j++;
+      }
+    }
+    return n;
+  };
 
   let i = 0;
   while (i < n) {
@@ -124,8 +146,7 @@ export function lexRegions(doc: string, syn: LexSyntax): Region[] {
       push('comment', i, e);
       i = e;
     } else if (c === '/' && next === '*') {
-      const e = doc.indexOf('*/', i + 2);
-      const end = e < 0 ? n : e + 2;
+      const end = blockEnd(i);
       push('comment', i, end);
       i = end;
     } else if (syn.oracleQ && (c === 'q' || c === 'Q') && next === "'" && !WORD.test(prev === 'n' || prev === 'N' ? doc[i - 2] ?? '' : prev) && i + 2 < n) {
