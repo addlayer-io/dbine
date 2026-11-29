@@ -14,5 +14,7 @@ reqwest.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
+dbine-transfer = { path = "../../dbine-transfer" }
 futures.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

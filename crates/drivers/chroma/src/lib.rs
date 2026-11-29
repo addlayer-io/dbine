@@ -30,12 +30,14 @@ mod collection;
 mod ddl;
 mod delta;
 mod edit;
+mod objects_page;
 mod paths;
 mod readonly;
 mod rows;
 mod schema;
 mod sync;
 mod transfer;
+mod unsupported;
 
 pub use collection::Info;
 
@@ -781,6 +783,42 @@ impl Session for ChromaSession {
     ) -> Result<dbine_driver::DeltaResult> {
         self.delta_apply_to(spec, buckets, columns, source, progress)
             .await
+    }
+
+    /// A folder reads the database's list once; a lookup asks for the
+    /// collection alone (see `objects_page`).
+    async fn list_objects_page(
+        &mut self,
+        query: &dbine_driver::ObjectQuery,
+    ) -> Result<dbine_driver::ObjectPage> {
+        self.objects_page(query).await
+    }
+
+    // What the API doesn't offer (see `unsupported`).
+
+    async fn explain(&mut self, _: &str, _: bool, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::EXPLAIN)
+    }
+
+    async fn execute_bound(
+        &mut self,
+        _: &dbine_driver::BoundStatement,
+        _: usize,
+        _: &mut QueryOutcome,
+    ) -> Result<()> {
+        unsupported::err(unsupported::BOUND)
+    }
+
+    async fn run_read_only(&mut self, _: &str, _: usize, _: &mut QueryOutcome) -> Result<()> {
+        unsupported::err(unsupported::READ_ONLY)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {

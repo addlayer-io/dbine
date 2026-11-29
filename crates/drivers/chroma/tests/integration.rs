@@ -313,6 +313,17 @@ async fn the_tree_the_columns_the_console_and_read_only() {
             .await
             .unwrap();
         assert_eq!(count.results[0].rows[0][0], serde_json::json!(3));
+        // No server-enforced read path: the assistant's and MCP's reads are
+        // approved; no explain.
+        let mut out = QueryOutcome::default();
+        assert!(matches!(
+            s.run_read_only(&browse, 10, &mut out).await,
+            Err(Error::Unsupported(_))
+        ));
+        assert!(matches!(
+            s.explain(&browse, false, 10, &mut out).await,
+            Err(Error::Unsupported(_))
+        ));
     })
     .catch_unwind()
     .await;
@@ -388,6 +399,78 @@ async fn databases_of_the_tenant() {
     .catch_unwind()
     .await;
     drop_all(&url, &[], &[db, "dbine_it_db_made", "dbine_it_db_ro"]).await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+/// The explorer's pages: a folder in pages, a search, a lookup by name.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_explorer_pages_its_collections() {
+    use dbine_driver::objects::ObjectQuery;
+    let Ok(url) = std::env::var("DBINE_TEST_CHROMA_URL") else {
+        eprintln!("DBINE_TEST_CHROMA_URL not set; skipping");
+        return;
+    };
+    let names = ["dbine_it_page_a", "dbine_it_page_B", "dbine_it_page_c"];
+    drop_all(&url, &names, &[]).await;
+    let result = AssertUnwindSafe(async {
+        let mut s = connect(&cfg(&url, None, false), None).await.unwrap();
+        for n in names {
+            run(&mut s, &format!("POST /collections\n{{\"name\":\"{n}\"}}"))
+                .await
+                .unwrap();
+        }
+        let folder = |after: Option<String>| ObjectQuery {
+            kind: Some("collection".into()),
+            pattern: Some("dbine_it_page".into()),
+            limit: 2,
+            after,
+            ..Default::default()
+        };
+        let first = s.list_objects_page(&folder(None)).await.unwrap();
+        let got: Vec<&str> = first.objects.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(got, ["dbine_it_page_a", "dbine_it_page_B"]);
+        let rest = s
+            .list_objects_page(&folder(first.next.clone()))
+            .await
+            .unwrap();
+        assert_eq!(rest.objects.len(), 1);
+        assert_eq!(rest.next, None);
+        // A lookup by name, exact or in another spelling.
+        for name in ["dbine_it_page_B", "DBINE_IT_PAGE_B"] {
+            let one = s
+                .list_objects_page(&ObjectQuery {
+                    name: Some(name.into()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            assert_eq!(one.objects.len(), 1, "{name}");
+            assert_eq!(one.objects[0].name, "dbine_it_page_B");
+        }
+        let none = s
+            .list_objects_page(&ObjectQuery {
+                name: Some("dbine_it_page_zz".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(none.objects.is_empty());
+        // "Otros": a database has only collections.
+        let others = s
+            .list_objects_page(&ObjectQuery {
+                not_kinds: vec!["collection".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(others.objects.is_empty());
+    })
+    .catch_unwind()
+    .await;
+    drop_all(&url, &names, &[]).await;
     if let Err(e) = result {
         std::panic::resume_unwind(e);
     }
