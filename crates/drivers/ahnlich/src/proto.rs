@@ -374,6 +374,51 @@ pub mod shared {
             pub code: i32,
         }
     }
+    /// `shared/cluster.proto` (the `ClusterInfo` call): the nodes of a
+    /// cluster; a standalone server answers with itself as the leader.
+    pub mod cluster {
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct ClusterNode {
+            #[prost(uint64, tag = "1")]
+            pub node_id: u64,
+            #[prost(string, tag = "2")]
+            pub addr: ::prost::alloc::string::String,
+            #[prost(enumeration = "NodeRole", tag = "3")]
+            pub role: i32,
+            #[prost(enumeration = "NodeHealthStatus", tag = "4")]
+            pub health: i32,
+            #[prost(uint64, optional, tag = "5")]
+            pub term: ::core::option::Option<u64>,
+            #[prost(uint64, optional, tag = "6")]
+            pub commit_index: ::core::option::Option<u64>,
+        }
+        #[derive(Clone, Copy, PartialEq, ::prost::Message)]
+        pub struct ClusterInfoQuery {}
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct ClusterInfoResponse {
+            #[prost(message, repeated, tag = "1")]
+            pub nodes: ::prost::alloc::vec::Vec<ClusterNode>,
+        }
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration,
+        )]
+        #[repr(i32)]
+        pub enum NodeRole {
+            Unspecified = 0,
+            Leader = 1,
+            Follower = 2,
+            Learner = 3,
+        }
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration,
+        )]
+        #[repr(i32)]
+        pub enum NodeHealthStatus {
+            Unspecified = 0,
+            Healthy = 1,
+            Unreachable = 2,
+        }
+    }
 }
 pub mod db {
     pub mod query {

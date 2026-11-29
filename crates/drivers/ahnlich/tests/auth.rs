@@ -12,9 +12,9 @@
 //! #   [security]
 //! #   min_key_length = 16
 //! docker run -d --name dbine-test-ahnlich-key --platform linux/amd64 \
-//!   -p 127.0.0.1:25082:1369 -v "$PWD:/certs:ro" ghcr.io/deven96/ahnlich-db:latest \
+//!   -p 127.0.0.1:25085:1369 -v "$PWD:/certs:ro" ghcr.io/deven96/ahnlich-db:latest \
 //!   "ahnlich-db run --host 0.0.0.0 --port 1369 --enable-auth --auth-config /certs/auth.toml --tls-cert /certs/server.crt --tls-key /certs/server.key"
-//! DBINE_TEST_AHNLICH_KEY_URL=127.0.0.1:25082 DBINE_TEST_AHNLICH_KEY_CA=$PWD/server.crt \
+//! DBINE_TEST_AHNLICH_KEY_URL=127.0.0.1:25085 DBINE_TEST_AHNLICH_KEY_CA=$PWD/server.crt \
 //!   cargo test -p dbine-driver-ahnlich --test auth -- --ignored
 //! ```
 
@@ -63,6 +63,25 @@ async fn a_user_and_its_key_over_tls() {
     let mut out = QueryOutcome::default();
     s.execute("LISTSTORES; PING", 10, &mut out).await.unwrap();
     assert_eq!(out.results.len(), 1);
+    // The health check and the properties say it asks for a user.
+    let checks = s.health_checks("default").await.unwrap();
+    let auth = checks.iter().find(|c| c.id == "auth").expect("auth check");
+    assert_eq!(
+        auth.severity,
+        dbine_driver::health::Severity::Ok,
+        "{auth:?}"
+    );
+    let p = s.database_properties("default").await.unwrap();
+    assert!(p
+        .info
+        .iter()
+        .any(|i| i.label == "Autenticación" && i.value.starts_with("sí")));
+    // The monitor over TLS: the memory and this client.
+    let m = s.monitor().await.unwrap();
+    assert!(m
+        .metrics
+        .iter()
+        .any(|x| x.key == "clients" && x.value >= Some(1.0)));
     // A wrong key, no user: refused as authentication.
     for c in [
         cfg(&url, Some(&ca), Some("ana"), "not-the-right-key-000", true),

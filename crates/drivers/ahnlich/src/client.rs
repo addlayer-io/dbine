@@ -5,6 +5,7 @@
 //! (`services.db_service.DBService`).
 
 use crate::proto::db::{query as q, server as s};
+use crate::proto::shared::cluster::{ClusterInfoQuery, ClusterInfoResponse};
 use dbine_driver::{ConnectionConfig, Error, Field, Result, TlsLevel, TlsRole};
 use std::time::Duration;
 use tonic::codegen::http::uri::PathAndQuery;
@@ -205,6 +206,19 @@ impl Client {
 
     pub async fn info_server(&self) -> Result<s::InfoServer> {
         self.call("InfoServer", q::InfoServer {}).await
+    }
+
+    pub async fn ping(&self) -> Result<s::Pong> {
+        self.call("Ping", q::Ping {}).await
+    }
+
+    pub async fn list_clients(&self) -> Result<s::ClientList> {
+        self.call("ListClients", q::ListClients {}).await
+    }
+
+    /// The cluster's nodes; a standalone server answers with itself.
+    pub async fn cluster_info(&self) -> Result<ClusterInfoResponse> {
+        self.call("ClusterInfo", ClusterInfoQuery {}).await
     }
 
     pub async fn list_stores(&self, schema: Option<&str>) -> Result<s::StoreList> {

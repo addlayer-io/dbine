@@ -32,7 +32,12 @@ mod ddl;
 mod delta;
 mod dsl;
 mod edit;
+mod functions;
+mod health;
+mod index_usage;
+mod monitor;
 mod objects_page;
+mod properties;
 mod proto;
 mod readonly;
 mod rows;
@@ -301,8 +306,42 @@ impl Driver for Ahnlich {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
+            // INFOSERVER, LISTCLIENTS, the stores and the cluster (see `monitor`).
+            monitor: true,
+            // The connected clients; none can be disconnected.
+            processes: true,
+            // What the server says about itself, read-only (see `properties`).
+            database_properties: true,
             ..Capabilities::default()
         }
+    }
+
+    /// The key, the predicate indexes and the algorithm indexes, without
+    /// counters (see `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
+    }
+
+    // What Ahnlich doesn't have, with its reason (see `unsupported`).
+
+    fn rename_script(&self, _: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::RENAME)
+    }
+
+    fn backup_script(&self, _: &dbine_driver::BackupAction) -> Result<String> {
+        unsupported::err(unsupported::BACKUPS)
+    }
+
+    fn alter_database_script(
+        &self,
+        _: &str,
+        _: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        unsupported::err(unsupported::ALTER)
+    }
+
+    fn security_script(&self, _: &dbine_driver::SecurityAction) -> Result<String> {
+        unsupported::err(unsupported::USERS)
     }
 
     async fn connect(
@@ -322,6 +361,10 @@ impl Driver for Ahnlich {
         Ok(Box::new(AhnlichSession {
             client,
             read_only: cfg.read_only,
+            user: cfg
+                .username
+                .as_deref()
+                .is_some_and(|u| !u.trim().is_empty()),
             version: format!("Ahnlich DB {}", info.version),
             schemas: schemas_of(cfg),
             dims: Mutex::new(HashMap::new()),
@@ -332,6 +375,8 @@ impl Driver for Ahnlich {
 pub struct AhnlichSession {
     pub(crate) client: Client,
     read_only: bool,
+    /// The connection has a user: the server asks for authentication.
+    user: bool,
     version: String,
     /// `public` and the schemas the connection names.
     schemas: Vec<String>,
@@ -702,10 +747,223 @@ impl Session for AhnlichSession {
             .await
     }
 
+    /// INFOSERVER, LISTCLIENTS, the stores and the cluster (see `monitor`).
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
+    }
+
+    /// The connected clients.
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        self.process_list().await
+    }
+
+    /// PING, the memory, authentication, big stores searched without an
+    /// index and the cluster (see `health`); the server has one database.
+    async fn health_checks(
+        &mut self,
+        _database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health().await
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await
+    }
+
+    /// Read-only facts (see `properties`).
+    async fn database_properties(
+        &mut self,
+        database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        self.server_properties(database).await
+    }
+
+    async fn alter_database(
+        &mut self,
+        database: &str,
+        _changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        properties::alter(database)
+    }
+
+    /// The commands of its language and the words they take (see
+    /// `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog())
+    }
+
+    /// Ahnlich has no roles: a user of its `--auth-config` (or anyone,
+    /// without authentication) may do everything its protocol offers, so a
+    /// schema is made with its first store. What it lacks stays unknown.
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        Ok(dbine_driver::Permissions {
+            create_schema: dbine_driver::Access::Allowed,
+            ..Default::default()
+        })
+    }
+
+    /// Ahnlich has no transactions: each command applies as it runs.
+    async fn transaction_state(&mut self) -> Result<Option<dbine_driver::TxState>> {
+        Ok(None)
+    }
+
+    /// Dropping a gRPC call cancels it on the server: nothing else to stop.
+    fn interrupter(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        None
+    }
+
+    /// TLS is always verified (tonic can't skip it): nothing to pin.
+    fn tls_pin_seen(&self) -> Option<String> {
+        None
+    }
+
+    /// Ahnlich keeps no comments on its stores.
+    async fn object_comments(&mut self) -> Result<Vec<dbine_driver::stats::ObjectComment>> {
+        Ok(Vec::new())
+    }
+
+    /// Ahnlich has no code: the app searches the stores' definitions.
+    async fn search_code(
+        &mut self,
+        _query: &dbine_driver::search::CodeSearch,
+    ) -> Result<Option<dbine_driver::search::CodeSearchReport>> {
+        Ok(None)
+    }
+
+    /// Nothing was started (see `profiler_start`).
+    async fn profiler_stop(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     // What the protocol doesn't offer (see `unsupported`).
 
     async fn create_database(&mut self, _name: &str) -> Result<()> {
         unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn create_database_choices(&mut self) -> Result<Vec<dbine_driver::FieldChoices>> {
+        unsupported::err(unsupported::CREATE_DATABASE)
+    }
+
+    async fn cancel_query(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::BLOCKING)
+    }
+
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        unsupported::err(unsupported::BACKUPS)
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_detail(&mut self, _id: &str) -> Result<dbine_driver::JobDetail> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_runs(&mut self, _id: &str, _limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn run_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn stop_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn set_job_enabled(&mut self, _id: &str, _enabled: bool) -> Result<()> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_script(&mut self, _id: &str) -> Result<String> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn unmapped_logins(&mut self) -> Result<Vec<String>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn grants(&mut self, _principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn dependents(
+        &mut self,
+        _target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        unsupported::err(unsupported::DEPENDENCIES)
+    }
+
+    async fn references(
+        &mut self,
+        _target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        unsupported::err(unsupported::DEPENDENCIES)
+    }
+
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        _target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        _job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        unsupported::err(unsupported::JOBS)
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        _scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        unsupported::err(unsupported::DEPENDENCIES)
     }
 
     async fn drop_database(&mut self, _name: &str) -> Result<()> {

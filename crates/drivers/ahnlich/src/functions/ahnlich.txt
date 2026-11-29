@@ -1,0 +1,64 @@
+# Ahnlich's command language (ahnlich-cli's, ahnlich/dsl/src/syntax/syntax.pest,
+# plus what DBine's console reads beyond it), for the editor's completion:
+# its commands, then the words they take. Ahnlich doesn't list them: a static
+# catalog.
+
+# Commands.
+c PING
+c INFOSERVER
+c LISTCLIENTS
+c LISTSTORES [SCHEMA schema]
+c LISTSTOREENTRIES store [LIMIT n] [CURSOR cursor] [WHERE (condition)] [SCHEMA schema]
+c GETSTORE store [SCHEMA schema]
+c CREATESTORE [IF NOT EXISTS] store DIMENSION n [PREDICATES (key, ...)] [NONLINEARALGORITHMINDEX (kdtree, hnsw {setting: value, ...})] [SCHEMA schema]
+c DROPSTORE store [IF EXISTS] [SCHEMA schema]
+c CLEARSTORE store [SCHEMA schema]
+c DROPSCHEMA schema
+c SET (([vector], {key: value, ...}), ...) IN store [SCHEMA schema]
+c UPSERT ([vector] | NONE, {key: value, ...} | NONE) WHERE (condition) IN store [MERGE] [SCHEMA schema]
+c GETKEY ([vector], ...) IN store [SCHEMA schema]
+c GETPRED (condition) IN store [SCHEMA schema]
+c GETSIMN n WITH [vector] USING algorithm IN store [WHERE (condition)] [SCHEMA schema]
+c DELKEY ([vector], ...) IN store [SCHEMA schema]
+c DELPRED (condition) IN store [SCHEMA schema]
+c CREATEPREDINDEX (key, ...) IN store [SCHEMA schema]
+c DROPPREDINDEX [IF EXISTS] (key, ...) IN store [SCHEMA schema]
+c CREATENONLINEARALGORITHMINDEX (kdtree, hnsw {setting: value, ...}) IN store [SCHEMA schema]
+c DROPNONLINEARALGORITHMINDEX [IF EXISTS] (kdtree, hnsw) IN store [SCHEMA schema]
+
+# GETSIMN's algorithms (hnsw and kdtree need their index).
+o cosinesimilarity
+o euclideandistance
+o dotproductsimilarity
+o kdtree
+o hnsw
+
+# An HNSW index's settings and distances.
+o distance
+o ef_construction
+o maximum_connections
+o maximum_connections_zero
+o extend_candidates
+o keep_pruned_connections
+o euclidean
+o cosine
+o dotproduct
+
+# Clauses and conditions.
+o IN
+o WITH
+o USING
+o WHERE
+o LIMIT
+o CURSOR
+o SCHEMA
+o DIMENSION
+o PREDICATES
+o NONLINEARALGORITHMINDEX
+o IF
+o NOT
+o EXISTS
+o AND
+o OR
+o NONE
+o MERGE
