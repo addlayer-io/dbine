@@ -273,6 +273,15 @@ impl Driver for HelixDb {
         true
     }
 
+    /// Charts group the loaded rows: a query can't be wrapped.
+    fn aggregate_query(
+        &self,
+        _query: &str,
+        _spec: &dbine_driver::aggregate::AggregateSpec,
+    ) -> Result<String> {
+        unsupported::err(unsupported::AGGREGATE)
+    }
+
     fn index_toggle_script(
         &self,
         _table: &ObjectRef,
@@ -1252,6 +1261,69 @@ impl Session for HelixSession {
         unsupported::err(unsupported::SCHEDULER)
     }
 
+    async fn scheduler_form(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+    ) -> Result<dbine_driver::scheduler::ObjectForm> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_script(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_save(
+        &mut self,
+        _kind: &str,
+        _id: Option<&str>,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<Option<String>> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_delete_script(&mut self, _kind: &str, _id: &str) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_delete(&mut self, _kind: &str, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action_form(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+    ) -> Result<dbine_driver::scheduler::ObjectForm> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action_script(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<String> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_action(
+        &mut self,
+        _kind: &str,
+        _id: &str,
+        _action: &str,
+        _values: &dbine_driver::scheduler::FormValues,
+    ) -> Result<()> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
     async fn profiler_start(
         &mut self,
         _opts: &dbine_driver::ProfilerOptions,
@@ -1351,5 +1423,66 @@ impl Session for HelixSession {
             step.end(out, r)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_connection_form() {
+        let i = info();
+        assert_eq!(i.id, "helixdb");
+        assert_eq!(i.language, Language::Cypher);
+        assert_eq!(i.default_port, 6969);
+        let keys: Vec<&str> = i.fields.iter().map(|f| f.key).collect();
+        for k in [
+            "host",
+            "port",
+            "api_key",
+            "database_id",
+            "https",
+            "verify",
+            "cacert",
+        ] {
+            assert!(keys.contains(&k), "{k}: {keys:?}");
+        }
+        let key = i.fields.iter().find(|f| f.key == "api_key").unwrap();
+        assert!(key.secret);
+        // TLS on and verified for a new connection.
+        let https = i.fields.iter().find(|f| f.key == "https").unwrap();
+        assert_eq!(https.default, "true");
+        let kinds: Vec<&str> = i.object_kinds.iter().map(|k| k.id).collect();
+        assert_eq!(kinds, [LABEL, EDGE]);
+        assert!(i.databases_label.is_empty());
+    }
+
+    #[test]
+    fn what_the_driver_refuses_says_why() {
+        let d = HelixDb;
+        let obj = ObjectRef {
+            kind: LABEL.into(),
+            schema: None,
+            name: "Doc".into(),
+        };
+        let reasons = [
+            d.create_schema_script(None, "x", None).err(),
+            d.alter_database_script("default", &Default::default())
+                .err(),
+            d.create_database_script("x", &Default::default()).err(),
+            d.map_login_script("a", "b", None).err(),
+            d.index_toggle_script(&obj, &dbine_driver::IndexUsage::default(), false)
+                .err(),
+        ];
+        for r in reasons {
+            assert!(
+                matches!(&r, Some(Error::Unsupported(m)) if m.contains("HelixDB")),
+                "{r:?}"
+            );
+        }
+        let c = d.capabilities();
+        assert!(c.vectors && c.foreign_keys && c.monitor && c.database_properties);
+        assert!(d.supports_explain() && d.supports_dependencies() && d.supports_index_usage());
     }
 }
