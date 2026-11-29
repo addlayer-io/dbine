@@ -969,7 +969,9 @@ text or an image, not with numbers.
   doesn't use it.
 - **Transfers.** The four write modes, sync by rows and Clone table work
   through the original input (so they need `STOREORIGINAL`, except Replace
-  and plain loads). Schema compare and sync aren't offered for the proxy yet.
+  and plain loads). Schema compare and sync change predicate and algorithm
+  indexes in place; a store's models and `STOREORIGINAL` are fixed when it's
+  made, so the sync warns and leaves them.
 - **Schema conversion.** A text column becomes the key (the one named `key`,
   else a single text primary key, else the first text column), or, with no
   text, a binary column becomes an image with `resnet-50`. The model is

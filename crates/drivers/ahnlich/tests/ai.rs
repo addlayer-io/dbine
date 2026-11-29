@@ -212,3 +212,76 @@ fn out_types() -> Vec<dbine_driver::ResultColumn> {
         dbine_driver::ResultColumn::new("lang", "string"),
     ]
 }
+
+/// Schema compare's sync on the proxy: predicate and algorithm indexes
+/// change in place; another model is a warning and nothing runs for it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn schema_sync_changes_indexes_in_place() {
+    let Ok(url) = std::env::var("DBINE_TEST_AHNLICH_AI_URL") else {
+        eprintln!("DBINE_TEST_AHNLICH_AI_URL not set; skipping");
+        return;
+    };
+    let (a, b) = ("dbine_ai_sync_a", "dbine_ai_sync_b");
+    let drop = || async {
+        if let Ok(mut s) = driver().connect(&cfg(&url, false), None).await {
+            for n in [a, b] {
+                let _ = run(&mut s, &format!("DROPSTORE {n} IF EXISTS")).await;
+            }
+        }
+    };
+    drop().await;
+    let result = AssertUnwindSafe(async {
+        let mut s = driver().connect(&cfg(&url, false), None).await.unwrap();
+        run(
+            &mut s,
+            &format!(
+                "CREATESTORE {a} QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (lang, autor) NONLINEARALGORITHMINDEX (kdtree) STOREORIGINAL\n\
+                 SET (([the dog barks], {{lang: en, autor: ana}})) IN {a}\n\
+                 CREATESTORE {b} QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (lang, tema) NONLINEARALGORITHMINDEX (hnsw {{distance: cosine}}) STOREORIGINAL"
+            ),
+        )
+        .await
+        .unwrap();
+        let tables = s.database_schema().await.unwrap();
+        let of = |n: &str| tables.iter().find(|t| t.name == n).cloned().unwrap();
+        let old = of(a);
+        let mut new = of(b);
+        new.name = a.into();
+        let d = driver();
+        assert!(d.supports_schema_sync());
+        let sync = d
+            .sync_script(&[dbine_driver::TableChange::Alter { old: old.clone(), new: new.clone() }])
+            .unwrap();
+        assert!(sync.warnings.is_empty(), "{:?}", sync.warnings);
+        for st in &sync.statements {
+            run(&mut s, st).await.unwrap_or_else(|e| panic!("{st}: {e}"));
+        }
+        let back = s.database_schema().await.unwrap();
+        let now = back.iter().find(|t| t.name == a).unwrap();
+        let preds = |t: &dbine_driver::TableSchema| {
+            let mut p: Vec<String> = t.indexes.iter().map(|i| i.columns.join(",")).collect();
+            p.sort();
+            p
+        };
+        assert_eq!(preds(now), ["lang", "tema"]);
+        assert_eq!(now.options.get("algorithm_indexes"), new.options.get("algorithm_indexes"));
+        // The entries stayed.
+        let out = run(&mut s, &format!("GETKEY ([the dog barks]) IN {a}")).await.unwrap();
+        assert_eq!(out.results[0].rows.len(), 1);
+        // Another model: said, nothing to run.
+        let mut other = now.clone();
+        other.options.insert("index_model".into(), "bge-base-en-v1.5".into());
+        let sync = d
+            .sync_script(&[dbine_driver::TableChange::Alter { old: now.clone(), new: other }])
+            .unwrap();
+        assert!(sync.statements.is_empty());
+        assert!(sync.warnings[0].contains("bge-base-en-v1.5"), "{:?}", sync.warnings);
+    })
+    .catch_unwind()
+    .await;
+    drop().await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}

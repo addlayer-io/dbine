@@ -66,18 +66,49 @@ fn alter(
     warnings: &mut Vec<String>,
 ) -> Result<()> {
     let (o, n) = (plan(old)?.create, plan(new)?.create);
-    let (store, schema) = (n.store.clone(), n.schema.clone());
     if o.dimension != n.dimension {
         warnings.push(format!(
-            "{store}: la dimensión de un almacén se fija al crearlo ({} → {}). Hay que crearlo de nuevo y volver a cargar sus entradas; se deja como está.",
-            o.dimension, n.dimension
+            "{}: la dimensión de un almacén se fija al crearlo ({} → {}). Hay que crearlo de nuevo y volver a cargar sus entradas; se deja como está.",
+            n.store, o.dimension, n.dimension
         ));
     }
+    index_changes(
+        Indexes {
+            predicates: &o.create_predicates,
+            algorithms: &o.non_linear_indices,
+        },
+        Indexes {
+            predicates: &n.create_predicates,
+            algorithms: &n.non_linear_indices,
+        },
+        (n.store.clone(), n.schema.clone()),
+        out,
+        warnings,
+    );
+    Ok(())
+}
+
+/// A store's indexes, as a sync compares them.
+pub struct Indexes<'a> {
+    pub predicates: &'a [String],
+    pub algorithms: &'a [NonLinearIndex],
+}
+
+/// The commands that turn `o`'s indexes into `n`'s, in place (the same on
+/// the DB and the AI proxy): predicate indexes by field, algorithm indexes
+/// by algorithm, a changed one dropped and made again, said.
+pub fn index_changes(
+    o: Indexes<'_>,
+    n: Indexes<'_>,
+    (store, schema): (String, Option<String>),
+    out: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) {
     // Predicate indexes, by field.
     let dropped: Vec<String> = o
-        .create_predicates
+        .predicates
         .iter()
-        .filter(|p| !n.create_predicates.contains(p))
+        .filter(|p| !n.predicates.contains(p))
         .cloned()
         .collect();
     if !dropped.is_empty() {
@@ -89,9 +120,9 @@ fn alter(
         })));
     }
     let added: Vec<String> = n
-        .create_predicates
+        .predicates
         .iter()
-        .filter(|p| !o.create_predicates.contains(p))
+        .filter(|p| !o.predicates.contains(p))
         .cloned()
         .collect();
     if !added.is_empty() {
@@ -106,9 +137,9 @@ fn alter(
     // Non-linear indexes, by algorithm: a changed one is made again.
     let mut drop = Vec::new();
     let mut create = Vec::new();
-    for oi in &o.non_linear_indices {
+    for oi in o.algorithms {
         match n
-            .non_linear_indices
+            .algorithms
             .iter()
             .find(|ni| algorithm(ni) == algorithm(oi))
         {
@@ -126,12 +157,8 @@ fn alter(
             None => drop.push(algorithm(oi) as i32),
         }
     }
-    for ni in &n.non_linear_indices {
-        if !o
-            .non_linear_indices
-            .iter()
-            .any(|oi| algorithm(oi) == algorithm(ni))
-        {
+    for ni in n.algorithms {
+        if !o.algorithms.iter().any(|oi| algorithm(oi) == algorithm(ni)) {
             create.push(*ni);
         }
     }
@@ -155,7 +182,6 @@ fn alter(
             },
         )));
     }
-    Ok(())
 }
 
 #[cfg(test)]

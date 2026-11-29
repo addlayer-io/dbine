@@ -44,6 +44,19 @@ impl Driver for AhnlichAi {
         edit::templates()
     }
 
+    /// Predicate and algorithm indexes change in place; the models and
+    /// keeping the inputs are a warning (see `sync`).
+    fn supports_schema_sync(&self) -> bool {
+        true
+    }
+
+    fn sync_script(
+        &self,
+        changes: &[dbine_driver::TableChange],
+    ) -> Result<dbine_driver::SyncScript> {
+        super::sync::sync_script(changes)
+    }
+
     fn table_ddl(
         &self,
         t: &dbine_driver::TableSchema,

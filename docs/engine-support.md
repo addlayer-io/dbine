@@ -1982,7 +1982,7 @@ What was tested against a real server:
 | Solr | Field types and `copyField` | Explicit pending item. |
 | Qdrant | Changing the vectors, shards or WAL of a collection that exists | Qdrant 1.20 rejects or silently ignores those changes in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The sync warns and touches nothing. |
 | Ahnlich | Changing the dimension of a store that exists | The dimension is fixed when the store is made. The sync warns and touches nothing, never dropping data: a migration copies the entries into a new store. |
-| Ahnlich AI | Comparing and syncing stores | **Explicit pending item**: the driver doesn't offer schema sync for the AI proxy yet. The proxy does take predicate-index commands in its console; what is missing is the driver's sync, not an engine limit. |
+| Ahnlich AI | Changing a store's models or whether it keeps its inputs (`STOREORIGINAL`) | Both are fixed when the store is made. The sync warns and touches nothing, never dropping data: a migration copies the entries into a new store. |
 | InfluxDB | Sync | It has no DDL: measurements and fields appear when writing. |
 | IoTDB | Indexes and `CHECK` | The engine does not have them. |
 | Redis, Valkey, Dragonfly | Keys | Keys are data, with no schema: only the search indexes are compared. |
@@ -2036,6 +2036,7 @@ What was tested against a real server:
 | Solr | collections, fields (with a reindex warning) | uniqueKey, configSet, shards | standalone and SolrCloud |
 | Qdrant | collections (create, drop) and payload indexes (created, dropped, and a changed one dropped and made again); in one `PATCH`, a vector's `on_disk`, HNSW and quantization, a sparse vector's modifier and index, and the collection's replication, write consistency, read fan-out, payload on disk, HNSW, optimizers, quantization and strict mode | adding or removing a vector or a sparse vector; a vector's size, distance, datatype or multivector setting; unnamed ↔ named vector; `shard_number`, `sharding_method` and WAL: they need the collection created again, so the sync warns | Qdrant 1.20.2 |
 | Ahnlich | stores (create, drop); predicate indexes (created, dropped) and `kdtree` and `hnsw` indexes (created, dropped, and an HNSW whose settings change dropped and made again: the entries don't change) | the dimension (it is fixed when the store is made: a warning); the value's fields, which have no schema | Live |
+| Ahnlich AI | stores (create, drop); predicate indexes (created, dropped) and the store's algorithm indexes, its `algorithm_indexes` option (`kdtree` and `hnsw` created, dropped, and an HNSW whose settings change dropped and made again: the entries don't change) | the query and index models and `STOREORIGINAL` (fixed when the store is made: a warning); the value's fields, which have no schema | Live (`all-minilm-l6-v2`) |
 | ksqlDB | streams, tables, add columns | dropping or changing columns, key | yes |
 | Elasticsearch, OpenSearch | new fields, replicas, aliases | Field type, dropped fields and shards: reindexing is needed. | yes |
 | Neo4j, Memgraph | indexes and constraints | properties are not declared | yes |
@@ -5785,7 +5786,7 @@ here: that is **Rename…**.
 | Elasticsearch, OpenSearch | Changing the type or dropping a field, changing shards | The mapping is not modified in place: reindexing is needed. The script warns. |
 | Qdrant | Adding or removing a vector, changing a vector's size, distance, datatype or multivector setting, shards, sharding method and WAL | Qdrant 1.20 rejects or silently ignores them in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The script warns and doesn't run them. |
 | Ahnlich | Changing a store's dimension | The dimension is fixed when the store is made: the script warns and doesn't run it. Copy the entries into a new store. |
-| Ahnlich AI | Changing a store that exists, indexes included | **Explicit pending item**: schema sync isn't implemented for the AI proxy yet (see [Compare schemas](#compare-schemas)). |
+| Ahnlich AI | Changing a store's models or `STOREORIGINAL` | Both are fixed when the store is made: the script warns and doesn't run it. Copy the entries into a new store. Predicate and algorithm indexes do change in place. |
 | Explicit pending item | Modify… in the engines where it was not tested | Only the ten engines above were tested against a server. The rest still have to be tested: there are no containers or emulators for all of them. |
 
 ## Notebook write cells

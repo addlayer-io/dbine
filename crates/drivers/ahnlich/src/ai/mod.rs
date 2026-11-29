@@ -27,6 +27,7 @@ mod edit;
 mod ops;
 mod session;
 mod store;
+mod sync;
 mod transfer;
 
 pub const DEFAULT_PORT: u16 = 1370;

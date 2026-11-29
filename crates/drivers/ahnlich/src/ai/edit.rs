@@ -266,6 +266,65 @@ fn model_option(t: &TableSchema, key: &str) -> Result<i32> {
 /// The `CREATESTORE` of `t`: its models and whether it keeps its inputs
 /// from the options, its predicate indexes, and the algorithm indexes the
 /// table names.
+/// The store `t` describes, whole: its models, whether it keeps its inputs,
+/// its predicate and algorithm indexes.
+pub fn plan(t: &TableSchema) -> Result<aq::CreateStore> {
+    let parts = DdlParts {
+        create: true,
+        indexes: true,
+        ..Default::default()
+    };
+    let name = t.name.trim();
+    crate::ddl::check_name(name)?;
+    let (predicates, indexes) = index_parts(t)?;
+    Ok(aq::CreateStore {
+        store: name.to_string(),
+        query_model: model_option(t, QUERY_MODEL)?,
+        index_model: model_option(t, INDEX_MODEL)?,
+        predicates,
+        non_linear_indices: indexes,
+        error_if_exists: !parts.if_exists,
+        store_original: t
+            .options
+            .get(STORE_ORIGINAL)
+            .is_none_or(|v| v.trim() != "false"),
+        schema: schema_of(t),
+    })
+}
+
+fn schema_of(t: &TableSchema) -> Option<String> {
+    t.schema
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != crate::dsl::PUBLIC)
+        .map(str::to_string)
+}
+
+/// The predicate fields and the algorithm indexes of `t`.
+#[allow(clippy::type_complexity)]
+fn index_parts(
+    t: &TableSchema,
+) -> Result<(
+    Vec<String>,
+    Vec<crate::proto::algorithm::nonlinear::NonLinearIndex>,
+)> {
+    let mut predicates: Vec<String> = Vec::new();
+    let mut indexes = algorithm_option(t)?;
+    for ix in &t.indexes {
+        if ix.vector.is_some() {
+            indexes.push(algorithm_index(ix));
+            continue;
+        }
+        for c in &ix.columns {
+            let field = rows::key_of(c.trim()).to_string();
+            if field != rows::KEY && !predicates.contains(&field) {
+                predicates.push(field);
+            }
+        }
+    }
+    Ok((predicates, indexes))
+}
+
 pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
     let name = t.name.trim();
     crate::ddl::check_name(name)?;
