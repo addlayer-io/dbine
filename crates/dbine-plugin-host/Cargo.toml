@@ -55,6 +55,7 @@ default = [
     "iotdb",
     "ksqldb",
     "lancedb",
+    "milvus",
     "mongodb",
     "mysql",
     "odbc",
@@ -101,6 +102,7 @@ influxdb = ["dbine-drivers/influxdb"]
 iotdb = ["dbine-drivers/iotdb"]
 ksqldb = ["dbine-drivers/ksqldb"]
 lancedb = ["dbine-drivers/lancedb"]
+milvus = ["dbine-drivers/milvus"]
 mongodb = ["dbine-drivers/mongodb"]
 mysql = ["dbine-drivers/mysql"]
 odbc = ["dbine-drivers/odbc"]

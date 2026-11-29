@@ -46,7 +46,9 @@ respectively (see [`locks.md`](locks.md), [`processes.md`](processes.md) and
 [`backups.md`](backups.md)). The backups one uses the engine's history:
 backups made with other tools outside the server don't appear. In Qdrant it
 counts only full-storage snapshots: a collection's snapshots belong to that
-collection, not to the connection's database (`default`).
+collection, not to the connection's database (`default`). In Milvus 3.0 it reads the
+snapshots of the database's collections; Milvus 2.x keeps none (see
+[`backups.md`](backups.md)).
 
 ## Each engine's own checks
 
@@ -67,6 +69,7 @@ Each driver adds its own. All are read queries on the catalog.
 | Db2 LUW (ODBC) | Invalid objects, tables pending reorganization or in pending integrity, tables without RUNSTATS and without a primary key. |
 | Sybase ASE (ODBC) | `sp_dboption` options that matter for recovery or access, the log sharing a device with the data and tables with no index at all. |
 | Informix, GBase 8s (ODBC) | Database without transaction logging, tables without `UPDATE STATISTICS` and without a primary key. |
+| Milvus | Collections that aren't loaded (they can't be queried) or are still loading; vectors without an index (the collection can't load); indexes whose build failed and indexes with many rows still waiting for their build; databases with a forced denial of writes or reads, and their quotas; memory or disk at 90% or more; authentication off; credentials sent over plain HTTP; `root` with its factory password; with the management port, components with an error and the metadata store or message queue reported unhealthy. Each has its fix where one exists (load, drop and make an index again, flush). The component checks need the management port. |
 | Qdrant | What the server notes in `/issues` (fields without an index, too many collections); collections that are red, grey or yellow, optimizer errors and collection warnings; indexing off (`indexing_threshold` 0) and the optimizer off (`max_optimization_threads` 0); payload fields without an index on collections of 10,000 points or more, and indexes on a field no point has; more than 1 GiB of vectors in RAM without quantization, and in-RAM vectors against the machine's RAM; no API key, or a key sent over plain HTTP to a non-loopback host; exceeded quotas; in a cluster, dead replicas and `replication_factor` 1. Each has its fix where one exists, and the per-collection ones look at the first collections in alphabetical order and say how many were reviewed. |
 | Pinecone | Indexes that failed to start, are disabled, or are still starting or scaling; deletion protection off; pod indexes nearly full (the fix is the next pod size) and dedicated read nodes nearly full or in error; serverless indexes with records and no backup or backup schedule (the fix is a weekly schedule); pod indexes; empty indexes; vector indexes that can be converted into document indexes (the fix runs the conversion); the API key sent over plain HTTP to a host that isn't this machine. Each has its fix where one exists |
 | LanceDB | Small files a compaction would merge, too many fragments, deleted rows still on disk and rows an index doesn't cover yet, each with the `OPTIMIZE` that fixes it. It reads the tables' manifests, so it checks no server (the first 500 tables) |

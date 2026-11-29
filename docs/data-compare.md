@@ -74,7 +74,9 @@ for instance), read-only: see [Comparing two queries](#comparing-two-queries).
   reads, and a pod index (which can't list ids) is read by query, up to 10,000
   records.
   LanceDB hashes the key's buckets in DBine while its scan reads only the
-  key and the compared columns, with no range buckets.
+  key and the compared columns, with no range buckets. Milvus can't hash on
+  the server either: both collections are paged by primary key and hashed in
+  buckets of the key's hash, also for the migration's sync by rows.
 - **The compared columns come first.** They are taken from each table's
   catalog (from a one-row read where the catalog lists none) before
   reading, so each side's rows are cut to them as they arrive, whatever the

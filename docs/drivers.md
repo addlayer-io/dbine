@@ -117,7 +117,7 @@ All results are tabular (`QueryOutcome`):
   - binaries with `json_bytes`;
   - nested objects or arrays as compact JSON strings.
 - **Documents** (Mongo, CouchDB, Cosmos, DynamoDB, Elastic, Solr, Qdrant,
-  Chroma, Pinecone):
+  Chroma, Pinecone, Milvus):
   - one row per document;
   - the columns are the union of the top-level keys, in order of appearance;
   - nested values go as JSON strings.

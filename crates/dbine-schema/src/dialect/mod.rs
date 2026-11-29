@@ -34,6 +34,7 @@ mod kdb;
 mod ksqldb;
 mod lancedb;
 mod manticore;
+mod milvus;
 mod mongodb;
 mod mssql;
 mod mysql;
@@ -454,6 +455,7 @@ const LOOKUPS: &[Lookup] = &[
     ksqldb::lookup,
     lancedb::lookup,
     manticore::lookup,
+    milvus::lookup,
     mongodb::lookup,
     netezza::lookup,
     odbc_engines::lookup,

@@ -4071,6 +4071,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-milvus"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "dbine-driver",
+ "dbine-driver-elasticsearch",
+ "dbine-transfer",
+ "futures",
+ "reqwest 0.13.5",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "dbine-driver-mongodb"
 version = "0.1.20"
 dependencies = [
@@ -4402,6 +4417,7 @@ dependencies = [
  "dbine-driver-ksqldb",
  "dbine-driver-lancedb",
  "dbine-driver-libsql",
+ "dbine-driver-milvus",
  "dbine-driver-mongodb",
  "dbine-driver-mysql",
  "dbine-driver-neo4j",

@@ -1990,3 +1990,167 @@ fn lancedb_export_file() {
     ]);
     std::fs::write(out, python(&nb, &conns, &PyExport::default())).unwrap();
 }
+
+/// One Milvus cell on «Vectores», exported (`user`: the connection's).
+fn milvus_export(source: &str, user: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "m",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg(
+        "milvus",
+        "milvus.example.com",
+        19530,
+        "ventas",
+        user,
+        &[("secure", "true")],
+    );
+    let text = python(
+        &nb,
+        &HashMap::from([("m".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn milvus_exports_with_its_credentials_from_the_environment() {
+    let (v, cell) = milvus_export(
+        "POST /v2/vectordb/entities/search\n{\"collectionName\": \"docs\", \"data\": [[0.1, 0.2]], \"annsField\": \"v\", \"limit\": 5}",
+        "root",
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_vectores = requests.Session()",
+        "http_vectores.base_url = \"https://milvus.example.com:19530\"",
+        // The tab's database, sent as DB-Name unless the body names another.
+        "http_vectores.db_name = \"ventas\"",
+        // The key or token when there is one, else the user and its
+        // password, from the environment: never the saved ones.
+        "if os.environ.get(\"DBINE_VECTORES_API_KEY\"):\n    http_vectores.headers[\"Authorization\"] = \"Bearer \" + os.environ[\"DBINE_VECTORES_API_KEY\"]\nelse:\n    http_vectores.headers[\"Authorization\"] = \"Bearer \" + \"root\" + \":\" + os.environ[\"DBINE_VECTORES_PASSWORD\"]",
+        "def milvus_frame(",
+        "headers={\"DB-Name\": db}",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(
+        !setup.contains("def http_frame(") && !setup.contains("def qdrant_frame("),
+        "{setup}"
+    );
+    assert!(
+        all[0].contains("DBINE_VECTORES_API_KEY") && all[0].contains("DBINE_VECTORES_PASSWORD"),
+        "{}",
+        all[0]
+    );
+    assert_eq!(
+        cell,
+        "cercanos = milvus_frame(http_vectores, \"entities/search\", {\"collectionName\": \"docs\", \"data\": [[0.1, 0.2]], \"annsField\": \"v\", \"limit\": 5})\ncercanos"
+    );
+    // Without a user: only the optional key.
+    let (v, _) = milvus_export("POST /v2/vectordb/collections/list", "");
+    let setup = &sources(&v)[1];
+    assert!(
+        !setup.contains("else:") && !setup.contains("PASSWORD"),
+        "{setup}"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("milvus", "m", 19530, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// Every read of the driver's read-only connections is exported, by its
+/// full or its short path; everything else is refused.
+#[test]
+fn milvus_reads_are_exported_and_writes_refused() {
+    for e in MILVUS_READS {
+        for p in [
+            format!("/v2/vectordb/{e}"),
+            format!("/{e}"),
+            format!("v2/vectordb/{e}/"),
+        ] {
+            let (method, endpoint, body) = http_request(
+                &format!("POST {p}\n{{\"collectionName\": \"docs\"}}"),
+                Http::Milvus,
+                "",
+            )
+            .unwrap_or_else(|err| panic!("{p}: {err}"));
+            assert_eq!(
+                (method.as_str(), endpoint.as_str(), body),
+                ("POST", *e, Some(json!({"collectionName": "docs"})))
+            );
+        }
+    }
+    let (_, cell) = milvus_export(
+        "post /v2/vectordb/entities/query\n{\"collectionName\": \"docs\", \"filter\": \"id > 0\"}",
+        "",
+    );
+    assert_eq!(
+        cell,
+        "cercanos = milvus_frame(http_vectores, \"entities/query\", {\"collectionName\": \"docs\", \"filter\": \"id > 0\"})\ncercanos"
+    );
+    for (m, p) in [
+        ("POST", "/v2/vectordb/entities/insert"),
+        ("POST", "/v2/vectordb/entities/upsert"),
+        ("POST", "/v2/vectordb/entities/delete"),
+        ("POST", "/v2/vectordb/collections/create"),
+        ("POST", "/v2/vectordb/collections/drop"),
+        ("POST", "/v2/vectordb/collections/load"),
+        ("POST", "/v2/vectordb/collections/release"),
+        ("POST", "/v2/vectordb/collections/rename"),
+        ("POST", "/v2/vectordb/indexes/create"),
+        ("POST", "/v2/vectordb/databases/drop"),
+        ("POST", "/v2/vectordb/users/create"),
+        ("POST", "/v2/vectordb/roles/grant_privilege_v2"),
+        ("POST", "/v2/vectordb/snapshots/create"),
+        ("POST", "/v2/vectordb/jobs/import/create"),
+        ("GET", "/v2/vectordb/collections/list"),
+        ("POST", "/v1/vector/query"),
+        ("POST", "/v2/other/collections/list"),
+    ] {
+        assert_eq!(
+            http_request(&format!("{m} {p}\n{{}}"), Http::Milvus, ""),
+            Err(format!(
+                "`{m} {p}` changes data or settings: it isn't run from the exported notebook"
+            )),
+            "{m} {p}"
+        );
+    }
+    for p in [
+        "/v2/vectordb/../collections/list",
+        "/v2/vectordb/entities%2Fquery",
+        "/v2/vectordb//entities/query",
+        "/v2/vectordb/entities/query?x=1",
+    ] {
+        let e = http_request(&format!("POST {p}\n{{}}"), Http::Milvus, "").unwrap_err();
+        assert!(e.contains("URL parser"), "{p}: {e}");
+    }
+    let (_, cell) = milvus_export(
+        "POST /v2/vectordb/entities/insert\n{\"collectionName\": \"docs\", \"data\": [{\"id\": 1}]}",
+        "",
+    );
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `POST /v2/vectordb/entities/insert` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}
+
+/// The export's list of reads is the driver's.
+#[test]
+fn milvus_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/milvus/src/readonly.rs");
+    let list = driver
+        .split("pub const READS: &[&str] = &[")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("READS in readonly.rs");
+    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(names, MILVUS_READS);
+}

@@ -202,6 +202,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Memgraph | URI (Bolt); Node.js (neo4j-driver) · JSON; JDBC (Neo4j JDBC) |
 | Microsoft Access | ODBC; JDBC; ADO.NET (OleDb, ACE) |
 | Microsoft Fabric Data Warehouse | ADO.NET (Microsoft.Data.SqlClient); JDBC (Microsoft JDBC Driver); ODBC; Node.js (mssql, tedious) · JSON; Go (go-mssqldb) |
+| Milvus | URI; Python (pymilvus); Node.js (@zilliz/milvus2-sdk-node) · JSON |
 | Mimer SQL | ODBC; JDBC |
 | MonetDB | ODBC; JDBC; Python (SQLAlchemy) |
 | MongoDB | URI (mongodb://) |

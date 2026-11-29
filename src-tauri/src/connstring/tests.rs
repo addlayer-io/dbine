@@ -1022,3 +1022,39 @@ fn lancedb_directory_and_cloud() {
     assert!(!text(&cloud, "node", ph).contains("sk-secret"));
     assert!(text(&cloud, "node", ph).contains("\"apiKey\": \"${DB_API_KEY}\""));
 }
+
+#[test]
+fn milvus_uri_pymilvus_and_node() {
+    let mut x = cfg("milvus", "http://127.0.0.1", 25065, "docs", "root");
+    x.options.insert("secure".into(), "false".into());
+    let c = conn_of(&x);
+    let pw = values(&[("password", "Milvus")]);
+    // The URI carries no credentials; the token is `user:password`.
+    assert_eq!(
+        text(&c, "uri", &Fill::Values(&pw)),
+        "http://127.0.0.1:25065"
+    );
+    assert_eq!(
+        text(&c, "pymilvus", &Fill::Values(&pw)),
+        "MilvusClient(uri=\"http://127.0.0.1:25065\", token=\"root:Milvus\", db_name=\"docs\")"
+    );
+    let node: serde_json::Value =
+        serde_json::from_str(&text(&c, "node", &Fill::Values(&pw))).unwrap();
+    assert_eq!(
+        node,
+        serde_json::json!({"address": "http://127.0.0.1:25065", "token": "root:Milvus", "database": "docs"})
+    );
+    assert!(!text(&c, "pymilvus", &Fill::Masked).contains("Milvus\""));
+    // Zilliz Cloud: an API key, no user.
+    let mut z = cfg("milvus", "https://in03-x.cloud.zilliz.com", 443, "", "");
+    z.username = None;
+    let c = conn_of(&z);
+    assert_eq!(
+        text(
+            &c,
+            "pymilvus",
+            &Fill::Values(&values(&[("api_key", "k-1")]))
+        ),
+        "MilvusClient(uri=\"https://in03-x.cloud.zilliz.com:443\", token=\"k-1\")"
+    );
+}

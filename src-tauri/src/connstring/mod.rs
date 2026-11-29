@@ -727,9 +727,8 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
-        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" | "pinecone" => {
-            http(&mut b)
-        }
+        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" | "pinecone"
+        | "milvus" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -2620,6 +2619,43 @@ fn http(b: &mut B) {
                 "node",
                 "Node.js (@pinecone-database/pinecone) · JSON",
                 pretty(&obj(fields)),
+                vec![],
+            );
+        }
+        "milvus" => {
+            // The credentials go apart, never in the URL: the API key or
+            // token, else `user:password` (as the driver sends them).
+            b.push("uri", "URI", base.clone(), vec![note("token_apart", &[])]);
+            let token = if c.user.is_empty() {
+                b.s("api_key")
+            } else {
+                b.pw().map(|p| match p {
+                    V::T(s) => V::T(format!("{}:{s}", c.user)),
+                    V::R(r) => V::R(format!("{}:{r}", c.user)),
+                })
+            };
+            let py = python::py_lit;
+            let mut args = vec![format!("uri={}", py(&base))];
+            if let Some(V::T(k) | V::R(k)) = &token {
+                args.push(format!("token={}", py(k)));
+            }
+            if !c.database.is_empty() {
+                args.push(format!("db_name={}", py(&c.database)));
+            }
+            b.push(
+                "pymilvus",
+                "Python (pymilvus)",
+                format!("MilvusClient({})", args.join(", ")),
+                vec![],
+            );
+            b.push(
+                "node",
+                "Node.js (@zilliz/milvus2-sdk-node) · JSON",
+                pretty(&obj(vec![
+                    ("address", js(&base)),
+                    ("token", jv(token)),
+                    ("database", js(&c.database)),
+                ])),
                 vec![],
             );
         }

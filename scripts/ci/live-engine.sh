@@ -257,6 +257,25 @@ EOF
     export DBINE_TEST_PINECONE_SPEC07_DATA=http://localhost:25091
     run_tests pinecone
     ;;
+  milvus)
+    # The latest stable 2.6 (`latest` is a 3.0 nightly), standalone with its embedded etcd: one
+    # server without authentication, with its management port, and one with it (user root,
+    # password Milvus) (crates/drivers/milvus/tests/integration.rs and operations.rs).
+    milvus=(--security-opt seccomp:unconfined -e ETCD_USE_EMBED=true
+      -e ETCD_DATA_DIR=/var/lib/milvus/etcd -e COMMON_STORAGETYPE=local -e DEPLOY_MODE=STANDALONE)
+    start milvus -p 25065:19530 -p 25066:9091 "${milvus[@]}" \
+      milvusdb/milvus:v2.6.27 milvus run standalone
+    start milvus-key -p 25070:19530 "${milvus[@]}" -e COMMON_SECURITY_AUTHORIZATIONENABLED=true \
+      milvusdb/milvus:v2.6.27 milvus run standalone
+    ready milvus curl -sf http://localhost:25066/healthz
+    ready milvus-key bash -c "curl -sf -X POST -H 'Content-Type: application/json' \
+      -H 'Authorization: Bearer root:Milvus' -d '{}' \
+      http://localhost:25070/v2/vectordb/collections/list | grep -q '\"code\":0'"
+    export DBINE_TEST_MILVUS_URL=http://localhost:25065
+    export DBINE_TEST_MILVUS_ADMIN=http://localhost:25066
+    export DBINE_TEST_MILVUS_KEY_URL=http://localhost:25070
+    run_tests milvus
+    ;;
   *)
     echo "unknown engine: $engine" >&2
     exit 2

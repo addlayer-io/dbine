@@ -123,6 +123,13 @@ In addition to `select-star`, `dml-without-where` and `leading-wildcard`:
 
 `leading-wildcard` and `write-all`.
 
+### Milvus
+
+None yet. Its console gets the search consoles' profile, but those rules look
+for the request forms of Elasticsearch and Solr, which a Milvus request
+doesn't have, so none fires. Rules for Milvus's requests are an explicit
+pending item (see [engine support](engine-support.md#code-quality)).
+
 ### Redis, Valkey and Dragonfly
 
 | Rule | Severity | Detects |

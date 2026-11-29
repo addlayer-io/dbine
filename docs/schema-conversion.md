@@ -196,6 +196,40 @@ why:
     kept, and so is the key, as LanceDB's unenforced primary key.
   - It has no defaults, auto-increment, foreign keys, checks or comments.
     Details in [vectors.md](vectors.md#lancedb).
+- **Milvus:**
+  - Each table is a collection and each row an entity, with one primary key,
+    typed fields and at least one vector, each vector with its index. Names
+    take letters, digits and `_`; any other character becomes `_`.
+  - Types: integers keep their size (an unsigned one takes the next signed
+    size), whole decimals of up to 18 digits are `Int64` and other numbers
+    `Double`. Text is `VarChar`, which Milvus measures in bytes (up to 65,535):
+    n characters take `VarChar(4n)`, so longer or unbounded text may not fit,
+    said. Timestamps and dates become `Timestamptz` (a date is its midnight
+    UTC, `2024-01-31T00:00:00Z`); times, intervals, UUIDs, binaries (as `0x…`
+    hex), enums and sets are text. Geometry goes as WKT without the SRID:
+    coordinates aren't transformed, so distances stay in the source's units,
+    and the plan warns when the SRID isn't 4326.
+  - The key: one integer or text column is the primary key (`Int64` or
+    `VarChar`); an auto-increment key is `autoID`, and the collection takes
+    given keys too: a copy turns on `allow_insert_auto_id` only while it
+    writes and leaves the collection as it was. Any other key, or none, gives way
+    to a new `Int64` key Milvus makes, named `id` (`pk` if taken); the old
+    key's columns stay as indexed fields, and copying again duplicates the
+    entities. Indexes are of one field, never unique.
+  - Vectors keep their size and element where Milvus has it; a vector
+    without an index gets AUTOINDEX with `l2` (`hamming` for bits, `ip` for
+    sparse ones), because Milvus loads no collection with an unindexed vector.
+    An HNSW index on bits stays HNSW. The indexes and metrics Milvus takes
+    per vector type are in [vectors.md](vectors.md#milvus).
+  - A migration doesn't index a JSON field from the source (Milvus asks for
+    a path and a type the source doesn't say). In the designer, an index on
+    a JSON field without `json_cast_type` gets `JSON` (every path), said.
+  - Sparse vectors: positions count from 0, and Milvus takes no negative value
+    and no position at or above 4294967295: such a vector is refused before
+    it's sent, and the plan warns. PostgreSQL, Oracle and Qdrant understand
+    Milvus's sparse format (`{"3": 0.5}`): a migration from Milvus into them
+    works, and a pgvector `sparsevec` takes the column's dimensions. Details in
+    [vectors.md](vectors.md#milvus).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
@@ -236,8 +270,8 @@ cargo test -p dbine-schema          # unit and end-to-end, no servers
 Tests against real servers are marked `#[ignore]`. They read the same
 `DBINE_TEST_<ENGINE>_URL` variables as the drivers' tests. How to run them is
 in the header of each file: `live_core.rs`, `analytics.rs`, `enterprise.rs`,
-`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs`, `qdrant.rs`, `chroma.rs`
-and `pinecone.rs`.
+`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs`, `qdrant.rs`, `chroma.rs`,
+`pinecone.rs` and `milvus.rs`.
 
 Each live test does the same:
 

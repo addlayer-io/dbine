@@ -492,6 +492,7 @@ const RESERVED_NAMES: &[&str] = &[
     "pinecone_frame",
     "PINECONE_DATA",
     "urllib",
+    "milvus_frame",
     "dynamo_frame",
     "flight_frame",
     "dax_frame",
@@ -576,6 +577,7 @@ enum Http {
     Qdrant,
     Chroma,
     Pinecone,
+    Milvus,
 }
 
 /// What may follow `/indexes/<index>/` in a Pinecone read sent with `POST`:
@@ -599,6 +601,48 @@ const PINECONE_NAMESPACE_IN_BODY: &[&str] = &[
     "/vectors/fetch_by_metadata",
 ];
 const PINECONE_NAMESPACE_IN_QUERY: &[&str] = &["/vectors/fetch", "/vectors/list"];
+
+/// The endpoints (after `/v2/vectordb/`) a Milvus read may name: the
+/// driver's read-only allowlist (crates/drivers/milvus/src/readonly.rs,
+/// `READS`).
+const MILVUS_READS: &[&str] = &[
+    "collections/list",
+    "collections/has",
+    "collections/describe",
+    "collections/get_stats",
+    "collections/get_load_state",
+    "collections/get_compaction_state",
+    "databases/list",
+    "databases/describe",
+    "partitions/list",
+    "partitions/has",
+    "partitions/get_stats",
+    "indexes/list",
+    "indexes/describe",
+    "aliases/list",
+    "aliases/describe",
+    "entities/query",
+    "entities/get",
+    "entities/search",
+    "entities/hybrid_search",
+    "entities/advanced_search",
+    "users/list",
+    "users/describe",
+    "roles/list",
+    "roles/describe",
+    "privilege_groups/list",
+    "resource_groups/list",
+    "resource_groups/describe",
+    "jobs/import/list",
+    "jobs/import/describe",
+    "jobs/import/get_progress",
+    "segments/describe",
+    "quotacenter/describe",
+    "requests/running/list",
+    "snapshots/list",
+    "snapshots/describe",
+    "common/run_analyzer",
+];
 
 /// What may follow `/collections/<name>/` in a Qdrant read sent with
 /// `POST`: the driver's read-only allowlist
@@ -861,6 +905,7 @@ pub(crate) fn http_base(c: &PyConn) -> String {
                 | "qdrant"
                 | "chroma"
                 | "pinecone"
+                | "milvus"
                 | "influxdb"
                 | "influxdb3"
         );
@@ -1286,6 +1331,7 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             return st;
         }
         "pinecone" => return pinecone_setup(c, var, sec),
+        "milvus" => return milvus_setup(c, var, sec),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "qdrant" => {
             let flavor = match id {
                 "solr" => Http::Solr,
@@ -1988,6 +2034,71 @@ const LANCEDB_HELPER: &str = r##"def lancedb_frame(db, sql, namespace=None):
                 # LanceDB Cloud or Enterprise: the table is read whole.
                 con.register(name, table.to_arrow())
     return con.sql(sql).df()"##;
+
+/// Milvus's REST API v2, as the driver reaches it: `POST` to
+/// `/v2/vectordb/<endpoint>` with the database in `DB-Name` (the body's
+/// `dbName`, else the connection's), signed in with the API key or token
+/// from the environment, else the user and its password.
+fn milvus_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
+    let mut st = Setup {
+        packages: vec!["requests"],
+        imports: vec!["import os", "import requests"],
+        helpers: vec![MILVUS_HELPER],
+        ..Setup::new(Kind::Http(Http::Milvus))
+    };
+    st.code.push(format!("{var} = requests.Session()"));
+    st.code
+        .push(format!("{var}.base_url = {}", py_lit(&http_base(c))));
+    let db = if c.database.trim().is_empty() {
+        "default"
+    } else {
+        c.database.trim()
+    };
+    st.code.push(format!("{var}.db_name = {}", py_lit(db)));
+    let key = "the API key or a user:password token (optional)";
+    st.code
+        .push(format!("if {}:", sec.get("API_KEY", key, false)));
+    st.code.push(format!(
+        "    {var}.headers[\"Authorization\"] = \"Bearer \" + {}",
+        sec.get("API_KEY", key, true)
+    ));
+    if let Some(u) = sec.user() {
+        st.code.push("else:".into());
+        st.code.push(format!(
+            "    {var}.headers[\"Authorization\"] = \"Bearer \" + {u} + \":\" + {}",
+            sec.password()
+        ));
+    }
+    st
+}
+
+/// Milvus's answers as the driver shows them (crates/drivers/milvus/src/rows.rs):
+/// one row per entity (`query`, the query vector's number, when a search
+/// has several; `distance` when ranked; its fields, dynamic keys and
+/// vectors), a list of names as `name`, the rest flattened.
+const MILVUS_HELPER: &str = r##"def milvus_frame(client, endpoint, body=None):
+    """One Milvus REST API v2 read; its entities as a DataFrame: distance when ranked, fields, dynamic keys, vectors."""
+    body = dict(body or {})
+    db = body.get("dbName") or client.db_name
+    r = client.post(client.base_url + "/v2/vectordb/" + endpoint, json=body, headers={"DB-Name": db}, timeout=120)
+    r.raise_for_status()
+    answer = r.json()
+    if answer.get("code", 0) != 0:
+        raise RuntimeError("Milvus: %s [%s]" % (answer.get("message"), answer.get("code")))
+    data = answer.get("data")
+    if endpoint.startswith("entities/") and isinstance(data, list):
+        frame = pd.DataFrame(data)
+        head = []
+        topks = answer.get("topks")
+        if isinstance(topks, list) and len(topks) > 1:
+            frame.insert(0, "query", [i for i, k in enumerate(topks) for _ in range(k)][: len(frame)])
+            head.append("query")
+        if "distance" in frame.columns:
+            head.append("distance")
+        return frame[head + [c for c in frame.columns if c not in head]]
+    if isinstance(data, list) and all(isinstance(x, str) for x in data):
+        return pd.DataFrame({"name": data})
+    return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})"##;
 
 /// Qdrant's answers as the driver shows them (crates/drivers/qdrant/src/rows.rs):
 /// one row per point (`id`, `score` when ranked, the payload's fields, one
@@ -2752,8 +2863,40 @@ fn pinecone_namespace(
     (path, body)
 }
 
+/// The endpoint of a Milvus read, as the driver's read-only connections
+/// decide it (crates/drivers/milvus/src/readonly.rs): `POST` to
+/// `/v2/vectordb/<endpoint>` (or the short `/<endpoint>`) of
+/// [`MILVUS_READS`]. A path a URL parser could read another way is refused.
+fn milvus_endpoint(method: &str, path: &str) -> Result<String, String> {
+    let rest = path.strip_prefix('/').unwrap_or(path);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#' | '?') || c.is_control() || c.is_whitespace();
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let segments: Vec<&str> = rest.split('/').collect();
+    if rest.is_empty()
+        || rest.contains(unsafe_char)
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#`, `?` or an empty segment): it isn't run from the exported notebook"));
+    }
+    let tail = match segments.as_slice() {
+        ["v2", "vectordb", tail @ ..] if !tail.is_empty() => tail.join("/"),
+        ["v2", ..] | ["v1", ..] => String::new(),
+        all => all.join("/"),
+    };
+    if method == "POST" && MILVUS_READS.contains(&tail.as_str()) {
+        Ok(tail)
+    } else {
+        Err(format!(
+            "`{method} {path}` changes data or settings: it isn't run from the exported notebook"
+        ))
+    }
+}
+
 /// An HTTP console request DBine accepts (Elasticsearch, OpenSearch, Solr,
-/// CouchDB, Qdrant, Chroma, Pinecone).
+/// CouchDB, Qdrant, Chroma, Pinecone, Milvus).
 fn http_request(
     src: &str,
     flavor: Http,
@@ -2823,6 +2966,9 @@ fn http_request(
     } else {
         path
     };
+    if flavor == Http::Milvus {
+        return Ok((method.clone(), milvus_endpoint(&method, &path)?, body));
+    }
     let read = if flavor == Http::Qdrant {
         qdrant_reads(&method, &path)?
     } else if flavor == Http::Chroma {
@@ -2917,6 +3063,9 @@ fn query_code(
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
+            if flavor == Http::Milvus {
+                return Ok(format!("{var} = milvus_frame({client}, {}{body})", py_lit(&path)));
+            }
             let frame = match flavor {
                 Http::Qdrant => "qdrant_frame",
                 Http::Chroma => "chroma_frame",

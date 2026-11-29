@@ -104,6 +104,14 @@ After it runs, the list is refreshed and the new user is selected.
   access is given by the API keys of each project. Keys and their roles are
   managed with Pinecone's Admin API, which asks for the OAuth token of a service
   account, not an API key.
+- **Milvus:** users, roles, privileges and privilege groups, granted over the
+  whole server, a database or one collection (`roles/grant_privilege_v2`).
+  Cluster privileges are granted only over "everything". Changing a password
+  needs the old one, so DBine can't do it; disabling a user and the grant
+  option don't exist in Milvus. The tab works with authorization off too (the
+  users and roles exist and are managed the same), but Milvus only checks them
+  with `common.security.authorizationEnabled`. What a connection may do comes
+  from its user's roles.
 - **Couchbase:** uses SQL++ user commands, which exist since version 8.0.
 - **Power BI:** the tab is the model's. It lists the workspace's users and
   groups with their role (Admin, Member, Contributor, Viewer), the model's

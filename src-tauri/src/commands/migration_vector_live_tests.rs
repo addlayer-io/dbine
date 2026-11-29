@@ -10,7 +10,8 @@
 //! - CockroachDB: `dbine-test-cockroach` (`DBINE_TEST_COCKROACH_URL`, default
 //!   `postgres://root@127.0.0.1:26014/defaultdb`), optional;
 //! - CrateDB: `dbine-test-cratedb` (`DBINE_TEST_CRATEDB_URL`, default
-//!   `postgres://crate@127.0.0.1:25021/doc`).
+//!   `postgres://crate@127.0.0.1:25021/doc`);
+//! - Milvus: `dbine-test-milvus` (`DBINE_TEST_MILVUS_URL`, default `http://127.0.0.1:25065`).
 //!
 //! Ignored by default:
 //!
@@ -2501,6 +2502,393 @@ async fn vector_live_migration_moves_a_lancedb_table_back_into_pgvector() {
                     && d.contains("ef_construction='80'"))),
             "no HNSW cosine index on emb: {ix:?}"
         );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// -- Milvus: a pgvector table into a collection, and back --------------------------------------------
+
+const MV: &str = "zz_migvec_mv";
+const MV_DB: &str = "dbine_e2e_migvec_mv";
+const MV_BACK_DB: &str = "dbine_e2e_migvec_mvback";
+
+fn milvus() -> ConnectionConfig {
+    ConnectionConfig {
+        driver: "milvus".into(),
+        host: env_or("DBINE_TEST_MILVUS_URL", "http://127.0.0.1:25065"),
+        database: "default".into(),
+        ..Default::default()
+    }
+}
+
+/// Every entity of collection `c`, each as its values by column name (the driver's console).
+async fn mv_rows(c: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(
+        &milvus(),
+        &format!(
+            "POST /v2/vectordb/entities/query\n{{\"collectionName\": \"{c}\", \"filter\": \"\", \"outputFields\": [\"*\"], \"limit\": 100, \"consistencyLevel\": \"Strong\"}}"
+        ),
+    )
+    .await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Drops collection `c` (Milvus answers OK when it isn't there).
+async fn mv_drop(c: &str) -> Res<()> {
+    sql(
+        &milvus(),
+        &format!("POST /v2/vectordb/collections/drop\n{{\"collectionName\": \"{c}\"}}"),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// A Milvus sparse vector cell (`{"0": 0.5, "2": 0.25}`) as its `(position, value)` pairs.
+fn mv_sparse(v: &Value) -> Option<Pairs> {
+    let mut pairs = json_cell(v)
+        .as_object()?
+        .iter()
+        .map(|(k, x)| Some((k.parse::<u64>().ok()?, x.as_f64()?)))
+        .collect::<Option<Vec<_>>>()?;
+    pairs.sort_by_key(|p| p.0);
+    Some(pairs)
+}
+
+/// Migrates the source table into Milvus through the migration's code; its plan.
+async fn pg_into_milvus(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(MV_DB)), ("tgt", &milvus())]);
+    let p = plan(&e.state, &plan_args(MV_DB, MV, "milvus"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("milvus plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(MV_DB, MV, "milvus"), "default").await?;
+    println!(
+        "milvus run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// The pgvector source of the Qdrant tests, in its own database, with a date and no negative
+/// value in a sparse vector: Milvus refuses them (the plan says so, and the driver before
+/// sending).
+async fn pg_mv_source() -> Res<()> {
+    pg_db(MV_DB).await?;
+    sql(
+        &pgvector(MV_DB),
+        &format!(
+            "CREATE TABLE {MV} ({QD_COLUMNS}, day date); \
+             CREATE INDEX {MV}_emb ON {MV} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {MV}_name ON {MV} (name); \
+             INSERT INTO {MV} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]', '{{1:0.5,3:0.25}}/10', '2024-01-31'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, '{{10:1}}/10', NULL), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL, '2023-06-01'), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]', \
+              '{{2:1.5,7:0.75}}/10', '1999-12-31')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// pgvector → Milvus: the integer key is the Int64 primary key; every column is a typed field;
+/// the dense vectors keep their element (float16 too) and their values (Milvus doesn't
+/// normalize them); the sparse vector its positions from 0; the HNSW index its metric and
+/// parameters, and the vector without an index gets L2.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-milvus"]
+async fn vector_live_migration_moves_a_pgvector_table_into_milvus() {
+    let clean = || async {
+        pg_db_drop(MV_DB).await?;
+        mv_drop(MV).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_mv_source().await?;
+        let p = pg_into_milvus("mv").await?;
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("terms") && i.message.contains("negativos")),
+            "the plan doesn't say Milvus refuses negative sparse values: {:?}",
+            p.issues
+        );
+
+        // The collection: its fields, its key and its indexes.
+        let mut s = open(&milvus()).await?;
+        let def = s
+            .definition(&dbine_driver::ObjectRef {
+                kind: "collection".into(),
+                schema: None,
+                name: MV.into(),
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("no definition")?;
+        println!("collection:\n{def}");
+        let compact: String = def.split_whitespace().collect();
+        for want in [
+            r#"{"fieldName":"id","dataType":"Int64","isPrimary":true}"#,
+            r#""fieldName":"emb","dataType":"FloatVector""#,
+            r#""fieldName":"half","dataType":"Float16Vector""#,
+            r#""fieldName":"terms","dataType":"SparseFloatVector""#,
+            r#""metricType":"COSINE","indexType":"HNSW","params":{"M":24,"efConstruction":80}"#,
+        ] {
+            check!(compact.contains(want), "{want} not in:\n{def}");
+        }
+        // The vector without an index, by Euclid: its values as they are.
+        check!(
+            compact.contains(r#"{"fieldName":"half","indexName":"half","metricType":"L2""#),
+            "half's index:\n{def}"
+        );
+
+        // The entities.
+        let rows = mv_rows(MV).await?;
+        println!("entities: {rows:?}");
+        let mut ids: Vec<i64> = rows
+            .iter()
+            .map(|p| int(p.get("id").unwrap_or(&Value::Null)))
+            .collect();
+        ids.sort();
+        check!(ids == [1, 2, 3, 4], "ids: {ids:?}");
+        let row = |id: i64| {
+            rows.iter()
+                .find(|p| int(p.get("id").unwrap_or(&Value::Null)) == id)
+                .expect("entity")
+        };
+        check!(row(1)["name"] == "uno", "1: {:?}", row(1));
+        // A date is its midnight in UTC (Milvus has no date without a time), said.
+        check!(row(1)["day"] == "2024-01-31T00:00:00Z", "1: {:?}", row(1));
+        check!(row(2)["day"].is_null(), "2: {:?}", row(2));
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("day") && i.message.contains("medianoche")),
+            "the plan doesn't say dates go at midnight: {:?}",
+            p.issues
+        );
+        check!(row(3)["name"].is_null(), "3: {:?}", row(3));
+        check!(row(2)["active"] == false, "2: {:?}", row(2));
+        let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+        check!(f(&row(1)["price"]) == Some(12.5), "1: {:?}", row(1));
+        check!(
+            json_cell(&row(1)["meta"]) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "1: {:?}",
+            row(1)
+        );
+        check!(
+            row(1)["created"]
+                .as_str()
+                .is_some_and(|t| t.contains("2024-01-31") && t.contains("10:00:00")),
+            "1: {:?}",
+            row(1)
+        );
+        let want = want_vectors().into_iter().map(|(id, e, h, t)| {
+            // Row 4's sparse vector, positive here.
+            let t = if id == 4 {
+                Some(vec![(1, 1.5), (6, 0.75)])
+            } else {
+                t
+            };
+            (id, e, h, t)
+        });
+        for (id, emb, half, terms) in want {
+            let r = row(id as i64);
+            let got = |k: &str| r.get(k).filter(|v| !v.is_null());
+            let same = |a: Option<Vec<f64>>, b: &Dense| match (&a, b) {
+                (Some(a), Some(b)) => close(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            check!(
+                same(got("emb").and_then(dense), &emb),
+                "{id}: emb {:?}",
+                r.get("emb")
+            );
+            check!(
+                same(got("half").and_then(dense), &half),
+                "{id}: half {:?}",
+                r.get("half")
+            );
+            let t = got("terms").and_then(mv_sparse);
+            check!(t == terms, "{id}: terms {t:?}, want {terms:?}");
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Milvus → pgvector: the collection migrated above goes back into a new database, and the
+/// rows, the dense vectors and the sparse ones (positions back from 0 to 1) are the source's.
+/// Milvus keeps no dimension for a sparse vector: the new column takes the one of the highest
+/// position in the data (9, from 0: `sparsevec(10)`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-milvus"]
+async fn vector_live_migration_moves_a_milvus_collection_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(MV_DB).await?;
+        pg_db_drop(MV_BACK_DB).await?;
+        mv_drop(MV).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_mv_source().await?;
+        pg_into_milvus("mv-there").await?;
+        pg_db(MV_BACK_DB).await?;
+        let e = env(
+            "mv-back",
+            &[("src", &milvus()), ("tgt", &pgvector(MV_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("default", MV, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(
+            &e,
+            "mv-back",
+            plan_args("default", MV, "postgres"),
+            MV_BACK_DB,
+        )
+        .await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        let terms = pg_type(MV_BACK_DB, MV, "terms").await?;
+        check!(terms == "sparsevec(10)", "terms is {terms}");
+        let q = |created: &str| {
+            format!(
+                "SELECT id, name, price::float8, active, {created}, meta::text, emb::text, \
+                 half::text, terms::text FROM {MV} ORDER BY id"
+            )
+        };
+        let want = rows(&pgvector(MV_DB), &q("created::text")).await?;
+        let got = rows(&pgvector(MV_BACK_DB), &q("created::timestamp::text")).await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "{id}: meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            for (k, name) in [(6, "emb"), (7, "half")] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {name} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+            let (a, b) = (sparse_pairs(&g[8]), sparse_pairs(&w[8]));
+            check!(
+                a.as_ref().map(|s| &s.0) == b.as_ref().map(|s| &s.0),
+                "{id}: terms {:?} / {:?}",
+                g[8],
+                w[8]
+            );
+            check!(
+                a.as_ref().is_none_or(|s| s.1 == Some(10)),
+                "{id}: terms {:?} hasn't the column's 10 dimensions",
+                g[8]
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Milvus → Qdrant: the collection migrated above goes on into Qdrant, its sparse vectors
+/// (Milvus's `{"0": 0.5}`) as Qdrant's, indices from 0, and its dense vectors as they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector, dbine-test-milvus and dbine-test-qdrant"]
+async fn vector_live_migration_moves_a_milvus_collection_into_qdrant() {
+    let clean = || async {
+        pg_db_drop(MV_DB).await?;
+        mv_drop(MV).await?;
+        qd_drop(MV).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_mv_source().await?;
+        pg_into_milvus("mv-qd-there").await?;
+        let e = env("mv-qd", &[("src", &milvus()), ("tgt", &qdrant())]);
+        let p = plan(&e.state, &plan_args("default", MV, "qdrant"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("qdrant plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "mv-qd", plan_args("default", MV, "qdrant"), "").await?;
+        println!("qdrant run: {:?}", r.notes);
+        let points = qd_rows(&format!(
+            "POST /collections/{MV}/points/scroll\n{{\"limit\": 100, \"with_payload\": true, \"with_vector\": true}}"
+        ))
+        .await?;
+        println!("points: {points:?}");
+        let mut ids: Vec<i64> = points
+            .iter()
+            .map(|p| int(p.get("id").unwrap_or(&Value::Null)))
+            .collect();
+        ids.sort();
+        check!(ids == [1, 2, 3, 4], "point ids: {ids:?}");
+        for (id, emb, _, terms) in want_vectors() {
+            let p = points
+                .iter()
+                .find(|p| int(p.get("id").unwrap_or(&Value::Null)) == id as i64)
+                .ok_or("point")?;
+            let terms = if id == 4 {
+                Some(vec![(1, 1.5), (6, 0.75)])
+            } else {
+                terms
+            };
+            let got = |k: &str| p.get(k).filter(|v| !v.is_null());
+            let t = got("terms").and_then(sparse_pairs).map(|(p, _)| p);
+            check!(t == terms, "{id}: terms {t:?}, want {terms:?}");
+            let e = got("emb").and_then(dense);
+            check!(
+                match (&e, &emb) {
+                    (Some(a), Some(b)) => close(a, b),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "{id}: emb {e:?}, want {emb:?}"
+            );
+        }
         Ok(())
     };
     guarded(body, clean()).await;

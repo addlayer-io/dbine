@@ -29,6 +29,7 @@ dbine-driver-influxdb = { path = "../drivers/influxdb", optional = true }
 dbine-driver-iotdb = { path = "../drivers/iotdb", optional = true }
 dbine-driver-ksqldb = { path = "../drivers/ksqldb", optional = true }
 dbine-driver-lancedb = { path = "../drivers/lancedb", optional = true }
+dbine-driver-milvus = { path = "../drivers/milvus", optional = true }
 dbine-driver-mongodb = { path = "../drivers/mongodb", optional = true }
 dbine-driver-mysql = { path = "../drivers/mysql", optional = true }
 dbine-driver-odbc = { path = "../drivers/odbc", optional = true }
@@ -88,6 +89,7 @@ default = [
     "iotdb",
     "ksqldb",
     "lancedb",
+    "milvus",
     "mongodb",
     "mysql",
     "odbc",
@@ -134,6 +136,7 @@ influxdb = ["dep:dbine-driver-influxdb"]
 iotdb = ["dep:dbine-driver-iotdb"]
 ksqldb = ["dep:dbine-driver-ksqldb"]
 lancedb = ["dep:dbine-driver-lancedb"]
+milvus = ["dep:dbine-driver-milvus"]
 mongodb = ["dep:dbine-driver-mongodb"]
 mysql = ["dep:dbine-driver-mysql"]
 odbc = ["dep:dbine-driver-odbc"]
