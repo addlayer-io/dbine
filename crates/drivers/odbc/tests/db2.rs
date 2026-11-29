@@ -893,3 +893,83 @@ async fn multi_row_transfer_read_and_load() {
     drop_tables(&mut s, &[SRC, DST]).await;
     r.unwrap();
 }
+
+// --------------------------------------------------------------- comments
+
+/// A session that sends the text as written, in one call (the connection's
+/// "whole text at once"): what the server itself reads, comments and all.
+async fn open_raw() -> Option<Box<dyn Session>> {
+    let mut c = cfg()?;
+    c.options.insert("batch_mode".into(), "script".into());
+    Some(driver().connect(&c, None).await.expect("connect"))
+}
+
+/// Db2 nests `/* */`, and DBine reads it so. Sent as written, a nested
+/// comment runs and an unclosed one fails on the server; through DBine's
+/// splitter the nested one runs too, and code commented out inside it never
+/// does. In a routine body as well. (The rename check leaves code whose
+/// comments read otherwise nested than not for review on every engine; this
+/// pins what Db2 itself does.)
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a Db2 LUW server (DBINE_TEST_ODBC_DB2)"]
+async fn nested_comments() {
+    let Some((_, mut s)) = open().await else {
+        return;
+    };
+    let mut raw = open_raw().await.expect("raw session");
+    const P: &str = "DBINE_T_NEST_P";
+    let drop_proc = format!("DROP PROCEDURE {SCHEMA}.{P}");
+    let _ = exec(&mut s, &drop_proc).await;
+    let r = async {
+        let one = vec![vec![json!(1)]];
+        let nested = "SELECT 1 AS N /* a /* b */ c */ FROM SYSIBM.SYSDUMMY1";
+        let unclosed = "SELECT 1 AS N /* a /* b */ FROM SYSIBM.SYSDUMMY1";
+
+        // The server, as written.
+        let got = select(&mut raw, nested).await?;
+        check(got.rows == one, format!("as written: {:?}", got.rows))?;
+        let e = exec(&mut raw, unclosed)
+            .await
+            .err()
+            .ok_or("an unclosed nested comment ran")?;
+        check(e.contains("SQL0104N"), format!("unclosed: {e}"))?;
+
+        // DBine's splitter.
+        let got = select(&mut s, nested).await?;
+        check(got.rows == one, format!("split: {:?}", got.rows))?;
+        let out = exec(&mut s, "VALUES 1 /* off /* a */ ; VALUES 2; */").await?;
+        let rows: Vec<_> = out
+            .results
+            .iter()
+            .filter(|r| !r.columns.is_empty())
+            .map(|r| r.rows.clone())
+            .collect();
+        check(
+            rows == [one.clone()],
+            format!("commented out ran: {rows:?}"),
+        )?;
+
+        // A routine body: the statement inside the nested comment is out.
+        let create = format!(
+            "CREATE PROCEDURE {SCHEMA}.{P} () LANGUAGE SQL DYNAMIC RESULT SETS 1 \
+             BEGIN \
+               DECLARE r INT DEFAULT 0; \
+               DECLARE c CURSOR WITH RETURN FOR SELECT r AS R FROM SYSIBM.SYSDUMMY1; \
+               /* a /* b */ SET r = 2; */ \
+               SET r = 1; \
+               OPEN c; \
+             END"
+        );
+        for (how, session) in [("as written", &mut raw), ("split", &mut s)] {
+            exec(session, &create).await?;
+            let got = select(session, &format!("CALL {SCHEMA}.{P}()")).await;
+            exec(session, &drop_proc).await?;
+            let got = got?;
+            check(got.rows == one, format!("{how}: CALL gave {:?}", got.rows))?;
+        }
+        Ok::<_, String>(())
+    }
+    .await;
+    let _ = exec(&mut s, &drop_proc).await;
+    r.unwrap();
+}
