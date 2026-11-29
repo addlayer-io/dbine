@@ -102,8 +102,9 @@ const emit = defineEmits<{
   sort: [keys: SortKey[]];
   /** Open the rows `link` leads to from row `row` (its key isn't NULL). */
   follow: [link: FkLink, row: number];
-  /** "Buscar similares": a vector search with row `row`'s vector in column `col`. */
-  similar: [row: number, col: number];
+  /** "Buscar similares" with row `row`'s vector in column `col`; `panel`:
+   *  "Búsqueda vectorial…", the search panel with that vector. */
+  similar: [row: number, col: number, panel: boolean];
 }>();
 
 /** Row height for the grid font size (Configuración › General): 22px at 12px. */
@@ -1006,18 +1007,19 @@ function similarItems(r: number, c: number | null): MenuItem[] {
   const cols = props.similarColumns ?? [];
   const at = c === null ? cols : cols.filter((x) => x === c);
   if (!at.length || isAdded(r)) return [];
-  const item = (x: number, label: string): MenuItem => ({
+  const item = (x: number, label: string, panel = false): MenuItem => ({
     label,
     disabled: props.rows[r]?.[x] == null,
     hint: props.rows[r]?.[x] == null ? t('results:grid.similarNull') : undefined,
-    action: () => emit('similar', r, x),
+    action: () => emit('similar', r, x, panel),
   });
-  if (at.length === 1) return [{ ...item(at[0], t('results:grid.findSimilar')), divided: true }];
-  return [{
-    label: t('results:grid.findSimilar'),
-    divided: true,
-    children: at.map((x) => item(x, t('results:grid.findSimilarBy', { column: props.columns[x].name }))),
-  }];
+  if (at.length === 1) {
+    return [{ ...item(at[0], t('results:grid.findSimilar')), divided: true }, item(at[0], t('results:grid.vectorSearch'), true)];
+  }
+  return [
+    { label: t('results:grid.findSimilar'), divided: true, children: at.map((x) => item(x, t('results:grid.findSimilarBy', { column: props.columns[x].name }))) },
+    { label: t('results:grid.vectorSearch'), children: at.map((x) => item(x, t('results:grid.findSimilarBy', { column: props.columns[x].name }), true)) },
+  ];
 }
 
 function linkItems(r: number, c: number): MenuItem[] {

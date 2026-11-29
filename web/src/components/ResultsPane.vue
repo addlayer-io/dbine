@@ -38,6 +38,9 @@ import { findTable, jumpFilters, linksFor, openFiltered, relationsSchema, type F
 import { cellQuery, indexMetric, searchableColumns, similarRequest } from '../composables/vectorSearch';
 import { vectorSearchQuery } from '../api/vectorSearch';
 import { newQuery } from '../composables/actions';
+import { rememberSearch, searchOf } from '../composables/vectorSearchRuns';
+import VectorSearchStats from './VectorSearchStats.vue';
+import VectorSearchDialog from './VectorSearchDialog.vue';
 import { rowsForScripts, scriptValue, vectorMeta } from '../composables/vector';
 
 // What a run produced: one sub-tab per result set, "Plan de ejecución" when
@@ -427,13 +430,19 @@ const similarColumns = computed(() => {
   if (!s || typeof s === 'string' || !current.value) return [];
   return searchableColumns(current.value.columns, searchSpec.value);
 });
-async function findSimilar(row: number, col: number) {
+/** The search panel opened from a cell, with its vector. */
+const searchPanel = ref<{ connectionId: string; database: string; object: ObjectRef; column: string; vector: string } | null>(null);
+async function findSimilar(row: number, col: number, panel = false) {
   const src = props.editSource;
   const s = setup.value;
   const spec = searchSpec.value;
   const r = current.value;
   if (!src || !s || typeof s === 'string' || !spec || !r) return;
   const column = r.columns[col];
+  if (panel) {
+    searchPanel.value = { connectionId: src.connectionId, database: src.database, object: s.target, column: column.name, vector: String(r.rows[row]?.[col] ?? '') };
+    return;
+  }
   const query = cellQuery(column, r.rows[row]?.[col]);
   if (!query) return;
   let metric: string | null = null;
@@ -442,13 +451,33 @@ async function findSimilar(row: number, col: number) {
       metric = indexMetric(findTable(await relationsSchema(src.connectionId, src.database), s.target), column.name, spec);
     } catch { /* no schema: the driver's default */ }
   }
+  // The row as the user knows it: its key's values, else its number.
+  const keyText = s.all ? '' : s.keyColumns
+    .map((k) => r.columns.findIndex((c) => c.name === k))
+    .filter((i) => i >= 0)
+    .map((i) => String(r.rows[row]?.[i] ?? 'NULL'))
+    .join(', ');
+  const label = t('vectors:search.label.similar', { row: keyText || String(row + 1) });
   try {
-    const script = await vectorSearchQuery(src.connectionId, s.target, similarRequest(column.name, query, metric, spec));
+    const req = similarRequest(column.name, query, metric, spec);
+    const script = await vectorSearchQuery(src.connectionId, s.target, req);
+    rememberSearch(script, {
+      connectionId: src.connectionId, database: src.database, table: s.target, column: column.name, k: req.k,
+      vector: query.kind === 'dense' ? query.values : null, label,
+    });
     await newQuery(src.connectionId, src.database, script.text, t('results:similar.queryName', { table: s.target.name }), true);
   } catch (e) {
     ElMessage.error(t('results:similar.failed', { error: errorMessage(e) }));
   }
 }
+
+// A vector search DBine wrote (find similar, the search panel): its result
+// shows the search's statistics and the comparison with the previous one.
+const searchRun = computed(() => searchOf(props.source?.sql));
+const searchKeys = computed(() => {
+  const s = setup.value;
+  return s && typeof s !== 'string' && !s.all ? s.keyColumns : [];
+});
 
 const canEdit = computed(() => !!setup.value && typeof setup.value !== 'string');
 const noEditReason = computed(() => (typeof setup.value === 'string' ? setup.value : props.editSource ? t('results:edit.lookingUpTable') : null));
@@ -1234,6 +1263,11 @@ defineExpose({ busy, capture });
       <div v-if="current.truncated" class="rp-trunc">
         {{ $t(sortedLoaded ? 'results:truncatedSorted' : 'results:truncated', { shown: current.rows.length.toLocaleString(locale()), total: totalText(current) }) }}
       </div>
+      <VectorSearchStats v-if="searchRun" :run="searchRun" :columns="current.columns" :rows="current.rows" :key-columns="searchKeys" />
+      <VectorSearchDialog
+        v-if="searchPanel" :connection-id="searchPanel.connectionId" :database="searchPanel.database" :object="searchPanel.object"
+        :initial="{ column: searchPanel.column, vector: searchPanel.vector }" @close="searchPanel = null"
+      />
       <GridSearchBar
         v-if="finder.open && view === 'table'"
         ref="searchBar"
@@ -1312,7 +1346,7 @@ defineExpose({ busy, capture });
         :marks="searchMarks"
         :similar-columns="similarColumns"
         @follow="(l, r) => follow(l, toFull(r))"
-        @similar="(r, c) => findSimilar(toFull(r), c)"
+        @similar="(r, c, panel) => findSimilar(toFull(r), c, panel)"
         @edit="(r, c, v) => onEdit(toFull(r), c, v)"
         @delete="(rows, mark) => onDelete(rows.map(toFull), mark)"
         @add="addRow"

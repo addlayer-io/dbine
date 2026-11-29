@@ -143,6 +143,7 @@
     "findSimilar": "Buscar similares",
     "findSimilarBy": "Por {{column}}",
     "similarNull": "La celda está vacía",
+    "vectorSearch": "Búsqueda vectorial…",
     "linkNull": "El valor es NULL: no hay filas relacionadas",
     "linkNewRow": "La fila es nueva: todavía no está en la tabla",
     "modClick": "{{key}}+clic",
