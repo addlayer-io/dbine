@@ -49,14 +49,24 @@ fn valid(name: &str) -> bool {
         && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
 }
 
-fn checked<'a>(what: &str, name: &'a str) -> Result<&'a str> {
+/// A collection's name, checked.
+fn collection_name(name: &str) -> Result<&str> {
     if valid(name) {
-        Ok(name)
-    } else {
-        Err(Error::Query(format!(
-            "«{name}» no es un nombre válido de {what} en Milvus: letras, dígitos y _, sin empezar con un dígito."
-        )))
+        return Ok(name);
     }
+    Err(Error::Query(format!(
+        "«{name}» no es un nombre válido de colección en Milvus: letras, dígitos y _, sin empezar con un dígito."
+    )))
+}
+
+/// A snapshot's name, checked.
+fn snapshot_name(name: &str) -> Result<&str> {
+    if valid(name) {
+        return Ok(name);
+    }
+    Err(Error::Query(format!(
+        "«{name}» no es un nombre válido de snapshot en Milvus: letras, dígitos y _, sin empezar con un dígito."
+    )))
 }
 
 /// An entry's id → `(collection, snapshot)`.
@@ -88,10 +98,10 @@ pub fn script_at(action: &BackupAction, now: &str) -> Result<String> {
                     "Milvus hace el snapshot de una colección: elegí cuál.".into(),
                 ));
             }
-            let c = checked("colección", c)?;
+            let c = collection_name(c)?;
             let name = match opt(options, "name") {
                 "" => format!("{c}_{now}"),
-                n => checked("snapshot", n)?.to_string(),
+                n => snapshot_name(n)?.to_string(),
             };
             let mut body: Obj = Vec::new();
             if let Some(db) = database.as_deref().filter(|d| !d.is_empty()) {
@@ -113,7 +123,7 @@ pub fn script_at(action: &BackupAction, now: &str) -> Result<String> {
             let (c, snap) = parse_source(source)?;
             let target = match opt(options, "target") {
                 "" => format!("{c}_{snap}"),
-                t => checked("colección", t)?.to_string(),
+                t => collection_name(t)?.to_string(),
             };
             let mut body: Obj = Vec::new();
             if let Some(db) = database.as_deref().filter(|d| !d.is_empty()) {

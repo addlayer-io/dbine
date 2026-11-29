@@ -234,11 +234,10 @@ pub fn properties(version: &str, describe: &J, collections: Option<usize>) -> Da
 }
 
 impl MilvusSession {
-    fn writes(&self, what: &str) -> Result<()> {
+    /// `refusal` is the whole sentence, so each one is translated as is.
+    fn writes(&self, refusal: &str) -> Result<()> {
         if self.read_only {
-            return Err(Error::Query(format!(
-                "Conexión de solo lectura: no se puede {what}."
-            )));
+            return Err(Error::Query(refusal.into()));
         }
         Ok(())
     }
@@ -267,12 +266,12 @@ impl MilvusSession {
         name: &str,
         options: &BTreeMap<String, String>,
     ) -> Result<()> {
-        self.writes("crear una base")?;
+        self.writes("Conexión de solo lectura: no se puede crear una base.")?;
         self.run_script(&create_script(name, options)?).await
     }
 
     pub(crate) async fn database_drop(&self, name: &str) -> Result<()> {
-        self.writes("borrar una base")?;
+        self.writes("Conexión de solo lectura: no se puede borrar una base.")?;
         self.run_script(&request(
             "databases/drop",
             &db_body(name.trim(), Vec::new()),
@@ -303,7 +302,7 @@ impl MilvusSession {
         database: &str,
         changes: &BTreeMap<String, String>,
     ) -> Result<()> {
-        self.writes("cambiar las propiedades de una base")?;
+        self.writes("Conexión de solo lectura: no se pueden cambiar las propiedades de una base.")?;
         self.run_script(&alter_script(database, changes)?).await
     }
 }

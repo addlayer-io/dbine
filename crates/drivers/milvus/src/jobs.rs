@@ -170,7 +170,8 @@ pub fn compaction_runs(tasks: Option<&J>, collection_id: Option<&str>) -> Vec<Jo
                 t.get("total_rows").map(J::text).unwrap_or_default()
             );
             if let Some(why) = text(t.get("fail_reason")) {
-                message.push_str(&format!(" ({why})"));
+                // The server's reason on a line of its own.
+                message.push_str(&format!("\nMotivo: {why}"));
             }
             JobRun {
                 id: text(t.get("plan_id")),
@@ -210,7 +211,8 @@ pub fn index_runs(tasks: Option<&J>, collection_id: Option<&str>) -> Vec<JobRun>
             if let Some(why) =
                 text(t.get("fail_reason")).filter(|r| !r.starts_with("fake finished"))
             {
-                message.push_str(&format!(" ({why})"));
+                // The server's reason on a line of its own.
+                message.push_str(&format!("\nMotivo: {why}"));
             }
             JobRun {
                 id: text(t.get("build_id")),
@@ -239,7 +241,7 @@ pub fn import_run(d: &J) -> JobRun {
         d.get("progress").map(J::text).unwrap_or_else(|| "0".into())
     );
     if let Some(why) = text(d.get("reason")) {
-        message.push_str(&format!(": {why}"));
+        message.push_str(&format!("\nMotivo: {why}"));
     }
     JobRun {
         id: text(d.get("jobId")),
@@ -297,7 +299,7 @@ pub fn collection_jobs(
     let loaded = matches!(c.load.as_str(), "LoadStateLoaded" | "LoadStateLoading");
     let mut load = base(
         format!("load:{n}"),
-        format!("Carga en memoria de {n}"),
+        job_name("load", n),
         LOAD,
         n,
         "Milvus consulta y busca solo en colecciones cargadas. Habilitarla la carga; deshabilitarla la libera de la memoria; ejecutarla carga los segmentos nuevos de una colección ya cargada.",
@@ -314,7 +316,7 @@ pub fn collection_jobs(
 
     let mut compaction = base(
         format!("compaction:{n}"),
-        format!("Compactación de {n}"),
+        job_name("compaction", n),
         COMPACTION,
         n,
         "Une segmentos chicos y quita del disco las entidades borradas. Milvus la corre sola; ejecutarla la pide ahora.",
@@ -330,7 +332,7 @@ pub fn collection_jobs(
 
     let mut flush = base(
         format!("flush:{n}"),
-        format!("Flush de {n}"),
+        job_name("flush", n),
         FLUSH,
         n,
         "Sella los segmentos que están creciendo y los guarda, para que se indexen y las búsquedas no los recorran a fuerza bruta. Milvus lo hace solo cada tanto.",
@@ -339,7 +341,7 @@ pub fn collection_jobs(
 
     let mut indexes = base(
         format!("indexes:{n}"),
-        format!("Construcción de índices de {n}"),
+        job_name("indexes", n),
         INDEXES,
         n,
         "Milvus arma el índice de cada segmento sellado, solo. Este job muestra cómo va y sus construcciones.",
@@ -417,20 +419,30 @@ pub const NO_RUN_INDEXES: &str = "Milvus arma los índices solo, a medida que se
 pub const NO_RUN_IMPORT: &str = "Una importación no se repite: para cargar los archivos de nuevo, creá otra con jobs/import/create.";
 pub const NO_ENABLE: &str = "Este job de Milvus no se habilita ni se deshabilita: solo la carga en memoria y la compactación automática.";
 
+/// A collection job's name: a whole message per kind, translated as is.
+pub fn job_name(prefix: &str, collection: &str) -> String {
+    match prefix {
+        "load" => format!("Carga en memoria de {collection}"),
+        "compaction" => format!("Compactación de {collection}"),
+        "flush" => format!("Flush de {collection}"),
+        _ => format!("Construcción de índices de {collection}"),
+    }
+}
+
 /// The collection a job works on: what depends on a collection.
 pub fn dependents(target: &dbine_driver::DependencyTarget) -> dbine_driver::DependencyReport {
     let mut r = dbine_driver::DependencyReport::default();
     let o = &target.object;
     if o.kind == dbine_driver::kinds::COLLECTION && target.column.is_none() {
-        for (prefix, name, kind) in [
-            ("load", "Carga en memoria de", LOAD),
-            ("compaction", "Compactación de", COMPACTION),
-            ("flush", "Flush de", FLUSH),
-            ("indexes", "Construcción de índices de", INDEXES),
+        for (prefix, kind) in [
+            ("load", LOAD),
+            ("compaction", COMPACTION),
+            ("flush", FLUSH),
+            ("indexes", INDEXES),
         ] {
             r.jobs.push(dbine_driver::JobDependent {
                 id: format!("{prefix}:{}", o.name),
-                name: format!("{name} {}", o.name),
+                name: job_name(prefix, &o.name),
                 kind: kind.into(),
                 group: Some(o.name.clone()),
                 steps: Vec::new(),
@@ -829,7 +841,11 @@ mod tests {
         let runs = compaction_runs(Some(&c), Some("77"));
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0].id.as_deref(), Some("2"));
-        assert!(runs[0].message.as_deref().unwrap().contains("sin disco"));
+        // The server's reason on a line of its own.
+        assert_eq!(
+            runs[0].message.as_deref().unwrap().lines().last(),
+            Some("Motivo: sin disco")
+        );
         assert_eq!(runs[1].outcome, JobOutcome::Succeeded);
         assert!(compaction_runs(Some(&c), None).is_empty());
         let b = j(BUILDS);
@@ -880,7 +896,9 @@ mod tests {
             },
             column: None,
         };
-        assert_eq!(dependents(&t).jobs.len(), 4);
+        let deps = dependents(&t);
+        assert_eq!(deps.jobs.len(), 4);
+        assert_eq!(deps.jobs[1].name, "Compactación de docs");
         let r = references("compaction:docs", None).unwrap();
         assert_eq!(r.items[0].name, "docs");
         let r = references("import:4", Some("docs".into())).unwrap();

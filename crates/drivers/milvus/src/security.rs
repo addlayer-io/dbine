@@ -434,8 +434,6 @@ pub fn principals(
     out
 }
 
-const ADMIN: &str = "el rol admin (o el usuario root)";
-
 /// What the connection may do. `user`: its user and that user's roles
 /// (`None` with an API key, which can't be told); `granted`: the
 /// privileges its roles hold, when they could be read; `auth`: whether it
@@ -497,7 +495,7 @@ pub fn permissions(
             granted
                 .iter()
                 .any(|g| g == p || g == "CollectionAdmin" || g == "CollectionReadWrite"),
-            format!("{p} (o el grupo CollectionReadWrite), o {ADMIN}"),
+            format!("{p} (o el grupo CollectionReadWrite), o el rol admin (o el usuario root)"),
         )
     };
     Permissions {
@@ -505,14 +503,14 @@ pub fn permissions(
         restore: if snapshots {
             Access::check(
                 granted.iter().any(|g| g == "RestoreSnapshot" || g == "CollectionAdmin"),
-                format!("RestoreSnapshot (o el grupo CollectionAdmin), o {ADMIN}"),
+                "RestoreSnapshot (o el grupo CollectionAdmin), o el rol admin (o el usuario root)",
             )
         } else {
             Access::Unknown
         },
-        create_database: Access::check(has("CreateDatabase", "ClusterAdmin"), format!("CreateDatabase, o {ADMIN}")),
-        drop_database: Access::check(has("DropDatabase", "ClusterAdmin"), format!("DropDatabase, o {ADMIN}")),
-        manage_security: Access::check(security, format!("CreateOwnership, DropOwnership, ManageOwnership y UpdateUser (el grupo ClusterAdmin), o {ADMIN}")),
+        create_database: Access::check(has("CreateDatabase", "ClusterAdmin"), "CreateDatabase, o el rol admin (o el usuario root)"),
+        drop_database: Access::check(has("DropDatabase", "ClusterAdmin"), "DropDatabase, o el rol admin (o el usuario root)"),
+        manage_security: Access::check(security, "CreateOwnership, DropOwnership, ManageOwnership y UpdateUser (el grupo ClusterAdmin), o el rol admin (o el usuario root)"),
         ..Default::default()
     }
 }

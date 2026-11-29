@@ -96,13 +96,13 @@ pub fn poll(watch: &mut Watch, log: &J) -> Vec<ProfiledStatement> {
             .map(J::text)
             .filter(|c| !c.is_empty())
         {
-            detail.push(format!("consistencia {c}"));
+            detail.push(format!("Consistencia: {c}"));
         }
         if let Some(p) = e.get("partitions").map(J::text).filter(|p| !p.is_empty()) {
-            detail.push(format!("particiones {p}"));
+            detail.push(format!("Particiones: {p}"));
         }
         if let Some(t) = e.get("trace_id").map(J::text).filter(|t| !t.is_empty()) {
-            detail.push(format!("traza {t}"));
+            detail.push(format!("Traza: {t}"));
         }
         fresh.push(ProfiledStatement {
             time: e.get("time").map(J::text).unwrap_or_default(),
@@ -114,7 +114,8 @@ pub fn poll(watch: &mut Watch, log: &J) -> Vec<ProfiledStatement> {
             text,
             database: e.get("database").map(J::text).filter(|d| !d.is_empty()),
             user: e.get("user").map(J::text).filter(|u| !u.is_empty()),
-            detail: (!detail.is_empty()).then(|| detail.join(", ")),
+            // One label and its value per line, each translated as is.
+            detail: (!detail.is_empty()).then(|| detail.join("\n")),
             ..Default::default()
         });
     }
@@ -190,7 +191,7 @@ mod tests {
         assert_eq!(s.text, r#"Search docs {"search_params":[{"nq":[1]}]}"#);
         assert_eq!(s.database.as_deref(), Some("ventas"));
         assert_eq!(s.user.as_deref(), Some("ana"));
-        assert_eq!(s.detail.as_deref(), Some("particiones p1, traza 77aa"));
+        assert_eq!(s.detail.as_deref(), Some("Particiones: p1\nTraza: 77aa"));
         let (mut w, _) = start(&J::Null, None);
         let both = poll(&mut w, &log(&format!("{QUERY},{SEARCH}")));
         assert_eq!(both[0].time, "2026-11-29 06:58:00");

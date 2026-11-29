@@ -104,9 +104,6 @@ fn alter(
 ) -> Result<()> {
     let (op, np): (Plan, Plan) = (plan(old)?, plan(new)?);
     let name = np.name.clone();
-    let recreate = |what: String| {
-        format!("{name}: {what} Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.")
-    };
     let mut adds = Vec::new();
     let mut field_alters = Vec::new();
     let mut field_drops = Vec::new();
@@ -114,33 +111,33 @@ fn alter(
     // Fields.
     for nf in &np.fields {
         match op.field(&nf.name) {
-            None if nf.primary => warnings.push(recreate(format!(
-                "la clave primaria «{}» no se cambia en una colección existente.",
+            None if nf.primary => warnings.push(format!(
+                "{name}: la clave primaria «{}» no se cambia en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.",
                 nf.name
-            ))),
-            None if !nf.nullable && nf.default.is_none() => warnings.push(recreate(format!(
-                "Milvus agrega solo campos que aceptan nulos o tienen un valor por defecto («{}»).",
+            )),
+            None if !nf.nullable && nf.default.is_none() => warnings.push(format!(
+                "{name}: Milvus agrega solo campos que aceptan nulos o tienen un valor por defecto («{}»). Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.",
                 nf.name
-            ))),
+            )),
             None => {
                 let mut f = nf.clone();
                 f.partition_key = false;
                 f.clustering_key = false;
                 if nf.partition_key || nf.clustering_key {
-                    warnings.push(recreate(format!(
-                        "«{}» se agrega sin ser clave de partición ni de clustering (solo se fijan al crear la colección).",
+                    warnings.push(format!(
+                "{name}: «{}» se agrega sin ser clave de partición ni de clustering (solo se fijan al crear la colección). Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.",
                         nf.name
-                    )));
+            ));
                 }
                 adds.push(req(
                     "collections/fields/add",
                     body(&name, vec![("schema", crate::collection::field_json(&f))]),
                 ));
             }
-            Some(of) if fixed(of) != fixed(nf) => warnings.push(recreate(format!(
-                "el tipo, la dimensión, la nulabilidad, el valor por defecto o el rol de «{}» no cambian en una colección existente.",
+            Some(of) if fixed(of) != fixed(nf) => warnings.push(format!(
+                "{name}: el tipo, la dimensión, la nulabilidad, el valor por defecto o el rol de «{}» no cambian en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.",
                 nf.name
-            ))),
+            )),
             Some(of) => {
                 let mut params = Obj::new();
                 for k in ["max_length", "max_capacity"] {
@@ -174,10 +171,10 @@ fn alter(
             continue;
         }
         if of.primary {
-            warnings.push(recreate(format!(
-                "la clave primaria «{}» no se quita.",
+            warnings.push(format!(
+                "{name}: la clave primaria «{}» no se quita. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.",
                 of.name
-            )));
+            ));
             continue;
         }
         warnings.push(format!(
@@ -194,24 +191,28 @@ fn alter(
     let mut props = Obj::new();
     match (op.dynamic.unwrap_or(false), np.dynamic.unwrap_or(false)) {
         (false, true) => props.push(("dynamicfield.enabled".into(), J::Str("true".into()))),
-        (true, false) => warnings.push(recreate(
-            "el campo dinámico no se apaga en una colección existente.".into(),
+        (true, false) => warnings.push(format!(
+            "{name}: el campo dinámico no se apaga en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está."
         )),
         _ => {}
     }
     if op.auto_id != np.auto_id {
-        warnings.push(recreate("autoID se fija al crear la colección.".into()));
+        warnings.push(format!(
+            "{name}: autoID se fija al crear la colección. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está."
+        ));
     }
     for k in ["shardsNum", "partitionsNum", "consistencyLevel"] {
         if let Some(v) = get(&np.params, k) {
             if get(&op.params, k) != Some(v) {
-                warnings.push(recreate(format!("«{k}» se fija al crear la colección.")));
+                warnings.push(format!(
+                "{name}: «{k}» se fija al crear la colección. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está."
+            ));
             }
         }
     }
     if canonical(&J::Arr(op.functions.clone())) != canonical(&J::Arr(np.functions.clone())) {
-        warnings.push(recreate(
-            "las funciones no cambian en una colección existente.".into(),
+        warnings.push(format!(
+            "{name}: las funciones no cambian en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está."
         ));
     }
     if op.description != np.description {

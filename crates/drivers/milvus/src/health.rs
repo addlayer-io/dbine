@@ -247,7 +247,8 @@ fn indexes(out: &mut Vec<HealthCheck>, f: &Facts) {
     if !failed.is_empty() {
         let mut detail = String::from("La construcción de estos índices falló: hasta que se arme, las búsquedas por ese campo no lo usan (o la colección no carga). Suele ser falta de disco o de memoria en el nodo que indexa, o parámetros que el tipo de índice no acepta. La corrección lo borra y lo crea de nuevo con los mismos parámetros.");
         if !reasons.is_empty() {
-            detail.push_str(&format!(" Lo que dice Milvus: {}.", reasons.join("; ")));
+            // On a line of its own: the first is translated as is.
+            detail.push_str(&format!("\nLo que dice Milvus: {}.", reasons.join("; ")));
         }
         out.push(
             HealthCheck::new(
@@ -283,29 +284,32 @@ fn denials(out: &mut Vec<HealthCheck>, f: &Facts) {
             .find(|(p, _)| p == k)
             .map(|(_, v)| v.as_str())
     };
-    for (key, id, title, what) in [
+    let db = f.database;
+    // Each detail is a whole sentence, so each one is translated as is.
+    let cases = [
         (
             "database.force.deny.writing",
             "deny_writing",
             "La base rechaza todas las escrituras",
-            "inserts, upserts y borrados",
+            format!("La propiedad database.force.deny.writing de «{db}» está en true: Milvus rechaza los inserts, upserts y borrados en todas sus colecciones. Si fue por un mantenimiento que ya terminó, volvela a false."),
         ),
         (
             "database.force.deny.reading",
             "deny_reading",
             "La base rechaza todas las lecturas",
-            "consultas y búsquedas",
+            format!("La propiedad database.force.deny.reading de «{db}» está en true: Milvus rechaza las consultas y búsquedas en todas sus colecciones. Si fue por un mantenimiento que ya terminó, volvela a false."),
         ),
-    ] {
+    ];
+    for (key, id, title, detail) in cases {
         if prop(key) == Some("true") {
             out.push(
                 HealthCheck::new(id, CONFIG, title, Severity::Warning)
-                    .detail(format!("La propiedad {key} de «{}» está en true: Milvus rechaza las {what} en todas sus colecciones. Si fue por un mantenimiento que ya terminó, volvela a false.", f.database))
-                    .objects(vec![f.database.to_string()])
+                    .detail(detail)
+                    .objects(vec![db.to_string()])
                     .fix(request(
                         "databases/alter",
                         vec![
-                            ("dbName".into(), J::Str(f.database.into())),
+                            ("dbName".into(), J::Str(db.into())),
                             (
                                 "properties".into(),
                                 J::Obj(vec![(key.into(), J::Str("false".into()))]),
@@ -412,16 +416,30 @@ fn components(out: &mut Vec<HealthCheck>, f: &Facts) {
         );
     }
     if let Some(deps) = f.dependencies {
-        for (key, label) in [
-            ("metastore", "el metastore (etcd)"),
-            ("mq", "la cola de mensajes"),
-        ] {
+        for key in ["metastore", "mq"] {
             let Some(d) = deps.get(key) else { continue };
             if d.get("health_status").and_then(J::as_bool) == Some(false) {
                 let why = d.get("unhealthy_reason").map(J::text).unwrap_or_default();
+                // Whole sentences per component, each translated as is.
+                let (title, detail) = if key == "metastore" {
+                    (
+                        "Milvus ve mal el metastore (etcd)",
+                        format!("Sin el metastore (etcd), Milvus no guarda cambios ni coordina sus componentes. Lo que dice: {why}"),
+                    )
+                } else {
+                    (
+                        "Milvus ve mal la cola de mensajes",
+                        format!("Sin la cola de mensajes, Milvus no guarda cambios ni coordina sus componentes. Lo que dice: {why}"),
+                    )
+                };
                 out.push(
-                    HealthCheck::new(&format!("{key}_unhealthy"), AVAILABILITY, format!("Milvus ve mal {label}"), Severity::Critical)
-                        .detail(format!("Sin {label}, Milvus no guarda cambios ni coordina sus componentes. Lo que dice: {why}")),
+                    HealthCheck::new(
+                        &format!("{key}_unhealthy"),
+                        AVAILABILITY,
+                        title,
+                        Severity::Critical,
+                    )
+                    .detail(detail),
                 );
             }
         }
@@ -611,7 +629,10 @@ mod tests {
         });
         let failed = by_id(&c, "indexes_failed");
         assert_eq!(failed.severity, Severity::Critical);
-        assert!(failed.detail.contains("sin disco"));
+        assert_eq!(
+            failed.detail.lines().last(),
+            Some("Lo que dice Milvus: docs.v_hnsw: sin disco.")
+        );
         let fix = failed.fix.as_deref().unwrap();
         let order: Vec<&str> = fix.lines().filter(|l| l.starts_with("POST")).collect();
         assert_eq!(
@@ -657,6 +678,12 @@ mod tests {
             ..Default::default()
         });
         let w = by_id(&c, "deny_writing");
+        assert!(
+            w.detail
+                .contains("Milvus rechaza los inserts, upserts y borrados"),
+            "{}",
+            w.detail
+        );
         assert!(w
             .fix
             .as_deref()
@@ -671,6 +698,10 @@ mod tests {
             Severity::Critical
         );
         assert!(by_id(&c, "components_error").detail.contains("sin memoria"));
+        assert_eq!(
+            by_id(&c, "metastore_unhealthy").title,
+            "Milvus ve mal el metastore (etcd)"
+        );
         assert!(by_id(&c, "metastore_unhealthy")
             .detail
             .contains("etcd caído"));

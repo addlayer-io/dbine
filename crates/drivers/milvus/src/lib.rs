@@ -275,13 +275,11 @@ pub(crate) fn explain_not_loaded(e: Error, collection: Option<&str>, read_only: 
         return e;
     }
     let name = collection.unwrap_or("<colección>");
-    let what = format!(
-        "La colección «{name}» no está cargada: Milvus consulta y busca solo en colecciones cargadas en memoria."
-    );
+    // Each case a whole message, translated as is.
     Error::Query(if read_only {
-        format!("{what} Esta conexión es de solo lectura y DBine no la carga: cargala desde una conexión con escritura o pedíselo a quien administra el servidor (POST /v2/vectordb/collections/load con {{\"collectionName\": \"{name}\"}}).")
+        format!("La colección «{name}» no está cargada: Milvus consulta y busca solo en colecciones cargadas en memoria. Esta conexión es de solo lectura y DBine no la carga: cargala desde una conexión con escritura o pedíselo a quien administra el servidor (POST /v2/vectordb/collections/load con {{\"collectionName\": \"{name}\"}}).")
     } else {
-        format!("{what} Para cargarla, corré POST /v2/vectordb/collections/load con {{\"collectionName\": \"{name}\"}} (ocupa memoria del servidor hasta que se libere con collections/release).")
+        format!("La colección «{name}» no está cargada: Milvus consulta y busca solo en colecciones cargadas en memoria. Para cargarla, corré POST /v2/vectordb/collections/load con {{\"collectionName\": \"{name}\"}} (ocupa memoria del servidor hasta que se libere con collections/release).")
     })
 }
 

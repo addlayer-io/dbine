@@ -10,25 +10,24 @@
 use crate::collection::{Collection, Index};
 use dbine_driver::{IndexUsage, IndexUsageReport};
 
-/// The build of `i`, as the note says it.
-fn build(i: &Index) -> String {
-    let mut parts = Vec::new();
+/// The build of `i`, as the note says it: one whole sentence per fact,
+/// each on its own line (each translated as is).
+fn build(i: &Index) -> Vec<String> {
+    let name = &i.name;
+    let mut out = Vec::new();
     if let (Some(done), Some(total)) = (i.indexed_rows, i.total_rows) {
-        parts.push(format!("{done} de {total} entidades indexadas"));
+        out.push(format!("«{name}»: {done} de {total} entidades indexadas."));
     }
     if let Some(p) = i.pending_rows.filter(|p| *p > 0) {
-        parts.push(format!("{p} pendientes"));
+        out.push(format!("«{name}»: {p} entidades pendientes de indexar."));
     }
     if !i.state.is_empty() && i.state != "Finished" {
-        parts.push(format!("estado {}", i.state));
+        out.push(format!("«{name}»: estado de la construcción: {}.", i.state));
     }
     if let Some(r) = &i.fail_reason {
-        parts.push(format!("falló: {r}"));
+        out.push(format!("La construcción de «{name}» falló: {r}"));
     }
-    if parts.is_empty() {
-        return String::new();
-    }
-    format!("«{}»: {}", i.name, parts.join(", "))
+    out
 }
 
 /// The report of collection `c` with its `indexes`.
@@ -66,21 +65,15 @@ pub fn report(c: &Collection, indexes: &[Index]) -> IndexUsageReport {
         .filter(|f| f.is_vector() && !indexes.iter().any(|i| i.field == f.name))
         .map(|f| f.name.as_str())
         .collect();
-    let mut note = String::from("Milvus no cuenta cuántas veces se usa cada índice.");
-    let builds: Vec<String> = indexes
-        .iter()
-        .map(build)
-        .filter(|b| !b.is_empty())
-        .collect();
-    if !builds.is_empty() {
-        note.push_str(&format!(" Construcción: {}.", builds.join("; ")));
-    }
+    let mut lines = vec!["Milvus no cuenta cuántas veces se usa cada índice.".to_string()];
+    lines.extend(indexes.iter().flat_map(build));
     if !unindexed.is_empty() {
-        note.push_str(&format!(
-            " Vectores sin índice (la colección no se puede cargar hasta crearlo): {}.",
+        lines.push(format!(
+            "Vectores sin índice (la colección no se puede cargar hasta crearlo): {}.",
             unindexed.join(", ")
         ));
     }
+    let note = lines.join("\n");
     IndexUsageReport {
         since: None,
         stats_available: false,
@@ -140,18 +133,16 @@ mod tests {
         assert_eq!(vi.metric.as_deref(), Some("cosine"));
         assert_eq!(vi.params.get("m").map(String::as_str), Some("8"));
         let note = r.note.unwrap();
-        assert!(
-            note.contains(
-                "«v_hnsw»: 10 de 50 entidades indexadas, 40 pendientes, estado InProgress"
-            ),
-            "{note}"
-        );
-        assert!(
-            note.contains(
-                "«title_idx»: 0 de 50 entidades indexadas, estado Failed, falló: sin disco"
-            ),
-            "{note}"
-        );
+        // One whole sentence per line, each translated as is.
+        for line in [
+            "«v_hnsw»: 10 de 50 entidades indexadas.",
+            "«v_hnsw»: 40 entidades pendientes de indexar.",
+            "«v_hnsw»: estado de la construcción: InProgress.",
+            "«title_idx»: 0 de 50 entidades indexadas.",
+            "La construcción de «title_idx» falló: sin disco",
+        ] {
+            assert!(note.lines().any(|l| l == line), "{line}\n{note}");
+        }
         assert!(
             note.contains(
                 "Vectores sin índice (la colección no se puede cargar hasta crearlo): w."

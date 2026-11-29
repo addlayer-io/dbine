@@ -513,27 +513,23 @@ fn primary_key(t: &mut TableSchema, table: &str, report: &mut Report) -> Vec<Str
                 .filter(|c| matches!(field(t, c), Field::Int | Field::VarChar | Field::Scalar))
                 .cloned()
                 .collect();
-            let new_key = format!("se agrega «{name}», Int64 que Milvus genera (autoID); al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades)");
+            // Whole sentences per case, each translated as is.
             if key.is_empty() {
                 report.push(
                     Info,
                     PrimaryKeyAdded,
                     table,
                     None,
-                    format!("Milvus necesita una clave primaria: {new_key}."),
+                    format!("Milvus necesita una clave primaria: se agrega «{name}», Int64 que Milvus genera (autoID). Al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades)."),
                 );
             } else {
-                report.push(
-                    Warning,
-                    PrimaryKeyDropped,
-                    table,
-                    None,
-                    format!(
-                        "Milvus tiene una clave primaria de un solo campo, Int64 o VarChar, y la clave ({}) no lo es: queda como campos comunes{}, y {new_key}.",
-                        key.join(", "),
-                        if to_index.is_empty() { "" } else { ", con un índice por campo" }
-                    ),
-                );
+                let cols = key.join(", ");
+                let note = if to_index.is_empty() {
+                    format!("Milvus tiene una clave primaria de un solo campo, Int64 o VarChar, y la clave ({cols}) no lo es: sus columnas quedan como campos comunes. Se agrega «{name}», Int64 que Milvus genera (autoID). Al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades).")
+                } else {
+                    format!("Milvus tiene una clave primaria de un solo campo, Int64 o VarChar, y la clave ({cols}) no lo es: sus columnas quedan como campos comunes, con un índice por campo. Se agrega «{name}», Int64 que Milvus genera (autoID). Al copiar, cada fila recibe una clave nueva (copiar de nuevo duplica las entidades).")
+                };
+                report.push(Warning, PrimaryKeyDropped, table, None, note);
             }
             t.columns.insert(
                 0,
@@ -584,22 +580,23 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
         let name = ix.name.clone();
         if ix.vector.is_some() {
             let col = ix.columns.first().cloned().unwrap_or_default();
+            // Each refusal a whole note, translated as is.
             let why = match field(t, &col) {
-                _ if ix.columns.len() != 1 => {
-                    Some("Milvus lo crea sobre un vector solo".to_string())
-                }
+                _ if ix.columns.len() != 1 => Some(format!(
+                    "El índice vectorial «{name}» no se crea: Milvus lo crea sobre un vector solo."
+                )),
                 f if f.is_vector()
                     && kept
                         .iter()
                         .any(|k| k.vector.is_some() && k.columns == ix.columns) =>
                 {
                     Some(format!(
-                        "«{col}» ya tiene su índice vectorial: Milvus crea uno por vector"
+                        "El índice vectorial «{name}» no se crea: «{col}» ya tiene su índice vectorial, y Milvus crea uno por vector."
                     ))
                 }
                 f if f.is_vector() => None,
                 _ => Some(format!(
-                    "Milvus lo crea sobre un vector, y «{col}» no lo es en el destino"
+                    "El índice vectorial «{name}» no se crea: Milvus lo crea sobre un vector, y «{col}» no lo es en el destino."
                 )),
             };
             match why {
@@ -609,13 +606,7 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
                     include: Vec::new(),
                     ..ix
                 }),
-                Some(why) => report.push(
-                    Dropped,
-                    IndexDropped,
-                    table,
-                    Some(&name),
-                    format!("El índice vectorial «{name}» no se crea: {why}."),
-                ),
+                Some(note) => report.push(Dropped, IndexDropped, table, Some(&name), note),
             }
             continue;
         }
@@ -637,18 +628,24 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
                 .iter()
                 .any(|k| k.vector.is_none() && k.columns == [col.clone()]);
             let why = match field(t, col) {
-                Field::Missing => Some((Dropped, format!("«{col}» no es un campo de la colección"))),
+                Field::Missing => Some((
+                    Dropped,
+                    format!("El índice «{name}» no se crea sobre «{col}»: «{col}» no es un campo de la colección."),
+                )),
                 f if f.is_vector() => Some((
                     Dropped,
-                    format!("«{col}» es un vector: su índice es el vectorial"),
+                    format!("El índice «{name}» no se crea sobre «{col}»: «{col}» es un vector, y su índice es el vectorial."),
                 )),
                 // Milvus's own, with its path and type.
                 Field::Json if ix.options.contains_key("json_cast_type") => None,
                 Field::Json => Some((
                     Dropped,
-                    "Milvus indexa un campo JSON por una ruta y un tipo (json_path, json_cast_type), que el origen no dice".to_string(),
+                    format!("El índice «{name}» no se crea sobre «{col}»: Milvus indexa un campo JSON por una ruta y un tipo (json_path, json_cast_type), que el origen no dice."),
                 )),
-                _ if indexed => Some((Info, format!("no hace falta: «{col}» ya tiene su índice"))),
+                _ if indexed => Some((
+                    Info,
+                    format!("El índice «{name}» no se crea sobre «{col}»: no hace falta, porque «{col}» ya tiene su índice."),
+                )),
                 _ => None,
             };
             match why {
@@ -665,13 +662,7 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
                     vector: None,
                     ..ix.clone()
                 }),
-                Some((sev, why)) => report.push(
-                    sev,
-                    IndexDropped,
-                    table,
-                    Some(&name),
-                    format!("El índice «{name}» no se crea sobre «{col}»: {why}."),
-                ),
+                Some((sev, note)) => report.push(sev, IndexDropped, table, Some(&name), note),
             }
         }
     }
@@ -1096,21 +1087,13 @@ impl Dialect for Milvus {
             })
             .collect();
         for (col, f) in bare {
-            let (m, how) = match f {
-                Field::Binary => (metric::HAMMING, "hamming"),
-                Field::Sparse => (
-                    metric::IP,
-                    "ip (producto interno, con el que Milvus busca los vectores dispersos)",
-                ),
-                _ => (metric::L2, "l2 (distancia euclídea)"),
+            // A whole note per metric, each translated as is.
+            let (m, note) = match f {
+                Field::Binary => (metric::HAMMING, format!("«{col}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con hamming.")),
+                Field::Sparse => (metric::IP, format!("«{col}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con ip (producto interno, con el que Milvus busca los vectores dispersos).")),
+                _ => (metric::L2, format!("«{col}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con l2 (distancia euclídea).")),
             };
-            report.push(
-                Warning,
-                IndexChanged,
-                &table,
-                Some(&col),
-                format!("«{col}» no tiene índice vectorial, y Milvus no carga una colección con un vector sin índice: queda AUTOINDEX con {how}."),
-            );
+            report.push(Warning, IndexChanged, &table, Some(&col), note);
             let name = free_index_name(&t.indexes, &col);
             t.indexes.push(autoindex(name, col, m));
         }

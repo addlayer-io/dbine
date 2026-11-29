@@ -958,6 +958,13 @@ fn primary_keys_from_the_source() {
         .iter()
         .any(|m| m.column.is_empty() && m.target_column == "pk"));
     assert!(has(&c, IssueCode::PrimaryKeyDropped, None, "id, linea"));
+    // Whole sentences, each translated as is.
+    assert!(has(
+        &c,
+        IssueCode::PrimaryKeyDropped,
+        None,
+        "quedan como campos comunes, con un índice por campo. Se agrega «pk»"
+    ));
     assert_eq!(
         c.issues
             .iter()

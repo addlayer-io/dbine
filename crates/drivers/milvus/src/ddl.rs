@@ -665,11 +665,13 @@ fn index_json(fields: &[Field], ix: &IndexDef, notes: &mut Vec<String>) -> Resul
                     ));
                     &["L2", "IP", "COSINE"]
                 }
-                None => return Err(Error::Query(format!(
+                None => {
+                    return Err(Error::Query(format!(
                     "El índice «{index_name}»: Milvus no indexa un {} con {algorithm} (sí con {}).",
                     f.ty,
                     algorithms_for(f).join(", ")
-                ))),
+                )))
+                }
             };
             let metric = match v.metric.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
                 Some(m) => metric_type(m),
@@ -705,15 +707,16 @@ fn index_json(fields: &[Field], ix: &IndexDef, notes: &mut Vec<String>) -> Resul
                 .unwrap_or("AUTOINDEX")
                 .to_ascii_uppercase();
             o.push(("indexType".into(), J::Str(kind)));
-            let mut said = Vec::new();
+            // One whole note per case, each translated as is.
             if ix.unique {
-                said.push("Milvus no tiene índices únicos: se crea como uno común");
+                notes.push(format!(
+                    "Índice «{index_name}»: Milvus no tiene índices únicos; se crea como uno común."
+                ));
             }
             if ix.filter.as_deref().is_some_and(|f| !f.trim().is_empty()) {
-                said.push("Milvus no tiene índices parciales: se crea sobre todas las entidades");
-            }
-            if !said.is_empty() {
-                notes.push(format!("Índice «{index_name}»: {}.", said.join("; ")));
+                notes.push(format!(
+                    "Índice «{index_name}»: Milvus no tiene índices parciales; se crea sobre todas las entidades."
+                ));
             }
             // Milvus indexes a JSON field by the type its values are cast to.
             let cast_given = ix
