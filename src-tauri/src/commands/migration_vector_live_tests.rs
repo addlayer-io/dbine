@@ -1354,6 +1354,390 @@ async fn vector_live_migration_moves_a_qdrant_collection_back_into_pgvector() {
     guarded(body, clean()).await;
 }
 
+// -- Chroma: a pgvector table into a collection, and back --------------------------------------------
+
+const CH: &str = "zz_migvec_ch";
+const CH_DB: &str = "dbine_e2e_migvec_ch";
+const CH_BACK_DB: &str = "dbine_e2e_migvec_chback";
+/// The source table's columns: Chroma's own server keeps no sparse vectors, so there's none.
+const CH_COLUMNS: &str = "id int PRIMARY KEY, name text, document text, price numeric(10,2), \
+    active boolean, created timestamp, meta jsonb, emb vector(4), half halfvec(3)";
+
+fn chroma() -> ConnectionConfig {
+    ConnectionConfig {
+        driver: "chroma".into(),
+        host: env_or("DBINE_TEST_CHROMA_URL", "http://127.0.0.1:25064"),
+        ..Default::default()
+    }
+}
+
+/// The first result of a Chroma request (the driver's console), each row by column name.
+async fn ch_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(&chroma(), text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Drops collection `c` when it's there, its records first: Chroma 1.4's own server leaves a
+/// dropped collection's list metadata behind, and new records of any collection pick it up.
+async fn ch_drop(c: &str) -> Res<()> {
+    let list = ch_rows("GET /collections").await?;
+    if list
+        .iter()
+        .any(|r| r.get("name").and_then(Value::as_str) == Some(c))
+    {
+        let ids: Vec<Value> = ch_rows(&format!(
+            "POST /collections/{c}/get\n{{\"limit\": 10000, \"include\": []}}"
+        ))
+        .await?
+        .iter()
+        .filter_map(|r| r.get("id").cloned())
+        .collect();
+        if !ids.is_empty() {
+            sql(
+                &chroma(),
+                &format!(
+                    "POST /collections/{c}/delete\n{}",
+                    serde_json::json!({ "ids": ids })
+                ),
+            )
+            .await?;
+        }
+        sql(&chroma(), &format!("DELETE /collections/{c}")).await?;
+    }
+    Ok(())
+}
+
+/// The source: every kind of column a pgvector table has, some NULL, but an embedding in every
+/// row (Chroma needs one in each record); an HNSW cosine index (with its `m` and
+/// `ef_construction`) on `emb`, a plain one on `name` (not needed in Chroma: every metadata key
+/// has its own), and a second vector without an index.
+async fn pg_ch_source() -> Res<()> {
+    pg_db(CH_DB).await?;
+    sql(
+        &pgvector(CH_DB),
+        &format!(
+            "CREATE TABLE {CH} ({CH_COLUMNS}); \
+             CREATE INDEX {CH}_emb ON {CH} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {CH}_name ON {CH} (name); \
+             INSERT INTO {CH} VALUES \
+             (1, 'uno', 'el primero', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]'), \
+             (2, 'dos', NULL, NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL), \
+             (3, NULL, 'el tercero', 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', '[2,2,0,1]', '[1,2,3]'), \
+             (4, 'cuatro', '', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Each record's document and metadata, as `pg_ch_source` writes them (a NULL is a key left out;
+/// a JSON object is its text, a JSON list and the second vector are lists).
+fn want_records() -> Vec<(&'static str, Value, Value)> {
+    use serde_json::json;
+    vec![
+        (
+            "1",
+            json!("el primero"),
+            json!({"name": "uno", "price": 12.5, "active": true, "created": "2024-01-31 10:00:00",
+                   "meta": {"a": 1, "tags": ["x", "y"]}, "half": [0.5, 0.25, 1.0]}),
+        ),
+        ("2", Value::Null, json!({"name": "dos", "active": false})),
+        (
+            "3",
+            json!("el tercero"),
+            json!({"price": 3.0, "created": "2023-06-01 00:00:00.500000", "meta": [1, 2],
+                   "half": [1.0, 2.0, 3.0]}),
+        ),
+        (
+            "4",
+            json!(""),
+            json!({"name": "cuatro", "price": 0.25, "active": true, "created": "1999-12-31 23:59:59",
+                   "meta": {}, "half": [0.0, 0.0, 0.0]}),
+        ),
+    ]
+}
+
+/// `v` with every number as a float: a list of numbers whose values are whole goes as integers
+/// (`[1, 2, 3]`), which Chroma keeps as they come.
+fn as_floats(v: &Value) -> Value {
+    match v {
+        Value::Number(n) => n
+            .as_f64()
+            .and_then(serde_json::Number::from_f64)
+            .map_or(Value::Null, Value::Number),
+        Value::Array(a) => Value::Array(a.iter().map(as_floats).collect()),
+        Value::Object(o) => {
+            Value::Object(o.iter().map(|(k, x)| (k.clone(), as_floats(x))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+fn want_embeddings() -> Vec<(&'static str, Vec<f64>)> {
+    vec![
+        ("1", vec![1.0, 0.0, 0.0, 0.0]),
+        ("2", vec![0.0, 0.6, 0.0, 0.8]),
+        ("3", vec![2.0, 2.0, 0.0, 1.0]),
+        ("4", vec![0.5, -0.5, 0.5, 0.5]),
+    ]
+}
+
+/// Migrates the source table into Chroma through the migration's code (no column left out);
+/// its plan.
+async fn pg_into_chroma(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(CH_DB)), ("tgt", &chroma())]);
+    let p = plan(&e.state, &plan_args(CH_DB, CH, "chroma"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("chroma plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(CH_DB, CH, "chroma"), "").await?;
+    println!(
+        "chroma run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// pgvector → Chroma: the integer key is the record's id, as text; `document` is the record's
+/// document; the indexed vector is the embedding, with its index's space and parameters; the
+/// other vector is a metadata list of numbers (the plan says what it loses) and a JSON object
+/// its text; every other column with a value is a metadata key, typed by its value.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-chroma"]
+async fn vector_live_migration_moves_a_pgvector_table_into_chroma() {
+    let clean = || async {
+        pg_db_drop(CH_DB).await?;
+        ch_drop(CH).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ch_source().await?;
+        let p = pg_into_chroma("ch").await?;
+        check!(
+            issues_of(&p, IssueCode::TypeApproximated)
+                .iter()
+                .any(|i| i.object.as_deref() == Some("half")
+                    && i.message.contains("un solo embedding")),
+            "the plan doesn't say half loses its index: {:?}",
+            p.issues
+        );
+        check!(
+            issues_of(&p, IssueCode::IdentifierRenamed)
+                .iter()
+                .any(|i| i.object.as_deref() == Some("emb")),
+            "the plan doesn't say emb is the embedding: {:?}",
+            p.issues
+        );
+
+        // The collection: its index and space.
+        let info = ch_rows(&format!("GET /collections/{CH}")).await?;
+        let info = info.first().ok_or("no collection info")?;
+        println!("collection: {info:?}");
+        let config = json_cell(info.get("configuration_json").ok_or("no configuration")?);
+        let hnsw = &config["hnsw"];
+        check!(hnsw["space"] == "cosine", "space: {config}");
+        check!(hnsw["max_neighbors"] == 24, "max_neighbors: {config}");
+        check!(hnsw["ef_construction"] == 80, "ef_construction: {config}");
+        check!(
+            info.get("dimension").map(int) == Some(4),
+            "dimension: {info:?}"
+        );
+
+        // The records.
+        let records = ch_rows(&format!(
+            "POST /collections/{CH}/get\n{{\"limit\": 100, \"include\": [\"documents\", \"metadatas\", \"embeddings\"]}}"
+        ))
+        .await?;
+        println!("records: {records:?}");
+        let mut ids: Vec<&str> = records
+            .iter()
+            .filter_map(|r| r.get("id").and_then(Value::as_str))
+            .collect();
+        ids.sort();
+        check!(ids == ["1", "2", "3", "4"], "record ids: {ids:?}");
+        let record = |id: &str| {
+            records
+                .iter()
+                .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+                .expect("record")
+        };
+        for (id, doc, want) in want_records() {
+            let r = record(id);
+            check!(
+                r.get("document").cloned().unwrap_or(Value::Null) == doc,
+                "record {id}: document {:?}, want {doc}",
+                r.get("document")
+            );
+            let got: serde_json::Map<String, Value> = r
+                .iter()
+                .filter(|(k, v)| {
+                    !matches!(k.as_str(), "id" | "document" | "embedding") && !v.is_null()
+                })
+                .map(|(k, v)| {
+                    let v = if k == "meta" || k == "half" {
+                        json_cell(v)
+                    } else {
+                        v.clone()
+                    };
+                    (k.clone(), v)
+                })
+                .collect();
+            check!(
+                as_floats(&Value::Object(got.clone())) == as_floats(&want),
+                "record {id}: metadata {got:?}, want {want}"
+            );
+        }
+        for (id, want) in want_embeddings() {
+            let got = record(id).get("embedding").and_then(dense);
+            check!(
+                got.as_ref().is_some_and(|g| close(g, &want)),
+                "record {id}: embedding {got:?}, want {want:?}"
+            );
+        }
+        // The types Chroma records, from the values: the metadata's inverted indexes filter.
+        let found = ch_rows(&format!(
+            "POST /collections/{CH}/get\n{{\"where\": {{\"$and\": [{{\"active\": true}}, {{\"price\": {{\"$gt\": 1}}}}]}}}}"
+        ))
+        .await?;
+        check!(
+            found.len() == 1 && found[0].get("id").and_then(Value::as_str) == Some("1"),
+            "filter: {found:?}"
+        );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Chroma → pgvector: the collection migrated above goes back into a new database; the id is
+/// text, the document and the metadata keys are columns typed by their values (lists as
+/// jsonb), the embedding is a `vector(4)` with the collection's cosine index, and every value
+/// is the source's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-chroma"]
+async fn vector_live_migration_moves_a_chroma_collection_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(CH_DB).await?;
+        pg_db_drop(CH_BACK_DB).await?;
+        ch_drop(CH).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_ch_source().await?;
+        pg_into_chroma("ch-there").await?;
+        pg_db(CH_BACK_DB).await?;
+        let e = env(
+            "ch-back",
+            &[("src", &chroma()), ("tgt", &pgvector(CH_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", CH, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "ch-back", plan_args("", CH, "postgres"), CH_BACK_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        for (column, want) in [
+            ("id", "text"),
+            ("document", "text"),
+            ("name", "text"),
+            ("price", "double precision"),
+            ("active", "boolean"),
+            ("created", "text"),
+            // Lists in the collection: jsonb (`meta` has a list in one record, objects as
+            // text in others; `half`, the second vector, is a list of numbers).
+            ("meta", "jsonb"),
+            ("half", "jsonb"),
+            ("embedding", "vector(4)"),
+        ] {
+            let got = pg_type(CH_BACK_DB, CH, column).await?;
+            check!(got == want, "{column} is {got}, want {want}");
+        }
+        let index = rows(
+            &pgvector(CH_BACK_DB),
+            &format!("SELECT indexdef FROM pg_indexes WHERE tablename = '{CH}' AND indexdef LIKE '%hnsw%'"),
+        )
+        .await?;
+        check!(
+            index.len() == 1
+                && index[0][0]
+                    .as_str()
+                    .is_some_and(|d| d.contains("vector_cosine_ops")),
+            "the embedding's index: {index:?}"
+        );
+        let want = rows(
+            &pgvector(CH_DB),
+            &format!(
+                "SELECT id::text, document, name, price::float8, active, created::timestamp::text, \
+                 meta::text, half::text, emb::text FROM {CH} ORDER BY id"
+            ),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(CH_BACK_DB),
+            &format!(
+                "SELECT id, document, name, price, active, created::timestamp::text, meta, half, \
+                 embedding::text FROM {CH} ORDER BY id::int"
+            ),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = w[0].as_str().unwrap_or_default().to_string();
+            check!(g[0] == w[0], "ids: {got:?}");
+            for (k, name) in [(1, "document"), (2, "name"), (4, "active"), (5, "created")] {
+                check!(g[k] == w[k], "{id}: {name} {:?} / {:?}", g[k], w[k]);
+            }
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[3]) == f(&w[3]), "{id}: price {:?} / {:?}", g[3], w[3]);
+            check!(
+                json_cell(&g[6]) == json_cell(&w[6]),
+                "{id}: meta {:?} / {:?}",
+                g[6],
+                w[6]
+            );
+            for (k, name) in [(7, "half"), (8, "embedding")] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {name} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
 // -- Pinecone: a pgvector table into an index of Pinecone Local, and back ------------------------
 //
 // Pinecone Local (`dbine-test-pinecone`, `DBINE_TEST_PINECONE_URL`, default

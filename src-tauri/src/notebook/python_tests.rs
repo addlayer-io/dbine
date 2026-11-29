@@ -1335,6 +1335,181 @@ fn qdrant_paths_with_dot_segments_are_refused() {
     );
 }
 
+/// One Chroma cell on «Vectores», exported.
+fn chroma_export(source: &str, opts: &[(&str, &str)], database: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "q",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg("chroma", "chroma.example.com", 8000, database, "", opts);
+    let text = python(
+        &nb,
+        &HashMap::from([("q".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+/// The token from the environment, in the header the connection uses; the
+/// tenant and the database as the connection has them (the key's, from
+/// `/auth/identity`, when it doesn't).
+#[test]
+fn chroma_exports_with_its_token_tenant_and_database() {
+    let (v, cell) = chroma_export(
+        "POST /collections/docs/query\n{\"query_embeddings\": [[0.1, 0.2]], \"n_results\": 5}",
+        &[("ssl", "true"), ("tenant", "acme")],
+        "docs_db",
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "import urllib.parse",
+        "http_vectores = requests.Session()",
+        "http_vectores.base_url = \"https://chroma.example.com:8000\"",
+        "http_vectores.tenant = \"acme\"",
+        "http_vectores.database = \"docs_db\"",
+        // The key, when there is one, from the environment: never the saved one.
+        "if os.environ.get(\"DBINE_VECTORES_API_KEY\"):\n    http_vectores.headers[\"X-Chroma-Token\"] = os.environ[\"DBINE_VECTORES_API_KEY\"]",
+        "def chroma_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(!setup.contains("def http_frame("), "{setup}");
+    assert!(all[0].contains("DBINE_VECTORES_API_KEY"), "{}", all[0]);
+    assert_eq!(
+        cell,
+        "cercanos = chroma_frame(http_vectores, \"POST\", \"/collections/docs/query\", {\"query_embeddings\": [[0.1, 0.2]], \"n_results\": 5})\ncercanos"
+    );
+    // A proxy that reads Authorization: Bearer; no tenant or database.
+    let (v, _) = chroma_export("GET /collections", &[("auth_header", "authorization")], "");
+    let setup = &sources(&v)[1];
+    for want in [
+        "http_vectores.base_url = \"http://chroma.example.com:8000\"",
+        "http_vectores.tenant = None",
+        "http_vectores.database = None",
+        "    http_vectores.headers[\"Authorization\"] = \"Bearer \" + os.environ[\"DBINE_VECTORES_API_KEY\"]",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("chroma", "c", 8000, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// Every read the driver's read-only connections run
+/// (crates/drivers/chroma/src/readonly.rs) is exported, by name or by id,
+/// relative to the connection or as Chroma's own paths.
+#[test]
+fn chroma_reads_are_exported() {
+    for (m, p) in [
+        ("GET", "/collections"),
+        ("GET", "/collections/docs"),
+        ("GET", "/collections/docs/count"),
+        ("GET", "/collections_count"),
+        ("GET", "/databases"),
+        ("GET", "/heartbeat"),
+        ("GET", "/auth/identity"),
+        ("POST", "/collections/docs/get"),
+        ("POST", "/collections/docs/query"),
+        ("POST", "/collections/docs/search"),
+        ("POST", "/api/v2/tenants/t/databases/d/collections/docs/get"),
+        (
+            "post",
+            "/collections/d41160cb-665e-4df2-9404-a4e4b3a97773/get/?x=1",
+        ),
+    ] {
+        let (method, path, body) =
+            http_request(&format!("{m} {p}\n{{\"limit\": 10}}"), Http::Chroma, "")
+                .unwrap_or_else(|e| panic!("{m} {p}: {e}"));
+        assert_eq!(
+            (method.as_str(), path.as_str(), body),
+            (
+                m.to_ascii_uppercase().as_str(),
+                p,
+                Some(json!({"limit": 10}))
+            )
+        );
+    }
+    // The console adds the leading slash.
+    let (_, cell) = chroma_export("POST collections/docs/get\n{\"limit\": 3}", &[], "");
+    assert_eq!(
+        cell,
+        "cercanos = chroma_frame(http_vectores, \"POST\", \"/collections/docs/get\", {\"limit\": 3})\ncercanos"
+    );
+}
+
+/// The export's list of `POST` reads is the driver's.
+#[test]
+fn chroma_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/chroma/src/readonly.rs");
+    let list = driver
+        .split("const POST_READS: &[&str] = &[")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("POST_READS in readonly.rs");
+    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(names, CHROMA_POST_READS);
+}
+
+#[test]
+fn chroma_writes_and_odd_paths_are_refused() {
+    for (m, p) in [
+        ("POST", "/collections"),
+        ("PUT", "/collections/docs"),
+        ("DELETE", "/collections/docs"),
+        ("POST", "/collections/docs/add"),
+        ("POST", "/collections/docs/upsert"),
+        ("POST", "/collections/docs/update"),
+        ("POST", "/collections/docs/delete"),
+        ("POST", "/collections/docs/fork"),
+        ("POST", "/collections/docs/functions/attach"),
+        ("POST", "/databases"),
+        ("DELETE", "/databases/x"),
+        ("POST", "/tenants"),
+        ("PATCH", "/tenants/acme"),
+        ("POST", "/reset"),
+        ("HEAD", "/collections"),
+        ("POST", "/collections/docs/get/x"),
+    ] {
+        assert_eq!(
+            http_request(&format!("{m} {p}\n{{}}"), Http::Chroma, ""),
+            Err(format!(
+                "`{m} {p}` changes data or settings: it isn't run from the exported notebook"
+            )),
+            "{m} {p}"
+        );
+    }
+    for (m, p) in [
+        ("POST", "/collections/docs/get/../delete"),
+        ("POST", "/collections/docs/%2e%2e/delete"),
+        ("POST", "/collections//get"),
+        ("POST", "/collections/docs\\delete"),
+        ("GET", "/"),
+    ] {
+        let err = http_request(&format!("{m} {p}"), Http::Chroma, "").unwrap_err();
+        assert!(
+            err.contains("a URL parser could read another way"),
+            "{m} {p}: {err}"
+        );
+    }
+    let (_, cell) = chroma_export(
+        "POST /collections/docs/upsert\n{\"ids\": [\"a\"], \"embeddings\": [[1, 0]]}",
+        &[],
+        "",
+    );
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `POST /collections/docs/upsert` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}
+
 /// One Pinecone cell on «Vectores» (namespace `database`), exported.
 fn pinecone_export(
     source: &str,

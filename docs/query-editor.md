@@ -46,6 +46,14 @@ Comments and blank lines belong to no statement.
   method line (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`) with its path, and its
   JSON body up to a blank line. An SQL line is refused with a hint, since
   Qdrant has no SQL. Lines starting with `#` or `//` are comments.
+- **Chroma (console).** The same request form: a method line (`GET`,
+  `POST`, `PUT`, `DELETE`) with its path, and its JSON body up to a blank
+  line. Paths are Chroma's own (`/api/v2/...`) or short ones relative to the
+  connection's tenant and database (`/collections/<name>/get`,
+  `/databases`), so a script runs on whichever database the tab is on. A
+  collection is named by its name or by its id. Lines starting with `#` or
+  `//` are comments. Chroma has no SQL and takes no parameters apart from
+  the JSON body: each value is written as a JSON literal in the request.
 - **Pinecone (console).** One request per block: a method line (`GET`,
   `POST`, `PATCH`, `DELETE`) with its path, and its JSON body. Blocks are
   separated by a blank line. `/indexes`, `/collections`, `/backups` and
@@ -180,6 +188,11 @@ completed as keywords, not as functions.
 - **Qdrant.** The keys of the query JSON (filter clauses and conditions, the
   Query API, recommendations, score formulas), offered from a static
   catalog filtered by the server's version.
+- **Chroma.** The keys of the request JSON (the `where` and
+  `where_document` operators, the `include` values, the collection's
+  settings and Chroma Cloud's search expressions), offered from a static
+  catalog: Chroma lists none of them, and its `/version` is the API's (1.0.0
+  on every 1.x server), so nothing is filtered by version.
 - **Pinecone.** The metadata filter operators (`$eq`, `$in`, `$exists`, `$or`…)
   and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
   static catalog: Pinecone lists none.

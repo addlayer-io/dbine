@@ -197,6 +197,40 @@ SQL
     export DBINE_TEST_QDRANT_KEY_URL=http://localhost:25063
     run_tests qdrant
     ;;
+  chroma)
+    # One server without a key, and one behind nginx that asks for a token, as Chroma Cloud asks
+    # for its key: Chroma's own server checks none (crates/drivers/chroma/tests/integration.rs,
+    # `the_token`, whose header has this setup).
+    start chroma -p 25064:8000 chromadb/chroma:latest
+    start chroma-key -p 25069:8080 chromadb/chroma:latest
+    conf=$(mktemp)
+    cat >"$conf" <<'EOF'
+events {}
+http {
+  map $http_authorization $bearer_ok { "Bearer test-token-123" 1; default 0; }
+  map $http_x_chroma_token $xtoken_ok { "test-token-123" 1; default 0; }
+  server {
+    listen 8080;
+    location / {
+      set $ok "${bearer_ok}${xtoken_ok}";
+      if ($ok = "00") {
+        add_header Content-Type application/json always;
+        return 401 '{"error":"AuthError","message":"Unauthorized"}';
+      }
+      proxy_pass http://127.0.0.1:8000;
+    }
+  }
+}
+EOF
+    chmod 644 "$conf"
+    start chroma-key-proxy --network container:dbine-test-ci-chroma-key \
+      -v "$conf:/etc/nginx/nginx.conf:ro" nginx:alpine
+    ready chroma curl -sf http://localhost:25064/api/v2/heartbeat
+    ready chroma-key curl -sf -H 'X-Chroma-Token: test-token-123' http://localhost:25069/api/v2/heartbeat
+    export DBINE_TEST_CHROMA_URL=http://localhost:25064
+    export DBINE_TEST_CHROMA_KEY_URL=http://localhost:25069
+    run_tests chroma
+    ;;
   pinecone)
     # Pinecone Local, the emulator (the real service needs an account): its control plane on 25076
     # and each index it makes on one of the next ports (it holds as many indexes as ports are

@@ -95,6 +95,11 @@ After it runs, the list is refreshed and the new user is selected.
   given by API keys in its configuration (`service.api_key`,
   `service.read_only_api_key`) or by JWTs signed with the admin key, which the
   server neither stores nor lists.
+- **Chroma:** the tab isn't offered. Chroma has no users or roles to
+  administer: its own server checks no credentials, and the API keys of
+  Chroma Cloud are created and revoked in its dashboard. What the
+  connection's key reaches (its tenant and databases, from `/auth/identity`)
+  is in the database's properties.
 - **Pinecone:** the tab isn't offered. Its indexes have no users or roles:
   access is given by the API keys of each project. Keys and their roles are
   managed with Pinecone's Admin API, which asks for the OAuth token of a service

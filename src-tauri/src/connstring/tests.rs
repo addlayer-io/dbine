@@ -956,3 +956,46 @@ fn python_export_uses_the_same_sslmode() {
     );
     assert_eq!(libpq_sslmode(&p.tls, false).as_deref(), Some("verify-full"));
 }
+
+/// Chroma: the URL, chromadb's HttpClient and the JS client's options; the
+/// key always in a header, as the form says which.
+#[test]
+fn chroma_url_python_and_node() {
+    let mut x = cfg("chroma", "chroma.example.com", 8001, "docs", "");
+    x.options.insert("tenant".into(), "acme".into());
+    x.options.insert("ssl".into(), "false".into());
+    let c = conn_of(&x);
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "http://chroma.example.com:8001"
+    );
+    let py = text(&c, "chromadb", &Fill::Placeholder);
+    assert!(
+        py.starts_with("chromadb.HttpClient(host=\"chroma.example.com\", port=8001, ssl=False, headers={\"X-Chroma-Token\": ")
+            && py.ends_with(", tenant=\"acme\", database=\"docs\")"),
+        "{py}"
+    );
+    let node = text(&c, "node", &Fill::Placeholder);
+    assert!(
+        node.contains("\"host\": \"chroma.example.com\"")
+            && node.contains("\"port\": 8001")
+            && node.contains("\"ssl\": false")
+            && node.contains("\"X-Chroma-Token\""),
+        "{node}"
+    );
+    // Chroma Cloud with the key as a bearer; the saved key never shows.
+    let mut x = cfg("chroma", "https://api.trychroma.com", 0, "", "");
+    x.options
+        .insert("auth_header".into(), "authorization".into());
+    let c = conn_of(&x);
+    let py = text(&c, "chromadb", &Fill::Placeholder);
+    assert!(
+        py.contains("port=443, ssl=True") && py.contains("{\"Authorization\": \"Bearer "),
+        "{py}"
+    );
+    let v = values(&[("api_key", "ck-secret")]);
+    assert!(text(&c, "chromadb", &Fill::Values(&v)).contains("\"Bearer ck-secret\""));
+    for b in build_all(&c, &Fill::Masked) {
+        assert!(!b.text.contains("ck-secret"), "{}: {}", b.id, b.text);
+    }
+}
