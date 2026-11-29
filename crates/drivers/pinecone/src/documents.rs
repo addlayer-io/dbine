@@ -617,14 +617,12 @@ pub fn alter(
     }
     let ((ob, _), (nb, _)) = (plan(old)?, plan(new)?);
     let differs = |k: &str| field_of(&ob, k).map(canonical) != field_of(&nb, k).map(canonical);
-    let recreate = |what: &str| {
-        format!("{name}: {what} no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.")
-    };
+    use crate::sync::{recreate, Fixed};
     if differs("deployment") {
-        warnings.push(recreate("dónde corre el índice"));
+        warnings.push(recreate(name, Fixed::DocumentDeployment));
     }
     if differs("schema") {
-        warnings.push(recreate("el esquema de campos declarados"));
+        warnings.push(recreate(name, Fixed::Fields));
     }
     let mut patch: Obj = Vec::new();
     if differs("deletion_protection") {

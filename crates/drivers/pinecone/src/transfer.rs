@@ -473,20 +473,19 @@ pub fn merged(existing: &J, p: Parts) -> Result<J> {
     Ok(record_json(id, metadata, values, sparse))
 }
 
-/// What a failing write already wrote, for its message.
+/// What a failing write already wrote, as its own line (empty when
+/// nothing was): the UI translates a message line by line.
 fn written(out: &WriteResult) -> String {
     let n = out.inserted + out.updated;
-    if n == 0 && out.deleted == 0 {
-        String::new()
-    } else {
+    if out.deleted > 0 {
         format!(
-            " (Pinecone no tiene transacciones: ya se escribieron {n} registros{})",
-            if out.deleted > 0 {
-                format!(" y se borraron {}", out.deleted)
-            } else {
-                String::new()
-            }
+            "\nPinecone no tiene transacciones: ya se borraron {} registros y se escribieron {n}.",
+            out.deleted
         )
+    } else if n > 0 {
+        format!("\nPinecone no tiene transacciones: ya se escribieron {n} registros.")
+    } else {
+        String::new()
     }
 }
 
@@ -495,6 +494,7 @@ fn with_written(e: Error, out: &WriteResult) -> Error {
     if w.is_empty() {
         e
     } else {
+        // The written count goes on its own line.
         Error::Query(format!("{e}{w}"))
     }
 }
@@ -546,11 +546,17 @@ impl PineconeSession {
             .filter_map(|m| m.get("id").and_then(J::as_str).map(str::to_string))
             .collect();
         if ids.len() >= QUERY_IDS {
-            return Err(Error::Unsupported(format!(
-                "el índice «{}» no se puede leer entero: Pinecone no lista sus ids{} y una búsqueda da a lo sumo {QUERY_IDS} registros",
-                info.name,
-                if filter.is_some() { " por metadata en este servidor" } else { " (es pod)" }
-            )));
+            return Err(Error::Unsupported(if filter.is_some() {
+                format!(
+                    "el índice «{}» no se puede leer entero: Pinecone no lista sus ids por metadata en este servidor y una búsqueda da a lo sumo {QUERY_IDS} registros",
+                    info.name
+                )
+            } else {
+                format!(
+                    "el índice «{}» no se puede leer entero: Pinecone no lista los ids de un índice de pods y una búsqueda da a lo sumo {QUERY_IDS} registros",
+                    info.name
+                )
+            }));
         }
         Ok(ids)
     }
@@ -887,11 +893,12 @@ impl PineconeSession {
             match spec.mode {
                 WriteMode::Insert | WriteMode::Replace => {
                     if let Some(r) = found.first() {
-                        return Err(Error::Query(format!(
-                            "el registro {} ya existe: «Insertar» no cambia registros que ya están (usá «Actualizar o insertar»){}",
-                            r.get("id").map(J::text).unwrap_or_default(),
-                            written(&out)
-                        )));
+                        return Err(Error::Query(
+                            format!(
+                                "el registro {} ya existe: «Insertar» no cambia registros que ya están (usá «Actualizar o insertar»)",
+                                r.get("id").map(J::text).unwrap_or_default()
+                            ) + &written(&out),
+                        ));
                     }
                     records.extend(rows.into_iter().map(new_record));
                     out.inserted += records.len() as u64;
@@ -899,10 +906,11 @@ impl PineconeSession {
                 WriteMode::Update | WriteMode::Upsert => {
                     for p in rows {
                         let Some(id) = p.id.as_ref().map(J::text) else {
-                            return Err(Error::Query(format!(
-                                "una fila no tiene id: «Actualizar» va por el id de cada registro{}",
-                                written(&out)
-                            )));
+                            return Err(Error::Query(
+                                "una fila no tiene id: «Actualizar» va por el id de cada registro"
+                                    .to_string()
+                                    + &written(&out),
+                            ));
                         };
                         match found
                             .iter()
@@ -1194,5 +1202,24 @@ mod tests {
         ];
         let p = parts_of(&[Cell::Text("a".into()), Cell::Null], &cols).unwrap();
         assert!(merged(&existing, p).is_err());
+    }
+
+    #[test]
+    fn what_a_failed_write_wrote_goes_on_its_own_line() {
+        let mut out = WriteResult::default();
+        assert_eq!(written(&out), "");
+        out.inserted = 2;
+        out.updated = 1;
+        assert_eq!(
+            written(&out),
+            "\nPinecone no tiene transacciones: ya se escribieron 3 registros."
+        );
+        out.deleted = 5;
+        assert_eq!(
+            written(&out),
+            "\nPinecone no tiene transacciones: ya se borraron 5 registros y se escribieron 3."
+        );
+        let e = with_written(Error::Query("una fila no tiene id".into()), &out);
+        assert_eq!(e.to_string().lines().count(), 2, "{e}");
     }
 }

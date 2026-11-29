@@ -321,13 +321,17 @@ pub fn insert_script(
     Ok(out)
 }
 
-/// The id of a change's row, from its key.
-fn key_id(key: &[(String, Value)], what: &str) -> Result<J> {
+/// Why an update without the record's id can't run.
+const UPDATE_NEEDS_ID: &str = "Para actualizar un registro de Pinecone hace falta su id.";
+/// Why a delete without the record's id can't run.
+const DELETE_NEEDS_ID: &str = "Para borrar un registro de Pinecone hace falta su id.";
+
+/// The id of a change's row, from its key; `missing`, the whole sentence
+/// that says why without it.
+fn key_id(key: &[(String, Value)], missing: &str) -> Result<J> {
     match key.iter().find(|(c, v)| c == ID && !v.is_null()) {
         Some((_, v)) => record_id(v),
-        None => Err(Error::Unsupported(format!(
-            "para {what} un registro de Pinecone hace falta su id"
-        ))),
+        None => Err(Error::Unsupported(missing.into())),
     }
 }
 
@@ -341,7 +345,7 @@ pub fn update_script(
     let path = index_path(target)?;
     let mut reqs = Vec::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
-        let id = key_id(&ch.key, "actualizar")?;
+        let id = key_id(&ch.key, UPDATE_NEEDS_ID)?;
         let (mut set, mut values, mut sparse, mut whole) = (Obj::new(), None, None, false);
         for (c, v) in &ch.set {
             match slot(c, types.iter().find(|t| &t.name == c)) {
@@ -410,7 +414,7 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
     let path = index_path(target)?;
     let ids: Vec<J> = keys
         .iter()
-        .map(|k| key_id(k, "borrar"))
+        .map(|k| key_id(k, DELETE_NEEDS_ID))
         .collect::<Result<_>>()?;
     Ok(ids
         .chunks(DELETE_BATCH)
@@ -691,5 +695,29 @@ mod tests {
             format!(r#"{{"ids":["r{DELETE_BATCH}"]}}"#)
         );
         assert!(delete_script(&target(), &[vec![("genre".into(), json!("x"))]]).is_err());
+    }
+
+    #[test]
+    fn a_change_without_its_id_says_why_in_a_whole_sentence() {
+        let t = ObjectRef {
+            kind: "collection".into(),
+            schema: None,
+            name: "m".into(),
+        };
+        let change = RowChange {
+            key: vec![("genre".into(), serde_json::json!("x"))],
+            set: vec![("genre".into(), serde_json::json!("y"))],
+            row: vec![],
+        };
+        let e = update_script(&t, &[change], &[]).unwrap_err();
+        assert!(
+            matches!(e, Error::Unsupported(ref m) if m == UPDATE_NEEDS_ID),
+            "{e:?}"
+        );
+        let e = delete_script(&t, &[vec![("genre".into(), serde_json::json!("x"))]]).unwrap_err();
+        assert!(
+            matches!(e, Error::Unsupported(ref m) if m == DELETE_NEEDS_ID),
+            "{e:?}"
+        );
     }
 }

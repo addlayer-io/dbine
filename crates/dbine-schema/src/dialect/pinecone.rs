@@ -235,6 +235,36 @@ fn metric_name(v: &VectorIndex) -> Option<String> {
         .filter(|m| !m.is_empty())
 }
 
+/// Why a vector goes to the metadata as text.
+enum Moved {
+    /// Another dense vector: the record's is this one.
+    Dense(String),
+    /// Another sparse vector.
+    Sparse(String),
+    /// No dimension, or too many.
+    Unindexable,
+}
+
+impl Moved {
+    /// Its vector index's warning, a whole sentence.
+    fn index(&self, ix: &str) -> String {
+        match self {
+            Moved::Dense(main) => format!("El índice vectorial «{ix}» no se crea: Pinecone guarda un solo vector denso por registro, «values» (de «{main}»)."),
+            Moved::Sparse(main) => format!("El índice vectorial «{ix}» no se crea: Pinecone guarda un solo vector disperso por registro, «sparse_values» (de «{main}»)."),
+            Moved::Unindexable => format!("El índice vectorial «{ix}» no se crea: Pinecone indexa solo vectores densos con dimensión, de hasta {MAX_DIMENSION}."),
+        }
+    }
+
+    /// The column's warning, a whole sentence.
+    fn column(&self, c: &str, to: &str) -> String {
+        match self {
+            Moved::Dense(main) => format!("Pinecone guarda un solo vector denso por registro, «values» (de «{main}»): «{c}» queda en la metadata como texto JSON («{to}»), sin búsqueda vectorial."),
+            Moved::Sparse(main) => format!("Pinecone guarda un solo vector disperso por registro, «sparse_values» (de «{main}»): «{c}» queda en la metadata como texto JSON («{to}»), sin búsqueda vectorial."),
+            Moved::Unindexable => format!("Pinecone indexa solo vectores densos con dimensión, de hasta {MAX_DIMENSION}: «{c}» queda en la metadata como texto JSON («{to}»), sin búsqueda vectorial."),
+        }
+    }
+}
+
 /// A vector of the record: its source's name, and its name now.
 type Named = Option<(String, String)>;
 
@@ -260,26 +290,18 @@ fn vectors(t: &mut TableSchema, table: &str, report: &mut Report) -> (Named, Nam
     let sparse = of(Kind::Sparse, t);
     let main_sparse = sparse.first().cloned();
     // What can't be the index's vector: its JSON text, in the metadata.
-    let mut moved: Vec<(String, String)> = Vec::new();
+    let mut moved: Vec<(String, Moved)> = Vec::new();
     for c in dense.iter().filter(|c| Some(*c) != main.as_ref()) {
-        let why = format!(
-            "Pinecone guarda un solo vector denso por registro, «{VALUES}» (de «{}»)",
-            main.as_deref().unwrap_or_default()
-        );
-        moved.push((c.clone(), why));
+        moved.push((c.clone(), Moved::Dense(main.clone().unwrap_or_default())));
     }
     for c in sparse.iter().filter(|c| Some(*c) != main_sparse.as_ref()) {
-        let why = format!(
-            "Pinecone guarda un solo vector disperso por registro, «{SPARSE}» (de «{}»)",
-            main_sparse.as_deref().unwrap_or_default()
-        );
-        moved.push((c.clone(), why));
+        moved.push((
+            c.clone(),
+            Moved::Sparse(main_sparse.clone().unwrap_or_default()),
+        ));
     }
     for c in of(Kind::Unindexable, t) {
-        moved.push((
-            c,
-            format!("Pinecone indexa solo vectores densos con dimensión, de hasta {MAX_DIMENSION}"),
-        ));
+        moved.push((c, Moved::Unindexable));
     }
     for (c, why) in moved {
         let to = format!("metadata.{c}");
@@ -292,7 +314,7 @@ fn vectors(t: &mut TableSchema, table: &str, report: &mut Report) -> (Named, Nam
                     IndexDropped,
                     table,
                     Some(&ix.name),
-                    format!("El índice vectorial «{}» no se crea: {why}.", ix.name),
+                    why.index(&ix.name),
                 );
             } else {
                 kept.push(ix);
@@ -308,25 +330,25 @@ fn vectors(t: &mut TableSchema, table: &str, report: &mut Report) -> (Named, Nam
             TypeApproximated,
             table,
             Some(&c),
-            format!("{why}: «{c}» queda en la metadata como texto JSON («{to}»), sin búsqueda vectorial."),
+            why.column(&c, &to),
         );
     }
-    let mut named = |from: Option<String>, to: &str, what: &str, t: &mut TableSchema| {
+    let mut named = |from: Option<String>, sparse: bool, t: &mut TableSchema| {
         let from = from?;
+        let to = if sparse { SPARSE } else { VALUES };
         if from != to {
             rename_column(t, &from, to);
-            report.push(
-                Info,
-                IdentifierRenamed,
-                table,
-                Some(&from),
-                format!("«{from}» es el vector {what} de cada registro: en Pinecone, «{to}»."),
-            );
+            let message = if sparse {
+                format!("«{from}» es el vector disperso de cada registro: en Pinecone, «sparse_values».")
+            } else {
+                format!("«{from}» es el vector denso de cada registro: en Pinecone, «values».")
+            };
+            report.push(Info, IdentifierRenamed, table, Some(&from), message);
         }
         Some((from, to.to_string()))
     };
-    let main = named(main, VALUES, "denso", t);
-    let main_sparse = named(main_sparse, SPARSE, "disperso", t);
+    let main = named(main, false, t);
+    let main_sparse = named(main_sparse, true, t);
     (main, main_sparse)
 }
 
@@ -445,26 +467,25 @@ fn indexes(
         let name = ix.name.clone();
         if let Some(v) = &ix.vector {
             let col = ix.columns.first().cloned().unwrap_or_default();
-            let not_made = |why: String| format!("El índice vectorial «{name}» no se crea: {why}.");
             if ix.columns.len() != 1 {
                 report.push(
                     Dropped,
                     IndexDropped,
                     table,
                     Some(&name),
-                    not_made("Pinecone lo crea sobre un vector solo".into()),
+                    format!("El índice vectorial «{name}» no se crea: Pinecone lo crea sobre un vector solo."),
                 );
             } else if dense.is_some() && Some(col.as_str()) == sparse {
                 // Searched with the dense one, by the index's metric.
                 let m = metric_name(v).filter(|m| m != metric::IP);
                 match m {
                     None => report.push(Info, IndexDropped, table, Some(&name), format!("El índice «{name}» no hace falta: Pinecone busca el vector disperso junto al denso, con la métrica del índice (dotproduct).")),
-                    Some(m) => report.push(Warning, IndexDropped, table, Some(&name), not_made(format!("Pinecone busca el vector disperso junto al denso, por dotproduct (ip), no por «{m}»"))),
+                    Some(m) => report.push(Warning, IndexDropped, table, Some(&name), format!("El índice vectorial «{name}» no se crea: Pinecone busca el vector disperso junto al denso, por dotproduct (ip), no por «{m}».")),
                 }
             } else if Some(col.as_str()) != searched {
-                report.push(Dropped, IndexDropped, table, Some(&name), not_made(format!("Pinecone lo crea sobre el vector del índice, y «{col}» no lo es en el destino")));
+                report.push(Dropped, IndexDropped, table, Some(&name), format!("El índice vectorial «{name}» no se crea: Pinecone lo crea sobre el vector del índice, y «{col}» no lo es en el destino."));
             } else if vector.is_some() {
-                report.push(Dropped, IndexDropped, table, Some(&name), not_made(format!("«{col}» ya tiene su índice vectorial: Pinecone busca cada índice con una sola métrica")));
+                report.push(Dropped, IndexDropped, table, Some(&name), format!("El índice vectorial «{name}» no se crea: «{col}» ya tiene el suyo, y Pinecone busca cada índice con una sola métrica."));
             } else {
                 vector = Some(IndexDef {
                     unique: false,
@@ -491,31 +512,28 @@ fn indexes(
             let why = if col == ID {
                 Some((
                     Info,
-                    "no hace falta: Pinecone encuentra cada registro por su id".to_string(),
+                    format!("El índice «{name}» no hace falta sobre «{col}»: Pinecone encuentra cada registro por su id."),
                 ))
             } else if Some(col.as_str()) == dense || Some(col.as_str()) == sparse {
                 Some((
                     Dropped,
-                    format!("«{col}» es un vector: Pinecone indexa campos de la metadata"),
+                    format!("El índice «{name}» no se crea sobre «{col}»: es un vector, y Pinecone indexa campos de la metadata."),
                 ))
             } else if !t.columns.iter().any(|c| &c.name == col) {
                 Some((
                     Dropped,
-                    format!("Pinecone indexa campos de la metadata, y «{col}» no es uno"),
+                    format!("El índice «{name}» no se crea sobre «{col}»: Pinecone indexa campos de la metadata, y «{col}» no es uno."),
                 ))
             } else if fields.iter().any(|f| f.columns == [col.clone()]) {
-                Some((Info, format!("no hace falta: «{col}» ya está indexado")))
+                Some((
+                    Info,
+                    format!("El índice «{name}» no hace falta sobre «{col}»: ese campo ya está indexado."),
+                ))
             } else {
                 None
             };
             match why {
-                Some((sev, why)) => report.push(
-                    sev,
-                    IndexDropped,
-                    table,
-                    Some(&name),
-                    format!("El índice «{name}» no se crea sobre «{col}»: {why}."),
-                ),
+                Some((sev, message)) => report.push(sev, IndexDropped, table, Some(&name), message),
                 None => fields.push(IndexDef {
                     name: col.clone(),
                     columns: vec![col.clone()],
@@ -699,34 +717,28 @@ impl Dialect for Pinecone {
             (Some((d, values)), s) => {
                 if !has_index(t) {
                     let m = if s.is_some() { metric::IP } else { metric::L2 };
-                    let why = if s.is_some() {
-                        "con el vector disperso al lado, Pinecone busca por dotproduct (ip)".to_string()
+                    let message = if s.is_some() {
+                        format!("«{d}» no tiene índice vectorial: con el vector disperso al lado, Pinecone busca por dotproduct (ip).")
                     } else {
-                        "Pinecone pide una métrica para el índice: queda euclidean (l2), que no supone vectores de largo 1 (el diseñador de índices propone cosine, la de Pinecone por defecto)".to_string()
+                        format!("«{d}» no tiene índice vectorial: Pinecone pide una métrica para el índice; queda euclidean (l2), que no supone vectores de largo 1 (el diseñador de índices propone cosine, la de Pinecone por defecto).")
                     };
-                    report.push(
-                        Warning,
-                        IndexChanged,
-                        &table,
-                        Some(d),
-                        format!("«{d}» no tiene índice vectorial: {why}."),
-                    );
+                    report.push(Warning, IndexChanged, &table, Some(d), message);
                     t.indexes.insert(0, vector_on(values, m));
                 } else if s.is_some() {
                     let ix = t.indexes.iter_mut().find(|i| i.vector.is_some()).unwrap();
                     let v = ix.vector.as_mut().unwrap();
                     if metric_name(v).as_deref() != Some(metric::IP) {
-                        report.push(
-                            Warning,
-                            IndexChanged,
-                            &table,
-                            Some(&ix.name),
-                            format!(
-                                "El índice vectorial «{}» queda por dotproduct (ip) en lugar de {}: Pinecone guarda un vector disperso junto al denso solo con dotproduct (con vectores de largo 1, cosine y dotproduct ordenan igual).",
-                                ix.name,
-                                metric_name(v).unwrap_or_else(|| "la distancia del origen".into())
+                        let message = match metric_name(v) {
+                            Some(m) => format!(
+                                "El índice vectorial «{}» queda por dotproduct (ip) en lugar de «{m}»: Pinecone guarda un vector disperso junto al denso solo con dotproduct (con vectores de largo 1, cosine y dotproduct ordenan igual).",
+                                ix.name
                             ),
-                        );
+                            None => format!(
+                                "El índice vectorial «{}» queda por dotproduct (ip), no por la distancia del origen: Pinecone guarda un vector disperso junto al denso solo con dotproduct (con vectores de largo 1, cosine y dotproduct ordenan igual).",
+                                ix.name
+                            ),
+                        };
+                        report.push(Warning, IndexChanged, &table, Some(&ix.name), message);
                         v.metric = Some(metric::IP.into());
                     }
                 }

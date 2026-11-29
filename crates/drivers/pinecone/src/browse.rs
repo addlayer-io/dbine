@@ -32,12 +32,13 @@ enum Browse {
     Post(String, Obj),
 }
 
-fn parse(browse: &str, what: &str) -> Result<Browse> {
-    let refuse = || {
-        Error::Unsupported(format!(
-            "no se pudo agregar {what} a la consulta de este objeto"
-        ))
-    };
+/// Why a filter, or an order, can't go into this object's query.
+const NO_FILTER: &str = "no se pudo agregar el filtro a la consulta de este objeto";
+const NO_ORDER: &str = "no se pudo agregar el orden a la consulta de este objeto";
+
+/// The browse's parts; `refusal`, the whole sentence when it isn't one.
+fn parse(browse: &str, refusal: &str) -> Result<Browse> {
+    let refuse = || Error::Unsupported(refusal.into());
     let (head, body) = browse.split_once('\n').unwrap_or((browse, ""));
     let (method, path) = head.trim().split_once(' ').ok_or_else(refuse)?;
     let path = path.trim();
@@ -257,7 +258,7 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
-    let b = parse(browse, "el filtro")?;
+    let b = parse(browse, NO_FILTER)?;
     let (mut ids, mut meta) = (Vec::new(), Vec::new());
     for f in filters {
         match f.column.as_str() {
@@ -319,7 +320,7 @@ pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
     let Some(k) = sort.first() else {
         return Ok(query.to_string());
     };
-    let list = matches!(parse(query, "el orden"), Ok(Browse::List(_)));
+    let list = matches!(parse(query, NO_ORDER), Ok(Browse::List(_)));
     if sort.len() == 1 && k.column == ID && !k.descending && list {
         return Ok(query.to_string());
     }

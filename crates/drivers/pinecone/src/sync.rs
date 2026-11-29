@@ -18,6 +18,43 @@ use crate::index::seg;
 use dbine_driver::{DdlParts, Result, SyncScript, TableChange, TableSchema};
 use dbine_driver_elasticsearch::json::{Obj, J};
 
+/// What a schema sync can't change on an index that exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fixed {
+    Dimension,
+    Metric,
+    VectorType,
+    Deployment,
+    CloudOrRegion,
+    Environment,
+    PodsAndShards,
+    Filterable,
+    Model,
+    ModelRemoved,
+    /// A document index's declared fields.
+    Fields,
+    /// Where a document index runs.
+    DocumentDeployment,
+}
+
+/// The warning for what stays as it is, a whole sentence per case.
+pub fn recreate(name: &str, what: Fixed) -> String {
+    match what {
+        Fixed::Dimension => format!("{name}: la dimensión no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::Metric => format!("{name}: la métrica no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::VectorType => format!("{name}: el tipo de vector (denso o disperso) no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::Deployment => format!("{name}: un índice que ya existe no cambia de despliegue (serverless, pod o BYOC); hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::CloudOrRegion => format!("{name}: la nube y la región no cambian en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::Environment => format!("{name}: el entorno no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::PodsAndShards => format!("{name}: la cantidad de pods y de shards no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::Filterable => format!("{name}: los campos de la metadata indexados para filtrar no cambian en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::Model => format!("{name}: el modelo de embeddings no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::ModelRemoved => format!("{name}: a un índice que ya existe no se le quita el modelo de embeddings; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::DocumentDeployment => format!("{name}: un índice que ya existe no cambia de despliegue (serverless o BYOC); hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+        Fixed::Fields => format!("{name}: los campos declarados del esquema no cambian en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."),
+    }
+}
+
 pub fn sync_script(changes: &[TableChange]) -> Result<SyncScript> {
     let (mut drops, mut alters, mut creates, mut warnings) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -101,9 +138,7 @@ fn alter(
         return crate::documents::alter(old, new, out, warnings);
     }
     let (op, np) = (plan(old)?, plan(new)?);
-    let recreate = |what: &str| {
-        format!("{name}: {what} no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.")
-    };
+    let recreate = |what: Fixed| recreate(name, what);
     let mut patch = Obj::new();
     let (oi, ni) = (integrated(&op), integrated(&np));
     // Where the settings are: the spec of an index, the body of one made
@@ -120,9 +155,9 @@ fn alter(
     };
     if !oi && !ni {
         for (k, what) in [
-            ("dimension", "la dimensión"),
-            ("metric", "la métrica"),
-            ("vector_type", "el tipo de vector (denso o disperso)"),
+            ("dimension", Fixed::Dimension),
+            ("metric", Fixed::Metric),
+            ("vector_type", Fixed::VectorType),
         ] {
             if !same(get(&op.body, k), get(&np.body, k)) {
                 warnings.push(recreate(what));
@@ -130,25 +165,25 @@ fn alter(
         }
     }
     if ok != nk {
-        warnings.push(recreate("dónde corre el índice (serverless, pod o BYOC)"));
+        warnings.push(recreate(Fixed::Deployment));
     } else {
         if !same(get(&os, "cloud"), get(&ns, "cloud"))
             || !same(get(&os, "region"), get(&ns, "region"))
         {
-            warnings.push(recreate("la nube o la región"));
+            warnings.push(recreate(Fixed::CloudOrRegion));
         }
         if !same(get(&os, "environment"), get(&ns, "environment")) {
-            warnings.push(recreate("el entorno"));
+            warnings.push(recreate(Fixed::Environment));
         }
         if !same(get(&os, "pods"), get(&ns, "pods"))
             || !same(get(&os, "shards"), get(&ns, "shards"))
         {
-            warnings.push(recreate("la cantidad de pods y shards"));
+            warnings.push(recreate(Fixed::PodsAndShards));
         }
         if !same(get(&os, "schema"), get(&ns, "schema"))
             || !same(get(&os, "metadata_config"), get(&ns, "metadata_config"))
         {
-            warnings.push(recreate("los campos de la metadata indexados para filtrar"));
+            warnings.push(recreate(Fixed::Filterable));
         }
         let mut spec = Obj::new();
         if nk == "pod" {
@@ -174,7 +209,7 @@ fn alter(
     match (oe, ne) {
         (Some(o), Some(n)) if !same(Some(o), Some(n)) => {
             if !same(o.get("model"), n.get("model")) {
-                warnings.push(recreate("el modelo de embeddings"));
+                warnings.push(recreate(Fixed::Model));
             }
             let mut e = Obj::new();
             for k in ["field_map", "read_parameters", "write_parameters"] {
@@ -205,7 +240,7 @@ fn alter(
                 .unwrap_or_default();
             patch.push(("embed".into(), J::Obj(e)));
         }
-        (Some(_), None) => warnings.push(recreate("el modelo de embeddings (no se le quita)")),
+        (Some(_), None) => warnings.push(recreate(Fixed::ModelRemoved)),
         _ => {}
     }
     if let Some(dp) = get(&np.body, "deletion_protection") {
@@ -429,5 +464,15 @@ mod tests {
         assert_eq!(s.statements[0], "DELETE /indexes/old-one");
         assert!(s.statements[1].starts_with("POST /indexes\n"));
         assert!(s.warnings.iter().any(|w| w.contains("old-one")));
+    }
+
+    #[test]
+    fn each_thing_left_as_it_is_is_a_whole_sentence() {
+        assert_eq!(
+            recreate("movies", Fixed::PodsAndShards),
+            "movies: la cantidad de pods y de shards no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está."
+        );
+        assert!(recreate("movies", Fixed::Filterable).contains("no cambian"));
+        assert!(recreate("docs", Fixed::DocumentDeployment).contains("(serverless o BYOC)"));
     }
 }
