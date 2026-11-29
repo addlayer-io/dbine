@@ -402,3 +402,95 @@ async fn users_roles_grants_and_what_a_user_may_do() {
     };
     guarded(test, cleanup()).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn health_checks_and_their_fixes_and_index_usage() {
+    let Some(url) = url() else { return };
+    let (loaded, released, bare) = (
+        "dbine_op_health_a",
+        "dbine_op_health_b",
+        "dbine_op_health_c",
+    );
+    drop_all(&url, None, &[loaded, released, bare], &[]).await;
+    let test = async {
+        let mut s = connect(&with_admin(&url), None).await.unwrap();
+        seed_n(&mut s, loaded, 20).await;
+        seed_n(&mut s, released, 5).await;
+        run(
+            &mut s,
+            &format!(
+                "POST /v2/vectordb/collections/release\n{{\"collectionName\":\"{released}\"}}"
+            ),
+        )
+        .await
+        .unwrap();
+        run(&mut s, &format!(r#"POST /v2/vectordb/collections/create
+{{"collectionName":"{bare}","schema":{{"fields":[{{"fieldName":"id","dataType":"Int64","isPrimary":true}},{{"fieldName":"v","dataType":"FloatVector","elementTypeParams":{{"dim":2}}}}]}}}}"#)).await.unwrap();
+        let checks = s.health_checks("default").await.unwrap();
+        let by = |id: &str| checks.iter().find(|c| c.id == id).cloned();
+        let nl = by("collections_not_loaded").expect("not loaded");
+        assert!(
+            nl.objects.contains(&released.to_string()),
+            "{:?}",
+            nl.objects
+        );
+        assert!(!nl.objects.contains(&loaded.to_string()));
+        let ni = by("vectors_without_index").expect("no index");
+        assert_eq!(ni.objects, [bare.to_string()]);
+        // The server checks no credentials here.
+        assert!(by("no_auth").is_some());
+        // The fixes run as they are.
+        run(&mut s, ni.fix.as_deref().unwrap())
+            .await
+            .expect("index fix");
+        run(&mut s, nl.fix.as_deref().unwrap())
+            .await
+            .expect("load fix");
+        let again = s.health_checks("default").await.unwrap();
+        assert!(
+            !again.iter().any(|c| c.id == "vectors_without_index"),
+            "{again:?}"
+        );
+        if let Some(nl) = again.iter().find(|c| c.id == "collections_not_loaded") {
+            assert!(
+                !nl.objects.contains(&released.to_string()),
+                "{:?}",
+                nl.objects
+            );
+        }
+
+        // Index usage: the key and the vector index with its build.
+        let r = s
+            .index_usage(&object("collection", loaded))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!r.stats_available);
+        assert_eq!(r.indexes[0].name, "id");
+        let v = r.indexes.iter().find(|i| i.name == "v_hnsw").unwrap();
+        assert_eq!(v.vector.as_ref().unwrap().metric.as_deref(), Some("cosine"));
+        assert!(r.note.unwrap().contains("Milvus no cuenta"));
+    };
+    guarded(test, drop_all(&url, None, &[loaded, released, bare], &[])).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn roots_factory_password_is_critical() {
+    let Some(root) = key_cfg("root", "Milvus") else {
+        return;
+    };
+    let mut s = dbine_driver_milvus::drivers()[0]
+        .connect(&root, None)
+        .await
+        .unwrap();
+    let checks = s.health_checks("default").await.unwrap();
+    let c = checks
+        .iter()
+        .find(|c| c.id == "root_factory_password")
+        .expect("factory password");
+    assert_eq!(c.severity, dbine_driver::health::Severity::Critical);
+    assert!(checks.iter().any(|c| c.id == "plain_http"));
+    assert!(!checks.iter().any(|c| c.id == "no_auth"));
+}

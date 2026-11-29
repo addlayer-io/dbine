@@ -36,6 +36,8 @@ pub mod ddl;
 mod delta;
 pub mod edit;
 mod grpc;
+mod health;
+mod index_usage;
 mod monitor;
 mod objects_page;
 mod prom;
@@ -327,6 +329,12 @@ impl Driver for Milvus {
         properties::alter_script(database, changes)
     }
 
+    /// Every index with its build; Milvus counts no use (see
+    /// `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
+    }
+
     /// Users, roles, privileges and privilege groups (see `security`).
     fn security(&self) -> Option<dbine_driver::SecuritySpec> {
         Some(security::spec())
@@ -502,6 +510,7 @@ impl Driver for Milvus {
             admin: admin::url(cfg.option(admin::FIELD), &base),
             user: user_of(cfg),
             authenticated: token.is_some(),
+            factory_root: token.as_deref() == Some("root:Milvus"),
             client,
             base,
             database,
@@ -527,6 +536,8 @@ pub struct MilvusSession {
     pub(crate) user: Option<String>,
     /// The connection sends credentials (a user or a key).
     pub(crate) authenticated: bool,
+    /// It signs in as root with the factory password.
+    pub(crate) factory_root: bool,
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
     /// The database every request goes to (the `DB-Name` header), unless
@@ -955,6 +966,22 @@ impl Session for MilvusSession {
     /// refusal says so.
     async fn drop_database(&mut self, name: &str) -> Result<()> {
         self.database_drop(name).await
+    }
+
+    /// Loading, indexes, denials, the machine, security and the components
+    /// (see `health`).
+    async fn health_checks(
+        &mut self,
+        database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health(database).await
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await
     }
 
     async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {

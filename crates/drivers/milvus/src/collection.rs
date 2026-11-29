@@ -349,6 +349,8 @@ pub struct Index {
     pub indexed_rows: Option<u64>,
     pub total_rows: Option<u64>,
     pub pending_rows: Option<u64>,
+    /// Why the build failed (`failReason`), when it did.
+    pub fail_reason: Option<String>,
 }
 
 /// The indexes of an `indexes/describe` answer's `data`.
@@ -382,6 +384,7 @@ pub fn parse_indexes(data: &J) -> Vec<Index> {
                 indexed_rows: i.get("indexedRows").and_then(J::as_u64),
                 total_rows: i.get("totalRows").and_then(J::as_u64),
                 pending_rows: i.get("pendingRows").and_then(J::as_u64),
+                fail_reason: i.get("failReason").map(J::text).filter(|r| !r.is_empty()),
             }
         })
         .collect()
