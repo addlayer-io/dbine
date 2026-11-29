@@ -1353,3 +1353,419 @@ async fn vector_live_migration_moves_a_qdrant_collection_back_into_pgvector() {
         };
     guarded(body, clean()).await;
 }
+
+// -- Pinecone: a pgvector table into an index of Pinecone Local, and back ------------------------
+//
+// Pinecone Local (`dbine-test-pinecone`, `DBINE_TEST_PINECONE_URL`, default
+// `http://127.0.0.1:25076`) holds at most three indexes: these tests take one at a time (a
+// lock), named `dbine-it-mig-*`. It drops the sparse values of a dense index's records, so a
+// hybrid index (a dense and a sparse vector) can't be checked on it: the dense and the sparse
+// index are checked each on their own.
+
+static PC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The pgvector table and its Pinecone index (the dialect's name for it).
+const PC: &str = "dbine_it_mig_pc";
+const PC_INDEX: &str = "dbine-it-mig-pc";
+const PC_DB: &str = "dbine_e2e_migvec_pc";
+const PC_BACK_DB: &str = "dbine_e2e_migvec_pcback";
+const PCS: &str = "dbine_it_mig_pcs";
+const PCS_INDEX: &str = "dbine-it-mig-pcs";
+
+/// Pinecone Local, asked in API `version` (it makes sparse indexes only in 2025-01).
+fn pinecone(version: Option<&str>) -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "pinecone".into(),
+        host: env_or("DBINE_TEST_PINECONE_URL", "http://127.0.0.1:25076"),
+        ..Default::default()
+    };
+    c.options.insert("api_key".into(), "test-key".into());
+    if let Some(v) = version {
+        c.options.insert("api_version".into(), v.into());
+    }
+    c
+}
+
+/// [`env`] with the Pinecone connections' API key where the keychain would keep it.
+fn pc_env(tag: &str, conns: &[(&str, &ConnectionConfig)]) -> Env {
+    let e = env(tag, conns);
+    for (id, cfg) in conns.iter().filter(|(_, c)| c.driver == "pinecone") {
+        let key = cfg.option("api_key").unwrap_or_default().to_string();
+        e.state.keychain_cache.insert(
+            id.to_string(),
+            [("api_key".to_string(), key)].into_iter().collect(),
+        );
+    }
+    e
+}
+
+/// The first result of a Pinecone console request, each row by column name.
+async fn pc_rows(cfg: &ConnectionConfig, text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(cfg, text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Deletes index `name` when it's there.
+async fn pc_drop(name: &str) -> Res<()> {
+    let list = pc_rows(&pinecone(None), "GET /indexes").await?;
+    if list
+        .iter()
+        .any(|i| i.get("name").and_then(Value::as_str) == Some(name))
+    {
+        sql(&pinecone(None), &format!("DELETE /indexes/{name}")).await?;
+    }
+    Ok(())
+}
+
+/// Every record of index `name`'s default namespace, listed and fetched.
+async fn pc_records(
+    cfg: &ConnectionConfig,
+    name: &str,
+) -> Res<Vec<serde_json::Map<String, Value>>> {
+    pc_rows(
+        cfg,
+        &format!("GET /indexes/{name}/vectors/list?limit=100&fetch=true"),
+    )
+    .await
+}
+
+/// The record with id `id`.
+fn record<'a>(
+    records: &'a [serde_json::Map<String, Value>],
+    id: &str,
+) -> Res<&'a serde_json::Map<String, Value>> {
+    records
+        .iter()
+        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+        .ok_or(format!("no record {id}: {records:?}"))
+}
+
+/// The dense source: a key, metadata of every kind (some NULL), an HNSW cosine index on the
+/// vector (with its `m`, which Pinecone doesn't take) and a plain one on `name` (the only
+/// field indexed for filtering).
+async fn pg_pc_source() -> Res<()> {
+    pg_db(PC_DB).await?;
+    sql(
+        &pgvector(PC_DB),
+        &format!(
+            "CREATE TABLE {PC} (id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+               created timestamp, tags text[], meta jsonb, emb vector(4) NOT NULL); \
+             CREATE INDEX {PC}_emb ON {PC} USING hnsw (emb vector_cosine_ops) WITH (m = 16); \
+             CREATE INDEX {PC}_name ON {PC} (name); \
+             INSERT INTO {PC} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{x,y}}', '{{\"a\": 1}}', '[1,0,0,0]'), \
+             (2, 'dos', NULL, false, NULL, NULL, NULL, '[0,0.6,0,0.8]'), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '{{}}', '[1, 2]', '[0,0,1,0]'), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{z}}', '{{}}', '[0.5,-0.5,0.5,0.5]')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Each record's metadata as the load writes it (a NULL is a key left out): numbers as
+/// numbers, timestamps as their text, lists of text as lists, other JSON as its text.
+fn want_metadata() -> Vec<(&'static str, Value)> {
+    use serde_json::json;
+    vec![
+        (
+            "1",
+            json!({"name": "uno", "price": 12.5, "active": true, "created": "2024-01-31 10:00:00",
+                   "tags": ["x", "y"], "meta": "{\"a\":1}"}),
+        ),
+        ("2", json!({"name": "dos", "active": false})),
+        (
+            "3",
+            json!({"price": 3.0, "created": "2023-06-01 00:00:00.500000", "tags": [], "meta": "[1,2]"}),
+        ),
+        (
+            "4",
+            json!({"name": "cuatro", "price": 0.25, "active": true, "created": "1999-12-31 23:59:59",
+                   "tags": ["z"], "meta": "{}"}),
+        ),
+    ]
+}
+
+/// pgvector → Pinecone → pgvector, through the migration's code: the integer key is the
+/// record's id (as text), the vector is `values` with the index's cosine metric (Pinecone picks
+/// the algorithm: HNSW's `m` is said to go), every column with a value is in the metadata,
+/// `name` is the field indexed for filtering. Back, the index becomes a table again, and its
+/// rows are the source's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-pinecone"]
+async fn vector_live_migration_moves_a_pgvector_table_into_pinecone_and_back() {
+    let _one = PC_LOCK.lock().await;
+    let clean = || async {
+        pg_db_drop(PC_DB).await?;
+        pg_db_drop(PC_BACK_DB).await?;
+        pc_drop(PC_INDEX).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_pc_source().await?;
+        let e = pc_env("pc", &[("src", &pgvector(PC_DB)), ("tgt", &pinecone(None))]);
+        let p = plan(&e.state, &plan_args(PC_DB, PC, "pinecone"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("pinecone plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.script.contains(&format!("\"name\": \"{PC_INDEX}\"")),
+            "the index isn't {PC_INDEX}: {}",
+            p.script
+        );
+        check!(
+            issues_of(&p, IssueCode::IndexChanged)
+                .iter()
+                .any(|i| i.object.as_deref() == Some(&format!("{PC}_emb"))
+                    && i.message.contains("algoritmo")),
+            "the plan doesn't say Pinecone picks the algorithm: {:?}",
+            p.issues
+        );
+        let r = migrate(&e, "pc", plan_args(PC_DB, PC, "pinecone"), "").await?;
+        println!(
+            "pinecone run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        check!(
+            !r.notes.iter().any(|n| n.contains("no se copian")),
+            "columns left out: {:?}",
+            r.notes
+        );
+
+        // The index.
+        let info = pc_rows(&pinecone(None), &format!("GET /indexes/{PC_INDEX}")).await?;
+        let info = info.first().ok_or("no index description")?;
+        println!("index: {info:?}");
+        check!(
+            int(info.get("dimension").unwrap_or(&Value::Null)) == 4,
+            "{info:?}"
+        );
+        check!(
+            info.get("metric").and_then(Value::as_str) == Some("cosine"),
+            "{info:?}"
+        );
+
+        // Its records.
+        let records = pc_records(&pinecone(None), PC_INDEX).await?;
+        println!("records: {records:?}");
+        check!(records.len() == 4, "records: {records:?}");
+        for (id, want) in want_metadata() {
+            let r = record(&records, id)?;
+            // Pinecone's numbers are 64-bit floats: 3 and 3.0 are one number.
+            let float = |v: Value| match v.as_f64() {
+                Some(f) if v.is_number() => serde_json::json!(f),
+                _ => v,
+            };
+            let got: serde_json::Map<String, Value> = r
+                .iter()
+                .filter(|(k, v)| !matches!(k.as_str(), "id" | "values") && !v.is_null())
+                .map(|(k, v)| {
+                    // A list of text comes as its JSON text.
+                    let v = if k == "tags" { json_cell(v) } else { v.clone() };
+                    (k.clone(), float(v))
+                })
+                .collect();
+            let want: serde_json::Map<String, Value> = want
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(k, v)| (k, float(v)))
+                .collect();
+            check!(got == want, "record {id}: metadata {got:?}, want {want:?}");
+        }
+        let want_values = [
+            ("1", vec![1.0, 0.0, 0.0, 0.0]),
+            ("2", vec![0.0, 0.6, 0.0, 0.8]),
+            ("3", vec![0.0, 0.0, 1.0, 0.0]),
+            ("4", vec![0.5, -0.5, 0.5, 0.5]),
+        ];
+        for (id, want) in &want_values {
+            let got = record(&records, id)?.get("values").and_then(dense);
+            check!(
+                got.as_deref().is_some_and(|g| close(g, want)),
+                "record {id}: values {got:?}, want {want:?}"
+            );
+        }
+
+        // Back into pgvector, a new database.
+        pg_db(PC_BACK_DB).await?;
+        let e = pc_env(
+            "pc-back",
+            &[("src", &pinecone(None)), ("tgt", &pgvector(PC_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", PC_INDEX, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(
+            &e,
+            "pc-back",
+            plan_args("", PC_INDEX, "postgres"),
+            PC_BACK_DB,
+        )
+        .await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        for (column, want) in [
+            ("id", "text"),
+            ("name", "text"),
+            ("price", "double precision"),
+            ("active", "boolean"),
+            ("tags", "text[]"),
+            ("values", "vector(4)"),
+        ] {
+            let got = pg_type(PC_BACK_DB, &format!("\"{PC_INDEX}\""), column).await?;
+            check!(got == want, "{column} is {got}, want {want}");
+        }
+        let want = rows(
+            &pgvector(PC_DB),
+            &format!(
+                "SELECT id::text, name, price::float8, active, created::text, tags::text, meta::text, \
+                 emb::text FROM {PC} ORDER BY id"
+            ),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(PC_BACK_DB),
+            &format!(
+                "SELECT id, name, price, active, created::timestamp::text, tags::text, meta, \
+                 \"values\"::text FROM \"{PC_INDEX}\" ORDER BY id"
+            ),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = &w[0];
+            check!(g[0] == w[0], "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(g[5] == w[5], "{id}: tags {:?} / {:?}", g[5], w[5]);
+            check!(
+                json_cell(&g[6]) == json_cell(&w[6]),
+                "{id}: meta {:?} / {:?}",
+                g[6],
+                w[6]
+            );
+            let (a, b) = (dense(&g[7]), dense(&w[7]));
+            check!(
+                matches!((&a, &b), (Some(a), Some(b)) if close(a, b)),
+                "{id}: values {:?} / {:?}",
+                g[7],
+                w[7]
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// A sparse vector alone: pgvector's `sparsevec` into a sparse index of Pinecone (by dot
+/// product, positions from 0: pgvector's `{1:0.5}` is Pinecone's index 0), and back into a
+/// `sparsevec` that takes its dimension from the highest index in the data (9, from 0:
+/// `sparsevec(10)`), positions back from 1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-pinecone"]
+async fn vector_live_migration_moves_pgvector_sparse_vectors_through_pinecone() {
+    let _one = PC_LOCK.lock().await;
+    let clean = || async {
+        pg_db_drop(PC_DB).await?;
+        pg_db_drop(PC_BACK_DB).await?;
+        pc_drop(PCS_INDEX).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_db(PC_DB).await?;
+        sql(
+            &pgvector(PC_DB),
+            &format!(
+                "CREATE TABLE {PCS} (id text PRIMARY KEY, lang text, terms sparsevec(10) NOT NULL); \
+                 INSERT INTO {PCS} VALUES ('a', 'en', '{{1:0.5,3:0.25}}/10'), ('b', NULL, '{{10:1}}/10'), \
+                 ('c', 'es', '{{2:-1.5,7:0.75}}/10')"
+            ),
+        )
+        .await?;
+        // Pinecone Local makes sparse indexes only in API 2025-01.
+        let target = pinecone(Some("2025-01"));
+        let e = pc_env("pcs", &[("src", &pgvector(PC_DB)), ("tgt", &target)]);
+        let p = plan(&e.state, &plan_args(PC_DB, PCS, "pinecone"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("pinecone plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.script.contains("\"vector_type\": \"sparse\""),
+            "not a sparse index: {}",
+            p.script
+        );
+        let r = migrate(&e, "pcs", plan_args(PC_DB, PCS, "pinecone"), "").await?;
+        println!("pinecone run: {:?}", r.notes);
+        let records = pc_records(&target, PCS_INDEX).await?;
+        println!("records: {records:?}");
+        check!(records.len() == 3, "records: {records:?}");
+        for (id, want) in [
+            ("a", vec![(0, 0.5), (2, 0.25)]),
+            ("b", vec![(9, 1.0)]),
+            ("c", vec![(1, -1.5), (6, 0.75)]),
+        ] {
+            let got = record(&records, id)?
+                .get("sparse_values")
+                .and_then(sparse_pairs)
+                .map(|(p, _)| p);
+            check!(
+                got.as_ref() == Some(&want),
+                "record {id}: sparse_values {got:?}, want {want:?}"
+            );
+        }
+
+        pg_db(PC_BACK_DB).await?;
+        let e = pc_env(
+            "pcs-back",
+            &[("src", &target), ("tgt", &pgvector(PC_BACK_DB))],
+        );
+        let r = migrate(
+            &e,
+            "pcs-back",
+            plan_args("", PCS_INDEX, "postgres"),
+            PC_BACK_DB,
+        )
+        .await?;
+        println!("postgres run: {:?}", r.notes);
+        let ty = pg_type(PC_BACK_DB, &format!("\"{PCS_INDEX}\""), "sparse_values").await?;
+        check!(ty == "sparsevec(10)", "sparse_values is {ty}");
+        let want = rows(
+            &pgvector(PC_DB),
+            &format!("SELECT id, lang, terms::text FROM {PCS} ORDER BY id"),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(PC_BACK_DB),
+            &format!("SELECT id, lang, sparse_values::text FROM \"{PCS_INDEX}\" ORDER BY id"),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got == want, "back: {got:?}\nwant: {want:?}");
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
