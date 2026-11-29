@@ -1334,3 +1334,188 @@ fn qdrant_paths_with_dot_segments_are_refused() {
         "{cell}"
     );
 }
+
+/// A notebook of one LanceDB cell `source` on connection «Vectores» (`c`);
+/// the export and its last cell. Nothing of the config's secrets in it.
+fn lance_export(c: ConnectionConfig, source: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "q",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("docs"),
+    )];
+    let text = python(
+        &nb,
+        &HashMap::from([("q".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+/// LanceDB's SQL as the console runs it is DataFusion's over the tables;
+/// in Python, DuckDB runs it over each table's Lance dataset, with no access
+/// to files (nothing is read from or written to anything else), and a
+/// DataFrame comes out.
+#[test]
+fn lancedb_reads_run_on_duckdb_over_its_tables() {
+    let (v, cell) = lance_export(
+        cfg("lancedb", "/data/lance", 0, "", "", &[]),
+        "SELECT id, title FROM docs WHERE id > 1",
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "import lancedb",
+        "import duckdb",
+        "lance_vectores = lancedb.connect(\"/data/lance\")",
+        "def lancedb_frame(db, sql, namespace=None):",
+        "duckdb.connect(config={\"enable_external_access\": False})",
+        ".to_lance()",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert_eq!(
+        cell,
+        "docs = lancedb_frame(lance_vectores, \"\"\"SELECT id, title FROM docs WHERE id > 1\"\"\")\ndocs"
+    );
+    assert!(all[0].contains("lancedb"), "{}", all[0]);
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("lancedb", "/x", 0, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("lancedb + duckdb", None));
+    // A namespace: its tables.
+    let (_, cell) = lance_export(
+        cfg("lancedb", "~/lance", 0, "sales/eu", "", &[]),
+        "SELECT count(*) FROM orders",
+    );
+    assert_eq!(
+        cell,
+        "docs = lancedb_frame(lance_vectores, \"\"\"SELECT count(*) FROM orders\"\"\", namespace=[\"sales\", \"eu\"])\ndocs"
+    );
+}
+
+/// The console's vector search (`ORDER BY distance(…) LIMIT k`) is LanceDB's
+/// own search in Python too: the same column, vector, distance, prefilter
+/// and options, and the columns asked for.
+#[test]
+fn lancedb_vector_searches_are_lancedbs_search() {
+    let (v, cell) = lance_export(
+        cfg("lancedb", "/data/lance", 0, "", "", &[]),
+        "SELECT id, _distance FROM docs WHERE cat = 'a' ORDER BY distance(vec, [0.1, -0.2, 3e-1], 'metric=cosine,nprobes=20') LIMIT 5",
+    );
+    assert_eq!(
+        cell,
+        "docs = lance_vectores.open_table(\"docs\").search([0.1, -0.2, 3e-1], vector_column_name=\"vec\").distance_type(\"cosine\").where(\"cat = 'a'\", prefilter=True).nprobes(20).limit(5).to_pandas()[[\"id\", \"_distance\"]]\ndocs"
+    );
+    assert!(!sources(&v)[1].is_empty());
+    let (_, cell) = lance_export(
+        cfg("lancedb", "/data/lance", 0, "ns", "", &[]),
+        "select * from \"My Docs\" order by distance(\"Vec\", [1, 0], 'use_index=false') limit 3 offset 2;",
+    );
+    assert_eq!(
+        cell,
+        "docs = lance_vectores.open_table(\"My Docs\", namespace_path=[\"ns\"]).search([1, 0], vector_column_name=\"Vec\").distance_type(\"l2\").bypass_vector_index().limit(3).offset(2).to_pandas()\ndocs"
+    );
+}
+
+/// What isn't a read, or needs DBine's console (`fts()`, the per-row
+/// distances outside a search), is a commented cell that says why.
+#[test]
+fn lancedb_writes_and_console_functions_are_commented() {
+    for (source, says) in [
+        ("INSERT INTO docs VALUES (1)", "changes data or structure"),
+        ("DELETE FROM docs", "changes data or structure"),
+        ("OPTIMIZE docs", "changes data or structure"),
+        ("CREATE TABLE t (id BIGINT)", "changes data or structure"),
+        (
+            "SELECT * FROM fts('docs', '{\"match\": {\"column\": \"t\", \"terms\": \"cat\"}}')",
+            "query_type=\"fts\"",
+        ),
+        (
+            "SELECT id, cosine_distance(vec, [1, 0]) FROM docs",
+            "LanceDB's console",
+        ),
+        ("EXPLAIN SELECT 1", "DataFusion's"),
+    ] {
+        let (_, cell) = lance_export(cfg("lancedb", "/data/lance", 0, "", "", &[]), source);
+        assert!(
+            cell.starts_with("# TODO: not exported as Python (Vectores)")
+                && cell.lines().all(|l| l.starts_with('#'))
+                && cell.contains(says),
+            "{source}:\n{cell}"
+        );
+    }
+}
+
+/// LanceDB Cloud and Enterprise: the key from the environment, never the
+/// saved one; the region and the server as the connection has them. A
+/// bucket's storage options stay with the secrets: a note says where to
+/// set them.
+#[test]
+fn lancedb_cloud_and_buckets_take_their_secrets_from_the_environment() {
+    let (v, _) = lance_export(
+        cfg(
+            "lancedb",
+            "db://my-db",
+            0,
+            "",
+            "",
+            &[
+                ("region", "eu-west-1"),
+                ("host_override", "https://lance.example.com"),
+            ],
+        ),
+        "SELECT 1",
+    );
+    let all = sources(&v);
+    assert!(
+        all[1].contains("lance_vectores = lancedb.connect(\"db://my-db\", api_key=os.environ[\"DBINE_VECTORES_API_KEY\"], region=\"eu-west-1\", host_override=\"https://lance.example.com\")"),
+        "{}",
+        all[1]
+    );
+    assert!(all[0].contains("DBINE_VECTORES_API_KEY"), "{}", all[0]);
+    let (v, _) = lance_export(cfg("lancedb", "s3://bucket/db", 0, "", "", &[]), "SELECT 1");
+    let all = sources(&v);
+    assert!(
+        all[1].contains("lance_vectores = lancedb.connect(\"s3://bucket/db\")"),
+        "{}",
+        all[1]
+    );
+    assert!(all[0].contains("storage options"), "{}", all[0]);
+}
+
+/// Writes a LanceDB notebook on the folder `DBINE_PY_EXPORT_DIR` (a table
+/// `docs`: `id`, `title`, `vec FLOAT[2]`; one `orders` in namespace
+/// `sales`) to `DBINE_PY_EXPORT_OUT`, to run its cells with Python's
+/// lancedb and duckdb.
+#[test]
+#[ignore]
+fn lancedb_export_file() {
+    let out = std::env::var("DBINE_PY_EXPORT_OUT").expect("DBINE_PY_EXPORT_OUT");
+    let dir = std::env::var("DBINE_PY_EXPORT_DIR").expect("DBINE_PY_EXPORT_DIR");
+    let mut nb = empty_nb();
+    nb.cells = vec![
+        cell("a", CellKind::Sql, "SELECT id, title FROM docs WHERE id > 1 ORDER BY id", on("Lance"), Some("docs")),
+        cell("b", CellKind::Sql, "SELECT id, _distance FROM docs WHERE id > 0 ORDER BY distance(vec, [1.0, 0.0], 'metric=cosine') LIMIT 1", on("Lance"), Some("near")),
+        cell("c", CellKind::Sql, "SELECT sum(total) AS t FROM orders", on("Ventas"), Some("ventas")),
+        cell("d", CellKind::Sql, "SELECT count(*) AS n FROM docs JOIN near USING (id)", dataframes(), Some("both")),
+    ];
+    let conns = HashMap::from([
+        (
+            "a".to_string(),
+            conn("Lance", cfg("lancedb", &dir, 0, "", "", &[])),
+        ),
+        (
+            "b".to_string(),
+            conn("Lance", cfg("lancedb", &dir, 0, "", "", &[])),
+        ),
+        (
+            "c".to_string(),
+            conn("Ventas", cfg("lancedb", &dir, 0, "sales", "", &[])),
+        ),
+    ]);
+    std::fs::write(out, python(&nb, &conns, &PyExport::default())).unwrap();
+}
