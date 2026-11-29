@@ -240,7 +240,12 @@ fn render_vector(t: &L) -> Rendered {
                 Some(n) => r.with(Info, TypeChanged, format!("Milvus no fija la dimensión de los vectores dispersos: queda SparseFloatVector, sin la dimensión {n}.")),
                 None => r,
             };
-            with_element(r, true)
+            // What Milvus refuses, which other engines take.
+            with_element(r, true).with(
+                Warning,
+                TypeChanged,
+                "Milvus no acepta valores negativos en un vector disperso, ni posiciones desde 4294967295: si una fila tiene alguno, la copia se detiene ahí.",
+            )
         }
         Kind::NoDims => Rendered::exact("JSON").with(
             Warning,
@@ -1559,7 +1564,11 @@ mod tests {
             .any(|n| n.code == IssueCode::TypeApproximated && n.message.contains("dimensión")));
         // Sparse: Milvus's own, without a dimension.
         assert_eq!(r(sp(None, E::F32)).native, "SparseFloatVector");
-        assert!(r(sp(None, E::F32)).notes.is_empty());
+        // Only what Milvus refuses in one.
+        let plain = r(sp(None, E::F32));
+        assert_eq!(plain.notes.len(), 1);
+        assert_eq!(plain.notes[0].severity, Severity::Warning);
+        assert!(plain.notes[0].message.contains("negativos"));
         let five = r(sp(Some(5), E::F32));
         assert_eq!(five.native, "SparseFloatVector");
         assert_eq!(five.notes[0].severity, Severity::Info);

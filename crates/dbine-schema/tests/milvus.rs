@@ -315,6 +315,15 @@ fn pgvector_table_into_a_milvus_collection() {
     assert!(has(&c, IssueCode::TypeChanged, Some("price"), "15 dígitos"));
     assert!(has(&c, IssueCode::TypeChanged, Some("day"), "AAAA-MM-DD"));
     assert!(has(&c, IssueCode::TypeChanged, Some("sp"), "dimensión"));
+    // What Milvus refuses in a sparse vector, which pgvector takes.
+    assert!(has(&c, IssueCode::TypeChanged, Some("sp"), "negativos"));
+    assert_eq!(
+        c.issues
+            .iter()
+            .find(|i| i.object.as_deref() == Some("sp") && i.message.contains("negativos"))
+            .map(|i| i.severity),
+        Some(Severity::Warning)
+    );
 
     // The vectors' indexes.
     let e = vector_of(t, "embedding");

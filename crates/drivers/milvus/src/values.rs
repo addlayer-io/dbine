@@ -210,9 +210,26 @@ pub fn to_milvus(v: &Value, f: &Field) -> Result<Option<J>> {
     }
     let column = f.name.as_str();
     if f.is_sparse() {
-        return sparse(&J::from_cell(v))
-            .map(Some)
-            .ok_or_else(|| bad(column, "un vector disperso de Milvus se escribe {\"3\": 0.5, \"7\": 0.25} (posiciones desde 0)."));
+        let s = sparse(&J::from_cell(v))
+            .ok_or_else(|| bad(column, "un vector disperso de Milvus se escribe {\"3\": 0.5, \"7\": 0.25} (posiciones desde 0)."))?;
+        // What Milvus refuses, said before the whole batch is.
+        if let J::Obj(pairs) = &s {
+            for (at, x) in pairs {
+                if num_of(x).is_some_and(|x| x < 0.0) {
+                    return Err(bad(
+                        column,
+                        &format!("Milvus no acepta valores negativos en un vector disperso, y este tiene {} en la posición {at}.", x.compact()),
+                    ));
+                }
+                if at.parse::<u64>().is_ok_and(|i| i >= u64::from(u32::MAX)) {
+                    return Err(bad(
+                        column,
+                        &format!("Milvus acepta posiciones de un vector disperso hasta 4294967294, y este tiene {at}."),
+                    ));
+                }
+            }
+        }
+        return Ok(Some(s));
     }
     if f.is_vector() {
         let nums = vector::parse_value(v).ok_or_else(|| {
@@ -593,6 +610,27 @@ mod tests {
         assert_eq!(s(r#"{"x":1}"#), None);
         assert_eq!(s("[1,2]"), None);
         assert_eq!(sparse(&J::Str("{0:1}/3".into())), None);
+    }
+
+    /// What Milvus refuses in a sparse vector, said before it's sent:
+    /// negative values and positions from 2^32 - 1.
+    #[test]
+    fn sparse_values_milvus_refuses() {
+        let c = probe();
+        let f = |n: &str| c.field(n).unwrap().clone();
+        let e = to_milvus(&json!(r#"{"1": 0.5, "6": -1.5}"#), &f("sp"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("negativos") && e.contains("-1.5") && e.contains("6"),
+            "{e}"
+        );
+        let e = to_milvus(&json!({"4294967295": 1}), &f("sp"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("4294967294"), "{e}");
+        assert!(to_milvus(&json!({"4294967294": 0}), &f("sp")).is_ok());
+        assert!(to_milvus(&json!("{2:-1}/5"), &f("sp")).is_err());
     }
 
     #[test]
