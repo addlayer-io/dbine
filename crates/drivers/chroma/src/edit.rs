@@ -254,8 +254,8 @@ pub fn insert_script(
     let path = collection_path(target)?;
     let slots = slots(columns, types);
     if !slots.contains(&Slot::Embedding) {
-        return Err(Error::Query(
-            "Chroma necesita el embedding de cada registro: falta la columna «embedding».".into(),
+        return Err(Error::Unsupported(
+            "Chroma necesita el embedding de cada registro: sin la columna «embedding» no se insertan filas".into(),
         ));
     }
     let has = |s: &Slot| slots.contains(s);
@@ -631,15 +631,19 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(e.contains("embedding"), "{e}");
+        // Without the column at all, Chroma can't insert: Unsupported, so
+        // data compare says why instead of failing row by row.
         let e = insert_script(
             &target(),
             &cols(&["id", "title"]),
             &[],
             &[vec![json!("a"), json!("x")]],
         )
-        .unwrap_err()
-        .to_string();
-        assert!(e.contains("embedding"), "{e}");
+        .unwrap_err();
+        assert!(
+            matches!(&e, Error::Unsupported(m) if m.contains("embedding")),
+            "{e:?}"
+        );
     }
 
     #[test]

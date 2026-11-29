@@ -623,7 +623,7 @@ impl ChromaSession {
         };
         let cols = Self::load_columns(&names, columns);
         if !cols.iter().any(|(_, s)| *s == Slot::Embedding) {
-            return Err(Error::Query(
+            return Err(Error::Unsupported(
                 "Chroma necesita el embedding de cada registro: la carga no trae la columna «embedding»".into(),
             ));
         }
