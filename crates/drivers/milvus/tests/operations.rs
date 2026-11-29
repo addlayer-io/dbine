@@ -721,3 +721,15 @@ async fn snapshots_on_3_0_and_the_reason_on_2_x() {
     };
     guarded(test, cleanup).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn the_function_catalog_follows_the_version() {
+    let Some(url) = url() else { return };
+    let mut s = connect(&cfg(&url, false), None).await.unwrap();
+    let three = major(&mut s).await >= 3;
+    let f = s.function_catalog().await.unwrap();
+    assert!(f.iter().any(|x| x.name == "json_contains"));
+    assert!(f.iter().any(|x| x.name == "ST_DWITHIN"));
+    assert_eq!(f.iter().any(|x| x.name == "orderByFields"), three);
+}

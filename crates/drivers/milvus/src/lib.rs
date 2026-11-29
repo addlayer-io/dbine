@@ -36,6 +36,7 @@ pub mod collection;
 pub mod ddl;
 mod delta;
 pub mod edit;
+mod functions;
 mod grpc;
 mod health;
 mod index_usage;
@@ -1041,6 +1042,12 @@ impl Session for MilvusSession {
     async fn profiler_stop(&mut self) -> Result<()> {
         self.profiler = None;
         Ok(())
+    }
+
+    /// The expressions' functions and operators and the search keys (see
+    /// `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog(Some(&self.version)))
     }
 
     /// The snapshots of the database's collections (Milvus 3.0).
