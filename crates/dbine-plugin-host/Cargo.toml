@@ -37,6 +37,7 @@ sha2 = "0.10"
 # Every driver crate, for tests and for writing the manifest; a release
 # host enables exactly one.
 default = [
+    "ahnlich",
     "athena",
     "bigquery",
     "cassandra",
@@ -84,6 +85,7 @@ default = [
     "kdb",
     "powerbi",
 ]
+ahnlich = ["dbine-drivers/ahnlich"]
 athena = ["dbine-drivers/athena"]
 bigquery = ["dbine-drivers/bigquery"]
 cassandra = ["dbine-drivers/cassandra"]

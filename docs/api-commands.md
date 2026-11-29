@@ -15,6 +15,11 @@ Each driver includes, besides what it already reported:
 - `create_templates`: `[{ kind, label, template }]`. In the text, `{schema}` and
   `{name}` are replaced by the UI.
 - `script_separator`: text that goes between objects in a script (`GO`, `/` or `""`).
+- `vector_is_key`: `boolean`. `true` when the engine keys each row by its vector
+  (Ahnlich): the grid then edits and deletes by a vector `key` column, sent as
+  its numbers and matched on their exact `float32` values, and data compare
+  takes it as the default key. It is `false` for every other engine, where a
+  vector in a primary key can't identify the row.
 
 ## Structure and DDL
 
@@ -34,6 +39,8 @@ Each driver includes, besides what it already reported:
 - `key` identifies the row: its primary key or, if the table has none, all the
   columns with their original value.
 - `set` carries the new values.
+- In an engine with `vector_is_key` (see `list_drivers`), a `key` value can be
+  a list of numbers: the vector that identifies the entry.
 - DBine only generates the code: it appends it to the query or opens it in a
   new one, and the user decides whether to run it.
 - An engine that can't update rows returns `bad_request` with the reason.

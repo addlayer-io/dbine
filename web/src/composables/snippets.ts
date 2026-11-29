@@ -28,6 +28,7 @@ export interface Snippet {
 /** The families with their own built-in set. */
 export const SNIPPET_FAMILIES = [
   'tsql', 'postgres', 'mysql', 'oracle', 'sqlite', 'db2', 'sql', 'cql', 'mongodb', 'redis', 'cypher', 'flux', 'search', 'couchdb', 'etcd', 'q', 'dax',
+  'ahnlich', 'ahnlich-ai',
 ] as const;
 export type SnippetFamily = (typeof SNIPPET_FAMILIES)[number];
 
@@ -41,7 +42,8 @@ export function snippetFamily(d: DriverInfo | undefined | null): SnippetFamily |
     case 'dax': return 'dax';
     // A language this app doesn't know (a newer driver's): no set fits it.
     case 'unknown': return null;
-    case 'redis': return d.dialect === 'etcd' ? 'etcd' : d.dialect === 'q' ? 'q' : 'redis';
+    // Ahnlich's command language shows with the Redis highlighting.
+    case 'redis': return d.dialect === 'etcd' ? 'etcd' : d.dialect === 'q' ? 'q' : d.dialect === 'ahnlich' ? 'ahnlich' : d.dialect === 'ahnlich-ai' ? 'ahnlich-ai' : 'redis';
     case 'json':
       if (['mongodb', 'ferretdb', 'documentdb'].includes(d.id)) return 'mongodb';
       if (d.id === 'couchdb') return 'couchdb';
@@ -177,6 +179,36 @@ function builtIn(family: SnippetFamily, dialect: string): Snippet[] {
       s('ttl', 'TTL ${1:key}', 'TTL key'),
       s('lr', 'LRANGE ${1:key} 0 ${2:-1}', 'LRANGE key 0 -1'),
       s('zr', 'ZRANGE ${1:key} 0 ${2:-1} WITHSCORES', 'ZRANGE … WITHSCORES'),
+    ];
+    // Ahnlich (ahnlich-cli's language): stores of entries keyed by a vector.
+    case 'ahnlich': return [
+      s('ls', 'LISTSTORES', 'LISTSTORES'),
+      s('info', 'INFOSERVER', 'INFOSERVER'),
+      s('sel', 'LISTSTOREENTRIES ${1:store} LIMIT ${2:100}', 'LISTSTOREENTRIES store LIMIT n'),
+      s('sim', 'GETSIMN ${2:5} WITH [${3:0.1, 0.2, 0.3}] USING ${4:cosinesimilarity} IN ${1:store}', 'GETSIMN n WITH […] USING … IN store'),
+      s('simw', 'GETSIMN ${2:5} WITH [${3:0.1, 0.2, 0.3}] USING ${4:cosinesimilarity} IN ${1:store} WHERE (${5:field} = ${6:value})', 'GETSIMN … WHERE (…)'),
+      s('key', 'GETKEY ([${2:0.1, 0.2, 0.3}]) IN ${1:store}', 'GETKEY ([…]) IN store'),
+      s('pred', 'GETPRED (${2:field} = ${3:value}) IN ${1:store}', 'GETPRED (field = value) IN store'),
+      s('set', 'SET (([${2:0.1, 0.2, 0.3}], {${3:field}: ${4:value}})) IN ${1:store}', 'SET (([…], {…})) IN store'),
+      s('del', 'DELKEY ([${2:0.1, 0.2, 0.3}]) IN ${1:store}', 'DELKEY ([…]) IN store'),
+      s('delp', 'DELPRED (${2:field} = ${3:value}) IN ${1:store}', 'DELPRED (field = value) IN store'),
+      s('crt', 'CREATESTORE ${1:store} DIMENSION ${2:768} PREDICATES (${3:field})', 'CREATESTORE store DIMENSION n'),
+      s('idx', 'CREATEPREDINDEX (${2:field}) IN ${1:store}', 'CREATEPREDINDEX (field) IN store'),
+      s('hnsw', 'CREATENONLINEARALGORITHMINDEX (hnsw {distance: ${2:cosine}}) IN ${1:store}', 'CREATENONLINEARALGORITHMINDEX (hnsw …)'),
+    ];
+    // Ahnlich's AI proxy: what a store's model embeds is text (or an image).
+    case 'ahnlich-ai': return [
+      s('ls', 'LISTSTORES', 'LISTSTORES'),
+      s('info', 'INFOSERVER', 'INFOSERVER'),
+      s('sel', 'LISTSTOREENTRIES ${1:store} LIMIT ${2:100}', 'LISTSTOREENTRIES store LIMIT n'),
+      s('sim', 'GETSIMN ${2:5} WITH [${3:a text}] USING ${4:cosinesimilarity} IN ${1:store}', 'GETSIMN n WITH [text] USING … IN store'),
+      s('simw', 'GETSIMN ${2:5} WITH [${3:a text}] USING ${4:cosinesimilarity} IN ${1:store} WHERE (${5:field} = ${6:value})', 'GETSIMN … WHERE (…)'),
+      s('key', 'GETKEY ([${2:a text}]) IN ${1:store}', 'GETKEY ([text]) IN store'),
+      s('pred', 'GETPRED (${2:field} = ${3:value}) IN ${1:store}', 'GETPRED (field = value) IN store'),
+      s('set', 'SET (([${2:a text}], {${3:field}: ${4:value}})) IN ${1:store}', 'SET (([text], {…})) IN store'),
+      s('del', 'DELKEY ([${2:a text}]) IN ${1:store}', 'DELKEY ([text]) IN store'),
+      s('crt', 'CREATESTORE ${1:store} QUERYMODEL ${2:all-minilm-l6-v2} INDEXMODEL ${3:all-minilm-l6-v2} PREDICATES (${4:field}) STOREORIGINAL', 'CREATESTORE … QUERYMODEL … INDEXMODEL …'),
+      s('idx', 'CREATEPREDINDEX (${2:field}) IN ${1:store}', 'CREATEPREDINDEX (field) IN store'),
     ];
     case 'etcd': return [
       s('get', 'get ${1:key}', 'get key'),

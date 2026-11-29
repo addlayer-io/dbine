@@ -273,3 +273,5 @@ ai.json:api.model
 backend:Traslado
 backend:Importación
 backend:Importación {0}
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai

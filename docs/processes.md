@@ -137,6 +137,9 @@ Each button appears only where the engine has the action (see
   balances), compaction plans, index builds, import tasks and the connected
   SDK clients (shown idle). Nothing can be cancelled and there are no sessions
   or locks: its API has none.
+- **Ahnlich and Ahnlich AI** list the connected clients and since when
+  (`LISTCLIENTS`). Ahnlich runs no work of its own that a client can see, and
+  its protocol has no call to disconnect a client or cancel its commands.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and

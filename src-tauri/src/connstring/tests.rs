@@ -1058,3 +1058,69 @@ fn milvus_uri_pymilvus_and_node() {
         "MilvusClient(uri=\"https://in03-x.cloud.zilliz.com:443\", token=\"k-1\")"
     );
 }
+
+/// Ahnlich's AI proxy: the CLI's AI agent, the Node.js AI client and its
+/// own default port.
+#[test]
+fn ahnlich_ai_has_its_own_cli_agent_and_node_client() {
+    let ph = &Fill::Placeholder;
+    let mut plain = cfg("ahnlich-ai", "ai.example.com", 25081, "", "");
+    plain.options.insert("tls".into(), "false".into());
+    let c = conn_of(&plain);
+    assert_eq!(text(&c, "uri", ph), "http://ai.example.com:25081");
+    assert_eq!(
+        text(&c, "cli", ph),
+        "ahnlich-cli ahnlich --agent ai --host ai.example.com --port 25081"
+    );
+    assert_eq!(
+        text(&c, "node", ph),
+        "createAiClient(\"ai.example.com:25081\")"
+    );
+    // Its own default port.
+    let mut d = cfg("ahnlich-ai", "ai.example.com", 0, "", "");
+    d.options.insert("tls".into(), "false".into());
+    assert_eq!(text(&conn_of(&d), "uri", ph), "http://ai.example.com:1370");
+}
+
+/// Ahnlich: its gRPC address (the Rust client's), its CLI without
+/// authentication, Python's grpclib channel and the Node.js client; the
+/// key goes in the `authorization` header, never in the address.
+#[test]
+fn ahnlich_address_cli_python_and_node() {
+    let ph = &Fill::Placeholder;
+    let mut plain = cfg("ahnlich", "db.example.com", 25080, "", "");
+    plain.options.insert("tls".into(), "false".into());
+    let c = conn_of(&plain);
+    assert_eq!(text(&c, "uri", ph), "http://db.example.com:25080");
+    assert_eq!(
+        text(&c, "cli", ph),
+        "ahnlich-cli ahnlich --agent db --host db.example.com --port 25080"
+    );
+    assert_eq!(
+        text(&c, "python", ph),
+        "channel = Channel(host=\"db.example.com\", port=25080)"
+    );
+    assert_eq!(
+        text(&c, "node", ph),
+        "createDbClient(\"db.example.com:25080\")"
+    );
+    // With a user (the server's --enable-auth), which needs TLS: the CLI
+    // can't send either.
+    let mut auth = cfg("ahnlich", "db.example.com", 0, "", "ana");
+    auth.options.insert("tls".into(), "true".into());
+    auth.options
+        .insert("ca_cert".into(), "/etc/ahnlich/ca.crt".into());
+    let c = conn_of(&auth);
+    assert_eq!(text(&c, "uri", ph), "https://db.example.com:1369");
+    assert!(build(&c, "cli", ph).is_none());
+    assert_eq!(
+        text(&c, "python", ph),
+        "channel = Channel(host=\"db.example.com\", port=1369, ssl=ssl.create_default_context(cafile=\"/etc/ahnlich/ca.crt\"))\nmetadata = {\"authorization\": \"Bearer ana:${DB_PASSWORD}\"}"
+    );
+    assert_eq!(
+        text(&c, "node", ph),
+        "createDbClient(\"db.example.com:1369\", {\n  caCert: fs.readFileSync(\"/etc/ahnlich/ca.crt\"),\n  auth: { username: \"ana\", apiKey: \"${DB_PASSWORD}\" },\n})"
+    );
+    let uri = build(&c, "uri", ph).unwrap();
+    assert!(uri.notes.iter().any(|n| n.code == "credentials_apart"));
+}

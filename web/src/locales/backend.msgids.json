@@ -294,6 +294,12 @@
  "# Si el usuario ya existe, esto reemplaza sus roles y datos.\nPUT /_security/user/{0}\n{1}": [
   "crates/drivers/elasticsearch/src/security.rs"
  ],
+ "# Un almacén de textos con el modelo all-minilm-l6-v2, que guarda cada texto original y tiene un índice de predicado sobre un campo.\nCREATESTORE {0} QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (autor) STOREORIGINAL": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
+ "# Un almacén de vectores de 768 dimensiones, con índices de predicado sobre dos campos y un índice HNSW por coseno.\nCREATESTORE {0} DIMENSION 768 PREDICATES (autor, tema) NONLINEARALGORITHMINDEX (hnsw {1})": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "# Ya definidos por el configset: {0}.\n": [
   "crates/drivers/solr/src/ddl.rs"
  ],
@@ -1090,6 +1096,9 @@
  ],
  "0: una vez, a la hora indicada.": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
+ ],
+ "1 almacén de {0} entradas o más se busca sin índice": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "1 contraseña": [
   "crates/drivers/redis/src/security.rs"
@@ -1984,6 +1993,163 @@
  "Agrupar por (group_by)": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
+ "Ahnlich": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
+ "Ahnlich (ahnlich-cli)": [
+  "src-tauri/src/commands/ai.rs"
+ ],
+ "Ahnlich agrupa las entradas por un hash de su vector, no por rangos": [
+  "crates/drivers/ahnlich/src/delta.rs"
+ ],
+ "Ahnlich compara los valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla": [
+  "crates/drivers/ahnlich/src/browse.rs"
+ ],
+ "Ahnlich compara los valores enteros, sin mayor ni menor (sus valores son texto): el filtro se aplica en la grilla": [
+  "crates/drivers/ahnlich/src/browse.rs"
+ ],
+ "Ahnlich devuelve las entradas en su propio orden (por similitud en GETSIMN) y no ordena por un campo: se ordenan las filas cargadas": [
+  "crates/drivers/ahnlich/src/browse.rs"
+ ],
+ "Ahnlich escribe cada entrada por su vector: la clave tiene que ser la columna «{0}»": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "Ahnlich guarda los binarios como valores de bytes (los de tipo image): se copian tal cual.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich guarda los valores como texto: queda su JSON.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich guarda los vectores en float32: los valores de 64 bits pierden precisión.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich guarda todo en memoria, con el límite que le da --allocator-size al arrancar: sin memoria libre, cada escritura falla. Avisa con menos del {0} % libre y es crítico con menos del {1} %. Para tener más, borrá entradas o almacenes que no se usan, o reiniciá el servidor con un --allocator-size mayor (con --enable-persistence, para no perder los datos al reiniciar).": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
+ "Ahnlich guarda un solo vector por entrada, el de su clave: «{0}» queda como campo de texto, con su lista de números, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich identifica cada entrada por su vector, «key», no por la clave del origen ({0}): la clave queda como campos de texto, con un índice de predicado por campo, y las filas con el mismo vector quedan en una sola entrada (la última que se copia).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich identifica cada entrada por su vector, «key»: las filas con el mismo vector quedan en una sola entrada (la última que se copia).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich identifica cada entrada por su vector: hace falta la columna key": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
+ "Ahnlich identifica cada entrada por un vector con dimensión, y esta tabla no tiene ninguno: el almacén no se puede crear. Agregale al origen una columna vector(n) o elegí otro destino.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich indexa cada campo por separado: el índice «{0}» queda como uno por campo ({1}).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich indexa campos de los valores, y «{0}» no es uno": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich indexa solo el vector de la clave de cada entrada": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich necesita la dimensión del vector": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich no asegura en el servidor que un comando solo lea: no tiene modo de solo lectura ni permisos por usuario. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no compara el vector de una entrada en una condición (se busca con GETKEY o por similitud con GETSIMN): el filtro se aplica en la grilla": [
+  "crates/drivers/ahnlich/src/browse.rs"
+ ],
+ "Ahnlich no cuantiza vectores: queda sin cuantizar": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich no cuenta cuántas veces se usa cada índice. El almacén tiene {0} entradas y ocupa {1}.": [
+  "crates/drivers/ahnlich/src/index_usage.rs"
+ ],
+ "Ahnlich no hace backups desde su protocolo: guarda sus datos en disco solo si arranca con --enable-persistence (en el archivo de --persist-location, cada --persistence-interval milisegundos) y los vuelve a cargar al arrancar. Para un backup, copiá ese archivo; DBine también puede copiar los almacenes a otra base o exportarlos.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no informa CPU, comandos por segundo ni tiempos de respuesta: su protocolo da la memoria, los clientes y cada almacén.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
+ "Ahnlich no informa bloqueos entre clientes: su protocolo no tiene esa llamada.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no lista sus esquemas: se cuentan los que muestra el árbol (public y los de la conexión).": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
+ "Ahnlich no muestra cómo resuelve una búsqueda: su protocolo no tiene explain. GETSTORE dice qué índices tiene cada almacén.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no muestra los comandos de otros clientes: su protocolo no tiene esa llamada. Con --enable-tracing y --otel-endpoint al arrancar, el servidor manda sus trazas a un colector de OpenTelemetry.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no permite desconectar a un cliente ni cancelar sus comandos: su protocolo no tiene esa llamada.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no pregunta si una entrada tiene un campo, solo compara su valor: el filtro se aplica en la grilla": [
+  "crates/drivers/ahnlich/src/browse.rs"
+ ],
+ "Ahnlich no recibe parámetros aparte del comando: DBine escribe cada valor en el comando, como lo toma el lenguaje de Ahnlich.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no renombra almacenes: su protocolo no tiene esa llamada. Para cambiarle el nombre a uno, clonalo con el nombre nuevo y borrá el original.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no tiene bases de datos que borrar: la única, «default», es el servidor entero. Un esquema se borra con DROPSCHEMA <esquema> y un almacén con DROPSTORE <almacén>.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no tiene bases de datos: sus almacenes viven en esquemas del servidor (DBine muestra una sola base, «default»). Un esquema nuevo se crea con su primer almacén: CREATESTORE <almacén> DIMENSION <n> SCHEMA <esquema>.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no tiene datos espaciales: el valor queda como texto, sin búsquedas espaciales.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich no tiene la distancia «{0}» (tiene l2, cosine e ip)": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich no tiene tareas programadas ni trabajos en segundo plano que su protocolo muestre.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no tiene transacciones: los cambios se aplican a medida que se leen; si la sincronización se corta, lo aplicado queda y volver a correrla la termina.": [
+  "crates/drivers/ahnlich/src/delta.rs"
+ ],
+ "Ahnlich no tiene un planificador: no programa tareas.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
+ "Ahnlich no tiene vectores dispersos": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich no tiene vectores dispersos: queda como campo de texto, en la notación del origen, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich no tiene índices parciales: se crea sobre todas las entradas": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
+ "Ahnlich no tiene índices únicos: se crea como uno común": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
+ "Ahnlich no toma condiciones SQL: el filtro se aplica en la grilla": [
+  "crates/drivers/ahnlich/src/browse.rs"
+ ],
+ "Ahnlich reemplaza el valor entero de una entrada: hace falta la fila completa para editarla": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
+ "Ahnlich sincroniza por el vector de cada entrada: la clave tiene que ser «key»": [
+  "crates/drivers/ahnlich/src/delta.rs"
+ ],
+ "Ahnlich tiene un solo índice {0} por almacén": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "Ahnlich tiene una sola base, «{0}»; «{1}» no existe": [
+  "crates/drivers/ahnlich/src/ai/ops.rs",
+  "crates/drivers/ahnlich/src/properties.rs"
+ ],
+ "Ahnlich usa TLS cuando el servidor pide autenticación (--enable-auth). Un servidor sin ella habla sin cifrar: desmarcalo.": [
+  "crates/drivers/ahnlich/src/lib.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai"
+ ],
  "Aislamiento": [
   "crates/drivers/firebird/src/monitor.rs",
   "crates/drivers/neo4j/src/monitor.rs",
@@ -2250,6 +2416,7 @@
   "crates/drivers/solr/src/ddl.rs"
  ],
  "Almacenamiento": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/bigquery/src/monitor.rs",
   "crates/drivers/bigquery/src/properties.rs",
   "crates/drivers/cassandra/src/monitor.rs",
@@ -2329,6 +2496,18 @@
  ],
  "Almacenamiento temporal que usan ahora los trabajos del sistema.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "Almacenes": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs",
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai"
+ ],
+ "Almacén creado.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
  ],
  "Alta": [
   "crates/drivers/dremio/src/security.rs",
@@ -3066,6 +3245,7 @@
   "crates/drivers/mysql/src/monitor.rs"
  ],
  "Autenticación": [
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/bigquery/src/gcp.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/clickhouse/src/security.rs",
@@ -4669,6 +4849,9 @@
  "Booleano como SMALLINT (0 o 1): no todos los motores tienen BOOLEAN.": [
   "crates/dbine-schema/src/dialect/odbc_engines.rs"
  ],
+ "Booleano como texto (true o false).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "Boot": [
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
@@ -6110,6 +6293,7 @@
   "crates/dbine-schema/src/dialect/tdengine.rs"
  ],
  "Cadena de bits como texto de 0 y 1.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/couchdb.rs",
@@ -6547,6 +6731,9 @@
  ],
  "Campos de la metadata: {0}. Pinecone no tiene esquema de metadata: se guardan como llegan; solo se declaran los indexados para filtrar.": [
   "crates/drivers/pinecone/src/ddl.rs"
+ ],
+ "Campos de los valores: {0}. Ahnlich no tiene esquema de valores: se guardan como llegan, como texto; solo sus índices de predicado se crean.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
  ],
  "Campos de runtime": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
@@ -7415,11 +7602,15 @@
   "driver opensearch"
  ],
  "Clave de API": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs",
   "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/chroma/src/properties.rs",
   "crates/drivers/lancedb/src/config.rs",
   "crates/drivers/pinecone/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai",
   "driver chroma",
   "driver lancedb",
   "driver pinecone",
@@ -7674,6 +7865,9 @@
   "crates/drivers/powerbi/src/lib.rs",
   "driver powerbi"
  ],
+ "Clientes": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "Clientes bloqueados": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -7681,6 +7875,8 @@
   "crates/drivers/couchdb/src/monitor.rs"
  ],
  "Clientes conectados": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/milvus/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs"
  ],
@@ -7737,6 +7933,8 @@
   "crates/drivers/odbc/src/presets.rs"
  ],
  "Cluster": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/couchdb/src/properties.rs",
@@ -8883,6 +9081,7 @@
   "driver oracle"
  ],
  "Conexiones": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
@@ -9337,6 +9536,11 @@
   "crates/drivers/milvus/src/delta.rs",
   "crates/drivers/milvus/src/transfer.rs"
  ],
+ "Conexión de solo lectura: no se pueden escribir entradas.": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs",
+  "crates/drivers/ahnlich/src/delta.rs",
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
  "Conexión de solo lectura: no se pueden escribir filas.": [
   "crates/drivers/lancedb/src/delta.rs",
   "crates/drivers/lancedb/src/transfer.rs"
@@ -9445,6 +9649,10 @@
   "crates/drivers/kdb/src/guard.rs",
   "crates/drivers/kdb/src/lib.rs",
   "crates/drivers/kdb/src/stage.rs"
+ ],
+ "Conexión de solo lectura: se bloqueó {0}. Solo se permiten los comandos que leen: {1}.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
  ],
  "Conexión de solo lectura: se bloqueó {0}/{1}. Solo se permiten las consultas, búsquedas, listas y descripciones.": [
   "crates/drivers/milvus/src/lib.rs"
@@ -10544,6 +10752,7 @@
   "crates/drivers/neo4j/src/ddl.rs"
  ],
  "Cosine": [
+  "crates/drivers/ahnlich/src/proto.rs",
   "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/qdrant/src/index_usage.rs"
  ],
@@ -11091,6 +11300,9 @@
  ],
  "Cualquiera que llegue al puerto puede leer, cambiar o borrar colecciones. Configurá service.api_key (y service.read_only_api_key para quien solo consulta) y usá TLS.": [
   "crates/drivers/qdrant/src/health.rs"
+ ],
+ "Cualquiera que llegue al puerto puede leer, cambiar o borrar los almacenes. Arrancá ahnlich-db con --enable-auth, un --auth-config con los usuarios y sus claves, y un certificado (--tls-cert y --tls-key): con autenticación, Ahnlich habla solo por TLS.": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "Cualquiera que llegue al puerto puede leer, cambiar y borrar todo. Activá la autorización en milvus.yaml (common.security.authorizationEnabled: true), reiniciá el servidor y entrá como root para crear los usuarios y roles.": [
   "crates/drivers/milvus/src/health.rs"
@@ -11704,6 +11916,9 @@
  "DBine no crea tablas en un modelo semántico de Power BI: es un destino de solo lectura (sus tablas se publican desde Power BI Desktop o Fabric).": [
   "crates/dbine-schema/src/dialect/powerbi.rs"
  ],
+ "DBine no elige el proveedor de ejecución (EXECUTIONPROVIDER): el proxy usa el que tiene configurado": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
  "DBine no encuentra el schedule de la TTL de esta tabla (o tu usuario no puede ver los schedules).": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
@@ -11950,6 +12165,8 @@
  ],
  "Database": [
   "crates/dbine-core/src/conn_import/ssms.rs",
+  "crates/drivers/ahnlich/src/proto.rs",
+  "crates/drivers/ahnlich/src/rows.rs",
   "crates/drivers/iotdb/src/monitor.rs",
   "crates/drivers/mysql/src/backup.rs",
   "crates/drivers/mysql/src/monitor.rs",
@@ -13306,6 +13523,8 @@
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
  "Dirección": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/firebird/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs",
@@ -13392,6 +13611,7 @@
   "crates/dbine-schema/src/dialect/vertica.rs"
  ],
  "Dirección como texto.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/mongodb.rs"
  ],
  "Dirección de envío de red": [
@@ -14865,6 +15085,9 @@
  "El almacén no tiene Extended Events: se muestrean las consultas en curso y la última de cada sesión.": [
   "crates/drivers/sqlserver/src/profiler.rs"
  ],
+ "El almacén usa el modelo {0} ({1}) para sus claves y sus búsquedas, y guarda cada entrada original (STOREORIGINAL), que GETKEY, DELKEY, la edición y la sincronización necesitan: los modelos se cambian en las opciones del almacén.": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
+ ],
  "El archivo (ARCHIVE) donde se guarda el punto de restauración.": [
   "crates/drivers/odbc/src/backup.rs"
  ],
@@ -15695,6 +15918,9 @@
  "El lote que corre, como en isql: puede tener varias sentencias y líneas go.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
  ],
+ "El líder no alcanza estos nodos: mientras tanto el cluster tiene menos copias de los datos y, si pierde la mayoría, deja de aceptar escrituras. Revisá que los procesos estén vivos y que la red entre ellos funcione.": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "El límite de velocidad": [
   "crates/drivers/mysql/src/backup.rs"
  ],
@@ -15718,6 +15944,12 @@
  ],
  "El modelo no tiene roles de seguridad por filas: «Probar como usuario» no filtra nada y los totales son los de todo el modelo.": [
   "crates/drivers/powerbi/src/query/mod.rs"
+ ],
+ "El modelo que convierte en vector la clave de cada entrada: texto, imagen o audio según el modelo. Tiene que dar vectores del mismo tamaño que el de consulta.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
+ "El modelo que convierte en vector lo que busca GETSIMN.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "El modelo que se abre al conectar: su nombre, o su ID para un modelo compartido con vos sin acceso a su área de trabajo.": [
   "crates/drivers/powerbi/src/lib.rs",
@@ -15779,6 +16011,9 @@
  ],
  "El nombre a esperar; acepta los comodines * y ?.": [
   "crates/drivers/oracle/src/scheduler/watcher.rs"
+ ],
+ "El nombre de almacén «{0}» no es válido: sin caracteres de control.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
  ],
  "El nombre de campo «{0}» no es válido en Milvus: empieza con una letra o _, y sigue con letras, dígitos o _ (hasta 255).": [
   "crates/drivers/milvus/src/ddl.rs"
@@ -16262,6 +16497,15 @@
  "El proveedor builtin": [
   "crates/drivers/postgres/src/create_db.rs"
  ],
+ "El proxy de IA identifica cada entrada por su clave, «key», no por la del origen ({0}): queda como campos de texto, con un índice de predicado por campo.": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
+ ],
+ "El proxy de IA identifica cada entrada por un texto o una imagen que su modelo convierte en vector, y esta tabla no tiene columnas de texto ni binarias: el almacén no se puede crear.": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
+ ],
+ "El proxy de IA no tiene transacciones: los cambios se aplican a medida que se leen; si la sincronización se corta, lo aplicado queda y volver a correrla la termina.": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
  "El proxy necesita un nombre.": [
   "crates/drivers/sqlserver/src/agent/proxy.rs"
  ],
@@ -16523,11 +16767,17 @@
  "El servidor no permitió leer las estadísticas de uso de CockroachDB (crdb_internal.index_usage_statistics). Se listan los índices sin estadísticas de uso.": [
   "crates/drivers/postgres/src/index_usage.rs"
  ],
+ "El servidor no pide autenticación": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "El servidor no pide clave de API": [
   "crates/drivers/qdrant/src/health.rs"
  ],
  "El servidor no pide usuario ni contraseña": [
   "crates/drivers/milvus/src/health.rs"
+ ],
+ "El servidor no responde a PING": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "El servidor no respondió SHOW GLOBAL STATUS: no hay contadores de actividad.": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -16578,6 +16828,9 @@
  "El servidor pide clave de API": [
   "crates/drivers/qdrant/src/health.rs"
  ],
+ "El servidor pide usuario y clave, por TLS": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "El servidor propio de Chroma no pide credenciales: cualquiera que llegue a su puerto lee, cambia o borra colecciones. Dejalo solo en una red privada, o ponele delante un proxy que pida un token (y TLS); Chroma Cloud pide su clave siempre.": [
   "crates/drivers/chroma/src/health.rs"
  ],
@@ -16601,8 +16854,14 @@
   "crates/drivers/iotdb/src/scheduler/mod.rs",
   "crates/drivers/tdengine/src/scheduler/mod.rs"
  ],
+ "El servidor responde a PING en {0} ms": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "El servidor sugiere índices: {0}": [
   "crates/drivers/cosmosdb/src/plan.rs"
+ ],
+ "El servidor tarda {0} ms en responder a PING": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "El servidor y el servicio no pueden llevar espacios, paréntesis ni '='. Para algo más complejo usá el descriptor de conexión.": [
   "crates/drivers/oracle/src/lib.rs"
@@ -16705,6 +16964,9 @@
  ],
  "El tiempo de CPU de las sentencias se muestra como parte de los núcleos del servidor, y MySQL solo informa cuántos son con el contador cpu_n de InnoDB: en Aurora o Cloud SQL, agregá cpu_n a innodb_monitor_enable en el grupo de parámetros (o en las marcas de la instancia).": [
   "crates/drivers/mysql/src/monitor.rs"
+ ],
+ "El tiempo de ida y vuelta de un PING, sin trabajo en el servidor: es la red más la espera de Ahnlich. Desde {0} ms cada comando se demora; desde {1} ms, el servidor o la red están saturados.": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "El tiempo máximo de consulta va de 1 a 3600 segundos.": [
   "crates/drivers/powerbi/src/config.rs"
@@ -17175,6 +17437,7 @@
  ],
  "El índice vectorial «{0}» no se crea: {1}.": [
   "crates/dbine-schema/src/convert.rs",
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
@@ -17294,6 +17557,9 @@
  "El índice «{0}» no hace falta: Qdrant busca cada vector disperso con su propio índice invertido, por producto interno.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "El índice «{0}» no hace falta: es buscar en todas las entradas, lo que Ahnlich hace sin índice.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "El índice «{0}» no se crea sobre «{1}»: Milvus indexa un campo JSON por una ruta y un tipo (json_path, json_cast_type), que el origen no dice.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -17307,6 +17573,7 @@
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "El índice «{0}» no se crea sobre «{1}»: {2}.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "El índice «{0}» no se crea sobre «{1}»: «{2}» es un vector, y su índice es el vectorial.": [
@@ -17611,6 +17878,9 @@
  ],
  "En ASE una columna bit no admite nulos: se usa tinyint (0/1) para conservar los NULL.": [
   "crates/dbine-schema/src/dialect/sybase.rs"
+ ],
+ "En Ahnlich nada depende de un almacén: no tiene vistas, alias, claves foráneas ni código que lo nombre.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
  ],
  "En Altibase solo el usuario SYS crea, cambia y borra jobs.": [
   "crates/drivers/odbc/src/scheduler/altibase.rs"
@@ -18221,6 +18491,8 @@
   "crates/drivers/odbc/src/scheduler/db2i.rs"
  ],
  "Entradas": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/elasticsearch/src/jobs.rs",
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs"
  ],
@@ -18271,6 +18543,7 @@
   "crates/dbine-schema/src/dialect/kdb.rs"
  ],
  "Enumerado como texto. Valores: {0}.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/couchdb.rs",
@@ -19228,11 +19501,15 @@
   "driver snowflake"
  ],
  "Esquemas": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs",
   "crates/drivers/drill/src/lib.rs",
   "crates/drivers/duckdb/src/properties.rs",
   "crates/drivers/hana/src/lib.rs",
   "crates/drivers/oracle/src/lib.rs",
   "crates/drivers/postgres/src/properties.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai",
   "driver drill",
   "driver hana",
   "driver oracle",
@@ -20055,6 +20332,9 @@
   "crates/drivers/qdrant/src/ddl.rs",
   "crates/drivers/qdrant/src/index_usage.rs"
  ],
+ "Euclidean": [
+  "crates/drivers/ahnlich/src/proto.rs"
+ ],
  "Euclídea": [
   "crates/drivers/neo4j/src/ddl.rs"
  ],
@@ -20563,6 +20843,9 @@
  "Falta el JSON de la programación.": [
   "crates/drivers/elasticsearch/src/scheduler/watch.rs"
  ],
+ "Falta el almacén de destino.": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
  "Falta el archivo de credenciales del servicio de claves.": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
@@ -20637,6 +20920,9 @@
  ],
  "Falta el nombre de servicio o el SID.": [
   "crates/drivers/oracle/src/lib.rs"
+ ],
+ "Falta el nombre del almacén.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
  ],
  "Falta el nombre del contenedor.": [
   "crates/drivers/cosmosdb/src/ddl.rs"
@@ -20809,6 +21095,12 @@
  "Falta la colección o el core": [
   "crates/drivers/solr/src/backup.rs"
  ],
+ "Falta la columna del vector (key): en Ahnlich es la clave de cada entrada.": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "Falta la columna key: en el proxy de IA cada entrada es el texto o la imagen que su modelo convierte en vector.": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
  "Falta la columna «{0}», que no acepta nulos.": [
   "crates/drivers/lancedb/src/transfer.rs"
  ],
@@ -20828,6 +21120,7 @@
   "crates/drivers/pinecone/src/ddl.rs"
  ],
  "Falta la dimensión del vector «{0}» (por ejemplo vector(768)).": [
+  "crates/drivers/ahnlich/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Falta la etiqueta.": [
@@ -21062,6 +21355,9 @@
  "Fecha omitida": [
   "crates/drivers/odbc/src/scheduler/db2i.rs"
  ],
+ "Fecha u hora como texto (ISO): Ahnlich guarda los valores como texto, y un predicado los compara como texto (iguales o no, sin rangos).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "Fecha y hora": [
   "crates/drivers/bigquery/src/scheduler/backfill.rs",
   "crates/drivers/mysql/src/scheduler/doris.rs",
@@ -21140,8 +21436,23 @@
  "Fila {0}: Chroma necesita el embedding de cada registro, y la fila no lo trae": [
   "crates/drivers/chroma/src/transfer.rs"
  ],
+ "Fila {0}: el vector tiene {1} dimensiones y el almacén {2}.": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "Fila {0}: falta el vector (key), la clave de la entrada.": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
+ "Fila {0}: falta el vector, la clave de la entrada en Ahnlich.": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "Fila {0}: falta la clave (key) de la entrada.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
  "Fila {0}: falta la clave «{1}»{2}": [
   "crates/drivers/milvus/src/transfer.rs"
+ ],
+ "Fila {0}: falta la clave, el texto o la imagen que el modelo convierte en vector.": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "Fila {0}: un punto sin id no se puede sincronizar": [
   "crates/drivers/qdrant/src/delta.rs"
@@ -21152,6 +21463,9 @@
  ],
  "Fila {0}: una entidad sin clave no se puede sincronizar": [
   "crates/drivers/milvus/src/delta.rs"
+ ],
+ "Fila {0}: una entrada sin vector no se puede sincronizar": [
+  "crates/drivers/ahnlich/src/delta.rs"
  ],
  "Filas": [
   "crates/drivers/bigquery/src/monitor.rs",
@@ -22367,6 +22681,9 @@
  "Guarda con la imagen los logs necesarios para dejarla consistente al restaurarla.": [
   "crates/drivers/odbc/src/backup.rs"
  ],
+ "Guarda el texto o la imagen de cada entrada (STOREORIGINAL): sin eso el almacén no los muestra y no se puede borrar una entrada por su clave.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
  "Guarda hasta dónde llegó, para retomar desde ahí.": [
   "crates/drivers/couchdb/src/replication/doc.rs"
  ],
@@ -22393,6 +22710,9 @@
  ],
  "Guardar el texto": [
   "crates/drivers/pinecone/src/ddl.rs"
+ ],
+ "Guardar la entrada original": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "Guardar la salida": [
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -22510,6 +22830,9 @@
  ],
  "HNSW de la colección (JSON)": [
   "crates/drivers/qdrant/src/ddl.rs"
+ ],
+ "HNSW no tiene el ajuste «{0}»: distance, ef_construction, maximum_connections, maximum_connections_zero, extend_candidates, keep_pruned_connections": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "HNSW queda como IVF_HNSW_SQ: LanceDB arma el grafo dentro de particiones IVF, con cuantización escalar, y entrena las particiones con las filas.": [
   "crates/dbine-schema/src/dialect/lancedb.rs"
@@ -22754,6 +23077,10 @@
  ],
  "Hay más de un job de DBMS_SCHEDULER con este nombre: EDB los busca por su nombre, sin su dueño, y podría cambiar otro.": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
+ ],
+ "Hay más entradas: la página siguiente se pide con CURSOR {0}.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
  ],
  "Hay más: seguí con paginationToken={0}": [
   "crates/drivers/pinecone/src/records.rs",
@@ -25335,6 +25662,14 @@
  "La clave de DynamoDB tiene hasta dos atributos: queda ({0}, {1}) y la unicidad de ({2}) no se controla.": [
   "crates/dbine-schema/src/dialect/dynamodb.rs"
  ],
+ "La clave de ese usuario. Vacía si el proxy no pide autenticación.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "driver ahnlich-ai"
+ ],
+ "La clave de ese usuario. Vacía si el servidor no pide autenticación.": [
+  "crates/drivers/ahnlich/src/lib.rs",
+  "driver ahnlich"
+ ],
  "La clave de la cuenta no es base64 válido.": [
   "crates/drivers/cosmosdb/src/lib.rs"
  ],
@@ -25610,6 +25945,9 @@
  ],
  "La configuración cambia cómo LanceDB escribe y limpia la tabla: con lance.auto_cleanup.*, las versiones viejas sin etiqueta se borran solas y ya no se pueden restaurar.": [
   "crates/drivers/lancedb/src/properties.rs"
+ ],
+ "La configuración de Ahnlich (el límite de memoria, la persistencia, la autenticación, los clientes que acepta) son opciones de ahnlich-db al arrancar: su protocolo no las cambia.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
  ],
  "La configuración de Lance de la tabla, cada valor un texto. lance.auto_cleanup.interval (cada cuántas versiones) y lance.auto_cleanup.older_than (desde qué antigüedad, como 14days) borran solas las versiones viejas sin etiqueta. Se guarda exactamente lo que queda acá.": [
   "crates/drivers/lancedb/src/properties.rs"
@@ -26043,6 +26381,9 @@
  "La memoria del proceso llegó a max_resident_memory_percent de las cuotas: Qdrant rechaza las escrituras que consumen memoria hasta bajar del límite. Liberá memoria (vectores en disco, cuantización, borrar colecciones) o subí el límite en Propiedades.": [
   "crates/drivers/qdrant/src/health.rs"
  ],
+ "La memoria que el asignador de Ahnlich tiene en uso, contra su límite (--allocator-size al arrancar). Ahnlich guarda todo en memoria: al llegar al límite, cada escritura falla.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "La memoria residente dividida por la usada, por 100: 100 es que el proceso ocupa en RAM justo lo que guarda. Arriba de 150 hay memoria fragmentada que no se reusa; por debajo de 100, parte del proceso está en swap. Con muy pocos datos da valores altos sin importancia.": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -26282,6 +26623,9 @@
  "La respuesta de la API de Fabric no trae la definición.": [
   "crates/drivers/powerbi/src/definition/mod.rs"
  ],
+ "La respuesta fue: {0}": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "La respuesta no trajo la sección debug": [
   "crates/drivers/solr/src/plan.rs"
  ],
@@ -26360,6 +26704,9 @@
  ],
  "La tabla cuya versión se etiqueta.": [
   "crates/drivers/lancedb/src/backup.rs"
+ ],
+ "La tabla de almacenes muestra los {0} más grandes de {1}.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "La tabla de bloqueos (_Lock) no se lee porque recorrerla es costoso en bases grandes; se muestran las esperas por conexión.": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -26910,6 +27257,9 @@
  "Las carga primero al arrancar.": [
   "crates/drivers/couchbase/src/properties.rs"
  ],
+ "Las claves de Ahnlich son vectores, sin un menor ni un mayor: la sincronización agrupa las entradas por un hash de su vector": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
  "Las claves foráneas que apuntan a este índice también se deshabilitan, y no vuelven solas al habilitarlo.": [
   "crates/drivers/sqlserver/src/index_usage.rs"
  ],
@@ -26948,6 +27298,9 @@
  ],
  "Las condiciones del evento no se pudieron leer como pares de event_condition: se dejan como están en el servidor y la lista queda solo para lectura.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
+ ],
+ "Las conexiones abiertas al servidor, esta incluida. Ahnlich acepta 512 por defecto (--maximum-clients).": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "Las conexiones y la configuración del servidor (GET /server) requieren un usuario del servidor, como root: {0}": [
   "crates/drivers/orientdb/src/monitor.rs"
@@ -27013,6 +27366,9 @@
  ],
  "Las entidades más viejas que esto se borran solas. Vacío o 0: nunca.": [
   "crates/drivers/milvus/src/ddl.rs"
+ ],
+ "Las entradas de esos almacenes: cada una es un vector y sus valores.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "Las escrituras y consultas que no nombran una política pasan a usar esta.": [
   "crates/drivers/influxdb/src/properties.rs"
@@ -27706,6 +28062,9 @@
  "Lo que falta indexar de cada colección (indexing_status) lo informa Chroma Cloud: este servidor no lo tiene.": [
   "crates/drivers/chroma/src/monitor.rs"
  ],
+ "Lo que le queda al asignador de Ahnlich antes de rechazar escrituras.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "Lo que lleva ejecutándose la sentencia activa más antigua. Aurora DSQL corta las transacciones que pasan de cinco minutos.": [
   "crates/drivers/dsql/src/monitor.rs"
  ],
@@ -27729,6 +28088,9 @@
  ],
  "Lo que ocupan en disco los archivos de datos y el WAL de todas las bases, incluida la base log de taosKeeper.": [
   "crates/drivers/tdengine/src/lib.rs"
+ ],
+ "Lo que ocupan en memoria esos almacenes, con sus índices, como Ahnlich lo calcula cada tanto.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "Lo que ocupan los archivos de datos y de índices; no cuenta las versiones viejas que la limpieza todavía no borró.": [
   "crates/drivers/lancedb/src/monitor.rs"
@@ -27876,6 +28238,9 @@
  ],
  "Los alias de «{0}» ({1}) pasan a «{2}» en el mismo paso que borra el original.": [
   "crates/drivers/elasticsearch/src/rename.rs"
+ ],
+ "Los almacenes de los esquemas que muestra el árbol.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "Los archivos dBase no tienen servidor: no hay CPU, memoria, sesiones ni bloqueos que informar.": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -28053,6 +28418,12 @@
  "Los enteros son de 8 bytes: el valor queda como FLOAT y pierde precisión pasados los 15 dígitos.": [
   "crates/dbine-schema/src/dialect/graph.rs"
  ],
+ "Los esquemas que muestra el árbol además de public, separados por comas: Ahnlich no los lista.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai"
+ ],
  "Los eventos cuyo definidor tiene el privilegio SYSTEM_USER solo los cambia o los borra un usuario que también lo tenga.": [
   "crates/drivers/mysql/src/scheduler/events.rs"
  ],
@@ -28157,6 +28528,9 @@
  ],
  "Los nodos de lectura del índice «{0}» están cambiando ({1})": [
   "crates/drivers/pinecone/src/health.rs"
+ ],
+ "Los nodos que el líder no alcanza: sin ellos, el cluster tiene menos copias de los datos.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "Los nombres de las columnas del resultado, en orden (opcional).": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
@@ -28299,6 +28673,9 @@
  "Los tipos geométricos de ClickHouse no guardan SRID: los datos se cargan como coordenadas.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
  ],
+ "Los usuarios de Ahnlich están en el archivo --auth-config del servidor (cada uno con el hash SHA-256 de su clave), que se lee al arrancar: su protocolo no los lista ni los cambia, y no tiene roles ni permisos, porque cada usuario puede todo.": [
+  "crates/drivers/ahnlich/src/unsupported.rs"
+ ],
  "Los usuarios y roles definidos en «{0}» no se mueven.": [
   "crates/drivers/mongodb/src/rename.rs"
  ],
@@ -28313,6 +28690,9 @@
  ],
  "Los warehouses se suspenden solos en 10 minutos o menos": [
   "crates/drivers/snowflake/src/health.rs"
+ ],
+ "Los {0} nodos del cluster responden": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "Los índices aceleran búsquedas; las restricciones además validan los datos (y crean su índice).": [
   "crates/drivers/neo4j/src/ddl.rs"
@@ -28349,6 +28729,9 @@
  ],
  "Los índices pod no guardan vectores dispersos solos: usá serverless.": [
   "crates/drivers/pinecone/src/ddl.rs"
+ ],
+ "Los índices que buscan entre los vectores que el modelo hace de cada clave: kdtree, hnsw, o hnsw con sus ajustes. Vacío: ninguno, y cada búsqueda recorre todas las entradas.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "Los índices que la política ya administra siguen con la versión con la que empezaron: ISM aplica los cambios a los índices nuevos (o a los que se cambian de política).": [
   "crates/drivers/elasticsearch/src/scheduler/lifecycle.rs"
@@ -28448,6 +28831,7 @@
   "crates/drivers/tdengine/src/scheduler/mod.rs"
  ],
  "Líder": [
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/etcd/src/lib.rs"
  ],
  "Líder por defecto (default_leader)": [
@@ -28494,6 +28878,8 @@
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
  "Límite de memoria": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/duckdb/src/monitor.rs",
   "crates/drivers/neo4j/src/monitor.rs",
@@ -29019,6 +29405,8 @@
   "crates/drivers/neo4j/src/lib.rs"
  ],
  "Memoria": [
+  "crates/drivers/ahnlich/src/health.rs",
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
@@ -29377,7 +29765,12 @@
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
  "Memoria libre": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "Memoria libre: {0} de {1} ({2} %)": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "Memoria mapeada": [
   "crates/drivers/kdb/src/monitor.rs",
@@ -29621,6 +30014,7 @@
   "crates/drivers/couchbase/src/properties.rs"
  ],
  "Memoria usada": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/couchbase/src/properties.rs",
   "crates/drivers/elasticsearch/src/monitor.rs",
@@ -30338,6 +30732,9 @@
  "Modelo de clave": [
   "crates/drivers/mysql/src/design.rs"
  ],
+ "Modelo de consulta": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
  "Modelo de embeddings (JSON)": [
   "crates/drivers/pinecone/src/ddl.rs"
  ],
@@ -30351,6 +30748,9 @@
   "crates/drivers/sqlserver/src/backup.rs",
   "crates/drivers/sqlserver/src/create_db.rs",
   "crates/drivers/sqlserver/src/properties.rs"
+ ],
+ "Modelo de índice": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "Modelo escrito a mano": [
   "crates/dbine-ai/src/api.rs"
@@ -30399,6 +30799,7 @@
   "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Modo": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/clickhouse/src/schema.rs",
   "crates/drivers/cosmosdb/src/properties.rs",
   "crates/drivers/dremio/src/jobs.rs",
@@ -31338,6 +31739,9 @@
  "Ninguno (sin clave)": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
+ "Ningún almacén de {0} entradas o más se busca sin índice": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "Ningún delta store pide fusión": [
   "crates/drivers/hana/src/health.rs"
  ],
@@ -31704,6 +32108,10 @@
  "No hay ningún agente de pgAgent conectado a este servidor: sus jobs no se ejecutan hasta que arranque uno.": [
   "crates/drivers/postgres/src/jobs/pgagent.rs"
  ],
+ "No hay ningún comando para ejecutar.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
  "No hay ningún documento con {0} en {1}.": [
   "crates/drivers/cosmosdb/src/lib.rs"
  ],
@@ -31762,6 +32170,7 @@
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
  "No hay versión de fila automática: el valor se copia como texto y no se actualiza solo.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/couchdb.rs",
   "crates/dbine-schema/src/dialect/milvus.rs",
@@ -32080,6 +32489,9 @@
  ],
  "No se pudieron leer las sesiones (sys.session)": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "No se pudieron leer los almacenes de estos esquemas: {0}.": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "No se pudieron leer los backups del proyecto: {0}": [
   "crates/drivers/pinecone/src/deps.rs"
@@ -32889,6 +33301,7 @@
   "crates/drivers/couchdb/src/monitor.rs"
  ],
  "Nodos": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/couchbase/src/properties.rs",
@@ -32947,6 +33360,7 @@
   "crates/drivers/clickhouse/src/monitor.rs"
  ],
  "Nodos del cluster": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/couchdb/src/monitor.rs",
@@ -32988,6 +33402,9 @@
  ],
  "Nodos en estado green, sobre todos los del cluster. Uno que no está green no responde bien al coordinador y no recibe trabajo.": [
   "crates/drivers/dremio/src/lib.rs"
+ ],
+ "Nodos inalcanzables": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "Nodos preferidos para las consultas, p. ej. datacenter1.": [
   "crates/drivers/cassandra/src/lib.rs",
@@ -33118,6 +33535,10 @@
  ],
  "Nombre de IBM i: hasta 10 caracteres (A–Z, 0–9, $ # @ _ .), sin empezar con un número. Cambiarlo vuelve a crear la entrada.": [
   "crates/drivers/odbc/src/scheduler/db2i.rs"
+ ],
+ "Nombre de almacén válido para Ahnlich: «{0}».": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
  ],
  "Nombre de base inválido: {0}": [
   "crates/drivers/mongodb/src/lib.rs"
@@ -34136,6 +34557,22 @@
   "driver opensearch",
   "driver qdrant"
  ],
+ "Nuevo almacén": [
+  "crates/drivers/ahnlich/src/ddl.rs",
+  "driver ahnlich"
+ ],
+ "Nuevo almacén (script)": [
+  "crates/drivers/ahnlich/src/ddl.rs",
+  "driver ahnlich"
+ ],
+ "Nuevo almacén de IA": [
+  "crates/drivers/ahnlich/src/ai/edit.rs",
+  "driver ahnlich-ai"
+ ],
+ "Nuevo almacén de IA (script)": [
+  "crates/drivers/ahnlich/src/ai/edit.rs",
+  "driver ahnlich-ai"
+ ],
  "Nuevo campo": [
   "crates/drivers/solr/src/ddl.rs",
   "driver solr"
@@ -34577,6 +35014,9 @@
  "Número JSON: se guarda en coma flotante, exacto hasta 15 dígitos.": [
   "crates/dbine-schema/src/dialect/couchdb.rs"
  ],
+ "Número como texto: Ahnlich guarda los valores como texto, y un predicado los compara como texto (iguales o no, sin rangos).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "Número de backup dentro del archivo (FILE)": [
   "crates/drivers/sqlserver/src/backup.rs"
  ],
@@ -34885,6 +35325,11 @@
  ],
  "Opcional: esquema.tabla separadas por comas. Vacío: todo el clúster, con usuarios y configuración.": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "Opcional: la CA que firmó el certificado del servidor (su --tls-cert si es autofirmado), en PEM.": [
+  "crates/drivers/ahnlich/src/lib.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai"
  ],
  "Opcional: la CA que firmó el certificado del servidor, en PEM.": [
   "crates/drivers/flightsql/src/lib.rs",
@@ -36890,6 +37335,10 @@
  "Pinecone sincroniza por el id de cada registro: la clave tiene que ser «id»": [
   "crates/drivers/pinecone/src/delta.rs"
  ],
+ "Ping": [
+  "crates/drivers/ahnlich/src/client.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
  "Pipe": [
   "crates/drivers/iotdb/src/jobs.rs"
  ],
@@ -38277,6 +38726,8 @@
   "crates/drivers/oracle/src/scheduler/destination.rs",
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai",
   "driver alloydb",
   "driver altibase",
   "driver aurora-mysql",
@@ -39820,6 +40271,7 @@
   "crates/drivers/hana/src/processes.rs"
  ],
  "Rendimiento": [
+  "crates/drivers/ahnlich/src/health.rs",
   "crates/drivers/chroma/src/health.rs",
   "crates/drivers/clickhouse/src/health.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
@@ -39909,6 +40361,7 @@
   "crates/drivers/couchdb/src/monitor.rs"
  ],
  "Replicación": [
+  "crates/drivers/ahnlich/src/health.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/cassandra/src/properties.rs",
   "crates/drivers/clickhouse/src/health.rs",
@@ -41404,6 +41857,10 @@
  "Se borra al terminar": [
   "crates/drivers/oracle/src/jobs.rs"
  ],
+ "Se borra el almacén {0} con todas sus entradas.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs",
+  "crates/drivers/ahnlich/src/sync.rs"
+ ],
  "Se borra el campo {0}.{1} del esquema: sus valores ya indexados dejan de poder buscarse.": [
   "crates/drivers/solr/src/sync.rs"
  ],
@@ -41522,6 +41979,9 @@
  "Se borraron los parámetros.": [
   "crates/drivers/neo4j/src/lib.rs"
  ],
+ "Se borraron {0} almacenes.": [
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
  "Se borraron {0} de {1} ejecuciones de la consulta programada; el servicio rechazó la siguiente: {2}": [
   "crates/drivers/bigquery/src/scheduler.rs"
  ],
@@ -41530,6 +41990,15 @@
  ],
  "Se borraron {0} ejecuciones del job; quedan más: volvé a borrar el historial.": [
   "crates/drivers/databricks/src/scheduler/mod.rs"
+ ],
+ "Se borraron {0} índices.": [
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
+ "Se borró 1 almacén.": [
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
+ "Se borró 1 índice.": [
+  "crates/drivers/ahnlich/src/lib.rs"
  ],
  "Se borró el backup {0}.": [
   "crates/drivers/spanner/src/backup.rs"
@@ -42135,6 +42604,7 @@
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
  "Seguridad": [
+  "crates/drivers/ahnlich/src/health.rs",
   "crates/drivers/chroma/src/health.rs",
   "crates/drivers/clickhouse/src/scheduler/refresh.rs",
   "crates/drivers/couchdb/src/properties.rs",
@@ -42526,6 +42996,8 @@
   "crates/drivers/sqlserver/src/monitor.rs",
   "crates/drivers/tdengine/src/lib.rs",
   "crates/drivers/trino/src/monitor.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai",
   "driver alloydb",
   "driver altibase",
   "driver aurora-mysql",
@@ -43808,6 +44280,9 @@
  "Sin un área de trabajo en la conexión solo se listan los modelos con permiso de escritura ({0} quedaron fuera): indicá una para verlos todos.": [
   "crates/drivers/powerbi/src/refresh/mod.rs"
  ],
+ "Sin un índice de algoritmo, GETSIMN recorre todas las entradas del almacén en cada búsqueda. Un índice HNSW busca aproximado y mucho más rápido (GETSIMN … USING hnsw), a cambio de memoria; un KD-tree sirve para pocas dimensiones. El arreglo crea un HNSW con la distancia euclídea, la de Ahnlich por defecto.": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "Sin usar (KB)": [
   "crates/drivers/sqlite/src/monitor.rs"
  ],
@@ -44414,6 +44889,8 @@
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/orientdb/src/ddl.rs",
   "driver access",
+  "driver ahnlich",
+  "driver ahnlich-ai",
   "driver alloydb",
   "driver altibase",
   "driver athena",
@@ -44683,6 +45160,14 @@
  ],
  "Solo si el origen es una base (un clon o la misma): la restaura como estaba en ese momento.": [
   "crates/drivers/snowflake/src/backup.rs"
+ ],
+ "Solo si el proxy pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "driver ahnlich-ai"
+ ],
+ "Solo si el servidor pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+  "crates/drivers/ahnlich/src/lib.rs",
+  "driver ahnlich"
  ],
  "Solo si la autenticación de etcd está habilitada.": [
   "crates/drivers/etcd/src/lib.rs",
@@ -46273,6 +46758,10 @@
  ],
  "Tamaño de los HFiles de las regiones abiertas en los RegionServers, sumado, sin contar la replicación de HDFS.": [
   "crates/drivers/phoenix/src/monitor.rs"
+ ],
+ "Tamaño de los almacenes": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs"
  ],
  "Tamaño de los archivos Parquet": [
   "crates/drivers/influxdb/src/properties.rs"
@@ -48471,6 +48960,12 @@
   "crates/drivers/postgres/src/create_db.rs",
   "crates/drivers/postgres/src/properties.rs"
  ],
+ "UPSERT cambia el vector, los valores o ambos: no los dos NONE": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "UPSERT cambia la entrada, los valores o ambos: no los dos NONE": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
  "URI del JAR": [
   "crates/drivers/iotdb/src/scheduler/plugin.rs"
  ],
@@ -48552,6 +49047,7 @@
   "crates/dbine-schema/src/dialect/mongodb.rs"
  ],
  "UUID como texto.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/databend.rs",
   "crates/dbine-schema/src/dialect/dremio.rs",
   "crates/dbine-schema/src/dialect/greptimedb.rs",
@@ -48659,6 +49155,9 @@
  ],
  "Un alias de tnsnames.ora del host del agente, o un descriptor de conexión.": [
   "crates/drivers/oracle/src/scheduler/destination.rs"
+ ],
+ "Un almacén sin índice de algoritmo (kdtree o hnsw) se busca recorriendo todas sus entradas.": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "Un archivo de credenciales": [
   "crates/drivers/couchbase/src/backup/repo.rs"
@@ -49264,11 +49763,17 @@
  "Una entidad de servicio solo puede programar con «Sin aviso».": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
  ],
+ "Una entrada de Ahnlich no queda sin vector: es su clave.": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
  "Una entrada de una sola vez queda guardada después de enviar el trabajo.": [
   "crates/drivers/odbc/src/scheduler/db2i.rs"
  ],
  "Una entrada doc_level_input: los índices y las consultas por documento (id, name, query en sintaxis de query string, tags).": [
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs"
+ ],
+ "Una entrada no queda sin clave.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "Una entrada search cuya consulta agrupa con una agregación composite: cada bucket se evalúa por separado.": [
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs"
@@ -49849,6 +50354,8 @@
   "crates/drivers/neo4j/src/security.rs"
  ],
  "Upsert": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs",
   "crates/drivers/milvus/src/security.rs"
  ],
  "Uptime": [
@@ -50061,6 +50568,8 @@
   "crates/drivers/sqlserver/src/backup.rs",
   "crates/drivers/sqlserver/src/monitor.rs",
   "crates/drivers/trino/src/monitor.rs",
+  "driver ahnlich",
+  "driver ahnlich-ai",
   "driver alloydb",
   "driver altibase",
   "driver aurora-mysql",
@@ -51158,8 +51667,14 @@
   "crates/dbine-schema/src/dialect/clickhouse.rs",
   "crates/dbine-schema/src/dialect/duckdb.rs"
  ],
+ "Vector de 16 bits como float32: Ahnlich guarda solo float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "Vector de bfloat16 como float32 (sin pérdida).": [
   "crates/dbine-schema/src/dialect/mssql.rs"
+ ],
+ "Vector de bits como float32, un 0 o un 1 por dimensión: Ahnlich no tiene vectores de bits.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
  ],
  "Vector de bits como float32, un 0 o un 1 por dimensión: Chroma no tiene vectores de bits.": [
   "crates/dbine-schema/src/dialect/chroma.rs"
@@ -51190,6 +51705,7 @@
   "crates/dbine-schema/src/dialect/solr.rs"
  ],
  "Vector de enteros de 32 bits como float32: los valores pasados de 16777216 (2^24) se redondean.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/hana.rs",
   "crates/dbine-schema/src/dialect/milvus.rs",
@@ -51202,6 +51718,9 @@
  ],
  "Vector de enteros de 32 bits como vector<float>: los índices vectoriales de CQL son de floats, y los valores pasados de 16777216 (2^24) se redondean.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
+ ],
+ "Vector de enteros de 8 bits como float32: Ahnlich guarda solo float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
  ],
  "Vector de enteros de 8 bits como float32: Chroma guarda los embeddings en float32 (los valores no cambian).": [
   "crates/dbine-schema/src/dialect/chroma.rs"
@@ -51435,6 +51954,8 @@
   "crates/drivers/spanner/src/properties.rs"
  ],
  "Versión": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/couchdb/src/monitor.rs",
@@ -52083,6 +52604,7 @@
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
  "XML como texto.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/bigquery.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/chroma.rs",
@@ -52620,11 +53142,18 @@
  "almacenamiento: «{0}» no es un valor válido": [
   "crates/drivers/orientdb/src/create_db.rs"
  ],
+ "almacén": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "always, never, compare, array_compare o script: cuándo se ejecutan las acciones.": [
   "crates/drivers/elasticsearch/src/scheduler/watch.rs"
  ],
  "amarillo (hay réplicas sin asignar)": [
   "crates/drivers/elasticsearch/src/monitor.rs"
+ ],
+ "analytics, tenant_1": [
+  "driver ahnlich",
+  "driver ahnlich-ai"
  ],
  "ancho de grupo inválido": [
   "crates/drivers/sqlserver/src/delta.rs"
@@ -52990,6 +53519,9 @@
  "clasificación de caracteres": [
   "crates/drivers/postgres/src/create_db.rs"
  ],
+ "clave ({0} con {1}, vector({2}))": [
+  "crates/drivers/ahnlich/src/ai/ops.rs"
+ ],
  "clave de DBine Bastion inválida": [
   "src-tauri/src/enterprise/gateway.rs"
  ],
@@ -53066,6 +53598,9 @@
  ],
  "clonar necesita que origen y destino usen el mismo driver": [
   "crates/dbine-plugin/src/remote.rs"
+ ],
+ "cluster de {0} nodos": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "clusters por clase": [
   "crates/drivers/orientdb/src/properties.rs"
@@ -53227,6 +53762,9 @@
  ],
  "conectada": [
   "crates/drivers/orientdb/src/monitor.rs"
+ ],
+ "conectado desde (UTC)": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "conector": [
   "crates/drivers/neo4j/src/monitor.rs"
@@ -53671,6 +54209,8 @@
  "destino de lotes": [
   "crates/dbine-driver/src/transfer.rs",
   "crates/dbine-plugin/src/remote.rs",
+  "crates/drivers/ahnlich/src/ai/transfer.rs",
+  "crates/drivers/ahnlich/src/transfer.rs",
   "crates/drivers/athena/src/transfer.rs",
   "crates/drivers/bigquery/src/transfer.rs",
   "crates/drivers/cassandra/src/transfer.rs",
@@ -53735,9 +54275,11 @@
   "crates/dbine-plugin/src/remote.rs"
  ],
  "dimensión": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/chroma/src/monitor.rs"
  ],
  "dirección": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/elasticsearch/src/monitor.rs",
   "crates/drivers/iotdb/src/monitor.rs",
@@ -54132,6 +54674,9 @@
  "el adjunto «{0}» llega sin su contenido (solo la referencia al original); no se puede copiar": [
   "crates/drivers/couchdb/src/transfer.rs"
  ],
+ "el ajuste de HNSW no puede ser vacío": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "el algoritmo del índice ({0} → {1})": [
   "crates/drivers/chroma/src/sync.rs"
  ],
@@ -54143,6 +54688,9 @@
  ],
  "el algoritmo «{0}» queda HNSW, sin sus parámetros": [
   "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "el algoritmo «{0}» queda HNSW, sin sus parámetros: Ahnlich indexa con HNSW o KD-tree": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
  ],
  "el algoritmo «{0}» queda HNSW, sin sus parámetros: Milvus indexa los vectores Int8Vector con HNSW": [
   "crates/dbine-schema/src/dialect/milvus.rs"
@@ -54158,6 +54706,18 @@
  ],
  "el alias de ~/.ssh/config no es válido": [
   "src-tauri/src/commands/ssh_profiles.rs"
+ ],
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y GETKEY no encuentra sus entradas por su texto o su imagen: «Insertar», «Actualizar» y «Actualizar o insertar» no pueden saber cuáles ya están («Reemplazar» y la carga sí funcionan)": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y la clave de cada entrada (el texto o la imagen que el modelo convirtió en vector) no se puede leer: leé solo sus campos, o sus vectores desde la base": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y no dice cuáles de las entradas ya están: «Insertar», «Actualizar» y «Actualizar o insertar» necesitan saberlo («Reemplazar» y la carga sí funcionan)": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y sin ellas no se puede sincronizar por filas": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "el archivo PEM está incompleto o dañado": [
   "crates/drivers/powerbi/src/auth/certificate.rs"
@@ -54465,6 +55025,9 @@
  "el cuerpo HTML {0} pasa de {1} MB: adjuntalo en lugar de ponerlo en el cuerpo": [
   "src-tauri/src/tasks/mail.rs"
  ],
+ "el cursor es el número hexadecimal que dio la página anterior": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "el código de DBine no es válido: {0}": [
   "crates/dbine-link/src/net.rs"
  ],
@@ -54677,6 +55240,9 @@
  "el filtro": [
   "crates/drivers/qdrant/src/browse.rs"
  ],
+ "el filtro de la lectura es una condición de Ahnlich, por ejemplo (idioma = es): {0}": [
+  "crates/drivers/ahnlich/src/delta.rs"
+ ],
  "el filtro de la lectura no puede tener «{0}»: solo where, where_document e ids": [
   "crates/drivers/chroma/src/transfer.rs"
  ],
@@ -54694,6 +55260,7 @@
  ],
  "el filtro de «{0}» necesita al menos un valor": [
   "crates/dbine-driver/src/filter.rs",
+  "crates/drivers/ahnlich/src/browse.rs",
   "crates/drivers/cassandra/src/ddl.rs",
   "crates/drivers/chroma/src/browse.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
@@ -54714,6 +55281,7 @@
  ],
  "el filtro de «{0}» necesita un valor": [
   "crates/dbine-driver/src/filter.rs",
+  "crates/drivers/ahnlich/src/browse.rs",
   "crates/drivers/cassandra/src/ddl.rs",
   "crates/drivers/chroma/src/browse.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
@@ -54899,6 +55467,12 @@
  "el lote trae {0} valores por fila y la carga espera {1}": [
   "crates/drivers/bigquery/src/transfer.rs"
  ],
+ "el límite es demasiado grande": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "el límite tiene que ser mayor que cero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "el mail no tiene destinatarios": [
   "src-tauri/src/tasks/mail.rs"
  ],
@@ -55005,6 +55579,12 @@
  "el nombre de una base no puede pasar de 128 caracteres": [
   "crates/drivers/sqlserver/src/rename.rs"
  ],
+ "el nombre del almacén no puede ser vacío": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "el nombre del esquema no puede ser vacío": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "el nombre del job «{0}» tiene una coma: DBMS_SCHEDULER no lo puede administrar por nombre": [
   "crates/drivers/oracle/src/jobs.rs"
  ],
@@ -55106,6 +55686,9 @@
  ],
  "el origen no dice su distancia (la de su motor por defecto) y Qdrant pide una: queda cosine": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
+ ],
+ "el origen no dice su distancia (la de su motor por defecto): queda l2 (euclídea), la de Ahnlich por defecto, que no normaliza los valores": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
  ],
  "el origen no dice su distancia: queda l2, la de Chroma por defecto": [
   "crates/dbine-schema/src/dialect/chroma.rs"
@@ -55288,6 +55871,24 @@
  "el programa hace backups de este índice": [
   "crates/drivers/pinecone/src/deps.rs",
   "crates/drivers/pinecone/src/jobs.rs"
+ ],
+ "el proxy de IA agrupa las entradas por un hash de su clave, no por rangos": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el proxy de IA escribe cada entrada por su clave, el texto o la imagen que su modelo convierte en vector: la clave tiene que ser la columna «key»": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el proxy de IA identifica cada entrada por su clave: hace falta la columna key, que solo tiene un almacén con STOREORIGINAL": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
+ "el proxy de IA indexa los vectores que su modelo hace de cada clave, no los de otra columna": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
+ ],
+ "el proxy de IA reemplaza el valor entero de una entrada: hace falta la fila completa para editarla": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
+ "el proxy de IA sincroniza por la clave de cada entrada: tiene que ser «key»": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "el proyecto necesita un nombre": [
   "src-tauri/src/commands/projects.rs"
@@ -55543,6 +56144,10 @@
   "crates/drivers/postgres/src/health.rs",
   "crates/drivers/sqlserver/src/health.rs"
  ],
+ "el servidor no dijo qué es (INFOSERVER vacío)": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
  "el servidor no dijo si la sentencia es de solo lectura": [
   "crates/drivers/libsql/src/hrana.rs"
  ],
@@ -55555,6 +56160,9 @@
  ],
  "el servidor no ejecuta una tarea fuera de su programación: para probarla, ejecutá su comando en una consulta": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
+ ],
+ "el servidor no está disponible: {0}": [
+  "crates/drivers/ahnlich/src/client.rs"
  ],
  "el servidor no guarda el historial de sus eventos": [
   "crates/drivers/mysql/src/jobs/events.rs"
@@ -55677,6 +56285,9 @@
  "el tamaño, la distancia, el tipo o los vectores por punto de «{0}» no cambian en una colección existente.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
+ "el texto entre comillas no es válido: {0}": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "el texto es demasiado largo": [
   "src-tauri/src/notebook/params.rs"
  ],
@@ -55774,6 +56385,9 @@
  ],
  "el usuario que lo creó": [
   "crates/drivers/sqlserver/src/clone.rs"
+ ],
+ "el usuario y la clave de API solo pueden tener caracteres ASCII visibles": [
+  "crates/drivers/ahnlich/src/client.rs"
  ],
  "el usuario {0} no tiene el permiso VIEW DEFINITION en esta base; con GRANT VIEW DEFINITION TO {1} se puede leer": [
   "crates/drivers/sqlserver/src/structure.rs"
@@ -56108,6 +56722,9 @@
  "elegí una tabla, una vista o una rutina: IBM i no tiene permisos de SQL sobre todo el sistema": [
   "crates/drivers/odbc/src/security/ibm.rs"
  ],
+ "en Ahnlich cada índice de predicado es de un campo: se crea uno por campo": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "en Altibase solo el usuario SYS modifica los jobs": [
   "crates/drivers/odbc/src/jobs/altibase.rs"
  ],
@@ -56399,6 +57016,9 @@
  ],
  "entrada de planificación": [
   "crates/drivers/odbc/src/scheduler/db2i.rs"
+ ],
+ "entradas": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "entradas de índice: {0}": [
   "crates/drivers/couchbase/src/profiler.rs"
@@ -56713,6 +57333,9 @@
  "esperar a que termine": [
   "crates/drivers/postgres/src/jobs/cockroach.rs"
  ],
+ "esquema": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "esquema de URL no admitido: {0}://": [
   "crates/drivers/libsql/src/hrana.rs"
  ],
@@ -56763,6 +57386,9 @@
  ],
  "esta cuenta de Bitwarden usa el formato de cifrado nuevo (v2), que DBine todavía no lee": [
   "src-tauri/src/secret_sources/bitwarden.rs"
+ ],
+ "esta es la base de Ahnlich (ahnlich-db), no su proxy de IA: conectate a ella como Ahnlich, o al proxy (ahnlich-ai), por defecto en el puerto 1370": [
+  "crates/drivers/ahnlich/src/ai/mod.rs"
  ],
  "esta replicación está definida en el documento «{0}» de {1}: se detiene borrando o editando ese documento": [
   "crates/drivers/couchdb/src/processes.rs"
@@ -56860,6 +57486,7 @@
   "crates/drivers/hana/src/profiler.rs"
  ],
  "estado": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/cosmosdb/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
@@ -56953,6 +57580,9 @@
  ],
  "este clúster ya no tiene habilitado este tipo de job: el formulario es de solo lectura": [
   "crates/drivers/elasticsearch/src/scheduler/mod.rs"
+ ],
+ "este es el proxy de IA de Ahnlich (ahnlich-ai), no su base: conectate a él como Ahnlich AI, o a la base (ahnlich-db), por defecto en el puerto 1369": [
+  "crates/drivers/ahnlich/src/lib.rs"
  ],
  "este gestor de secretos no tiene nada que detectar": [
   "src-tauri/src/secret_sources/accounts.rs"
@@ -57680,6 +58310,9 @@
  "falta el SQL warehouse": [
   "crates/drivers/databricks/src/lib.rs"
  ],
+ "falta el ajuste de HNSW": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "falta el archivo de destino": [
   "src-tauri/src/commands/dbdocs.rs"
  ],
@@ -57799,6 +58432,12 @@
  ],
  "falta el nombre de la tabla nueva": [
   "crates/dbine-transfer/src/clone_table.rs"
+ ],
+ "falta el nombre del almacén": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "falta el nombre del esquema": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "falta el nombre del objeto": [
   "crates/drivers/kdb/src/names.rs"
@@ -57947,8 +58586,14 @@
  "falta la clave de API en este equipo": [
   "crates/dbine-ai/src/api.rs"
  ],
+ "falta la clave de la condición": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "falta la clave del secreto de Vault (password)": [
   "crates/dbine-core/src/secret_sources.rs"
+ ],
+ "falta la clave del valor": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "falta la clave privada": [
   "crates/drivers/snowflake/src/lib.rs"
@@ -57968,11 +58613,20 @@
  "falta la columna del histograma": [
   "crates/dbine-driver/src/aggregate.rs"
  ],
+ "falta la columna key: en Ahnlich el vector es la clave de cada entrada": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
+ "falta la columna key: en el proxy de IA cada entrada es lo que su modelo convierte en vector": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
  "falta la columna «{0}»": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
  "falta la columna «{0}» en el destino": [
   "crates/dbine-transfer/src/check.rs"
+ ],
+ "falta la comilla que cierra el texto": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "falta la condición DAX del filtro de «{0}»": [
   "crates/drivers/powerbi/src/dax/browse.rs"
@@ -58058,7 +58712,11 @@
   "crates/drivers/redis/src/command.rs"
  ],
  "falta un valor": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
+ ],
+ "falta una clave de la lista": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "faltan el ID del cliente, el secreto del cliente o el código de Zoho": [
   "src-tauri/src/secret_sources/zoho.rs"
@@ -58143,6 +58801,7 @@
   "crates/drivers/powerbi/src/lineage.rs"
  ],
  "filtro de sincronización no válido": [
+  "crates/drivers/ahnlich/src/delta.rs",
   "crates/drivers/chroma/src/delta.rs",
   "crates/drivers/lancedb/src/delta.rs",
   "crates/drivers/milvus/src/delta.rs",
@@ -58520,6 +59179,9 @@
  ],
  "importación": [
   "crates/drivers/powerbi/src/objects.rs"
+ ],
+ "imágenes, vectores de 2048 números": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
  ],
  "inactiva (s)": [
   "crates/drivers/redis/src/monitor.rs"
@@ -59026,11 +59688,17 @@
  "la cadena de conexión no tiene Server ni Data Source": [
   "crates/dbine-core/src/conn_import/urls.rs"
  ],
+ "la cantidad de entradas a devolver tiene que ser mayor que cero": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
  "la cantidad de filas tiene que estar entre 1 y {0}": [
   "src-tauri/src/commands/datagen.rs"
  ],
  "la cantidad de shards": [
   "crates/drivers/elasticsearch/src/sync.rs"
+ ],
+ "la cantidad de vectores a devolver tiene que ser mayor que cero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "la carga en Oracle falló inesperadamente: {0}": [
   "crates/drivers/oracle/src/transfer.rs"
@@ -59161,6 +59829,9 @@
  "la clave de la base de KeePass no es válida: {0}": [
   "src-tauri/src/secret_sources/keepass.rs"
  ],
+ "la clave de la condición no puede ser vacía": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "la clave de la cuenta de servicio no es un JSON válido: {0}": [
   "crates/drivers/bigquery/src/gcp.rs"
  ],
@@ -59190,6 +59861,9 @@
  ],
  "la clave del servidor SSH {0}:{1} no coincide con la de known_hosts: puede ser otro servidor haciéndose pasar por él. Si el servidor cambió de clave, actualizá tu known_hosts.": [
   "crates/dbine-tunnel/src/lib.rs"
+ ],
+ "la clave del valor no puede ser vacía": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "la clave elegida no es la clave primaria ni una clave única de la tabla": [
   "src-tauri/src/commands/migration.rs"
@@ -59797,6 +60471,12 @@
  "la dimensión del índice vectorial no es un número: «{0}»": [
   "crates/drivers/clickhouse/src/vector.rs"
  ],
+ "la dimensión es demasiado grande": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "la dimensión tiene que ser mayor que cero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "la dirección de Vault tiene que ser una URL https:// (https://vault.ejemplo.com:8200); http:// solo hacia esta computadora": [
   "crates/dbine-core/src/secret_sources.rs"
  ],
@@ -59876,6 +60556,15 @@
  ],
  "la entidad {0} ya existe: «Insertar» no cambia entidades que ya están (usá «Actualizar o insertar»){1}": [
   "crates/drivers/milvus/src/transfer.rs"
+ ],
+ "la entrada con el vector {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»)": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "la entrada {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»)": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "la entrada {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar») (Ahnlich no tiene transacciones: ya se escribieron {1} entradas)": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "la entrada «{0}» de KeePass no tiene el campo «{1}» (tiene: {2})": [
   "src-tauri/src/secret_sources/keepass.rs"
@@ -60379,6 +61068,9 @@
  "la sesión {0},{1} ya no existe": [
   "crates/drivers/oracle/src/processes.rs"
  ],
+ "la similitud la calcula cada búsqueda, no es un campo de la entrada: el filtro se aplica en la grilla": [
+  "crates/drivers/ahnlich/src/browse.rs"
+ ],
  "la supertabla": [
   "crates/drivers/tdengine/src/sync.rs"
  ],
@@ -60636,6 +61328,9 @@
  ],
  "las clases base V y E no se renombran": [
   "crates/drivers/orientdb/src/rename.rs"
+ ],
+ "las claves del proxy de IA son textos o imágenes que su modelo convierte en vectores: la sincronización agrupa las entradas por un hash de su clave": [
+  "crates/drivers/ahnlich/src/ai/session.rs"
  ],
  "las columnas": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -61129,6 +61824,8 @@
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
  ],
  "líder": [
+  "crates/drivers/ahnlich/src/monitor.rs",
+  "crates/drivers/ahnlich/src/properties.rs",
   "crates/drivers/etcd/src/lib.rs",
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs"
@@ -61850,10 +62547,14 @@
  "no hace falta: cada campo se indexa por su propio mapping": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
+ "no hace falta: el vector es la clave de cada entrada, que Ahnlich busca por similitud o por sus números": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "no hace falta: «id» es el id de cada punto, que Qdrant ya indexa": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "no hace falta: «{0}» ya tiene su índice": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "no handler found": [
@@ -62308,6 +63009,7 @@
  ],
  "no se pudo agregar el filtro a la consulta de este objeto": [
   "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/ahnlich/src/browse.rs",
   "crates/drivers/bigquery/src/ddl.rs",
   "crates/drivers/cassandra/src/ddl.rs",
   "crates/drivers/chroma/src/browse.rs",
@@ -62847,6 +63549,7 @@
   "src-tauri/src/commands/projects.rs"
  ],
  "no se pudo leer el certificado de CA «{0}»: {1}": [
+  "crates/drivers/ahnlich/src/client.rs",
   "crates/drivers/flightsql/src/lib.rs",
   "crates/drivers/influxdb/src/tls_http.rs",
   "crates/drivers/postgres/src/lib.rs"
@@ -63480,7 +64183,14 @@
  "no {0} in {1}": [
   "crates/drivers/sqlserver/src/script_live.rs"
  ],
+ "no: el servidor no pide usuario ni clave": [
+  "crates/drivers/ahnlich/src/properties.rs"
+ ],
+ "no: un solo servidor": [
+  "crates/drivers/ahnlich/src/properties.rs"
+ ],
  "nodo": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/couchdb/src/monitor.rs",
   "crates/drivers/dremio/src/lib.rs",
   "crates/drivers/elasticsearch/src/monitor.rs",
@@ -63823,6 +64533,9 @@
  ],
  "para sincronizar entidades hace falta la columna «{0}»": [
   "crates/drivers/milvus/src/delta.rs"
+ ],
+ "para sincronizar entradas hace falta la columna «key»": [
+  "crates/drivers/ahnlich/src/delta.rs"
  ],
  "para sincronizar por filas hace falta una clave": [
   "crates/dbine-transfer/src/delta.rs",
@@ -64542,6 +65255,7 @@
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
  "rol": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/etcd/src/lib.rs",
   "crates/drivers/iotdb/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs",
@@ -64813,17 +65527,59 @@
  "se enviaron {0} filas pero la tabla tiene {1} filas nuevas: {2} filas tienen una clave que ya estaba en la tabla o se repite en el origen, y Phoenix no pisa filas existentes en una carga (esas filas no se cargaron)": [
   "crates/drivers/phoenix/src/transfer.rs"
  ],
+ "se esperaba !=": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba '{0}' y se encontró '{1}'": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
  "se esperaba '{0}' y terminó el texto": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba (entrada nueva o NONE, valores nuevos o NONE)": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba (vector nuevo o NONE, valores nuevos o NONE)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba =, !=, IN o NOT IN": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba `db.` o un documento {…}, no '{0}'": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
  "se esperaba `db.` o un documento {…}, no `{0}`": [
   "crates/drivers/mongodb/src/shell.rs"
+ ],
+ "se esperaba cuántas entradas devolver, un número entero": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba cuántos vectores devolver, un número entero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba el algoritmo: cosinesimilarity, euclideandistance, dotproductsimilarity, kdtree o hnsw": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba el límite, un número entero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba kdtree o hnsw": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba la dimensión, un número entero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba la entrada entre corchetes, por ejemplo [el perro ladra]": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba nopreprocessing o modelpreprocessing": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba un comando de Ahnlich, por ejemplo LISTSTORES": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba un comando del proxy de IA de Ahnlich, por ejemplo LISTSTORES": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
  ],
  "se esperaba un constructor después de `new`": [
   "crates/drivers/mongodb/src/shell.rs"
@@ -64833,6 +65589,9 @@
  ],
  "se esperaba un mapa: {0}": [
   "crates/drivers/cassandra/src/transfer.rs"
+ ],
+ "se esperaba un modelo: {0}": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
  ],
  "se esperaba un método de colección": [
   "crates/drivers/mongodb/src/shell.rs"
@@ -64846,18 +65605,36 @@
  "se esperaba un nombre entre comillas": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba un número": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba un par [clave, valor]: {0}": [
   "crates/drivers/cassandra/src/transfer.rs"
  ],
  "se esperaba un valor y terminó el texto": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba un vector, por ejemplo [0.1, 0.2]": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba una clave": [
   "crates/drivers/elasticsearch/src/transfer.rs",
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba una condición entre paréntesis, por ejemplo (autor = ana)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba una consulta Mango {\"selector\": …}, no {0}": [
   "crates/drivers/couchdb/src/lib.rs"
+ ],
+ "se esperaba una entrada: ([texto], {0})": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba una entrada: ([vector], {0})": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba una lista de valores entre paréntesis": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "se esperaba una lista: {0}": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -64865,14 +65642,72 @@
  "se esperaba una llamada, p. ej. db.coleccion.find({0})": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba {0}": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba «)»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «)» al final de la condición": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba «)» al final de la entrada": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «,»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «,» entre el vector y sus valores": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba «,» entre entradas o «)»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «,» entre la entrada y sus valores": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
  "se esperaba «,» o «]»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
  ],
  "se esperaba «,» o «}»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
  ],
  "se esperaba «:»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
+ ],
+ "se esperaba «:» después de la clave": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba «]» al final de la entrada": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaban las claves entre paréntesis, por ejemplo (autor)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban las entradas entre paréntesis, por ejemplo (([0.1, 0.2], {0}))": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban las entradas entre paréntesis, por ejemplo (([el perro ladra], {0}))": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaban las entradas entre paréntesis, por ejemplo ([el perro ladra])": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaban los valores entre llaves, por ejemplo {0}": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban los vectores entre paréntesis, por ejemplo ([0.1, 0.2])": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban los índices entre paréntesis, por ejemplo (kdtree)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "se está agrupando por hash": [
   "crates/drivers/sqlserver/src/delta.rs"
@@ -65116,6 +65951,9 @@
  "sin entrada o salida": [
   "crates/dbine-plugin/src/remote.rs"
  ],
+ "sin estado": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "sin estadísticas": [
   "crates/drivers/oracle/src/health.rs"
  ],
@@ -65169,6 +66007,9 @@
  ],
  "sin respuesta en {0} s: rechazado, no se ejecutó nada": [
   "src-tauri/src/mcp/write.rs"
+ ],
+ "sin rol": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "sin servidor": [
   "src-tauri/src/enterprise/events.rs"
@@ -65279,6 +66120,13 @@
  "sobra en el clon «{0}»": [
   "crates/dbine-transfer/src/clone_table/mysql.rs"
  ],
+ "sobra texto después de la condición: «{0}»": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "sobra texto después del comando: «{0}»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
  "sobra texto después del valor": [
   "crates/drivers/elasticsearch/src/transfer.rs",
   "crates/drivers/mongodb/src/shell.rs"
@@ -65291,6 +66139,9 @@
  ],
  "sobre un vector BINARY Oracle solo admite HAMMING y JACCARD, así que se crea con HAMMING y los valores por defecto de Oracle": [
   "crates/drivers/oracle/src/vector.rs"
+ ],
+ "solo LISTSTOREENTRIES, GETPRED y GETSIMN toman condiciones: el filtro se aplica en la grilla": [
+  "crates/drivers/ahnlich/src/browse.rs"
  ],
  "solo las operaciones de más de {0} ms": [
   "crates/drivers/mongodb/src/profiler.rs"
@@ -65388,6 +66239,9 @@
   "crates/dbine-schema/src/convert.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
+ "su columna no es un vector en Ahnlich": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "su columna no es un vector en Chroma": [
   "crates/dbine-schema/src/dialect/chroma.rs"
  ],
@@ -65472,6 +66326,9 @@
  "sí, por {0}": [
   "crates/drivers/postgres/src/security.rs"
  ],
+ "sí: usuario y clave, por TLS": [
+  "crates/drivers/ahnlich/src/properties.rs"
+ ],
  "símbolo de kdb+ sin terminar": [
   "crates/drivers/kdb/src/ipc.rs"
  ],
@@ -65537,6 +66394,7 @@
   "crates/drivers/solr/src/monitor.rs"
  ],
  "tamaño (bytes)": [
+  "crates/drivers/ahnlich/src/monitor.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/influxdb/src/v3.rs"
  ],
@@ -65615,6 +66473,9 @@
  ],
  "texto sin límite": [
   "crates/dbine-schema/src/logical.rs"
+ ],
+ "textos en inglés, vectores de 384 números": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
  ],
  "the other call got no reply: {0}": [
   "crates/dbine-plugin/src/remote.rs"
@@ -65893,6 +66754,9 @@
  "tu usuario no tiene el privilegio ALTER SYSTEM para cancelar la consulta: {0}": [
   "crates/drivers/oracle/src/processes.rs"
  ],
+ "término": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "túnel SSH: {0}": [
   "src-tauri/src/ssh_config.rs",
   "src-tauri/src/tunnels.rs"
@@ -65927,6 +66791,9 @@
  "un JSON dentro de un tipo anidado (STRUCT, lista, MAP o UNION) se carga desde una cadena JSON con el texto del documento, como lo lee DBine; un texto suelto en esa posición no es un documento JSON y no se carga para no cambiar su significado": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
+ "un KD-tree de Ahnlich compara por distancia euclídea: «{0}» queda l2": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "un Map en JSON es un objeto o una lista de pares": [
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
@@ -65944,6 +66811,9 @@
  ],
  "un atributo nuevo necesita nombre y valor": [
   "crates/drivers/orientdb/src/properties.rs"
+ ],
+ "un audio": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "un binario que no es UTF-8 no entra en un STRING": [
   "crates/drivers/spanner/src/transfer.rs"
@@ -66065,6 +66935,9 @@
  "un solo documento ocupa más de {0} MiB en la respuesta: no se puede leer con la memoria acotada de la transferencia": [
   "crates/drivers/elasticsearch/src/transfer.rs"
  ],
+ "un solo servidor": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "un solo supertable": [
   "crates/drivers/tdengine/src/create_db.rs"
  ],
@@ -66131,6 +67004,9 @@
  "un vector disperso de Milvus se escribe {0} (posiciones desde 0).": [
   "crates/drivers/milvus/src/values.rs"
  ],
+ "un vector no puede estar vacío": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "un vector se escribe como una lista de números, por ejemplo [0.1, 0.2].": [
   "crates/drivers/milvus/src/values.rs"
  ],
@@ -66173,6 +67049,9 @@
  "una celda inconsistente": [
   "crates/drivers/powerbi/src/query/arrow.rs"
  ],
+ "una clave de la lista no puede ser vacía": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "una colección capped necesita el tamaño máximo en bytes": [
   "crates/drivers/mongodb/src/ddl.rs"
  ],
@@ -66185,6 +67064,9 @@
  ],
  "una dirección": [
   "crates/drivers/powerbi/src/objects.rs"
+ ],
+ "una entrada tiene el campo «{0}», que apareció mientras se copiaba (el almacén cambió durante la copia); volvé a copiarlo": [
+  "crates/drivers/ahnlich/src/transfer.rs"
  ],
  "una exportación Markdown con gráficos necesita la ruta del archivo": [
   "src-tauri/src/commands/notebook.rs"
@@ -66232,6 +67114,9 @@
  ],
  "una fuente lee de un sistema externo: no tiene datos propios": [
   "crates/dbine-transfer/src/clone_table.rs"
+ ],
+ "una imagen": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "una inserción terminó con un error inesperado: {0}": [
   "crates/drivers/trino/src/transfer.rs"
@@ -66733,6 +67618,15 @@
  "{0} % de {1} MB": [
   "src-tauri/src/commands/ai.rs"
  ],
+ "{0} (Ahnlich no tiene transacciones: ya se borraron {1} entradas)": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "{0} (Ahnlich no tiene transacciones: ya se escribieron {1} entradas y se borraron {2})": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "{0} (Ahnlich no tiene transacciones: ya se escribieron {1} entradas)": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
  "{0} (Solr no respondió a un envío y puede que todavía lo esté aplicando: algunos de sus documentos podrían aparecer en {1} después de esta falla; revisá la colección antes de reintentar)": [
   "crates/drivers/solr/src/transfer.rs"
  ],
@@ -66936,6 +67830,9 @@
  "{0} advertencia(s); SHOW WARNINGS para verlas": [
   "crates/drivers/mysql/src/session.rs"
  ],
+ "{0} almacenes de {1} entradas o más se buscan sin índice": [
+  "crates/drivers/ahnlich/src/health.rs"
+ ],
  "{0} archivos de log virtuales (VLF)": [
   "crates/drivers/sqlserver/src/health.rs"
  ],
@@ -67086,6 +67983,9 @@
  ],
  "{0} de {1} entidades indexadas, {2} pendientes, {3}{4}": [
   "crates/drivers/milvus/src/jobs.rs"
+ ],
+ "{0} de {1} nodos del cluster no responden": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "{0} de {1}: {2}": [
   "crates/drivers/milvus/src/processes.rs"
@@ -67925,6 +68825,9 @@
  "{0} se creó con errores de compilación.": [
   "crates/drivers/oracle/src/lib.rs"
  ],
+ "{0} se escribe como en el proxy de IA: con la entrada entre corchetes, por ejemplo [el perro ladra].": [
+  "crates/drivers/ahnlich/src/ai/mod.rs"
+ ],
  "{0} se parte en {1} sentencias al ejecutarla: DBine no la ejecuta así; {2}": [
   "src-tauri/src/commands/rename.rs"
  ],
@@ -68527,6 +69430,15 @@
  "{0}: \"{1}\" no se reconoce. Se admiten: {2}.": [
   "crates/drivers/dynamodb/src/admin.rs"
  ],
+ "{0}: Ahnlich guarda vectores, y a esta tabla le falta uno: agregá una columna key de tipo vector(768) (su tamaño es la dimensión del almacén).": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
+ "{0}: Ahnlich necesita la dimensión del vector; queda como campo de texto, su lista de números, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "{0}: Ahnlich tiene un solo índice {1} por almacén.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "{0}: Athena borra columnas de tablas externas solo en CSV (REPLACE COLUMNS); en {1} hay que recrear la tabla. Las columnas quedan.": [
   "crates/drivers/athena/src/sync.rs"
  ],
@@ -68710,14 +69622,23 @@
  "{0}: el escalado automático necesita el mínimo y el máximo de workers.": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
+ "{0}: el modelo de consulta ({1} → {2}) se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
+ ],
  "{0}: el modelo de embeddings no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
   "crates/drivers/pinecone/src/sync.rs"
+ ],
+ "{0}: el modelo de índice ({1} → {2}) se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
  "{0}: el mínimo de workers ({1}) es mayor que el máximo ({2}).": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
  "{0}: el origen es anterior a SQL Server 2017 y no dice si la secuencia ya entregó su valor inicial ({1}); se clona como sin usar: en el destino el próximo valor es {2}, y si en el origen ya se usó, allá es el siguiente ({3} más {4})": [
   "crates/drivers/sqlserver/src/clone.rs"
+ ],
+ "{0}: el proxy de IA guarda lo que su modelo hace de cada clave, no vectores de otro modelo: queda como campo de texto, con sus números, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
  ],
  "{0}: el tamaño inicial no puede ser mayor que el máximo.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
@@ -68761,6 +69682,9 @@
  "{0}: el índice vectorial «{1}» necesita la dimensión de los vectores (parámetro dim)": [
   "crates/drivers/mysql/src/vectors.rs"
  ],
+ "{0}: el índice {1} cambia ({2} → {3}): se borra y se crea de nuevo (las entradas no cambian; mientras se construye, las búsquedas con él no lo usan).": [
+  "crates/drivers/ahnlich/src/sync.rs"
+ ],
  "{0}: el índice «{1}» cambia: se borra y se crea de nuevo (las entidades no cambian; mientras se construye, las búsquedas sobre ese campo no lo usan).": [
   "crates/drivers/milvus/src/sync.rs"
  ],
@@ -68796,6 +69720,9 @@
  ],
  "{0}: falta «Comandos de dbt».": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
+ ],
+ "{0}: guarda sus entradas originales (STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, sin STOREORIGINAL, y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
  "{0}: identidad del destino en {1}, como en el origen": [
   "src-tauri/src/commands/migration.rs"
@@ -68859,6 +69786,9 @@
  ],
  "{0}: la descripción de «{1}» no cambia en una colección existente; se deja como está.": [
   "crates/drivers/milvus/src/sync.rs"
+ ],
+ "{0}: la dimensión de un almacén se fija al crearlo ({1} → {2}). Hay que crearlo de nuevo y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/sync.rs"
  ],
  "{0}: la dimensión no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.": [
   "crates/drivers/pinecone/src/sync.rs"
@@ -68935,6 +69865,9 @@
  "{0}: no disponible ({1}).": [
   "crates/drivers/hana/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "{0}: no guarda sus entradas originales (se creó sin STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, con STOREORIGINAL, y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
  "{0}: no hay cambios que guardar.": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs",
@@ -69063,6 +69996,9 @@
  ],
  "{0}: tamaño máximo": [
   "crates/drivers/sqlserver/src/properties.rs"
+ ],
+ "{0}: tiempo de espera agotado": [
+  "crates/drivers/ahnlich/src/client.rs"
  ],
  "{0}: un dispositivo no pasa de alineado a no alineado (ni al revés) sin recrear sus series; se deja como está.": [
   "crates/drivers/iotdb/src/sync.rs"
@@ -69683,6 +70619,9 @@
  "«id» no es el id de los registros: queda en los metadatos, como la columna «metadata.id».": [
   "crates/dbine-schema/src/dialect/chroma.rs"
  ],
+ "«key» no tiene índice vectorial: Ahnlich no guarda una distancia por almacén, cada búsqueda nombra la suya y recorre todas las entradas (euclideandistance es la euclídea, Euclid); los valores se guardan como llegan, sin normalizar.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "«limit» tiene que ser un número entero: «{0}».": [
   "crates/drivers/pinecone/src/records.rs"
  ],
@@ -69787,6 +70726,9 @@
  "«{0}» ({1} dimensiones, de los ítems leídos)": [
   "crates/drivers/cosmosdb/src/vector.rs"
  ],
+ "«{0}» = «{1}» no es un número entero mayor que cero: queda el valor por defecto de Ahnlich": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "«{0}» = «{1}» no es un número entero: queda el valor por defecto de Milvus": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -69798,6 +70740,12 @@
  ],
  "«{0}» admite como máximo {1} caracteres (tiene {2}).": [
   "crates/drivers/sqlserver/src/agent/mod.rs"
+ ],
+ "«{0}» admite nulos en el origen, y una fila sin clave no puede ser una entrada del proxy de IA: la copia se detiene en la primera.": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
+ ],
+ "«{0}» admite nulos en el origen, y una fila sin vector no puede ser una entrada de Ahnlich: la copia se detiene en la primera. Completá esos vectores o dejá esas filas afuera antes de copiar.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
  ],
  "«{0}» apunta a {1} (esta computadora, la red local o un servicio interno de la nube): estas celdas leen de la red solo servidores públicos": [
   "src-tauri/src/notebook/remote.rs"
@@ -69876,6 +70824,9 @@
  "«{0}» es el embedding de cada registro: en Chroma se llama «embedding».": [
   "crates/dbine-schema/src/dialect/chroma.rs"
  ],
+ "«{0}» es el vector de cada entrada, su clave: pasa a llamarse «key».": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
  "«{0}» es el vector denso de cada registro: en Pinecone, «values».": [
   "crates/dbine-schema/src/dialect/pinecone.rs",
   "crates/drivers/pinecone/src/ddl.rs"
@@ -69896,11 +70847,17 @@
  "«{0}» es esta computadora, la red local o un servicio interno: los mensajes van solo a servidores públicos": [
   "src-tauri/src/tasks/message.rs"
  ],
+ "«{0}» es la clave de cada entrada (la columna key de Ahnlich).": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "«{0}» es la raíz de la conexión (la carpeta, el bucket o la base de LanceDB Cloud): no se borra desde DBine. Sus tablas se borran con DROP TABLE.": [
   "crates/drivers/lancedb/src/namespace.rs"
  ],
  "«{0}» es la raíz de la conexión: ya existe.": [
   "crates/drivers/lancedb/src/namespace.rs"
+ ],
+ "«{0}» es lo que el modelo convierte en vector, la clave de cada entrada: pasa a llamarse «key».": [
+  "crates/dbine-schema/src/dialect/ahnlich_ai.rs"
  ],
  "«{0}» es obligatorio.": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -70080,6 +71037,9 @@
  "«{0}» no entra en un DECIMAL({1},{2})": [
   "crates/drivers/hana/src/transfer.rs"
  ],
+ "«{0}» no entra en un número de 32 bits": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "«{0}» no es BIBLIOTECA/ARCHIVO": [
   "crates/drivers/odbc/src/backup.rs"
  ],
@@ -70122,6 +71082,12 @@
  ],
  "«{0}» no es el nombre de una propiedad de ksqlDB.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
+ ],
+ "«{0}» no es el vector de la clave: queda como el campo «{1}», que DBine muestra como la columna «{2}».": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "«{0}» no es hexadecimal: una imagen se escribe /x seguido de sus bytes y un audio /a": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "«{0}» no es un JSON válido: {1}": [
   "crates/drivers/elasticsearch/src/scheduler/mod.rs",
@@ -70191,6 +71157,12 @@
  ],
  "«{0}» no es un certificado: pesa más de 1 MB": [
   "crates/drivers/powerbi/src/auth/certificate.rs"
+ ],
+ "«{0}» no es un comando de Ahnlich. Los comandos: PING, INFOSERVER, LISTCLIENTS, LISTSTORES, LISTSTOREENTRIES, GETSTORE, CREATESTORE, DROPSTORE, CLEARSTORE, DROPSCHEMA, SET, UPSERT, GETKEY, GETPRED, GETSIMN, DELKEY, DELPRED, CREATEPREDINDEX, DROPPREDINDEX, CREATENONLINEARALGORITHMINDEX, DROPNONLINEARALGORITHMINDEX.": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "«{0}» no es un comando del proxy de IA de Ahnlich. Los comandos: {1}.": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
  ],
  "«{0}» no es un comportamiento ante errores (log, retry o disable).": [
   "crates/drivers/influxdb/src/scheduler/trigger.rs"
@@ -70555,6 +71527,9 @@
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
+ "«{0}» no es un modelo del proxy de IA de Ahnlich.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
  "«{0}» no es un modo de SQL SECURITY (DEFINER o NONE).": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs"
  ],
@@ -70707,6 +71682,7 @@
   "src-tauri/src/commands/notebook.rs"
  ],
  "«{0}» no es un número": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/dynamodb/src/transfer.rs",
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/hana/src/transfer.rs",
@@ -71017,6 +71993,9 @@
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/lancedb/src/arrow_cells.rs"
  ],
+ "«{0}» no es un valor de {1}": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "«{0}» no es un valor de «Leer desde» (earliest o latest).": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
@@ -71076,6 +72055,9 @@
  ],
  "«{0}» no es un vector (un arreglo JSON de números)": [
   "crates/drivers/sqlserver/src/transfer.rs"
+ ],
+ "«{0}» no es un índice de Ahnlich: kdtree o hnsw": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "«{0}» no es un índice vectorial": [
   "crates/drivers/mysql/src/vectors.rs"
@@ -71202,6 +72184,9 @@
  ],
  "«{0}» no es una dirección de remitente válida": [
   "src-tauri/src/tasks/mail.rs"
+ ],
+ "«{0}» no es una distancia: euclidean, cosine o dotproduct": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "«{0}» no es una distribución de particiones (CONSOLIDATED o STRIPED).": [
   "crates/drivers/dremio/src/scheduler/reflection.rs"
@@ -71528,6 +72513,9 @@
  "«{0}» no sirve como nombre nuevo del namespace: no puede estar vacío, ser __default__ ni el mismo.": [
   "crates/drivers/pinecone/src/rename.rs"
  ],
+ "«{0}» no son índices de algoritmo de Ahnlich: kdtree, hnsw o hnsw {distance: cosine, …}.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
  "«{0}» no tiene columnas conocidas": [
   "src-tauri/src/commands/datagen.rs",
   "src-tauri/src/commands/subset/mod.rs"
@@ -71622,6 +72610,9 @@
  ],
  "«{0}» queda como alias de «{1}» en cada índice: el nombre viejo sigue funcionando.": [
   "crates/drivers/pinecone/src/rename.rs"
+ ],
+ "«{0}» queda como texto.": [
+  "crates/dbine-schema/src/dialect/ahnlich.rs"
  ],
  "«{0}» quedó como en {1}, en la versión nueva {2}; las anteriores siguen en su historia.": [
   "crates/drivers/lancedb/src/exec.rs"
@@ -71878,6 +72869,12 @@
  "«{0}» ya tiene su índice vectorial: Qdrant busca cada vector con una sola distancia": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "«{0}»: Ahnlich guarda vectores float32; los valores se escriben como float32.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
+ "«{0}»: Ahnlich no tiene la distancia «{1}» (usá l2, cosine o ip).": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "«{0}»: Chroma apaga el índice de una clave de texto, entero, decimal o booleano, no de «{1}».": [
   "crates/drivers/chroma/src/ddl.rs"
  ],
@@ -71978,6 +72975,12 @@
  "«{0}»: el valor por defecto «{1}» no es un {2}.": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
+ "«{0}»: el vector de una entrada se escribe como una lista de números, por ejemplo [0.1, 0.2].": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
+ "«{0}»: el vector llega como texto JSON, por ejemplo [0.1, 0.2].": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
  "«{0}»: es {1} y «{2}» es entero: se pierden los decimales": [
   "src-tauri/src/notebook/write.rs"
  ],
@@ -72001,6 +73004,9 @@
  ],
  "«{0}»: la API REST de Milvus no guarda la descripción de un campo; se crea sin ella.": [
   "crates/drivers/milvus/src/ddl.rs"
+ ],
+ "«{0}»: la clave de este almacén es {1}: se escribe como 0x seguido de sus bytes en hexadecimal.": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "«{0}»: la clave «{1}» está más de una vez.": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
@@ -72070,6 +73076,9 @@
  "«{0}»: un espacio de nombres se renombra a otro de primer nivel, como .ns2.": [
   "crates/drivers/kdb/src/rename.rs"
  ],
+ "«{0}»: un número del vector no entra en 32 bits.": [
+  "crates/drivers/ahnlich/src/edit.rs"
+ ],
  "«{0}»: un registro de Pinecone no se queda sin su vector denso; borralo si ya no va.": [
   "crates/drivers/pinecone/src/edit.rs"
  ],
@@ -72102,6 +73111,9 @@
  "«{0}»: una URL https:// no puede ser un patrón; los patrones (*.parquet) van solo en s3://, gs:// y az://": [
   "src-tauri/src/notebook/remote.rs"
  ],
+ "«{0}»: una entrada del proxy de IA necesita su clave (el texto o la imagen que su modelo convierte en vector).": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
+ ],
  "«{0}»: una lista de los metadatos de Chroma tiene solo textos, números o booleanos.": [
   "crates/drivers/chroma/src/edit.rs"
  ],
@@ -72119,6 +73131,9 @@
  ],
  "«{0}»: {1} está fuera de rango ({2} a {3}).": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
+ ],
+ "«{0}»: «{1}» es true o false, no «{2}».": [
+  "crates/drivers/ahnlich/src/ddl.rs"
  ],
  "«{0}»: «{1}» no es 0 ni 1.": [
   "crates/drivers/tdengine/src/scheduler/stream.rs"
@@ -72291,6 +73306,9 @@
  "«{0}»: «{1}» tiene que empezar con una letra.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
  ],
+ "«{0}»: «{1}» tiene que ser un número entero mayor que cero.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "«{0}»: «{1}» tiene que ser un objeto JSON.": [
   "crates/drivers/databricks/src/scheduler/lines.rs"
  ],
@@ -72442,6 +73460,12 @@
  "Índice «{0}» sobre el JSON «{1}»: Milvus pide el tipo al que convierte los valores (json_cast_type); queda JSON, que indexa todas sus rutas. Para una sola, poné json_path y json_cast_type (varchar, double, bool, array_varchar, array_double o array_bool) en las opciones del índice.": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
+ "Índice «{0}»: Ahnlich indexa solo el vector de la clave («{1}»); se deja afuera.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
+ "Índice «{0}»: Ahnlich indexa vectores con hnsw o kdtree, no con «{1}».": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "Índice «{0}»: Milvus no tiene índices parciales; se crea sobre todas las entidades.": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
@@ -72460,6 +73484,15 @@
  "Índice «{0}»: el id no se indexa, Pinecone encuentra cada registro por su id.": [
   "crates/drivers/pinecone/src/ddl.rs"
  ],
+ "Índice «{0}»: el vector se busca por similitud, no por predicado; se deja afuera.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
+ "Índice «{0}»: flat es buscar en todas las entradas, lo que Ahnlich hace sin índice; no se crea.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
+ "Índice «{0}»: un KD-tree de Ahnlich compara por distancia euclidiana.": [
+  "crates/drivers/ahnlich/src/ddl.rs"
+ ],
  "Índice «{0}»: {1} indexa cada campo en su propio mapping; aparte solo se definen los índices vectoriales. Marcalo como vectorial o quitalo.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
@@ -72467,6 +73500,7 @@
   "crates/drivers/milvus/src/ddl.rs"
  ],
  "Índice «{0}»: {1}.": [
+  "crates/drivers/ahnlich/src/ddl.rs",
   "crates/drivers/qdrant/src/ddl.rs"
  ],
  "Índice único como restricción UNIQUE, que Snowflake no hace cumplir.": [
@@ -72520,6 +73554,13 @@
  ],
  "Índices con registros y sin backup": [
   "crates/drivers/pinecone/src/health.rs"
+ ],
+ "Índices creados: {0}.": [
+  "crates/drivers/ahnlich/src/ai/mod.rs",
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
+ "Índices de algoritmo": [
+  "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
  "Índices de búsqueda": [
   "crates/drivers/redis/src/lib.rs",
@@ -72865,6 +73906,9 @@
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
+ "índice confirmado": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
  "índice creado o actualizado": [
   "crates/drivers/lancedb/src/facts.rs"
  ],
@@ -72918,6 +73962,12 @@
  ],
  "índices creados": [
   "crates/drivers/neo4j/src/lib.rs"
+ ],
+ "índices de algoritmo": [
+  "crates/drivers/ahnlich/src/monitor.rs"
+ ],
+ "índices de predicado": [
+  "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "índices de texto completo": [
   "crates/drivers/postgres/src/compare.rs"

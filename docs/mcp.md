@@ -81,7 +81,8 @@ built-in, side-effect-free functions:
   files, and every function that runs SQL text. Statements in a language
   other than SQL always ask (Qdrant's, Chroma's, Pinecone's and Milvus's requests
   too: whether a request only reads depends on the connection's API key or user,
-  which DBine can't check; Chroma's own server checks no key at all), except Neo4j's Cypher: there the list is
+  which DBine can't check; Chroma's own server checks no key at all; Ahnlich's
+  and Ahnlich AI's too: they have no read-only mode to ask the server for), except Neo4j's Cypher: there the list is
   Neo4j's own functions (Cypher 25's `vector_distance`, `vector_norm`,
   `vector_dimension_count` and `vector()` among them, and
   `vector.similarity.*`) and its vector and full-text index searches

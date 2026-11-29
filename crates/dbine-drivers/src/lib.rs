@@ -68,6 +68,7 @@ macro_rules! packages {
 }
 
 packages! {
+    "ahnlich" => dbine_driver_ahnlich,
     "athena" => dbine_driver_athena,
     "bigquery" => dbine_driver_bigquery,
     "cassandra" => dbine_driver_cassandra,

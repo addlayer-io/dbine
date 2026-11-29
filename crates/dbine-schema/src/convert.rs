@@ -77,7 +77,7 @@ pub struct ColumnMapping {
 
 /// Marks each target column with the source column it came from while the
 /// target's `finalize` runs, which may add, move or rename columns.
-const ORIGIN: &str = "__dbine_source_column";
+pub(crate) const ORIGIN: &str = "__dbine_source_column";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Conversion {

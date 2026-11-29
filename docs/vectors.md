@@ -56,6 +56,10 @@ it. Sparse vectors show their text as it is.
 - Vector columns are never part of the `WHERE` of an `UPDATE` or `DELETE`.
   Without a primary key they are left out of the all-columns `WHERE`, with a
   note. A primary key that includes a vector column can't identify the row.
+  The one exception is an engine that keys each row by its vector (Ahnlich,
+  see [Ahnlich](#ahnlich-and-ahnlich-ai)): there the grid edits and deletes
+  by the vector, matched on its exact `float32` numbers. A vector in a
+  pgvector primary key is still refused.
 - Sparse vectors are edited as the engine's text, unchecked.
 - **Copy as SQL INSERTs / UPDATEs** uses the table's driver, so each vector is
   the engine's literal. JSON, JSON Lines, YAML and Mongo copies write arrays.
@@ -101,7 +105,9 @@ are told apart in every engine. See [`schema-compare.md`](schema-compare.md).
   sides keep 64-bit numbers), so a float64 vector equals the float32 one a
   sync writes from it. Against a text, JSON or schemaless field, both sides
   are compared by value. Sparse vectors compare as the engine's text.
-- A vector column is never the default key.
+- A vector column is never the default key, except in an engine that keys
+  each row by its vector (Ahnlich): there `key` is the default and rows are
+  matched on the exact `float32` numbers of the vector.
 - Vector cells show their first numbers and dimensions. When two vectors
   differ, both sides start at the first number that differs (`from #10`), with
   enough digits to tell them apart. Double-click opens a cell whole.
@@ -229,6 +235,8 @@ without them, and the conversion report says why.
   8- and 32-bit integers become `FLOAT[n]` or `DOUBLE[n]`, which hold their
   values exactly, and bits become bytes of 0 and 1. A vector without a
   dimension becomes a list and a sparse one its source's text, said.
+- Into Ahnlich a store has one vector, its key, and other vectors become
+  text fields; see [Ahnlich](#ahnlich-and-ahnlich-ai).
 
 **Indexes**
 
@@ -298,6 +306,9 @@ without them, and the conversion report says why.
   vector is indexed with `IVF_FLAT` and Hamming. A vector without an index
   gets `IVF_HNSW_SQ` with L2, said. See [LanceDB](#lancedb) for the other
   indexes.
+- Into Ahnlich an HNSW index keeps `m` and `ef_construction` and the
+  distances are `l2`, `cosine` and `ip`; any other distance leaves the index
+  out. See [Ahnlich](#ahnlich-and-ahnlich-ai).
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
   value; Cosmos DB's `flat` index over more than 505 dimensions becomes
@@ -408,10 +419,11 @@ the table's indexes, where the table has one. See
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
-  Redis, MongoDB, Qdrant, Chroma, Pinecone, Milvus) ask for every read. Qdrant,
-  Chroma and Pinecone can't prove a request is a read: that depends on the
-  connection's API key, which DBine can't check (see [Qdrant](#qdrant),
-  [Chroma](#chroma) and [Pinecone](#pinecone)).
+  Redis, MongoDB, Qdrant, Chroma, Pinecone, Milvus, Ahnlich, Ahnlich AI) ask for
+  every read. Qdrant, Chroma and Pinecone can't prove a request is a read: that
+  depends on the connection's API key, which DBine can't check (see
+  [Qdrant](#qdrant), [Chroma](#chroma) and [Pinecone](#pinecone)). Ahnlich has
+  no read-only mode to ask the server for.
 
 See [`mcp.md`](mcp.md) and [`ai-assistant.md`](ai-assistant.md).
 
@@ -1296,6 +1308,157 @@ Particularities:
   depends on the user's privileges or the API key, which DBine can't check.
 - **Limits.** Sorting by a vector column covers the loaded rows. Milvus has no
   explain: it shows no plan for a search.
+
+### Ahnlich and Ahnlich AI
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Ahnlich (`ahnlich-db`, port 1369) | The key of every entry in a store: one dense `float32` vector, with the store's dimension | `kdtree` (Euclidean) and `hnsw` (Euclidean, cosine or dot product) on the keys; no distance is stored: each search names its own | Live (`ghcr.io/deven96/ahnlich-db:latest`, without authentication and with a user and key over TLS) |
+| Ahnlich AI (`ahnlich-ai`, port 1370) | None of its own: each key is a text or an image that the store's model turns into a vector | The same `kdtree` and `hnsw`, as the store's algorithm indexes | Live (the proxy loading `all-minilm-l6-v2` only) |
+
+Both are in-memory stores. Ahnlich is the vector database; Ahnlich AI is a
+proxy in front of it that embeds what it receives, so a search is made with a
+text or an image, not with numbers.
+
+**Ahnlich**
+
+- **A store is the table and an entry is a row.** The columns are `key` (the
+  vector, marked with its dimensions and `float32`), `similarity` when the
+  command ranks (`GETSIMN`), and one column per field of the entries'
+  values. Values are text (an image or an audio clip is binary); a field named
+  `key` or `similarity` shows as `metadata.<key>`. Stores live in schemas:
+  `public`, plus the ones named in the connection's **Schemas** option
+  (advanced), because Ahnlich can't list its schemas. DBine shows one
+  database, `default`.
+- **Connection.** The user and the API key (`--auth-config` of the server)
+  travel as `Bearer user:apikey`, and only over TLS: a server started with
+  `--enable-auth` needs TLS. TLS is on by default and verified (with an
+  optional CA file in PEM, `caCert`); a server without authentication speaks
+  plain, and the **TLS** switch goes off for it.
+- **Console.** The language of `ahnlich-cli`: `LISTSTORES`, `GETSTORE`,
+  `CREATESTORE`, `SET`, `GETSIMN`, `GETKEY`, `GETPRED`, `LISTSTOREENTRIES`,
+  `DELKEY`, `DELPRED`, `DROPSTORE`, `INFOSERVER` and the rest, with vectors
+  as `[0.1, 0.2]`, values as `{k: v}`, predicates (`WHERE (author = ana)`) and
+  the HNSW settings. See [the editor](query-editor.md#statements-on-other-engines).
+- **The key is the vector.** An entry's identity is its exact `float32`
+  numbers: two entries never share a vector, and `GETKEY` and `DELKEY` find
+  an entry by them. Because of that, **the grid edits and deletes rows by the
+  `key` column**, matched on the exact numbers, and data compare takes `key`
+  as its default key. This applies only to an engine that keys rows by their
+  vector; a vector in a pgvector primary key is still refused. A changed
+  vector is a new key: the grid sets the new entry and deletes the old one.
+  Ahnlich replaces an entry's value whole, so an edit writes the whole row
+  with the change (a field set to NULL is removed).
+- **Filters and sort.** The grid's column filters become the command's
+  `WHERE`: `=`, `!=`, `IN` and `NOT IN` on a field (values are text, so a
+  number is compared as its text). Any other operator is refused with the
+  reason, and the grid filters the rows it loaded. The vector itself is
+  found by `GETKEY` or by similarity, never by a condition. There is no sort
+  on the server: the grid sorts the rows it loaded.
+- **Designer.** A store has a dimension (the type `vector(768)` of the key),
+  fields typed `string`, `image` or `audio` (Ahnlich keeps no schema for
+  them: they are mentioned in a comment), **predicate indexes** (one field
+  each, plain: no unique or partial ones) and up to two algorithm indexes on
+  the key: `kdtree` and `hnsw` with `m` (default 16) and `ef_construction`
+  (default 100), and the distance (`l2`, `cosine`, `ip`).
+- **Explorer and Indexes tab.** The key as the primary key, each predicate
+  index and the algorithm indexes with their settings. Ahnlich counts no use
+  per index: there are no counters, and the tab says it, with the store's
+  entries and size.
+- **Schema compare and sync.** Predicate and algorithm indexes change in
+  place (created, dropped, and an HNSW whose settings change dropped and made
+  again). The dimension is fixed when the store is made: a change leaves a
+  warning and touches nothing, because it needs a new store and its entries
+  copied.
+- **Transfers.** A store is read in pages with its cursor and loaded with
+  batched `SET`s; the four write modes work, by the vector (Insert checks no
+  key of the batch exists, because `SET` would replace it). There are no
+  transactions: what was loaded before a failure stays. Clone table goes
+  through the generic path (the store's schema, then the read and the load).
+  The migration's Sync mode compares entries by a hash of the vector's
+  `float32` bits: Ahnlich can't hash on the server, so DBine pages each store
+  and hashes as it goes. Range buckets aren't offered (a vector has no
+  smaller or larger).
+- **Schema conversion** (as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  Into Ahnlich a store has one vector, its key: the column named `key`, else
+  the source's key when it is a single vector, else the first vector with a
+  vector index, else the first vector; it is renamed `key`. Rows with the
+  same vector become one entry (the last one copied), and the plan says so.
+  The source's key, when it isn't that vector, stays as fields with a
+  predicate index each. A second vector, a sparse one or one without a
+  dimension becomes a text field with its numbers. A table with no dense
+  vector with a dimension can't be a store, and the plan says so. A key
+  vector that can be null gets a warning, and the copy stops at the first
+  row without one. Everything else is text, as Ahnlich keeps it (numbers,
+  dates, booleans and JSON as their text; predicates compare them as text,
+  with no ranges); binaries are `image` fields. Another element type is
+  stored as `float32` (a loss for `float64`, and for `int32` past 2^24).
+  An HNSW index keeps `m` and `ef_construction`; another algorithm becomes
+  HNSW, said, `kdtree` stays and `flat` needs no index. The distances are
+  `l2`, `cosine` and `ip`; any other (L1, Hamming, Jaccard) has no equal and
+  the index is left out. An index that doesn't name its distance gets `l2`,
+  which is also Ahnlich's default. A vector without an index gets none,
+  because Ahnlich has no distance per store: each search names its
+  algorithm over the values as they were stored, never normalized.
+  Quantization isn't kept: the index stays unquantized, said. Coming back,
+  a store is one table with `key` as `vector(n)`.
+- **Operations.** Monitor, Health check, Index usage, Properties, Processes
+  and the command catalog are in the per-feature pages; none of them has CPU
+  or request counters, because Ahnlich reports none.
+- **Notebooks.** The Python export runs the reads with `ahnlich-client-py`
+  and refuses the writes; each answer is a DataFrame. Snippets are Ahnlich's
+  own commands.
+- **AI assistant and MCP.** Reads ask for approval, as in the other engines
+  whose reads aren't SQL: Ahnlich has no read-only mode and no per-user
+  permissions to ask the server.
+- **Limits.** Sorting by the vector covers the loaded rows. Vectors are
+  `float32` only, one per entry, with no sparse form.
+
+**Ahnlich AI**
+
+- **Same tree and grid**, with the key as a text, an image or an audio clip
+  (as `0x…` hex) instead of a vector. It shows no vectors and writes none:
+  the proxy stores what its model makes of each key.
+- **A store has models.** Its **query model** embeds what `GETSIMN` is asked
+  with, its **index model** embeds each entry's key (they must give vectors
+  of the same size), **Store the original** (`STOREORIGINAL`, on by default)
+  keeps the text or image, and **Algorithm indexes** (`kdtree`,
+  `hnsw {distance: cosine}`) is a field of the designer. The models are
+  `all-minilm-l6-v2`, `all-minilm-l12-v2`, `bge-base-en-v1.5`,
+  `bge-large-en-v1.5`, `clip-vit-b32-text`, `jina-embeddings-v2-base-code`
+  and `clap-text` for text; `resnet-50`, `clip-vit-b32-image`, `buffalo-l` and
+  `sface-yunet` for images; `clap-audio` for audio.
+- **Search by meaning.** `GETSIMN 5 WITH [a small animal] USING cosinesimilarity IN notes`
+  embeds the text with the query model and ranks the entries; `similarity`
+  is a column of the result.
+- **Without `STOREORIGINAL` the key can't be read back**: the proxy keeps only
+  the vector. Then `GETKEY` and `DELKEY` don't work, and DBine refuses
+  Insert, Update, Upsert and the sync by rows, with the reason. Replace and
+  plain loads work, and the fields still read.
+- **Editing by key.** An update deletes the entry (`DELKEY` by its original
+  input) and then sets it whole again. The delete goes first because the
+  model gives slightly different numbers for the same text depending on the
+  batch it was embedded in, so a repeated `SET` could create a second entry.
+  The proxy's own `UPSERT` matches by a condition, not by key, so DBine
+  doesn't use it.
+- **Transfers.** The four write modes, sync by rows and Clone table work
+  through the original input (so they need `STOREORIGINAL`, except Replace
+  and plain loads). Schema compare and sync change predicate and algorithm
+  indexes in place; a store's models and `STOREORIGINAL` are fixed when it's
+  made, so the sync warns and leaves them.
+- **Schema conversion.** A text column becomes the key (the one named `key`,
+  else a single text primary key, else the first text column), or, with no
+  text, a binary column becomes an image with `resnet-50`. The model is
+  `all-minilm-l6-v2` for text and the store keeps the original; both are
+  options to change in the designer. A vector from another engine can't be
+  loaded as one (the proxy stores what its model makes of each key), so it
+  stays as a text field with its numbers and its vector index is left out.
+  The primary key, when it isn't the input, becomes plain fields with a
+  predicate index each.
+- **Operations, Python export and MCP** as in Ahnlich, with the proxy's own
+  `INFOSERVER`; it has no cluster info. The Python export uses the AI service
+  of `ahnlich-client-py`, with text and image inputs, and refuses writes.
 
 ### MongoDB and document engines
 

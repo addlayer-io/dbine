@@ -9,6 +9,8 @@ use crate::logical::LogicalType;
 use crate::parse::TypeSpec;
 use dbine_driver::TableSchema;
 
+mod ahnlich;
+mod ahnlich_ai;
 mod bigquery;
 mod cassandra;
 mod chroma;
@@ -235,6 +237,17 @@ pub trait Dialect: Send + Sync {
         self.finalize(t, report);
     }
 
+    /// Whether a row's identity is its dense vector: the engine keys each
+    /// row by one vector (Ahnlich: an entry *is* its vector, the `key`
+    /// column), so that primary key finds the row by its exact float32
+    /// numbers. The results grid edits and deletes by it, and data compare
+    /// takes it as the default key. Everywhere else (`false`) a vector is
+    /// never a key: engines compare vectors approximately or not at all,
+    /// and their text isn't always the stored value.
+    fn vector_is_key(&self) -> bool {
+        false
+    }
+
     /// A vector index of another family as this family's: its index kind
     /// (`None`: the default), its algorithm, metric and parameters in this
     /// family's names and what changed on the way ([`VectorIndexMapping`]),
@@ -430,6 +443,8 @@ type Lookup = fn(&str) -> Option<&'static dyn Dialect>;
 
 const LOOKUPS: &[Lookup] = &[
     core,
+    ahnlich::lookup,
+    ahnlich_ai::lookup,
     bigquery::lookup,
     cassandra::lookup,
     chroma::lookup,

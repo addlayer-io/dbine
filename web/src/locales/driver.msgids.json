@@ -175,6 +175,10 @@
   "Activala si el cluster tiene la autenticación IAM habilitada: firma cada pedido con las credenciales de abajo.": [
     "neptune"
   ],
+  "Ahnlich usa TLS cuando el servidor pide autenticación (--enable-auth). Un servidor sin ella habla sin cifrar: desmarcalo.": [
+    "ahnlich",
+    "ahnlich-ai"
+  ],
   "Alias": [
     "elasticsearch",
     "milvus",
@@ -184,6 +188,10 @@
   ],
   "Allow": [
     "teradata"
+  ],
+  "Almacenes": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "Aplicación para iniciar sesión": [
     "powerbi"
@@ -742,6 +750,8 @@
     "opensearch"
   ],
   "Clave de API": [
+    "ahnlich",
+    "ahnlich-ai",
     "chroma",
     "lancedb",
     "pinecone",
@@ -1349,6 +1359,8 @@
     "snowflake"
   ],
   "Esquemas": [
+    "ahnlich",
+    "ahnlich-ai",
     "drill",
     "hana",
     "oracle",
@@ -1588,6 +1600,12 @@
   "La clave de API de Zilliz Cloud, o un token usuario:contraseña. Si está, se usa en lugar del usuario y la contraseña.": [
     "milvus"
   ],
+  "La clave de ese usuario. Vacía si el proxy no pide autenticación.": [
+    "ahnlich-ai"
+  ],
+  "La clave de ese usuario. Vacía si el servidor no pide autenticación.": [
+    "ahnlich"
+  ],
   "La cuenta de Entra ID (usuario@dominio): obligatoria con la integrada, opcional con la interactiva.": [
     "fabric"
   ],
@@ -1657,6 +1675,10 @@
   "Listas de palabras irrelevantes": [
     "azuresql",
     "sqlserver"
+  ],
+  "Los esquemas que muestra el árbol además de public, separados por comas: Ahnlich no los lista.": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "Límite de las consultas push (s)": [
     "ksqldb"
@@ -2430,6 +2452,18 @@
     "opensearch",
     "qdrant"
   ],
+  "Nuevo almacén": [
+    "ahnlich"
+  ],
+  "Nuevo almacén (script)": [
+    "ahnlich"
+  ],
+  "Nuevo almacén de IA": [
+    "ahnlich-ai"
+  ],
+  "Nuevo almacén de IA (script)": [
+    "ahnlich-ai"
+  ],
   "Nuevo campo": [
     "solr"
   ],
@@ -2764,6 +2798,10 @@
     "babelfish",
     "sqlserver"
   ],
+  "Opcional: la CA que firmó el certificado del servidor (su --tls-cert si es autofirmado), en PEM.": [
+    "ahnlich",
+    "ahnlich-ai"
+  ],
   "Opcional: la CA que firmó el certificado del servidor, en PEM.": [
     "altibase",
     "avatica",
@@ -3003,6 +3041,8 @@
     "yugabytedb"
   ],
   "Puerto": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -3397,6 +3437,8 @@
     "couchbase"
   ],
   "Servidor": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -3606,6 +3648,8 @@
   ],
   "Solo lectura": [
     "access",
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "athena",
@@ -3775,6 +3819,12 @@
   ],
   "Solo si Drill tiene autenticación; sin ella, el usuario se ignora.": [
     "drill"
+  ],
+  "Solo si el proxy pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+    "ahnlich-ai"
+  ],
+  "Solo si el servidor pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+    "ahnlich"
   ],
   "Solo si la autenticación de etcd está habilitada.": [
     "etcd"
@@ -4207,6 +4257,8 @@
     "pinecone"
   ],
   "Usuario": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -4588,6 +4640,10 @@
   ],
   "Zona horaria": [
     "tdengine"
+  ],
+  "analytics, tenant_1": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "aws_access_key_id=…\naws_secret_access_key=…\naws_region=us-east-1": [
     "lancedb"

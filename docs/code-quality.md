@@ -130,6 +130,10 @@ for the request forms of Elasticsearch and Solr, which a Milvus request
 doesn't have, so none fires. Rules for Milvus's requests are an explicit
 pending item (see [engine support](engine-support.md#code-quality)).
 
+### Ahnlich and Ahnlich AI
+
+No rules yet: their commands aren't analyzed.
+
 ### Redis, Valkey and Dragonfly
 
 | Rule | Severity | Detects |

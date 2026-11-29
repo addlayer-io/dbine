@@ -500,6 +500,22 @@ const RESERVED_NAMES: &[&str] = &[
     "lancedb_frame",
     "azure",
     "display",
+    "np",
+    "betterproto",
+    "Channel",
+    "DbServiceStub",
+    "ahnlich_frame",
+    "ahnlich_value",
+    "ahnlich_store",
+    "ahnlich_query",
+    "ahnlich_keyval",
+    "ahnlich_metadata",
+    "ahnlich_predicates",
+    "ahnlich_algorithms",
+    "AiServiceStub",
+    "ahnlich_ai_query",
+    "ahnlich_preprocess",
+    "ahnlich_key",
 ];
 
 /// Lowercase ASCII letters, digits and `_` (accents dropped), for a variable.
@@ -696,6 +712,11 @@ enum Kind {
     /// LanceDB: DuckDB over the tables' Lance data (`lancedb_frame`), and
     /// LanceDB's own search for a vector search.
     Lance,
+    /// Ahnlich's DB service with ahnlich-client-py (grpclib): each read
+    /// command as its request, awaited, `ahnlich_frame` of the last.
+    Ahnlich,
+    /// The AI proxy's service, the same way (its inputs are text or images).
+    AhnlichAi,
     /// The client is set up but its queries need something the cell doesn't say.
     Cosmos,
     /// No client: the cells are commented.
@@ -1365,6 +1386,8 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             return st;
         }
         "powerbi" => return powerbi_setup(c, var, sec),
+        "ahnlich" => return ahnlich_setup(c, var, sec),
+        "ahnlich-ai" => return ahnlich_setup(c, var, sec),
         "iotdb" | "timechodb" => return Setup::none("DBine reads IoTDB through its REST API; the Python client (apache-iotdb) uses the session port and another API: write that query by hand"),
         "ksqldb" => return Setup::none("ksqlDB has no maintained Python client: post the statement to its REST API (`/query-stream`) with requests"),
         "orientdb" => return Setup::none("OrientDB has no maintained Python client for its current versions: run the query through its REST API with requests"),
@@ -1985,6 +2008,701 @@ fn odbc_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
     );
     st
 }
+
+// ---------------------------------------------------------------------------
+// Ahnlich: its command language (crates/drivers/ahnlich/src/dsl.rs) read
+// into ahnlich-client-py's requests. Only reads, the driver's read-only
+// allowlist; a cell with any other command is commented.
+
+/// The commands a read-only Ahnlich connection runs
+/// (crates/drivers/ahnlich/src/readonly.rs, `READS`).
+const AHNLICH_READS: &[&str] = &[
+    "PING",
+    "INFOSERVER",
+    "LISTCLIENTS",
+    "LISTSTORES",
+    "LISTSTOREENTRIES",
+    "GETSTORE",
+    "GETKEY",
+    "GETPRED",
+    "GETSIMN",
+];
+
+/// Ahnlich's other commands: they write, so the export refuses them.
+const AHNLICH_WRITES: &[&str] = &[
+    "CREATESTORE",
+    "DROPSTORE",
+    "CLEARSTORE",
+    "DROPSCHEMA",
+    "SET",
+    "UPSERT",
+    "DELKEY",
+    "DELPRED",
+    "CREATEPREDINDEX",
+    "DROPPREDINDEX",
+    "CREATENONLINEARALGORITHMINDEX",
+    "DROPNONLINEARALGORITHMINDEX",
+    "PURGESTORES",
+];
+
+/// The DB service's client: grpclib's channel (TLS verified, with the
+/// connection's CA file when it has one) and, when the server asks for
+/// authentication, the `Bearer user:key` header on every call, the key from
+/// the environment.
+fn ahnlich_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
+    let ai = c.driver == "ahnlich-ai";
+    let mut st = Setup {
+        packages: vec!["ahnlich-client-py"],
+        imports: vec![
+            "import os",
+            "import betterproto",
+            "import numpy as np",
+            "from grpclib.client import Channel",
+            "from ahnlich_client_py.grpc import keyval as ahnlich_keyval, metadata as ahnlich_metadata, predicates as ahnlich_predicates",
+            "from ahnlich_client_py.grpc.algorithm import algorithms as ahnlich_algorithms",
+        ],
+        helpers: vec![AHNLICH_HELPER],
+        ..Setup::new(if ai { Kind::AhnlichAi } else { Kind::Ahnlich })
+    };
+    st.imports.extend(if ai {
+        [
+            "from ahnlich_client_py.grpc.ai import preprocess as ahnlich_preprocess, query as ahnlich_ai_query",
+            "from ahnlich_client_py.grpc.services.ai_service import AiServiceStub",
+        ]
+    } else {
+        [
+            "from ahnlich_client_py.grpc.db import query as ahnlich_query",
+            "from ahnlich_client_py.grpc.services.db_service import DbServiceStub",
+        ]
+    });
+    let host = if c.host.is_empty() {
+        "localhost"
+    } else {
+        c.host.as_str()
+    };
+    let mut channel = vec![
+        format!("host={}", py_lit(host)),
+        format!("port={}", c.port()),
+    ];
+    if c.encrypt {
+        channel.push(
+            match c.tls.ca_file.as_deref().filter(|f| !f.trim().is_empty()) {
+                Some(ca) => {
+                    st.imports.push("import ssl");
+                    format!("ssl=ssl.create_default_context(cafile={})", py_lit(ca))
+                }
+                None => "ssl=True".into(),
+            },
+        );
+    }
+    let auth = sec.user().map(|user| {
+        format!(
+            ", metadata={{\"authorization\": \"Bearer \" + {user} + \":\" + {}}}",
+            sec.password()
+        )
+    });
+    st.code.push(format!(
+        "{var} = {}(Channel({}){})",
+        if ai { "AiServiceStub" } else { "DbServiceStub" },
+        channel.join(", "),
+        auth.unwrap_or_default()
+    ));
+    st.notes.push(format!(
+        "«{}»'s cells use `await` (ahnlich-client-py is asynchronous): run them in Jupyter or IPython.",
+        c.name
+    ));
+    st
+}
+
+/// A cell of Ahnlich commands as Python: each read awaited in order, the
+/// last one's answer as the DataFrame `var`.
+fn ahnlich_cell(source: &str, client: &str, var: &str, ai: bool) -> Result<String, String> {
+    let statements = ahnlich_statements(source);
+    if statements.is_empty() {
+        return Err("the cell has no command to run".into());
+    }
+    let mut calls = Vec::new();
+    for text in &statements {
+        let mut p = AhnlichParser::new(text);
+        p.ai = ai;
+        calls.push(p.call(client)?);
+    }
+    let last = calls.pop().unwrap_or_default();
+    calls.push(format!("{var} = ahnlich_frame({last})"));
+    Ok(calls.join("\n"))
+}
+
+/// The statements of `source`, as the driver splits them: each ends at `;`
+/// or at the end of its line, unless a parenthesis, bracket or brace is
+/// still open; a line starting with `#` is a comment.
+fn ahnlich_statements(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut line_blank = true;
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            cur.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quoted = false;
+            }
+            continue;
+        }
+        match c {
+            '#' if line_blank => {
+                while chars.peek().is_some_and(|n| *n != '\n') {
+                    chars.next();
+                }
+                continue;
+            }
+            '\n' => {
+                line_blank = true;
+                if depth == 0 {
+                    out.push(std::mem::take(&mut cur));
+                } else {
+                    cur.push(' ');
+                }
+                continue;
+            }
+            ';' if depth == 0 => {
+                out.push(std::mem::take(&mut cur));
+                continue;
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            '"' => quoted = true,
+            _ => {}
+        }
+        if !c.is_whitespace() {
+            line_blank = false;
+        }
+        cur.push(c);
+    }
+    out.push(cur);
+    out.into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// One Ahnlich command read into ahnlich-client-py's request (the same
+/// grammar as crates/drivers/ahnlich/src/dsl.rs, for the reads).
+struct AhnlichParser<'a> {
+    s: &'a str,
+    b: &'a [u8],
+    i: usize,
+    /// The AI proxy's language: keys are inputs (`[text]`), not vectors.
+    ai: bool,
+}
+
+type Ar<T> = Result<T, String>;
+
+fn ahnlich_word_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
+}
+
+impl<'a> AhnlichParser<'a> {
+    fn new(s: &'a str) -> Self {
+        AhnlichParser {
+            s,
+            b: s.as_bytes(),
+            i: 0,
+            ai: false,
+        }
+    }
+
+    fn err(&self, what: &str) -> String {
+        format!("`{}` isn't Ahnlich's syntax: {what}", self.s.trim())
+    }
+
+    fn ws(&mut self) {
+        while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
+            self.i += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.ws();
+        self.b.get(self.i).copied()
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        if self.peek() == Some(c) {
+            self.i += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, c: u8, what: &str) -> Ar<()> {
+        if self.eat(c) {
+            Ok(())
+        } else {
+            Err(self.err(&format!("expected {what}")))
+        }
+    }
+
+    fn kw(&mut self, kw: &str) -> bool {
+        self.ws();
+        let end = self.i + kw.len();
+        if end <= self.b.len()
+            && self.s.is_char_boundary(end)
+            && self.s[self.i..end].eq_ignore_ascii_case(kw)
+            && !self.b.get(end).copied().is_some_and(ahnlich_word_byte)
+        {
+            self.i = end;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect_kw(&mut self, kw: &str) -> Ar<()> {
+        if self.kw(kw) {
+            Ok(())
+        } else {
+            Err(self.err(&format!("expected {}", kw.to_ascii_uppercase())))
+        }
+    }
+
+    fn word(&mut self) -> Option<&'a str> {
+        self.ws();
+        let start = self.i;
+        while self.i < self.b.len() && ahnlich_word_byte(self.b[self.i]) {
+            self.i += 1;
+        }
+        (self.i > start).then(|| &self.s[start..self.i])
+    }
+
+    fn quoted(&mut self) -> Ar<Option<String>> {
+        if self.peek() != Some(b'"') {
+            return Ok(None);
+        }
+        let start = self.i;
+        let mut j = self.i + 1;
+        while j < self.b.len() && self.b[j] != b'"' {
+            if self.b[j] == b'\\' {
+                j += 1;
+            }
+            j += 1;
+        }
+        if j >= self.b.len() {
+            return Err(self.err("a quote isn't closed"));
+        }
+        let v: String = serde_json::from_str(&self.s[start..=j])
+            .map_err(|e| self.err(&format!("a quoted text isn't valid ({e})")))?;
+        self.i = j + 1;
+        Ok(Some(v))
+    }
+
+    fn name(&mut self, what: &str) -> Ar<String> {
+        if let Some(q) = self.quoted()? {
+            return Ok(q);
+        }
+        self.word()
+            .map(str::to_string)
+            .ok_or_else(|| self.err(&format!("expected {what}")))
+    }
+
+    fn uint(&mut self, what: &str) -> Ar<u64> {
+        self.ws();
+        let start = self.i;
+        while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+            self.i += 1;
+        }
+        self.s[start..self.i]
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| self.err(&format!("{what} is a whole number above zero")))
+    }
+
+    /// `[0.1, -2, 3e-2]` as a Python list of floats.
+    fn vector(&mut self) -> Ar<String> {
+        self.expect(b'[', "a vector such as [0.1, 0.2]")?;
+        if self.eat(b']') {
+            return Err(self.err("a vector can't be empty"));
+        }
+        let mut nums = Vec::new();
+        loop {
+            self.ws();
+            let start = self.i;
+            while self.i < self.b.len()
+                && (self.b[self.i].is_ascii_digit() || b"+-.eE".contains(&self.b[self.i]))
+            {
+                self.i += 1;
+            }
+            let text = &self.s[start..self.i];
+            let n: f32 = text
+                .parse()
+                .ok()
+                .filter(|n: &f32| n.is_finite())
+                .ok_or_else(|| self.err(&format!("`{text}` isn't a 32-bit number")))?;
+            nums.push(py_float(f64::from(n), text));
+            if self.eat(b']') {
+                break;
+            }
+            self.expect(b',', "`,` or `]`")?;
+        }
+        Ok(format!(
+            "ahnlich_keyval.StoreKey(key=[{}])",
+            nums.join(", ")
+        ))
+    }
+
+    /// A value: quoted text, an image (`/x…`) or audio (`/a…`) in hex, or
+    /// the raw text up to the next delimiter.
+    fn value(&mut self) -> Ar<String> {
+        let mv = |field: &str, v: String| format!("ahnlich_metadata.MetadataValue({field}={v})");
+        if let Some(q) = self.quoted()? {
+            return Ok(mv("raw_string", py_lit(&q)));
+        }
+        self.ws();
+        let start = self.i;
+        while self.i < self.b.len() && !b",[()]}\n\r".contains(&self.b[self.i]) {
+            self.i += 1;
+        }
+        let raw = self.s[start..self.i].trim_end();
+        self.i = start + raw.len();
+        if raw.is_empty() {
+            return Err(self.err("a value is missing"));
+        }
+        for (prefix, field) in [("/x", "image"), ("/a", "audio")] {
+            if let Some(hex) = raw.strip_prefix(prefix) {
+                if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(self.err(&format!("`{raw}` isn't hexadecimal")));
+                }
+                return Ok(mv(
+                    field,
+                    format!("bytes.fromhex({})", py_lit(&hex.to_ascii_lowercase())),
+                ));
+            }
+        }
+        Ok(mv("raw_string", py_lit(raw)))
+    }
+
+    fn values(&mut self) -> Ar<String> {
+        self.expect(b'(', "a list of values in parentheses")?;
+        let mut out = vec![self.value()?];
+        while self.eat(b',') {
+            out.push(self.value()?);
+        }
+        self.expect(b')', "`)`")?;
+        Ok(format!("[{}]", out.join(", ")))
+    }
+
+    fn condition(&mut self) -> Ar<String> {
+        self.expect(b'(', "a condition in parentheses, such as (author = ana)")?;
+        let c = self.expression()?;
+        self.expect(b')', "`)` at the end of the condition")?;
+        Ok(c)
+    }
+
+    /// One comparison, or `(expression)` followed by `AND`/`OR` and the rest.
+    fn expression(&mut self) -> Ar<String> {
+        if self.peek() != Some(b'(') {
+            return self.comparison();
+        }
+        self.i += 1;
+        let mut out = self.expression()?;
+        self.expect(b')', "`)`")?;
+        loop {
+            let (field, class) = if self.kw("and") {
+                ("and_", "AndCondition")
+            } else if self.kw("or") {
+                ("or_", "OrCondition")
+            } else {
+                return Ok(out);
+            };
+            let right = self.expression()?;
+            out = format!("ahnlich_predicates.PredicateCondition({field}=ahnlich_predicates.{class}(left={out}, right={right}))");
+        }
+    }
+
+    fn comparison(&mut self) -> Ar<String> {
+        let key = py_lit(&self.name("the condition's key")?);
+        let (field, class, arg) = if self.kw("not") {
+            self.expect_kw("in")?;
+            ("not_in", "NotIn", format!("values={}", self.values()?))
+        } else if self.kw("in") {
+            ("in_", "In", format!("values={}", self.values()?))
+        } else if self.peek() == Some(b'!') && self.b.get(self.i + 1) == Some(&b'=') {
+            self.i += 2;
+            (
+                "not_equals",
+                "NotEquals",
+                format!("value={}", self.value()?),
+            )
+        } else if self.eat(b'=') {
+            ("equals", "Equals", format!("value={}", self.value()?))
+        } else {
+            return Err(self.err("a condition compares with =, !=, IN or NOT IN"));
+        };
+        Ok(format!("ahnlich_predicates.PredicateCondition(value=ahnlich_predicates.Predicate({field}=ahnlich_predicates.{class}(key={key}, {arg})))"))
+    }
+
+    /// `SCHEMA name` when it comes now.
+    fn schema(&mut self, args: &mut Vec<String>) -> Ar<()> {
+        if self.kw("schema") {
+            let s = self.name("the schema's name")?;
+            args.push(format!("schema={}", py_lit(&s)));
+        }
+        Ok(())
+    }
+
+    /// `IN store`, and `SCHEMA name` when it follows.
+    fn in_store(&mut self, args: &mut Vec<String>) -> Ar<()> {
+        self.expect_kw("in")?;
+        let store = self.name("the store's name")?;
+        args.insert(0, format!("store={}", py_lit(&store)));
+        self.schema(args)
+    }
+
+    /// The whole command as its awaited call on `client`.
+    fn call(&mut self, client: &str) -> Ar<String> {
+        let at = self.i;
+        let Some(word) = self.word().map(str::to_ascii_uppercase) else {
+            return Err(self.err("no command"));
+        };
+        if AHNLICH_WRITES.contains(&word.as_str()) {
+            return Err(format!(
+                "`{}` changes data or settings: it isn't run from the exported notebook",
+                self.s.trim()
+            ));
+        }
+        if !AHNLICH_READS.contains(&word.as_str()) {
+            self.i = at;
+            return Err(format!(
+                "`{}` isn't one of Ahnlich's commands",
+                self.s.trim()
+            ));
+        }
+        let mut args: Vec<String> = Vec::new();
+        let (method, request) = match word.as_str() {
+            "PING" => ("ping", "Ping"),
+            "INFOSERVER" => ("info_server", "InfoServer"),
+            "LISTCLIENTS" => ("list_clients", "ListClients"),
+            "LISTSTORES" => {
+                self.schema(&mut args)?;
+                ("list_stores", "ListStores")
+            }
+            "GETSTORE" => {
+                let store = self.name("the store's name")?;
+                args.push(format!("store={}", py_lit(&store)));
+                self.schema(&mut args)?;
+                ("get_store", "GetStore")
+            }
+            "LISTSTOREENTRIES" => {
+                let store = self.name("the store's name")?;
+                args.push(format!("store={}", py_lit(&store)));
+                let (mut limit, mut cursor, mut cond, mut schema) = (None, None, None, None);
+                loop {
+                    if limit.is_none() && self.kw("limit") {
+                        limit = Some(format!("limit={}", self.uint("the limit")?));
+                    } else if cursor.is_none() && self.kw("cursor") {
+                        let c = self.word().unwrap_or_default();
+                        if c.is_empty() || !c.bytes().all(|b| b.is_ascii_hexdigit()) {
+                            return Err(
+                                self.err("the cursor is the hexadecimal number of the page before")
+                            );
+                        }
+                        cursor = Some(format!("cursor={}", py_lit(c)));
+                    } else if cond.is_none() && self.kw("where") {
+                        cond = Some(format!("condition={}", self.condition()?));
+                    } else if schema.is_none() && self.kw("schema") {
+                        schema = Some(format!(
+                            "schema={}",
+                            py_lit(&self.name("the schema's name")?)
+                        ));
+                    } else {
+                        break;
+                    }
+                }
+                args.extend([limit, cursor, cond, schema].into_iter().flatten());
+                ("list_store_entries", "ListStoreEntries")
+            }
+            "GETKEY" => {
+                self.expect(b'(', "the keys in parentheses, such as ([0.1, 0.2])")?;
+                let mut keys = vec![self.key()?];
+                while self.eat(b',') {
+                    keys.push(self.key()?);
+                }
+                self.expect(b')', "`)`")?;
+                args.push(format!("keys=[{}]", keys.join(", ")));
+                self.in_store(&mut args)?;
+                ("get_key", "GetKey")
+            }
+            "GETPRED" => {
+                args.push(format!("condition={}", self.condition()?));
+                self.in_store(&mut args)?;
+                ("get_pred", "GetPred")
+            }
+            "GETSIMN" => {
+                let n = self.uint("how many entries to return")?;
+                self.expect_kw("with")?;
+                let input = self.key()?;
+                self.expect_kw("using")?;
+                let algorithm = match self.word().map(str::to_ascii_lowercase).as_deref() {
+                    Some("cosinesimilarity") => "CosineSimilarity",
+                    Some("euclideandistance") => "EuclideanDistance",
+                    Some("dotproductsimilarity") => "DotProductSimilarity",
+                    Some("kdtree") => "KDTree",
+                    Some("hnsw") => "HNSW",
+                    _ => return Err(self.err("the algorithm is cosinesimilarity, euclideandistance, dotproductsimilarity, kdtree or hnsw")),
+                };
+                // The AI proxy's preprocessing, before the store.
+                let preprocess = if self.ai {
+                    let action =
+                        if self.kw("preprocessaction") {
+                            match self.word().map(str::to_ascii_lowercase).as_deref() {
+                                Some("nopreprocessing") => "NoPreprocessing",
+                                Some("modelpreprocessing") => "ModelPreprocessing",
+                                _ => return Err(self.err(
+                                    "the preprocessing is nopreprocessing or modelpreprocessing",
+                                )),
+                            }
+                        } else {
+                            "ModelPreprocessing"
+                        };
+                    Some(format!(
+                        "preprocess_action=ahnlich_preprocess.PreprocessAction.{action}"
+                    ))
+                } else {
+                    None
+                };
+                let mut rest = Vec::new();
+                self.in_store(&mut rest)?;
+                let store = rest.remove(0);
+                args.push(store);
+                args.push(format!("search_input={input}"));
+                args.push(format!("closest_n={n}"));
+                args.push(format!(
+                    "algorithm=ahnlich_algorithms.Algorithm.{algorithm}"
+                ));
+                args.extend(preprocess);
+                if self.kw("where") {
+                    args.push(format!("condition={}", self.condition()?));
+                }
+                // SCHEMA before or after the condition.
+                if rest.is_empty() {
+                    self.schema(&mut rest)?;
+                }
+                args.extend(rest);
+                ("get_sim_n", "GetSimN")
+            }
+            _ => unreachable!("every read is above"),
+        };
+        if self.peek().is_some() {
+            return Err(self.err(&format!("unexpected `{}`", &self.s[self.i..])));
+        }
+        let module = if self.ai {
+            "ahnlich_ai_query"
+        } else {
+            "ahnlich_query"
+        };
+        Ok(format!(
+            "await {client}.{method}({module}.{request}({}))",
+            args.join(", ")
+        ))
+    }
+
+    /// A key: a vector, or on the AI proxy an input (`[text]`, `[/x…]`).
+    fn key(&mut self) -> Ar<String> {
+        if !self.ai {
+            return self.vector();
+        }
+        self.expect(b'[', "the input in brackets, such as [a text]")?;
+        let v = self.value()?;
+        self.expect(b']', "`]`")?;
+        Ok(v.replace(
+            "ahnlich_metadata.MetadataValue(",
+            "ahnlich_keyval.StoreInput(",
+        ))
+    }
+}
+
+/// A float32 of a vector as Python writes it: the shortest text that reads
+/// back as the same float32 (`0.1`, not `0.10000000149011612`), with a dot.
+fn py_float(f: f64, typed: &str) -> String {
+    let short = format!("{}", f as f32);
+    let text = if short.parse::<f32>().ok() == Some(f as f32) {
+        short
+    } else {
+        typed.to_string()
+    };
+    if text.contains(['.', 'e', 'E', 'n', 'i']) {
+        text
+    } else {
+        format!("{text}.0")
+    }
+}
+
+/// Ahnlich's answers as the driver shows them (crates/drivers/ahnlich/src/rows.rs):
+/// one row per entry (`key`, `similarity` when ranked, its values; a value
+/// named `key` or `similarity` as `metadata.<name>`, bytes as `0x…` hex),
+/// per store, per client, or the server's.
+const AHNLICH_HELPER: &str = r##"def ahnlich_value(v):
+    """A value of an entry as DBine shows it: its text, or its bytes as 0x… hex."""
+    kind, x = betterproto.which_one_of(v, "value")
+    if kind in ("image", "audio"):
+        return "0x" + x.hex().upper()
+    return x
+
+
+def ahnlich_key(k):
+    """An entry's key: a vector's numbers, or the input an AI store's model embedded (text, or bytes as 0x… hex)."""
+    if hasattr(k, "key"):
+        return np.asarray(k.key, dtype=np.float32)
+    return ahnlich_value(k) if betterproto.which_one_of(k, "value")[0] else None
+
+
+def ahnlich_store(s):
+    """A store's facts, one row (an AI store's with its models and the DB's facts behind it)."""
+    ai = hasattr(s, "query_model")
+    db = s.db_info if ai else s
+    row = {"name": s.name}
+    if ai:
+        row["query_model"] = getattr(s.query_model, "name", s.query_model)
+        row["index_model"] = getattr(s.index_model, "name", s.index_model)
+    row.update({
+        "len": db.len, "size_in_bytes": db.size_in_bytes, "dimension": s.dimension,
+        "predicate_indices": ", ".join(s.predicate_indices),
+        "non_linear_indices": ", ".join(betterproto.which_one_of(i, "index")[0] for i in db.non_linear_indices),
+    })
+    return row
+
+
+def ahnlich_frame(reply):
+    """An Ahnlich answer as a DataFrame: entries (key, similarity, values), stores, clients or the server."""
+    if hasattr(reply, "entries"):
+        rows = []
+        for e in reply.entries:
+            row = {"key": ahnlich_key(e.key)}
+            if hasattr(e, "similarity"):
+                row["similarity"] = e.similarity.value
+            for k, v in e.value.value.items():
+                row["metadata." + k if k in ("key", "similarity") else k] = ahnlich_value(v)
+            rows.append(row)
+        return pd.DataFrame(rows)
+    if hasattr(reply, "stores"):
+        return pd.DataFrame([ahnlich_store(s) for s in reply.stores])
+    if hasattr(reply, "dimension"):
+        return pd.DataFrame([ahnlich_store(reply)])
+    if hasattr(reply, "clients"):
+        return pd.DataFrame([{"address": c.address, "time_connected": c.time_connected} for c in reply.clients])
+    if hasattr(reply, "info"):
+        i = reply.info
+        kind = getattr(i.type, "name", i.type)
+        return pd.DataFrame([{"address": i.address, "version": i.version, "type": kind, "limit": i.limit, "remaining": i.remaining}])
+    return pd.DataFrame([reply.to_dict()])"##;
 
 const REDIS_HELPER: &str = r##"def redis_frame(client, script):
     """Runs each command line; the last reply as a DataFrame."""
@@ -3060,6 +3778,8 @@ fn query_code(
         Kind::Flight => format!("{var} = flight_frame({client}, {lit})"),
         Kind::PowerBi => format!("{var} = dax_frame({client}, {lit})"),
         Kind::Lance => format!("{var} = {}", lance_query(client, c, source)?),
+        Kind::Ahnlich => ahnlich_cell(source, client, var, false)?,
+        Kind::AhnlichAi => ahnlich_cell(source, client, var, true)?,
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
@@ -3432,6 +4152,7 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
             Kind::Flight => "flight",
             Kind::PowerBi => "pbi",
             Kind::Lance => "lance",
+            Kind::Ahnlich | Kind::AhnlichAi => "ahnlich",
             Kind::Cosmos => "cosmos",
             Kind::None => "conn",
         };
@@ -3821,6 +4542,7 @@ pub fn mapping_of(c: &PyConn) -> (String, Option<String>) {
         Kind::Flight => "adbc-driver-flightsql",
         Kind::PowerBi => "requests + azure-identity",
         Kind::Lance => "lancedb + duckdb",
+        Kind::Ahnlich | Kind::AhnlichAi => "ahnlich-client-py",
         Kind::Cosmos => "azure-cosmos (commented cells)",
         Kind::None => "none",
     };
