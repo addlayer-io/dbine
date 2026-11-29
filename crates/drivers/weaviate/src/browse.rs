@@ -602,25 +602,64 @@ impl<'a> SearchText<'a> {
                 })?,
             );
         }
-        for f in filters {
-            if let Some(w) = condition(f, &props, &class)? {
-                parts.push(from_where(&w).map_err(Error::Query)?);
-            }
-        }
-        let all = match parts.len() {
-            0 => return Ok(self.write()),
-            1 => parts.remove(0),
-            _ => Filters {
-                operator: Operator::And as i32,
-                filters: parts,
-                ..Default::default()
-            },
+        parts.extend(conditions(filters, &props, &class)?);
+        let Some(value) = joined(parts) else {
+            return Ok(self.write());
         };
-        let value = J::parse(&json::to_text(FILTERS, &all)).unwrap_or(J::Null);
         self.set("filters", &[], value);
         Ok(self.write())
     }
+}
 
+/// Each filter as gRPC's `Filters`; none for those without a condition.
+fn conditions(filters: &[ColumnFilter], props: &[Prop], class: &str) -> Result<Vec<Filters>> {
+    let mut parts = Vec::new();
+    for f in filters {
+        if let Some(w) = condition(f, props, class)? {
+            parts.push(from_where(&w).map_err(Error::Query)?);
+        }
+    }
+    Ok(parts)
+}
+
+/// `parts` joined with `And`, as a search's `filters` (JSON); `None`
+/// without any.
+fn joined(mut parts: Vec<Filters>) -> Option<J> {
+    let all = match parts.len() {
+        0 => return None,
+        1 => parts.remove(0),
+        _ => Filters {
+            operator: Operator::And as i32,
+            filters: parts,
+            ..Default::default()
+        },
+    };
+    Some(J::parse(&json::to_text(FILTERS, &all)).unwrap_or(J::Null))
+}
+
+/// The grid's filters as a search's `filters` (gRPC `Filters` as JSON),
+/// each property typed by `types` (a column's name and data type, as the
+/// collection's columns show them: `properties.` before a name that is
+/// also a vector's). `class`: the collection searched. `None`: no
+/// condition. A text's tokenization isn't in a column's type: Weaviate's
+/// default (`word`) is assumed, so the caller refuses what depends on it.
+pub(crate) fn search_filters(
+    filters: &[ColumnFilter],
+    types: &[(&str, &str)],
+    class: &str,
+) -> Result<Option<J>> {
+    let props: Vec<Prop> = types
+        .iter()
+        .map(|(name, ty)| Prop {
+            name: name.strip_prefix("properties.").unwrap_or(name).to_string(),
+            ty: ty.to_string(),
+            tokenization: None,
+        })
+        .collect();
+    Ok(joined(conditions(filters, &props, class)?))
+}
+
+impl SearchText<'_> {
     fn sorted(mut self, sort: &[SortKey]) -> Result<String> {
         if self.request.iter().any(|(k, _)| {
             let k = k.to_ascii_lowercase();

@@ -10,15 +10,17 @@
 //! `Dbine_e2e_vsearch_default` (the default vector) with three objects near
 //! `[1,0,0]`, `[0,1,0]` and `[0.9,0.1,0]` and a text each, searches near
 //! `[1,0,0]` and checks the order, the distance and score columns, the
-//! threshold, a hybrid search with each fusion, and that `nearText` asks
-//! for the collection's vectorizer. They're dropped first and at the end,
+//! threshold, the grid's filters (typed by the columns, also on a hybrid
+//! search), a hybrid search with each fusion, without a weight and on one
+//! property, and that `nearText` asks for the collection's vectorizer. They're dropped first and at the end,
 //! also when a check fails.
 
 use dbine_driver::{
-    ConnectionConfig, Driver, Fusion, ObjectRef, QueryOutcome, Session, VectorQuery, VectorSearch,
+    ColumnFilter, ConnectionConfig, Driver, FilterOp, Fusion, ObjectRef, QueryOutcome, Session,
+    VectorQuery, VectorSearch,
 };
 use futures::FutureExt;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Arc;
 
 const NAMED: &str = "Dbine_e2e_vsearch";
@@ -112,6 +114,32 @@ async fn found(
     got
 }
 
+/// The columns of the named collection as its describe shows them.
+fn typed(mut r: VectorSearch, version: &str) -> VectorSearch {
+    for (c, t) in [
+        ("id", "uuid"),
+        ("n", "int"),
+        ("cat", "text"),
+        ("body", "text"),
+        ("text", "vector(3)"),
+        ("l2", "vector(3)"),
+    ] {
+        r.columns.push(c.into());
+        r.column_types.push(t.into());
+    }
+    r.server_version = Some(version.into());
+    r
+}
+
+fn eq(column: &str, op: FilterOp, v: Value) -> ColumnFilter {
+    ColumnFilter {
+        column: column.into(),
+        op,
+        values: vec![v],
+        sql: None,
+    }
+}
+
 fn ns(got: &[(i64, f64)]) -> Vec<i64> {
     got.iter().map(|r| r.0).collect()
 }
@@ -166,7 +194,8 @@ async fn weaviate_search() {
     }
     let d = driver();
     let mut s = d.connect(&cfg, None).await.expect("connect");
-    eprintln!("{}", s.server_version().await.unwrap());
+    let version = s.server_version().await.unwrap();
+    eprintln!("{version}");
     drop_all(&mut s).await;
     let body = async {
         run(
@@ -210,6 +239,50 @@ async fn weaviate_search() {
                 "{fusion:?}"
             );
         }
+        // The grid's filters, typed by the columns.
+        let mut r = typed(near("text", 3), &version);
+        r.filters = vec![eq("cat", FilterOp::Eq, json!("b"))];
+        assert_eq!(ns(&found(&mut s, &*d, NAMED, &r).await), [2]);
+        let mut r = typed(near("text", 3), &version);
+        r.filters = vec![eq("n", FilterOp::Ge, json!("2"))];
+        assert_eq!(ns(&found(&mut s, &*d, NAMED, &r).await), [3, 2]);
+        let mut r = typed(near("text", 3), &version);
+        r.filters = vec![eq(
+            "id",
+            FilterOp::Eq,
+            json!("00000000-0000-0000-0000-000000000003"),
+        )];
+        assert_eq!(ns(&found(&mut s, &*d, NAMED, &r).await), [3]);
+        // A Like on a text: refused (its tokenization isn't in the request).
+        let mut r = typed(near("text", 3), &version);
+        r.filters = vec![eq("body", FilterOp::Contains, json!("hat"))];
+        assert!(d.vector_search(&target(NAMED), &r).is_err());
+        // Hybrid without a weight: both sides count, so the vector's first
+        // (no hat) comes after the two hats, not dropped.
+        let mut r = typed(near("text", 3), &version);
+        r.keywords = Some("hat".into());
+        r.fusion = Some(Fusion::Rrf);
+        let got = ns(&found(&mut s, &*d, NAMED, &r).await);
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert_eq!(got[2], 1, "{got:?}");
+        // With a filter ("a" is a stopword to Weaviate's word tokenization,
+        // which it refuses as a whole search term).
+        r.filters = vec![eq("cat", FilterOp::Ne, json!("b"))];
+        let mut got = ns(&found(&mut s, &*d, NAMED, &r).await);
+        got.sort();
+        assert_eq!(got, [1, 3]);
+        // Keywords alone, in one property: "hat" is in `body`, not `cat`.
+        let mut r = typed(near("text", 3), &version);
+        r.keywords = Some("hat".into());
+        r.fusion = Some(Fusion::Rrf);
+        r.alpha = Some(0.0);
+        r.keywords_column = Some("body".into());
+        assert_eq!(ns(&found(&mut s, &*d, NAMED, &r).await).len(), 2);
+        r.keywords_column = Some("cat".into());
+        let script = d.vector_search(&target(NAMED), &r).unwrap();
+        let out = run(&mut s, &script.text).await;
+        assert!(out.results.iter().all(|x| x.rows.is_empty()), "{script:?}");
+
         // Text: the collection has no vectorizer, so the server refuses it.
         let mut r = near("text", 1);
         r.query = VectorQuery::Text {
