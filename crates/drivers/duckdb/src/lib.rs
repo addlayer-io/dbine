@@ -246,6 +246,18 @@ impl Driver for DuckDbDriver {
         schema::templates()
     }
 
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector::search_spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector::search(target, req, &|q| self.filtered_browse(q, &req.filters))
+    }
+
     /// A vector index on a column vss can't index (only `FLOAT[n]`) is
     /// refused here, with why, instead of DuckDB's binder error.
     fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
