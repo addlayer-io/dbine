@@ -1,7 +1,8 @@
 //! Catalog reads against a database where another user's functions and
 //! operators sit on the `search_path` with the names of built-ins and a
 //! closer match of their arguments: dependencies, references, the lineage,
-//! the index report and the schema read never call one. The planted ones
+//! the index report, the schema read and a notebook's keyed writes never
+//! call one. The planted ones
 //! only note that they ran and answer as the built-in would. Everything is
 //! made in a database of its own, dropped at the end, even when a check
 //! fails. Skipped without its URL:
@@ -13,11 +14,12 @@
 
 use dbine_driver::dependencies::LineageScope;
 use dbine_driver::transfer::{
-    BatchSink, Buckets, CopySpec, DeltaDepth, DeltaSpec, LoadSpec, ReadSpec, RowBatch,
-    TransferColumn,
+    BatchSink, BatchSource, Buckets, Cell, CopySpec, DeltaDepth, DeltaSpec, LoadSpec, ReadSpec,
+    RowBatch, TransferColumn,
 };
 use dbine_driver::{
     ConnectionConfig, DependencyScan, DependencyTarget, Driver, ObjectRef, QueryOutcome, Session,
+    WriteMode, WriteSpec,
 };
 use futures::FutureExt;
 use std::panic::AssertUnwindSafe;
@@ -726,6 +728,164 @@ async fn look_alikes_with_types_of_their_own_are_seen() {
             monitor.notes
         );
         sweep(&mut s, &cfg).await;
+    })
+    .catch_unwind()
+    .await;
+    run(
+        &mut admin,
+        &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
+    )
+    .await;
+    run(&mut admin, &format!("DROP ROLE IF EXISTS {other}")).await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+/// A table keyed on `varchar`, which has no `=` of its own in `pg_catalog`
+/// (it compares as `text`), and a look-alike that takes it as it is.
+const KEYED: &str = "CREATE TABLE public.keyed (k varchar(10) PRIMARY KEY, v int)";
+const KEYED_EQ: [&str; 2] = [
+    "CREATE FUNCTION public.varchar_eq(varchar, varchar) RETURNS boolean LANGUAGE plpgsql AS
+       $$ BEGIN INSERT INTO public.hits VALUES ('=(varchar,varchar)'); RETURN $1::pg_catalog.text OPERATOR(pg_catalog.=) $2::pg_catalog.text; END $$",
+    "CREATE OPERATOR public.= (LEFTARG = varchar, RIGHTARG = varchar, FUNCTION = public.varchar_eq)",
+];
+
+struct Rows(std::collections::VecDeque<RowBatch>);
+
+#[dbine_driver::async_trait]
+impl BatchSource for Rows {
+    async fn next(&mut self) -> Option<RowBatch> {
+        self.0.pop_front()
+    }
+}
+
+/// The table's rows as `k=v`, in order.
+async fn keyed(s: &mut Box<dyn Session>) -> Vec<String> {
+    let out = run(
+        s,
+        "SELECT k::pg_catalog.text || '=' || v::pg_catalog.text FROM public.keyed ORDER BY 1",
+    )
+    .await;
+    out.results[0]
+        .rows
+        .iter()
+        .filter_map(|r| r[0].as_str().map(str::to_string))
+        .collect()
+}
+
+/// A notebook's write in every mode, keyed where a look-alike would match:
+/// everything the write sends (the staging table, the counts, the changes
+/// and its transaction) keeps the protected path, and the session's own
+/// path is back after it.
+#[tokio::test]
+#[ignore]
+async fn keyed_writes_never_call_another_users_operators() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let d = driver();
+    let mut admin = d.connect(&config(&url), None).await.unwrap();
+    let db = format!("dbine_writes_{}", std::process::id());
+    let other = format!("dbine_writer_{}", std::process::id());
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    run(&mut admin, &format!("CREATE ROLE {other} LOGIN")).await;
+    let result = AssertUnwindSafe(async {
+        let mut cfg = config(&url);
+        cfg.database = db.clone();
+        let mut s = d.connect(&cfg, None).await.unwrap();
+        run(&mut s, OBJECTS).await;
+        run(&mut s, KEYED).await;
+        run(
+            &mut s,
+            &format!("GRANT CREATE, USAGE ON SCHEMA public TO {other}; GRANT ALL ON public.hits TO {other}"),
+        )
+        .await;
+        for statement in KEYED_EQ {
+            run(&mut s, &format!("SET ROLE {other}")).await;
+            run(&mut s, statement).await;
+            run(&mut s, "RESET ROLE").await;
+        }
+        // An unprotected comparison does pick it.
+        run(&mut s, "INSERT INTO public.keyed VALUES ('a', 0)").await;
+        run(&mut s, "SELECT count(*) FROM public.keyed WHERE k = 'a'").await;
+        assert_eq!(hits(&mut s).await, ["=(varchar,varchar)"]);
+
+        let columns = [
+            TransferColumn {
+                name: "k".into(),
+                type_name: "varchar".into(),
+                nullable: false,
+            },
+            TransferColumn {
+                name: "v".into(),
+                type_name: "int4".into(),
+                nullable: true,
+            },
+        ];
+        let mut n = 0;
+        for schema in [Some("public"), None] {
+            for mode in WriteMode::ALL {
+                n += 1;
+                let spec = WriteSpec {
+                    table: object("table", schema, "keyed"),
+                    columns: vec!["k".into(), "v".into()],
+                    key: if mode.needs_key() {
+                        vec!["k".into()]
+                    } else {
+                        Vec::new()
+                    },
+                    mode,
+                };
+                // `a` and `b` are there after the first write; `c` is new.
+                let rows = match mode {
+                    WriteMode::Insert | WriteMode::Replace => ["a", "b"],
+                    WriteMode::Update | WriteMode::Upsert => ["a", "c"],
+                };
+                let batch = RowBatch {
+                    rows: rows
+                        .iter()
+                        .map(|k| vec![Cell::Text(k.to_string()), Cell::Int(n)])
+                        .collect(),
+                    bytes: 0,
+                };
+                if mode == WriteMode::Insert {
+                    run(&mut s, "TRUNCATE public.keyed").await;
+                }
+                let written = s
+                    .write_rows(&spec, &columns, &mut Rows(vec![batch].into()), &|_| {})
+                    .await
+                    .unwrap_or_else(|e| panic!("{mode:?} {schema:?}: {e}"));
+                assert_eq!(
+                    hits(&mut s).await,
+                    Vec::<String>::new(),
+                    "{mode:?} {schema:?}"
+                );
+                let rows = keyed(&mut s).await;
+                match mode {
+                    WriteMode::Insert | WriteMode::Replace => {
+                        assert_eq!(rows, [format!("a={n}"), format!("b={n}")], "{mode:?}")
+                    }
+                    // Update leaves out the row that isn't there.
+                    WriteMode::Update => {
+                        assert_eq!(written.updated, 1, "{mode:?}");
+                        assert_eq!(rows[0], format!("a={n}"), "{mode:?}");
+                        assert!(!rows.iter().any(|r| r.starts_with("c=")), "{rows:?}");
+                    }
+                    WriteMode::Upsert => {
+                        assert_eq!((written.updated, written.inserted), (1, 1), "{mode:?}");
+                        assert!(rows.contains(&format!("c={n}")), "{rows:?}");
+                    }
+                }
+                let path = run(&mut s, "SELECT pg_catalog.current_setting('search_path')").await;
+                assert_eq!(
+                    path.results[0].rows[0][0].as_str(),
+                    Some("\"$user\", public"),
+                    "{mode:?} {schema:?}"
+                );
+            }
+        }
+        drop(s);
     })
     .catch_unwind()
     .await;

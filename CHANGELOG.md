@@ -21,6 +21,8 @@
 - **A notebook exported to Python reaches the same server:** for an Elasticsearch, OpenSearch, Solr or InfluxDB connection whose host is a URL without a port, the exported code now uses the connection's port, as DBine does, instead of the URL's default one.
 - **Migrations from MongoDB, Cosmos DB, CouchDB and Couchbase:** a migration whose source is one of these found no table to copy, because their tables are collections. Their collections are offered now, like any table.
 - **Migrations into DynamoDB:** a new table no longer fails its copy with "missing column in the target", which happened because a new DynamoDB table only describes its key until it has rows.
+- **Security, PostgreSQL:** in a database where another user created functions or operators named like PostgreSQL's own, the protection DBine applies to its own work stopped partway through a notebook cell that writes rows, so writing in Update or Upsert mode could still run that user's code with your permissions. It now holds for the whole write, including its transaction. Update the PostgreSQL driver.
+- **Security, rename:** code put back after a rename is now also left for review when its comments read differently depending on whether the server nests them, and, where it is dropped and created again (as on CockroachDB), when it runs with its owner's rights (`SECURITY DEFINER`) without naming that owner, since created again it would run as you. The renamed object's own definition, where the engine writes it again to rename it (SQL Server and Babelfish modules, views on some engines), is checked the same way; when it doesn't pass, the script is refused and the object is renamed by hand.
 
 ## [1.7.2] - 2026-11-28
 

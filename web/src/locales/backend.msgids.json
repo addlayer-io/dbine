@@ -56887,6 +56887,9 @@
  "la definición de «{0}»": [
   "src-tauri/src/commands/rename.rs"
  ],
+ "la definición de «{0}» tiene caracteres o comentarios que el servidor puede leer distinto que DBine: no se vuelve a crear para renombrarlo; renombralo a mano": [
+  "src-tauri/src/commands/rename.rs"
+ ],
  "la definición de «{0}» tiene una línea que dice solo GO: al volver a crearla se partiría en varios lotes, así que no se renombra desde DBine": [
   "crates/drivers/sqlserver/src/rename.rs"
  ],
@@ -66546,6 +66549,9 @@
  ],
  "«{0}» coincide con varios objetos: {1}. Indicá el esquema.": [
   "src-tauri/src/mcp/tools.rs"
+ ],
+ "«{0}» corre como quien lo crea o lo modifica (EXECUTE AS SELF): si DBine lo vuelve a crear para renombrarlo, correría con tus permisos; renombralo a mano": [
+  "src-tauri/src/commands/rename.rs"
  ],
  "«{0}» deja de ser la predeterminada cuando otra política pasa a serlo: marcá esa otra como predeterminada.": [
   "crates/drivers/influxdb/src/properties.rs"
