@@ -32,9 +32,6 @@
  " (Qdrant no tiene transacciones: ya se escribieron {0} puntos{1})": [
   "crates/drivers/qdrant/src/transfer.rs"
  ],
- " (Weaviate no tiene transacciones: ya se escribieron {0} objetos{1})": [
-  "crates/drivers/weaviate/src/transfer.rs"
- ],
  " (autoescalado, máximo)": [
   "crates/drivers/cosmosdb/src/monitor.rs"
  ],
@@ -74,9 +71,6 @@
  ],
  " (y {0} documentos más de ese envío)": [
   "crates/drivers/mongodb/src/transfer.rs"
- ],
- " (y {0} errores más)": [
-  "crates/drivers/weaviate/src/lib.rs"
  ],
  " ({0} filas de historial copiadas de «{1}.{2}»)": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
@@ -178,8 +172,7 @@
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
  " y se borraron {0}": [
-  "crates/drivers/qdrant/src/transfer.rs",
-  "crates/drivers/weaviate/src/transfer.rs"
+  "crates/drivers/qdrant/src/transfer.rs"
  ],
  " y vacío": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
@@ -635,9 +628,6 @@
  ", sin accelerationRefreshPolicy: sigue la de su origen": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
  ],
- ", sin cargar": [
-  "crates/drivers/weaviate/src/index_usage.rs"
- ],
  ", sin el 0,": [
   "crates/drivers/oracle/src/scheduler/calendar.rs"
  ],
@@ -647,9 +637,6 @@
  ", {0} entre las {1} y las {2}": [
   "crates/drivers/odbc/src/jobs/dameng.rs",
   "crates/drivers/sqlserver/src/jobs.rs"
- ],
- ", {0} vectores por indexar": [
-  "crates/drivers/weaviate/src/index_usage.rs"
  ],
  "-- Ahora no hay ningún agente de pgAgent conectado: el job empieza cuando se conecte uno.\n": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
@@ -2098,6 +2085,9 @@
  ],
  "Al terminar, la cadena espera hasta que se le quite la pausa.": [
   "crates/drivers/oracle/src/scheduler/chain.rs"
+ ],
+ "Al where le falta su operator.": [
+  "crates/drivers/weaviate/src/filtered.rs"
  ],
  "Alarmas": [
   "crates/drivers/etcd/src/lib.rs"
@@ -6095,6 +6085,12 @@
  "Cambia el destino de base de datos {0}.": [
   "crates/drivers/oracle/src/scheduler/destination.rs"
  ],
+ "Cambia el efConstruction del vector por defecto.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia el efConstruction del vector «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
  "Cambia el evento «{0}.{1}»": [
   "crates/drivers/mysql/src/scheduler/events.rs"
  ],
@@ -6118,6 +6114,12 @@
  ],
  "Cambia el job «{0}» de Doris": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
+ ],
+ "Cambia el maxConnections del vector por defecto.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia el maxConnections del vector «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
  ],
  "Cambia el observador de archivos {0}.": [
   "crates/drivers/oracle/src/scheduler/watcher.rs"
@@ -6150,8 +6152,26 @@
   "crates/drivers/mysql/src/scheduler/doris.rs",
   "crates/drivers/mysql/src/scheduler/starrocks.rs"
  ],
+ "Cambia el tipo de la propiedad «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia el tipo de índice del vector por defecto.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia el tipo de índice del vector «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
  "Cambia el valor de todo el servidor: afecta el profiling de todas las bases y el log de operaciones lentas.": [
   "crates/drivers/mongodb/src/properties.rs"
+ ],
+ "Cambia el vector por defecto: un vector sin nombre y uno con nombre no se cambian uno por otro.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia el vectorizador del vector por defecto.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia el vectorizador del vector «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
  ],
  "Cambia la cadena {0}.": [
   "crates/drivers/oracle/src/scheduler/chain.rs"
@@ -6174,11 +6194,20 @@
  "Cambia la descripción del modelo para todos los que lo usan.": [
   "crates/drivers/powerbi/src/properties.rs"
  ],
+ "Cambia la distancia del vector por defecto.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia la distancia del vector «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
  "Cambia la hora local (.z.P, .z.T, .z.D) de todo el proceso, hasta que se reinicie.": [
   "crates/drivers/kdb/src/props.rs"
  ],
  "Cambia la incompatibilidad {0}.": [
   "crates/drivers/oracle/src/scheduler/resource.rs"
+ ],
+ "Cambia la multi-tenancy de la colección.": [
+  "crates/drivers/weaviate/src/sync.rs"
  ],
  "Cambia la programación {0}.": [
   "crates/drivers/oracle/src/scheduler/schedule.rs"
@@ -6195,6 +6224,9 @@
  "Cambia la tarea «{0}» de StarRocks": [
   "crates/drivers/mysql/src/scheduler/starrocks.rs"
  ],
+ "Cambia la tokenización de la propiedad «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
  "Cambia la ventana {0}.": [
   "crates/drivers/oracle/src/scheduler/window.rs"
  ],
@@ -6207,14 +6239,26 @@
  "Cambia los planes de ejecución de todas las consultas de la base.": [
   "crates/drivers/spanner/src/properties.rs"
  ],
+ "Cambia si el vector por defecto guarda varios vectores por objeto.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Cambia si el vector «{0}» guarda varios vectores por objeto.": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
  "Cambian el origen, el destino, el filtro o «Solo las revisiones ganadoras» de la replicación: CouchDB la toma como otra y no usa sus checkpoints, así que vuelve a revisar todos los cambios desde el principio.": [
   "crates/drivers/couchdb/src/replication/doc.rs"
  ],
  "Cambian las entradas o los disparadores: se quita el estado del editor visual de OpenSearch Dashboards (ui_metadata), que desde ahora muestra el monitor como definido por consulta.": [
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs"
  ],
+ "Cambian las propiedades anidadas de la propiedad «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
  "Cambian los parámetros o los entornos serverless del job, de los que jobs/update no puede": [
   "crates/drivers/databricks/src/scheduler/plan.rs"
+ ],
+ "Cambian los shards de la colección.": [
+  "crates/drivers/weaviate/src/sync.rs"
  ],
  "Cambiar el destino, el motor, las columnas o APPEND vuelve a crear la vista (CREATE OR REPLACE): se pierde su estado de refresco y su tabla propia vuelve a empezar vacía, hasta el primer refresco.": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs"
@@ -7566,9 +7610,6 @@
  ],
  "Colaborador": [
   "crates/drivers/powerbi/src/security.rs"
- ],
- "Coleccion": [
-  "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
  "Colecciones": [
   "crates/dbine-driver/src/info.rs",
@@ -11098,7 +11139,13 @@
  "DBine guarda estas sentencias en una sola transacción (SET TRANSACTION AUTOCOMMIT DDL OFF): si una falla, se deshacen todas y el job queda como estaba.": [
   "crates/drivers/hana/src/scheduler/mod.rs"
  ],
- "DBine lee Weaviate por su API gRPC y {0}; tampoco hay gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior). Revisá el puerto gRPC de la conexión (50051 por omisión, 443 en Weaviate Cloud) y que el servidor lo publique.": [
+ "DBine lee Weaviate por su API gRPC y no pudo abrir {0} ({1}); tampoco hay gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior). Revisá el puerto gRPC de la conexión (50051 por omisión, 443 en Weaviate Cloud) y que el servidor lo publique.": [
+  "crates/drivers/weaviate/src/grpc/mod.rs"
+ ],
+ "DBine lee Weaviate por su API gRPC y {0} no respondió a tiempo; tampoco hay gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior). Revisá el puerto gRPC de la conexión (50051 por omisión, 443 en Weaviate Cloud) y que el servidor lo publique.": [
+  "crates/drivers/weaviate/src/grpc/mod.rs"
+ ],
+ "DBine lee Weaviate por su API gRPC, pero la conexión pasa por un túnel SSH, que lleva solo el puerto REST, y ese puerto no responde gRPC-Web (Weaviate 1.38.3 o posterior). Usá un Weaviate 1.38.3 o posterior, o conectate sin túnel a su puerto gRPC.": [
   "crates/drivers/weaviate/src/grpc/mod.rs"
  ],
  "DBine no abre este tipo de archivo: «{0}»": [
@@ -14816,7 +14863,7 @@
  "El filtro tiene que ser una consulta JSON del Query DSL: {0}": [
   "crates/drivers/elasticsearch/src/transfer.rs"
  ],
- "El filtro «{0}» no es un where de Weaviate ({1}): escribilo como en GraphQL, por ejemplo {path: [\"n\"], operator: GreaterThan, valueInt: 3}, o como un Filters de gRPC.": [
+ "El filtro «{0}» no es un where de Weaviate: escribilo como en GraphQL, por ejemplo {path: [\"n\"], operator: GreaterThan, valueInt: 3}, o como un Filters de gRPC.": [
   "crates/drivers/weaviate/src/filtered.rs"
  ],
  "El fin de la ventana que se actualiza: un intervalo, un número en tiempo entero, o vacío para hasta el final.": [
@@ -15439,6 +15486,9 @@
  "El paso «{0}»: «{1}» no es una acción válida.": [
   "crates/drivers/sqlserver/src/agent/job.rs"
  ],
+ "El path {0} no es válido: tiene que nombrar una propiedad, o una referencia seguida de la colección a la que apunta y de una propiedad de esa colección.": [
+  "crates/drivers/weaviate/src/filtered.rs"
+ ],
  "El payload es JSON y no tiene binarios: el valor va como texto (hexadecimal o base64).": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -15595,7 +15645,7 @@
  "El proxy no existe o este usuario no puede verlo.": [
   "crates/drivers/sqlserver/src/agent/proxy.rs"
  ],
- "El puerto REST no respondió como gRPC-Web": [
+ "El puerto REST no respondió como gRPC-Web (HTTP {0}): {1}": [
   "crates/drivers/weaviate/src/grpc/mod.rs"
  ],
  "El puerto acepta conexiones sin contraseña": [
@@ -16438,13 +16488,21 @@
  "El índice vectorial «{0}» no se crea: SQLite no tiene libsql_vector_idx (es de libSQL); hay que crearlo desde una conexión libSQL.": [
   "crates/drivers/sqlite/src/schema.rs"
  ],
+ "El índice vectorial «{0}» no se crea: Weaviate lo crea sobre un vector solo.": [
+  "crates/dbine-schema/src/dialect/weaviate.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: Weaviate lo crea sobre un vector, y «{1}» no lo es en el destino.": [
+  "crates/dbine-schema/src/dialect/weaviate.rs"
+ ],
  "El índice vectorial «{0}» no se crea: {1}.": [
   "crates/dbine-schema/src/convert.rs",
   "crates/dbine-schema/src/dialect/cassandra.rs",
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
   "crates/dbine-schema/src/dialect/graph.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs",
-  "crates/dbine-schema/src/dialect/starrocks.rs",
+  "crates/dbine-schema/src/dialect/starrocks.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: «{1}» ya tiene su índice vectorial, y Weaviate busca cada vector con uno.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
  "El índice vectorial «{0}» pide un keyspace con tablets: ScyllaDB no crea índices vectoriales en uno sin ellos, y los tablets de un keyspace no se cambian después de crearlo.": [
@@ -20913,10 +20971,16 @@
  "GET /metrics: Σ object_store_transfer_bytes_total{0} with result=\"success\" or no result label": [
   "crates/drivers/influxdb/src/monitor.rs"
  ],
- "GET /v1/.well-known/live: {0}. El proceso no atiende bien: revisá su log y reinicialo si no vuelve.": [
+ "GET /v1/.well-known/live no respondió. El proceso no atiende bien: revisá su log y reinicialo si no vuelve.": [
   "crates/drivers/weaviate/src/health.rs"
  ],
- "GET /v1/.well-known/ready: {0}. Está vivo pero todavía no atiende: carga sus shards al arrancar o no encuentra al resto del cluster (el quórum de Raft).": [
+ "GET /v1/.well-known/live: HTTP {0}. El proceso no atiende bien: revisá su log y reinicialo si no vuelve.": [
+  "crates/drivers/weaviate/src/health.rs"
+ ],
+ "GET /v1/.well-known/ready no respondió. Está vivo pero todavía no atiende: carga sus shards al arrancar o no encuentra al resto del cluster (el quórum de Raft).": [
+  "crates/drivers/weaviate/src/health.rs"
+ ],
+ "GET /v1/.well-known/ready: HTTP {0}. Está vivo pero todavía no atiende: carga sus shards al arrancar o no encuentra al resto del cluster (el quórum de Raft).": [
   "crates/drivers/weaviate/src/health.rs"
  ],
  "GET /v1/cluster/statistics: synchronized es false. Algún nodo no aplicó todavía los últimos cambios del esquema; si dura, revisá la red entre los nodos y su log de Raft.": [
@@ -21740,6 +21804,9 @@
  "Hay un CHECK sin nombre sobre la columna: revisalo después de renombrar.": [
   "crates/drivers/mysql/src/rename.rs"
  ],
+ "Hay un error más.": [
+  "crates/drivers/weaviate/src/lib.rs"
+ ],
  "Hay una transacción abierta en esta sesión: confirmala (COMMIT) o deshacela (ROLLBACK) antes de cambiar el planificador.": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
  ],
@@ -21767,6 +21834,9 @@
  ],
  "Hay varios modelos «{0}»: elegí uno de la lista ({1}).": [
   "crates/drivers/powerbi/src/catalog.rs"
+ ],
+ "Hay {0} errores más.": [
+  "crates/drivers/weaviate/src/lib.rs"
  ],
  "Hay {0}: Power BI Desktop crea una tabla de fechas oculta por cada columna de fecha, y agrandan el modelo. Desactivá «Fecha y hora automáticas» en Archivo › Opciones › Carga de datos de Power BI Desktop y usá una tabla de fechas propia.": [
   "crates/drivers/powerbi/src/health.rs"
@@ -26593,6 +26663,9 @@
  "Los días y las horas van en UTC, como la programación de la consulta.": [
   "crates/drivers/bigquery/src/scheduler/backfill.rs"
  ],
+ "Los elementos del arreglo no quedan tal cual en Weaviate: el arreglo queda como su texto JSON.": [
+  "crates/dbine-schema/src/dialect/weaviate.rs"
+ ],
  "Los encabezados de «{0}» no son un objeto JSON: {1}": [
   "crates/drivers/couchdb/src/replication/doc.rs"
  ],
@@ -30888,6 +30961,9 @@
  ],
  "No se puede leer Performance Schema ({0}): se muestrean las consultas en curso.": [
   "crates/drivers/mysql/src/profiler.rs"
+ ],
+ "No se puede leer como un valor de GraphQL ni como JSON.": [
+  "crates/drivers/weaviate/src/filtered.rs"
  ],
  "No se puede leer el historial de backups del tenant": [
   "crates/drivers/mysql/src/backup.rs"
@@ -39281,6 +39357,9 @@
  "Se ejecutaron {0} de {1} sentencias del script (cada una se confirmó sola); la siguiente falló: {2}": [
   "crates/drivers/hana/src/scheduler/mod.rs"
  ],
+ "Se enciende {0} en la propiedad «{1}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
  "Se enmascara la clave «{0}.{1}»: las columnas que la referencian tienen que usar la misma regla para que las filas sigan relacionadas.": [
   "src-tauri/src/commands/subset/mod.rs"
  ],
@@ -39468,6 +39547,12 @@
  ],
  "Se puede borrar (ALLOW_DROP)": [
   "crates/drivers/tdengine/src/properties.rs"
+ ],
+ "Se quita el vector «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
+ ],
+ "Se quita la propiedad «{0}».": [
+  "crates/drivers/weaviate/src/sync.rs"
  ],
  "Se quita también de los jobs que la usan: {0}.": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
@@ -40577,6 +40662,18 @@
   "crates/drivers/clickhouse/src/create_db.rs",
   "crates/drivers/elasticsearch/src/plan.rs",
   "crates/drivers/weaviate/src/monitor.rs"
+ ],
+ "Shard {0}: no está cargado.": [
+  "crates/drivers/weaviate/src/index_usage.rs"
+ ],
+ "Shard {0}: su índice vectorial está comprimido.": [
+  "crates/drivers/weaviate/src/index_usage.rs"
+ ],
+ "Shard {0}: {1} objetos, índice vectorial {2}.": [
+  "crates/drivers/weaviate/src/index_usage.rs"
+ ],
+ "Shard {0}: {1} vectores esperan su índice.": [
+  "crates/drivers/weaviate/src/index_usage.rs"
  ],
  "Shards": [
   "crates/drivers/elasticsearch/src/backup.rs",
@@ -46576,6 +46673,9 @@
  "Un watch se guarda entero (PUT), y sus acciones vuelven a esperar su primera ejecución para los reconocimientos (ack). Si tiene valores que el clúster oculta (::es_redacted::, como una contraseña) y no se escriben de nuevo, se actualiza conservándolos, pero esa actualización no puede quitar partes del watch. Un id nuevo crea otro watch y borra el anterior, cuyo historial queda con el id viejo.": [
   "crates/drivers/elasticsearch/src/scheduler/watch.rs"
  ],
+ "Un where es un objeto JSON.": [
+  "crates/drivers/weaviate/src/filtered.rs"
+ ],
  "Un índice UNUSABLE no se usa en las consultas y, si es único, hace fallar los INSERT y UPDATE de la tabla. Suele quedar así después de mover la tabla o de una carga directa. Reconstruirlo lo vuelve a habilitar.": [
   "crates/drivers/oracle/src/health.rs"
  ],
@@ -49420,12 +49520,6 @@
  "Weaviate indexa varios vectores por objeto solo con hnsw («{0}»).": [
   "crates/drivers/weaviate/src/ddl.rs"
  ],
- "Weaviate lo crea sobre un vector solo": [
-  "crates/dbine-schema/src/dialect/weaviate.rs"
- ],
- "Weaviate lo crea sobre un vector, y «{0}» no lo es en el destino": [
-  "crates/dbine-schema/src/dialect/weaviate.rs"
- ],
  "Weaviate necesita las propiedades de «{0}» ({1}): escribilas en la opción «nested_properties», por ejemplo [{\"name\": \"a\", \"dataType\": [\"text\"]}].": [
   "crates/drivers/weaviate/src/ddl.rs"
  ],
@@ -49477,7 +49571,7 @@
  "Weaviate no ordena una búsqueda por similitud ni una lectura con cursor: se ordenan las filas cargadas": [
   "crates/drivers/weaviate/src/browse.rs"
  ],
- "Weaviate no puede cambiar en una colección que existe {0}: el script borra {1} y la crea de nuevo, y se pierden sus objetos.": [
+ "Weaviate no puede cambiar esto en una colección que existe: el script borra {0} y la crea de nuevo, y se pierden sus objetos.": [
   "crates/drivers/weaviate/src/sync.rs"
  ],
  "Weaviate no recibe parámetros aparte de la consulta: DBine escribe cada valor como un literal en el GraphQL o en el JSON de la petición.": [
@@ -49519,7 +49613,7 @@
  "Weaviate no tiene decimales exactos: number (coma flotante de 64 bits), exacto hasta 15 dígitos.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
- "Weaviate no tiene el operador {0}": [
+ "Weaviate no tiene el operador {0}.": [
   "crates/drivers/weaviate/src/filtered.rs"
  ],
  "Weaviate no tiene el tipo «{0}» («{1}»): usá text, int, number, boolean, date, uuid, geoCoordinates, phoneNumber, blob, object, sus listas (text[]…) o el nombre de una colección para una referencia.": [
@@ -49570,6 +49664,15 @@
  "Weaviate no tiene transacciones: los cambios se aplican a medida que se leen; si la sincronización se corta, lo aplicado queda y volver a correrla la termina.": [
   "crates/drivers/weaviate/src/delta.rs"
  ],
+ "Weaviate no tiene transacciones: ya se borraron {0} objetos.": [
+  "crates/drivers/weaviate/src/transfer.rs"
+ ],
+ "Weaviate no tiene transacciones: ya se escribieron {0} objetos y se borraron {1}.": [
+  "crates/drivers/weaviate/src/transfer.rs"
+ ],
+ "Weaviate no tiene transacciones: ya se escribieron {0} objetos.": [
+  "crates/drivers/weaviate/src/transfer.rs"
+ ],
  "Weaviate no tiene un planificador: no programa tareas.": [
   "crates/drivers/weaviate/src/unsupported.rs"
  ],
@@ -49582,7 +49685,7 @@
  "Weaviate no tiene vectores dispersos («{0}»): su búsqueda por palabras es BM25 sobre las propiedades de texto.": [
   "crates/drivers/weaviate/src/ddl.rs"
  ],
- "Weaviate no tiene {0} en un where": [
+ "Weaviate no tiene {0} en un where.": [
   "crates/drivers/weaviate/src/filtered.rs"
  ],
  "Weaviate no tiene índices parciales: {0} indexa todos los objetos.": [
@@ -50426,9 +50529,6 @@
  ],
  "bytes leídos": [
   "crates/drivers/mysql/src/monitor.rs"
- ],
- "búsqueda": [
-  "crates/drivers/weaviate/src/index_usage.rs"
  ],
  "búsquedas en curso": [
   "crates/drivers/elasticsearch/src/monitor.rs"
@@ -52242,8 +52342,7 @@
   "crates/dbine-transfer/src/clone_table/mssql.rs"
  ],
  "el filtro": [
-  "crates/drivers/qdrant/src/browse.rs",
-  "crates/drivers/weaviate/src/browse.rs"
+  "crates/drivers/qdrant/src/browse.rs"
  ],
  "el filtro de la lectura tiene que ser un filtro de Qdrant en JSON, por ejemplo {\"must\": [{\"key\": \"color\", \"match\": {0}}]}": [
   "crates/drivers/qdrant/src/transfer.rs"
@@ -52630,15 +52729,14 @@
  "el objeto": [
   "src-tauri/src/commands/compare.rs"
  ],
- "el objeto {0} ya existe: «Insertar» no cambia objetos que ya están (usá «Actualizar o insertar»){1}": [
+ "el objeto {0} ya existe: «Insertar» no cambia objetos que ya están (usá «Actualizar o insertar»).": [
   "crates/drivers/weaviate/src/transfer.rs"
  ],
  "el optimizador trabaja sobre esta colección": [
   "crates/drivers/qdrant/src/jobs.rs"
  ],
  "el orden": [
-  "crates/drivers/qdrant/src/browse.rs",
-  "crates/drivers/weaviate/src/browse.rs"
+  "crates/drivers/qdrant/src/browse.rs"
  ],
  "el orden local (LOCALSORT BY)": [
   "crates/drivers/dremio/src/sync.rs"
@@ -52718,9 +52816,6 @@
  "el paso no tiene notebook": [
   "src-tauri/src/notebook/headless.rs",
   "src-tauri/src/tasks/steps.rs"
- ],
- "el path {0} no es una propiedad ni una referencia, su colección y una propiedad de esa": [
-  "crates/drivers/weaviate/src/filtered.rs"
  ],
  "el pedido no existe": [
   "src-tauri/src/enterprise/mod.rs"
@@ -53384,12 +53479,6 @@
  "el valor {0} tiene hora y no entra en un DATE sin perderla": [
   "crates/drivers/iotdb/src/transfer.rs"
  ],
- "el vector por defecto": [
-  "crates/drivers/weaviate/src/sync.rs"
- ],
- "el vector por defecto (un vector sin nombre y uno con nombre no se cambian uno por otro)": [
-  "crates/drivers/weaviate/src/sync.rs"
- ],
  "el vector sin nombre no pasa a tener nombre (ni al revés) en una colección existente.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
@@ -53398,9 +53487,6 @@
  ],
  "el vector tiene {0} dimensiones y la columna, {1}": [
   "crates/drivers/cassandra/src/transfer.rs"
- ],
- "el vector «{0}»": [
-  "crates/drivers/weaviate/src/sync.rs"
  ],
  "el warehouse {0} está suspendido: el historial de las tareas no lo reanuda para no consumir créditos": [
   "crates/drivers/snowflake/src/jobs.rs"
@@ -55325,9 +55411,6 @@
  "falta el nombre o el ID del secreto de Zoho Vault": [
   "crates/dbine-core/src/secret_sources.rs"
  ],
- "falta el operator": [
-  "crates/drivers/weaviate/src/filtered.rs"
- ],
  "falta el proyecto de Google Cloud (o no es válido)": [
   "crates/dbine-core/src/secret_accounts.rs",
   "crates/dbine-core/src/secret_sources.rs"
@@ -56981,9 +57064,6 @@
  "la conexión no tiene warehouse: no se muestran la última ni la próxima ejecución de las tareas, ni su historial": [
   "crates/drivers/snowflake/src/jobs.rs"
  ],
- "la conexión pasa por un túnel SSH, que lleva solo el puerto REST": [
-  "crates/drivers/weaviate/src/grpc/mod.rs"
- ],
  "la conexión quedó compartida": [
   "src-tauri/src/commands/clone_table.rs",
   "src-tauri/src/commands/migration.rs"
@@ -57610,9 +57690,6 @@
  "la migración ya no existe": [
   "crates/dbine-core/src/state.rs",
   "src-tauri/src/commands/saved_migrations.rs"
- ],
- "la multi-tenancy": [
-  "crates/drivers/weaviate/src/sync.rs"
  ],
  "la nulabilidad": [
   "crates/drivers/hana/src/transfer.rs"
@@ -58510,9 +58587,6 @@
  "los segmentos (DBA_SEGMENTS)": [
   "crates/drivers/oracle/src/monitor.rs"
  ],
- "los shards": [
-  "crates/drivers/weaviate/src/sync.rs"
- ],
  "los snapshots de Aurora se hacen con la API o la consola de AWS, no con SQL": [
   "crates/drivers/postgres/src/backup.rs"
  ],
@@ -58948,14 +59022,10 @@
   "crates/drivers/athena/src/transfer.rs"
  ],
  "no es un objeto": [
-  "crates/drivers/elasticsearch/src/transfer.rs",
-  "crates/drivers/weaviate/src/filtered.rs"
+  "crates/drivers/elasticsearch/src/transfer.rs"
  ],
  "no es un tipo de número de Memgraph": [
   "crates/drivers/neo4j/src/ddl.rs"
- ],
- "no es un valor de GraphQL ni JSON": [
-  "crates/drivers/weaviate/src/filtered.rs"
  ],
  "no es un vector": [
   "crates/drivers/sqlserver/src/transfer.rs"
@@ -59494,7 +59564,6 @@
   "crates/drivers/postgres/src/cloud_auth.rs"
  ],
  "no respondió": [
-  "crates/drivers/weaviate/src/health.rs",
   "mobile/src-tauri/src/lib.rs",
   "src-tauri/src/tasks/headless.rs"
  ],
@@ -59742,7 +59811,6 @@
   "crates/drivers/libsql/src/hrana.rs"
  ],
  "no se pudo abrir {0}: {1}": [
-  "crates/drivers/weaviate/src/grpc/mod.rs",
   "src-tauri/src/commands/scripts.rs"
  ],
  "no se pudo acceder al almacén seguro del celular (Keystore)": [
@@ -59795,11 +59863,11 @@
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/odbc/src/design.rs"
  ],
+ "no se pudo agregar el orden a la consulta de este objeto: se ordenan las filas cargadas": [
+  "crates/drivers/weaviate/src/browse.rs"
+ ],
  "no se pudo agregar {0} a la consulta de este objeto": [
   "crates/drivers/qdrant/src/browse.rs"
- ],
- "no se pudo agregar {0} a la consulta de este objeto: se aplica en la grilla": [
-  "crates/drivers/weaviate/src/browse.rs"
  ],
  "no se pudo aislar la base en memoria de las celdas DataFrame SQL: {0}": [
   "src-tauri/src/notebook/local.rs"
@@ -61111,7 +61179,7 @@
   "crates/drivers/odbc/src/scheduler/dameng.rs",
   "crates/drivers/sqlserver/src/agent/mod.rs"
  ],
- "operands es una lista de condiciones": [
+ "operands lleva una lista de condiciones.": [
   "crates/drivers/weaviate/src/filtered.rs"
  ],
  "opid": [
@@ -61206,6 +61274,9 @@
  "para actualizar un documento hace falta su _id": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "para actualizar un objeto de Weaviate hace falta su id": [
+  "crates/drivers/weaviate/src/edit.rs"
+ ],
  "para actualizar un ítem de DynamoDB hace falta su clave primaria": [
   "crates/drivers/dynamodb/src/ddl.rs"
  ],
@@ -61223,6 +61294,9 @@
  ],
  "para borrar un documento hace falta su _id": [
   "crates/drivers/elasticsearch/src/ddl.rs"
+ ],
+ "para borrar un objeto de Weaviate hace falta su id": [
+  "crates/drivers/weaviate/src/edit.rs"
  ],
  "para borrar un ítem de DynamoDB hace falta su clave primaria": [
   "crates/drivers/dynamodb/src/ddl.rs"
@@ -61278,9 +61352,6 @@
  "para ver el script del clonado, elegí la conexión de destino": [
   "src-tauri/src/commands/migration.rs"
  ],
- "para {0} un objeto de Weaviate hace falta su id": [
-  "crates/drivers/weaviate/src/edit.rs"
- ],
  "para {0} un punto de Qdrant hace falta su id": [
   "crates/drivers/qdrant/src/edit.rs"
  ],
@@ -61309,7 +61380,7 @@
   "crates/drivers/powerbi/src/auth/browser.rs",
   "crates/drivers/sqlserver/src/entra.rs"
  ],
- "path es una lista de nombres": [
+ "path lleva una lista de nombres.": [
   "crates/drivers/weaviate/src/filtered.rs"
  ],
  "pausa la cadena antes del paso (PAUSE_BEFORE)": [
@@ -61737,14 +61808,8 @@
  "quitala de la lista o recreala a mano": [
   "src-tauri/src/commands/rename.rs"
  ],
- "quitar el vector «{0}»": [
-  "crates/drivers/weaviate/src/sync.rs"
- ],
  "quitar entradas: se reescriben todos los ajustes con jobs/reset. El job conserva su id,": [
   "crates/drivers/databricks/src/scheduler/plan.rs"
- ],
- "quitar la propiedad «{0}»": [
-  "crates/drivers/weaviate/src/sync.rs"
  ],
  "quitá de la lista lo que la arrastra o recreala a mano": [
   "src-tauri/src/commands/rename.rs"
@@ -62485,9 +62550,6 @@
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/solr/src/monitor.rs"
  ],
- "si guarda varios vectores por objeto": [
-  "crates/drivers/weaviate/src/sync.rs"
- ],
  "signo de numeric inválido": [
   "crates/drivers/postgres/src/transfer.rs"
  ],
@@ -62864,12 +62926,6 @@
  "su texto nombra al usuario «{0}», que en el origen ahora se llama «{1}»; actualizá el módulo en el origen para que nombre a «{2}» y volvé a clonar": [
   "crates/drivers/sqlserver/src/clone.rs"
  ],
- "su tokenización": [
-  "crates/drivers/weaviate/src/sync.rs"
- ],
- "su índice": [
-  "crates/drivers/weaviate/src/sync.rs"
- ],
  "subconsultas": [
   "crates/drivers/tdengine/src/lib.rs"
  ],
@@ -63084,8 +63140,7 @@
   "crates/drivers/snowflake/src/lib.rs",
   "crates/drivers/spanner/src/lib.rs",
   "crates/drivers/tdengine/src/lib.rs",
-  "crates/drivers/trino/src/lib.rs",
-  "crates/drivers/weaviate/src/grpc/mod.rs"
+  "crates/drivers/trino/src/lib.rs"
  ],
  "tiempo de espera agotado (¿el warehouse está iniciando?)": [
   "crates/drivers/databricks/src/catalog_api.rs"
@@ -63352,9 +63407,6 @@
  "un NULL de SQL dentro de un arreglo u objeto": [
   "crates/drivers/snowflake/src/transfer.rs"
  ],
- "un UUID": [
-  "crates/drivers/weaviate/src/edit.rs"
- ],
  "un alias apunta a otros índices: no tiene datos propios": [
   "crates/dbine-transfer/src/clone_table.rs"
  ],
@@ -63409,9 +63461,7 @@
   "crates/drivers/redis/src/ddl.rs"
  ],
  "un entero": [
-  "crates/drivers/odbc/src/transfer.rs",
-  "crates/drivers/weaviate/src/browse.rs",
-  "crates/drivers/weaviate/src/edit.rs"
+  "crates/drivers/odbc/src/transfer.rs"
  ],
  "un entero sin signo": [
   "crates/drivers/odbc/src/transfer.rs"
@@ -63451,9 +63501,7 @@
  ],
  "un número": [
   "crates/drivers/couchbase/src/transfer.rs",
-  "crates/drivers/odbc/src/transfer.rs",
-  "crates/drivers/weaviate/src/browse.rs",
-  "crates/drivers/weaviate/src/edit.rs"
+  "crates/drivers/odbc/src/transfer.rs"
  ],
  "un número no finito": [
   "crates/drivers/snowflake/src/transfer.rs"
@@ -63551,9 +63599,6 @@
  "un warehouse de Fabric se crea desde el portal de Fabric": [
   "crates/drivers/sqlserver/src/create_db.rs"
  ],
- "un where es un objeto": [
-  "crates/drivers/weaviate/src/filtered.rs"
- ],
  "un índice de búsqueda vectorial no se deshabilita: se borra o se cambia": [
   "crates/drivers/mongodb/src/lib.rs"
  ],
@@ -63602,10 +63647,6 @@
  "una extensión necesita una justificación": [
   "src-tauri/src/enterprise/mod.rs"
  ],
- "una fecha": [
-  "crates/drivers/weaviate/src/browse.rs",
-  "crates/drivers/weaviate/src/edit.rs"
- ],
  "una fila": [
   "crates/drivers/neo4j/src/neptune.rs"
  ],
@@ -63615,7 +63656,7 @@
  "una fila no se pudo leer de la base local": [
   "src-tauri/src/commands/data_compare_whole.rs"
  ],
- "una fila no tiene id: «Actualizar» va por el id de cada objeto{0}": [
+ "una fila no tiene id: «Actualizar» va por el id de cada objeto.": [
   "crates/drivers/weaviate/src/transfer.rs"
  ],
  "una fila no tiene id: «Actualizar» va por el id de cada punto{0}": [
@@ -63872,6 +63913,18 @@
  ],
  "valor marcado inválido en la respuesta de Flux: {0}": [
   "crates/drivers/influxdb/src/transfer.rs"
+ ],
+ "valueBoolean lleva true, false o una lista de ellos, no {0}.": [
+  "crates/drivers/weaviate/src/filtered.rs"
+ ],
+ "valueGeoRange lleva {geoCoordinates: {latitude, longitude}, distance: {max}}, no {0}.": [
+  "crates/drivers/weaviate/src/filtered.rs"
+ ],
+ "valueInt lleva un entero o una lista de enteros, no {0}.": [
+  "crates/drivers/weaviate/src/filtered.rs"
+ ],
+ "valueNumber lleva un número o una lista de números, no {0}.": [
+  "crates/drivers/weaviate/src/filtered.rs"
  ],
  "varbinary no limita el largo.": [
   "crates/dbine-schema/src/dialect/trino.rs"
@@ -64551,6 +64604,9 @@
  "{0} indexa vectores de una columna NOT NULL: la columna queda NOT NULL.": [
   "crates/dbine-schema/src/dialect/starrocks.rs"
  ],
+ "{0} lleva un texto o una lista de textos, no {1}.": [
+  "crates/drivers/weaviate/src/filtered.rs"
+ ],
  "{0} lo administra etcd; no se edita": [
   "crates/drivers/etcd/src/ddl.rs"
  ],
@@ -64862,9 +64918,6 @@
  ],
  "{0} no informó el uso de CPU del host (system.asynchronous_metrics sin métricas OS*).": [
   "crates/drivers/clickhouse/src/monitor.rs"
- ],
- "{0} no lleva {1}": [
-  "crates/drivers/weaviate/src/filtered.rs"
  ],
  "{0} no modifica las propiedades de una base": [
   "crates/drivers/odbc/src/properties.rs"
@@ -65419,6 +65472,15 @@
  ],
  "{0} tiene que ser un número.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
+ ],
+ "{0} tiene un índice de búsqueda (BM25)": [
+  "crates/drivers/weaviate/src/deps.rs"
+ ],
+ "{0} tiene un índice de rangos": [
+  "crates/drivers/weaviate/src/deps.rs"
+ ],
+ "{0} tiene un índice filtrable": [
+  "crates/drivers/weaviate/src/deps.rs"
  ],
  "{0} tiene una línea que dice solo GO: al ejecutarla se partiría en {1} lotes; {2}": [
   "src-tauri/src/commands/rename.rs"
@@ -66309,9 +66371,6 @@
  "{0}: {1} no se sincroniza; cambiala a mano.": [
   "crates/drivers/dremio/src/sync.rs"
  ],
- "{0}: {1} objetos, índice {2}": [
-  "crates/drivers/weaviate/src/index_usage.rs"
- ],
  "{0}: {1} se fija al crear la colección; se deja como está.": [
   "crates/drivers/solr/src/sync.rs"
  ],
@@ -66996,6 +67055,14 @@
  "«{0}» en «{1}» no es una duración de InfluxQL (por ejemplo 30m, 1h, 1d).": [
   "crates/drivers/influxdb/src/scheduler/cq.rs"
  ],
+ "«{0}» es boolean: «{1}» no es true ni false.": [
+  "crates/drivers/weaviate/src/browse.rs",
+  "crates/drivers/weaviate/src/edit.rs"
+ ],
+ "«{0}» es date: «{1}» no es una fecha.": [
+  "crates/drivers/weaviate/src/browse.rs",
+  "crates/drivers/weaviate/src/edit.rs"
+ ],
  "«{0}» es de producción y una tarea no puede confirmar: abrí la tarea y marcá «Permitir ejecutar en {1} sin confirmar» en el paso": [
   "src-tauri/src/notebook/headless.rs"
  ],
@@ -67048,6 +67115,14 @@
  ],
  "«{0}» es esta computadora, la red local o un servicio interno: los mensajes van solo a servidores públicos": [
   "src-tauri/src/tasks/message.rs"
+ ],
+ "«{0}» es int: «{1}» no es un entero.": [
+  "crates/drivers/weaviate/src/browse.rs",
+  "crates/drivers/weaviate/src/edit.rs"
+ ],
+ "«{0}» es number: «{1}» no es un número.": [
+  "crates/drivers/weaviate/src/browse.rs",
+  "crates/drivers/weaviate/src/edit.rs"
  ],
  "«{0}» es obligatorio.": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -67140,14 +67215,13 @@
  "«{0}» es una vista: Athena no carga filas en vistas.": [
   "crates/drivers/athena/src/transfer.rs"
  ],
+ "«{0}» es uuid: «{1}» no es un UUID.": [
+  "crates/drivers/weaviate/src/edit.rs"
+ ],
  "«{0}» es {1} en el origen y {2} en el destino": [
   "crates/dbine-transfer/src/check.rs"
  ],
  "«{0}» es {1}: se escribe como una lista JSON, por ejemplo [\"a\", \"b\"].": [
-  "crates/drivers/weaviate/src/edit.rs"
- ],
- "«{0}» es {1}: «{2}» no es {3}.": [
-  "crates/drivers/weaviate/src/browse.rs",
   "crates/drivers/weaviate/src/edit.rs"
  ],
  "«{0}» está dos veces en la lista de quienes usan el recurso.": [
@@ -67786,6 +67860,9 @@
  "«{0}» no es un nombre de rol válido": [
   "crates/drivers/orientdb/src/security.rs"
  ],
+ "«{0}» no es un nombre de rol válido en Weaviate: letras, números, -, _, . y @.": [
+  "crates/drivers/weaviate/src/permissions.rs"
+ ],
  "«{0}» no es un nombre de rutina válido": [
   "crates/drivers/postgres/src/security.rs"
  ],
@@ -67798,11 +67875,11 @@
  "«{0}» no es un nombre de usuario válido en CouchDB (no puede empezar con _ ni tener :)": [
   "crates/drivers/couchdb/src/security.rs"
  ],
+ "«{0}» no es un nombre de usuario válido en Weaviate: letras, números, -, _, . y @.": [
+  "crates/drivers/weaviate/src/permissions.rs"
+ ],
  "«{0}» no es un nombre de usuario válido para la autenticación básica": [
   "crates/drivers/solr/src/security.rs"
- ],
- "«{0}» no es un nombre de {1} válido en Weaviate: letras, números, -, _, . y @.": [
-  "crates/drivers/weaviate/src/permissions.rs"
  ],
  "«{0}» no es un nombre válido": [
   "crates/drivers/snowflake/src/backup.rs"
@@ -68911,9 +68988,6 @@
  "«{0}» ya tiene su índice vectorial: Qdrant busca cada vector con una sola distancia": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
- "«{0}» ya tiene su índice vectorial: Weaviate busca cada vector con uno": [
-  "crates/dbine-schema/src/dialect/weaviate.rs"
- ],
  "«{0}»: Databricks admite solo caracteres ASCII en estos argumentos.": [
   "crates/drivers/databricks/src/scheduler/run.rs"
  ],
@@ -69747,9 +69821,6 @@
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
- "índice de búsqueda (BM25)": [
-  "crates/drivers/weaviate/src/deps.rs"
- ],
  "índice de drivers en caché de otra plataforma ({0})": [
   "crates/dbine-plugin/src/updater.rs"
  ],
@@ -69758,12 +69829,6 @@
  ],
  "índice de payload {0} sobre {1}": [
   "crates/drivers/qdrant/src/deps.rs"
- ],
- "índice de rangos": [
-  "crates/drivers/weaviate/src/deps.rs"
- ],
- "índice filtrable": [
-  "crates/drivers/weaviate/src/deps.rs"
  ],
  "índice {0}: TTL inválido «{1}»": [
   "crates/drivers/mongodb/src/ddl.rs"

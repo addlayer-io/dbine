@@ -512,5 +512,4 @@ ai.json:api.deployment
 backend:Optimizador
 backend:Traslado
 backend:optimizador
-backend:Coleccion
 backend:la multi-tenancy

@@ -527,6 +527,5 @@ backend:no more {0} sessions for {1}/{2}: {3}
 backend:Colección
 backend:Puntos
 backend:puntos
-backend:Coleccion
 backend:Módulos
 backend:Módulos (JSON)
