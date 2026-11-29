@@ -59,6 +59,52 @@ pub enum Col {
     TextList(String),
     Values,
     Sparse,
+    /// A document index's dense vector field, by its name.
+    DenseField(String),
+    /// A document index's sparse vector field.
+    SparseField(String),
+}
+
+/// What column `name` is on a document index: `_id`, a vector field (the
+/// schema's, or a column typed as a vector), or any other field.
+pub fn doc_col(info: &IndexInfo, name: &str, type_name: Option<&str>) -> Col {
+    if name == crate::index::DOC_ID {
+        return Col::Id;
+    }
+    let declared = info
+        .fields()
+        .into_iter()
+        .find(|(k, _)| *k == name)
+        .and_then(|(_, v)| v.get("type").and_then(J::as_str).map(str::to_string));
+    match declared.as_deref() {
+        Some("dense_vector") => Col::DenseField(name.into()),
+        Some("sparse_vector") => Col::SparseField(name.into()),
+        Some(_) => Col::Metadata(name.into()),
+        None => match col_of(name, type_name) {
+            Col::Values => Col::DenseField(name.into()),
+            Col::Sparse => Col::SparseField(name.into()),
+            // `id` is a field like any other on a document index.
+            Col::Id => Col::Metadata(name.into()),
+            other => other,
+        },
+    }
+}
+
+/// A dense vector as a cell: its canonical JSON array text.
+fn dense_cell_of(v: Option<&J>) -> Cell {
+    match crate::rows::some_vector(v).and_then(J::as_arr) {
+        Some(a) => {
+            let nums: Option<Vec<f64>> = a
+                .iter()
+                .map(|x| match x {
+                    J::Num(n) => n.as_f64(),
+                    _ => None,
+                })
+                .collect();
+            nums.map_or(Cell::Null, |n| Cell::Text(vector::text(n)))
+        }
+        None => Cell::Null,
+    }
 }
 
 /// What column `name` is: `id`, a vector (by its name, or a vector type),
@@ -153,6 +199,26 @@ fn pg_text_list(s: &str) -> Option<Vec<J>> {
 
 /// The read's columns: the asked ones, or `id`, `keys` and the vectors.
 pub fn layout(info: &IndexInfo, keys: &[String], asked: Option<&[String]>) -> Vec<(String, Col)> {
+    if info.document {
+        return match asked {
+            Some(names) => names
+                .iter()
+                .map(|n| (n.clone(), doc_col(info, n, None)))
+                .collect(),
+            None => {
+                let mut out = vec![(crate::index::DOC_ID.to_string(), Col::Id)];
+                for (k, _) in info.fields() {
+                    out.push((k.to_string(), doc_col(info, k, None)));
+                }
+                for k in keys {
+                    if !out.iter().any(|(n, _)| n == k) {
+                        out.push((k.clone(), Col::Metadata(k.clone())));
+                    }
+                }
+                out
+            }
+        };
+    }
     match asked {
         Some(names) => names.iter().map(|n| (n.clone(), col_of(n, None))).collect(),
         None => {
@@ -198,20 +264,11 @@ pub fn row_of(r: &J, layout: &[(String, Col)]) -> Vec<Cell> {
         .map(|(_, c)| match c {
             Col::Id => r.get("id").map_or(Cell::Null, |i| Cell::Text(i.text())),
             Col::Metadata(k) | Col::TextList(k) => metadata_cell(r.at(&["metadata", k])),
-            Col::Values => match crate::rows::some_vector(r.get("values")).and_then(J::as_arr) {
-                Some(a) => {
-                    let nums: Option<Vec<f64>> = a
-                        .iter()
-                        .map(|x| match x {
-                            J::Num(n) => n.as_f64(),
-                            _ => None,
-                        })
-                        .collect();
-                    nums.map_or(Cell::Null, |n| Cell::Text(vector::text(n)))
-                }
-                None => Cell::Null,
-            },
+            Col::Values => dense_cell_of(r.get("values")),
             Col::Sparse => crate::rows::some_vector(r.get("sparseValues"))
+                .map_or(Cell::Null, |s| Cell::Json(crate::rows::sparse_text(s))),
+            Col::DenseField(k) => dense_cell_of(r.at(&["metadata", k])),
+            Col::SparseField(k) => crate::rows::some_vector(r.at(&["metadata", k]))
                 .map_or(Cell::Null, |s| Cell::Json(crate::rows::sparse_text(s))),
         })
         .collect()
@@ -238,7 +295,16 @@ pub fn transfer_columns(
                     Some(d) => format!("vector({d})"),
                     None => "vector".into(),
                 },
-                Col::Sparse => "sparse_vector".into(),
+                Col::Sparse | Col::SparseField(_) => "sparse_vector".into(),
+                Col::DenseField(k) => match info
+                    .fields()
+                    .into_iter()
+                    .find(|(n, _)| n == k)
+                    .and_then(|(_, f)| f.get("dimension").and_then(J::as_u64))
+                {
+                    Some(d) => format!("vector({d})"),
+                    None => "vector".into(),
+                },
             };
             TransferColumn {
                 name: name.clone(),
@@ -351,6 +417,8 @@ pub fn parts_of(row: &[Cell], cols: &[(String, Col)]) -> Result<Parts> {
             }
             Col::Values => p.values = Some(vector_json(c, false, name)?),
             Col::Sparse => p.sparse = Some(vector_json(c, true, name)?),
+            Col::DenseField(k) => p.metadata.push((k.clone(), vector_json(c, false, name)?)),
+            Col::SparseField(k) => p.metadata.push((k.clone(), vector_json(c, true, name)?)),
         }
     }
     Ok(p)
@@ -495,6 +563,9 @@ impl PineconeSession {
         filter: Option<&J>,
         mut each: impl FnMut(Vec<J>) -> Result<()>,
     ) -> Result<()> {
+        if info.document {
+            return self.scan_documents(info, filter, each).await;
+        }
         let ns = self.namespace.clone();
         if filter.is_none() && info.lists() {
             let mut token: Option<String> = None;
@@ -554,7 +625,6 @@ impl PineconeSession {
 
     pub(crate) async fn transfer_read(&self, spec: &ReadSpec, sink: BatchSinkRef) -> Result<u64> {
         let info = self.index(&spec.table.name, true).await?;
-        crate::documents::no_transfers(&info)?;
         let filter = crate::delta::read_filter(spec.filter.as_deref())?;
         let (pfilter, buckets) = (filter.pinecone.as_ref(), filter.buckets.as_ref());
         let asked = spec.columns.as_deref();
@@ -616,6 +686,9 @@ impl PineconeSession {
         if records.is_empty() {
             return Ok(());
         }
+        if info.document {
+            return self.upsert_documents(info, records).await;
+        }
         let body = self.with_ns(vec![("vectors".into(), J::Arr(records))]);
         self.data_call(info, "POST", "/vectors/upsert", Some(&body.compact()))
             .await?;
@@ -631,9 +704,10 @@ impl PineconeSession {
         mut done: impl FnMut(u64),
     ) -> Result<()> {
         let (mut batch, mut bytes) = (Vec::new(), 0usize);
+        let most = crate::documents::upsert_batch(info);
         for r in records {
             let size = r.compact().len() + 1;
-            if !batch.is_empty() && (batch.len() >= LOAD_RECORDS || bytes + size > LOAD_BYTES) {
+            if !batch.is_empty() && (batch.len() >= most || bytes + size > LOAD_BYTES) {
                 let n = batch.len() as u64;
                 self.upsert(info, std::mem::take(&mut batch)).await?;
                 bytes = 0;
@@ -651,7 +725,11 @@ impl PineconeSession {
     }
 
     /// The columns of a write: each target name with the type of its cell.
-    fn write_columns(names: &[String], columns: &[TransferColumn]) -> Vec<(String, Col)> {
+    fn write_columns(
+        info: &IndexInfo,
+        names: &[String],
+        columns: &[TransferColumn],
+    ) -> Vec<(String, Col)> {
         names
             .iter()
             .enumerate()
@@ -661,7 +739,12 @@ impl PineconeSession {
                     .find(|c| &c.name == n)
                     .or_else(|| columns.get(i))
                     .map(|c| c.type_name.as_str());
-                (n.clone(), col_of(n, ty))
+                let col = if info.document {
+                    doc_col(info, n, ty)
+                } else {
+                    col_of(n, ty)
+                };
+                (n.clone(), col)
             })
             .collect()
     }
@@ -680,8 +763,7 @@ impl PineconeSession {
             spec.columns.clone()
         };
         let info = self.index(&spec.table.name, true).await?;
-        crate::documents::no_transfers(&info)?;
-        let cols = Self::write_columns(&names, columns);
+        let cols = Self::write_columns(&info, &names, columns);
         let mut loaded = 0u64;
         while let Some(batch) = source.next().await {
             let records = self.records_of(batch, &cols, loaded)?;
@@ -709,6 +791,9 @@ impl PineconeSession {
 
     /// The records of the tab's namespace among `ids`, by id.
     pub(crate) async fn existing(&self, info: &IndexInfo, ids: &[String]) -> Result<Vec<J>> {
+        if info.document {
+            return self.existing_documents(info, ids).await;
+        }
         self.fetch(info, &self.namespace, ids).await
     }
 
@@ -731,14 +816,23 @@ impl PineconeSession {
     ) -> Result<WriteResult> {
         self.refuse_writes()?;
         spec.check()?;
-        if spec.mode.needs_key() && !(spec.key.len() == 1 && spec.key[0].eq_ignore_ascii_case(ID)) {
-            return Err(Error::Unsupported(
-                "Pinecone escribe por el id de cada registro: la clave tiene que ser la columna «id»".into(),
-            ));
-        }
         let info = self.index(&spec.table.name, true).await?;
-        crate::documents::no_transfers(&info)?;
-        let cols = Self::write_columns(&spec.columns, columns);
+        let id_name = if info.document {
+            crate::index::DOC_ID
+        } else {
+            ID
+        };
+        if spec.mode.needs_key()
+            && !(spec.key.len() == 1 && spec.key[0].eq_ignore_ascii_case(id_name))
+        {
+            return Err(Error::Unsupported(if info.document {
+                "Pinecone escribe un documento por su _id: la clave tiene que ser la columna «_id»"
+                    .into()
+            } else {
+                "Pinecone escribe por el id de cada registro: la clave tiene que ser la columna «id»".into()
+            }));
+        }
+        let cols = Self::write_columns(&info, &spec.columns, columns);
         let mut out = WriteResult {
             notes: vec![
                 "Pinecone no tiene transacciones: lo escrito antes de un error queda.".into(),
@@ -747,9 +841,22 @@ impl PineconeSession {
         };
         if spec.mode == WriteMode::Replace {
             out.deleted = self.count(&info).await?;
-            let body = self.with_ns(vec![("deleteAll".into(), J::Bool(true))]);
+            let (path, body) = if info.document {
+                (
+                    format!(
+                        "{}/documents/delete",
+                        crate::documents::ns_prefix(&self.namespace)
+                    ),
+                    J::Obj(vec![("delete_all".into(), J::Bool(true))]),
+                )
+            } else {
+                (
+                    "/vectors/delete".to_string(),
+                    self.with_ns(vec![("deleteAll".into(), J::Bool(true))]),
+                )
+            };
             match self
-                .data_call(&info, "POST", "/vectors/delete", Some(&body.compact()))
+                .data_call(&info, "POST", &path, Some(&body.compact()))
                 .await
             {
                 // A namespace without records isn't there to empty.

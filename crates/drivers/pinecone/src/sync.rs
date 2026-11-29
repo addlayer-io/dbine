@@ -97,6 +97,9 @@ fn alter(
 ) -> Result<()> {
     let name = new.name.trim();
     check_name(name)?;
+    if crate::documents::is_table(old) || crate::documents::is_table(new) {
+        return crate::documents::alter(old, new, out, warnings);
+    }
     let (op, np) = (plan(old)?, plan(new)?);
     let recreate = |what: &str| {
         format!("{name}: {what} no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.")

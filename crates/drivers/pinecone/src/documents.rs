@@ -29,6 +29,8 @@ use serde_json::Value;
 /// Ids per `documents/list` page and per `documents/fetch` (Pinecone's
 /// page).
 pub const PAGE: usize = 100;
+/// Documents per page of a fetch by filter (Pinecone takes up to 10,000).
+pub const FILTER_PAGE: usize = 1_000;
 
 /// The fields documents carry, the schema's first: `(name, column type)`.
 fn field_list<'a>(info: Option<&'a IndexInfo>, docs: &[&'a J]) -> Vec<(String, String)> {
@@ -221,26 +223,92 @@ pub fn push_documents(
     }
 }
 
-pub const NO_TRANSFERS: &str = "DBine todavía no copia ni sincroniza los registros de un índice de documentos (API 2026-07): se leen, buscan y editan desde la consola y la grilla, y se cargan con POST /indexes/<índice>/namespaces/<namespace>/documents/upsert.";
-
-/// Transfers, clones and syncs read and write a legacy index's records.
-pub fn no_transfers(info: &IndexInfo) -> Result<()> {
+/// The id column of an index's rows: `_id` for a document index.
+pub fn id_name(info: &IndexInfo) -> &'static str {
     if info.document {
-        return Err(Error::Unsupported(NO_TRANSFERS.into()));
+        DOC_ID
+    } else {
+        ID
     }
-    Ok(())
+}
+
+/// A namespace's prefix in a document index's paths (`""`: the default
+/// one, `__default__`).
+pub fn ns_prefix(namespace: &str) -> String {
+    let ns = if namespace.is_empty() {
+        DEFAULT_NAMESPACE
+    } else {
+        namespace
+    };
+    format!("/namespaces/{}", seg(ns))
+}
+
+/// Documents per upsert: 1,000, or 96 on an index that embeds a field
+/// (Pinecone's limits).
+pub fn upsert_batch(info: &IndexInfo) -> usize {
+    let embeds = info.fields().into_iter().any(|(_, f)| {
+        f.get("embed").is_some_and(|e| !matches!(e, J::Null))
+            || f.get("sparse_embed").is_some_and(|e| !matches!(e, J::Null))
+    });
+    if embeds {
+        96
+    } else {
+        crate::transfer::LOAD_RECORDS
+    }
+}
+
+/// A document as the transfers' record: `id` and every field as metadata.
+pub fn record_of(doc: &J) -> J {
+    let fields: Obj = doc
+        .as_obj()
+        .map(|o| {
+            o.iter()
+                .filter(|(k, _)| k != DOC_ID && k != DOC_SCORE)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    J::Obj(vec![
+        ("id".into(), doc.get(DOC_ID).cloned().unwrap_or(J::Null)),
+        ("metadata".into(), J::Obj(fields)),
+    ])
+}
+
+/// A transfers' record as a document: `_id` and its fields (its metadata).
+pub fn document_of(record: &J) -> J {
+    let mut d: Obj = vec![(DOC_ID.into(), record.get("id").cloned().unwrap_or(J::Null))];
+    if let Some(J::Obj(m)) = record.get("metadata") {
+        d.extend(m.iter().filter(|(_, v)| !matches!(v, J::Null)).cloned());
+    }
+    J::Obj(d)
 }
 
 /// The document index as the schema tools see it.
 pub fn table_schema(info: &IndexInfo, sample: &[J]) -> dbine_driver::TableSchema {
     use dbine_driver::{ColumnDef, IndexDef, KeyDef, VectorIndex};
+    let fields = info.fields();
     let columns = columns(info, sample)
         .into_iter()
-        .map(|c| ColumnDef {
-            name: c.name,
-            data_type: c.data_type,
-            nullable: c.nullable,
-            ..Default::default()
+        .map(|c| {
+            let declared = fields.iter().find(|(k, _)| *k == c.name).map(|(_, f)| *f);
+            let mut options = std::collections::BTreeMap::new();
+            if let Some(f) =
+                declared.filter(|f| f.get("type").and_then(J::as_str) == Some("string"))
+            {
+                for k in STRING_OPTIONS {
+                    if let Some(v) = f.get(k).filter(|v| !matches!(v, J::Null)) {
+                        options.insert(k.to_string(), v.text());
+                    }
+                }
+            }
+            ColumnDef {
+                comment: declared.and_then(|f| f.get("description")).map(J::text),
+                name: c.name,
+                data_type: c.data_type,
+                nullable: c.nullable,
+                options,
+                ..Default::default()
+            }
         })
         .collect();
     let indexes = info
@@ -269,10 +337,22 @@ pub fn table_schema(info: &IndexInfo, sample: &[J]) -> dbine_driver::TableSchema
         .collect();
     let mut options = std::collections::BTreeMap::new();
     options.insert("api".to_string(), "documents".to_string());
-    for k in ["deployment_type", "cloud", "region", "environment"] {
+    let spec = match info
+        .raw
+        .at(&["deployment", "deployment_type"])
+        .and_then(J::as_str)
+    {
+        Some("byoc") => "byoc",
+        _ => "serverless",
+    };
+    options.insert("spec".into(), spec.into());
+    for k in ["cloud", "region", "environment"] {
         if let Some(v) = info.raw.at(&["deployment", k]).and_then(J::as_str) {
             options.insert(k.to_string(), v.to_string());
         }
+    }
+    if let Some(rc) = read_capacity(info.raw.get("read_capacity")) {
+        options.insert("read_capacity".into(), rc.compact());
     }
     if let Some(dp) = info.raw.get("deletion_protection").and_then(J::as_str) {
         options.insert("deletion_protection".into(), dp.into());
@@ -297,6 +377,292 @@ pub fn table_schema(info: &IndexInfo, sample: &[J]) -> dbine_driver::TableSchema
         options,
         ..Default::default()
     }
+}
+
+/// A string field's settings, as column options of the designer.
+pub const STRING_OPTIONS: [&str; 4] = ["full_text_search", "store_text", "embed", "sparse_embed"];
+
+/// Whether a table is a document index (the designer's `api` option).
+pub fn is_table(t: &dbine_driver::TableSchema) -> bool {
+    t.options.get("api").map(|a| a.trim()) == Some("documents")
+}
+
+fn opt<'a>(m: &'a std::collections::BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    m.get(key).map(|v| v.trim()).filter(|v| !v.is_empty())
+}
+
+/// The create request's body of a document index, and what to say above it.
+pub fn plan(t: &dbine_driver::TableSchema) -> Result<(Obj, Vec<String>)> {
+    use crate::ddl::{check_name, json_opt, metric_of, vector_type, VecKind, MAX_DIMENSION};
+    let name = t.name.trim();
+    check_name(name)?;
+    let mut notes = Vec::new();
+    let mut body: Obj = vec![("name".into(), J::Str(name.into()))];
+    let o = &t.options;
+    match opt(o, "spec").unwrap_or("serverless") {
+        "serverless" => match (opt(o, "cloud"), opt(o, "region")) {
+            (Some(c), Some(r)) => body.push((
+                "deployment".into(),
+                J::Obj(vec![
+                    ("deployment_type".into(), J::Str("managed".into())),
+                    ("cloud".into(), J::Str(c.into())),
+                    ("region".into(), J::Str(r.into())),
+                ]),
+            )),
+            (None, None) => {}
+            _ => {
+                return Err(Error::Query(
+                    "La nube y la región de un índice de documentos van juntas: escribí las dos, o ninguna para la de Pinecone por defecto."
+                        .into(),
+                ))
+            }
+        },
+        "byoc" => {
+            let env = opt(o, "environment").ok_or_else(|| {
+                Error::Query("Un índice BYOC necesita su entorno (environment).".into())
+            })?;
+            body.push((
+                "deployment".into(),
+                J::Obj(vec![
+                    ("deployment_type".into(), J::Str("byoc".into())),
+                    ("environment".into(), J::Str(env.into())),
+                ]),
+            ));
+        }
+        other => {
+            return Err(Error::Query(format!(
+                "Pinecone no da índices de documentos en «{other}»: son serverless o BYOC."
+            )))
+        }
+    }
+    let mut fields: Obj = Vec::new();
+    let mut metadata = Vec::new();
+    for c in &t.columns {
+        if c.name == DOC_ID {
+            continue;
+        }
+        let mut f: Obj = Vec::new();
+        match vector_type(&c.data_type) {
+            Some(v) if v.kind == VecKind::Sparse => {
+                f.push(("type".into(), J::Str("sparse_vector".into())));
+            }
+            Some(v) => {
+                let dims = v.dims.ok_or_else(|| {
+                    Error::Query(format!(
+                        "«{}» necesita su dimensión: vector(n), de 1 a {MAX_DIMENSION}.",
+                        c.name
+                    ))
+                })?;
+                if dims == 0 || dims > MAX_DIMENSION {
+                    return Err(Error::Query(format!(
+                        "Pinecone guarda vectores densos de 1 a {MAX_DIMENSION} dimensiones: «{}» tiene {dims}.",
+                        c.name
+                    )));
+                }
+                let index = t.indexes.iter().find(|i| {
+                    i.vector.is_some()
+                        && i.columns.first().map(String::as_str) == Some(c.name.as_str())
+                });
+                let metric = match index
+                    .and_then(|i| i.vector.as_ref())
+                    .and_then(|v| v.metric.as_deref())
+                {
+                    Some(m) => metric_of(m)?,
+                    None => {
+                        notes.push(format!(
+                            "«{}» no tiene índice vectorial: queda cosine, la métrica por defecto de Pinecone.",
+                            c.name
+                        ));
+                        "cosine"
+                    }
+                };
+                f.push(("type".into(), J::Str("dense_vector".into())));
+                f.push(("dimension".into(), J::Num(dims.into())));
+                f.push(("metric".into(), J::Str(metric.into())));
+            }
+            None => {
+                let mut settings: Obj = Vec::new();
+                for k in STRING_OPTIONS {
+                    if k == "store_text" {
+                        if let Some(v) = opt(&c.options, k) {
+                            settings.push((k.into(), J::Bool(v == "true")));
+                        }
+                    } else if let Some(v) = json_opt(&c.options, k)? {
+                        settings.push((k.into(), J::Obj(v)));
+                    }
+                }
+                if settings.is_empty() {
+                    metadata.push(c.name.clone());
+                    continue;
+                }
+                f.push(("type".into(), J::Str("string".into())));
+                f.extend(settings);
+            }
+        }
+        if let Some(d) = c
+            .comment
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        {
+            f.push(("description".into(), J::Str(d.into())));
+        }
+        fields.push((c.name.clone(), J::Obj(f)));
+    }
+    if fields.is_empty() {
+        return Err(Error::Query(
+            "Un índice de documentos necesita al menos un campo en su esquema: un vector, o un texto con búsqueda de texto completo o con embed."
+                .into(),
+        ));
+    }
+    if !metadata.is_empty() {
+        notes.push(format!(
+            "Los campos {} no se declaran: Pinecone los guarda como metadata de cada documento, filtrable.",
+            metadata.join(", ")
+        ));
+    }
+    body.push((
+        "schema".into(),
+        J::Obj(vec![("fields".into(), J::Obj(fields))]),
+    ));
+    for k in ["read_capacity", "tags"] {
+        if let Some(v) = json_opt(o, k)? {
+            body.push((k.into(), J::Obj(v)));
+        }
+    }
+    if let Some(dp) = opt(o, "deletion_protection") {
+        body.push(("deletion_protection".into(), J::Str(dp.into())));
+    }
+    Ok((body, notes))
+}
+
+/// `DELETE` / `POST` of a document index, as `ddl::table_ddl` does a
+/// vector index's.
+pub fn table_ddl(t: &dbine_driver::TableSchema, parts: dbine_driver::DdlParts) -> Result<String> {
+    use crate::ddl::comment;
+    let name = t.name.trim();
+    crate::ddl::check_name(name)?;
+    let path = format!("/indexes/{}", seg(name));
+    let mut out = Vec::new();
+    if parts.drop {
+        if opt(&t.options, "deletion_protection") == Some("enabled") {
+            out.push(format!(
+                "{}\nPATCH {path}\n{{\"deletion_protection\":\"disabled\"}}",
+                comment(
+                    "El índice tiene la protección contra borrado: se le quita antes de borrarlo."
+                )
+            ));
+        }
+        out.push(format!("DELETE {path}"));
+    }
+    if parts.create {
+        let (body, notes) = plan(t)?;
+        let mut s = String::new();
+        if parts.if_exists && !parts.drop {
+            s.push_str(&comment(
+                "Pinecone no tiene «si no existe» para índices: si ya existe, la petición falla.",
+            ));
+            s.push('\n');
+        }
+        for n in &notes {
+            s.push_str(&comment(n));
+            s.push('\n');
+        }
+        s.push_str(&format!("POST /indexes\n{}", J::Obj(body).pretty()));
+        out.push(s);
+    }
+    Ok(out.join("\n\n"))
+}
+
+fn canonical(j: &J) -> J {
+    match j {
+        J::Obj(o) => {
+            let mut o: Obj = o.iter().map(|(k, v)| (k.clone(), canonical(v))).collect();
+            o.sort_by(|a, b| a.0.cmp(&b.0));
+            J::Obj(o)
+        }
+        J::Arr(a) => J::Arr(a.iter().map(canonical).collect()),
+        other => other.clone(),
+    }
+}
+
+fn field_of<'a>(o: &'a Obj, key: &str) -> Option<&'a J> {
+    o.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+/// Schema sync of an index that is (or becomes) a document index: one
+/// `PATCH` for what Pinecone changes in place (the deletion protection,
+/// the tags, the read capacity), a warning for the rest.
+pub fn alter(
+    old: &dbine_driver::TableSchema,
+    new: &dbine_driver::TableSchema,
+    out: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> Result<()> {
+    let name = new.name.trim();
+    match (is_table(old), is_table(new)) {
+        (false, true) => {
+            warnings.push(format!(
+                "{name}: un índice de vectores no pasa a ser de documentos en el mismo índice: Pinecone lo convierte en uno nuevo (POST /indexes/{name}/convert, con el esquema de campos), y su job se ve en Programadas. Se deja como está."
+            ));
+            return Ok(());
+        }
+        (true, false) => {
+            warnings.push(format!(
+                "{name}: Pinecone no convierte un índice de documentos en uno de vectores: hay que crear el nuevo y copiar sus registros. Se deja como está."
+            ));
+            return Ok(());
+        }
+        _ => {}
+    }
+    let ((ob, _), (nb, _)) = (plan(old)?, plan(new)?);
+    let differs = |k: &str| field_of(&ob, k).map(canonical) != field_of(&nb, k).map(canonical);
+    let recreate = |what: &str| {
+        format!("{name}: {what} no cambia en un índice que ya existe; hay que crearlo de nuevo y volver a cargar sus registros. Se deja como está.")
+    };
+    if differs("deployment") {
+        warnings.push(recreate("dónde corre el índice"));
+    }
+    if differs("schema") {
+        warnings.push(recreate("el esquema de campos declarados"));
+    }
+    let mut patch: Obj = Vec::new();
+    if differs("deletion_protection") {
+        patch.push((
+            "deletion_protection".into(),
+            field_of(&nb, "deletion_protection")
+                .cloned()
+                .unwrap_or(J::Str("disabled".into())),
+        ));
+    }
+    if differs("tags") {
+        let empty = Vec::new();
+        let ot = field_of(&ob, "tags").and_then(J::as_obj).unwrap_or(&empty);
+        let nt = field_of(&nb, "tags").and_then(J::as_obj).unwrap_or(&empty);
+        let mut tags: Obj = ot
+            .iter()
+            .filter(|(k, _)| !nt.iter().any(|(n, _)| n == k))
+            .map(|(k, _)| (k.clone(), J::Str(String::new())))
+            .collect();
+        tags.extend(nt.iter().cloned());
+        patch.push(("tags".into(), J::Obj(tags)));
+    }
+    if differs("read_capacity") {
+        patch.push((
+            "read_capacity".into(),
+            field_of(&nb, "read_capacity")
+                .cloned()
+                .unwrap_or_else(|| J::Obj(vec![("mode".into(), J::Str("OnDemand".into()))])),
+        ));
+    }
+    if !patch.is_empty() {
+        out.push(format!(
+            "PATCH /indexes/{}\n{}",
+            seg(name),
+            J::Obj(patch).pretty()
+        ));
+    }
+    Ok(())
 }
 
 /// Whether the grid's changes are a document index's: keyed by `_id`.
@@ -449,7 +815,7 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
 impl crate::PineconeSession {
     /// One page of document ids of a namespace path (`/namespaces/<ns>`),
     /// and the next page's token.
-    async fn list_documents(
+    pub(crate) async fn list_documents(
         &self,
         info: &IndexInfo,
         prefix: &str,
@@ -485,7 +851,12 @@ impl crate::PineconeSession {
     }
 
     /// The documents of `ids`, in that order.
-    async fn fetch_documents(&self, info: &IndexInfo, prefix: &str, ids: &[J]) -> Result<Vec<J>> {
+    pub(crate) async fn fetch_documents(
+        &self,
+        info: &IndexInfo,
+        prefix: &str,
+        ids: &[J],
+    ) -> Result<Vec<J>> {
         let mut out = Vec::with_capacity(ids.len());
         for chunk in ids.chunks(PAGE) {
             let body = J::Obj(vec![("ids".into(), J::Arr(chunk.to_vec()))]).compact();
@@ -568,6 +939,87 @@ impl crate::PineconeSession {
         Ok(())
     }
 
+    /// Every document of the tab's namespace (that passes `filter`, a
+    /// Pinecone metadata filter), a page at a time, as the transfers'
+    /// records.
+    pub(crate) async fn scan_documents(
+        &self,
+        info: &IndexInfo,
+        filter: Option<&J>,
+        mut each: impl FnMut(Vec<J>) -> Result<()>,
+    ) -> Result<()> {
+        let prefix = ns_prefix(&self.namespace);
+        let mut token: Option<String> = None;
+        loop {
+            let (docs, next) = match filter {
+                None => {
+                    let (ids, next) = self
+                        .list_documents(info, &prefix, &Vec::new(), PAGE, token.as_deref())
+                        .await?;
+                    (self.fetch_documents(info, &prefix, &ids).await?, next)
+                }
+                Some(f) => {
+                    let mut body: Obj = vec![
+                        ("filter".into(), f.clone()),
+                        ("limit".into(), J::Num(FILTER_PAGE.into())),
+                    ];
+                    if let Some(t) = &token {
+                        body.push(("pagination_token".into(), J::Str(t.clone())));
+                    }
+                    let answer = self
+                        .data_call(
+                            info,
+                            "POST",
+                            &format!("{prefix}/documents/fetch"),
+                            Some(&J::Obj(body).compact()),
+                        )
+                        .await?;
+                    let docs = answer
+                        .get("documents")
+                        .and_then(J::as_obj)
+                        .map(|m| m.iter().map(|(_, d)| d.clone()).collect())
+                        .unwrap_or_default();
+                    (docs, crate::backup::next_token(&answer))
+                }
+            };
+            let empty = docs.is_empty();
+            each(docs.iter().map(record_of).collect())?;
+            match next {
+                Some(t) if !empty => token = Some(t),
+                _ => return Ok(()),
+            }
+        }
+    }
+
+    /// The documents among `ids`, as the transfers' records.
+    pub(crate) async fn existing_documents(
+        &self,
+        info: &IndexInfo,
+        ids: &[String],
+    ) -> Result<Vec<J>> {
+        let ids: Vec<J> = ids.iter().map(|i| J::Str(i.clone())).collect();
+        Ok(self
+            .fetch_documents(info, &ns_prefix(&self.namespace), &ids)
+            .await?
+            .iter()
+            .map(record_of)
+            .collect())
+    }
+
+    /// Upserts the transfers' records as documents.
+    pub(crate) async fn upsert_documents(&self, info: &IndexInfo, records: Vec<J>) -> Result<()> {
+        let docs: Vec<J> = records.iter().map(document_of).collect();
+        let body = J::Obj(vec![("documents".into(), J::Arr(docs))]).compact();
+        self.data_call(
+            info,
+            "POST",
+            &format!("{}/documents/upsert", ns_prefix(&self.namespace)),
+            Some(&body),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// The first documents of the tab's namespace, for the columns.
     pub(crate) async fn document_sample(&self, info: &IndexInfo) -> Result<Vec<J>> {
         let ns = if self.namespace.is_empty() {
@@ -643,12 +1095,15 @@ mod tests {
             t.options.get("deletion_protection").map(String::as_str),
             Some("enabled")
         );
-        // Transfers say why not.
-        assert!(matches!(no_transfers(&info()), Err(Error::Unsupported(_))));
-        let legacy = IndexInfo::parse(&j(
-            r#"{"name":"m","host":"h","dimension":3,"metric":"cosine","spec":{"serverless":{}},"status":{"ready":true}}"#,
-        ));
-        assert!(no_transfers(&legacy).is_ok());
+        assert_eq!(id_name(&info()), "_id");
+        assert_eq!(upsert_batch(&info()), 1000);
+        // A document and the transfers' record are the same thing.
+        let d = j(r#"{"_id":"a","embedding":[1,0,0],"body":"x"}"#);
+        assert_eq!(
+            record_of(&d).compact(),
+            r#"{"id":"a","metadata":{"embedding":[1,0,0],"body":"x"}}"#
+        );
+        assert_eq!(document_of(&record_of(&d)).compact(), d.compact());
     }
 
     #[test]
@@ -1023,5 +1478,202 @@ mod tests {
             .await
             .unwrap();
         assert!(ro.execute(&script, 10, &mut out).await.is_err());
+    }
+
+    fn ddl_of(t: &dbine_driver::TableSchema) -> String {
+        crate::drivers()[0]
+            .table_ddl(
+                t,
+                dbine_driver::DdlParts {
+                    create: true,
+                    indexes: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    }
+
+    fn body_of(script: &str) -> J {
+        let at = script.find("POST /indexes\n").expect(script);
+        j(&script[at + "POST /indexes\n".len()..])
+    }
+
+    #[test]
+    fn the_schema_read_back_writes_the_same_index() {
+        // database_schema → table_ddl gives the request that made it.
+        let t = table_schema(&info(), &[]);
+        let made = ddl_of(&t);
+        let want = definition(&info());
+        assert_eq!(body_of(&made).compact(), body_of(&want).compact(), "{made}");
+        // The metadata fields aren't declared: a note says so.
+        assert!(made.contains("tags, year, draft"), "{made}");
+        assert_eq!(
+            t.options.get("spec").map(String::as_str),
+            Some("serverless")
+        );
+    }
+
+    #[test]
+    fn the_designer_makes_a_document_index() {
+        use dbine_driver::{ColumnDef, IndexDef, TableSchema, VectorIndex};
+        let d = crate::drivers().remove(0);
+        let api = d
+            .designer()
+            .unwrap()
+            .table_options
+            .into_iter()
+            .find(|f| f.key == "api")
+            .expect("the api option");
+        assert_eq!(api.default, "vectors");
+        let col = |n: &str, t: &str, o: &[(&str, &str)]| ColumnDef {
+            name: n.into(),
+            data_type: t.into(),
+            options: o
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            ..Default::default()
+        };
+        let mut t = TableSchema {
+            kind: kinds::COLLECTION.into(),
+            name: "docs".into(),
+            columns: vec![
+                col("_id", "string", &[]),
+                col("embedding", "vector(8)", &[]),
+                col(
+                    "title",
+                    "string",
+                    &[
+                        ("full_text_search", r#"{"language":"es"}"#),
+                        ("store_text", "true"),
+                    ],
+                ),
+                col("genre", "string", &[]),
+            ],
+            indexes: vec![IndexDef {
+                name: "embedding".into(),
+                columns: vec!["embedding".into()],
+                vector: Some(VectorIndex {
+                    algorithm: None,
+                    metric: Some("l2".into()),
+                    params: Default::default(),
+                }),
+                ..Default::default()
+            }],
+            options: [
+                ("api", "documents"),
+                ("cloud", "gcp"),
+                ("region", "us-central1"),
+                ("deletion_protection", "enabled"),
+            ]
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+            ..Default::default()
+        };
+        let script = ddl_of(&t);
+        assert_eq!(
+            body_of(&script).compact(),
+            r#"{"name":"docs","deployment":{"deployment_type":"managed","cloud":"gcp","region":"us-central1"},"schema":{"fields":{"embedding":{"type":"dense_vector","dimension":8,"metric":"euclidean"},"title":{"type":"string","full_text_search":{"language":"es"},"store_text":true}}},"deletion_protection":"enabled"}"#
+        );
+        // A dense vector without its index takes cosine, said.
+        t.indexes.clear();
+        let script = ddl_of(&t);
+        assert!(body_of(&script).compact().contains(r#""metric":"cosine""#));
+        assert!(script.contains("cosine"), "{script}");
+        // What Pinecone can't make is refused with its reason.
+        for (opts, cols) in [
+            (
+                vec![("api", "documents"), ("spec", "pod")],
+                t.columns.clone(),
+            ),
+            (
+                vec![("api", "documents")],
+                vec![col("genre", "string", &[])],
+            ),
+            (vec![("api", "documents")], vec![col("v", "vector", &[])]),
+        ] {
+            let bad = TableSchema {
+                options: opts
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                columns: cols,
+                ..t.clone()
+            };
+            assert!(
+                d.table_ddl(
+                    &bad,
+                    dbine_driver::DdlParts {
+                        create: true,
+                        ..Default::default()
+                    }
+                )
+                .is_err(),
+                "{opts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn schema_sync_changes_in_place_what_pinecone_does_and_warns_of_the_rest() {
+        use dbine_driver::TableChange;
+        let d = crate::drivers().remove(0);
+        let old = table_schema(&info(), &[]);
+        let mut new = old.clone();
+        new.options
+            .insert("deletion_protection".into(), "disabled".into());
+        new.options
+            .insert("tags".into(), r#"{"owner":"ana"}"#.into());
+        let s = d
+            .sync_script(&[TableChange::Alter {
+                old: old.clone(),
+                new: new.clone(),
+            }])
+            .unwrap();
+        assert_eq!(s.statements.len(), 1, "{s:?}");
+        let (line, body) = s.statements[0].split_once('\n').unwrap();
+        assert_eq!(line, "PATCH /indexes/articles");
+        assert_eq!(
+            j(body).compact(),
+            r#"{"deletion_protection":"disabled","tags":{"team":"","owner":"ana"}}"#
+        );
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        // A declared field changed: the index is made again, with a warning.
+        let mut grown = old.clone();
+        grown.columns[1].data_type = "vector(4)".into();
+        let s = d
+            .sync_script(&[TableChange::Alter {
+                old: old.clone(),
+                new: grown,
+            }])
+            .unwrap();
+        assert!(s.statements.is_empty());
+        assert!(s.warnings[0].contains("articles"), "{:?}", s.warnings);
+        // A new metadata field needs nothing.
+        let mut more = old.clone();
+        more.columns.push(dbine_driver::ColumnDef {
+            name: "author".into(),
+            data_type: "string".into(),
+            ..Default::default()
+        });
+        let s = d
+            .sync_script(&[TableChange::Alter {
+                old: old.clone(),
+                new: more,
+            }])
+            .unwrap();
+        assert!(s.statements.is_empty() && s.warnings.is_empty(), "{s:?}");
+        // A vector index into a document index: Pinecone converts it into a new one.
+        let mut legacy = old.clone();
+        legacy.options.remove("api");
+        let s = d
+            .sync_script(&[TableChange::Alter {
+                old: legacy,
+                new: old,
+            }])
+            .unwrap();
+        assert!(s.statements.is_empty());
+        assert!(s.warnings[0].contains("convert"), "{:?}", s.warnings);
     }
 }

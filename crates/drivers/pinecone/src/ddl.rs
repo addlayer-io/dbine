@@ -58,8 +58,27 @@ pub fn designer() -> DesignerSpec {
         comments: false,
         indexes: true,
         foreign_keys: false,
-        column_options: Vec::new(),
+        column_options: vec![
+            json_field("full_text_search", "Búsqueda de texto completo (JSON)", r#"{"language": "es"}"#)
+                .help("Solo en un índice de documentos, en un campo string: Pinecone indexa su texto para buscarlo por palabras."),
+            Field::new("store_text", "Guardar el texto", FieldKind::Bool)
+                .help("Solo en un índice de documentos, en un campo string con búsqueda de texto completo: Pinecone guarda el texto además de indexarlo."),
+            json_field("embed", "Modelo de embeddings denso (JSON)", r#"{"model": "llama-text-embed-v2"}"#)
+                .help("Solo en un índice de documentos, en un campo string: Pinecone convierte su texto en un vector denso con ese modelo."),
+            json_field("sparse_embed", "Modelo de embeddings disperso (JSON)", r#"{"model": "pinecone-sparse-english-v0"}"#)
+                .help("Solo en un índice de documentos, en un campo string: Pinecone convierte su texto en un vector disperso con ese modelo."),
+        ],
         table_options: vec![
+            Field::new(
+                "api",
+                "Tipo de índice",
+                FieldKind::Select(vec![
+                    ("vectors", "Vectores (un vector denso y uno disperso por registro)"),
+                    ("documents", "Documentos (API 2026-07: campos declarados)"),
+                ]),
+            )
+            .default_value("vectors")
+            .help("Un índice de documentos declara sus campos: varios vectores con nombre, textos con búsqueda de texto completo o con un modelo de embeddings; el resto es metadata. Pinecone Local no los tiene."),
             Field::new(
                 "spec",
                 "Despliegue",
@@ -605,6 +624,9 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
 
 /// `DELETE` / `POST` of the index (see the module's notes).
 pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
+    if crate::documents::is_table(t) {
+        return crate::documents::table_ddl(t, parts);
+    }
     let name = t.name.trim();
     check_name(name)?;
     let path = format!("/indexes/{}", seg(name));

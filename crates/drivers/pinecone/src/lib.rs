@@ -36,6 +36,8 @@ mod browse;
 mod ddl;
 mod delta;
 mod deps;
+#[cfg(test)]
+mod doc_tests;
 mod documents;
 mod edit;
 mod functions;
@@ -44,6 +46,8 @@ mod index;
 mod jobs;
 #[cfg(test)]
 mod mock;
+#[cfg(test)]
+mod mock_docs;
 mod monitor;
 mod namespaces;
 mod objects_page;
@@ -692,8 +696,15 @@ impl PineconeSession {
             )));
         }
         let url = format!("{}{path}", index::host_url(host, self.scheme));
-        self.send_as(method, &url, body, route::version_for(path))
-            .await
+        // A document index answers API 2026-07 on its host, whatever the
+        // request; a legacy one, the connection's version, but for 2026-07's
+        // own paths.
+        let version = if info.document {
+            Some(route::DOCUMENTS_VERSION)
+        } else {
+            route::version_for(path)
+        };
+        self.send_as(method, &url, body, version).await
     }
 
     /// Every index's description (`GET /indexes`), kept for the requests

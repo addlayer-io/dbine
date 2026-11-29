@@ -17,6 +17,8 @@ pub struct Seen {
     pub path: String,
     /// `X-Pinecone-API-Version`.
     pub version: String,
+    /// The `Host` header (which index's host it went to).
+    pub host: String,
     pub body: String,
 }
 
@@ -116,11 +118,13 @@ async fn read_request(sock: &mut tokio::net::TcpStream) -> Option<Seen> {
     let path = first.next()?.to_string();
     let mut length = 0usize;
     let mut version = String::new();
+    let mut host = String::new();
     for l in lines {
         if let Some((k, v)) = l.split_once(':') {
             match k.trim().to_ascii_lowercase().as_str() {
                 "content-length" => length = v.trim().parse().unwrap_or(0),
                 "x-pinecone-api-version" => version = v.trim().to_string(),
+                "host" => host = v.trim().to_string(),
                 _ => {}
             }
         }
@@ -137,6 +141,7 @@ async fn read_request(sock: &mut tokio::net::TcpStream) -> Option<Seen> {
         method,
         path,
         version,
+        host,
         body,
     })
 }

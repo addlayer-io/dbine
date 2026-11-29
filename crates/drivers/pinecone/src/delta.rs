@@ -190,12 +190,23 @@ fn compared(spec: &DeltaSpec, cols: &[(String, Col)]) -> Vec<(usize, bool)> {
             DeltaDepth::Keys => matches!(c, Col::Id),
             _ => spec.columns.iter().any(|x| x == n) || matches!(c, Col::Id),
         })
-        .map(|(i, (_, c))| (i, matches!(c, Col::Values | Col::Sparse)))
+        .map(|(i, (_, c))| {
+            (
+                i,
+                matches!(
+                    c,
+                    Col::Values | Col::Sparse | Col::DenseField(_) | Col::SparseField(_)
+                ),
+            )
+        })
         .collect()
 }
 
 fn check_key(spec: &DeltaSpec) -> Result<()> {
-    if spec.key.len() == 1 && spec.key[0].eq_ignore_ascii_case("id") {
+    // `id` for a vector index, `_id` for a document index.
+    if spec.key.len() == 1
+        && (spec.key[0].eq_ignore_ascii_case("id") || spec.key[0] == crate::index::DOC_ID)
+    {
         Ok(())
     } else {
         Err(Error::Unsupported(
@@ -215,9 +226,9 @@ impl PineconeSession {
         mut each: impl FnMut(String, i64, u64),
     ) -> Result<()> {
         let info = self.index(&spec.table.name, true).await?;
-        crate::documents::no_transfers(&info)?;
-        let mut names = vec!["id".to_string()];
-        names.extend(spec.columns.iter().filter(|c| *c != "id").cloned());
+        let id_name = crate::documents::id_name(&info);
+        let mut names = vec![id_name.to_string()];
+        names.extend(spec.columns.iter().filter(|c| *c != id_name).cloned());
         let cols = layout(&info, &[], Some(&names));
         let picked = compared(spec, &cols);
         let vectors: Vec<bool> = picked.iter().map(|(_, v)| *v).collect();
@@ -274,7 +285,7 @@ impl PineconeSession {
         keep.sort_unstable();
         let keep = (!keep.is_empty()).then_some(keep);
         let info = self.index(&spec.table.name, true).await?;
-        crate::documents::no_transfers(&info)?;
+        let id_name = crate::documents::id_name(&info);
         // The target's records of those buckets.
         let mut target: HashMap<String, u64> = HashMap::new();
         self.record_hashes(spec, n, keep.as_deref(), |id, _, h| {
@@ -285,13 +296,13 @@ impl PineconeSession {
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
         let cols = layout(&info, &[], Some(&names));
         let Some(id_at) = cols.iter().position(|(_, c)| matches!(c, Col::Id)) else {
-            return Err(Error::Query(
-                "para sincronizar registros hace falta la columna «id»".into(),
-            ));
+            return Err(Error::Query(format!(
+                "para sincronizar registros hace falta la columna «{id_name}»"
+            )));
         };
         // Hashed in the order the summary hashes them.
-        let mut order = vec!["id".to_string()];
-        order.extend(spec.columns.iter().filter(|c| *c != "id").cloned());
+        let mut order = vec![id_name.to_string()];
+        order.extend(spec.columns.iter().filter(|c| *c != id_name).cloned());
         let hash_cols = layout(&info, &[], Some(&order));
         let picked = compared(spec, &hash_cols);
         let at: Vec<Option<usize>> = picked
@@ -345,16 +356,19 @@ impl PineconeSession {
         let gone: Vec<J> = target.into_keys().map(J::Str).collect();
         for chunk in gone.chunks(crate::edit::DELETE_BATCH) {
             let mut body: Obj = vec![("ids".into(), J::Arr(chunk.to_vec()))];
-            if !self.namespace.is_empty() {
-                body.push(("namespace".into(), J::Str(self.namespace.clone())));
-            }
-            self.data_call(
-                &info,
-                "POST",
-                "/vectors/delete",
-                Some(&J::Obj(body).compact()),
-            )
-            .await?;
+            let path = if info.document {
+                format!(
+                    "{}/documents/delete",
+                    crate::documents::ns_prefix(&self.namespace)
+                )
+            } else {
+                if !self.namespace.is_empty() {
+                    body.push(("namespace".into(), J::Str(self.namespace.clone())));
+                }
+                "/vectors/delete".to_string()
+            };
+            self.data_call(&info, "POST", &path, Some(&J::Obj(body).compact()))
+                .await?;
             out.deleted += chunk.len() as u64;
         }
         Ok(out)
