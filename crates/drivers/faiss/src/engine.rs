@@ -863,33 +863,47 @@ fn remove_inner(idx: &mut Index, gone: &dyn Fn(i64) -> bool) -> usize {
     }
 }
 
-/// Replace the vector at a flat index's position in place (Flat, PQ, SQ,
-/// binary Flat keep their vectors in an array).
-pub fn replace_at(idx: &mut Index, pos: usize, v: &Data) -> Result<bool> {
+/// Replace the vector of `id` in place, in the indexes that keep their
+/// vectors in an array (Flat, PQ, SQ, binary Flat, through an ID map):
+/// `false` when the id isn't there.
+pub fn replace_at(idx: &mut Index, id: i64, v: &Data) -> Result<bool> {
     let d = idx.d();
+    let pos = |n: i64| (0..n).contains(&id).then_some(id as usize);
     match (idx, v) {
-        (Index::Flat { h, codes }, Data::F32(x)) if pos < h.ntotal as usize => {
-            codes[pos * d..(pos + 1) * d].copy_from_slice(x);
-            Ok(true)
-        }
-        (Index::Pq { h, pq, codes, .. }, Data::F32(x)) if pos < h.ntotal as usize => {
-            let cs = pq.code_size();
-            codes[pos * cs..(pos + 1) * cs].copy_from_slice(&quant::pq_encode(pq, x));
-            Ok(true)
-        }
-        (Index::Sq { h, sq, codes }, Data::F32(x)) if pos < h.ntotal as usize => {
-            let cs = sq.code_size as usize;
-            codes[pos * cs..(pos + 1) * cs].copy_from_slice(&quant::sq_encode(sq, x));
-            Ok(true)
-        }
-        (Index::BinFlat { h, xb }, Data::Bits(x)) if pos < h.ntotal as usize => {
-            let cs = h.code_size as usize;
-            xb[pos * cs..(pos + 1) * cs].copy_from_slice(x);
-            Ok(true)
-        }
+        (Index::Flat { h, codes }, Data::F32(x)) => match pos(h.ntotal) {
+            Some(p) => {
+                codes[p * d..(p + 1) * d].copy_from_slice(x);
+                Ok(true)
+            }
+            None => Ok(false),
+        },
+        (Index::Pq { h, pq, codes, .. }, Data::F32(x)) => match pos(h.ntotal) {
+            Some(p) => {
+                let cs = pq.code_size();
+                codes[p * cs..(p + 1) * cs].copy_from_slice(&quant::pq_encode(pq, x));
+                Ok(true)
+            }
+            None => Ok(false),
+        },
+        (Index::Sq { h, sq, codes }, Data::F32(x)) => match pos(h.ntotal) {
+            Some(p) => {
+                let cs = sq.code_size as usize;
+                codes[p * cs..(p + 1) * cs].copy_from_slice(&quant::sq_encode(sq, x));
+                Ok(true)
+            }
+            None => Ok(false),
+        },
+        (Index::BinFlat { h, xb }, Data::Bits(x)) => match pos(h.ntotal) {
+            Some(p) => {
+                let cs = h.code_size as usize;
+                xb[p * cs..(p + 1) * cs].copy_from_slice(x);
+                Ok(true)
+            }
+            None => Ok(false),
+        },
         (Index::IdMap { inner, ids, .. }, _) | (Index::BinIdMap { inner, ids, .. }, _) => {
-            match ids.iter().position(|&i| i == pos as i64) {
-                Some(p) => replace_at(inner, p, v),
+            match ids.iter().position(|&i| i == id) {
+                Some(p) => replace_at(inner, p as i64, v),
                 None => Ok(false),
             }
         }
