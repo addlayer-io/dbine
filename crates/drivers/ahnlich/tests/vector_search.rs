@@ -73,6 +73,7 @@ fn near(metric: Option<&str>, k: u32) -> VectorSearch {
         keywords: None,
         fusion: None,
         alpha: None,
+        column_type: None,
     }
 }
 
