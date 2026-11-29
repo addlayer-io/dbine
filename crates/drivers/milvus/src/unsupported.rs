@@ -14,6 +14,8 @@ pub const LOGINS: &str = "Milvus no separa logins de usuarios: cada usuario del 
 
 pub const SCHEDULER: &str = "Milvus no tiene un planificador: no programa tareas. Sus compactaciones, flush y construcciones de índices corren solas y se ven como jobs del servidor.";
 
+pub const SESSIONS: &str = "Milvus no tiene sesiones que terminar ni bloqueos: cada pedido es independiente. Los clientes conectados se ven en los procesos.";
+
 pub fn err<T>(reason: &str) -> dbine_driver::Result<T> {
     Err(Error::Unsupported(reason.into()))
 }

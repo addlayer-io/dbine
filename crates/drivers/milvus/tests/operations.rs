@@ -556,3 +556,63 @@ async fn jobs_load_release_compact_and_flush() {
     };
     guarded(test, drop_all(&url, None, &[a], &[])).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn processes_and_the_profiler_from_the_slow_query_log() {
+    let Some(url) = url() else { return };
+    let a = "dbine_op_profiler";
+    drop_all(&url, None, &[a], &[]).await;
+    let test = async {
+        // Without the management port the profiler says what it needs.
+        let mut plain = connect(&cfg(&url, false), None).await.unwrap();
+        let e = plain
+            .profiler_start(&Default::default())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("9091"), "{e}");
+        plain
+            .processes()
+            .await
+            .expect("processes from the REST API");
+        let e = plain.cancel_query("load:x").await.unwrap_err().to_string();
+        assert!(e.contains("no cancela"), "{e}");
+
+        let Some(_) = admin() else { return };
+        let mut s = connect(&with_admin(&url), None).await.unwrap();
+        let started = s.profiler_start(&Default::default()).await.unwrap();
+        assert!(started
+            .note
+            .unwrap()
+            .contains("proxy.slowQuerySpanInSeconds"));
+        seed_n(&mut s, a, 20).await;
+        // The first query of a collection just loaded waits for it: over
+        // a second, in the log.
+        let mut seen = Vec::new();
+        for _ in 0..10 {
+            run(&mut s, &format!("POST /v2/vectordb/entities/query\n{{\"collectionName\":\"{a}\",\"filter\":\"id >= 0\",\"limit\":2,\"consistencyLevel\":\"Strong\"}}")).await.unwrap();
+            seen.extend(s.profiler_poll().await.unwrap());
+            if seen.iter().any(|x| x.text.contains(a)) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        let q = seen.iter().find(|x| x.text.contains(a));
+        if let Some(q) = q {
+            assert!(q.duration_ms.unwrap() >= 1000.0, "{q:?}");
+            assert_eq!(q.database.as_deref(), Some("default"));
+        } else {
+            eprintln!("no slow query this time: {seen:?}");
+        }
+        // What was seen isn't seen again.
+        let again = s.profiler_poll().await.unwrap();
+        assert!(!again
+            .iter()
+            .any(|x| q.is_some_and(|q| q.time == x.time && q.text == x.text)));
+        s.profiler_stop().await.unwrap();
+        assert!(s.profiler_poll().await.is_err());
+        s.processes().await.unwrap();
+    };
+    guarded(test, drop_all(&url, None, &[a], &[])).await;
+}

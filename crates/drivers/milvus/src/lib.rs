@@ -41,6 +41,8 @@ mod index_usage;
 mod jobs;
 mod monitor;
 mod objects_page;
+mod processes;
+mod profiler;
 mod prom;
 mod properties;
 pub mod readonly;
@@ -308,6 +310,9 @@ impl Driver for Milvus {
             // Each collection's load, compaction, flush and index builds,
             // and the imports (see `jobs`).
             jobs: true,
+            // Loads, index builds, imports, compactions and the connected
+            // clients; nothing can be cancelled (see `processes`).
+            processes: true,
             ..Capabilities::default()
         }
     }
@@ -331,6 +336,11 @@ impl Driver for Milvus {
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<String> {
         properties::alter_script(database, changes)
+    }
+
+    /// From the slow-query log of the management port (see `profiler`).
+    fn supports_profiler(&self) -> bool {
+        true
     }
 
     /// Every index with its build; Milvus counts no use (see
@@ -515,6 +525,7 @@ impl Driver for Milvus {
             user: user_of(cfg),
             authenticated: token.is_some(),
             factory_root: token.as_deref() == Some("root:Milvus"),
+            profiler: None,
             client,
             base,
             database,
@@ -542,6 +553,8 @@ pub struct MilvusSession {
     pub(crate) authenticated: bool,
     /// It signs in as root with the factory password.
     pub(crate) factory_root: bool,
+    /// The profiler's look at the slow-query log, while it's on.
+    pub(crate) profiler: Option<profiler::Watch>,
     pub(crate) client: reqwest::Client,
     pub(crate) base: String,
     /// The database every request goes to (the `DB-Name` header), unless
@@ -986,6 +999,38 @@ impl Session for MilvusSession {
         table: &ObjectRef,
     ) -> Result<Option<dbine_driver::IndexUsageReport>> {
         self.index_report(table).await
+    }
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        self.process_list().await
+    }
+
+    async fn cancel_query(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(processes::NO_CANCEL)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        self.profiler_begin().await
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        self.profiler_next().await
+    }
+
+    async fn profiler_stop(&mut self) -> Result<()> {
+        self.profiler = None;
+        Ok(())
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {

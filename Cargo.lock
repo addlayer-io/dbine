@@ -3172,6 +3172,7 @@ name = "dbine-driver-milvus"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
  "dbine-driver",
  "dbine-driver-elasticsearch",
  "dbine-transfer",
