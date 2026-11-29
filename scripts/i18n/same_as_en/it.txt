@@ -370,6 +370,11 @@ dataCompare.json:query.queryOf
 snippets.json:families.dax
 backend:Inquilino (tenant)
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 backend:Inquilino (tenant ID)
 vectors.json:metric.l1

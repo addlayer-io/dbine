@@ -4014,7 +4014,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-influxdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4168,7 +4168,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-odbc"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "dbine-driver",
  "libloading 0.8.9",

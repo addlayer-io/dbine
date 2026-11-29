@@ -27,6 +27,9 @@ export interface LexSyntax {
   q?: boolean;
   /** `'…'` is a quoted name, not a string (DAX's table names). */
   singleQuoteIdent?: boolean;
+  /** `/* /* … *\/ *\/` nests, as the server reads it (PostgreSQL, SQL Server,
+   *  Sybase, Db2, ClickHouse: the dialects whose script lexer nests). */
+  nestedComments?: boolean;
 }
 
 export type RegionKind = 'code' | 'string' | 'comment' | 'ident';
@@ -39,6 +42,34 @@ export interface Region {
 
 const BACKSLASH_DIALECTS = new Set(['mysql', 'mariadb', 'clickhouse', 'bigquery', 'spanner', 'hive', 'sparksql', 'databricks', 'cosmos', 'n1ql']);
 const DOUBLE_QUOTE_STRING = new Set(['mysql', 'mariadb', 'bigquery', 'spanner', 'hive', 'sparksql', 'databricks', 'n1ql', 'cosmos']);
+const NESTED_COMMENTS = new Set(['postgres', 'mssql', 'sybase', 'db2', 'clickhouse']);
+
+/** `/* /* … *\/ *\/` nests in this SQL dialect, as its server reads it. The
+ *  rule every SQL scan of the editor follows (completion, grid edits too). */
+export function nestsComments(dialect: string): boolean {
+  return NESTED_COMMENTS.has(dialect);
+}
+
+/** The end of the `/* … *\/` opened at `i` of `doc`: past its `*\/`, or the
+ *  end of the text when unclosed. `nested`: an inner `/*` opens one more
+ *  (see nestsComments); else the first `*\/` closes it. */
+export function blockCommentEnd(doc: string, i: number, nested: boolean): number {
+  const n = doc.length;
+  let depth = 0;
+  let j = i;
+  while (j < n) {
+    if (doc[j] === '/' && doc[j + 1] === '*') {
+      if (depth === 0 || nested) depth++;
+      j += 2;
+    } else if (doc[j] === '*' && doc[j + 1] === '/') {
+      j += 2;
+      if (--depth === 0) return j;
+    } else {
+      j++;
+    }
+  }
+  return n;
+}
 
 /** How `language` + `dialect` writes literals and comments. */
 export function lexSyntax(language: Language | undefined, dialect: string): LexSyntax {
@@ -55,6 +86,7 @@ export function lexSyntax(language: Language | undefined, dialect: string): LexS
       brackets: ['mssql', 'sybase', 'access'].includes(dialect),
       dollarQuotes: true,
       oracleQ: dialect === 'oracle',
+      nestedComments: nestsComments(dialect),
     };
   }
   if (language === 'dax') {
@@ -124,8 +156,7 @@ export function lexRegions(doc: string, syn: LexSyntax): Region[] {
       push('comment', i, e);
       i = e;
     } else if (c === '/' && next === '*') {
-      const e = doc.indexOf('*/', i + 2);
-      const end = e < 0 ? n : e + 2;
+      const end = blockCommentEnd(doc, i, !!syn.nestedComments);
       push('comment', i, end);
       i = end;
     } else if (syn.oracleQ && (c === 'q' || c === 'Q') && next === "'" && !WORD.test(prev === 'n' || prev === 'N' ? doc[i - 2] ?? '' : prev) && i + 2 < n) {

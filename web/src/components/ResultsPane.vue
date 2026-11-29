@@ -367,7 +367,7 @@ watch(
     let target = src.target ?? null;
     if (!target) {
       const { script, pos } = scriptOf(src.script);
-      const inferred = inferTarget(script, pos, src.language);
+      const inferred = inferTarget(script, pos, src.language, props.dialect ?? '');
       if (!inferred.target) { setup.value = inferred.reason; return; }
       target = inferred.target;
     }
@@ -399,8 +399,8 @@ watch(
     let source: ((name: string) => string | null) | null = (n) => n;
     if (!target) {
       const { script, pos } = scriptOf(src.script);
-      target = inferTarget(script, pos, src.language).target;
-      source = inferColumnSources(script, pos);
+      target = inferTarget(script, pos, src.language, props.dialect ?? '').target;
+      source = inferColumnSources(script, pos, props.dialect ?? '');
     }
     if (!target || !source) return;
     try {
