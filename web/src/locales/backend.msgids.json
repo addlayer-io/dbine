@@ -29,9 +29,6 @@
  "  -- argumento {0}: su valor no es texto, hay que asignarlo a mano\n": [
   "crates/drivers/oracle/src/jobs.rs"
  ],
- " (Ahnlich no tiene transacciones: ya se escribieron {0} entradas{1})": [
-  "crates/drivers/ahnlich/src/transfer.rs"
- ],
  " (Qdrant no tiene transacciones: ya se escribieron {0} puntos{1})": [
   "crates/drivers/qdrant/src/transfer.rs"
  ],
@@ -175,7 +172,6 @@
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
  " y se borraron {0}": [
-  "crates/drivers/ahnlich/src/transfer.rs",
   "crates/drivers/qdrant/src/transfer.rs"
  ],
  " y vacío": [
@@ -1056,6 +1052,9 @@
  ],
  "0: una vez, a la hora indicada.": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
+ ],
+ "1 almacén de {0} entradas o más se busca sin índice": [
+  "crates/drivers/ahnlich/src/health.rs"
  ],
  "1 contraseña": [
   "crates/drivers/redis/src/security.rs"
@@ -1941,10 +1940,10 @@
  "Ahnlich agrupa las entradas por un hash de su vector, no por rangos": [
   "crates/drivers/ahnlich/src/delta.rs"
  ],
- "Ahnlich compara los valores enteros, no busca un texto dentro de otro": [
+ "Ahnlich compara los valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
- "Ahnlich compara los valores enteros, sin mayor ni menor (sus valores son texto)": [
+ "Ahnlich compara los valores enteros, sin mayor ni menor (sus valores son texto): el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
  "Ahnlich devuelve las entradas en su propio orden (por similitud en GETSIMN) y no ordena por un campo: se ordenan las filas cargadas": [
@@ -1995,7 +1994,7 @@
  "Ahnlich no asegura en el servidor que un comando solo lea: no tiene modo de solo lectura ni permisos por usuario. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
   "crates/drivers/ahnlich/src/unsupported.rs"
  ],
- "Ahnlich no compara el vector de una entrada en una condición (se busca con GETKEY o por similitud con GETSIMN)": [
+ "Ahnlich no compara el vector de una entrada en una condición (se busca con GETKEY o por similitud con GETSIMN): el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
  "Ahnlich no cuantiza vectores: queda sin cuantizar": [
@@ -2025,7 +2024,7 @@
  "Ahnlich no permite desconectar a un cliente ni cancelar sus comandos: su protocolo no tiene esa llamada.": [
   "crates/drivers/ahnlich/src/unsupported.rs"
  ],
- "Ahnlich no pregunta si una entrada tiene un campo: compara su valor": [
+ "Ahnlich no pregunta si una entrada tiene un campo, solo compara su valor: el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
  "Ahnlich no recibe parámetros aparte del comando: DBine escribe cada valor en el comando, como lo toma el lenguaje de Ahnlich.": [
@@ -2067,7 +2066,7 @@
  "Ahnlich no tiene índices únicos: se crea como uno común": [
   "crates/drivers/ahnlich/src/ddl.rs"
  ],
- "Ahnlich no toma condiciones SQL": [
+ "Ahnlich no toma condiciones SQL: el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
  "Ahnlich reemplaza el valor entero de una entrada: hace falta la fila completa para editarla": [
@@ -21005,9 +21004,6 @@
  "GET de documentos": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
- "GETKEY no encuentra sus entradas por su texto o su imagen: «Insertar», «Actualizar» y «Actualizar o insertar» no pueden saber cuáles ya están («Reemplazar» y la carga sí funcionan)": [
-  "crates/drivers/ahnlich/src/ai/transfer.rs"
- ],
  "GO: número de repeticiones inválido": [
   "crates/dbine-driver/src/sql/script.rs"
  ],
@@ -39038,6 +39034,7 @@
   "crates/drivers/oracle/src/jobs.rs"
  ],
  "Se borra el almacén {0} con todas sus entradas.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs",
   "crates/drivers/ahnlich/src/sync.rs"
  ],
  "Se borra el campo {0}.{1} del esquema: sus valores ya indexados dejan de poder buscarse.": [
@@ -39146,6 +39143,9 @@
  "Se borraron los parámetros.": [
   "crates/drivers/neo4j/src/lib.rs"
  ],
+ "Se borraron {0} almacenes.": [
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
  "Se borraron {0} de {1} ejecuciones de la consulta programada; el servicio rechazó la siguiente: {2}": [
   "crates/drivers/bigquery/src/scheduler.rs"
  ],
@@ -39155,10 +39155,13 @@
  "Se borraron {0} ejecuciones del job; quedan más: volvé a borrar el historial.": [
   "crates/drivers/databricks/src/scheduler/mod.rs"
  ],
- "Se borraron {0} {1}.": [
+ "Se borraron {0} índices.": [
   "crates/drivers/ahnlich/src/lib.rs"
  ],
- "Se borró 1 {0}.": [
+ "Se borró 1 almacén.": [
+  "crates/drivers/ahnlich/src/lib.rs"
+ ],
+ "Se borró 1 índice.": [
   "crates/drivers/ahnlich/src/lib.rs"
  ],
  "Se borró el backup {0}.": [
@@ -49838,8 +49841,6 @@
   "crates/drivers/orientdb/src/create_db.rs"
  ],
  "almacén": [
-  "crates/drivers/ahnlich/src/ai/mod.rs",
-  "crates/drivers/ahnlich/src/lib.rs",
   "crates/drivers/ahnlich/src/monitor.rs"
  ],
  "always, never, compare, array_compare o script: cuándo se ejecutan las acciones.": [
@@ -50683,12 +50684,6 @@
  "cursor de búsqueda inválido": [
   "crates/drivers/etcd/src/lib.rs"
  ],
- "cuántas entradas devolver": [
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
- ],
- "cuántos vectores devolver": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
  "código de salida {0}": [
   "crates/drivers/postgres/src/jobs/pgagent.rs"
  ],
@@ -51322,7 +51317,7 @@
  "el adjunto «{0}» llega sin su contenido (solo la referencia al original); no se puede copiar": [
   "crates/drivers/couchdb/src/transfer.rs"
  ],
- "el ajuste de HNSW": [
+ "el ajuste de HNSW no puede ser vacío": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "el algoritmo {0}": [
@@ -51337,7 +51332,16 @@
  "el alias de ~/.ssh/config no es válido": [
   "src-tauri/src/commands/ssh_profiles.rs"
  ],
- "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y {1}": [
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y GETKEY no encuentra sus entradas por su texto o su imagen: «Insertar», «Actualizar» y «Actualizar o insertar» no pueden saber cuáles ya están («Reemplazar» y la carga sí funcionan)": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y la clave de cada entrada (el texto o la imagen que el modelo convirtió en vector) no se puede leer: leé solo sus campos, o sus vectores desde la base": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y no dice cuáles de las entradas ya están: «Insertar», «Actualizar» y «Actualizar o insertar» necesitan saberlo («Reemplazar» y la carga sí funcionan)": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el almacén «{0}» del proxy de IA no guarda sus entradas originales (se creó sin STOREORIGINAL): el proxy tiene solo sus vectores, en la base de Ahnlich que tiene detrás, y sin ellas no se puede sincronizar por filas": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "el archivo PEM está incompleto o dañado": [
@@ -52067,10 +52071,10 @@
  "el lote trae {0} valores por fila y la carga espera {1}": [
   "crates/drivers/bigquery/src/transfer.rs"
  ],
- "el límite": [
+ "el límite es demasiado grande": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
- "el límite es demasiado grande": [
+ "el límite tiene que ser mayor que cero": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "el mail no tiene destinatarios": [
@@ -52179,13 +52183,11 @@
  "el nombre de una base no puede pasar de 128 caracteres": [
   "crates/drivers/sqlserver/src/rename.rs"
  ],
- "el nombre del almacén": [
-  "crates/drivers/ahnlich/src/dsl.rs",
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ "el nombre del almacén no puede ser vacío": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
- "el nombre del esquema": [
-  "crates/drivers/ahnlich/src/dsl.rs",
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ "el nombre del esquema no puede ser vacío": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "el nombre del job «{0}» tiene una coma: DBMS_SCHEDULER no lo puede administrar por nombre": [
   "crates/drivers/oracle/src/jobs.rs"
@@ -54835,6 +54837,9 @@
  "falta el SQL warehouse": [
   "crates/drivers/databricks/src/lib.rs"
  ],
+ "falta el ajuste de HNSW": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "falta el archivo de destino": [
   "src-tauri/src/commands/dbdocs.rs"
  ],
@@ -54954,6 +54959,12 @@
  ],
  "falta el nombre de la tabla nueva": [
   "crates/dbine-transfer/src/clone_table.rs"
+ ],
+ "falta el nombre del almacén": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "falta el nombre del esquema": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "falta el nombre del objeto": [
   "crates/drivers/kdb/src/names.rs"
@@ -55096,8 +55107,14 @@
  "falta la clave de API en este equipo": [
   "crates/dbine-ai/src/api.rs"
  ],
+ "falta la clave de la condición": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "falta la clave del secreto de Vault (password)": [
   "crates/dbine-core/src/secret_sources.rs"
+ ],
+ "falta la clave del valor": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "falta la clave privada": [
   "crates/drivers/snowflake/src/lib.rs"
@@ -55218,6 +55235,9 @@
  "falta un valor": [
   "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
+ ],
+ "falta una clave de la lista": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "faltan el ID del cliente, el secreto del cliente o el código de Zoho": [
   "src-tauri/src/secret_sources/zoho.rs"
@@ -56173,11 +56193,17 @@
  "la cadena de conexión no tiene Server ni Data Source": [
   "crates/dbine-core/src/conn_import/urls.rs"
  ],
+ "la cantidad de entradas a devolver tiene que ser mayor que cero": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
  "la cantidad de filas tiene que estar entre 1 y {0}": [
   "src-tauri/src/commands/datagen.rs"
  ],
  "la cantidad de shards": [
   "crates/drivers/elasticsearch/src/sync.rs"
+ ],
+ "la cantidad de vectores a devolver tiene que ser mayor que cero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "la carga en Oracle falló inesperadamente: {0}": [
   "crates/drivers/oracle/src/transfer.rs"
@@ -56305,13 +56331,10 @@
  "la clave de administración (service.api_key), o un JWT con access «m» o «rw» sobre la colección": [
   "crates/drivers/qdrant/src/permissions.rs"
  ],
- "la clave de cada entrada (el texto o la imagen que el modelo convirtió en vector) no se puede leer: leé solo sus campos, o sus vectores desde la base": [
-  "crates/drivers/ahnlich/src/ai/transfer.rs"
- ],
  "la clave de la base de KeePass no es válida: {0}": [
   "src-tauri/src/secret_sources/keepass.rs"
  ],
- "la clave de la condición": [
+ "la clave de la condición no puede ser vacía": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "la clave de la cuenta de servicio no es un JSON válido: {0}": [
@@ -56344,7 +56367,7 @@
  "la clave del servidor SSH {0}:{1} no coincide con la de known_hosts: puede ser otro servidor haciéndose pasar por él. Si el servidor cambió de clave, actualizá tu known_hosts.": [
   "crates/dbine-tunnel/src/lib.rs"
  ],
- "la clave del valor": [
+ "la clave del valor no puede ser vacía": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "la clave elegida no es la clave primaria ni una clave única de la tabla": [
@@ -56926,13 +56949,13 @@
  "la descarga quedó incompleta ({0} de {1} bytes): reintentá para retomarla": [
   "crates/dbine-ai/src/embedded.rs"
  ],
- "la dimensión": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
  "la dimensión del índice vectorial no es un número: «{0}»": [
   "crates/drivers/clickhouse/src/vector.rs"
  ],
  "la dimensión es demasiado grande": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "la dimensión tiene que ser mayor que cero": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "la dirección de Vault tiene que ser una URL https:// (https://vault.ejemplo.com:8200); http:// solo hacia esta computadora": [
@@ -56991,13 +57014,13 @@
  "la empresa no permite usar el asistente de IA con sus conexiones": [
   "src-tauri/src/enterprise/mod.rs"
  ],
- "la entrada con el vector {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»){1}": [
+ "la entrada con el vector {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»)": [
   "crates/drivers/ahnlich/src/transfer.rs"
  ],
- "la entrada entre corchetes, por ejemplo [el perro ladra]": [
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ "la entrada {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»)": [
+  "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
- "la entrada {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar»); se escribieron {1} y se actualizaron {2}": [
+ "la entrada {0} ya existe: «Insertar» no cambia las que ya están (usá «Actualizar o insertar») (Ahnlich no tiene transacciones: ya se escribieron {1} entradas)": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "la entrada «{0}» de KeePass no tiene el campo «{1}» (tiene: {2})": [
@@ -57486,7 +57509,7 @@
  "la sesión {0},{1} ya no existe": [
   "crates/drivers/oracle/src/processes.rs"
  ],
- "la similitud la calcula cada búsqueda: no es un campo de la entrada": [
+ "la similitud la calcula cada búsqueda, no es un campo de la entrada: el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
  "la supertabla": [
@@ -57744,10 +57767,6 @@
  "las clases base V y E no se renombran": [
   "crates/drivers/orientdb/src/rename.rs"
  ],
- "las claves": [
-  "crates/drivers/ahnlich/src/dsl.rs",
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
- ],
  "las claves del proxy de IA son textos o imágenes que su modelo convierte en vectores: la sincronización agrupa las entradas por un hash de su clave": [
   "crates/drivers/ahnlich/src/ai/session.rs"
  ],
@@ -57792,15 +57811,6 @@
  ],
  "las entradas de un stream de Redis no se pueden modificar": [
   "crates/drivers/redis/src/ddl.rs"
- ],
- "las entradas entre paréntesis, por ejemplo (([0.1, 0.2], {0}))": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
- "las entradas entre paréntesis, por ejemplo (([el perro ladra], {0}))": [
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
- ],
- "las entradas entre paréntesis, por ejemplo ([el perro ladra])": [
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
  ],
  "las esperas": [
   "crates/drivers/sqlserver/src/babelfish.rs",
@@ -58217,17 +58227,8 @@
  "los usuarios, roles y permisos de la base no forman parte del clon": [
   "crates/drivers/sqlserver/src/clone.rs"
  ],
- "los valores entre llaves, por ejemplo {0}": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
- "los vectores entre paréntesis, por ejemplo ([0.1, 0.2])": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
  "los índices HNSW de DuckDB miden distancia L2, coseno o producto interno, y el índice usa «{0}»": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
- ],
- "los índices entre paréntesis, por ejemplo (kdtree)": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "los índices vector_similarity de ClickHouse miden distancia L2, coseno o producto interno, y el índice usa «{0}»": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
@@ -58566,9 +58567,6 @@
  ],
  "no devolvió un token": [
   "crates/drivers/postgres/src/cloud_auth.rs"
- ],
- "no dice cuáles de las entradas ya están: «Insertar», «Actualizar» y «Actualizar o insertar» necesitan saberlo («Reemplazar» y la carga sí funcionan)": [
-  "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "no entra en {0}": [
   "crates/drivers/athena/src/transfer.rs"
@@ -61910,6 +61908,12 @@
  "se esperaba '{0}' y terminó el texto": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba (entrada nueva o NONE, valores nuevos o NONE)": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba (vector nuevo o NONE, valores nuevos o NONE)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba =, !=, IN o NOT IN": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
@@ -61919,11 +61923,26 @@
  "se esperaba `db.` o un documento {…}, no `{0}`": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba cuántas entradas devolver, un número entero": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba cuántos vectores devolver, un número entero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba el algoritmo: cosinesimilarity, euclideandistance, dotproductsimilarity, kdtree o hnsw": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba el límite, un número entero": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "se esperaba kdtree o hnsw": [
   "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba la dimensión, un número entero": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba la entrada entre corchetes, por ejemplo [el perro ladra]": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
  ],
  "se esperaba nopreprocessing o modelpreprocessing": [
   "crates/drivers/ahnlich/src/dsl/ai.rs"
@@ -61967,12 +61986,27 @@
  "se esperaba un valor y terminó el texto": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba un vector, por ejemplo [0.1, 0.2]": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba una clave": [
   "crates/drivers/elasticsearch/src/transfer.rs",
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "se esperaba una condición entre paréntesis, por ejemplo (autor = ana)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "se esperaba una consulta Mango {\"selector\": …}, no {0}": [
   "crates/drivers/couchdb/src/lib.rs"
+ ],
+ "se esperaba una entrada: ([texto], {0})": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba una entrada: ([vector], {0})": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba una lista de valores entre paréntesis": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "se esperaba una lista: {0}": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -61983,17 +62017,69 @@
  "se esperaba {0}": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
- "se esperaba {0}, un número entero": [
+ "se esperaba «)»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «)» al final de la condición": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
+ "se esperaba «)» al final de la entrada": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «,»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «,» entre el vector y sus valores": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba «,» entre entradas o «)»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaba «,» entre la entrada y sus valores": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
  "se esperaba «,» o «]»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
  ],
  "se esperaba «,» o «}»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
  ],
  "se esperaba «:»": [
+  "crates/drivers/ahnlich/src/dsl.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
+ ],
+ "se esperaba «:» después de la clave": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaba «]» al final de la entrada": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaban las claves entre paréntesis, por ejemplo (autor)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban las entradas entre paréntesis, por ejemplo (([0.1, 0.2], {0}))": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban las entradas entre paréntesis, por ejemplo (([el perro ladra], {0}))": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaban las entradas entre paréntesis, por ejemplo ([el perro ladra])": [
+  "crates/drivers/ahnlich/src/dsl/ai.rs"
+ ],
+ "se esperaban los valores entre llaves, por ejemplo {0}": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban los vectores entre paréntesis, por ejemplo ([0.1, 0.2])": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "se esperaban los índices entre paréntesis, por ejemplo (kdtree)": [
+  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "se está agrupando por hash": [
   "crates/drivers/sqlserver/src/delta.rs"
@@ -62224,9 +62310,6 @@
  ],
  "sin distancia, sobre un vector BINARY queda HAMMING: Oracle no admite ahí la suya por defecto (COSINE), solo HAMMING y JACCARD": [
   "crates/dbine-schema/src/dialect/oracle.rs"
- ],
- "sin ellas no se puede sincronizar por filas": [
-  "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
  "sin entrada o salida": [
   "crates/dbine-plugin/src/remote.rs"
@@ -63250,9 +63333,6 @@
  "un vector set no tiene la columna {0}": [
   "crates/drivers/redis/src/ddl.rs"
  ],
- "un vector, por ejemplo [0.1, 0.2]": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
  "un warehouse de Fabric se crea desde el portal de Fabric": [
   "crates/drivers/sqlserver/src/create_db.rs"
  ],
@@ -63286,14 +63366,14 @@
  "una celda inconsistente": [
   "crates/drivers/powerbi/src/query/arrow.rs"
  ],
+ "una clave de la lista no puede ser vacía": [
+  "crates/drivers/ahnlich/src/dsl.rs"
+ ],
  "una colección capped necesita el tamaño máximo en bytes": [
   "crates/drivers/mongodb/src/ddl.rs"
  ],
  "una comparación de consultas no genera script: una consulta no es una tabla": [
   "src-tauri/src/commands/data_compare.rs"
- ],
- "una condición entre paréntesis, por ejemplo (autor = ana)": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "una conexión que no sea de solo lectura": [
   "crates/drivers/powerbi/src/security.rs"
@@ -63303,12 +63383,6 @@
  ],
  "una entrada tiene el campo «{0}», que apareció mientras se copiaba (el almacén cambió durante la copia); volvé a copiarlo": [
   "crates/drivers/ahnlich/src/transfer.rs"
- ],
- "una entrada: ([texto], {0})": [
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
- ],
- "una entrada: ([vector], {0})": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "una exportación Markdown con gráficos necesita la ruta del archivo": [
   "src-tauri/src/commands/notebook.rs"
@@ -63368,9 +63442,6 @@
  ],
  "una lista de registros": [
   "crates/drivers/orientdb/src/lib.rs"
- ],
- "una lista de valores entre paréntesis": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "una línea que empieza con # es un comentario": [
   "crates/drivers/influxdb/src/transfer.rs"
@@ -63830,6 +63901,15 @@
  "{0} % de {1} MB": [
   "src-tauri/src/commands/ai.rs"
  ],
+ "{0} (Ahnlich no tiene transacciones: ya se borraron {1} entradas)": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "{0} (Ahnlich no tiene transacciones: ya se escribieron {1} entradas y se borraron {2})": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
+ "{0} (Ahnlich no tiene transacciones: ya se escribieron {1} entradas)": [
+  "crates/drivers/ahnlich/src/transfer.rs"
+ ],
  "{0} (Solr no respondió a un envío y puede que todavía lo esté aplicando: algunos de sus documentos podrían aparecer en {1} después de esta falla; revisá la colección antes de reintentar)": [
   "crates/drivers/solr/src/transfer.rs"
  ],
@@ -64156,9 +64236,6 @@
  ],
  "{0} el trigger «{1}».": [
   "crates/drivers/influxdb/src/scheduler/trigger.rs"
- ],
- "{0} entre paréntesis": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "{0} es anterior a «Desde».": [
   "crates/drivers/odbc/src/scheduler/dameng.rs"
@@ -64588,9 +64665,6 @@
  ],
  "{0} no puede llevar usuario ni contraseña": [
   "src-tauri/src/tasks/message.rs"
- ],
- "{0} no puede ser vacío": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "{0} no puede tener espacios, comillas, comas ni «;».": [
   "crates/drivers/mysql/src/backup.rs"
@@ -65111,9 +65185,6 @@
  ],
  "{0} tiene que empezar con https://": [
   "src-tauri/src/tasks/message.rs"
- ],
- "{0} tiene que ser mayor que cero": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "{0} tiene que ser un número entero.": [
   "crates/drivers/mysql/src/backup.rs"
@@ -65675,8 +65746,11 @@
  "{0}: el escalado automático necesita el mínimo y el máximo de workers.": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
- "{0}: el filtro se aplica en la grilla": [
-  "crates/drivers/ahnlich/src/browse.rs"
+ "{0}: el modelo de consulta ({1} → {2}) se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
+ ],
+ "{0}: el modelo de índice ({1} → {2}) se fija al crearlo. Hay que crear el almacén de nuevo y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
  "{0}: el mínimo de workers ({1}) es mayor que el máximo ({2}).": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
@@ -65758,6 +65832,9 @@
  ],
  "{0}: falta «Comandos de dbt».": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
+ ],
+ "{0}: guarda sus entradas originales (STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, sin STOREORIGINAL, y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
  "{0}: identidad del destino en {1}, como en el origen": [
   "src-tauri/src/commands/migration.rs"
@@ -65864,6 +65941,9 @@
  "{0}: no disponible ({1}).": [
   "crates/drivers/hana/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "{0}: no guarda sus entradas originales (se creó sin STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, con STOREORIGINAL, y volver a cargar sus entradas; se deja como está.": [
+  "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
  "{0}: no hay cambios que guardar.": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs",
@@ -66159,22 +66239,6 @@
  ],
  "{id} es el id de la tarea nueva; si una etiqueta no se puede poner, la tarea se borra. Etiquetas: {0}.": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
- ],
- "«)» al final de la condición": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
- "«)» al final de la entrada": [
-  "crates/drivers/ahnlich/src/dsl.rs",
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
- ],
- "«,» entre el vector y sus valores": [
-  "crates/drivers/ahnlich/src/dsl.rs"
- ],
- "«,» entre la entrada y sus valores": [
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
- ],
- "«:» después de la clave": [
-  "crates/drivers/ahnlich/src/dsl.rs"
  ],
  "«A partir de»: «{0}» no es una fecha y hora válida.": [
   "crates/drivers/elasticsearch/src/scheduler/os_transform.rs"
@@ -66579,9 +66643,6 @@
  ],
  "«Zona horaria»: «{0}» no es una zona válida.": [
   "crates/drivers/elasticsearch/src/scheduler/os_transform.rs"
- ],
- "«]» al final de la entrada": [
-  "crates/drivers/ahnlich/src/dsl/ai.rs"
  ],
  "«analysis» tiene que ser un objeto JSON (analyzer, tokenizer, filter…).": [
   "crates/drivers/elasticsearch/src/ddl.rs"
@@ -69503,8 +69564,6 @@
   "crates/drivers/mongodb/src/monitor.rs"
  ],
  "índice": [
-  "crates/drivers/ahnlich/src/ai/mod.rs",
-  "crates/drivers/ahnlich/src/lib.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
@@ -69533,8 +69592,6 @@
   "crates/drivers/mongodb/src/ddl.rs"
  ],
  "índices": [
-  "crates/drivers/ahnlich/src/ai/mod.rs",
-  "crates/drivers/ahnlich/src/lib.rs",
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/odbc/src/rename.rs",

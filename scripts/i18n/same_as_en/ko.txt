@@ -447,7 +447,6 @@ backend:Msg
 backend:Security must be explicitly enabled
 backend:Shared
 backend:bytes
-backend:clickhouse: readonly profile, sending no output settings
 backend:Aborted
 backend:Changed database context
 backend:Changed database context to
