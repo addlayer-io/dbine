@@ -388,6 +388,34 @@ pub fn for_driver(driver_id: &str) -> Option<&'static dyn Dialect> {
     LOOKUPS.iter().find_map(|f| f(driver_id))
 }
 
+/// A sparse vector type of `driver_id`'s engine that declares no dimension (pgvector's
+/// `sparsevec`, Oracle's `VECTOR(*, FLOAT32, SPARSE)`), declaring `dims` (`sparsevec(10)`,
+/// `VECTOR(10, FLOAT32, SPARSE)`): a migration finds it in the data when the source keeps
+/// none (Qdrant). `None` when `native` isn't one, or the engine keeps no dimension for sparse
+/// vectors (Qdrant's `sparse_vector`, a text column) or not this many.
+pub fn sparse_with_dims(driver_id: &str, native: &str, dims: u32) -> Option<String> {
+    let d = for_driver(driver_id)?;
+    let logical = |t: &str| crate::convert::logical_of(d, &crate::parse::parse(t));
+    let LogicalType::Vector {
+        dims: None,
+        element,
+        sparse: true,
+    } = logical(native)
+    else {
+        return None;
+    };
+    let typed = d
+        .render_type(&LogicalType::Vector {
+            dims: Some(dims),
+            element,
+            sparse: true,
+        })
+        .native;
+    // The engine keeps the dimension only when its type says it back.
+    matches!(logical(&typed), LogicalType::Vector { dims: Some(n), sparse: true, .. } if n == dims)
+        .then_some(typed)
+}
+
 type Lookup = fn(&str) -> Option<&'static dyn Dialect>;
 
 const LOOKUPS: &[Lookup] = &[
@@ -479,4 +507,50 @@ pub(crate) fn standard_default(
         DefaultValue::NewUuid => uuid?.into(),
         DefaultValue::NextVal(_) | DefaultValue::Expr(_) => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sparse vector type without a dimension gets the one found in the data where the
+    /// engine declares it (pgvector, Oracle); a type that has one, isn't a sparse vector or
+    /// is on an engine that keeps none (Qdrant, text) is left alone.
+    #[test]
+    fn a_sparse_vector_type_takes_a_dimension_where_the_engine_declares_one() {
+        let s = |driver: &str, native: &str, dims: u32| sparse_with_dims(driver, native, dims);
+        assert_eq!(
+            s("postgres", "sparsevec", 10).as_deref(),
+            Some("sparsevec(10)")
+        );
+        assert_eq!(
+            s("timescaledb", "sparsevec", 3).as_deref(),
+            Some("sparsevec(3)")
+        );
+        assert_eq!(
+            s("oracle", "VECTOR(*, FLOAT32, SPARSE)", 10).as_deref(),
+            Some("VECTOR(10, FLOAT32, SPARSE)")
+        );
+        assert_eq!(
+            s("oracle", "VECTOR(*, FLOAT64, SPARSE)", 7).as_deref(),
+            Some("VECTOR(7, FLOAT64, SPARSE)")
+        );
+        // Past Oracle's 65535 dimensions: it can't be declared.
+        assert_eq!(s("oracle", "VECTOR(*, FLOAT32, SPARSE)", 70_000), None);
+        for (driver, native) in [
+            // Already declared.
+            ("postgres", "sparsevec(5)"),
+            ("oracle", "VECTOR(5, FLOAT32, SPARSE)"),
+            // Dense, or not a vector.
+            ("postgres", "vector"),
+            ("postgres", "text"),
+            ("oracle", "VECTOR(*, FLOAT32)"),
+            // Engines that keep no dimension for sparse vectors.
+            ("qdrant", "sparse_vector"),
+            ("duckdb", "VARCHAR"),
+            ("no-such-engine", "sparsevec"),
+        ] {
+            assert_eq!(s(driver, native, 10), None, "{driver} {native}");
+        }
+    }
 }
