@@ -419,6 +419,89 @@ impl Sparse {
     }
 }
 
+/// What a sparse vector column's values say about the dimension it can declare
+/// ([`SparseDims`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DataDims {
+    /// No vector in the data.
+    Empty,
+    /// The dimension that holds every vector.
+    Dims(u64),
+    /// Vectors that carry dimensions of their own, not all the same (or fewer than another
+    /// vector's highest index): no one dimension holds them all.
+    Mixed,
+}
+
+/// A sparse vector column's values, read one by one, for the dimension a column that declares
+/// one takes ([`DataDims`]). Qdrant's vectors (`{"indices":[0,9],"values":[…]}`) carry no
+/// dimension: they need their highest index (from 0) plus one. pgvector's text
+/// (`{1:0.5}/10`), Oracle's (`[10,[0],[0.5]]`) and a dense array carry theirs. NULLs and what
+/// isn't a vector are left out.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SparseDims {
+    vectors: u64,
+    /// The fewest dimensions the vectors without their own need.
+    needed: u64,
+    /// The dimension the vectors that carry one say (the first one's).
+    carried: Option<u64>,
+    mixed: bool,
+}
+
+impl SparseDims {
+    pub(crate) fn add(&mut self, cell: &dbine_driver::transfer::Cell) {
+        use dbine_driver::transfer::Cell;
+        let (Cell::Text(t) | Cell::Json(t)) = cell else {
+            return;
+        };
+        if let Some(needed) = qdrant_needed(t) {
+            self.vectors += 1;
+            self.needed = self.needed.max(needed);
+            return;
+        }
+        let carried = Sparse::parse(t, SparseText::Pg)
+            .or_else(|| Sparse::parse(t, SparseText::Oracle))
+            .map(|s| s.dims)
+            .or_else(|| vector::parse(t).map(|v| v.len() as u64));
+        let Some(n) = carried else {
+            return;
+        };
+        self.vectors += 1;
+        match self.carried {
+            None => self.carried = Some(n),
+            Some(c) if c != n => self.mixed = true,
+            Some(_) => {}
+        }
+    }
+
+    pub(crate) fn result(&self) -> DataDims {
+        if self.vectors == 0 {
+            return DataDims::Empty;
+        }
+        match self.carried {
+            _ if self.mixed => DataDims::Mixed,
+            Some(n) if self.needed <= n => DataDims::Dims(n),
+            Some(_) => DataDims::Mixed,
+            None => DataDims::Dims(self.needed.max(1)),
+        }
+    }
+}
+
+/// The fewest dimensions Qdrant's sparse vector `t` (`{"indices":[0,9],"values":[…]}`) needs:
+/// its highest index plus one (0 for an empty one); `None` when it isn't one.
+fn qdrant_needed(t: &str) -> Option<u64> {
+    let t = t.trim();
+    if !t.starts_with('{') {
+        return None;
+    }
+    let v: Value = serde_json::from_str(t).ok()?;
+    let at = v.get("indices")?.as_array()?;
+    if at.len() != v.get("values")?.as_array()?.len() {
+        return None;
+    }
+    at.iter()
+        .try_fold(0u64, |most, i| Some(most.max(i.as_u64()?.checked_add(1)?)))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -734,5 +817,80 @@ pub(crate) mod tests {
         for bad in ["[5,[1],[1,2]]", "[1,2]", "{1:2}/3"] {
             assert_eq!(Sparse::parse(bad, SparseText::Oracle), None, "{bad}");
         }
+    }
+
+    /// A sparse vector column's dimension, from its values: Qdrant's carry none, so it's the
+    /// highest index (from 0) plus one; those that carry one (pgvector's, Oracle's text, a
+    /// dense array) give theirs, when they all say the same and it holds the others.
+    #[test]
+    fn a_sparse_columns_dimension_is_its_highest_index_in_the_data() {
+        use dbine_driver::transfer::Cell;
+        let of = |cells: &[Cell]| {
+            let mut d = SparseDims::default();
+            for c in cells {
+                d.add(c);
+            }
+            d.result()
+        };
+        let qd = |s: &str| Cell::Json(s.into());
+        let text = |s: &str| Cell::Text(s.into());
+        // The live migration's collection: indices 0 and 2, 9, none, 6 and 1.
+        assert_eq!(
+            of(&[
+                qd(r#"{"indices":[0,2],"values":[0.5,0.25]}"#),
+                qd(r#"{"indices":[9],"values":[1]}"#),
+                Cell::Null,
+                qd(r#"{"indices":[6,1],"values":[0.75,-1.5]}"#),
+            ]),
+            DataDims::Dims(10)
+        );
+        assert_eq!(
+            of(&[text(r#"{"indices":[4],"values":[1]}"#)]),
+            DataDims::Dims(5)
+        );
+        // Past u32: the size is still told.
+        assert_eq!(
+            of(&[qd(r#"{"indices":[4294967295],"values":[1]}"#)]),
+            DataDims::Dims(4_294_967_296)
+        );
+        // No vector to take it from.
+        assert_eq!(of(&[]), DataDims::Empty);
+        assert_eq!(of(&[Cell::Null, Cell::Null]), DataDims::Empty);
+        // Only empty vectors: one dimension, the fewest a vector has.
+        assert_eq!(
+            of(&[qd(r#"{"indices":[],"values":[]}"#)]),
+            DataDims::Dims(1)
+        );
+        // Vectors that carry their dimension.
+        assert_eq!(
+            of(&[
+                text("{1:0.5}/10"),
+                text("[10,[3],[1]]"),
+                qd(r#"{"indices":[9],"values":[1]}"#),
+            ]),
+            DataDims::Dims(10)
+        );
+        assert_eq!(of(&[text("[0,1.5,0]")]), DataDims::Dims(3));
+        // Not all the same, or fewer than another's highest index: no one dimension holds
+        // them all.
+        assert_eq!(
+            of(&[text("{1:0.5}/5"), text("{1:0.5}/10")]),
+            DataDims::Mixed
+        );
+        assert_eq!(
+            of(&[text("{1:0.5}/5"), qd(r#"{"indices":[5],"values":[1]}"#)]),
+            DataDims::Mixed
+        );
+        // What isn't a sparse vector is left out.
+        assert_eq!(
+            of(&[
+                text("hola"),
+                Cell::Int(3),
+                qd(r#"{"indices":[0,1],"values":[1]}"#),
+                qd(r#"{"indices":[-1],"values":[1]}"#),
+                qd(r#"{"indices":[2],"values":[1]}"#),
+            ]),
+            DataDims::Dims(3)
+        );
     }
 }
