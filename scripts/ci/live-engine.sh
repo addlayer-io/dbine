@@ -197,6 +197,14 @@ SQL
     export DBINE_TEST_QDRANT_KEY_URL=http://localhost:25063
     run_tests qdrant
     ;;
+  helixdb)
+    # In memory, no key (a local server asks for none): every test makes its own dbine_it_* /
+    # dbine_op_* labels and drops their elements and indexes (crates/drivers/helixdb/tests/*.rs).
+    start helixdb -p 25096:8080 ghcr.io/helixdb/helixdb:latest
+    ready helixdb curl -sf http://localhost:25096/readyz
+    export DBINE_TEST_HELIXDB_URL=http://localhost:25096
+    run_tests helixdb
+    ;;
   chroma)
     # One server without a key, and one behind nginx that asks for a token, as Chroma Cloud asks
     # for its key: Chroma's own server checks none (crates/drivers/chroma/tests/integration.rs,

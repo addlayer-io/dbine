@@ -19,6 +19,9 @@
 //!   `http://127.0.0.1:25067`, and its gRPC port `DBINE_TEST_WEAVIATE_GRPC_PORT`,
 //!   default 25068).
 //!
+//! - HelixDB: `dbine-test-helixdb` (`DBINE_TEST_HELIXDB_URL`, default
+//!   `http://127.0.0.1:25096`).
+//!
 //! Ignored by default:
 //!
 //! ```sh
@@ -3786,6 +3789,255 @@ async fn vector_live_migration_moves_a_weaviate_collection_back_into_pgvector() 
             }
             check!(g[8] == w[8], "{id}: terms {:?} / {:?}", g[8], w[8]);
         }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// ---- HelixDB -----------------------------------------------------------------------------
+
+const HX: &str = "dbine_it_migvec_hx";
+const HX_DB: &str = "dbine_e2e_migvec_hx";
+/// The source table's columns.
+const HX_COLUMNS: &str = "id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+    created timestamptz, meta jsonb, emb vector(4), half halfvec(3)";
+
+fn helixdb() -> ConnectionConfig {
+    ConnectionConfig {
+        driver: "helixdb".into(),
+        host: env_or("DBINE_TEST_HELIXDB_URL", "http://127.0.0.1:25096"),
+        ..Default::default()
+    }
+}
+
+/// The first result of a HelixDB unit (Cypher, SQL or a native query), each row as its
+/// values by column name.
+async fn hx_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(&helixdb(), text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// A native write of one entry.
+fn hx_write(root: &str) -> String {
+    format!(
+        "POST /v2/query\n{{\"request_type\":\"write\",\"query\":{{\"write\":{{\"entries\":[{{\"query\":{{\"name\":\"w\",\"root\":{root}}}}}],\"returns\":[\"w\"]}}}}}}"
+    )
+}
+
+/// Drops label `l`'s nodes and the indexes a migration makes on it.
+async fn hx_drop(l: &str) -> Res<()> {
+    sql(
+        &helixdb(),
+        &hx_write(&format!(
+            "{{\"drop\":{{\"input\":{{\"nodes_where\":{{\"predicate\":{{\"eq\":{{\"left\":{{\"property\":\"$label\"}},\"right\":{{\"constant\":{{\"string\":\"{l}\"}}}}}}}}}}}}}}}}"
+        )),
+    )
+    .await?;
+    for spec in [
+        format!("{{\"node_vector\":{{\"label\":\"{l}\",\"property\":\"emb\",\"dimension\":4,\"metric\":\"cosine\"}}}}"),
+        format!("{{\"node_vector\":{{\"label\":\"{l}\",\"property\":\"half\",\"dimension\":3,\"metric\":\"euclidean\"}}}}"),
+        format!("{{\"node_equality\":{{\"label\":\"{l}\",\"property\":\"id\",\"unique\":true}}}}"),
+        format!("{{\"node_equality\":{{\"label\":\"{l}\",\"property\":\"name\",\"unique\":false}}}}"),
+    ] {
+        // Not there: `index_not_found`, which is fine.
+        let _ = sql(&helixdb(), &hx_write(&format!("{{\"drop_index\":{{\"spec\":{spec}}}}}"))).await;
+    }
+    Ok(())
+}
+
+/// The source: a pgvector table with an HNSW cosine index (with its `m`) on `emb`, a
+/// half-precision vector without an index and a plain index on `name`.
+async fn pg_hx_source() -> Res<()> {
+    pg_db(HX_DB).await?;
+    sql(
+        &pgvector(HX_DB),
+        &format!(
+            "CREATE TABLE {HX} ({HX_COLUMNS}); \
+             CREATE INDEX {HX}_emb ON {HX} USING hnsw (emb vector_cosine_ops) WITH (m = 24); \
+             CREATE INDEX {HX}_name ON {HX} (name); \
+             INSERT INTO {HX} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00+00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5+00', '[1, 2]', NULL, '[1,2,3]')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Migrates the source table into HelixDB through the migration's code; its plan.
+async fn pg_into_helixdb(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(HX_DB)), ("tgt", &helixdb())]);
+    let p = plan(&e.state, &plan_args(HX_DB, HX, "helixdb"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("helixdb plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(HX_DB, HX, "helixdb"), "").await?;
+    println!(
+        "helixdb run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// pgvector → HelixDB: the table becomes a node label, every row a node with the source's
+/// values (the key `id` a property with a unique index, the timestamps HelixDB date-times,
+/// JSON nested), `emb` keeps its cosine index (HelixDB's fixed m, said) and `half`, which had
+/// none, gets a Euclidean one (said).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-helixdb"]
+async fn vector_live_migration_moves_a_pgvector_table_into_helixdb() {
+    let clean = || async {
+        pg_db_drop(HX_DB).await?;
+        hx_drop(HX).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_hx_source().await?;
+        let p = pg_into_helixdb("hx").await?;
+        check!(
+            p.issues.iter().any(|i| i.message.contains("m en 16")),
+            "the plan doesn't say HelixDB fixes m: {:?}",
+            p.issues
+        );
+        check!(
+            p.issues
+                .iter()
+                .any(|i| i.object.as_deref() == Some("half") && i.message.contains("euclidiano")),
+            "the plan doesn't say half gets a Euclidean index: {:?}",
+            p.issues
+        );
+        // The label's columns: the vectors marked once their indexes are up.
+        let mut cols = Vec::new();
+        for _ in 0..100 {
+            let mut s = open(&helixdb()).await?;
+            cols = s
+                .columns(&dbine_driver::ObjectRef {
+                    kind: "label".into(),
+                    schema: None,
+                    name: HX.into(),
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            if cols
+                .iter()
+                .filter(|c| c.data_type.starts_with("vector("))
+                .count()
+                == 2
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        let ty = |c: &str| {
+            cols.iter()
+                .find(|x| x.name == c)
+                .map(|x| x.data_type.clone())
+        };
+        check!(ty("emb").as_deref() == Some("vector(4)"), "emb: {cols:?}");
+        check!(ty("half").as_deref() == Some("vector(3)"), "half: {cols:?}");
+        check!(
+            ty("created").as_deref() == Some("date_time"),
+            "created: {cols:?}"
+        );
+        let def = {
+            let mut s = open(&helixdb()).await?;
+            s.definition(&dbine_driver::ObjectRef {
+                kind: "label".into(),
+                schema: None,
+                name: HX.into(),
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default()
+        };
+        check!(def.contains(r#""metric":"cosine""#), "emb's index: {def}");
+        check!(
+            def.contains(r#""metric":"euclidean""#),
+            "half's index: {def}"
+        );
+        check!(def.contains(r#""unique":true"#), "id's index: {def}");
+        // The nodes.
+        let nodes = hx_rows(&format!(
+            "MATCH (n:{HX}) RETURN n.id AS id, n.name AS name, n.price AS price, n.active AS active, \
+             n.created AS created, n.meta AS meta, n.emb AS emb, n.half AS half ORDER BY id"
+        ))
+        .await?;
+        println!("nodes: {nodes:?}");
+        check!(nodes.len() == 3, "{nodes:?}");
+        let get = |i: usize, k: &str| nodes[i].get(k).cloned().unwrap_or(Value::Null);
+        check!(
+            get(0, "name") == "uno" && get(0, "price") == 12.5 && get(0, "active") == true,
+            "{:?}",
+            nodes[0]
+        );
+        check!(
+            get(0, "created") == "2024-01-31T10:00:00.000Z",
+            "{:?}",
+            nodes[0]
+        );
+        check!(
+            json_cell(&get(0, "meta")) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "{:?}",
+            nodes[0]
+        );
+        check!(
+            close(
+                &dense(&get(0, "emb")).unwrap_or_default(),
+                &[1.0, 0.0, 0.0, 0.0]
+            ),
+            "{:?}",
+            nodes[0]
+        );
+        check!(
+            close(
+                &dense(&get(0, "half")).unwrap_or_default(),
+                &[0.5, 0.25, 1.0]
+            ),
+            "{:?}",
+            nodes[0]
+        );
+        check!(
+            get(1, "half").is_null() && get(1, "price").is_null(),
+            "{:?}",
+            nodes[1]
+        );
+        check!(
+            get(2, "created") == "2023-06-01T00:00:00.500Z",
+            "{:?}",
+            nodes[2]
+        );
+        check!(
+            json_cell(&get(2, "meta")) == serde_json::json!([1, 2]),
+            "{:?}",
+            nodes[2]
+        );
+        // A similarity search over what came.
+        let hits = hx_rows(&format!(
+            "POST /v2/query\n{{\"request_type\":\"read\",\"query\":{{\"read\":{{\"entries\":[{{\"query\":{{\"name\":\"hits\",\"root\":{{\"value_map\":{{\"input\":{{\"vector_search_nodes\":{{\"label\":\"{HX}\",\"property\":\"emb\",\"query_vector\":{{\"value\":{{\"f32_array\":[0,0.6,0,0.8]}}}},\"k\":{{\"literal\":1}}}}}},\"properties\":[\"name\"]}}}}}}}}],\"returns\":[\"hits\"]}}}}}}"
+        ))
+        .await?;
+        check!(
+            hits.first().and_then(|h| h.get("name")) == Some(&Value::from("dos")),
+            "{hits:?}"
+        );
         Ok(())
     };
     guarded(body, clean()).await;

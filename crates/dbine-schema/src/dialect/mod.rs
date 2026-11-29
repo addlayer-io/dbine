@@ -29,6 +29,7 @@ mod firebird;
 mod graph;
 mod greptimedb;
 mod hana;
+mod helixdb;
 mod influxdb;
 mod informix;
 mod iotdb;
@@ -473,6 +474,7 @@ const LOOKUPS: &[Lookup] = &[
     graph::lookup,
     greptimedb::lookup,
     hana::lookup,
+    helixdb::lookup,
     influxdb::lookup,
     informix::lookup,
     iotdb::lookup,

@@ -2731,3 +2731,90 @@ fn weaviate_reads_are_the_drivers_allowlist() {
         );
     }
 }
+
+fn helixdb_export(source: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "q",
+        CellKind::Sql,
+        source,
+        on("Grafo"),
+        Some("cercanos"),
+    )];
+    let c = cfg(
+        "helixdb",
+        "gw.example.com",
+        443,
+        "",
+        "",
+        &[("https", "true"), ("database_id", "db-1")],
+    );
+    let text = python(
+        &nb,
+        &HashMap::from([("q".to_string(), conn("Grafo", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn helixdb_exports_cypher_sql_and_native_reads_with_its_key_from_the_environment() {
+    let (v, cell) = helixdb_export("MATCH (d:Doc) RETURN d.title AS t LIMIT 5;");
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_grafo = requests.Session()",
+        "http_grafo.base_url = \"https://gw.example.com:443\"",
+        "if os.environ.get(\"DBINE_GRAFO_API_KEY\"):\n    http_grafo.headers[\"Authorization\"] = \"Bearer \" + os.environ[\"DBINE_GRAFO_API_KEY\"]",
+        "http_grafo.headers[\"X-Helix-Database-Id\"] = \"db-1\"",
+        "def helixdb_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert_eq!(
+        cell,
+        "cercanos = helixdb_frame(http_grafo, \"/v2/cypher\", {\"query\": \"MATCH (d:Doc) RETURN d.title AS t LIMIT 5\"})\ncercanos"
+    );
+    let (_, cell) = helixdb_export("SELECT title FROM Doc WHERE year > 2020");
+    assert_eq!(
+        cell,
+        "cercanos = helixdb_frame(http_grafo, \"/v2/sql\", {\"query\": \"SELECT title FROM Doc WHERE year > 2020\"})\ncercanos"
+    );
+    let read =
+        r#"{"request_type": "read", "query": {"read": {"entries": [], "returns": ["hits"]}}}"#;
+    for src in [read.to_string(), format!("POST /v2/query\n{read}")] {
+        let (_, cell) = helixdb_export(&src);
+        assert_eq!(
+            cell,
+            "cercanos = helixdb_frame(http_grafo, \"/v2/query\", {\"request_type\": \"read\", \"query\": {\"read\": {\"entries\": [], \"returns\": [\"hits\"]}}})\ncercanos",
+            "{src}"
+        );
+    }
+    let (what, reason) = mapping_of(&conn("Grafo", cfg("helixdb", "h", 6969, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+#[test]
+fn helixdb_writes_are_refused() {
+    for src in [
+        "CREATE (:Doc {title: 'x'})",
+        "MATCH (d:Doc) DETACH DELETE d",
+        "MATCH (d:Doc) SET d.x = 1 RETURN d",
+        "DELETE FROM Doc WHERE year = 1",
+        "INSERT INTO Doc (title) VALUES ('x')",
+        r#"{"request_type": "write", "query": {"write": {"entries": [], "returns": []}}}"#,
+        "POST /v2/query\n{\"request_type\": \"read\", \"query\": {\"write\": {\"entries\": []}}}",
+        "PUT /v2/query\n{}",
+    ] {
+        let (_, cell) = helixdb_export(src);
+        assert!(
+            cell.starts_with("# TODO: not exported as Python (Grafo):")
+                && cell.contains("isn't run from the exported notebook")
+                && cell.lines().all(|l| l.starts_with('#')),
+            "{src}\n{cell}"
+        );
+    }
+}

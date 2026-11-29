@@ -42,6 +42,8 @@ const KEPT_OPTIONS: &[&str] = &[
     "aws_region",
     "catalog",
     "cloud_id",
+    // HelixDB Cloud's database behind a shared gateway (not a secret).
+    "database_id",
     "cluster",
     "connect_by",
     "connect_descriptor",
@@ -490,6 +492,7 @@ const RESERVED_NAMES: &[&str] = &[
     "redis_frame",
     "http_frame",
     "qdrant_frame",
+    "helixdb_frame",
     "chroma_frame",
     "re",
     "pinecone_frame",
@@ -608,6 +611,7 @@ enum Http {
     Pinecone,
     Milvus,
     Weaviate,
+    HelixDb,
 }
 
 /// What may follow `/indexes/<index>/` in a Pinecone read sent with `POST`:
@@ -1364,6 +1368,26 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
                 st.code.push(format!("    {var}.headers[\"Authorization\"] = \"Bearer \" + {key}"));
             } else {
                 st.code.push(format!("    {var}.headers[\"X-Chroma-Token\"] = {key}"));
+            }
+            return st;
+        }
+        "helixdb" => {
+            let mut st = Setup {
+                packages: vec!["requests"],
+                imports: vec!["import os", "import requests"],
+                helpers: vec![HELIXDB_HELPER],
+                ..Setup::new(Kind::Http(Http::HelixDb))
+            };
+            st.code.push(format!("{var} = requests.Session()"));
+            st.code.push(format!("{var}.base_url = {}", py_lit(&http_base(c))));
+            // Helix Cloud's key; a local server asks for none.
+            st.code.push(format!("if {}:", sec.get("API_KEY", "the Helix Cloud API key (optional)", false)));
+            st.code.push(format!(
+                "    {var}.headers[\"Authorization\"] = \"Bearer \" + {}",
+                sec.get("API_KEY", "the Helix Cloud API key (optional)", true)
+            ));
+            if let Some(db) = c.opt("database_id").map(str::trim).filter(|d| !d.is_empty()) {
+                st.code.push(format!("{var}.headers[\"X-Helix-Database-Id\"] = {}", py_lit(db)));
             }
             return st;
         }
@@ -2858,6 +2882,181 @@ const MILVUS_HELPER: &str = r##"def milvus_frame(client, endpoint, body=None):
         return pd.DataFrame({"name": data})
     return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})"##;
 
+/// HelixDB's answers as the driver shows them (crates/drivers/helixdb/src/rows.rs):
+/// a Cypher or SQL statement's columns and rows (a column of nodes or of
+/// relationships spread as `$id`, `$label`, `$from`, `$to` and their
+/// properties), a native query's first returned list.
+const HELIXDB_HELPER: &str = r##"def helixdb_frame(client, path, body=None):
+    """One HelixDB request (a Cypher, SQL or native query, or a status GET) as a DataFrame."""
+    if body is None:
+        r = client.get(client.base_url + path)
+    else:
+        r = client.post(client.base_url + path, json=body)
+    r.raise_for_status()
+    data = r.json()
+
+    def spread(v):
+        if isinstance(v, dict) and v.get("$type") == "node":
+            return {"$id": int(v["id"]), "$label": (v.get("labels") or [None])[0], **v.get("properties", {})}
+        if isinstance(v, dict) and v.get("$type") == "relationship":
+            return {"$id": int(v["id"]), "$label": v.get("type"), "$from": int(v["start"]), "$to": int(v["end"]), **v.get("properties", {})}
+        return None
+
+    if isinstance(data, dict) and "columns" in data and "rows" in data:
+        cols, rows = data["columns"], data["rows"]
+        cells = [row[0] for row in rows if row and row[0] is not None]
+        if len(cols) == 1 and cells and all(spread(c) is not None for c in cells):
+            return pd.DataFrame([spread(c) for c in cells])
+        return pd.DataFrame(rows, columns=cols)
+    if path == "/v2/query" and isinstance(data, dict):
+        names = ((body or {}).get("query", {}).get("read", {}) or {}).get("returns") or list(data)
+        for name in names:
+            value = data.get(name)
+            if isinstance(value, list):
+                return pd.DataFrame([v if isinstance(v, dict) else {name: v} for v in value])
+            if value is not None:
+                return pd.DataFrame([value if isinstance(value, dict) else {name: value}])
+        return pd.DataFrame()
+    if isinstance(data, dict):
+        lists = [v for v in data.values() if isinstance(v, list)]
+        return pd.DataFrame(lists[0]) if len(lists) == 1 else pd.DataFrame([data])
+    return pd.DataFrame(data)
+"##;
+
+/// A HelixDB cell as the request the export sends, the way the driver's
+/// console reads it (crates/drivers/helixdb/src/console.rs): a JSON object
+/// is a native query, `METHOD /path` and a body an HTTP request, a line
+/// starting with SELECT, INSERT, UPDATE, DELETE or TRUNCATE SQL, anything
+/// else Cypher. Only reads: a native read batch (`request_type` read), a
+/// SELECT, Cypher without a writing clause, an explain or a status GET.
+fn helixdb_cell(src: &str) -> Result<(String, Option<Value>), String> {
+    let lines: Vec<&str> = src
+        .lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            !(t.starts_with('#') || t.starts_with("//") || t.starts_with("--"))
+        })
+        .collect();
+    let text = lines.join("\n");
+    let text = text.trim().trim_end_matches(';').trim();
+    if text.is_empty() {
+        return Err("the cell is empty".into());
+    }
+    let refused = |what: &str| {
+        Err(format!(
+            "{what} writes: it isn't run from the exported notebook"
+        ))
+    };
+    let native_read = |body: &Value| {
+        body.get("request_type").and_then(Value::as_str) == Some("read")
+            && body.pointer("/query/read").is_some()
+            && body.pointer("/query/write").is_none()
+    };
+    let strict = |t: &str| {
+        serde_json::from_str::<Value>(t).map_err(|_| {
+            "its body isn't one strict JSON document (or there are several requests)".to_string()
+        })
+    };
+    let first = text.lines().next().unwrap_or("").trim();
+    let word: String = first
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if text.starts_with('{') {
+        let body = strict(text)?;
+        return if native_read(&body) {
+            Ok(("/v2/query".into(), Some(body)))
+        } else {
+            refused("the native query")
+        };
+    }
+    let rest = &first[word.len()..];
+    let is_request = ["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH"].contains(&word.as_str())
+        && rest.starts_with(char::is_whitespace)
+        && !rest.trim().is_empty()
+        && !rest.trim().contains(char::is_whitespace);
+    if is_request {
+        let path = rest.trim().to_string();
+        let path = if path.starts_with('/') {
+            path
+        } else {
+            format!("/{path}")
+        };
+        let body_text = text.lines().skip(1).collect::<Vec<_>>().join("\n");
+        let body = (!body_text.trim().is_empty())
+            .then(|| strict(&body_text))
+            .transpose()?;
+        let reads = match (word.as_str(), path.split('?').next().unwrap_or("")) {
+            ("GET", "/healthz" | "/readyz" | "/health" | "/v2/diagnostics") => true,
+            ("POST", "/v2/cypher/explain" | "/v2/sql/explain") => true,
+            ("POST", "/v2/query") => body.as_ref().is_some_and(native_read),
+            ("POST", "/v2/cypher") => body
+                .as_ref()
+                .and_then(|b| b.get("query").and_then(Value::as_str))
+                .is_some_and(|q| cypher_writes(q).is_none()),
+            ("POST", "/v2/sql") => body
+                .as_ref()
+                .and_then(|b| b.get("query").and_then(Value::as_str))
+                .is_some_and(|q| q.trim_start().to_ascii_uppercase().starts_with("SELECT")),
+            _ => false,
+        };
+        if !reads || path.contains("..") || path.contains('%') {
+            return refused(&format!("`{word} {path}`"));
+        }
+        return Ok((path, body));
+    }
+    if ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"].contains(&word.as_str()) {
+        if word != "SELECT" {
+            return refused(&format!("the SQL statement ({word})"));
+        }
+        return Ok(("/v2/sql".into(), Some(json!({ "query": text }))));
+    }
+    if let Some(clause) = cypher_writes(text) {
+        return refused(&format!("the Cypher statement ({clause})"));
+    }
+    Ok(("/v2/cypher".into(), Some(json!({ "query": text }))))
+}
+
+/// The first clause of a Cypher statement that writes or calls out
+/// (outside its strings and comments), if any.
+fn cypher_writes(q: &str) -> Option<String> {
+    let mut code = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = q.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(qc) => {
+                if c == '\\' {
+                    chars.next();
+                } else if c == qc {
+                    quote = None;
+                }
+                code.push(' ');
+            }
+            None if c == '\'' || c == '"' || c == '`' => {
+                quote = Some(c);
+                code.push(' ');
+            }
+            None if c == '/' && chars.peek() == Some(&'/') => {
+                for n in chars.by_ref() {
+                    if n == '\n' {
+                        break;
+                    }
+                }
+                code.push('\n');
+            }
+            None => code.push(c),
+        }
+    }
+    const WRITES: &[&str] = &[
+        "CREATE", "MERGE", "SET", "DELETE", "REMOVE", "DETACH", "FOREACH", "LOAD", "CALL",
+    ];
+    code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .map(|w| w.to_ascii_uppercase())
+        .find(|w| WRITES.contains(&w.as_str()))
+}
+
 /// Qdrant's answers as the driver shows them (crates/drivers/qdrant/src/rows.rs):
 /// one row per point (`id`, `score` when ranked, the payload's fields, one
 /// column per vector), with `group_id` for groups and `batch` for batches.
@@ -4288,6 +4487,11 @@ fn query_code(
                 format!("{var} = weaviate_frame({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
             }
         },
+        Kind::Http(Http::HelixDb) => {
+            let (path, body) = helixdb_cell(source)?;
+            let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
+            format!("{var} = helixdb_frame({client}, {}{body})", py_lit(&path))
+        }
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
