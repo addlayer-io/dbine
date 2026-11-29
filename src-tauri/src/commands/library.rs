@@ -76,8 +76,21 @@ pub struct ImportOut {
 
 /// Extensions read as scripts (import, and the git copy).
 pub(crate) const SCRIPT_EXTS: &[&str] = &[
-    "sql", "cql", "js", "json", "txt", "redis", "cypher", "flux", "ksql", "n1ql", "psql", "q",
+    "sql",
+    "cql",
+    "js",
+    "json",
+    "txt",
+    "redis",
+    "cypher",
+    "flux",
+    "ksql",
+    "n1ql",
+    "psql",
+    "q",
     "dax",
+    "ahnlich",
+    "ahnlich-ai",
 ];
 
 /// A script's file extension, from the query language of the engines it's
@@ -95,6 +108,9 @@ pub(crate) fn script_ext(engines: &[String]) -> &'static str {
         Language::Cql => "cql",
         // KDB+'s q (`.q`, as kdb+ loads scripts).
         Language::Redis if info.dialect == "q" => "q",
+        // Ahnlich's command language and its AI proxy's: their own, not Redis's.
+        Language::Redis if info.dialect == "ahnlich" => "ahnlich",
+        Language::Redis if info.dialect == "ahnlich-ai" => "ahnlich-ai",
         Language::Redis => "redis",
         Language::Flux => "flux",
         Language::Cypher => "cypher",
@@ -121,6 +137,8 @@ pub(crate) fn engines_for_ext(ext: &str) -> Vec<String> {
         "cql" => one("cassandra"),
         "redis" => one("redis"),
         "q" => one("kdb"),
+        "ahnlich" => one("ahnlich"),
+        "ahnlich-ai" => one("ahnlich-ai"),
         "cypher" => one("neo4j"),
         "flux" => one("influxdb"),
         "dax" => one("powerbi"),
@@ -139,6 +157,8 @@ pub(crate) fn line_comment(ext: &str) -> Option<&'static str> {
         "sql" | "cql" | "psql" | "ksql" | "n1ql" => Some("--"),
         "js" | "cypher" | "flux" | "dax" => Some("//"),
         "q" => Some("/"),
+        // A line starting with `#` (DBine's console skips it).
+        "ahnlich" | "ahnlich-ai" => Some("#"),
         _ => None,
     }
 }
@@ -337,6 +357,17 @@ mod ext_tests {
         assert_eq!(e(&["neo4j"]), "cypher");
         assert_eq!(e(&["influxdb"]), "flux");
         assert_eq!(e(&["kdb"]), "q");
+        // Ahnlich's and its AI proxy's languages are their own, not Redis's.
+        assert_eq!(e(&["ahnlich"]), "ahnlich");
+        assert_eq!(e(&["ahnlich-ai"]), "ahnlich-ai");
+        assert_eq!(engines_for_ext("ahnlich"), vec!["ahnlich".to_string()]);
+        assert_eq!(
+            engines_for_ext("AHNLICH-AI"),
+            vec!["ahnlich-ai".to_string()]
+        );
+        assert_eq!(line_comment("ahnlich"), Some("#"));
+        assert_eq!(line_comment("ahnlich-ai"), Some("#"));
+        assert!(SCRIPT_EXTS.contains(&"ahnlich") && SCRIPT_EXTS.contains(&"ahnlich-ai"));
         assert_eq!(engines_for_ext("q"), vec!["kdb".to_string()]);
         assert_eq!(line_comment("q"), Some("/"));
         assert_eq!(line_comment("json"), None);
