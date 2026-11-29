@@ -139,6 +139,9 @@
   "3<instancia>15 en una base única; 3<instancia>41 (SQL del tenant) o 3<instancia>13 (SYSTEMDB) en contenedores; 443 en SAP HANA Cloud.": [
     "hana"
   ],
+  "9091 o http://servidor:9091": [
+    "milvus"
+  ],
   "ADC usa GOOGLE_APPLICATION_CREDENTIALS, `gcloud auth application-default login` o el servidor de metadatos.": [
     "bigquery",
     "spanner"
@@ -168,6 +171,7 @@
   ],
   "Alias": [
     "elasticsearch",
+    "milvus",
     "opendistro",
     "opensearch",
     "qdrant"
@@ -196,6 +200,7 @@
     "couchdb",
     "influxdb",
     "influxdb1",
+    "milvus",
     "orientdb",
     "qdrant",
     "solr",
@@ -391,6 +396,7 @@
     "mariadb",
     "materialize",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -486,6 +492,7 @@
     "mariadb",
     "materialize",
     "memgraph",
+    "milvus",
     "mongodb",
     "mysql",
     "neo4j",
@@ -718,6 +725,9 @@
   "Clave de API": [
     "qdrant"
   ],
+  "Clave de API o token": [
+    "milvus"
+  ],
   "Clave de cuenta de servicio (JSON)": [
     "bigquery",
     "spanner"
@@ -771,6 +781,7 @@
     "couchbase",
     "documentdb",
     "ferretdb",
+    "milvus",
     "mongodb",
     "qdrant",
     "solr"
@@ -802,6 +813,9 @@
   ],
   "Con el wallet: arma el alias de tnsnames.ora (nombre_servicio).": [
     "oracle_adb"
+  ],
+  "Con la autenticación de Milvus activada (por ejemplo root). Vacío si el servidor no la pide.": [
+    "milvus"
   ],
   "Con permiso de escritura en el modelo trae medidas, relaciones y jerarquías también en áreas de trabajo Pro. Pide el permiso SemanticModel.ReadWrite.All y solo lo usa para leer.": [
     "powerbi"
@@ -888,6 +902,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -1162,6 +1177,9 @@
   ],
   "El paquete de CA de Amazon RDS/DocumentDB (global-bundle.pem), descargable desde la documentación de AWS.": [
     "documentdb"
+  ],
+  "El puerto de administración de Milvus (9091 en una instalación estándar) o su URL: de ahí salen el Monitor, los procesos, el profiler y las tareas de índices. Vacío, esas partes lo piden. Zilliz Cloud no lo expone.": [
+    "milvus"
   ],
   "El rol con permiso de SuiteAnalytics Connect (Role ID).": [
     "netsuite"
@@ -1522,6 +1540,9 @@
   "La base de H2: un nombre bajo el directorio base del servidor (-baseDir), como «test».": [
     "h2"
   ],
+  "La base de datos de Milvus; vacía: default.": [
+    "milvus"
+  ],
   "La cadena predeterminada usa variables de entorno, ~/.aws, SSO o el rol de la instancia.": [
     "athena",
     "dsql",
@@ -1530,6 +1551,9 @@
   ],
   "La carpeta con los archivos (podés elegir cualquier archivo de adentro). Cada .csv, .tsv, .parquet, .json, .jsonl o .ndjson (también comprimidos con .gz) queda como una vista.": [
     "duckdb_files"
+  ],
+  "La clave de API de Zilliz Cloud, o un token usuario:contraseña. Si está, se usa en lugar del usuario y la contraseña.": [
+    "milvus"
   ],
   "La cuenta de Entra ID (usuario@dominio): obligatoria con la integrada, opcional con la interactiva.": [
     "fabric"
@@ -1824,6 +1848,7 @@
   ],
   "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
     "elasticsearch",
+    "milvus",
     "opendistro",
     "opensearch",
     "qdrant",
@@ -1857,11 +1882,13 @@
     "couchbase",
     "documentdb",
     "ferretdb",
+    "milvus",
     "mongodb",
     "qdrant",
     "solr"
   ],
   "Nueva colección (script)": [
+    "milvus",
     "qdrant",
     "solr"
   ],
@@ -1984,6 +2011,9 @@
   "Nueva macro de tabla": [
     "duckdb",
     "duckdb_files"
+  ],
+  "Nueva partición": [
+    "milvus"
   ],
   "Nueva plantilla de dispositivo": [
     "iotdb",
@@ -2327,6 +2357,7 @@
   ],
   "Nuevo alias": [
     "elasticsearch",
+    "milvus",
     "opendistro",
     "opensearch",
     "qdrant"
@@ -2749,6 +2780,9 @@
   "Para verificar el servidor: la CA del clúster (gcloud alloydb clusters describe).": [
     "alloydb"
   ],
+  "Particiones": [
+    "milvus"
+  ],
   "Perfil": [
     "athena",
     "dsql",
@@ -2946,6 +2980,7 @@
     "mariadb",
     "materialize",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -3006,6 +3041,9 @@
   ],
   "Puerto de administración": [
     "couchbase"
+  ],
+  "Puerto de administración (métricas)": [
+    "milvus"
   ],
   "Pública (api.powerbi.com)": [
     "powerbi"
@@ -3335,6 +3373,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -3550,6 +3589,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -3989,6 +4029,7 @@
   "Una URL escrita en el servidor usa su propio esquema (http:// o https://).": [
     "couchdb",
     "elasticsearch",
+    "milvus",
     "opendistro",
     "opensearch",
     "orientdb",
@@ -4113,6 +4154,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -4465,6 +4507,9 @@
   ],
   "libsql://mibase-miorg.turso.io o http://localhost:8080": [
     "libsql"
+  ],
+  "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443": [
+    "milvus"
   ],
   "localhost o https://mi-cluster:9200": [
     "elasticsearch",
