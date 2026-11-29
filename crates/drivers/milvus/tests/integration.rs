@@ -379,4 +379,29 @@ async fn credentials() {
     run(&mut s, "POST /v2/vectordb/collections/list")
         .await
         .unwrap();
+
+    // A user without roles lists no database: the tree still has the
+    // connection's.
+    let user = "dbine_it_user";
+    let drop_user = format!("POST /v2/vectordb/users/drop\n{{\"userName\":\"{user}\"}}");
+    let _ = run(&mut s, &drop_user).await;
+    run(
+        &mut s,
+        &format!(
+            "POST /v2/vectordb/users/create\n{{\"userName\":\"{user}\",\"password\":\"Dbine_it_pw1\"}}"
+        ),
+    )
+    .await
+    .unwrap();
+    let test = async {
+        let mut u = cfg(&url, false);
+        u.username = Some(user.into());
+        u.password = Some("Dbine_it_pw1".into());
+        let mut us = connect(&u, None).await.expect("a user without roles");
+        assert_eq!(us.list_databases().await.unwrap(), ["default"]);
+    };
+    let cleanup = async {
+        let _ = run(&mut s, &drop_user).await;
+    };
+    guarded(test, cleanup).await;
 }

@@ -660,9 +660,21 @@ impl Session for MilvusSession {
     }
 
     async fn list_databases(&mut self) -> Result<Vec<String>> {
-        let mut dbs = self.names("databases/list", &J::Obj(Obj::new())).await?;
-        dbs.sort_by_key(|d| d.to_lowercase());
-        Ok(dbs)
+        match self.names("databases/list", &J::Obj(Obj::new())).await {
+            Ok(mut dbs) => {
+                if !dbs.contains(&self.database) {
+                    dbs.push(self.database.clone());
+                }
+                dbs.sort_by_key(|d| d.to_lowercase());
+                Ok(dbs)
+            }
+            // A user without the privilege to list them (or a key scoped
+            // to one database) still has the connection's.
+            Err(e) if matches!(e, Error::Query(_)) && code_of(&e) != Some(NOT_AUTHENTICATED) => {
+                Ok(vec![self.database.clone()])
+            }
+            Err(e) => Err(e),
+        }
     }
 
     async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
