@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-11-29",
-      "revision": "8a33c7759121",
+      "revision": "55d7da4e5876",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 0
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-11-29",
-      "revision": "8a33c7759121",
+      "revision": "55d7da4e5876",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,7 +57,7 @@
     {
       "source": "scorecard",
       "date": "2026-11-29",
-      "revision": "7ea4c85a32bd",
+      "revision": "8a33c7759121",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 7.6
@@ -4834,7 +4834,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/2 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
