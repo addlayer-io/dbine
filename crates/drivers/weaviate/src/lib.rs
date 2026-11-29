@@ -33,6 +33,7 @@ mod edit;
 mod functions;
 mod gql;
 mod health;
+mod index_usage;
 mod monitor;
 mod objects_page;
 mod prom;
@@ -206,6 +207,12 @@ impl Driver for Weaviate {
 
     fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
         backup::script(action, chrono::Utc::now())
+    }
+
+    /// Each property's inverted indexes and each vector's index, with the
+    /// shards' state; no counters (see `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -876,6 +883,13 @@ impl Session for WeaviateSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         self.monitor_snapshot().await
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await
     }
 
     /// Every backup of the server's backup modules; the server has one

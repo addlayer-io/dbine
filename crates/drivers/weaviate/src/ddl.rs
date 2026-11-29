@@ -714,7 +714,7 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
 }
 
 /// The name of the quantization a vector index has on.
-fn quantization_on(config: &J) -> Option<&'static str> {
+pub(crate) fn quantization_on(config: &J) -> Option<&'static str> {
     QUANTIZATIONS.iter().copied().find(|q| {
         config
             .at(&[q, "enabled"])

@@ -505,3 +505,51 @@ async fn a_collection_is_backed_up_restored_and_a_running_backup_cancelled() {
     .await;
     remove_backups(&prefix);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn index_usage_is_the_structure_and_the_shards_state() {
+    let Some(url) = url() else { return };
+    let c = "DbineOpsIndexes";
+    with_cleanup(&url, &[c], &[], async {
+        let mut s = connect(&url).await;
+        seed(&mut s, c, 4).await;
+        let driver = dbine_driver_weaviate::drivers().remove(0);
+        assert!(driver.supports_index_usage());
+        let obj = dbine_driver::ObjectRef {
+            kind: dbine_driver::kinds::COLLECTION.into(),
+            schema: None,
+            name: c.into(),
+        };
+        let r = s
+            .index_usage(&obj)
+            .await
+            .expect("index usage")
+            .expect("a report");
+        let names: Vec<&str> = r.indexes.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "id",
+                "title (filtrable)",
+                "title (búsqueda)",
+                "n (filtrable)",
+                "v"
+            ],
+            "{r:?}"
+        );
+        let v = r.indexes[4].vector.as_ref().unwrap();
+        assert_eq!(
+            (v.algorithm.as_deref(), v.metric.as_deref()),
+            (Some("hnsw"), Some("cosine"))
+        );
+        assert!(v.params.contains_key("m"), "{v:?}");
+        assert!(!r.stats_available);
+        assert!(
+            r.note.as_deref().unwrap().contains("objetos, índice READY"),
+            "{:?}",
+            r.note
+        );
+    })
+    .await;
+}
