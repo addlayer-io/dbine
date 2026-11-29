@@ -363,11 +363,95 @@ struct Picked {
     available: Vec<SourceTable>,
 }
 
-/// A source object a migration copies: a table, or the collection a document or vector store
-/// keeps its rows in (MongoDB, Cosmos DB, CouchDB, Couchbase, Qdrant…). Views and the rest
-/// aren't.
-fn migratable(t: &TableSchema) -> bool {
-    t.kind.is_empty() || t.kind == kinds::TABLE || t.kind == kinds::COLLECTION
+/// The kinds a graph driver keeps its elements in, which a migration copies as tables: HelixDB's
+/// node and edge labels, and the node labels and relationship types of the Cypher engines the
+/// neo4j driver serves (Neo4j, Memgraph, Neptune). Each driver's `database_schema` describes them
+/// and its `read_batches` reads them by that kind. Other drivers' kinds of the same name (an
+/// OrientDB edge class, a Power BI model relationship) aren't read this way.
+fn graph_kinds(driver: &str) -> &'static [&'static str] {
+    match driver {
+        "helixdb" => &["label", "edge"],
+        "neo4j" | "memgraph" | "neptune" => &["label", "relationship"],
+        _ => &[],
+    }
+}
+
+/// A source object a migration copies: a table, the collection a document or vector store keeps
+/// its rows in (MongoDB, Cosmos DB, CouchDB, Couchbase, Qdrant…), or a graph's node or edge label
+/// ([`graph_kinds`]). Views and the rest aren't.
+fn migratable(driver: &str, t: &TableSchema) -> bool {
+    t.kind.is_empty()
+        || t.kind == kinds::TABLE
+        || t.kind == kinds::COLLECTION
+        || graph_kinds(driver).contains(&t.kind.as_str())
+}
+
+/// Whether a source object is a graph's label (a migratable kind other than a table or a
+/// collection).
+fn graph_label(t: &TableSchema) -> bool {
+    !(t.kind.is_empty() || t.kind == kinds::TABLE || t.kind == kinds::COLLECTION)
+}
+
+/// How the source's driver is asked for a source object's rows (and columns): a graph label by
+/// its own kind (HelixDB reads an edge label apart from a node label of the same name, Neo4j a
+/// relationship type apart from a label), anything else as a table.
+fn source_ref(t: &TableSchema) -> ObjectRef {
+    ObjectRef {
+        kind: if graph_label(t) {
+            t.kind.clone()
+        } else {
+            kinds::TABLE.into()
+        },
+        schema: t.schema.clone(),
+        name: t.name.clone(),
+    }
+}
+
+/// What the conversion gets: a graph label as a table, which becomes a table on the target (a
+/// node label on HelixDB, a label on Neo4j); an edge's ends are columns there. The graph numbers
+/// its elements itself, but copied, their ids are data the ends join by: not numbered again on
+/// the target (an identity there would also take another type than the ends that refer to it).
+fn as_table(t: &TableSchema) -> TableSchema {
+    let mut t = t.clone();
+    if graph_label(&t) {
+        t.kind = kinds::TABLE.into();
+        for c in &mut t.columns {
+            c.auto_increment = false;
+        }
+    }
+    t
+}
+
+/// Neo4j, Memgraph and Neptune don't list an element's id, or a relationship's ends, among its
+/// properties: a label migrates with them as columns, by the names HelixDB gives its own (`$id`,
+/// `$from`, `$to`), as text (the neo4j driver's `read_batches` reads them: `elementId`, or `id` as
+/// text where there's none), and `$id` as its key. A property of one of those names stays the
+/// property.
+fn with_graph_ids(driver: &str, t: &mut TableSchema) {
+    if !matches!(driver, "neo4j" | "memgraph" | "neptune") || !graph_label(t) {
+        return;
+    }
+    let mut ids = vec!["$id"];
+    if t.kind == "relationship" {
+        ids.extend(["$from", "$to"]);
+    }
+    let added: Vec<ColumnDef> = ids
+        .into_iter()
+        .filter(|n| !t.columns.iter().any(|c| c.name == *n))
+        .map(|n| ColumnDef {
+            name: n.into(),
+            data_type: "STRING".into(),
+            nullable: false,
+            ..ColumnDef::default()
+        })
+        .collect();
+    if added.iter().any(|c| c.name == "$id") && t.primary_key.is_none() {
+        t.primary_key = Some(dbine_driver::KeyDef {
+            name: None,
+            columns: vec!["$id".into()],
+        });
+    }
+    t.columns.splice(0..0, added);
 }
 
 async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
@@ -387,7 +471,15 @@ async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
             |s| Box::pin(s.database_schema()),
         )
         .await?;
-    let tables_only: Vec<TableSchema> = all.into_iter().filter(migratable).collect();
+    let id = source.info().id;
+    let tables_only: Vec<TableSchema> = all
+        .into_iter()
+        .filter(|t| migratable(id, t))
+        .map(|mut t| {
+            with_graph_ids(id, &mut t);
+            t
+        })
+        .collect();
     let available = tables_only
         .iter()
         .map(|t| SourceTable {
@@ -438,7 +530,8 @@ async fn prepare(state: &AppState, args: &PlanArgs) -> CommandResult<Prepared> {
         ..Options::default()
     }
     .for_target(&**target);
-    let conv = dbine_schema::convert(&chosen, source.info().id, &args.target_driver, &opts)
+    let as_tables: Vec<TableSchema> = chosen.iter().map(as_table).collect();
+    let conv = dbine_schema::convert(&as_tables, source.info().id, &args.target_driver, &opts)
         .map_err(|e| CommandError::BadRequest(e.to_string()))?;
     let o = &args.options;
     let mut ddl = Ddl {
@@ -673,14 +766,7 @@ fn clone_script_text(p: &Picked, args: &PlanArgs, c: &CloneScript) -> String {
 
 /// The tables the driver's clone script is asked for.
 fn table_refs(tables: &[TableSchema]) -> Vec<ObjectRef> {
-    tables
-        .iter()
-        .map(|t| ObjectRef {
-            kind: kinds::TABLE.into(),
-            schema: t.schema.clone(),
-            name: t.name.clone(),
-        })
-        .collect()
+    tables.iter().map(source_ref).collect()
 }
 
 /// The driver's clone script: the source is only read (a read-only connection); `target` is only
@@ -1924,11 +2010,7 @@ async fn source_data_dims(
             columns.len()
         ])));
         let spec = ReadSpec {
-            table: ObjectRef {
-                kind: kinds::TABLE.into(),
-                schema: t.schema.clone(),
-                name: t.name.clone(),
-            },
+            table: source_ref(t),
             columns: Some(columns.to_vec()),
             filter: None,
         };
@@ -2176,7 +2258,7 @@ async fn structure(
             jobs.push(TransferJob {
                 name: names[*i].0.clone(),
                 source: ReadSpec {
-                    table: ObjectRef { kind: kinds::TABLE.into(), schema: source_t.schema.clone(), name: source_t.name.clone() },
+                    table: source_ref(source_t),
                     columns: Some(src_cols),
                     filter: None,
                 },
@@ -2468,11 +2550,8 @@ async fn sync_structure(
                     continue;
                 }
             };
-            let table = ObjectRef {
-                kind: kinds::TABLE.into(),
-                schema: t.schema.clone(),
-                name: t.name.clone(),
-            };
+            // The same driver on both ends: a graph label by its kind on both.
+            let table = source_ref(t);
             let target_cols = tgt.columns(&table).await.unwrap_or_default();
             if target_cols.is_empty() {
                 meta.tables[i].error =
@@ -3306,11 +3385,148 @@ mod tests {
             name: "t".into(),
             ..Default::default()
         };
-        for kind in ["", kinds::TABLE, kinds::COLLECTION] {
-            assert!(migratable(&of(kind)), "{kind}");
+        for driver in ["postgres", "qdrant", "helixdb", "neo4j"] {
+            for kind in ["", kinds::TABLE, kinds::COLLECTION] {
+                assert!(migratable(driver, &of(kind)), "{driver} {kind}");
+            }
+            for kind in [kinds::VIEW, kinds::MATERIALIZED_VIEW, kinds::SEQUENCE] {
+                assert!(!migratable(driver, &of(kind)), "{driver} {kind}");
+            }
         }
-        for kind in [kinds::VIEW, kinds::MATERIALIZED_VIEW, kinds::SEQUENCE] {
-            assert!(!migratable(&of(kind)), "{kind}");
+    }
+
+    /// A graph's labels are tables to a migration: HelixDB's node and edge labels, and the node
+    /// labels and relationship types of Neo4j, Memgraph and Neptune. The same kinds elsewhere
+    /// (OrientDB's edge classes, Power BI's model relationships) aren't read that way.
+    #[test]
+    fn graph_labels_are_migrated_like_tables() {
+        let of = |kind: &str| TableSchema {
+            kind: kind.into(),
+            name: "t".into(),
+            ..Default::default()
+        };
+        for (driver, kind) in [
+            ("helixdb", "label"),
+            ("helixdb", "edge"),
+            ("neo4j", "label"),
+            ("neo4j", "relationship"),
+            ("memgraph", "label"),
+            ("memgraph", "relationship"),
+            ("neptune", "label"),
+            ("neptune", "relationship"),
+        ] {
+            assert!(migratable(driver, &of(kind)), "{driver} {kind}");
+        }
+        for (driver, kind) in [
+            ("helixdb", "relationship"),
+            ("helixdb", kinds::INDEX),
+            ("neo4j", "edge"),
+            ("neo4j", kinds::INDEX),
+            ("neo4j", kinds::PROCEDURE),
+            ("orientdb", "edge"),
+            ("orientdb", "vertex"),
+            ("powerbi", "relationship"),
+            ("postgres", "label"),
+        ] {
+            assert!(!migratable(driver, &of(kind)), "{driver} {kind}");
+        }
+    }
+
+    /// The source is read by its own kind where the driver tells them apart (a HelixDB edge
+    /// label from a node label of the same name, a Neo4j relationship type from a label); a
+    /// table or a collection, as a table, as always. The conversion sees every one as a table.
+    #[test]
+    fn graph_labels_are_read_by_their_kind_and_converted_as_tables() {
+        let of = |kind: &str| TableSchema {
+            kind: kind.into(),
+            schema: None,
+            name: "T".into(),
+            ..Default::default()
+        };
+        for (kind, read) in [
+            ("", kinds::TABLE),
+            (kinds::TABLE, kinds::TABLE),
+            (kinds::COLLECTION, kinds::TABLE),
+            ("label", "label"),
+            ("edge", "edge"),
+            ("relationship", "relationship"),
+        ] {
+            let r = source_ref(&of(kind));
+            assert_eq!((r.kind.as_str(), r.name.as_str()), (read, "T"), "{kind}");
+        }
+        let numbered = |kind: &str| TableSchema {
+            columns: vec![ColumnDef {
+                name: "$id".into(),
+                data_type: "id".into(),
+                auto_increment: true,
+                ..Default::default()
+            }],
+            ..of(kind)
+        };
+        for kind in ["label", "edge", "relationship"] {
+            let t = as_table(&numbered(kind));
+            assert_eq!(t.kind, kinds::TABLE, "{kind}");
+            // The graph's ids are copied, not numbered again.
+            assert!(!t.columns[0].auto_increment, "{kind}");
+        }
+        for kind in [kinds::TABLE, kinds::COLLECTION] {
+            let t = as_table(&numbered(kind));
+            assert_eq!(t.kind, kind);
+            assert!(t.columns[0].auto_increment, "{kind}");
+        }
+    }
+
+    /// Neo4j, Memgraph and Neptune don't list an element's id or a relationship's ends among its
+    /// properties: the migration adds them as HelixDB names its own (`$id`, `$from`, `$to`),
+    /// text the driver reads, with `$id` as the key. HelixDB lists them already.
+    #[test]
+    fn cypher_labels_migrate_with_their_ids() {
+        let col = |name: &str, ty: &str| ColumnDef {
+            name: name.into(),
+            data_type: ty.into(),
+            nullable: true,
+            ..Default::default()
+        };
+        let of = |kind: &str, cols: Vec<ColumnDef>| TableSchema {
+            kind: kind.into(),
+            name: "T".into(),
+            columns: cols,
+            ..Default::default()
+        };
+        let names =
+            |t: &TableSchema| -> Vec<String> { t.columns.iter().map(|c| c.name.clone()).collect() };
+        for driver in ["neo4j", "memgraph", "neptune"] {
+            let mut t = of("label", vec![col("name", "STRING")]);
+            with_graph_ids(driver, &mut t);
+            assert_eq!(names(&t), ["$id", "name"], "{driver}");
+            assert_eq!(t.columns[0].data_type, "STRING");
+            assert!(!t.columns[0].nullable);
+            assert_eq!(
+                t.primary_key.as_ref().map(|k| k.columns.clone()),
+                Some(vec!["$id".to_string()])
+            );
+            let mut r = of("relationship", vec![col("since", "DATE")]);
+            with_graph_ids(driver, &mut r);
+            assert_eq!(names(&r), ["$id", "$from", "$to", "since"], "{driver}");
+            assert!(r.columns[..3]
+                .iter()
+                .all(|c| c.data_type == "STRING" && !c.nullable));
+        }
+        // A property of that name stays the property (and no key comes from it).
+        let mut t = of("label", vec![col("$id", "INTEGER"), col("name", "STRING")]);
+        with_graph_ids("neo4j", &mut t);
+        assert_eq!(names(&t), ["$id", "name"]);
+        assert_eq!(t.columns[0].data_type, "INTEGER");
+        assert!(t.primary_key.is_none());
+        // HelixDB's and other engines' tables stay as they are.
+        for (driver, kind) in [
+            ("helixdb", "label"),
+            ("helixdb", "edge"),
+            ("postgres", "table"),
+        ] {
+            let mut t = of(kind, vec![col("name", "string")]);
+            with_graph_ids(driver, &mut t);
+            assert_eq!(names(&t), ["name"], "{driver} {kind}");
         }
     }
 

@@ -22,10 +22,18 @@
 //! - HelixDB: `dbine-test-helixdb` (`DBINE_TEST_HELIXDB_URL`, default
 //!   `http://127.0.0.1:25096`).
 //!
+//! And a graph's labels as the source, vectors or not: HelixDB's node and edge labels, and the
+//! labels and relationship types of
+//!
+//! - Neo4j: `dbine-test-neo4j` (`DBINE_TEST_NEO4J_URL`, `user:pass@host:port`, default
+//!   `neo4j:dbine-test-pass@127.0.0.1:17687`);
+//! - Memgraph: `dbine-test-memgraph` (`DBINE_TEST_MEMGRAPH_URL`, default `127.0.0.1:27687`).
+//!
 //! Ignored by default:
 //!
 //! ```sh
 //! cargo test -p dbine --lib -- --ignored vector_live_migration --test-threads=1 --nocapture
+//! cargo test -p dbine --lib -- --ignored labels_and_relationships_into_postgres --nocapture
 //! ```
 //!
 //! Each test drops what it makes before it starts and when it ends, also when a check failed.
@@ -4037,6 +4045,658 @@ async fn vector_live_migration_moves_a_pgvector_table_into_helixdb() {
         check!(
             hits.first().and_then(|h| h.get("name")) == Some(&Value::from("dos")),
             "{hits:?}"
+        );
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// ---- Graph labels as sources -------------------------------------------------------------
+
+const HXB_DOC: &str = "dbine_it_migback_hx_doc";
+const HXB_CITES: &str = "dbine_it_migback_hx_cites";
+const HXB_DB: &str = "dbine_e2e_migback_hx";
+
+/// HelixDB's native `eq` on `$label`.
+fn hx_label_is(l: &str) -> String {
+    format!(
+        "{{\"eq\":{{\"left\":{{\"property\":\"$label\"}},\"right\":{{\"constant\":{{\"string\":\"{l}\"}}}}}}}}"
+    )
+}
+
+/// Drops the edges with label `edges`, the nodes with label `nodes` and the vector index on
+/// `nodes.emb`.
+async fn hx_drop_graph(nodes: &str, edges: &str) -> Res<()> {
+    sql(
+        &helixdb(),
+        &hx_write(&format!(
+            "{{\"drop\":{{\"input\":{{\"edges_where\":{{\"predicate\":{}}}}}}}}}",
+            hx_label_is(edges)
+        )),
+    )
+    .await?;
+    sql(
+        &helixdb(),
+        &hx_write(&format!(
+            "{{\"drop\":{{\"input\":{{\"nodes_where\":{{\"predicate\":{}}}}}}}}}",
+            hx_label_is(nodes)
+        )),
+    )
+    .await?;
+    let spec = format!(
+        "{{\"node_vector\":{{\"label\":\"{nodes}\",\"property\":\"emb\",\"dimension\":3,\"metric\":\"cosine\"}}}}"
+    );
+    // Not there: `index_not_found`, which is fine.
+    let _ = sql(
+        &helixdb(),
+        &hx_write(&format!("{{\"drop_index\":{{\"spec\":{spec}}}}}")),
+    )
+    .await;
+    Ok(())
+}
+
+/// A number as a result gives it (a JSON number or its text).
+fn float(v: &Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_str()?.parse().ok())
+}
+
+/// A boolean as a result gives it (`true`, or PostgreSQL's text `t` / `f`).
+fn truth(v: &Value) -> Option<bool> {
+    v.as_bool().or(match v.as_str() {
+        Some("t" | "true") => Some(true),
+        Some("f" | "false") => Some(false),
+        _ => None,
+    })
+}
+
+/// Plan arguments for several source tables.
+fn plan_args_of(database: &str, tables: &[&str], target_driver: &str) -> PlanArgs {
+    let mut a = plan_args(database, tables[0], target_driver);
+    a.tables = tables
+        .iter()
+        .map(|t| TableRef {
+            schema: None,
+            name: t.to_string(),
+        })
+        .collect();
+    a
+}
+
+/// HelixDB → pgvector: a node label becomes a table of its properties with the node's `$id` as
+/// its key (and its vector property, which a vector index searches, a `vector(3)` with an HNSW
+/// cosine index); an edge label, a table with its `$id`, `$from` and `$to` and its properties,
+/// whose ends are foreign keys to the node table (the label it joins). The ends join the rows
+/// back as the edges joined the nodes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-helixdb"]
+async fn vector_live_migration_moves_a_helixdb_label_and_its_edges_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(HXB_DB).await?;
+        hx_drop_graph(HXB_DOC, HXB_CITES).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        sql(
+            &helixdb(),
+            &format!(
+                "CREATE (a:{HXB_DOC} {{title: 'uno', n: 1, price: 12.5, active: true, tags: ['x', 'y'], emb: [1.0, 0.0, 0.0]}}), \
+                 (b:{HXB_DOC} {{title: 'dos', n: 2, active: false, emb: [0.0, 1.0, 0.0]}}), \
+                 (c:{HXB_DOC} {{title: 'tres', n: 3, price: 3.0}}), \
+                 (a)-[:{HXB_CITES} {{w: 0.5}}]->(b), (a)-[:{HXB_CITES} {{w: 1.5, note: 'x'}}]->(c), \
+                 (b)-[:{HXB_CITES} {{w: 2.0}}]->(c)"
+            ),
+        )
+        .await?;
+        sql(
+            &helixdb(),
+            &hx_write(&format!(
+                "{{\"create_index\":{{\"spec\":{{\"node_vector\":{{\"label\":\"{HXB_DOC}\",\"property\":\"emb\",\"dimension\":3,\"metric\":\"cosine\"}}}},\"if_not_exists\":true}}}}"
+            )),
+        )
+        .await?;
+        // The vector column once its index is up.
+        let mut up = false;
+        for _ in 0..100 {
+            let mut s = open(&helixdb()).await?;
+            let cols = s
+                .columns(&dbine_driver::ObjectRef {
+                    kind: "label".into(),
+                    schema: None,
+                    name: HXB_DOC.into(),
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            if cols
+                .iter()
+                .any(|c| c.name == "emb" && c.data_type == "vector(3)")
+            {
+                up = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        check!(up, "emb's vector index never came up");
+        pg_db(HXB_DB).await?;
+        let e = env(
+            "hx-back",
+            &[("src", &helixdb()), ("tgt", &pgvector(HXB_DB))],
+        );
+        let args = || plan_args_of("", &[HXB_DOC, HXB_CITES], "postgres");
+        let p = plan(&e.state, &args()).await.map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.available.iter().any(|t| t.name == HXB_DOC)
+                && p.available.iter().any(|t| t.name == HXB_CITES),
+            "the labels aren't migration sources: {:?}",
+            p.available.iter().map(|t| &t.name).collect::<Vec<_>>()
+        );
+        check!(
+            p.tables.len() == 2,
+            "{:?}",
+            p.tables.iter().map(|t| &t.source).collect::<Vec<_>>()
+        );
+        let r = migrate(&e, "hx-back", args(), HXB_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        check!(
+            !r.notes.iter().any(|n| n.contains("no se copian")),
+            "columns left out: {:?}",
+            r.notes
+        );
+        for (table, column, want) in [
+            (HXB_DOC, "title", "text"),
+            (HXB_DOC, "n", "bigint"),
+            (HXB_DOC, "price", "double precision"),
+            (HXB_DOC, "active", "boolean"),
+            (HXB_DOC, "emb", "vector(3)"),
+            (HXB_CITES, "w", "double precision"),
+            (HXB_CITES, "note", "text"),
+        ] {
+            let got = pg_type(HXB_DB, table, column).await?;
+            check!(got == want, "{table}.{column} is {got}, want {want}");
+        }
+        let id_type = pg_type(HXB_DB, HXB_DOC, "$id").await?;
+        for (table, column) in [(HXB_CITES, "$id"), (HXB_CITES, "$from"), (HXB_CITES, "$to")] {
+            let got = pg_type(HXB_DB, table, column).await?;
+            check!(
+                got == id_type,
+                "{table}.{column} is {got}, the node ids {id_type}"
+            );
+        }
+        // The keys and the ends' foreign keys, as the catalog has them.
+        let keys = rows(
+            &pgvector(HXB_DB),
+            &format!(
+                "SELECT conrelid::regclass::text, contype::text, pg_get_constraintdef(oid) FROM pg_constraint \
+                 WHERE conrelid IN ('{HXB_DOC}'::regclass, '{HXB_CITES}'::regclass) ORDER BY 1, 2, 3"
+            ),
+        )
+        .await?;
+        println!("constraints: {keys:?}");
+        let has = |t: &str, kind: &str, def: &str| {
+            keys.iter().any(|k| {
+                k[0] == t && k[1] == kind && k[2].as_str().is_some_and(|d| d.contains(def))
+            })
+        };
+        check!(has(HXB_DOC, "p", "PRIMARY KEY (\"$id\")"), "{keys:?}");
+        check!(has(HXB_CITES, "p", "PRIMARY KEY (\"$id\")"), "{keys:?}");
+        check!(
+            has(
+                HXB_CITES,
+                "f",
+                &format!("FOREIGN KEY (\"$from\") REFERENCES {HXB_DOC}(\"$id\")")
+            ),
+            "{keys:?}"
+        );
+        check!(
+            has(
+                HXB_CITES,
+                "f",
+                &format!("FOREIGN KEY (\"$to\") REFERENCES {HXB_DOC}(\"$id\")")
+            ),
+            "{keys:?}"
+        );
+        let hnsw = rows(
+            &pgvector(HXB_DB),
+            &format!("SELECT indexdef FROM pg_indexes WHERE tablename = '{HXB_DOC}' AND indexdef LIKE '%hnsw%'"),
+        )
+        .await?;
+        check!(
+            hnsw.iter().any(|r| r[0]
+                .as_str()
+                .is_some_and(|d| d.contains("vector_cosine_ops"))),
+            "emb's index: {hnsw:?}"
+        );
+        // The rows, and the edges joining them as they joined the nodes.
+        let docs = rows(
+            &pgvector(HXB_DB),
+            &format!(
+                "SELECT title, n, price, active, tags::text, emb::text FROM {HXB_DOC} ORDER BY n"
+            ),
+        )
+        .await?;
+        println!("docs: {docs:?}");
+        check!(docs.len() == 3, "{docs:?}");
+        check!(
+            docs[0][0] == "uno"
+                && int(&docs[0][1]) == 1
+                && float(&docs[0][2]) == Some(12.5)
+                && truth(&docs[0][3]) == Some(true),
+            "{:?}",
+            docs[0]
+        );
+        check!(truth(&docs[1][3]) == Some(false), "{:?}", docs[1]);
+        check!(
+            json_cell(&docs[0][4]) == serde_json::json!(["x", "y"]),
+            "tags: {:?}",
+            docs[0][4]
+        );
+        check!(
+            close(&dense(&docs[0][5]).unwrap_or_default(), &[1.0, 0.0, 0.0]),
+            "emb: {:?}",
+            docs[0][5]
+        );
+        check!(docs[1][2].is_null() && docs[2][5].is_null(), "{docs:?}");
+        let joined = rows(
+            &pgvector(HXB_DB),
+            &format!(
+                "SELECT a.title, b.title, e.w, e.note FROM {HXB_CITES} e \
+                 JOIN {HXB_DOC} a ON a.\"$id\" = e.\"$from\" JOIN {HXB_DOC} b ON b.\"$id\" = e.\"$to\" ORDER BY e.w"
+            ),
+        )
+        .await?;
+        println!("edges: {joined:?}");
+        let want = [
+            ("uno", "dos", 0.5, None),
+            ("uno", "tres", 1.5, Some("x")),
+            ("dos", "tres", 2.0, None),
+        ];
+        check!(joined.len() == want.len(), "{joined:?}");
+        for (g, (a, b, w, note)) in joined.iter().zip(want) {
+            check!(
+                g[0] == a && g[1] == b && float(&g[2]) == Some(w) && g[3].as_str() == note,
+                "{g:?}"
+            );
+        }
+        // The ids are HelixDB's own.
+        let hx_ids = hx_rows(&format!(
+            "MATCH (d:{HXB_DOC}) RETURN id(d) AS id, d.title AS title"
+        ))
+        .await?;
+        let pg_ids = rows(
+            &pgvector(HXB_DB),
+            &format!("SELECT \"$id\"::text, title FROM {HXB_DOC}"),
+        )
+        .await?;
+        for h in &hx_ids {
+            let id = h.get("id").map(|v| int(v).to_string()).unwrap_or_default();
+            check!(
+                pg_ids
+                    .iter()
+                    .any(|p| p[0].as_str() == Some(id.as_str()) && p[1] == h["title"]),
+                "{h:?} not in {pg_ids:?}"
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+const HX_BACK_DB: &str = "dbine_e2e_migvec_hx_back";
+
+/// pgvector → HelixDB → pgvector: the label migrated above comes back into a new database with
+/// the source's values (the key `id` a property there, a column again here, next to the nodes'
+/// `$id`), its vectors with their dimensions, and the timestamps as HelixDB keeps them
+/// (milliseconds, UTC).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-helixdb"]
+async fn vector_live_migration_moves_a_helixdb_label_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(HX_DB).await?;
+        pg_db_drop(HX_BACK_DB).await?;
+        hx_drop(HX).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_hx_source().await?;
+        pg_into_helixdb("hx-there").await?;
+        // The vectors are columns of the label once their indexes are up.
+        let mut up = false;
+        for _ in 0..100 {
+            let mut s = open(&helixdb()).await?;
+            let cols = s
+                .columns(&dbine_driver::ObjectRef {
+                    kind: "label".into(),
+                    schema: None,
+                    name: HX.into(),
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            if cols
+                .iter()
+                .filter(|c| c.data_type.starts_with("vector("))
+                .count()
+                == 2
+            {
+                up = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        check!(up, "the vector indexes never came up");
+        pg_db(HX_BACK_DB).await?;
+        let e = env(
+            "hx-back",
+            &[("src", &helixdb()), ("tgt", &pgvector(HX_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", HX, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "hx-back", plan_args("", HX, "postgres"), HX_BACK_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        check!(
+            !r.notes.iter().any(|n| n.contains("no se copian")),
+            "columns left out: {:?}",
+            r.notes
+        );
+        for (column, want) in [
+            ("id", "bigint"),
+            ("name", "text"),
+            ("price", "double precision"),
+            ("active", "boolean"),
+            ("meta", "jsonb"),
+            ("emb", "vector(4)"),
+            ("half", "vector(3)"),
+        ] {
+            let got = pg_type(HX_BACK_DB, HX, column).await?;
+            check!(got == want, "{column} is {got}, want {want}");
+        }
+        let created = pg_type(HX_BACK_DB, HX, "created").await?;
+        check!(created.starts_with("timestamp"), "created is {created}");
+        let want = rows(
+            &pgvector(HX_DB),
+            &format!(
+                "SELECT id, name, price::float8, active, created, meta::text, emb::text, half::vector::text \
+                 FROM {HX} ORDER BY id"
+            ),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(HX_BACK_DB),
+            &format!(
+                "SELECT id, name, price, active, created::timestamptz, meta, emb::text, half::text, \"$id\" \
+                 FROM {HX} ORDER BY id"
+            ),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        let mut ids = HashSet::new();
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            check!(
+                float(&g[2]) == float(&w[2]),
+                "{id}: price {:?} / {:?}",
+                g[2],
+                w[2]
+            );
+            check!(
+                truth(&g[3]) == truth(&w[3]),
+                "{id}: active {:?} / {:?}",
+                g[3],
+                w[3]
+            );
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "{id}: meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            for (k, name) in [(6, "emb"), (7, "half")] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {name} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+            // Each node's own id, once.
+            check!(
+                !g[8].is_null() && ids.insert(g[8].to_string()),
+                "{id}: $id {:?}",
+                g[8]
+            );
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// ---- Neo4j -------------------------------------------------------------------------------
+
+const NEO_PERSON: &str = "DbineMigPerson";
+const NEO_COMPANY: &str = "DbineMigCompany";
+const NEO_WORKS: &str = "DBINE_MIG_WORKS_AT";
+const NEO_KNOWS: &str = "DBINE_MIG_KNOWS";
+const NEO_DB: &str = "dbine_e2e_mig_neo4j";
+
+/// `dbine-test-neo4j` (`DBINE_TEST_NEO4J_URL`, `user:pass@host:port`, default
+/// `neo4j:dbine-test-pass@127.0.0.1:17687`).
+fn neo4j() -> ConnectionConfig {
+    let url = env_or(
+        "DBINE_TEST_NEO4J_URL",
+        "neo4j:dbine-test-pass@127.0.0.1:17687",
+    );
+    let (auth, hostport) = url.rsplit_once('@').unwrap_or(("", url.as_str()));
+    let (user, pass) = auth.split_once(':').unwrap_or((auth, ""));
+    let (host, port) = hostport.rsplit_once(':').unwrap_or((hostport, "7687"));
+    ConnectionConfig {
+        driver: "neo4j".into(),
+        host: host.into(),
+        port: port.parse().unwrap_or(7687),
+        username: (!user.is_empty()).then(|| user.to_string()),
+        password: (!pass.is_empty()).then(|| pass.to_string()),
+        ..Default::default()
+    }
+}
+
+/// `dbine-test-memgraph` (`DBINE_TEST_MEMGRAPH_URL`, `host:port`, default `127.0.0.1:27687`).
+fn memgraph() -> ConnectionConfig {
+    let url = env_or("DBINE_TEST_MEMGRAPH_URL", "127.0.0.1:27687");
+    let (host, port) = url.rsplit_once(':').unwrap_or((url.as_str(), "7687"));
+    ConnectionConfig {
+        driver: "memgraph".into(),
+        host: host.into(),
+        port: port.parse().unwrap_or(7687),
+        ..Default::default()
+    }
+}
+
+async fn graph_drop(graph: &ConnectionConfig) -> Res<()> {
+    sql(
+        graph,
+        &format!("MATCH (n) WHERE n:{NEO_PERSON} OR n:{NEO_COMPANY} DETACH DELETE n"),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Neo4j → PostgreSQL: each label becomes a table of its properties with the node's
+/// `elementId` as `$id`, its key; each relationship type a table with its own `$id`, `$from`
+/// and `$to` (its start and end nodes' ids, which join the node tables back) and its
+/// properties, a type without properties too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-neo4j"]
+async fn live_migration_moves_neo4j_labels_and_relationships_into_postgres() {
+    graph_into_postgres(&neo4j(), "elementId(n)").await;
+}
+
+/// Memgraph → PostgreSQL, the same way: its ids are `id`'s, as text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-memgraph"]
+async fn live_migration_moves_memgraph_labels_and_relationships_into_postgres() {
+    graph_into_postgres(&memgraph(), "toString(id(n))").await;
+}
+
+/// The migration of `graph`'s labels and relationship types into PostgreSQL; `id_of_n` reads a
+/// node's id as the migration copies it.
+async fn graph_into_postgres(graph: &ConnectionConfig, id_of_n: &str) {
+    let tag = graph.driver.clone();
+    // Its own database: the engines' tests may run at once.
+    let db = format!("{NEO_DB}_{tag}");
+    let db = db.as_str();
+    let clean = || async {
+        pg_db_drop(db).await?;
+        graph_drop(graph).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        sql(
+            graph,
+            &format!(
+                "CREATE (a:{NEO_PERSON} {{name: 'ana', age: 31}}), (b:{NEO_PERSON} {{name: 'beto'}}), \
+                 (c:{NEO_COMPANY} {{title: 'acme'}}), \
+                 (a)-[:{NEO_WORKS} {{since: 2020}}]->(c), (b)-[:{NEO_WORKS} {{since: 2021}}]->(c), \
+                 (a)-[:{NEO_KNOWS}]->(b)"
+            ),
+        )
+        .await?;
+        pg_db(db).await?;
+        let e = env(&tag, &[("src", graph), ("tgt", &pgvector(db))]);
+        let args = || {
+            plan_args_of(
+                "",
+                &[NEO_PERSON, NEO_COMPANY, NEO_WORKS, NEO_KNOWS],
+                "postgres",
+            )
+        };
+        let p = plan(&e.state, &args()).await.map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        check!(
+            p.tables.len() == 4,
+            "{:?}",
+            p.tables.iter().map(|t| &t.source).collect::<Vec<_>>()
+        );
+        let r = migrate(&e, &tag, args(), db).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        // Upper case names fold to PostgreSQL's lower case; mixed case ones stay, quoted.
+        let (person, company, works, knows) = (
+            format!("\"{NEO_PERSON}\""),
+            format!("\"{NEO_COMPANY}\""),
+            NEO_WORKS.to_lowercase(),
+            NEO_KNOWS.to_lowercase(),
+        );
+        for (table, column, want) in [
+            (&person, "$id", "text"),
+            (&person, "name", "text"),
+            (&person, "age", "bigint"),
+            (&company, "$id", "text"),
+            (&works, "$id", "text"),
+            (&works, "$from", "text"),
+            (&works, "$to", "text"),
+            (&works, "since", "bigint"),
+            (&knows, "$from", "text"),
+            (&knows, "$to", "text"),
+        ] {
+            let got = pg_type(db, table, column).await?;
+            check!(got == want, "{table}.{column} is {got}, want {want}");
+        }
+        let pk = rows(
+            &pgvector(db),
+            "SELECT conrelid::regclass::text FROM pg_constraint WHERE contype = 'p' \
+             AND pg_get_constraintdef(oid) = 'PRIMARY KEY (\"$id\")' ORDER BY 1",
+        )
+        .await?;
+        let mut want_pk = vec![
+            company.clone(),
+            person.clone(),
+            knows.clone(),
+            works.clone(),
+        ];
+        want_pk.sort();
+        let mut got_pk: Vec<String> = pk
+            .iter()
+            .map(|r| r[0].as_str().unwrap_or_default().to_string())
+            .collect();
+        got_pk.sort();
+        check!(got_pk == want_pk, "keys: {pk:?}");
+        // The ids are the graph's own.
+        let neo_ids = rows(
+            graph,
+            &format!("MATCH (n:{NEO_PERSON}) RETURN {id_of_n} AS id, n.name AS name ORDER BY name"),
+        )
+        .await?;
+        let pg_ids = rows(
+            &pgvector(db),
+            &format!("SELECT \"$id\", name FROM {person} ORDER BY name"),
+        )
+        .await?;
+        check!(neo_ids == pg_ids, "{tag} {neo_ids:?} / postgres {pg_ids:?}");
+        // The relationships join the nodes back.
+        let joined = rows(
+            &pgvector(db),
+            &format!(
+                "SELECT p.name, p.age, c.title, w.since FROM {works} w \
+                 JOIN {person} p ON p.\"$id\" = w.\"$from\" JOIN {company} c ON c.\"$id\" = w.\"$to\" \
+                 ORDER BY w.since"
+            ),
+        )
+        .await?;
+        println!("works: {joined:?}");
+        check!(joined.len() == 2, "{joined:?}");
+        check!(
+            joined[0][0] == "ana"
+                && int(&joined[0][1]) == 31
+                && joined[0][2] == "acme"
+                && int(&joined[0][3]) == 2020,
+            "{:?}",
+            joined[0]
+        );
+        check!(
+            joined[1][0] == "beto" && joined[1][1].is_null() && int(&joined[1][3]) == 2021,
+            "{:?}",
+            joined[1]
+        );
+        let knows_rows = rows(
+            &pgvector(db),
+            &format!(
+                "SELECT a.name, b.name FROM {knows} k \
+                 JOIN {person} a ON a.\"$id\" = k.\"$from\" JOIN {person} b ON b.\"$id\" = k.\"$to\""
+            ),
+        )
+        .await?;
+        check!(
+            knows_rows == vec![vec![Value::from("ana"), Value::from("beto")]],
+            "{knows_rows:?}"
         );
         Ok(())
     };
