@@ -208,6 +208,38 @@ async fn couchbase_search() {
             assert_eq!(ids(&got), ["1", "3", "2"], "{m}");
             assert!((got[0].1 - best).abs() < 1e-9, "{m}: {got:?}");
         }
+        // The session's version: 8.0's approximate function. As 7.6.6
+        // (no GSI vector index) the exact one, which 8.0 also has: the
+        // same order and distances.
+        let version = s.server_version().await.unwrap();
+        eprintln!("server: {version}");
+        let mut r = near(3);
+        r.server_version = Some(version);
+        let script = d.vector_search(&target(), &r).unwrap();
+        assert!(script.text.contains("APPROX_VECTOR_DISTANCE("));
+        let approx = found(&mut s, &*d, &r).await;
+        r.server_version = Some("Couchbase Server 7.6.6-5506-enterprise".into());
+        let script = d.vector_search(&target(), &r).unwrap();
+        assert!(!script.text.contains("APPROX_") && script.text.contains("VECTOR_DISTANCE("));
+        let exact = found(&mut s, &*d, &r).await;
+        assert_eq!(ids(&exact), ["1", "3", "2"]);
+        for (a, e) in approx.iter().zip(&exact) {
+            assert!((a.1 - e.1).abs() < 1e-3, "{approx:?} / {exact:?}");
+        }
+        r.server_version = Some("Couchbase Server 7.2.4-7070-enterprise".into());
+        let e = d.vector_search(&target(), &r).unwrap_err().to_string();
+        assert!(e.contains("7.6.6"), "{e}");
+        // The index's similarity when none is asked for: an L2 index's.
+        let mut r = near(3);
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some("vix".into()),
+            metric: Some("l2".into()),
+            algorithm: None,
+        });
+        let got = found(&mut s, &*d, &r).await;
+        assert_eq!(ids(&got), ["1", "3", "2"]);
+        assert!((got[2].1 - 2f64.sqrt()).abs() < 1e-6, "{got:?}");
+
         // The document's fields come with the distance.
         let out = run(&mut s, &d.vector_search(&target(), &near(1)).unwrap().text).await;
         let names: Vec<&str> = out.results[0]

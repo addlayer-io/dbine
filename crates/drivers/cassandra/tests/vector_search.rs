@@ -224,6 +224,22 @@ async fn cassandra_search() {
             let e = found(&mut s, &*d, t, &r).await.unwrap_err();
             assert!(e.contains("indexed"), "{e}");
         }
+        // The session's version (5.x) searches; one before 5.0 is refused
+        // with the version needed.
+        let version = s.server_version().await.unwrap();
+        eprintln!("server: {version}");
+        let mut r = near(2);
+        r.server_version = Some(version);
+        assert_eq!(
+            ids(&found(&mut s, &*d, "items_cos", &r).await.unwrap()),
+            [1, 3]
+        );
+        r.server_version = Some("Apache Cassandra 4.1.5".into());
+        let e = d
+            .vector_search(&target("items_cos"), &r)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Cassandra 5.0 o posterior"), "{e}");
     };
     let res = std::panic::AssertUnwindSafe(body).catch_unwind().await;
     let mut out = QueryOutcome::default();

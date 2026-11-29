@@ -205,6 +205,38 @@ async fn neo4j_search() {
         let mut r = near(3);
         r.threshold = Some(0.99);
         assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3]);
+
+        // The session's version: the same queries.
+        let version = s.server_version().await.unwrap();
+        eprintln!("server: {version}");
+        let mut r = near(2);
+        r.server_version = Some(version.clone());
+        assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3]);
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::Eq,
+            values: vec![json!("a")],
+            sql: None,
+        }];
+        assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3]);
+        // As 5.13: the index without filters; a filter needs 5.18's
+        // functions.
+        r.server_version = Some("Neo4j 5.13.0 community".into());
+        let e = d.vector_search(&target(), &r).unwrap_err().to_string();
+        assert!(e.contains("5.18"), "{e}");
+        r.filters.clear();
+        assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3]);
+        // The request's index (the describe), preferred over the noted one.
+        let mut r = near(2);
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some(INDEX.into()),
+            metric: Some("cosine".into()),
+            algorithm: None,
+        });
+        r.server_version = Some(version);
+        let script = d.vector_search(&target(), &r).unwrap();
+        assert!(script.text.starts_with("CALL db.index.vector.queryNodes"));
+        assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3]);
     };
     let res = tokio::spawn(body).await;
     let mut s = d.connect(&cfg("neo4j", &url), None).await.unwrap();
@@ -250,6 +282,25 @@ async fn memgraph_search() {
         let mut r = near(3);
         r.threshold = Some(0.9);
         assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3]);
+        // The request's index by its name, with the session's version; a
+        // version before 3.0 is refused.
+        let version = s.server_version().await.unwrap();
+        eprintln!("server: {version}");
+        let mut r = near(2);
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some(INDEX.into()),
+            metric: Some("cos".into()),
+            algorithm: None,
+        });
+        r.server_version = Some(version);
+        let script = d.vector_search(&target(), &r).unwrap();
+        assert!(script
+            .text
+            .starts_with("CALL vector_search.search('dbine_e2e_vsearch'"));
+        assert_eq!(ids(&found(&mut s, &*d, &r).await), [1, 3]);
+        r.server_version = Some("Memgraph 2.22.0".into());
+        let e = d.vector_search(&target(), &r).unwrap_err().to_string();
+        assert!(e.contains("3.0"), "{e}");
     };
     let res = tokio::spawn(body).await;
     let mut s = d.connect(&cfg("memgraph", &url), None).await.unwrap();

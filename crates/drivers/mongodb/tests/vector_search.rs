@@ -17,7 +17,7 @@
 //! first and at the end, also when a check fails.
 
 use dbine_driver::{
-    ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, Session,
+    ColumnFilter, ConnectionConfig, Driver, FilterOp, Fusion, ObjectRef, QueryOutcome, Session,
     VectorQuery, VectorSearch,
 };
 use futures::FutureExt;
@@ -261,6 +261,87 @@ async fn atlas_search() {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
         assert_eq!(ids(&got), [1, 2], "{got:?}");
+    };
+    guarded(body, drop_db(&*d, &c)).await;
+}
+
+/// Atlas Local: the hybrid search, `$rankFusion` and `$scoreFusion` of the
+/// `$vectorSearch` and a `$search` over `desc` (an Atlas Search index that
+/// maps it as a string), in its own database `dbine_e2e_vsearch_hybrid`.
+#[tokio::test]
+#[ignore]
+async fn atlas_hybrid_search() {
+    let Some(mut c) = cfg("DBINE_TEST_ATLAS_URL", "mongodb") else {
+        return;
+    };
+    c.database = "dbine_e2e_vsearch_hybrid".into();
+    let d = driver("mongodb");
+    drop_db(&*d, &c).await;
+    let body = async {
+        let mut s = d.connect(&c, None).await.expect("connect");
+        let version = s.server_version().await.unwrap();
+        eprintln!("server: {version}");
+        let t = "items";
+        run(
+            &mut s,
+            &format!("db.getCollection(\"{t}\").insertMany([{{ _id: 1, cat: \"a\", desc: \"red running shoes\", emb: [1, 0, 0] }}, {{ _id: 2, cat: \"b\", desc: \"blue winter jacket\", emb: [0, 1, 0] }}, {{ _id: 3, cat: \"a\", desc: \"green garden hose\", emb: [0.9, 0.1, 0] }}, {{ _id: 4, cat: \"a\", desc: \"red jacket\", emb: [0, 0, 1] }}])"),
+        )
+        .await;
+        run(
+            &mut s,
+            &format!("db.getCollection(\"{t}\").createSearchIndex({{ name: \"vix\", type: \"vectorSearch\", definition: {{ fields: [{{ type: \"vector\", path: \"emb\", numDimensions: 3, similarity: \"cosine\" }}, {{ type: \"filter\", path: \"cat\" }}] }} }})"),
+        )
+        .await;
+        run(
+            &mut s,
+            &format!("db.getCollection(\"{t}\").createSearchIndex({{ name: \"text\", definition: {{ mappings: {{ dynamic: false, fields: {{ desc: {{ type: \"string\" }} }} }} }} }})"),
+        )
+        .await;
+        ready(&mut s, t, "vix").await;
+        ready(&mut s, t, "text").await;
+        // Read as the grid does: notes both kinds of index.
+        browse(&mut s, t).await;
+        let hybrid = |fusion: Fusion, alpha: Option<f64>| {
+            let mut r = near(4);
+            r.keywords = Some("jacket".into());
+            r.keywords_column = Some("desc".into());
+            r.fusion = Some(fusion);
+            r.alpha = alpha;
+            r.server_version = Some(version.clone());
+            r
+        };
+        // mongot indexes the documents after the indexes are queryable.
+        let mut got = Vec::new();
+        for _ in 0..180 {
+            got = found(&mut s, &*d, &coll(t), &hybrid(Fusion::Rrf, None)).await;
+            if got.len() == 4 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        // The two "jacket"s are in both rankings: they come first.
+        let mut first: Vec<i64> = ids(&got)[..2].to_vec();
+        first.sort();
+        assert_eq!(first, [2, 4], "{got:?}");
+        assert_eq!(ids(&got)[2..], [1, 3], "{got:?}");
+        // The filter, on both sides.
+        let mut r = hybrid(Fusion::Rrf, None);
+        r.filters = only("cat", "a");
+        assert_eq!(ids(&found(&mut s, &*d, &coll(t), &r).await), [4, 1, 3]);
+        // $scoreFusion: alpha 1 is the vector ranking, 0 the keywords'
+        // (min-max scaled: the lowest of each list scores 0).
+        let got = found(&mut s, &*d, &coll(t), &hybrid(Fusion::Weighted, Some(1.0))).await;
+        assert_eq!(ids(&got)[..2], [1, 3], "{got:?}");
+        let got = found(&mut s, &*d, &coll(t), &hybrid(Fusion::Weighted, Some(0.0))).await;
+        assert_eq!(ids(&got)[0], 4, "{got:?}");
+        assert!(got[0].1 > got[1].1, "{got:?}");
+        let got = found(&mut s, &*d, &coll(t), &hybrid(Fusion::Weighted, Some(0.5))).await;
+        assert_eq!(got.len(), 4, "{got:?}");
+        // A field no Atlas Search index maps as text.
+        let mut r = hybrid(Fusion::Rrf, None);
+        r.keywords_column = Some("cat".into());
+        let e = d.vector_search(&coll(t), &r).unwrap_err().to_string();
+        assert!(e.contains("«cat»") && e.contains("«text»"), "{e}");
     };
     guarded(body, drop_db(&*d, &c)).await;
 }

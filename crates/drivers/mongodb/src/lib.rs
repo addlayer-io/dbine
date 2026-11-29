@@ -1599,9 +1599,11 @@ impl Session for MongoSession {
                 &indexes,
                 search.as_deref().unwrap_or_default(),
             );
-            // The vector search names these indexes (see `search`).
-            if search.is_ok() && !view {
+            // The vector search names these indexes, and the hybrid search
+            // the text ones (see `search`).
+            if let (Ok(docs), false) = (&search, view) {
                 search::note(name, &t.indexes);
+                search::note_text(name, docs);
             }
             // Not read now (no permission, mongot not up yet…): said, so a
             // copy or a compare doesn't leave them out without a word.

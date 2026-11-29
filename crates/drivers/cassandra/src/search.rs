@@ -16,6 +16,11 @@
 //! SAI index next to ANN (the server says which aren't), ScyllaDB 2026.1
 //! the vector index's filter columns. No threshold: CQL has no subquery and
 //! doesn't filter by a function. `LIMIT` goes up to 1,000 on Cassandra.
+//!
+//! Apache Cassandra before 5.0 (by the request's server version) has no
+//! vector type, SAI or similarity functions: refused with the version
+//! needed. ScyllaDB's vector search depends on its Vector Store service, not
+//! on a version the request can tell, and isn't checked.
 
 use crate::cql::{ident, qualified};
 use dbine_driver::vector::metric;
@@ -88,6 +93,27 @@ pub(crate) fn selects_all(stmt: &str) -> bool {
         .is_some_and(|r| r.starts_with(char::is_whitespace) && r.trim_start().starts_with('*'))
 }
 
+/// Apache Cassandra before 5.0 (the vector type, SAI's `ANN OF` and the
+/// similarity functions are 5.0's), from the request's server version:
+/// `Apache Cassandra 4.1.5` → `4.1.5`. Only Apache's own three-part
+/// versions: DataStax Enterprise and Astra DB, which have vector search,
+/// report a Cassandra-compatible `4.0.0.6816`; ScyllaDB's are its own.
+fn before_cassandra_5(req: &VectorSearch) -> Option<&str> {
+    let version = req
+        .server_version
+        .as_deref()?
+        .trim()
+        .strip_prefix("Apache Cassandra ")?
+        .split_whitespace()
+        .next()?;
+    let release = version.split(['-', '+']).next()?;
+    let parts: Vec<u32> = release
+        .split('.')
+        .map(|p| p.parse().ok())
+        .collect::<Option<_>>()?;
+    (parts.len() <= 3 && parts.first().is_some_and(|m| *m < 5)).then_some(version)
+}
+
 /// The search as CQL. `filtered` adds the grid's filters to a
 /// `SELECT … FROM t` (the driver's `filtered_browse`, which ends it with
 /// `ALLOW FILTERING;`).
@@ -97,6 +123,11 @@ pub(crate) fn search(
     filtered: &dyn Fn(&str) -> Result<String>,
 ) -> Result<VectorSearchScript> {
     req.check(&spec())?;
+    if let Some(v) = before_cassandra_5(req) {
+        return Err(Error::Unsupported(format!(
+            "la búsqueda vectorial (ANN OF con un índice SAI) necesita Cassandra 5.0 o posterior; este servidor es {v}"
+        )));
+    }
     let VectorQuery::Dense { values } = &req.query else {
         return Err(Error::Unsupported(
             "este motor busca solo con vectores de números".into(),
@@ -368,5 +399,31 @@ mod tests {
             "{}",
             s.text
         );
+    }
+
+    #[test]
+    fn apache_cassandra_before_5_is_refused_with_the_version() {
+        let mut r = req(&[1.0, 0.0]);
+        r.columns = vec!["id".into(), "v".into()];
+        let t = target(Some("ks"), "t");
+        for (v, ok) in [
+            (None, true),
+            (Some("Apache Cassandra 5.0.4"), true),
+            (Some("Apache Cassandra 5.1-SNAPSHOT"), true),
+            (Some("Apache Cassandra 4.1.5"), false),
+            (Some("Apache Cassandra 3.11.17"), false),
+            (Some("Apache Cassandra 4.0-rc2"), false),
+            // DSE / Astra DB (vector search on a 4.0-compatible version).
+            (Some("Apache Cassandra 4.0.0.6816"), true),
+            (Some("ScyllaDB 2025.3.1"), true),
+            (Some("Apache Cassandra "), true),
+        ] {
+            r.server_version = v.map(str::to_string);
+            let got = search(&t, &r, &|q| Ok(q.to_string()));
+            assert_eq!(got.is_ok(), ok, "{v:?}: {got:?}");
+            if let Err(e) = got {
+                assert!(e.to_string().contains("Cassandra 5.0 o posterior"), "{e}");
+            }
+        }
     }
 }
