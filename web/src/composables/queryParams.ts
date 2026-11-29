@@ -50,7 +50,9 @@ const AT_DIALECTS = new Set(['bigquery', 'spanner', 'cosmos']);
 export function paramMarkers(t: ParamTarget): { colon: boolean; question: boolean; at: boolean } | null {
   // KDB+'s q: `:x` returns from a function and `x:y` assigns.
   // A language this app doesn't know: nothing is taken for a parameter.
-  if (t.language === 'cypher' || t.language === 'dax' || t.language === 'unknown' || t.dialect === 'q') return null;
+  // GraphQL: `key:value` is its syntax (`operator:Equal`, `limit:$n`); its
+  // notebook cells take `{{name}}`.
+  if (t.language === 'cypher' || t.language === 'dax' || t.language === 'graphql' || t.language === 'unknown' || t.dialect === 'q') return null;
   if (t.language === 'sql') return { colon: true, question: QUESTION_DIALECTS.has(t.dialect), at: AT_DIALECTS.has(t.dialect) };
   if (t.language === 'cql') return { colon: true, question: true, at: false };
   return { colon: true, question: false, at: false };
@@ -140,7 +142,7 @@ export function paramItems(spots: ParamSpot[]): ParamItem[] {
 
 /** Whether the target has a NULL literal (Redis and Flux don't). */
 export function hasNull(t: ParamTarget): boolean {
-  return t.language === 'sql' || t.language === 'cql' || t.language === 'json';
+  return t.language === 'sql' || t.language === 'cql' || t.language === 'json' || t.language === 'graphql';
 }
 
 const isMongo = (t: ParamTarget) => ['mongodb', 'ferretdb', 'documentdb'].includes(t.driverId);
@@ -151,13 +153,15 @@ export function paramLiteral(v: ParamValue, t: ParamTarget): string {
   const d = t.dialect;
   if (t.language !== 'sql' && t.language !== 'cql') {
     // mongosh, JSON consoles, Redis, Flux.
-    if (v.type === 'null') return t.language === 'json' ? 'null' : '""';
+    if (v.type === 'null') return t.language === 'json' || t.language === 'graphql' ? 'null' : '""';
     if (v.type === 'number') return raw;
     if (v.type === 'date') {
       const m = DATE.exec(raw)!;
       const iso = `${m[1]}T${m[2] ?? '00:00:00'}`;
       if (t.language === 'flux') return `${iso}Z`;
       if (t.language === 'json' && isMongo(t)) return `ISODate(${JSON.stringify(`${iso}Z`)})`;
+      // Weaviate's valueDate: RFC 3339 with its zone.
+      if (t.language === 'graphql') return JSON.stringify(`${iso}Z`);
       return JSON.stringify(raw);
     }
     return JSON.stringify(raw);

@@ -453,3 +453,11 @@ dependencies.json:kind.dashboard
 backend:no more {0} sessions for {1}/{2}: {3}
 backend:Colección
 backend:Optimizador
+backend:Dimensión
+backend:Importación
+backend:Importación {0}
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+backend:Almacenes
+backend:Clientes
+backend:Término

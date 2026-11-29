@@ -1,0 +1,88 @@
+# Milvus's boolean expressions (the `filter` of queries and searches) and
+# the keys of its search requests, for the editor's completion. Milvus
+# doesn't list them: a static catalog of what its documentation describes,
+# `since=` the release that brought each one.
+
+# Comparison and logic.
+o ==
+o !=
+o >
+o >=
+o <
+o <=
+o in
+o not in
+o like
+o and
+o or
+o not
+o &&
+o ||
+o is null since=2.5
+o is not null since=2.5
+# Arithmetic.
+o +
+o -
+o *
+o /
+o %
+o **
+# JSON fields.
+s json_contains(field, value) -> bool since=2.3
+s json_contains_all(field, values) -> bool since=2.3
+s json_contains_any(field, values) -> bool since=2.3
+# Array fields.
+s array_contains(field, value) -> bool since=2.3
+s array_contains_all(field, values) -> bool since=2.3
+s array_contains_any(field, values) -> bool since=2.3
+s array_length(field) -> int since=2.4
+# Full text (a VarChar with an analyzer).
+s TEXT_MATCH(field, 'text') -> bool since=2.5
+s PHRASE_MATCH(field, 'phrase', slop) -> bool since=2.5
+# Geometry fields.
+s ST_EQUALS(field, 'WKT') -> bool since=2.6
+s ST_TOUCHES(field, 'WKT') -> bool since=2.6
+s ST_OVERLAPS(field, 'WKT') -> bool since=2.6
+s ST_CROSSES(field, 'WKT') -> bool since=2.6
+s ST_CONTAINS(field, 'WKT') -> bool since=2.6
+s ST_INTERSECTS(field, 'WKT') -> bool since=2.6
+s ST_WITHIN(field, 'WKT') -> bool since=2.6
+s ST_DWITHIN(field, 'POINT (x y)', distance) -> bool since=2.6
+# Timestamptz fields.
+o ISO since=2.6
+o INTERVAL since=2.6
+# Sampling.
+s random_sample(fraction) -> bool since=2.6
+# Aggregates (outputFields of a query).
+a count(*) -> int64 since=2.3
+# Search and query keys.
+o filter
+o outputFields
+o annsField
+o limit
+o offset
+o searchParams
+o metricType
+o consistencyLevel
+o partitionNames
+o groupingField since=2.4
+o groupSize since=2.5
+o strictGroupSize since=2.5
+o exprParams since=2.5
+o orderByFields since=3.0
+o rerank since=2.4
+o rrf since=2.4
+o weighted since=2.4
+o decay since=2.6
+o boost since=2.6
+o model since=2.6
+# Search parameters by index.
+o ef
+o nprobe
+o search_list
+o radius since=2.3
+o range_filter since=2.3
+o drop_ratio_search since=2.4
+# Schema functions.
+o BM25 since=2.5
+o TEXTEMBEDDING since=2.6

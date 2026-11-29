@@ -190,6 +190,7 @@ function extension(): string {
     case 'sql': return 'sql';
     case 'cql': return 'cql';
     case 'json': return 'js';
+    case 'graphql': return 'graphql';
     default: return 'txt';
   }
 }

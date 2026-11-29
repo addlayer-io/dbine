@@ -231,6 +231,127 @@ EOF
     export DBINE_TEST_CHROMA_KEY_URL=http://localhost:25069
     run_tests chroma
     ;;
+  pinecone)
+    # Pinecone Local, the emulator (the real service needs an account): its control plane on 25076
+    # and each index it makes on one of the next ports (it holds as many indexes as ports are
+    # published). It speaks the API up to 2025-01, so the requests the driver writes for 2026-04 and
+    # for 2026-07 (document indexes) are also checked against Pinecone's own OpenAPI specs, served by
+    # Prism (crates/drivers/pinecone/tests/spec.rs).
+    start pinecone -e PORT=25076 -e PINECONE_HOST=127.0.0.1 -p 25076-25079:25076-25079 \
+      ghcr.io/pinecone-io/pinecone-local:latest
+    git clone --depth 1 https://github.com/pinecone-io/pinecone-api.git /tmp/pinecone-api
+    prism() {
+      start "prism-$1" -p "$2:4010" -v /tmp/pinecone-api:/specs:ro stoplight/prism:5.14.3 \
+        mock -h 0.0.0.0 -p 4010 "/specs/$3.oas.yaml"
+    }
+    prism control 25088 2026-04/db_control_2026-04
+    prism data 25089 2026-04/db_data_2026-04
+    prism control07 25090 2026-07/db_control_2026-07
+    prism data07 25091 2026-07/db_data_2026-07
+    ready pinecone curl -sf -H 'Api-Key: test-key' http://localhost:25076/indexes
+    for p in 25088 25089 25090 25091; do ready "prism:$p" curl -s -o /dev/null "http://localhost:$p/"; done
+    export DBINE_TEST_PINECONE_URL=http://localhost:25076
+    export DBINE_TEST_PINECONE_SPEC_CONTROL=http://localhost:25088
+    export DBINE_TEST_PINECONE_SPEC_DATA=http://localhost:25089
+    export DBINE_TEST_PINECONE_SPEC07_CONTROL=http://localhost:25090
+    export DBINE_TEST_PINECONE_SPEC07_DATA=http://localhost:25091
+    run_tests pinecone
+    ;;
+  milvus)
+    # The latest stable 2.6 (`latest` is a 3.0 nightly), standalone with its embedded etcd: one
+    # server without authentication, with its management port, and one with it (user root,
+    # password Milvus) (crates/drivers/milvus/tests/integration.rs and operations.rs).
+    milvus=(--security-opt seccomp:unconfined -e ETCD_USE_EMBED=true
+      -e ETCD_DATA_DIR=/var/lib/milvus/etcd -e COMMON_STORAGETYPE=local -e DEPLOY_MODE=STANDALONE)
+    start milvus -p 25065:19530 -p 25066:9091 "${milvus[@]}" \
+      milvusdb/milvus:v2.6.27 milvus run standalone
+    start milvus-key -p 25070:19530 "${milvus[@]}" -e COMMON_SECURITY_AUTHORIZATIONENABLED=true \
+      milvusdb/milvus:v2.6.27 milvus run standalone
+    ready milvus curl -sf http://localhost:25066/healthz
+    ready milvus-key bash -c "curl -sf -X POST -H 'Content-Type: application/json' \
+      -H 'Authorization: Bearer root:Milvus' -d '{}' \
+      http://localhost:25070/v2/vectordb/collections/list | grep -q '\"code\":0'"
+    export DBINE_TEST_MILVUS_URL=http://localhost:25065
+    export DBINE_TEST_MILVUS_ADMIN=http://localhost:25066
+    export DBINE_TEST_MILVUS_KEY_URL=http://localhost:25070
+    run_tests milvus
+    ;;
+  ahnlich)
+    # One server without authentication, one with a user and its key, which Ahnlich serves
+    # only over TLS (crates/drivers/ahnlich/tests/auth.rs): a throwaway self-signed certificate
+    # for localhost and 127.0.0.1, and an auth file with the key's SHA-256, made here.
+    certs=$(mktemp -d)
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+      -keyout "$certs/server.key" -out "$certs/server.crt" \
+      -addext basicConstraints=critical,CA:FALSE \
+      -addext keyUsage=critical,digitalSignature,keyEncipherment \
+      -addext extendedKeyUsage=serverAuth \
+      -addext subjectAltName=DNS:localhost,IP:127.0.0.1 2>/dev/null
+    printf '[users]\nana = "%s"\n\n[security]\nmin_key_length = 16\n' \
+      "$(printf %s dbine-test-key-123456 | sha256sum | cut -d' ' -f1)" >"$certs/auth.toml"
+    chmod 755 "$certs"
+    chmod 644 "$certs"/*
+    start ahnlich -p 25080:1369 ghcr.io/deven96/ahnlich-db:latest \
+      "ahnlich-db run --host 0.0.0.0 --port 1369"
+    start ahnlich-key -p 25085:1369 -v "$certs:/certs:ro" ghcr.io/deven96/ahnlich-db:latest \
+      "ahnlich-db run --host 0.0.0.0 --port 1369 --enable-auth --auth-config /certs/auth.toml --tls-cert /certs/server.crt --tls-key /certs/server.key"
+    # The AI proxy, with its own DB behind it and only the model the tests use
+    # (all-minilm-l6-v2, about 90 MB, downloaded when it starts).
+    docker network create dbine-test-ci-ahnlich >/dev/null
+    start ahnlich-ai-db --network dbine-test-ci-ahnlich ghcr.io/deven96/ahnlich-db:latest \
+      "ahnlich-db run --host 0.0.0.0 --port 1369"
+    start ahnlich-ai --network dbine-test-ci-ahnlich -p 25081:1370 ghcr.io/deven96/ahnlich-ai:latest \
+      "ahnlich-ai run --host 0.0.0.0 --port 1370 --db-host dbine-test-ci-ahnlich-ai-db --supported-models all-minilm-l6-v2"
+    ready ahnlich nc -z 127.0.0.1 25080
+    ready ahnlich-key nc -z 127.0.0.1 25085
+    ready ahnlich-ai sh -c 'docker logs dbine-test-ci-ahnlich-ai 2>&1 | grep -q "Authentication disabled for AI server" && nc -z 127.0.0.1 25081'
+    export DBINE_TEST_AHNLICH_AI_URL=127.0.0.1:25081
+    export DBINE_TEST_AHNLICH_URL=127.0.0.1:25080
+    export DBINE_TEST_AHNLICH_KEY_URL=127.0.0.1:25085
+    export DBINE_TEST_AHNLICH_KEY_CA=$certs/server.crt
+    run_tests ahnlich
+    ;;
+  weaviate)
+    # One server with anonymous access, the backup-filesystem module and Prometheus on its own port,
+    # and one with API keys and RBAC, both with their gRPC port, which the driver reads through
+    # (crates/drivers/weaviate/tests/integration.rs and operations.rs). The backup test empties its
+    # backups from the first one's folder. Then the suite again against a server with GraphQL off
+    # (DISABLE_GRAPHQL, as new Weaviate Cloud clusters come): every read must go over gRPC.
+    weaviate_anonymous() {
+      start "$1" -p "$2:8080" -p "$3:50051" -p "$4:2112" "${@:5}" \
+        -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true -e DEFAULT_VECTORIZER_MODULE=none \
+        -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e ENABLE_MODULES=backup-filesystem \
+        -e BACKUP_FILESYSTEM_PATH=/tmp/backups -e CLUSTER_HOSTNAME=node1 \
+        -e PROMETHEUS_MONITORING_ENABLED=true cr.weaviate.io/semitechnologies/weaviate:latest
+    }
+    weaviate_anonymous weaviate 25067 25068 25075
+    start weaviate-key -p 25074:8080 -p 25092:50051 \
+      -e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=false -e AUTHENTICATION_APIKEY_ENABLED=true \
+      -e AUTHENTICATION_APIKEY_ALLOWED_KEYS=admin-key-123,read-key-456 \
+      -e AUTHENTICATION_APIKEY_USERS=admin,reader -e AUTHORIZATION_RBAC_ENABLED=true \
+      -e AUTHORIZATION_RBAC_ROOT_USERS=admin -e DEFAULT_VECTORIZER_MODULE=none \
+      -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e CLUSTER_HOSTNAME=node1 \
+      cr.weaviate.io/semitechnologies/weaviate:latest
+    ready weaviate curl -sf http://localhost:25067/v1/.well-known/ready
+    ready weaviate-key curl -sf http://localhost:25074/v1/.well-known/ready
+    export DBINE_TEST_WEAVIATE_URL=http://localhost:25067
+    export DBINE_TEST_WEAVIATE_GRPC_PORT=25068
+    export DBINE_TEST_WEAVIATE_KEY_URL=http://localhost:25074
+    export DBINE_TEST_WEAVIATE_KEY_GRPC_PORT=25092
+    export DBINE_TEST_WEAVIATE_METRICS_PORT=25075
+    export DBINE_TEST_WEAVIATE_CONTAINER=dbine-test-ci-weaviate
+    run_tests weaviate
+    echo "Weaviate without GraphQL"
+    weaviate_anonymous weaviate-nogql 25093 25094 25095 -e DISABLE_GRAPHQL=true
+    ready weaviate-nogql curl -sf http://localhost:25093/v1/.well-known/ready
+    test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+      -d '{"query": "{ __typename }"}' http://localhost:25093/v1/graphql)" = 422
+    export DBINE_TEST_WEAVIATE_URL=http://localhost:25093
+    export DBINE_TEST_WEAVIATE_GRPC_PORT=25094
+    export DBINE_TEST_WEAVIATE_METRICS_PORT=25095
+    export DBINE_TEST_WEAVIATE_CONTAINER=dbine-test-ci-weaviate-nogql
+    run_tests weaviate
+    ;;
   *)
     echo "unknown engine: $engine" >&2
     exit 2

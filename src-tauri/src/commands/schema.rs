@@ -557,6 +557,39 @@ mod tests {
         assert_eq!(drop_of("postgres", "extension"), None);
     }
 
+    /// Ahnlich keys every entry by its vector: the grid sends that key as
+    /// its numbers (the UI's `rowKey` with `vector_is_key`), and the save is
+    /// a `DELKEY` by vector and the entry written again whole.
+    #[test]
+    fn the_grid_saves_ahnlich_entries_by_their_vector() {
+        let args: UpdateScriptArgs = serde_json::from_value(serde_json::json!({
+            "connection_id": "c",
+            "target": {"kind": "collection", "schema": "public", "name": "docs"},
+            "changes": [{
+                "key": [["key", [1, -2.5, 0.03]]],
+                "set": [["title", "B"]],
+                "row": [["key", [1, -2.5, 0.03]], ["title", "b"]]
+            }],
+            "deletes": [[["key", [0.1, 0.2, 0.3]]]],
+            "types": [
+                {"name": "key", "type_name": "vector(3)", "vector": {"dims": 3, "element": "f32"}},
+                {"name": "title", "type_name": "string"}
+            ]
+        }))
+        .unwrap();
+        let d = dbine_drivers::find("ahnlich").unwrap();
+        let script = update_script_for(d.as_ref(), &args).unwrap();
+        let lines: Vec<&str> = script.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(
+            lines,
+            [
+                "DELKEY ([0.1, 0.2, 0.3]) IN docs",
+                "SET (([1, -2.5, 0.03], {title: B})) IN docs"
+            ],
+            "{script}"
+        );
+    }
+
     /// The grid's copy and save: with the result's types, every part of
     /// the script (deletes, updates, new rows, and a copied INSERT) goes to
     /// the driver's typed method with them; without types, the untyped

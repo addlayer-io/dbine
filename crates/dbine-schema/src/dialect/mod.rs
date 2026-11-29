@@ -9,6 +9,8 @@ use crate::logical::LogicalType;
 use crate::parse::TypeSpec;
 use dbine_driver::TableSchema;
 
+mod ahnlich;
+mod ahnlich_ai;
 mod bigquery;
 mod cassandra;
 mod chroma;
@@ -34,6 +36,7 @@ mod kdb;
 mod ksqldb;
 mod lancedb;
 mod manticore;
+mod milvus;
 mod mongodb;
 mod mssql;
 mod mysql;
@@ -41,6 +44,7 @@ mod netezza;
 mod odbc_engines;
 mod oracle;
 mod phoenix;
+mod pinecone;
 mod postgres;
 mod powerbi;
 mod qdrant;
@@ -55,6 +59,7 @@ mod tdengine;
 mod teradata;
 mod trino;
 mod vertica;
+mod weaviate;
 
 /// A native type chosen for a logical one, and what didn't carry over.
 #[derive(Debug, Clone, PartialEq)]
@@ -231,6 +236,26 @@ pub trait Dialect: Send + Sync {
     /// is `finalize`.
     fn finalize_same_family(&self, t: &mut TableSchema, report: &mut Report) {
         self.finalize(t, report);
+    }
+
+    /// Whether a row's identity is its dense vector: the engine keys each
+    /// row by one vector (Ahnlich: an entry *is* its vector, the `key`
+    /// column), so that primary key finds the row by its exact float32
+    /// numbers. The results grid edits and deletes by it, and data compare
+    /// takes it as the default key. Everywhere else (`false`) a vector is
+    /// never a key: engines compare vectors approximately or not at all,
+    /// and their text isn't always the stored value.
+    fn vector_is_key(&self) -> bool {
+        false
+    }
+
+    /// Why a foreign key this family reports as a source doesn't become
+    /// one on another engine (Weaviate's cross-references: properties
+    /// holding the beacons of the objects they point at, not a key's value),
+    /// said as the conversion's note; `None` when it does.
+    fn source_foreign_key_note(&self, fk: &dbine_driver::ForeignKeyDef) -> Option<String> {
+        let _ = fk;
+        None
     }
 
     /// A vector index of another family as this family's: its index kind
@@ -428,6 +453,8 @@ type Lookup = fn(&str) -> Option<&'static dyn Dialect>;
 
 const LOOKUPS: &[Lookup] = &[
     core,
+    ahnlich::lookup,
+    ahnlich_ai::lookup,
     bigquery::lookup,
     cassandra::lookup,
     chroma::lookup,
@@ -453,10 +480,12 @@ const LOOKUPS: &[Lookup] = &[
     ksqldb::lookup,
     lancedb::lookup,
     manticore::lookup,
+    milvus::lookup,
     mongodb::lookup,
     netezza::lookup,
     odbc_engines::lookup,
     phoenix::lookup,
+    pinecone::lookup,
     powerbi::lookup,
     qdrant::lookup,
     snowflake::lookup,
@@ -469,6 +498,7 @@ const LOOKUPS: &[Lookup] = &[
     teradata::lookup,
     trino::lookup,
     vertica::lookup,
+    weaviate::lookup,
 ];
 
 /// The five families the conversion started with.
@@ -556,6 +586,7 @@ mod tests {
             ("oracle", "VECTOR(*, FLOAT32)"),
             // Engines that keep no dimension for sparse vectors.
             ("qdrant", "sparse_vector"),
+            ("pinecone", "sparse_vector"),
             ("duckdb", "VARCHAR"),
             ("no-such-engine", "sparsevec"),
         ] {

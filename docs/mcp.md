@@ -79,16 +79,52 @@ built-in, side-effect-free functions:
   schema-qualified names (except PostgreSQL built-ins under `pg_catalog`),
   quoted names, functions that sleep, lock, touch sequences, settings or
   files, and every function that runs SQL text. Statements in a language
-  other than SQL always ask (Qdrant's and Chroma's requests too: whether a
-  request only reads depends on the connection's API key, which DBine can't
-  check; Chroma's own server checks no key at all), except Neo4j's Cypher: there the list is
+  other than SQL always ask (Qdrant's, Chroma's, Pinecone's and Milvus's requests
+  too: whether a request only reads depends on the connection's API key or user,
+  which DBine can't check; Chroma's own server checks no key at all; Ahnlich's
+  and Ahnlich AI's too: they have no read-only mode to ask the server for),
+  except Neo4j's Cypher and Weaviate's `SEARCH` and GraphQL. For Cypher the list is
   Neo4j's own functions (Cypher 25's `vector_distance`, `vector_norm`,
   `vector_dimension_count` and `vector()` among them, and
   `vector.similarity.*`) and its vector and full-text index searches
   (`db.index.vector.queryNodes`…); a plugin's function or procedure (APOC,
   GDS), any other procedure, `LOAD CSV` or a name in backticks asks. A
-  Cypher write isn't asked about: the enforced read refuses it. The check
-  sees calls, not what an object runs
+  Cypher write isn't asked about: the enforced read refuses it. Weaviate's
+  search API is gRPC (its GraphQL is deprecated, and new Weaviate Cloud
+  clusters come without it): a `SEARCH` is its `SearchRequest` as JSON, and
+  the driver sends it to the `Search` call and nowhere else, which has no
+  way to write. It runs without asking only when the text is exactly one
+  `SEARCH` (the keyword and one JSON object, with no comment lines or other
+  units around it) and every field of the request, by its `.proto` name or
+  its JSON name and each once, is on the list of those that read stored
+  data: `collection`, `tenant`, `consistency_level`, `properties`,
+  `metadata`, `group_by`, `limit`, `offset`, `autocut`, `after`, `sort_by`,
+  `filters`, `bm25_search`, `near_vector`, `near_object` and the API flags
+  (`uses_123_api`, `uses_125_api`, `uses_127_api`); the messages under those
+  hold no model call. `hybrid_search`, `near_text`, `near_image`,
+  `near_audio`, `near_video`, `near_depth`, `near_thermal`, `near_imu`,
+  `generative` and `rerank` make Weaviate call a model module and ask, and so
+  do `boost` (not reviewed), any other name and `AGGREGATE`; the driver
+  checks the fields again on the message it sends. The list is pinned to the
+  `SearchRequest` of the server's version by a live test. Weaviate's
+  GraphQL has no mutations, so a query sent to its GraphQL endpoint can't
+  write, but some arguments and fields make
+  Weaviate call a model module, which bills your AI provider account
+  (`nearText`, `nearImage` and the other `near…` searches of a module,
+  `ask`, `hybrid`, whose query is vectorized, and `_additional` fields such
+  as `generate`, `rerank` or `summary`). So a GraphQL query runs without
+  asking only when the text is exactly one query (`Get`, `Aggregate` or
+  `Explore`, with no comment lines, REST requests or other queries around
+  it), with no variables, directives or named fragments, and every
+  argument, key of an argument's object and `_additional` field it uses is
+  on the list of those that only read stored data: `where`, `limit`,
+  `offset`, `after`, `sort`, `nearVector`, `nearObject`, `bm25`, `groupBy`,
+  `group`, `autocut`, `objectLimit`, `tenant` and `consistencyLevel`; and
+  `id`, `vector`, `vectors`, `distance`, `certainty`, `score`,
+  `explainScore`, `creationTimeUnix`, `lastUpdateTimeUnix`, `isConsistent`
+  and `group` in `_additional`. Any other name asks, and so do REST
+  requests (whether one only reads depends on the connection's API key).
+  The check sees calls, not what an object runs
   inside: a view, a user-defined cast or operator, or a user's function
   that shadows a built-in's name can still call code, which the read-only
   transaction contains but can't undo if it acts outside it.

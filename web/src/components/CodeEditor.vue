@@ -32,6 +32,7 @@ import {
 import { json } from '@codemirror/lang-json';
 import { qCompletion, qLanguage, qPath } from '../composables/qLanguage';
 import { daxCompletion, daxInName, daxLanguage, type DaxOther } from '../composables/daxLanguage';
+import { graphqlCompletion, graphqlLanguage } from '../composables/graphqlLanguage';
 import { editorTheme } from '../composables/editorTheme';
 import { editorFontSize, resolvedTheme } from '../composables/appearance';
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint';
@@ -326,7 +327,7 @@ let functionsReopenAt: number | null = null;
 /** The catalog isn't loaded: ask the host for it (it loads it once). */
 function askFunctions() {
   if (props.functions !== null || props.readOnly) return;
-  if (!functionFlavor(props.language, props.dialect) && props.dialect !== 'q') return;
+  if (!functionFlavor(props.language, props.dialect) && props.dialect !== 'q' && props.language !== 'graphql') return;
   emit('needFunctions');
 }
 /** What the functions offer at a position, once per state: the keywords
@@ -426,10 +427,38 @@ function daxExtension(): Extension {
   return [daxLanguage, daxLanguage.data.of({ autocomplete: source })];
 }
 
+/** GraphQL with REST requests (Weaviate): its tokenizer, and completion of
+ *  the collections, their properties and Weaviate's arguments, keys and
+ *  operators, filtered by the function catalog (composables/graphqlLanguage.ts). */
+function graphqlExtension(): Extension {
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    const n = names();
+    const { result, needColumns } = graphqlCompletion(ctx, { tables: props.schema, functions: props.functions });
+    if (props.functions === null) {
+      if (result) functionsReopenAt = ctx.pos;
+      askFunctions();
+    }
+    if ((result || ctx.explicit) && !Object.keys(props.schema).length && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    for (const table of needColumns) {
+      if (n.asked.has(table)) continue;
+      n.asked.add(table);
+      reopenAt = ctx.pos;
+      emit('needColumns', [table]);
+    }
+    return result;
+  };
+  return [graphqlLanguage, graphqlLanguage.data.of({ autocomplete: source })];
+}
+
 function languageExt(): Extension {
   if (props.dialect === 'q') return qExtension();
   switch (props.language) {
     case 'dax': return daxExtension();
+    case 'graphql': return graphqlExtension();
     case 'json': return json();
     case 'cql': return sqlLanguage(Cassandra);
     case 'sql': return sqlLanguage(DIALECTS[props.dialect] ?? StandardSQL);

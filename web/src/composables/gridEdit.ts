@@ -1,13 +1,14 @@
 import type { Cell, ObjectRef, ResultColumn } from '../api/types';
 import { t } from '../i18n';
 import { useConnectionsStore } from '../stores/connections';
-import { isDense, scriptValue, vectorMeta } from './vector';
+import { isDense, parseVector, scriptValue, vectorMeta } from './vector';
 
 // Editing cells of a result: which table the rows come from, which columns
 // identify a row, and the changes to turn into UPDATE code (the driver writes
 // it: `update_script`). DBine never runs it: the code goes to the query.
-// Vector columns are never in the WHERE, and their values go to the driver
-// as JSON arrays of numbers (composables/vector.ts).
+// Vector columns are never in the WHERE (except the vector that keys each
+// row, where the driver says so: Ahnlich), and their values go to the
+// driver as JSON arrays of numbers (composables/vector.ts).
 
 /** Edited values: row index → column index → new value. */
 export type Edits = Record<number, Record<number, Cell>>;
@@ -16,7 +17,7 @@ export type Edits = Record<number, Record<number, Cell>>;
 export type ScriptValue = Cell | number[];
 
 export interface RowChange {
-  key: [string, Cell][];
+  key: [string, ScriptValue][];
   set: [string, ScriptValue][];
   /** The whole original row (engines that rewrite rows whole use it). */
   row: [string, ScriptValue][];
@@ -31,6 +32,9 @@ export interface EditSetup {
   /** Identity / auto-increment columns: a new row that sets one needs the
    *  engine's explicit-value switch (SQL Server's IDENTITY_INSERT…). */
   identity: string[];
+  /** The driver keys each row by its vector (`vector_is_key`: Ahnlich), so
+   *  a vector in the primary key finds the row by its float32 numbers. */
+  vectorKey?: boolean;
 }
 
 /** A new row (or document): the values set, by column / field name. Columns
@@ -81,6 +85,16 @@ export function inferTarget(script: string, resultIndex: number, language: strin
       ?? /"find"\s*:\s*"([^"]+)"/.exec(script);
     const name = m?.[1] ?? m?.[2];
     return name ? { target: { kind: 'collection', schema: null, name }, reason: null } : none(t('core:gridEdit.notFind'));
+  }
+  // Weaviate: a SEARCH (gRPC) or a GraphQL Get of one collection, or a REST
+  // list of one.
+  if (language === 'graphql') {
+    const unit = script.split(/\n\s*\n/).filter((u) => u.trim())[resultIndex] ?? script;
+    const search = /^\s*SEARCH\b[^]*?"collection"\s*:\s*"([A-Za-z_]\w*)"/im.exec(unit);
+    const get = /\bGet\s*\{\s*([A-Za-z_]\w*)\s*(?:\(|\{)/.exec(unit);
+    const rest = /^\s*GET\s+\/v1\/objects\?(?:[^\s]*&)?class=([A-Za-z_]\w*)/im.exec(unit);
+    const name = search?.[1] ?? get?.[1] ?? rest?.[1];
+    return name ? { target: { kind: 'collection', schema: null, name }, reason: null } : none(t('core:gridEdit.noTable'));
   }
   if (language !== 'sql' && language !== 'cql') return none(t('core:gridEdit.engineCantEdit'));
   const st = pickSelect(script, resultIndex);
@@ -198,12 +212,13 @@ export async function resolveEditing(connectionId: string, database: string, tar
   const ref: ObjectRef = found ? { kind: found.kind, schema: found.schema, name: found.name } : target;
   const cols = await conns.loadColumns(connectionId, database, { ...ref, parent: found?.parent ?? null });
   const identity = cols.filter((c) => c.auto_increment).map((c) => c.name);
+  const vectorKey = !!conns.driverOf(connectionId)?.vector_is_key;
   let pk = cols.filter((c) => c.primary_key).map((c) => c.name);
   if (!pk.length && columns.includes('_id')) pk = ['_id'];
   if (pk.length) {
     const missing = pk.filter((k) => !columns.includes(k));
     if (missing.length) return t('core:gridEdit.missingKey', { columns: missing.join(', ') });
-    return { target: ref, keyColumns: pk, all: false, note: null, identity };
+    return { target: ref, keyColumns: pk, all: false, note: null, identity, vectorKey };
   }
   return {
     target: ref,
@@ -211,6 +226,7 @@ export async function resolveEditing(connectionId: string, database: string, tar
     all: true,
     note: t('core:gridEdit.noPrimaryKey'),
     identity,
+    vectorKey,
   };
 }
 
@@ -255,19 +271,45 @@ export function skippedKeyColumns(columns: ResultColumn[], setup: EditSetup, dia
   return setup.keyColumns.filter((k) => !comparableType(byName.get(k), dialect));
 }
 
+/** Whether `x` is one float32 exactly: its whole value, or the shortest
+ *  text that reads back as it (what a float32 engine prints). */
+function float32Exact(x: number) {
+  const f = Math.fround(x);
+  if (f === x) return true;
+  for (let p = 1; p <= 9; p++) {
+    const n = Number(f.toPrecision(p));
+    if (Math.fround(n) === f) return n === x;
+  }
+  return false;
+}
+
+/** A primary key's vector cell as the numbers that find its row, where the
+ *  driver keys each row by its vector (`setup.vectorKey`): a dense float32
+ *  vector whose every number is one float32 exactly, so the driver sends
+ *  the very value stored. `null` when it isn't one. */
+function identityVector(col: ResultColumn | undefined, v: Cell, setup: EditSetup): number[] | null {
+  const meta = vectorMeta(col);
+  if (setup.all || !setup.vectorKey || !isDense(meta) || (meta.element ?? 'f32') !== 'f32') return null;
+  const nums = parseVector(v);
+  return nums?.length && nums.every(float32Exact) ? nums : null;
+}
+
 /**
  * How the WHERE finds a row: its key values (NULLs stay NULL: the driver
  * writes `IS NULL`). With every column as the key, binary and large values
  * are left out; a primary key with one of them can't identify the row
- * (throws, with the reason).
+ * (throws, with the reason), except a vector where the driver keys each row
+ * by it (Ahnlich): it goes as its numbers.
  */
-export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = ''): [string, Cell][] {
+export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = ''): [string, ScriptValue][] {
   const names = columns.map((c) => c.name);
-  const key: [string, Cell][] = [];
+  const key: [string, ScriptValue][] = [];
   for (const k of setup.keyColumns) {
     const i = names.indexOf(k);
     const v = row[i] ?? null;
+    const vector = identityVector(columns[i], v, setup);
     if (comparableType(columns[i], dialect)) key.push([k, v]);
+    else if (vector) key.push([k, vector]);
     else if (!setup.all) throw new Error(t('core:gridEdit.keyNotComparable', { column: k }));
   }
   if (!key.length) throw new Error(t('core:gridEdit.noComparableColumns'));

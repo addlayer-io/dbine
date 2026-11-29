@@ -37,6 +37,7 @@ sha2 = "0.10"
 # Every driver crate, for tests and for writing the manifest; a release
 # host enables exactly one.
 default = [
+    "ahnlich",
     "athena",
     "bigquery",
     "cassandra",
@@ -55,11 +56,13 @@ default = [
     "iotdb",
     "ksqldb",
     "lancedb",
+    "milvus",
     "mongodb",
     "mysql",
     "odbc",
     "oracle",
     "phoenix",
+    "pinecone",
     "postgres",
     "qdrant",
     "redis",
@@ -70,6 +73,7 @@ default = [
     "sqlserver",
     "sqlserver_legacy",
     "trino",
+    "weaviate",
     "libsql",
     "neo4j",
     "orientdb",
@@ -82,6 +86,7 @@ default = [
     "kdb",
     "powerbi",
 ]
+ahnlich = ["dbine-drivers/ahnlich"]
 athena = ["dbine-drivers/athena"]
 bigquery = ["dbine-drivers/bigquery"]
 cassandra = ["dbine-drivers/cassandra"]
@@ -100,11 +105,13 @@ influxdb = ["dbine-drivers/influxdb"]
 iotdb = ["dbine-drivers/iotdb"]
 ksqldb = ["dbine-drivers/ksqldb"]
 lancedb = ["dbine-drivers/lancedb"]
+milvus = ["dbine-drivers/milvus"]
 mongodb = ["dbine-drivers/mongodb"]
 mysql = ["dbine-drivers/mysql"]
 odbc = ["dbine-drivers/odbc"]
 oracle = ["dbine-drivers/oracle"]
 phoenix = ["dbine-drivers/phoenix"]
+pinecone = ["dbine-drivers/pinecone"]
 postgres = ["dbine-drivers/postgres"]
 qdrant = ["dbine-drivers/qdrant"]
 redis = ["dbine-drivers/redis"]
@@ -115,6 +122,7 @@ sqlite = ["dbine-drivers/sqlite"]
 sqlserver = ["dbine-drivers/sqlserver"]
 sqlserver_legacy = ["dbine-drivers/sqlserver_legacy"]
 trino = ["dbine-drivers/trino"]
+weaviate = ["dbine-drivers/weaviate"]
 libsql = ["dbine-drivers/libsql"]
 neo4j = ["dbine-drivers/neo4j"]
 orientdb = ["dbine-drivers/orientdb"]

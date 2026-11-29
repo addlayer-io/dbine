@@ -22,7 +22,7 @@ import { baseName, busyTabs, closeGuards, disconnectGuards, runningStatements, r
 import { compareWithPicks } from '../composables/queryCompare';
 import { useProjectsStore } from '../stores/projects';
 import {
-  extFitsDriver, extOf, isScriptFile, languageForExt, useFileDocument, useQueryDocument, type TabDocument,
+  dialectForExt, extFitsDriver, extOf, isScriptFile, languageForExt, useFileDocument, useQueryDocument, type TabDocument,
 } from '../composables/tabDocument';
 import { useUiStore } from '../stores/ui';
 import { registerEditor } from '../stores/ai';
@@ -138,7 +138,7 @@ const runnable = computed(() => !fileTab || isScriptFile(fileTab.path));
 const extMismatch = computed(() => !!fileTab && runnable.value && !!driver.value && !extFitsDriver(ext.value, driver.value));
 const editorLanguage = computed(() => driver.value?.language ?? (fileTab ? languageForExt(ext.value) : undefined));
 /** A `.q` file with no engine yet is still q (KDB+'s dialect). */
-const editorDialect = computed(() => driver.value?.dialect ?? (fileTab && ext.value === 'q' ? 'q' : ''));
+const editorDialect = computed(() => driver.value?.dialect ?? (fileTab ? dialectForExt(ext.value) : ''));
 /** The tab picked its own database: back to the project's active base. */
 function followProject() {
   if (!fileTab) return;

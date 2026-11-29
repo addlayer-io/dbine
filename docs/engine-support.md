@@ -82,7 +82,12 @@ When the catalog returns a CHECK, a column default or a computed column's expres
 | Solr | collection / core | fields | no | Extension: `PUT` / `DELETE /solr/<name>`. In standalone mode, cores share the configset. |
 | Qdrant | collection (named, sparse and multi-vectors, payload indexes, settings) | vector and payload indexes; no foreign keys | no (there are no databases) | `PUT /collections/<name>` in the console. Qdrant has no payload schema: payload fields are only mentioned in a comment, and only their indexes are created. No unique or partial indexes: they are made plain and the script says so. |
 | Chroma | collection (embedding, sparse vectors on Chroma Cloud, per-key inverted indexes, metadata, embedding function) | vector index (HNSW or SPANN; space `cosine`, `l2` or `ip`); no foreign keys, no other indexes | yes: the tenant's Chroma databases | `POST /collections` in the console. Chroma declares no metadata keys: they are only mentioned in a comment. Every metadata key already has an inverted index, which only the schema's `inverted_index` option turns off when the collection is made. No unique indexes. A collection without an index row gets `l2`, and the script says so. |
+| Pinecone | index: of vectors (one dense and one sparse vector) or, on API 2026-07, of documents with declared fields; serverless, pod or BYOC | the metadata fields indexed for filtering; no foreign keys | yes: namespaces (serverless) | `POST /indexes` in the console. The designer takes the deployment (cloud, region, environment, pods, replicas, shards, deletion protection, tags, read capacity, embedding model). Metadata has no schema: its fields are only mentioned in a comment, and only the ones indexed for filtering are created. |
 | LanceDB | table (Arrow columns, vectors as `FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]` or `UTINYINT[n]`, the unenforced primary key) | vector, scalar and full-text indexes; no foreign keys, defaults, comments or unique indexes | yes: namespaces (`default` is the root; the levels of a nested one are joined with `/`) | LanceDB SQL in the console. A new column can't be NOT NULL, and an existing one can't become NOT NULL. The key is one column and can't change once set. |
+| Milvus | collection (typed fields, vectors, primary key, partition and clustering keys, analyzers and BM25 functions, dynamic field, TTL, `mmap`) | scalar and vector indexes; no foreign keys | yes: databases are created and dropped from DBine | `POST /v2/vectordb/collections/create` and `indexes/create` in the console. A vector with no index gets AUTOINDEX with L2, because Milvus loads no collection with an unindexed vector; unique and partial indexes are made plain and the script says so. |
+| Ahnlich | store (the key's vector with its dimension; fields typed `string`, `image` or `audio`) | predicate indexes and the `kdtree` and `hnsw` indexes of the key; no foreign keys | no (there are no databases) | `CREATESTORE` in the console. Ahnlich keeps no schema for a store's fields: they are only mentioned in a comment. No unique or partial indexes: they are made plain and the script says so. Schemas are made with their first store. |
+| Ahnlich AI | store (a key of text, image or audio that the store's model embeds; the query and index models, whether it keeps the original, and the algorithm indexes are options) | predicate indexes; the algorithm indexes are an option of the store; no foreign keys | no (there are no databases) | `CREATESTORE … QUERYMODEL … INDEXMODEL …` in the console. Its fields have no schema either. |
+| Weaviate | collection (properties with their types, default and named vectors, vector and inverted indexes, multi-tenancy, settings) | vector indexes and each property's inverted indexes; cross-references are foreign keys to the target's `id` | no (there are no databases) | `POST /v1/schema` in the console. A collection's name starts with a capital letter and a property's with a lower-case one. `id` is always there and is never created. A vector without an index row gets Weaviate's defaults (HNSW, cosine) and the script says so; unique and partial indexes are made plain, and the script says so. |
 | Redis, Valkey, Dragonfly | key (type, values, TTL) | — (keys are not tables) | no | Databases are a fixed numbered set. |
 | Cassandra, ScyllaDB | table (partition and clustering) | indexes; no foreign keys | yes (keyspaces) | Materialized views and UDFs have to be enabled in cassandra.yaml. |
 | ODBC (39 presets) | table | yes in most | depends on the preset | Only the generic preset was tested against a server (SQL Server via ODBC). NetSuite has no designer. |
@@ -203,7 +208,7 @@ the generated statement (SQL and CQL), or in the driver's read-only mode
 | Cassandra, ScyllaDB, Keyspaces | in DBine | CQL has no subqueries |
 | KDB+ | server, its own: `n sublist keys xasc 0!select … by … from 0!(query)`; `count` of a column counts non-null cells, sum / avg / min / max skip nulls | tested live (`tests/live.rs`), through `reval`. Several statements, system commands and columns q-sql can't name are aggregated in DBine |
 | Power BI | server, its own: `GROUPBY` over the query as a `VAR`, with `SUMX(CURRENTGROUP(), …)` for the measures, `TOPN` over the groups and `ORDER BY`; a query with several `EVALUATE`s or a `START AT` is aggregated in DBine | unit tests with fixtures; `GROUPBY` over extension columns is still to be checked against a tenant. The chart is exact even when the raw result passes `executeQueries`' cap |
-| MongoDB and variants, Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, CouchDB, Neo4j, Memgraph, Neptune, InfluxDB 2 (Flux), Redis and variants, etcd | in DBine | not SQL; tested live on MongoDB and Redis |
+| MongoDB and variants, Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Milvus, CouchDB, Neo4j, Memgraph, Neptune, InfluxDB 2 (Flux), Redis and variants, etcd | in DBine | not SQL; tested live on MongoDB and Redis |
 
 Live tests: `src-tauri/src/commands/chart_live_tests.rs` (SQLite always; the
 others with `--ignored`): the server's numbers match a hand-written
@@ -273,6 +278,7 @@ up to 16 MiB).
 | Elasticsearch, OpenSearch | `geo_point`, `geo_shape` | `{lat, lon}`, `"lat,lon"`, `[lon, lat]`, WKT or GeoJSON, as indexed; geohash strings are not read |
 | Solr | `location`, `location_rpt` | `"lat,lon"` (fields named location / geo…) or WKT |
 | Qdrant | `geo` payload index type | The payload's `{lon, lat}` object, as JSON text. Whether the map draws it was not checked: explicit pending item. |
+| Milvus | `Geometry` field | The WKT text Milvus answers with; it is written as WKT without the SRID (Milvus refuses EWKT and hex WKB). Whether the map draws it was not checked: explicit pending item. |
 | Neo4j, Memgraph | `Point` | `{srid, x, y}`; 4326 / 4979 drawn, cartesian points (7203, 9157) counted as another SRID |
 | ODBC | Whatever the source has | SQL Server's UDTs come as hex text (no `0x`), whole; other sources as text or bytes |
 | Redis, Valkey, Dragonfly | GEO sets | Not applicable: GEO members are sorted-set members whose score is a geohash, not a column; `GEOPOS` replies aren't tabular |
@@ -451,6 +457,10 @@ Anywhere ones. Another vendor's driver with 32-bit lengths would go undetected.
 | CUBRID (`cubrid`) | **no**: the estimated plan only exists in `csql` | `SET TRACE ON` | fixture |
 | Qdrant | **no**: its API has no explain | **no** | The time of each request is in the Monitor and the profiler. |
 | Chroma | **no**: its API has no explain | **no** | The monitor shows the heartbeat's round trip. Chroma keeps no log of slow requests. |
+| Pinecone | **no**: its API has no explain | **no** | What each search read is in its response (`usage`, `readUnits`). |
+| Milvus | **no**: its API has no explain | **no** | The slow queries are in the profiler (they need the management port). |
+| Ahnlich, Ahnlich AI | **no**: the protocol has no explain (`GETSTORE` says which indexes a store has) | **no** | Without an algorithm index, each search goes through every entry: Index usage and the Health check say which stores have none. |
+| Weaviate | **no**: its API has no explain | **no** | In a hybrid or BM25 search, the `explainScore` metadata (`"metadata": {"explainScore": true}` in a `SEARCH`, `_additional { explainScore }` in GraphQL) says where each score comes from. The time of each kind of request is in the Monitor, with the metrics port. |
 | Informix, GBase 8s | **no** | **no** | `SET EXPLAIN` writes the plan to a file on the server, not over ODBC. |
 | Altibase | **no** | **no** | The plan only comes out through its iSQL client. |
 | Db2 for i | **no** | **no** | It has no `EXPLAIN` through SQL; plans are seen with Visual Explain. |
@@ -518,7 +528,11 @@ still appears.
 | FerretDB | memory, connections, network, `top`, replicas | FerretDB 2 does not implement those `serverStatus` sections. |
 | Qdrant | Open connections, cache hits | The API reports neither (the Monitor says so at the bottom). Resident memory and major page faults show whether the data fits in memory. Running optimizations, snapshots and shard transfers are in [Processes](#processes). |
 | Chroma | CPU, memory, connections, QPS, cache | It has no `/metrics` and no telemetry: the Monitor shows the heartbeat's round trip, the healthcheck, the pre-flight checks (largest batch, base64), the key's identity, the tenant's databases and the database's collections with their counts and settings, and says so at the bottom. On Chroma Cloud it adds how much of each collection is still unindexed (`indexing_status`, untested there). |
+| Pinecone | CPU, memory, latency, request rates | The API reports none of them: they are the project's Prometheus metrics, whose scrape targets DBine lists when the connection has the project's id. The Monitor shows the indexes' state, records and namespaces, how full a pod index is, dedicated read nodes and the Prometheus targets. |
 | LanceDB | CPU, memory, sessions and queries | It is embedded: there is no server to measure. The Monitor shows what the tables' manifests say, in total and per table (the first 500 tables, and a note says when there are more): tables, rows, bytes, fragments, small fragments, deleted rows still on disk, indexes and rows no index covers yet. |
+| Milvus | Requests, latency, searches, index builds, compactions, imports and components, without the management port | They live on the management port (9091 by default): `/metrics` and the WebUI's `/api/v1`. The REST API v2 has none of them, and Zilliz Cloud doesn't expose the port. Without it the Monitor shows CPU, memory, disk and the collections' counts, and a note says what is missing. The connection form has the optional field "Puerto de administración (métricas)" (`9091` or a URL). |
+| Ahnlich, Ahnlich AI | CPU, request rates, timings, cache hits | `INFOSERVER` gives only the version and the memory its allocator may use and what is left of it; `LISTCLIENTS`, the connected clients; `LISTSTORES`, each store's entries, size and indexes; Ahnlich also reports the cluster's nodes (`ClusterInfo`; the AI proxy has none). Ahnlich keeps everything in memory, so the memory left is what the Monitor watches: when none is left, a write fails. |
+| Weaviate | CPU, memory, requests and query times, without the metrics port | Weaviate serves its Prometheus metrics on a port of its own (2112 by default), only when the server starts with `PROMETHEUS_MONITORING_ENABLED=true`. The connection's optional **Puerto de métricas** field names it, and the Monitor says at the bottom what a missing port would add. Without it the Monitor shows each node's status, objects, shards, batch and vector indexing queues, and the Raft cluster, from `/v1/nodes` and `/v1/cluster/statistics`. What the connection's key can't read (`read_nodes`, `read_cluster`) leaves a note. |
 | **No monitor:** Spark Thrift, Kyuubi, Actian Zen, Mimer, NetSuite, Apache Calcite Avatica, generic ODBC with an unknown engine | everything | The metrics are only in the engine's own UI or API (Spark UI, Zen Monitor, `sqlmonitor`), or the protocol does not expose them. |
 | Power BI | CPU, memory, sessions, running queries | The REST APIs don't report them: they are in the Fabric Capacity Metrics app. The Monitor shows DBine's own query rate against the limit, the model's memory (needs model admin on capacity), the size and rows by table, and the last refreshes; the capacity's SKU only when the account may see it. |
 
@@ -532,7 +546,7 @@ FerretDB, Redis, Valkey, Dragonfly, Cassandra 5, ScyllaDB, CouchDB,
 Elasticsearch, OpenSearch, Open Distro, Solr (standalone and cloud), InfluxDB 1,
 2 and 3, IoTDB 1.3 and 2.0, DynamoDB Local, Cosmos DB emulator, Trino, Presto,
 Phoenix, ksqlDB, BigQuery emulator, Neo4j (Community and Enterprise),
-Memgraph, OrientDB, Couchbase, TDengine, Drill, Dremio, etcd, Qdrant 1.20, Chroma 1.4.4 and Flight SQL
+Memgraph, OrientDB, Couchbase, TDengine, Drill, Dremio, etcd, Qdrant 1.20, Chroma 1.4.4, Pinecone Local, Milvus 2.6 (with and without the management port), Ahnlich, Ahnlich AI, Weaviate 1.41 (with and without the metrics port) and Flight SQL
 (GizmoSQL). SQLite, DuckDB and files, with real files.
 
 Unit tests only: Redshift, Yellowbrick, Denodo, KingbaseES, OceanBase,
@@ -574,8 +588,10 @@ and SAP HANA (other schemas); TDengine; and Virtuoso.
   query reads one semantic model), LanceDB (a query reads the tables of
   its namespace).
 - **Not SQL, or no database prefix:** MongoDB, Amazon DocumentDB, FerretDB,
-  CouchDB, Qdrant (one database, `default`), Chroma (a request names one
-  collection), Redis, Valkey, Dragonfly, Neo4j, Memgraph, InfluxDB 2 (Flux).
+  CouchDB, Qdrant, Ahnlich, Ahnlich AI and Weaviate (one database, `default`),
+  Chroma (a request names one collection), Milvus (a request names one
+  database), Redis, Valkey, Dragonfly, Neo4j, Memgraph, InfluxDB 2 (Flux),
+  Pinecone (a request reads one namespace).
 - **Another syntax for the prefix:** IBM Informix and GBase 8s
   (`db:table`), InfluxDB 1 (InfluxQL) (`"db"."retention"."measurement"`),
   Apache IoTDB and TimechoDB (paths under `root`), Apache Drill (workspace
@@ -641,9 +657,25 @@ one exists.
   or `/aliases`. Chroma (live on 1.4.4): a database has only collections; a
   folder or a search reads the database's list and cuts it in the tree's
   order (Chroma pages by `limit` and `offset`, not by name, and has no name
-  filter), and a lookup by name asks for that collection alone.
+  filter), and a lookup by name asks for that collection alone. Pinecone
+  (live on Pinecone Local): the databases are the namespaces and the indexes
+  are the same in every namespace; `GET /indexes` lists them whole, so a page
+  is cut from that list in the tree's order.
   LanceDB (local folder): a namespace's tables are listed and DBine pages
   the list.
+  Milvus (live on 2.6.27) lists a database's collections and
+  aliases whole, without paging, so each folder reads only the list it needs
+  and is cut from it; partitions are listed per collection, only for their own
+  folder and only the ones a user made (`_default` and a partition key's
+  `_default_<n>` are Milvus's).
+  Ahnlich and Ahnlich AI (live): each folder is a schema
+  (`public` and the ones the connection names) and reads only its own
+  `ListStores`, which the server gives whole, with no paging or name filter;
+  the page is cut from that list in the tree's order.
+  Weaviate (live on 1.41) lists its collections, each
+  collection's tenants and its aliases whole, without paging or a name
+  filter: a page reads only what its folder needs (the collections' folder
+  never reads a tenant) and is cut from it in the tree's order.
 - **Graph:** Neo4j, Memgraph, OrientDB.
 
 BigQuery answers each folder, search and lookup with an `INFORMATION_SCHEMA`
@@ -1105,6 +1137,10 @@ the chosen row limit) and says so in the filter bar, with the reason.
 | Solr | one `fq` per filter | SQL conditions |
 | Qdrant | a `filter` of `must` conditions (`match`, `range`, `is_empty`, `has_id`) in the scroll request; NULL is `is_empty`, which also matches empty lists | "contains", "not contains", "starts with" and "ends with" (Qdrant's text match compares whole words, never a substring); SQL conditions; `>` and `<` on text that isn't a number or an RFC 3339 date; ranges on `id` (Qdrant only has `has_id`) |
 | Chroma | the `get`'s own filters, all joined with `$and`: `ids` for `id` (equality or a list), `where_document` for `document` (`$contains`, `$not_contains`, and `$regex` for equality, starts with, ends with and empty) and `where` for a metadata key (`$eq`, `$ne`, `$in`, `$nin`, and `$gt`, `$gte`, `$lt`, `$lte` on numbers only); "true or null" is `$ne: false` | "is null" and "is not null" on a metadata key (Chroma has no test for a missing key); "contains" on a metadata value (Chroma finds text inside the document only); anything on the uri, the embedding or a sparse vector; "not equal" and "not in" on `id` (Chroma can't leave ids out); SQL conditions. Each refusal shows its reason |
+| Pinecone | Pinecone's metadata filter in `fetch_by_metadata`; where the server has no such call (Pinecone Local), a query with a fixed vector and the same filter, with a note that says so | "contains" and the other text matches; `>` and `<` on text; filters on `values` and `sparse_values`; the id combined with metadata |
+| Milvus | one Milvus expression in the request's `filter`, joined with `and`: `==`, `!=`, `<`…, `like` with `%` for "contains", "starts with" and "ends with", `is null` and `is not null`, `in [...]` and an SQL condition written as Milvus's own expression; a dynamic key is `$meta["key"]` | what Milvus can't compare (a vector, a whole JSON value): the server refuses it with its reason and the grid filters the rows it loaded |
+| Ahnlich, Ahnlich AI | the command's `WHERE`: `=`, `!=`, `IN` and `NOT IN` on a field, joined with `AND` (values are text, so a number is compared as its text) | Every other operator ("contains", "starts with", `>`, `<`, "is empty") and SQL conditions: Ahnlich can't compare greater or smaller, find a piece of a text or ask whether an entry has a field, so the reason shows and the grid filters the rows it loaded. The key is a vector: it's found by `GETKEY` or by similarity, never by a condition. A field an entry lacks satisfies `!=` and `NOT IN`, as the server decides. |
+| Weaviate | typed `filters` in the browse's `SEARCH` (gRPC; a `where` in a GraphQL `Get`), one condition per column joined with `And` (`Equal`, `NotEqual`, `GreaterThan`…, `Like` with `*` for contains, starts with and ends with, `ContainsAny`, `ContainsNone`, `IsNull`); a reference column filters by the id it points at | "is empty" (Weaviate doesn't index empty texts); SQL conditions; properties it can't filter (geo coordinates, phone numbers, blobs, objects, references' own values, vectors); `id` by anything but equality or a list; null on a collection that doesn't index the null state (`indexNullState`) |
 | InfluxDB 1 (InfluxQL) | regex for text | nulls |
 | InfluxDB 2 (Flux) | `filter()` after the pivot | SQL conditions |
 | Neo4j, Memgraph, Neptune | `WHERE n.prop …` before the `RETURN` | the grid shows the whole node in one column, so in practice it filters over the loaded rows; SQL conditions |
@@ -1116,7 +1152,7 @@ in the engines that filter in the grid, they are ignored.
 
 **Tested against real servers:** MySQL, Manticore, ClickHouse, Cassandra
 5, CouchDB, MongoDB, Neo4j, OrientDB, Solr, InfluxDB 2 and 3, TDengine, IoTDB,
-DynamoDB Local, the Spanner emulator, Elasticsearch 8, Qdrant 1.20, Chroma 1.4.4, Couchbase and Drill.
+DynamoDB Local, the Spanner emulator, Elasticsearch 8, Qdrant 1.20, Chroma 1.4.4, Pinecone Local, Milvus 2.6, Ahnlich, Ahnlich AI, Weaviate 1.41, Couchbase and Drill.
 **Pending verification with a server:** BigQuery (the emulator evaluates
 LIKE wrongly), Databricks, Snowflake, Cosmos DB, ksqlDB, Phoenix and the
 Hive and Spark ODBC presets.
@@ -1149,7 +1185,7 @@ whose driver reports foreign keys (`Capabilities::foreign_keys`):
 PostgreSQL and its variants with foreign keys, MySQL, MariaDB and their
 variants with foreign keys, SQL Server, Azure SQL Database, Babelfish,
 Fabric Data Warehouse, Oracle, SQLite, libSQL, DuckDB, Firebird, SAP HANA,
-Spanner, Power BI (its relationships, from the many side to the one), OrientDB (its links), KDB+ (its linked columns, `` `t2$ ``), the
+Spanner, Weaviate (its cross-references, to the target's `id`; live on 1.41), Power BI (its relationships, from the many side to the one), OrientDB (its links), KDB+ (its linked columns, `` `t2$ ``), the
 ODBC presets that report them, and
 BigQuery, Snowflake and Databricks, whose foreign keys are informational
 (declared, not enforced: the jump finds what the data has).
@@ -1173,9 +1209,9 @@ It does not appear where the driver reports no foreign keys:
   (SuiteAnalytics Connect): their catalogs do not report foreign keys.
 - **Document and search engines**: MongoDB, Amazon DocumentDB, FerretDB,
   Azure Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open
-  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant, Chroma: references
-  between documents are a convention of the application, not something the
-  engine declares.
+  Distro for Elasticsearch, Apache Solr, Manticore Search, Qdrant, Chroma, Pinecone, Milvus,
+  Ahnlich, Ahnlich AI: references between documents are a convention of the
+  application, not something the engine declares.
 - **Wide-column and key-value engines**: Apache Cassandra, ScyllaDB,
   Amazon Keyspaces, Amazon DynamoDB, Redis, Valkey, Dragonfly, etcd: no
   relations between tables or keys.
@@ -1245,6 +1281,10 @@ engine; the header arrow shows the order.
 | Solr | the `sort=a asc,b desc` parameter. Sort syntax can't quote a name: only names of letters, digits, `_`, `.` and `-` go to the server. A tokenized or multi-valued text field (schemaless guessing makes strings `text_general`) is rejected by the server, as the driver can't see the schema; DBine then sorts the loaded rows, showing the server's reason | yes (not text fields) |
 | Qdrant | `order_by` in the scroll request, on one payload field that has a range index (`integer`, `float` or `datetime`). It can't go with an offset, and there is only one key: more than one key, `id` descending, and a field without a range index (the server refuses it when the request runs, and DBine shows the reason) use the loaded rows. `id` ascending is the browse's own order | one key; tested live on 1.20.2 |
 | Chroma | none: `get` has no order, so every sort is refused with its reason and the grid sorts the loaded rows | tested live on 1.4.4 |
+| Pinecone | The list goes by id, ascending (Pinecone's own order), so that order leaves the browse as it is. Pinecone sorts by nothing else: any other column uses the loaded rows | id only |
+| Milvus | `orderByFields` (`"field:asc"`, `"field:desc"`) in the query, on scalar fields, only on Milvus 3.0 and later. On 2.x, and for a field the server can't sort (a vector or a JSON field), the loaded rows are used | several keys; the refusal on 2.6.27 and the server's sort on 3.0.6 |
+| Ahnlich, Ahnlich AI | none: the grid sorts the rows it loaded. Ahnlich returns entries in its own order (`LISTSTOREENTRIES` by an internal id, `GETSIMN` by similarity) and has no other | loaded rows; tested live |
+| Weaviate | the `sortBy` of the browse's `SEARCH` (gRPC; the `sort` argument of a GraphQL `Get`), by one or more properties (`_id` for the id) | text, number, date, boolean and UUID properties and `id`; the loaded rows are sorted for lists, geo coordinates, phone numbers, blobs, objects, references and vectors, and for a similarity search or a cursor read, which Weaviate doesn't sort; tested live on 1.41 |
 | CouchDB | only by `_id`, with the `_all_docs` index (`"_id": {"$gt": null}` joined to the selector). Any other field needs a Mango index over it, and views come sorted by their key: the loaded rows | `_id` only |
 | OrientDB | `ORDER BY` with backquotes (contract default); not tested against a server | yes |
 | Power BI | its own: `TOPN(n, FILTER(…), 'T'[c1], DESC, 'T'[c2], ASC)` plus `ORDER BY` (the `ASC`/`DESC` are always written: `TOPN`'s default order is descending) | yes; unit tests with fixtures, not tried against a tenant |
@@ -1290,7 +1330,12 @@ Shape of the code per engine:
 | Solr | atomic update `{"id": …, "field": {"set": …}}` |
 | Qdrant | `set_payload` and `update_vectors` by point id; a vector set to null is deleted from the point (`points/vectors/delete`) |
 | Chroma | `add`, `update` and `delete` by record id (`POST /collections/<c>/add`, `update` and `delete`): `update` changes the given metadata keys (one set to null is removed) and replaces the document, the uri and the embedding |
+| Pinecone | `vectors/upsert` for an insert and `vectors/update` by id; a key set to null rewrites the record without it |
 | LanceDB | `INSERT … VALUES`, `UPDATE … SET … WHERE` and `DELETE … WHERE` by key; a vector is an array literal (`[0.1, 0.2]`) that LanceDB casts to the column's fixed-size list, a binary `X'…'` and a struct `named_struct(…)` |
+| Milvus | `entities/upsert` with `partialUpdate` by primary key (only the fields given change; Milvus 2.6 and later) and `entities/delete` by key |
+| Ahnlich | `SET` of the whole row with the change (a field set to null is removed, because Ahnlich replaces an entry's value whole); a changed vector is a `SET` of the new key and a `DELKEY` of the old one; a delete is `DELKEY` by the vector |
+| Ahnlich AI | `DELKEY` of the entry by its original input, then `SET` of it whole (the key, maybe a new one, with every field); a delete is `DELKEY` by key |
+| Weaviate | `PATCH /v1/objects/<Collection>/<id>` with the properties and vectors that changed (the rest stay); a property set to null is removed |
 | Redis / Valkey / Dragonfly | `HSET`/`HDEL`, `ZADD`/`ZREM` or an `EVAL` depending on the key's type |
 | etcd | `put` (and `del` + `put` if the key changes) |
 | Cassandra / ScyllaDB / Keyspaces | `UPDATE … SET … = fromJson(…) WHERE <primary key>;` |
@@ -1315,8 +1360,12 @@ Shape of the code per engine:
 - Manticore does not accept assigning NULL.
 - Cloud Spanner, Solr, TDengine and IoTDB need the full key.
 - Phoenix does not allow changing the key.
+- Ahnlich identifies an entry by its vector, the `key` column: the grid edits and deletes by it, matched on the exact `float32` numbers (a rule only engines that key rows by their vector get; a pgvector primary key that is a vector is still refused). Editing the vector writes a new entry and deletes the old one. Ahnlich AI deletes by the original input and needs the store to keep it (`STOREORIGINAL`).
 - Qdrant does not change a point's id: the grid refuses it and says to insert the point with the new id and delete the original. `set_payload` with a null removes the key, which the grid shows as null again.
 - Chroma does not change a record's id, empties no document, uri or embedding (it can't remove those) and writes no `distance` (it comes from the query and isn't stored): the grid refuses each, with the reason. An insert needs an embedding; a row without one is refused. Chroma's `add` skips an id it already has instead of overwriting it.
+- Pinecone does not change a record's id, and a dense index doesn't take a record left without its vector: the grid refuses both and says why. To change an id, insert the record with the new id and delete the original. Setting a metadata key to null rewrites the record without that key, which the grid shows as null again.
+- Milvus does not change an entity's primary key: the grid refuses it and says to insert the entity with the new key and delete the original.
+- Weaviate does not change an object's id either: the grid refuses it and says to insert the object with the new id and delete the original. A property set to null is removed, which the grid shows as null again. A vector can't be removed from an object (Weaviate keeps it): the grid refuses a null vector with the reason. An integer id is the UUID that holds it (`1` is `00000000-0000-0000-0000-000000000001`).
 - On OrientDB's `@` attributes and on etcd's revision and lease columns, the
   driver does not generate the change and explains why.
 - Some engines only update certain table types: Hive the ACID ones, Impala
@@ -1359,8 +1408,8 @@ Engines that do not delete rows (the item shows disabled with the reason):
 
 **Cases the engine rejects per row** (the reason shows in the changes bar):
 Manticore with a NULL key; TDengine needs the timestamp as the only key (and
-`tbname` on a supertable); Solr, Elasticsearch, Qdrant, Chroma, CouchDB, Cassandra, Cosmos DB
-and DynamoDB need the key or the full document id (in Qdrant and Chroma, the record's `id`).
+`tbname` on a supertable); Solr, Elasticsearch, Qdrant, Chroma, Milvus, Weaviate, CouchDB, Cassandra, Cosmos DB
+and DynamoDB need the key or the full document id (in Qdrant and Chroma, the record's `id`; in Weaviate, the object's; in Milvus, the primary key; in Ahnlich, the vector; Pinecone needs the record's id, `_id` in a document index).
 
 ### Adding rows and documents
 
@@ -1511,7 +1560,11 @@ paths, not the boundary.
 | Power BI | yes (the API itself) | The query APIs only run DAX queries, which can't change a model, so there is no read-only transaction to open: the boundary is the service. A query that is one unit with one `EVALUATE` runs at once (through the driver's own splitter, at background priority, always with a timeout and a row limit); `DEFINE` plus several `EVALUATE`s, or anything else, asks for approval. The driver's `GRANT`, `REVOKE`, `RENAME` and `ALTER` commands are never read-only. Not tried against a tenant |
 | Qdrant | no: approval | Whether a request only reads depends on the connection's API key (a read-only key is the user's choice), which DBine can't check, and the API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
 | Chroma | no: approval | Chroma's own server checks no key, and on Chroma Cloud what a key may do depends on the key, which DBine can't check; the API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
+| Pinecone | no: approval | Whether a request only reads depends on the permissions of the connection's API key, which DBine can't check, and the API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
 | LanceDB | yes (DataFusion's planner) | DBine plans the read itself (`run_read_only`) with DDL, DML and statements disallowed, so a write can't run. A read that calls only DataFusion's built-ins and LanceDB's own `distance`, `exact_distance`, `cosine_distance`, `inner_product` and `fts` needs no approval: none has a side effect, and the context has no user functions. Any other function asks. |
+| Milvus | no: approval | Whether a request only reads depends on the user's privileges or the API key, which DBine can't check, and the REST API has no read-only mode a request can ask for. The MCP and assistant reads ask for approval. |
+| Ahnlich, Ahnlich AI | no: approval | Ahnlich has no read-only mode a command can ask for and no permissions per user, so the server can't enforce a read. The MCP and assistant reads ask for approval. (A connection marked read-only in DBine refuses every command that isn't on an allowlist of reads, checked on the parsed command; that is DBine's guard, not the server's.) |
+| Weaviate | yes (`SEARCH` and GraphQL queries) | A `SEARCH` (Weaviate's gRPC `SearchRequest` as JSON) goes only to gRPC's `Search` call, which has no way to write; it runs without approval when the text is exactly one `SEARCH` and every field it sets reads stored data (`collection`, `tenant`, `consistency_level`, `properties`, `metadata`, `group_by`, `limit`, `offset`, `autocut`, `after`, `sort_by`, `filters`, `bm25_search`, `near_vector`, `near_object` and the API flags; `hybrid_search`, `near_text` and the other `near_*` media, `generative`, `rerank` and `boost` ask), checked by the app on the text and by the driver on the message it sends, and pinned by a live test to the `SearchRequest` the server's version serves. Weaviate's GraphQL schema has no mutation or subscription type, so a query sent to `/v1/graphql` can't write whatever its text says (the live test checks the schema). The driver sends only a text that is exactly one GraphQL query, nothing around it. Some arguments and `_additional` fields call a model module (`nearText` and the other modules' `near…` searches, `ask`, `hybrid`, `generate`, `rerank`, `summary`…), which bills the user's AI provider, so DBine's check runs first: every argument, input key and `_additional` field must be one that reads stored data (`where`, `limit`, `offset`, `after`, `sort`, `nearVector`, `nearObject`, `bm25`, `groupBy`, `group`, `autocut`, `objectLimit`, `tenant`, `consistencyLevel`; `id`, `vector`, `vectors`, `distance`, `certainty`, `score`, `explainScore`, `creationTimeUnix`, `lastUpdateTimeUnix`, `isConsistent`, `group`), checked against Weaviate 1.41's schema. Anything else, `AGGREGATE` and every REST request ask for approval. Tested live on 1.41, with GraphQL and with it off |
 | Every other engine | no: approval | Not implemented in its driver yet (`Unsupported`) |
 
 A driver downloaded before this version doesn't know the call and answers
@@ -1549,7 +1602,11 @@ app sends it with literals.
 | Power BI | Literals: DAX strings (`"…"`, a quote doubled), `TRUE()` / `FALSE()`, `BLANK()` for NULL, `DATE(y, m, d)` and `DATE(…) + TIME(…)` for dates | The query APIs take no parameters. A value that can't be a DAX literal is refused; `{{name}}` is never replaced inside a `'table name'`, a `[column]` or a string |
 | Qdrant | Literals: each value is written as a JSON literal in the request | Qdrant takes no parameters apart from the JSON body |
 | Chroma | Literals: each value is written as a JSON literal in the request | Chroma takes no parameters apart from the JSON body |
+| Pinecone | Literals: each value is written as a JSON literal in the request | Pinecone takes no parameters apart from the JSON body |
 | LanceDB | Literals: each value is written in the statement's text | The console takes no bound values |
+| Milvus | Literals: each value is written as a JSON literal in the request | Milvus takes no parameters apart from the JSON body |
+| Ahnlich, Ahnlich AI | Literals: each value is written into the command, as Ahnlich's language takes it | Ahnlich takes no parameters apart from the command |
+| Weaviate | Literals: each value is written as a literal in the GraphQL or in the search's or the request's JSON | Weaviate takes no parameters apart from the query |
 | Every other engine | Literals of its language and dialect | Binding in the drivers whose client takes bound values (Snowflake, BigQuery, Trino, Cassandra, Spanner, DuckDB…): explicit pending item |
 
 A driver downloaded before this version doesn't know `ExecuteBound` or
@@ -1658,6 +1715,7 @@ configuration.
 | Couchbase | full | `system:completed_requests` | `queryCompletedThreshold` at 0 |
 | Elasticsearch, OpenSearch, Open Distro | sampling | `_tasks` of running searches | — |
 | Qdrant | sampling | `GET /profiler/slow_requests`: Qdrant's log of requests of 50 ms or more (the slowest of each group of equal requests and how many there were; the 32 slowest groups of each kind of request since the server started). Faster requests don't appear | — (needs a manage key or a JWT with access `m`) |
+| Milvus | sampling | The slow-query log of the management port (`/api/v1/_cluster/slow_query`): every query and search of any client that took longer than `proxy.slowQuerySpanInSeconds` (1 s by default), each with its trace id. Faster ones don't appear | — (needs the management port; Zilliz Cloud doesn't expose it) |
 | Neo4j | sampling | `SHOW TRANSACTIONS` | — |
 | Memgraph | sampling | `SHOW TRANSACTIONS` (the whole server) | — |
 | Neptune | sampling | openCypher, Gremlin and SPARQL status pages | — |
@@ -1732,12 +1790,15 @@ minimum, p95 and maximum of each figure, in addition to the duration.
 | Remote libSQL (Turso) | Its protocol does not expose other clients' queries |
 | Chroma | It keeps no log of requests or of slow ones, and its API has no running requests to list |
 | Aurora DSQL | It has no `pg_stat_activity` or query history |
+| Pinecone | It keeps no record of the requests it receives that its API can read: how many searches and writes it served, and how long they took, are in the project's Prometheus metrics |
 | InfluxDB 2 (Flux) | It does not implement `SHOW QUERIES` and the query log only goes to the server's files |
 | FerretDB | It has no `profile` command and its `currentOp` does not show the query, the client or the user |
 | Amazon Keyspaces | Other clients' queries are only left in CloudTrail |
 | DynamoDB, Cosmos DB (NoSQL) | Only in CloudTrail or Azure Monitor, outside the protocol |
 | CouchDB, etcd, OrientDB, Phoenix, Solr, ksqlDB, Flight SQL | Their protocol has no way to see other clients' queries |
+| Weaviate | It keeps no log of the queries it serves: its API doesn't show other clients' queries. Its times by kind of query are in the Monitor, with the metrics port |
 | Power BI | The REST APIs have no trace: other clients' queries are visible only through XMLA traces (Premium, Premium Per User and Fabric; out of scope) or Fabric workspace monitoring and Log Analytics, which store them in Kusto |
+| Ahnlich, Ahnlich AI | Its protocol has no call to see other clients' commands. Started with `--enable-tracing` and `--otel-endpoint`, the server sends its own traces to an OpenTelemetry collector, outside DBine. |
 | Cassandra 3.x | `system_views` exists since 4.0 |
 | ODBC presets | Depends on the engine behind each preset: pending, preset by preset |
 
@@ -1753,7 +1814,7 @@ turns something on in the server, it also verifies that it ends up restored.
   MySQL 8.4 (and read-only), MariaDB 11, TiDB, StarRocks, Manticore,
   GreptimeDB, ClickHouse, Proton, Trino, Presto, TDengine, MongoDB 7 (and
   `currentOp` sampling), Redis 7, Valkey, Dragonfly, Cassandra 5,
-  ScyllaDB, Couchbase 8, Elasticsearch 8, OpenSearch 2, Open Distro, Qdrant 1.20, Neo4j 5
+  ScyllaDB, Couchbase 8, Elasticsearch 8, OpenSearch 2, Open Distro, Qdrant 1.20, Milvus 2.6, Neo4j 5
   (Community and Enterprise), Memgraph, InfluxDB 1.8 and 3, IoTDB 1.3 and 2.0,
   Dremio 26, Drill 1.22 and the BigQuery emulator.
 - **Materialize:** the container does not allow turning on statement logging
@@ -1887,11 +1948,19 @@ them, the sync closes and reopens the index.
 
 **CouchDB.** `validate_doc_update` as a `CHECK`.
 
+**Milvus.** Each collection's fields (type, dimension, length, key role, nullability, default, analyzer), each vector's index (type, metric and parameters), the scalar indexes, the partition and clustering keys, the properties (TTL, `mmap`, the dynamic field), the shards, partitions and consistency, and the functions.
+
+**Ahnlich.** Each store's dimension, its predicate indexes and its `kdtree` and `hnsw` indexes with their distance and settings.
+
 **Qdrant.** Each collection's vectors (size, distance, datatype, `on_disk`), their HNSW and quantization settings, sparse vectors, the collection's replication, optimizer and strict-mode options, and the payload indexes with their type.
 
 **Chroma.** Each collection's embedding (its size, once records exist), its vector index (HNSW or SPANN, the space and the parameters), the document and the metadata keys that have records, each key's inverted index (on or off), the sparse vectors of Chroma Cloud, and the collection's metadata and embedding function.
 
+**Pinecone.** Each index's type (vectors or documents), dimension, metric and vector type; where it runs (serverless, pod or BYOC, with cloud, region or environment, pod type, pods, replicas and shards); deletion protection; tags; read capacity; the hosted embedding model; the metadata fields indexed for filtering; and, in a document index, its declared fields (full-text search, store text, the dense and sparse embedding models).
+
 **LanceDB.** Each table's columns with their Arrow types (vectors as `FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]` or `UTINYINT[n]`), the unenforced primary key, and the vector, scalar and full-text indexes with their type, metric and parameters.
+
+**Weaviate.** Each collection's properties (data type, tokenization, the three inverted indexes, nested properties), its vectors (named, with the vectorizer) and each vector's index (type, distance, `maxConnections`, `efConstruction`, quantization and its other settings), multi-tenancy and its automatic creation and activation, the inverted index, replication and sharding configurations, and the descriptions.
 
 **OrientDB.** `COLLATE` and Lucene engine and metadata. Sequences no longer
 differ by their current value.
@@ -1925,7 +1994,7 @@ What was tested against a real server:
   include); Spanner (emulator); DSQL (with PostgreSQL as a stand-in); SQLite,
   libSQL, DuckDB, Firebird and ClickHouse; MySQL 8.4, MariaDB 11.8, TiDB 7.5,
   StarRocks 4.1, GreptimeDB 1.2.1 and Manticore; MongoDB, Cassandra 5,
-  ScyllaDB, Neo4j 5, Memgraph, OpenSearch, Qdrant 1.20, Chroma 1.4.4, Couchbase, CouchDB, OrientDB,
+  ScyllaDB, Neo4j 5, Memgraph, OpenSearch, Qdrant 1.20, Chroma 1.4.4, Milvus 2.6, Ahnlich, Weaviate 1.41, Couchbase, CouchDB, OrientDB,
   DynamoDB Local, TDengine and the Cosmos DB emulator (which does not store
   its own index policies: Cosmos DB's spatial, full-text and vector indexes
   have unit tests only). Elasticsearch was tested through OpenSearch.
@@ -1990,7 +2059,12 @@ What was tested against a real server:
 | Solr | Field types and `copyField` | Explicit pending item. |
 | Qdrant | Changing the vectors, shards or WAL of a collection that exists | Qdrant 1.20 rejects or silently ignores those changes in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The sync warns and touches nothing. |
 | Chroma | Changing the space, the algorithm, `ef_construction`, the embedding's size or a key's index of a collection that exists | Chroma sets its index and schema when the collection is made, and its API changes none of them (`PUT /collections/<name>` takes the collection's metadata, its embedding function and a few index parameters). The collection has to be created again and its records copied; the sync warns and touches nothing. A collection can't be left without metadata either. |
+| Pinecone | Changing the dimension, the metric, the vector type, where an index runs (serverless, pod or BYOC; cloud, region, environment), a pod's pods and shards, the metadata fields indexed for filtering, a document index's declared fields, and the model of an index that already has one | Pinecone's `PATCH /indexes/<name>` doesn't take them. The index has to be created again and its records loaded back (a migration does it): the sync leaves a warning and drops nothing. |
 | LanceDB | A new NOT NULL column, a column that becomes NOT NULL, and changing or removing the primary key once set (or a key of several columns) | Lance adds a column as nulls because the rows already there have no value, can't stop a column that exists from accepting nulls, and keeps one unenforced single-column key per table that it doesn't change. The sync warns and touches nothing for them. |
+| Milvus | Changing a field's type, dimension or element, the primary key and `autoID`, the partition or clustering key, nullability, default or analyzer, the shards, partitions and consistency, the functions, and turning the dynamic field off; dropping a field on Milvus 2.x | Milvus's REST API has no request that changes them (in place it changes a `VarChar`'s length, an `Array`'s capacity, properties and indexes, and turns the dynamic field on): the collection has to be created again and its entities loaded again, which a migration does. `collections/fields/drop` arrived in Milvus 3.0, and 2.x refuses it with the version. The sync warns and touches nothing. |
+| Ahnlich | Changing the dimension of a store that exists | The dimension is fixed when the store is made. The sync warns and touches nothing, never dropping data: a migration copies the entries into a new store. |
+| Ahnlich AI | Changing a store's models or whether it keeps its inputs (`STOREORIGINAL`) | Both are fixed when the store is made. The sync warns and touches nothing, never dropping data: a migration copies the entries into a new store. |
+| Weaviate | Changing in place a property's type, tokenization or nested properties, turning an index on, removing a property or a vector, and changing a vector's index type, distance, `maxConnections`, `efConstruction` or vectorizer, multi-tenancy or the shards | Weaviate's `PUT /v1/schema/<Collection>` rejects them: they are fixed when the collection or the property is made. The script drops the collection and creates it again, and warns that its objects are lost (a migration copies them). |
 | InfluxDB | Sync | It has no DDL: measurements and fields appear when writing. |
 | IoTDB | Indexes and `CHECK` | The engine does not have them. |
 | Redis, Valkey, Dragonfly | Keys | Keys are data, with no schema: only the search indexes are compared. |
@@ -2044,7 +2118,12 @@ What was tested against a real server:
 | Solr | collections, fields (with a reindex warning) | uniqueKey, configSet, shards | standalone and SolrCloud |
 | Qdrant | collections (create, drop) and payload indexes (created, dropped, and a changed one dropped and made again); in one `PATCH`, a vector's `on_disk`, HNSW and quantization, a sparse vector's modifier and index, and the collection's replication, write consistency, read fan-out, payload on disk, HNSW, optimizers, quantization and strict mode | adding or removing a vector or a sparse vector; a vector's size, distance, datatype or multivector setting; unnamed ↔ named vector; `shard_number`, `sharding_method` and WAL: they need the collection created again, so the sync warns | Qdrant 1.20.2 |
 | Chroma | collections (create, drop) and, with `PUT /collections/<name>`, the collection's metadata (whole), its embedding function and the index parameters Chroma allows (HNSW's `ef_search`, `max_neighbors`, `num_threads`, `resize_factor`, `sync_threshold` and `batch_size`; SPANN's `ef_search` and `search_nprobe`). Metadata keys need no request: Chroma declares none | the space, the algorithm, `ef_construction` and the rest of the index, the embedding's size and a key's index: they need the collection created again, so the sync warns | Chroma 1.4.4 |
+| Pinecone | indexes (create, drop); in one `PATCH /indexes/<name>`: deletion protection, tags, a pod's replicas and pod type, the read capacity of a serverless or BYOC index, and the hosted model's field map and parameters (or one added to an index without a model); document indexes too (API 2026-07) | what needs the index created again (see "What is not compared"): the sync warns | against Pinecone's 2026-04 and 2026-07 OpenAPI specs and an in-crate stand-in; Pinecone Local for vector indexes; never the real service |
 | LanceDB | tables (create, drop); in place, columns added (as nulls), dropped and retyped (the values are cast, and it fails if one doesn't fit), a column that takes nulls, the unenforced key set where there was none, and indexes (dropped and made again) | a NOT NULL change, a change of key | yes (local folder) |
+| Milvus | collections (create, drop); in place, adding a field (one that takes nulls or has a default), dropping a field (3.0), widening a `VarChar` or an `Array`, creating and dropping indexes (a vector index only changes with the collection released: the script releases it first and loads it again at the end), setting and dropping properties (`mmap` too, with a release and reload) and turning the dynamic field on | a field's type, dimension, element, key role, partition or clustering key, nullability, default or analyzer; the primary key and `autoID`; turning the dynamic field off; shards, partitions, consistency; functions: they need the collection created again, so the sync warns | Milvus 2.6.27; dropping a field is 3.0 only (2.x refuses it with the version) |
+| Ahnlich | stores (create, drop); predicate indexes (created, dropped) and `kdtree` and `hnsw` indexes (created, dropped, and an HNSW whose settings change dropped and made again: the entries don't change) | the dimension (it is fixed when the store is made: a warning); the value's fields, which have no schema | Live |
+| Ahnlich AI | stores (create, drop); predicate indexes (created, dropped) and the store's algorithm indexes, its `algorithm_indexes` option (`kdtree` and `hnsw` created, dropped, and an HNSW whose settings change dropped and made again: the entries don't change) | the query and index models and `STOREORIGINAL` (fixed when the store is made: a warning); the value's fields, which have no schema | Live (`all-minilm-l6-v2`) |
+| Weaviate | collections (create, drop); new properties; a property's inverted index turned off; in one `PUT` of the collection, descriptions, a new named vector, a vector index's mutable settings (`ef`, `flatSearchCutoff`, quantization…), the inverted index (BM25, stop words), replication and the tenants' automatic creation and activation | what Weaviate can't change in a collection that exists (a property's type, tokenization or nested properties, an index turned on, a removed property or vector, a vector's index type, distance, `maxConnections`, `efConstruction` or vectorizer, multi-tenancy, the shards): the script drops the collection and creates it again, with a warning that its objects are lost | Weaviate 1.41 |
 | ksqlDB | streams, tables, add columns | dropping or changing columns, key | yes |
 | Elasticsearch, OpenSearch | new fields, replicas, aliases | Field type, dropped fields and shards: reindexing is needed. | yes |
 | Neo4j, Memgraph | indexes and constraints | properties are not declared | yes |
@@ -2268,7 +2347,12 @@ follows the vendor's documentation; it is below, in the limitations.
 | Solr | `/update` with JSON | no | no | no |
 | Qdrant | batched upserts by point id, with `wait=true` (no transactions) | no | no | yes, by rows: hash buckets of the point id |
 | Chroma | batched upserts by record id (never over the server's largest batch) | no | no | yes, by rows: hash buckets of the record id |
+| Pinecone | batched upserts by record id (1,000 records or 1.8 MB per request; 96 records when the index embeds text), in the four modes; no transactions | no | no | yes, by rows: hash buckets of the record id |
 | LanceDB | `add` in Arrow batches of the table's own types, one commit (one version) every `commit_rows` rows | no | no | yes, by rows: hash buckets of the key |
+| Milvus | batched inserts by primary key (no transactions) | no | no | yes, by rows: hash buckets of the primary key |
+| Ahnlich | batched `SET`s (512 entries or 4 MB per command; the server takes 10 MB per request by default), no transactions | no | no | yes, by rows: hash buckets of the vector's float32 bits |
+| Ahnlich AI | batched `SET`s of the raw inputs (512 per command), which the store's model embeds, no transactions | no | no | yes, by rows: hash buckets of the input (needs `STOREORIGINAL`) |
+| Weaviate | `POST /v1/batch/objects` by object id (no transactions) | no | no | yes, by rows: hash buckets of the object id |
 | Redis, Valkey, Dragonfly | `HSET` in `MULTI`/`EXEC` | no | no | no |
 | etcd | put transactions | no | no | no |
 | Neo4j, Memgraph | `UNWIND $rows CREATE (n:Label) SET n += r` | no | no | no |
@@ -2534,7 +2618,79 @@ saying so.
   so the migration's Clone mode isn't offered; "Clone table…" works through
   the generic path (checked live on 1.4.4: the copy came out with the same
   records, embeddings and index).
+- **Pinecone.** No transactions, so a transfer or a sync isn't atomic: what was
+  written before a failure stays. A serverless index is eventually consistent:
+  a read right after a write may not see it. A transfer lists the ids (100 per
+  page on serverless and BYOC indexes) and fetches the records; a pod index
+  can't list ids, so it is read by query, up to 10,000 records, and a note says
+  it isn't every record. A record without an id gets a new UUID, so retrying
+  such a load duplicates the records. The key of a write is always the id.
+  `copy_native` and `clone_script` are not implemented, so the migration's
+  Clone mode isn't offered; "Clone table…" works through the generic path, on
+  vector and document indexes.
 - **LanceDB.** Every write is one atomic commit, a new version of the table: Insert, Update and Upsert (`merge_insert`) commit their rows together, a bulk load commits every `commit_rows` rows, and a notebook's write gathers its rows and commits once, so a failure leaves the table as it was. **Replace** deletes and then adds: two versions, and it says it isn't atomic. Reads are LanceDB's scan with the read's filter as a SQL filter. `copy_native` and `clone_script` are not implemented, so the migration's Clone mode isn't offered and "Clone table…" goes through the generic path; `CREATE TABLE … CLONE` in the console makes a shallow clone (see [Backups](#backups)).
+- **Milvus.** No transactions, so a transfer or a sync isn't atomic: what was
+  loaded before a failure stays. Reads page through the collection by primary
+  key (the collection has to be loaded) and hand over every field and every
+  key of the dynamic field; a key that shows up only during the copy fails the
+  read (the collection changed meanwhile). A function's output, such as
+  BM25's sparse vector, can't be read and is left out. **Insert** checks that
+  none of the batch's keys exists first; an `autoID` key is left for Milvus to
+  make unless the load keeps the source's: then `allow_insert_auto_id` is on
+  only while writing (`collections/alter_properties`, and
+  `drop_properties` after, unless the collection had it) and the write says so
+  in a note. A `VarChar` is measured in bytes: a value too long in bytes is
+  refused before the batch, with the column, its bytes and the limit. A date
+  goes into a `Timestamptz` as its midnight UTC, and geometry as WKT without
+  the SRID. The key of a write is always the
+  primary key. The read filter has to be a Milvus boolean expression.
+  `copy_native` and `clone_script` are not implemented, so the migration's
+  Clone mode isn't offered; "Clone table…" works through the generic path.
+- **Ahnlich.** No transactions, so a transfer or a sync isn't atomic: what was
+  loaded before a failure stays. The read pages the store with its cursor; with no
+  columns asked, a first pass gathers every field of the values, and one that
+  shows up only during the copy fails the read (the store changed meanwhile).
+  The key is the vector: a row's `key` column, or the first column typed as a
+  dense vector, and a vector of another size than the store's is refused with
+  its row. A plain load is `SET`, which replaces an entry with the same vector.
+  By mode, Insert sets after checking none of the batch's keys exists; Update
+  sets the given fields of entries that exist, keeping the others (a null
+  removes the field); Upsert does both; Replace clears the store and loads. The
+  read filter is a condition as `WHERE` takes it: `(lang = es)`. `copy_native`
+  and `clone_script` are not implemented, so the migration's Clone mode isn't
+  offered; "Clone table…" works through the generic path (live).
+- **Ahnlich AI.** The same, by the original input, which the store's model
+  embeds on `SET`. The input comes back only from a store made with
+  `STOREORIGINAL`: without it a read of `key` fails with that reason (the
+  fields still read), and Insert, Update, Upsert and the sync by rows are
+  refused, because they find entries by their input. Replace and plain loads
+  work. Update and Upsert delete the entry (`DELKEY` by input) before setting
+  it whole: the model's vector for the same text changes with the batch it was
+  embedded in, so a second `SET` could add a second entry. The proxy's own
+  `UPSERT` matches by a condition, not by key, and isn't used. Live with
+  `all-minilm-l6-v2`.
+- **Weaviate.** No transactions, so a transfer or a sync isn't atomic: what
+  was written before a failure stays, and a batch that fails part of its
+  objects says which. Reads page the collection (or one tenant) with
+  Weaviate's cursor over its gRPC API (`after`; every property by name, the
+  vectors as bytes), vectors included, with typed cells: `int` an integer,
+  `number` a float, `date` a timestamp with its zone, `blob` bytes, `uuid` a
+  UUID; lists, objects, geo coordinates, phone numbers and references (their
+  beacons) go as JSON, a dense vector as its JSON array. A read with a filter
+  (a sync's buckets, a subset, the user's `where`) pages by keyset on the id
+  instead, because Weaviate's cursor takes no filter and a `where` with a
+  `sort` only sorts the first `limit` objects that pass it (checked on 1.41);
+  the filter is Weaviate's own `where`, as GraphQL or REST's JSON write it,
+  or gRPC's `Filters` as JSON. Writes stay REST batches
+  (`/v1/batch/objects`, which isn't deprecated). Live on 1.41, with GraphQL
+  and with it off.
+  **Insert** fails if an object with that id exists (use Update or Upsert); a
+  row without an id gets a new UUID, so retrying such a load duplicates the
+  objects. The key of a write is always `id`. Update patches the objects that
+  exist: a null property is removed, and a null vector is left as it is, with
+  a note (Weaviate can't remove one). `copy_native` and `clone_script` are not
+  implemented, as in Qdrant, so the migration's Clone mode isn't offered;
+  "Clone…" works through the generic path. Live on 1.41.
 - **Redis, Valkey, Dragonfly.** No transactions that roll back: if a command
   in an `EXEC` fails (`WRONGTYPE`), the rest of the window stays written, is
   counted and the load fails naming the rows. The filter is not supported
@@ -2585,7 +2741,7 @@ tenant.
 - The source is always read-only, also in direct copy.
 - Loads never replace existing rows: a key that is already there fails the
   load in the engines that detect it (Cosmos, DynamoDB, Couchbase, CouchDB,
-  etcd, Solr, Qdrant, Chroma, Phoenix).
+  etcd, Solr, Qdrant, Chroma, Milvus, Phoenix).
 - When the load fails or is cancelled, requests that were already on their
   way are awaited before returning control, so nothing is committed
   afterwards. Where the engine has no transactions (Cassandra, Redis,
@@ -2608,6 +2764,8 @@ with 30,000 rows a side (more than one page or scroll of each); DuckDB in the
 unit tests and through its driver host. The other engines use the same read
 the migration uses and are not tested live for the compare.
 
+**Ahnlich** can't sum or hash entries on the server, nor filter them by a hash of their key, so DBine does both while it pages each store: the sync by rows buckets entries by the FNV-1a of the vector's `float32` bits, modulo the number of buckets (two keys are the same entry exactly when Ahnlich says so), and sums each row's hash per bucket. Only the changed buckets are read again and applied (`SET`, and `DELKEY` for keys the source doesn't have). Range buckets are refused: a vector has no smaller or larger (`key_range` says so). There are no transactions: what was applied stays, and running the sync again finishes it. Data compare takes `key` as its default key. **Ahnlich AI** does the same by the FNV-1a of the input's bytes, and needs `STOREORIGINAL`. Live (the sync by rows, on both).
+
 **Qdrant** has no server-side hashing, so the sync by rows (`delta_summary`,
 the migration's Sync mode) sums each point's hash in DBine while it scrolls,
 grouped in buckets by a hash of the point id: it reads both collections
@@ -2629,7 +2787,35 @@ whole, so metadata keys the source doesn't have go too. There are no
 transactions: what was applied before a failure stays, and running the sync
 again finishes it. Checked live on 1.4.4.
 
+**Pinecone** can't sum or hash records on the server either, so the sync by
+rows sums each record's hash in DBine while it reads, grouped in buckets by a
+hash of the record id; each side reads its namespace once. Range buckets are
+refused: its ids are text, with no range. A pod index can't list ids, so it is
+read by query, up to 10,000 records. There are no transactions: the changes
+apply as they are read, and if the sync is cut what was applied stays;
+running it again finishes it.
+
 **LanceDB** is embedded, so its sync by rows is computed while LanceDB scans the table (only the key and the compared columns are read): the rows' cells are hashed and summed in buckets by a hash of the key. Range buckets aren't offered: LanceDB can't give a key's range without scanning the column, so the sync groups by hash. The changed buckets travel in the read's filter. The sync inserts or updates the source's rows in one `merge_insert` (one commit) and then deletes the target's keys the source doesn't have (another commit), so it isn't one transaction; running it again finishes a cut one.
+
+**Milvus** can't sum or hash entities on the server either, so the sync by rows
+sums each entity's hash in DBine while it pages through the collection by
+primary key, grouped in buckets by a hash of the key (FNV-1a): it reads both
+collections whole. Range buckets are refused (Milvus can't give a key range
+without reading every entity). There are no transactions: the changes apply as
+they are read, and if the sync is cut what was applied stays; running it
+again finishes it. Checked live on 2.6.27.
+
+**Weaviate** can't sum or hash objects on the server either, nor filter them
+by a hash of their id, so the sync by rows (`delta_summary`, the migration's
+Sync mode) does both in DBine while it reads each collection (or tenant) once
+with the cursor. The buckets are a hash of the object's id (FNV-1a of the
+UUID, modulo the number of buckets); the changed buckets go to the read as a
+filter. Range buckets are refused: ids are UUIDs, with no integer range
+(`key_range` says so, and the sync groups by hash). Each source row is written
+whole in a batch (a new id, or another hash) or left alone, and the target's
+ids the source doesn't have are deleted. There are no transactions: what was
+applied before a failure stays, and running the sync again finishes it.
+Checked live on 1.41.
 
 Where the read is not batched, the compare reads the grid's browse query
 with no row limit, streamed, as before (one query for the whole table):
@@ -2797,7 +2983,10 @@ documentation, without a test server.
 | Trino, Presto, Starburst | Everything | It is a query engine without locks between queries; the waits are resource group queues. |
 | Redis, Valkey, Dragonfly, etcd | Everything | There are no transactions that wait for others: each command runs on its own. |
 | Cassandra, ScyllaDB, Amazon Keyspaces | Everything | There are no locks between sessions (lightweight transactions use Paxos, with no visible waits). |
-| Elasticsearch, OpenSearch, Solr, Qdrant, Chroma | Everything | There are no transactions or locks between clients. |
+| Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Milvus | Everything | There are no transactions or locks between clients. |
+| Pinecone | Everything | It has no sessions or locks: every HTTP request is independent. |
+| Ahnlich, Ahnlich AI | Everything | Ahnlich has no transactions or locks, and its protocol has no call that reports clients blocking each other. |
+| Weaviate | Everything | It has no transactions, sessions or locks: every request is independent and applies when it arrives. |
 | InfluxDB, IoTDB, TDengine, ksqlDB, BigQuery, Athena, Dremio, Drill, Phoenix, Couchbase, CouchDB, DynamoDB, Flight SQL, libSQL, Aurora DSQL | Everything | They do not report lock waits between sessions that can be queried. |
 | SQLite, DuckDB | Everything | They are file databases without a server: there are no other sessions to see. |
 | LanceDB | Everything | It is embedded, and has no transactions or sessions of other clients to see: each statement makes its own version of the table. |
@@ -2815,7 +3004,7 @@ These have it:
   - Others: Oracle, SAP HANA and Firebird.
 - **Analytical and cloud:** ClickHouse, Timeplus Proton, Snowflake, Databricks, BigQuery, Cloud Spanner, Trino, Presto, Starburst, Dremio and Power BI (model rights).
 - **Documents, graphs and key-value:** MongoDB, FerretDB (users only), Amazon DocumentDB, Couchbase, CouchDB, Azure Cosmos DB, OrientDB, Neo4j, Memgraph, Cassandra, ScyllaDB, Redis, Valkey, Dragonfly and etcd.
-- **Search and time series:** Elasticsearch, OpenSearch, Solr, InfluxDB 1.x, TDengine, IoTDB and TimechoDB.
+- **Search and time series:** Elasticsearch, OpenSearch, Solr, Weaviate (with RBAC), InfluxDB 1.x, TDengine, IoTDB and TimechoDB.
 - **Through ODBC:** Db2 LUW, Db2 for i, Db2 for z/OS, Hive/Cloudera, Impala, Vertica, Exasol, Teradata, Sybase ASE, SQL Anywhere, Informix, GBase 8s, Netezza, Altibase, Dameng, CUBRID, Zen, Mimer, MonetDB, IRIS/Caché, MaxDB, NuoDB, HeavyDB, SQream, Ingres, Virtuoso, OpenEdge, Machbase, Ignite and Ocient.
 
 Tested against real servers:
@@ -2824,6 +3013,7 @@ Tested against real servers:
 - MySQL, MariaDB, TiDB, StarRocks, Apache Doris, Databend, ClickHouse and Oracle.
 - MongoDB, Couchbase, Neo4j (Enterprise and Community), Memgraph Community, Cassandra, ScyllaDB, Redis and etcd.
 - Elasticsearch, OpenSearch, Solr, InfluxDB, TDengine, IoTDB, OrientDB and Trino.
+- Weaviate 1.41, with API keys and RBAC (roles, users, grants, and what each key may do).
 - Dremio: only the OSS edition, where permissions are an Enterprise feature.
 - Cosmos DB and Aurora DSQL: against the Cosmos emulator and, for DSQL, against a test PostgreSQL.
 - Spanner and BigQuery: their emulators run the scripts but do not enforce permissions.
@@ -2843,8 +3033,14 @@ The rest was implemented following the vendor's documentation, with unit tests: 
 | InfluxDB 2 and 3 | Everything | They authorize with API tokens, not with users and permissions that can be changed through queries. |
 | Amazon Neptune, Amazon Keyspaces | Everything | Access is controlled with AWS IAM, not from the engine. |
 | Denodo | Everything | It manages users and roles from its server (VQL/console), not through PostgreSQL SQL. |
+| Weaviate | Roles, users and permissions, on a server without RBAC | Without `AUTHORIZATION_RBAC_ENABLED` there are no roles or permissions: access is given by the API keys of its configuration (`AUTHENTICATION_APIKEY_ALLOWED_KEYS`) or by OIDC, and the tab says so. |
+| Weaviate | Passwords; the logins of the API keys of the configuration and of OIDC | Weaviate takes no passwords: it generates each user's API key and shows it once, in the answer to `POST /v1/users/db/<name>` (`rotate-key` makes a new one). Its API doesn't list the users of the configuration's API keys or OIDC: they show only through the roles they hold. |
+| Weaviate | Permissions for a user | Weaviate grants permissions to roles only; a user's are its roles'. If a user and a role share a name, the grants shown are the user's. |
 | Qdrant | Everything | It has no users or roles on the server: access is given by the API keys of its configuration (`service.api_key`, `service.read_only_api_key`) or by JWTs signed with the admin key, which the server neither stores nor lists. |
 | Chroma | Everything | It has no users or roles to administer: its own server checks no credentials, and the API keys of Chroma Cloud are created and revoked in its dashboard. What the connection's key reaches (its tenant and databases, from `/auth/identity`) is read-only in the database's properties. |
+| Pinecone | Everything | Its indexes have no users or roles: access is given by the API keys of each project. Keys and their roles are managed with the Admin API, which asks for the OAuth token of a service account, not an API key. |
+| Milvus | Changing a user's password; disabling a user; the grant option; granting cluster privileges over anything but "everything" | Milvus changes a password only with the old one, which DBine doesn't have (the tab shows the request to run); it has no way to disable a user and no grant option; its cluster privileges are granted only over the whole server. |
+| Ahnlich, Ahnlich AI | Everything | The users are in the server's `--auth-config` file (each with the SHA-256 hash of its key), read when it starts: the protocol neither lists nor changes them, and has no roles or permissions, because every user can do everything. |
 | Manticore | Everything | It has no users or permissions. |
 | GreptimeDB | Everything | Users come from the server configuration (static provider), not from SQL. |
 | SQLite, DuckDB | Everything | They are file databases without users. |
@@ -3109,13 +3305,14 @@ MySQL family (MySQL, MariaDB, TiDB, OceanBase, SingleStore, StarRocks, Doris,
 VeloDB and GreptimeDB); Oracle, SAP HANA, Firebird, Sybase ASE and Netezza
 (through ODBC); ClickHouse, Snowflake, BigQuery, Databricks, Athena and Cloud
 Spanner; Cassandra, ScyllaDB, Amazon Keyspaces, Couchbase, CouchDB, OrientDB,
-InfluxDB 1, 2 and 3, IoTDB, TDengine, Neo4j and Cosmos DB.
+InfluxDB 1, 2 and 3, IoTDB, TDengine, Neo4j, Cosmos DB and Milvus (its database
+properties; Milvus drops only an empty database, never `default`).
 
 **Tested against real servers** (each driver's `tests/create_database.rs`):
 SQL Server; PostgreSQL, TimescaleDB, openGauss, YugabyteDB, Greengage,
 CockroachDB and RisingWave; MySQL, MariaDB, TiDB and GreptimeDB; Oracle,
 Firebird, ClickHouse, Cassandra, Couchbase (Community), CouchDB, OrientDB,
-InfluxDB 1, 2 and 3, IoTDB 1 and 2, TDengine and Neo4j Enterprise. BigQuery
+InfluxDB 1, 2 and 3, IoTDB 1 and 2, TDengine, Neo4j Enterprise and Milvus 2.6.27. BigQuery
 and Spanner, against their emulators. Materialize and StarRocks, only
 creation without options.
 
@@ -3145,6 +3342,9 @@ PostgreSQL.
 | Arrow Flight SQL | create databases | It does not create databases from DBine. |
 | Qdrant | create and drop databases | It has no database level: its collections live right under the server and DBine shows one database, `default`. A collection is made with `PUT /collections/<name>` and dropped with `DELETE /collections/<name>`. |
 | Chroma | Renaming a database; changing any of its options | Creating and dropping databases is there: they are the tenant's Chroma databases (`POST` and `DELETE /databases…`). A database has only its name, and Chroma has no call to rename it: create a new one, copy each collection (Clone table) and drop the old one. |
+| Pinecone | Changing a namespace after it is made; a script that doesn't depend on the project's indexes | A namespace has no settings to change. DBine makes it in every serverless index of the project with `POST /indexes/<index>/namespaces`, one request per index, so the script depends on the indexes there are. A pod index makes its namespace when its first record is written. |
+| Ahnlich, Ahnlich AI | create and drop databases | There is no database level: the stores live in schemas right under the server and DBine shows one database, `default`. A schema is made with its first store (`CREATESTORE <store> DIMENSION <n> SCHEMA <schema>`) and dropped with `DROPSCHEMA`. |
+| Weaviate | create and drop databases | It has no database level: its collections live right under the server and DBine shows one database, `default`. A collection is made with `POST /v1/schema` and dropped with `DELETE /v1/schema/<Collection>`. |
 | Elasticsearch, Solr | create databases | They do not create databases from DBine. |
 | DynamoDB, ksqlDB, etcd, Redis | create databases | They do not create databases from DBine. |
 | SQLite, libSQL | create databases | They do not create databases from DBine. |
@@ -3210,7 +3410,10 @@ those not in it only have DBine copies.
 | Solr | Collections (SolrCloud) or cores (standalone) | Yes | Yes | In standalone, only the last one | Yes |
 | Qdrant | Snapshots of a collection or of the whole storage | A collection's, into the same collection or a new one, from the server's snapshots folder (`file://`) or a URL. A full-storage one only when the server starts (`--storage-snapshot`): it is listed as not restorable | Yes | Every snapshot, newest first | Yes (1.20.2) |
 | Chroma Cloud | Forks of a collection (`POST /collections/<c>/fork`, copy-on-write into a new collection of the same database) | A fork of the fork, under the name given: Chroma replaces no collection, so the original is dropped or renamed by hand first | Yes: drops the fork's collection | None: a fork is a collection like any other, and the API doesn't say which one it came from (only how many forks a collection has, `fork_count`) | **No**: implemented from the vendor's documentation, never run on Chroma Cloud. Chroma's own server answers 501, and the console shows the reason (only Chroma Cloud has them) |
+| Pinecone | A serverless index's backups, and a pod index's collections | A backup restores into a new index, through a restore job; a collection, into a new pod index | Yes | The project's backups and collections | Against Pinecone's 2026-04 OpenAPI spec and the in-crate stand-in; Pinecone Local has no backups, so what a server without them answers is tested live |
 | LanceDB | A tag on a version of a table (`CREATE TAG`); every table's versions (the newest 50) and tags are listed | Yes: `RESTORE TABLE … TO VERSION n` or `TO TAG 'x'` makes a new version equal to the old one (the later ones stay in the history), or a shallow clone of it in another table (`CREATE TABLE … CLONE … AT …`) | Tags (`DROP TAG`); a single version only with `OPTIMIZE … PRUNE` | Every version and tag of each table | Yes (local folder) |
+| Milvus | Snapshots of a collection, with a name and a description (Milvus 3.0 and later) | Into a new collection, a job that `jobs/snapshot/list` follows | Yes | The snapshots of each collection, as `<collection>/<snapshot>` | Refused with the reason on 2.6.27; snapshots checked on 3.0.6 |
+| Weaviate | A backup of every collection or of those it includes or leaves out (`include`, `exclude`), with their objects, vectors and tenants, through the server's backup module: `backup-filesystem`, `backup-s3`, `backup-gcs` or `backup-azure`. Weaviate makes it in the background: the script asks for its status right after | Into collections that don't exist (each keeps its name; `include` and `exclude` choose which), then its status | Cancels a backup that is still running; a finished one can't be deleted | Every backup of every backend the server has enabled, newest first | Yes (1.41, `backup-filesystem`) |
 | Db2 LUW (ODBC) | `ADMIN_CMD('BACKUP DATABASE …')` | No | No | `DB_HISTORY` | No |
 | Sybase ASE (ODBC) | `DUMP DATABASE` | Yes (`LOAD` + `ONLINE`) | No | No | No |
 | SQL Anywhere, MonetDB, Virtuoso, Machbase (ODBC) | Each engine's backup command | No | No | No | No |
@@ -3265,7 +3468,12 @@ those not in it only have DBine copies.
 | Access, dBase, NetSuite, generic ODBC | Server backups | Access and dBase: the file is copied. NetSuite: it is read-only. Generic ODBC: it is not known which engine is behind. |
 | Qdrant | Restoring a full-storage snapshot; downloading a snapshot | Qdrant restores a full-storage snapshot only at start (`qdrant --storage-snapshot <file>`), not through its API. The contract has no download action: the entry's location is the download URL, which is asked for with the API key. |
 | Chroma | Backups on Chroma's own server; the history of forks | The local server doesn't fork: the request answers 501. On Chroma Cloud a fork is a collection like any other and the API lists none (only how many a collection has), so there is no history to show. |
+| Pinecone | Downloading a backup; restoring into the same index | Pinecone keeps its backups itself and its API has no download; a restore always creates a new index. |
 | LanceDB | Deleting one version; a copy of the data | A tag only names a version of the table's own files, so it undoes a bad write but doesn't survive losing the table or its folder; a shallow clone reads the original's files too. Old versions without a tag go with the cleanup (`OPTIMIZE … PRUNE`, by age), never one by one. |
+| Milvus | Backups on Milvus 2.x; a backup of the whole database | Snapshots arrived in Milvus 3.0: on 2.x the tab says so and points to the separate `milvus-backup` tool, which DBine doesn't run. A snapshot is of one collection. |
+| Ahnlich, Ahnlich AI | Backups and restore | The protocol has no backup call. The server saves its data to disk only when started with `--enable-persistence` (to the file of `--persist-location`, every `--persistence-interval` milliseconds) and loads it at start: a backup is a copy of that file. DBine can copy the stores to another database or export them. |
+| Weaviate | Deleting a finished backup; restoring over collections that exist | Weaviate has no call that deletes a finished backup: its files stay in the backend (`DELETE /v1/backups/<backend>/<id>` only cancels one in progress). A restore creates each collection with its own name and is refused if one exists: drop it first. |
+| Weaviate | Backups through `s3`, `gcs` and `azure` | **Explicit pending item.** Only `backup-filesystem` was run against a server; the other three modules need a bucket or a container the test machine doesn't have, and follow Weaviate's documentation. |
 | Power BI | Server backups and the DBine copy | The REST APIs have no backup call; semantic model backup and restore are XMLA commands on capacity, with an ADLS Gen2 account attached. A DBine copy needs the DDL and inserts that a model doesn't take. |
 
 **Not tested against a server, to be confirmed:**
@@ -3294,6 +3502,7 @@ A server backup or restore runs as a background task (**Tasks** panel), with the
 | CrateDB, H2, Manticore, GreptimeDB, DuckDB, SQLite, Memgraph, etcd, Solr, Snowflake, Databricks, BigQuery, Cloud Spanner, DynamoDB, Amazon Keyspaces, ODBC presets | Backup and restore progress | The engine does not publish the operation's progress while it runs: the task shows only the elapsed time. |
 | Qdrant | Backup and restore progress | **Explicit pending item.** Snapshots show as running processes in the Monitor with no percentage, and DBine reads no progress for them. |
 | Chroma | Backup and restore progress | A fork copies a collection on write, at once: there is no progress to show. |
+| Weaviate | Backup and restore progress | **Explicit pending item.** The tab shows the status Weaviate reports (a backup is restorable when it is `SUCCESS`), and DBine reads no percentage. |
 | SingleStore, ClickHouse, Elasticsearch, OpenSearch | Backup and restore progress | Explicit pending item: `MV_BACKUP_STATUS` (SingleStore), `system.backups` (ClickHouse) and `_snapshot/_status` (Elasticsearch, OpenSearch) could give the progress; what they report during the operation still has to be verified against a server. |
 
 ## Clone table
@@ -3326,6 +3535,17 @@ does not apply.
   the app's generic path (the schema, a whole-collection read and the bulk
   load), and the copy came out with the same records, embeddings and index
   (checked live on 1.4.4).
+- **Pinecone:** it has no `clone_script` or `copy_native`: "Clone…" goes through
+  the app's generic path, on vector and document indexes (vector indexes
+  checked live on Pinecone Local; document indexes against the in-crate
+  stand-in, because Pinecone Local has no API 2026-07).
+- **Milvus:** it has no `clone_script`: "Clone…" goes through the app's generic
+  path (checked live on 2.6.27).
+- **Ahnlich, Ahnlich AI:** no `clone_script`: "Clone…" goes through the app's generic path (the store's schema, the read and the bulk load). The AI proxy's clone keeps the store's models and indexes, then loads the entries by their original input. Checked live on both.
+- **Weaviate:** it has no `clone_script` either: "Clone…" goes through the
+  app's generic path (its schema, `table_ddl`, a whole-object read and the
+  bulk load). The copy comes out with the same objects, vectors and
+  properties (checked live on 1.41).
 - **TDengine:** the clone of a normal table is created with its own `SHOW CREATE TABLE`
   (composite key, encoding, compression and level of each column, `TTL`,
   comment) and is compared against it before copying the rows.
@@ -3389,6 +3609,7 @@ permission).
 | Engine | What is checked | How |
 |---|---|---|
 | SQL Server | All | `HAS_PERMS_BY_NAME` and `IS_SRVROLEMEMBER` in a single query. |
+| Milvus | Backup, restore (only on 3.0, where snapshots exist), create and drop databases, manage security | The privileges of the user's roles: `CreateSnapshot`, `RestoreSnapshot`, `CreateDatabase`, `DropDatabase`, `CreateOwnership`, `DropOwnership`, `ManageOwnership` and `UpdateUser`, or the groups that hold them, or the `admin` role. |
 | Azure SQL Database | Backup, profiler, terminate sessions, users | `VIEW DATABASE STATE`, `KILL DATABASE CONNECTION`, `ALTER ANY USER`. |
 | Oracle | All | `SESSION_PRIVS`, `SESSION_ROLES` and the permissions on the V$ views. |
 | SAP HANA | All | `EFFECTIVE_PRIVILEGES`, which includes what arrives through roles. |
@@ -3450,7 +3671,10 @@ Flight SQL, ksqlDB, Phoenix and libSQL have none of these actions.
 | SQLite, DuckDB | The backup's target folder | It is chosen at backup time. |
 | Qdrant | Create and drop databases, terminate sessions, users | Those actions don't exist in Qdrant (no databases, sessions or users), so they stay enabled and unchecked. |
 | Chroma | Terminate sessions, users | Those actions don't exist in Chroma (no sessions or users), so they stay enabled and unchecked. |
+| Pinecone | Everything | The API key's permissions can't be read with the key itself: its keys and their roles belong to the Admin API, which needs the OAuth token of a service account. The actions stay enabled and the server answers. |
 | LanceDB | Everything except backup, restore, and creating and dropping databases | It has no users or permissions. Those four follow whether the connection is read-only. |
+| Ahnlich, Ahnlich AI | Every action | Ahnlich has no roles or permissions: each user can do everything its protocol offers, so there is nothing to check, and the actions stay enabled. |
+| Weaviate | Create and drop databases, terminate sessions | Those actions don't exist in Weaviate (no databases or sessions), so they stay enabled and unchecked. |
 | libSQL | Everything | A Turso read-only token cannot be detected without writing. |
 | Athena | Create and drop databases | IAM has no cheap check for the caller, and Glue has no simulation. |
 | Databricks | Everything except enabling the profiler for administrators | Unity Catalog does not tell the user their own privileges, and querying them through SQL would wake the warehouse. |
@@ -3461,6 +3685,7 @@ Flight SQL, ksqlDB, Phoenix and libSQL have none of these actions.
 | Other engines through ODBC | Everything | Each engine has its own permission model; generic ODBC does not know which engine is behind. |
 | Qdrant | Backup, restore, profiler | With no key, everything is allowed. With a key, `GET /profiler/slow_requests` (it needs manage access) answers 200 for a manage key and 403 for anything less, and a JWT's claims (`access`: manage, read, or read / write per collection) fill in the rest. Nothing is written. |
 | Chroma | Backup, restore, create and drop databases | Chroma's own server checks no credentials, so everything is allowed. On Chroma Cloud a key reaches a tenant and some databases (`/auth/identity`) without saying what it may do there: the actions stay enabled and the server answers. The only thing read, without writing, is `fork_count` of a collection (the local server answers 501), which says whether forks exist. |
+| Weaviate | Every check without RBAC; the profiler | With RBAC on, `GET /v1/users/own-info` gives the key's roles and permissions: backup needs `manage_backups`, restore `manage_backups` and `create_collections`, and managing users and permissions `create_roles`, `update_roles` or `assign_and_revoke_users`. Without RBAC nothing is known and everything stays enabled. Weaviate has no profiler. Nothing is written. |
 | Redis before 7, KeyDB, users without `ACL DRYRUN` | Everything | Without `ACL DRYRUN` there is no way to ask; that command is an administration one. |
 | Amazon Keyspaces, Amazon Neptune | Everything | IAM decides. |
 | Neo4j Community, Memgraph Community | Create and drop databases | Those editions have a single database. |
@@ -3482,7 +3707,7 @@ StarRocks, ClickHouse, Firebird, Trino, Drill, Dremio OSS, etcd, Redis,
 Valkey, Dragonfly, Cassandra, ScyllaDB, Neo4j (Enterprise and Community),
 Memgraph Community, InfluxDB 1, 2 and 3 Core, IoTDB, TDengine, MongoDB,
 FerretDB, Elasticsearch, OpenSearch, Solr, Qdrant (with an admin and a read-only
-key), Chroma (its own server, whose only check is the probe above), CouchDB, Couchbase, OrientDB, the
+key), Chroma (its own server, whose only check is the probe above), Milvus (with an admin and a user with a limited role), Weaviate (with RBAC and a viewer key), CouchDB, Couchbase, OrientDB, the
 Cosmos DB emulator and DynamoDB Local. SQLite and DuckDB were tested with real
 files, including read-only files.
 
@@ -3501,7 +3726,7 @@ code and line, and cancellation. The exceptions are these.
 Tested against real servers: SQL Server, Babelfish, PostgreSQL, TimescaleDB,
 YugabyteDB, CockroachDB, MySQL, MariaDB, TiDB, Oracle, SQLite, DuckDB,
 Firebird, ClickHouse, Flight SQL (GizmoSQL), Drill, Phoenix, Trino, Dremio,
-InfluxDB 1, MongoDB, Neo4j, Redis, Elasticsearch, Qdrant, Chroma, ScyllaDB, Couchbase and the
+InfluxDB 1, MongoDB, Neo4j, Redis, Elasticsearch, Qdrant, Chroma, Milvus, ScyllaDB, Couchbase and the
 Cloud Spanner emulator. Spanner and Phoenix are emulators or containers: their
 error codes may differ from the real service.
 
@@ -3528,7 +3753,7 @@ A comment above a statement names its result tab
 script of several statements is split into its named results where the app
 runs the statements one by one, and where the engine runs the text whole but
 numbers its statements and their place in the text itself (MongoDB, Redis,
-Neo4j, Cassandra, Elasticsearch, Solr, Qdrant, Chroma, CouchDB, Cosmos DB, DynamoDB, etcd, Firebird, SAP
+Neo4j, Cassandra, Elasticsearch, Solr, Qdrant, Chroma, Milvus, Weaviate, CouchDB, Cosmos DB, DynamoDB, etcd, Firebird, SAP
 HANA, KDB+ and the ODBC presets that send the text whole). On those, the
 statements are the engine's own, so a MongoDB script without `;` or a Redis
 script of one command per line splits too. Where the engine's splitter
@@ -3555,7 +3780,11 @@ Trino, Spanner, Neo4j and Couchbase.
 | ClickHouse | Manual transactions | The engine has no multi-statement transactions (only an experimental feature, off by default). |
 | Qdrant | Manual transactions | Qdrant has no transactions: every request applies on its own. |
 | Chroma | Manual transactions | Chroma has no transactions: every request applies on its own and can't be undone. |
+| Pinecone | Manual transactions | Pinecone has no transactions: every request applies on its own. |
 | LanceDB | Manual transactions | LanceDB has no transactions: every statement makes its own version of the table. To go back: `RESTORE TABLE <table> TO VERSION <n>`. A script stops at the first error. |
+| Milvus | Manual transactions | Milvus has no transactions: every request applies on its own. |
+| Ahnlich, Ahnlich AI | Manual transactions | Ahnlich has no transactions: each command applies as it runs. |
+| Weaviate | Manual transactions | Weaviate has no transactions: every request applies when it arrives, and a batch that fails part of its objects keeps what it wrote. |
 | Snowflake | A transaction left open at the end of the script is lost | There is one API session per execution. DBine warns if the script ends with an open transaction. |
 | Spanner | `DDL` inside a transaction | Spanner does not support it; DBine rejects it with a message. |
 | Oracle | "Failed" state | Oracle does not have it: a failed statement rolls back only itself and the transaction stays open. In the editor the mode starts at Auto because the connection has autocommit on. |
@@ -3608,6 +3837,10 @@ In Power BI neither query API has a cancel call: Cancel stops the tab at once (i
 | Dremio | Errors carry no code | The REST API does not return it. |
 | Spanner (emulator) | Some errors arrive as `failed to marshal error message` (`INTERNAL`) and a duplicate key error appears in the following statement | Emulator behavior; it was not tested against a real instance. |
 | Qdrant | Cancelling a running request | Qdrant has no request-cancel API: stopping relies on closing the HTTP connection, and a `timeout` in the request can bound a search. |
+| Pinecone | Cancelling a running request | Pinecone has no request-cancel API: stopping relies on closing the HTTP connection. |
+| Milvus | Cancelling a running request | Milvus's REST API has no call to cancel a request, so nothing can be stopped from DBine. |
+| Ahnlich, Ahnlich AI | Cancelling another client's command | The protocol has no call for it. A command DBine itself runs is cancelled by dropping its gRPC call, which stops it on the server. |
+| Weaviate | Cancelling a running request | Weaviate doesn't list the requests it is serving or let them be cancelled, and has no sessions: each HTTP request is independent. |
 | Redis | The error text keeps client prefixes (`ResponseError:`, `"WRONGTYPE":`) | Explicit pending item. |
 | Redis, Elasticsearch, MongoDB | A syntax error that prevents splitting rejects the whole script before running anything | Explicit pending item: the lines before the error are not run. |
 | Phoenix | An uncommitted `UPSERT` is not seen in a `COUNT` inside the transaction | Phoenix behavior with non-transactional tables. |
@@ -3708,6 +3941,10 @@ real servers", at the end of this section.
 | Qdrant | The `id` (primary key), the payload indexes (type and parameters), per dense vector its HNSW index (metric, `m`, `ef_construct`, `full_scan_threshold`, `on_disk`, quantization) and per sparse vector its inverted index | It counts no use per index: no counters, with a warning | — | — | — | — | Yes (1.20.2) | The note gives the points covered by each indexed field and the vectors in an HNSW index against the total. |
 | Chroma | The record `id` (primary key), the document's full-text index, each metadata key's inverted index by value type (one turned off is listed as disabled), a sparse vector's index (Chroma Cloud) and the embedding's vector index (HNSW, or SPANN on Chroma Cloud) with its space and parameters | It counts no use per index: no counters, with a warning | — | — | — | — | Yes (1.4.4) | On Chroma Cloud the note adds how many writes the indexes have taken in (`indexing_status`, untested there). |
 | LanceDB | Each vector, scalar and full-text index of a table, with its columns, its size on disk, the pieces it is in and, for a vector index, its algorithm, metric and parameters | It counts no use per index: no counters, with a warning. The report says how many rows each index covers and how many it doesn't yet (rows added after it was built, which a search reads apart until `OPTIMIZE … INDEX`) | — | — | — | — | Yes (local folder) | **Drop index** generates `DROP INDEX … ON …`. |
+| Milvus | The primary key (Milvus always indexes it) and each index of the collection, with its type, and for a vector its metric and build parameters | It counts no use per index: no counters, with a warning | — | — | — | — | Yes (2.6.27) | The note gives each index's build: indexed, total and pending rows, its state and why it failed. |
+| Ahnlich | `key` (the vector every entry is keyed by: the primary key), each predicate index, and the `kdtree` and `hnsw` indexes with their distance and settings | Ahnlich counts no use per index: no counters, with a warning | — | — | — | — | Yes | The note gives the store's entries and size. |
+| Ahnlich AI | The same, of the store the proxy keeps behind it | No counters, as the DB | — | — | — | — | Yes | The same note. |
+| Weaviate | The object id (the primary key), each property's inverted indexes (filterable, searchable with its tokenization, range), the collection-wide ones (timestamps, null state, property length) and, per vector, its index (HNSW, flat or dynamic, distance, build settings, compression or none) | It counts no use per index: no counters, with a warning | — | — | — | — | Yes (1.41) | The state is each shard's: its objects, its vector index status (`READY`, `INDEXING`, `READONLY`), the vectors waiting for the index and whether it is compressed. |
 | Amazon DynamoDB | The primary key (partition and sort, with the table's size), GSIs and LSIs with their projection (`INCLUDE` as included columns, `KEYS_ONLY` in the type) and their size | It does not count reads per index (the capacity consumed per GSI is in CloudWatch): no counters, with a warning | — | — | — | — | DynamoDB Local | No foreign keys. **Drop index** drops a GSI; an LSI is not dropped without recreating the table (the sync warns about it). |
 | SQLite, libSQL / Turso | The same catalog read as **Compare schemas** (`pragma_index_list`, `pragma_index_xinfo`): the primary key (`ROWID` if it is an `INTEGER PRIMARY KEY`, `CLUSTERED` in a `WITHOUT ROWID` table, otherwise its automatic index), indexes with DESC, expressions and partial filter, and those of UNIQUE constraints with the name the sync uses | SQLite does not count index usage: no counters, with a warning | — | — | — | — | Yes (local file and libSQL server) | Size from `dbstat` (pages × page size) where the build has it. Foreign keys from `pragma_foreign_key_list`. **Drop index** generates `DROP INDEX` (a table UNIQUE is rebuilt). |
 | DuckDB | `duckdb_constraints()` and `duckdb_indexes()`: the primary key, UNIQUEs and `CREATE INDEX`es, all ART | It neither counts index usage nor reports its size: no counters, with a warning (the plan shows `INDEX_SCAN` when one is used) | — | — | — | — | Yes (local file) | Foreign keys from `duckdb_constraints()`. **Drop index** generates `DROP INDEX`. |
@@ -3742,6 +3979,8 @@ false) where there are no indexes to show:
   are no secondary indexes to list or drop. Elasticsearch 7.15+ counts
   accesses per field (`_field_usage_stats`), a candidate for later;
   OpenSearch does not have it.
+- **Pinecone**: its API has no counters for the use of an index or of a
+  metadata field (the project's totals are in its Prometheus metrics).
 - **Redis (Valkey, Dragonfly), etcd, ksqlDB**: they have no secondary indexes
   per table.
 - **Manticore Search**: the table is the index.
@@ -3952,6 +4191,11 @@ routines, triggers, packages, synonyms, aliases, streams, tasks and sinks
   keys, and one query for the source that contains the name (lines, and
   `EXECUTE STATEMENT` text as **Probable** / **Review**). Native.
 - **LanceDB**: native. A shallow clone (`CREATE TABLE … CLONE`) keeps its source's location in its manifest, so it depends on the source: the source's dependents are its clones, and a clone references its source. Every edge is LanceDB's own record.
+- **Milvus**: native. A collection's dependents are its aliases, a field's
+  dependent is its index and a function's input field has its output field as
+  dependent (BM25's sparse vector, for example); an alias references its
+  collection. There is no code that names objects and no foreign keys: every
+  edge is the server's own record. Live on 2.6.27.
 - **Qdrant**: native. A collection's dependents are its aliases and a payload
   field's dependent is its payload index, both **Confirmed**; an alias
   references its collection. Live on 1.20.2.
@@ -3966,6 +4210,19 @@ routines, triggers, packages, synonyms, aliases, streams, tasks and sinks
   external source, by its id), and a collection's report says when the
   database has collections written by functions it can't tie. Live on 1.4.4
   for the indexes; the attached functions were never run on Chroma Cloud.
+- **Pinecone**: native. There are no foreign keys or code that names objects:
+  every edge is a record Pinecone keeps. A backup names the index it is of, a
+  restore job the backup and the index it made, and a pod index made from a
+  collection names it. An index restored from a backup uses that backup, and
+  through it the index it was taken of. Conversions of vector indexes into
+  document indexes are in the lineage too. Backups and collections aren't
+  objects of the tree: they show as sources outside the index.
+- **Weaviate**: native, from the server's own schema. A collection's dependents
+  are the collections with a cross-reference property that points at it
+  (**Confirmed**, as a foreign key) and its aliases; a property's dependents
+  are its inverted indexes (filterable, searchable, range); an alias
+  references its collection. There is no code in the server that names
+  objects. Live on 1.41.
 - **The other engines**: the default version. In a database with thousands
   of routines it is slow, because it reads each definition separately. The
   PostgreSQL (`pg_depend`) and Oracle (`ALL_DEPENDENCIES`) versions are
@@ -4008,11 +4265,18 @@ routines, triggers, packages, synonyms, aliases, streams, tasks and sinks
   one server-side `LIKE`. Verified with unit tests only: there is no HANA
   container to run it against.
 - **LanceDB**: native. The lineage draws each table with its shallow clones.
+- **Milvus**: native. The lineage draws each collection with its aliases and,
+  inside it, each field with its index and each function with its input and
+  output fields.
 - **Qdrant**: native. The lineage draws each collection with its aliases and,
   when jobs are included, its optimizer.
 - **Chroma**: native. The lineage draws each collection and, on Chroma Cloud,
   the collection an attached function writes with the function it comes from
   (an external source, by its id).
+- **Pinecone**: native. The lineage draws each index with the backups and
+  collections it came from or made, and with its conversions.
+- **Weaviate**: native. The lineage draws each collection with its aliases
+  and the cross-references that point from it to other collections.
 - **The other engines**: the default version. In a database with thousands
   of routines it is slow, because it reads each definition separately. The
   version with MySQL's `VIEW_TABLE_USAGE` is pending.
@@ -4028,10 +4292,13 @@ The option does not appear (`supports_dependencies` is false) where there are
 no foreign keys or objects with code that could depend on others:
 
 - **Redis, Valkey, Dragonfly, etcd**: keys only.
+- **Ahnlich**: stores of vectors and their indexes; no store depends on another.
+- **Ahnlich AI**: the AI proxy's stores and their indexes; no store depends on another.
 - **Amazon DynamoDB, Azure Cosmos DB, Apache Solr, Manticore Search**: tables,
   collections and indexes without views, routines or foreign keys (Cosmos DB's
   procedures are JavaScript that the driver does not list).
 - **Chroma**: collections without views, aliases, routines or foreign keys.
+- **Pinecone**: indexes of records, without views, routines or foreign keys.
 - **Amazon Keyspaces**: no materialized views or functions (Cassandra and
   ScyllaDB do have them and go through the default version).
 - **Amazon Neptune**: labels and relationships without saved queries.
@@ -4672,6 +4939,13 @@ engine has no native way to turn an index off without dropping it:
 - **Qdrant**: a payload index can only be dropped (and made again); there is
   no state to turn off.
 - **Chroma**: a metadata key's index is set when the collection is made and never changes.
+- **Pinecone**: the metadata fields indexed for filtering are declared when the
+  index is made, and there is no state to turn off.
+- **Milvus**: an index can only be dropped (and made again); there is no state to turn off.
+- **Ahnlich, Ahnlich AI**: predicate and algorithm indexes can only be
+  dropped and made again; there is no state to turn off.
+- **Weaviate**: a property's inverted indexes are set when the property is
+  made; there is no state to turn off and on again.
 
 ### Tested against real servers
 
@@ -4746,8 +5020,9 @@ directly under the connection). Reason in all of them: a single database.
   (SuiteAnalytics Connect).
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
-  Qdrant (its collections live right under the server), LanceDB (its
-  tables live right under the directory or URI).
+  Qdrant, Weaviate (their collections live right under the server), LanceDB (its
+  tables live right under the directory or URI), Ahnlich and Ahnlich AI (their
+  stores live in schemas right under the server).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers
@@ -4908,7 +5183,7 @@ CockroachDB, Redshift, Yellowbrick, Materialize, RisingWave, CrateDB, H2,
 Denodo, Aurora DSQL; MySQL, MariaDB, Aurora MySQL, TiDB, OceanBase,
 SingleStore, StarRocks, Doris, VeloDB, Databend, Manticore, GreptimeDB; SQL
 Server, Azure SQL, Fabric and Babelfish; Oracle, SAP HANA, Firebird;
-MongoDB, FerretDB, DocumentDB, Elasticsearch, OpenSearch, Qdrant, Couchbase,
+MongoDB, FerretDB, DocumentDB, Elasticsearch, OpenSearch, Qdrant, Pinecone, Milvus, Ahnlich, Ahnlich AI, Couchbase,
 CouchDB, Cassandra, ScyllaDB, OrientDB; Redis, Valkey, Dragonfly, Neo4j,
 Memgraph, Amazon Neptune, InfluxDB 1 and 3, IoTDB, TDengine, ksqlDB;
 ClickHouse, Trino, Presto, Starburst, Drill, Dremio, Databricks, Snowflake,
@@ -4930,7 +5205,7 @@ sessions", SQL Server and its family (also Fabric and Babelfish), Netezza,
 Redis, Valkey and Dragonfly (`CLIENT KILL`), Firebird, OrientDB and
 Snowflake (the chosen query's session). TDengine, ClickHouse, Trino, Presto,
 Starburst, Drill, Dremio, Databricks, BigQuery, Athena, Spanner, Couchbase,
-Elasticsearch, OpenSearch, Qdrant, CouchDB, InfluxDB, IoTDB, ksqlDB, Memgraph,
+Elasticsearch, OpenSearch, Qdrant, Pinecone, Milvus, Ahnlich, Ahnlich AI, Weaviate, CouchDB, InfluxDB, IoTDB, ksqlDB, Memgraph,
 Neptune, Db2 for i, Teradata, Altibase, Manticore and GreptimeDB do not end
 sessions (or have no sessions to end).
 
@@ -4968,7 +5243,11 @@ responses.
 | Spanner (emulator) | Everything | The emulator implements neither `SPANNER_SYS` nor `cancel_query`: there are no running queries to list. Real Spanner does. |
 | Spanner, ClickHouse, Trino, Presto, Starburst, Drill, Dremio, Databricks, BigQuery, Athena, Couchbase, Elasticsearch, OpenSearch | End | Their protocol is HTTP/REST with no sessions the operator can close (Spanner's are a client pool): they list running queries or tasks, which can be cancelled. |
 | Qdrant | Cancel (except shard transfers) and end | It lists the running optimizations, snapshot creations and recoveries, and shard transfers, all marked as system. Only a shard transfer can be aborted: the API can't stop an optimization or a snapshot, and Qdrant has no sessions. Optimizations and snapshots were run live on 1.20.2; shard transfers only exist in a cluster and have unit tests. |
+| Pinecone | Cancel (except imports and conversions) and end | It lists its long tasks: the bulk imports and restore jobs in progress, the indexes that aren't ready (being created, scaled or deleted), the collections being made and the conversions. It has no sessions or queries: every request is on its own. Only an import (`DELETE /bulk/imports/<id>`) and a conversion can be cancelled. |
 | LanceDB | Everything | It is embedded: there is no server with other clients' sessions to list, no queries to cancel and nothing to end. |
+| Milvus | Cancel and end; a list of running requests | Milvus's REST API has no list of running requests and no call to stop a load, a build or an import, and it has no sessions. What it lists is its background work (collections loading, index builds with rows pending, bulk imports) and, with the management port, the query coordinator's tasks, compaction plans, index builds, import tasks and the connected SDK clients (idle). Live on 2.6.27. |
+| Ahnlich, Ahnlich AI | Cancel and end | It lists the connected clients and since when (`LISTCLIENTS`), which are all there is to see: Ahnlich runs no work of its own a client can see, and its protocol has no call to disconnect a client or to cancel its commands. Live. |
+| Weaviate | Everything | Weaviate doesn't list the requests it is serving or let them be cancelled, and it has no sessions: each HTTP request is independent. What runs on its own (backups, the indexing queue) is in the Monitor and in Backups. |
 | Solr | Everything | It keeps no list of queries or sessions: `/tasks/list` only sees, core by core, queries sent with `canCancel=true`. |
 | Azure Cosmos DB, DynamoDB | Everything | They are stateless HTTP services: they expose neither sessions nor running queries. |
 | etcd | Everything | It has no server sessions or a view of running requests: each request is independent (clients' "sessions" are leases) and another client's cannot be cancelled. |
@@ -5051,7 +5330,9 @@ The contract is `Driver::supports_jobs` (the `jobs` capability) plus the session
 | Elasticsearch | Transforms and watches | ✓ | — | ✓ | ✓ ¹⁹ | ✓ |
 | OpenSearch, Open Distro | Transforms and alerting monitors | ✓ | — | ✓ | — | ✓ |
 | Qdrant | Each collection's optimizer (system jobs) | ✓ (an empty optimizer `PATCH`) | — | ✓ (`max_optimization_threads` to `auto` or 0) | ✓ (the finished optimizations, kept in memory by the server) | ✓ |
+| Pinecone | Serverless indexes' backup schedules, bulk imports, restore jobs and conversions of vector indexes into document indexes | — (a backup now is made from the Backups tab) | ✓ (imports and conversions) | ✓ (backup schedules) | ✓ (a schedule's backups) | ✓ |
 | LanceDB | Four jobs per table (the first 100 tables): optimize, compact, prune and index | ✓ (not on LanceDB Cloud or Enterprise, which run this upkeep themselves) | — | ✓ prune only: it turns Lance's auto cleanup (`lance.auto_cleanup.*`) on or off | ✓ from the table's versions (not prune) | ✓ |
+| Milvus | Per collection: its load, its compaction, its flush and its index builds; each bulk import as a job of its own, with its files as steps | ✓ (load, or reload the new segments of a loaded one; compact; flush) | — | ✓ (load: enabling loads and disabling releases; compaction: `collection.autocompaction.enabled`) | ✓ (compaction plans and index builds from the management port; imports from the server) | ✓ |
 | Neo4j | APOC background jobs | — | ✓ ²⁰ | — | — | — |
 | SAP HANA | Scheduler jobs (`SYS.SCHEDULER_JOBS`) | — | ✓ | ✓ | ✓ | ✓ |
 | Db2 LUW | Administrative Task Scheduler tasks | — | — | — | ✓ | ✓ |
@@ -5121,6 +5402,7 @@ Some jobs come with the engine rather than from the user. DBine marks them and h
 - **SAP HANA:** jobs in the `_SYS` schemas.
 - **Elasticsearch:** monitoring watches and managed transforms.
 - **Qdrant:** every job is a collection's optimizer.
+- **Milvus:** the jobs are `load:<collection>`, `compaction:<collection>`, `flush:<collection>`, `indexes:<collection>` and `import:<job id>`. Index builds run on their own as segments seal, so they have no run now.
 - **Db2 for i:** Operational Assistant's backup entries (`QEZBKMG<day>`, `QEZBKTM<day>`) and entries added by an IBM-supplied profile that nobody signs on with (`QSYS`, `QSRVAGT`, `QMGTC`, `QYPSJSVR`, `QPM400`). A name that starts with Q is not enough: IBM i only recommends leaving those names to its own objects, so a user's `QUARTERLY` is a normal entry.
 
 A job's own caveats, where the engine has any, show as notes in its tab.
@@ -5140,6 +5422,7 @@ These are limits of the engine, not missing work:
 - **HANA, Db2 for i, Db2 LUW, SAP ASE, Informix, Virtuoso:** the list is shorter or empty, with a note, when the scheduler is not installed or the user cannot read its catalog (for example `DB2_ATS_ENABLE` off, no `*JOBCTL`, `sybmgmtdb` missing, `sysadmin` unreadable).
 - **IRIS and Caché:** read only. Running, suspending and creating a task are `%SYS.Task` methods that SQL cannot reach. The data lives in `%SYS`; from another namespace the list is empty and the note asks to connect there.
 - **LanceDB:** a job is one `OPTIMIZE` statement of one table, run when asked: `OPTIMIZE t` (everything), `COMPACT`, `PRUNE OLDER THAN 7 DAYS` or `INDEX`. A run is synchronous and can't be stopped. Only the prune has a schedule, Lance's auto cleanup: enabling it sets Lance's defaults (every 20 versions, those older than 14 days). The history of a job is the table's versions (a compaction is a `Rewrite`, an index update a `CreateIndex`); a prune commits nothing, so it has none.
+- **Milvus:** the runs of compactions and index builds come from the management port: without it those jobs have no history. Imports are listed by the server.
 - **Qdrant:** the server keeps the last finished optimizations in memory, so the history is lost when it restarts. Only the optimizers of the first collections are listed, and a note says how many.
 - **Neo4j:** APOC's periodic jobs live in the server's memory, are lost on a restart and keep neither their statement nor their runs.
 - **Vertica:** when the catalog is refused to a non-superuser the list is empty and says only a superuser sees the triggers. The server keeps only counters, not runs, and only a superuser may call `EXECUTE_TRIGGER`.
@@ -5184,7 +5467,11 @@ These answer an empty list with a note (or `Unsupported`) and show no **On the s
 | Apache Solr | Jobs | No scheduler since the DataImportHandler was removed in Solr 9. Solr 8's autoscaling scheduled triggers were removed in 9.0 and are not covered. |
 | Qdrant | A scheduler; stopping an optimization; run history after a restart | Qdrant schedules nothing: it optimizes by itself when its segments need it, so there is no schedule to create or edit. The API has no call to stop a running optimization or to clear the history. |
 | Chroma | Jobs and a scheduler | It has no jobs and schedules nothing. Chroma Cloud's attached functions, which process a collection's new records and write another, can't be listed from its API: they are read one at a time with `GET /collections/<collection>/functions/<name>`. |
+| Pinecone | A scheduler to administer; running a schedule on demand; stopping a restore job or a backup schedule | Pinecone has no scheduler to design: its backup schedules, imports, restore jobs and conversions are jobs the server runs and DBine lists. A schedule can only be enabled or disabled, and a backup now is made from the Backups tab; a restore job runs to its end. |
 | LanceDB | A scheduler for compaction, optimization and index updates; stopping a run; the history of a prune | Lance has no scheduler: those run when asked, and only the cleanup of old versions has Lance's own auto cleanup. Its optimize call runs to the end before it returns, and a prune removes files without committing a version, so there is nothing to read back. |
+| Milvus | A scheduler; stopping a job; run history without the management port | Milvus schedules nothing: compactions, flushes and index builds run on their own, and they show as the server's jobs. Its API has no call to stop a load, a compaction, a build or an import. The runs of compactions and index builds are on the management port, which Zilliz Cloud doesn't expose. |
+| Ahnlich, Ahnlich AI | Jobs and a scheduler | Ahnlich has no scheduled tasks or background jobs that its protocol shows. |
+| Weaviate | Server jobs and a scheduler | Weaviate has no jobs: it schedules nothing. Asynchronous indexing and the cleanup of deletions run on their own and show in the Monitor; backups are in Backups. |
 
 ### Explicit pending items
 
@@ -5215,6 +5502,8 @@ Live tests (containers `dbine-test-*`):
 - ksqlDB (`cp-ksqldb-server` 7.7.1).
 - Dremio 26.0.5: stopping the first full refresh of a 10M-row table, then Run now.
 - Qdrant 1.20.2: each collection's optimizer as a job: its runs, run now, enable and disable, and the script.
+- Pinecone Local: the jobs answer as a server without backup schedules, imports or restore jobs does; their requests are checked against Pinecone's 2026-04 OpenAPI spec and the in-crate stand-in. Never the real service.
+- Milvus 2.6.27: load and release, compaction and flush as jobs of a collection, with the script.
 
 Built from the vendor's documentation, not run against a real server through DBine: Cloud Spanner (only its emulator was available: it answers `UNIMPLEMENTED`, so the empty list with a note was tested live; list, detail, history, script and the permission notes are covered by fixture tests), Snowflake, Databricks and BigQuery's Data Transfer Service (the live tests skip without credentials), Azure SQL Managed Instance and SQL Server 2008 R2 / 2012 (the same code as SQL Server 2022), Autonomous Database (the same code as Oracle), Aurora, RDS, Cloud SQL, AlloyDB, Azure, Supabase and Neon variants of pg_cron and MySQL, VeloDB, EDB Postgres Advanced Server, KingbaseES, SAP HANA, Db2 (LUW, z/OS, i), Informix and GBase 8s, SAP ASE, SAP SQL Anywhere, InterSystems IRIS and Caché, Hive 4 and Cloudera, Dameng and Altibase. Vertica 25.4 and Virtuoso 7.2.14 had their catalogs and time-zone behaviour checked with the vendor's own client (`vsql`, `isql`), not through DBine's ODBC path. The ODBC-based engines have fixture and unit tests, and live tests in `crates/drivers/odbc/tests/jobs.rs` that need their ODBC driver.
 
@@ -5358,7 +5647,7 @@ These are not engine limits:
 
 ## Code quality
 
-Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux. It is text analysis: it neither queries the server nor adds anything to the driver. Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
+Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux, and Ahnlich and Ahnlich AI, which have no rules yet. It is text analysis: it neither queries the server nor adds anything to the driver. Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
 
 | Rule family | Engines |
 |---|---|
@@ -5371,7 +5660,7 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | CQL (the common SQL ones that apply, plus the CQL ones) | Cassandra, ScyllaDB and Amazon Keyspaces |
 | MongoDB | MongoDB, FerretDB and Amazon DocumentDB |
 | CouchDB | CouchDB |
-| Search consoles | Elasticsearch, OpenSearch, Solr, Qdrant and Chroma |
+| Search consoles | Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone and Milvus |
 | Redis | Redis, Valkey and Dragonfly |
 | etcd | etcd |
 | Cypher | Neo4j, Memgraph and Amazon Neptune |
@@ -5384,7 +5673,10 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | InfluxDB 2 (Flux) | All rules | Explicit pending item: a Flux lexical analyzer and rules for it are missing. The Flux profile has no rules. |
 | SQL engines without a family of their own (SQLite, libSQL, DuckDB, ClickHouse, Snowflake, BigQuery, Databricks, Spanner, Trino, Athena, SAP HANA, Firebird, Db2, Teradata, Vertica and the rest of the ODBC presets) | The engine's own rules | Explicit pending item: they only receive the common SQL rules. Each family's rules are missing. |
 | Cosmos DB, DynamoDB (PartiQL), Couchbase (N1QL), OrientDB, ksqlDB, IoTDB, TDengine | The engine's own rules | Explicit pending item: their languages look like SQL and receive the common SQL rules, but there are no rules of their own for each dialect. |
-| Elasticsearch, OpenSearch, Solr, Qdrant, Chroma | Rules other than `leading-wildcard` and `write-all` | Explicit pending item: rules for their consoles are missing (for example, reads without a filter). |
+| Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone | Rules other than `leading-wildcard` and `write-all` | Explicit pending item: rules for their consoles are missing (for example, reads without a filter). |
+| Milvus | Every rule | Explicit pending item: its console gets the search consoles' profile, but those rules look for the request forms of Elasticsearch and Solr (`_delete_by_query`, wildcards in `query` or `q`), which a Milvus request doesn't have, so none fires. Rules for Milvus's requests (for example an `entities/delete` whose filter matches every entity) are still to be written. |
+| Ahnlich, Ahnlich AI | All rules | **Explicit pending item**: their command language has no lexical analyzer or rules in DBine yet, so the editor shows no findings for it. |
+| Weaviate | Every rule | **Explicit pending item**: there are no rules for GraphQL yet, so the editor flags nothing in a Weaviate script (the engine's console is its GraphQL and REST requests). |
 | Power BI (DAX) | `unqualified-column` and `qualified-measure` for names the script doesn't show | The analysis doesn't read the model: `qualified-measure` knows only the measures the script defines (`DEFINE MEASURE`), each with its table, and flags one only when it's written with that table; `unqualified-column` only the columns it writes with their table where only a column fits, in one table. The model's own measures and columns need the explorer's names in the editor, as `unknown-table` and `unknown-column` do for SQL. **Explicit pending item.** |
 
 ## Document the database
@@ -5450,10 +5742,10 @@ What each engine offers (what is not in the table it offers in full: `INNER`, `L
 | Engine | What is missing | Reason |
 |---|---|---|
 | Cosmos DB, DynamoDB (PartiQL), ksqlDB, IoTDB, TDengine, InfluxDB 1 (InfluxQL), OrientDB, Couchbase (N1QL) | Rewrite rules | Their language lacks the constructs the rules rewrite (subqueries, `UNION`, joins in their general form) or treats `NULL` in its own way. The AI alternatives and their own remain. |
-| Non-SQL languages, except MongoDB (CQL, Cypher, Redis, etcd, Flux, Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, CouchDB) | Rewrite rules | Explicit pending item: there are no rules for those languages. The AI alternatives and their own remain. |
+| Non-SQL languages, except MongoDB (CQL, Cypher, Redis, etcd, Flux, Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone, Milvus, Ahnlich, CouchDB) | Rewrite rules | Explicit pending item: there are no rules for those languages. The AI alternatives and their own remain. |
 | MongoDB, FerretDB, Amazon DocumentDB | All rules except `mongo_where` | Explicit pending item: only `$where` is rewritten, and only if it is comparisons of fields with constants joined by `&&`. |
 | All SQL engines except PostgreSQL (and its family), MySQL (and its family), SQL Server and Oracle | `function_to_range` rule | Explicit pending item: each dialect's date literal (`date_sql`) still has to be written. |
-| Those that give no plan: Redis, Valkey, Dragonfly, etcd, IoTDB, FerretDB, Qdrant, Chroma, InfluxDB 2 (Flux), and through ODBC Exasol, CUBRID, Informix, GBase 8s, Altibase, Db2 for i, Ingres, Mimer, Caché, Zen, Access, dBase, NetSuite and OpenEdge | Suggested indexes, **Plan warnings** and the cost in **Compare** | The engine has no execution plans or does not deliver them through the available protocol. The reason for each is in [Execution plans](#execution-plans). **Compare** still measures times and result. |
+| Those that give no plan: Redis, Valkey, Dragonfly, etcd, IoTDB, FerretDB, Qdrant, Chroma, Pinecone, Milvus, Ahnlich, Ahnlich AI, Weaviate, InfluxDB 2 (Flux), and through ODBC Exasol, CUBRID, Informix, GBase 8s, Altibase, Db2 for i, Ingres, Mimer, Caché, Zen, Access, dBase, NetSuite and OpenEdge | Suggested indexes, **Plan warnings** and the cost in **Compare** | The engine has no execution plans or does not deliver them through the available protocol. The reason for each is in [Execution plans](#execution-plans). **Compare** still measures times and result. |
 | All except SQL Server | Index suggested by the engine itself | Only SQL Server reports missing indexes in its plan. In the others, the suggestion comes from a full scan of a table that the query filters or joins by columns that no index starts with (in MongoDB, a `COLLSCAN`). |
 | Those that write data (`INSERT`, `UPDATE`, `DELETE`, and everything non-SQL that writes) | Execution in **Compare** | A query that writes is never run: only its estimated plan is compared. In non-SQL languages the read-only session rejects the write. |
 | Power BI (DAX) | Suggested indexes and **Plan warnings** | The REST APIs return no plan and VertiPaq has no indexes. The DAX rewrite rules (`dax_*`, from the code quality matches; unit tests over text in `src-tauri/src/optimizer/dax.rs`, no tenant to run **Compare** against), the AI alternatives and **Compare** (times and result, on a read-only session) work. |
@@ -5493,7 +5785,7 @@ The **Health check** ([`health-check.md`](health-check.md)) works in **all engin
 | Long queries, locks and open transactions | Those without a process list (`capabilities().processes` false) | Without processes there is nothing to measure. See [Processes](#processes). |
 | Last backup | Those without their own backups (`Driver::backup()` empty) | Without engine backups there is no history to query. See [Backups](#backups). |
 
-In Qdrant the **Last backup** check counts only full-storage snapshots: a collection's snapshots belong to that collection, not to the connection's database (`default`), so they don't count.
+In Qdrant the **Last backup** check counts only full-storage snapshots: a collection's snapshots belong to that collection, not to the connection's database (`default`), so they don't count. In Milvus 3.0 it reads the snapshots of the database's collections; Milvus 2.x has none.
 
 Own checks (one `health.rs` per driver):
 
@@ -5511,9 +5803,13 @@ Own checks (one `health.rs` per driver):
 | Databricks | Auto-stop, predictive optimization, deleted file retention, non-Delta tables | Large tables without *clustering*: the size requires `DESCRIBE DETAIL` on a *warehouse*, and this check uses none |
 | ODBC: Db2 LUW, Sybase ASE, Informix and GBase 8s | See [`health-check.md`](health-check.md) | Db2 for i and z/OS, Teradata, Vertica and the other presets: their catalogs are not read yet (explicit pending item); the generic preset does not know the engine |
 | Power BI | A refresh that failed (the error code only) or none in 7 days, a disabled schedule, measures in an error state (SemanticError, EvaluationError, DependencyError, SyntaxError, Error, Invalid), bidirectional, many-to-many and inactive relationships, auto date/time tables (advice: turn *Auto date/time* off in Desktop), calculated columns on tables over 1 million rows, columns over 10 % of the model's memory, RLS roles without members on models that need an effective identity, the model's size against its capacity's limit | Each check is skipped, and listed under **Could not be checked**, when the account can't read what it needs (history, schedule and write-permission checks; memory checks need model admin; the size limit needs the SKU). The fixes are advice, never scripts: DBine doesn't edit models. No Monitor connections, processes or backups checks |
+| Weaviate | Liveness and readiness; each node's status and operational mode; whether the Raft cluster is synchronized; shards in `READONLY` (each with the request that puts it back to `READY`); vectors waiting for their index and the batch queue; shards with fewer replicas than their collection asks for and, in a cluster, collections kept on one node only; a connection without a key and a key sent over plain HTTP | What the connection's key can't read (the nodes, the cluster) is noted as a check that couldn't be made and the rest still run. Live on 1.41, with and without a key; a cluster of several nodes was not tested (explicit pending item). |
 | Qdrant | What the server notes in `/issues` (fields without an index, too many collections); collections that are red, grey or yellow, optimizer errors and collection warnings; indexing off (`indexing_threshold` 0) and the optimizer off (`max_optimization_threads` 0); payload fields without an index on collections of 10,000 points or more, and indexes on a field no point has; more than 1 GiB of vectors in RAM without quantization, and in-RAM vectors against the machine's RAM; no API key, or a key sent over plain HTTP to a non-loopback host; exceeded quotas; in a cluster, dead replicas and `replication_factor` 1 (cluster checks: unit tests with answers shaped like Qdrant's; the test server isn't a cluster). Each has its fix where one exists | The per-collection checks look at the first collections in alphabetical order and say how many were reviewed. What needs a manage key (the telemetry, the metrics) is skipped with a key per collection |
 | Chroma | The server's own healthcheck (its executor, for reads and searches, and its log client, for writes, ready); no API key, or a key sent over plain HTTP; per collection: emptied (its records deleted, its size kept), never written (no embedding yet, so no size), metadata keys whose inverted index is off (a `where` on them fails) and the document's full-text index off (a `where_document` fails); on Chroma Cloud, writes its indexes haven't taken in yet (`indexing_status`) and collections near the 256 forks a fork tree allows (`fork_count`; the local server answers 501, so it isn't checked there). Each has its fix where one exists (Chroma 1.4.4 live; the Chroma Cloud checks are untested there) | Chroma keeps no metrics: there is no memory or load figure to check |
+| Pinecone | Indexes that failed to start, are disabled, or are still starting or scaling; deletion protection off; pod indexes nearly full (the fix is the next pod size) and dedicated read nodes nearly full or in error; serverless indexes with records and no backup or backup schedule, when the project lists its backups (the fix is a weekly schedule); pod indexes, which Pinecone keeps for older projects; empty indexes; vector indexes that can be converted into document indexes (the fix is the conversion); the API key sent over plain HTTP to a host that isn't this machine. Each has its fix where one exists (a console request) | Whether the key has the permissions each fix needs isn't checked: the server answers. Pinecone Local has no backups API, so that check isn't shown there. |
 | LanceDB | Small files that a compaction would merge (2 or more small fragments is a note, 10 or more a warning), too many fragments (100 or more), deleted rows still on disk (a warning from 10% of what the table holds) and, per index, rows it doesn't cover yet (a warning from 10% of its rows or from 100,000 rows). Each has its fix: the `OPTIMIZE` of that table (`COMPACT`, or `INDEX`), with `OPTIMIZE … INDEX` first when a compaction finds unindexed rows | Everything a server would report: LanceDB is embedded, so the checks read the tables' manifests only. The first 500 tables are reviewed, and a note says when there are more |
+| Milvus | Collections that aren't loaded or are still loading; vectors without an index; indexes whose build failed and indexes with many rows waiting for their build; the database's forced denials of writes or reads and its quotas; memory or disk at 90% or more; authentication off; credentials sent over plain HTTP; `root` with its factory password; with the management port, components with an error and the metadata store or message queue reported unhealthy | Each has its fix where one exists (load, drop and make an index again, flush). Checks that need the management port are skipped without it. Live on 2.6.27 (the `root` password check on a server with authorization). |
+| Ahnlich, Ahnlich AI | The latency of `PING` (slow from 500 ms, critical from 2 s); the memory left to the allocator (a warning under 20% free, critical under 10%: Ahnlich keeps everything in memory and refuses writes past its limit); a server that asks for no authentication (the connection got in without a user); stores of 100,000 entries or more without an algorithm index, with a fix that makes an HNSW index; in a cluster, nodes the leader can't reach (the DB only). Live | CPU, request rates and timings: Ahnlich reports none. |
 | All the others (Cassandra, MongoDB, Redis, Neo4j, DuckDB, SQLite, etc.) | Only the common ones | Explicit pending item: there are no checks of their own; what is worth checking in each one still has to be defined |
 
 Each own check is a separate query: if it fails (old version, permissions), it is skipped and listed under **Could not be checked**.
@@ -5522,7 +5818,7 @@ Each own check is a separate query: if it fails (old version, permissions), it i
 
 **Generate test data…** ([`test-data.md`](test-data.md)) works in the engines that **insert from DBine with `insert_script`**. The generators live in DBine; the driver only provides the insert script, the columns and, where they exist, the foreign keys. It appears in the tables of connections that are not read-only.
 
-These have their own `insert_script`: Athena, BigQuery, Cassandra, ClickHouse, Cosmos DB, Couchbase, CouchDB, Databricks, Dremio, DynamoDB, Elasticsearch, etcd, Firebird, SAP HANA, ksqlDB, MongoDB, MySQL and its family, Neo4j, ODBC, Oracle, OrientDB, Phoenix, PostgreSQL and its family, Qdrant, Chroma, Redis, Solr, Snowflake, Spanner, SQL Server, TDengine and Trino. The rest use the standard `INSERT` of SQL engines (SQLite, libSQL, DuckDB, Flight SQL, Aurora DSQL…).
+These have their own `insert_script`: Ahnlich, Ahnlich AI, Athena, BigQuery, Cassandra, ClickHouse, Cosmos DB, Couchbase, CouchDB, Databricks, Dremio, DynamoDB, Elasticsearch, etcd, Firebird, SAP HANA, ksqlDB, Milvus, MongoDB, MySQL and its family, Neo4j, ODBC, Oracle, OrientDB, Phoenix, PostgreSQL and its family, Pinecone, Qdrant, Chroma, Redis, Solr, Snowflake, Spanner, SQL Server, TDengine, Trino and Weaviate. The rest use the standard `INSERT` of SQL engines (SQLite, libSQL, DuckDB, Flight SQL, Aurora DSQL…).
 
 **Tested:** end to end, only SQL Server (`DBINE_TEST_SQLSERVER_URL`, a test marked as ignored that is run by hand). The other engines have no tests of their own for this feature.
 
@@ -5560,11 +5856,19 @@ Data only, with nothing to change:
 
 Power BI shows a model's facts (workspace, capacity, storage mode, compatibility level, who configured it, data sources, the query API in use, the metadata tier and what it can't read) and edits only its **description**, through Fabric (write permission on the model; public cloud; not for **Mi área de trabajo**). The rest isn't editable from the REST APIs without writing the model's definition.
 
+Milvus shows each database's properties: replicas, resource groups, the maximum number of collections, the disk quota, the write and read locks (forced denials), the time zone and any other property as JSON, since Milvus keeps any key it is given. Databases are created and dropped too. Live on 2.6.27.
+
 Qdrant (one database, `default`) shows the server's facts and its resource quotas (Qdrant 1.18 and later), which are edited as one JSON object because `PUT /quotas` replaces the whole configuration.
 
 Chroma shows a database's id, its tenant and its collections, the server's facts (the API version, the largest batch, base64 embeddings) and the connection's key (`/auth/identity`: its user, its tenant and the databases it reaches). Everything is read-only: a Chroma database has only its name, which doesn't change (checked live on 1.4.4).
 
+Pinecone shows a namespace: its records in each index and, where the server describes namespaces (API 2025-10 and later, serverless), its size and indexed fields. A namespace has no settings, so there is nothing to change.
+
 LanceDB shows, for each namespace, where the connection points and, per table, its version and history, the Lance file format, its rows and files. What is edited is each table's configuration (Lance's key-value config, where the auto cleanup of old versions lives) and its schema's metadata, each as a JSON object of texts; saving runs `ALTER TABLE … REPLACE CONFIG` or `REPLACE METADATA`, which leaves exactly the keys given.
+
+Ahnlich and Ahnlich AI (one database, `default`) show what the server says about itself, read-only: its settings (the memory limit, persistence, authentication, the clients it takes) are command-line options of `ahnlich-db` and `ahnlich-ai` when they start, and the protocol reads back only the memory and changes none.
+
+Weaviate (one database, `default`) shows what `GET /v1/meta` says about the server (version, host name, license edition, the largest gRPC message) and its modules, each with its name or its settings (a backup module's folder). It is read-only: Weaviate's settings are its environment variables, read when it starts, and its API changes none.
 
 With properties that are not offered even though they are shown: Firebird (read-only, forced writes and *sweep* interval go through the services API, which the client used does not have; encryption needs a plugin and a key that a connection does not see), Athena (its DDL does not change the description or the location, nor remove properties), Databricks (storage root, isolation and catalog type do not change through SQL), TDengine (`MAXROWS` and `KEEP_TIME_OFFSET`: 3.3 rejects the first and takes the second without applying it) and Couchbase (type, storage engine and conflict resolution are not edited after creating the *bucket*; auto-compaction and encryption at rest are left out).
 
@@ -5628,7 +5932,11 @@ not offer **Rename…** in that engine.
 | Apache Solr | yes | core in standalone mode (CoreAdmin `RENAME`) | — | — | the core's folder keeps the previous name; in SolrCloud it is not renamed (`RENAME` only adds an alias) and the server rejects it |
 | Qdrant | yes (aliases only) | alias (`rename_alias`, one atomic request: searches using the old name stop finding it at that moment) | — | — | collections aren't renamed (Qdrant has no API for it; the error suggests an alias or a copy) and neither are payload fields (every point keeps its own keys) |
 | Chroma | yes (collections) | collection, in place: one `PUT /collections/<c>` with its `new_name` (its id, records and indexes stay) | — (no collection's code names another, and Chroma has no foreign keys) | — | a metadata key isn't renamed (every record keeps its own keys) and neither is a database (its only property is its name); the error says what to do instead |
+| Pinecone | yes (namespaces only) | a namespace, through an alias (`POST /indexes/<index>/namespace-aliases`, API 2026-07) made in every index: the old name keeps working and the tree lists the alias as a database of its own | — | — | indexes aren't renamed (Pinecone has no API for it) and neither are metadata fields |
 | LanceDB | yes | columns, with `ALTER TABLE … RENAME COLUMN`, everywhere; tables, with `ALTER TABLE … RENAME TO`, only on LanceDB Cloud and Enterprise | — (nothing names a table or a column in code: there are no views, routines or foreign keys) | — | in a folder or a bucket LanceDB rejects the table rename (the console says so and how to copy the table instead); LanceDB has no index rename: drop the index and make it again |
+| Milvus | yes | collection (`collections/rename`, in its database or into another one with `<db>.<name>`) and alias (the new one is made for the same collection and then the old one dropped, so both answer meanwhile) | a collection's aliases follow it in the same database | — | into another database Milvus asks to drop the collection's aliases first; fields, indexes and databases aren't renamed (refused, saying what to do instead) |
+| Ahnlich, Ahnlich AI | no | — | — | — | the protocol has no rename call: clone the store with the new name and drop the original |
+| Weaviate | yes (aliases only; Weaviate 1.32 or later) | alias (the new alias is made on the same collection and then the old one is dropped: both names work in between, so no client finds nothing) | — | — | collections aren't renamed and neither are properties (Weaviate's API has no call for either; the error suggests an alias for a collection) |
 | Snowflake | yes (no live test) | tables, views, materialized views, sequences (`ALTER … RENAME TO`), functions and procedures (`ALTER FUNCTION\|PROCEDURE f(types) RENAME TO`, each overload), columns (`ALTER TABLE … RENAME COLUMN`), schemas (`ALTER SCHEMA … RENAME TO`) | foreign keys | — (nothing is re-created: views, materialized views, functions, procedures, tasks, streams and dynamic tables that name the object are only listed, to fix by hand; re-creating them would hand them to the renaming role and lose their security settings, the schedule of tasks, the offset of streams and the rows of materialized and dynamic tables) | no indexes or constraints; databases: see [Renaming a database](#renaming-a-database); DDL is committed statement by statement |
 | BigQuery | yes (no live test) | tables (`ALTER TABLE … RENAME TO`), columns (`ALTER TABLE … RENAME COLUMN`) | — | `CREATE OR REPLACE` | no views, routines or datasets; it does not rename partition, clustering or key columns or STRUCT fields; search and vector indexes are lost; it cannot be done with streaming active; references written as `project.dataset.table` inside a single pair of backticks are not detected |
 | Databricks | yes (no live test) | tables (`ALTER TABLE … RENAME TO`), views (`ALTER VIEW … RENAME TO`), columns (`ALTER TABLE … RENAME COLUMN`, with column mapping) | — | `CREATE OR REPLACE` | columns only in Delta tables with `delta.columnMapping.mode` = `name` or `id`; no schemas, functions or materialized views; with AWS Glue as metastore there is no `RENAME` |
@@ -5717,7 +6025,7 @@ All drivers implement it except Spanner, IoTDB, ksqlDB and InfluxDB 1/2
 Firebird; MySQL and MariaDB; ClickHouse and Timeplus; BigQuery (emulator);
 Trino (`memory` connector); Dremio, Drill, DSQL (as plain PostgreSQL), Flight
 SQL (GizmoSQL) and Phoenix; SQLite and DuckDB (files); libSQL, TDengine and
-InfluxDB 3; MongoDB, FerretDB, CouchDB, Elasticsearch, Qdrant, Chroma and Redis. **Everything
+InfluxDB 3; MongoDB, FerretDB, CouchDB, Elasticsearch, Qdrant, Chroma, Milvus, Ahnlich, Ahnlich AI and Redis. **Everything
 else only has unit tests** and follows the vendor's documentation.
 
 | Driver | Rows (source) | Comments (source) |
@@ -5780,7 +6088,11 @@ else only has unit tests** and follows the vendor's documentation.
 | `solr` | `index.numDocs` from `admin/cores?action=STATUS`. In SolrCloud the collection is only reported if all its shards have a replica on the node DBine connects to | none |
 | `qdrant` | `points_count` of each collection (the server's own count, approximate, no scan); a collection dropped while reading is skipped | none: aliases have no comments, and a collection's `metadata` belongs to its definition |
 | `chroma` | the count of each collection | none: a collection has no comment, and its `metadata` belongs to its definition |
+| `pinecone` | the records of each index in the tab's namespace (`describe_index_stats`); an index that isn't ready is skipped | none: an index has no comments |
 | `lancedb` | the live rows of each table, from its manifest (no scan) | none: LanceDB tables carry no comments |
+| `milvus` | `rowCount` of each collection (`collections/get_stats`, Milvus's own count, no scan); a collection dropped while reading is skipped | none: a collection's description is its table's comment, which the schema already brings |
+| `ahnlich`, `ahnlich-ai` | each store's entries (`len` in `LISTSTORES`) | none: Ahnlich keeps no comments on its stores |
+| `weaviate` | one `Aggregate` count for the collections (the shards' counts for those with tenants) | none: the descriptions of collections and properties come with the schema |
 | `orientdb` | `records` of each class in the database metadata (`GET /database/{db}`); it is polymorphic: it includes the subclasses' records | classes and their properties already bring their description with the schema; functions, sequences and indexes have none |
 | `neo4j` | nodes per label and relationships per type, from the count store (only the two exact forms of `count` that the planner answers without touching data). Memgraph: `count` of `SHOW INDEX INFO` on label-only or type-only indexes; a label without an index has no figure. Neptune: none, because its statistics summary gives graph totals and names, not a count per label | none: Neo4j, Memgraph and Neptune store no comments |
 | `redis` (and Valkey, Dragonfly) | number of keys in the logical database (`keys=` of `INFO keyspace`), **per database and not per collection**: it does not appear under any table in the document | none |
@@ -5838,7 +6150,12 @@ here: that is **Rename…**.
 | Elasticsearch, OpenSearch | Changing the type or dropping a field, changing shards | The mapping is not modified in place: reindexing is needed. The script warns. |
 | Qdrant | Adding or removing a vector, changing a vector's size, distance, datatype or multivector setting, shards, sharding method and WAL | Qdrant 1.20 rejects or silently ignores them in `PATCH /collections/<name>`: the collection has to be created again and its points loaded again. The script warns and doesn't run them. |
 | Chroma | Changing a collection's space, algorithm, `ef_construction`, embedding size or a key's index | Chroma sets its index and schema when it makes the collection, and `PUT /collections/<name>` takes only its metadata, its embedding function and a few index parameters. The collection has to be created again and its records copied: the script warns and doesn't run them. Chroma can't leave a collection without metadata either. |
+| Pinecone | Changing the dimension, metric, vector type or where an index runs in an index that exists | Pinecone's `PATCH /indexes/<name>` takes only deletion protection, tags, replicas, pod type, read capacity and the hosted model: the index has to be created again (see "What is not compared"). |
 | LanceDB | A new NOT NULL column, a column that becomes NOT NULL, and changing or removing the primary key once set | Lance adds columns as nulls, can't stop one that exists from accepting nulls, and keeps one unenforced single-column key per table that it doesn't change. The script warns and doesn't run them. A table is renamed only on LanceDB Cloud and Enterprise. |
+| Milvus | Changing a field's type, dimension or element, the primary key, the partition or clustering key, nullability, default or analyzer, shards, partitions, consistency and functions; dropping a field on Milvus 2.x | Milvus's REST API has no request that changes them, and `collections/fields/drop` arrived in 3.0. The script warns and doesn't run them: see [Compare schemas](#compare-schemas). |
+| Ahnlich | Changing a store's dimension | The dimension is fixed when the store is made: the script warns and doesn't run it. Copy the entries into a new store. |
+| Ahnlich AI | Changing a store's models or `STOREORIGINAL` | Both are fixed when the store is made: the script warns and doesn't run it. Copy the entries into a new store. Predicate and algorithm indexes do change in place. |
+| Weaviate | Changing a property's type, tokenization or nested properties, turning an index on, removing a property or a vector, and changing a vector's index type, distance, `maxConnections`, `efConstruction` or vectorizer, multi-tenancy or the shards | Weaviate rejects them in `PUT /v1/schema/<Collection>`: they are fixed when the collection or the property is made. The script drops the collection and creates it again, with a warning that its objects are lost. |
 | Explicit pending item | Modify… in the engines where it was not tested | Only the ten engines above were tested against a server. The rest still have to be tested: there are no containers or emulators for all of them. |
 
 ## Notebook write cells
@@ -5871,7 +6188,12 @@ mode, in the unit tests.
 | MongoDB, FerretDB, DocumentDB | all four | no | `insertMany`; `update` commands by key (`$set`, `upsert: true`); replace is `deleteMany({})` then the insert. What was written before a failure stays (the result says how much) |
 | Qdrant | all four | no | by point id (`id` is the key): Insert upserts after checking none of the batch's ids exists; Update sets the given payload keys and vectors of points that exist; Upsert does both; Replace deletes every point and loads. What was written before a failure stays |
 | Chroma | all four | no | by record id (`id` is the key): Insert adds after checking none of the batch's ids exists; Update changes the given fields of records that exist (a null metadata value removes the key; a null document, uri or embedding leaves it as it was, because Chroma can't remove those); Upsert does both; Replace deletes every record and loads. Every row needs its embedding. What was written before a failure stays |
+| Pinecone | all four | no | by record id: Insert, Update, Upsert and Replace as in a transfer, in upserts of 1,000 records or 1.8 MB (96 when the index embeds text). What was written before a failure stays |
 | LanceDB | all four | yes (Replace: no) | `add`, and `merge_insert` by the key for Update and Upsert: a notebook's write gathers its rows and commits once, so a failure leaves the table as it was; Replace deletes and then adds, two versions |
+| Milvus | all four | no | by primary key: Insert checks none of the batch's keys exists first; Update sets the given fields of the entities that exist (`upsert` with `partialUpdate`); Upsert does both; Replace deletes every entity and loads. What was written before a failure stays |
+| Ahnlich | all four | no | by the vector: Insert sets after checking none of the batch's keys exists; Update sets the given fields of entries that exist (a null removes the field); Upsert does both; Replace clears the store and loads. What was written before a failure stays |
+| Ahnlich AI | all four | no | by the original input: Insert checks with `GETKEY`; Update and Upsert delete the entries by input and set them whole; Replace clears the store and loads. Insert, Update and Upsert need `STOREORIGINAL`: without it only Replace works. What was written before a failure stays |
+| Weaviate | all four | no | by object id (`id` is the key; a whole number is the UUID that holds it): Insert loads after checking none of the batch's ids exists; Update patches the given properties and vectors of objects that exist (a null property is removed, a null vector is left as it is, with a note); Upsert does both; Replace deletes every object and loads. What was written before a failure stays |
 | Every other engine with a bulk load | Insert | no | its bulk load (see "Bulk transfer") |
 
 ### Engines and modes without it
@@ -5977,7 +6299,7 @@ first connection and accept only that one afterwards (`tls_pin`,
 the host name, on: PostgreSQL and its whole family (`sslmode=require`,
 `prefer`, `allow`), Aurora DSQL (always verified), the HTTP engines
 (ClickHouse, Couchbase, CouchDB, Dremio, Drill, Elasticsearch / OpenSearch,
-etcd, OrientDB, Trino, Solr, Qdrant, Chroma, InfluxDB, IoTDB, ksqlDB, TDengine, Phoenix,
+etcd, OrientDB, Trino, Solr, Qdrant, Chroma, Milvus, InfluxDB, IoTDB, ksqlDB, TDengine, Phoenix,
 Cosmos DB), Neo4j and Memgraph (`bolt+ssc`), Neptune
 (`sslSkipCertValidation`), Redis / Valkey / Dragonfly (`insecure`) and
 Cassandra / ScyllaDB (`validate=false`; one pin per connection, so on a
@@ -6003,6 +6325,7 @@ TLS.
 | Engine | Missing | Reason |
 |---|---|---|
 | Arrow Flight SQL (`flightsql`) | `disableCertificateVerification` | tonic, the gRPC client, has no way to skip the certificate check (it would take a TLS connector of our own). A server with a private or self-signed certificate needs its CA in `tlsRootCerts`. |
+| Ahnlich, Ahnlich AI | Skipping the certificate check | tonic, the gRPC client, has no way to skip the certificate check (it would take a TLS connector of our own), so TLS is on or off and, when on, always verified. A server with a private or self-signed certificate needs its CA file (`caCert`, in PEM). Ahnlich asks for TLS when the server asks for authentication (`--enable-auth`); a server without it speaks plain. |
 | Azure Cosmos DB (`cosmosdb`) | A CA file | The SDKs' connection string has no option for one. The emulator's self-signed certificate is accepted with `DisableServerCertificateValidation`. |
 | InfluxDB, IoTDB, TimechoDB, ksqlDB, TDengine, Phoenix, Avatica, Cosmos DB, libSQL through an SSH tunnel to a server given by its IP address | Verifying the certificate | The HTTP client checks the name it dials, and through the tunnel that is 127.0.0.1. With a host name the driver keeps it for the check; with an IP address it refuses to connect unless the host-name check (or the whole check) is off. |
 
@@ -6160,9 +6483,25 @@ The console's request JSON (the `where` and `where_document` operators, the `inc
 
 The console's query JSON (filter clauses and conditions, the Query API, recommendations, score formulas) is offered from a **static catalog** of the keys Qdrant's documentation describes, each marked with the release that brought it and filtered by the server's version. Qdrant lists none of them. Checked against a live 1.20.2 server only that the catalog loads and has the keys that release brings; the keys themselves were not run on the server, and the version filter has unit tests.
 
+### Pinecone
+
+The console's filter operators (`$eq`, `$in`, `$exists`, `$or`…) and the keys of its requests' JSON (`topK`, `score_by`…) are offered from a **static catalog**: Pinecone lists none. A unit test checks that it loads and has the main operators and keys; they were not run on a server.
+
 ### LanceDB
 
 The functions are read from the console's own DataFusion context: its scalar, aggregate, window and table functions, with DataFusion's own documentation, plus LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`.
+
+### Milvus
+
+The functions and operators of its boolean expressions (the `filter` of queries and searches), the `count(*)` aggregate and the keys of its search requests are offered from a **static catalog**, filtered by the server's version, because Milvus lists none of them. Checked against a live 2.6.27 server only that the catalog loads, has `json_contains` and `ST_DWITHIN`, and offers `orderByFields` only from 3.0; the functions themselves were not run on the server, and the version filter has unit tests.
+
+### Ahnlich and Ahnlich AI
+
+The console's commands and the words they take (`ahnlich-cli`'s syntax: algorithms, models, `WHERE`, `SCHEMA`) are offered from a **static catalog**, one for the DB and one for the AI proxy: Ahnlich lists none of them. The catalog is checked only by unit tests (that it loads and has every command of the language); it wasn't run on the server.
+
+### Weaviate
+
+The console's GraphQL arguments, operators and fields (`where`, `nearVector`, `hybrid`, `bm25`, `groupBy`, `_additional`…) are offered from a **static catalog** filtered by the server's version, because Weaviate types them per collection in its schema and lists none of them. What the server's modules add is read from `GET /v1/meta`: each module's name, as a collection's `vectorizer` or `moduleConfig` names it, and the search arguments and `_additional` fields it brings (`nearText` with a vectorizer, `generate` with a generative module, `rerank` with a reranker…). The collections and their properties come from the connection's schema. Checked live on 1.41 that the catalog loads with the arguments and the server's modules; the keys themselves were not run on the server, and the version filter has unit tests.
 
 ### Pending items
 
@@ -6191,11 +6530,13 @@ The functions are read from the console's own DataFusion context: its scalar, ag
 
 Vectors (embeddings) are described in [`vectors.md`](vectors.md). The driver marks `Capabilities::vectors`; the contract is `ResultColumn::vector`, `IndexDef::vector`, `IndexUsage::vector`, `DesignerSpec::vector_indexes` and the `*_script_typed` methods.
 
-**Engines that have vectors:** PostgreSQL with pgvector and its family (TimescaleDB, AlloyDB, Cloud SQL, Amazon Aurora PostgreSQL, Supabase, Neon, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, YugabyteDB, openGauss, Greenplum, Apache Cloudberry, Greengage, KingbaseES), CockroachDB, CrateDB, RisingWave; MySQL 9, MariaDB, TiDB, OceanBase, SingleStore, Apache Doris / VeloDB, StarRocks, GreptimeDB, Manticore Search, Databend; SQL Server 2025 and Azure SQL, Oracle 23ai / 26ai, SAP HANA Cloud, IBM Db2 LUW 12.1.2+; Elasticsearch, OpenSearch, Open Distro, Solr; Qdrant, Chroma, LanceDB; Redis, Valkey, Dragonfly; Cassandra, ScyllaDB, DataStax Astra DB; MongoDB, Amazon DocumentDB, FerretDB, Azure Cosmos DB (NoSQL and MongoDB vCore), Couchbase; libSQL / Turso, SQLite (files libSQL wrote), DuckDB, ClickHouse, Timeplus; BigQuery, Cloud Spanner, Snowflake, Neo4j, Memgraph, Arrow Flight SQL (what the engine behind it sends).
+**Engines that have vectors:** PostgreSQL with pgvector and its family (TimescaleDB, AlloyDB, Cloud SQL, Amazon Aurora PostgreSQL, Supabase, Neon, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, YugabyteDB, openGauss, Greenplum, Apache Cloudberry, Greengage, KingbaseES), CockroachDB, CrateDB, RisingWave; MySQL 9, MariaDB, TiDB, OceanBase, SingleStore, Apache Doris / VeloDB, StarRocks, GreptimeDB, Manticore Search, Databend; SQL Server 2025 and Azure SQL, Oracle 23ai / 26ai, SAP HANA Cloud, IBM Db2 LUW 12.1.2+; Elasticsearch, OpenSearch, Open Distro, Solr; Qdrant, Chroma, Pinecone, LanceDB, Milvus, Ahnlich, Weaviate; Redis, Valkey, Dragonfly; Cassandra, ScyllaDB, DataStax Astra DB; MongoDB, Amazon DocumentDB, FerretDB, Azure Cosmos DB (NoSQL and MongoDB vCore), Couchbase; libSQL / Turso, SQLite (files libSQL wrote), DuckDB, ClickHouse, Timeplus; BigQuery, Cloud Spanner, Snowflake, Neo4j, Memgraph, Arrow Flight SQL (what the engine behind it sends).
 
-**Tested against real servers** (`dbine-test-*` containers or a local server): PostgreSQL 17 with pgvector, YugabyteDB, openGauss, CrateDB, RisingWave, MySQL 9.7, MariaDB 11.8, TiDB 8.5 (the type), GreptimeDB 1.2, Manticore 29.9, OceanBase 4.4, IBM Db2 12.1.5, SQL Server (2019 for the TDS handshake, 2025 for vectors), Oracle 23.26, Elasticsearch 7.17 / 8.15 / 9.2 / 9.5, OpenSearch 2.17 / 2.18 / 2.19 / 3.10, Open Distro 1.13, Solr 9.10 (standalone and SolrCloud), Qdrant 1.20, Chroma 1.4.4 (its own server, with and without a token proxy), LanceDB 0.41 (Lance 14, on a local folder), Redis 8.10, Valkey 9.1, Dragonfly 2.0, Cassandra 5.0, ScyllaDB 2026.3 (index creation and options), MongoDB (Atlas Local), FerretDB 2, Cosmos DB (emulator, `diskANN`), Couchbase 8.0, libSQL (`sqld` 0.24), SQLite, DuckDB with `vss`, ClickHouse 25.3 and 26.9, BigQuery and Spanner (emulators; BigQuery's vector indexes are not in the emulator), Neo4j 5.26 and 2025.10.1 Enterprise, Memgraph, Flight SQL over DuckDB. CockroachDB passed live in an earlier round, and a migration into it that creates a vector index on `VECTOR(3072)` in this one; its latest changes (refusals, static functions, streamed results) are unit tests.
+**Tested against real servers** (`dbine-test-*` containers or a local server): PostgreSQL 17 with pgvector, YugabyteDB, openGauss, CrateDB, RisingWave, MySQL 9.7, MariaDB 11.8, TiDB 8.5 (the type), GreptimeDB 1.2, Manticore 29.9, OceanBase 4.4, IBM Db2 12.1.5, SQL Server (2019 for the TDS handshake, 2025 for vectors), Oracle 23.26, Elasticsearch 7.17 / 8.15 / 9.2 / 9.5, OpenSearch 2.17 / 2.18 / 2.19 / 3.10, Open Distro 1.13, Solr 9.10 (standalone and SolrCloud), Qdrant 1.20, Chroma 1.4.4 (its own server, with and without a token proxy), Pinecone Local (the vector indexes, the console and the operations), LanceDB 0.41 (Lance 14, on a local folder), Milvus 2.6.27 (the stable 2.6; checked on 3.0.6), Ahnlich (`ahnlich-db`, latest image: its server, its authentication over TLS and live migrations from and to pgvector; the AI proxy, which has no vectors of its own, with `all-minilm-l6-v2`), Weaviate 1.41 (one node; named and multi-vectors, HNSW, flat and dynamic indexes, tenants, and a migration from pgvector and back), Redis 8.10, Valkey 9.1, Dragonfly 2.0, Cassandra 5.0, ScyllaDB 2026.3 (index creation and options), MongoDB (Atlas Local), FerretDB 2, Cosmos DB (emulator, `diskANN`), Couchbase 8.0, libSQL (`sqld` 0.24), SQLite, DuckDB with `vss`, ClickHouse 25.3 and 26.9, BigQuery and Spanner (emulators; BigQuery's vector indexes are not in the emulator), Neo4j 5.26 and 2025.10.1 Enterprise, Memgraph, Flight SQL over DuckDB. CockroachDB passed live in an earlier round, and a migration into it that creates a vector index on `VECTOR(3072)` in this one; its latest changes (refusals, static functions, streamed results) are unit tests.
 
 **Unit tests only, following the vendor's documentation:** Chroma Cloud (SPANN, sparse vectors and `search`), AlloyDB (ScaNN and IVF), Azure `pg_diskann`, Cloud SQL, Aurora, Supabase, Neon, EDB, Fujitsu, KingbaseES, Greenplum, Cloudberry and Greengage (the available images don't ship pgvector), Yellowbrick, SingleStore, Apache Doris, StarRocks, Databend, TiDB's vector index (it needs TiFlash), Azure SQL, SAP HANA Cloud, Snowflake, DataStax Astra DB, Amazon DocumentDB, Cosmos DB for MongoDB vCore (its `cosmosSearch` code ran live on FerretDB), Amazon Keyspaces' conversion, Turso cloud, ClickHouse before 25.3, Elasticsearch 7.x before 7.17 and 8.0–8.11, OpenSearch 1.x and 2.0–2.16 (and its IVF, Faiss PQ, `mode` and `compression_level`), Solr 9.4 above 1024 dimensions, Oracle HNSW over binary vectors (the test instance has no vector memory pool; IVF ran instead), LanceDB Cloud, LanceDB Enterprise and LanceDB on object storage (`s3://`, `gs://`, `az://`), Redis Stack 7 and Redis 8.0–8.3, ScyllaDB ANN queries (they need ScyllaDB's separate Vector Store service) and Cassandra's SAI graph settings (they need a server option the test container doesn't set).
+
+**Pinecone** was never run against the real service. Its live tests use Pinecone Local, the official emulator, which reached end of life on 2026-10-07, speaks API 2025-01 and accepts any key. The rest follows Pinecone's OpenAPI specs (2026-04 and 2026-07), run with Prism and an in-crate stand-in: authentication, the 2026-04 response shapes, `fetch_by_metadata`, the namespaces API, hybrid search, BYOC, hosted models, collections, backups, imports, document indexes, namespace aliases and conversion. A serverless index is eventually consistent, so a read right after a write may not see it. CI runs Pinecone Local and Prism containers.
 
 ### Engines without vectors
 
@@ -6294,10 +6635,41 @@ Vectors (embeddings) are described in [`vectors.md`](vectors.md). The driver mar
 | Chroma | Typed, nested metadata and keys other than the record id in schema conversion | Chroma's metadata is flat (text, integer, float, boolean or a list of one of them) and its only key is the record id (text). A JSON object becomes its text, a NULL is a key left out, dates and times go as text (Chroma's `$gt` and `$lt` are for numbers), and a key that isn't one column stays in the metadata with a new UUID per record when copied, so copying again duplicates the records. |
 | Chroma | Sparse vectors, `search` and `indexing_status` on Chroma's own server | They exist only on Chroma Cloud, which refuses them on the local server, and none was run on Chroma Cloud: they follow the vendor's documentation. |
 | Chroma | A whole-collection `DELETE` typed in the console, on Chroma's own server | A bug seen on Chroma 1.4.4: deleting a whole collection or database leaves its list-valued metadata orphaned, and records of other collections made later inherit it. On a local server, DBine's own drops first delete the records that hold a list (after reading the collection's metadata), then the collection, and drop nothing if that fails; a hand-written `DELETE /collections/<name>` is sent as written. The fix is Chroma's. |
+| Pinecone | Document indexes, backups, backup schedules, imports, collections, namespace aliases and conversion against the real service | Pinecone Local has no API 2026-07, backups, schedules, imports, collections or namespaces API, and no real project was available: their requests are checked against Pinecone's OpenAPI specs and an in-crate stand-in. **Explicit pending item.** |
+| Pinecone | Hosted embedding models and BYOC indexes against the real service | Same reason: only the shape of their requests and answers was checked. **Explicit pending item.** |
+| Pinecone | Metadata types | Pinecone keeps no schema for the metadata: a key's type is what a sample of the records shows (text, number, boolean or a list of texts, the only list it keeps). |
+| Pinecone | More than one dense vector, or more than one sparse vector, in a vector index | A vector index holds one dense and at most one sparse vector. A table with more goes into a document index (API 2026-07), each vector a field with its own metric; a vector without a dimension, or past 20,000, stays in the metadata as its JSON text. |
+| Pinecone | Vector indexes other than a metric; elements other than `float32` | Pinecone picks the algorithm and takes `cosine`, `euclidean` or `dotproduct`: HNSW parameters, quantization, L1 and Jaccard are left out, said. It stores `float32`: a `float64`, `int8` or bit vector is stored as `float32`, said. |
+| Pinecone | Test data and masking of sparse vectors | **Explicit pending item.** They leave a Pinecone sparse vector empty (NULL): DBine writes the sparse text of pgvector and Oracle only. |
 | LanceDB | The L1 and Jaccard distances; sparse vectors and their indexes | LanceDB's vector indexes search by L2, cosine, dot (inner product) and Hamming, and its vector columns are fixed-size lists: there is no sparse type. A conversion leaves the index out, or keeps a sparse vector as its source's text, and says so. |
 | LanceDB | An index on a vector without a fixed dimension | LanceDB indexes only a fixed-size list (`FLOAT[n]`, `FLOAT16[n]`, `DOUBLE[n]`, `UTINYINT[n]`): a vector without a dimension becomes a plain list and its index is left out, said. |
 | LanceDB | Vector elements other than float32, float16, float64 and unsigned bytes | LanceDB stores no others: bfloat16 and 8- and 32-bit integers become `FLOAT[n]` or `DOUBLE[n]`, which hold their values exactly, and bits become bytes of 0 and 1, whose Hamming distance is the bits' own. |
 | LanceDB | LanceDB Cloud, LanceDB Enterprise and object storage (`s3://`, `gs://`, `az://`) | **Explicit pending item.** The test setup has no LanceDB Cloud or Enterprise account and no cloud bucket, so these connections run the same library code paths the local tests cover but haven't been run against the real services. The tests run on a local folder, against the real library. |
+| Milvus | Changing a vector's dimension or element type in a collection that exists | Milvus's REST API has no request for it: the collection has to be created again and its entities loaded again. The sync warns and touches nothing. |
+| Milvus | The `GPU_*` vector indexes | They are passed as written, but untested: Milvus builds them only on a server with a GPU, and the test server has none. **Explicit pending item.** |
+| Milvus | Indexes and metrics outside the matrix per vector type (for example FLAT or IVF on `Int8Vector`, or `bm25` on a sparse vector that isn't a BM25 output) | Milvus 2.6.27 refuses to build, load or search them (each combination was tried live); the designer and the DDL refuse them first, with the reason. The matrix is in [`vectors.md`](vectors.md#milvus). |
+| Milvus | An index on a JSON field with its own `json_cast_type` from a migration | Milvus asks for a path and a type that the source engines don't say, so a migration doesn't index a JSON field. In the designer, an index without `json_cast_type` gets `JSON` (every path), said. |
+| Milvus | Geometry's SRID and coordinate transformation | Milvus stores geometry as WKT with no SRID, and DBine doesn't transform coordinates: distances stay in the source system's units, and the plan warns when the SRID isn't 4326. |
+| Milvus | Dates without a time | Milvus has no such type: a date is a `Timestamptz` at its midnight UTC (`2024-01-31T00:00:00Z`). |
+| Milvus | Vector elements other than `float32`, `float16`, `bfloat16`, `int8` and bits | Milvus has no others: a `float64` or `int32` vector is stored as `float32` (a loss, said; a `uint8`'s values fit). Binary vectors hold whole bytes, so bits whose count isn't a multiple of 8 become a `FloatVector` of 0 and 1. |
+| Milvus | Vectors without a dimension | A dense Milvus vector declares its dimension, so one without it is stored as JSON. |
+| Milvus | Sparse vectors with a negative value or a position at or above 4294967295 | Milvus takes neither. DBine refuses such a vector before sending it, and the migration plan warns. |
+| Milvus | The dimension of sparse vectors coming back to pgvector or Oracle | Milvus keeps none. A column the migration creates takes the highest position in the source's data plus one; without data, the smallest dimension that holds each row, as for Qdrant. |
+| Milvus | A function's output (BM25's sparse vector, for example) in transfers | The read can't hand it over, so a transfer leaves it out. |
+| Milvus | Test data and masking of Milvus's binary and sparse vectors | **Explicit pending item.** Whether the generators write Milvus's binary and sparse formats was not checked. |
+| Milvus | Zilliz Cloud | **Explicit pending item.** It answers the same REST API v2 with an API key, but it was not tested against a Zilliz Cloud cluster, and it doesn't expose the management port (Monitor, processes, profiler and job history have only what the REST API gives). |
+| Ahnlich | Vectors other than one dense `float32` per entry (sparse, several per entry, other element types) | The key is one `float32` vector and the protocol has no other vector type. In a migration, a source's other vectors become text fields with their numbers and other elements are stored as `float32`, said (a loss for `float64` and for `int32` past 2^24). |
+| Ahnlich | Quantization, a distance per store, and L1, Hamming and Jaccard indexes | Ahnlich's indexes are `kdtree` (Euclidean) and `hnsw` (Euclidean, cosine, dot product), with no quantization, and each search names its own algorithm over the values as stored, never normalized. An index with another distance is left out and said; one without a distance gets `l2`, which is Ahnlich's HNSW default; a vector without an index gets none. |
+| Ahnlich | Several entries with the same vector; entries without a vector | The vector is the entry's identity. In a migration, rows with the same vector become one entry (the last one copied), said; a key vector that can be null gets a warning, and the copy stops at the first row without one. |
+| Ahnlich AI | Loading vectors from other engines as vectors | The proxy stores what its model makes of each key, and a vector made by another model can't be loaded as one: it stays a text field with its numbers, and its vector index is left out. |
+| Ahnlich AI | Reading the key of a store made without `STOREORIGINAL` | The proxy keeps only the embedding, so the key can't be read back; Insert, Update, Upsert and the sync by rows are refused with that reason. Replace and plain loads work. |
+| Weaviate | Vector elements other than `float32` | Weaviate stores `float32` only: a `float64`, `int8`, `bfloat16` or bit vector from another engine is stored as `float32`, and the script and the schema conversion say so (a loss only for `float64` and `int32`; bits become 0 and 1, searched by Hamming). |
+| Weaviate | Sparse vectors | Weaviate has none: its keyword search is BM25 on text. A sparse vector from another engine becomes text, said. |
+| Weaviate | The dimensions of a collection without objects | Weaviate's schema holds no size: an index takes the size of its first vector. DBine reads the dimensions from the collection's first objects, so an empty collection's vector is shown as `vector` with no badge. |
+| Weaviate | The stored values of a vector without an index | A vector without an index becomes `l2-squared` (Euclid) in a migration, because the values aren't assumed normalized and Weaviate's own default would be cosine; the designer's script, which has no source values to go by, leaves Weaviate's defaults (HNSW, cosine) and says so. |
+| Weaviate | Several vectors per object in other engines | No other engine has them: schema conversion takes a multivector out as JSON (a list of lists), and its index is left out, said. |
+| Weaviate | Marking a multivector as a vector | **Explicit pending item.** An object's several vectors show as JSON text (a list of lists), not as one vector with a dimension badge. |
+| Weaviate | Free-form JSON properties in schema conversion | A Weaviate `object` declares its nested properties, so JSON from another engine becomes `text` with its JSON, said. |
 | Redis, Valkey, Dragonfly | Applying schema sync of search indexes from downloaded drivers | **Explicit pending item**: downloaded Redis drivers get it once republished. |
 
 ## DBine Enterprise: when the company's access ends

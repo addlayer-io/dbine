@@ -433,8 +433,8 @@ pub(crate) enum DataDims {
 }
 
 /// A sparse vector column's values, read one by one, for the dimension a column that declares
-/// one takes ([`DataDims`]). Qdrant's vectors (`{"indices":[0,9],"values":[…]}`) carry no
-/// dimension: they need their highest index (from 0) plus one. pgvector's text
+/// one takes ([`DataDims`]). Qdrant's vectors (`{"indices":[0,9],"values":[…]}`) and Milvus's
+/// (`{"0": 0.5, "9": 1}`) carry no dimension: they need their highest index (from 0) plus one. pgvector's text
 /// (`{1:0.5}/10`), Oracle's (`[10,[0],[0.5]]`) and a dense array carry theirs. NULLs and what
 /// isn't a vector are left out.
 #[derive(Clone, Debug, Default)]
@@ -453,7 +453,7 @@ impl SparseDims {
         let (Cell::Text(t) | Cell::Json(t)) = cell else {
             return;
         };
-        if let Some(needed) = qdrant_needed(t) {
+        if let Some(needed) = qdrant_needed(t).or_else(|| milvus_needed(t)) {
             self.vectors += 1;
             self.needed = self.needed.max(needed);
             return;
@@ -500,6 +500,21 @@ fn qdrant_needed(t: &str) -> Option<u64> {
     }
     at.iter()
         .try_fold(0u64, |most, i| Some(most.max(i.as_u64()?.checked_add(1)?)))
+}
+
+/// The fewest dimensions Milvus's sparse vector `t` (`{"0": 0.5, "9": 1}`, positions from 0 as
+/// keys) needs: its highest position plus one (0 for an empty one); `None` when it isn't one.
+fn milvus_needed(t: &str) -> Option<u64> {
+    let t = t.trim();
+    if !t.starts_with('{') {
+        return None;
+    }
+    let v: Value = serde_json::from_str(t).ok()?;
+    v.as_object()?.iter().try_fold(0u64, |most, (k, v)| {
+        v.as_f64()?;
+        let at: u64 = k.trim().parse().ok()?;
+        Some(most.max(at.checked_add(1)?))
+    })
 }
 
 #[cfg(test)]
@@ -891,6 +906,52 @@ pub(crate) mod tests {
                 qd(r#"{"indices":[2],"values":[1]}"#),
             ]),
             DataDims::Dims(3)
+        );
+    }
+
+    /// Milvus's sparse vectors (`{"3": 0.5}`, positions from 0) carry no dimension either:
+    /// their highest key plus one, with Qdrant's and against the ones that carry theirs.
+    #[test]
+    fn milvus_sparse_vectors_need_their_highest_key_plus_one() {
+        use dbine_driver::transfer::Cell;
+        let of = |cells: &[Cell]| {
+            let mut d = SparseDims::default();
+            for c in cells {
+                d.add(c);
+            }
+            d.result()
+        };
+        let mv = |s: &str| Cell::Json(s.into());
+        assert_eq!(
+            of(&[
+                mv(r#"{"1":0.5,"7":0.25}"#),
+                Cell::Text(r#"{"3": 1.5}"#.into()),
+                Cell::Null,
+                mv(r#"{"0":1}"#),
+            ]),
+            DataDims::Dims(8)
+        );
+        // Mixed with Qdrant's.
+        assert_eq!(
+            of(&[mv(r#"{"2":1}"#), mv(r#"{"indices":[9],"values":[1]}"#)]),
+            DataDims::Dims(10)
+        );
+        // An empty one: one dimension, the fewest a vector has.
+        assert_eq!(of(&[mv("{}")]), DataDims::Dims(1));
+        // Past a carried dimension: no one dimension holds them all.
+        assert_eq!(
+            of(&[Cell::Text("{1:0.5}/5".into()), mv(r#"{"5":1}"#)]),
+            DataDims::Mixed
+        );
+        // Keys that aren't positions, or values that aren't numbers: not a vector.
+        assert_eq!(
+            of(&[
+                mv(r#"{"a":1}"#),
+                mv(r#"{"-1":1}"#),
+                mv(r#"{"1":"x"}"#),
+                mv(r#"{"4":1}"#)
+            ]),
+            DataDims::Dims(5)
         );
     }
 }

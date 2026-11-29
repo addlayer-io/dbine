@@ -27,6 +27,14 @@ servers** section has one group per connection whose engine has jobs.
 - **Server jobs** on a connection's menu in the explorer, or in the command
   palette, opens the section on that connection.
 
+Milvus has no scheduler, so its jobs are the work the server does on each
+collection of the database: its load (disable releases it, enable loads it),
+its compaction, its flush and its index builds, and each bulk import as a job
+of its own. Run now loads or reloads, compacts or flushes; nothing can be
+stopped. The history of compactions and index builds comes from the
+connection's management port. Details in
+[engine support](engine-support.md#server-jobs).
+
 Right-click on a job: **Open**, **Run now**, **Stop** (while it runs),
 **Enable** / **Disable** and **View script**. Each item appears only where the
 engine offers it for that job.

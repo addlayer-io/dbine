@@ -723,11 +723,14 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "firebird" => firebird(&mut b),
         "tdengine" => tdengine(&mut b),
         "kdb" => kdb(&mut b),
+        "ahnlich" => ahnlich(&mut b, false),
+        "ahnlich-ai" => ahnlich(&mut b, true),
         "powerbi" => powerbi(&mut b),
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
-        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" => http(&mut b),
+        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" | "pinecone"
+        | "milvus" | "weaviate" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -2582,6 +2585,142 @@ fn http(b: &mut B) {
                 vec![],
             );
         }
+        "pinecone" => {
+            // The control plane: api.pinecone.io unless the connection names
+            // another (Pinecone Local, a private endpoint). The API key goes
+            // in a header, never in the URL.
+            let host = c.py.host.trim();
+            let custom = !host.is_empty();
+            let base = if !custom {
+                "https://api.pinecone.io".to_string()
+            } else if host.contains("://") {
+                host.trim_end_matches('/').to_string()
+            } else {
+                format!("https://{}", host.trim_end_matches('/'))
+            };
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let mut args = Vec::new();
+            if let Some(V::T(k) | V::R(k)) = b.s("api_key") {
+                args.push(format!("api_key={}", py(&k)));
+            }
+            if custom {
+                args.push(format!("host={}", py(&base)));
+            }
+            b.push(
+                "pinecone",
+                "Python (pinecone)",
+                format!("Pinecone({})", args.join(", ")),
+                vec![],
+            );
+            let mut fields = vec![("apiKey", jv(b.s("api_key")))];
+            if custom {
+                fields.push(("controllerHostUrl", js(&base)));
+            }
+            b.push(
+                "node",
+                "Node.js (@pinecone-database/pinecone) · JSON",
+                pretty(&obj(fields)),
+                vec![],
+            );
+        }
+        "milvus" => {
+            // The credentials go apart, never in the URL: the API key or
+            // token, else `user:password` (as the driver sends them).
+            b.push("uri", "URI", base.clone(), vec![note("token_apart", &[])]);
+            let token = if c.user.is_empty() {
+                b.s("api_key")
+            } else {
+                b.pw().map(|p| match p {
+                    V::T(s) => V::T(format!("{}:{s}", c.user)),
+                    V::R(r) => V::R(format!("{}:{r}", c.user)),
+                })
+            };
+            let py = python::py_lit;
+            let mut args = vec![format!("uri={}", py(&base))];
+            if let Some(V::T(k) | V::R(k)) = &token {
+                args.push(format!("token={}", py(k)));
+            }
+            if !c.database.is_empty() {
+                args.push(format!("db_name={}", py(&c.database)));
+            }
+            b.push(
+                "pymilvus",
+                "Python (pymilvus)",
+                format!("MilvusClient({})", args.join(", ")),
+                vec![],
+            );
+            b.push(
+                "node",
+                "Node.js (@zilliz/milvus2-sdk-node) · JSON",
+                pretty(&obj(vec![
+                    ("address", js(&base)),
+                    ("token", jv(token)),
+                    ("database", js(&c.database)),
+                ])),
+                vec![],
+            );
+        }
+        "weaviate" => {
+            // The API key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let auth = match b.s("api_key") {
+                Some(V::T(k) | V::R(k)) => Some(format!("Auth.api_key({})", py(&k))),
+                _ => None,
+            };
+            let (scheme, rest) = base.split_once("://").unwrap_or(("http", base.as_str()));
+            let secure = if scheme == "https" { "True" } else { "False" };
+            let authority = rest.split('/').next().unwrap_or(rest);
+            let (host, port) = match authority.rsplit_once(':') {
+                Some((h, p)) if p.bytes().all(|c| c.is_ascii_digit()) => (h, p.to_string()),
+                _ => (
+                    authority,
+                    if secure == "True" { "443" } else { "80" }.to_string(),
+                ),
+            };
+            let cloud = host.ends_with(".weaviate.cloud") || host.ends_with(".weaviate.network");
+            let mut args = if cloud && c.opt("grpc_host").is_none() && c.opt("grpc_port").is_none()
+            {
+                vec![format!("cluster_url={}", py(&base))]
+            } else {
+                // The v4 client searches over gRPC: the connection's gRPC
+                // server and port (the driver's own fields), else the same
+                // server on Weaviate's port.
+                let (grpc_host, own) = match c.opt("grpc_host").map(|h| h.rsplit_once(':')) {
+                    Some(Some((h, p))) if p.bytes().all(|b| b.is_ascii_digit()) => {
+                        (h.to_string(), Some(p.to_string()))
+                    }
+                    Some(_) => (c.opt("grpc_host").unwrap_or(host).to_string(), None),
+                    None => (host.to_string(), None),
+                };
+                let grpc_port = c
+                    .opt("grpc_port")
+                    .map(str::to_string)
+                    .or(own)
+                    .unwrap_or_else(|| "50051".into());
+                vec![
+                    format!("http_host={}", py(host)),
+                    format!("http_port={port}"),
+                    format!("http_secure={secure}"),
+                    format!("grpc_host={}", py(&grpc_host)),
+                    format!("grpc_port={grpc_port}"),
+                    format!("grpc_secure={secure}"),
+                ]
+            };
+            args.extend(auth.map(|a| format!("auth_credentials={a}")));
+            let call = if args[0].starts_with("cluster_url=") {
+                "connect_to_weaviate_cloud"
+            } else {
+                "connect_to_custom"
+            };
+            b.push(
+                "weaviate_client",
+                "Python (weaviate-client)",
+                format!("weaviate.{call}({})", args.join(", ")),
+                vec![],
+            );
+        }
         "couchdb" => {
             let pw = b.pw();
             let mut u = http_url(c, &c.user, pw.as_ref());
@@ -3543,6 +3682,89 @@ fn tdengine(b: &mut B) {
 }
 
 /// KDB+: the handle q opens (`hopen`), and PyKX's connection.
+/// Ahnlich's DB server: its gRPC address (as the Rust client takes it), its
+/// CLI (which sends no credentials and has no TLS: only without them),
+/// Python's grpclib channel and the Node.js client. The user and key go in
+/// the `authorization` header, never in the address. `ai`: the AI proxy
+/// (`ahnlich-ai`), whose CLI agent and Node.js client are its own.
+fn ahnlich(b: &mut B, ai: bool) {
+    let c = b.c;
+    let scheme = if c.encrypt { "https" } else { "http" };
+    let creds = if c.user.is_empty() {
+        vec![]
+    } else {
+        vec![note("credentials_apart", &[])]
+    };
+    b.push("uri", "URL (gRPC)", format!("{scheme}://{}", c.hp()), creds);
+    if c.user.is_empty() && !c.encrypt {
+        b.push(
+            "cli",
+            "CLI (ahnlich-cli)",
+            format!(
+                "ahnlich-cli ahnlich --agent {} --host {} --port {}",
+                if ai { "ai" } else { "db" },
+                c.host_or_localhost(),
+                c.port
+            ),
+            vec![],
+        );
+    }
+    let py = python::py_lit;
+    let ca = c.opt("ca_cert");
+    let mut args = vec![
+        format!("host={}", py(c.host_or_localhost())),
+        format!("port={}", c.port),
+    ];
+    if c.encrypt {
+        args.push(match ca {
+            Some(path) => format!("ssl=ssl.create_default_context(cafile={})", py(path)),
+            None => "ssl=True".into(),
+        });
+    }
+    let token = b
+        .pw()
+        .map(|pw| format!("Bearer {}:{}", c.user, pw.esc(|s| s.to_string())));
+    let mut text = format!("channel = Channel({})", args.join(", "));
+    if let Some(t) = &token {
+        text.push_str(&format!("\nmetadata = {{\"authorization\": {}}}", py(t)));
+    }
+    b.push(
+        "python",
+        "Python (ahnlich-client-py, grpclib)",
+        text,
+        vec![],
+    );
+    let jstr = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let mut opts = Vec::new();
+    if let (true, Some(path)) = (c.encrypt, ca) {
+        opts.push(format!("  caCert: fs.readFileSync({}),", jstr(path)));
+    }
+    if let Some(pw) = b.pw() {
+        opts.push(format!(
+            "  auth: {{ username: {}, apiKey: {} }},",
+            jstr(&c.user),
+            jstr(&pw.esc(|s| s.to_string()))
+        ));
+    }
+    let at = jstr(&c.hp());
+    let create = if ai {
+        "createAiClient"
+    } else {
+        "createDbClient"
+    };
+    let node = if opts.is_empty() {
+        format!("{create}({at})")
+    } else {
+        format!("{create}({at}, {{\n{}\n}})", opts.join("\n"))
+    };
+    b.push(
+        "node",
+        "Node.js (@deven96/ahnlich-client-node)",
+        node,
+        vec![],
+    );
+}
+
 fn kdb(b: &mut B) {
     let c = b.c;
     let host = c.host_or_localhost();

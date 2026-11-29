@@ -73,6 +73,11 @@ export function lexSyntax(language: Language | undefined, dialect: string): LexS
   if (language === 'cql') {
     return { dashComment: true, slashComment: true, hashComment: false, backslash: false, doubleQuoteString: false, brackets: false, dollarQuotes: true, oracleQ: false };
   }
+  // Weaviate's GraphQL with REST requests: `#` comments, double-quoted
+  // strings (GraphQL's and JSON's), no `//`.
+  if (language === 'graphql') {
+    return { dashComment: false, slashComment: false, hashComment: true, backslash: true, doubleQuoteString: true, brackets: false, dollarQuotes: false, oracleQ: false };
+  }
   // mongosh, JSON consoles, Redis, Flux, Cypher: C-like strings.
   return {
     dashComment: false, slashComment: language !== 'redis', hashComment: false, backslash: true,

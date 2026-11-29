@@ -166,14 +166,18 @@ pub fn vector_value(column: &str, v: &Value, kind: VectorKind) -> Result<Option<
 /// with indices from 0: its own form, or another engine's. pgvector's
 /// `sparsevec` text (`{1:0.5,3:2}/5`) numbers positions from 1, so its
 /// `{1:0.5}` is index 0; Oracle's SPARSE vector (`[5,[0,2],[0.5,2]]`)
-/// numbers them from 0, as Qdrant does; a dense vector gives its non-zero
-/// positions. The dimensions those carry are dropped: Qdrant's sparse
-/// vectors have none. `None` when `j` is none of these.
+/// numbers them from 0, as Qdrant does, and so does Milvus's
+/// (`{"0": 0.5}`); a dense vector gives its non-zero positions. The
+/// dimensions those carry are dropped: Qdrant's sparse vectors have none.
+/// `None` when `j` is none of these.
 pub fn sparse_vector(j: &J) -> Option<J> {
     let pairs = match j {
-        J::Obj(_) => {
+        J::Obj(o) => {
             let ok = |k: &str| j.get(k).and_then(J::as_arr).is_some();
-            return (ok("indices") && ok("values")).then(|| j.clone());
+            if ok("indices") && ok("values") {
+                return Some(j.clone());
+            }
+            milvus_sparse(o)?
         }
         J::Str(s) => pg_sparse(s)?,
         J::Arr(parts) => oracle_sparse(parts)?,
@@ -189,6 +193,25 @@ pub fn sparse_vector(j: &J) -> Option<J> {
         ("indices".into(), J::Arr(indices)),
         ("values".into(), J::Arr(values)),
     ]))
+}
+
+/// Milvus's sparse vector (`{"0": 0.5, "2": 2}`: positions from 0 as its
+/// keys, as Qdrant's indices) as `(index, value)` pairs, by index; `None`
+/// when it isn't one.
+fn milvus_sparse(o: &[(String, J)]) -> Option<Vec<(u32, f64)>> {
+    let mut pairs = o
+        .iter()
+        .map(|(k, x)| {
+            let i = k.trim().parse::<u32>().ok()?;
+            let x = match x {
+                J::Num(n) => n.as_f64().filter(|x| x.is_finite())?,
+                _ => return None,
+            };
+            Some((i, x))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    pairs.sort_by_key(|(i, _)| *i);
+    Some(pairs)
 }
 
 /// pgvector's `sparsevec` text (`{1:0.5,3:2}/5`) as `(index from 0, value)`
@@ -743,6 +766,10 @@ mod tests {
         let empty = Some(r#"{"indices":[],"values":[]}"#.to_string());
         assert_eq!(s(json!("{}/10")), empty);
         assert_eq!(s(json!("[10,[],[]]")), empty);
+        // Milvus's: `{"position": value}`, positions from 0 as Qdrant's.
+        assert_eq!(s(json!({"2": 0.25, "0": 0.5})), want);
+        assert_eq!(s(json!("{\"0\": 0.5, \"2\": 0.25}")), want);
+        assert_eq!(s(json!({})), empty);
         // Its own form, as it came (as text or as JSON).
         assert_eq!(
             s(json!("{\"indices\":[3,7],\"values\":[0.5,0.2]}")),
@@ -767,6 +794,9 @@ mod tests {
             json!("[1,2]"),
             json!("hola"),
             json!({"indices": [1]}),
+            json!({"a": 1}),
+            json!({"-1": 1}),
+            json!({"1": "x"}),
             json!(5),
         ] {
             assert_eq!(s(bad.clone()), None, "{bad}");
