@@ -147,7 +147,10 @@ why:
   - Fields without a payload index keep no type: back in SQL, their type
     comes from the values (a timestamp may come back as text).
   - Sparse vectors between pgvector or Oracle and Qdrant are rewritten, with
-    indices from 0 in Qdrant. Details in [vectors.md](vectors.md#qdrant).
+    indices from 0 in Qdrant. Qdrant keeps no dimension for them: a migration
+    that creates the pgvector or Oracle column reads the vector from the
+    source first and declares the dimension of its highest index. Details in
+    [vectors.md](vectors.md#qdrant).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
