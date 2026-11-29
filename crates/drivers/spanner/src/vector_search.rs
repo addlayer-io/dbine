@@ -137,6 +137,7 @@ mod tests {
         );
         assert_eq!(s.score_column, "distance");
         assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
         r.metric = Some("l2".into());
         let s = search(&target(), &r, &where_is_null).unwrap();
         assert!(

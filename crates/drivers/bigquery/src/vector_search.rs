@@ -125,6 +125,7 @@ mod tests {
         );
         assert_eq!(s.score_column, "distance");
         assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
         r.metric = Some("cosine".into());
         let s = search(&target(), &r, &filtered).unwrap();
         assert!(s.text.contains("distance_type => 'COSINE'"), "{}", s.text);

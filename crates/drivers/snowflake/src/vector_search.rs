@@ -141,6 +141,7 @@ mod tests {
         );
         assert_eq!(s.score_column, "score");
         assert!(s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
     }
 
     #[test]

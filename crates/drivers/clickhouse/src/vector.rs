@@ -526,6 +526,7 @@ mod search_tests {
         );
         assert_eq!(s.score_column, "distance");
         assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
         for (m, f) in [("l2", "L2Distance"), ("l1", "L1Distance")] {
             r.metric = Some(m.into());
             let s = search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap();
