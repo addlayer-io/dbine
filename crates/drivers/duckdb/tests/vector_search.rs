@@ -51,7 +51,13 @@ async fn found(
     target: &ObjectRef,
     req: &VectorSearch,
 ) -> Vec<(i64, f64)> {
-    let script = d.vector_search(target, req).unwrap();
+    // The session's version, as the app sends it, unless the request names
+    // one.
+    let mut req = req.clone();
+    if req.server_version.is_none() {
+        req.server_version = Some(s.server_version().await.unwrap());
+    }
+    let script = d.vector_search(target, &req).unwrap();
     eprintln!("{}", script.text);
     let out = run(s, &script.text).await;
     let r = out
@@ -118,7 +124,20 @@ fn only(cat: &str) -> Vec<ColumnFilter> {
     }]
 }
 
-async fn checks(s: &mut Box<dyn Session>, d: &dyn Driver, target: &ObjectRef, column: &str) {
+/// `as_version`: the requests are written for that version instead of the
+/// session's.
+async fn checks(
+    s: &mut Box<dyn Session>,
+    d: &dyn Driver,
+    target: &ObjectRef,
+    column: &str,
+    as_version: Option<&str>,
+) {
+    let near = |column: &str, k: u32| {
+        let mut r = near(column, k);
+        r.server_version = as_version.map(Into::into);
+        r
+    };
     let got = found(s, d, target, &near(column, 2)).await;
     assert_eq!(ids(&got), [1, 3], "{column}");
     assert!(got[0].1.abs() < 1e-6, "{got:?}");
@@ -205,8 +224,11 @@ async fn duckdb_search() {
                 schema: Some("main".into()),
                 name: "items".into(),
             };
-            checks(&mut s, &*d, &t, "v").await;
-            checks(&mut s, &*d, &t, "d").await;
+            checks(&mut s, &*d, &t, "v", None).await;
+            checks(&mut s, &*d, &t, "d", None).await;
+            // DuckDB 0.10–1.0's form (no array_cosine_distance nor
+            // array_negative_inner_product), which later ones take too.
+            checks(&mut s, &*d, &t, "v", Some("DuckDB v1.0.0")).await;
             // The HNSW index serves the search of its metric.
             run(
                 &mut s,
