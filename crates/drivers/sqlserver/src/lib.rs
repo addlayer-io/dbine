@@ -357,7 +357,9 @@ impl Driver for SqlServerDriver {
                 "este motor no ofrece búsqueda vectorial".into(),
             ));
         }
-        vector_search::script(target, req, &|q| self.filtered_browse(q, &req.filters))
+        vector_search::script(self.variant, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
     }
 
     fn designer(&self) -> Option<DesignerSpec> {

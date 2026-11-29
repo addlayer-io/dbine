@@ -1,21 +1,36 @@
-//! Spanner's vector search: the exact distance functions (`COSINE_DISTANCE`,
-//! `EUCLIDEAN_DISTANCE`, `DOT_PRODUCT`) over an `ARRAY<FLOAT32|FLOAT64>`
-//! column, nearest first.
+//! Spanner's vector search over an `ARRAY<FLOAT32|FLOAT64>` column, nearest
+//! first.
 //!
-//! Spanner compares only arrays of one element type, with no coercion
-//! between `FLOAT32` and `FLOAT64` (not even through `CAST`), and a search
-//! doesn't know the column's: the column's numbers are read as `FLOAT64`
-//! (`ARRAY_TRANSFORM`) against an `ARRAY<FLOAT64>` query, which works for
-//! both. The index-served form (`APPROX_COSINE_DISTANCE(…, options => …)`)
-//! needs the column's exact type and fails where no vector index serves the
-//! distance, which a search can't tell either, so the search is exact (a
-//! scan). Rows without a vector are left out (Spanner sorts NULLs first).
+//! Through the column's vector index when the request names one that
+//! measures with the metric searched and says the column's element: the
+//! approximate functions (`APPROX_COSINE_DISTANCE`,
+//! `APPROX_EUCLIDEAN_DISTANCE`, `APPROX_DOT_PRODUCT`) with the query vector
+//! in the column's own element type (Spanner compares only arrays of one,
+//! with no coercion between `FLOAT32` and `FLOAT64`, not even through
+//! `CAST`) and `options => JSON '{"num_leaves_to_search": 10}'`, the
+//! documentation's example (the request doesn't carry the index's
+//! `num_leaves`, whose 1% Google recommends). They fail where no vector
+//! index serves the distance ("No usable vector index"), hence the request's
+//! index decides. With the grid's filters the index would filter the leaves
+//! it searched (fewer, or none, of the rows that match), so the search is
+//! exact then.
+//!
+//! Otherwise the exact distance functions (`COSINE_DISTANCE`,
+//! `EUCLIDEAN_DISTANCE`, `DOT_PRODUCT`), every row scanned: the column's
+//! numbers read as `FLOAT64` (`ARRAY_TRANSFORM`) against an
+//! `ARRAY<FLOAT64>` query, which works for both element types. Rows without
+//! a vector are left out (Spanner sorts NULLs first; the index needs it).
 
 use dbine_driver::sql::{qualified_name, quote_ident, Quote};
 use dbine_driver::vector::metric;
 use dbine_driver::{
-    Error, ObjectRef, Result, VectorQuery, VectorSearch, VectorSearchScript, VectorSearchSpec,
+    Error, ObjectRef, Result, VectorElement, VectorQuery, VectorSearch, VectorSearchScript,
+    VectorSearchSpec,
 };
+
+/// The leaves an approximate search reads (`num_leaves_to_search`): the
+/// documentation's example; the request doesn't say the index's own size.
+const LEAVES: u32 = 10;
 
 pub fn spec() -> VectorSearchSpec {
     VectorSearchSpec {
@@ -40,7 +55,9 @@ pub fn search(
             "Spanner busca solo con vectores de números".into(),
         ));
     };
-    let (function, higher) = match req.metric.as_deref().unwrap_or(metric::COSINE) {
+    let indexed = req.index.as_ref().and_then(|i| i.metric.as_deref());
+    let m = req.metric.as_deref().or(indexed).unwrap_or(metric::COSINE);
+    let (function, higher) = match m {
         metric::COSINE => ("COSINE_DISTANCE", false),
         metric::L2 => ("EUCLIDEAN_DISTANCE", false),
         metric::IP => ("DOT_PRODUCT", true),
@@ -50,6 +67,17 @@ pub fn search(
             )))
         }
     };
+    // The column's element, for a query vector of the same type.
+    let element = req
+        .column_type
+        .as_ref()
+        .filter(|t| !t.sparse)
+        .and_then(|t| match t.element {
+            VectorElement::F32 => Some("FLOAT32"),
+            VectorElement::F64 => Some("FLOAT64"),
+            _ => None,
+        });
+    let approx = element.filter(|_| indexed == Some(m) && req.filters.is_empty());
     let col = quote_ident(Quote::Backtick, &req.column);
     let score = if higher { "score" } else { "distance" };
     let base = format!(
@@ -72,9 +100,18 @@ pub fn search(
     let rest = q.strip_prefix("SELECT *").ok_or_else(|| {
         Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
     })?;
+    let expr = match approx {
+        Some(float) => format!(
+            "APPROX_{function}({col}, {}, options => JSON '{{\"num_leaves_to_search\": {LEAVES}}}')",
+            crate::vector_literal(values, float)
+        ),
+        None => format!(
+            "{function}(ARRAY_TRANSFORM({col}, e -> CAST(e AS FLOAT64)), {})",
+            crate::vector_literal(values, "FLOAT64")
+        ),
+    };
     let inner = format!(
-        "SELECT *, {function}(ARRAY_TRANSFORM({col}, e -> CAST(e AS FLOAT64)), {}) AS {score}{rest}\nORDER BY {score}{}\nLIMIT {}",
-        crate::vector_literal(values, "FLOAT64"),
+        "SELECT *, {expr} AS {score}{rest}\nORDER BY {score}{}\nLIMIT {}",
         if higher { " DESC" } else { "" },
         req.k
     );
@@ -173,6 +210,84 @@ mod tests {
         );
         assert_eq!(s.score_column, "score");
         assert!(s.higher_is_closer);
+    }
+
+    fn indexed(r: &mut VectorSearch, metric: &str, element: VectorElement) {
+        r.index = Some(dbine_driver::SearchIndex {
+            name: Some("items_embedding".into()),
+            metric: Some(metric.into()),
+            algorithm: None,
+        });
+        r.column_type = Some(dbine_driver::VectorMeta::dense(Some(3), element));
+    }
+
+    /// With the column's index named, its metric searched and the column's
+    /// element known: the approximate function, the query vector in that
+    /// element, no ARRAY_TRANSFORM.
+    #[test]
+    fn the_index_named_is_searched_with_the_approximate_function() {
+        let mut r = req(&[1.0, 2.5, -3.0]);
+        indexed(&mut r, "cosine", VectorElement::F32);
+        let s = search(&target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, APPROX_COSINE_DISTANCE(`embedding`, ARRAY<FLOAT32>[1, 2.5, -3], options => JSON '{\"num_leaves_to_search\": 10}') AS distance\nFROM `items`\nWHERE `embedding` IS NOT NULL\nORDER BY distance\nLIMIT 5"
+        );
+        assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
+        indexed(&mut r, "l2", VectorElement::F64);
+        assert!(search(&target(), &r, &where_is_null)
+            .unwrap()
+            .text
+            .starts_with(
+            "SELECT *, APPROX_EUCLIDEAN_DISTANCE(`embedding`, ARRAY<FLOAT64>[1, 2.5, -3], options"
+        ));
+        // The dot product: a score, in descending order; the threshold
+        // around the `k` found.
+        indexed(&mut r, "ip", VectorElement::F32);
+        r.metric = Some("ip".into());
+        r.threshold = Some(0.5);
+        let s = search(&target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, APPROX_DOT_PRODUCT(`embedding`, ARRAY<FLOAT32>[1, 2.5, -3], options => JSON '{\"num_leaves_to_search\": 10}') AS score\nFROM `items`\nWHERE `embedding` IS NOT NULL\nORDER BY score DESC\nLIMIT 5\n) AS nearest\nWHERE score >= 0.5\nORDER BY score DESC"
+        );
+        assert!(s.higher_is_closer);
+    }
+
+    /// Another metric, an unknown element (or one Spanner's index doesn't
+    /// take), an index of unknown metric or the grid's filters: exact.
+    #[test]
+    fn the_exact_search_where_the_index_cant_serve_it() {
+        let exact = |r: &VectorSearch| {
+            let t = search(&target(), r, &where_is_null).unwrap().text;
+            assert!(!t.contains("APPROX_"), "{t}");
+            assert!(t.contains("ARRAY_TRANSFORM("), "{t}");
+            t
+        };
+        let mut r = req(&[1.0]);
+        indexed(&mut r, "cosine", VectorElement::F32);
+        r.metric = Some("l2".into());
+        assert!(exact(&r).starts_with("SELECT *, EUCLIDEAN_DISTANCE("));
+        let mut r = req(&[1.0]);
+        indexed(&mut r, "cosine", VectorElement::F32);
+        r.column_type = None;
+        exact(&r);
+        indexed(&mut r, "cosine", VectorElement::I8);
+        exact(&r);
+        indexed(&mut r, "cosine", VectorElement::F32);
+        r.index.as_mut().unwrap().metric = None;
+        exact(&r);
+        let mut r = req(&[1.0]);
+        indexed(&mut r, "ip", VectorElement::F32);
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        // The index's metric is still the search's.
+        assert!(exact(&r).starts_with("SELECT *, DOT_PRODUCT("));
     }
 
     #[test]

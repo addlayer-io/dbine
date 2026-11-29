@@ -26,8 +26,8 @@
 //! table) is dropped first and at the end, also when a check fails.
 
 use dbine_driver::{
-    ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, Session,
-    VectorQuery, VectorSearch,
+    ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, SearchIndex,
+    Session, VectorQuery, VectorSearch,
 };
 use futures::FutureExt;
 use serde_json::{json, Value};
@@ -321,6 +321,12 @@ async fn mysql9_search() {
     .await;
 }
 
+/// MariaDB 11.8: the generic checks, then the searches naming the column's
+/// cosine index as the describe reads it: `VEC_DISTANCE` (the index's own
+/// distance, also when the describe has no metric for it) through the index
+/// (EXPLAIN's key), another metric and the grid's filters without it. On
+/// 300 rows the filtered search finds the `k` nearest of those that match
+/// (through the index MariaDB would filter the few it found: one of three).
 #[tokio::test]
 #[ignore]
 async fn mariadb_search() {
@@ -328,8 +334,11 @@ async fn mariadb_search() {
         format!("VEC_FromText('{v}')")
     }
     let setup = [
-        "CREATE TABLE items (id int PRIMARY KEY, cat varchar(10), v VECTOR(3) NOT NULL, w VECTOR(3), VECTOR INDEX (v) DISTANCE=cosine)".into(),
+        "CREATE TABLE items (id int PRIMARY KEY, cat varchar(10), v VECTOR(3) NOT NULL, w VECTOR(3), VECTOR INDEX iv (v) DISTANCE=cosine)".into(),
         rows("items", lit, true),
+        "CREATE TABLE many (id int PRIMARY KEY, cat varchar(10), v VECTOR(3) NOT NULL, VECTOR INDEX mv (v))".into(),
+        "INSERT INTO many WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) \
+         SELECT i, IF(i % 50 = 0, 'b', 'a'), VEC_FromText(CONCAT('[', COS(i * 0.02), ',', SIN(i * 0.02), ',', (i % 7) * 0.05, ']')) FROM n".into(),
     ];
     with_db(
         "mariadb",
@@ -339,14 +348,59 @@ async fn mariadb_search() {
             let t = target();
             checks(&mut s, &*d, &t, &["l2", "cosine"]).await;
             null_checks(&mut s, &*d, &t).await;
-            // The cosine index serves the cosine search, also filtered.
-            let mut r = near("v", 2);
-            r.metric = Some("cosine".into());
-            let p = plan(&mut s, &d.vector_search(&t, &r).unwrap().text).await;
-            assert!(p.contains("String(\"v\")"), "{p}");
+            let version = s.server_version().await.ok();
+            eprintln!("{version:?}");
+            let indexed = |metric: Option<&str>, name: &str| {
+                let mut r = near("v", 2);
+                r.server_version = version.clone();
+                r.index = Some(SearchIndex {
+                    name: Some(name.into()),
+                    metric: metric.map(Into::into),
+                    algorithm: Some("hnsw".into()),
+                });
+                r
+            };
+            // Through the index: its metric, or none known.
+            for metric in [Some("cosine"), None] {
+                let r = indexed(metric, "iv");
+                let script = d.vector_search(&t, &r).unwrap();
+                assert!(script.text.contains("VEC_DISTANCE(`v`"), "{}", script.text);
+                let p = plan(&mut s, &script.text).await;
+                assert!(p.contains("String(\"iv\")"), "{p}");
+                assert_eq!(ids(&mut s, &*d, &t, &r).await, [1, 3]);
+            }
+            // Another metric: its function, the index doesn't serve it.
+            let mut r = indexed(Some("cosine"), "iv");
+            r.metric = Some("l2".into());
+            let script = d.vector_search(&t, &r).unwrap();
+            assert!(
+                script.text.contains("VEC_DISTANCE_EUCLIDEAN("),
+                "{}",
+                script.text
+            );
+            let p = plan(&mut s, &script.text).await;
+            assert!(!p.contains("String(\"iv\")"), "{p}");
+            assert_eq!(ids(&mut s, &*d, &t, &r).await, [1, 3]);
+            // The grid's filters: without the index for the order.
+            let mut r = indexed(Some("cosine"), "iv");
             r.filters = cat_is("a");
-            let p = plan(&mut s, &d.vector_search(&t, &r).unwrap().text).await;
-            assert!(p.contains("String(\"v\")"), "{p}");
+            let script = d.vector_search(&t, &r).unwrap();
+            let p = plan(&mut s, &script.text).await;
+            assert!(!p.contains("String(\"iv\")"), "{p}");
+            assert_eq!(ids(&mut s, &*d, &t, &r).await, [1, 3]);
+            // On 300 rows: the three nearest of the six `b` rows.
+            let many = ObjectRef {
+                name: "many".into(),
+                ..target()
+            };
+            let mut r = indexed(None, "mv");
+            r.k = 3;
+            let script = d.vector_search(&many, &r).unwrap();
+            let p = plan(&mut s, &script.text).await;
+            assert!(p.contains("String(\"mv\")"), "{p}");
+            assert_eq!(ids(&mut s, &*d, &many, &r).await.len(), 3);
+            r.filters = cat_is("b");
+            assert_eq!(ids(&mut s, &*d, &many, &r).await, [300, 50, 250]);
         },
     )
     .await;
