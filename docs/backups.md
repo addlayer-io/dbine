@@ -34,8 +34,8 @@ structure and, if requested, its data, saved to a local file.
 ## Server backups
 
 These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
-`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch and Qdrant snapshots…),
-where they exist:
+`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch and Qdrant snapshots, the
+backups and collections of a Pinecone project…), where they exist:
 
 - **History:** what the server has on record (date, type, database, size,
   location and status), on engines that report it.
@@ -52,6 +52,22 @@ where they exist:
 restoring.
 
 What each engine supports is in
+[`engine-support.md`](engine-support.md#backups).
+
+### Pinecone
+
+Pinecone's backups are of an index, never of a namespace, so the tab opens
+from the connection. There are two kinds:
+
+- A **serverless index's backup**: create, list (the whole project's) and delete. **Restore** always creates a new index from the backup
+  (`POST /backups/<id>/create-index`); Pinecone runs it as a restore job, which
+  is listed in the server jobs.
+- A **pod index's collection**: the pods' static copy. Restoring creates a new
+  pod index from it.
+
+A backup can't be downloaded: Pinecone keeps it. Weekly backup schedules are
+server jobs, and the health check offers one as the fix for a serverless index
+without a backup. See
 [`engine-support.md`](engine-support.md#backups).
 
 ## Contract

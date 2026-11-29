@@ -143,6 +143,10 @@ exact (see the table below for what was tested where).
   pass unchanged. Both drop the dimension, which Qdrant doesn't keep. Coming
   back from Qdrant, a vector takes the dimension its target column declares
   (`sparsevec(10)`, `SPARSE(10)`).
+- **Sparse vectors with Pinecone.** Pinecone numbers positions from 0, like
+  Qdrant and Oracle, so a pgvector `sparsevec` is shifted by one and an
+  Oracle sparse vector passes unchanged. Pinecone keeps no dimension for them
+  either.
 - **The dimension of a sparse vector, from its data.** When a migration
   creates a pgvector `sparsevec` or an Oracle `VECTOR(…, SPARSE)` column from
   a sparse vector whose source declares no dimension (Qdrant keeps none), the
@@ -247,6 +251,15 @@ without them, and the conversion report says why.
   are the same, but the stored values change for vectors that weren't length
   1, and the migration plan warns about it. See
   [Qdrant](#qdrant) for the point id and the payload.
+- Into Pinecone the index keeps its metric where Pinecone has it: cosine, L2
+  and inner product are `cosine`, `euclidean` and `dotproduct`; Hamming over
+  bits becomes `euclidean`, which on 0 and 1 gives the same order; L1 and
+  Jaccard have no equal and are left out, said. Pinecone picks the algorithm,
+  so HNSW parameters and quantization go away. A sparse vector, alone or
+  next to a dense one, is searched by dot product, said. A dense vector without an index
+  gets `euclidean`, which supposes nothing about the vectors' length. A
+  document index takes a metric per vector field. See [Pinecone](#pinecone)
+  for the id and the metadata.
 - Limits of the target are applied: HNSW parameters outside Atlas's ranges
   (`maxEdges` 16–64, `numEdgeCandidates` 100–3200) go to the nearest allowed
   value; Cosmos DB's `flat` index over more than 505 dimensions becomes
@@ -285,7 +298,7 @@ column's dimensions, or 8). The values are random unit vectors; `int8` and
 `sparsevec`, Oracle `SPARSE`) get sparse vectors in their engine's text. This
 includes the vector fields of Redis, Valkey and Dragonfly search indexes.
 Qdrant's sparse vectors and Elasticsearch's `sparse_vector` are left empty
-(NULL). See
+(NULL). Pinecone's sparse vectors are left empty too. See
 [`test-data.md`](test-data.md).
 
 ### Copy a subset
@@ -357,7 +370,7 @@ the table's indexes, where the table has one. See
   procedure and `LOAD CSV` ask. A read-only Neo4j or Memgraph connection runs
   vector and full-text index searches too.
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
-  Redis, MongoDB, Qdrant) ask for every read. Qdrant can't prove a request is
+  Redis, MongoDB, Qdrant) ask for every read.  Redis, MongoDB, Qdrant, Pinecone) ask for every read. Qdrant can't prove a request is
   a read: that depends on the connection's API key, which DBine can't check
   (see [Qdrant](#qdrant)).
 
@@ -822,6 +835,88 @@ Particularities:
   and masking leave a Qdrant sparse vector empty (NULL): DBine doesn't write
   its sparse format there yet.
 
+### Pinecone
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| Pinecone | A record's vectors in an index: one dense (`values`) and at most one sparse (`sparse_values`); in a document index (API 2026-07), each vector is a field of its own | One per index, chosen when the index is created: `cosine`, `euclidean` or `dotproduct`. Pinecone picks the algorithm. A document index has a metric per vector field | Live on Pinecone Local (end of life); the rest against Pinecone's OpenAPI specs, never against the real service |
+
+- **An index is the table and a record is a row.** Namespaces are the
+  databases (`__default__` first) and the indexes are the same in every
+  namespace. The columns of a vector index are `id`, `score` when the
+  request ranks, the metadata's keys (a key named like `id`, `score`,
+  `values` or `sparse_values` shows as `metadata.<key>`), `values` and
+  `sparse_values`. A document index has `_id`, `_score` when the request
+  ranks, and then its fields.
+- **Results.** The dense vector is marked with its dimensions (`float32`), so
+  the grid shows the badge and the cell viewer the whole vector. A sparse
+  vector is marked as sparse and written `{"indices": […], "values": […]}`;
+  its positions start at 0.
+- **Metadata** has no schema: a key's type is what a sample shows (text,
+  number, boolean, or a list of texts, the only list Pinecone keeps). With no
+  metadata field declared for filtering, Pinecone indexes every field; with
+  some declared, only those can be filtered.
+- **Designer.** The index type is **vectors** (one dense plus one sparse) or
+  **documents** (API 2026-07, with declared fields). Column types are
+  `vector(1536)` and `sparse_vector`. The vector index row has the metric
+  (`cosine`, `l2`, `ip`, which are Pinecone's `cosine`, `euclidean` and
+  `dotproduct`); a sparse vector, alone or next to the dense one, is
+  searched only by dot product. A vector with no vector index row gets
+  `cosine` in the designer, and the script says so. For where the index runs:
+  serverless, pod or BYOC, with cloud, region, environment, pods, replicas,
+  shards, deletion protection, tags, read capacity and an embedding model,
+  as the deployment needs. A document index adds, per text field, full-text
+  search, store text and the dense and sparse embedding models. The designer
+  in edit mode reads an index back to the same request.
+- **Editing.** Insert is an upsert, and a row without an id gets a UUID.
+  Update goes by id, and a key set to null rewrites the record without it.
+  Delete goes by id. Changing the id, or leaving a dense index without a
+  vector, is refused with the reason.
+- **Filters and sort.** The metadata filter in the grid runs through
+  `fetch_by_metadata`; where the server has no such call (Pinecone Local), a
+  query with a fixed vector does it, and a note says so. "Contains", `>` on
+  text, filters on vectors and an id combined with metadata are refused.
+  Sort is by id only.
+- **Schema compare and sync.** Deletion protection, tags, replicas, the pod
+  type, read capacity and the embedding model are changed in place. Anything
+  else, such as the dimension, the metric, the vector type, where the index
+  runs, pods and shards, or the declared fields of a document index, needs the
+  index created again: the sync warns and touches nothing.
+- **Transfers, clone and compare.** A transfer lists the ids and fetches the
+  records, and writes upserts of 1,000 records or 1.8 MB (96 records when
+  the index embeds text), in the four write modes, by id. A pod index can't list
+  ids: it is read by query, up to 10,000 records. Clone works on vector and
+  document indexes. Data compare uses hash buckets of the id.
+- **Document indexes** are browsed, queried in the console, edited in the
+  grid, transferred, cloned, synced by rows and by schema, and made in the
+  designer. A vector index becomes a document index with
+  `POST /indexes/<index>/convert`: DBine offers it as the fix of a health
+  check and as a template, and runs it as a job that can be cancelled and
+  shows in the processes. A pod index can't be converted.
+- **Schema conversion** (migrations to and from other engines; vectors and
+  their indexes as in
+  [Schema conversion between engines](#schema-conversion-between-engines)).
+  A table with one dense vector and at most one sparse vector goes into a
+  vector index. A table with two or more dense vectors, or two sparse, goes
+  into a document index, each vector its own field with its own metric. The
+  key becomes the id (`_id` in a document index); a key of several columns, or
+  none, gets a new UUID per record when copied, so copying again duplicates
+  the records. The rest of the columns become metadata. A dense vector
+  with no index gets `euclidean` in a migration (the designer's own default
+  is `cosine`), and a vector without a dimension, or past Pinecone's 20,000,
+  stays in the metadata as its JSON text, searched by nothing. A column named
+  like one of the record's own keys goes to the metadata as
+  `metadata.<name>`. Element types other than `float32` are stored as
+  `float32`, said.
+- **AI assistant and MCP.** Its reads ask for approval: Pinecone can't prove a
+  request only reads, because that depends on the permissions of the
+  connection's API key, which DBine can't check.
+- **Notebooks.** A cell exports to Python as reads only, including a document
+  index's browse. See [`notebooks.md`](notebooks.md).
+- **Limits.** Serverless indexes are eventually consistent: a read right
+  after a write may not see it. Sorting by a vector column covers the loaded
+  rows. Test data and masking leave a sparse vector empty (NULL).
+
 ### MongoDB and document engines
 
 | Engine | Vector support | Tested |
@@ -1104,6 +1199,10 @@ offers no vector type or index.
 - **Moving vectors between engines** needs each side's driver to know the
   vector type. SQL Server's vector TDS feature carries float32 only.
 - **A vector set** (Redis 8) keeps normalized vectors.
+- **Pinecone** was never run against the real service. Its live tests use
+  Pinecone Local, which reached end of life on 2026-10-07, speaks API 2025-01
+  and accepts any key; the rest was checked against Pinecone's OpenAPI specs.
+  See [`engine-support.md`](engine-support.md#pinecone).
 - **Not tested against a server:** see the "Tested" column above and
   [`engine-support.md`](engine-support.md#vectors). SAP HANA Cloud,
   Snowflake, SingleStore, Databend, Doris, StarRocks, AlloyDB,

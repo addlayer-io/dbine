@@ -75,7 +75,7 @@ the script runs, not at the end:
 the cursor is, delimited with the same lexer rules (a `;`, a `GO` batch, a
 PL/SQL block); with the cursor between two statements, the one before it.
 Engines whose statements don't end in `;` (Redis and etcd, MongoDB, the
-Elasticsearch, OpenSearch, Solr, Qdrant and CouchDB consoles, Cassandra, Neo4j, Cosmos
+Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone and CouchDB consoles, Cassandra, Neo4j, Cosmos
 DB, InfluxDB 1, DynamoDB, KDB+) are cut as their execution cuts them:
 [Statements on other engines](query-editor.md#statements-on-other-engines).
 The lens above each statement (**▶ Run**)

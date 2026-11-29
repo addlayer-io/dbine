@@ -116,7 +116,8 @@ All results are tabular (`QueryOutcome`):
   - decimals and dates as strings (dates in ISO format: `2024-01-31 13:45:00`);
   - binaries with `json_bytes`;
   - nested objects or arrays as compact JSON strings.
-- **Documents** (Mongo, CouchDB, Cosmos, DynamoDB, Elastic, Solr, Qdrant):
+- **Documents** (Mongo, CouchDB, Cosmos, DynamoDB, Elastic, Solr, Qdrant,
+  Pinecone):
   - one row per document;
   - the columns are the union of the top-level keys, in order of appearance;
   - nested values go as JSON strings.

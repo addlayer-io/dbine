@@ -151,6 +151,18 @@ why:
     that creates the pgvector or Oracle column reads the vector from the
     source first and declares the dimension of its highest index. Details in
     [vectors.md](vectors.md#qdrant).
+- **Pinecone:**
+  - Each table is an index and each row a record. A key of one column is the
+    record's id, as text (`_id` in a document index); any other key, or none,
+    stays in the metadata and each record gets a new UUID when copied.
+  - The metadata has no schema: a column's type is the JSON type a sample
+    shows (text, number, boolean or a list of texts). Indexes are of one
+    field each, never unique.
+  - A table with one dense vector and at most one sparse vector goes into a
+    vector index; with two or more dense vectors, or two sparse, into a
+    document index (API 2026-07), each vector a field with its own metric.
+    Vectors keep float32, and a vector without an index gets `euclidean`.
+  - Details in [vectors.md](vectors.md#pinecone).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
@@ -191,7 +203,8 @@ cargo test -p dbine-schema          # unit and end-to-end, no servers
 Tests against real servers are marked `#[ignore]`. They read the same
 `DBINE_TEST_<ENGINE>_URL` variables as the drivers' tests. How to run them is
 in the header of each file: `live_core.rs`, `analytics.rs`, `enterprise.rs`,
-`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs` and `qdrant.rs`.
+`niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs`, `qdrant.rs` and
+`pinecone.rs`.
 
 Each live test does the same:
 

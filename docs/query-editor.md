@@ -46,6 +46,17 @@ Comments and blank lines belong to no statement.
   method line (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`) with its path, and its
   JSON body up to a blank line. An SQL line is refused with a hint, since
   Qdrant has no SQL. Lines starting with `#` or `//` are comments.
+- **Pinecone (console).** One request per block: a method line (`GET`,
+  `POST`, `PATCH`, `DELETE`) with its path, and its JSON body. Blocks are
+  separated by a blank line. `/indexes`, `/collections`, `/backups` and
+  `/restore-jobs` go to the control plane. A path written
+  `/indexes/<index>/<operation>` (`query`, `vectors/upsert`,
+  `describe_index_stats`…) is sent to that index's own host, and a request
+  without a `namespace` goes to the namespace of the tab. A document index
+  (API 2026-07) takes `/indexes/<index>/documents/search` and the other
+  document operations. `GET /indexes/<index>/vectors/list?fetch=true` is
+  DBine's own: it lists the ids and fetches the records. Each record is a
+  row. Pinecone has no SQL.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -169,6 +180,9 @@ completed as keywords, not as functions.
 - **Qdrant.** The keys of the query JSON (filter clauses and conditions, the
   Query API, recommendations, score formulas), offered from a static
   catalog filtered by the server's version.
+- **Pinecone.** The metadata filter operators (`$eq`, `$in`, `$exists`, `$or`…)
+  and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
+  static catalog: Pinecone lists none.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

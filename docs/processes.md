@@ -123,6 +123,11 @@ Each button appears only where the engine has the action (see
   optimizations, snapshot creations and recoveries, and shard transfers (in a
   cluster). Only a shard transfer can be cancelled (it is aborted): Qdrant has
   no sessions, and its API can't stop an optimization or a snapshot.
+- **Pinecone** has no sessions or queries to list, so it lists its long tasks:
+  the bulk imports and restore jobs in progress, the indexes that aren't ready
+  (being created, scaled or deleted), the collections being made and the
+  conversions of vector indexes into document indexes. Only an import and a
+  conversion can be cancelled.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and
