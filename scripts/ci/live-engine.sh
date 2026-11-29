@@ -184,6 +184,8 @@ SQL
     ready neo4j docker exec dbine-test-ci-neo4j cypher-shell -u neo4j -p dbine-test-pass 'RETURN 1'
     export DBINE_TEST_NEO4J_URL=neo4j:dbine-test-pass@localhost:17687
     cargo test -p dbine-driver-neo4j --test hostile_names -- --ignored
+    # The ids a migration reads with a label's properties (Neo4j's half of tests/transfer.rs's).
+    cargo test -p dbine-driver-neo4j --test transfer -- --ignored --exact transfer_ids_neo4j
     ;;
   qdrant)
     # One server without a key and one with an API key and a read-only key
