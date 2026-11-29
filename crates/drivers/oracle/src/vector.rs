@@ -296,8 +296,8 @@ pub(crate) fn shape_of(c: &dbine_driver::ResultColumn) -> Option<Shape> {
 /// A vector edit's literal for a column of the vector type `shape`, from
 /// its numbers or its text: a BINARY column's 0 / 1 per dimension packed
 /// into Oracle's bytes, a SPARSE column's dense, pgvector-style
-/// (`{1:1.5,3:3}/5`) or Qdrant-style (`{"indices":[0,2],"values":[1.5,3]}`)
-/// value in Oracle's sparse text and a dense column's sparse
+/// (`{1:1.5,3:3}/5`), Qdrant-style (`{"indices":[0,2],"values":[1.5,3]}`)
+/// or Milvus-style (`{"0":1.5,"2":3}`) value in Oracle's sparse text and a dense column's sparse
 /// one spread out (Oracle converts neither: ORA-51833), any length. A
 /// vector that needs no change goes in its canonical text. `None` for a
 /// value that isn't a vector's (a number, a boolean, text that doesn't
@@ -312,7 +312,7 @@ pub(crate) fn typed_literal(shape: &Shape, v: &serde_json::Value) -> Option<Stri
         // Numbers in the canonical text; a nested array (a sparse vector's
         // parts) as its JSON.
         Value::Array(_) => vector::value_text(v).unwrap_or_else(|| v.to_string()),
-        // Qdrant's sparse vector, as JSON.
+        // Qdrant's or Milvus's sparse vector, as JSON.
         Value::Object(_) => v.to_string(),
         _ => return None,
     };
@@ -416,7 +416,32 @@ fn qdrant_parts(t: &str, dims: Option<u32>) -> Option<(u32, Vec<u32>, Vec<f64>)>
     Some((n, idx, val))
 }
 
-/// A dense vector (or pgvector's sparse text, or Qdrant's sparse vector)
+/// Milvus's sparse vector (`{"0": 1.5, "2": 3}`: positions from 0 as its
+/// keys, as Oracle's, and no dimensions) as its dimensions, indices and
+/// values, by index, as [`qdrant_parts`] does. `None` when it isn't one.
+fn milvus_parts(t: &str, dims: Option<u32>) -> Option<(u32, Vec<u32>, Vec<f64>)> {
+    let v: serde_json::Value = serde_json::from_str(t.trim()).ok()?;
+    let mut pairs = v
+        .as_object()?
+        .iter()
+        .map(|(k, x)| {
+            Some((
+                k.trim().parse::<u32>().ok()?,
+                x.as_f64().filter(|x| x.is_finite())?,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    pairs.sort_by_key(|(i, _)| *i);
+    let needed = pairs.last().map_or(Some(1), |(i, _)| i.checked_add(1))?;
+    let n = dims.unwrap_or(needed);
+    if n > MAX_VECTOR_DIMS || needed > n {
+        return None;
+    }
+    let (idx, val) = pairs.into_iter().unzip();
+    Some((n, idx, val))
+}
+
+/// A dense vector (or pgvector's sparse text, or Qdrant's or Milvus's sparse vector)
 /// as Oracle's sparse text, `[dims,[indices],[values]]` with the non-zero
 /// values; `None` when it's already one, or isn't a vector of `dims`
 /// dimensions.
@@ -432,10 +457,12 @@ pub(crate) fn sparse_text(t: &str, dims: Option<u32>) -> Option<String> {
                 .unzip();
             (n, idx, val)
         }
-        None if t.trim_start().starts_with('{') => match qdrant_parts(t, dims) {
-            Some(parts) => parts,
-            None => sparse_parts(t)?,
-        },
+        None if t.trim_start().starts_with('{') => {
+            match qdrant_parts(t, dims).or_else(|| milvus_parts(t, dims)) {
+                Some(parts) => parts,
+                None => sparse_parts(t)?,
+            }
+        }
         None => return None,
     };
     if dims.is_some_and(|d| d != n) {
@@ -849,6 +876,24 @@ mod tests {
                 Some("'[5,[1,4],[1.5,3]]'"),
                 "{v}"
             );
+        }
+        // Milvus's (`{"position": value}`, positions from 0 too; no
+        // dimensions): the same.
+        let mv = json!({"4": 3, "1": 1.5});
+        for v in [mv.clone(), json!(mv.to_string())] {
+            assert_eq!(
+                typed_literal(&sparse, &v).as_deref(),
+                Some("'[5,[1,4],[1.5,3]]'"),
+                "{v}"
+            );
+        }
+        assert_eq!(
+            sparse_text(r#"{"1": 2}"#, Some(10)).as_deref(),
+            Some("[10,[1],[2]]")
+        );
+        assert_eq!(sparse_text("{}", None).as_deref(), Some("[1,[],[]]"));
+        for bad in [r#"{"5":1}"#, r#"{"a":1}"#, r#"{"-1":1}"#, r#"{"1":"x"}"#] {
+            assert_eq!(sparse_text(bad, Some(5)), None, "{bad}");
         }
         assert_eq!(
             sparse_text(r#"{"indices":[1],"values":[2]}"#, Some(10)).as_deref(),
