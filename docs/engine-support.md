@@ -4541,8 +4541,8 @@ engine has no native way to turn an index off without dropping it:
   Yellowbrick): there is no supported way; marking the index as invalid by
   touching `pg_index` by hand is not reasonable to offer. **Babelfish for
   PostgreSQL** does not accept `ALTER INDEX … DISABLE` either.
-- **SQLite, libSQL / Turso, DuckDB, Archivos dBase (DBF), Microsoft Access**:
-  no index state; they are only created and dropped.
+- **SQLite, libSQL / Turso, DuckDB, Archivos dBase (DBF), Microsoft Access,
+  LanceDB**: no index state; they are only created and dropped.
 - **IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, SAP ASE
   (Sybase), SAP SQL Anywhere, SAP HANA, Teradata, Actian Ingres, Actian Zen
   (Pervasive PSQL), Mimer SQL, CUBRID, Altibase, InterSystems IRIS,
