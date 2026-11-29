@@ -2282,6 +2282,477 @@ pub(crate) fn may_change_columns(sql: &str) -> bool {
     })
 }
 
+// --------------------------------------------------------- vector search
+
+/// The metrics a vector search can ask for: those the engine has a
+/// distance function for. The column's vector index serves the one it was
+/// built with; the others scan. Manticore's is the column's KNN setting.
+fn search_metrics(v: Variant) -> &'static [&'static str] {
+    match v.base() {
+        Variant::MySql | Variant::TiDb => &[metric::COSINE, metric::L2, metric::IP, metric::L1],
+        Variant::MariaDb => &[metric::L2, metric::COSINE],
+        Variant::OceanBase | Variant::GreptimeDb => &[metric::L2, metric::COSINE, metric::IP],
+        Variant::SingleStore => &[metric::IP, metric::L2],
+        Variant::Doris => &[metric::L2, metric::IP, metric::COSINE, metric::L1],
+        Variant::StarRocks => &[metric::L2, metric::COSINE],
+        Variant::Databend => &[metric::COSINE, metric::L2, metric::L1, metric::IP],
+        _ => &[],
+    }
+}
+
+/// The vector search of the engine: every one that stores vectors here
+/// (not the managed MySQL 8 services). MySQL Community has no distance
+/// function (`DISTANCE()` is HeatWave's), so its search computes the
+/// distance in SQL over the vectors' text; Manticore searches with `knn()`,
+/// text through the column's embedding model and keywords fused by rank.
+pub(crate) fn search_spec(v: Variant) -> Option<dbine_driver::VectorSearchSpec> {
+    if !supported(v) {
+        return None;
+    }
+    let manticore = v.base() == Variant::Manticore;
+    Some(dbine_driver::VectorSearchSpec {
+        server_text: manticore,
+        fusions: if manticore {
+            vec![dbine_driver::Fusion::Rrf]
+        } else {
+            Vec::new()
+        },
+        metrics: search_metrics(v).iter().map(|m| m.to_string()).collect(),
+        threshold: true,
+        filters: true,
+        ..Default::default()
+    })
+}
+
+/// Where rows without a vector (a NULL distance) are left out.
+#[derive(Clone, Copy, PartialEq)]
+enum Nulls {
+    /// `IS NOT NULL` in the search's WHERE, which doesn't keep the index
+    /// from serving it (or no index serves that metric).
+    Inside,
+    /// Around the search, where a WHERE may keep the engine's vector index
+    /// from serving it (with the grid's filters, which already do, inside).
+    /// Where NULLs sort before the distances (a scan without the index), a
+    /// NULL row takes one of the `k` places.
+    Around,
+}
+
+/// How an engine scores and orders the rows of one search.
+struct Scoring {
+    /// The score or distance the result shows.
+    score: String,
+    /// The ORDER BY the vector index serves, with its direction.
+    order: String,
+    /// The score is a similarity: higher is closer.
+    similarity: bool,
+    nulls: Nulls,
+    /// The threshold as a range in the search's WHERE, which the index
+    /// serves: the expression it bounds, and whether that is the squared
+    /// distance. `None`: the threshold goes around the search.
+    range: Option<(String, bool)>,
+}
+
+/// The search as SQL. `filtered` adds the grid's filters to a
+/// `SELECT … FROM t` (the driver's `filtered_browse`).
+pub(crate) fn search(
+    v: Variant,
+    target: &dbine_driver::ObjectRef,
+    req: &dbine_driver::VectorSearch,
+    filtered: &dyn Fn(&str) -> Result<String>,
+) -> Result<dbine_driver::VectorSearchScript> {
+    use dbine_driver::sql::qualified_name;
+    let spec = search_spec(v)
+        .ok_or_else(|| Error::Unsupported("este motor no ofrece búsqueda vectorial".into()))?;
+    req.check(&spec)?;
+    let table = qualified_name(Quote::Backtick, target.schema(), &target.name);
+    // The grid's filters as the condition the driver writes for a browse.
+    let grid = if req.filters.is_empty() {
+        None
+    } else {
+        let browse = filtered(&format!("SELECT * FROM {table}"))?;
+        let cond = browse.split_once("\nWHERE ").map(|(_, c)| c.to_string());
+        Some(cond.ok_or_else(|| {
+            Error::Unsupported("no se pudo agregar el filtro a la búsqueda vectorial".into())
+        })?)
+    };
+    let base = v.base();
+    if base == Variant::Manticore {
+        // One namespace: the table alone.
+        return manticore_search(&q(&target.name), req, grid);
+    }
+    let values = match &req.query {
+        dbine_driver::VectorQuery::Dense { values } => values,
+        _ => {
+            return Err(Error::Unsupported(format!(
+                "{} busca solo con vectores de números",
+                engine(v)
+            )))
+        }
+    };
+    let m = req.metric.as_deref().unwrap_or(default_metric(v));
+    let col = q(&req.column);
+    if base == Variant::MySql {
+        return Ok(mysql_search(&table, &col, values, m, req, grid));
+    }
+    let s = scoring(base, &col, values, m)?;
+    Ok(scored_search(&table, &col, req, grid, s))
+}
+
+/// The engine's distance (or similarity) for a metric, as the vector
+/// index's documented search writes it.
+fn scoring(v: Variant, col: &str, values: &[f64], m: &str) -> Result<Scoring> {
+    let lit = literal(v, values);
+    let dims = values.len();
+    let plain = |f: &str, nulls: Nulls| Scoring {
+        score: format!("{f}({col}, {lit})"),
+        order: format!("{f}({col}, {lit})"),
+        similarity: false,
+        nulls,
+        range: None,
+    };
+    let unsupported = || Error::Unsupported(format!("{} no busca con la métrica {m}", engine(v)));
+    Ok(match v {
+        Variant::MariaDb => match m {
+            metric::L2 => plain("VEC_DISTANCE_EUCLIDEAN", Nulls::Inside),
+            metric::COSINE => plain("VEC_DISTANCE_COSINE", Nulls::Inside),
+            _ => return Err(unsupported()),
+        },
+        // TiDB's index serves cosine and L2, and only without a WHERE.
+        Variant::TiDb => match m {
+            metric::COSINE => plain("VEC_COSINE_DISTANCE", Nulls::Around),
+            metric::L2 => plain("VEC_L2_DISTANCE", Nulls::Around),
+            metric::L1 => plain("VEC_L1_DISTANCE", Nulls::Inside),
+            metric::IP => Scoring {
+                score: format!("-VEC_NEGATIVE_INNER_PRODUCT({col}, {lit})"),
+                order: format!("VEC_NEGATIVE_INNER_PRODUCT({col}, {lit})"),
+                similarity: true,
+                nulls: Nulls::Inside,
+                range: None,
+            },
+            _ => return Err(unsupported()),
+        },
+        // APPROXIMATE has the index serve the search (the WHERE filters
+        // it); an inner-product index orders by the negative one.
+        Variant::OceanBase => {
+            let (score, order, similarity) = match m {
+                metric::L2 => ("l2_distance", "l2_distance", false),
+                metric::COSINE => ("cosine_distance", "cosine_distance", false),
+                metric::IP => ("inner_product", "negative_inner_product", true),
+                _ => return Err(unsupported()),
+            };
+            Scoring {
+                score: format!("{score}({col}, {lit})"),
+                order: format!("{order}({col}, {lit}) APPROXIMATE"),
+                similarity,
+                nulls: Nulls::Inside,
+                range: None,
+            }
+        }
+        Variant::SingleStore => {
+            let lit = format!(
+                "('{}' :> VECTOR({dims}))",
+                vector::text(values.iter().copied())
+            );
+            match m {
+                metric::IP => Scoring {
+                    score: format!("DOT_PRODUCT({col}, {lit})"),
+                    order: format!("DOT_PRODUCT({col}, {lit}) DESC"),
+                    similarity: true,
+                    nulls: Nulls::Around,
+                    range: None,
+                },
+                metric::L2 => Scoring {
+                    score: format!("EUCLIDEAN_DISTANCE({col}, {lit})"),
+                    order: format!("EUCLIDEAN_DISTANCE({col}, {lit})"),
+                    similarity: false,
+                    nulls: Nulls::Around,
+                    range: None,
+                },
+                _ => return Err(unsupported()),
+            }
+        }
+        // The `_approximate` functions are the ANN index's (ordered by
+        // their alias, as Doris documents them); a range in the WHERE is
+        // its range search. Cosine and L1 have exact functions only. Every
+        // one refuses a NULL vector, and the index (on a NOT NULL column)
+        // still serves the search with `IS NOT NULL`.
+        Variant::Doris => {
+            let (f, similarity) = match m {
+                metric::L2 => ("l2_distance_approximate", false),
+                metric::IP => ("inner_product_approximate", true),
+                metric::COSINE => ("cosine_distance", false),
+                metric::L1 => ("l1_distance", false),
+                _ => return Err(unsupported()),
+            };
+            let alias = if similarity { "score DESC" } else { "distance" };
+            let score = format!("{f}({col}, {lit})");
+            Scoring {
+                range: Some((score.clone(), false)),
+                score,
+                order: alias.into(),
+                similarity,
+                nulls: Nulls::Inside,
+            }
+        }
+        // StarRocks' index takes the query vector first, and no WHERE but
+        // a range on the distance, which it serves (even `IS NOT NULL`
+        // turns it off). Its L2 is squared: the result shows the distance
+        // itself.
+        Variant::StarRocks => match m {
+            metric::L2 => {
+                let f = format!("approx_l2_distance({lit}, {col})");
+                Scoring {
+                    score: format!("sqrt({f})"),
+                    order: f.clone(),
+                    similarity: false,
+                    nulls: Nulls::Around,
+                    range: Some((f, true)),
+                }
+            }
+            metric::COSINE => {
+                let f = format!("approx_cosine_similarity({lit}, {col})");
+                Scoring {
+                    score: f.clone(),
+                    order: format!("{f} DESC"),
+                    similarity: true,
+                    nulls: Nulls::Around,
+                    range: Some((f, false)),
+                }
+            }
+            _ => return Err(unsupported()),
+        },
+        // Ordered by the alias, as Databend documents its vector index.
+        Variant::Databend => {
+            let lit = format!("{lit}::VECTOR({dims})");
+            let (f, similarity, nulls) = match m {
+                metric::COSINE => ("cosine_distance", false, Nulls::Around),
+                metric::L2 => ("l2_distance", false, Nulls::Around),
+                metric::L1 => ("l1_distance", false, Nulls::Around),
+                metric::IP => ("inner_product", true, Nulls::Inside),
+                _ => return Err(unsupported()),
+            };
+            Scoring {
+                score: format!("{f}({col}, {lit})"),
+                order: (if similarity { "score DESC" } else { "distance" }).into(),
+                similarity,
+                nulls,
+                range: None,
+            }
+        }
+        // GreptimeDB's L2 is squared: the index orders by it, the result
+        // shows the distance itself.
+        Variant::GreptimeDb => match m {
+            metric::L2 => Scoring {
+                score: format!("sqrt(vec_l2sq_distance({col}, {lit}))"),
+                order: format!("vec_l2sq_distance({col}, {lit})"),
+                similarity: false,
+                nulls: Nulls::Around,
+                range: None,
+            },
+            metric::COSINE => plain("vec_cos_distance", Nulls::Around),
+            metric::IP => Scoring {
+                score: format!("vec_dot_product({col}, {lit})"),
+                order: format!("vec_dot_product({col}, {lit}) DESC"),
+                similarity: true,
+                nulls: Nulls::Around,
+                range: None,
+            },
+            _ => return Err(unsupported()),
+        },
+        _ => return Err(unsupported()),
+    })
+}
+
+/// `SELECT *, <score> … ORDER BY … LIMIT k`, with the grid's filters and
+/// the threshold inside or around it.
+fn scored_search(
+    table: &str,
+    col: &str,
+    req: &dbine_driver::VectorSearch,
+    grid: Option<String>,
+    s: Scoring,
+) -> dbine_driver::VectorSearchScript {
+    let alias = if s.similarity { "score" } else { "distance" };
+    let (dir, cmp) = if s.similarity {
+        (" DESC", ">=")
+    } else {
+        ("", "<=")
+    };
+    let has_grid = grid.is_some();
+    let threshold = req.threshold;
+    let range = match (threshold, &s.range) {
+        (Some(t), Some((expr, squared))) => {
+            let bound = if *squared && t >= 0.0 { t * t } else { t };
+            Some(format!("{expr} {cmp} {bound}"))
+        }
+        _ => None,
+    };
+    // A range on the distance leaves NULLs out by itself.
+    let around = s.nulls == Nulls::Around && !has_grid && range.is_none();
+    let mut parts = Vec::new();
+    if s.nulls == Nulls::Inside || (s.nulls == Nulls::Around && has_grid) {
+        parts.push(format!("{col} IS NOT NULL"));
+    }
+    let grid_at = parts.len();
+    parts.extend(grid);
+    parts.extend(range);
+    if has_grid && parts.len() > 1 {
+        parts[grid_at] = format!("({})", parts[grid_at]);
+    }
+    let filter = if parts.is_empty() {
+        String::new()
+    } else {
+        format!("\nWHERE {}", parts.join("\n  AND "))
+    };
+    let inner = format!(
+        "SELECT *, {} AS {alias} FROM {table}{filter}\nORDER BY {}\nLIMIT {}",
+        s.score, s.order, req.k
+    );
+    // A distance at most the threshold is never NULL.
+    let outer = match threshold.filter(|_| s.range.is_none()) {
+        Some(t) => Some(format!("{alias} {cmp} {t}")),
+        None => around.then(|| format!("{alias} IS NOT NULL")),
+    };
+    let text = match outer {
+        Some(cond) => {
+            format!("SELECT * FROM (\n{inner}\n) AS nearest\nWHERE {cond}\nORDER BY {alias}{dir}")
+        }
+        None => inner,
+    };
+    dbine_driver::VectorSearchScript {
+        text,
+        score_column: alias.into(),
+        higher_is_closer: s.similarity,
+    }
+}
+
+/// MySQL Community: the distance computed over each vector's text
+/// (`VECTOR_TO_STRING`, six significant digits) element by element, a
+/// full scan. Rows with another dimension (or no vector) are left out.
+fn mysql_search(
+    table: &str,
+    col: &str,
+    values: &[f64],
+    m: &str,
+    req: &dbine_driver::VectorSearch,
+    grid: Option<String>,
+) -> dbine_driver::VectorSearchScript {
+    let elements = |src: &str, alias: &str| {
+        format!(
+            "JSON_TABLE({src}, '$[*]' COLUMNS (i FOR ORDINALITY, x DOUBLE PATH '$')) AS {alias}"
+        )
+    };
+    let (f, similarity) = match m {
+        metric::L2 => ("SQRT(SUM(POW(dbine_v.x - dbine_q.x, 2)))", false),
+        metric::L1 => ("SUM(ABS(dbine_v.x - dbine_q.x))", false),
+        metric::IP => ("SUM(dbine_v.x * dbine_q.x)", true),
+        // Cosine; a zero vector's is NULL.
+        _ => (
+            "1 - SUM(dbine_v.x * dbine_q.x) / (SQRT(SUM(dbine_v.x * dbine_v.x)) * SQRT(SUM(dbine_q.x * dbine_q.x)))",
+            false,
+        ),
+    };
+    let alias = if similarity { "score" } else { "distance" };
+    let (dir, cmp) = if similarity {
+        (" DESC", ">=")
+    } else {
+        ("", "<=")
+    };
+    let query = format!("'{}'", vector::text(values.iter().copied()));
+    let mut filter = format!("VECTOR_DIM({col}) = {}", values.len());
+    if let Some(g) = grid {
+        filter.push_str(&format!("\n  AND ({g})"));
+    }
+    let keep = match req.threshold {
+        Some(t) => format!("{alias} {cmp} {t}"),
+        None => format!("{alias} IS NOT NULL"),
+    };
+    let text = format!(
+        "SELECT * FROM (\nSELECT *, (\n  SELECT {f}\n  FROM {}\n  JOIN {} ON dbine_v.i = dbine_q.i\n) AS {alias} FROM {table}\nWHERE {filter}\n) AS scored\nWHERE {keep}\nORDER BY {alias}{dir}\nLIMIT {}",
+        elements(&format!("VECTOR_TO_STRING({table}.{col})"), "dbine_v"),
+        elements(&query, "dbine_q"),
+        req.k
+    );
+    dbine_driver::VectorSearchScript {
+        text,
+        score_column: alias.into(),
+        higher_is_closer: similarity,
+    }
+}
+
+/// Characters with a meaning in Manticore's full-text query syntax.
+const MANTICORE_OPERATORS: &str = "\\!\"$'()-/<@^|~=";
+
+/// Manticore: `knn()` over the column's HNSW, which fixes the metric, by a
+/// vector or by text its embedding model turns into one; with keywords,
+/// the full-text MATCH and the KNN fused by rank (`fusion_method='rrf'`).
+fn manticore_search(
+    table: &str,
+    req: &dbine_driver::VectorSearch,
+    grid: Option<String>,
+) -> Result<dbine_driver::VectorSearchScript> {
+    use crate::design::manticore_value;
+    use serde_json::Value;
+    let query = match &req.query {
+        dbine_driver::VectorQuery::Dense { values } => literal(Variant::Manticore, values),
+        dbine_driver::VectorQuery::Text { text } => manticore_value(&Value::String(text.clone())),
+        dbine_driver::VectorQuery::Sparse { .. } => {
+            return Err(Error::Unsupported(
+                "este motor no busca con vectores dispersos".into(),
+            ))
+        }
+    };
+    let keywords = req.keywords();
+    if keywords.is_some() && req.threshold.is_some() {
+        return Err(Error::Unsupported(
+            "Manticore no aplica un umbral a la búsqueda híbrida".into(),
+        ));
+    }
+    let mut parts = Vec::new();
+    if let Some(kw) = keywords {
+        // The keywords as words, not as full-text operators.
+        let mut words = String::with_capacity(kw.len());
+        for ch in kw.chars() {
+            if MANTICORE_OPERATORS.contains(ch) {
+                words.push('\\');
+            }
+            words.push(ch);
+        }
+        parts.push(format!("MATCH({})", manticore_value(&Value::String(words))));
+    }
+    parts.push(format!("knn({}, {}, {query})", q(&req.column), req.k));
+    parts.extend(grid.map(|g| format!("({g})")));
+    if let Some(t) = req.threshold {
+        parts.push(format!("knn_dist() <= {t}"));
+    }
+    let (score, alias, order) = if keywords.is_some() {
+        ("hybrid_score()", "score", "hybrid_score() DESC")
+    } else {
+        ("knn_dist()", "distance", "knn_dist() ASC")
+    };
+    let mut text = format!(
+        "SELECT *, {score} AS {alias} FROM {table}\nWHERE {}\nORDER BY {order}\nLIMIT {}",
+        parts.join("\n  AND "),
+        req.k
+    );
+    let mut options = Vec::new();
+    if keywords.is_some() {
+        options.push("fusion_method='rrf'".to_string());
+    }
+    // Manticore keeps 1,000 matches unless told more.
+    if req.k > 1000 {
+        options.push(format!("max_matches={}", req.k));
+    }
+    if !options.is_empty() {
+        text.push_str(&format!("\nOPTION {}", options.join(", ")));
+    }
+    Ok(dbine_driver::VectorSearchScript {
+        text,
+        score_column: alias.into(),
+        higher_is_closer: keywords.is_some(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3215,5 +3686,343 @@ mod tests {
             .unwrap(),
             "CREATE VECTOR INDEX `iv` ON `t`(`v`) ef_construct=100 m=16 distance='l2';"
         );
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    use dbine_driver::{ColumnFilter, FilterOp, ObjectRef, VectorQuery, VectorSearch};
+
+    fn target() -> ObjectRef {
+        ObjectRef {
+            kind: "table".into(),
+            schema: Some("db".into()),
+            name: "items".into(),
+        }
+    }
+
+    fn req(values: &[f64]) -> VectorSearch {
+        VectorSearch {
+            column: "v".into(),
+            query: VectorQuery::Dense {
+                values: values.to_vec(),
+            },
+            k: 5,
+            metric: None,
+            threshold: None,
+            filters: vec![],
+            keywords: None,
+            fusion: None,
+            alpha: None,
+        }
+    }
+
+    fn cat_is_null() -> Vec<ColumnFilter> {
+        vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }]
+    }
+
+    fn where_is_null(base: &str) -> Result<String> {
+        Ok(format!("{base}\nWHERE `cat` IS NULL"))
+    }
+
+    fn text(v: Variant, r: &VectorSearch) -> String {
+        search(v, &target(), r, &where_is_null).unwrap().text
+    }
+
+    #[test]
+    fn mysql_computes_the_distance_over_the_vectors_text() {
+        let mut r = req(&[1.0, 2.5, -3.0]);
+        let s = search(Variant::MySql, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, (\n  SELECT SQRT(SUM(POW(dbine_v.x - dbine_q.x, 2)))\n  FROM JSON_TABLE(VECTOR_TO_STRING(`db`.`items`.`v`), '$[*]' COLUMNS (i FOR ORDINALITY, x DOUBLE PATH '$')) AS dbine_v\n  JOIN JSON_TABLE('[1,2.5,-3]', '$[*]' COLUMNS (i FOR ORDINALITY, x DOUBLE PATH '$')) AS dbine_q ON dbine_v.i = dbine_q.i\n) AS distance FROM `db`.`items`\nWHERE VECTOR_DIM(`v`) = 3\n) AS scored\nWHERE distance IS NOT NULL\nORDER BY distance\nLIMIT 5"
+        );
+        assert_eq!(s.score_column, "distance");
+        assert!(!s.higher_is_closer);
+        r.metric = Some("ip".into());
+        r.filters = cat_is_null();
+        r.threshold = Some(0.5);
+        let s = search(Variant::MySql, &target(), &r, &where_is_null).unwrap();
+        assert!(
+            s.text.contains("  SELECT SUM(dbine_v.x * dbine_q.x)\n"),
+            "{}",
+            s.text
+        );
+        assert!(
+            s.text.ends_with(") AS score FROM `db`.`items`\nWHERE VECTOR_DIM(`v`) = 3\n  AND (`cat` IS NULL)\n) AS scored\nWHERE score >= 0.5\nORDER BY score DESC\nLIMIT 5"),
+            "{}",
+            s.text
+        );
+        assert!(s.higher_is_closer);
+        r.metric = Some("cosine".into());
+        assert!(text(Variant::MySql, &r).contains("  SELECT 1 - SUM(dbine_v.x * dbine_q.x) / (SQRT(SUM(dbine_v.x * dbine_v.x)) * SQRT(SUM(dbine_q.x * dbine_q.x)))\n"));
+        r.metric = Some("l1".into());
+        assert!(text(Variant::MySql, &r).contains("  SELECT SUM(ABS(dbine_v.x - dbine_q.x))\n"));
+    }
+
+    #[test]
+    fn managed_mysql_has_no_search() {
+        for v in [Variant::AuroraMySql, Variant::CloudSqlMySql] {
+            assert!(search_spec(v).is_none());
+            assert!(search(v, &target(), &req(&[1.0]), &where_is_null).is_err());
+        }
+    }
+
+    #[test]
+    fn mariadb_orders_by_its_distance_function() {
+        let mut r = req(&[1.0, 0.5]);
+        assert_eq!(
+            text(Variant::MariaDb, &r),
+            "SELECT *, VEC_DISTANCE_EUCLIDEAN(`v`, VEC_FromText('[1,0.5]')) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY VEC_DISTANCE_EUCLIDEAN(`v`, VEC_FromText('[1,0.5]'))\nLIMIT 5"
+        );
+        r.metric = Some("cosine".into());
+        r.filters = cat_is_null();
+        r.threshold = Some(0.25);
+        assert_eq!(
+            text(Variant::MariaDb, &r),
+            "SELECT * FROM (\nSELECT *, VEC_DISTANCE_COSINE(`v`, VEC_FromText('[1,0.5]')) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY VEC_DISTANCE_COSINE(`v`, VEC_FromText('[1,0.5]'))\nLIMIT 5\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance"
+        );
+        r.metric = Some("ip".into());
+        assert!(search(Variant::MariaDb, &target(), &r, &where_is_null).is_err());
+    }
+
+    #[test]
+    fn tidb_keeps_the_index_form_unless_filtered() {
+        let mut r = req(&[1.0, 0.5]);
+        // No WHERE, so TiFlash's index serves it; rows without a vector
+        // are left out around it.
+        assert_eq!(
+            text(Variant::TiDb, &r),
+            "SELECT * FROM (\nSELECT *, VEC_COSINE_DISTANCE(`v`, '[1,0.5]') AS distance FROM `db`.`items`\nORDER BY VEC_COSINE_DISTANCE(`v`, '[1,0.5]')\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
+        );
+        r.metric = Some("l2".into());
+        r.filters = cat_is_null();
+        assert_eq!(
+            text(Variant::TiDb, &r),
+            "SELECT *, VEC_L2_DISTANCE(`v`, '[1,0.5]') AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY VEC_L2_DISTANCE(`v`, '[1,0.5]')\nLIMIT 5"
+        );
+        r.filters.clear();
+        r.metric = Some("ip".into());
+        let s = search(Variant::TiDb, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, -VEC_NEGATIVE_INNER_PRODUCT(`v`, '[1,0.5]') AS score FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY VEC_NEGATIVE_INNER_PRODUCT(`v`, '[1,0.5]')\nLIMIT 5"
+        );
+        assert!(s.higher_is_closer);
+        r.metric = Some("l1".into());
+        assert!(text(Variant::TiDb, &r).contains("ORDER BY VEC_L1_DISTANCE(`v`, '[1,0.5]')"));
+    }
+
+    #[test]
+    fn oceanbase_searches_approximately() {
+        let mut r = req(&[1.0, 0.5]);
+        assert_eq!(
+            text(Variant::OceanBase, &r),
+            "SELECT *, l2_distance(`v`, '[1,0.5]') AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY l2_distance(`v`, '[1,0.5]') APPROXIMATE\nLIMIT 5"
+        );
+        r.metric = Some("ip".into());
+        r.threshold = Some(0.5);
+        let s = search(Variant::OceanBase, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, inner_product(`v`, '[1,0.5]') AS score FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY negative_inner_product(`v`, '[1,0.5]') APPROXIMATE\nLIMIT 5\n) AS nearest\nWHERE score >= 0.5\nORDER BY score DESC"
+        );
+        assert!(s.higher_is_closer);
+        r.metric = Some("cosine".into());
+        assert!(text(Variant::OceanBase, &r)
+            .contains("ORDER BY cosine_distance(`v`, '[1,0.5]') APPROXIMATE"));
+    }
+
+    #[test]
+    fn singlestore_casts_the_query_vector() {
+        let mut r = req(&[1.0, 0.5]);
+        let s = search(Variant::SingleStore, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, DOT_PRODUCT(`v`, ('[1,0.5]' :> VECTOR(2))) AS score FROM `db`.`items`\nORDER BY DOT_PRODUCT(`v`, ('[1,0.5]' :> VECTOR(2))) DESC\nLIMIT 5\n) AS nearest\nWHERE score IS NOT NULL\nORDER BY score DESC"
+        );
+        assert!(s.higher_is_closer);
+        r.metric = Some("l2".into());
+        assert_eq!(
+            text(Variant::SingleStore, &r),
+            "SELECT * FROM (\nSELECT *, EUCLIDEAN_DISTANCE(`v`, ('[1,0.5]' :> VECTOR(2))) AS distance FROM `db`.`items`\nORDER BY EUCLIDEAN_DISTANCE(`v`, ('[1,0.5]' :> VECTOR(2)))\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
+        );
+        r.metric = Some("cosine".into());
+        assert!(search(Variant::SingleStore, &target(), &r, &where_is_null).is_err());
+    }
+
+    #[test]
+    fn doris_uses_its_approximate_functions_and_range_search() {
+        let mut r = req(&[1.0, 0.5]);
+        assert_eq!(
+            text(Variant::Doris, &r),
+            "SELECT *, l2_distance_approximate(`v`, [1,0.5]) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY distance\nLIMIT 5"
+        );
+        r.metric = Some("ip".into());
+        r.threshold = Some(0.5);
+        let s = search(Variant::Doris, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, inner_product_approximate(`v`, [1,0.5]) AS score FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND inner_product_approximate(`v`, [1,0.5]) >= 0.5\nORDER BY score DESC\nLIMIT 5"
+        );
+        assert!(s.higher_is_closer);
+        r.metric = Some("cosine".into());
+        r.threshold = None;
+        r.filters = cat_is_null();
+        assert_eq!(
+            text(Variant::Doris, &r),
+            "SELECT *, cosine_distance(`v`, [1,0.5]) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY distance\nLIMIT 5"
+        );
+        // VeloDB is Doris.
+        assert_eq!(search_spec(Variant::VeloDb), search_spec(Variant::Doris));
+        assert_eq!(text(Variant::VeloDb, &r), text(Variant::Doris, &r));
+    }
+
+    #[test]
+    fn starrocks_puts_the_query_vector_first() {
+        let mut r = req(&[1.0, 0.5]);
+        assert_eq!(
+            text(Variant::StarRocks, &r),
+            "SELECT * FROM (\nSELECT *, sqrt(approx_l2_distance([1,0.5], `v`)) AS distance FROM `db`.`items`\nORDER BY approx_l2_distance([1,0.5], `v`)\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
+        );
+        r.metric = Some("cosine".into());
+        r.threshold = Some(0.9);
+        let s = search(Variant::StarRocks, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, approx_cosine_similarity([1,0.5], `v`) AS score FROM `db`.`items`\nWHERE approx_cosine_similarity([1,0.5], `v`) >= 0.9\nORDER BY approx_cosine_similarity([1,0.5], `v`) DESC\nLIMIT 5"
+        );
+        assert!(s.higher_is_closer);
+        // The L2 range bounds the squared distance the index computes.
+        r.metric = Some("l2".into());
+        r.threshold = Some(0.5);
+        assert_eq!(
+            text(Variant::StarRocks, &r),
+            "SELECT *, sqrt(approx_l2_distance([1,0.5], `v`)) AS distance FROM `db`.`items`\nWHERE approx_l2_distance([1,0.5], `v`) <= 0.25\nORDER BY approx_l2_distance([1,0.5], `v`)\nLIMIT 5"
+        );
+        // With the grid's filters (the index is off anyway), NULLs inside.
+        r.threshold = None;
+        r.filters = cat_is_null();
+        assert_eq!(
+            text(Variant::StarRocks, &r),
+            "SELECT *, sqrt(approx_l2_distance([1,0.5], `v`)) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY approx_l2_distance([1,0.5], `v`)\nLIMIT 5"
+        );
+        r.metric = Some("ip".into());
+        assert!(search(Variant::StarRocks, &target(), &r, &where_is_null).is_err());
+    }
+
+    #[test]
+    fn databend_casts_to_its_vector_type() {
+        let mut r = req(&[1.0, 0.5]);
+        assert_eq!(
+            text(Variant::Databend, &r),
+            "SELECT * FROM (\nSELECT *, cosine_distance(`v`, [1,0.5]::VECTOR(2)) AS distance FROM `db`.`items`\nORDER BY distance\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
+        );
+        r.metric = Some("ip".into());
+        let s = search(Variant::Databend, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, inner_product(`v`, [1,0.5]::VECTOR(2)) AS score FROM `db`.`items`\nWHERE `v` IS NOT NULL\nORDER BY score DESC\nLIMIT 5"
+        );
+        for (m, f) in [("l2", "l2_distance"), ("l1", "l1_distance")] {
+            r.metric = Some(m.into());
+            assert!(
+                text(Variant::Databend, &r)
+                    .contains(&format!("{f}(`v`, [1,0.5]::VECTOR(2)) AS distance")),
+                "{m}"
+            );
+        }
+    }
+
+    #[test]
+    fn greptimedb_orders_by_squared_l2_and_shows_the_distance() {
+        let mut r = req(&[1.0, 0.5]);
+        assert_eq!(
+            text(Variant::GreptimeDb, &r),
+            "SELECT * FROM (\nSELECT *, sqrt(vec_l2sq_distance(`v`, '[1,0.5]')) AS distance FROM `db`.`items`\nORDER BY vec_l2sq_distance(`v`, '[1,0.5]')\nLIMIT 5\n) AS nearest\nWHERE distance IS NOT NULL\nORDER BY distance"
+        );
+        r.filters = cat_is_null();
+        r.threshold = Some(0.25);
+        assert_eq!(
+            text(Variant::GreptimeDb, &r),
+            "SELECT * FROM (\nSELECT *, sqrt(vec_l2sq_distance(`v`, '[1,0.5]')) AS distance FROM `db`.`items`\nWHERE `v` IS NOT NULL\n  AND (`cat` IS NULL)\nORDER BY vec_l2sq_distance(`v`, '[1,0.5]')\nLIMIT 5\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance"
+        );
+        r.filters.clear();
+        r.threshold = None;
+        r.metric = Some("ip".into());
+        let s = search(Variant::GreptimeDb, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, vec_dot_product(`v`, '[1,0.5]') AS score FROM `db`.`items`\nORDER BY vec_dot_product(`v`, '[1,0.5]') DESC\nLIMIT 5\n) AS nearest\nWHERE score IS NOT NULL\nORDER BY score DESC"
+        );
+    }
+
+    #[test]
+    fn manticore_searches_with_knn_text_and_keywords() {
+        let mut r = req(&[1.0, 0.5]);
+        r.filters = cat_is_null();
+        r.threshold = Some(0.25);
+        let s = search(Variant::Manticore, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, knn_dist() AS distance FROM `items`\nWHERE knn(`v`, 5, (1,0.5))\n  AND (`cat` IS NULL)\n  AND knn_dist() <= 0.25\nORDER BY knn_dist() ASC\nLIMIT 5"
+        );
+        assert!(!s.higher_is_closer);
+        // The column's KNN settings fix the metric.
+        r.metric = Some("l2".into());
+        assert!(search(Variant::Manticore, &target(), &r, &where_is_null).is_err());
+        let mut r = req(&[1.0]);
+        r.query = VectorQuery::Text {
+            text: "it's red".into(),
+        };
+        r.k = 1500;
+        assert_eq!(
+            text(Variant::Manticore, &r),
+            "SELECT *, knn_dist() AS distance FROM `items`\nWHERE knn(`v`, 1500, 'it\\'s red')\nORDER BY knn_dist() ASC\nLIMIT 1500\nOPTION max_matches=1500"
+        );
+        let mut r = req(&[1.0, 0.5]);
+        r.keywords = Some(" red (hat) ".into());
+        let s = search(Variant::Manticore, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, hybrid_score() AS score FROM `items`\nWHERE MATCH('red \\\\(hat\\\\)')\n  AND knn(`v`, 5, (1,0.5))\nORDER BY hybrid_score() DESC\nLIMIT 5\nOPTION fusion_method='rrf'"
+        );
+        assert!(s.higher_is_closer);
+        assert_eq!(s.score_column, "score");
+        r.threshold = Some(0.5);
+        assert!(search(Variant::Manticore, &target(), &r, &where_is_null).is_err());
+        r.threshold = None;
+        r.fusion = Some(dbine_driver::Fusion::Weighted);
+        assert!(search(Variant::Manticore, &target(), &r, &where_is_null).is_err());
+    }
+
+    #[test]
+    fn only_manticore_takes_text_or_keywords_and_none_takes_sparse() {
+        let mut r = req(&[1.0]);
+        r.query = VectorQuery::Text {
+            text: "shoes".into(),
+        };
+        assert!(search(Variant::MariaDb, &target(), &r, &where_is_null).is_err());
+        let mut r = req(&[1.0]);
+        r.keywords = Some("shoes".into());
+        assert!(search(Variant::TiDb, &target(), &r, &where_is_null).is_err());
+        let mut r = req(&[1.0]);
+        r.query = VectorQuery::Sparse {
+            indices: vec![0],
+            values: vec![1.0],
+            dims: None,
+        };
+        for v in Variant::ALL {
+            assert!(search(v, &target(), &r, &where_is_null).is_err(), "{v:?}");
+            if let Some(spec) = search_spec(v) {
+                assert!(!spec.sparse, "{v:?}");
+            }
+        }
     }
 }
