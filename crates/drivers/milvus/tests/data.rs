@@ -421,7 +421,21 @@ async fn the_designers_collection_reads_back_and_syncs_in_place() {
             ..Default::default()
         });
         new.columns[1].data_type = "VarChar(300)".into();
-        new.columns.retain(|c| c.name != "price");
+        // Fields are dropped from Milvus 3.0 on; 2.x refuses it, saying so.
+        let version = s.server_version().await.unwrap();
+        let drops = !version.starts_with("Milvus 2.");
+        if drops {
+            new.columns.retain(|c| c.name != "price");
+        } else {
+            let e = run(
+                &mut s,
+                &format!("POST /v2/vectordb/collections/fields/drop\n{{\"collectionName\":\"{a}\",\"fieldName\":\"price\"}}"),
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+            assert!(e.contains("llegó en Milvus 3.0"), "{e}");
+        }
         new.indexes.retain(|i| i.name != "price_idx");
         new.indexes[0]
             .vector
@@ -451,7 +465,7 @@ async fn the_designers_collection_reads_back_and_syncs_in_place() {
         let col = |t: &TableSchema, n: &str| t.columns.iter().find(|c| c.name == n).cloned();
         assert_eq!(col(&after, "title").unwrap().data_type, "VarChar(300)");
         assert!(col(&after, "added").unwrap().nullable);
-        assert!(col(&after, "price").is_none());
+        assert_eq!(col(&after, "price").is_none(), drops);
         assert_eq!(
             col(&after, "n").unwrap().default_value.as_deref(),
             Some("3")

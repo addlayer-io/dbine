@@ -453,7 +453,8 @@ pub struct Plan {
     pub description: String,
     /// `shardsNum`, `partitionsNum`, `consistencyLevel`.
     pub params: Obj,
-    /// Properties `collections/create` takes.
+    /// Properties `collections/create` takes (in its `params`, see
+    /// [`crate::collection::create_param`]), by property name.
     pub create_properties: Obj,
     /// The rest, by `alter_properties`.
     pub properties: Obj,
@@ -741,7 +742,7 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
     }
     for k in PROPERTY_OPTIONS {
         if let Some(v) = opt(&t.options, k) {
-            if crate::collection::CREATE_PROPERTIES.contains(k) {
+            if crate::collection::create_param(k).is_some() {
                 out.create_properties.push((k.to_string(), param_json(v)));
             } else {
                 out.properties.push((k.to_string(), J::Str(v.to_string())));
@@ -840,11 +841,12 @@ impl Plan {
             body.push(("description".into(), J::Str(self.description.clone())));
         }
         body.push(("schema".into(), J::Obj(schema)));
-        if !self.params.is_empty() {
-            body.push(("params".into(), J::Obj(self.params.clone())));
-        }
-        if !self.create_properties.is_empty() {
-            body.push(("properties".into(), J::Obj(self.create_properties.clone())));
+        let mut params = self.params.clone();
+        params.extend(self.create_properties.iter().filter_map(|(k, v)| {
+            crate::collection::create_param(k).map(|p| (p.to_string(), v.clone()))
+        }));
+        if !params.is_empty() {
+            body.push(("params".into(), J::Obj(params)));
         }
         J::Obj(body)
     }
@@ -1109,14 +1111,13 @@ mod tests {
             Some(true)
         );
         assert_eq!(body.get("description").map(J::text), Some("docs".into()));
+        // The TTL as `params.ttlSeconds`: Milvus 2.6 ignores `properties`
+        // in a create.
         assert_eq!(
             body.get("params").unwrap().compact(),
-            r#"{"shardsNum":2,"partitionsNum":8,"consistencyLevel":"Strong"}"#
+            r#"{"shardsNum":2,"partitionsNum":8,"consistencyLevel":"Strong","ttlSeconds":3600}"#
         );
-        assert_eq!(
-            body.get("properties").unwrap().compact(),
-            r#"{"collection.ttl.seconds":3600}"#
-        );
+        assert!(body.get("properties").is_none());
         assert!(reqs[1].starts_with("POST /v2/vectordb/collections/alter_properties"));
         assert!(reqs[1].contains("mmap.enabled"));
         let ix = J::parse(reqs[2].split_once('\n').unwrap().1).unwrap();

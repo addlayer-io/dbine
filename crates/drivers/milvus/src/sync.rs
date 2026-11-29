@@ -181,7 +181,7 @@ fn alter(
             continue;
         }
         warnings.push(format!(
-            "{name}: se borra el campo «{}» con sus valores.",
+            "{name}: se borra el campo «{}» con sus valores (hace falta Milvus 3.0: un servidor 2.x no borra campos, y ahí hay que crear la colección de nuevo).",
             of.name
         ));
         field_drops.push(req(
@@ -426,8 +426,11 @@ mod tests {
             body(5),
             r#"{"collectionName":"docs","properties":{"dynamicfield.enabled":"true","collection.ttl.seconds":"60"}}"#
         );
+        // Dropping a field needs Milvus 3.0: the warning says so.
         assert!(
-            s.warnings.iter().any(|w| w.contains("«old»")),
+            s.warnings
+                .iter()
+                .any(|w| w.contains("«old»") && w.contains("Milvus 3.0")),
             "{:?}",
             s.warnings
         );

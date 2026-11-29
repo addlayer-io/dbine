@@ -4,14 +4,19 @@
 //! `Milvus`). Each test makes its own collections (`dbine_it_*`) and
 //! databases and drops them at the end, even when a check fails.
 //!
+//! The servers are the latest stable 2.6 (`latest` is a 3.0 nightly), and
+//! the same tests run against a stable 3.0 too (`dbine-test-milvus-next`
+//! on 25083 and 25084, `milvusdb/milvus:v3.0.6`): what only 3.0 has is
+//! refused on 2.x with the version, and checked on both.
+//!
 //! ```sh
 //! docker run -d --name dbine-test-milvus --security-opt seccomp:unconfined \
 //!   -e ETCD_USE_EMBED=true -e ETCD_DATA_DIR=/var/lib/milvus/etcd \
 //!   -e COMMON_STORAGETYPE=local -e DEPLOY_MODE=STANDALONE \
 //!   -p 127.0.0.1:25065:19530 -p 127.0.0.1:25066:9091 \
-//!   milvusdb/milvus:latest milvus run standalone
+//!   milvusdb/milvus:v2.6.27 milvus run standalone
 //! docker run -d --name dbine-test-milvus-key … -e COMMON_SECURITY_AUTHORIZATIONENABLED=true \
-//!   -p 127.0.0.1:25070:19530 milvusdb/milvus:latest milvus run standalone
+//!   -p 127.0.0.1:25070:19530 milvusdb/milvus:v2.6.27 milvus run standalone
 //! DBINE_TEST_MILVUS_URL=http://127.0.0.1:25065 DBINE_TEST_MILVUS_KEY_URL=http://127.0.0.1:25070 \
 //!   cargo test -p dbine-driver-milvus --test integration -- --ignored
 //! ```

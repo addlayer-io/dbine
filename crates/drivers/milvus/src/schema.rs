@@ -2,7 +2,7 @@
 //! schema compare, clone and migrations), the way [`crate::ddl`] writes it
 //! back, and the tree's row estimates (`collections/get_stats`).
 
-use crate::collection::{Collection, Index, CREATE_PROPERTIES};
+use crate::collection::{Collection, Index};
 use crate::ddl::{metric_of, standard_param, KEY_OPTIONS, PROPERTY_OPTIONS};
 use crate::{named, MilvusSession};
 use dbine_driver::stats::RowEstimate;
@@ -25,7 +25,6 @@ fn text(v: &J) -> String {
 
 /// The collection as a table: its fields, key, indexes and settings.
 pub fn table_schema(c: &Collection, indexes: &[Index]) -> TableSchema {
-    let _ = CREATE_PROPERTIES;
     let columns = c
         .fields
         .iter()

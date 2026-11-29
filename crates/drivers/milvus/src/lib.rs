@@ -190,6 +190,26 @@ pub fn answer(status: u16, body: &str) -> Result<J> {
     Ok(j)
 }
 
+/// Why a 2.x server can't run `endpoint`, which Milvus 3.0 brought (a 2.x
+/// server answers a bare 404); `None` when it can, or the version isn't
+/// known.
+pub fn too_old(version: &str, major: Option<u32>, endpoint: &str) -> Option<String> {
+    if major? >= 3 {
+        return None;
+    }
+    if endpoint == "collections/fields/drop" {
+        return Some(format!(
+            "{version} no borra campos de una colección existente: collections/fields/drop llegó en Milvus 3.0. Para quitar el campo, creá la colección de nuevo sin él y copiá sus entidades."
+        ));
+    }
+    if endpoint.starts_with("snapshots/") {
+        return Some(format!(
+            "{version} no tiene snapshots: llegaron en Milvus 3.0. En 2.x una colección se respalda con la herramienta aparte milvus-backup."
+        ));
+    }
+    None
+}
+
 /// The server's refusal to read a collection that isn't loaded, said in
 /// Spanish with what to do (a read-only connection never loads it).
 pub(crate) fn explain_not_loaded(e: Error, collection: Option<&str>, read_only: bool) -> Error {
@@ -597,6 +617,9 @@ impl MilvusSession {
                 req.path
             )));
         };
+        if let Some(why) = too_old(&self.version, self.major, &endpoint) {
+            return Err(Error::Query(why));
+        }
         let reads = readonly::READS.contains(&endpoint.as_str());
         if self.read_only && !reads {
             return Err(Error::Query(format!(
@@ -873,6 +896,24 @@ mod tests {
             explain_not_loaded(other, Some("docs"), true).to_string(),
             "can't find collection [100]"
         );
+    }
+
+    #[test]
+    fn what_came_in_3_0_is_refused_on_2_x_with_the_version() {
+        let drop = too_old("Milvus 2.6.27", Some(2), "collections/fields/drop").unwrap();
+        assert!(
+            drop.starts_with("Milvus 2.6.27 no borra campos") && drop.contains("Milvus 3.0"),
+            "{drop}"
+        );
+        let snap = too_old("Milvus 2.6.27", Some(2), "snapshots/create").unwrap();
+        assert!(
+            snap.contains("snapshots") && snap.contains("milvus-backup"),
+            "{snap}"
+        );
+        assert_eq!(too_old("Milvus 3.0.6", Some(3), "snapshots/create"), None);
+        // Unknown version: the server answers.
+        assert_eq!(too_old("Milvus", None, "collections/fields/drop"), None);
+        assert_eq!(too_old("Milvus 2.6.27", Some(2), "collections/list"), None);
     }
 
     #[test]

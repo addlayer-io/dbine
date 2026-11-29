@@ -11,9 +11,18 @@ use dbine_driver_elasticsearch::json::{Obj, J};
 /// leaves them out (`alter_properties` refuses them).
 pub const RESERVED_PROPERTIES: &[&str] = &["max_field_id", "namespace.sharding.enabled"];
 
-/// Properties `collections/create` takes (the rest go through
-/// `collections/alter_properties`).
-pub const CREATE_PROPERTIES: &[&str] = &["collection.ttl.seconds"];
+/// Properties `collections/create` takes, with the `params` key it takes
+/// each in: Milvus 2.6 ignores `properties` in a create (3.0 takes both).
+/// The rest go through `collections/alter_properties`.
+pub const CREATE_PROPERTIES: &[(&str, &str)] = &[("collection.ttl.seconds", "ttlSeconds")];
+
+/// The `params` key of `collections/create` that sets `property`.
+pub fn create_param(property: &str) -> Option<&'static str> {
+    CREATE_PROPERTIES
+        .iter()
+        .find(|(p, _)| *p == property)
+        .map(|(_, k)| *k)
+}
 
 /// A field of a collection's schema.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -579,23 +588,15 @@ pub fn definition(c: &Collection, indexes: &[Index], partitions: &[String]) -> S
     if let Some(l) = &c.consistency {
         params.push(("consistencyLevel".into(), J::Str(l.clone())));
     }
+    let mut later = Vec::new();
+    for (k, v) in c.user_properties() {
+        match create_param(&k) {
+            Some(p) => params.push((p.into(), param_json(&v))),
+            None => later.push((k, v)),
+        }
+    }
     if !params.is_empty() {
         body.push(("params".into(), J::Obj(params)));
-    }
-    let props = c.user_properties();
-    let (at_create, later): (Vec<_>, Vec<_>) = props
-        .into_iter()
-        .partition(|(k, _)| CREATE_PROPERTIES.contains(&k.as_str()));
-    if !at_create.is_empty() {
-        body.push((
-            "properties".into(),
-            J::Obj(
-                at_create
-                    .into_iter()
-                    .map(|(k, v)| (k, param_json(&v)))
-                    .collect(),
-            ),
-        ));
     }
     let mut out = vec![request("/collections/create", J::Obj(body))];
     if !later.is_empty() {
@@ -900,14 +901,13 @@ pub(crate) mod tests {
             r#"{"fieldName":"tags","dataType":"Array","elementDataType":"VarChar","elementTypeParams":{"max_capacity":8,"max_length":32}}"#
         );
         assert!(create.at(&["schema", "functions"]).is_some());
+        // The TTL as `params.ttlSeconds`: Milvus 2.6 ignores `properties`
+        // in a create.
         assert_eq!(
             create.get("params").unwrap().compact(),
-            r#"{"shardsNum":1,"partitionsNum":16,"consistencyLevel":"Bounded"}"#
+            r#"{"shardsNum":1,"partitionsNum":16,"consistencyLevel":"Bounded","ttlSeconds":0}"#
         );
-        assert_eq!(
-            create.get("properties").unwrap().compact(),
-            r#"{"collection.ttl.seconds":0}"#
-        );
+        assert!(create.get("properties").is_none());
         // Made without its indexes: they come after the properties.
         assert!(create.get("indexParams").is_none());
         assert_eq!(
