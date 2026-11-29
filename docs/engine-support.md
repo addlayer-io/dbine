@@ -1199,7 +1199,7 @@ It does not appear where the driver reports no foreign keys:
   TDengine, GreptimeDB, Machbase, HeavyDB (OmniSciDB), SQream DB, Ocient,
   Materialize, RisingWave, Timeplus Proton, Apache Ignite 2, Apache Ignite
   3, Archivos dBase (DBF), InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux),
-  InfluxDB 3 (SQL), Apache IoTDB, TimechoDB, ksqlDB, LanceDB.
+  InfluxDB 3 (SQL), Apache IoTDB, TimechoDB, ksqlDB, LanceDB, Faiss.
 - **Greenplum, Apache Cloudberry, Greengage DB**: they accept `REFERENCES`
   but do not keep foreign keys as constraints.
 - **Query engines over other sources**: Amazon Athena, Trino, Presto,
@@ -2909,7 +2909,7 @@ endpoint, the scheme of a URL, the ODBC driver's settings): InterSystems
 IRIS, InterSystems Caché and ODBC (genérico).
 
 Not applicable, files on this computer: DuckDB, Archivos CSV / Parquet /
-JSON, SQLite, Microsoft Access and Archivos dBase (DBF).
+JSON, SQLite, Microsoft Access, Archivos dBase (DBF) and Faiss.
 
 Engines without TLS:
 
@@ -4306,6 +4306,7 @@ no foreign keys or objects with code that could depend on others:
   TimechoDB**: measurements and series without objects that depend on others
   (InfluxDB's continuous queries and tasks are not listed).
 - **LanceDB**: only a shallow clone depends on something: its source, whose files it reads, so dropping or pruning the source breaks it (see above). There are no views, routines or foreign keys.
+- **Faiss**: each index is a file of its own; nothing names another, and there are no views, routines or foreign keys.
 
 ### Tested against real servers
 
@@ -4915,6 +4916,8 @@ engine has no native way to turn an index off without dropping it:
   PostgreSQL** does not accept `ALTER INDEX … DISABLE` either.
 - **SQLite, libSQL / Turso, DuckDB, Archivos dBase (DBF), Microsoft Access,
   LanceDB**: no index state; they are only created and dropped.
+- **Faiss**: the index is the table itself (its file); it can't be switched
+  off, only made again.
 - **IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, SAP ASE
   (Sybase), SAP SQL Anywhere, SAP HANA, Teradata, Actian Ingres, Actian Zen
   (Pervasive PSQL), Mimer SQL, CUBRID, Altibase, InterSystems IRIS,
@@ -5021,7 +5024,8 @@ directly under the connection). Reason in all of them: a single database.
 - **NoSQL and search**: Amazon DynamoDB, Amazon Neptune, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
   Qdrant, Weaviate (their collections live right under the server), LanceDB (its
-  tables live right under the directory or URI), Ahnlich and Ahnlich AI (their
+  tables live right under the directory or URI), Faiss (a folder of index files,
+  one database `default`), Ahnlich and Ahnlich AI (their
   stores live in schemas right under the server).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 

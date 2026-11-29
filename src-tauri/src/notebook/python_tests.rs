@@ -420,7 +420,9 @@ fn no_driver_leaks_a_secret_and_every_one_is_mapped_or_explained() {
                 "{}: {q}",
                 info.id
             );
-        } else if !["pymongo", "requests", "ahnlich-client-py"].contains(&what.as_str()) {
+        } else if !["pymongo", "requests", "ahnlich-client-py", "faiss-cpu"]
+            .contains(&what.as_str())
+        {
             assert!(
                 q.starts_with("q = ") && q.ends_with("\nq"),
                 "{}: {q}",

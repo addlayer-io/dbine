@@ -46,7 +46,7 @@ fn info() -> &'static DriverInfo {
     static INFO: OnceLock<DriverInfo> = OnceLock::new();
     INFO.get_or_init(|| DriverInfo {
         // Files on this computer: nothing travels over a network.
-        tls: TlsSupport::None,
+        tls: TlsSupport::NotApplicable,
         tls_port: None,
         id: "faiss",
         name: "Faiss",
