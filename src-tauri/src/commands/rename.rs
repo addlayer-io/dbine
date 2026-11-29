@@ -1301,6 +1301,25 @@ pub(crate) fn build_script(
         )?;
     }
     let dialect = driver.script_dialect();
+    // The object's own text, where the driver writes it again to rename it
+    // (a module with its header changed, a view created under the new
+    // name), answers to the reading rules its dependents do.
+    if let (RenameTarget::Object { .. }, Some(definition)) =
+        (&request.target, request.definition.as_deref())
+    {
+        if creates(&middle.statements, &dialect) {
+            if reads_ambiguously(definition, &dialect) {
+                return Err(CommandError::BadRequest(format!(
+                    "la definición de «{target}» tiene caracteres o comentarios que el servidor puede leer distinto que DBine: no se vuelve a crear para renombrarlo; renombralo a mano"
+                )));
+            }
+            if executes_as_self(definition, &dialect) {
+                return Err(CommandError::BadRequest(format!(
+                    "«{target}» corre como quien lo crea o lo modifica (EXECUTE AS SELF): si DBine lo vuelve a crear para renombrarlo, correría con tus permisos; renombralo a mano"
+                )));
+            }
+        }
+    }
     if !rewrites.is_empty() && !puts_back(spec, &request.target) {
         let first = &rewrites[0].object.name;
         return Err(CommandError::BadRequest(format!(
@@ -1375,6 +1394,22 @@ pub(crate) fn build_script(
         ));
     }
     Ok(script)
+}
+
+/// Whether one of `statements` creates or replaces an object (written, not
+/// quoted, as their first word): the driver writes one again from its text.
+fn creates(statements: &[String], dialect: &ScriptDialect) -> bool {
+    statements.iter().any(|s| {
+        dbine_driver::sql::name_tokens(s, dialect)
+            .first()
+            .is_some_and(|t| {
+                t.kind == dbine_driver::sql::TokenKind::Name
+                    && t.end - t.start == t.text.len()
+                    && ["create", "replace"]
+                        .iter()
+                        .any(|w| t.text.eq_ignore_ascii_case(w))
+            })
+    })
 }
 
 /// How many statements `text` runs as: cut by the driver's own splitter,
@@ -1850,6 +1885,68 @@ mod tests {
                 "{dialect:?}"
             );
         }
+    }
+
+    /// The renamed module's own text, which SQL Server writes again with
+    /// `CREATE OR ALTER` (Babelfish drops and creates it), answers to the
+    /// reading rules its dependents do: the script is refused otherwise.
+    #[test]
+    fn a_renamed_modules_own_text_answers_to_the_same_rules() {
+        for id in ["sqlserver", "azuresql", "babelfish"] {
+            let d = dbine_drivers::find(id).unwrap();
+            let spec = d.rename_spec().unwrap();
+            let script = |definition: &str| {
+                let req = RenameRequest {
+                    target: RenameTarget::Object {
+                        object: ObjectRef {
+                            kind: "procedure".into(),
+                            schema: Some("mallory".into()),
+                            name: "p".into(),
+                        },
+                        parent: None,
+                    },
+                    new_name: "q".into(),
+                    table: None,
+                    definition: Some(definition.into()),
+                };
+                build_script(d.as_ref(), &spec, &req, &[])
+            };
+            for fine in [
+                "CREATE PROCEDURE mallory.p AS SELECT 1",
+                "CREATE PROCEDURE p\r\nWITH EXECUTE AS OWNER\r\nAS SELECT 'execute as self' -- execute as self",
+            ] {
+                let s = script(fine).unwrap_or_else(|e| panic!("{id}: {e}"));
+                assert!(
+                    s.statements.iter().any(|st| st.contains("CREATE")
+                        && (st.contains("mallory.q") || st.contains("[mallory].q"))),
+                    "{id}: {:?}",
+                    s.statements
+                );
+            }
+            for refused in [
+                "CREATE PROCEDURE mallory.p WITH EXECUTE AS SELF AS SELECT 1",
+                "CREATE PROCEDURE mallory.p AS SELECT 1 --x\rSELECT 2",
+                "CREATE PROCEDURE mallory.p AS SELECT 1 /* /* */ */",
+            ] {
+                assert!(script(refused).is_err(), "{id}: {refused:?}");
+            }
+        }
+        // A table's rename writes nothing of its own again.
+        let d = dbine_drivers::find("sqlserver").unwrap();
+        let req = RenameRequest {
+            target: RenameTarget::Object {
+                object: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some("dbo".into()),
+                    name: "t".into(),
+                },
+                parent: None,
+            },
+            new_name: "u".into(),
+            table: None,
+            definition: Some("x\ry".into()),
+        };
+        assert!(build_script(d.as_ref(), &d.rename_spec().unwrap(), &req, &[]).is_ok());
     }
 
     /// What's dropped and re-created along with a dependent answers to the
