@@ -59,6 +59,7 @@ mod tdengine;
 mod teradata;
 mod trino;
 mod vertica;
+mod weaviate;
 
 /// A native type chosen for a logical one, and what didn't carry over.
 #[derive(Debug, Clone, PartialEq)]
@@ -246,6 +247,15 @@ pub trait Dialect: Send + Sync {
     /// and their text isn't always the stored value.
     fn vector_is_key(&self) -> bool {
         false
+    }
+
+    /// Why a foreign key this family reports as a source doesn't become
+    /// one on another engine (Weaviate's cross-references: properties
+    /// holding the beacons of the objects they point at, not a key's value),
+    /// said as the conversion's note; `None` when it does.
+    fn source_foreign_key_note(&self, fk: &dbine_driver::ForeignKeyDef) -> Option<String> {
+        let _ = fk;
+        None
     }
 
     /// A vector index of another family as this family's: its index kind
@@ -488,6 +498,7 @@ const LOOKUPS: &[Lookup] = &[
     teradata::lookup,
     trino::lookup,
     vertica::lookup,
+    weaviate::lookup,
 ];
 
 /// The five families the conversion started with.

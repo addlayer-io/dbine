@@ -1079,8 +1079,9 @@ pub(super) fn refuse_writes_in(language: Language, query: &str) -> Result<(), St
 }
 
 /// Whether `query` may skip the approval where the engine enforces reads:
-/// it calls only side-effect-free built-ins (`reads::approval_free`), or,
-/// in DAX, it's a single query as the driver's own splitter cuts it
+/// it calls only side-effect-free built-ins (`reads::approval_free`; for
+/// Weaviate's GraphQL, one query that calls no model module), or, in DAX,
+/// it's a single query as the driver's own splitter cuts it
 /// (`reads::dax_approval_free`).
 fn approval_free(conn: &SavedConnection, query: &str) -> bool {
     dbine_drivers::find(&conn.config.driver).is_some_and(|d| {

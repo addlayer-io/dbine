@@ -762,6 +762,16 @@ impl Engine<'_> {
                 },
             ),
             Language::Dax => dax_tokens(text),
+            // GraphQL: double-quoted strings and `#` comments, as the REST
+            // requests' JSON bodies (no comments there) also read.
+            Language::Graphql => clike_tokens(
+                text,
+                CLike {
+                    single: false,
+                    slash: false,
+                    hash: true,
+                },
+            ),
         }
     }
 }
@@ -857,8 +867,9 @@ pub fn markers(
                     return Err(ident());
                 }
             }
-            // A key (`{ {{k}}: 1 }`) or a collection (`db.{{c}}`, above).
-            Language::Json => {
+            // A key (`{ {{k}}: 1 }`) or a collection (`db.{{c}}`, above); in
+            // GraphQL an argument's or a field's name.
+            Language::Json | Language::Graphql => {
                 if punct(next, ":") {
                     return Err(ident());
                 }

@@ -66,8 +66,8 @@ for instance), read-only: see [Comparing two queries](#comparing-two-queries).
   deleted. Checked live on SQL Server, PostgreSQL, MySQL, ClickHouse,
   Cassandra, MongoDB, Elasticsearch and Solr; the engines where the read
   isn't batched are in [engine-support.md](engine-support.md#data-compare).
-  Qdrant has no server-side hashing, so its collections are read whole,
-  also for the migration's sync by rows. Chroma has none either: DBine pages
+  Qdrant and Weaviate have no server-side hashing, so their collections are
+  read whole, also for the migration's sync by rows. Chroma has none either: DBine pages
   each collection and hashes the records itself, by buckets of a hash of the
   id (Chroma's ids are text, so there are no range buckets). Pinecone has none
   either: the hash buckets of the record id are computed in DBine while it

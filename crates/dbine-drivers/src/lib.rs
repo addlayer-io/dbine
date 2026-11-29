@@ -104,6 +104,7 @@ packages! {
     "sqlserver" => dbine_driver_sqlserver,
     "sqlserver_legacy" => dbine_driver_sqlserver_legacy,
     "trino" => dbine_driver_trino,
+    "weaviate" => dbine_driver_weaviate,
     "libsql" => dbine_driver_libsql,
     "neo4j" => dbine_driver_neo4j,
     "orientdb" => dbine_driver_orientdb,

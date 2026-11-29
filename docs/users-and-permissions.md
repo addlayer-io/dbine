@@ -116,6 +116,19 @@ After it runs, the list is refreshed and the new user is selected.
   users and roles exist and are managed the same), but Milvus only checks them
   with `common.security.authorizationEnabled`. What a connection may do comes
   from its user's roles.
+- **Weaviate:** the tab shows the server's roles and users with their
+  permissions when its RBAC is on (`AUTHORIZATION_RBAC_ENABLED`); without it,
+  only what the connection's key may do. Weaviate gives permissions to roles,
+  never to users: a user's permissions are its roles', marked as held
+  through them. If a user and a role share a name, the permissions shown are
+  the user's. Roles are created and dropped, permissions granted and revoked
+  on a role (on the whole server or on one collection), and a user is added
+  to or removed from a role; the scripts are requests to `/v1/authz`. A user is
+  created with `POST /v1/users/db/<name>` (it needs
+  `AUTHENTICATION_DB_USERS_ENABLED`): Weaviate generates its API key and shows
+  it once, in the answer to that request, so there is no password field, and
+  changing it is `rotate-key`. The users of the configuration's API keys
+  only show through the roles they hold. Their logins aren't listed.
 - **Couchbase:** uses SQL++ user commands, which exist since version 8.0.
 - **Power BI:** the tab is the model's. It lists the workspace's users and
   groups with their role (Admin, Member, Contributor, Viewer), the model's

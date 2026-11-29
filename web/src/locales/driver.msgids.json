@@ -184,7 +184,8 @@
     "milvus",
     "opendistro",
     "opensearch",
-    "qdrant"
+    "qdrant",
+    "weaviate"
   ],
   "Allow": [
     "teradata"
@@ -220,7 +221,8 @@
     "orientdb",
     "qdrant",
     "solr",
-    "tdengine"
+    "tdengine",
+    "weaviate"
   ],
   "Archivo de base de datos": [
     "sqlite"
@@ -755,7 +757,8 @@
     "chroma",
     "lancedb",
     "pinecone",
-    "qdrant"
+    "qdrant",
+    "weaviate"
   ],
   "Clave de API o token": [
     "milvus"
@@ -817,7 +820,8 @@
     "milvus",
     "mongodb",
     "qdrant",
-    "solr"
+    "solr",
+    "weaviate"
   ],
   "Comprueba que el nombre del servidor figure en su certificado.": [
     "ksqldb"
@@ -1217,6 +1221,12 @@
   "El puerto de administración de Milvus (9091 en una instalación estándar) o su URL: de ahí salen el Monitor, los procesos, el profiler y las tareas de índices. Vacío, esas partes lo piden. Zilliz Cloud no lo expone.": [
     "milvus"
   ],
+  "El puerto de la API gRPC de Weaviate, por donde DBine lee los objetos y busca (su API GraphQL está en desuso). Vacío: 50051, o 443 en Weaviate Cloud. Si no responde, DBine usa gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior).": [
+    "weaviate"
+  ],
+  "El puerto donde Weaviate sirve sus métricas de Prometheus (PROMETHEUS_MONITORING_ENABLED=true, 2112 por omisión), en el mismo servidor y sin la clave. Vacío: el Monitor muestra los nodos y el cluster, pero no la memoria, la CPU ni los tiempos de las consultas.": [
+    "weaviate"
+  ],
   "El rol con permiso de SuiteAnalytics Connect (Role ID).": [
     "netsuite"
   ],
@@ -1615,6 +1625,9 @@
   "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
     "qdrant"
   ],
+  "La de Weaviate Cloud o una de AUTHENTICATION_APIKEY_ALLOWED_KEYS del servidor, o un token de OIDC. Vacía si el servidor permite el acceso anónimo.": [
+    "weaviate"
+  ],
   "La de la consola de Pinecone (API keys). Cada clave es de un proyecto: la conexión ve los índices de ese proyecto.": [
     "pinecone"
   ],
@@ -1929,6 +1942,9 @@
     "gbase8s",
     "informix"
   ],
+  "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto (443 para Weaviate Cloud).": [
+    "weaviate"
+  ],
   "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
     "chroma",
     "elasticsearch",
@@ -1970,13 +1986,15 @@
     "milvus",
     "mongodb",
     "qdrant",
-    "solr"
+    "solr",
+    "weaviate"
   ],
   "Nueva colección (script)": [
     "chroma",
     "milvus",
     "qdrant",
-    "solr"
+    "solr",
+    "weaviate"
   ],
   "Nueva colección capped": [
     "documentdb",
@@ -2622,6 +2640,9 @@
   "Nuevo stream externo (Kafka)": [
     "timeplus"
   ],
+  "Nuevo tenant": [
+    "weaviate"
+  ],
   "Nuevo tipo": [
     "oracle",
     "oracle_adb"
@@ -3157,6 +3178,7 @@
     "velodb",
     "vertica",
     "virtuoso",
+    "weaviate",
     "yellowbrick",
     "yugabytedb",
     "zen"
@@ -3175,6 +3197,12 @@
   ],
   "Puerto de administración (métricas)": [
     "milvus"
+  ],
+  "Puerto de métricas": [
+    "weaviate"
+  ],
+  "Puerto gRPC": [
+    "weaviate"
   ],
   "Pública (api.powerbi.com)": [
     "powerbi"
@@ -3554,12 +3582,16 @@
     "velodb",
     "vertica",
     "virtuoso",
+    "weaviate",
     "yellowbrick",
     "yugabytedb",
     "zen"
   ],
   "Servidor SQL (Enterprise)": [
     "lancedb"
+  ],
+  "Servidor gRPC": [
+    "weaviate"
   ],
   "Servidor o URL (https://… para InfluxDB Cloud).": [
     "influxdb"
@@ -3784,6 +3816,7 @@
     "velodb",
     "vertica",
     "virtuoso",
+    "weaviate",
     "yellowbrick",
     "yugabytedb",
     "zen"
@@ -3825,6 +3858,9 @@
   ],
   "Solo si el servidor pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
     "ahnlich"
+  ],
+  "Solo si la API gRPC está en otro nombre que la REST (otro balanceador, otro dominio). Vacío: el mismo servidor; en Weaviate Cloud, grpc-<servidor>. Usa el mismo TLS, la misma CA y la misma clave que REST.": [
+    "weaviate"
   ],
   "Solo si la autenticación de etcd está habilitada.": [
     "etcd"
@@ -3983,6 +4019,9 @@
   ],
   "Tenant ID (Entra ID)": [
     "azure_databricks"
+  ],
+  "Tenants": [
+    "weaviate"
   ],
   "Tiempo máximo de consulta (s)": [
     "powerbi"
@@ -4194,7 +4233,8 @@
     "opensearch",
     "orientdb",
     "qdrant",
-    "solr"
+    "solr",
+    "weaviate"
   ],
   "Una aplicación cliente pública con permisos delegados de Power BI y la URI de redirección http://localhost.": [
     "powerbi"
@@ -4683,6 +4723,9 @@
     "yellowbrick",
     "yugabytedb"
   ],
+  "el mismo servidor": [
+    "weaviate"
+  ],
   "executeDaxQueries (Arrow, capacidad Premium o Fabric)": [
     "powerbi"
   ],
@@ -4711,6 +4754,9 @@
   ],
   "localhost o https://xyz.cloud.qdrant.io": [
     "qdrant"
+  ],
+  "localhost o https://xyz.weaviate.cloud": [
+    "weaviate"
   ],
   "low (más concurrencia)": [
     "oracle_adb"

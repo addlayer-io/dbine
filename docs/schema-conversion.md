@@ -255,6 +255,37 @@ why:
     are left out: the proxy stores what its model makes of each key. The
     primary key, when it isn't the input, becomes plain fields with a
     predicate index each.
+- **Weaviate:**
+  - Each table is a collection and each row an object. The object id is `id`,
+    a UUID: a key of one UUID column is the id (renamed `id`). Any other key
+    stays a property, and the objects get new UUIDs when copied, so copying
+    again duplicates them. `id` is a name Weaviate reserves: a column `id`
+    that isn't the key becomes `source_id`. When rows are
+    written, a whole number used as the id (another engine's integer key, a
+    data compare's new row) is the UUID that holds it (`1` →
+    `00000000-0000-0000-0000-000000000001`), so writing it again is the
+    same object.
+  - Properties are typed: whole numbers `int`, other numbers `number`,
+    strings `text`, bytes `blob`, dates and timestamps `date` (a timestamp
+    without a zone as UTC), points `geoCoordinates`, lists their elements'
+    list. JSON has no free type there (an `object` declares its nested
+    properties): it becomes `text` with its JSON, said, and so does other
+    spatial data. A collection's name starts with a capital and a property's
+    with a lower-case letter; the plan says when a name changes.
+  - Vectors keep their size, as `float32` (a loss for `float64` and `int32`,
+    said; bits become 0 and 1). Each is a named vector with its index: `hnsw`
+    with `m` and `ef_construction`, `flat` or `dynamic`, the distances
+    `cosine`, `l2`, `ip`, `l1` and `hamming`, and the quantizations `pq`,
+    `bq`, `sq` and `rq`. A vector without an index gets `l2-squared`
+    (Euclid), which ranks as the Euclidean distance and stores the values as
+    they arrive. Sparse vectors aren't Weaviate's (its keyword search is BM25
+    on text): they become text, said. A multivector leaves Weaviate as JSON.
+  - A cross-reference leaving Weaviate for another engine is the column with
+    its beacons (JSON), without a foreign key; a foreign key coming in stays
+    the column with the key's value.
+  - Indexes are a property's inverted indexes: filterable for any, range for
+    a number or a date. Unique and partial ones are plain, one per property.
+    Details in [vectors.md](vectors.md#weaviate).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the
@@ -296,7 +327,7 @@ Tests against real servers are marked `#[ignore]`. They read the same
 `DBINE_TEST_<ENGINE>_URL` variables as the drivers' tests. How to run them is
 in the header of each file: `live_core.rs`, `analytics.rs`, `enterprise.rs`,
 `niche.rs`, `nosql.rs`, `odbc_engines.rs`, `kdb.rs`, `qdrant.rs`, `chroma.rs`,
-`pinecone.rs` and `milvus.rs`.
+`pinecone.rs`, `milvus.rs` and `weaviate.rs`.
 
 Each live test does the same:
 

@@ -730,7 +730,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
         | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" | "pinecone"
-        | "milvus" => http(&mut b),
+        | "milvus" | "weaviate" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -2658,6 +2658,66 @@ fn http(b: &mut B) {
                     ("token", jv(token)),
                     ("database", js(&c.database)),
                 ])),
+                vec![],
+            );
+        }
+        "weaviate" => {
+            // The API key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let auth = match b.s("api_key") {
+                Some(V::T(k) | V::R(k)) => Some(format!("Auth.api_key({})", py(&k))),
+                _ => None,
+            };
+            let (scheme, rest) = base.split_once("://").unwrap_or(("http", base.as_str()));
+            let secure = if scheme == "https" { "True" } else { "False" };
+            let authority = rest.split('/').next().unwrap_or(rest);
+            let (host, port) = match authority.rsplit_once(':') {
+                Some((h, p)) if p.bytes().all(|c| c.is_ascii_digit()) => (h, p.to_string()),
+                _ => (
+                    authority,
+                    if secure == "True" { "443" } else { "80" }.to_string(),
+                ),
+            };
+            let cloud = host.ends_with(".weaviate.cloud") || host.ends_with(".weaviate.network");
+            let mut args = if cloud && c.opt("grpc_host").is_none() && c.opt("grpc_port").is_none()
+            {
+                vec![format!("cluster_url={}", py(&base))]
+            } else {
+                // The v4 client searches over gRPC: the connection's gRPC
+                // server and port (the driver's own fields), else the same
+                // server on Weaviate's port.
+                let (grpc_host, own) = match c.opt("grpc_host").map(|h| h.rsplit_once(':')) {
+                    Some(Some((h, p))) if p.bytes().all(|b| b.is_ascii_digit()) => {
+                        (h.to_string(), Some(p.to_string()))
+                    }
+                    Some(_) => (c.opt("grpc_host").unwrap_or(host).to_string(), None),
+                    None => (host.to_string(), None),
+                };
+                let grpc_port = c
+                    .opt("grpc_port")
+                    .map(str::to_string)
+                    .or(own)
+                    .unwrap_or_else(|| "50051".into());
+                vec![
+                    format!("http_host={}", py(host)),
+                    format!("http_port={port}"),
+                    format!("http_secure={secure}"),
+                    format!("grpc_host={}", py(&grpc_host)),
+                    format!("grpc_port={grpc_port}"),
+                    format!("grpc_secure={secure}"),
+                ]
+            };
+            args.extend(auth.map(|a| format!("auth_credentials={a}")));
+            let call = if args[0].starts_with("cluster_url=") {
+                "connect_to_weaviate_cloud"
+            } else {
+                "connect_to_custom"
+            };
+            b.push(
+                "weaviate_client",
+                "Python (weaviate-client)",
+                format!("weaviate.{call}({})", args.join(", ")),
                 vec![],
             );
         }

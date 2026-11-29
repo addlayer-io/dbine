@@ -1611,6 +1611,9 @@ pub(crate) fn approval_free(
     if language == Language::Cypher {
         return super::cypher::approval_free(driver, query);
     }
+    if language == Language::Graphql {
+        return super::graphql::approval_free(driver, query);
+    }
     if language != Language::Sql {
         return Err(format!("{language:?} statements aren't checked"));
     }
@@ -2116,6 +2119,26 @@ mod tests {
         let d = dbine_drivers::find(driver).expect(driver);
         let info = d.info();
         approval_free(info.language, info.id, info.dialect, &d.script_dialect(), q)
+    }
+
+    /// Weaviate's GraphQL goes to its own check (`reads::graphql`), as the
+    /// driver describes itself: a similarity search over a given vector
+    /// skips the approval, one that vectorizes text with a model asks.
+    #[test]
+    fn mcp_allowlist_weaviate_graphql_goes_to_its_own_check() {
+        assert_eq!(
+            on(
+                "weaviate",
+                r#"{ Get { Article(nearVector: {vector: [0.1, 0.2]}, where: {path: ["year"], operator: Equal, valueInt: 2001}) { title _additional { id distance } } } }"#
+            ),
+            Ok(())
+        );
+        assert!(on(
+            "weaviate",
+            r#"{ Get { Article(nearText: {concepts: ["x"]}) { title } } }"#
+        )
+        .is_err());
+        assert!(on("weaviate", "GET /v1/schema").is_err());
     }
 
     /// Similarity searches run without approval where the server enforces

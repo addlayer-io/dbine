@@ -1124,3 +1124,67 @@ fn ahnlich_address_cli_python_and_node() {
     let uri = build(&c, "uri", ph).unwrap();
     assert!(uri.notes.iter().any(|n| n.code == "credentials_apart"));
 }
+
+#[test]
+fn weaviate_url_and_python() {
+    let mut x = cfg("weaviate", "db.example.com", 0, "", "");
+    x.options.insert("api_key".into(), "k-123".into());
+    let c = conn_of(&x);
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "http://db.example.com:8080"
+    );
+    let py = text(&c, "weaviate_client", &Fill::Placeholder);
+    assert!(
+        py.starts_with("weaviate.connect_to_custom(http_host=\"db.example.com\", http_port=8080, http_secure=False, grpc_host=\"db.example.com\", grpc_port=50051, grpc_secure=False, auth_credentials=Auth.api_key("),
+        "{py}"
+    );
+    // Weaviate Cloud: its own call, with the cluster's URL.
+    let mut x = cfg(
+        "weaviate",
+        "https://abc.c0.europe-west3.gcp.weaviate.cloud",
+        443,
+        "",
+        "",
+    );
+    x.options.insert("api_key".into(), "k-123".into());
+    let c = conn_of(&x);
+    let py = text(&c, "weaviate_client", &Fill::Placeholder);
+    assert!(
+        py.starts_with("weaviate.connect_to_weaviate_cloud(cluster_url=\"https://abc.c0.europe-west3.gcp.weaviate.cloud:443\", auth_credentials=Auth.api_key("),
+        "{py}"
+    );
+    // The key never shows in the URL, nor saved in a preview.
+    for fill in [Fill::Placeholder, Fill::Masked] {
+        for b in build_all(&c, &fill) {
+            assert!(!b.text.contains("k-123"), "{}: {}", b.id, b.text);
+        }
+    }
+    // Without a key: anonymous.
+    let c = conn_of(&cfg("weaviate", "localhost", 8080, "", ""));
+    let none = values(&[]);
+    let built = build(&c, "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(!built.text.contains("auth_credentials"), "{}", built.text);
+    // The connection's gRPC port and server, as the driver reads through them.
+    let mut x = cfg("weaviate", "localhost", 25067, "", "");
+    x.options.insert("grpc_port".into(), "25068".into());
+    let built = build(&conn_of(&x), "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(
+        built
+            .text
+            .contains("grpc_host=\"localhost\", grpc_port=25068,"),
+        "{}",
+        built.text
+    );
+    let mut x = cfg("weaviate", "rest.example.com", 0, "", "");
+    x.options
+        .insert("grpc_host".into(), "grpc.example.com:9443".into());
+    let built = build(&conn_of(&x), "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(
+        built
+            .text
+            .contains("grpc_host=\"grpc.example.com\", grpc_port=9443,"),
+        "{}",
+        built.text
+    );
+}

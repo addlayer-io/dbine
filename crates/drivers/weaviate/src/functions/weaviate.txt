@@ -1,0 +1,113 @@
+# Weaviate's GraphQL, for the editor's completion: the operations, the
+# arguments of Get and Aggregate and their inputs, the where operators and
+# value keys, the _additional fields and Aggregate's figures. Weaviate's
+# schema types them per collection, so the catalog is static, `since=` the
+# release that brought each one. The search arguments that need a module
+# (nearText, ask, generate, rerank…) come from /v1/meta instead.
+
+# Operations.
+o Get
+o Aggregate
+o Explore
+# Arguments of Get and Aggregate.
+o where
+o limit
+o offset
+o after since=1.18
+o sort since=1.13
+o tenant since=1.20
+o consistencyLevel since=1.17
+o autocut since=1.20
+o nearVector
+o nearObject
+o hybrid since=1.17
+o bm25 since=1.17
+o groupBy since=1.19
+o group
+o objectLimit
+# Inputs of the searches.
+o vector
+o vectorPerTarget since=1.26
+o targetVectors since=1.24
+o targets since=1.26
+o combination since=1.26
+o weights since=1.26
+o certainty
+o distance
+o id
+o beacon
+o query
+o alpha
+o properties
+o fusionType since=1.20
+o rankedFusion since=1.20
+o relativeScoreFusion since=1.20
+o maxVectorDistance since=1.26
+o searches since=1.25
+o bm25SearchOperator since=1.31
+o searchOperator since=1.31
+o minimumOrTokensMatch since=1.31
+o path
+o groups
+o objectsPerGroup
+o order
+o asc
+o desc
+o force
+o type
+# Filters.
+o operator
+o operands
+o And
+o Or
+o Not
+o Equal
+o NotEqual
+o GreaterThan
+o GreaterThanEqual
+o LessThan
+o LessThanEqual
+o Like
+o WithinGeoRange
+o IsNull since=1.16
+o ContainsAny since=1.21
+o ContainsAll since=1.21
+o ContainsNone
+o valueText since=1.19
+o valueString
+o valueInt
+o valueNumber
+o valueBoolean
+o valueDate
+o valueGeoRange
+o geoCoordinates
+o latitude
+o longitude
+# What a Get returns besides the properties.
+o _additional
+o vectors since=1.24
+o score
+o explainScore
+o creationTimeUnix
+o lastUpdateTimeUnix
+o isConsistent since=1.17
+o queryProfile
+o __typename
+# Aggregate's figures.
+o meta
+o count
+o groupedBy
+o value
+o mean
+o median
+o mode
+o maximum
+o minimum
+o sum
+o topOccurrences
+o occurs
+o totalTrue
+o totalFalse
+o percentageTrue
+o percentageFalse
+o pointingTo

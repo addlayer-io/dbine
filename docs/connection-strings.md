@@ -253,6 +253,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Valkey | URI (redis://); ADO.NET (StackExchange.Redis) |
 | VeloDB | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
 | Vertica | ODBC; JDBC; ADO.NET (Vertica.Data); Python (SQLAlchemy) |
+| Weaviate | URL (the API key is never in it); Python (weaviate-client: `connect_to_weaviate_cloud` for Weaviate Cloud, `connect_to_custom` otherwise, with the connection's gRPC server and port (the **Servidor gRPC** and **Puerto gRPC** fields; 50051 when empty), the key in `Auth.api_key`) |
 | Yellowbrick | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | YugabyteDB | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 

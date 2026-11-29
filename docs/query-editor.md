@@ -81,6 +81,30 @@ Comments and blank lines belong to no statement.
   (the tab's switch changes that). In Ahnlich AI the keys are texts, or
   images as `/x` followed by their bytes in hexadecimal:
   `GETSIMN 5 WITH [a small animal] USING cosinesimilarity IN notes`.
+- **Weaviate (console).** Three kinds of statement in one script. A search
+  is `SEARCH` or `AGGREGATE` and Weaviate's gRPC request as JSON
+  (`SearchRequest` or `AggregateRequest` in proto3 JSON, the form grpcurl
+  takes: field names in camelCase or as the `.proto` writes them, enums by
+  name), on the keyword's line or below it, up to a blank line once its
+  braces close: `SEARCH {"collection": "Article", "limit": 5, "nearVector":
+  {"vector": [0.1, 0.2]}, "metadata": {"distance": true}}`. It goes to
+  Weaviate's gRPC API, the search API that replaces GraphQL, which Weaviate
+  deprecated on October 26, 2026 (new Weaviate Cloud clusters come without
+  it, the rest lose it on December 1, 2026 or May 1, 2027; self-hosted keeps
+  it until at least May 1, 2027), so it runs on any server. A name the
+  request doesn't have is an error placed in the JSON. Its objects come as
+  the rows of a GraphQL `Get` (DBine always asks for the id); an `AGGREGATE`
+  as one row, or one per group. A GraphQL query starts at a line that begins
+  with `{` or with `query` (also `mutation`, `subscription` or `fragment`) and
+  ends where its braces close; blank lines inside it belong to it. On a
+  server without GraphQL it fails saying to write a `SEARCH` instead. A REST
+  request is a `METHOD /v1/…` line (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+  `HEAD`) with its JSON body below, up to a blank line once the braces close;
+  REST's search API (`POST /v1/search/<Collection>/near-vector`, `bm25`,
+  `hybrid`…, a preview from Weaviate 1.39.7) answers as rows too. After a
+  whole body, a `{` starts a GraphQL query. An SQL line is refused with a
+  hint, since Weaviate has no SQL. Whole lines starting with `#` or `//`
+  between statements are comments.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -220,6 +244,28 @@ completed as keywords, not as functions.
 - **Ahnlich and Ahnlich AI.** The commands and the words they take
   (algorithms, models, `WHERE`, `SCHEMA`), from a static catalog: Ahnlich
   lists none of them.
+- **Weaviate.** The editor has a GraphQL language: highlighting of
+  `SEARCH` and `AGGREGATE` and their JSON, of the query (comments, strings,
+  `$variables`, directives, enums) and of the REST request lines (method,
+  path and the JSON body). In a `SEARCH` or `AGGREGATE`, completion follows
+  the request's messages by the keys around the cursor: each message's
+  fields (`nearVector`, `filters`, `sortBy`, `properties`, `metadata`…, and
+  inside them theirs), the enums' values (`OPERATOR_EQUAL`…), the
+  connection's collections in `"collection"` and `"targetCollection"`, and
+  the collection's properties where a property goes (`nonRefProperties`, a
+  filter's `target`, `path`). In GraphQL, completion follows where the
+  cursor is: `Get`, `Aggregate` and `Explore` at the top; the connection's
+  collections inside them (never a tenant); a collection's arguments in its
+  parentheses (`where`, `limit`, `nearVector`, `hybrid`…); the keys of each
+  argument; the operators after `operator:`; the properties in its braces and
+  inside `path: ["…"]`, plus `_additional` and its fields (or `meta` and
+  `groupedBy` in an `Aggregate`). In a REST request: the methods (and
+  `SEARCH` and `AGGREGATE`) at the start of a statement, the paths after a
+  method, and the collections in `"class"`.
+  The arguments and fields come from a static catalog filtered by the
+  server's version and its modules (`nearText` only shows with a vectorizer).
+  Nothing is offered inside comments or plain strings. `.graphql` and `.gql`
+  files open with this language.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

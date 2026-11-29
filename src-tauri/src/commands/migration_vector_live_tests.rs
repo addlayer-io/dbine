@@ -14,7 +14,10 @@
 //! - Qdrant: `dbine-test-qdrant` (`DBINE_TEST_QDRANT_URL`, default `http://127.0.0.1:25061`);
 //! - Milvus: `dbine-test-milvus` (`DBINE_TEST_MILVUS_URL`, default `http://127.0.0.1:25065`);
 //! - Ahnlich: `dbine-test-ahnlich` (`DBINE_TEST_AHNLICH_URL`, default `127.0.0.1:25080`,
-//!   without authentication).
+//!   without authentication);
+//! - Weaviate: `dbine-test-weaviate` (`DBINE_TEST_WEAVIATE_URL`, default
+//!   `http://127.0.0.1:25067`, and its gRPC port `DBINE_TEST_WEAVIATE_GRPC_PORT`,
+//!   default 25068).
 //!
 //! Ignored by default:
 //!
@@ -3396,6 +3399,393 @@ async fn vector_live_migration_moves_texts_through_the_ahnlich_ai_proxy() {
             got[0]
         );
         check!(got[1][3].is_null(), "a NULL stays NULL: {:?}", got[1]);
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// -- Weaviate: a pgvector table into a collection, and back ------------------------------------------
+
+const WV: &str = "zz_migvec_wv";
+/// The collection the table becomes: Weaviate writes a collection's name with a capital.
+const WV_CLASS: &str = "Zz_migvec_wv";
+const WV_DB: &str = "dbine_e2e_migvec_wv";
+const WV_BACK_DB: &str = "dbine_e2e_migvec_wvback";
+
+fn weaviate() -> ConnectionConfig {
+    let mut c = ConnectionConfig {
+        driver: "weaviate".into(),
+        host: env_or("DBINE_TEST_WEAVIATE_URL", "http://127.0.0.1:25067"),
+        ..Default::default()
+    };
+    // The reads go through its gRPC API (`DBINE_TEST_WEAVIATE_GRPC_PORT`).
+    c.options.insert(
+        "grpc_port".into(),
+        env_or("DBINE_TEST_WEAVIATE_GRPC_PORT", "25068"),
+    );
+    c
+}
+
+/// The first result of a Weaviate request or search, each row as its values by column.
+async fn wv_rows(text: &str) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(&weaviate(), text).await?;
+    let Some(r) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    Ok(r.rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect())
+}
+
+/// Drops the collection when it's there.
+async fn wv_drop() -> Res<()> {
+    let classes = wv_rows("GET /v1/schema").await?;
+    if classes
+        .iter()
+        .any(|c| c.get("class").and_then(Value::as_str) == Some(WV_CLASS))
+    {
+        sql(&weaviate(), &format!("DELETE /v1/schema/{WV_CLASS}")).await?;
+    }
+    Ok(())
+}
+
+/// The source: an integer key (not a UUID: each object gets a new one), the usual columns, an
+/// HNSW cosine index with its settings on `emb`, a half-precision vector without an index and a
+/// sparse one (Weaviate has none: its text).
+async fn pg_wv_source() -> Res<()> {
+    pg_db(WV_DB).await?;
+    sql(
+        &pgvector(WV_DB),
+        &format!(
+            "CREATE TABLE {WV} (id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+             created timestamp, meta jsonb, emb vector(4), half halfvec(3), terms sparsevec(10)); \
+             CREATE INDEX {WV}_emb ON {WV} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {WV}_price ON {WV} (price); \
+             INSERT INTO {WV} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]', '{{1:0.5,3:0.25}}/10'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL, '{{10:1}}/10'), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', NULL, '[1,2,3]', NULL), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]', \
+              '{{2:-1.5,7:0.75}}/10')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Migrates the source table into Weaviate through the migration's code; its plan.
+async fn pg_into_weaviate(tag: &str) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(WV_DB)), ("tgt", &weaviate())]);
+    let p = plan(&e.state, &plan_args(WV_DB, WV, "weaviate"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("weaviate plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(WV_DB, WV, "weaviate"), "").await?;
+    println!(
+        "weaviate run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// The objects of the collection, by their `source_id`.
+async fn wv_objects() -> Res<Vec<serde_json::Map<String, Value>>> {
+    let mut all = wv_rows(&format!(
+        "GET /v1/objects?class={WV_CLASS}&limit=100&include=vector"
+    ))
+    .await?;
+    all.sort_by_key(|o| int(o.get("source_id").unwrap_or(&Value::Null)));
+    Ok(all)
+}
+
+/// pgvector → Weaviate: a collection with a capital; the integer key a property (`source_id`:
+/// Weaviate reserves `id` and identifies objects by UUID, each a new one, as the plan says); the
+/// columns as typed properties (the JSON and the sparse vector as their text, a timestamp as an
+/// RFC 3339 date in UTC); the vectors as named vectors, `emb` with its index's settings and
+/// `half`, without one, with l2-squared, as the plan says.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-weaviate"]
+async fn vector_live_migration_moves_a_pgvector_table_into_weaviate() {
+    let clean = || async {
+        pg_db_drop(WV_DB).await?;
+        wv_drop().await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_wv_source().await?;
+        let p = pg_into_weaviate("wv").await?;
+        check!(
+            issues_of(&p, IssueCode::PrimaryKeyDropped)
+                .iter()
+                .any(|i| i.message.contains("UUID")),
+            "the plan doesn't say each object gets a new UUID: {:?}",
+            p.issues
+        );
+        check!(
+            issues_of(&p, IssueCode::IndexChanged)
+                .iter()
+                .any(|i| i.object.as_deref() == Some("half") && i.message.contains("l2-squared")),
+            "the plan doesn't say half gets l2-squared: {:?}",
+            p.issues
+        );
+
+        // The collection: its properties and vectors.
+        let schema = sql(&weaviate(), &format!("GET /v1/schema/{WV_CLASS}")).await?;
+        let r = schema.results.first().ok_or("no schema")?;
+        println!("schema: {:?} {:?}", r.columns, r.rows);
+        let class: Value = {
+            let mut s = open(&weaviate()).await?;
+            let def = s
+                .definition(&ObjectRef {
+                    kind: kinds::COLLECTION.into(),
+                    schema: None,
+                    name: WV_CLASS.into(),
+                })
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("no definition")?;
+            serde_json::from_str(def.split_once('\n').ok_or("no body")?.1)
+                .map_err(|e| e.to_string())?
+        };
+        let prop = |n: &str| {
+            class["properties"]
+                .as_array()
+                .and_then(|ps| ps.iter().find(|p| p["name"] == n))
+                .map(|p| p["dataType"].clone())
+        };
+        for (name, ty) in [
+            ("source_id", "int"),
+            ("name", "text"),
+            ("price", "number"),
+            ("active", "boolean"),
+            ("created", "date"),
+            ("meta", "text"),
+            ("terms", "text"),
+        ] {
+            check!(
+                prop(name) == Some(serde_json::json!([ty])),
+                "{name}: {:?} in {class}",
+                prop(name)
+            );
+        }
+        check!(
+            prop("price").is_some()
+                && class["properties"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["name"] == "price" && p["indexRangeFilters"] == true),
+            "price's index isn't a range one: {class}"
+        );
+        let vc = &class["vectorConfig"];
+        check!(vc["emb"]["vectorIndexType"] == "hnsw", "emb: {vc}");
+        check!(
+            vc["emb"]["vectorIndexConfig"]["distance"] == "cosine",
+            "emb: {vc}"
+        );
+        check!(
+            vc["emb"]["vectorIndexConfig"]["maxConnections"] == 24,
+            "emb: {vc}"
+        );
+        check!(
+            vc["emb"]["vectorIndexConfig"]["efConstruction"] == 80,
+            "emb: {vc}"
+        );
+        check!(
+            vc["half"]["vectorIndexConfig"]["distance"] == "l2-squared",
+            "half: {vc}"
+        );
+
+        // The objects.
+        let objects = wv_objects().await?;
+        println!("objects: {objects:?}");
+        let ids: Vec<i64> = objects
+            .iter()
+            .map(|o| int(o.get("source_id").unwrap_or(&Value::Null)))
+            .collect();
+        check!(ids == [1, 2, 3, 4], "source ids: {ids:?}");
+        check!(
+            objects.iter().all(|o| o
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|i| uuid::Uuid::parse_str(i).is_ok())),
+            "ids aren't UUIDs: {objects:?}"
+        );
+        let o = |i: usize| &objects[i];
+        let get = |i: usize, k: &str| o(i).get(k).cloned().unwrap_or(Value::Null);
+        check!(get(0, "name") == "uno", "name: {:?}", get(0, "name"));
+        check!(
+            get(0, "price").as_f64() == Some(12.5),
+            "price: {:?}",
+            get(0, "price")
+        );
+        check!(get(0, "active") == true, "active: {:?}", get(0, "active"));
+        check!(
+            get(0, "created")
+                .as_str()
+                .is_some_and(|d| d.starts_with("2024-01-31T10:00:00")),
+            "created: {:?}",
+            get(0, "created")
+        );
+        check!(
+            json_cell(&get(0, "meta")) == serde_json::json!({"a": 1, "tags": ["x", "y"]}),
+            "meta: {:?}",
+            get(0, "meta")
+        );
+        check!(
+            get(1, "price").is_null() && get(1, "created").is_null(),
+            "nulls: {:?}",
+            o(1)
+        );
+        check!(
+            get(0, "terms")
+                .as_str()
+                .is_some_and(|t| t.contains("1:0.5")),
+            "terms: {:?}",
+            get(0, "terms")
+        );
+        for (i, emb, half) in [
+            (
+                0,
+                Some(vec![1.0, 0.0, 0.0, 0.0]),
+                Some(vec![0.5, 0.25, 1.0]),
+            ),
+            (1, Some(vec![0.0, 0.6, 0.0, 0.8]), None),
+            (2, None, Some(vec![1.0, 2.0, 3.0])),
+            (
+                3,
+                Some(vec![0.5, -0.5, 0.5, 0.5]),
+                Some(vec![0.0, 0.0, 0.0]),
+            ),
+        ] {
+            for (k, want) in [("emb", emb), ("half", half)] {
+                let got = o(i).get(k).filter(|v| !v.is_null()).and_then(dense);
+                check!(
+                    match (&got, &want) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "object {}: {k} {got:?}, want {want:?}",
+                    i + 1
+                );
+            }
+        }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Weaviate → pgvector: the collection migrated above goes back into a new database, its UUID
+/// the key, every row with the source's values (the integer key in `source_id`, the JSON and the
+/// sparse vector as their text, the dense vectors as they were) and the references, if there
+/// were any, as their beacons.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector and dbine-test-weaviate"]
+async fn vector_live_migration_moves_a_weaviate_collection_back_into_pgvector() {
+    let clean = || async {
+        pg_db_drop(WV_DB).await?;
+        pg_db_drop(WV_BACK_DB).await?;
+        wv_drop().await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_wv_source().await?;
+        pg_into_weaviate("wv-there").await?;
+        pg_db(WV_BACK_DB).await?;
+        let e = env(
+            "wv-back",
+            &[("src", &weaviate()), ("tgt", &pgvector(WV_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", WV_CLASS, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(
+            &e,
+            "wv-back",
+            plan_args("", WV_CLASS, "postgres"),
+            WV_BACK_DB,
+        )
+        .await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        // PostgreSQL keeps the collection's mixed-case name, quoted.
+        let table = format!("\"{WV_CLASS}\"");
+        for (column, want) in [
+            ("id", "uuid"),
+            ("source_id", "bigint"),
+            ("emb", "vector(4)"),
+            ("half", "vector(3)"),
+        ] {
+            let got = pg_type(WV_BACK_DB, &table, column).await?;
+            check!(got == want, "{column} is {got}, want {want}");
+        }
+        let want = rows(
+            &pgvector(WV_DB),
+            &format!(
+                "SELECT id, name, price::float8, active, created, meta::text, emb::text, half::vector::text, \
+                 terms::text FROM {WV} ORDER BY id"
+            ),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(WV_BACK_DB),
+            &format!(
+                "SELECT source_id, name, price, active, created::timestamp, meta, emb::text, half::text, terms \
+                 FROM {table} ORDER BY source_id"
+            ),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            check!(g[1] == w[1], "{id}: name {:?} / {:?}", g[1], w[1]);
+            let f = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(f(&g[2]) == f(&w[2]), "{id}: price {:?} / {:?}", g[2], w[2]);
+            check!(g[3] == w[3], "{id}: active {:?} / {:?}", g[3], w[3]);
+            check!(g[4] == w[4], "{id}: created {:?} / {:?}", g[4], w[4]);
+            check!(
+                json_cell(&g[5]) == json_cell(&w[5]),
+                "{id}: meta {:?} / {:?}",
+                g[5],
+                w[5]
+            );
+            for (k, name) in [(6, "emb"), (7, "half")] {
+                let (a, b) = (dense(&g[k]), dense(&w[k]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {name} {:?} / {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+            check!(g[8] == w[8], "{id}: terms {:?} / {:?}", g[8], w[8]);
+        }
         Ok(())
     };
     guarded(body, clean()).await;

@@ -204,6 +204,21 @@ pub fn convert(
             columns: k.columns.iter().map(|c| names.column(&tk(t), c)).collect(),
         });
         for fk in &t.foreign_keys {
+            // A source's reference that isn't a key (Weaviate's): on another
+            // engine its column says what it held; on its own, the column's
+            // type carries the reference.
+            if let Some(note) = src.source_foreign_key_note(fk) {
+                if !same_family {
+                    report.push(
+                        Severity::Info,
+                        IssueCode::ForeignKeyDropped,
+                        &t.name,
+                        Some(fk.name.as_deref().unwrap_or(&fk.ref_table)),
+                        note,
+                    );
+                }
+                continue;
+            }
             if let Some(fk) = foreign_key(t, fk, &caps, &names, same_family, keep, &mut report) {
                 target.foreign_keys.push(fk);
             }

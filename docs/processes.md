@@ -140,6 +140,9 @@ Each button appears only where the engine has the action (see
 - **Ahnlich and Ahnlich AI** list the connected clients and since when
   (`LISTCLIENTS`). Ahnlich runs no work of its own that a client can see, and
   its protocol has no call to disconnect a client or cancel its commands.
+- **Weaviate** has no processes: it doesn't list the requests it is serving
+  or let them be cancelled, and it has no sessions. What runs on its own
+  (backups, the indexing queue) is in the Monitor and in Backups.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and

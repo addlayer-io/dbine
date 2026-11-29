@@ -2,7 +2,7 @@
 
 Right-click a database › **Backups…** opens a tab with everything about that
 database's backups: the history, making a new one and restoring. On engines
-whose backups cover the whole server (Redis, Elasticsearch snapshots…), the
+whose backups cover the whole server (Redis, Elasticsearch snapshots, Weaviate…), the
 option is also in the connection's menu.
 
 The tab has two parts.
@@ -34,9 +34,9 @@ structure and, if requested, its data, saved to a local file.
 ## Server backups
 
 These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
-`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch, Qdrant and Milvus 3.0 snapshots, Chroma Cloud
-forks, the backups and collections of a Pinecone project, the tags on a LanceDB table's
-versions…),
+`BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch, Qdrant and Milvus 3.0 snapshots, Weaviate's
+backup modules, Chroma Cloud forks, the backups and collections of a Pinecone project, the tags
+on a LanceDB table's versions…),
 where they exist (Ahnlich has none: it saves its data to a file when started
 with `--enable-persistence`, and a backup is a copy of that file):
 
@@ -48,7 +48,8 @@ with `--enable-persistence`, and a backup is a copy of that file):
   **Run**. The script can be copied to run elsewhere.
 - The files stay where the server leaves them, not on this machine. The tab
   says what each engine needs (for example, a configured backup disk in
-  ClickHouse or a registered repository in Elasticsearch).
+  ClickHouse, a registered repository in Elasticsearch, or a backup module
+  enabled on the server in Weaviate).
 - These scripts aren't saved in the query history.
 
 **Milvus** backs up with snapshots, which arrived in Milvus 3.0. A snapshot is

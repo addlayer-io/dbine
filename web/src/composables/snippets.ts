@@ -40,8 +40,9 @@ export function snippetFamily(d: DriverInfo | undefined | null): SnippetFamily |
     case 'cypher': return 'cypher';
     case 'flux': return 'flux';
     case 'dax': return 'dax';
-    // A language this app doesn't know (a newer driver's): no set fits it.
-    case 'unknown': return null;
+    // A language this app doesn't know (a newer driver's), or Weaviate's
+    // GraphQL: no set fits it (its completion offers Weaviate's own words).
+    case 'unknown': case 'graphql': return null;
     // Ahnlich's command language shows with the Redis highlighting.
     case 'redis': return d.dialect === 'etcd' ? 'etcd' : d.dialect === 'q' ? 'q' : d.dialect === 'ahnlich' ? 'ahnlich' : d.dialect === 'ahnlich-ai' ? 'ahnlich-ai' : 'redis';
     case 'json':

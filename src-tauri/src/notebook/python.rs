@@ -49,6 +49,9 @@ const KEPT_OPTIONS: &[&str] = &[
     "dsn",
     "endpoint_url",
     "host_override",
+    // Weaviate's gRPC API, for the SEARCH and AGGREGATE cells.
+    "grpc_host",
+    "grpc_port",
     "http_path",
     "iam",
     "informix_server",
@@ -493,6 +496,16 @@ const RESERVED_NAMES: &[&str] = &[
     "PINECONE_DATA",
     "urllib",
     "milvus_frame",
+    "weaviate_frame",
+    "weaviate_graphql",
+    "weaviate_grpc",
+    "weaviate_search",
+    "weaviate_aggregate",
+    "weaviate_value",
+    "weaviate_vector",
+    "weaviate",
+    "struct",
+    "json_format",
     "dynamo_frame",
     "flight_frame",
     "dax_frame",
@@ -594,6 +607,7 @@ enum Http {
     Chroma,
     Pinecone,
     Milvus,
+    Weaviate,
 }
 
 /// What may follow `/indexes/<index>/` in a Pinecone read sent with `POST`:
@@ -927,6 +941,7 @@ pub(crate) fn http_base(c: &PyConn) -> String {
                 | "chroma"
                 | "pinecone"
                 | "milvus"
+                | "weaviate"
                 | "influxdb"
                 | "influxdb3"
         );
@@ -1353,6 +1368,30 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
         }
         "pinecone" => return pinecone_setup(c, var, sec),
         "milvus" => return milvus_setup(c, var, sec),
+        "weaviate" => {
+            let mut st = Setup {
+                packages: vec!["requests"],
+                imports: vec!["import os", "import requests"],
+                helpers: vec![WEAVIATE_HELPER],
+                ..Setup::new(Kind::Http(Http::Weaviate))
+            };
+            st.code.push(format!("{var} = requests.Session()"));
+            st.code.push(format!("{var}.base_url = {}", py_lit(&http_base(c))));
+            // An API key or an OIDC token, as a bearer token; a server with
+            // anonymous access asks for none.
+            st.code.push(format!("if {}:", sec.get("API_KEY", "the API key or OIDC token (optional)", false)));
+            st.code.push(format!(
+                "    {var}.headers[\"Authorization\"] = \"Bearer \" + {}",
+                sec.get("API_KEY", "the API key or OIDC token (optional)", true)
+            ));
+            // Its gRPC API, where the SEARCH and AGGREGATE cells go.
+            let (host, port) = weaviate_grpc_address(c);
+            st.code.push(format!(
+                "{var}.grpc_address = ({}, {port})  # Weaviate's gRPC API: the SEARCH and AGGREGATE cells",
+                py_lit(&host)
+            ));
+            return st;
+        }
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "qdrant" => {
             let flavor = match id {
                 "solr" => Http::Solr,
@@ -3106,6 +3145,82 @@ def pinecone_frame(client, method, path, body=None):
     vectors = [c for c in ("values", "sparse_values") if any(c in r for r in rows)]
     return pd.DataFrame(rows, columns=head + fields + vectors)"##;
 
+/// Weaviate's answers as the driver shows them (crates/drivers/weaviate/src/rows.rs):
+/// one row per object (`class` when several, `id`, `distance`, `certainty`
+/// and `score` when ranked, the properties, the rest of `_additional` as
+/// `_additional.<key>`, one column per vector); an Aggregate's groups as
+/// they come.
+const WEAVIATE_HELPER: &str = r##"def weaviate_rows(objects, classes=None):
+    """Objects (REST's, or GraphQL's with their _additional) as a DataFrame."""
+    head, fields, vectors, rows = ["id"], [], [], []
+    for cls, o in objects:
+        add = o.get("_additional") or {}
+        row = {"id": o.get("id", add.get("id"))}
+        if classes and len(classes) > 1:
+            row["class"] = cls
+            if "class" not in head:
+                head.insert(0, "class")
+        for rank in ("distance", "certainty", "score"):
+            if add.get(rank) is not None:
+                row[rank] = add[rank]
+                if rank not in head:
+                    head.append(rank)
+        props = o.get("properties") if "properties" in o else {k: v for k, v in o.items() if k != "_additional"}
+        for k, v in (props or {}).items():
+            row[k] = v
+            if k not in fields:
+                fields.append(k)
+        for k, v in add.items():
+            if k in ("id", "distance", "certainty", "score", "vector", "vectors"):
+                continue
+            row["_additional." + k] = v
+            if "_additional." + k not in fields:
+                fields.append("_additional." + k)
+        named = dict(o.get("vectors") or add.get("vectors") or {})
+        if o.get("vector") or add.get("vector"):
+            named = {"vector": o.get("vector") or add.get("vector"), **named}
+        for k, v in named.items():
+            row[k] = v
+            if k not in vectors:
+                vectors.append(k)
+        rows.append(row)
+    return pd.DataFrame(rows, columns=head + fields + vectors)
+
+
+def weaviate_graphql(client, query):
+    """One Weaviate GraphQL query: Get's objects as rows; Aggregate's groups as they come."""
+    r = client.post(client.base_url + "/v1/graphql", json={"query": query}, timeout=120)
+    r.raise_for_status()
+    data = r.json()
+    if data.get("errors"):
+        raise RuntimeError("; ".join(e.get("message", "") for e in data["errors"]))
+    objects, classes, frames = [], [], []
+    for op, by_class in (data.get("data") or {}).items():
+        for cls, items in (by_class or {}).items():
+            if op == "Get":
+                classes.append(cls)
+                objects += [(cls, o) for o in items or []]
+            else:
+                frames.append(pd.json_normalize(items or []))
+    if frames and not objects:
+        return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+    return weaviate_rows(objects, classes)
+
+
+def weaviate_frame(client, method, path, body=None):
+    """One Weaviate REST request; its objects as a DataFrame: id, properties, vectors."""
+    r = client.request(method, client.base_url + path, json=body, timeout=120)
+    r.raise_for_status()
+    data = r.json() if r.content else {}
+    if isinstance(data, dict) and isinstance(data.get("objects"), list):
+        return weaviate_rows([(o.get("class"), o) for o in data["objects"]])
+    if isinstance(data, dict) and "properties" in data and "id" in data:
+        return weaviate_rows([(data.get("class"), data)])
+    for key in ("classes", "aliases", "nodes", "statistics", "tenants"):
+        if isinstance(data, dict) and isinstance(data.get(key), list):
+            return pd.json_normalize(data[key])
+    return pd.json_normalize(data if isinstance(data, (dict, list)) else {"value": data})"##;
+
 const DYNAMO_HELPER: &str = r##"def dynamo_frame(client, statement):
     """A PartiQL statement, every page, as a DataFrame."""
     des, items, token = TypeDeserializer(), [], None
@@ -3613,8 +3728,383 @@ fn milvus_endpoint(method: &str, path: &str) -> Result<String, String> {
     }
 }
 
+/// Where a Weaviate connection's gRPC API is, as the driver works it out
+/// (crates/drivers/weaviate/src/grpc/mod.rs, `address`): `grpc_host` (with
+/// its own port) or the server's name, Weaviate Cloud's own name for it
+/// (`grpc-<host>`, `<id>.grpc.<domain>`); `grpc_port`, else 443 on Weaviate
+/// Cloud and 50051 elsewhere.
+fn weaviate_grpc_address(c: &PyConn) -> (String, u16) {
+    fn split(h: &str) -> (String, Option<u16>) {
+        let h = h.split_once("://").map_or(h, |(_, r)| r);
+        let h = h.split('/').next().unwrap_or_default();
+        match h.rsplit_once(':') {
+            Some((n, p)) if !n.contains(':') => (n.to_string(), p.parse().ok()),
+            _ => (h.trim_matches(['[', ']']).to_string(), None),
+        }
+    }
+    let port = c
+        .opt("grpc_port")
+        .and_then(|p| p.trim().parse::<u16>().ok());
+    let (host, own, cloud) = match c.opt("grpc_host") {
+        Some(h) => {
+            let (n, p) = split(h);
+            let cloud = n.ends_with(".weaviate.cloud") || n.ends_with(".weaviate.network");
+            (n, p, cloud)
+        }
+        None => {
+            let (n, _) = split(&http_base(c));
+            let lower = n.to_ascii_lowercase();
+            if lower.ends_with(".weaviate.network") {
+                let (id, domain) = n.split_once('.').unwrap_or((&n, ""));
+                (format!("{id}.grpc.{domain}"), None, true)
+            } else if lower.ends_with(".weaviate.cloud") && !lower.starts_with("grpc-") {
+                (format!("grpc-{n}"), None, true)
+            } else {
+                (n, None, false)
+            }
+        }
+    };
+    (
+        host,
+        port.or(own).unwrap_or(if cloud { 443 } else { 50051 }),
+    )
+}
+
+/// The SEARCH and AGGREGATE cells: Weaviate's gRPC requests, sent with its
+/// official client (weaviate-client v4), and their answers as the driver
+/// shows them (crates/drivers/weaviate/src/rows.rs).
+const WEAVIATE_GRPC_HELPER: &str = r##"def weaviate_grpc(client):
+    """The official client (weaviate-client v4, which searches over gRPC) for the SEARCH and AGGREGATE cells, opened once."""
+    if getattr(client, "grpc_client", None) is None:
+        import atexit
+        from urllib.parse import urlparse
+        from weaviate.classes.init import Auth
+        rest = urlparse(client.base_url)
+        secure = rest.scheme == "https"
+        key = client.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        host, port = client.grpc_address
+        client.grpc_client = weaviate.connect_to_custom(
+            http_host=rest.hostname, http_port=rest.port or (443 if secure else 80), http_secure=secure,
+            grpc_host=host, grpc_port=port, grpc_secure=secure,
+            auth_credentials=Auth.api_key(key) if key else None,
+        )
+        atexit.register(client.grpc_client.close)
+    return client.grpc_client
+
+
+def weaviate_value(v):
+    """A property's value (gRPC's Value) as REST's JSON gives it."""
+    kind = v.WhichOneof("kind")
+    if kind in (None, "null_value"):
+        return None
+    if kind == "object_value":
+        return {k: weaviate_value(x) for k, x in v.object_value.fields.items()}
+    if kind == "list_value":
+        values = v.list_value
+        which = values.WhichOneof("kind")
+        if which is None:
+            return []
+        if which == "number_values":
+            raw = values.number_values.values
+            return list(struct.unpack(f"<{len(raw) // 8}d", raw))
+        if which == "int_values":
+            raw = values.int_values.values
+            return list(struct.unpack(f"<{len(raw) // 8}q", raw))
+        if which == "object_values":
+            return [{k: weaviate_value(x) for k, x in o.fields.items()} for o in values.object_values.values]
+        return list(getattr(values, which).values)
+    if kind == "geo_value":
+        return {"latitude": v.geo_value.latitude, "longitude": v.geo_value.longitude}
+    if kind == "phone_value":
+        return json_format.MessageToDict(v.phone_value)
+    return getattr(v, kind)
+
+
+def weaviate_vector(v):
+    """A vector of the answer: its floats, or a list of them per object (multi-vector)."""
+    raw = v.vector_bytes
+    if v.type == 2:  # VECTOR_TYPE_MULTI_FP32: the inner vectors' size first
+        dim = struct.unpack("<H", raw[:2])[0]
+        floats = struct.unpack(f"<{(len(raw) - 2) // 4}f", raw[2:])
+        return [list(floats[i:i + dim]) for i in range(0, len(floats), dim)]
+    return list(struct.unpack(f"<{len(raw) // 4}f", raw))
+
+
+def weaviate_search(client, request):
+    """One Weaviate SEARCH: its SearchRequest (JSON) sent over gRPC with the official client; its objects as a DataFrame."""
+    from weaviate.proto.v1 import search_get_pb2
+    req = json_format.Parse(request, search_get_pb2.SearchRequest())
+    req.uses_123_api = req.uses_125_api = req.uses_127_api = True
+    req.metadata.uuid = True
+    # The client's own Search call (its key, TLS and retries): Weaviate's
+    # clients have no public method that takes a SearchRequest.
+    reply = weaviate_grpc(client)._connection.grpc_search(req)
+
+    def row(r, group=None):
+        m = r.metadata
+        o = {"id": m.id}
+        for rank in ("distance", "certainty", "score"):
+            if getattr(m, rank + "_present"):
+                o[rank] = getattr(m, rank)
+        if group is not None:
+            o["_additional.group"] = group
+        for k, x in r.properties.non_ref_props.fields.items():
+            o[k] = weaviate_value(x)
+        for ref in r.properties.ref_props:
+            o.setdefault(ref.prop_name, []).extend(
+                {"beacon": f"weaviate://localhost/{t.target_collection}/{t.metadata.id}"} for t in ref.properties
+            )
+        if m.vector_bytes:
+            o["vector"] = list(struct.unpack(f"<{len(m.vector_bytes) // 4}f", m.vector_bytes))
+        for v in m.vectors:
+            o[v.name] = weaviate_vector(v)
+        return o
+
+    rows = [row(r) for r in reply.results]
+    rows += [row(r, g.name) for g in reply.group_by_results for r in g.objects]
+    return pd.DataFrame(rows)
+
+
+def weaviate_aggregate(client, request):
+    """One Weaviate AGGREGATE: its AggregateRequest (JSON) sent over gRPC with the official client; one row, or one per group."""
+    from weaviate.proto.v1 import aggregate_pb2
+    req = json_format.Parse(request, aggregate_pb2.AggregateRequest())
+    reply = json_format.MessageToDict(weaviate_grpc(client)._connection.grpc_aggregate(req))
+
+    def num(v):
+        return int(v) if isinstance(v, str) and v.lstrip("-").isdigit() else v
+
+    def row(g):
+        o = {}
+        if "groupedBy" in g:
+            by = dict(g["groupedBy"])
+            o["groupedBy.path"] = by.pop("path", None)
+            o["groupedBy.value"] = next(iter(by.values()), None)
+        o["meta.count"] = num(g.get("objectsCount"))
+        for a in g.get("aggregations", {}).get("aggregations", []):
+            stats = next((v for k, v in a.items() if k != "property"), {})
+            for k, v in (stats or {}).items():
+                o[f"{a['property']}.{k}"] = num(v)
+        return o
+
+    if "singleResult" in reply:
+        rows = [row(reply["singleResult"])]
+    else:
+        rows = [row(g) for g in reply.get("groupedResults", {}).get("groups", [])]
+    return pd.DataFrame(rows)"##;
+
+/// A Weaviate cell, as the export runs it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum WeaviateCell {
+    /// A `SEARCH`: gRPC's `SearchRequest` as JSON (gRPC's `Search` can't
+    /// write).
+    Search(String),
+    /// An `AGGREGATE`: gRPC's `AggregateRequest` as JSON.
+    Aggregate(String),
+    /// A GraphQL query (Weaviate's GraphQL has no mutations).
+    Graphql(String),
+    /// A REST read: its method, path and body.
+    Rest(String, String, Option<Value>),
+}
+
+/// Whether a GraphQL document has a `mutation` or `subscription`
+/// operation: the driver's read-only connections refuse them
+/// (crates/drivers/weaviate/src/readonly.rs, `graphql_reads`).
+fn graphql_writes(text: &str) -> bool {
+    let b = text.as_bytes();
+    let (mut depth, mut i) = (0i32, 0);
+    while i < b.len() {
+        match b[i] {
+            b'#' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'"' => {
+                let block = text[i..].starts_with("\"\"\"");
+                i += if block { 3 } else { 1 };
+                while i < b.len() {
+                    if b[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if (block && text[i..].starts_with("\"\"\"")) || (!block && b[i] == b'"') {
+                        i += if block { 2 } else { 0 };
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'{' | b'(' | b'[' => depth += 1,
+            b'}' | b')' | b']' => depth -= 1,
+            c if depth == 0 && (c.is_ascii_alphabetic() || c == b'_') => {
+                let start = i;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1;
+                }
+                if matches!(&text[start..i], "mutation" | "subscription") {
+                    return true;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a Weaviate REST request only reads, as the driver's read-only
+/// connections decide it: `GET` and `HEAD`, and the `POST`s that read
+/// (GraphQL queries through `/v1/graphql`, an object's validation, a role's
+/// permission check). A path a URL parser could read another way is
+/// refused whatever its method.
+fn weaviate_reads(method: &str, path: &str, body: Option<&Value>) -> Result<bool, String> {
+    let p = path.split('?').next().unwrap_or_default();
+    let p = p.strip_suffix('/').unwrap_or(p);
+    let unsafe_char =
+        |c: char| matches!(c, '%' | '\\' | '#') || c.is_control() || c.is_whitespace();
+    let rest = p.strip_prefix('/').unwrap_or_default();
+    let segments: Vec<&str> = rest.split('/').collect();
+    if !p.starts_with('/')
+        || rest.contains(unsafe_char)
+        || path.contains('#')
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == "..")
+    {
+        return Err(format!("`{method} {path}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook"));
+    }
+    let queries = |b: Option<&Value>| -> Option<Vec<String>> {
+        let one = |q: &Value| q.get("query").and_then(Value::as_str).map(str::to_string);
+        match b? {
+            Value::Array(items) => items.iter().map(one).collect(),
+            other => Some(vec![one(other)?]),
+        }
+    };
+    Ok(match (method, segments.as_slice()) {
+        ("GET" | "HEAD", _) => true,
+        ("POST", ["v1", "graphql"] | ["v1", "graphql", "batch"]) => {
+            queries(body).is_some_and(|qs| !qs.is_empty() && qs.iter().all(|q| !graphql_writes(q)))
+        }
+        ("POST", ["v1", "objects", "validate"]) => true,
+        // REST's search API (a preview from Weaviate 1.39).
+        ("POST", ["v1", "search", _, _] | ["v1", "aggregate", _]) => true,
+        ("POST", ["v1", "authz", "roles", _, "has-permission"]) => true,
+        _ => false,
+    })
+}
+
+/// A Weaviate cell's `SEARCH` or `AGGREGATE` (its keyword, then one JSON
+/// object, comment lines above them aside): `None` when it isn't one.
+fn weaviate_call(text: &str) -> Option<Result<WeaviateCell, String>> {
+    let mut rest = text;
+    while let Some(line) = rest.lines().next() {
+        let t = line.trim();
+        if !t.is_empty() && !t.starts_with('#') && !t.starts_with("//") {
+            break;
+        }
+        rest = rest.get(line.len() + 1..).unwrap_or_default();
+    }
+    let rest = rest.trim();
+    let word: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    let keyword = word.to_ascii_uppercase();
+    if keyword != "SEARCH" && keyword != "AGGREGATE" {
+        return None;
+    }
+    let body = rest[word.len()..].trim();
+    if !(body.is_empty()
+        || body.starts_with('{')
+        || rest[word.len()..].starts_with(char::is_whitespace))
+    {
+        return None;
+    }
+    let mut it = serde_json::Deserializer::from_str(body).into_iter::<Value>();
+    if !matches!(it.next(), Some(Ok(Value::Object(_)))) {
+        return Some(Err(format!(
+            "{keyword} takes Weaviate's request as one JSON object"
+        )));
+    }
+    if it.next().is_some() {
+        return Some(Err(
+            "only one search, GraphQL query or REST request per cell is mapped: split the cell"
+                .into(),
+        ));
+    }
+    Some(Ok(if keyword == "SEARCH" {
+        WeaviateCell::Search(body.to_string())
+    } else {
+        WeaviateCell::Aggregate(body.to_string())
+    }))
+}
+
+/// A Weaviate cell the export runs: one gRPC `SEARCH` or `AGGREGATE`, one
+/// GraphQL query or one REST read.
+pub(crate) fn weaviate_cell(src: &str) -> Result<WeaviateCell, String> {
+    let text = src.trim();
+    if let Some(call) = weaviate_call(text) {
+        return call;
+    }
+    let units: Vec<&str> = text
+        .split("\n\n")
+        .filter(|u| {
+            u.lines()
+                .any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        })
+        .collect();
+    if units.len() > 1 {
+        return Err(
+            "only one search, GraphQL query or REST request per cell is mapped: split the cell"
+                .into(),
+        );
+    }
+    let Some(first) = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#'))
+    else {
+        return Err("the cell is empty".into());
+    };
+    let word: String = first
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    if first.starts_with('{')
+        || matches!(
+            word.as_str(),
+            "query" | "mutation" | "subscription" | "fragment"
+        )
+    {
+        if graphql_writes(text) {
+            return Err("it's a GraphQL mutation or a subscription: it isn't run from the exported notebook".into());
+        }
+        return Ok(WeaviateCell::Graphql(text.to_string()));
+    }
+    let (method, path, body) = http_request(text, Http::Weaviate, "")?;
+    if method == "POST"
+        && path
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/')
+            == "/v1/graphql"
+    {
+        if let Some(q) = body
+            .as_ref()
+            .and_then(|b| b.get("query"))
+            .and_then(Value::as_str)
+        {
+            return Ok(WeaviateCell::Graphql(q.to_string()));
+        }
+    }
+    Ok(WeaviateCell::Rest(method, path, body))
+}
+
 /// An HTTP console request DBine accepts (Elasticsearch, OpenSearch, Solr,
-/// CouchDB, Qdrant, Chroma, Pinecone, Milvus).
+/// CouchDB, Qdrant, Chroma, Pinecone, Milvus, Weaviate's REST).
 fn http_request(
     src: &str,
     flavor: Http,
@@ -3693,6 +4183,8 @@ fn http_request(
         chroma_reads(&method, &path)?
     } else if flavor == Http::Pinecone {
         pinecone_reads(&method, &path)?
+    } else if flavor == Http::Weaviate {
+        weaviate_reads(&method, &path, body.as_ref())?
     } else {
         method == "GET"
             || (method == "POST"
@@ -3780,6 +4272,21 @@ fn query_code(
         Kind::Lance => format!("{var} = {}", lance_query(client, c, source)?),
         Kind::Ahnlich => ahnlich_cell(source, client, var, false)?,
         Kind::AhnlichAi => ahnlich_cell(source, client, var, true)?,
+        Kind::Http(Http::Weaviate) => match weaviate_cell(source)? {
+            WeaviateCell::Search(r) => {
+                imports.insert("import weaviate");
+                format!("{var} = weaviate_search({client}, {})", py_block(&r))
+            }
+            WeaviateCell::Aggregate(r) => {
+                imports.insert("import weaviate");
+                format!("{var} = weaviate_aggregate({client}, {})", py_block(&r))
+            }
+            WeaviateCell::Graphql(q) => format!("{var} = weaviate_graphql({client}, {})", py_block(&q)),
+            WeaviateCell::Rest(method, path, body) => {
+                let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
+                format!("{var} = weaviate_frame({client}, {}, {}{body})", py_lit(&method), py_lit(&path))
+            }
+        },
         Kind::Http(flavor) => {
             let (method, path, body) = http_request(source, flavor, &c.database)?;
             let body = body.map(|b| format!(", {}", py_value(&b))).unwrap_or_default();
@@ -4398,6 +4905,13 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
     }
     if setups.iter().any(|(_, _, s)| s.kind == Kind::Sa) {
         packages.insert(1, "sqlalchemy");
+    }
+    // Weaviate's SEARCH and AGGREGATE cells: its official client, over gRPC.
+    if imports.contains("import weaviate") {
+        imports.insert("import struct");
+        imports.insert("from google.protobuf import json_format");
+        packages.push("weaviate-client");
+        helpers.push(WEAVIATE_GRPC_HELPER);
     }
     if charts {
         packages.push("matplotlib");

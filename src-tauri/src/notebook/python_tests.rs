@@ -978,6 +978,50 @@ fn python_export_file() {
     std::fs::write(out, python(&nb, &conns, &PyExport::default())).unwrap();
 }
 
+/// Writes a notebook of Weaviate cells (a SEARCH, an AGGREGATE, a GraphQL
+/// query and a REST read) on `DBINE_TEST_WEAVIATE_URL` and its gRPC port
+/// (`DBINE_TEST_WEAVIATE_GRPC_PORT`) to `DBINE_PY_EXPORT_OUT`, to run it
+/// against the server: its collection is the caller's.
+#[test]
+#[ignore]
+fn python_export_weaviate_file() {
+    let out = std::env::var("DBINE_PY_EXPORT_OUT").expect("DBINE_PY_EXPORT_OUT");
+    let url = std::env::var("DBINE_TEST_WEAVIATE_URL").expect("DBINE_TEST_WEAVIATE_URL");
+    let port = std::env::var("DBINE_TEST_WEAVIATE_GRPC_PORT").unwrap_or_else(|_| "25068".into());
+    let class = std::env::var("DBINE_PY_EXPORT_CLASS").unwrap_or_else(|_| "DbinePyExport".into());
+    let mut nb = empty_nb();
+    nb.cells = vec![
+        cell(
+            "s",
+            CellKind::Sql,
+            &format!("SEARCH\n{{\"collection\": \"{class}\", \"limit\": 5, \"nearVector\": {{\"vector\": [1, 0, 0]}}, \"metadata\": {{\"distance\": true, \"vector\": true}}}}"),
+            on("W"),
+            Some("cercanos"),
+        ),
+        cell(
+            "a",
+            CellKind::Sql,
+            &format!("AGGREGATE {{\"collection\": \"{class}\", \"objectsCount\": true, \"aggregations\": [{{\"property\": \"n\", \"int\": {{\"mean\": true}}}}]}}"),
+            on("W"),
+            Some("cuantos"),
+        ),
+        cell(
+            "r",
+            CellKind::Sql,
+            &format!("GET /v1/objects?class={class}&limit=5&include=vector"),
+            on("W"),
+            Some("objetos"),
+        ),
+    ];
+    let c = cfg("weaviate", &url, 0, "", "", &[("grpc_port", &port)]);
+    let conns = HashMap::from([
+        ("s".to_string(), conn("W", c.clone())),
+        ("a".to_string(), conn("W", c.clone())),
+        ("r".to_string(), conn("W", c)),
+    ]);
+    std::fs::write(out, python(&nb, &conns, &PyExport::default())).unwrap();
+}
+
 /// Writes the multi-engine notebook and one with a cell per driver next to
 /// `DBINE_PY_EXPORT_OUT`, to validate them with nbformat and compile their
 /// cells with Python.
@@ -1006,6 +1050,7 @@ fn python_export_files_for_validation() {
             }
             dbine_driver::Language::Json => "GET /x/_search\n{\"query\": {\"match_all\": {}}}",
             dbine_driver::Language::Redis => "GET a",
+            dbine_driver::Language::Graphql => "{ Get { X(limit: 1) { _additional { id } } } }",
             _ => "SELECT 1",
         };
         nb.cells.push(cell(
@@ -2399,4 +2444,290 @@ fn ahnlich_ai_exports_its_reads() {
     }
     let (what, reason) = mapping_of(&conn("Textos", cfg("ahnlich-ai", "h", 1370, "", "", &[])));
     assert_eq!((what.as_str(), reason), ("ahnlich-client-py", None));
+}
+
+/// One Weaviate cell on «Vectores», exported.
+fn weaviate_export(source: &str) -> (Value, String) {
+    let mut nb = empty_nb();
+    nb.cells = vec![cell(
+        "w",
+        CellKind::Sql,
+        source,
+        on("Vectores"),
+        Some("cercanos"),
+    )];
+    let c = cfg(
+        "weaviate",
+        "weaviate.example.com",
+        8080,
+        "",
+        "",
+        &[("https", "true")],
+    );
+    let text = python(
+        &nb,
+        &HashMap::from([("w".to_string(), conn("Vectores", c))]),
+        &PyExport::default(),
+    );
+    assert!(!text.contains(MARK), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let last = sources(&v).into_iter().last().unwrap();
+    (v, last)
+}
+
+#[test]
+fn weaviate_exports_graphql_and_rest_reads_with_its_key_from_the_environment() {
+    let q = "{ Get { Article(nearVector: {vector: [0.1, 0.2]}, limit: 5) { title _additional { id distance } } } }";
+    let (v, cell) = weaviate_export(q);
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "http_vectores = requests.Session()",
+        "http_vectores.base_url = \"https://weaviate.example.com:8080\"",
+        // The key, when there is one, from the environment: never the saved one.
+        "if os.environ.get(\"DBINE_VECTORES_API_KEY\"):\n    http_vectores.headers[\"Authorization\"] = \"Bearer \" + os.environ[\"DBINE_VECTORES_API_KEY\"]",
+        "def weaviate_graphql(",
+        "def weaviate_frame(",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(
+        !setup.contains("def http_frame(") && !setup.contains("def qdrant_frame("),
+        "{setup}"
+    );
+    assert!(all[0].contains("DBINE_VECTORES_API_KEY"), "{}", all[0]);
+    // As a script, in a triple-quoted string: GraphQL's own quotes stay.
+    assert_eq!(
+        cell,
+        format!(
+            "cercanos = weaviate_graphql(http_vectores, {})\ncercanos",
+            super::py_block(q)
+        )
+    );
+    // A REST read.
+    let (_, cell) = weaviate_export("GET /v1/objects?class=Article&limit=10&include=vector");
+    assert_eq!(
+        cell,
+        "cercanos = weaviate_frame(http_vectores, \"GET\", \"/v1/objects?class=Article&limit=10&include=vector\")\ncercanos"
+    );
+    // GraphQL through REST is GraphQL.
+    let (_, cell) = weaviate_export(
+        "POST /v1/graphql\n{\"query\": \"{ Aggregate { Article { meta { count } } } }\"}",
+    );
+    assert_eq!(
+        cell,
+        "cercanos = weaviate_graphql(http_vectores, \"\"\"{ Aggregate { Article { meta { count } } } }\"\"\")\ncercanos"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("weaviate", "w", 8080, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("requests", None));
+}
+
+/// What the driver's read-only connections run (crates/drivers/weaviate/src/readonly.rs)
+/// is exported, and nothing else.
+#[test]
+fn weaviate_reads_match_the_drivers_read_only_check() {
+    for (m, p, b) in [
+        ("GET", "/v1/schema", None),
+        (
+            "GET",
+            "/v1/objects/Article/00000000-0000-0000-0000-000000000001",
+            None,
+        ),
+        (
+            "HEAD",
+            "/v1/objects/Article/00000000-0000-0000-0000-000000000001",
+            None,
+        ),
+        ("GET", "/v1/nodes?output=verbose", None),
+        (
+            "POST",
+            "/v1/objects/validate",
+            Some(json!({"class": "Article"})),
+        ),
+        (
+            "POST",
+            "/v1/authz/roles/viewer/has-permission",
+            Some(json!({})),
+        ),
+        (
+            "post",
+            "/v1/graphql/batch",
+            Some(json!([{"query": "{ Get { A { x } } }"}])),
+        ),
+    ] {
+        let text = match &b {
+            Some(b) => format!("{m} {p}\n{b}"),
+            None => format!("{m} {p}"),
+        };
+        let got = super::weaviate_cell(&text).unwrap_or_else(|e| panic!("{m} {p}: {e}"));
+        assert_eq!(
+            got,
+            super::WeaviateCell::Rest(m.to_ascii_uppercase(), p.to_string(), b),
+            "{m} {p}"
+        );
+    }
+    for (m, p, b) in [
+        ("POST", "/v1/schema", "{}"),
+        ("PUT", "/v1/schema/A", "{}"),
+        ("DELETE", "/v1/schema/A", ""),
+        ("POST", "/v1/objects", "{}"),
+        ("PATCH", "/v1/objects/A/1", "{}"),
+        ("POST", "/v1/batch/objects", "{}"),
+        ("DELETE", "/v1/batch/objects", "{}"),
+        ("POST", "/v1/backups/filesystem", "{}"),
+        ("POST", "/v1/authz/roles", "{}"),
+        (
+            "POST",
+            "/v1/graphql/batch",
+            "[{\"query\": \"mutation { x }\"}]",
+        ),
+    ] {
+        let err = super::weaviate_cell(&format!("{m} {p}\n{b}")).unwrap_err();
+        assert_eq!(
+            err,
+            format!("`{m} {p}` changes data or settings: it isn't run from the exported notebook"),
+            "{m} {p}"
+        );
+    }
+    for p in [
+        "/v1/objects/../schema",
+        "/v1/objects/%2e%2e/batch",
+        "//v1/schema",
+        "/v1/schema#x",
+    ] {
+        let err = super::weaviate_cell(&format!("GET {p}")).unwrap_err();
+        assert!(err.contains("could read another way"), "{p}: {err}");
+    }
+    // A GraphQL mutation or subscription: refused, as read-only connections do.
+    for q in [
+        "mutation { Delete { A } }",
+        "subscription { x }",
+        "{ Get { A { x } } }\nmutation M { y }",
+    ] {
+        let err = super::weaviate_cell(q).unwrap_err();
+        assert!(err.contains("mutation or a subscription"), "{q}: {err}");
+    }
+    // A comment line on top stays the query's.
+    assert_eq!(
+        super::weaviate_cell("# the news\n{ Get { A { x } } }").unwrap(),
+        super::WeaviateCell::Graphql("# the news\n{ Get { A { x } } }".into())
+    );
+    // One unit per cell.
+    let err = super::weaviate_cell("GET /v1/schema\n\n{ Get { A { x } } }").unwrap_err();
+    assert!(
+        err.contains("one search, GraphQL query or REST request"),
+        "{err}"
+    );
+    let (_, cell) = weaviate_export("DELETE /v1/schema/Article");
+    assert!(
+        cell.starts_with("# TODO: not exported as Python (Vectores): `DELETE /v1/schema/Article` changes data or settings")
+            && cell.lines().all(|l| l.starts_with('#')),
+        "{cell}"
+    );
+}
+
+/// SEARCH and AGGREGATE cells (gRPC's requests as JSON) go through the
+/// official client, weaviate-client v4, which searches over gRPC; GraphQL
+/// and REST cells stay as they were.
+#[test]
+fn weaviate_exports_search_and_aggregate_through_the_official_client() {
+    let req = "{\"collection\": \"Article\", \"limit\": 5,\n \"nearVector\": {\"vector\": [0.1, 0.2]}, \"metadata\": {\"distance\": true}}";
+    let (v, cell) = weaviate_export(&format!("# the nearest\nSEARCH\n{req}"));
+    assert_eq!(
+        cell,
+        format!(
+            "cercanos = weaviate_search(http_vectores, {})\ncercanos",
+            super::py_block(req)
+        )
+    );
+    let all = sources(&v);
+    let setup = &all[1];
+    for want in [
+        "import weaviate",
+        "import struct",
+        "from google.protobuf import json_format",
+        // Its gRPC address: Weaviate's default port on the REST server.
+        "http_vectores.grpc_address = (\"weaviate.example.com\", 50051)",
+        "def weaviate_grpc(",
+        "weaviate.connect_to_custom(",
+        "grpc_secure=secure",
+        "def weaviate_search(",
+        "def weaviate_aggregate(",
+        "def weaviate_value(",
+        "req.uses_127_api = True",
+        "_connection.grpc_search(req)",
+    ] {
+        assert!(setup.contains(want), "{want}\n{setup}");
+    }
+    assert!(all[0].contains("weaviate-client"), "{}", all[0]);
+    // On one line too; an AGGREGATE.
+    let (_, cell) = weaviate_export("search {\"collection\": \"Article\"}");
+    assert_eq!(
+        cell,
+        "cercanos = weaviate_search(http_vectores, \"\"\"{\"collection\": \"Article\"}\"\"\")\ncercanos"
+    );
+    let (_, cell) =
+        weaviate_export("AGGREGATE\n{\"collection\": \"Article\", \"objectsCount\": true}");
+    assert!(
+        cell.starts_with("cercanos = weaviate_aggregate(http_vectores, "),
+        "{cell}"
+    );
+    // Not one JSON object: not exported, with the reason.
+    for (src, why) in [
+        ("SEARCH [1]", "one JSON object"),
+        ("SEARCH {\"collection\": \"A\"} {}", "split the cell"),
+        ("SEARCH {\"collection\": \"A\"", "one JSON object"),
+    ] {
+        let err = super::weaviate_cell(src).unwrap_err();
+        assert!(err.contains(why), "{src}: {err}");
+    }
+    // GraphQL and REST alone: no official client, its packages nor its helpers.
+    let (v, _) = weaviate_export("{ Get { Article { title } } }");
+    let all = sources(&v);
+    assert!(!all[1].contains("def weaviate_search("), "{}", all[1]);
+    assert!(!all[0].contains("weaviate-client"), "{}", all[0]);
+}
+
+/// The gRPC address as the driver works it out: Weaviate Cloud's own name
+/// on 443, the connection's fields.
+#[test]
+fn weaviate_grpc_address_is_the_drivers() {
+    let at = |host: &str, opts: &[(&str, &str)]| {
+        super::weaviate_grpc_address(&conn("V", cfg("weaviate", host, 8080, "", "", opts)))
+    };
+    assert_eq!(at("localhost", &[]), ("localhost".into(), 50051));
+    assert_eq!(
+        at("https://xyz.c0.europe-west3.gcp.weaviate.cloud", &[]),
+        ("grpc-xyz.c0.europe-west3.gcp.weaviate.cloud".into(), 443)
+    );
+    assert_eq!(
+        at("abc.weaviate.network", &[]),
+        ("abc.grpc.weaviate.network".into(), 443)
+    );
+    assert_eq!(
+        at("db.example.com", &[("grpc_port", "25068")]),
+        ("db.example.com".into(), 25068)
+    );
+    assert_eq!(
+        at("db.example.com", &[("grpc_host", "grpc.example.com:9443")]),
+        ("grpc.example.com".into(), 9443)
+    );
+}
+
+/// The export's REST reads are the driver's.
+#[test]
+fn weaviate_reads_are_the_drivers_allowlist() {
+    let driver = include_str!("../../../crates/drivers/weaviate/src/readonly.rs");
+    for post in [
+        "[\"v1\", \"graphql\"]",
+        "[\"v1\", \"graphql\", \"batch\"]",
+        "[\"v1\", \"objects\", \"validate\"]",
+        "[\"v1\", \"authz\", \"roles\", _, \"has-permission\"]",
+        "[\"v1\", \"search\", _, _] | [\"v1\", \"aggregate\", _]",
+    ] {
+        assert!(
+            driver.contains(post),
+            "{post} isn't in the driver's allowlist anymore"
+        );
+    }
 }
