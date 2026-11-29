@@ -26,6 +26,7 @@ dbine-driver-dynamodb = { path = "../drivers/dynamodb", optional = true }
 dbine-driver-elasticsearch = { path = "../drivers/elasticsearch", optional = true }
 dbine-driver-firebird = { path = "../drivers/firebird", optional = true }
 dbine-driver-hana = { path = "../drivers/hana", optional = true }
+dbine-driver-helixdb = { path = "../drivers/helixdb", optional = true }
 dbine-driver-influxdb = { path = "../drivers/influxdb", optional = true }
 dbine-driver-iotdb = { path = "../drivers/iotdb", optional = true }
 dbine-driver-ksqldb = { path = "../drivers/ksqldb", optional = true }
@@ -88,6 +89,7 @@ default = [
     "elasticsearch",
     "firebird",
     "hana",
+    "helixdb",
     "influxdb",
     "iotdb",
     "ksqldb",
@@ -137,6 +139,7 @@ dynamodb = ["dep:dbine-driver-dynamodb"]
 elasticsearch = ["dep:dbine-driver-elasticsearch"]
 firebird = ["dep:dbine-driver-firebird"]
 hana = ["dep:dbine-driver-hana"]
+helixdb = ["dep:dbine-driver-helixdb"]
 influxdb = ["dep:dbine-driver-influxdb"]
 iotdb = ["dep:dbine-driver-iotdb"]
 ksqldb = ["dep:dbine-driver-ksqldb"]

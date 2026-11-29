@@ -588,7 +588,7 @@ and SAP HANA (other schemas); TDengine; and Virtuoso.
   query reads one semantic model), LanceDB (a query reads the tables of
   its namespace).
 - **Not SQL, or no database prefix:** MongoDB, Amazon DocumentDB, FerretDB,
-  CouchDB, Qdrant, Ahnlich, Ahnlich AI and Weaviate (one database, `default`),
+  CouchDB, Qdrant, Ahnlich, Ahnlich AI, Weaviate and HelixDB (one database, `default`),
   Chroma (a request names one collection), Milvus (a request names one
   database), Redis, Valkey, Dragonfly, Neo4j, Memgraph, InfluxDB 2 (Flux),
   Pinecone (a request reads one namespace).
@@ -4906,6 +4906,10 @@ a disabled index.
 The option does not appear (`supports_index_toggle` is false) where the
 engine has no native way to turn an index off without dropping it:
 
+- **HelixDB**: an index is created, dropped, or its build retried or aborted
+  (`create_index`, `drop_index`, `retry_index_operation`,
+  `abort_index_operation`); an active index can't be turned off.
+
 - **PostgreSQL and its family** (PostgreSQL, TimescaleDB, YugabyteDB,
   KingbaseES, AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para PostgreSQL, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres,
   openGauss, Greenplum, Apache Cloudberry, Greengage DB, Amazon Redshift,
@@ -5022,7 +5026,8 @@ directly under the connection). Reason in all of them: a single database.
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, etcd, ksqlDB,
   Qdrant, Weaviate (their collections live right under the server), LanceDB (its
   tables live right under the directory or URI), Ahnlich and Ahnlich AI (their
-  stores live in schemas right under the server).
+  stores live in schemas right under the server), HelixDB (one graph per
+  server or Helix Cloud database: its labels live right under it).
 - **Time series**: KDB+ (a kdb+ process is one tree of namespaces).
 
 ### Tested against real servers

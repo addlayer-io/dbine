@@ -182,6 +182,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | GreptimeDB | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
 | H2 (servidor PostgreSQL) | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | HeavyDB (OmniSciDB) | ODBC; JDBC |
+| HelixDB | URL; Python (helix-db); Node.js (@helix-db/helix-db) |
 | IBM Db2 (LUW) | ODBC; JDBC; ADO.NET (IBM.Data.Db2); Python (SQLAlchemy) |
 | IBM Db2 for i (AS/400) | ODBC; JDBC; ADO.NET (IBM.Data.Db2); Python (SQLAlchemy) |
 | IBM Db2 for z/OS | ODBC; JDBC; ADO.NET (IBM.Data.Db2); Python (SQLAlchemy) |

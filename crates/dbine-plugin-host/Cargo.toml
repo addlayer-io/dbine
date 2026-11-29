@@ -52,6 +52,7 @@ default = [
     "elasticsearch",
     "firebird",
     "hana",
+    "helixdb",
     "influxdb",
     "iotdb",
     "ksqldb",
@@ -101,6 +102,7 @@ dynamodb = ["dbine-drivers/dynamodb"]
 elasticsearch = ["dbine-drivers/elasticsearch"]
 firebird = ["dbine-drivers/firebird"]
 hana = ["dbine-drivers/hana"]
+helixdb = ["dbine-drivers/helixdb"]
 influxdb = ["dbine-drivers/influxdb"]
 iotdb = ["dbine-drivers/iotdb"]
 ksqldb = ["dbine-drivers/ksqldb"]

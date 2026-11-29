@@ -942,6 +942,7 @@ pub(crate) fn http_base(c: &PyConn) -> String {
                 | "pinecone"
                 | "milvus"
                 | "weaviate"
+                | "helixdb"
                 | "influxdb"
                 | "influxdb3"
         );
