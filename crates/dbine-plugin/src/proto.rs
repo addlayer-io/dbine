@@ -685,6 +685,14 @@ pub enum Call {
         session: u64,
         query: dbine_driver::ObjectQuery,
     },
+    /// The native query of a vector search (`Driver::vector_search`). A host
+    /// published before it answers `Unsupported` (and its manifest doesn't
+    /// offer it).
+    VectorSearch {
+        driver: String,
+        target: ObjectRef,
+        request: dbine_driver::VectorSearch,
+    },
 }
 
 /// Host → app.
@@ -805,6 +813,7 @@ pub enum Reply {
     SchedulerLogs(Vec<dbine_driver::MonitorTable>),
     Functions(Vec<dbine_driver::FunctionInfo>),
     ObjectPage(dbine_driver::ObjectPage),
+    VectorSearch(dbine_driver::VectorSearchScript),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -904,6 +913,11 @@ pub struct DriverMeta {
     /// manifests: not offered).
     #[serde(default)]
     pub supports_map_login: bool,
+    /// The vector search (`Driver::vector_search_spec`; absent in older
+    /// manifests: not offered). Left out when absent, so the manifest of a
+    /// driver without it stays as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_search: Option<dbine_driver::VectorSearchSpec>,
 }
 
 /// The contract's metadata types hold `&'static str` (interned when read),
@@ -962,6 +976,7 @@ impl DriverMeta {
             rename: d.rename_spec(),
             create_database_fields: d.create_database_fields(),
             supports_map_login: d.supports_map_login(),
+            vector_search: d.vector_search_spec(),
         }
     }
 }
@@ -1789,6 +1804,31 @@ mod tests {
                     },
                 },
                 "ListObjectsPage",
+            ),
+            (
+                56,
+                Call::VectorSearch {
+                    driver: "postgres".into(),
+                    target: ObjectRef {
+                        kind: "table".into(),
+                        schema: Some("public".into()),
+                        name: "items".into(),
+                    },
+                    request: dbine_driver::VectorSearch {
+                        column: "embedding".into(),
+                        query: dbine_driver::VectorQuery::Dense {
+                            values: vec![0.5, 1.0],
+                        },
+                        k: 5,
+                        metric: None,
+                        threshold: None,
+                        filters: vec![],
+                        keywords: None,
+                        fusion: None,
+                        alpha: None,
+                    },
+                },
+                "VectorSearch",
             ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();

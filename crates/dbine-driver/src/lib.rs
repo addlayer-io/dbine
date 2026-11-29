@@ -46,6 +46,7 @@ pub mod sql;
 pub mod stats;
 pub mod transfer;
 pub mod vector;
+pub mod vector_search;
 pub mod write;
 
 pub use aggregate::{
@@ -98,6 +99,7 @@ pub use security::{
     SecuritySpec,
 };
 pub use vector::{VectorElement, VectorIndex, VectorMeta};
+pub use vector_search::{Fusion, VectorQuery, VectorSearch, VectorSearchScript, VectorSearchSpec};
 
 pub use sql::{ScriptDefaults, ScriptDialect, ScriptMode, ScriptStatement, StatementKind};
 
@@ -457,6 +459,27 @@ pub trait Driver: Send + Sync {
             shape.derived_with,
         )?;
         aggregate::grouped_sql(&shape, &one, spec)
+    }
+
+    /// What its vector search can do ("Buscar similares" and the search
+    /// panel, [`Driver::vector_search`]); `None`: the engine has no vector search
+    /// DBine can write, and the UI doesn't offer it.
+    fn vector_search_spec(&self) -> Option<VectorSearchSpec> {
+        None
+    }
+
+    /// The native query of a vector search over `target` (a table,
+    /// collection or index), in the driver's language. The app runs it like
+    /// any other read. Drivers check the request against their spec
+    /// ([`VectorSearch::check`]).
+    fn vector_search(
+        &self,
+        _target: &ObjectRef,
+        _req: &VectorSearch,
+    ) -> Result<VectorSearchScript> {
+        Err(Error::Unsupported(
+            "este motor no ofrece búsqueda vectorial".into(),
+        ))
     }
 
     /// Rows edited in the results grid as code in the driver's language
