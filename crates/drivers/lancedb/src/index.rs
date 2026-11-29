@@ -46,7 +46,7 @@ pub const SCALAR_TYPES: &[&str] = &[
 ];
 
 /// One index of a table, as read.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct IndexInfo {
     pub name: String,
     pub columns: Vec<String>,
@@ -55,6 +55,11 @@ pub struct IndexInfo {
     pub params: BTreeMap<String, String>,
     pub indexed_rows: Option<u64>,
     pub unindexed_rows: Option<u64>,
+    /// Its files' bytes, where the manifest records them (a local table).
+    pub size_bytes: Option<u64>,
+    /// The pieces it's in: the first build and each update that added rows
+    /// (`OPTIMIZE … INDEX` merges them).
+    pub segments: Option<u64>,
 }
 
 impl IndexInfo {
@@ -544,8 +549,7 @@ mod tests {
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
-            indexed_rows: None,
-            unindexed_rows: None,
+            ..Default::default()
         };
         let text = create_text("Docs", &ix);
         assert_eq!(
@@ -607,8 +611,7 @@ mod tests {
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
-            indexed_rows: None,
-            unindexed_rows: None,
+            ..Default::default()
         }
         .def();
         let v = def.vector.unwrap();

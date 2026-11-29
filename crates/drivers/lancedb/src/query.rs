@@ -293,6 +293,21 @@ async fn nearest(
     table: &str,
     search: &Search,
 ) -> Result<(lancedb::arrow::arrow_schema::SchemaRef, Vec<RecordBatch>)> {
+    let q = nearest_query(db, ns, table, search).await?;
+    let stream = q.execute().await.map_err(lance_err)?;
+    let out_schema = stream.schema();
+    let batches: Vec<RecordBatch> = stream.try_collect().await.map_err(lance_err)?;
+    Ok((out_schema, batches))
+}
+
+/// The LanceDB query of a vector search, not run: `nearest` runs it, the
+/// plans explain it.
+pub async fn nearest_query(
+    db: &Connection,
+    ns: &[String],
+    table: &str,
+    search: &Search,
+) -> Result<lancedb::query::VectorQuery> {
     let t = db
         .open_table(table)
         .namespace(ns.to_vec())
@@ -338,10 +353,7 @@ async fn nearest(
     if let Some(f) = &search.filter {
         q = q.only_if(f);
     }
-    let stream = q.execute().await.map_err(lance_err)?;
-    let out_schema = stream.schema();
-    let batches: Vec<RecordBatch> = stream.try_collect().await.map_err(lance_err)?;
-    Ok((out_schema, batches))
+    Ok(q)
 }
 
 /// A field by name, exactly or ignoring case when that's unique.

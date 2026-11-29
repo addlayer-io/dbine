@@ -41,7 +41,38 @@ pub enum AlterOp {
     SetNotNull(String),
     RenameTable(String),
     SetPrimaryKey(Vec<String>),
+    /// The table's configuration (Lance's key-value config: auto cleanup…).
+    Config(MapChange),
+    /// The schema's metadata (Arrow's key-value metadata).
+    Metadata(MapChange),
 }
+
+/// A change to a table's key-value map: `SET` adds or replaces keys, `UNSET`
+/// removes them, `REPLACE` leaves exactly these.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MapChange {
+    Set(Vec<(String, String)>),
+    Unset(Vec<String>),
+    Replace(Vec<(String, String)>),
+}
+
+/// What `OPTIMIZE` does: LanceDB's optimize actions.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Optimize {
+    /// Compaction, pruning (versions older than 7 days) and index updates.
+    All,
+    /// Small files merged, deleted rows dropped from disk.
+    Compact,
+    /// Versions older than this many seconds removed, with their files
+    /// (tagged ones stay).
+    Prune { older_than_secs: u64 },
+    /// The rows added since an index was built put in it (`retrain`: the
+    /// index built again from all the rows); one index, or all of them.
+    Index { name: Option<String>, retrain: bool },
+}
+
+/// LanceDB's default for pruning: versions older than 7 days.
+pub const PRUNE_DAYS: u64 = 7;
 
 /// Where a clone starts in the source's history.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +132,29 @@ pub enum Stmt {
         name: String,
         table: String,
     },
+    /// `OPTIMIZE <table> [COMPACT | PRUNE [OLDER THAN <n> DAYS|HOURS|MINUTES]
+    /// | INDEX [<index>] [RETRAIN]]`.
+    Optimize {
+        table: String,
+        what: Optimize,
+    },
+    /// `CREATE TAG '<tag>' ON <table> [AT VERSION <n>]`.
+    CreateTag {
+        table: String,
+        tag: String,
+        version: Option<u64>,
+    },
+    /// `DROP TAG '<tag>' ON <table>`.
+    DropTag {
+        table: String,
+        tag: String,
+    },
+    /// `RESTORE TABLE <table> TO VERSION <n> | TO TAG '<tag>'`: a new
+    /// version with the table as it was then.
+    Restore {
+        table: String,
+        to: CloneAt,
+    },
 }
 
 impl Stmt {
@@ -112,7 +166,8 @@ impl Stmt {
 
 /// What the console runs, for the error on anything else.
 pub const ACCEPTED: &str = "SELECT, WITH, VALUES, EXPLAIN, DESCRIBE, SHOW, INSERT, UPDATE, DELETE, \
-CREATE TABLE, CREATE TABLE … AS, CREATE TABLE … CLONE, DROP TABLE, ALTER TABLE, CREATE INDEX y DROP INDEX";
+CREATE TABLE, CREATE TABLE … AS, CREATE TABLE … CLONE, DROP TABLE, ALTER TABLE, CREATE INDEX, DROP INDEX, \
+OPTIMIZE, CREATE TAG, DROP TAG y RESTORE TABLE";
 
 pub fn parse(text: &str) -> Result<Stmt, String> {
     let mut c = Cur::new(text);
@@ -135,6 +190,24 @@ pub fn parse(text: &str) -> Result<Stmt, String> {
                 create_table(&mut c)
             } else if c.kw("INDEX") {
                 create_index(&mut c)
+            } else if c.kw("TAG") {
+                let tag = c.string()?;
+                let table = on_table(
+                    &mut c,
+                    "CREATE TAG '<etiqueta>' ON <tabla> [AT VERSION <n>]",
+                )?;
+                let version = if c.kw("AT") {
+                    c.kw("VERSION");
+                    Some(c.number()?)
+                } else {
+                    None
+                };
+                c.end()?;
+                Ok(Stmt::CreateTag {
+                    table,
+                    tag,
+                    version,
+                })
             } else if c.kws(&["UNIQUE", "INDEX"]) {
                 Err("LanceDB no tiene índices únicos: sus índices escalares (BTREE, BITMAP, LABEL_LIST) no imponen unicidad.".into())
             } else {
@@ -148,6 +221,11 @@ pub fn parse(text: &str) -> Result<Stmt, String> {
                 let name = c.name()?;
                 c.end()?;
                 Ok(Stmt::DropTable { name, if_exists })
+            } else if c.kw("TAG") {
+                let tag = c.string()?;
+                let table = on_table(&mut c, "DROP TAG '<etiqueta>' ON <tabla>")?;
+                c.end()?;
+                Ok(Stmt::DropTag { table, tag })
             } else if c.kw("INDEX") {
                 let name = c.name()?;
                 if !c.kw("ON") {
@@ -174,8 +252,106 @@ pub fn parse(text: &str) -> Result<Stmt, String> {
             }
             Ok(Stmt::AlterTable { name, ops })
         }
+        "OPTIMIZE" => {
+            c.word();
+            c.kw("TABLE");
+            let table = c.name()?;
+            let what = if c.kw("COMPACT") {
+                Optimize::Compact
+            } else if c.kw("PRUNE") {
+                let mut secs = PRUNE_DAYS * 86_400;
+                if c.kws(&["OLDER", "THAN"]) {
+                    let n = c.number()?;
+                    let unit = c.word().to_ascii_uppercase();
+                    secs = n * match unit.trim_end_matches('S') {
+                        "DAY" => 86_400,
+                        "HOUR" => 3_600,
+                        "MINUTE" => 60,
+                        _ => return Err("PRUNE OLDER THAN <n> DAYS, HOURS o MINUTES".into()),
+                    };
+                }
+                Optimize::Prune {
+                    older_than_secs: secs,
+                }
+            } else if c.kw("INDEX") || c.kw("INDEXES") {
+                // One index by name (quoted if it's called "retrain"), or all.
+                let mut name = None;
+                let mut retrain = c.kw("RETRAIN");
+                if !retrain {
+                    c.ws();
+                    if !c.s.is_empty() {
+                        name = Some(c.name()?);
+                        retrain = c.kw("RETRAIN");
+                    }
+                }
+                Optimize::Index { name, retrain }
+            } else {
+                Optimize::All
+            };
+            c.end()?;
+            Ok(Stmt::Optimize { table, what })
+        }
+        "RESTORE" => {
+            c.word();
+            c.kw("TABLE");
+            let table = c.name()?;
+            if !c.kw("TO") {
+                return Err("RESTORE TABLE <tabla> TO VERSION <n> | TO TAG '<etiqueta>'".into());
+            }
+            let to = if c.kw("TAG") {
+                CloneAt::Tag(c.string()?)
+            } else {
+                c.kw("VERSION");
+                CloneAt::Version(c.number()?)
+            };
+            c.end()?;
+            Ok(Stmt::Restore { table, to })
+        }
         _ => Err(refused(body)),
     }
+}
+
+/// `ON <table>`, or the statement's form as the error.
+fn on_table(c: &mut Cur, form: &str) -> Result<String, String> {
+    if c.kw("ON") {
+        c.kw("TABLE");
+        c.name()
+    } else {
+        Err(form.to_string())
+    }
+}
+
+/// `('k' = 'v', …)` for SET and REPLACE, `('k', …)` for UNSET.
+fn map_change(c: &mut Cur, verb: &str) -> Result<MapChange, String> {
+    let body = c.parens()?;
+    c.end()?;
+    let mut pairs = Vec::new();
+    let mut keys = Vec::new();
+    for part in crate::types::split_top(body, ',') {
+        if part.trim().is_empty() {
+            continue;
+        }
+        let mut p = Cur::new(part);
+        let key = p.string()?;
+        if verb == "UNSET" {
+            p.end()?;
+            keys.push(key);
+            continue;
+        }
+        p.ws();
+        let Some(rest) = p.s.strip_prefix('=') else {
+            return Err(format!("Falta «= 'valor'» después de '{key}'."));
+        };
+        p.s = rest;
+        let value = p.string()?;
+        p.end()?;
+        pairs.push((key, value));
+    }
+    Ok(match verb {
+        "SET" => MapChange::Set(pairs),
+        "UNSET" => MapChange::Unset(keys),
+        _ => MapChange::Replace(pairs),
+    })
 }
 
 fn refused(body: &str) -> String {
@@ -439,13 +615,21 @@ fn alter_op(part: &str) -> Result<AlterOp, String> {
             "ALTER COLUMN {column}: LanceDB cambia el tipo (TYPE …) o deja aceptar nulos (DROP NOT NULL)."
         ));
     }
+    for verb in ["SET", "UNSET", "REPLACE"] {
+        if c.kws(&[verb, "CONFIG"]) {
+            return Ok(AlterOp::Config(map_change(&mut c, verb)?));
+        }
+        if c.kws(&[verb, "METADATA"]) {
+            return Ok(AlterOp::Metadata(map_change(&mut c, verb)?));
+        }
+    }
     if c.kws(&["SET", "UNENFORCED", "PRIMARY", "KEY"]) {
         let cols = name_list(c.parens()?)?;
         c.end()?;
         return Ok(AlterOp::SetPrimaryKey(cols));
     }
     Err(format!(
-        "LanceDB no hace «{}» en ALTER TABLE: ADD COLUMN, DROP COLUMN, RENAME COLUMN, RENAME TO, ALTER COLUMN … TYPE / DROP NOT NULL y SET UNENFORCED PRIMARY KEY.",
+        "LanceDB no hace «{}» en ALTER TABLE: ADD COLUMN, DROP COLUMN, RENAME COLUMN, RENAME TO, ALTER COLUMN … TYPE / DROP NOT NULL, SET UNENFORCED PRIMARY KEY y SET, UNSET o REPLACE CONFIG / METADATA.",
         part.trim()
     ))
 }
@@ -690,6 +874,157 @@ mod tests {
 
     fn vec3() -> DataType {
         DataType::FixedSizeList(Arc::new(Field::new("item", DataType::Float32, true)), 3)
+    }
+
+    #[test]
+    fn maintenance_statements() {
+        let t = |s: &str| parse(s).unwrap_or_else(|e| panic!("{s}: {e}"));
+        assert_eq!(
+            t("OPTIMIZE docs"),
+            Stmt::Optimize {
+                table: "docs".into(),
+                what: Optimize::All
+            }
+        );
+        assert_eq!(
+            t(r#"optimize table "My T" compact;"#),
+            Stmt::Optimize {
+                table: "My T".into(),
+                what: Optimize::Compact
+            }
+        );
+        assert_eq!(
+            t("OPTIMIZE docs PRUNE"),
+            Stmt::Optimize {
+                table: "docs".into(),
+                what: Optimize::Prune {
+                    older_than_secs: 7 * 86_400
+                }
+            }
+        );
+        assert_eq!(
+            t("OPTIMIZE docs PRUNE OLDER THAN 2 HOURS"),
+            Stmt::Optimize {
+                table: "docs".into(),
+                what: Optimize::Prune {
+                    older_than_secs: 7_200
+                }
+            }
+        );
+        assert_eq!(
+            t("OPTIMIZE docs INDEX"),
+            Stmt::Optimize {
+                table: "docs".into(),
+                what: Optimize::Index {
+                    name: None,
+                    retrain: false
+                }
+            }
+        );
+        assert_eq!(
+            t("OPTIMIZE docs INDEX vec_idx RETRAIN"),
+            Stmt::Optimize {
+                table: "docs".into(),
+                what: Optimize::Index {
+                    name: Some("vec_idx".into()),
+                    retrain: true
+                }
+            }
+        );
+        assert_eq!(
+            t("OPTIMIZE docs INDEX RETRAIN"),
+            Stmt::Optimize {
+                table: "docs".into(),
+                what: Optimize::Index {
+                    name: None,
+                    retrain: true
+                }
+            }
+        );
+        assert!(parse("OPTIMIZE docs PRUNE OLDER THAN 2 WEEKS").is_err());
+        assert!(parse("OPTIMIZE docs VACUUM").is_err());
+        assert_eq!(
+            t("CREATE TAG 'release-1' ON docs AT VERSION 3"),
+            Stmt::CreateTag {
+                table: "docs".into(),
+                tag: "release-1".into(),
+                version: Some(3)
+            }
+        );
+        assert_eq!(
+            t("create tag 'it''s' on \"d\""),
+            Stmt::CreateTag {
+                table: "d".into(),
+                tag: "it's".into(),
+                version: None
+            }
+        );
+        assert_eq!(
+            t("DROP TAG 'v1' ON docs"),
+            Stmt::DropTag {
+                table: "docs".into(),
+                tag: "v1".into()
+            }
+        );
+        assert_eq!(
+            t("RESTORE TABLE docs TO VERSION 4"),
+            Stmt::Restore {
+                table: "docs".into(),
+                to: CloneAt::Version(4)
+            }
+        );
+        assert_eq!(
+            t("RESTORE docs TO TAG 'v1'"),
+            Stmt::Restore {
+                table: "docs".into(),
+                to: CloneAt::Tag("v1".into())
+            }
+        );
+        assert!(parse("RESTORE TABLE docs").is_err());
+        assert!(parse("CREATE TAG v1 ON docs").is_err());
+        for s in [
+            "OPTIMIZE docs",
+            "CREATE TAG 'a' ON t",
+            "DROP TAG 'a' ON t",
+            "RESTORE TABLE t TO VERSION 1",
+        ] {
+            assert!(t(s).writes(), "{s}");
+        }
+    }
+
+    #[test]
+    fn config_and_metadata_changes() {
+        let ops = |s: &str| match parse(s).unwrap_or_else(|e| panic!("{s}: {e}")) {
+            Stmt::AlterTable { ops, .. } => ops,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            ops("ALTER TABLE docs SET CONFIG ('lance.auto_cleanup.interval' = '20', 'a''b' = 'x, y')"),
+            [AlterOp::Config(MapChange::Set(vec![
+                ("lance.auto_cleanup.interval".into(), "20".into()),
+                ("a'b".into(), "x, y".into())
+            ]))]
+        );
+        assert_eq!(
+            ops("ALTER TABLE docs UNSET CONFIG ('a', 'b')"),
+            [AlterOp::Config(MapChange::Unset(vec![
+                "a".into(),
+                "b".into()
+            ]))]
+        );
+        assert_eq!(
+            ops("ALTER TABLE docs REPLACE METADATA ('owner' = 'ana'), SET METADATA ('x' = '1')"),
+            [
+                AlterOp::Metadata(MapChange::Replace(vec![("owner".into(), "ana".into())])),
+                AlterOp::Metadata(MapChange::Set(vec![("x".into(), "1".into())]))
+            ]
+        );
+        assert_eq!(
+            ops("ALTER TABLE docs REPLACE CONFIG ()"),
+            [AlterOp::Config(MapChange::Replace(vec![]))]
+        );
+        assert!(parse("ALTER TABLE docs SET CONFIG ('a')").is_err());
+        assert!(parse("ALTER TABLE docs SET CONFIG (a = 'b')").is_err());
     }
 
     #[test]

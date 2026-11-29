@@ -150,8 +150,7 @@ pub fn index_text(table: &str, ix: &IndexDef) -> Result<String> {
         columns: ix.columns.clone(),
         kind: kind.unwrap_or_default(),
         params: params.into_iter().collect(),
-        indexed_rows: None,
-        unindexed_rows: None,
+        ..Default::default()
     };
     let text = index::create_text(table, &info);
     // No type: LanceDB picks one for the column (`USING` left out).

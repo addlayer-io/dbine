@@ -299,6 +299,46 @@ impl LanceSession {
                 done(out, 0, "DROP INDEX");
                 Ok(())
             }
+            Stmt::Optimize { table, what } => {
+                let t = self.open(&table).await?;
+                out.info(crate::maint::optimize(&t, &what).await?);
+                done(out, 0, "OPTIMIZE");
+                Ok(())
+            }
+            Stmt::CreateTag {
+                table,
+                tag,
+                version,
+            } => {
+                let t = self.open(&table).await?;
+                let v = crate::maint::create_tag(&t, &tag, version).await?;
+                out.info(format!(
+                    "La etiqueta «{tag}» nombra la versión {v} de «{}».",
+                    t.name()
+                ));
+                done(out, 0, "CREATE TAG");
+                Ok(())
+            }
+            Stmt::DropTag { table, tag } => {
+                let t = self.open(&table).await?;
+                crate::maint::drop_tag(&t, &tag).await?;
+                done(out, 0, "DROP TAG");
+                Ok(())
+            }
+            Stmt::Restore { table, to } => {
+                let t = self.open(&table).await?;
+                let v = crate::maint::restore(&t, &to).await?;
+                let from = match &to {
+                    CloneAt::Version(n) => format!("la versión {n}"),
+                    CloneAt::Tag(tag) => format!("la etiqueta «{tag}»"),
+                };
+                out.info(format!(
+                    "«{}» quedó como en {from}, en la versión nueva {v}; las anteriores siguen en su historia.",
+                    t.name()
+                ));
+                done(out, 0, "RESTORE");
+                Ok(())
+            }
         }
     }
 
@@ -368,6 +408,8 @@ impl LanceSession {
                     .map_err(lance_err)?;
                 return self.open(&to).await;
             }
+            AlterOp::Config(change) => crate::maint::change_config(&t, &change).await?,
+            AlterOp::Metadata(change) => crate::maint::change_metadata(&t, &change).await?,
             AlterOp::SetPrimaryKey(cols) => {
                 let cols: Vec<String> = cols.iter().map(|c| column(c)).collect::<Result<_>>()?;
                 t.set_unenforced_primary_key(cols)

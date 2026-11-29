@@ -18,21 +18,34 @@ use futures::StreamExt;
 use std::sync::{Arc, OnceLock};
 
 mod arrow_cells;
+pub mod backup;
 pub mod cells;
 pub mod config;
 pub mod ddl;
 mod delta;
+pub mod deps;
 pub mod edit;
 mod exec;
+pub mod facts;
+pub mod functions;
+pub mod health;
 pub mod index;
+pub mod index_usage;
+pub mod jobs;
+pub mod maint;
+pub mod monitor;
 pub mod namespace;
+pub mod plan;
+pub mod properties;
 pub mod query;
+pub mod rename;
 mod schema;
 pub mod stmt;
 pub mod sync;
 pub mod table;
 mod transfer;
 pub mod types;
+mod unsupported;
 pub mod vsearch;
 
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
@@ -72,6 +85,9 @@ Datos: INSERT INTO docs VALUES (1, 'a', [0.1, 0.2, 0.3]); UPDATE docs SET n = n 
 Tablas: CREATE TABLE docs (id BIGINT NOT NULL, texto VARCHAR, vector FLOAT[3], PRIMARY KEY (id)); CREATE TABLE b AS SELECT …; CREATE TABLE b CLONE docs [AT <versión> | AT TAG '<tag>']; DROP TABLE docs\n\
   ALTER TABLE docs ADD COLUMN c INT | ADD COLUMN c AS <expresión> | DROP COLUMN c | RENAME COLUMN a TO b | ALTER COLUMN c TYPE BIGINT | ALTER COLUMN c DROP NOT NULL | SET UNENFORCED PRIMARY KEY (id)\n\
 Índices: CREATE INDEX vidx ON docs (vector) USING IVF_HNSW_SQ WITH (metric = 'cosine', m = 16, ef_construction = 150); USING IVF_PQ, IVF_FLAT, BTREE, BITMAP, LABEL_LIST, FTS…; DROP INDEX vidx ON docs\n\
+Mantenimiento: OPTIMIZE docs [COMPACT | PRUNE [OLDER THAN 7 DAYS] | INDEX [<índice>] [RETRAIN]]\n\
+Versiones: CREATE TAG 'antes' ON docs [AT VERSION 3]; DROP TAG 'antes' ON docs; RESTORE TABLE docs TO VERSION 3 | TO TAG 'antes'\n\
+  ALTER TABLE docs SET CONFIG ('lance.auto_cleanup.interval' = '20') | UNSET CONFIG ('clave') | REPLACE CONFIG (…); lo mismo con METADATA (los metadatos del esquema)\n\
 Vectores: FLOAT[n] (float32), FLOAT16[n], DOUBLE[n] y UTINYINT[n] (binarios, distancia hamming).";
 
 #[dbine_driver::async_trait]
@@ -101,8 +117,58 @@ impl Driver for LanceDb {
             // Namespaces (see `namespace`).
             create_database: true,
             drop_database: true,
+            // The tables' files (see `monitor`).
+            monitor: true,
+            // Each table's upkeep (see `jobs`).
+            jobs: true,
+            // Each table's facts, configuration and metadata (see
+            // `properties`).
+            database_properties: true,
             ..Capabilities::default()
         }
+    }
+
+    /// DataFusion's plans, and LanceDB's for a vector search (see `plan`).
+    fn supports_explain(&self) -> bool {
+        true
+    }
+
+    /// Shallow clones and their sources (see `deps`).
+    fn supports_dependencies(&self) -> bool {
+        true
+    }
+
+    /// Each index's rows, size and pieces (see `index_usage`).
+    fn supports_index_usage(&self) -> bool {
+        true
+    }
+
+    /// Versions and tags (see `backup`).
+    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
+        Some(backup::spec())
+    }
+
+    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
+        backup::script(action)
+    }
+
+    /// Columns everywhere, tables on LanceDB Cloud and Enterprise (see
+    /// `rename`).
+    fn rename_spec(&self) -> Option<dbine_driver::RenameSpec> {
+        Some(rename::spec())
+    }
+
+    fn rename_script(&self, req: &dbine_driver::RenameRequest) -> Result<dbine_driver::SyncScript> {
+        rename::script(req)
+    }
+
+    /// Each table's configuration and metadata (see `properties`).
+    fn alter_database_script(
+        &self,
+        _database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String> {
+        properties::alter_script(changes)
     }
 
     /// Columns with LanceDB's types (vectors `FLOAT[n]`…), the unenforced
@@ -247,7 +313,6 @@ pub struct LanceSession {
     /// The session's namespace (empty: the root, «default»).
     pub(crate) ns: Vec<String>,
     pub(crate) place: config::Place,
-    #[allow(dead_code)]
     pub(crate) uri: String,
     pub(crate) read_only: bool,
     /// LanceDB Enterprise with its Flight SQL endpoint: queries run there.
@@ -478,5 +543,248 @@ impl Session for LanceSession {
             self.read_only_query(&u.text, max_rows, out).await?;
         }
         Ok(())
+    }
+
+    async fn explain(
+        &mut self,
+        text: &str,
+        analyze: bool,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        self.explain_script(text, analyze, max_rows, out).await
+    }
+
+    /// LanceDB's list of table names, paged here.
+    async fn list_objects_page(
+        &mut self,
+        query: &dbine_driver::ObjectQuery,
+    ) -> Result<dbine_driver::ObjectPage> {
+        let all = self.list_objects().await?;
+        Ok(dbine_driver::objects::page_of(&all, query))
+    }
+
+    // Operations (see each module).
+
+    async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
+        self.monitor_snapshot().await
+    }
+
+    /// Small files, fragments, deleted rows and unindexed rows (see
+    /// `health`); the session's namespace is the database.
+    async fn health_checks(
+        &mut self,
+        _database: &str,
+    ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
+        self.health().await
+    }
+
+    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
+        self.version_list().await
+    }
+
+    async fn index_usage(
+        &mut self,
+        table: &ObjectRef,
+    ) -> Result<Option<dbine_driver::IndexUsageReport>> {
+        self.index_report(table).await
+    }
+
+    async fn database_properties(
+        &mut self,
+        _database: &str,
+    ) -> Result<dbine_driver::DatabaseProperties> {
+        self.properties().await
+    }
+
+    async fn alter_database(
+        &mut self,
+        _database: &str,
+        changes: &std::collections::BTreeMap<String, String>,
+    ) -> Result<()> {
+        self.alter_properties(changes).await
+    }
+
+    async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
+        self.job_list().await
+    }
+
+    async fn job_detail(&mut self, id: &str) -> Result<dbine_driver::JobDetail> {
+        self.job_info(id).await
+    }
+
+    async fn job_runs(&mut self, id: &str, limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
+        self.job_history(id, limit).await
+    }
+
+    async fn run_job(&mut self, id: &str) -> Result<()> {
+        self.job_run(id).await
+    }
+
+    async fn stop_job(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::STOP_JOB)
+    }
+
+    async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
+        self.job_enable(id, enabled).await
+    }
+
+    async fn job_script(&mut self, id: &str) -> Result<String> {
+        self.job_text(id).await
+    }
+
+    async fn run_job_from(&mut self, _id: &str, _step: &str) -> Result<()> {
+        unsupported::err(unsupported::JOB_STEPS)
+    }
+
+    async fn clear_job_history(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::JOB_HISTORY)
+    }
+
+    /// A table's jobs.
+    async fn job_dependents(
+        &mut self,
+        _database: &str,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        Ok(jobs::dependents(target))
+    }
+
+    async fn job_references(
+        &mut self,
+        _database: &str,
+        job_id: &str,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        jobs::references(job_id)
+    }
+
+    /// A table's shallow clones.
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_depends(target).await
+    }
+
+    /// A shallow clone's source.
+    async fn references(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        self.what_it_uses(target).await
+    }
+
+    async fn lineage_graph(
+        &mut self,
+        _database: &str,
+        scope: &dbine_driver::dependencies::LineageScope,
+        _scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::dependencies::LineageGraph> {
+        self.lineage(scope).await
+    }
+
+    /// DataFusion's and LanceDB's (see `functions`).
+    async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
+        Ok(functions::catalog())
+    }
+
+    /// No logins: what a connection may do is whether it writes. A
+    /// read-only one can't tag, restore, nor make or drop namespaces.
+    async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
+        use dbine_driver::Access;
+        let writes = Access::check(!self.read_only, "una conexión que no sea de solo lectura");
+        Ok(dbine_driver::Permissions {
+            backup: writes.clone(),
+            restore: writes.clone(),
+            create_database: writes.clone(),
+            drop_database: writes,
+            ..Default::default()
+        })
+    }
+
+    // What LanceDB has not (see `unsupported`).
+
+    async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
+        unsupported::err(unsupported::PROCESSES)
+    }
+
+    async fn cancel_query(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::PROCESSES)
+    }
+
+    async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn kill_session(&mut self, _id: &str) -> Result<()> {
+        unsupported::err(unsupported::SESSIONS)
+    }
+
+    async fn profiler_start(
+        &mut self,
+        _opts: &dbine_driver::ProfilerOptions,
+    ) -> Result<dbine_driver::ProfilerStarted> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
+        unsupported::err(unsupported::PROFILER)
+    }
+
+    async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn unmapped_logins(&mut self) -> Result<Vec<String>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn grants(&mut self, _principal: &str) -> Result<Vec<dbine_driver::Grant>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
+        unsupported::err(unsupported::USERS)
+    }
+
+    async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn scheduler_logs(&mut self) -> Result<Vec<dbine_driver::MonitorTable>> {
+        unsupported::err(unsupported::SCHEDULER)
+    }
+
+    async fn set_autocommit(&mut self, on: bool) -> Result<()> {
+        if on {
+            Ok(())
+        } else {
+            unsupported::err(unsupported::TRANSACTIONS)
+        }
+    }
+
+    async fn commit(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn rollback(&mut self) -> Result<()> {
+        unsupported::err(unsupported::TRANSACTIONS)
+    }
+
+    async fn execute_bound(
+        &mut self,
+        _: &dbine_driver::BoundStatement,
+        _: usize,
+        _: &mut QueryOutcome,
+    ) -> Result<()> {
+        unsupported::err(unsupported::BOUND)
+    }
+
+    async fn scan_keys(&mut self, _scan: &dbine_driver::KeyScan) -> Result<dbine_driver::KeyPage> {
+        unsupported::err(unsupported::KEYS)
     }
 }
