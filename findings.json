@@ -32,23 +32,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-11-28",
-      "revision": "76f65e116480",
+      "date": "2026-11-29",
+      "revision": "7ea4c85a32bd",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 0
     },
     {
       "source": "trivy",
-      "date": "2026-11-28",
-      "revision": "76f65e116480",
+      "date": "2026-11-29",
+      "revision": "7ea4c85a32bd",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-11-28",
+      "date": "2026-11-29",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -56,11 +56,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-11-28",
-      "revision": "13c5d59077b7",
+      "date": "2026-11-29",
+      "revision": "7ea4c85a32bd",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.5
+      "score": 7.6
     }
   ],
   "findings": [
@@ -4819,17 +4819,6 @@
       "status": "open"
     },
     {
-      "id": "SC-CI-Tests",
-      "source": "scorecard",
-      "severity": "LOW",
-      "kind": "Repository practice",
-      "title": "CI-Tests: 5/10 — 3 out of 6 merged PRs checked by a CI test -- score normalized to 5",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
-      "found": "2026-11-26",
-      "status": "open"
-    },
-    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -4845,7 +4834,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/2 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
