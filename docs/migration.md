@@ -48,6 +48,9 @@ for that pair of engines are enabled; the others show why.
 1. **Target:**
    - The source's collections count as tables: Qdrant, Chroma, Pinecone, Milvus, Ahnlich, Weaviate,
      MongoDB, Cosmos DB, CouchDB and Couchbase collections are listed and migrated like tables.
+   - The source's graph labels count as tables too (see
+     [Graph labels as sources](#graph-labels-as-sources)).
+   - The table list shows tables, collections and labels.
    - The target engine. Those that only work as a source (Drill, InfluxDB,
      NetSuite…) appear disabled, with the reason.
    - The **target connection**, required to migrate, and its database.
@@ -198,6 +201,49 @@ load does not fail because of a parent row that is not there yet.
 - In drivers that do not read by columns (the default read does a
   `SELECT *`), a table with columns that the conversion leaves out is not
   copied correctly: the read brings all the columns.
+
+## Graph labels as sources
+
+HelixDB, Neo4j, Memgraph and Amazon Neptune can be the source of a migration:
+each label is migrated like a table.
+
+| Engine | What is listed |
+|---|---|
+| HelixDB | node labels and edge labels |
+| Neo4j, Memgraph, Amazon Neptune | node labels and relationship types |
+
+OrientDB's edges and Power BI's relationships are not listed, and neither
+are views or other kinds of object.
+
+The table that comes out:
+
+- **`$id`** is the primary key. In HelixDB it is the node's or edge's id (an
+  unsigned 64-bit number, `numeric(39,0)` in PostgreSQL). In Neo4j 5 it is the
+  `elementId`; in Neo4j 4, Memgraph and Neptune it is the `id`, as text. In
+  those engines the column is text and `NOT NULL`.
+- **An edge or relationship** also has **`$from`** and **`$to`**: the ids of
+  its start and end nodes.
+- The label's properties come after. A HelixDB vector property with a vector
+  index becomes `vector(n)` with its HNSW index (see
+  [vectors.md](vectors.md#helixdb)).
+- **Foreign keys:** only for a HelixDB edge label that always joins the same
+  node label at both ends: `$from` and `$to` become foreign keys to that
+  table's `$id`, with `ON DELETE CASCADE`. Neo4j, Memgraph and Neptune give no
+  foreign keys, because DBine doesn't read the labels at the ends of a
+  relationship.
+- **Ids are copied as data, not renumbered**, so edges still point to the
+  nodes they pointed to.
+- A relationship type without properties is migrated too.
+- If the target is another graph engine, an edge arrives as a node label with
+  `$from` and `$to` as ordinary properties.
+
+HelixDB can also be a target (from pgvector, for example). The server assigns
+its ids, so they aren't kept in that direction.
+
+Not tested live: Amazon Neptune (it runs the same code as Memgraph, and its
+`startNode` and `endNode` have not been checked against a server) and the
+synchronization of HelixDB to HelixDB. A HelixDB node label and an edge label
+with the same name go to the same target table, which can clash.
 
 ## Vectors
 

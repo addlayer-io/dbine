@@ -504,11 +504,11 @@ all of them. The exceptions, with their reason, are in
 | Analytical | DuckDB · CSV / Parquet / JSON files · ClickHouse · Trino · Presto · Starburst · BigQuery · Athena · Snowflake · Databricks · Redshift · StarRocks · Doris · Databend · Hive · Impala · Drill · Dremio · Calcite Avatica · Flight SQL · Teradata · Vertica · Exasol · Netezza · Ocient · Power BI (semantic models, with Microsoft Fabric) |
 | Document | MongoDB · CouchDB · Couchbase · Azure Cosmos DB |
 | Key-value | Redis · Valkey · Dragonfly · DynamoDB · etcd |
-| Graph | Neo4j · Memgraph · Amazon Neptune · OrientDB |
+| Graph | Neo4j · Memgraph · Amazon Neptune · OrientDB · HelixDB |
 | Wide-column | Cassandra · ScyllaDB · Amazon Keyspaces · Phoenix |
 | Time series | InfluxDB 1/2/3 · IoTDB · GreptimeDB · TDengine · KDB+ |
 | Search | Elasticsearch · OpenSearch · Solr · Manticore |
-| Vector | Qdrant · Chroma · Pinecone · LanceDB · Milvus · Ahnlich · Ahnlich AI · Weaviate |
+| Vector | Qdrant · Chroma · Pinecone · LanceDB · Milvus · Ahnlich · Ahnlich AI · Weaviate · HelixDB |
 | Streaming | ksqlDB · Timeplus |
 
 No driver needs vendor libraries for the app to start:

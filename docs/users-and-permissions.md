@@ -99,6 +99,9 @@ After it runs, the list is refreshed and the new user is selected.
   given by API keys in its configuration (`service.api_key`,
   `service.read_only_api_key`) or by JWTs signed with the admin key, which the
   server neither stores nor lists.
+- **HelixDB:** the tab isn't offered. It has no users or roles: a local server
+  asks for no authentication, and Helix Cloud gives API keys of read or of
+  read and write from its dashboard.
 - **Chroma:** the tab isn't offered. Chroma has no users or roles to
   administer: its own server checks no credentials, and the API keys of
   Chroma Cloud are created and revoked in its dashboard. What the
