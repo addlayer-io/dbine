@@ -15118,6 +15118,9 @@
  "El optimizador falló en {0} colecciones": [
   "crates/drivers/qdrant/src/health.rs"
  ],
+ "El origen no fija la dimensión de este vector disperso: al migrar se toma la del índice más alto que haya en los datos, así todas las filas tienen la misma y se pueden comparar por distancia. Si el origen está vacío, queda sin dimensión.": [
+  "src-tauri/src/commands/migration.rs"
+ ],
  "El origen no fija la precisión y HeavyDB admite hasta 18 dígitos: se usa DOUBLE, que puede redondear.": [
   "crates/dbine-schema/src/dialect/odbc_engines.rs"
  ],
@@ -64561,6 +64564,9 @@
  "{0}.{1}: el autoincremento no se cambia con ALTER en este motor; se deja como está.": [
   "crates/dbine-driver/src/alter.rs"
  ],
+ "{0}.{1}: el origen no tiene datos de los que tomar la dimensión del vector disperso: queda {2}, sin dimensión": [
+  "src-tauri/src/commands/migration.rs"
+ ],
  "{0}.{1}: el valor por defecto no se cambia con ALTER; se deja como está.": [
   "crates/drivers/trino/src/sync.rs"
  ],
@@ -64581,11 +64587,20 @@
  "{0}.{1}: ksqlDB no borra columnas; se deja como está.": [
   "crates/drivers/ksqldb/src/sync.rs"
  ],
+ "{0}.{1}: la dimensión que piden los datos ({2}) no entra en {3}: queda sin dimensión": [
+  "src-tauri/src/commands/migration.rs"
+ ],
  "{0}.{1}: la mayoría de los parámetros de un campo (analizador, formato, index…) no se cambian sin reindexar; se deja como está.": [
   "crates/drivers/elasticsearch/src/sync.rs"
  ],
  "{0}.{1}: la primera columna (marca de tiempo) no se puede borrar; se deja.": [
   "crates/drivers/tdengine/src/sync.rs"
+ ],
+ "{0}.{1}: los vectores dispersos del origen tienen dimensiones distintas: queda {2}, sin dimensión, y cada fila con la suya": [
+  "src-tauri/src/commands/migration.rs"
+ ],
+ "{0}.{1}: no se pudo leer el origen para tomar la dimensión del vector disperso ({2}): queda {3}, sin dimensión": [
+  "src-tauri/src/commands/migration.rs"
  ],
  "{0}.{1}: pasar de columna a tag (o al revés) requiere borrarla y volver a crearla; se deja como está.": [
   "crates/drivers/tdengine/src/sync.rs"
@@ -64652,6 +64667,9 @@
  ],
  "{0}.{1}: {2} → {3}. ksqlDB no cambia el tipo de una columna; se deja como está.": [
   "crates/drivers/ksqldb/src/sync.rs"
+ ],
+ "{0}.{1}: {2}, con la dimensión del índice más alto en los datos": [
+  "src-tauri/src/commands/migration.rs"
  ],
  "{0}.{1}: «{2}» no es un atributo de q (s#, u#, p#, g#).": [
   "crates/drivers/kdb/src/attrs.rs"
