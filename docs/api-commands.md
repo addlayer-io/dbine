@@ -496,7 +496,8 @@ Events:
 - `Rule`: `{ id, severity, groups }`. `groups` are the engine groups it applies
   to (`sql`, `tsql`, `postgres`, `mysql`, `oracle`, `influxql`, `cql`,
   `mongodb`, `couchdb`, `search`, `redis`, `etcd`, `cypher`, `dax`, `qdrant`,
-  `chroma`, `milvus`, `pinecone`, `weaviate`, `ahnlich`, `lancedb`).
+  `chroma`, `milvus`, `pinecone`, `weaviate`, `ahnlich`, `lancedb`,
+  `helixdb`).
 - It is text analysis only: it doesn't query the database. Each rule's texts
   are in the interface.
 

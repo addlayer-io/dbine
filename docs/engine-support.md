@@ -5737,18 +5737,19 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | Weaviate (its gRPC searches, GraphQL and REST) | Weaviate |
 | Ahnlich (its own lexical analyzer) | Ahnlich and Ahnlich AI |
 | LanceDB (the common SQL ones, plus its own) | LanceDB |
+| HelixDB (each unit in its language: the Cypher ones on Cypher statements, the common SQL ones on SQL statements, its own on native queries, none on HTTP requests) | HelixDB |
 | Redis | Redis, Valkey and Dragonfly |
 | etcd | etcd |
 | Cypher | Neo4j, Memgraph and Amazon Neptune |
 | DAX (its own lexical analyzer) | Power BI and Fabric semantic models |
 
-**Tested:** the rules of all families and the assignment of engines to families have automated tests over text (`src-tauri/src/lint/tests.rs`, `src-tauri/src/lint/dax/tests.rs` and `src-tauri/src/commands/lint.rs`). Since the analysis does not use the server, there are no tests against real servers and none are needed. What the vector databases' rules rely on (what each server refuses, deletes or bounds by itself) was checked by hand against Qdrant, Chroma 0.5.23, 0.6.3 and 1.x, Milvus 2.6.27, Weaviate and Pinecone Local containers, and each test says what it found.
+**Tested:** the rules of all families and the assignment of engines to families have automated tests over text (`src-tauri/src/lint/tests.rs`, `src-tauri/src/lint/dax/tests.rs` and `src-tauri/src/commands/lint.rs`). Since the analysis does not use the server, there are no tests against real servers and none are needed. What the vector databases' rules rely on (what each server refuses, deletes or bounds by itself) was checked by hand against Qdrant, Chroma 0.5.23, 0.6.3 and 1.x, Milvus 2.6.27, Weaviate, Pinecone Local and HelixDB v0.0.19 containers, and each test says what it found. HelixDB's console is cut into units where its driver cuts it, and a test holds the two to the same cuts.
 
 | Engine | What is missing | Reason |
 |---|---|---|
 | InfluxDB 2 (Flux) | All rules | Explicit pending item: a Flux lexical analyzer and rules for it are missing. The Flux profile has no rules. |
 | SQL engines without a family of their own (SQLite, libSQL, DuckDB, ClickHouse, Snowflake, BigQuery, Databricks, Spanner, Trino, Athena, SAP HANA, Firebird, Db2, Teradata, Vertica and the rest of the ODBC presets) | The engine's own rules | Explicit pending item: they only receive the common SQL rules. Each family's rules are missing. |
-| HelixDB | Rules for its SQL units and native queries | Explicit pending item: the editor's language is Cypher, so the Cypher family's rules read the whole script, and nothing is written for the SQL or native units. |
+| HelixDB | A native selection that reaches every element only through a traversal (`out`, `in`, `both`…), a `union` or a variable, or whose predicate holds for every element because of the data (`$id` is not null) | The analysis doesn't read the data: it follows a native query's selection through the operations that keep every element, and reads predicates on `$label` only. A vector or text search without `k` isn't flagged because the server requires `k`. |
 | Cosmos DB, DynamoDB (PartiQL), Couchbase (N1QL), OrientDB, ksqlDB, IoTDB, TDengine | The engine's own rules | Explicit pending item: their languages look like SQL and receive the common SQL rules, but there are no rules of their own for each dialect. |
 | Elasticsearch, OpenSearch, Solr | Rules other than `leading-wildcard` and `write-all` | Explicit pending item: rules for their consoles are missing (for example, reads without a filter). |
 | Qdrant, Chroma, Milvus, Pinecone, Weaviate, Ahnlich | Reads without a limit (except Chroma's `get`) | Not needed: their searches and scrolls have a default limit, checked against the servers: Qdrant 10, Chroma's `query` 10, Milvus 100, Weaviate the one the server is configured with, Ahnlich's `LISTSTOREENTRIES` 100; Pinecone's `query` requires `topK`. |
