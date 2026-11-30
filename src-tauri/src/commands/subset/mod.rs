@@ -1215,21 +1215,21 @@ impl Writer<'_> {
                 .iter()
                 .find(|c| c.name.eq_ignore_ascii_case(name));
             let tgt_col = tg.def.columns.iter().find(|c| c.name == target);
-            let ty = tgt_col
-                .map(|c| c.data_type.as_str())
-                .filter(|t| !t.is_empty())
-                .or(src_col.map(|c| c.data_type.as_str()))
-                .unwrap_or("");
+            // The target's type on the target's engine, else the source's on
+            // the source's: masks keep its vectors vectors, a sparse one in
+            // that engine's own text.
+            let (engine, ty) = match tgt_col.map(|c| c.data_type.as_str()) {
+                Some(t) if !t.is_empty() => (p.tgt_driver.info().id, t),
+                _ => (
+                    p.src_driver.info().id,
+                    src_col.map_or("", |c| c.data_type.as_str()),
+                ),
+            };
             let rule = rule_for(masks, table, name);
             if rule.is_some() {
                 report.masked.push(name.clone());
             }
-            // The target's type on the target's engine, else the source's:
-            // masks keep its vectors vectors.
-            let meta = match tgt_col.map(|c| c.data_type.as_str()) {
-                Some(t) if !t.is_empty() => vectors::of_type(p.tgt_driver.info().id, t),
-                _ => src_col.and_then(|c| vectors::of_type(p.src_driver.info().id, &c.data_type)),
-            };
+            let meta = vectors::of_type_with_tokens(engine, ty);
             let typed = ResultColumn {
                 name: target.to_string(),
                 type_name: tgt_col.map(|c| c.data_type.clone()).unwrap_or_default(),
@@ -1239,7 +1239,7 @@ impl Writer<'_> {
                 at,
                 name: target.to_string(),
                 rule,
-                shape: Shape::of_column(ty, meta.as_ref()),
+                shape: Shape::of_column(engine, ty, meta.as_ref()),
                 nullable: tgt_col.is_none_or(|c| c.nullable),
                 vector: meta.is_some_and(|m| !m.sparse),
                 typed,

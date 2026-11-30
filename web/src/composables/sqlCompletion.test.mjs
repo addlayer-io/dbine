@@ -3,12 +3,21 @@
 // strips the TypeScript types itself). Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { EditorState } from '@codemirror/state';
 import { CompletionContext } from '@codemirror/autocomplete';
 import { StandardSQL } from '@codemirror/lang-sql';
-import {
+
+// sqlCompletion.ts imports its siblings without an extension (as Vite does):
+// resolve them to the .ts files.
+register('data:text/javascript,' + encodeURIComponent(`
+export async function resolve(spec, ctx, next) {
+  if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
+  return next(spec, ctx);
+}`));
+const {
   FILE_READERS, fileCompletion, isSensitivePath, isTableSlot, nameCompletion, nameTree, readerCompletion, readerPathCompletion, readerSnippet,
-} from './sqlCompletion.ts';
+} = await import('./sqlCompletion.ts');
 
 /** `|` marks the cursor. */
 function ctxOf(text, explicit = true) {
@@ -236,6 +245,21 @@ test('aliases and tables come from the statement under the cursor only', () => {
   // A `;` inside a string or a comment doesn't end the statement.
   const s = nameCompletion(ctxOf("SELECT ';' AS x, | -- ; no\nFROM orders o"), SHOP, quote).result;
   assert.deepEqual(cols(s).sort(), ['customer_id', 'order_id', 'total']);
+});
+
+test('a nested block comment is one comment where the dialect nests them, as the server reads it', () => {
+  // The `;` and the aliases are inside the comment, or not, by the dialect.
+  const doc = 'SELECT | FROM customers c /* a /* b */ ; JOIN audit_logs l */ JOIN orders o ON 1 = 1';
+  for (const dialect of ['db2', 'postgres', 'mssql', 'sybase', 'clickhouse']) {
+    const r = nameCompletion(ctxOf(doc), SHOP, quote, dialect).result;
+    assert.deepEqual(cols(r).sort(), ['created_at', 'customer_id', 'customer_id', 'customer_name', 'order_id', 'total'], dialect);
+    assert.ok(labels(r).includes('o') && !labels(r).includes('l'), dialect);
+  }
+  // Elsewhere the first `*/` closes it, and the `;` ends the statement.
+  for (const dialect of ['mysql', 'oracle', '']) {
+    const r = nameCompletion(ctxOf(doc), SHOP, quote, dialect).result;
+    assert.deepEqual(cols(r).sort(), ['created_at', 'customer_id', 'customer_name'], dialect);
+  }
 });
 
 test('a GO line ends a batch', () => {

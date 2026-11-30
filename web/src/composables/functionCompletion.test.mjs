@@ -122,6 +122,21 @@ test('…and nowhere else: names, clause words, strings, comments, after a dot',
   }
 });
 
+test('a nested block comment is one comment where the dialect nests them, as the server reads it', () => {
+  const at = (text, dialect) => labels(functionCompletion(ctxOf(text), SQL, 'sql', dialect)).sort();
+  for (const dialect of ['db2', 'postgres', 'mssql', 'sybase', 'clickhouse']) {
+    // A table goes after FROM: the comment holds `c */`.
+    assert.deepEqual(at('SELECT * FROM /* a /* b */ c */ ge‸', dialect), ['generate_series', 'monthly'], dialect);
+    // Its `;` doesn't end the statement: still after FROM.
+    assert.deepEqual(at('SELECT * FROM /* a /* b */ ; SELECT */ ge‸', dialect), ['generate_series', 'monthly'], dialect);
+  }
+  // Elsewhere the first `*/` closes it: `c */` is code, the `;` a new statement.
+  for (const dialect of ['mysql', 'oracle', '']) {
+    assert.notDeepEqual(at('SELECT * FROM /* a /* b */ c */ ge‸', dialect), ['generate_series', 'monthly'], dialect);
+    assert.notDeepEqual(at('SELECT * FROM /* a /* b */ ; SELECT */ ge‸', dialect), ['generate_series', 'monthly'], dialect);
+  }
+});
+
 test('table functions where a table goes, never where only a name goes', () => {
   for (const text of ['SELECT * FROM ge‸', 'SELECT * FROM a JOIN ge‸', 'SELECT * FROM a, ge‸', 'SELECT * FROM a CROSS JOIN LATERAL ge‸', 'SELECT * FROM a CROSS APPLY ge‸', 'SELECT * FROM TABLE(ge‸']) {
     assert.deepEqual(labels(sql(text)).sort(), ['generate_series', 'monthly'], text);
