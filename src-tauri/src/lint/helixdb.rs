@@ -218,8 +218,7 @@ fn finish(text: &str, cur: Cur, at: Span, out: &mut Vec<Unit>) {
             Kind::Native(from, at.end)
         }
         Cur::Stmt(lex) => {
-            // A `;` alone after another one and a blank (`a; ;`) ends
-            // before it starts: no unit (the driver's scan panics on it).
+            // An empty statement (a `;` with nothing before it): no unit.
             if text
                 .get(at.start..at.end)
                 .is_none_or(|s| s.trim().is_empty())
@@ -295,9 +294,14 @@ pub(super) fn units(text: &str) -> Vec<Unit> {
             if let Cur::Stmt(lex) = &mut cur {
                 match lex.semicolon(line, from) {
                     Some(i) => {
-                        let rest = &line[..i];
-                        if !rest.trim().is_empty() {
-                            at.end = line_start + rest.trim_end().len();
+                        // The statement's part on this line: from its start
+                        // here (`from`), or the whole line up to the `;`.
+                        let part = &line[from..i];
+                        if !part.trim().is_empty() {
+                            at.end = line_start + from + part.trim_end().len();
+                        } else if at.start >= line_start + from {
+                            // Nothing between its start and the `;`.
+                            at.end = at.start;
                         }
                         finish(text, std::mem::replace(&mut cur, Cur::None), at, &mut out);
                         from = i + 1;

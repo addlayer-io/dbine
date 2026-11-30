@@ -317,12 +317,15 @@ fn scan(text: &str) -> Vec<Result<Located, ParseError>> {
             if let Cur::Stmt(lex) = &mut cur {
                 match lex.semicolon(line, from) {
                     Some(i) => {
-                        let rest = &line[..i];
-                        at.end = if rest.trim().is_empty() {
-                            at.end
-                        } else {
-                            line_start + rest.trim_end().len()
-                        };
+                        // The statement's part on this line: from its start
+                        // here (`from`), or the whole line up to the `;`.
+                        let part = &line[from..i];
+                        if !part.trim().is_empty() {
+                            at.end = line_start + from + part.trim_end().len();
+                        } else if at.start >= line_start + from {
+                            // Nothing between its start and the `;`.
+                            at.end = at.start;
+                        }
                         finish(text, std::mem::replace(&mut cur, Cur::None), at, &mut out);
                         from = i + 1;
                     }
@@ -437,6 +440,34 @@ mod tests {
             .into_iter()
             .map(|l| l.unit)
             .collect()
+    }
+
+    /// A `;` with nothing before it is no statement: after another `;`
+    /// and a blank on the same line, on a line of its own, or doubled.
+    /// The first case used to panic (the end came before the start).
+    #[test]
+    fn empty_statements_are_no_units() {
+        for text in [
+            "MATCH (n) RETURN n; ;",
+            "MATCH (n) RETURN n;\n;",
+            "MATCH (n) RETURN n;;",
+            "MATCH (n) RETURN n; ;  ;",
+        ] {
+            assert_eq!(
+                units(text),
+                vec![Unit::Cypher("MATCH (n) RETURN n".into())],
+                "{text:?}"
+            );
+            let parts: Vec<String> = split(text).into_iter().map(|s| s.text).collect();
+            assert_eq!(parts, vec!["MATCH (n) RETURN n".to_string()], "{text:?}");
+        }
+        assert_eq!(
+            units("; RETURN 1; ;\n  ;  RETURN 2"),
+            vec![
+                Unit::Cypher("RETURN 1".into()),
+                Unit::Cypher("RETURN 2".into())
+            ]
+        );
     }
 
     fn rest(method: &str, path: &str, body: Option<&str>) -> Unit {

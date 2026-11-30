@@ -1845,6 +1845,8 @@ fn helixdb_units_are_the_drivers() {
         "{\"a\": {\"b\": 1",
         "POST /v2/query\n{\"a\": \"b",
         "MATCH (n) RETURN n;;\n;\n  ;  MATCH (m) RETURN m",
+        "MATCH (n) RETURN n; ;",
+        "; RETURN 1; ;\n  ;  RETURN 2",
         "",
         "\n\n   \n",
     ];
