@@ -32,23 +32,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-11-29",
-      "revision": "371b1096b76d",
+      "date": "2026-11-30",
+      "revision": "17c875df5829",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 5
+      "found": 3
     },
     {
       "source": "trivy",
-      "date": "2026-11-29",
-      "revision": "371b1096b76d",
+      "date": "2026-11-30",
+      "revision": "17c875df5829",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-11-29",
+      "date": "2026-11-30",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -56,11 +56,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-11-29",
-      "revision": "371b1096b76d",
+      "date": "2026-11-30",
+      "revision": "17c875df5829",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.2
+      "score": 7.3
     }
   ],
   "findings": [
@@ -4777,30 +4777,6 @@
       "status": "notice"
     },
     {
-      "id": "OSV-RUSTSEC-2026-0194-quick-xml-13ee4b",
-      "source": "osv",
-      "severity": "HIGH",
-      "kind": "Vulnerable dependency",
-      "title": "quick-xml 0.40.1: Quadratic run time when checking a start tag for duplicate attribute names",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0194",
-      "fixed_version": "0.41.0",
-      "found": "2026-11-29",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0195-quick-xml-13ee4b",
-      "source": "osv",
-      "severity": "HIGH",
-      "kind": "Vulnerable dependency",
-      "title": "quick-xml 0.40.1: Unbounded namespace-declaration allocation in `NsReader` enables memory-exhaustion denial of service",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0195",
-      "fixed_version": "0.41.0",
-      "found": "2026-11-29",
-      "status": "open"
-    },
-    {
       "id": "OSV-RUSTSEC-2026-0542-humantime-13ee4b",
       "source": "osv",
       "severity": "NOTICE",
@@ -4934,7 +4910,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/8 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -4967,7 +4943,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 3/10 — 7 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 5/10 — 5 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-11-17",
