@@ -21658,11 +21658,12 @@
   "detalle": "詳細",
   "elementos": "要素",
   "etiqueta": "ラベル",
-  "la sentencia": "ステートメント",
   "localhost o https://<gateway de Helix Cloud>": "localhost または https://<Helix Cloud のゲートウェイ>",
   "resumen": "概要",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} はノードの ID(符号なし整数)である必要がありますが、{1} が渡されました。",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: HelixDB がベクトルをインデックス化するには次元が必要です。数値のリストのままになり、ベクトルインデックスは作成されません。",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: HelixDB にはこの型がないため、テキストのままになります。",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB には疎ベクトルがないため、ソースのテキストが残り、ベクトルインデックスは作成されません。"
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB には疎ベクトルがないため、ソースのテキストが残り、ベクトルインデックスは作成されません。",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "読み取り専用の接続: ステートメントはブロックされました。実行できるのは、ネイティブの読み取りクエリ(request_type read)、HelixDB が読み取りとして計画するステートメント、explain、およびステータスの GET のみです。",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "読み取り専用の接続: HelixDB はこのステートメントを書き込みとして計画するため、実行されませんでした。"
 }

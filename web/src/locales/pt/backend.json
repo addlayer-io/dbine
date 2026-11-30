@@ -21658,11 +21658,12 @@
   "detalle": "detalhe",
   "elementos": "elementos",
   "etiqueta": "rótulo",
-  "la sentencia": "a instrução",
   "localhost o https://<gateway de Helix Cloud>": "localhost ou https://<gateway do Helix Cloud>",
   "resumen": "resumo",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} precisa ser o id de um nó (um inteiro sem sinal), e chegou {1}.",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: o HelixDB precisa da dimensão do vetor para indexá-lo; fica como uma lista de números, sem índice vetorial.",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: o HelixDB não tem esse tipo; fica como texto.",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: o HelixDB não tem vetores esparsos; fica o texto da origem, sem índice vetorial."
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: o HelixDB não tem vetores esparsos; fica o texto da origem, sem índice vetorial.",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "Conexão somente leitura: a instrução foi bloqueada. Só são executadas as consultas nativas de leitura (request_type read), as instruções que o HelixDB planeja como leitura, os explain e os GET de status.",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "Conexão somente leitura: o HelixDB planeja a instrução como uma escrita, e ela não foi executada."
 }

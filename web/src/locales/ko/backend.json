@@ -21658,11 +21658,12 @@
   "detalle": "세부 정보",
   "elementos": "요소",
   "etiqueta": "레이블",
-  "la sentencia": "구문",
   "localhost o https://<gateway de Helix Cloud>": "localhost 또는 https://<Helix Cloud 게이트웨이>",
   "resumen": "요약",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0}은(는) 노드의 id(부호 없는 정수)여야 하는데 {1}이(가) 전달되었습니다.",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: HelixDB가 벡터를 인덱싱하려면 차원이 필요합니다. 숫자 목록으로 유지되며 벡터 인덱스는 만들어지지 않습니다.",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: HelixDB에는 해당 형식이 없으므로 텍스트로 유지됩니다.",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB에는 희소 벡터가 없으므로 원본의 텍스트가 유지되며 벡터 인덱스는 만들어지지 않습니다."
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB에는 희소 벡터가 없으므로 원본의 텍스트가 유지되며 벡터 인덱스는 만들어지지 않습니다.",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "읽기 전용 연결: 문이 차단되었습니다. 네이티브 읽기 쿼리(request_type read), HelixDB가 읽기로 계획하는 문, explain, 상태 GET만 실행됩니다.",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "읽기 전용 연결: HelixDB가 이 문을 쓰기로 계획하므로 실행되지 않았습니다."
 }

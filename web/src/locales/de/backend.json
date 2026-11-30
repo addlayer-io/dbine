@@ -21658,11 +21658,12 @@
   "detalle": "Details",
   "elementos": "Elemente",
   "etiqueta": "Label",
-  "la sentencia": "die Anweisung",
   "localhost o https://<gateway de Helix Cloud>": "localhost oder https://<Helix-Cloud-Gateway>",
   "resumen": "Zusammenfassung",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} muss die ID eines Knotens sein (eine vorzeichenlose Ganzzahl), erhalten wurde {1}.",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: HelixDB benötigt die Dimension des Vektors, um ihn zu indizieren; er bleibt eine Zahlenliste ohne Vektorindex.",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: HelixDB hat diesen Typ nicht; er bleibt als Text erhalten.",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB hat keine dünnbesetzten Vektoren; der Text der Quelle bleibt erhalten, ohne Vektorindex."
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB hat keine dünnbesetzten Vektoren; der Text der Quelle bleibt erhalten, ohne Vektorindex.",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "Schreibgeschützte Verbindung: Die Anweisung wurde blockiert. Ausgeführt werden nur native Leseabfragen (request_type read), Anweisungen, die HelixDB als Lesevorgang plant, explain und Status-GETs.",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "Schreibgeschützte Verbindung: HelixDB plant die Anweisung als Schreibvorgang, sie wurde nicht ausgeführt."
 }

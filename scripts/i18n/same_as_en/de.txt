@@ -466,3 +466,4 @@ snippets.json:families.ahnlich-ai
 backend:Almacenes
 backend:Clientes
 backend:Término
+lint.json:groups.helixdb

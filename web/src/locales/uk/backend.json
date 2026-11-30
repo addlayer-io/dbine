@@ -21658,11 +21658,12 @@
   "detalle": "деталі",
   "elementos": "елементи",
   "etiqueta": "мітка",
-  "la sentencia": "інструкція",
   "localhost o https://<gateway de Helix Cloud>": "localhost або https://<шлюз Helix Cloud>",
   "resumen": "підсумок",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} має бути ідентифікатором вузла (цілим числом без знака), а отримано {1}.",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: HelixDB потрібна розмірність вектора, щоб його індексувати; він залишається списком чисел, без векторного індексу.",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: у HelixDB немає такого типу; він залишається текстом.",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: у HelixDB немає розріджених векторів; залишається текст з джерела, без векторного індексу."
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: у HelixDB немає розріджених векторів; залишається текст з джерела, без векторного індексу.",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "Підключення лише для читання: інструкцію заблоковано. Виконуються лише нативні запити на читання (request_type read), інструкції, які HelixDB планує як читання, explain і GET-запити стану.",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "Підключення лише для читання: HelixDB планує інструкцію як запис, тому її не виконано."
 }

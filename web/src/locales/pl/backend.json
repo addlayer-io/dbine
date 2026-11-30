@@ -21658,11 +21658,12 @@
   "detalle": "szczegóły",
   "elementos": "elementy",
   "etiqueta": "etykieta",
-  "la sentencia": "instrukcja",
   "localhost o https://<gateway de Helix Cloud>": "localhost lub https://<brama Helix Cloud>",
   "resumen": "podsumowanie",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} musi być identyfikatorem węzła (liczbą całkowitą bez znaku), a otrzymano {1}.",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: HelixDB potrzebuje wymiaru wektora, aby go zaindeksować; pozostaje listą liczb, bez indeksu wektorowego.",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: HelixDB nie ma tego typu; pozostaje tekstem.",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB nie ma wektorów rzadkich; pozostaje tekst ze źródła, bez indeksu wektorowego."
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB nie ma wektorów rzadkich; pozostaje tekst ze źródła, bez indeksu wektorowego.",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "Połączenie tylko do odczytu: zablokowano instrukcję. Uruchamiane są tylko natywne zapytania odczytu (request_type read), instrukcje, które HelixDB planuje jako odczyt, explain oraz żądania GET stanu.",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "Połączenie tylko do odczytu: HelixDB planuje instrukcję jako zapis, więc nie została wykonana."
 }

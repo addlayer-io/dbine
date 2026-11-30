@@ -2835,6 +2835,7 @@
   "crates/dbine-driver/src/info.rs",
   "driver chroma",
   "driver couchdb",
+  "driver helixdb",
   "driver influxdb",
   "driver influxdb1",
   "driver lancedb",
@@ -3044,6 +3045,7 @@
   "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/orientdb/src/lib.rs",
   "crates/drivers/orientdb/src/monitor.rs",
+  "driver helixdb",
   "driver orientdb"
  ],
  "Aristas de la base actual, de todas las clases que heredan de E. Las aristas livianas no son registros y no cuentan.": [
@@ -7755,6 +7757,7 @@
   "driver ahnlich",
   "driver ahnlich-ai",
   "driver chroma",
+  "driver helixdb",
   "driver lancedb",
   "driver pinecone",
   "driver qdrant",
@@ -9488,6 +9491,9 @@
  "Conexión de solo lectura y la traza de sentencias costosas está apagada: se muestrean las sentencias en curso; las muy rápidas pueden no verse.": [
   "crates/drivers/hana/src/profiler.rs"
  ],
+ "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
  "Conexión de solo lectura: HelixDB planifica {0} como una escritura, y no se ejecutó.": [
   "crates/drivers/helixdb/src/lib.rs"
  ],
@@ -9789,6 +9795,9 @@
  ],
  "Conexión de solo lectura: se bloqueó la función {0}(). Solo se permiten consultas que leen.": [
   "crates/drivers/influxdb/src/v2.rs"
+ ],
+ "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": [
+  "crates/drivers/helixdb/src/lib.rs"
  ],
  "Conexión de solo lectura: se bloqueó una sentencia con `{0}`. Solo se permiten lecturas (MATCH, RETURN, SHOW…).": [
   "crates/drivers/neo4j/src/lib.rs"
@@ -15206,7 +15215,8 @@
   "driver databricks"
  ],
  "El ID de la base en Helix Cloud, para un gateway compartido (X-Helix-Database-Id). Vacío para un servidor local o el gateway propio de un clúster.": [
-  "crates/drivers/helixdb/src/lib.rs"
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
  ],
  "El JSON no es válido: {0}": [
   "crates/drivers/cosmosdb/src/ddl.rs"
@@ -24228,7 +24238,8 @@
   "driver sqlserver"
  ],
  "ID de la base": [
-  "crates/drivers/helixdb/src/lib.rs"
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
  ],
  "ID de la clave de acceso": [
   "crates/drivers/couchbase/src/backup/repo.rs"
@@ -26386,7 +26397,8 @@
   "crates/drivers/ksqldb/src/sync.rs"
  ],
  "La clave del clúster de Helix Cloud. Vacía para un servidor local, que no pide autenticación.": [
-  "crates/drivers/helixdb/src/lib.rs"
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
  ],
  "La clave del servicio de claves (AWS KMS, Azure Key Vault, GCP KMS o un archivo local).": [
   "crates/drivers/couchbase/src/backup/repo.rs"
@@ -34188,6 +34200,7 @@
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/spanner/src/monitor.rs",
   "crates/drivers/weaviate/src/monitor.rs",
+  "driver helixdb",
   "driver memgraph",
   "driver neo4j",
   "driver neptune"
@@ -34701,6 +34714,7 @@
   "crates/drivers/solr/src/lib.rs",
   "driver chroma",
   "driver elasticsearch",
+  "driver helixdb",
   "driver milvus",
   "driver opendistro",
   "driver opensearch",
@@ -34892,13 +34906,16 @@
   "driver solr"
  ],
  "Nueva etiqueta de aristas (script)": [
-  "crates/drivers/helixdb/src/ddl.rs"
+  "crates/drivers/helixdb/src/ddl.rs",
+  "driver helixdb"
  ],
  "Nueva etiqueta de nodos": [
-  "crates/drivers/helixdb/src/ddl.rs"
+  "crates/drivers/helixdb/src/ddl.rs",
+  "driver helixdb"
  ],
  "Nueva etiqueta de nodos (script)": [
-  "crates/drivers/helixdb/src/ddl.rs"
+  "crates/drivers/helixdb/src/ddl.rs",
+  "driver helixdb"
  ],
  "Nueva fuente": [
   "crates/drivers/postgres/src/design.rs",
@@ -39724,6 +39741,7 @@
   "driver h2",
   "driver hana",
   "driver heavydb",
+  "driver helixdb",
   "driver hive",
   "driver ignite",
   "driver ignite3",
@@ -44057,6 +44075,7 @@
   "driver h2",
   "driver hana",
   "driver heavydb",
+  "driver helixdb",
   "driver hive",
   "driver ignite",
   "driver ignite3",
@@ -45993,6 +46012,7 @@
   "driver h2",
   "driver hana",
   "driver heavydb",
+  "driver helixdb",
   "driver hive",
   "driver ignite",
   "driver ignite3",
@@ -50797,7 +50817,8 @@
   "driver weaviate"
  ],
  "Una URL escrita en el servidor usa su propio esquema (http:// o https://). Un servidor local de HelixDB atiende en http.": [
-  "crates/drivers/helixdb/src/lib.rs"
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
  ],
  "Una URL o un texto con qué hacer cuando se dispara (hasta 2048 caracteres).": [
   "crates/drivers/snowflake/src/scheduler/alert.rs"
@@ -62577,9 +62598,6 @@
  "la seguridad por filas (ROW LEVEL SECURITY) de la tabla le oculta filas a este usuario, así que el clon no tendría todas; clonala sin datos o con un usuario que no esté sujeto a sus políticas (dueño sin FORCE, BYPASSRLS o superusuario)": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
- "la sentencia": [
-  "crates/drivers/helixdb/src/lib.rs"
- ],
  "la sentencia falló": [
   "crates/drivers/databricks/src/catalog_api.rs",
   "crates/drivers/databricks/src/lib.rs",
@@ -63149,7 +63167,8 @@
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
  "localhost o https://<gateway de Helix Cloud>": [
-  "crates/drivers/helixdb/src/lib.rs"
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
  ],
  "localhost o https://api.trychroma.com": [
   "driver chroma"

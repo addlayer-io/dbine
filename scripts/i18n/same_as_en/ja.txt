@@ -139,3 +139,4 @@ backend:Timeplus
 backend:no more {0} sessions for {1}/{2}: {3}
 snippets.json:families.ahnlich
 snippets.json:families.ahnlich-ai
+lint.json:groups.helixdb

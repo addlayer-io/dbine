@@ -21658,11 +21658,12 @@
   "detalle": "detail",
   "elementos": "elements",
   "etiqueta": "label",
-  "la sentencia": "the statement",
   "localhost o https://<gateway de Helix Cloud>": "localhost or https://<Helix Cloud gateway>",
   "resumen": "summary",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} must be the id of a node (an unsigned integer), and {1} arrived.",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: HelixDB needs the vector's dimension to index it; it's left as a list of numbers, with no vector index.",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: HelixDB doesn't have that type; it's left as text.",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB has no sparse vectors; the source text is kept, with no vector index."
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB has no sparse vectors; the source text is kept, with no vector index.",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "Read-only connection: the statement was blocked. Only native read queries (request_type read), statements that HelixDB plans as reads, explain and status GETs run.",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "Read-only connection: HelixDB plans the statement as a write, and it was not run."
 }

@@ -298,3 +298,4 @@ snippets.json:families.ahnlich
 snippets.json:families.ahnlich-ai
 backend:Almacenes
 backend:almacén
+lint.json:groups.helixdb

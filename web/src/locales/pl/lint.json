@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich i Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Zobacz problemy",
@@ -314,6 +315,11 @@
       "title": "Nieznana kolumna",
       "message": "„{{table}}” nie ma kolumny „{{column}}”",
       "why": "Kolumny nie ma wśród załadowanych kolumn tabeli. Sprawdzane są tylko kolumny kwalifikowane (alias.kolumna) lub z listy INSERT, i tylko gdy tabela istnieje, a jej kolumny zostały już załadowane."
+    },
+    "drop-index": {
+      "title": "Usuwanie indeksu",
+      "message": "Usuwa indeks {{kind}} dla {{property}}: dane zostają, ale wyszukiwania, które go używają, kończą się błędem lub przeglądają całą etykietę",
+      "why": "Węzły i krawędzie zostają, ale w HelixDB wyszukiwanie wektorowe i tekstowe działa tylko z własnym indeksem: bez niego vector_search_… i text_search_… odpowiadają index_not_found. Bez indeksu równości lub zakresu filtry i sortowania po tej właściwości przeglądają wszystkie elementy etykiety, a indeks unikalny przestaje zapobiegać powtarzającym się wartościom. Ponowne utworzenie przebudowuje go na wszystkich elementach, w tle. Upewnij się, że połączono z właściwym serwerem i że to właśnie ten indeks."
     }
   }
 }

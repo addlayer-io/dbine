@@ -21658,11 +21658,12 @@
   "detalle": "详情",
   "elementos": "元素",
   "etiqueta": "标签",
-  "la sentencia": "该语句",
   "localhost o https://<gateway de Helix Cloud>": "localhost 或 https://<Helix Cloud 网关>",
   "resumen": "摘要",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} 必须是节点的 id（无符号整数），实际收到 {1}。",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}：HelixDB 需要向量的维度才能为其建立索引；该列将保留为数字列表，没有向量索引。",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}：HelixDB 没有该类型；将保留为文本。",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}：HelixDB 没有稀疏向量；将保留源端的文本，没有向量索引。"
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}：HelixDB 没有稀疏向量；将保留源端的文本，没有向量索引。",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "只读连接：已阻止该语句。仅运行原生读取查询（request_type read）、HelixDB 规划为读取的语句、explain 以及状态 GET 请求。",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "只读连接：HelixDB 将该语句规划为写入操作，未执行。"
 }

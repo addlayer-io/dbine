@@ -545,3 +545,4 @@ backend:Clientes
 backend:almacén
 backend:Módulos
 backend:Módulos (JSON)
+lint.json:groups.helixdb

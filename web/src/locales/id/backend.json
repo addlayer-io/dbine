@@ -21658,11 +21658,12 @@
   "detalle": "detail",
   "elementos": "elemen",
   "etiqueta": "label",
-  "la sentencia": "pernyataan",
   "localhost o https://<gateway de Helix Cloud>": "localhost atau https://<gateway Helix Cloud>",
   "resumen": "ringkasan",
   "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": "{0} harus berupa id sebuah node (bilangan bulat tanpa tanda), tetapi yang diterima {1}.",
   "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": "{0}: HelixDB memerlukan dimensi vektor untuk mengindeksnya; tetap berupa daftar angka, tanpa indeks vektor.",
   "{0}: HelixDB no tiene ese tipo; queda como texto.": "{0}: HelixDB tidak memiliki tipe itu; tetap berupa teks.",
-  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB tidak memiliki vektor jarang; teks sumber dipertahankan, tanpa indeks vektor."
+  "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": "{0}: HelixDB tidak memiliki vektor jarang; teks sumber dipertahankan, tanpa indeks vektor.",
+  "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": "Koneksi hanya-baca: pernyataan diblokir. Hanya kueri baca native (request_type read), pernyataan yang direncanakan HelixDB sebagai pembacaan, explain, dan GET status yang dijalankan.",
+  "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": "Koneksi hanya-baca: HelixDB merencanakan pernyataan sebagai penulisan, dan tidak dijalankan."
 }
