@@ -36,7 +36,7 @@ structure and, if requested, its data, saved to a local file.
 These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
 `BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch, Qdrant and Milvus 3.0 snapshots, Weaviate's
 backup modules, Chroma Cloud forks, the backups and collections of a Pinecone project, the tags
-on a LanceDB table's versions…),
+on a LanceDB table's versions, the file copies of Faiss…),
 where they exist (Ahnlich has none: it saves its data to a file when started
 with `--enable-persistence`, and a backup is a copy of that file):
 

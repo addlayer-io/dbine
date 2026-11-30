@@ -132,6 +132,9 @@
   "/ruta/a/mi-base, s3://bucket/ruta o db://mi-base": [
     "lancedb"
   ],
+  "/ruta/a/mis-indices o /ruta/a/docs.faiss": [
+    "faiss"
+  ],
   "00000000-0000-0000-0000-000000000000 o contoso.onmicrosoft.com": [
     "azuresql",
     "fabric",
@@ -673,6 +676,9 @@
   ],
   "Carpeta o URI de la base": [
     "lancedb"
+  ],
+  "Carpeta o archivo del índice": [
+    "faiss"
   ],
   "Catálogo": [
     "flightsql",
@@ -2712,6 +2718,7 @@
     "couchbase",
     "documentdb",
     "elasticsearch",
+    "faiss",
     "ferretdb",
     "memgraph",
     "mongodb",
@@ -2723,6 +2730,7 @@
     "pinecone"
   ],
   "Nuevo índice (script)": [
+    "faiss",
     "pinecone"
   ],
   "Nuevo índice Mango": [
@@ -3728,6 +3736,7 @@
     "etcd",
     "exasol",
     "fabric",
+    "faiss",
     "ferretdb",
     "firebird",
     "flightsql",
@@ -4241,6 +4250,9 @@
   ],
   "Una carpeta con tablas Lance (se crea si no existe), una URI de almacenamiento (s3://, gs://, az://) o LanceDB Cloud / Enterprise (db://<base>).": [
     "lancedb"
+  ],
+  "Una carpeta con índices de Faiss (archivos .faiss o .index, cada uno un índice del árbol) o la ruta de un solo índice. Los campos de cada vector, si los hay, van en un archivo .jsonl o .json con el mismo nombre al lado.": [
+    "faiss"
   ],
   "Una consulta EMIT CHANGES se corta al llegar al máximo de filas o a este tiempo.": [
     "ksqldb"
@@ -4882,6 +4894,7 @@
   "Índices": [
     "couchbase",
     "elasticsearch",
+    "faiss",
     "memgraph",
     "neo4j",
     "opendistro",

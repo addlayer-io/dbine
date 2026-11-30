@@ -190,7 +190,7 @@ Any other key (`region`, `project_id`, `auth_mode`, `api_key`,
 it in the keychain.
 
 A path field is `Field::file(label)`. When the database is a folder rather than
-a file (LanceDB), add `.directory()`: the connection form's picker then
+a file (LanceDB, Faiss), add `.directory()`: the connection form's picker then
 chooses a folder. The field's kind stays `file`, so an older app shows its
 file picker, the path can be typed, and the code that tells local-file
 engines apart by the kind still works. `directory` is sent to the UI only
