@@ -1013,6 +1013,11 @@ fn big_scripts_are_fast() {
             // select-star and read-all, distance-without-limit.
             3,
         ),
+        (
+            Profile::Helixdb,
+            "POST /v2/query\n{\"request_type\": \"write\", \"query\": {\"write\": {\"entries\": [{\"query\": {\"name\": \"x\", \"root\": {\"drop\": {\"input\": {\"nodes\": {\"reference\": \"all\"}}}}}}], \"returns\": [\"x\"]}}}\nMATCH (n:Doc)-[:CITES]->(m:Doc) WHERE n.year > 2020 RETURN m LIMIT 5;\nSELECT title FROM Doc WHERE year > 2020;\n// a comment\n",
+            1,
+        ),
     ];
     for (p, unit, each) in consoles {
         let script = unit.repeat(1000);
@@ -1024,6 +1029,20 @@ fn big_scripts_are_fast() {
         assert_eq!(found.len(), 1000 * each, "{p:?}");
         assert!(took.as_millis() < limit, "{p:?}: {took:?}");
     }
+    // One HelixDB native batch of 5,000 lines: its body is read once, not
+    // again at each line.
+    let entry = "{\"query\": {\"name\": \"x\", \"root\": {\"limit\": {\"input\": {\"value_map\": {\"input\": {\"nodes\": {\"reference\": \"all\"}}}}, \"count\": {\"literal\": 10}}}}},\n";
+    let batch = format!(
+        "{{\"request_type\": \"read\", \"query\": {{\"read\": {{\"entries\": [\n{}{{}}\n], \"returns\": [\"x\"]}}}}}}",
+        entry.repeat(4997)
+    );
+    assert_eq!(batch.lines().count(), 5000);
+    let started = std::time::Instant::now();
+    let found = lint(&batch, Profile::Helixdb);
+    let took = started.elapsed();
+    eprintln!("lint a 5000-line HelixDB batch: {took:?}");
+    assert!(found.is_empty(), "{found:?}");
+    assert!(took.as_millis() < limit, "{took:?}");
 }
 
 fn lance() -> Profile {
@@ -1763,4 +1782,570 @@ fn lancedb_rules() {
         "leading-wildcard",
         "'%gato'",
     );
+}
+
+fn helixdb() -> Profile {
+    let d = dbine_drivers::find("helixdb").unwrap();
+    Profile::of(d.info(), d.script_dialect())
+}
+
+/// A HelixDB native batch with the console's comment lines above it: the
+/// JSON is the operation tree and `#` and `--` comment out a line, so none
+/// of it is Cypher (the Cypher rules read the commented-out statements).
+#[test]
+fn helixdb_native_units_get_no_cypher_false_positives() {
+    clean(
+        helixdb(),
+        "# Antes: MATCH (n) DETACH DELETE n\n\
+         -- MATCH (m) RETURN m\n\
+         POST /v2/query\n\
+         {\"request_type\": \"read\", \"query\": {\"read\": {\"entries\": [\n\
+           {\"query\": {\"name\": \"rows\", \"root\": {\"limit\": {\"input\": {\"value_map\": {\"input\": {\"nodes_where\": {\"predicate\": {\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"constant\": {\"string\": \"Doc\"}}}}}}}}, \"count\": {\"literal\": 10}}}}}\n\
+         ], \"returns\": [\"rows\"]}}}\n\
+         -- MATCH (k) DETACH DELETE k\n\
+         {\"request_type\": \"read\", \"query\": {\"read\": {\"entries\": [{\"query\": {\"name\": \"n\", \"root\": {\"count\": {\"input\": {\"nodes\": {\"reference\": \"all\"}}}}}}], \"returns\": [\"n\"]}}}",
+    );
+}
+
+/// HelixDB's console cut where the driver's `split_script` cuts it: the
+/// lint mirrors the driver's scan (the release build doesn't link the
+/// driver), so both must agree on every kind of unit.
+#[test]
+fn helixdb_units_are_the_drivers() {
+    let d = dbine_drivers::find("helixdb").unwrap();
+    let scripts = [
+        // The driver's own console tests.
+        "MATCH (n:Doc)\nRETURN n LIMIT 5;\nMATCH (m) RETURN m; MATCH (k) RETURN k\n\nCREATE (:Doc {t: 'a;b'})",
+        "MATCH (n) // a; comment\nWHERE n.a = \"x;y\" /* ; */ AND n.b = `w;`\nRETURN n;",
+        "CREATE (:Doc {t: 'one\n\ntwo'})\n\nMATCH (n) RETURN n",
+        "SELECT name FROM Person WHERE born > 1950;\nDELETE FROM Person WHERE name = 'x';\ninsert into people (name) values ('Ada')\nWITH 1 AS x RETURN x",
+        "SELECTED_THING\nRETURN 1",
+        "GET /v2/diagnostics\n\nPOST /v2/query\n{\n  \"request_type\": \"read\",\n  \"query\": {\"read\": {\"entries\": []}}\n}\nGET /healthz\nMATCH (n) RETURN n",
+        "MATCH (n) RETURN n\nGET /readyz",
+        "{\"request_type\": \"read\",\n \"query\": {\"read\": {\"entries\": [{\"a\": \"}\"}]}}}\n{\"request_type\": \"write\"}",
+        "# one\n// two\n-- three\nMATCH (n) RETURN n",
+        "MATCH (n) RETURN n;\nPOST\n",
+        "MATCH (n) RETURN n;\n\nPOST /v2/query\n{\"a\": 1}\n\nSELECT 1;",
+        "GET\nMATCH (n) RETURN n",
+        // Line ends, comments and strings.
+        "MATCH (n) RETURN n;\r\n\r\nPOST /v2/query\r\n{\"a\":\r\n 1}\r\nSELECT 1\r\n",
+        "SELECT a -- x; y\nFROM t;\nUPDATE t SET a = 1",
+        "MATCH (a)--(b) RETURN a; MATCH (c) RETURN c",
+        "MATCH (n) /* a\n\nb */ RETURN n\n\nMATCH (m) RETURN m",
+        "MATCH (n) WHERE n.a = 'x\n\nGET /healthz\n' RETURN n\n\nMATCH (m) RETURN m",
+        "MATCH (n:Doc {t: 'ñandú'}) RETURN n;\n{\"t\": \"ñ}\\\"{\"}\n  {\"u\": [1,\n\n 2]}  \n",
+        // A `{` after a `;` is a statement; `[` alone too.
+        "MATCH (n) RETURN n; {\"a\": 1}\n[1, 2]",
+        // A request line ends an open body; a blank line before the body
+        // ends the request.
+        "POST /v2/query\n{\"a\": [\nGET /healthz\nPOST /v2/query\n\n{\"a\": 1}",
+        "POST /v2/cypher\nMATCH (n) RETURN n\npost v2/query\n{\"b\": 2}",
+        "DELETE FROM Doc WHERE x = 1\nDELETE /v2/thing\nDELETE\nGETX /a",
+        // Unclosed at the end.
+        "{\"a\": {\"b\": 1",
+        "POST /v2/query\n{\"a\": \"b",
+        "MATCH (n) RETURN n;;\n;\n  ;  MATCH (m) RETURN m",
+        "",
+        "\n\n   \n",
+    ];
+    for s in scripts {
+        let ours: Vec<(usize, usize)> =
+            helixdb::units(s).iter().map(|u| (u.start, u.end)).collect();
+        let drivers: Vec<(usize, usize)> =
+            d.split_script(s).iter().map(|u| (u.start, u.end)).collect();
+        assert_eq!(ours, drivers, "{s:?}");
+    }
+}
+
+/// Each unit's kind: what the console sends where.
+#[test]
+fn helixdb_unit_kinds() {
+    use helixdb::Kind;
+    let s = "MATCH (n:Doc) RETURN n;\n\
+             SELECT 1;\n\
+             {\"request_type\": \"read\"}\n\
+             POST /v2/query?timeout=5\n{\"request_type\": \"write\"}\n\
+             POST /v2/query\n\
+             POST /v2/cypher/explain\n{\"query\": \"MATCH (n) RETURN n\"}\n\
+             GET /v2/diagnostics\n\
+             GET\n\
+             DELETE FROM Doc";
+    let kinds: Vec<Kind> = helixdb::units(s).iter().map(|u| u.kind).collect();
+    let native = |json: &str| {
+        let a = s.find(json).unwrap();
+        Kind::Native(a, a + json.len())
+    };
+    let alone = s.find("POST /v2/query\nPOST").unwrap() + "POST /v2/query".len();
+    assert_eq!(
+        kinds,
+        [
+            Kind::Cypher,
+            Kind::Sql,
+            native("{\"request_type\": \"read\"}"),
+            native("{\"request_type\": \"write\"}"),
+            Kind::Native(alone, alone),
+            Kind::Http,
+            Kind::Http,
+            Kind::Http,
+            Kind::Sql,
+        ]
+    );
+}
+
+/// A native write batch with `root` as its one entry.
+fn helix_write(root: &str) -> String {
+    format!(
+        "POST /v2/query\n{{\"request_type\": \"write\", \"query\": {{\"write\": {{\"entries\": [{{\"query\": {{\"name\": \"x\", \"root\": {root}}}}}], \"returns\": [\"x\"]}}}}}}"
+    )
+}
+
+/// A native read batch, as a JSON object alone.
+fn helix_read(root: &str) -> String {
+    format!(
+        "{{\"request_type\": \"read\", \"query\": {{\"read\": {{\"entries\": [{{\"query\": {{\"name\": \"x\", \"root\": {root}}}}}], \"returns\": [\"x\"]}}}}}}"
+    )
+}
+
+const HX_ALL_NODES: &str = "{\"nodes\": {\"reference\": \"all\"}}";
+const HX_ALL_EDGES: &str = "{\"edges\": {\"reference\": \"all\"}}";
+const HX_DOC: &str = "{\"nodes_where\": {\"predicate\": {\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"constant\": {\"string\": \"Doc\"}}}}}}";
+const HX_CITES: &str = "{\"edges_where\": {\"predicate\": {\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"constant\": {\"string\": \"CITES\"}}}}}}";
+const HX_DOC_2020: &str = "{\"nodes_where\": {\"predicate\": {\"and\": {\"predicates\": [{\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"constant\": {\"string\": \"Doc\"}}}}, {\"gt\": {\"left\": {\"property\": \"year\"}, \"right\": {\"constant\": {\"i64\": 2020}}}}]}}}}";
+const HX_IDS: &str = "{\"nodes\": {\"reference\": {\"ids\": [1, 2]}}}";
+
+#[test]
+fn helixdb_write_all() {
+    let h = helixdb();
+    // Checked on HelixDB v0.0.19: each one emptied the whole graph, or
+    // every edge, or rewrote every element it reached.
+    let drop_all = format!("{{\"drop\": {{\"input\": {HX_ALL_NODES}}}}}");
+    hit(
+        h,
+        &helix_write(&drop_all),
+        "write-all",
+        &drop_all[1..drop_all.len() - 1],
+    );
+    shows(h, &helix_write(&drop_all), "write-all", "call", "drop");
+    hit(
+        h,
+        &helix_write(&format!("{{\"drop\": {{\"input\": {HX_ALL_EDGES}}}}}")),
+        "write-all",
+        &format!("\"drop\": {{\"input\": {HX_ALL_EDGES}}}"),
+    );
+    // Through the operations that keep every element.
+    shows(
+        h,
+        &helix_write(&format!(
+            "{{\"drop\": {{\"input\": {{\"dedup\": {{\"input\": {{\"as\": {{\"input\": {HX_ALL_NODES}, \"name\": \"n\"}}}}}}}}}}}}"
+        )),
+        "write-all",
+        "call",
+        "drop",
+    );
+    let drop_edges = format!("{{\"drop_edge\": {{\"input\": {HX_ALL_NODES}, \"to\": \"all\"}}}}");
+    shows(
+        h,
+        &helix_write(&drop_edges),
+        "write-all",
+        "call",
+        "drop_edge",
+    );
+    // Setting or removing a property on every node, or on every node of a
+    // label: an UPDATE without WHERE.
+    for op in ["set_property", "remove_property"] {
+        for input in [HX_ALL_NODES, HX_DOC] {
+            let root = format!(
+                "{{\"{op}\": {{\"input\": {input}, \"name\": \"seen\", \"value\": {{\"value\": {{\"bool\": true}}}}}}}}"
+            );
+            shows(h, &helix_write(&root), "write-all", "call", op);
+        }
+    }
+
+    // By ids, with a condition besides the label, or between some nodes.
+    for input in [HX_IDS, HX_DOC_2020] {
+        miss(
+            h,
+            &helix_write(&format!("{{\"drop\": {{\"input\": {input}}}}}")),
+            "write-all",
+        );
+        miss(
+            h,
+            &helix_write(&format!(
+                "{{\"set_property\": {{\"input\": {input}, \"name\": \"a\", \"value\": {{\"value\": {{\"i64\": 1}}}}}}}}"
+            )),
+            "write-all",
+        );
+    }
+    miss(
+        h,
+        &helix_write(&format!(
+            "{{\"drop\": {{\"input\": {{\"limit\": {{\"input\": {HX_ALL_NODES}, \"count\": {{\"literal\": 10}}}}}}}}}}"
+        )),
+        "write-all",
+    );
+    miss(
+        h,
+        &helix_write(&format!(
+            "{{\"drop_edge\": {{\"input\": {HX_IDS}, \"to\": \"all\"}}}}"
+        )),
+        "write-all",
+    );
+    miss(
+        h,
+        &helix_write(&format!(
+            "{{\"drop_edge\": {{\"input\": {HX_ALL_NODES}, \"to\": {{\"ids\": [3]}}}}}}"
+        )),
+        "write-all",
+    );
+    // The server refuses these: an empty `and` and every edge by id.
+    miss(
+        h,
+        &helix_write("{\"drop\": {\"input\": {\"nodes_where\": {\"predicate\": {\"and\": {\"predicates\": []}}}}}}"),
+        "write-all",
+    );
+    miss(
+        h,
+        &helix_write("{\"drop_edge_by_id\": {\"edges\": \"all\"}}"),
+        "write-all",
+    );
+    // Written in a property value, or commented out.
+    miss(
+        h,
+        &helix_write(
+            r#"{"add_n": {"label": "Note", "properties": [["text", {"value": {"string": "{\"drop\": {\"input\": {\"nodes\": {\"reference\": \"all\"}}}}"}}]]}}"#,
+        ),
+        "write-all",
+    );
+    miss(
+        h,
+        &format!(
+            "// {}\nGET /healthz",
+            helix_write(&drop_all).replace('\n', " ")
+        ),
+        "write-all",
+    );
+}
+
+#[test]
+fn helixdb_drop_label() {
+    let h = helixdb();
+    // A whole label goes (a node takes its edges): HelixDB has no other
+    // way to drop a label, and DBine's own drop script writes it so.
+    let drop_doc = format!("{{\"drop\": {{\"input\": {HX_DOC}}}}}");
+    hit(
+        h,
+        &helix_write(&drop_doc),
+        "drop-collection",
+        &drop_doc[1..drop_doc.len() - 1],
+    );
+    shows(
+        h,
+        &helix_write(&drop_doc),
+        "drop-collection",
+        "call",
+        "drop",
+    );
+    // Not also write-all.
+    miss(h, &helix_write(&drop_doc), "write-all");
+    shows(
+        h,
+        &helix_write(&format!("{{\"drop\": {{\"input\": {HX_CITES}}}}}")),
+        "drop-collection",
+        "call",
+        "drop",
+    );
+    // The label on the right, inside `and` or `or`, or as has_label.
+    for input in [
+        "{\"nodes_where\": {\"predicate\": {\"eq\": {\"left\": {\"constant\": {\"string\": \"Doc\"}}, \"right\": {\"property\": \"$label\"}}}}}".to_string(),
+        "{\"nodes_where\": {\"predicate\": {\"and\": {\"predicates\": [{\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"constant\": {\"string\": \"Doc\"}}}}]}}}}".to_string(),
+        "{\"nodes_where\": {\"predicate\": {\"or\": {\"predicates\": [{\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"constant\": {\"string\": \"Doc\"}}}}, {\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"constant\": {\"string\": \"Author\"}}}}]}}}}".to_string(),
+        format!("{{\"has_label\": {{\"input\": {HX_ALL_NODES}, \"label\": \"Doc\"}}}}"),
+        format!("{{\"edge_has_label\": {{\"input\": {HX_ALL_EDGES}, \"label\": \"CITES\"}}}}"),
+    ] {
+        shows(
+            h,
+            &helix_write(&format!("{{\"drop\": {{\"input\": {input}}}}}")),
+            "drop-collection",
+            "call",
+            "drop",
+        );
+    }
+    // Every edge of a label, from every node to every node.
+    let labeled = format!(
+        "{{\"drop_edge_labeled\": {{\"input\": {HX_ALL_NODES}, \"to\": \"all\", \"label\": \"WROTE\"}}}}"
+    );
+    hit(
+        h,
+        &helix_write(&labeled),
+        "drop-collection",
+        &labeled[1..labeled.len() - 1],
+    );
+    shows(
+        h,
+        &helix_write(&labeled),
+        "drop-collection",
+        "call",
+        "drop_edge_labeled",
+    );
+
+    for input in [HX_DOC_2020, HX_IDS] {
+        miss(
+            h,
+            &helix_write(&format!("{{\"drop\": {{\"input\": {input}}}}}")),
+            "drop-collection",
+        );
+    }
+    miss(
+        h,
+        &helix_write(&format!(
+            "{{\"drop\": {{\"input\": {{\"has_label\": {{\"input\": {HX_IDS}, \"label\": \"Doc\"}}}}}}}}"
+        )),
+        "drop-collection",
+    );
+    miss(
+        h,
+        &helix_write(&format!(
+            "{{\"drop_edge_labeled\": {{\"input\": {HX_DOC}, \"to\": \"all\", \"label\": \"WROTE\"}}}}"
+        )),
+        "drop-collection",
+    );
+    // A predicate on another property, and the label compared to a
+    // property rather than a constant.
+    miss(
+        h,
+        &helix_write("{\"drop\": {\"input\": {\"nodes_where\": {\"predicate\": {\"eq\": {\"left\": {\"property\": \"kind\"}, \"right\": {\"constant\": {\"string\": \"Doc\"}}}}}}}}"),
+        "drop-collection",
+    );
+    miss(
+        h,
+        &helix_write("{\"drop\": {\"input\": {\"nodes_where\": {\"predicate\": {\"eq\": {\"left\": {\"property\": \"$label\"}, \"right\": {\"property\": \"kind\"}}}}}}}"),
+        "drop-collection",
+    );
+}
+
+#[test]
+fn helixdb_drop_index() {
+    let h = helixdb();
+    // Checked on HelixDB v0.0.19: the nodes stay, a vector or text search
+    // answers index_not_found, and a unique index stops refusing repeats.
+    let drop = "{\"drop_index\": {\"spec\": {\"node_vector\": {\"label\": \"Doc\", \"property\": \"embedding\", \"dimension\": 3, \"metric\": \"cosine\"}}}}";
+    hit(
+        h,
+        &helix_write(drop),
+        "drop-index",
+        &drop[1..drop.len() - 1],
+    );
+    shows(h, &helix_write(drop), "drop-index", "kind", "node_vector");
+    shows(
+        h,
+        &helix_write(drop),
+        "drop-index",
+        "property",
+        "Doc.embedding",
+    );
+    for (kind, extra) in [
+        ("node_equality", ", \"unique\": true"),
+        ("node_range", ", \"direction\": \"desc\""),
+        ("node_text", ""),
+        ("edge_equality", ""),
+        ("edge_range", ", \"direction\": \"asc\""),
+        ("edge_vector", ", \"dimension\": 3, \"metric\": \"l2\""),
+        ("edge_text", ""),
+    ] {
+        let root = format!(
+            "{{\"drop_index\": {{\"spec\": {{\"{kind}\": {{\"label\": \"CITES\", \"property\": \"p\"{extra}}}}}}}}}"
+        );
+        shows(h, &helix_write(&root), "drop-index", "kind", kind);
+    }
+    // DBine's own drop-label script: the elements, then each index.
+    let script = format!(
+        "// Borra los nodos de la etiqueta Doc (y sus aristas) y sus índices.\n{}\n\n{}",
+        helix_write(&format!("{{\"drop\": {{\"input\": {HX_DOC}}}}}")),
+        helix_write(drop)
+    );
+    assert_eq!(rules(h, &script), ["drop-collection", "drop-index"]);
+
+    // Creating one, checking its build, or a spec the server refuses.
+    miss(
+        h,
+        &helix_write("{\"create_index\": {\"spec\": {\"node_vector\": {\"label\": \"Doc\", \"property\": \"embedding\", \"dimension\": 3, \"metric\": \"cosine\"}}, \"if_not_exists\": true}}"),
+        "drop-index",
+    );
+    miss(
+        h,
+        &helix_write("{\"get_index_operation\": {\"operation_id\": \"5d7c4502\"}}"),
+        "drop-index",
+    );
+    miss(
+        h,
+        &helix_write("{\"drop_index\": {\"spec\": {\"node_vector\": {\"label\": \"Doc\"}}}}"),
+        "drop-index",
+    );
+    miss(
+        h,
+        &helix_write("{\"drop_index\": {\"spec\": {\"payload\": {\"label\": \"Doc\", \"property\": \"p\"}}}}"),
+        "drop-index",
+    );
+}
+
+#[test]
+fn helixdb_read_all() {
+    let h = helixdb();
+    // A read of every node or edge, or of a whole label, with no limit:
+    // HelixDB's own diagnostics list them ("query shapes read every
+    // element of a label").
+    let all = helix_read(&format!("{{\"value_map\": {{\"input\": {HX_ALL_NODES}}}}}"));
+    hit(
+        h,
+        &all,
+        "read-all",
+        &HX_ALL_NODES[1..HX_ALL_NODES.len() - 1],
+    );
+    shows(h, &all, "read-all", "call", "nodes");
+    shows(
+        h,
+        &helix_read(&format!(
+            "{{\"edge_properties\": {{\"input\": {HX_CITES}}}}}"
+        )),
+        "read-all",
+        "call",
+        "edges_where",
+    );
+    shows(h, &helix_read(HX_DOC), "read-all", "call", "nodes_where");
+    shows(
+        h,
+        &helix_read(&format!(
+            "{{\"project\": {{\"input\": {{\"order_by\": {{\"input\": {{\"has_label\": {{\"input\": {HX_ALL_NODES}, \"label\": \"Doc\"}}}}, \"property\": \"year\", \"order\": \"desc\"}}}}, \"projections\": [{{\"name\": \"t\", \"expr\": {{\"property\": \"title\"}}}}]}}}}"
+        )),
+        "read-all",
+        "call",
+        "has_label",
+    );
+    // In a write batch too, and in a for_each body.
+    shows(
+        h,
+        &helix_write(&format!("{{\"id\": {{\"input\": {HX_ALL_EDGES}}}}}")),
+        "read-all",
+        "call",
+        "edges",
+    );
+    shows(
+        h,
+        &format!(
+            "{{\"request_type\": \"read\", \"query\": {{\"read\": {{\"entries\": [{{\"for_each\": {{\"param\": \"p\", \"body\": [{{\"query\": {{\"name\": \"b\", \"root\": {{\"value_map\": {{\"input\": {HX_DOC}}}}}}}}}]}}}}], \"returns\": [\"b\"]}}}}}}"
+        ),
+        "read-all",
+        "call",
+        "nodes_where",
+    );
+
+    // Bounded, filtered, by ids, aggregated or a search (whose k the
+    // server requires).
+    for root in [
+        format!("{{\"limit\": {{\"input\": {{\"value_map\": {{\"input\": {HX_DOC}}}}}, \"count\": {{\"literal\": 10}}}}}}"),
+        format!("{{\"value_map\": {{\"input\": {{\"range\": {{\"input\": {HX_ALL_NODES}, \"start\": {{\"literal\": 0}}, \"end\": {{\"literal\": 50}}}}}}}}}}"),
+        format!("{{\"value_map\": {{\"input\": {HX_DOC_2020}}}}}"),
+        format!("{{\"value_map\": {{\"input\": {{\"where\": {{\"input\": {HX_DOC}, \"predicate\": {{\"eq\": {{\"left\": {{\"property\": \"title\"}}, \"right\": {{\"constant\": {{\"string\": \"a\"}}}}}}}}}}}}}}}}"),
+        format!("{{\"value_map\": {{\"input\": {HX_IDS}}}}}"),
+        format!("{{\"count\": {{\"input\": {HX_ALL_NODES}}}}}"),
+        format!("{{\"group_count\": {{\"input\": {HX_ALL_EDGES}, \"property\": \"$label\"}}}}"),
+        format!("{{\"value_map\": {{\"input\": {{\"out\": {{\"input\": {HX_IDS}}}}}}}}}"),
+        "{\"value_map\": {\"input\": {\"vector_search_nodes\": {\"label\": \"Doc\", \"property\": \"embedding\", \"query_vector\": {\"value\": {\"f32_array\": [0.1, 0.2, 0.3]}}, \"k\": {\"literal\": 5}}}}}".to_string(),
+        "{\"value_map\": {\"input\": {\"text_search_nodes\": {\"label\": \"Doc\", \"property\": \"title\", \"query_text\": {\"value\": {\"string\": \"grafo\"}}, \"k\": {\"literal\": 5}}}}}".to_string(),
+    ] {
+        miss(h, &helix_read(&root), "read-all");
+    }
+    // The drop's own selection isn't a read.
+    miss(
+        h,
+        &helix_write(&format!("{{\"drop\": {{\"input\": {HX_ALL_NODES}}}}}")),
+        "read-all",
+    );
+}
+
+/// The console's examples (QUERY_HELP) and the driver's create templates:
+/// nothing flagged.
+#[test]
+fn helixdb_examples_are_clean() {
+    let h = helixdb();
+    clean(
+        h,
+        &format!(
+            "MATCH (d:Doc)-[:CITA]->(e:Doc) RETURN d, e LIMIT 25;\n\
+             SELECT title FROM Doc WHERE year > 2020;\n\
+             {}\n\n\
+             GET /v2/diagnostics\nGET /healthz\nPOST /v2/cypher/explain\n{{\"query\": \"MATCH (n) DETACH DELETE n\"}}\n\
+             POST /v2/sql/explain\n{{\"query\": \"DELETE FROM Doc\"}}",
+            helix_read(&format!(
+                "{{\"limit\": {{\"input\": {{\"value_map\": {{\"input\": {HX_DOC}}}}}, \"count\": {{\"literal\": 10}}}}}}"
+            ))
+        ),
+    );
+    let d = dbine_drivers::find("helixdb").unwrap();
+    let templates = d.create_templates();
+    assert!(!templates.is_empty());
+    for t in templates {
+        clean(h, &t.template);
+    }
+}
+
+/// One script, each unit with its own language's rules: Cypher's on the
+/// Cypher statements, SQL's on the SQL ones, HelixDB's on the native
+/// batches, none on the requests.
+#[test]
+fn helixdb_mixed_script() {
+    let h = helixdb();
+    let drop_all = format!("{{\"drop\": {{\"input\": {HX_ALL_NODES}}}}}");
+    let script = format!(
+        "MATCH (n:Doc) WHERE n.year > 2020 RETURN n\n\n\
+         MATCH (m) DETACH DELETE m\n\n\
+         DELETE FROM Doc;\n\
+         SELECT * FROM Doc WHERE year > 2020;\n\
+         {}\n\
+         -- MATCH (k) RETURN k\n\
+         {}\n\
+         POST /v2/cypher/explain\n{{\"query\": \"MATCH (n) DETACH DELETE n\"}}\n\
+         GET /v2/diagnostics",
+        helix_write(&drop_all),
+        helix_read(&format!("{{\"value_map\": {{\"input\": {HX_DOC}}}}}")),
+    );
+    let found: Vec<(&str, &str)> = lint(&script, h)
+        .iter()
+        .map(|f| (f.rule, &script[f.start..f.end]))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("match-without-label", "(m)"),
+            ("detach-delete-all", "DETACH DELETE"),
+            ("dml-without-where", "DELETE"),
+            ("select-star", "*"),
+            ("write-all", &drop_all[1..drop_all.len() - 1]),
+            ("read-all", &HX_DOC[1..HX_DOC.len() - 1]),
+        ]
+    );
+    // The first statement's WHERE is its own: the second, after a blank
+    // line, deletes every node (one Cypher script would read them as one).
+    miss(
+        Profile::Cypher,
+        "MATCH (n:Doc) WHERE n.year > 2020 RETURN n\n\nMATCH (m:Doc) DETACH DELETE m",
+        "detach-delete-all",
+    );
+    hit(
+        h,
+        "MATCH (n:Doc) WHERE n.year > 2020 RETURN n\n\nMATCH (m:Doc) DETACH DELETE m",
+        "detach-delete-all",
+        "DETACH DELETE",
+    );
+    // An SQL unit gets no Cypher rules, and a Cypher one no SQL rules.
+    clean(
+        h,
+        "SELECT d.title FROM Doc d -- MATCH (n) RETURN n\nWHERE d.year > 2020",
+    );
+    clean(
+        h,
+        "MATCH (n:Doc) WHERE n.title = null SET n.x = 1 RETURN n LIMIT 5",
+    );
+    // A `;` alone after another on its line, being typed.
+    clean(h, "MATCH (n:Doc) RETURN n; ;");
 }

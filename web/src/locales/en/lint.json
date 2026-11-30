@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich and Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "View problems",
@@ -303,6 +304,11 @@
       "title": "ORDER BY distance(…) without LIMIT",
       "message": "ORDER BY distance(…) without LIMIT computes the distance of every row and sorts the whole table",
       "why": "LanceDB runs the vector search on its index only in the form ORDER BY distance(…) LIMIT k. Without LIMIT, the query computes the distance of all rows and sorts them all: a full scan, with no index. Add LIMIT with the number of neighbors you need."
+    },
+    "drop-index": {
+      "title": "Dropping an index",
+      "message": "Drops the {{kind}} index on {{property}}: the data stays, but the searches that use it fail or scan the whole label",
+      "why": "The nodes and edges stay, but in HelixDB vector and text searches only work with their index: without it, vector_search_… and text_search_… answer index_not_found. Without an equality or range index, filters and sorts on that property scan every element of the label, and a unique index no longer prevents repeated values. Creating it again rebuilds it over every element, in the background. Make sure you are connected to the right server and that the index is the one you want."
     },
     "unknown-table": {
       "title": "Unknown table",
