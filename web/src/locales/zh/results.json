@@ -113,6 +113,10 @@
     "goToReferencedIn": "转到 {{table}} 中被引用的行",
     "referencingRows": "引用它的行",
     "referencingIn": "{{table}}（{{columns}}）",
+    "findSimilar": "查找相似项",
+    "findSimilarBy": "按 {{column}}",
+    "similarNull": "单元格为空",
+    "vectorSearch": "向量搜索…",
     "linkNull": "值为 NULL：没有相关的行",
     "linkNewRow": "该行是新行：尚未在表中",
     "modClick": "{{key}}+点击",
@@ -336,5 +340,10 @@
     "loaded_other": "在已加载的 {{rows}} 行中",
     "loadedHelp": "查询返回的行数多于已加载的行数：搜索看不到其余的行。",
     "close": "关闭搜索（Esc）"
+  },
+  "similar": {
+    "queryName": "{{table}} 中的相似项",
+    "failed": "无法查找相似项：{{error}}",
+    "noFilters": "此引擎不会将网格筛选与向量搜索结合：会搜索整张表。"
   }
 }

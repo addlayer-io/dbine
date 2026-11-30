@@ -713,6 +713,20 @@ impl Driver for PgDriver {
         design::designer(self.variant)
     }
 
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        vectors::search_spec(self.variant)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vectors::search(self.variant, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
+    }
+
     fn create_templates(&self) -> Vec<CreateTemplate> {
         design::create_templates(self.variant)
     }

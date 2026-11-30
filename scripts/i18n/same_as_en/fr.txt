@@ -548,3 +548,10 @@ backend:Módulos (JSON)
 backend:<índice> {"ids": [...], "vectors": [[...]], "fields": [{0}]}
 backend:<índice> {"vectors": [[...]], "ids": [...], "fields": [{0}]}
 backend:train <índice> {0}
+vectors.json:search.stats.distance
+vectors.json:search.stats.time
+vectors.json:map.projection
+vectors.json:map.clusters
+vectors.json:map.byCluster
+vectors.json:map.cluster
+vectors.json:map.all

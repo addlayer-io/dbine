@@ -466,3 +466,7 @@ snippets.json:families.ahnlich-ai
 backend:Almacenes
 backend:Clientes
 backend:Término
+vectors.json:search.label.text
+vectors.json:search.stats.time
+vectors.json:map.byCluster
+vectors.json:map.cluster

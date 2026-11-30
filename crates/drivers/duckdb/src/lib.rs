@@ -21,6 +21,7 @@ mod schema;
 mod stats;
 mod transfer;
 mod vector;
+mod vector_search;
 
 use async_trait::async_trait;
 use dbine_driver::sql::{
@@ -244,6 +245,18 @@ impl Driver for DuckDbDriver {
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
         schema::templates()
+    }
+
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::search_spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::search(target, req, &|q| self.filtered_browse(q, &req.filters))
     }
 
     /// A vector index on a column vss can't index (only `FLOAT[n]`) is

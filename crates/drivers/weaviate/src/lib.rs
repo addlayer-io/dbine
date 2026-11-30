@@ -50,6 +50,7 @@ mod search;
 mod sync;
 mod transfer;
 mod unsupported;
+mod vsearch;
 
 /// A tenant of a collection with multi-tenancy, in the tree.
 pub const TENANT: &str = "tenant";
@@ -288,6 +289,20 @@ impl Driver for Weaviate {
     /// The browse's `sort` (see [`browse`]).
     fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
         browse::sorted_browse(query, sort)
+    }
+
+    /// `nearVector`, `nearText` and `hybridSearch` as a `SEARCH` (see
+    /// [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::search(target, req)
     }
 
     /// Properties, vectors with their indexes, and the collection's

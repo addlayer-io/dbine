@@ -63,6 +63,7 @@ mod processes;
 mod profiler;
 mod properties;
 mod scheduler;
+mod search;
 mod security;
 mod stats;
 mod steps;
@@ -362,6 +363,20 @@ impl Driver for GraphDriver {
 
     fn designer(&self) -> Option<DesignerSpec> {
         ddl::designer(self.flavor)
+    }
+
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        search::spec(self.flavor)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        search::search(self.flavor, target, req, &|q| {
+            ddl::filtered_browse(q, &req.filters)
+        })
     }
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
@@ -865,6 +880,22 @@ impl GraphSession {
                 }
                 let cs = self.read_records("SHOW CONSTRAINTS YIELD *").await?;
                 out.extend(cs.iter().map(|r| CatalogEntry::neo4j(CONSTRAINT, r)));
+                // The vector search uses these indexes by name (see `search`).
+                let vectors: Vec<_> = out
+                    .iter()
+                    .filter(|e| {
+                        e.spec_kind == "VECTOR" && !e.relationship && e.properties.len() == 1
+                    })
+                    .map(|e| {
+                        (
+                            e.target.clone(),
+                            e.properties[0].clone(),
+                            e.name.clone(),
+                            ddl::vector_of(Flavor::Neo4j, &e.options).metric,
+                        )
+                    })
+                    .collect();
+                search::note(&vectors);
                 Ok(out)
             }
             Flavor::Memgraph => {

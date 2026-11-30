@@ -36,6 +36,8 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import EngineIcon from './EngineIcon.vue';
 import KeySearchRow from './KeySearchRow.vue';
 import CloneTableDialog from './CloneTableDialog.vue';
+import VectorSearchDialog from './VectorSearchDialog.vue';
+import VectorMapDialog from './VectorMapDialog.vue';
 import SchemaDialog from './SchemaDialog.vue';
 import CreateDatabaseDialog from './CreateDatabaseDialog.vue';
 import DatabasePropertiesDialog from './DatabasePropertiesDialog.vue';
@@ -846,6 +848,10 @@ function linkProject(connectionId: string, database: string, mode: 'link' | 'clo
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
 /** "Clonar…": the table being cloned. */
 const cloning = ref<{ connectionId: string; database: string; object: { kind: string; schema: string | null; name: string } } | null>(null);
+/** "Mapa de embeddings…" open on a table. */
+const vectorMapping = ref<{ connectionId: string; database: string; object: { kind: string; schema: string | null; name: string } } | null>(null);
+/** "Búsqueda vectorial…" open on a table. */
+const vectorSearching = ref<{ connectionId: string; database: string; object: { kind: string; schema: string | null; name: string } } | null>(null);
 /** "Eliminar índice…": the index being dropped. */
 const droppingIndex = ref<DropIndexTarget | null>(null);
 const renaming = ref<RenameDialogTarget | null>(null);
@@ -1198,6 +1204,11 @@ async function onContext(e: MouseEvent, n: TNode) {
       }
       // Only reads here: the copy goes to another database.
       if ((kind?.browsable ?? true) && (kind?.has_columns ?? true)) items.push({ label: t('subset:menu'), action: () => tabs.openSubset(cid!, db, ref) });
+      // Only where the engine searches vectors; the dialog says when the table has no vector column.
+      if ((kind?.browsable ?? true) && conns.driverOf(cid!)?.vector_search) {
+        items.push({ label: t('vectors:search.menu'), action: () => { vectorSearching.value = { connectionId: cid!, database: db, object: ref }; } });
+        items.push({ label: t('vectors:map.menu'), action: () => { vectorMapping.value = { connectionId: cid!, database: db, object: ref }; } });
+      }
       if (kind?.browsable ?? true) {
         items.push({
           label: t('explorer:menu.newSelectQuery'), divided: true,
@@ -2055,6 +2066,8 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
       <EnterpriseAccessDialog />
     </template>
     <CloneTableDialog v-if="cloning" :connection-id="cloning.connectionId" :database="cloning.database" :object="cloning.object" @close="cloning = null" />
+    <VectorMapDialog v-if="vectorMapping" :connection-id="vectorMapping.connectionId" :database="vectorMapping.database" :object="vectorMapping.object" @close="vectorMapping = null" />
+    <VectorSearchDialog v-if="vectorSearching" :connection-id="vectorSearching.connectionId" :database="vectorSearching.database" :object="vectorSearching.object" @close="vectorSearching = null" />
     <CreateDatabaseDialog v-if="creatingDatabase" :connection-id="creatingDatabase" @close="creatingDatabase = null" />
     <GenerateDataDialog v-if="generatingData" :connection-id="generatingData.connectionId" :database="generatingData.database" :table="generatingData.table" @close="generatingData = null" />
     <DbDocsDialog />

@@ -1040,7 +1040,7 @@ fn field_mut<'a>(doc: &'a mut J, path: &str) -> Option<&'a mut J> {
 /// A bit vector of `dims` dimensions given one 0 or 1 per dimension, as
 /// the signed bytes its field takes. `None` when it isn't one (a value
 /// already packed is `dims / 8` long).
-fn packed_bits(bits: &[f64], dims: Option<u32>) -> Option<Vec<i64>> {
+pub(crate) fn packed_bits(bits: &[f64], dims: Option<u32>) -> Option<Vec<i64>> {
     let dims = dims? as usize;
     if bits.len() != dims || dims < 8 || !bits.iter().all(|b| *b == 0.0 || *b == 1.0) {
         return None;

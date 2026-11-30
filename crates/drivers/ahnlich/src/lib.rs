@@ -48,6 +48,7 @@ mod store;
 mod sync;
 mod transfer;
 mod unsupported;
+mod vsearch;
 
 pub const DEFAULT_PORT: u16 = 1369;
 
@@ -284,6 +285,20 @@ impl Driver for Ahnlich {
     /// Ahnlich's own order only (see [`browse`]).
     fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
         browse::sorted_browse(query, sort)
+    }
+
+    /// `GETSIMN` with the vector and the query's algorithm (see
+    /// [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::search(target, req)
     }
 
     /// Batched `SET`s (see [`transfer`]).

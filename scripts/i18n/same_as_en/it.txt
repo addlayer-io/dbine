@@ -420,3 +420,7 @@ snippets.json:families.ahnlich
 snippets.json:families.ahnlich-ai
 backend:almacén
 backend:esquema
+vectors.json:search.text.provider
+vectors.json:search.stats.time
+vectors.json:map.byCluster
+vectors.json:map.cluster
