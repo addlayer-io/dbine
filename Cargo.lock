@@ -7944,13 +7944,10 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema 58.4.2",
  "async-trait",
- "base64 0.22.1",
  "bytes",
- "chrono",
  "datafusion-common",
  "datafusion-physical-plan",
  "futures",
- "hmac 0.12.1",
  "lance",
  "lance-core",
  "lance-index",
@@ -7960,13 +7957,11 @@ dependencies = [
  "lance-table",
  "log",
  "object_store 0.14.2",
- "quick-xml 0.40.1",
  "rand 0.9.5",
  "reqwest 0.13.5",
  "roaring",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
  "url",
  "uuid",
@@ -11295,15 +11290,6 @@ name = "qrcode"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
-
-[[package]]
-name = "quick-xml"
-version = "0.40.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2474bd2e5029e7ccb6abb2ba48cf2383a333851dedf495901544281590c7da7f"
-dependencies = [
- "memchr",
-]
 
 [[package]]
 name = "quick-xml"

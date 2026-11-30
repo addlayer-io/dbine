@@ -358,12 +358,26 @@ the table has a vector column, and **Automatic** picks it. A column whose type
 fixes the dimensions (`vector(1536)`, `VECTOR(3, FLOAT32)`) gets vectors of
 that length; otherwise the generator has a dimensions setting (empty: the
 column's dimensions, or 8). The values are random unit vectors; `int8` and
-`uint8` columns get whole numbers in range. Sparse columns (pgvector
-`sparsevec`, Oracle `SPARSE`) get sparse vectors in their engine's text. This
-includes the vector fields of Redis, Valkey and Dragonfly search indexes.
-Qdrant's sparse vectors and Elasticsearch's `sparse_vector` are left empty
-(NULL). Pinecone's sparse vectors are left empty too. See
+`uint8` columns get whole numbers in range. This includes the vector fields
+of Redis, Valkey and Dragonfly search indexes. See
 [`test-data.md`](test-data.md).
+
+Sparse columns get one to eight non-zero positions, in their engine's own
+text:
+
+| Engine | Text | Positions | Values |
+|---|---|---|---|
+| pgvector `sparsevec` | `{2:0.5,4:1}/10` | from 1, within the column's dimensions | -1 to 1 |
+| Oracle `VECTOR(…, SPARSE)` | `[10,[1,3],[0.5,1]]` | from 0, within the column's dimensions | -1 to 1 (whole numbers for `INT8`) |
+| Qdrant, Pinecone, Chroma Cloud `sparse_vector` | `{"indices":[1,3],"values":[0.5,1]}` | from 0, no dimension | above 0, up to 1 (whole numbers for a `uint8` Qdrant vector) |
+| Milvus `SparseFloatVector` | `{"1":0.5,"3":1}` | from 0, no dimension | above 0, up to 1 |
+| OpenSearch `sparse_vector` | `{"1":0.5,"3":1}` (token ids) | no dimension | above 0, up to 1 |
+| Elasticsearch `sparse_vector` | `{"datos":0.5,"venta":1}` | words of a small vocabulary instead of positions | above 0, up to 1 |
+
+Where the engine keeps no dimension, the positions come from the dimensions
+setting, or from 1 to 998 when it is empty. Those engines' values are term
+weights (BM25, SPLADE, ELSER), so they stay positive; Milvus, Elasticsearch
+and OpenSearch take no negative one.
 
 ### Copy a subset
 
@@ -372,10 +386,21 @@ a vector: a hash or made-up value is a random vector of the same dimension,
 and noise moves each number. A subset that the driver had to cut short
 (Valkey's 10,000-document KNN maximum, for example) says it is partial in the
 plan and in the run report (checked live on an index of 10,050 documents with
-no `NUMERIC` field). Copying a subset of a Redis, Valkey or Dragonfly
-search index keeps its definition: its `PREFIX` and its vector index (a
-definition with no prefix gets `PREFIX 1 <name>:` instead of covering every
-hash). See [`data-subset.md`](data-subset.md).
+no `NUMERIC` field). Copying a subset of a Redis, Valkey or Dragonfly search
+index keeps its definition: its `PREFIX` and its vector index (a definition
+with no prefix gets `PREFIX 1 <name>:` instead of covering every hash). See
+[`data-subset.md`](data-subset.md).
+
+A sparse vector stays in the target engine's text (see
+[Test data](#test-data)): a hash or made-up value is a random sparse vector,
+with the original's dimension, or, where the engine keeps none, with positions
+up to the
+original's highest or up to 998, whichever is more; noise keeps the positions
+and moves each value, and term weights never turn negative. On Elasticsearch,
+a hash or made-up value is a map of the vocabulary's words, because the
+original's tokens are the document's own words; noise keeps the tokens and
+moves their weights. A value that doesn't read as the target engine's sparse
+text is masked to NULL, never kept.
 
 ### Notebooks (DataFrame SQL)
 
@@ -1046,9 +1071,10 @@ Particularities:
 - **AI assistant and MCP.** Its reads ask for approval, like the other
   engines whose reads aren't SQL. Qdrant can't prove a request only reads: it
   depends on the connection's API key, which DBine can't check.
-- **Limits.** Sorting by a vector column covers the loaded rows. Test data
-  and masking leave a Qdrant sparse vector empty (NULL): DBine doesn't write
-  its sparse format there yet.
+- **Test data and masking.** A sparse vector gets Qdrant's own text, its
+  positions from the dimensions setting (empty: 1 to 998) and its values
+  positive (see [Test data](#test-data)); checked live on 1.20.2.
+- **Limits.** Sorting by a vector column covers the loaded rows.
 
 ### Chroma
 
@@ -1218,7 +1244,7 @@ Particularities:
   index's browse. See [`notebooks.md`](notebooks.md).
 - **Limits.** Serverless indexes are eventually consistent: a read right
   after a write may not see it. Sorting by a vector column covers the loaded
-  rows. Test data and masking leave a sparse vector empty (NULL).
+  rows.
 
 ### LanceDB
 
