@@ -57,10 +57,10 @@
     {
       "source": "scorecard",
       "date": "2026-11-30",
-      "revision": "7170e6566a84",
+      "revision": "c2ca4a6b6d1d",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.3
+      "score": 7.1
     }
   ],
   "findings": [
@@ -4895,6 +4895,17 @@
       "status": "open"
     },
     {
+      "id": "SC-CI-Tests",
+      "source": "scorecard",
+      "severity": "LOW",
+      "kind": "Repository practice",
+      "title": "CI-Tests: 2/10 — 1 out of 5 merged PRs checked by a CI test -- score normalized to 2",
+      "component": "repository",
+      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
+      "found": "2026-11-30",
+      "status": "open"
+    },
+    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -4910,7 +4921,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
