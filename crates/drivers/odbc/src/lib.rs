@@ -40,6 +40,7 @@ mod sync;
 mod tls;
 mod transfer;
 mod vector;
+mod vector_search;
 
 use dbine_driver::sql::{
     leading_keyword, name_tokens, qualified_name, select_top, split_script, split_statements,
@@ -379,6 +380,21 @@ impl Driver for OdbcDriver {
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<String> {
         properties::script(self.preset, database, changes)
+    }
+
+    /// Db2 LUW's `VECTOR_DISTANCE`, see `vector_search`.
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        vector_search::spec(self.preset)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::script(self.preset, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
     }
 
     fn designer(&self) -> Option<DesignerSpec> {

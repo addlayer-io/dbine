@@ -74,5 +74,107 @@
   "index": {
     "summary": "Vectorial: {{text}}",
     "column": "Índice vectorial"
+  },
+  "search": {
+    "menu": "Búsqueda vectorial…",
+    "title": "Búsqueda vectorial en {{table}}",
+    "noColumn": "Esta tabla no tiene una columna de vectores en la que este motor pueda buscar.",
+    "column": "Columna de vectores",
+    "source": {
+      "vector": "Vector",
+      "text": "Texto con un modelo de IA",
+      "server": "Texto (lo vectoriza el motor)"
+    },
+    "vector": {
+      "label": "Vector de búsqueda (JSON)",
+      "sparseLabel": "Vector disperso",
+      "bad": "El vector tiene que ser un arreglo JSON de números, como [0.1, -2, 3].",
+      "badSparse": "El vector disperso tiene que ser como {1:0.5,4:2}/5 o {\"indices\":[0,3],\"values\":[0.5,2]}.",
+      "dims": "El vector tiene {{got}} dimensiones y la columna {{want}}."
+    },
+    "text": {
+      "label": "Texto a buscar",
+      "provider": "Proveedor",
+      "model": "Modelo de embeddings",
+      "prefix": "Prefijo (opcional)",
+      "sameModel": "Usá el mismo modelo con el que se generaron los vectores de la columna: con otro modelo la búsqueda no encuentra nada útil.",
+      "remote": "El texto se envía a {{vendor}} para convertirlo en vector.",
+      "download": "Descargar el modelo",
+      "downloading": "Descargando… {{pct}} %",
+      "make": "Generar el vector"
+    },
+    "k": "Resultados",
+    "metric": "Métrica",
+    "threshold": "Umbral",
+    "none": "Ninguno",
+    "keywords": "Palabras clave (búsqueda híbrida)",
+    "keywordsHint": "Opcional: se combinan con la búsqueda por vector",
+    "keywordsColumn": "Campo de las palabras clave",
+    "keywordsColumnDefault": "El del motor",
+    "fusion": "Cómo se combinan",
+    "fusions": {
+      "rrf": "Por posición (RRF)",
+      "weighted": "Por puntaje, con peso"
+    },
+    "alpha": "Peso del vector",
+    "preview": "Ver la consulta",
+    "openInQuery": "Abrir en una consulta",
+    "run": "Buscar",
+    "label": {
+      "similar": "Similares a la fila {{row}}",
+      "vector": "Vector pegado",
+      "text": "Texto: {{text}}"
+    },
+    "stats": {
+      "title": "Búsqueda vectorial",
+      "returned": "{{returned}} de {{k}} resultados",
+      "similarity": "Similitud",
+      "distance": "Distancia",
+      "fused": "Puntaje de la búsqueda híbrida (vector y palabras clave combinados)",
+      "spread": "mín {{min}} · máx {{max}} · media {{avg}} · mediana {{median}}",
+      "gap": "Brecha 1.º–2.º: {{gap}}",
+      "gapHint": "Cuánto se separa el primer resultado del segundo: cuanto más grande, más claro es el primero.",
+      "query": "Vector de búsqueda: {{dims}} dimensiones, norma {{norm}}",
+      "normalized": "normalizado",
+      "notNormalized": "sin normalizar",
+      "time": "{{ms}} ms"
+    },
+    "compare": {
+      "show": "Comparar con «{{label}}»",
+      "hide": "Ocultar la comparación",
+      "overlap": "{{n}} resultados en común ({{pct}} % de esta búsqueda); la anterior tenía {{a}} y esta {{b}}.",
+      "row": "Fila",
+      "onlyPrevious": "Solo en la anterior ({{n}}): {{rows}}",
+      "onlyThis": "Solo en esta ({{n}}): {{rows}}"
+    },
+    "gridFilters": "Con los filtros de la grilla ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Mapa de embeddings…",
+    "title": "Mapa de embeddings de {{table}}",
+    "noColumn": "Esta tabla no tiene una columna de vectores densos para dibujar.",
+    "sample": "Filas",
+    "projection": "Proyección",
+    "view": "Vista",
+    "clusters": "Clusters",
+    "epsHint": "La distancia máxima entre vecinos (distancia coseno con los vectores normalizados).",
+    "minPoints": "Mínimo de puntos",
+    "colorBy": "Color por",
+    "byCluster": "Cluster",
+    "labelBy": "Nombre de cada punto",
+    "draw": "Dibujar",
+    "sampleNote": "Muestra: las primeras {{n}} filas de la tabla ({{shown}} puntos), no la tabla entera",
+    "skipped": "{{n}} sin vector o con otras dimensiones",
+    "pickHint": "Hacé clic en un punto para ver sus vecinos más cercanos en la muestra",
+    "rotateHint": "Arrastrá para girar el mapa y usá la rueda para acercar",
+    "spin": "Girar",
+    "stopSpin": "Detener el giro",
+    "nearest": "más cercanos en la muestra",
+    "cluster": "Cluster {{n}}",
+    "others": "Otros",
+    "noise": "Ruido (sin cluster)",
+    "all": "Puntos",
+    "picked": "Elegido",
+    "neighbors": "Vecinos más cercanos"
   }
 }

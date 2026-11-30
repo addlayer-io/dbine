@@ -141,6 +141,10 @@
     "goToReferencedIn": "Ir para a linha referenciada em {{table}}",
     "referencingRows": "Linhas que a referenciam",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Buscar similares",
+    "findSimilarBy": "Por {{column}}",
+    "similarNull": "A célula está vazia",
+    "vectorSearch": "Busca vetorial…",
     "linkNull": "O valor é NULL: não há linhas relacionadas",
     "linkNewRow": "A linha é nova: ainda não está na tabela",
     "modClick": "{{key}}+clique",
@@ -382,5 +386,10 @@
     "loaded_other": "Nas {{rows}} linhas carregadas",
     "loadedHelp": "A consulta retornou mais linhas do que as carregadas: a busca não vê as demais.",
     "close": "Fechar a busca (Esc)"
+  },
+  "similar": {
+    "queryName": "Similares em {{table}}",
+    "failed": "Não foi possível buscar similares: {{error}}",
+    "noFilters": "Este motor não combina os filtros da grade com a busca vetorial: busca na tabela inteira."
   }
 }

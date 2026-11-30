@@ -1043,6 +1043,15 @@ fn vector_functions(driver: &str) -> &'static [&'static str] {
             "to_real_vector",
             "cardinality",
         ],
+        // Db2 12.1.2+ (the ODBC preset): the vector search's functions and
+        // the vector's own readers.
+        "db2" => &[
+            "vector_distance",
+            "vector",
+            "vector_dimension_count",
+            "vector_norm",
+            "vector_serialize",
+        ],
         _ => &[],
     }
 }
@@ -2230,6 +2239,14 @@ mod tests {
             on(
                 "oracle",
                 "SELECT id FROM t ORDER BY VECTOR_DISTANCE(v, TO_VECTOR('[1,2]'), COSINE) FETCH FIRST 5 ROWS ONLY"
+            ),
+            Ok(())
+        );
+        // The vector search's own query on Db2.
+        assert_eq!(
+            on(
+                "db2",
+                "SELECT t.*, VECTOR_DISTANCE(t.\"V\", VECTOR('[1,2]', 2, FLOAT32), COSINE) AS \"distance\" FROM \"T\" t ORDER BY \"distance\" FETCH FIRST 5 ROWS ONLY"
             ),
             Ok(())
         );

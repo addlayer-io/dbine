@@ -714,6 +714,20 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
+    let doc = filter_doc(filters)?;
+    let at = browse.find(".find({})").ok_or_else(|| {
+        Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
+    })?;
+    Ok(format!(
+        "{}.find({doc}){}",
+        &browse[..at],
+        &browse[at + ".find({})".len()..]
+    ))
+}
+
+/// The grid's column filters as one query filter document (see
+/// [`filtered_browse`]), also the pre-filter of a vector search.
+pub(crate) fn filter_doc(filters: &[ColumnFilter]) -> Result<String> {
     let mut conds: Vec<(String, String)> = Vec::new();
     for f in filters {
         let c = f.column.as_str();
@@ -777,7 +791,7 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     }
     // One field per key; the same field twice goes through $and.
     let mut seen = std::collections::HashSet::new();
-    let doc = if conds.iter().all(|(k, _)| seen.insert(k.clone())) {
+    Ok(if conds.iter().all(|(k, _)| seen.insert(k.clone())) {
         format!(
             "{{ {} }}",
             conds
@@ -795,15 +809,7 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
                 .collect::<Vec<_>>()
                 .join(", ")
         )
-    };
-    let at = browse.find(".find({})").ok_or_else(|| {
-        Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
-    })?;
-    Ok(format!(
-        "{}.find({doc}){}",
-        &browse[..at],
-        &browse[at + ".find({})".len()..]
-    ))
+    })
 }
 
 /// The browse query (filtered or not) sorted by the grid's columns: a

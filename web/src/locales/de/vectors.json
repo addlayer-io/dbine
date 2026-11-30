@@ -73,5 +73,107 @@
   "index": {
     "summary": "Vektor: {{text}}",
     "column": "Vektorindex"
+  },
+  "search": {
+    "menu": "Vektorsuche…",
+    "title": "Vektorsuche in {{table}}",
+    "noColumn": "Diese Tabelle hat keine Vektorspalte, in der diese Engine suchen kann.",
+    "column": "Vektorspalte",
+    "source": {
+      "vector": "Vektor",
+      "text": "Text mit einem KI-Modell",
+      "server": "Text (die Engine vektorisiert ihn)"
+    },
+    "vector": {
+      "label": "Suchvektor (JSON)",
+      "sparseLabel": "Dünnbesetzter Vektor",
+      "bad": "Der Vektor muss ein JSON-Array aus Zahlen sein, etwa [0.1, -2, 3].",
+      "badSparse": "Der dünnbesetzte Vektor muss wie {1:0.5,4:2}/5 oder {\"indices\":[0,3],\"values\":[0.5,2]} aussehen.",
+      "dims": "Der Vektor hat {{got}} Dimensionen, die Spalte {{want}}."
+    },
+    "text": {
+      "label": "Gesuchter Text",
+      "provider": "Anbieter",
+      "model": "Embedding-Modell",
+      "prefix": "Präfix (optional)",
+      "sameModel": "Verwenden Sie dasselbe Modell, mit dem die Vektoren der Spalte erzeugt wurden: Mit einem anderen Modell findet die Suche nichts Brauchbares.",
+      "remote": "Der Text wird an {{vendor}} gesendet, um ihn in einen Vektor umzuwandeln.",
+      "download": "Modell herunterladen",
+      "downloading": "Wird heruntergeladen… {{pct}} %",
+      "make": "Vektor erzeugen"
+    },
+    "k": "Ergebnisse",
+    "metric": "Metrik",
+    "threshold": "Schwellenwert",
+    "none": "Keiner",
+    "keywords": "Schlüsselwörter (hybride Suche)",
+    "keywordsHint": "Optional: werden mit der Vektorsuche kombiniert",
+    "keywordsColumn": "Feld für die Schlüsselwörter",
+    "keywordsColumnDefault": "Das der Engine",
+    "fusion": "Wie sie kombiniert werden",
+    "fusions": {
+      "rrf": "Nach Rang (RRF)",
+      "weighted": "Nach Score, gewichtet"
+    },
+    "alpha": "Vektorgewicht",
+    "preview": "Abfrage anzeigen",
+    "openInQuery": "In einer Abfrage öffnen",
+    "run": "Suchen",
+    "label": {
+      "similar": "Ähnlich zu Zeile {{row}}",
+      "vector": "Eingefügter Vektor",
+      "text": "Text: {{text}}"
+    },
+    "stats": {
+      "title": "Vektorsuche",
+      "returned": "{{returned}} von {{k}} Ergebnissen",
+      "similarity": "Ähnlichkeit",
+      "distance": "Distanz",
+      "fused": "Punktzahl der hybriden Suche (Vektor und Schlüsselwörter kombiniert)",
+      "spread": "min {{min}} · max {{max}} · Mittel {{avg}} · Median {{median}}",
+      "gap": "Abstand 1.–2.: {{gap}}",
+      "gapHint": "Wie weit das erste Ergebnis vom zweiten entfernt ist: Je größer, desto eindeutiger ist das erste.",
+      "query": "Suchvektor: {{dims}} Dimensionen, Norm {{norm}}",
+      "normalized": "normalisiert",
+      "notNormalized": "nicht normalisiert",
+      "time": "{{ms}} ms"
+    },
+    "compare": {
+      "show": "Mit „{{label}}“ vergleichen",
+      "hide": "Vergleich ausblenden",
+      "overlap": "{{n}} gemeinsame Ergebnisse ({{pct}} % dieser Suche); die vorherige hatte {{a}}, diese {{b}}.",
+      "row": "Zeile",
+      "onlyPrevious": "Nur in der vorherigen ({{n}}): {{rows}}",
+      "onlyThis": "Nur in dieser ({{n}}): {{rows}}"
+    },
+    "gridFilters": "Mit den Rasterfiltern ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Embedding-Karte…",
+    "title": "Embedding-Karte von {{table}}",
+    "noColumn": "Diese Tabelle hat keine Spalte mit dichten Vektoren zum Darstellen.",
+    "sample": "Zeilen",
+    "projection": "Projektion",
+    "view": "Ansicht",
+    "clusters": "Cluster",
+    "epsHint": "Der maximale Abstand zwischen Nachbarn (Kosinus-Distanz bei normalisierten Vektoren).",
+    "minPoints": "Mindestanzahl Punkte",
+    "colorBy": "Farbe nach",
+    "byCluster": "Cluster",
+    "labelBy": "Name jedes Punkts",
+    "draw": "Zeichnen",
+    "sampleNote": "Stichprobe: die ersten {{n}} Zeilen der Tabelle ({{shown}} Punkte), nicht die ganze Tabelle",
+    "skipped": "{{n}} ohne Vektor oder mit anderen Dimensionen",
+    "pickHint": "Klicken Sie auf einen Punkt, um seine nächsten Nachbarn in der Stichprobe zu sehen",
+    "rotateHint": "Ziehen Sie, um die Karte zu drehen, und zoomen Sie mit dem Mausrad",
+    "spin": "Drehen",
+    "stopSpin": "Drehung anhalten",
+    "nearest": "nächste in der Stichprobe",
+    "cluster": "Cluster {{n}}",
+    "others": "Andere",
+    "noise": "Rauschen (ohne Cluster)",
+    "all": "Punkte",
+    "picked": "Ausgewählt",
+    "neighbors": "Nächste Nachbarn"
   }
 }

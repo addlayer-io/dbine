@@ -523,6 +523,7 @@ snippets.json:families.ahnlich-ai
 backend:almacén
 backend:término
 backend:la multi-tenancy
+vectors.json:search.stats.time
 backend:detalle
 backend:etiqueta
 lint.json:groups.helixdb

@@ -127,6 +127,10 @@
     "goToReferencedIn": "Zur referenzierten Zeile in {{table}} springen",
     "referencingRows": "Zeilen, die darauf verweisen",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Ähnliche suchen",
+    "findSimilarBy": "Nach {{column}}",
+    "similarNull": "Die Zelle ist leer",
+    "vectorSearch": "Vektorsuche…",
     "linkNull": "Der Wert ist NULL: Es gibt keine zugehörigen Zeilen",
     "linkNewRow": "Die Zeile ist neu: Sie ist noch nicht in der Tabelle",
     "modClick": "{{key}}+Klick",
@@ -359,5 +363,10 @@
     "loaded_other": "In den {{rows}} geladenen Zeilen",
     "loadedHelp": "Die Abfrage hat mehr Zeilen geliefert, als geladen wurden: Die Suche sieht die übrigen nicht.",
     "close": "Suche schließen (Esc)"
+  },
+  "similar": {
+    "queryName": "Ähnliche in {{table}}",
+    "failed": "Ähnliche konnten nicht gesucht werden: {{error}}",
+    "noFilters": "Diese Engine kombiniert die Rasterfilter nicht mit der Vektorsuche: Sie sucht in der ganzen Tabelle."
   }
 }

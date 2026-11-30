@@ -45,6 +45,7 @@ mod stats;
 mod structure;
 mod transfer;
 mod vector;
+mod vector_search;
 
 use dbine_driver::sql::{select_top, Limit, Quote};
 use dbine_driver::{
@@ -721,6 +722,19 @@ impl Driver for OracleDriver {
             vectors: true,
             billed_metadata: false,
         }
+    }
+
+    /// `VECTOR_DISTANCE` with `FETCH APPROX` (23ai), see `vector_search`.
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::script(target, req, &|q| self.filtered_browse(q, &req.filters))
     }
 
     fn designer(&self) -> Option<DesignerSpec> {

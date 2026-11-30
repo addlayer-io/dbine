@@ -62,6 +62,9 @@
  " (el motor respondió {0})": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
+ " (el tipo del campo no se leyó: FLOAT32)": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
  " (en todos)": [
   "crates/drivers/neo4j/src/lib.rs"
  ],
@@ -82,6 +85,9 @@
  ],
  " (quedaron escritos {0} ítems en {1}": [
   "crates/drivers/dynamodb/src/transfer.rs"
+ ],
+ " (sus índices: {0})": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  " (un índice sobre la columna convertida a halfvec llega a 4000)": [
   "crates/dbine-schema/src/dialect/postgres.rs",
@@ -1199,8 +1205,14 @@
  "7 días": [
   "crates/drivers/bigquery/src/properties.rs"
  ],
+ "768 dimensiones · el más usado · 274 MB": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
  "9091 o http://servidor:9091": [
   "driver milvus"
+ ],
+ ": esta versión combina por posición (RRF)": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  ":param {0} necesita un mapa.": [
   "crates/drivers/neo4j/src/lib.rs"
@@ -2037,6 +2049,12 @@
  "Ahnlich agrupa las entradas por un hash de su vector, no por rangos": [
   "crates/drivers/ahnlich/src/delta.rs"
  ],
+ "Ahnlich busca con un vector de números": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
+ ],
+ "Ahnlich busca por la clave de cada entrada, su vector, no por «{0}»": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
+ ],
  "Ahnlich compara los valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
@@ -2623,6 +2641,9 @@
  ],
  "Amazon Keyspaces no renombra columnas, tablas ni keyspaces.": [
   "crates/drivers/cassandra/src/rename.rs"
+ ],
+ "Amazon Keyspaces no tiene vectores ni búsqueda vectorial": [
+  "crates/drivers/cassandra/src/lib.rs"
  ],
  "Amazon Keyspaces no tiene vectores: {0} pasa a {1}, sin la dimensión.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
@@ -4441,6 +4462,9 @@
  ],
  "BigQuery borra cada snapshot al vencer.": [
   "crates/drivers/bigquery/src/backup.rs"
+ ],
+ "BigQuery busca solo con vectores de números": [
+  "crates/drivers/bigquery/src/vector_search.rs"
  ],
  "BigQuery devolvió filas de {0} columnas y se pidieron {1} de {2}": [
   "crates/drivers/bigquery/src/transfer.rs"
@@ -7378,8 +7402,14 @@
  "Chroma agrupa los registros por un hash de su id, no por rangos": [
   "crates/drivers/chroma/src/delta.rs"
  ],
+ "Chroma busca con un vector de números": [
+  "crates/drivers/chroma/src/vsearch.rs"
+ ],
  "Chroma busca en el documento por texto, no lo compara con mayor y menor ni como booleano: el filtro se aplica en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma busca por el embedding de la colección, no por «{0}»": [
+  "crates/drivers/chroma/src/vsearch.rs"
  ],
  "Chroma busca un texto dentro del documento, no dentro de un valor de los metadatos: el filtro se aplica en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
@@ -7923,6 +7953,9 @@
  ],
  "ClickHouse admite hasta Decimal(76, S); el origen tiene {0} dígitos.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
+ ],
+ "ClickHouse busca solo con vectores de números": [
+  "crates/drivers/clickhouse/src/vector.rs"
  ],
  "ClickHouse lo crea sobre columnas Array(Float32), Array(Float64) o Array(BFloat16)": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
@@ -11146,6 +11179,9 @@
  "Crashdumps": [
   "crates/drivers/odbc/src/presets.rs"
  ],
+ "CrateDB busca solo con vectores de números": [
+  "crates/drivers/postgres/src/vectors.rs"
+ ],
  "CrateDB guarda las últimas 10.000 consultas por nodo (stats.jobs_log_size).": [
   "crates/drivers/postgres/src/profiler.rs"
  ],
@@ -12127,6 +12163,15 @@
  "DBine no conoce este tipo de schedule: se ve tal como está y solo se puede borrar.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
+ "DBine no conoce las columnas de «{0}»: abrí la tabla (SELECT *) y volvé a buscar": [
+  "crates/drivers/cassandra/src/search.rs"
+ ],
+ "DBine no conoce los índices de Atlas Search de «{0}»: abrí la colección para que lea sus índices y volvé a buscar": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "DBine no conoce un índice vectorial sobre «{0}» en «{1}»: abrí la colección para que lea sus índices (o creá uno) y volvé a buscar": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
  "DBine no crea claves foráneas en DSQL: se omiten las de {0}.": [
   "crates/drivers/dsql/src/sync.rs"
  ],
@@ -12745,6 +12790,9 @@
  ],
  "Dañado": [
   "crates/drivers/sqlserver/src/backup.rs"
+ ],
+ "Db2 busca solo con vectores de números": [
+  "crates/drivers/odbc/src/vector_search.rs"
  ],
  "Db2 cuenta los accesos a cada índice (INDEX_SCANS) sin separar búsquedas puntuales de recorridos por rango: se muestran como lecturas. Escrituras: KEY_UPDATES + INCLUDE_COL_UPDATES. Último uso: SYSCAT.INDEXES.LASTUSED.": [
   "crates/drivers/odbc/src/index_usage.rs"
@@ -14316,7 +14364,8 @@
  ],
  "Dragonfly": [
   "crates/drivers/redis/src/lib.rs",
-  "crates/drivers/redis/src/monitor.rs"
+  "crates/drivers/redis/src/monitor.rs",
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "Dragonfly no tiene CLIENT UNBLOCK: no se puede cortar el comando bloqueante de otro cliente sin cerrar su conexión (CLIENT KILL)": [
   "crates/drivers/redis/src/processes.rs"
@@ -14389,6 +14438,9 @@
  ],
  "Dremio no tiene WITH GRANT OPTION: otorgá MANAGE GRANTS sobre el objeto": [
   "crates/drivers/dremio/src/security.rs"
+ ],
+ "Dremio no tiene las funciones vectoriales de DuckDB (array_cosine_distance y las demás) con las que se escribe esta búsqueda": [
+  "crates/drivers/duckdb/src/vector_search.rs"
  ],
  "Dremio no tiene restricciones con nombre": [
   "crates/drivers/dremio/src/rename.rs"
@@ -14530,6 +14582,9 @@
  ],
  "DuckDB admite hasta 38 dígitos; el origen tiene {0}.": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
+ ],
+ "DuckDB busca solo con vectores de números": [
+  "crates/drivers/duckdb/src/vector_search.rs"
  ],
  "DuckDB corre dentro de DBine: no hay servidor, sesiones remotas ni uso de CPU propio que informar.": [
   "crates/drivers/duckdb/src/monitor.rs"
@@ -18006,7 +18061,8 @@
  ],
  "Elasticsearch": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
-  "crates/drivers/elasticsearch/src/lib.rs"
+  "crates/drivers/elasticsearch/src/lib.rs",
+  "crates/drivers/elasticsearch/src/vector_search.rs"
  ],
  "Elasticsearch 7 no tiene índices vectoriales (ANN): el de {0} no tiene efecto; se busca con script_score.": [
   "crates/drivers/elasticsearch/src/lib.rs"
@@ -25441,6 +25497,9 @@
   "crates/drivers/databricks/src/scheduler/form.rs",
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
+ "JACCARD compara vectores BINARY: el vector de búsqueda tiene que ser de 0 y 1, en múltiplos de 8": [
+  "crates/drivers/oracle/src/vector_search.rs"
+ ],
  "JAR en el servidor": [
   "crates/drivers/iotdb/src/scheduler/plugin.rs"
  ],
@@ -27831,6 +27890,9 @@
  "LanceDB borró las filas y agregó las nuevas en dos versiones: si algo fallaba entre las dos, la tabla quedaba vacía (la versión anterior sigue disponible para restaurarla).": [
   "crates/drivers/lancedb/src/transfer.rs"
  ],
+ "LanceDB busca con un vector de números": [
+  "crates/drivers/lancedb/src/vsearch.rs"
+ ],
  "LanceDB es una base embebida (o un servicio, en LanceDB Cloud y Enterprise): no hay sesiones de otros clientes que listar, bloquear ni terminar desde DBine.": [
   "crates/drivers/lancedb/src/unsupported.rs"
  ],
@@ -29882,6 +29944,9 @@
  "Manticore no admite NULL: no se puede borrar por una clave con valor nulo": [
   "crates/drivers/mysql/src/design.rs"
  ],
+ "Manticore no aplica un umbral a la búsqueda híbrida": [
+  "crates/drivers/mysql/src/vectors.rs"
+ ],
  "Manticore no borra backups por SQL: se borra su carpeta": [
   "crates/drivers/mysql/src/backup.rs"
  ],
@@ -31210,6 +31275,12 @@
  "Milvus borra entidades por su clave primaria: todas las filas tienen que traer la misma": [
   "crates/drivers/milvus/src/edit.rs"
  ],
+ "Milvus busca las palabras clave con BM25 en el campo disperso que una función BM25 llena desde el texto, no en el texto mismo: elegí ese campo en lugar de «{0}»": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "Milvus busca las palabras clave en el campo disperso de una función BM25: «{0}» es {1}": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
  "Milvus busca los vectores dispersos por producto interno: la distancia «{0}» queda ip, y los vecinos pueden salir en otro orden": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -31287,6 +31358,9 @@
  ],
  "Milvus no acepta valores negativos en un vector disperso, y este tiene {0} en la posición {1}.": [
   "crates/drivers/milvus/src/values.rs"
+ ],
+ "Milvus no aplica un umbral a la búsqueda híbrida (su puntaje es el del reranking, no una distancia): buscá sin palabras clave para usar un umbral": [
+  "crates/drivers/milvus/src/vsearch.rs"
  ],
  "Milvus no asegura en el servidor que un pedido solo lea: depende de los privilegios del usuario o de la clave, que DBine no puede comprobar. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
   "crates/drivers/milvus/src/unsupported.rs"
@@ -36189,6 +36263,7 @@
  ],
  "Ollama": [
   "crates/dbine-ai/src/detect.rs",
+  "crates/dbine-ai/src/embed.rs",
   "crates/dbine-ai/src/env.rs",
   "crates/dbine-ai/src/lib.rs",
   "crates/dbine-ai/src/ollama.rs"
@@ -36398,7 +36473,7 @@
  "Opción de recuperación desconocida: {0}.": [
   "crates/drivers/sqlserver/src/backup.rs"
  ],
- "Opción desconocida «{0}»: metric, nprobes, refine_factor, ef o use_index": [
+ "Opción desconocida «{0}»: metric, nprobes, refine_factor, ef, use_index, lower_bound o upper_bound": [
   "crates/drivers/lancedb/src/vsearch.rs"
  ],
  "Opción sin valor: «{0}» (clave=valor)": [
@@ -38025,6 +38100,9 @@
  "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": [
   "crates/drivers/pinecone/src/delta.rs"
  ],
+ "Pinecone busca en values o sparse_values de un índice de vectores; «{0}» es un campo de un índice de documentos, que se busca con documents/search": [
+  "crates/drivers/pinecone/src/vsearch.rs"
+ ],
  "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": [
   "crates/drivers/pinecone/src/processes.rs"
  ],
@@ -38198,6 +38276,9 @@
  ],
  "Pinecone no filtra por una clave que empieza con $ («{0}»): se hace en la grilla": [
   "crates/drivers/pinecone/src/browse.rs"
+ ],
+ "Pinecone no filtra una búsqueda por id: se filtra en la grilla": [
+  "crates/drivers/pinecone/src/vsearch.rs"
  ],
  "Pinecone no guarda los pedidos que recibe para leerlos desde su API: la cantidad y la duración de las búsquedas y escrituras están en las métricas de Prometheus del proyecto.": [
   "crates/drivers/pinecone/src/unsupported.rs"
@@ -40008,11 +40089,17 @@
  "Qdrant busca cada vector disperso con su propio índice invertido, por producto interno, no por «{0}»": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "Qdrant busca las palabras clave en un vector disperso (con su BM25) o en un campo con índice de texto completo que puntúa (Qdrant 1.20): «{0}» es {1}": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "Qdrant compara con mayor y menor solo números y fechas: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/qdrant/src/browse.rs"
  ],
  "Qdrant compara palabras o valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla": [
   "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant convierte texto solo en un vector disperso, con su BM25 (qdrant/bm25): el vector sin nombre es denso; generalo con un modelo de IA": [
+  "crates/drivers/qdrant/src/vsearch.rs"
  ],
  "Qdrant devuelve los puntos por id solo de menor a mayor: se ordenan las filas cargadas": [
   "crates/drivers/qdrant/src/browse.rs"
@@ -40052,6 +40139,9 @@
  ],
  "Qdrant no agrega vectores dispersos a una colección que ya existe («{0}»).": [
   "crates/drivers/qdrant/src/sync.rs"
+ ],
+ "Qdrant no aplica un umbral a la búsqueda híbrida (su puntaje es el de la fusión, no una similitud): buscá sin palabras clave para usar un umbral": [
+  "crates/drivers/qdrant/src/vsearch.rs"
  ],
  "Qdrant no asegura en el servidor que un pedido solo lea: depende de la clave de la conexión, que DBine no puede comprobar. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
   "crates/drivers/qdrant/src/unsupported.rs"
@@ -40715,7 +40805,11 @@
   "crates/dbine-driver/src/params.rs",
   "crates/drivers/clickhouse/src/references.rs",
   "crates/drivers/redis/src/lib.rs",
-  "crates/drivers/redis/src/monitor.rs"
+  "crates/drivers/redis/src/monitor.rs",
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
+ "Redis busca solo con vectores densos": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "Redis lee claves enteras: no filtra la lectura por lotes": [
   "crates/drivers/redis/src/transfer.rs"
@@ -42216,6 +42310,9 @@
  "Réplicas que confirman cada escritura": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
+ "SAP HANA busca solo con vectores de números": [
+  "crates/drivers/hana/src/vector_search.rs"
+ ],
  "SAP HANA no actualiza las vistas, procedimientos y funciones que usan el nombre viejo: quedan inválidos hasta que se reponen con CREATE OR REPLACE. En una versión de HANA sin CREATE OR REPLACE ese paso falla y hay que borrarlos y crearlos a mano.": [
   "crates/drivers/hana/src/rename.rs"
  ],
@@ -42391,6 +42488,9 @@
  ],
  "SQL Server admite vectores de hasta {0} dimensiones": [
   "crates/dbine-schema/src/dialect/mssql.rs"
+ ],
+ "SQL Server busca solo con vectores de números": [
+  "crates/drivers/sqlserver/src/vector_search.rs"
  ],
  "SQL Server deja de mantenerlo y libera su espacio: para volver a usarlo hay que reconstruirlo.": [
   "crates/drivers/sqlserver/src/index_usage.rs"
@@ -45572,6 +45672,9 @@
  "Snowflake borra un grafo de tareas solo suspendido.": [
   "crates/drivers/snowflake/src/scheduler/graph.rs"
  ],
+ "Snowflake busca solo con vectores de números": [
+  "crates/drivers/snowflake/src/vector_search.rs"
+ ],
  "Snowflake cambia un grafo (o una tarea suelta) solo con la raíz suspendida: el script la suspende primero y la reanuda al final.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
@@ -46337,6 +46440,9 @@
  "Solr SQL solo está disponible en SolrCloud. En modo standalone usá GET /solr/<core>/select?q=…": [
   "crates/drivers/solr/src/lib.rs"
  ],
+ "Solr busca solo con vectores densos": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
  "Solr guarda las fechas con precisión de milisegundos y «{0}» trae {1}: se perderían los dígitos de más.": [
   "crates/drivers/solr/src/transfer.rs"
  ],
@@ -46465,6 +46571,9 @@
  "Spanner": [
   "crates/dbine-core/src/conn_import/mod.rs",
   "crates/drivers/spanner/src/rename.rs"
+ ],
+ "Spanner busca solo con vectores de números": [
+  "crates/drivers/spanner/src/vector_search.rs"
  ],
  "Spanner devolvió filas sin sus columnas.": [
   "crates/drivers/spanner/src/transfer.rs"
@@ -46820,7 +46929,8 @@
  "Strong": [
   "crates/drivers/milvus/src/ddl.rs",
   "crates/drivers/milvus/src/lib.rs",
-  "crates/drivers/milvus/src/transfer.rs"
+  "crates/drivers/milvus/src/transfer.rs",
+  "crates/drivers/milvus/src/vsearch.rs"
  ],
  "Su cadena se trabó": [
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -53732,8 +53842,14 @@
  "Weaviate busca dentro de «{0}» palabra por palabra ({1}): solo encuentra una palabra entera o un pedazo de una, no un texto que cruza palabras ni el principio o el final del valor; el filtro se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
  ],
+ "Weaviate busca las palabras clave (BM25) en propiedades de texto: «{0}» es {1}": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "Weaviate busca un texto dentro de otro solo en propiedades de texto: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
+ ],
+ "Weaviate busca un texto dentro de «{0}» según cómo lo divide en palabras (su tokenización), que la búsqueda no trae: filtrá por igualdad, o en la grilla": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate compara con mayor y menor solo textos, números y fechas: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
@@ -53795,6 +53911,9 @@
  "Weaviate necesita las propiedades de «{0}» ({1}): escribilas en la opción «nested_properties», por ejemplo [{\"name\": \"a\", \"dataType\": [\"text\"]}].": [
   "crates/drivers/weaviate/src/ddl.rs"
  ],
+ "Weaviate no aplica un puntaje mínimo a la búsqueda híbrida: buscá sin palabras clave para usar un umbral de distancia": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "Weaviate no borra un vector de un objeto («{0}»): hay que reemplazar el objeto entero (PUT /v1/objects/<colección>/<id>) sin ese vector": [
   "crates/drivers/weaviate/src/edit.rs"
  ],
@@ -53824,6 +53943,9 @@
  ],
  "Weaviate no está listo para atender": [
   "crates/drivers/weaviate/src/health.rs"
+ ],
+ "Weaviate no filtra por un vector: el filtro de «{0}» se aplica en la grilla": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate no filtra «{0}» ({1}) por valor: el filtro se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
@@ -53949,7 +54071,8 @@
   "crates/drivers/weaviate/src/unsupported.rs"
  ],
  "Weaviate no tiene vectores dispersos": [
-  "crates/dbine-schema/src/dialect/weaviate.rs"
+  "crates/dbine-schema/src/dialect/weaviate.rs",
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate no tiene vectores dispersos (su búsqueda por palabras es BM25 sobre los textos): el vector queda como su texto, sin índice vectorial.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
@@ -53992,6 +54115,9 @@
  ],
  "Weaviate solo tiene puntos (geoCoordinates): el dato espacial queda como texto (GeoJSON).": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
+ ],
+ "Weaviate tipa el valor de cada filtro por el tipo de la propiedad, que la búsqueda no trae: el filtro se aplica en la grilla": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate toma «Colecciones» o «Colecciones excluidas», no las dos.": [
   "crates/drivers/weaviate/src/backup.rs"
@@ -54664,6 +54790,9 @@
  "aplicación de inicio de sesión desconocida": [
   "crates/drivers/powerbi/src/config.rs"
  ],
+ "aplicar un umbral a la búsqueda vectorial (el parser vectorSimilarity)": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
  "aprobaciones de archivos": [
   "src-tauri/src/notebook/access.rs"
  ],
@@ -54823,6 +54952,12 @@
  ],
  "build": [
   "crates/drivers/iotdb/src/monitor.rs"
+ ],
+ "buscar con el índice hnsw: hace falta Ahnlich 0.2 o posterior (el servidor es {0})": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
+ ],
+ "buscar en un vector con nombre": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "byte (entero de -128 a 127)": [
   "crates/drivers/solr/src/transfer.rs"
@@ -55169,6 +55304,12 @@
  "comando vacío": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "combinar palabras clave con la búsqueda vectorial (la consulta hybrid)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
+ "combinar palabras clave por posición (RRF)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "comillas sin cerrar": [
   "crates/drivers/etcd/src/command.rs",
   "crates/drivers/redis/src/command.rs"
@@ -55228,11 +55369,17 @@
  "con filtro, el origen se lee por lotes en una transacción de solo lectura": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
+ "con filtros": [
+  "crates/drivers/neo4j/src/search.rs"
+ ],
  "con funciones de agregado no se puede mostrar «*»: elegí las columnas": [
   "src-tauri/src/commands/query_builder.rs"
  ],
  "con los tokens de recurso que pide la aplicación con la clave de la cuenta": [
   "crates/drivers/cosmosdb/src/security.rs"
+ ],
+ "con otra similitud que la del índice": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "con otras mayúsculas": [
   "crates/drivers/mysql/src/rename_db.rs"
@@ -56355,6 +56502,9 @@
  "el campo «{0}» se llena por copyField desde «{1}»: Solr le pone esa copia y no puede guardar el valor propio de la fila ({2}), que se perdería.": [
   "crates/drivers/solr/src/transfer.rs"
  ],
+ "el campo «{0}» tiene {1} dimensiones y el vector de búsqueda {2}": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
  "el campo «{0}» viene sin valor (NULL) en la fila, pero se llena por copyField desde «{1}»: Solr le pondría esa copia y dejaría de ser NULL. Dejá el campo fuera de la carga o quitá el copyField del esquema de destino.": [
   "crates/drivers/solr/src/transfer.rs"
  ],
@@ -56999,6 +57149,12 @@
  "el mail no tiene destinatarios": [
   "src-tauri/src/tasks/mail.rs"
  ],
+ "el mapa es de 2 o 3 dimensiones": [
+  "crates/dbine-vecmap/src/lib.rs"
+ ],
+ "el mapa toma hasta {0} vectores": [
+  "crates/dbine-vecmap/src/lib.rs"
+ ],
  "el mensaje quedó vacío": [
   "src-tauri/src/tasks/message.rs"
  ],
@@ -57016,6 +57172,15 @@
   "crates/dbine-ai/src/embedded.rs"
  ],
  "el modelo integrado no responde": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el modelo integrado no responde ({0})": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el modelo integrado: la respuesta no trae un vector": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el modelo integrado: {0} (HTTP {1})": [
   "crates/dbine-ai/src/embedded.rs"
  ],
  "el modelo {0} no está descargado": [
@@ -57045,6 +57210,9 @@
  ],
  "el motor de IA se cerró al cargar el modelo ({0}): {1}": [
   "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el motor detrás de este servidor es SQLite, que no tiene funciones vectoriales": [
+  "crates/drivers/duckdb/src/vector_search.rs"
  ],
  "el motor detrás de un ODBC genérico es desconocido: DBine no sabe cómo lee ni escribe sus usuarios y permisos": [
   "crates/drivers/odbc/src/security.rs"
@@ -57312,6 +57480,12 @@
  "el permiso {0} no dice a quién se otorga": [
   "src-tauri/src/commands/schemas.rs"
  ],
+ "el peso de cada lado (RRF ponderado)": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "el peso tiene que estar entre 0 y 1": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
  "el pipeline de la vista no es válido: {0}": [
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/mongodb/src/sync.rs"
@@ -57407,6 +57581,9 @@
  ],
  "el proxy de IA agrupa las entradas por un hash de su clave, no por rangos": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el proxy de IA de Ahnlich busca con un texto, que convierte en vector su modelo: un vector se busca en la base (ahnlich-db)": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
  ],
  "el proxy de IA escribe cada entrada por su clave, el texto o la imagen que su modelo convierte en vector: la clave tiene que ser la columna «key»": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
@@ -57818,6 +57995,15 @@
  "el tamaño, la distancia, el tipo o los vectores por punto de «{0}» no cambian en una colección existente.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
+ "el texto con el BM25 del servidor": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "el texto en un campo denso (una función de embeddings)": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "el texto en un campo disperso (BM25)": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
  "el texto entre comillas no es válido: {0}": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
@@ -57897,6 +58083,13 @@
  ],
  "el túnel SSH no pudo llegar a {0}:{1}: {2}": [
   "crates/dbine-tunnel/src/lib.rs"
+ ],
+ "el umbral se aplica a la búsqueda por vector sola, sin palabras clave": [
+  "crates/drivers/elasticsearch/src/vector_search.rs",
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
+ "el umbral tiene que ser un número": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "el uso de CPU": [
   "crates/drivers/sqlserver/src/monitor.rs"
@@ -58003,6 +58196,22 @@
  "el valor {0} tiene hora y no entra en un DATE sin perderla": [
   "crates/drivers/iotdb/src/transfer.rs"
  ],
+ "el vector de búsqueda es todo ceros: no tiene dirección para la similitud coseno": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "el vector de búsqueda tiene que tener números": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/libsql/src/search.rs"
+ ],
+ "el vector disperso necesita la misma cantidad de índices y valores": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "el vector disperso repite una posición": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "el vector disperso tiene {0} dimensiones: sus índices van de 0 a {1}": [
+  "crates/drivers/oracle/src/vector_search.rs"
+ ],
  "el vector sin nombre no pasa a tener nombre (ni al revés) en una colección existente.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
@@ -58011,6 +58220,9 @@
  ],
  "el vector tiene {0} dimensiones y la columna, {1}": [
   "crates/drivers/cassandra/src/transfer.rs"
+ ],
+ "el vectorSearch de Amazon DocumentDB": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "el warehouse {0} está suspendido: el historial de las tareas no lo reanuda para no consumir créditos": [
   "crates/drivers/snowflake/src/jobs.rs"
@@ -58099,6 +58311,9 @@
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/mongodb/src/vector.rs"
  ],
+ "el índice {0} no tiene el campo «{1}»": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
  "el índice {0} no tiene un campo knnVector en «{1}»": [
   "crates/drivers/mongodb/src/vector.rs"
  ],
@@ -58109,6 +58324,9 @@
  ],
  "el índice «{0}» del clon se llama «{1}»: «{2}» ya existe en el esquema": [
   "crates/dbine-transfer/src/clone_table/embedded.rs"
+ ],
+ "el índice «{0}» es de Atlas Search (knnVector): la búsqueda vectorial usa un índice de tipo vectorSearch": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "el índice «{0}» no guarda _source (`_source.enabled: false`): no hay de dónde leer sus documentos completos": [
   "crates/drivers/elasticsearch/src/transfer.rs"
@@ -58168,8 +58386,20 @@
   "crates/drivers/bigquery/src/security.rs",
   "crates/drivers/couchbase/src/security.rs"
  ],
+ "elegí dónde buscar las palabras clave: el campo disperso que llena una función BM25": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "elegí dónde buscar las palabras clave: un vector disperso (Qdrant le aplica su BM25) o un campo con índice de texto completo": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "elegí dónde guardar el backup": [
   "src-tauri/src/sync.rs"
+ ],
+ "elegí el campo de texto donde buscar las palabras clave (uno con índice de texto completo)": [
+  "crates/drivers/cosmosdb/src/search.rs"
+ ],
+ "elegí el campo de texto donde buscar las palabras clave (uno de un índice de Atlas Search)": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "elegí el dueño del esquema": [
   "crates/drivers/databricks/src/security.rs",
@@ -58197,6 +58427,9 @@
  "elegí la columna clave para actualizar por clave": [
   "crates/dbine-driver/src/write.rs",
   "src-tauri/src/notebook/write.rs"
+ ],
+ "elegí la columna de vectores": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "elegí la conexión de {0}": [
   "src-tauri/src/commands/data_compare_query.rs"
@@ -58226,6 +58459,12 @@
  ],
  "elegí un modelo de Ollama": [
   "crates/dbine-ai/src/ollama.rs"
+ ],
+ "elegí un modelo de embeddings de {0}": [
+  "crates/dbine-ai/src/embed.rs"
+ ],
+ "elegí un modelo de embeddings integrado": [
+  "crates/dbine-ai/src/embedded.rs"
  ],
  "elegí un modelo de {0}": [
   "crates/dbine-ai/src/api.rs"
@@ -58487,6 +58726,9 @@
  ],
  "en transacción (MULTI)": [
   "crates/drivers/redis/src/processes.rs"
+ ],
+ "en un conjunto vectorial el umbral es una similitud entre 0 y 1": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "en un motor de grafos, los nodos de una etiqueta no se copian sin sus relaciones": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -58772,11 +59014,18 @@
  "escribí el scope con su bucket, «bucket.scope» (por ejemplo «mibucket.{0}»)": [
   "crates/drivers/couchbase/src/ddl.rs"
  ],
+ "escribí el texto a buscar": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "escribí el texto que querés convertir en vector": [
+  "crates/dbine-ai/src/embed.rs"
+ ],
  "escribí la URL de {0}": [
   "src-tauri/src/commands/ai.rs"
  ],
  "escribí la URL de {0} en el asistente": [
-  "crates/dbine-ai/src/api.rs"
+  "crates/dbine-ai/src/api.rs",
+  "crates/dbine-ai/src/embed.rs"
  ],
  "escribí la consulta de {0}": [
   "src-tauri/src/commands/data_compare_query.rs"
@@ -59152,8 +59401,22 @@
  "este motor": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "este motor busca con la métrica que fija la columna o su índice": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "este motor busca solo con vectores de números": [
+  "crates/drivers/cassandra/src/search.rs",
+  "crates/drivers/cosmosdb/src/search.rs",
+  "crates/drivers/couchbase/src/search.rs",
+  "crates/drivers/mongodb/src/search.rs",
+  "crates/drivers/neo4j/src/search.rs"
+ ],
  "este motor consulta una tabla a la vez: se usa solo «{0}»": [
   "src-tauri/src/commands/query_builder.rs"
+ ],
+ "este motor devuelve hasta {0} resultados por búsqueda": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "este motor hace sus backups con gpbackup / gprestore, herramientas de línea de comandos": [
   "crates/drivers/postgres/src/backup.rs"
@@ -59191,6 +59454,9 @@
  "este motor no aplica cambios de esquema": [
   "crates/dbine-driver/src/lib.rs"
  ],
+ "este motor no aplica un umbral a la búsqueda": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
  "este motor no asegura lecturas de solo lectura en el servidor": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/mysql/src/session.rs",
@@ -59225,6 +59491,29 @@
  "este motor no busca claves en el servidor": [
   "crates/dbine-driver/src/lib.rs"
  ],
+ "este motor no busca con la métrica {0}": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/ahnlich/src/vsearch.rs",
+  "crates/drivers/bigquery/src/vector_search.rs",
+  "crates/drivers/clickhouse/src/vector.rs",
+  "crates/drivers/cosmosdb/src/search.rs",
+  "crates/drivers/couchbase/src/search.rs",
+  "crates/drivers/duckdb/src/vector_search.rs",
+  "crates/drivers/hana/src/vector_search.rs",
+  "crates/drivers/lancedb/src/vsearch.rs",
+  "crates/drivers/libsql/src/search.rs",
+  "crates/drivers/mongodb/src/search.rs",
+  "crates/drivers/odbc/src/vector_search.rs",
+  "crates/drivers/oracle/src/vector_search.rs",
+  "crates/drivers/postgres/src/vectors.rs",
+  "crates/drivers/snowflake/src/vector_search.rs",
+  "crates/drivers/spanner/src/vector_search.rs",
+  "crates/drivers/sqlserver/src/vector_search.rs"
+ ],
+ "este motor no busca con vectores dispersos": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/mysql/src/vectors.rs"
+ ],
  "este motor no cancela la sentencia de otra sesión sin cerrarla": [
   "crates/drivers/odbc/src/processes.rs"
  ],
@@ -59236,6 +59525,15 @@
  ],
  "este motor no combina condiciones con OR: se usa solo el primer grupo de filtros": [
   "src-tauri/src/commands/query_builder.rs"
+ ],
+ "este motor no combina palabras clave con la búsqueda vectorial de esa forma": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "este motor no convierte texto en vector: generalo con un modelo de IA": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/oracle/src/vector_search.rs",
+  "crates/drivers/pinecone/src/vsearch.rs",
+  "crates/drivers/postgres/src/vectors.rs"
  ],
  "este motor no copia tablas directamente entre bases": [
   "crates/dbine-driver/src/lib.rs",
@@ -59275,6 +59573,9 @@
  ],
  "este motor no filtra en el servidor": [
   "crates/dbine-driver/src/lib.rs"
+ ],
+ "este motor no filtra la búsqueda vectorial en el servidor": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "este motor no filtra la lectura por lotes": [
   "crates/dbine-driver/src/transfer.rs"
@@ -59350,6 +59651,14 @@
  ],
  "este motor no ofrece backups por SQL": [
   "crates/drivers/odbc/src/backup.rs"
+ ],
+ "este motor no ofrece búsqueda vectorial": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/mysql/src/vectors.rs",
+  "crates/drivers/neo4j/src/search.rs",
+  "crates/drivers/odbc/src/vector_search.rs",
+  "crates/drivers/postgres/src/vectors.rs",
+  "crates/drivers/sqlserver/src/lib.rs"
  ],
  "este motor no ofrece el operador «{0}»": [
   "src-tauri/src/commands/query_builder.rs"
@@ -59548,6 +59857,9 @@
  ],
  "este servidor libSQL no informa transacciones (necesita Hrana 3): usá BEGIN y COMMIT": [
   "crates/drivers/libsql/src/lib.rs"
+ ],
+ "este servidor no tiene conjuntos vectoriales: buscá en un índice de búsqueda": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "este servidor no tiene cuotas de recursos (llegan con Qdrant 1.18)": [
   "crates/drivers/qdrant/src/properties.rs"
@@ -60348,6 +60660,15 @@
  "filtra en ambas direcciones": [
   "crates/drivers/powerbi/src/objects.rs"
  ],
+ "filtrar la búsqueda por id: hace falta Chroma 1.0 o posterior (el servidor es {0}, cuyo query no toma ids)": [
+  "crates/drivers/chroma/src/vsearch.rs"
+ ],
+ "filtrar mientras busca (Solr 9.0 filtra solo los más cercanos que encontró)": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
+ "filtrar mientras busca (con el motor Lucene; Faiss desde 2.9)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "filtro de seguridad (RLS)": [
   "crates/drivers/powerbi/src/dependencies.rs",
   "crates/drivers/powerbi/src/lineage.rs"
@@ -60545,11 +60866,29 @@
  "habla el protocolo {0} y esta versión de DBine el {1}": [
   "crates/dbine-plugin/src/remote.rs"
  ],
+ "hace falta MariaDB 11.7 o posterior para la búsqueda vectorial": [
+  "crates/drivers/mysql/src/vectors.rs"
+ ],
+ "hace falta SQL Server 2025 o posterior para la búsqueda vectorial": [
+  "crates/drivers/sqlserver/src/vector_search.rs"
+ ],
+ "hace falta Solr {0} o posterior para {1}": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
  "hace falta ser administrador de Power BI y autorizar la API de administración en Ajustes": [
   "crates/drivers/powerbi/src/auth/mod.rs"
  ],
+ "hace falta {0} {1} o posterior para combinar palabras clave con la búsqueda vectorial (FT.HYBRID)": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
+ "hace falta {0} {1} o posterior para {2}": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "hace menos de 1 h": [
   "crates/drivers/clickhouse/src/health.rs"
+ ],
+ "hacen falta al menos 3 vectores para dibujar un mapa": [
+  "crates/dbine-vecmap/src/lib.rs"
  ],
  "hana: no se pudo cancelar la sentencia: {0}": [
   "crates/drivers/hana/src/lib.rs"
@@ -61241,11 +61580,50 @@
  "la búsqueda JSON no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "la búsqueda con la Query API (points/query)": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "la búsqueda de Solr no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/solr/src/ddl.rs"
  ],
  "la búsqueda exacta (flat) queda aproximada: Pinecone elige el algoritmo del índice": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "la búsqueda híbrida ($rankFusion)": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda híbrida de DBine en MongoDB combina $vectorSearch con Atlas Search ($rankFusion): este servidor busca vectores con {0}": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda híbrida no aplica un umbral: su puntaje combina las dos búsquedas y no es una similitud": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda vectorial (ANN OF con un índice SAI) necesita Cassandra 5.0 o posterior; este servidor es {0}": [
+  "crates/drivers/cassandra/src/search.rs"
+ ],
+ "la búsqueda vectorial (los campos DenseVectorField)": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
+ "la búsqueda vectorial (sus funciones vectoriales)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
+ "la búsqueda vectorial de DBine busca nodos de una etiqueta": [
+  "crates/drivers/neo4j/src/search.rs"
+ ],
+ "la búsqueda vectorial de Memgraph necesita la versión 3.0 o posterior (antes era experimental, con otra API); este servidor es {0}": [
+  "crates/drivers/neo4j/src/search.rs"
+ ],
+ "la búsqueda vectorial de MongoDB filtra «{0}» solo por igualdad, rango o lista de valores (sin texto parcial ni nulos)": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda vectorial en SQL++ necesita Couchbase Server 7.6.6 o posterior (con índices vectoriales, 8.0); este servidor es {0}": [
+  "crates/drivers/couchbase/src/search.rs"
+ ],
+ "la búsqueda vectorial es de SAP HANA Cloud: hace falta SAP HANA Cloud (versión 4) o posterior": [
+  "crates/drivers/hana/src/vector_search.rs"
+ ],
+ "la búsqueda vectorial necesita Neo4j 5.11 o posterior (índices vectoriales; la búsqueda exacta, 5.18); este servidor es {0}": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "la cadena de conexión no tiene Server ni Data Source": [
   "crates/dbine-core/src/conn_import/urls.rs"
@@ -61255,6 +61633,9 @@
  ],
  "la cantidad de filas tiene que estar entre 1 y {0}": [
   "src-tauri/src/commands/datagen.rs"
+ ],
+ "la cantidad de resultados tiene que ser al menos 1": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "la cantidad de shards": [
   "crates/drivers/elasticsearch/src/sync.rs"
@@ -61667,6 +62048,9 @@
  ],
  "la columna «{0}» {1}": [
   "crates/drivers/snowflake/src/transfer.rs"
+ ],
+ "la combinación ponderada por puntaje ($scoreFusion)": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "la comparación es parcial: una fila de un solo lado puede existir del otro más allá de lo leído, así que no se inserta ni se borra": [
   "src-tauri/src/commands/data_compare.rs"
@@ -62694,8 +63078,14 @@
  "la tabla necesita al menos una columna": [
   "crates/drivers/mysql/src/design.rs"
  ],
+ "la tabla no devolvió filas": [
+  "src-tauri/src/commands/vector_map.rs"
+ ],
  "la tabla no tiene clave primaria: elegí las columnas que identifican cada fila": [
   "src-tauri/src/commands/data_compare.rs"
+ ],
+ "la tabla no tiene la columna {0}": [
+  "src-tauri/src/commands/vector_map.rs"
  ],
  "la tabla no tiene la columna «{0}»": [
   "crates/drivers/bigquery/src/transfer.rs",
@@ -62979,6 +63369,15 @@
  "las métricas (V$SYSMETRIC)": [
   "crates/drivers/oracle/src/monitor.rs"
  ],
+ "las palabras clave (BM25)": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "las palabras clave en un campo con índice de texto completo": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "las palabras clave en un vector disperso, con el BM25 del servidor": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "las particiones": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
@@ -63090,6 +63489,9 @@
  ],
  "libSQL / Turso no expone las conexiones ni las consultas en curso: cada pedido Hrana es independiente y el servidor no tiene una vista ni una API para listarlas o cancelarlas": [
   "crates/drivers/libsql/src/lib.rs"
+ ],
+ "libSQL busca solo con vectores de números": [
+  "crates/drivers/libsql/src/search.rs"
  ],
  "libSQL lo crea sobre columnas vectoriales (F32_BLOB(n), F64_BLOB(n)…)": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
@@ -63382,6 +63784,9 @@
  "los usuarios, roles y permisos de la base no forman parte del clon": [
   "crates/drivers/sqlserver/src/clone.rs"
  ],
+ "los vectores tienen dimensiones distintas ({0} y {1})": [
+  "crates/dbine-vecmap/src/lib.rs"
+ ],
  "los índices HNSW de DuckDB miden distancia L2, coseno o producto interno, y el índice usa «{0}»": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
  ],
@@ -63673,6 +64078,9 @@
  ],
  "ningún job": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
+ ],
+ "ningún índice de Atlas Search de «{0}» indexa «{1}» como texto{2}: creá uno de tipo search que lo mapee como string (o con mapeo dinámico) para buscar palabras clave": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "nivel de MCP desconocido: {0}": [
   "src-tauri/src/mcp/mod.rs"
@@ -64591,6 +64999,14 @@
  "no se pudo actualizar el driver «{0}» a {1}: {2}": [
   "crates/dbine-plugin/src/updater.rs"
  ],
+ "no se pudo agregar el filtro a la búsqueda vectorial": [
+  "crates/drivers/bigquery/src/vector_search.rs",
+  "crates/drivers/hana/src/vector_search.rs",
+  "crates/drivers/mysql/src/vectors.rs",
+  "crates/drivers/odbc/src/vector_search.rs",
+  "crates/drivers/oracle/src/vector_search.rs",
+  "crates/drivers/sqlserver/src/vector_search.rs"
+ ],
  "no se pudo agregar el filtro a la consulta de este objeto": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/ahnlich/src/browse.rs",
@@ -64598,10 +65014,12 @@
   "crates/drivers/cassandra/src/ddl.rs",
   "crates/drivers/chroma/src/browse.rs",
   "crates/drivers/clickhouse/src/schema.rs",
+  "crates/drivers/clickhouse/src/vector.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
   "crates/drivers/couchbase/src/ddl.rs",
   "crates/drivers/databricks/src/ddl.rs",
   "crates/drivers/drill/src/lib.rs",
+  "crates/drivers/duckdb/src/vector_search.rs",
   "crates/drivers/dynamodb/src/ddl.rs",
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/influxdb/src/v1.rs",
@@ -64609,6 +65027,7 @@
   "crates/drivers/influxdb/src/v3.rs",
   "crates/drivers/iotdb/src/lib.rs",
   "crates/drivers/ksqldb/src/ddl.rs",
+  "crates/drivers/libsql/src/search.rs",
   "crates/drivers/milvus/src/browse.rs",
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/mysql/src/design.rs",
@@ -64618,7 +65037,9 @@
   "crates/drivers/phoenix/src/ddl.rs",
   "crates/drivers/pinecone/src/browse.rs",
   "crates/drivers/snowflake/src/ddl.rs",
+  "crates/drivers/snowflake/src/vector_search.rs",
   "crates/drivers/spanner/src/lib.rs",
+  "crates/drivers/spanner/src/vector_search.rs",
   "crates/drivers/tdengine/src/lib.rs"
  ],
  "no se pudo agregar el filtro a la consulta de este objeto: se aplica en la grilla": [
@@ -67062,6 +67483,7 @@
  "se canceló": [
   "crates/dbine-ai/src/lib.rs",
   "crates/dbine-sync/src/lib.rs",
+  "crates/dbine-vecmap/src/lib.rs",
   "crates/drivers/trino/src/transfer.rs"
  ],
  "se canceló el desbloqueo de 1Password": [
@@ -67645,6 +68067,9 @@
  ],
  "sin stream": [
   "crates/dbine-link/src/net.rs"
+ ],
+ "sin un índice vectorial de la propiedad": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "sin valor por defecto": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
@@ -68473,6 +68898,9 @@
  "un comando": [
   "src-tauri/src/secret_sources/mod.rs"
  ],
+ "un conjunto vectorial no combina palabras clave con la búsqueda": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
  "un dato del Central Credential Provider no es válido": [
   "crates/dbine-core/src/secret_accounts.rs",
   "crates/dbine-core/src/secret_sources.rs"
@@ -68580,6 +69008,9 @@
  "un texto": [
   "crates/drivers/couchbase/src/transfer.rs"
  ],
+ "un texto con palabras clave": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "un texto de {0} caracteres": [
   "crates/drivers/oracle/src/transfer.rs"
  ],
@@ -68642,6 +69073,9 @@
  ],
  "un vector set no tiene la columna {0}": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "un vector tiene un valor que no es un número": [
+  "crates/dbine-vecmap/src/lib.rs"
  ],
  "un warehouse de Fabric se crea desde el portal de Fabric": [
   "crates/drivers/sqlserver/src/create_db.rs"
@@ -69494,6 +69928,12 @@
  "{0} busca los vectores de bits solo por distancia de Hamming, no «{1}»": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
+ "{0} busca solo con vectores de números": [
+  "crates/drivers/mysql/src/vectors.rs"
+ ],
+ "{0} busca solo con vectores densos": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "{0} bytes inesperados para {1}": [
   "crates/drivers/postgres/src/transfer.rs"
  ],
@@ -69608,6 +70048,9 @@
  ],
  "{0} corre después de «{1}», que no es del grafo.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
+ ],
+ "{0} da vectores de {1} dimensiones y la columna tiene {2}: elegí el modelo con el que se generaron sus vectores": [
+  "crates/dbine-ai/src/embed.rs"
  ],
  "{0} de PartiQL necesita la clave primaria completa en el WHERE: DynamoDB lo rechazará": [
   "crates/drivers/dynamodb/src/plan.rs"
@@ -69819,6 +70262,9 @@
  "{0} mutaciones trabadas, {1} con error": [
   "crates/drivers/clickhouse/src/health.rs"
  ],
+ "{0} necesita MongoDB {1}.{2} o posterior; este servidor es {3}.{4}{5}": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
  "{0} necesita PostgreSQL {1} o posterior en el servidor": [
   "crates/drivers/postgres/src/create_db.rs"
  ],
@@ -69877,6 +70323,9 @@
  ],
  "{0} no borra campos de una colección existente: collections/fields/drop llegó en Milvus 3.0. Para quitar el campo, creá la colección de nuevo sin él y copiá sus entidades.": [
   "crates/drivers/milvus/src/lib.rs"
+ ],
+ "{0} no busca con la métrica {1}": [
+  "crates/drivers/mysql/src/vectors.rs"
  ],
  "{0} no cabe exacto en un {1}; se redondearía": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -70036,6 +70485,9 @@
  ],
  "{0} no genera el script de creación de una base": [
   "crates/drivers/odbc/src/create_db.rs"
+ ],
+ "{0} no genera embeddings: usá el modelo integrado, Ollama, LM Studio o una clave de API de OpenAI, Azure OpenAI, Gemini o un servidor compatible con OpenAI": [
+  "crates/dbine-ai/src/embed.rs"
  ],
  "{0} no guarda la zona horaria de una hora.": [
   "crates/dbine-schema/src/dialect/dremio.rs",
@@ -70681,7 +71133,8 @@
   "crates/drivers/redis/src/ddl.rs"
  ],
  "{0} tiene que ser un número, no «{1}»": [
-  "crates/drivers/lancedb/src/index.rs"
+  "crates/drivers/lancedb/src/index.rs",
+  "crates/drivers/lancedb/src/vsearch.rs"
  ],
  "{0} tiene que ser un número.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
@@ -70782,6 +71235,9 @@
  "{0} · partición {1} ({2} partes)": [
   "crates/drivers/clickhouse/src/health.rs"
  ],
+ "{0} · se descarga la primera vez": [
+  "crates/dbine-ai/src/embed.rs"
+ ],
  "{0} · {1} (lo cubre {2})": [
   "crates/drivers/mysql/src/health.rs"
  ],
@@ -70829,6 +71285,9 @@
  "{0} — El tipo vector, los índices vectoriales y las funciones VECTOR_* son de SQL Server 2025 y Azure SQL.": [
   "crates/drivers/sqlserver/src/vector.rs"
  ],
+ "{0} — VECTOR_SEARCH es una función preliminar en SQL Server 2025: la base la reconoce con PREVIEW_FEATURES activado (ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON).": [
+  "crates/drivers/sqlserver/src/vector.rs"
+ ],
  "{0}() lleva {1} argumentos: el vector de la columna, el de la consulta{2}": [
   "crates/drivers/lancedb/src/query.rs"
  ],
@@ -70846,6 +71305,9 @@
  ],
  "{0}, después de {1}": [
   "crates/drivers/snowflake/src/jobs.rs"
+ ],
+ "{0}, la búsqueda es exacta (vector.similarity.*), que necesita Neo4j 5.18 o posterior; este servidor es {1}": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "{0}, que depende de {1}, y {2} no se clona: {3}": [
   "crates/drivers/sqlserver/src/clone.rs"
@@ -71422,6 +71884,15 @@
  "{0}: guarda sus entradas originales (STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, sin STOREORIGINAL, y volver a cargar sus entradas; se deja como está.": [
   "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
+ "{0}: hace falta Milvus {1}.{2} o posterior (el servidor es {3})": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "{0}: hace falta Qdrant {1} o posterior (el servidor es {2})": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "{0}: hace falta Weaviate {1}.{2} o posterior (el servidor es {3})": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "{0}: identidad del destino en {1}, como en el origen": [
   "src-tauri/src/commands/migration.rs"
  ],
@@ -71505,6 +71976,9 @@
  ],
  "{0}: la opción {1} se quitó en el origen; CQL no la vuelve al valor por defecto, se deja como está.": [
   "crates/drivers/cassandra/src/sync.rs"
+ ],
+ "{0}: la respuesta no trae un vector": [
+  "crates/dbine-ai/src/embed.rs"
  ],
  "{0}: la restricción CHECK [{1}] no se crea porque usa {2}": [
   "crates/drivers/sqlserver/src/clone.rs"
@@ -72896,6 +73370,12 @@
  "«{0}» no es un cambio de un paso de una cadena en curso.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
+ "«{0}» no es un campo de filtro del índice vectorial «{1}»: agregalo al índice como campo filter para filtrar la búsqueda": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "«{0}» no es un campo vectorial": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
  "«{0}» no es un certificado: pesa más de 1 MB": [
   "crates/drivers/powerbi/src/auth/certificate.rs"
  ],
@@ -73929,6 +74409,9 @@
  "«{0}» no es una colección (bucket.scope.colección)": [
   "crates/drivers/couchbase/src/security.rs"
  ],
+ "«{0}» no es una columna de «{1}»": [
+  "crates/drivers/cassandra/src/search.rs"
+ ],
  "«{0}» no es una comparación válida (<, = o >).": [
   "crates/drivers/sqlserver/src/agent/alert.rs"
  ],
@@ -74402,6 +74885,9 @@
  ],
  "«{0}» repite el campo «{1}», que ya tiene su propia columna": [
   "crates/drivers/elasticsearch/src/transfer.rs"
+ ],
+ "«{0}» se busca con un vector {1}": [
+  "crates/drivers/pinecone/src/vsearch.rs"
  ],
  "«{0}» se cargó con las primeras {1} filas (el tope por tabla de Configuración › Notebooks)": [
   "src-tauri/src/notebook/local.rs"

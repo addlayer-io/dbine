@@ -19,7 +19,7 @@ fn client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
-fn unreachable(base: &str, e: reqwest::Error) -> AiError {
+pub(crate) fn unreachable(base: &str, e: reqwest::Error) -> AiError {
     AiError::NotAvailable(format!(
         "Ollama no responde en {base} ({e}). ¿Está abierto?"
     ))

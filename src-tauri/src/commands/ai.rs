@@ -639,6 +639,47 @@ pub async fn ai_download_model(
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedArgs {
+    pub provider: ProviderKind,
+    pub model: String,
+    pub text: String,
+    /// The vector column's dimensions, when known: the vector is checked
+    /// against them (never cut).
+    #[serde(default)]
+    pub dims: Option<usize>,
+}
+
+/// Text → vector for the vector search, with a provider the user set up
+/// for the assistant (`dbine_ai::embed`). The built-in models must be
+/// downloaded first (`ai_download_model`, which brings the engine too).
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_embed(ai: State<'_, AiRuntime>, args: EmbedArgs) -> CommandResult<Vec<f64>> {
+    let req = dbine_ai::embed::EmbedRequest {
+        kind: args.provider,
+        model: args.model,
+        text: args.text,
+        dims: args.dims,
+    };
+    Ok(dbine_ai::embed::embed(&req, &ai.endpoints, &Cancel::new()).await?)
+}
+
+#[derive(Deserialize)]
+pub struct ProviderArgs {
+    pub provider: ProviderKind,
+}
+
+/// The provider's embedding models, for the search panel's picker (the
+/// built-in ones say whether they are downloaded and their size).
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_embed_models(
+    ai: State<'_, AiRuntime>,
+    args: ProviderArgs,
+) -> CommandResult<Vec<dbine_ai::ModelInfo>> {
+    Ok(dbine_ai::embed::models(args.provider, &ai.endpoints).await?)
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub async fn ai_delete_model(ai: State<'_, AiRuntime>, args: IdArgs) -> CommandResult<()> {
     let m = embedded::catalog_model(&args.id)

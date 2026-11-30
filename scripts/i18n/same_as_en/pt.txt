@@ -298,4 +298,8 @@ snippets.json:families.ahnlich
 snippets.json:families.ahnlich-ai
 backend:Almacenes
 backend:almacén
+vectors.json:search.stats.time
+vectors.json:map.clusters
+vectors.json:map.byCluster
+vectors.json:map.cluster
 lint.json:groups.helixdb
