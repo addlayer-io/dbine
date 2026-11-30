@@ -81,6 +81,7 @@ packages! {
     "duckdb" => dbine_driver_duckdb,
     "dynamodb" => dbine_driver_dynamodb,
     "elasticsearch" => dbine_driver_elasticsearch,
+    "faiss" => dbine_driver_faiss,
     "firebird" => dbine_driver_firebird,
     "hana" => dbine_driver_hana,
     "helixdb" => dbine_driver_helixdb,

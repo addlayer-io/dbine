@@ -25,6 +25,7 @@ mod duckdb;
 mod dynamodb;
 mod elasticsearch;
 mod exasol;
+mod faiss;
 mod firebird;
 mod graph;
 mod greptimedb;
@@ -480,6 +481,7 @@ const LOOKUPS: &[Lookup] = &[
     iotdb::lookup,
     kdb::lookup,
     ksqldb::lookup,
+    faiss::lookup,
     lancedb::lookup,
     manticore::lookup,
     milvus::lookup,

@@ -3967,6 +3967,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-faiss"
+version = "0.1.0"
+dependencies = [
+ "dbine-driver",
+ "dbine-transfer",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "dbine-driver-firebird"
 version = "0.1.15"
 dependencies = [
@@ -4481,6 +4493,7 @@ dependencies = [
  "dbine-driver-dynamodb",
  "dbine-driver-elasticsearch",
  "dbine-driver-etcd",
+ "dbine-driver-faiss",
  "dbine-driver-firebird",
  "dbine-driver-flightsql",
  "dbine-driver-hana",

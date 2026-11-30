@@ -702,6 +702,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "libsql" => libsql(&mut b),
         "duckdb" | "duckdb_files" => duckdb(&mut b),
         "lancedb" => lancedb(&mut b),
+        "faiss" => faiss(&mut b),
         "mongodb" | "documentdb" | "ferretdb" => mongo(&mut b),
         "redis" | "valkey" | "dragonfly" => redis(&mut b),
         "cassandra" | "scylladb" | "keyspaces" => cassandra(&mut b),
@@ -1844,6 +1845,26 @@ fn lancedb(b: &mut B) {
         pretty(&obj(members)),
         vec![],
     );
+}
+
+/// A folder of Faiss indexes, or one index file: Python reads a file with
+/// `faiss.read_index` (`read_index_binary` for a binary one).
+fn faiss(b: &mut B) {
+    let c = b.c;
+    let path = file_path(c);
+    b.push("path", "", path.clone(), vec![]);
+    let lower = path.to_ascii_lowercase();
+    let one_file = lower.ends_with(".faiss") || lower.ends_with(".index");
+    let py = python::py_lit;
+    let code = if one_file {
+        format!("faiss.read_index({})", py(&path))
+    } else {
+        format!(
+            "{{p: faiss.read_index(p) for p in glob.glob(os.path.join({}, \"*.faiss\"))}}",
+            py(&path)
+        )
+    };
+    b.push("python", "Python (faiss)", code, vec![]);
 }
 
 fn duckdb(b: &mut B) {

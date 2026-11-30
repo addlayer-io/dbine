@@ -24,6 +24,7 @@ dbine-driver-dsql = { path = "../drivers/dsql", optional = true }
 dbine-driver-duckdb = { path = "../drivers/duckdb", optional = true }
 dbine-driver-dynamodb = { path = "../drivers/dynamodb", optional = true }
 dbine-driver-elasticsearch = { path = "../drivers/elasticsearch", optional = true }
+dbine-driver-faiss = { path = "../drivers/faiss", optional = true }
 dbine-driver-firebird = { path = "../drivers/firebird", optional = true }
 dbine-driver-hana = { path = "../drivers/hana", optional = true }
 dbine-driver-helixdb = { path = "../drivers/helixdb", optional = true }
@@ -87,6 +88,7 @@ default = [
     "duckdb",
     "dynamodb",
     "elasticsearch",
+    "faiss",
     "firebird",
     "hana",
     "helixdb",
@@ -137,6 +139,7 @@ dsql = ["dep:dbine-driver-dsql"]
 duckdb = ["dep:dbine-driver-duckdb"]
 dynamodb = ["dep:dbine-driver-dynamodb"]
 elasticsearch = ["dep:dbine-driver-elasticsearch"]
+faiss = ["dep:dbine-driver-faiss"]
 firebird = ["dep:dbine-driver-firebird"]
 hana = ["dep:dbine-driver-hana"]
 helixdb = ["dep:dbine-driver-helixdb"]

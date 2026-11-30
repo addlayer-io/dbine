@@ -514,6 +514,10 @@ const RESERVED_NAMES: &[&str] = &[
     "dax_frame",
     "lancedb",
     "lancedb_frame",
+    "faiss",
+    "faiss_frame",
+    "faiss_open",
+    "faiss_stored",
     "azure",
     "display",
     "np",
@@ -730,6 +734,9 @@ enum Kind {
     /// LanceDB: DuckDB over the tables' Lance data (`lancedb_frame`), and
     /// LanceDB's own search for a vector search.
     Lance,
+    /// Faiss index files read with `faiss` from PyPI: the console's reading
+    /// commands through `faiss_frame` (`faiss.read_index`, then the search).
+    Faiss,
     /// Ahnlich's DB service with ahnlich-client-py (grpclib): each read
     /// command as its request, awaited, `ahnlich_frame` of the last.
     Ahnlich,
@@ -1090,6 +1097,7 @@ fn setup_inner(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
             return st;
         }
         "lancedb" => return lance_setup(c, var, sec),
+        "faiss" => return faiss_setup(c, var),
         "duckdb_files" => {
             return Setup::none("DBine shows the files of a folder as its tables: read them in a DataFrame SQL cell instead (`read_csv`, `read_parquet`…)")
         }
@@ -1718,6 +1726,120 @@ fn lance_setup(c: &PyConn, var: &str, sec: &mut Secrets) -> Setup {
         }
     }
     st
+}
+
+/// A folder of Faiss indexes (or one index file): the path, which the
+/// cells' `faiss_frame` opens with `faiss.read_index`.
+fn faiss_setup(c: &PyConn, var: &str) -> Setup {
+    let mut st = Setup {
+        packages: vec!["faiss-cpu", "numpy"],
+        imports: vec![
+            "import os",
+            "import json",
+            "import numpy as np",
+            "import faiss",
+        ],
+        helpers: vec![FAISS_HELPER],
+        ..Setup::new(Kind::Faiss)
+    };
+    let path = c.host.trim();
+    let path = if path.starts_with("~/") {
+        format!("os.path.expanduser({})", py_lit(path))
+    } else {
+        py_lit(path)
+    };
+    st.code.push(format!(
+        "{var} = {path}  # a folder of Faiss indexes, or one index file"
+    ));
+    st
+}
+
+/// The console's commands that only read (crates/drivers/faiss/src/console.rs).
+const FAISS_READS: &[&str] = &[
+    "search",
+    "range_search",
+    "reconstruct",
+    "reconstruct_n",
+    "info",
+];
+const FAISS_WRITES: &[&str] = &[
+    "add",
+    "add_with_ids",
+    "update",
+    "remove_ids",
+    "drop_field",
+    "train",
+    "create",
+    "set",
+    "rename",
+    "drop",
+    "backup",
+    "restore",
+    "delete_backup",
+];
+
+/// A Faiss console cell (`search docs {"vector": […], "k": 5}`) as Python:
+/// one reading command through `faiss_frame`.
+fn faiss_cell(client: &str, source: &str) -> Result<String, String> {
+    let text: String = source
+        .lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            !(t.starts_with('#') || t.starts_with("//"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text = text.trim();
+    let verb: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let rest = text[verb.len()..].trim_start();
+    if FAISS_WRITES.contains(&verb.as_str()) {
+        return Err(format!(
+            "`{verb}` changes the index: it isn't run from the exported notebook"
+        ));
+    }
+    if verb == "list" {
+        return Ok(format!(
+            "pd.DataFrame({{\"name\": sorted(os.path.splitext(f)[0] for f in os.listdir({client}) if f.endswith((\".faiss\", \".index\")))}})"
+        ));
+    }
+    if !FAISS_READS.contains(&verb.as_str()) {
+        return Err(format!("`{verb}` isn't a command of DBine's Faiss console"));
+    }
+    let (name, body) = match rest.strip_prefix('"') {
+        Some(q) => {
+            let end = q.find('"').ok_or("the index name has no closing quote")?;
+            (q[..end].to_string(), q[end + 1..].trim())
+        }
+        None => {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || c == '{')
+                .unwrap_or(rest.len());
+            (rest[..end].to_string(), rest[end..].trim())
+        }
+    };
+    if name.is_empty() {
+        return Err(format!("`{verb}` needs the index's name"));
+    }
+    let body: Value = if body.is_empty() {
+        Value::Object(Default::default())
+    } else {
+        serde_json::from_str(body).map_err(|_| {
+            "the cell holds more than one command, or its JSON body doesn't parse: a cell runs one command in the exported notebook".to_string()
+        })?
+    };
+    if body.get("exact").and_then(Value::as_bool) == Some(true) {
+        return Err("`exact` is DBine's scan of every stored vector: in Python, set nprobe to the index's nlist (IVF), or search an IndexFlat of the vectors reconstruct_n gives".into());
+    }
+    Ok(format!(
+        "faiss_frame({client}, {}, {}, {})",
+        py_lit(&verb),
+        py_lit(&name),
+        py_value(&body)
+    ))
 }
 
 /// The connection's namespace (its database), as LanceDB's path.
@@ -2816,6 +2938,114 @@ const LANCEDB_HELPER: &str = r##"def lancedb_frame(db, sql, namespace=None):
                 # LanceDB Cloud or Enterprise: the table is read whole.
                 con.register(name, table.to_arrow())
     return con.sql(sql).df()"##;
+
+/// DBine's Faiss console read in Python: the index file of a name (its
+/// `.faiss` or `.index`), its fields from the `.jsonl` / `.json` beside it,
+/// and each reading command as `faiss.read_index` and its method. Stored
+/// vectors come in the order DBine browses them (an IVF list by list);
+/// binary vectors are bits, most significant first, as `np.unpackbits`.
+const FAISS_HELPER: &str = r##"def faiss_open(folder, name):
+    """An index of a DBine Faiss connection (a folder of .faiss / .index files, or one file) and the fields of its .jsonl / .json beside it."""
+    path = folder
+    if os.path.isdir(folder):
+        path = next((p for p in (os.path.join(folder, name + "." + e) for e in ("faiss", "index")) if os.path.isfile(p)), os.path.join(folder, name))
+    with open(path, "rb") as f:
+        binary = f.read(2) == b"IB"
+    index = faiss.read_index_binary(path) if binary else faiss.read_index(path)
+    fields, stem = {}, os.path.splitext(path)[0]
+    if os.path.isfile(stem + ".jsonl"):
+        with open(stem + ".jsonl", encoding="utf-8") as f:
+            for o in (json.loads(l) for l in f if l.strip()):
+                if isinstance(o, dict) and "id" in o:
+                    fields[int(o.pop("id"))] = o
+    elif os.path.isfile(stem + ".json"):
+        with open(stem + ".json", encoding="utf-8") as f:
+            d = json.load(f)
+        items = d.items() if isinstance(d, dict) else [(o.pop("id", None), o) for o in d if isinstance(o, dict)]
+        fields = {int(k): v for k, v in items if isinstance(v, dict) and str(k).lstrip("-").isdigit()}
+    return index, binary, fields
+
+
+def faiss_stored(index, binary):
+    """Every stored vector with its id, in the index's order (as DBine browses it)."""
+    down = faiss.downcast_IndexBinary if binary else faiss.downcast_index
+    index = down(index)
+    ids = None
+    if hasattr(index, "id_map"):
+        ids = faiss.vector_to_array(index.id_map)
+        index = down(index.index)
+    if hasattr(index, "invlists"):
+        il, out, vecs = index.invlists, [], []
+        for l in range(index.nlist):
+            n = il.list_size(l)
+            if n:
+                lids = faiss.rev_swig_ptr(il.get_ids(l), n).copy()
+                out.extend(lids.tolist())
+                for o in range(n):
+                    v = np.empty(index.code_size if binary else index.d, dtype="uint8" if binary else "float32")
+                    index.reconstruct_from_offset(l, o, faiss.swig_ptr(v))
+                    vecs.append(v)
+        inner = np.array(out, dtype="int64")
+        return (ids[inner] if ids is not None else inner), np.array(vecs)
+    vecs = index.reconstruct_n(0, index.ntotal) if index.ntotal else np.zeros((0, index.code_size if binary else index.d))
+    return (ids if ids is not None else np.arange(index.ntotal, dtype="int64")), vecs
+
+
+def faiss_frame(folder, command, name, body):
+    """A DBine Faiss console reading command (search, range_search, reconstruct, reconstruct_n, info) as a DataFrame: id, distance or score, vector and the fields."""
+    index, binary, fields = faiss_open(folder, name)
+    if command == "info":
+        return pd.DataFrame({"property": ["class", "d", "ntotal", "metric_type", "is_trained"], "value": [type(faiss.downcast_IndexBinary(index) if binary else faiss.downcast_index(index)).__name__, index.d, index.ntotal, "hamming" if binary else int(index.metric_type), index.is_trained]})
+    def vec(v):
+        return np.unpackbits(np.asarray(v, dtype="uint8"))[: index.d].tolist() if binary else np.asarray(v, dtype="float32").tolist()
+    def as_x(vs):
+        return np.array([np.packbits(np.array(v, dtype="uint8")) for v in vs], dtype="uint8") if binary else np.array(vs, dtype="float32")
+    ids, vectors = faiss_stored(index, binary)
+    at = {int(i): p for p, i in reversed(list(enumerate(ids)))}
+    def rows(found, score=None, query=None):
+        out = []
+        for q, i, s in found:
+            r = {} if query is None else {"query": q}
+            r["id"] = int(i)
+            if score is not None:
+                r[score] = float(s)
+            if body.get("with_vector", True):
+                r["vector"] = vec(vectors[at[int(i)]]) if int(i) in at else None
+            r.update(fields.get(int(i), {}))
+            out.append(r)
+        cols = (["query"] if query is not None else []) + ["id"] + ([score] if score else []) + (["vector"] if body.get("with_vector", True) else [])
+        return pd.DataFrame(out) if out else pd.DataFrame(columns=cols)
+    if command == "reconstruct":
+        want = body.get("ids", [body["id"]] if "id" in body else [])
+        return rows([(None, i, None) for i in want if int(i) in at])
+    if command == "reconstruct_n":
+        start, n = int(body.get("start", 0)), int(body.get("n", 100))
+        return rows([(None, i, None) for i in ids[start:start + n]])
+    if "vectors" in body:
+        xs = body["vectors"]
+    elif "vector" in body:
+        xs = [body["vector"]]
+    else:
+        want = body.get("ids", [body["id"]] if "id" in body else [])
+        xs = [vec(vectors[at[int(i)]]) for i in want]
+    x = as_x(xs)
+    ps = faiss.ParameterSpace()
+    if "nprobe" in body:
+        ps.set_index_parameter(index, "nprobe", int(body["nprobe"]))
+    if "efSearch" in body:
+        ps.set_index_parameter(index, "efSearch", int(body["efSearch"]))
+    score = "score" if not binary and index.metric_type in (faiss.METRIC_INNER_PRODUCT, faiss.METRIC_Jaccard) else "distance"
+    many = len(xs) > 1
+    if command == "range_search":
+        lims, D, I = index.range_search(x, body["radius"])
+        found = []
+        for q in range(len(xs)):
+            part = sorted(zip(D[lims[q]:lims[q + 1]], I[lims[q]:lims[q + 1]]), key=lambda t: -t[0] if score == "score" else t[0])
+            found.extend((q, i, d) for d, i in part)
+    else:
+        D, I = index.search(x, int(body.get("k", 10)))
+        found = [(q, i, d) for q in range(len(xs)) for d, i in zip(D[q], I[q]) if i >= 0]
+    return rows(found, score, "query" if many else None)"##;
 
 /// Milvus's REST API v2, as the driver reaches it: `POST` to
 /// `/v2/vectordb/<endpoint>` with the database in `DB-Name` (the body's
@@ -4470,6 +4700,7 @@ fn query_code(
         Kind::Flight => format!("{var} = flight_frame({client}, {lit})"),
         Kind::PowerBi => format!("{var} = dax_frame({client}, {lit})"),
         Kind::Lance => format!("{var} = {}", lance_query(client, c, source)?),
+        Kind::Faiss => format!("{var} = {}", faiss_cell(client, source)?),
         Kind::Ahnlich => ahnlich_cell(source, client, var, false)?,
         Kind::AhnlichAi => ahnlich_cell(source, client, var, true)?,
         Kind::Http(Http::Weaviate) => match weaviate_cell(source)? {
@@ -4864,6 +5095,7 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
             Kind::Flight => "flight",
             Kind::PowerBi => "pbi",
             Kind::Lance => "lance",
+            Kind::Faiss => "faiss",
             Kind::Ahnlich | Kind::AhnlichAi => "ahnlich",
             Kind::Cosmos => "cosmos",
             Kind::None => "conn",
@@ -5261,6 +5493,7 @@ pub fn mapping_of(c: &PyConn) -> (String, Option<String>) {
         Kind::Flight => "adbc-driver-flightsql",
         Kind::PowerBi => "requests + azure-identity",
         Kind::Lance => "lancedb + duckdb",
+        Kind::Faiss => "faiss-cpu",
         Kind::Ahnlich | Kind::AhnlichAi => "ahnlich-client-py",
         Kind::Cosmos => "azure-cosmos (commented cells)",
         Kind::None => "none",

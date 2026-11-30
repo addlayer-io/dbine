@@ -46,7 +46,7 @@ for that pair of engines are enabled; the others show why.
 ## The Migrate tab
 
 1. **Target:**
-   - The source's collections count as tables: Qdrant, Chroma, Pinecone, Milvus, Ahnlich, Weaviate,
+   - The source's collections count as tables: Qdrant, Chroma, Pinecone, Milvus, Faiss, Ahnlich, Weaviate,
      MongoDB, Cosmos DB, CouchDB and Couchbase collections are listed and migrated like tables.
    - The source's graph labels count as tables too (see
      [Graph labels as sources](#graph-labels-as-sources)).

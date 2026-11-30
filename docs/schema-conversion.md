@@ -196,6 +196,23 @@ why:
     kept, and so is the key, as LanceDB's unenforced primary key.
   - It has no defaults, auto-increment, foreign keys, checks or comments.
     Details in [vectors.md](vectors.md#lancedb).
+- **Faiss:**
+  - An index is a file: `id` (the Faiss id, an integer), one vector
+    (`vector(n)`, float32, or `bit(n)` for a binary index) and the fields of
+    its sidecar file (`bigint`, `double`, `text`, `boolean`, `json`).
+  - The vector of the first vector index is the index's vector; other
+    vectors stay as lists of numbers, said. A vector without a dimension, or
+    a sparse one, stays a field.
+  - HNSW keeps `m`, `ef_construction` and `ef_search`; IVFFlat becomes an
+    IVF with its `lists`; `int8` and `pq` become SQ8 and PQ; another
+    algorithm becomes HNSW, said. L2, inner product, L1 and Hamming are kept;
+    cosine becomes the inner product, said. A vector without an index gets
+    Flat with L2.
+  - A single integer key is the Faiss id (renamed `id`, and kept in an
+    IDMap2); any other key is a field, and Faiss numbers the vectors by
+    position, said.
+  - It has no other indexes, defaults, auto-increment, foreign keys, checks
+    or comments. Details in [vectors.md](vectors.md#faiss).
 - **Milvus:**
   - Each table is a collection and each row an entity, with one primary key,
     typed fields and at least one vector, each vector with its index. Names

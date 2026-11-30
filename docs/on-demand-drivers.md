@@ -31,6 +31,9 @@ tests check it (`crates/dbine-plugin-host/tests/parity.rs`).
   only the first time someone connects to LanceDB, like the others, and not
   before.
 
+- **Faiss:** it needs no native library: DBine reads and writes the Faiss
+  index files itself.
+
 ## How it works
 
 Each crate in `crates/drivers/` is compiled as a separate program, the

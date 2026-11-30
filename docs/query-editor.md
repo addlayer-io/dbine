@@ -70,6 +70,12 @@ Comments and blank lines belong to no statement.
   line; for example `POST /v2/vectordb/entities/search`. The database is the
   tab's, or the body's `dbName`. Milvus queries and searches only collections
   loaded in memory. Lines starting with `#` or `//` are comments.
+- **Faiss (console).** A statement is a Faiss method: the command, the index
+  name and a JSON body, up to a blank line; for example
+  `search docs {"vector": [0.1, 0.2, 0.3], "k": 5}`. A script runs its
+  commands in order and stops at the first error. A read-only connection runs
+  only the reads (`search`, `range_search`, `reconstruct`, `reconstruct_n`,
+  `info`, `list`).
 - **Ahnlich and Ahnlich AI (console).** The language of `ahnlich-cli`: a
   statement is a command (`LISTSTORES`, `CREATESTORE`, `SET`, `GETSIMN`,
   `GETKEY`, `GETPRED`, `DELKEY`, `DROPSTORE`, `INFOSERVER`…) that ends at a `;`
@@ -254,6 +260,7 @@ completed as keywords, not as functions.
 - **HelixDB.** The functions of the Cypher profile it accepts and the keys of
   a native query, from a static catalog: HelixDB lists none and gives no
   version.
+- **Faiss.** The console's commands (`search`, `range_search`, `reconstruct`, `add`, `create`, `set`, `backup`…), each with the shape of its JSON body, from a static catalog.
 - **Milvus.** The functions and operators of its boolean expressions (the
   `filter` of queries and searches), `count(*)` and the keys of its search
   requests, from a static catalog filtered by the server's version (Milvus
