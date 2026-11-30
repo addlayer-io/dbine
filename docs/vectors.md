@@ -426,6 +426,142 @@ The generated Markdown and HTML show a vector index's settings in a column of
 the table's indexes, where the table has one. See
 [`database-docs.md`](database-docs.md).
 
+### Vector search
+
+Per-engine search support: see [`engine-support.md`](engine-support.md#vector-search).
+
+**Find similar.** Right-click any cell of a row that has a vector, in the
+rows of a table, and choose "Find similar" ("Buscar similares"). DBine writes
+the engine's own query for the nearest 10 rows to that row's vector and opens
+it in a new query that runs at once, so what ran is always in view and can be
+edited or copied. The row itself is usually the first result, at distance 0.
+With several vector columns the menu offers each one. A row whose vector is
+NULL can't search. Sparse vectors search only where the engine searches
+sparse vectors. The metric is the one the column's vector index uses, when
+the table has one. If the grid has column filters, they go with the search
+where the engine narrows a search with filters; where it doesn't, DBine says
+the search covers the whole table.
+
+**The panel.** "Vector search…" ("Búsqueda vectorial…") is in the table's menu
+in the explorer, where the engine has a vector search, and in the same cell
+menu (filled with that cell's column and vector). It asks for:
+
+- **Column:** a vector column of the table.
+- **What to search with:**
+  - *A vector:* a JSON array, checked against the column's dimensions. For a
+    sparse column, the engine's sparse text, for example `{1:0.5,4:2}/5`.
+  - *A text turned into a vector by an AI model* (below).
+  - *A text the engine vectorizes*, only where the engine does it itself (a
+    collection's vectorizer). The text goes in the query and the server makes
+    the vector.
+- **Top K** (the engine's own limit applies), the **metric** where the engine
+  lets the query choose it (it starts at the column's index metric) and a
+  **threshold** (a distance at most, or a score at least, as the engine
+  measures) where the engine applies one.
+- **Keywords**, where the engine mixes them with the vector (hybrid search):
+  the fusion (reciprocal rank, or weighted with a 0 to 1 weight for the
+  vector side, as far as the engine offers each) and, where the engine names
+  it, the field the keywords search: the panel lists the table's text fields
+  and sparse vectors, and leaving it empty uses the engine's own default.
+- "View the query", "Open in a query" (without running it) and "Search".
+
+- **The grid's filters.** When the panel is opened from a cell of a filtered
+  grid, it lists those filters with a checkbox (on by default) where the
+  engine applies filters together with the search. Where it doesn't, the panel
+  says the search covers the whole table. The driver's `VectorSearchSpec`
+  says which (see [Vector search (contract)](#vector-search-contract)).
+
+**Text to vector with an AI model.** The panel uses the providers set up for
+the [AI assistant](ai-assistant.md#providers); DBine has no service of its own
+in between.
+
+- The built-in models, which run in a second llama.cpp server, so a search
+  doesn't unload the chat's model, and download the first time they are used
+  (the panel offers the download): nomic-embed-text v1.5 (768 dimensions,
+  274 MB) and bge-m3 (1,024 dimensions, multilingual, 635 MB). They are the
+  weights Ollama serves under the same names, so vectors made in either are
+  found in the other. bge-m3 is preselected.
+- Ollama, LM Studio, OpenAI, Azure OpenAI (the deployment's name is the
+  model), Google Gemini, xAI and OpenAI-compatible servers, with the
+  connection or key already saved for the assistant.
+- Not Anthropic (it has no embeddings API) and not the Claude Code and Codex
+  CLIs, which only chat.
+- The model list shows the provider's models whose name looks like an
+  embedding model; any other can be typed. An optional prefix is added in
+  front of the text (some models want `search_query: `).
+- "Make vector" turns the text into the vector and shows it in the vector
+  field, so it can be read and edited before searching.
+- **The model has to be the one that made the column's vectors.** The answer's
+  length is checked against the column's dimensions. If the model gives more,
+  DBine asks once more for the column's length (the `dimensions` parameter);
+  if the model can't give it, the mismatch is reported. A vector is never cut.
+  The built-in models give only their own length.
+- A text turned into a vector by an AI model isn't offered for a sparse column.
+
+**What goes where.**
+
+- A vector you paste or the one of a row goes only into the query, to the
+  connection's server.
+- The text of an AI-model search goes to the provider you choose, and only
+  the text (with the model, the prefix and the column's dimensions). With a
+  local provider (built-in, Ollama, LM Studio) nothing leaves the machine; with
+  a remote one the panel says which provider gets the text. The resulting
+  vector then goes to the server in the query.
+- The text of a server-side search goes to the connection's server.
+- The rows found never go to the provider.
+
+**Read-only and approvals.** The search is an ordinary read: the driver only
+writes the query and DBine runs it like any other, so the connection's
+read-only mode and approvals apply unchanged.
+
+**Statistics and comparison.** The result of a search DBine wrote shows a
+strip above the grid:
+
+- how many results came back out of the K asked, and how long the search took;
+- the spread of the scores (minimum, maximum, average and median), called
+  similarity or distance as the query reads, and the gap between the first
+  two results, which says how clearly the first wins. For a hybrid search
+  (keywords with the vector) the score is the fusion's, and the strip labels
+  it so: it is neither a similarity nor a distance;
+- the query vector's dimensions and norm, and whether it is normalized (cosine
+  and inner product then rank alike).
+
+When there is an earlier search over the same table and column, the strip
+offers to compare the two: how many results both found, how each shared
+result moved in rank, and the first results only one of them found. Results
+are identified by the table's key. Searches are remembered for the session
+only, by the query's text: a query edited afterwards is no longer that
+search.
+
+### Embeddings map
+
+"Embeddings map…" ("Mapa de embeddings…") in the table's menu, where the engine
+has a vector search, draws a table's vectors on a plane or in space, so
+groups and outliers can be seen.
+
+- **It is always the first N rows**, not the whole table or a random sample:
+  500, 1,000, 2,000 or 5,000 (the most the map takes). The map says so, how
+  many rows it read and how many it left out (NULL vectors and vectors of other
+  dimensions). Every number on the map is about that sample.
+- The rows are read on a read-only session of their own, that Cancel stops.
+- The vector column is dense; sparse columns aren't offered.
+- **Projection:** PCA, t-SNE or UMAP. UMAP is DBine's own implementation
+  (`crates/dbine-vecmap/src/umap.rs`), built on the sample's exact
+  neighbours; it keeps groups and their neighbours together best, and PCA is
+  the fastest. Everything is seeded, so the same sample gives the same map.
+- **View:** 2D, or 3D. The 3D view is drawn by DBine itself, with no WebGL
+  and no 3D library: a perspective view of shaded balls (nearer ones are
+  bigger and more opaque) inside a faint wireframe cube. Dragging turns it,
+  the wheel zooms it, and it turns slowly by itself until you touch it (a
+  button beside the map stops and restarts the turn).
+- **Clusters:** none, k-means (k from 2 to 20) or DBSCAN (distance and minimum
+  points). They are found on the original vectors, not on the projection.
+- **Colour** by a column of the table or by cluster. Each point is named by
+  a **label** column (the table's first key column, by default).
+- Distances are cosine (vectors scaled to unit length), unless the column's
+  vector index uses another metric.
+- Click a point to see its 10 nearest neighbours within the sample.
+
 ### AI assistant and MCP
 
 - `describe_object`, `index_usage` and the database-wide index overview give
@@ -442,7 +578,9 @@ the table's indexes, where the table has one. See
   RisingWave, MySQL 9, MariaDB, TiDB, SingleStore, OceanBase, Doris / VeloDB,
   StarRocks, Databend, GreptimeDB, Manticore, Oracle 23ai, SQL Server
   2025 / Azure SQL, libSQL, ClickHouse / Timeplus, DuckDB, BigQuery, Spanner,
-  Snowflake, Databricks, Couchbase, Cosmos DB, SAP HANA and LanceDB).
+  Snowflake, Databricks, Couchbase, Cosmos DB, SAP HANA, LanceDB and Db2
+  12.1.2+: `VECTOR_DISTANCE`, `VECTOR`, `VECTOR_DIMENSION_COUNT`,
+  `VECTOR_NORM` and `VECTOR_SERIALIZE`).
 - pgvector's operators (`<->`, `<#>`, `<=>`, `<+>`, `<~>`, `<%>`) aren't
   function calls, so they never need approval on their own. pgvector's
   functions belong to an extension, so before such a read skips the approval
@@ -1981,3 +2119,56 @@ offers no vector type or index.
   int8, uint8, bits).
 - Schema conversion reads each driver's designer to know what the target can
   create (`crates/dbine-schema`).
+
+### Vector search (contract)
+
+- `Driver::vector_search_spec() -> Option<VectorSearchSpec>`: what the
+  engine's search can do. `None` (the default): no search, and the UI doesn't
+  offer it. The spec has `sparse` (sparse query vectors), `server_text` (the
+  engine vectorizes a text), `fusions` (`rrf`, `weighted`; empty: no hybrid
+  search), `metrics` (empty: the column's index or definition fixes it),
+  `threshold`, `filters` (column filters narrow the search on the server),
+  `max_k` (0: no limit of its own) and `keyword_field` (the hybrid search
+  names what the keywords search, so the panel offers the field).
+- `Driver::vector_search(target, &VectorSearch) -> VectorSearchScript`: the
+  native query, in the driver's language. The driver only writes it; the app
+  runs it as any read. The result is the `text`, the `score_column` and
+  `higher_is_closer` (a similarity, or a distance where lower is closer).
+  The default answers `Unsupported`.
+- `VectorSearch`: `column`, `query` (`Dense`, `Sparse` with its dimensions, or
+  `Text` for a server-side vectorizer; a text the app vectorizes arrives as
+  `Dense`), `k`, `metric`, `threshold`, `filters`, `keywords`, `fusion`,
+  `alpha`, and what the app already knows, so a driver can write the form its
+  engine needs:
+  - `column_type` (`VectorMeta`: element, dimensions, sparse): engines that
+    want the query vector in the column's own element (float16, int8, binary…)
+    write it so; `None` keeps the driver's default (float32).
+  - `index` (`SearchIndex`: `name`, `metric`, `algorithm`): the column's
+    vector index as the describe read it, for engines that name the index in
+    the query or whose score's direction depends on it. It is informative: the
+    metric asked for is `metric`.
+  - `columns` and `column_types`: the table's columns and their declared
+    types, in order (empty: unknown), for engines that can't select every
+    column next to the score or whose filters are typed by the field.
+  - `keywords_column`: what the keywords search, for engines whose hybrid
+    search names it (`keyword_field`); `None`: the engine's default.
+  - `server_version`: the version the session reported, so a driver writes
+    the form its version takes or refuses with the version needed.
+- `VectorSearch::effective_metric()` is the metric the search measures with:
+  the one asked for, else the column's index's. `similarity_metric(name)` says
+  whether an engine that reports a metric's own value as the score scores
+  closer results higher (cosine and inner product: yes; L2, L1, Hamming,
+  Jaccard: no) and gives `None` for any other name.
+- `VectorSearch::check(&spec)` is what every driver runs first: a column, a
+  `k` of at least 1 and within `max_k`, a vector with finite numbers, and only
+  what the spec offers (sparse, text, metric, threshold, filters, fusion,
+  `alpha` between 0 and 1). What the spec lacks is refused as `Unsupported`.
+- Plugins: `Call::VectorSearch { driver, target, request }`, and the
+  manifest's `vector_search` (the spec; left out when absent, so the manifest
+  of a driver without it is unchanged). A host published before it answers
+  `Unsupported` and its manifest doesn't offer it.
+- App commands: `vector_search_query` (the driver's script),
+  `vector_map` (the first rows on a read-only session `vmap:<id>`,
+  projected and clustered by the `dbine-vecmap` crate; `cancel_query` with that
+  key stops it), `ai_embed` and `ai_embed_models` (text to vector with a
+  provider: `crates/dbine-ai/src/embed.rs`).

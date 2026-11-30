@@ -49,6 +49,7 @@ dbine-sync = { path = "../crates/dbine-sync" }
 dbine-schema = { path = "../crates/dbine-schema" }
 dbine-transfer = { path = "../crates/dbine-transfer" }
 dbine-ai = { path = "../crates/dbine-ai" }
+dbine-vecmap = { path = "../crates/dbine-vecmap" }
 # Signed in to DBine Enterprise (src/enterprise): the company's connections
 # open through its gateway, a WebSocket carrying the driver-host protocol.
 dbine-plugin = { path = "../crates/dbine-plugin" }
@@ -167,6 +168,10 @@ spin-0-10 = { package = "spin", version = "0.10", optional = true, default-featu
 tinystr = { version = "0.8", optional = true, default-features = false, features = ["alloc"] }
 writeable = { version = "0.6", optional = true, default-features = false, features = ["alloc"] }
 zerotrie = { version = "0.2", optional = true, default-features = false, features = ["alloc"] }
+# The drivers' rayon (crossbeam's and either's default features), which
+# the embeddings map (dbine-vecmap) brings into the app.
+crossbeam-epoch = { version = "0.9", optional = true }
+either = { version = "1", optional = true, features = ["use_std"] }
 zerovec = { version = "0.11", optional = true, default-features = false, features = ["alloc"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -261,6 +266,8 @@ plugins = [
     "dep:tinystr",
     "dep:writeable",
     "dep:zerotrie",
+    "dep:crossbeam-epoch",
+    "dep:either",
     "dep:zerovec",
     "dep:ahash",
     "dep:arrayvec",

@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { tb } from '../i18n/backend';
 import { confirmNative } from '../native';
 import { dbKey, useConnectionsStore } from '../stores/connections';
+import { runWhenOpened } from './openFiles';
 import { useTabsStore } from '../stores/tabs';
 import { runTask } from '../stores/tasks';
 
@@ -15,8 +16,9 @@ import { runTask } from '../stores/tasks';
 // with a notice. None of them has a cancel path in the backend, so the panel
 // doesn't offer Cancelar.
 
-/** New saved query under a database, opened in a tab. */
-export async function newQuery(connectionId: string, database: string, sql = '', name?: string) {
+/** New saved query under a database, opened in a tab; `run`: it runs as
+ *  soon as its text is in the editor ("Buscar similares"). */
+export async function newQuery(connectionId: string, database: string, sql = '', name?: string, run = false) {
   const conns = useConnectionsStore();
   const tabs = useTabsStore();
   // No saved connection behind it (the "Nueva conexión" form, Configuración…):
@@ -32,6 +34,7 @@ export async function newQuery(connectionId: string, database: string, sql = '',
       name: name ?? conns.nextQueryName(connectionId, database),
       updated_at: '', last_run_at: null,
     });
+    if (run) runWhenOpened.add(q.id);
     tabs.openQuery(q);
   } catch (e) {
     ElMessage.error(t('core:actions.createQueryFailed', { error: errorMessage(e) }));

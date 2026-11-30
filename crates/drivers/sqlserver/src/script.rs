@@ -73,14 +73,15 @@ fn header(m: &ServerMessage) -> String {
 
 /// The error at its line of the text the driver got: the batch's line plus
 /// the server's (relative to the batch). An error raised inside a module
-/// carries the module's line, so it points at the batch instead.
-fn script_error(m: &ServerMessage, base: u32) -> ScriptError {
+/// carries the module's line, so it points at the batch instead. `batch`:
+/// the batch's text, for the hints that depend on what it runs.
+fn script_error(m: &ServerMessage, base: u32, batch: &str) -> ScriptError {
     let line = if m.procedure.is_empty() && m.line > 0 {
         base + m.line - 1
     } else {
         base
     };
-    let e = ScriptError::new(crate::vector::with_release_hint(m.number, &m.message))
+    let e = ScriptError::new(crate::vector::with_hints(m.number, &m.message, batch))
         .with_code(m.number.to_string())
         .at_line(line);
     if m.class >= FATAL_CLASS {
@@ -357,7 +358,7 @@ impl SqlServerSession {
                     },
                     MessageItem::Info(m) => info(out, &m),
                     MessageItem::Error(m) => {
-                        let e = script_error(&m, line);
+                        let e = script_error(&m, line, text);
                         record_error(out, &m, e.clone());
                         if e.fatal {
                             fatal.get_or_insert(e.clone());
@@ -636,7 +637,7 @@ mod tests {
     fn errors_carry_ssms_heading_and_script_line() {
         let m = msg(208, 16, 3, "");
         assert_eq!(header(&m), "Msg 208, Nivel 16, Estado 1");
-        let e = script_error(&m, 10);
+        let e = script_error(&m, 10, "");
         assert_eq!(
             (e.line, e.code.as_deref(), e.fatal),
             (Some(12), Some("208"), false)
@@ -647,8 +648,8 @@ mod tests {
             header(&p),
             "Msg 50000, Nivel 16, Estado 1, Procedimiento dbo.p, Línea 5"
         );
-        assert_eq!(script_error(&p, 10).line, Some(10));
-        assert!(script_error(&msg(2745, 20, 1, ""), 1).fatal);
+        assert_eq!(script_error(&p, 10, "").line, Some(10));
+        assert!(script_error(&msg(2745, 20, 1, ""), 1, "").fatal);
     }
 
     #[test]
@@ -678,7 +679,7 @@ mod tests {
             },
         );
         let m = msg(208, 16, 2, "");
-        record_error(&mut out, &m, script_error(&m, 1));
+        record_error(&mut out, &m, script_error(&m, 1, ""));
         out.info(affected(1));
         out.info(affected(3));
         let log: Vec<_> = out.log.iter().map(|m| (m.level, m.text.as_str())).collect();

@@ -58,6 +58,9 @@ pub struct DriverDescriptor {
     /// key finds the row by its exact float32 numbers: the grid edits and
     /// deletes by it (`dbine_schema`'s `Dialect::vector_is_key`).
     vector_is_key: bool,
+    /// The vector search ("Buscar similares" and the search panel); absent:
+    /// not offered (`Driver::vector_search_spec`).
+    vector_search: Option<dbine_driver::VectorSearchSpec>,
 }
 
 #[tauri::command]
@@ -91,6 +94,7 @@ pub async fn list_drivers() -> CommandResult<Vec<DriverDescriptor>> {
             supports_manual_transactions: d.supports_manual_transactions(),
             vector_is_key: dbine_schema::dialect::for_driver(d.info().id)
                 .is_some_and(|x| x.vector_is_key()),
+            vector_search: d.vector_search_spec(),
         })
         .collect())
 }

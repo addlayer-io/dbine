@@ -545,3 +545,10 @@ backend:Clientes
 backend:almacén
 backend:Módulos
 backend:Módulos (JSON)
+vectors.json:search.stats.distance
+vectors.json:search.stats.time
+vectors.json:map.projection
+vectors.json:map.clusters
+vectors.json:map.byCluster
+vectors.json:map.cluster
+vectors.json:map.all

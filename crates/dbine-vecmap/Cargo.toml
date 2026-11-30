@@ -1,0 +1,12 @@
+[package]
+name = "dbine-vecmap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The embeddings map: a sample of vectors projected to 2D/3D (PCA, t-SNE, UMAP), clustered (k-means, DBSCAN), with neighbours"
+
+[dependencies]
+bhtsne = "0.5"
+rayon = "1"
+serde.workspace = true
+thiserror.workspace = true

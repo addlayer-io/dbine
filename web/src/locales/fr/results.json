@@ -141,6 +141,10 @@
     "goToReferencedIn": "Aller à la ligne référencée dans {{table}}",
     "referencingRows": "Lignes qui la référencent",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Rechercher des similaires",
+    "findSimilarBy": "Par {{column}}",
+    "similarNull": "La cellule est vide",
+    "vectorSearch": "Recherche vectorielle…",
     "linkNull": "La valeur est NULL : aucune ligne liée",
     "linkNewRow": "La ligne est nouvelle : elle n’est pas encore dans la table",
     "modClick": "{{key}}+clic",
@@ -382,5 +386,10 @@
     "loaded_other": "Dans les {{rows}} lignes chargées",
     "loadedHelp": "La requête a renvoyé plus de lignes que celles chargées : la recherche ne voit pas les autres.",
     "close": "Fermer la recherche (Esc)"
+  },
+  "similar": {
+    "queryName": "Similaires dans {{table}}",
+    "failed": "Impossible de rechercher des similaires : {{error}}",
+    "noFilters": "Ce moteur ne combine pas les filtres de la grille avec la recherche vectorielle : il cherche dans toute la table."
   }
 }
