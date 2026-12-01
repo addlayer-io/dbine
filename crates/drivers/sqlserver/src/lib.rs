@@ -337,6 +337,8 @@ impl Driver for SqlServerDriver {
             // `vector(n)` (SQL Server 2025, Azure SQL): results, describes,
             // scripts, transfers and DiskANN vector indexes.
             vectors: vectors(self.variant),
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }

@@ -348,6 +348,8 @@ impl Driver for GraphDriver {
             scheduler: scheduler::supported(self.flavor),
             // Float lists as vectors and vector indexes (Neptune has neither).
             vectors: self.flavor != Flavor::Neptune,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }

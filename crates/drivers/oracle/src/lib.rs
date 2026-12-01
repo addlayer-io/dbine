@@ -720,6 +720,8 @@ impl Driver for OracleDriver {
             // VECTOR (23ai): results, describes, literals, transfers and
             // HNSW / IVF vector indexes (see `vector`).
             vectors: true,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }

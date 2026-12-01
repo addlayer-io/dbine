@@ -41,6 +41,8 @@ pub(crate) fn capabilities(v: Variant) -> Capabilities {
         jobs: crate::jobs::supported(v),
         scheduler: crate::jobs::supported(v),
         vectors: crate::vectors::supported(v),
+        statement_progress: false,
+        statement_stats: false,
         billed_metadata: false,
     }
 }
