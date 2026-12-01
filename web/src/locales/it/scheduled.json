@@ -417,5 +417,18 @@
     "limitsHint": "Se l'agente richiede più chiamate o non termina in tempo, il passaggio fallisce. L'attesa di un'approvazione scorre solo con DBine aperto.",
     "outputsHint": "Produce un report in Markdown con la risposta e ogni strumento usato. I passaggi successivi possono usare {steps.N.file} e, in una mail o in un messaggio, {steps.N.answer}. Se l'agente segnala un avviso, vengono eseguiti i passaggi successivi che attendono un avviso.",
     "savedWrites": "Attività salvata. L'agente di questa attività può fare modifiche, e l'approvazione richiesta al salvataggio non le copre perché il suo SQL non è noto in anticipo. Lo decide Impostazioni › IA: con l'approvazione attiva, ogni modifica la attende in DBine, e con DBine chiuso viene rifiutata."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Durata stimata",
+    "basis_one": "In base alla sua ultima esecuzione riuscita.",
+    "basis_many": "Mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "basis_other": "Mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "summary_one": "Durata stimata: {{estimate}}, in base alla sua ultima esecuzione riuscita.",
+    "summary_many": "Durata stimata: {{estimate}}, mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "summary_other": "Durata stimata: {{estimate}}, mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, oltre la stima",
+    "elapsedOnly": "In esecuzione da {{elapsed}}"
   }
 }

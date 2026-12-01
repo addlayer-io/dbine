@@ -429,5 +429,20 @@
     "limitsHint": "Jeśli agent poprosi o więcej wywołań lub nie zakończy w czasie, krok zakończy się błędem. Oczekiwanie na zatwierdzenie biegnie tylko przy otwartym DBine.",
     "outputsHint": "Zapisuje raport w Markdown z odpowiedzią i każdym użytym narzędziem. Kolejne kroki mogą używać {steps.N.file} oraz, w e-mailu lub wiadomości, {steps.N.answer}. Jeśli agent zgłosi alert, uruchamiane są kolejne kroki oczekujące na alert.",
     "savedWrites": "Zadanie zapisane. Agent tego zadania może wprowadzać zmiany, a zatwierdzenie wymagane przy zapisie ich nie obejmuje, bo jego SQL nie jest znany z góry. Decydują o tym Ustawienia › AI: gdy zatwierdzanie jest włączone, każda zmiana czeka na nie w DBine, a przy zamkniętym DBine jest odrzucana."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Szacowany czas trwania",
+    "basis_one": "Na podstawie ostatniego udanego wykonania.",
+    "basis_few": "Mediana ostatnich {{count}} udanych wykonań.",
+    "basis_many": "Mediana ostatnich {{count}} udanych wykonań.",
+    "basis_other": "Mediana ostatnich {{count}} udanych wykonań.",
+    "summary_one": "Szacowany czas trwania: {{estimate}}, na podstawie ostatniego udanego wykonania.",
+    "summary_few": "Szacowany czas trwania: {{estimate}}, mediana ostatnich {{count}} udanych wykonań.",
+    "summary_many": "Szacowany czas trwania: {{estimate}}, mediana ostatnich {{count}} udanych wykonań.",
+    "summary_other": "Szacowany czas trwania: {{estimate}}, mediana ostatnich {{count}} udanych wykonań.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, dłużej niż szacowano",
+    "elapsedOnly": "Trwa od {{elapsed}}"
   }
 }

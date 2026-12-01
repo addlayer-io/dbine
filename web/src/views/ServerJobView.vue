@@ -5,8 +5,11 @@ import { errorMessage } from '../api/client';
 import { jobsApi, type JobDetail, type JobOutcome, type JobRun } from '../api/jobs';
 import ConnectionState from '../components/ConnectionState.vue';
 import EngineIcon from '../components/EngineIcon.vue';
+import EtaBar from '../components/EtaBar.vue';
 import SchedulerDialogs from '../components/SchedulerDialogs.vue';
 import { useConnectionGate } from '../composables/connectionGate';
+import { useNow } from '../composables/liveNow';
+import { jobEstimate, runningAgainst, runningSince } from '../composables/runEta';
 import { actionLabel } from '../composables/schedulerActions';
 import {
   clearServerJobHistory, deleteServerJob, editServerJob, openServerJobScript, runServerJob, runServerJobAction,
@@ -15,9 +18,9 @@ import {
 import { locale } from '../i18n';
 import { tb } from '../i18n/backend';
 import { useConnectionsStore } from '../stores/connections';
-import { useServerJobsStore } from '../stores/serverJobs';
+import { jobKey, useServerJobsStore } from '../stores/serverJobs';
 import { useTabsStore, type ServerJobTab } from '../stores/tabs';
-import { formatElapsed } from '../stores/tasks';
+import { formatDuration, formatElapsed } from '../stores/tasks';
 
 // Texts the driver writes (schedules it describes, property values, its
 // own messages) go through `tb`; what the server wrote stays as it came.
@@ -83,6 +86,7 @@ async function load() {
       try {
         runs.value = await jobsApi.runs(props.tab.connectionId, props.tab.jobId, limit.value);
         runsError.value = null;
+        jobs.noteRuns(props.tab.connectionId, detail.value.job, runs.value);
       } catch (e) {
         runsError.value = errorMessage(e);
       }
@@ -123,6 +127,17 @@ function more() {
   limit.value = Math.min(limit.value * 4, 500);
   void load();
 }
+
+// -- its usual duration, and a running one's elapsed time against it (#231) --
+const estimate = computed(() => (runs.value.length ? jobEstimate(runs.value) : jobs.etas[jobKey(props.tab.connectionId, props.tab.jobId)]?.estimate ?? null));
+const since = computed(() => (job.value ? runningSince(job.value, runs.value) : null));
+const now = useNow(() => !!since.value);
+const live = computed(() => {
+  const at = since.value ? Date.parse(since.value) : NaN;
+  if (Number.isNaN(at)) return null;
+  const approx = (ms: number) => t('scheduled:eta.approx', { duration: formatDuration(ms) });
+  return runningAgainst(Math.max(0, now.value - at), estimate.value, (k, o) => t(k, o), formatElapsed, approx);
+});
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'medium' }) : '—');
 const took = (ms: number | null) => (ms == null ? '—' : formatElapsed(ms));
@@ -196,6 +211,13 @@ function toggleRun(key: string) {
           <span>{{ $t('scheduled:server.lastRun') }}</span>
           <span class="sjv-out" :class="dot(job.last_outcome)"><i />{{ outcome(job.last_outcome) }}</span>
           <template v-if="job.last_started"> · {{ when(job.last_started) }} · {{ took(job.last_duration_ms) }}</template>
+        </div>
+        <div v-if="estimate" class="sjv-fact" :title="$t('scheduled:eta.basis', { count: estimate.runs })">
+          <span>{{ $t('scheduled:eta.label') }}</span>{{ $t('scheduled:eta.approx', { duration: formatDuration(estimate.ms) }) }}
+        </div>
+        <div v-if="live" class="sjv-fact">
+          <span>{{ $t('scheduled:server.outcome.running') }}</span>
+          <span class="sjv-eta" :class="{ over: live.over }">{{ live.text }}<EtaBar v-if="live.fraction != null" :fraction="live.fraction" :over="live.over" /></span>
         </div>
         <div v-if="job.owner" class="sjv-fact"><span>{{ $t('scheduled:server.owner') }}</span>{{ job.owner }}</div>
         <div v-if="job.description" class="sjv-fact"><span>{{ $t('scheduled:server.description') }}</span>{{ job.description }}</div>
@@ -312,5 +334,7 @@ function toggleRun(key: string) {
 .sjv-table.runs tbody tr.expandable:hover td { background: var(--ide-hover); }
 .sjv-run-detail > td { background: var(--nm-bg-elev); white-space: normal; max-width: none; }
 .sjv-danger { color: var(--nm-danger); }
+.sjv-eta { display: inline-flex; flex-direction: column; gap: 3px; min-width: 180px; font-variant-numeric: tabular-nums; }
+.sjv-eta.over { color: var(--nm-warning); }
 .sjv-msg { margin: 4px 0 8px; font-family: var(--nm-mono); font-size: 11.5px; white-space: pre-wrap; color: var(--nm-text); }
 </style>

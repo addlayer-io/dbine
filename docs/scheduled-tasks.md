@@ -584,6 +584,13 @@ Each task keeps its **last 200 runs**. For each one you can see:
 
 **Results, data rows and passwords are not stored.**
 
+## Estimated duration
+
+The task list and the task's tab show the **estimated duration**: the median
+of its last 20 successful runs, from the history above. A running task shows
+the time it has been running against it (`elapsed / estimate`, and "más de lo
+estimado" once past it). A task with no successful run has no estimate.
+
 ## Settings › Mail
 
 The server used by the **Send an email** steps. It is in **Settings › Mail**

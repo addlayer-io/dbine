@@ -15,6 +15,7 @@ pub(crate) mod cloud_auth;
 mod create_db;
 mod dependents;
 mod design;
+mod eta;
 mod functions;
 mod health;
 mod index_usage;

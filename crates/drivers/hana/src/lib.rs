@@ -538,6 +538,8 @@ impl Driver for HanaDriver {
             // REAL_VECTOR and HALF_VECTOR (HANA Cloud): describes, DDL,
             // literals, transfers and HNSW vector indexes (see `vector`).
             vectors: true,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }

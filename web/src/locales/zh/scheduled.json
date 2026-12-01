@@ -405,5 +405,14 @@
     "limitsHint": "如果智能体请求更多调用或未能按时完成，该步骤会失败。批准的等待仅在 DBine 打开时计时。",
     "outputsHint": "会生成一份 Markdown 报告，包含回答和它使用的每个工具。后续步骤可以使用 {steps.N.file}，在邮件或消息中还可以使用 {steps.N.answer}。如果智能体发出警报，则会运行后续等待警报的步骤。",
     "savedWrites": "任务已保存。此任务的智能体可以进行更改，而保存时请求的批准并不涵盖这些更改，因为其 SQL 事先未知。这由 设置 › AI 决定：启用批准后，每项更改都会在 DBine 中等待批准，DBine 关闭时则会被拒绝。"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "预计时长",
+    "basis_other": "最近 {{count}} 次成功执行的中位数。",
+    "summary_other": "预计时长：{{estimate}}，最近 {{count}} 次成功执行的中位数。",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}，超出预计",
+    "elapsedOnly": "已运行 {{elapsed}}"
   }
 }

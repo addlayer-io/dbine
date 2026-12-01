@@ -175,6 +175,76 @@ statement by statement, its messages and its errors are in
 [Script execution](script-execution.md). Every key above can be changed:
 [Keyboard shortcuts](#keyboard-shortcuts).
 
+## Estimated time
+
+Next to the clock in the editor's status bar, DBine shows how long what **Run**
+would run is likely to take: `≈ 2 min 10 s`. It is the selection or, with
+nothing selected, the whole script. The tooltip says where the figure comes
+from and how many runs it rests on. Nothing is shown when DBine has no basis
+for an estimate.
+
+### Before running
+
+- **From DBine's own runs.** The estimate is the median of the last 20
+  successful runs of the same statement on that connection and database.
+  "Same statement" ignores comments and spaces.
+- **Similar statements.** If DBine never ran that exact statement, it uses the
+  median of the "similar" ones: the same statement with other literals or
+  other values for the `:name` parameters. The estimate is then labelled
+  `≈ 2 min (similar)`.
+- **A script** sums the statements that have an estimate. When some have none,
+  it reads `≈ 2 min o más` ("or more") and the tooltip counts them.
+- A statement that failed doesn't count towards the median.
+- Stored procedures and `EXEC` or `CALL` statements are statements like any
+  other; with different arguments they match through the similar ones.
+
+What is stored for this is described in [history](history.md#estimated-times).
+
+### When the run starts
+
+For the statements DBine never ran on that connection, it asks the engine's own
+statistics when the run starts, on the Monitor's session, with a limit of
+1.5 s. It never delays the run: if the engine answers later or not at all, the
+statement simply has no estimate. The tooltip names the engine view the figure
+comes from.
+
+The statistics cover every database or schema of the server, because the call
+has no database. The engines that give them, with versions and requirements,
+are in [engine support](engine-support.md#estimated-time).
+
+### While it runs
+
+- The clock shows `elapsed / estimate` with a thin bar. Past the estimate it
+  keeps counting and says "más de lo estimado" (more than estimated); it never
+  shows a negative time left. In a script the tooltip says which statement is
+  running.
+- **Engine-reported progress wins** over the estimate when the engine gives
+  any. Once a statement has run 3 s, DBine asks the engine every 2 s, on the
+  Monitor's session, and shows its percent and time left (the tooltip adds
+  the phase and the view it comes from). Only some statements report progress
+  (long maintenance and loading operations, for the most part); which ones,
+  per engine, is in [engine support](engine-support.md#estimated-time).
+- Progress polling stops by itself after three failed polls in a row.
+
+Server jobs and scheduled tasks show their own estimate: see
+[server jobs](server-jobs.md#estimated-duration) and
+[scheduled tasks](scheduled-tasks.md#estimated-duration).
+
+### Contract
+
+- `Session::own_process_id()`: the id of the tab's session as `processes`
+  lists it, read once before a run. Default `None`.
+- `Session::statement_progress(id)`: the progress the engine reports for the
+  statement that session is running (`StatementProgress`: `percent`,
+  `remaining_ms`, `phase`, `source`). Default `None`. Runs on the Monitor's
+  session; it must be cheap and read-only.
+- `Session::statement_stats(sql)`: what the engine records about past runs of
+  that text (`StatementStats`: `mean_ms`, `executions`, `source`). Default
+  `None`. It never runs `sql`.
+- `Capabilities::statement_progress` and `Capabilities::statement_stats`
+  declare them. Commands and events:
+  [`api-commands.md`](api-commands.md#estimated-time-of-a-query).
+
 ## Function completion
 
 The editor suggests the functions of the tab's engine, or what plays their

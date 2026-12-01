@@ -440,6 +440,28 @@ pub enum Call {
         session: u64,
         id: String,
     },
+    /// This session's id as `Processes` reports it
+    /// (`Session::own_process_id`). A host published before it answers
+    /// `Unsupported`, which the app reads as `None`; the app only asks
+    /// drivers whose capabilities say `statement_progress`.
+    OwnProcessId {
+        session: u64,
+    },
+    /// The progress the engine reports for another session's statement
+    /// (`Session::statement_progress`). Same as `OwnProcessId` for older
+    /// hosts.
+    StatementProgress {
+        session: u64,
+        id: String,
+    },
+    /// What the engine records about past runs of a statement
+    /// (`Session::statement_stats`). A host published before it answers
+    /// `Unsupported`, which the app reads as `None`; the app only asks
+    /// drivers whose capabilities say `statement_stats`.
+    StatementStats {
+        session: u64,
+        sql: String,
+    },
     /// "Nueva base de datos" with options: the script, the server's
     /// suggestions, and the creation. A host published before them
     /// answers `Unsupported`; the app only asks drivers whose manifest
@@ -798,6 +820,9 @@ pub enum Reply {
     JobReferences(dbine_driver::DependencyReport),
     LineageGraph(dbine_driver::dependencies::LineageGraph),
     Processes(Vec<dbine_driver::ServerProcess>),
+    OwnProcessId(Option<String>),
+    StatementProgress(Option<dbine_driver::StatementProgress>),
+    StatementStats(Option<dbine_driver::StatementStats>),
     Choices(Vec<dbine_driver::FieldChoices>),
     DatabaseProperties(dbine_driver::DatabaseProperties),
     CodeSearch(Option<dbine_driver::search::CodeSearchReport>),
@@ -1836,6 +1861,23 @@ mod tests {
                 },
                 "VectorSearch",
             ),
+            (57, Call::OwnProcessId { session: 3 }, "OwnProcessId"),
+            (
+                58,
+                Call::StatementProgress {
+                    session: 3,
+                    id: "53".into(),
+                },
+                "StatementProgress",
+            ),
+            (
+                59,
+                Call::StatementStats {
+                    session: 3,
+                    sql: "SELECT 1".into(),
+                },
+                "StatementStats",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -1853,6 +1895,42 @@ mod tests {
         .unwrap();
         let p: dbine_driver::Permissions = rmp_serde::from_slice(&body).unwrap();
         assert_eq!(p.create_schema, dbine_driver::Access::Unknown);
+    }
+
+    #[test]
+    fn statement_progress_and_stats_round_trip() {
+        let progress = dbine_driver::StatementProgress {
+            percent: Some(42.5),
+            remaining_ms: Some(9_000),
+            phase: Some("building index: scanning table".into()),
+            source: "pg_stat_progress_create_index".into(),
+        };
+        let body =
+            rmp_serde::to_vec_named(&Reply::StatementProgress(Some(progress.clone()))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::StatementProgress(back) => assert_eq!(back, Some(progress)),
+            other => panic!("{other:?}"),
+        }
+        let stats = dbine_driver::StatementStats {
+            mean_ms: 1_250,
+            executions: 8,
+            source: "v$sql".into(),
+        };
+        let body = rmp_serde::to_vec_named(&Reply::StatementStats(Some(stats.clone()))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::StatementStats(back) => assert_eq!(back, Some(stats)),
+            other => panic!("{other:?}"),
+        }
+        let body = rmp_serde::to_vec_named(&Reply::OwnProcessId(Some("53".into()))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::OwnProcessId(back) => assert_eq!(back.as_deref(), Some("53")),
+            other => panic!("{other:?}"),
+        }
+        let body = rmp_serde::to_vec_named(&Reply::StatementProgress(None)).unwrap();
+        assert!(matches!(
+            rmp_serde::from_slice::<Reply>(&body).unwrap(),
+            Reply::StatementProgress(None)
+        ));
     }
 
     #[test]

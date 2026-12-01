@@ -8,6 +8,7 @@ mod create_db;
 mod delta;
 mod dependencies;
 mod entra;
+mod eta;
 mod functions;
 mod health;
 mod index_usage;
@@ -337,6 +338,9 @@ impl Driver for SqlServerDriver {
             // `vector(n)` (SQL Server 2025, Azure SQL): results, describes,
             // scripts, transfers and DiskANN vector indexes.
             vectors: vectors(self.variant),
+            // sys.dm_exec_requests and sys.dm_exec_query_stats (see `eta`).
+            statement_progress: eta::supported(self.variant),
+            statement_stats: eta::supported(self.variant),
             billed_metadata: false,
         }
     }
@@ -2004,6 +2008,21 @@ impl Session for SqlServerSession {
 
     async fn cancel_query(&mut self, _id: &str) -> Result<()> {
         processes::cancel(self)
+    }
+
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        eta::own_id(self).await
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        eta::progress(self, id).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        eta::stats(self, sql).await
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {

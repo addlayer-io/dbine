@@ -87,6 +87,7 @@ pub use sort::SortKey;
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,
+    StatementProgress, StatementStats,
 };
 pub use params::{BoundPart, BoundStatement, ParamValue};
 pub use permissions::{Access, Permissions};
@@ -1296,6 +1297,38 @@ pub trait Session: Send {
         Err(Error::Unsupported(
             "este motor no permite cancelar consultas de otras sesiones".into(),
         ))
+    }
+
+    /// This session's id as [`Session::processes`] reports it (the
+    /// server's process, session or connection id), so another session can
+    /// read the progress of what this one runs ([`Session::statement_progress`]).
+    /// Read once, before a run, while the session is free. `None` when the
+    /// engine has no such id. Drivers that implement it set
+    /// `Capabilities::statement_progress`.
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// The progress the engine reports for the statement session `id` (as
+    /// [`Session::own_process_id`] gave it) is running: `None` when it
+    /// reports nothing for it (most statements). Runs on a separate session
+    /// (the Monitor's), polled while a statement runs, so it must be cheap
+    /// and read-only. Drivers that implement it set
+    /// `Capabilities::statement_progress`.
+    async fn statement_progress(&mut self, id: &str) -> Result<Option<StatementProgress>> {
+        let _ = id;
+        Ok(None)
+    }
+
+    /// What the engine records about past runs of `sql` (its statistics
+    /// views, matched by the statement's text or hash), or its plan's own
+    /// time estimate when it gives one in time units: `None` when it has
+    /// nothing. Runs on a separate session with a short timeout and never
+    /// runs `sql` itself. Drivers that implement it set
+    /// `Capabilities::statement_stats`.
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<StatementStats>> {
+        let _ = sql;
+        Ok(None)
     }
 
     /// The server's jobs (see [`jobs`]): what it runs on its own schedule.

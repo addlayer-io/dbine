@@ -120,5 +120,43 @@
     "closeUnpinned": "Close unpinned",
     "ranAt": "Ran: {{time}}",
     "namePlaceholder": "Result name"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (similar)",
+    "approxMore": "≈ {{duration}} or more",
+    "approxMoreSimilar": "≈ {{duration}} or more (similar)",
+    "tip": {
+      "history_one": "Estimated from the last run of this query on this connection.",
+      "history_other": "Estimated: median of the last {{count}} runs of this query on this connection.",
+      "similar_one": "Estimated from one run of a similar query (the same with other values) on this connection.",
+      "similar_other": "Estimated: median of {{count}} runs of similar queries (the same with other values) on this connection.",
+      "engine_one": "Estimated from the engine's statistics ({{source}}): {{count}} recorded run.",
+      "engine_other": "Estimated from the engine's statistics ({{source}}): average of {{count}} recorded runs.",
+      "enginePlan": "Estimated from the engine's plan ({{source}}).",
+      "script": "Estimated script time: the sum of the statements that have an estimate.",
+      "scriptHistory_one": "{{count}} statement based on its previous runs on this connection.",
+      "scriptHistory_other": "{{count}} statements based on their previous runs on this connection.",
+      "scriptSimilar_one": "{{count}} statement based on similar queries on this connection.",
+      "scriptSimilar_other": "{{count}} statements based on similar queries on this connection.",
+      "scriptEngine_one": "{{count}} statement based on the engine's statistics ({{sources}}).",
+      "scriptEngine_other": "{{count}} statements based on the engine's statistics ({{sources}}).",
+      "unknown_one": "{{count}} statement has no estimate: it may take longer.",
+      "unknown_other": "{{count}} statements have no estimate: they may take longer."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, more than estimated",
+      "percent": "{{elapsed}} · {{percent}}%",
+      "remaining": "{{elapsed}} · {{remaining}} left",
+      "percentRemaining": "{{elapsed}} · {{percent}}%, {{remaining}} left"
+    },
+    "runTip": {
+      "left": "About {{remaining}} left.",
+      "over": "Already took longer than estimated ({{estimate}}).",
+      "engine": "Progress reported by the engine ({{source}}).",
+      "enginePhase": "Progress reported by the engine ({{source}}): {{phase}}.",
+      "statement": "Statement {{n}} of {{total}}."
+    }
   }
 }

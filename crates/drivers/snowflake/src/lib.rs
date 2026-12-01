@@ -417,6 +417,8 @@ impl Driver for SnowflakeDriver {
             scheduler: true,
             // VECTOR(FLOAT | INT, n); Snowflake has no vector indexes.
             vectors: true,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }

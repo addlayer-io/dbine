@@ -405,5 +405,14 @@
     "limitsHint": "Jika agen meminta lebih banyak panggilan atau tidak selesai tepat waktu, langkah gagal. Waktu tunggu persetujuan hanya berjalan saat DBine terbuka.",
     "outputsHint": "Menghasilkan laporan Markdown berisi jawaban dan setiap alat yang dipakai. Langkah berikutnya dapat memakai {steps.N.file} dan, di email atau pesan, {steps.N.answer}. Jika agen menandai peringatan, langkah berikutnya yang menunggu peringatan dijalankan.",
     "savedWrites": "Tugas disimpan. Agen tugas ini dapat melakukan perubahan, dan persetujuan yang diminta saat menyimpan tidak mencakupnya karena SQL-nya tidak diketahui sebelumnya. Hal ini ditentukan oleh Pengaturan › AI: dengan persetujuan aktif, setiap perubahan menunggunya di DBine, dan saat DBine tertutup perubahan ditolak."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Perkiraan durasi",
+    "basis_other": "Median dari {{count}} eksekusi berhasil terakhir.",
+    "summary_other": "Perkiraan durasi: {{estimate}}, median dari {{count}} eksekusi berhasil terakhir.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, melebihi perkiraan",
+    "elapsedOnly": "Berjalan selama {{elapsed}}"
   }
 }

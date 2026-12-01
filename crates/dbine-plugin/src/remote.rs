@@ -2385,6 +2385,54 @@ impl Session for RemoteSession {
             .await
             .map(|_| ())
     }
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        match self
+            .host
+            .call(Call::OwnProcessId { session: self.id })
+            .await
+        {
+            Ok(Reply::OwnProcessId(v)) => Ok(v),
+            // A host built before the call: no engine progress.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        match self
+            .host
+            .call(Call::StatementProgress {
+                session: self.id,
+                id: id.to_string(),
+            })
+            .await
+        {
+            Ok(Reply::StatementProgress(v)) => Ok(v),
+            // A host built before the call: nothing reported.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        match self
+            .host
+            .call(Call::StatementStats {
+                session: self.id,
+                sql: sql.to_string(),
+            })
+            .await
+        {
+            Ok(Reply::StatementStats(v)) => Ok(v),
+            // A host built before the call: the engine has nothing on it.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
     async fn profiler_start(&mut self, opts: &ProfilerOptions) -> Result<ProfilerStarted> {
         match self
             .host
@@ -2994,6 +3042,11 @@ mod tests {
         assert!(out.results.is_empty());
         // The channel is still up.
         assert_eq!(s.server_version().await.unwrap(), "1");
+        // The estimate's calls read the older host's refusal as "nothing
+        // reported", the contract's default.
+        assert_eq!(s.own_process_id().await.unwrap(), None);
+        assert_eq!(s.statement_progress("53").await.unwrap(), None);
+        assert_eq!(s.statement_stats("SELECT 1").await.unwrap(), None);
     }
 
     /// A sink that holds its first batch until the test lets it go, the way

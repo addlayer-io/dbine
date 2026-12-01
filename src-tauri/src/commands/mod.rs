@@ -18,6 +18,7 @@ pub mod datagen;
 pub mod db_health;
 pub mod dbdocs;
 pub mod drivers;
+pub mod estimate;
 pub mod explorer;
 pub mod export;
 pub mod feedback;

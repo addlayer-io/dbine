@@ -25,6 +25,7 @@ mod composite;
 mod create_db;
 mod delta;
 mod design;
+mod eta;
 mod functions;
 mod health;
 mod index_usage;

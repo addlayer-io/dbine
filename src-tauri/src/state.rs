@@ -27,6 +27,11 @@ pub struct SessionEntry {
     /// `QueryOutcome::database`): the tab now asks for it and keeps this
     /// session instead of opening a new one.
     pub switched_to: std::sync::Mutex<Option<String>>,
+    /// The session's own id as the engine's process list shows it
+    /// (`Session::own_process_id`), read once, on the first editor run of a
+    /// driver that reports statement progress (#231). A new session (a
+    /// reconnect) starts without it.
+    pub process_id: std::sync::OnceLock<Option<String>>,
 }
 
 /// Whether a new session commits each statement: drivers with an
@@ -665,6 +670,7 @@ impl AppState {
             cancelled: Default::default(),
             autocommit: std::sync::atomic::AtomicBool::new(starts_in_autocommit(&cfg)),
             switched_to: Default::default(),
+            process_id: Default::default(),
         });
         self.sessions.insert(key.to_string(), entry.clone());
         Ok(entry)
@@ -818,6 +824,7 @@ impl AppState {
             cancelled: Default::default(),
             autocommit: std::sync::atomic::AtomicBool::new(starts_in_autocommit(&cfg)),
             switched_to: Default::default(),
+            process_id: Default::default(),
         });
         self.sessions.insert(key.to_string(), entry.clone());
         Ok(entry)

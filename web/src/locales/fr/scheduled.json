@@ -415,5 +415,18 @@
     "limitsHint": "Si l'agent demande plus d'appels ou ne termine pas à temps, l'étape échoue. L'attente d'une approbation ne court que lorsque DBine est ouvert.",
     "outputsHint": "Produit un rapport Markdown avec la réponse et chaque outil utilisé. Les étapes suivantes peuvent utiliser {steps.N.file} et, dans un e-mail ou un message, {steps.N.answer}. Si l'agent signale une alerte, les étapes suivantes qui attendent une alerte s'exécutent.",
     "savedWrites": "Tâche enregistrée. L'agent de cette tâche peut faire des modifications, et l'approbation demandée à l'enregistrement ne les couvre pas, car son SQL n'est pas connu d'avance. C'est Paramètres › IA qui en décide : avec l'approbation activée, chaque modification l'attend dans DBine, et avec DBine fermé elle est refusée."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Durée estimée",
+    "basis_one": "D'après sa dernière exécution réussie.",
+    "basis_many": "Médiane de ses {{count}} dernières exécutions réussies.",
+    "basis_other": "Médiane de ses {{count}} dernières exécutions réussies.",
+    "summary_one": "Durée estimée : {{estimate}}, d'après sa dernière exécution réussie.",
+    "summary_many": "Durée estimée : {{estimate}}, médiane de ses {{count}} dernières exécutions réussies.",
+    "summary_other": "Durée estimée : {{estimate}}, médiane de ses {{count}} dernières exécutions réussies.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, plus que prévu",
+    "elapsedOnly": "En cours depuis {{elapsed}}"
   }
 }

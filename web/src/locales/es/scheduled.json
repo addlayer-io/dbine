@@ -414,5 +414,16 @@
     "limitsHint": "Si el agente pide más llamadas o no termina a tiempo, el paso falla. La espera de una aprobación solo corre con DBine abierto.",
     "outputsHint": "Deja un informe en Markdown con la respuesta y cada herramienta que usó. Los pasos siguientes pueden usar {steps.N.file} y, en un mail o un mensaje, {steps.N.answer}. Si el agente marca una alerta, corren los pasos siguientes que esperan una alerta.",
     "savedWrites": "Tarea guardada. El agente de esta tarea puede hacer cambios, y la aprobación que se pide al guardar no lo cubre porque su SQL no se conoce de antemano. Lo decide Configuración › IA: con la aprobación activada, cada cambio la espera en DBine, y con DBine cerrado se rechaza."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Duración estimada",
+    "basis_one": "Según su última ejecución correcta.",
+    "basis_other": "La mediana de sus últimas {{count}} ejecuciones correctas.",
+    "summary_one": "Duración estimada: {{estimate}}, según su última ejecución correcta.",
+    "summary_other": "Duración estimada: {{estimate}}, la mediana de sus últimas {{count}} ejecuciones correctas.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, más de lo estimado",
+    "elapsedOnly": "En ejecución desde hace {{elapsed}}"
   }
 }

@@ -581,6 +581,9 @@ impl StateStore {
         // Links the user made between a lineage source and a connection.
         conn.execute_batch(crate::lineage_link::TABLE)
             .map_err(db_err)?;
+        // Per-statement durations, for the estimated time (#231).
+        conn.execute_batch(crate::statement_times::TABLE)
+            .map_err(db_err)?;
         let store = Self {
             conn: Mutex::new(conn),
             hook: RwLock::new(None),
@@ -1693,11 +1696,16 @@ impl StateStore {
         rows.collect::<std::result::Result<_, _>>().map_err(db_err)
     }
 
-    /// Delete some entries, or all of them (`None`).
+    /// Delete some entries, or all of them (`None`): then the statements'
+    /// durations too (`statement_times`), what the estimated time goes by.
     pub fn delete_history(&self, ids: Option<&[i64]>) -> Result<()> {
         let c = self.lock()?;
         match ids {
-            None => c.execute("DELETE FROM query_history", []).map_err(db_err)?,
+            None => {
+                c.execute("DELETE FROM statement_times", [])
+                    .map_err(db_err)?;
+                c.execute("DELETE FROM query_history", []).map_err(db_err)?
+            }
             Some(ids) => {
                 let mut n = 0;
                 for id in ids {
@@ -2528,7 +2536,8 @@ fn row_to_project(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     })
 }
 
-fn text_hash(s: &str) -> String {
+/// SHA-256 of a text, hex.
+pub(crate) fn text_hash(s: &str) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(s.as_bytes()))
 }

@@ -413,5 +413,16 @@
     "limitsHint": "Verlangt der Agent mehr Aufrufe oder wird er nicht rechtzeitig fertig, schlägt der Schritt fehl. Die Wartezeit auf eine Genehmigung läuft nur bei geöffnetem DBine.",
     "outputsHint": "Es entsteht ein Markdown-Bericht mit der Antwort und jedem verwendeten Tool. Die folgenden Schritte können {steps.N.file} und, in einer E-Mail oder Nachricht, {steps.N.answer} verwenden. Meldet der Agent einen Alarm, laufen die folgenden Schritte, die auf einen Alarm warten.",
     "savedWrites": "Aufgabe gespeichert. Der Agent dieser Aufgabe kann Änderungen vornehmen, und die beim Speichern verlangte Genehmigung deckt das nicht ab, da sein SQL vorab nicht bekannt ist. Das entscheidet Einstellungen › KI: Bei aktivierter Genehmigung wartet jede Änderung in DBine darauf, bei geschlossenem DBine wird sie abgelehnt."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Geschätzte Dauer",
+    "basis_one": "Nach der letzten erfolgreichen Ausführung.",
+    "basis_other": "Median der letzten {{count}} erfolgreichen Ausführungen.",
+    "summary_one": "Geschätzte Dauer: {{estimate}}, nach der letzten erfolgreichen Ausführung.",
+    "summary_other": "Geschätzte Dauer: {{estimate}}, Median der letzten {{count}} erfolgreichen Ausführungen.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, länger als geschätzt",
+    "elapsedOnly": "Läuft seit {{elapsed}}"
   }
 }

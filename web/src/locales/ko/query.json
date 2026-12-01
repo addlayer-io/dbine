@@ -116,5 +116,36 @@
     "closeUnpinned": "고정되지 않은 탭 닫기",
     "ranAt": "실행 시각: {{time}}",
     "namePlaceholder": "결과 이름"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (유사)",
+    "approxMore": "≈ {{duration}} 이상",
+    "approxMoreSimilar": "≈ {{duration}} 이상 (유사)",
+    "tip": {
+      "history_other": "이 연결에서 이 쿼리의 최근 {{count}}회 실행의 중앙값을 기준으로 한 예상 시간입니다.",
+      "similar_other": "이 연결에서 유사한 쿼리(같은 쿼리, 다른 값) {{count}}회 실행의 중앙값을 기준으로 한 예상 시간입니다.",
+      "engine_other": "엔진 통계({{source}})를 기준으로 한 예상 시간입니다. 기록된 {{count}}회 실행의 평균입니다.",
+      "enginePlan": "엔진 실행 계획({{source}})을 기준으로 한 예상 시간입니다.",
+      "script": "스크립트 예상 시간: 예상값이 있는 문의 합계입니다.",
+      "scriptHistory_other": "문 {{count}}개: 이 연결의 이전 실행 기준",
+      "scriptSimilar_other": "문 {{count}}개: 이 연결의 유사한 쿼리 기준",
+      "scriptEngine_other": "문 {{count}}개: 엔진 통계({{sources}}) 기준",
+      "unknown_other": "문 {{count}}개는 예상값이 없어 더 오래 걸릴 수 있습니다."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, 예상 초과",
+      "percent": "{{elapsed}} · {{percent}}%",
+      "remaining": "{{elapsed}} · {{remaining}} 남음",
+      "percentRemaining": "{{elapsed}} · {{percent}}%, {{remaining}} 남음"
+    },
+    "runTip": {
+      "left": "약 {{remaining}} 남았습니다.",
+      "over": "예상 시간({{estimate}})을 이미 넘었습니다.",
+      "engine": "엔진이 보고한 진행률({{source}})입니다.",
+      "enginePhase": "엔진이 보고한 진행률({{source}}): {{phase}}",
+      "statement": "{{total}}개 중 {{n}}번째 문입니다."
+    }
   }
 }

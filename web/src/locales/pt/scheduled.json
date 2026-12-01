@@ -417,5 +417,18 @@
     "limitsHint": "Se o agente pedir mais chamadas ou não terminar a tempo, o passo falha. A espera de uma aprovação só corre com o DBine aberto.",
     "outputsHint": "Gera um relatório em Markdown com a resposta e cada ferramenta que usou. Os passos seguintes podem usar {steps.N.file} e, em um e-mail ou mensagem, {steps.N.answer}. Se o agente sinalizar um alerta, os passos seguintes que esperam um alerta são executados.",
     "savedWrites": "Tarefa salva. O agente desta tarefa pode fazer alterações, e a aprovação pedida ao salvar não o cobre porque seu SQL não é conhecido de antemão. Quem decide é Configurações › IA: com a aprovação ativada, cada alteração a espera no DBine, e com o DBine fechado é rejeitada."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Duração estimada",
+    "basis_one": "Com base na última execução bem-sucedida.",
+    "basis_many": "Mediana das últimas {{count}} execuções bem-sucedidas.",
+    "basis_other": "Mediana das últimas {{count}} execuções bem-sucedidas.",
+    "summary_one": "Duração estimada: {{estimate}}, com base na última execução bem-sucedida.",
+    "summary_many": "Duração estimada: {{estimate}}, mediana das últimas {{count}} execuções bem-sucedidas.",
+    "summary_other": "Duração estimada: {{estimate}}, mediana das últimas {{count}} execuções bem-sucedidas.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, acima do estimado",
+    "elapsedOnly": "Em execução há {{elapsed}}"
   }
 }

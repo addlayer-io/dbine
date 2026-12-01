@@ -304,6 +304,44 @@ running query; if the connection drops, the next call reconnects.
 - `info`: `[label, value]` pairs (version, role, parameters).
 - `notes`: what the engine can't report and why.
 
+## Estimated time of a query ([`query-editor.md`](query-editor.md#estimated-time))
+
+| Command | args | Returns |
+|---|---|---|
+| `query_estimate` | `{ connectionId, database, sql }` | `QueryEstimate` |
+
+`query_estimate` splits `sql` the way a run does for the connection's driver
+and answers each statement's estimate from what DBine recorded. It is local:
+it never contacts the server, and it has no events or cancellation.
+
+`QueryEstimate` = `{ statements, total_ms, unknown }`:
+
+- `statements`: one `StatementEta` per unit of the script, in order (the
+  indices of `query-progress`'s `statement`): `{ start, end, line, ms,
+  source, runs, engine_source }`. `start` and `end` are UTF-16 offsets in the
+  `sql` sent. `ms` is `null` without an estimate and `0` for a client command
+  (`DELIMITER //`). `source` is `history`, `similar` or `engine`; `runs` is how
+  many runs it rests on (`0` when `engine` gives the plan's estimate), and
+  `engine_source` names the view the engine's figure comes from.
+- `total_ms`: the sum of the known statements, `null` when none is known.
+- `unknown`: how many statements that run have no estimate.
+
+Events, emitted by `execute_query` while an editor run goes on:
+
+- `query-estimate` `{ session_id, estimate }`: at the run's start, and again
+  when the engine's statistics filled some statements. The statistics are
+  asked on the connection's Monitor session with a limit of 1.5 s, and never
+  delay the run.
+- `query-engine-progress` `{ session_id, statement, progress }`: while a
+  statement runs, once it has run 3 s and then every 2 s.
+  `progress` is `{ percent, remaining_ms, phase, source }` (any can be
+  `null`), or `null` when the engine reports nothing for it. It is only
+  emitted for drivers with `capabilities.statement_progress`.
+
+Both stop when the run ends.
+The statements' durations are recorded when each one ends (the
+`statement_times` table: hashes, never SQL).
+
 ## Database script (generator and export)
 
 `generate_script`:

@@ -405,5 +405,14 @@
     "limitsHint": "에이전트가 더 많은 호출을 요청하거나 제시간에 끝내지 못하면 단계가 실패합니다. 승인 대기 시간은 DBine이 열려 있을 때만 흐릅니다.",
     "outputsHint": "응답과 사용한 각 도구가 담긴 Markdown 보고서를 남깁니다. 다음 단계에서는 {steps.N.file}을, 메일이나 메시지에서는 {steps.N.answer}도 사용할 수 있습니다. 에이전트가 알림을 표시하면 알림을 기다리는 다음 단계가 실행됩니다.",
     "savedWrites": "작업을 저장했습니다. 이 작업의 에이전트는 변경을 수행할 수 있으며, SQL을 미리 알 수 없으므로 저장 시 요청하는 승인은 이를 포함하지 않습니다. 이는 설정 › AI에서 결정합니다. 승인이 켜져 있으면 각 변경이 DBine에서 승인을 기다리고, DBine이 닫혀 있으면 거부됩니다."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "예상 소요 시간",
+    "basis_other": "최근 성공한 {{count}}회 실행의 중앙값입니다.",
+    "summary_other": "예상 소요 시간: {{estimate}} (최근 성공한 {{count}}회 실행의 중앙값)",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, 예상 초과",
+    "elapsedOnly": "{{elapsed}} 전부터 실행 중"
   }
 }

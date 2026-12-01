@@ -22,6 +22,7 @@ mod blocking;
 mod create_db;
 mod ddl;
 mod dependents;
+mod eta;
 mod functions;
 mod health;
 mod index_usage;
@@ -720,6 +721,9 @@ impl Driver for OracleDriver {
             // VECTOR (23ai): results, describes, literals, transfers and
             // HNSW / IVF vector indexes (see `vector`).
             vectors: true,
+            // V$SESSION_LONGOPS and V$SQL (see `eta`).
+            statement_progress: true,
+            statement_stats: true,
             billed_metadata: false,
         }
     }
@@ -1719,6 +1723,23 @@ impl Session for OracleSession {
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
         let id = id.to_string();
         self.run(move |c| processes::cancel(c, &id)).await
+    }
+
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        self.run(eta::own_id).await
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        let id = id.to_string();
+        self.run(move |c| eta::progress(c, &id)).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        let sql = sql.to_string();
+        self.run(move |c| eta::stats(c, &sql)).await
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::jobs::JobList> {

@@ -129,6 +129,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string];
   /** ⌘↵: the selection (or everything); `from`: where it starts in the text. */
   run: [text: string, from: number];
+  /** The selection changed what ⌘↵ runs (a range picked, changed or cleared). */
+  runnableChange: [];
   /** ⌘⇧↵: the statement at the cursor (`cursor`, an index into `doc`). */
   runStatement: [doc: string, cursor: number];
   /** ⌘L: estimated plan. ⌘⇧L: run with the actual plan. */
@@ -869,6 +871,9 @@ function runnableText(v: EditorView): string {
   return runnable(v).text;
 }
 
+/** The selected range ('' when empty), to tell when what ⌘↵ runs changed. */
+let runRange = '';
+
 /** The selection (or the whole text) and where it starts in the document. */
 function runnable(v: EditorView): { text: string; from: number } {
   const sel = v.state.selection.main;
@@ -899,6 +904,14 @@ onMounted(() => {
         lintC.of(lintExt()),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) emit('update:modelValue', u.state.doc.toString());
+          if (u.selectionSet) {
+            const sel = u.state.selection.main;
+            const range = sel.empty ? '' : `${sel.from}:${sel.to}`;
+            if (range !== runRange) {
+              runRange = range;
+              emit('runnableChange');
+            }
+          }
         }),
         openTableList,
         EditorState.languageData.of(() => [{ autocomplete: snippetSource }, { autocomplete: paramSource }, { autocomplete: functionsAt }]),

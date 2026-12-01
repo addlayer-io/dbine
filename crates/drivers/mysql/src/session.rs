@@ -2712,6 +2712,21 @@ impl Session for MySqlSession {
         crate::processes::cancel(self, id).await
     }
 
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        Ok(crate::eta::own_id(self))
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        crate::eta::progress(self, id).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        crate::eta::stats(self, sql).await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::jobs::JobList> {
         crate::jobs::list(self).await
     }

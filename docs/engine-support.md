@@ -5362,6 +5362,39 @@ responses.
 | Generic ODBC | Everything | The generic preset does not know the engine's session views: the engine's preset has to be used. |
 | Informix, Cubrid, MonetDB, IRIS, OpenEdge, MaxDB, NuoDB, HeavyDB, Machbase, Ignite, Ignite3, Ocient, SQream, Ingres, Virtuoso, Impala (ODBC) | Everything | **Pending**, not impossible: DBine does not list these engines' processes yet. For each one, the query to its session views still has to be written (in the code the preset answers "this engine's processes aren't listed in DBine yet"). |
 
+## Estimated time
+
+The estimate next to the editor's clock ([`query-editor.md`](query-editor.md#estimated-time)) has three sources, and only the last two depend on the engine:
+
+- **DBine's own history of the statement** (the median of the last 20 successful runs, or of the similar ones): **all engines**, because it is recorded from what the editor runs.
+- **The engine's statistics**, read at the start of a run for statements DBine never ran there (`Session::statement_stats`): PostgreSQL and its family, SQL Server and Azure SQL, Oracle, and MySQL (and its Aurora and Cloud SQL flavours) from 8.0.4.
+- **The progress the engine reports** for the running statement (`Session::statement_progress`, polled every 2 s once it has run 3 s): PostgreSQL and its family, SQL Server and Azure SQL, Oracle, MySQL, MariaDB (and their Aurora and Cloud SQL flavours).
+- **Server jobs and scheduled tasks** show the median of their last 20 successful runs on every engine that lists their runs ([Server jobs](#server-jobs), [Scheduled tasks](#scheduled-tasks)); it adds nothing to the driver.
+
+The PostgreSQL family is PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora PostgreSQL, EDB, Fujitsu, YugabyteDB, Greenplum, Cloudberry and Greengage. Both reads run on the Monitor's session, are read-only and report nothing, instead of an error, when the server refuses them (no view, no permission). The statistics cover every database or schema of the server: the call has no database.
+
+**Tested:** unit tests for the SQL each driver builds and the parsing of its answers, and live tests (`tests/statement_eta.rs` in each driver, run by the live-engines job): PostgreSQL 16 (a `CREATE INDEX CONCURRENTLY` held by a writer reports its phase; `pg_stat_statements` gives the mean of three runs, also with other literals or another layout), SQL Server 2022 (the statistics, also for a statement the server parameterized itself; a `WAITFOR` reports no percent, and a positive percent is covered by unit tests only), Oracle 23ai (a long operation registered with `DBMS_APPLICATION_INFO.SET_SESSION_LONGOPS` at 0 % and then 25 % with 6 s left; `V$SQL`; a user without access to the `V$` views gets nothing, without an error), MySQL 8.4 (an `ALTER TABLE` stage from 0.2 % to 44.5 %; the statement digests) and MariaDB 11.8 (a copy to a temporary table, stage by stage; no statistics).
+
+| Engine | Statistics (`statement_stats`) | Progress (`statement_progress`) |
+|---|---|---|
+| PostgreSQL family | `pg_stat_statements` mean time. The extension must be in the Monitor session's database. The statement is matched as written, then with its constants replaced, then by its tokens. | `pg_stat_progress_*` of the session's pid: `vacuum` from 9.6, `create_index` and `cluster` from 12, `analyze` and `basebackup` from 13, `copy` from 14. The percent is that of the current phase. |
+| SQL Server, Azure SQL | `sys.dm_exec_query_stats` (`total_elapsed_time / execution_count`). Needs `VIEW SERVER STATE` (`VIEW DATABASE STATE` on Azure SQL). | `sys.dm_exec_requests` `percent_complete` and `estimated_completion_time`. Needs the same permission. Only operations that report it: backups, restores, `DBCC CHECKDB` and its kin, shrinks, `ALTER INDEX REORGANIZE`, rollbacks. |
+| Oracle | `V$SQL` (`elapsed_time / executions`) found by `sql_id`, so only for the exact text the server received. Needs `SELECT_CATALOG_ROLE` or `SELECT ANY DICTIONARY`. | `V$SESSION_LONGOPS` of the running execution (11.2+): scans, sorts, hash joins and what a PL/SQL block reports with `DBMS_APPLICATION_INFO.SET_SESSION_LONGOPS`. |
+| MySQL, Aurora MySQL, Cloud SQL for MySQL | Statement digests (`events_statements_summary_by_digest` by `STATEMENT_DIGEST`), from MySQL 8.0.4. | `performance_schema.events_stages_current` (`WORK_COMPLETED / WORK_ESTIMATED`), mainly InnoDB `ALTER TABLE`. **Off by default**: the `events_stages_current` consumer and the stage instruments must be enabled. |
+| MariaDB | none | `information_schema.PROCESSLIST` `PROGRESS` per stage: `ALTER TABLE`, `LOAD DATA`, `CHECK` and `REPAIR TABLE`… Each stage counts the same in the percent. |
+
+| Engine | What is missing | Reason |
+|---|---|---|
+| MariaDB | Statistics | MariaDB has no `STATEMENT_DIGEST` function, and its `DIGEST_TEXT` is normalized and cut at 1,024 bytes, so a statement can't be matched to it reliably. |
+| MySQL before 8.0.4 | Statistics | `STATEMENT_DIGEST` doesn't exist before 8.0.4. |
+| PostgreSQL family without `pg_stat_statements` | Statistics | The extension is optional and has to be created in the database; without it there is no statement history in SQL. |
+| PostgreSQL before 9.6, 12, 13 or 14 | Progress of the commands whose view is newer | `vacuum` has its view from 9.6, `create_index` and `cluster` from 12, `analyze` and `basebackup` from 13, `copy` from 14. |
+| Fabric (warehouse), Babelfish | Statistics and progress | They are not SQL Server's engine: they don't have `sys.dm_exec_query_stats` or the request's `percent_complete`. |
+| Oracle without access to the V$ views | Statistics and progress | `V$SQL` and `V$SESSION_LONGOPS` need `SELECT_CATALOG_ROLE` or `SELECT ANY DICTIONARY`. |
+| All the engines above | Progress for most statements | The engine only reports progress for some operations; an ordinary `SELECT` or `UPDATE` in PostgreSQL, MySQL and SQL Server reports none. The estimate is then DBine's own. |
+| Engines of the PostgreSQL family not listed above (CockroachDB, Redshift, KingbaseES, openGauss…) and every other engine | Statistics and progress | Not read yet: DBine reads only the views above. These engines show the estimate from DBine's own history of runs. |
+| Any | Estimate of a notebook cell with parameters | A cell's `sql` has the parameter values already written, so it would record a statement per value. It doesn't record, and shows no estimate from history. |
+
 ## Scheduled tasks
 
 Scheduled tasks ([`scheduled-tasks.md`](scheduled-tasks.md)) work in **all engines**, with the nine step types: run a script, export to file, compare schemas, backup, document the database, run a notebook, AI agent, send an email and send a message. They add nothing to the driver: each step uses what the engine already offers for that function.

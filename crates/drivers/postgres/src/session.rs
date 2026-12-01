@@ -2011,6 +2011,22 @@ impl Session for PgSession {
         result
     }
 
+    // Fully qualified reads (see `eta`): no shield around them.
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        crate::eta::own_id(self).await
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        crate::eta::progress(self, id).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        crate::eta::stats(self, sql).await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
         let risk = self.at_risk().await?;
         let entered = self.enter_read(risk).await?;
