@@ -526,6 +526,12 @@ impl<'stmt> Row<'stmt> {
                 let array = column.as_any().downcast_ref::<array::Time64MicrosecondArray>().unwrap();
                 ValueRef::Time64(types::TimeUnit::Microsecond, array.value(row))
             }
+            // PATCH(dbine): DuckDB exports TIME_NS as Time64(ns). Without this
+            // arm it reached the `unreachable!` below (DBine #260).
+            DataType::Time64(TimeUnit::Nanosecond) => {
+                let array = column.as_any().downcast_ref::<array::Time64NanosecondArray>().unwrap();
+                ValueRef::Time64(types::TimeUnit::Nanosecond, array.value(row))
+            }
             DataType::Interval(unit) => match unit {
                 IntervalUnit::MonthDayNano => {
                     let array = column
@@ -551,9 +557,7 @@ impl<'stmt> Row<'stmt> {
             // DataType::Time32(unit) if *unit == TimeUnit::Millisecond => {
             //     make_string_time!(array::Time32MillisecondArray, column, row)
             // }
-            // DataType::Time64(unit) if *unit == TimeUnit::Nanosecond => {
-            //     make_string_time!(array::Time64NanosecondArray, column, row)
-            // }
+            // PATCH(dbine): Time64(ns) is read above.
             DataType::LargeList(..) => {
                 let arr = column.as_any().downcast_ref::<array::LargeListArray>().unwrap();
 
