@@ -29,6 +29,13 @@ updates:
       # is a planned change of the driver, not a bump.
       - dependency-name: oracledb
         versions: ["26.0.0-beta.5"]
+      # DuckDB's library is downloaded on first use, pinned by version and
+      # SHA-256 in crates/drivers/duckdb/src/loader.rs, and must match the
+      # duckdb crate (1.MAJOR_MINOR_PATCH.x): an upgrade moves the crate, the
+      # loader's VERSION and its hashes together, by hand.
+      - dependency-name: duckdb
+      - dependency-name: libduckdb-sys
+      - dependency-name: duckdb-loadable-macros
     groups:
       cargo-minor:
         update-types: [minor, patch]
