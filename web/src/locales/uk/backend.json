@@ -22046,5 +22046,6 @@
   "una conexión de este paso ya no existe: elegila de nuevo en el paso": "з'єднання цього кроку більше не існує: виберіть його знову в кроці",
   "{0} (no se ejecutó)": "{0} (не виконано)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} читає дані таблиць, а цей крок не дозволяє надсилати дані провайдеру ШІ: він читає лише структуру.",
-  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Інструмент | З'єднання | База даних | Результат | Тривалість |"
+  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Інструмент | З'єднання | База даних | Результат | Тривалість |",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "У Faiss пошук виконується за стовпцем «vector» — вектором індексу: «{0}» ним не є."
 }

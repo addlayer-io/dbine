@@ -22046,5 +22046,6 @@
   "una conexión de este paso ya no existe: elegila de nuevo en el paso": "このステップの接続が存在しなくなりました。ステップで選び直してください",
   "{0} (no se ejecutó)": "{0}(未実行)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} はテーブルのデータを読み取りますが、このステップでは AI プロバイダーへのデータ送信が許可されていません。構造のみ読み取ります。",
-  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | ツール | 接続 | データベース | 結果 | 所要時間 |"
+  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | ツール | 接続 | データベース | 結果 | 所要時間 |",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss では「vector」列（インデックスのベクトル）を検索します。「{0}」は該当しません。"
 }

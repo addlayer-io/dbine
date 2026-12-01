@@ -22046,5 +22046,6 @@
   "una conexión de este paso ya no existe: elegila de nuevo en el paso": "sebuah koneksi langkah ini sudah tidak ada: pilih lagi di langkah",
   "{0} (no se ejecutó)": "{0} (tidak dijalankan)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} membaca data dari tabel, dan langkah ini tidak mengizinkan pengiriman data ke penyedia AI: hanya membaca struktur.",
-  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Alat | Koneksi | Basis data | Hasil | Durasi |"
+  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Alat | Koneksi | Basis data | Hasil | Durasi |",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Di Faiss, pencarian dilakukan pada kolom «vector», yaitu vektor indeks: «{0}» bukan kolom itu."
 }
