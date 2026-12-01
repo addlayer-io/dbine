@@ -102,9 +102,7 @@
     "taskReadTitle": "L'attività «{{task}}» vuole leggere da {{connection}} · {{database}}",
     "taskReadTitleNoDb": "L'attività «{{task}}» vuole leggere da {{connection}}",
     "taskIntro": "L'agente IA dell'attività «{{task}}» ha chiesto di eseguire questo codice su {{engine}}. Non viene eseguito nulla finché non lo approvi.",
-    "taskReadIntro": "L'agente IA dell'attività «{{task}}» ha chiesto questa lettura su {{engine}}. {{engine}} non può garantire sul server che sia di sola lettura, quindi non viene eseguita finché non la approvi.",
-    "taskApproveAllWarning": "«Approva tutto» esegue senza chiedere tutto ciò che richiede l'agente dell'attività «{{task}}» finché non chiudi DBine. Il rischio è tuo: controlla cosa chiede l'attività prima di sceglierlo.",
-    "taskReadApproveAllWarning": "«Approva tutto» esegue senza chiedere tutte le letture che richiede l'agente dell'attività «{{task}}» finché non chiudi DBine. Le modifiche vengono comunque chieste."
+    "taskReadIntro": "L'agente IA dell'attività «{{task}}» ha chiesto questa lettura su {{engine}}. {{engine}} non può garantire sul server che sia di sola lettura, quindi non viene eseguita finché non la approvi."
   },
   "ok": "OK",
   "error": "Errore",

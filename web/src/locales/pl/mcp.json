@@ -104,9 +104,7 @@
     "taskReadTitle": "Zadanie „{{task}}” chce odczytać dane z {{connection}} · {{database}}",
     "taskReadTitleNoDb": "Zadanie „{{task}}” chce odczytać dane z {{connection}}",
     "taskIntro": "Agent AI zadania „{{task}}” poprosił o uruchomienie tego kodu w {{engine}}. Nic nie zostanie uruchomione, dopóki tego nie zatwierdzisz.",
-    "taskReadIntro": "Agent AI zadania „{{task}}” poprosił o ten odczyt w {{engine}}. {{engine}} nie może zagwarantować po stronie serwera, że jest on tylko do odczytu, więc nie zostanie uruchomiony, dopóki go nie zatwierdzisz.",
-    "taskApproveAllWarning": "„Zatwierdź wszystko” wykonuje bez pytania wszystko, o co poprosi agent zadania „{{task}}”, dopóki nie zamkniesz DBine. Ryzyko jest po Twojej stronie: sprawdź, o co zadanie go prosi, zanim to wybierzesz.",
-    "taskReadApproveAllWarning": "„Zatwierdź wszystko” wykonuje bez pytania wszystkie odczyty, o które poprosi agent zadania „{{task}}”, dopóki nie zamkniesz DBine. O zmiany nadal będzie pytanie."
+    "taskReadIntro": "Agent AI zadania „{{task}}” poprosił o ten odczyt w {{engine}}. {{engine}} nie może zagwarantować po stronie serwera, że jest on tylko do odczytu, więc nie zostanie uruchomiony, dopóki go nie zatwierdzisz."
   },
   "ok": "OK",
   "error": "Błąd",

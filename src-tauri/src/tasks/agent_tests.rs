@@ -535,3 +535,104 @@ fn an_agents_answer_is_database_text() {
     assert!(kept.contains_key("steps.1.file") && kept.contains_key("date"));
     assert!(!kept.contains_key("steps.1.answer") && !kept.contains_key("results"));
 }
+
+/// The app's side of the approvals a scheduled run asks for (mcp/relay.rs),
+/// on the same store as the run, answering each request with `decision`.
+fn open_dbine(w: &World, decision: Decision) -> tokio::task::JoinHandle<()> {
+    use crate::mcp::relay;
+    let app = McpRuntime::with_log(w.state.clone(), ActivityLog::in_memory())
+        .inner
+        .clone();
+    // Open before the run starts.
+    relay::beat(&app.state.store, chrono::Utc::now().timestamp_millis());
+    tokio::spawn(async move {
+        let mut shown = relay::Shown::new();
+        loop {
+            let now = chrono::Utc::now().timestamp_millis();
+            relay::beat(&app.state.store, now);
+            relay::serve_once(&app, &mut shown, now);
+            for r in app.approvals.pending() {
+                assert_eq!(r.origin, crate::mcp::approvals::Origin::Task);
+                assert_eq!(r.task.as_deref(), Some("Control diario"));
+                let _ = app.approvals.answer(&r.id, decision);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+}
+
+/// A run of the OS scheduler (a process apart, with no window) while
+/// DBine is open: a change waits for the user's answer in DBine, through the
+/// state store; approved it runs, rejected it doesn't; no key is left.
+#[tokio::test]
+async fn agent_step_scheduled_run_asks_the_open_dbine() {
+    use crate::mcp::relay::{ANSWER_PREFIX, REQUEST_PREFIX};
+    let w = world("relay");
+    let delete = |who: &str| {
+        tool(
+            "execute",
+            json!({ "connection": "ventas", "database": "", "code": format!("delete from people where name = '{who}'") }),
+        )
+    };
+    let step = w.agent(json!({ "allow_writes": true, "approval_minutes": 1 }));
+
+    let app = open_dbine(&w, Decision::Approve);
+    w.script(
+        Arc::new(Scripted::new(&[&delete("ana"), "Borré a ana."])),
+        false,
+    );
+    let run = w.run(vec![step.clone()]).await;
+    app.abort();
+    assert_eq!(run.steps[0].outputs["refused"], "0", "{run:#?}");
+    assert_eq!(w.count("ventas"), 1);
+    let log = w.log();
+    assert!(log.iter().any(|e| e.tool == "execute:request"), "{log:?}");
+    assert!(log.iter().any(|e| e.tool == "execute:approved" && e.ok));
+
+    let app = open_dbine(&w, Decision::Reject);
+    let model = Arc::new(Scripted::new(&[&delete("beto"), "No pude."]));
+    w.script(model.clone(), false);
+    let run = w.run(vec![step]).await;
+    app.abort();
+    assert_eq!(run.steps[0].outputs["refused"], "1", "{run:#?}");
+    assert_eq!(w.count("ventas"), 1);
+    assert!(model.seen.lock().unwrap()[1]
+        .messages
+        .last()
+        .unwrap()
+        .content
+        .contains("Rechazado"));
+    assert!(w.log().iter().any(|e| e.tool == "execute:rejected"));
+    for prefix in [REQUEST_PREFIX, ANSWER_PREFIX] {
+        assert!(w.state.store.local_settings(prefix).unwrap().is_empty());
+    }
+}
+
+/// A heartbeat that stopped (DBine closed, or it crashed): refused at once,
+/// without writing a request.
+#[tokio::test]
+async fn agent_step_scheduled_run_with_a_stale_heartbeat_refuses_at_once() {
+    use crate::mcp::relay::{beat, REQUEST_PREFIX};
+    let w = world("stale");
+    beat(
+        &w.state.store,
+        chrono::Utc::now().timestamp_millis() - 20_000,
+    );
+    let write = tool(
+        "execute",
+        json!({ "connection": "ventas", "database": "", "code": "delete from people" }),
+    );
+    w.script(Arc::new(Scripted::new(&[&write, "No pude."])), false);
+    let started = std::time::Instant::now();
+    let run = w.run(vec![w.agent(json!({ "allow_writes": true }))]).await;
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(run.steps[0].outputs["refused"], "1", "{run:#?}");
+    assert_eq!(w.count("ventas"), 2);
+    assert!(w.log().iter().any(|e| e.tool == "execute:no_user"));
+    assert!(w
+        .state
+        .store
+        .local_settings(REQUEST_PREFIX)
+        .unwrap()
+        .is_empty());
+}

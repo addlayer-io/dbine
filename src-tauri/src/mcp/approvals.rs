@@ -33,7 +33,7 @@ pub enum ApprovalKind {
 
 /// Who asks: an MCP client, or a scheduled task's agent step (the dialog
 /// words it apart: `client` is then the task's name).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     #[default]
@@ -41,8 +41,9 @@ pub enum Origin {
     Task,
 }
 
-/// What the dialog shows. Never holds secrets.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+/// What the dialog shows. Never holds secrets. Read back when a scheduled
+/// run relays it through the state store (`relay`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ApprovalRequest {
     pub id: String,
     pub kind: ApprovalKind,
@@ -196,8 +197,8 @@ impl Approvals {
         Ok(())
     }
 
-    /// Tests: approve everything of `kind` for a client, as if chosen in the dialog.
-    #[cfg(test)]
+    /// Approve everything of `kind` for a client, as if chosen in the
+    /// dialog (tests; a scheduled run told "approve all" by the open app).
     pub fn approve_all_for(&self, client_id: &str, kind: ApprovalKind) {
         self.approve_all
             .lock()

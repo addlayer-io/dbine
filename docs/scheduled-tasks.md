@@ -301,11 +301,33 @@ and for the reads the server can't enforce as read-only:
 | | Approval on (default) | Approval off |
 |---|---|---|
 | Run in DBine (**Run now**, the phone app) | DBine's approval dialog, worded as the task's, plus a system notification; it waits up to the step's limit and is rejected after it | Runs without asking |
-| Run by the system scheduler (`--run-task`) | **Refused at once**: there is no window to ask in | Runs without asking |
+| Run by the system scheduler, DBine open | The same dialog in the open DBine, plus a system notification, asked through the state store (below); it waits up to the step's limit and is rejected after it, or at once if DBine closes meanwhile | Runs without asking |
+| Run by the system scheduler, DBine closed | **Refused at once**: there is nobody to ask | Runs without asking |
 
 A refused call doesn't run: the agent is told and goes on, and the step lists
 each refusal in its messages and in the report. Saving a task whose agent may
-make changes says this.
+make changes says this. **Approve all** in the dialog covers the rest of that
+run only.
+
+**How a scheduled run asks the open DBine.** The system scheduler's run is a
+process of its own (see [below](#how-it-runs-with-dbine-closed)), so it asks
+through the state file, as cancelling a run does
+(`src-tauri/src/mcp/relay.rs`):
+
+- While DBine is open it writes a heartbeat, `local.gui-alive`, every 3
+  seconds. A run counts DBine as open when the heartbeat is under 10 seconds
+  old; DBine removes it when it closes.
+- The run writes each request (the task, the connection and database, the
+  kind, the exact code and when it ends) under
+  `local.approval-request.<id>`, and checks `local.approval-answer.<id>`
+  every second until the step's wait ends.
+- DBine checks for requests every second, shows each in its approval dialog
+  and writes the answer back.
+- The run removes both entries once it has the answer, gives up or stops.
+  What a process that died left is removed by age: a request a minute past
+  its end, an answer a minute old.
+- These entries are machine-local, never part of a backup or of cloud sync,
+  and the windows aren't told of them.
 
 **Log.** Every call goes to the MCP activity (Settings › MCP › Activity) as
 **Task “name”**, with how it was allowed, and each run is a
@@ -507,8 +529,9 @@ server, no updater, no telemetry, no cloud sync). A task with an
 [AI agent](#ai-agent) step also loads the AI providers (with their API keys,
 read from the vault with the same 45-second limit as passwords) and the MCP
 activity log, without starting the MCP server; the built-in model's engine is
-downloaded on first use as in the app. With nobody to answer, whatever needs
-the user's approval is refused at once.
+downloaded on first use as in the app. Whatever needs the user's approval is
+asked of DBine when it's open, and refused at once when it's closed (see
+[AI agent](#ai-agent)).
 
 This mode runs every scheduled run, also when DBine is open: only **Run now**
 and the phone app run the task inside the app.

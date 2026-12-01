@@ -198,9 +198,11 @@ shown one at a time, with the number still waiting. Each request and its
 result (approved, rejected or no response) are recorded in the activity.
 
 The same dialog shows the requests of a scheduled task's
-[AI agent step](scheduled-tasks.md#ai-agent) run in DBine, worded as the
-task's ("The task “Cierre” wants to modify…"), and waits as long as the step
-says (10 minutes by default).
+[AI agent step](scheduled-tasks.md#ai-agent), worded as the task's ("The task
+“Cierre” wants to modify…"): from a run in DBine, and from a run the system
+scheduler started while DBine is open, which asks through the state file. It
+waits as long as the step says (10 minutes by default), and its **Approve
+all** covers the rest of that run only.
 
 ### The approval setting and "Approve all"
 

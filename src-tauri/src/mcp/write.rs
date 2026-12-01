@@ -14,9 +14,9 @@ use super::activity::ActivityEntry;
 use super::approvals::{ApprovalKind, ApprovalRequest, Origin, Outcome, APPROVAL_TIMEOUT};
 use super::reads::{NO_APPROVAL, NO_USER};
 use super::tools::{
-    arg, arg_num, check_task_database, code_of, database_of, failure, find_connection,
-    find_task_connection, results_text, run_on, summary, Op, TaskCaller, TaskOutcome,
-    ASSISTANT_CLIENT, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX,
+    arg, arg_num, ask_task, can_ask, check_task_database, code_of, database_of, failure,
+    find_connection, find_task_connection, results_text, run_on, summary, Op, TaskCaller,
+    TaskOutcome, ASSISTANT_CLIENT, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX,
 };
 use super::{cap_of, effective_level, load_config, Cap, Inner, McpClient, McpLevel};
 use dbine_core::SavedConnection;
@@ -190,18 +190,17 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
         // The chat asks before it calls; unapproved with the setting on, it
         // doesn't run.
         Writer::Chat { .. } => Outcome::Rejected,
-        Writer::Task(caller) if !caller.interactive => Outcome::NoUser,
-        Writer::Mcp(_) | Writer::Task(_) => {
+        Writer::Task(caller) if !can_ask(inner, caller) => Outcome::NoUser,
+        Writer::Mcp(_) => {
             log(REQUEST, &connection, true, None, None);
-            if let Writer::Task(TaskCaller {
-                on_request: Some(tell),
-                ..
-            }) = who
-            {
-                tell(&prepared.request);
-            }
-            let wait = prepared.wait;
-            inner.approvals.ask(prepared.request.clone(), wait).await
+            inner
+                .approvals
+                .ask(prepared.request.clone(), prepared.wait)
+                .await
+        }
+        Writer::Task(caller) => {
+            log(REQUEST, &connection, true, None, None);
+            ask_task(inner, caller, prepared.request.clone()).await
         }
     };
     let step = match outcome {

@@ -16,6 +16,7 @@ pub mod approvals;
 pub mod commands;
 pub mod policy;
 pub(crate) mod reads;
+pub(crate) mod relay;
 mod server;
 #[cfg(test)]
 mod tests;
@@ -423,6 +424,8 @@ impl McpRuntime {
         self.inner
             .approvals
             .set_sink(Arc::new(move |pending, new| announce(&app, pending, new)));
+        // The heartbeat, and the approvals the scheduler's runs ask for.
+        relay::start(self.inner.clone());
     }
 
     /// Send the pending list again (its presenter may have changed: the

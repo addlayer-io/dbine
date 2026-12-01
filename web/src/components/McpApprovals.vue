@@ -46,7 +46,8 @@ const title = computed(() => {
   return t(key, { client: c.client, task: c.task ?? '', connection: c.connection, database: c.database });
 });
 const intro = computed(() => (isTask.value ? (isRead.value ? 'mcp:approval.taskReadIntro' : 'mcp:approval.taskIntro') : (isRead.value ? 'mcp:approval.readIntro' : 'mcp:approval.intro')));
-const warning = computed(() => (isTask.value ? (isRead.value ? 'mcp:approval.taskReadApproveAllWarning' : 'mcp:approval.taskApproveAllWarning') : (isRead.value ? 'mcp:approval.readApproveAllWarning' : 'mcp:approval.approveAllWarning')));
+// A task's "Aprobar todo" covers the rest of that run (its client is the run).
+const warning = computed(() => (isTask.value ? (isRead.value ? 'mcp:approval.taskRunReadApproveAllWarning' : 'mcp:approval.taskRunApproveAllWarning') : (isRead.value ? 'mcp:approval.readApproveAllWarning' : 'mcp:approval.approveAllWarning')));
 const now = ref(Date.now());
 
 const secondsLeft = computed(() => {

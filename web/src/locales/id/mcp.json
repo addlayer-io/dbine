@@ -101,9 +101,7 @@
     "taskReadTitle": "Tugas «{{task}}» ingin membaca dari {{connection}} · {{database}}",
     "taskReadTitleNoDb": "Tugas «{{task}}» ingin membaca dari {{connection}}",
     "taskIntro": "Agen AI dari tugas «{{task}}» meminta untuk menjalankan kode ini di {{engine}}. Tidak ada yang dijalankan sampai Anda menyetujui.",
-    "taskReadIntro": "Agen AI dari tugas «{{task}}» meminta pembacaan ini di {{engine}}. {{engine}} tidak dapat memastikan di sisi server bahwa ini hanya baca, sehingga tidak dijalankan sampai Anda menyetujuinya.",
-    "taskApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua yang diminta agen tugas «{{task}}» sampai Anda menutup DBine. Risikonya ada pada Anda: periksa apa yang diminta tugas dari agen sebelum memilihnya.",
-    "taskReadApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua pembacaan yang diminta agen tugas «{{task}}» sampai Anda menutup DBine. Perubahan tetap ditanyakan."
+    "taskReadIntro": "Agen AI dari tugas «{{task}}» meminta pembacaan ini di {{engine}}. {{engine}} tidak dapat memastikan di sisi server bahwa ini hanya baca, sehingga tidak dijalankan sampai Anda menyetujuinya."
   },
   "ok": "OK",
   "error": "Kesalahan",

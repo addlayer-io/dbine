@@ -103,8 +103,8 @@
     "taskReadTitleNoDb": "The task “{{task}}” wants to read from {{connection}}",
     "taskIntro": "The AI agent of the task “{{task}}” asked to run this code on {{engine}}. Nothing runs until you approve it.",
     "taskReadIntro": "The AI agent of the task “{{task}}” asked for this read on {{engine}}. {{engine}} can't guarantee on the server that it's read-only, so nothing runs until you approve it.",
-    "taskApproveAllWarning": "“Approve all” runs everything the agent of the task “{{task}}” asks for without asking, until you close DBine. The risk is yours: review what the task asks it to do before choosing it.",
-    "taskReadApproveAllWarning": "“Approve all” runs every read the agent of the task “{{task}}” asks for without asking, until you close DBine. Changes are still asked."
+    "taskRunApproveAllWarning": "“Approve all” runs everything the agent of the task “{{task}}” asks for without asking, until this run of the task ends. The risk is yours: review what the task asks it to do before choosing it.",
+    "taskRunReadApproveAllWarning": "“Approve all” runs every read the agent of the task “{{task}}” asks for without asking, until this run of the task ends. Changes are still asked."
   },
   "ok": "OK",
   "error": "Error",

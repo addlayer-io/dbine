@@ -2,8 +2,9 @@
 //! runs the task with no window and exits; nothing of the app's start runs
 //! (single instance, windows, updater, MCP server, telemetry, cloud sync).
 //! An agent step gets what it needs here: the AI providers and the tools'
-//! activity log (tasks/agent.rs); with nobody to ask, what needs the user's
-//! approval is refused.
+//! activity log (tasks/agent.rs). What needs the user's approval is asked
+//! of the open DBine through the state store (mcp/relay.rs), and refused at
+//! once when DBine is closed.
 //!
 //! Exit codes: 0 it worked (alerts included), 1 it failed or ended with
 //! errors, 2 it couldn't start (no such task, the state didn't open).

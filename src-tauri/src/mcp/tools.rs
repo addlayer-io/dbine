@@ -264,8 +264,10 @@ pub struct TaskCaller {
     /// Data tools may return rows: a local model, or the step's opt-in to
     /// send data to a remote one.
     pub rows: bool,
-    /// DBine is open to ask the user. Without it (the OS scheduler's
-    /// `dbine --run-task`), what needs approval is refused at once.
+    /// The run is in the app, which asks the user itself. Otherwise (the
+    /// OS scheduler's `dbine --run-task`) the open DBine is asked through
+    /// the state store (`relay`), and with DBine closed what needs approval
+    /// is refused at once.
     pub interactive: bool,
     /// How long an approval waits for the answer.
     pub wait: Duration,
@@ -1380,7 +1382,7 @@ pub(crate) async fn approve_read(
         _ if !required => return Ok(How::Unasked),
         Who::Chat { .. } => return Ok(How::Unasked),
         Who::Mcp(client) => (client, APPROVAL_TIMEOUT, None),
-        Who::Task(caller) if !caller.interactive => {
+        Who::Task(caller) if !can_ask(inner, caller) => {
             return Err(Refused {
                 message: NO_USER_MESSAGE.into(),
                 phase: NO_USER,
@@ -1407,14 +1409,11 @@ pub(crate) async fn approve_read(
         rows: None,
         error: None,
     });
-    if let Who::Task(TaskCaller {
-        on_request: Some(tell),
-        ..
-    }) = who
-    {
-        tell(&request);
-    }
-    match inner.approvals.ask(request, wait).await {
+    let outcome = match who {
+        Who::Task(caller) => ask_task(inner, caller, request).await,
+        _ => inner.approvals.ask(request, wait).await,
+    };
+    match outcome {
         Outcome::Approved => Ok(How::Approved),
         Outcome::AutoApproved => Ok(How::AutoApproved),
         Outcome::NotAsked => Ok(How::Unasked),
@@ -1433,6 +1432,34 @@ pub(crate) async fn approve_read(
             ),
             phase: "timeout",
         }),
+    }
+}
+
+/// Whether someone can answer an agent step's request: the run is in the
+/// app, or the OS scheduler runs it while DBine is open (its heartbeat).
+pub(super) fn can_ask(inner: &Inner, caller: &TaskCaller) -> bool {
+    caller.interactive || super::relay::gui_alive(&inner.state.store)
+}
+
+/// Ask the user about an agent step's call, with the system notification:
+/// in DBine's dialog when the run is in the app; through the state store
+/// when the OS scheduler runs it and DBine is open (`relay`), which refuses
+/// it if DBine closes meanwhile.
+pub(super) async fn ask_task(
+    inner: &Inner,
+    caller: &TaskCaller,
+    request: ApprovalRequest,
+) -> Outcome {
+    if !can_ask(inner, caller) {
+        return Outcome::NoUser;
+    }
+    if let Some(tell) = &caller.on_request {
+        tell(&request);
+    }
+    if caller.interactive {
+        inner.approvals.ask(request, caller.wait).await
+    } else {
+        super::relay::ask(inner, request, caller.wait).await
     }
 }
 

@@ -101,9 +101,7 @@
     "taskReadTitle": "任务“{{task}}”想要读取 {{connection}} · {{database}}",
     "taskReadTitleNoDb": "任务“{{task}}”想要读取 {{connection}}",
     "taskIntro": "任务“{{task}}”的 AI 智能体请求在 {{engine}} 上运行此代码。在你批准之前不会运行任何内容。",
-    "taskReadIntro": "任务“{{task}}”的 AI 智能体请求在 {{engine}} 上执行此读取。{{engine}} 无法在服务器端保证其为只读，因此在你批准之前不会运行。",
-    "taskApproveAllWarning": "“全部批准”会不经询问地运行任务“{{task}}”的智能体的所有请求，直到你关闭 DBine。风险由你承担：选择前请先查看该任务对它提出了哪些要求。",
-    "taskReadApproveAllWarning": "“全部批准”会不经询问地运行任务“{{task}}”的智能体请求的所有读取，直到你关闭 DBine。更改仍会询问。"
+    "taskReadIntro": "任务“{{task}}”的 AI 智能体请求在 {{engine}} 上执行此读取。{{engine}} 无法在服务器端保证其为只读，因此在你批准之前不会运行。"
   },
   "ok": "确定",
   "error": "错误",

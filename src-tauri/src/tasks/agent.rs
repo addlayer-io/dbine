@@ -10,10 +10,12 @@
 //!   changes data or structure only when the step allows it ("Permitir
 //!   cambios"), never on a read-only or `prod` connection.
 //! - Approvals follow Settings › AI (mcp/policy.rs). On, a write (or a
-//!   read the server can't enforce) waits for the user in DBine, with an OS
-//!   notification, up to the step's limit, and is refused at once when the
-//!   OS scheduler runs the task (`dbine --run-task`, no window to ask in);
-//!   the model is told and the step lists what was refused. Off, it runs.
+//!   read the server can't enforce) waits for the user in DBine's dialog,
+//!   with an OS notification, up to the step's limit: in the app when the
+//!   run is there, through the state store when the OS scheduler runs the
+//!   task (`dbine --run-task`) and DBine is open (mcp/relay.rs). With DBine
+//!   closed it's refused at once. Either way the model is told and the step
+//!   lists what was refused. Off, it runs. "Approve all" covers the run.
 //!   The task's saved write approval (`approved_writes`) can't cover the
 //!   step: its SQL isn't known before it runs.
 //! - Every call goes to the MCP activity log under the task's name, each run
@@ -167,6 +169,8 @@ pub(crate) async fn prepare_headless(
     data_dir: &std::path::Path,
     limit: Duration,
 ) -> Result<(), String> {
+    // Requests a run that stopped left behind (crate::mcp::relay).
+    crate::mcp::relay::sweep(&state.store, chrono::Utc::now().timestamp_millis());
     let activity = ActivityLog::open(&dir.join("dbine-mcp-activity.sqlite")).unwrap_or_else(|e| {
         tracing::warn!(%e, "mcp activity log unavailable, keeping it in memory");
         ActivityLog::in_memory()
@@ -338,7 +342,8 @@ async fn run(
     let caller = TaskCaller {
         task: task.clone(),
         client: McpClient {
-            id: format!("task:{}", ctx.task.id),
+            // The run: "approve all" covers the rest of this run only.
+            id: ctx.run_key.clone(),
             name: format!("Tarea «{task}»"),
             token_hash: String::new(),
             created_at: String::new(),
@@ -366,7 +371,7 @@ async fn run(
         interactive,
         wait: c.wait(),
         // Tests don't pop up the OS's notifications.
-        on_request: (interactive && !cfg!(test)).then_some(on_request),
+        on_request: (!cfg!(test)).then_some(on_request),
     };
     // The run's session starts here in the activity log.
     mcp.activity.record(&ActivityEntry {
