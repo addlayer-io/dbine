@@ -14,12 +14,14 @@
 pub mod activity;
 pub mod approvals;
 pub mod commands;
+pub mod policy;
 pub(crate) mod reads;
+pub(crate) mod relay;
 mod server;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tools;
-mod write;
+pub(crate) mod write;
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
@@ -156,6 +158,19 @@ pub fn is_prod(conn: &SavedConnection) -> bool {
         .any(|t| t.trim().eq_ignore_ascii_case("prod"))
 }
 
+/// Why the AI can't go above reading on this connection, if it can't: a
+/// `prod` tag or a read-only connection (MCP clients, DBine's assistant
+/// and the agent step alike).
+pub fn cap_of(conn: &SavedConnection) -> Option<Cap> {
+    if is_prod(conn) {
+        Some(Cap::Prod)
+    } else if conn.config.read_only {
+        Some(Cap::ReadOnly)
+    } else {
+        None
+    }
+}
+
 /// The connection's override, else the global default; a `prod` tag or a
 /// read-only connection caps it at `read`.
 pub fn effective_level(conn: &SavedConnection, default: McpLevel) -> Effective {
@@ -165,13 +180,7 @@ pub fn effective_level(conn: &SavedConnection, default: McpLevel) -> Effective {
         .and_then(McpLevel::parse)
         .unwrap_or(default);
     let cap = if asked > McpLevel::Read {
-        if is_prod(conn) {
-            Some(Cap::Prod)
-        } else if conn.config.read_only {
-            Some(Cap::ReadOnly)
-        } else {
-            None
-        }
+        cap_of(conn)
     } else {
         None
     };
@@ -415,6 +424,8 @@ impl McpRuntime {
         self.inner
             .approvals
             .set_sink(Arc::new(move |pending, new| announce(&app, pending, new)));
+        // The heartbeat, and the approvals the scheduler's runs ask for.
+        relay::start(self.inner.clone());
     }
 
     /// Send the pending list again (its presenter may have changed: the

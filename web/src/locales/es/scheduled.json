@@ -71,7 +71,8 @@
     "document": "Documentar la base",
     "run_notebook": "Ejecutar notebook",
     "send_mail": "Enviar un mail",
-    "send_message": "Enviar un mensaje"
+    "send_message": "Enviar un mensaje",
+    "ai_agent": "Agente IA"
   },
   "step": {
     "namePlaceholder": "Nombre (opcional)",
@@ -385,6 +386,34 @@
   "log": {
     "tab": "Registro del planificador",
     "empty": "El servidor no tiene registros del planificador."
+  },
+  "agent": {
+    "provider": "Proveedor de IA",
+    "providerPlaceholder": "Elegí un proveedor",
+    "model": "Modelo",
+    "modelPlaceholder": "El modelo por defecto del proveedor",
+    "providerUnavailable": "Este proveedor no está disponible ahora en esta computadora: el paso va a fallar hasta que lo esté.",
+    "prompt": "Qué tiene que hacer",
+    "promptPlaceholder": "Por ejemplo: compará la cantidad de filas de las tablas de ventas entre el origen y el destino, y avisá si alguna difiere.",
+    "promptHint": "Podés usar las variables de la tarea ({date}, {task}, {steps.1.file}…). {results}, {alerts} y la respuesta de otro agente no se reemplazan acá, porque son texto que viene de la base.",
+    "connections": "Conexiones que puede usar",
+    "connectionsPlaceholder": "Elegí una o más conexiones",
+    "allDatabases": "Todas las bases",
+    "readOnlyConnection": "Solo lectura: la IA nunca la cambia.",
+    "connectionsHint": "El agente solo ve estas conexiones y, si elegís bases, solo esas bases. Todo lo que hace queda en Configuración › MCP › Actividad, como una sesión de la tarea.",
+    "allowData": "Permitir enviar datos al proveedor",
+    "allowDataOff": "Desactivado, el modelo recibe solo la estructura (nombres, columnas, índices) y nunca filas, como en el chat.",
+    "allowDataOn": "Las filas que lea el agente (consultas, filas de muestra) se envían al proveedor de IA.",
+    "localData": "Es un modelo local: lo que lea el agente no sale de esta computadora.",
+    "allowWrites": "Permitir cambios (escritura y DDL)",
+    "allowWritesWarning": "El agente va a poder cambiar datos o estructura de estas conexiones. Con la aprobación de la IA activada, cada cambio espera tu aprobación en DBine si está abierto, y se rechaza si la tarea corre con DBine cerrado. Si la desactivaste, se ejecuta sin preguntar. Las conexiones de solo lectura o con la etiqueta prod nunca se cambian.",
+    "openAiSettings": "Abrir Configuración › IA",
+    "maxCalls": "Máximo de llamadas a herramientas",
+    "maxMinutes": "Tiempo máximo (minutos)",
+    "approvalMinutes": "Espera de cada aprobación (minutos)",
+    "limitsHint": "Si el agente pide más llamadas o no termina a tiempo, el paso falla. La espera de una aprobación solo corre con DBine abierto.",
+    "outputsHint": "Deja un informe en Markdown con la respuesta y cada herramienta que usó. Los pasos siguientes pueden usar {steps.N.file} y, en un mail o un mensaje, {steps.N.answer}. Si el agente marca una alerta, corren los pasos siguientes que esperan una alerta.",
+    "savedWrites": "Tarea guardada. El agente de esta tarea puede hacer cambios, y la aprobación que se pide al guardar no lo cubre porque su SQL no se conoce de antemano. Lo decide Configuración › IA: con la aprobación activada, cada cambio la espera en DBine, y con DBine cerrado se rechaza."
   },
   "eta": {
     "approx": "≈ {{duration}}",

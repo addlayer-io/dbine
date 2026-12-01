@@ -118,7 +118,9 @@
     "approveAll": "Approuver les lectures dans cette conversation",
     "note": "Lecture seule : DBine l'exécute dans une session qui refuse toute modification. Si vous la refusez, le modèle continue sans ces données.",
     "titleStructure": "Le modèle ({{model}}) veut lire la structure de {{connection}} › {{database}} :",
-    "noteStructure": "Uniquement la structure, jamais de lignes. Avec un modèle externe, DBine demande avant chaque lecture choisie par le modèle : un serveur ne peut ainsi pas utiliser ces lectures pour sortir des données de la conversation ou de votre ordinateur. Si vous la refusez, le modèle continue sans cette structure."
+    "noteStructure": "Uniquement la structure, jamais de lignes. Avec un modèle externe, DBine demande avant chaque lecture choisie par le modèle : un serveur ne peut ainsi pas utiliser ces lectures pour sortir des données de la conversation ou de votre ordinateur. Si vous la refusez, le modèle continue sans cette structure.",
+    "titleWrite": "Le modèle ({{model}}) veut modifier {{connection}} › {{database}} avec ce code :",
+    "noteWrite": "Rien n'est exécuté tant que vous ne l'approuvez pas. Si vous le refusez, le modèle continue sans cette modification."
   },
   "link": {
     "title": "Ouvrir le lien",
@@ -196,5 +198,14 @@
     "removeConfirm": "Retirer la clé et la configuration de {{provider}} de cet ordinateur ?",
     "urlRequired": "Saisissez l'URL.",
     "keyRequired": "Collez la clé d'API."
+  },
+  "approvalSetting": {
+    "label": "Demander une approbation avant que l'IA modifie des données ou la structure",
+    "help": "S'applique à l'assistant, aux clients MCP et à l'agent des tâches planifiées, ainsi qu'aux lectures que le serveur ne peut pas garantir en lecture seule. Les connexions en lecture seule ou avec le tag prod ne sont jamais modifiées.",
+    "locked": "Votre organisation exige cette approbation : elle ne peut pas être désactivée.",
+    "offNote": "Désactivée : l'IA exécute ses modifications sans demander. Tout est consigné dans Paramètres › MCP › Activité.",
+    "offTitle": "Désactiver l'approbation",
+    "offConfirm": "Sans approbation, l'assistant, les clients MCP et l'agent des tâches planifiées exécuteront des modifications sur vos bases (INSERT, UPDATE, DELETE, DDL) sans vous demander. Une demande mal comprise, ou un texte de la base que le modèle suit, peut supprimer ou modifier des données. La désactiver quand même ?",
+    "offOk": "Désactiver"
   }
 }

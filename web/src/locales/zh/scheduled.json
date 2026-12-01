@@ -68,7 +68,8 @@
     "document": "为数据库生成文档",
     "run_notebook": "运行笔记本",
     "send_mail": "发送电子邮件",
-    "send_message": "发送消息"
+    "send_message": "发送消息",
+    "ai_agent": "AI 智能体"
   },
   "step": {
     "namePlaceholder": "名称（可选）",
@@ -376,6 +377,34 @@
   "log": {
     "tab": "调度器日志",
     "empty": "服务器没有调度器日志。"
+  },
+  "agent": {
+    "provider": "AI 提供商",
+    "providerPlaceholder": "选择提供商",
+    "model": "模型",
+    "modelPlaceholder": "提供商的默认模型",
+    "providerUnavailable": "此提供商目前在这台电脑上不可用：在其可用之前，该步骤会失败。",
+    "prompt": "需要做什么",
+    "promptPlaceholder": "例如：比较源和目标中销售表的行数，如有不一致请告知。",
+    "promptHint": "可以使用任务变量（{date}、{task}、{steps.1.file}…）。{results}、{alerts} 和其他智能体的回答不会在此处替换，因为它们是来自数据库的文本。",
+    "connections": "可使用的连接",
+    "connectionsPlaceholder": "选择一个或多个连接",
+    "allDatabases": "所有数据库",
+    "readOnlyConnection": "只读：AI 永远不会更改它。",
+    "connectionsHint": "智能体只能看到这些连接；如果你选择了数据库，则只能看到这些数据库。它的所有操作都会作为任务的一个会话记录在 设置 › MCP › 活动 中。",
+    "allowData": "允许向提供商发送数据",
+    "allowDataOff": "关闭时，模型只接收结构（名称、列、索引），从不接收行，与聊天中相同。",
+    "allowDataOn": "智能体读取的行（查询、示例行）会发送给 AI 提供商。",
+    "localData": "这是本地模型：智能体读取的内容不会离开这台电脑。",
+    "allowWrites": "允许更改（写入和 DDL）",
+    "allowWritesWarning": "智能体将能够更改这些连接的数据或结构。启用 AI 批准后，每项更改在 DBine 打开时都会等待你的批准，如果任务在 DBine 关闭时运行则会被拒绝。如果你已将其关闭，则不经询问直接执行。只读连接或带有 prod 标签的连接永远不会被更改。",
+    "openAiSettings": "打开 设置 › AI",
+    "maxCalls": "工具调用次数上限",
+    "maxMinutes": "最长时间（分钟）",
+    "approvalMinutes": "每次批准的等待时间（分钟）",
+    "limitsHint": "如果智能体请求更多调用或未能按时完成，该步骤会失败。批准的等待仅在 DBine 打开时计时。",
+    "outputsHint": "会生成一份 Markdown 报告，包含回答和它使用的每个工具。后续步骤可以使用 {steps.N.file}，在邮件或消息中还可以使用 {steps.N.answer}。如果智能体发出警报，则会运行后续等待警报的步骤。",
+    "savedWrites": "任务已保存。此任务的智能体可以进行更改，而保存时请求的批准并不涵盖这些更改，因为其 SQL 事先未知。这由 设置 › AI 决定：启用批准后，每项更改都会在 DBine 中等待批准，DBine 关闭时则会被拒绝。"
   },
   "eta": {
     "approx": "≈ {{duration}}",

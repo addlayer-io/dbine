@@ -95,6 +95,10 @@ function modelName(p: AiProvider, m: AiModel): string {
   return m.id || tb(p.label);
 }
 
+/** The approval card's texts: a read of rows, of the structure, or a change. */
+const approvalTitle = { data: 'ai:approval.title', structure: 'ai:approval.titleStructure', write: 'ai:approval.titleWrite' } as const;
+const approvalNote = { data: 'ai:approval.note', structure: 'ai:approval.noteStructure', write: 'ai:approval.noteWrite' } as const;
+
 /** The model in use, for the read-approval card ("Qwen2.5-Coder 32B, local"). */
 const modelLabel = computed(() => {
   const p = provider.value;
@@ -368,15 +372,15 @@ const phaseText = computed(() => ({
             <div v-if="m.approval" class="ai-approve">
               <div class="ai-approve-head">
                 <el-icon><ei-warning-filled /></el-icon>
-                <span>{{ $t(m.approval.kind === 'structure' ? 'ai:approval.titleStructure' : 'ai:approval.title', { model: provider ? modelLabel : '', connection: m.approval.connection, database: m.approval.database || '—' }) }}</span>
+                <span>{{ $t(approvalTitle[m.approval.kind], { model: provider ? modelLabel : '', connection: m.approval.connection, database: m.approval.database || '—' }) }}</span>
               </div>
               <pre class="nm-selectable">{{ m.approval.sql }}</pre>
               <div class="ai-approve-acts">
                 <el-button size="small" type="primary" @click="ai.decide(m, 'approve')">{{ $t('ai:approval.approve') }}</el-button>
                 <el-button size="small" @click="ai.decide(m, 'reject')">{{ $t('ai:approval.reject') }}</el-button>
-                <el-button size="small" text @click="ai.decide(m, 'approve_all')">{{ $t('ai:approval.approveAll') }}</el-button>
+                <el-button v-if="m.approval.kind !== 'write'" size="small" text @click="ai.decide(m, 'approve_all')">{{ $t('ai:approval.approveAll') }}</el-button>
               </div>
-              <div class="ai-muted ai-small">{{ $t(m.approval.kind === 'structure' ? 'ai:approval.noteStructure' : 'ai:approval.note') }}</div>
+              <div class="ai-muted ai-small">{{ $t(approvalNote[m.approval.kind]) }}</div>
             </div>
             <details v-if="thinkingOf(m)" class="ai-think">
               <summary>{{ $t('ai:reasoning') }}</summary>

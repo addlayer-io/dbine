@@ -70,7 +70,8 @@
     "document": "Datenbank dokumentieren",
     "run_notebook": "Notebook ausführen",
     "send_mail": "E-Mail senden",
-    "send_message": "Nachricht senden"
+    "send_message": "Nachricht senden",
+    "ai_agent": "KI-Agent"
   },
   "step": {
     "namePlaceholder": "Name (optional)",
@@ -384,6 +385,34 @@
   "log": {
     "tab": "Scheduler-Protokoll",
     "empty": "Der Server hat keine Scheduler-Protokolle."
+  },
+  "agent": {
+    "provider": "KI-Anbieter",
+    "providerPlaceholder": "Anbieter wählen",
+    "model": "Modell",
+    "modelPlaceholder": "Das Standardmodell des Anbieters",
+    "providerUnavailable": "Dieser Anbieter ist auf diesem Computer derzeit nicht verfügbar: Der Schritt schlägt fehl, bis er es ist.",
+    "prompt": "Was zu tun ist",
+    "promptPlaceholder": "Zum Beispiel: Vergleiche die Zeilenanzahl der Verkaufstabellen zwischen Quelle und Ziel und melde, wenn eine abweicht.",
+    "promptHint": "Sie können die Variablen der Aufgabe verwenden ({date}, {task}, {steps.1.file}…). {results}, {alerts} und die Antwort eines anderen Agenten werden hier nicht ersetzt, da es Text aus der Datenbank ist.",
+    "connections": "Verwendbare Verbindungen",
+    "connectionsPlaceholder": "Eine oder mehrere Verbindungen wählen",
+    "allDatabases": "Alle Datenbanken",
+    "readOnlyConnection": "Schreibgeschützt: Die KI ändert sie nie.",
+    "connectionsHint": "Der Agent sieht nur diese Verbindungen und, wenn Sie Datenbanken wählen, nur diese Datenbanken. Alles, was er tut, wird in Einstellungen › MCP › Aktivität als Sitzung der Aufgabe protokolliert.",
+    "allowData": "Senden von Daten an den Anbieter erlauben",
+    "allowDataOff": "Deaktiviert, erhält das Modell nur die Struktur (Namen, Spalten, Indizes) und nie Zeilen, wie im Chat.",
+    "allowDataOn": "Die Zeilen, die der Agent liest (Abfragen, Beispielzeilen), werden an den KI-Anbieter gesendet.",
+    "localData": "Es ist ein lokales Modell: Was der Agent liest, verlässt diesen Computer nicht.",
+    "allowWrites": "Änderungen erlauben (Schreiben und DDL)",
+    "allowWritesWarning": "Der Agent kann Daten oder Struktur dieser Verbindungen ändern. Bei aktivierter KI-Genehmigung wartet jede Änderung auf Ihre Genehmigung in DBine, wenn es geöffnet ist, und wird abgelehnt, wenn die Aufgabe bei geschlossenem DBine läuft. Wenn Sie sie deaktiviert haben, läuft sie ohne Rückfrage. Schreibgeschützte Verbindungen und Verbindungen mit dem Tag prod werden nie geändert.",
+    "openAiSettings": "Einstellungen › KI öffnen",
+    "maxCalls": "Maximale Anzahl Tool-Aufrufe",
+    "maxMinutes": "Maximale Zeit (Minuten)",
+    "approvalMinutes": "Wartezeit pro Genehmigung (Minuten)",
+    "limitsHint": "Verlangt der Agent mehr Aufrufe oder wird er nicht rechtzeitig fertig, schlägt der Schritt fehl. Die Wartezeit auf eine Genehmigung läuft nur bei geöffnetem DBine.",
+    "outputsHint": "Es entsteht ein Markdown-Bericht mit der Antwort und jedem verwendeten Tool. Die folgenden Schritte können {steps.N.file} und, in einer E-Mail oder Nachricht, {steps.N.answer} verwenden. Meldet der Agent einen Alarm, laufen die folgenden Schritte, die auf einen Alarm warten.",
+    "savedWrites": "Aufgabe gespeichert. Der Agent dieser Aufgabe kann Änderungen vornehmen, und die beim Speichern verlangte Genehmigung deckt das nicht ab, da sein SQL vorab nicht bekannt ist. Das entscheidet Einstellungen › KI: Bei aktivierter Genehmigung wartet jede Änderung in DBine darauf, bei geschlossenem DBine wird sie abgelehnt."
   },
   "eta": {
     "approx": "≈ {{duration}}",

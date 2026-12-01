@@ -528,3 +528,4 @@ tasks.json:elapsed.ms
 backend:detalle
 backend:etiqueta
 lint.json:groups.helixdb
+scheduled.json:agent.model

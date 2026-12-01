@@ -78,6 +78,8 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
     dbine_ai::embedded::shutdown();
     // Profilers put server settings back (a few seconds at most).
     let state = app.state::<AppState>();
+    // No heartbeat: a scheduled run stops asking this app for approvals.
+    mcp::relay::stop(&state.store);
     // The timeout's timer must be created inside the runtime.
     tauri::async_runtime::block_on(async {
         let _ = tokio::time::timeout(
@@ -708,6 +710,8 @@ pub fn run() {
             commands::ai::ai_chat,
             commands::ai::ai_fix_error,
             commands::ai::ai_approve,
+            commands::ai::ai_approval_setting,
+            commands::ai::ai_set_approval_setting,
             commands::ai::ai_cancel,
             commands::ai::ai_download_model,
             commands::ai::ai_embed,

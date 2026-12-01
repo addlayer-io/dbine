@@ -283,3 +283,4 @@ snippets.json:families.ahnlich-ai
 vectors.json:search.stats.time
 tasks.json:elapsed.ms
 lint.json:groups.helixdb
+scheduled.json:agent.model

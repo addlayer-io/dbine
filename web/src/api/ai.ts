@@ -24,6 +24,14 @@ export const apiSettingKey = (k: AiProviderKind) => `ai.api.${k}`;
 
 export interface AiModel { id: string; detail: string | null }
 
+/** Settings › AI: the AI waits for the user's approval before it changes
+ *  data or structure (and before a read the server can't enforce). `locked`:
+ *  the company (DBine Enterprise) requires it. */
+export interface AiApprovalSetting { required: boolean; locked: boolean }
+
+/** Whether a provider runs on this machine (nothing leaves it). */
+export const isLocalProvider = (k: AiProviderKind | '') => k === 'embedded' || k === 'ollama' || k === 'lm_studio';
+
 export interface AiProvider {
   kind: AiProviderKind;
   label: string;
@@ -91,6 +99,9 @@ export const aiApi = {
   /** The user's answer to a read the assistant asked for. */
   approve: (requestId: string, decision: 'approve' | 'approve_all' | 'reject') =>
     invoke<void>('ai_approve', { args: { request_id: requestId, decision } }),
+  /** Settings › AI: whether the AI asks before changing data or structure. */
+  approvalSetting: () => invoke<AiApprovalSetting>('ai_approval_setting'),
+  setApprovalSetting: (required: boolean) => invoke<AiApprovalSetting>('ai_set_approval_setting', { args: { required } }),
   downloadModel: (id: string) => invoke<void>('ai_download_model', { args: { id } }),
   deleteModel: (id: string) => invoke<void>('ai_delete_model', { args: { id } }),
   startOllama: () => invoke<void>('ai_start_ollama'),

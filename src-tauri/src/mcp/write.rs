@@ -1,16 +1,26 @@
-//! `execute`: code that changes data or structure, on connections at the
-//! `write` level. Nothing runs before the user approves it in DBine
-//! (`approvals`); unanswered, it's rejected. The log gets the request and
-//! then its outcome (approved and run, rejected, or no answer).
+//! `execute`: code that changes data or structure. MCP clients need a
+//! connection at the `write` level; DBine's assistant may write on its
+//! tab's connection and an agent step on its own connections when the step
+//! allows changes. A read-only or `prod` connection never takes a write.
+//!
+//! Nothing runs before the user approves it (MCP clients and agent steps in
+//! DBine's dialog, `approvals`; the assistant in the chat), unless the
+//! approval setting is off (Settings › AI, `policy`): then it runs without
+//! asking. An agent step run with DBine closed is refused at once while
+//! approvals are on. The log gets the request and then its outcome
+//! (approved and run, run without asking, rejected, no answer).
 
 use super::activity::ActivityEntry;
-use super::approvals::{ApprovalKind, ApprovalRequest, Outcome, APPROVAL_TIMEOUT};
+use super::approvals::{ApprovalKind, ApprovalRequest, Origin, Outcome, APPROVAL_TIMEOUT};
+use super::reads::{NO_APPROVAL, NO_USER};
 use super::tools::{
-    arg, arg_num, code_of, database_of, failure, find_connection, results_text, run_on, summary,
-    Op, TIMEOUT_DEFAULT, TIMEOUT_MAX,
+    arg, arg_num, ask_task, can_ask, check_task_database, code_of, database_of, failure,
+    find_connection, find_task_connection, results_text, run_on, summary, Op, TaskCaller,
+    TaskOutcome, ASSISTANT_CLIENT, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX,
 };
-use super::{effective_level, load_config, Cap, Inner, McpClient, McpLevel};
+use super::{cap_of, effective_level, load_config, Cap, Inner, McpClient, McpLevel};
 use dbine_core::SavedConnection;
+use dbine_driver::QueryOutcome;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -23,9 +33,9 @@ pub fn definition(conn: Value, db: Value) -> Value {
         "name": TOOL,
         "description": format!(
             "Run code that changes data or structure (INSERT, UPDATE, DELETE, DDL, a Mongo write command, Redis SET…) in the \
-    engine's own language. Needs the 'write' level. Nothing runs until the user approves this exact code in DBine; the call \
-    waits up to {} seconds for the answer and is rejected without one. Returns what was run (rows affected, or the rows it \
-    returned), or says it was rejected. For reads use run_query.",
+    engine's own language. Needs the 'write' level. Nothing runs until the user approves this exact code in DBine (unless \
+    they turned approvals off in DBine's settings); the call waits up to {} seconds for the answer and is rejected without \
+    one. Returns what was run (rows affected, or the rows it returned), or says it was rejected. For reads use run_query.",
             APPROVAL_TIMEOUT.as_secs()
         ),
         "inputSchema": { "type": "object", "properties": {
@@ -42,38 +52,157 @@ pub fn definition(conn: Value, db: Value) -> Value {
 const REQUEST: &str = "execute:request";
 const APPROVED: &str = "execute:approved";
 const AUTO_APPROVED: &str = "execute:auto_approved";
+const APPROVED_IN_CHAT: &str = "execute:approved_in_chat";
 const REJECTED: &str = "execute:rejected";
 const TIMEOUT: &str = "execute:timeout";
 
+/// Who asked for the write.
+#[derive(Clone, Copy)]
+enum Writer<'a> {
+    Mcp(&'a McpClient),
+    /// DBine's assistant on its tab's connection. `rows`: the model may see
+    /// returned rows (a local one); `approved`: the user approved it in
+    /// the chat.
+    Chat {
+        conn: &'a SavedConnection,
+        rows: bool,
+        approved: bool,
+    },
+    Task(&'a TaskCaller),
+}
+
+impl Writer<'_> {
+    fn client(&self) -> &str {
+        match self {
+            Writer::Mcp(c) => &c.name,
+            Writer::Chat { .. } => ASSISTANT_CLIENT,
+            Writer::Task(t) => &t.client.name,
+        }
+    }
+
+    /// Whether the model may see the rows a statement returns.
+    fn rows(&self) -> bool {
+        match self {
+            Writer::Mcp(_) => true,
+            Writer::Chat { rows, .. } => *rows,
+            Writer::Task(t) => t.rows,
+        }
+    }
+}
+
+/// An MCP client's `execute`.
 pub async fn call(inner: &Inner, client: &McpClient, args: &Value) -> (String, bool) {
+    let (text, failed, _) = execute(inner, Writer::Mcp(client), args).await;
+    (text, failed)
+}
+
+/// DBine's assistant's `execute`, on its tab's connection. `approved`: the
+/// chat showed the exact code and the user approved it; `false` only when
+/// the approval setting is off.
+pub async fn assistant_execute(
+    inner: &Inner,
+    conn: &SavedConnection,
+    args: &Value,
+    rows: bool,
+    approved: bool,
+) -> (String, bool) {
+    let (text, failed, _) = execute(
+        inner,
+        Writer::Chat {
+            conn,
+            rows,
+            approved,
+        },
+        args,
+    )
+    .await;
+    (text, failed)
+}
+
+/// The assistant's write the user rejected in the chat: logged, not run.
+pub fn assistant_rejected(inner: &Inner, conn: &SavedConnection, args: &Value) {
+    record(
+        inner,
+        ASSISTANT_CLIENT,
+        REJECTED,
+        &conn.name,
+        args,
+        false,
+        None,
+        Some("rechazado por el usuario: no se ejecutó nada".into()),
+    );
+}
+
+/// An agent step's `execute`, on one of its connections.
+pub async fn task_execute(inner: &Inner, caller: &TaskCaller, args: &Value) -> TaskOutcome {
+    let (text, failed, refused) = execute(inner, Writer::Task(caller), args).await;
+    TaskOutcome {
+        text,
+        failed,
+        refused,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record(
+    inner: &Inner,
+    client: &str,
+    tool: &str,
+    connection: &str,
+    args: &Value,
+    ok: bool,
+    rows: Option<u64>,
+    error: Option<String>,
+) {
+    inner.activity.record(&ActivityEntry {
+        id: 0,
+        at: chrono::Utc::now().to_rfc3339(),
+        client: client.to_string(),
+        connection: connection.to_string(),
+        database: database_of(args),
+        tool: tool.to_string(),
+        summary: summary(TOOL, args),
+        code: code_of(TOOL, args),
+        ok,
+        rows,
+        error,
+    })
+}
+
+/// `(text for the model, failed, refused for want of approval)`.
+async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool, bool) {
+    let client = who.client().to_string();
     let mut connection = String::new();
     let log = |tool: &str, connection: &str, ok: bool, rows: Option<u64>, error: Option<String>| {
-        inner.activity.record(&ActivityEntry {
-            id: 0,
-            at: chrono::Utc::now().to_rfc3339(),
-            client: client.name.clone(),
-            connection: connection.to_string(),
-            database: database_of(args),
-            tool: tool.to_string(),
-            summary: summary(TOOL, args),
-            code: code_of(TOOL, args),
-            ok,
-            rows,
-            error,
-        })
+        record(inner, &client, tool, connection, args, ok, rows, error)
     };
-    let prepared = match prepare(inner, client, args, &mut connection).await {
+    let prepared = match prepare(inner, who, args, &mut connection).await {
         Ok(p) => p,
         Err(e) => {
             log(TOOL, &connection, false, None, Some(e.clone()));
-            return (e, true);
+            return (e, true, false);
         }
     };
-    log(REQUEST, &connection, true, None, None);
-    let outcome = inner
-        .approvals
-        .ask(prepared.request, APPROVAL_TIMEOUT)
-        .await;
+    let required = super::policy::required(&inner.state);
+    let outcome = match who {
+        Writer::Chat { approved: true, .. } => Outcome::Approved,
+        _ if !required => Outcome::NotAsked,
+        // The chat asks before it calls; unapproved with the setting on, it
+        // doesn't run.
+        Writer::Chat { .. } => Outcome::Rejected,
+        Writer::Task(caller) if !can_ask(inner, caller) => Outcome::NoUser,
+        Writer::Mcp(_) => {
+            log(REQUEST, &connection, true, None, None);
+            inner
+                .approvals
+                .ask(prepared.request.clone(), prepared.wait)
+                .await
+        }
+        Writer::Task(caller) => {
+            log(REQUEST, &connection, true, None, None);
+            ask_task(inner, caller, prepared.request.clone()).await
+        }
+    };
     let step = match outcome {
         Outcome::Rejected => {
             let e = "rechazado por el usuario: no se ejecutó nada".to_string();
@@ -81,24 +210,38 @@ pub async fn call(inner: &Inner, client: &McpClient, args: &Value) -> (String, b
             return (
                 "Rechazado por el usuario en DBine: no se ejecutó nada.".to_string(),
                 true,
+                true,
             );
         }
         Outcome::TimedOut => {
             let e = format!(
                 "sin respuesta en {} s: rechazado, no se ejecutó nada",
-                APPROVAL_TIMEOUT.as_secs()
+                prepared.wait.as_secs()
             );
             log(TIMEOUT, &connection, false, None, Some(e));
             return (
                 format!(
                     "Sin respuesta del usuario en {} segundos: rechazado, no se ejecutó nada.",
-                    APPROVAL_TIMEOUT.as_secs()
+                    prepared.wait.as_secs()
                 ),
+                true,
                 true,
             );
         }
-        Outcome::Approved => APPROVED,
-        Outcome::AutoApproved => AUTO_APPROVED,
+        Outcome::NoUser => {
+            log(
+                &format!("{TOOL}:{NO_USER}"),
+                &connection,
+                false,
+                None,
+                Some(NO_USER_MESSAGE.into()),
+            );
+            return (NO_USER_MESSAGE.to_string(), true, true);
+        }
+        Outcome::Approved if matches!(who, Writer::Chat { .. }) => APPROVED_IN_CHAT.to_string(),
+        Outcome::Approved => APPROVED.to_string(),
+        Outcome::AutoApproved => AUTO_APPROVED.to_string(),
+        Outcome::NotAsked => format!("{TOOL}:{NO_APPROVAL}"),
     };
     let (key, entry) = prepared.session;
     match run_on(
@@ -113,29 +256,63 @@ pub async fn call(inner: &Inner, client: &McpClient, args: &Value) -> (String, b
         Ok(out) => {
             let affected: u64 = out.results.iter().filter_map(|r| r.rows_affected).sum();
             let returned: u64 = out.results.iter().map(|r| r.rows.len() as u64).sum();
-            log(step, &connection, true, Some(affected + returned), None);
-            let head = if step == AUTO_APPROVED {
-                "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado."
-            } else {
-                "Aprobado por el usuario y ejecutado."
+            log(&step, &connection, true, Some(affected + returned), None);
+            let head = match outcome {
+                Outcome::AutoApproved => {
+                    "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado."
+                }
+                Outcome::NotAsked => {
+                    "Ejecutado sin pedir aprobación (el usuario la desactivó en DBine)."
+                }
+                _ => "Aprobado por el usuario y ejecutado.",
             };
-            (
-                format!("{head}\n\n{}", results_text(&out, SHOW_MAX).text),
-                false,
-            )
+            let body = if who.rows() {
+                results_text(&out, SHOW_MAX).text
+            } else {
+                counts_text(&out)
+            };
+            (format!("{head}\n\n{body}"), false, false)
         }
         Err(e) => {
-            log(step, &connection, false, None, Some(e.clone()));
-            (
-                format!("Aprobado por el usuario, pero falló al ejecutarse: {e}"),
-                true,
-            )
+            log(&step, &connection, false, None, Some(e.clone()));
+            let text = if outcome == Outcome::NotAsked {
+                format!("Falló al ejecutarse: {e}")
+            } else {
+                format!("Aprobado por el usuario, pero falló al ejecutarse: {e}")
+            };
+            (text, true, false)
         }
     }
 }
 
+/// What a model that may not see rows gets back from a write: the counts
+/// of each statement, never the rows it returned.
+fn counts_text(out: &QueryOutcome) -> String {
+    out.results
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let affected = r
+                .rows_affected
+                .map(|n| format!("{n} rows affected"))
+                .unwrap_or_else(|| "done".into());
+            if r.columns.is_empty() {
+                format!("statement {}: {affected}", i + 1)
+            } else {
+                format!(
+                    "statement {}: {affected}; it returned {} rows (not shown: this model only gets metadata)",
+                    i + 1,
+                    r.rows.len()
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 struct Prepared {
     request: ApprovalRequest,
+    wait: Duration,
     code: String,
     limit: Duration,
     session: (String, std::sync::Arc<crate::state::SessionEntry>),
@@ -145,23 +322,59 @@ struct Prepared {
 /// its own (so a missing password fails before the user is asked).
 async fn prepare(
     inner: &Inner,
-    client: &McpClient,
+    who: Writer<'_>,
     args: &Value,
     connection: &mut String,
 ) -> Result<Prepared, String> {
-    let default = load_config(&inner.state).default_level;
-    let (conn, level) = find_connection(inner, arg(args, "connection")?, default)?;
-    *connection = conn.name.clone();
-    check_write(&conn, level, default)?;
+    let (conn, client, wait, task) = match who {
+        Writer::Mcp(client) => {
+            let default = load_config(&inner.state).default_level;
+            let (conn, level) = find_connection(inner, arg(args, "connection")?, default)?;
+            *connection = conn.name.clone();
+            check_write(&conn, level, default)?;
+            (conn, client.clone(), APPROVAL_TIMEOUT, None)
+        }
+        Writer::Chat { conn, .. } => {
+            *connection = conn.name.clone();
+            check_capped(conn)?;
+            let client = McpClient {
+                id: "dbine-assistant".into(),
+                name: ASSISTANT_CLIENT.into(),
+                token_hash: String::new(),
+                created_at: String::new(),
+                last_used_at: None,
+            };
+            (conn.clone(), client, APPROVAL_TIMEOUT, None)
+        }
+        Writer::Task(caller) => {
+            let (conn, level) = find_task_connection(inner, caller, arg(args, "connection")?)?;
+            *connection = conn.name.clone();
+            if level < McpLevel::Write {
+                check_capped(&conn)?;
+                return Err(
+                    "este paso no permite cambiar datos ni estructura: el usuario lo puede habilitar en el paso, con «Permitir cambios»."
+                        .into(),
+                );
+            }
+            check_task_database(caller, &conn, arg(args, "database")?)?;
+            (
+                conn,
+                caller.client.clone(),
+                caller.wait,
+                Some(caller.task.as_str()),
+            )
+        }
+    };
     let db = arg(args, "database")?;
     let code = arg(args, "code")?.trim();
     if code.is_empty() {
         return Err("falta el código a ejecutar («code» está vacío)".into());
     }
-    let request = approval_request(ApprovalKind::Write, client, &conn, db, code)?;
+    let request = approval_request(ApprovalKind::Write, &client, &conn, db, code, wait, task)?;
     let session = write_session(inner, &conn, db).await?;
     Ok(Prepared {
         request,
+        wait,
         code: code.to_string(),
         limit: Duration::from_secs(arg_num(
             args,
@@ -181,6 +394,8 @@ pub(super) fn approval_request(
     conn: &SavedConnection,
     db: &str,
     code: &str,
+    wait: Duration,
+    task: Option<&str>,
 ) -> Result<ApprovalRequest, String> {
     let driver = dbine_drivers::find(&conn.config.driver)
         .ok_or_else(|| format!("esta versión no incluye el driver '{}'", conn.config.driver))?;
@@ -189,6 +404,12 @@ pub(super) fn approval_request(
     Ok(ApprovalRequest {
         id: uuid::Uuid::new_v4().to_string(),
         kind,
+        origin: if task.is_some() {
+            Origin::Task
+        } else {
+            Origin::Mcp
+        },
+        task: task.map(str::to_string),
         client_id: client.id.clone(),
         client: client.name.clone(),
         connection: conn.name.clone(),
@@ -200,10 +421,24 @@ pub(super) fn approval_request(
             .unwrap_or_else(|| "sql".into()),
         dialect: info.dialect.to_string(),
         code: code.to_string(),
-        expires_at: (now + chrono::Duration::from_std(APPROVAL_TIMEOUT).unwrap_or_default())
-            .to_rfc3339(),
-        timeout_secs: APPROVAL_TIMEOUT.as_secs(),
+        expires_at: (now + chrono::Duration::from_std(wait).unwrap_or_default()).to_rfc3339(),
+        timeout_secs: wait.as_secs(),
     })
+}
+
+/// A read-only or `prod` connection never takes a write from the AI.
+fn check_capped(conn: &SavedConnection) -> Result<(), String> {
+    match cap_of(conn) {
+        Some(Cap::Prod) => Err(format!(
+            "la conexión «{}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.",
+            conn.name
+        )),
+        Some(Cap::ReadOnly) => Err(format!(
+            "la conexión «{}» es de solo lectura: la IA nunca pasa de lectura en ella.",
+            conn.name
+        )),
+        None => Ok(()),
+    }
 }
 
 /// `execute` needs the `write` level; say why a connection doesn't have it.
