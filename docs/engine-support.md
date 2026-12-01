@@ -5303,7 +5303,7 @@ The estimate next to the editor's clock ([`query-editor.md`](query-editor.md#est
 
 The PostgreSQL family is PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora PostgreSQL, EDB, Fujitsu, YugabyteDB, Greenplum, Cloudberry and Greengage. Both reads run on the Monitor's session, are read-only and report nothing, instead of an error, when the server refuses them (no view, no permission). The statistics cover every database or schema of the server: the call has no database.
 
-**Tested:** the SQL each driver builds and the parsing of its answers have unit tests. They were not tested against real servers for this feature: the views, columns and versions follow each vendor's documentation. Pending item: live tests in the live-engines job, for PostgreSQL, SQL Server, Oracle, MySQL and MariaDB.
+**Tested:** unit tests for the SQL each driver builds and the parsing of its answers, and live tests (`tests/statement_eta.rs` in each driver, run by the live-engines job): PostgreSQL 16 (a `CREATE INDEX CONCURRENTLY` held by a writer reports its phase; `pg_stat_statements` gives the mean of three runs, also with other literals or another layout), SQL Server 2022 (the statistics, also for a statement the server parameterized itself; a `WAITFOR` reports no percent, and a positive percent is covered by unit tests only), Oracle 23ai (a long operation registered with `DBMS_APPLICATION_INFO.SET_SESSION_LONGOPS` at 0 % and then 25 % with 6 s left; `V$SQL`; a user without access to the `V$` views gets nothing, without an error), MySQL 8.4 (an `ALTER TABLE` stage from 0.2 % to 44.5 %; the statement digests) and MariaDB 11.8 (a copy to a temporary table, stage by stage; no statistics).
 
 | Engine | Statistics (`statement_stats`) | Progress (`statement_progress`) |
 |---|---|---|
@@ -5322,7 +5322,7 @@ The PostgreSQL family is PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora Pos
 | Fabric (warehouse), Babelfish | Statistics and progress | They are not SQL Server's engine: they don't have `sys.dm_exec_query_stats` or the request's `percent_complete`. |
 | Oracle without access to the V$ views | Statistics and progress | `V$SQL` and `V$SESSION_LONGOPS` need `SELECT_CATALOG_ROLE` or `SELECT ANY DICTIONARY`. |
 | All the engines above | Progress for most statements | The engine only reports progress for some operations; an ordinary `SELECT` or `UPDATE` in PostgreSQL, MySQL and SQL Server reports none. The estimate is then DBine's own. |
-| Engines of the PostgreSQL family not listed above (CockroachDB, Redshift, KingbaseES, openGauss…) and every other engine | Statistics and progress | **Pending**, not checked engine by engine: DBine reads only the views above, and what each of these engines offers has not been written or ruled out. They show the estimate from DBine's own history. |
+| Engines of the PostgreSQL family not listed above (CockroachDB, Redshift, KingbaseES, openGauss…) and every other engine | Statistics and progress | Not read yet: DBine reads only the views above. These engines show the estimate from DBine's own history of runs. |
 | Any | Estimate of a notebook cell with parameters | A cell's `sql` has the parameter values already written, so it would record a statement per value. It doesn't record, and shows no estimate from history. |
 
 ## Scheduled tasks
