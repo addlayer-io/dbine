@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-01",
-      "revision": "3e165fc81fab",
+      "revision": "0a01689dbc5a",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 10
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-01",
-      "revision": "3e165fc81fab",
+      "revision": "0a01689dbc5a",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -52,12 +52,12 @@
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
-      "found": 3
+      "found": 0
     },
     {
       "source": "scorecard",
       "date": "2026-12-01",
-      "revision": "3e165fc81fab",
+      "revision": "0a01689dbc5a",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 6.9
@@ -4379,27 +4379,39 @@
       "source": "codeql",
       "severity": "CRITICAL",
       "kind": "Static analysis finding",
-      "component": "vendor",
+      "component": "vendor/oracledb/src/test_config.rs",
       "found": "2026-12-01",
-      "status": "open"
+      "status": "dismissed",
+      "title": "CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value",
+      "dismissed": "2026-12-01",
+      "reason": "false positive — Test-only helper of the vendored oracledb crate (vendor/oracledb/src/test_config.rs): the empty string is the default when the RSO_TEST_* password variable is unset, not a credential. Not built into DBine.",
+      "by": "mpanichella"
     },
     {
       "id": "CQ-478",
       "source": "codeql",
       "severity": "CRITICAL",
       "kind": "Static analysis finding",
-      "component": "vendor",
+      "component": "vendor/oracledb/src/test_config.rs",
       "found": "2026-12-01",
-      "status": "open"
+      "status": "dismissed",
+      "title": "CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value",
+      "dismissed": "2026-12-01",
+      "reason": "false positive — Test-only helper of the vendored oracledb crate (vendor/oracledb/src/test_config.rs): the empty string is the default when the RSO_TEST_* password variable is unset, not a credential. Not built into DBine.",
+      "by": "mpanichella"
     },
     {
       "id": "CQ-479",
       "source": "codeql",
       "severity": "CRITICAL",
       "kind": "Static analysis finding",
-      "component": "crates/dbine-driver",
+      "component": "crates/dbine-driver/src/config.rs",
       "found": "2026-12-01",
-      "status": "open"
+      "status": "dismissed",
+      "title": "CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value",
+      "dismissed": "2026-12-01",
+      "reason": "false positive — password_or_empty() returns an empty string when a connection has no saved password; it is a fallback, not a credential.",
+      "by": "mpanichella"
     },
     {
       "id": "CQ-66",

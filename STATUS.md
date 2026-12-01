@@ -11,15 +11,12 @@ _Updated 2026-12-01._
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
 | OSV-Scanner (dependency advisories) | 0 | 1 | 9 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
-| CodeQL (static analysis) | 3 | 0 | 0 | 0 |
+| CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
 Findings from the source-code review and CodeQL show only their kind and component while they're open.
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
-| CQ-477 | CRITICAL | codeql | Static analysis finding | `vendor` | pending |
-| CQ-478 | CRITICAL | codeql | Static analysis finding | `vendor` | pending |
-| CQ-479 | CRITICAL | codeql | Static analysis finding | `crates/dbine-driver` | pending |
 | OSV-GHSA-cf2h-pxjq-68xw-minimatch-3ebf69 | HIGH | osv | minimatch 11.0.4: minimatch: Quadratic compile time for long wildcard patterns (regression in 11.0.0 `mergeRows`) | `web/package-lock.json` | upgrade to 11.0.7 |
 | CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
 | CS-558ce1fe26 | MEDIUM | claude-security | Improper Privilege Management | `crates/drivers/sqlserver` | pending |
@@ -64,10 +61,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
-| codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 3 open | — |
-| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`3e165fc81`](https://github.com/addlayer-io/dbine/commit/3e165fc81fab) | 10 open | — |
-| scorecard | 2026-12-01 | repository settings and workflows at [`3e165fc81`](https://github.com/addlayer-io/dbine/commit/3e165fc81fab) | score 6.9/10 | — |
-| trivy | 2026-12-01 | whole repository at [`3e165fc81`](https://github.com/addlayer-io/dbine/commit/3e165fc81fab) | 0 open | — |
+| codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`0a01689db`](https://github.com/addlayer-io/dbine/commit/0a01689dbc5a) | 10 open | — |
+| scorecard | 2026-12-01 | repository settings and workflows at [`0a01689db`](https://github.com/addlayer-io/dbine/commit/0a01689dbc5a) | score 6.9/10 | — |
+| trivy | 2026-12-01 | whole repository at [`0a01689db`](https://github.com/addlayer-io/dbine/commit/0a01689dbc5a) | 0 open | — |
 
 ## Not counted, and why
 
@@ -385,6 +382,9 @@ Findings reviewed and found not to affect DBine. Each one says why and who decid
 | CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/oracledb/src/messages/auth.rs` | won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing. | mpanichella |
 | CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/oracledb/src/messages/auth.rs` | won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing. | mpanichella |
 | CodeQL rust/access-invalid-pointer: Access of invalid pointer | `vendor/duckdb/src/error.rs` | false positive — Upstream duckdb-rs 1.20000.2 code, vendored unchanged (only row.rs is patched): every caller of result_from_duckdb_appender passes &mut to a handle it owns (&mut self.app in appender/, a local c_app in inner_connection.rs), so the pointer is always valid. | mpanichella |
+| CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/oracledb/src/test_config.rs` | false positive — Test-only helper of the vendored oracledb crate (vendor/oracledb/src/test_config.rs): the empty string is the default when the RSO_TEST_* password variable is unset, not a credential. Not built into DBine. | mpanichella |
+| CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/oracledb/src/test_config.rs` | false positive — Test-only helper of the vendored oracledb crate (vendor/oracledb/src/test_config.rs): the empty string is the default when the RSO_TEST_* password variable is unset, not a credential. Not built into DBine. | mpanichella |
+| CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `crates/dbine-driver/src/config.rs` | false positive — password_or_empty() returns an empty string when a connection has no saved password; it is a fallback, not a credential. | mpanichella |
 | CodeQL js/insufficient-key-size: Use of a weak cryptographic key | `src-tauri/src/secret_sources/testdata/zoho-vectors.mjs` | used in tests — src-tauri/src/secret_sources/testdata/zoho-vectors.mjs is a test-vector generator that reproduces Zoho Vault's RSA_1024 organization-key format with a throwaway key; it is not shipped. | mpanichella |
 | CodeQL js/incomplete-multi-character-sanitization: Incomplete multi-character sanitization | `web/src/composables/releaseNotes.ts` | false positive — noteBlocks returns plain text that UpdateNotice.vue renders only with text interpolation ({{ b.text }}, never v-html), so any leftover '<script' is shown as literal text and cannot create an element. | mpanichella |
 | CodeQL js/insecure-randomness: Insecure randomness | `web/src/components/GenerateDataDialog.vue` | false positive — Math.random here makes the data generator's run id (for progress events and cancel) and its reproducible fake-data seed; neither is a secret, token or key. | mpanichella |
