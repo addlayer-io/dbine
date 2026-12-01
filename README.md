@@ -364,9 +364,9 @@ and queries are organized inside each database.
 
   Details: [`docs/backups.md`](docs/backups.md).
 - **Scheduled tasks:** scripts, exports, schema comparisons, backups, database
-  documentation and emails that run by themselves with DBine closed, with a
-  system notification, history and prior approval of anything that changes
-  data. Details: [`docs/scheduled-tasks.md`](docs/scheduled-tasks.md).
+  documentation, an AI agent that checks your databases and reports, and
+  emails that run by themselves with DBine closed, with a system
+  notification, history and prior approval of anything that changes data. Details: [`docs/scheduled-tasks.md`](docs/scheduled-tasks.md).
 - **Server jobs:** each server's own scheduled work next to DBine's tasks —
   SQL Server Agent, Oracle DBMS_SCHEDULER, pg_cron, pgAgent, TimescaleDB,
   Snowflake tasks, Databricks jobs, Power BI refreshes, MySQL events and more — with their steps
@@ -414,8 +414,11 @@ never sees the data. Details: [`docs/sync.md`](docs/sync.md).
 A chat in the right sidebar (⌘I). It writes queries, explains or fixes the
 editor's one and answers about the database's structure.
 
-- **It never runs anything.** The user chooses whether to add its code to the
-  open query or replace the editor's content with it, and whether to run it.
+- **Changes only with your approval.** The user chooses whether to add its
+  code to the open query or replace the editor's content with it, and whether
+  to run it. When asked to make a change, it shows the exact code and runs it
+  only once approved; a setting turns approvals off, and read-only or `prod`
+  connections are never changed.
 - **Analyze with AI on a failed query:** when asked, it explains why the query
   failed and proposes a fix, shown as a diff over the editor, to accept or
   reject. It sends the SQL that ran, the error and the database's structure.
@@ -451,7 +454,8 @@ while DBine is open. It ships turned off.
   tagged `prod` or read-only never go beyond Read.
 - **Every write is approved:** DBine comes to the front and shows the client,
   the connection, the database and the exact code to approve or reject it. If
-  you don't answer within 2 minutes, it is rejected and nothing runs.
+  you don't answer within 2 minutes, it is rejected and nothing runs. One
+  setting, for every AI, turns approvals off.
 - **One token per client,** revocable separately. DBine listens only on this
   machine and rejects requests that come from browser pages.
 - **Local activity log** with the last 10,000 calls, filterable by client or by
