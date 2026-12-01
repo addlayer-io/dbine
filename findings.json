@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-01",
-      "revision": "5704c2081c3f",
+      "revision": "530b7300773c",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 5
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-01",
-      "revision": "5704c2081c3f",
+      "revision": "530b7300773c",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -56,11 +56,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-11-30",
-      "revision": "c2ca4a6b6d1d",
+      "date": "2026-12-01",
+      "revision": "530b7300773c",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.1
+      "score": 7
     }
   ],
   "findings": [
@@ -4923,7 +4923,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 2/10 — 1 out of 5 merged PRs checked by a CI test -- score normalized to 2",
+      "title": "CI-Tests: 5/10 — 5 out of 9 merged PRs checked by a CI test -- score normalized to 5",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-11-30",
@@ -4978,7 +4978,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 5/10 — 5 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 3/10 — 7 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-11-17",
