@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich e Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Ver problemas",
@@ -313,6 +314,11 @@
       "title": "Coluna desconhecida",
       "message": "“{{table}}” não tem a coluna “{{column}}”",
       "why": "A coluna não está entre as colunas carregadas da tabela. Só são verificadas colunas qualificadas (alias.coluna) ou da lista de um INSERT, e somente quando a tabela existe e suas colunas já foram carregadas."
+    },
+    "drop-index": {
+      "title": "Apagar um índice",
+      "message": "Apaga o índice {{kind}} de {{property}}: os dados ficam, mas as buscas que o usam falham ou percorrem todo o rótulo",
+      "why": "Os nós e as arestas ficam, mas no HelixDB as buscas vetoriais e de texto só funcionam com o seu índice: sem ele, vector_search_… e text_search_… respondem index_not_found. Sem um índice de igualdade ou de intervalo, os filtros e as ordenações por essa propriedade percorrem todos os elementos do rótulo, e um índice único deixa de impedir valores repetidos. Criá-lo de novo o reconstrói sobre todos os elementos, em segundo plano. Confirme que você está conectado ao servidor certo e que o índice é o que você quer."
     }
   }
 }

@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich et Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Voir les problèmes",
@@ -313,6 +314,11 @@
       "title": "Colonne inconnue",
       "message": "« {{table}} » n'a pas de colonne « {{column}} »",
       "why": "La colonne ne figure pas parmi les colonnes chargées de la table. Seules les colonnes qualifiées (alias.colonne) ou celles de la liste d'un INSERT sont vérifiées, et uniquement lorsque la table existe et que ses colonnes sont déjà chargées."
+    },
+    "drop-index": {
+      "title": "Supprimer un index",
+      "message": "Supprime l'index {{kind}} de {{property}} : les données restent, mais les recherches qui l'utilisent échouent ou parcourent tout le label",
+      "why": "Les nœuds et les arêtes restent, mais dans HelixDB les recherches vectorielles et textuelles ne fonctionnent qu'avec leur index : sans lui, vector_search_… et text_search_… répondent index_not_found. Sans index d'égalité ou de plage, les filtres et les tris sur cette propriété parcourent tous les éléments du label, et un index unique n'empêche plus les valeurs répétées. Le recréer le reconstruit sur tous les éléments, en arrière-plan. Vérifiez que vous êtes connecté au bon serveur et que l'index est bien celui que vous voulez."
     }
   }
 }

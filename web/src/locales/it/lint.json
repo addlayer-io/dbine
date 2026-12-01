@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich e Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Vedi problemi",
@@ -313,6 +314,11 @@
       "title": "Colonna sconosciuta",
       "message": "«{{table}}» non ha una colonna «{{column}}»",
       "why": "La colonna non è tra le colonne caricate della tabella. Vengono controllate solo le colonne qualificate (alias.colonna) o quelle dell'elenco di un INSERT, e solo quando la tabella esiste e le sue colonne sono già state caricate."
+    },
+    "drop-index": {
+      "title": "Eliminare un indice",
+      "message": "Elimina l'indice {{kind}} di {{property}}: i dati restano, ma le ricerche che lo usano falliscono o scorrono l'intera etichetta",
+      "why": "I nodi e gli archi restano, ma in HelixDB le ricerche vettoriali e di testo funzionano solo con il loro indice: senza di esso, vector_search_… e text_search_… rispondono index_not_found. Senza un indice di uguaglianza o di intervallo, i filtri e gli ordinamenti su quella proprietà scorrono tutti gli elementi dell'etichetta, e un indice univoco non impedisce più i valori ripetuti. Ricrearlo lo ricostruisce su tutti gli elementi, in background. Assicurati di essere connesso al server giusto e che l'indice sia quello che vuoi."
     }
   }
 }
