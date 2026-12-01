@@ -524,3 +524,4 @@ backend:almacén
 backend:término
 backend:la multi-tenancy
 vectors.json:search.stats.time
+tasks.json:elapsed.ms
