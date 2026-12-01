@@ -281,4 +281,5 @@ backend:Importación {0}
 snippets.json:families.ahnlich
 snippets.json:families.ahnlich-ai
 vectors.json:search.stats.time
+lint.json:groups.helixdb
 scheduled.json:agent.model

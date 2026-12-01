@@ -84,7 +84,8 @@ built-in, side-effect-free functions:
   too: whether a request only reads depends on the connection's API key or user,
   which DBine can't check; Chroma's own server checks no key at all; Ahnlich's
   and Ahnlich AI's too: they have no read-only mode to ask the server for),
-  except Neo4j's Cypher and Weaviate's `SEARCH` and GraphQL. For Cypher the list is
+  except Neo4j's Cypher, Weaviate's `SEARCH` and GraphQL and HelixDB's native
+  read batches. For Cypher the list is
   Neo4j's own functions (Cypher 25's `vector_distance`, `vector_norm`,
   `vector_dimension_count` and `vector()` among them, and
   `vector.similarity.*`) and its vector and full-text index searches
@@ -125,6 +126,20 @@ built-in, side-effect-free functions:
   `explainScore`, `creationTimeUnix`, `lastUpdateTimeUnix`, `isConsistent`
   and `group` in `_additional`. Any other name asks, and so do REST
   requests (whether one only reads depends on the connection's API key).
+  HelixDB's native queries (the JSON operation tree sent to `POST /v2/query`)
+  are server-enforced: a batch marked `request_type: "read"` is refused by
+  the server if it holds any mutation, including `create_index`. It runs
+  without asking only when the text is exactly one batch, written as a JSON
+  object alone or as `POST /v2/query` with the body on the next line, with
+  `request_type: "read"`, a `query` that has only `read`, and no key
+  repeated in any object. The driver rebuilds the batch before sending it
+  (`request_type: "read"` first, only the read batch, each key once), so
+  what the server runs is what was checked. These ask for approval: Cypher
+  and SQL (`/v2/cypher` and `/v2/sql` are translated, and a read can't be
+  told from a write by the text alone), `GET` requests, explains, a path with
+  parameters (a query string: DBine doesn't know what they change),
+  comments, a second unit or extra text, writes, and a `read` batch mixed
+  with `write`. This was checked against server v0.0.19.
   The check sees calls, not what an object runs
   inside: a view, a user-defined cast or operator, or a user's function
   that shadows a built-in's name can still call code, which the read-only

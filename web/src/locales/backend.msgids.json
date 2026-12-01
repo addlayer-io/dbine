@@ -14,6 +14,9 @@
  "\n// Índices y restricciones\n": [
   "crates/drivers/neo4j/src/lib.rs"
  ],
+ "\nConsultas recientes que necesitaron un índice de esta etiqueta que no existe, según el diagnóstico del servidor:": [
+  "crates/drivers/helixdb/src/index_usage.rs"
+ ],
  "\nLa transacción tiene un error: deshacela (ROLLBACK) para seguir.": [
   "crates/drivers/postgres/src/script.rs"
  ],
@@ -928,11 +931,23 @@
  "// En Neo4j los permisos se otorgan a roles; un usuario los tiene por sus roles.\n{0}": [
   "crates/drivers/neo4j/src/security.rs"
  ],
+ "// Etiqueta de aristas {0}. Aristas con esta etiqueta: {1}.\n": [
+  "crates/drivers/helixdb/src/schema.rs"
+ ],
+ "// Etiqueta de nodos {0}. Nodos con esta etiqueta: {1}.\n": [
+  "crates/drivers/helixdb/src/schema.rs"
+ ],
  "// Filtro de seguridad: {0}\n": [
   "crates/drivers/powerbi/src/objects.rs"
  ],
  "// Grupo de cálculo {0}{1}\n": [
   "crates/drivers/powerbi/src/objects.rs"
+ ],
+ "// HelixDB no declara propiedades, y la muestra no tiene ninguna.\n": [
+  "crates/drivers/helixdb/src/schema.rs"
+ ],
+ "// HelixDB no declara propiedades. Las de una muestra de {0} elementos: {1}.\n": [
+  "crates/drivers/helixdb/src/schema.rs"
  ],
  "// Jerarquía {0}\n": [
   "crates/drivers/powerbi/src/objects.rs"
@@ -957,6 +972,12 @@
  ],
  "// Replicación transitoria: CouchDB no guarda su definición. Este script se arma con el origen y el destino que informa el planificador (sin credenciales ni filtros).\nPOST /_replicate\n{0}\n": [
   "crates/drivers/couchdb/src/jobs.rs"
+ ],
+ "// Sin índices.\n": [
+  "crates/drivers/helixdb/src/schema.rs"
+ ],
+ "// Sus índices:\n": [
+  "crates/drivers/helixdb/src/schema.rs"
  ],
  "// Tipo de dato: ": [
   "crates/drivers/powerbi/src/objects.rs"
@@ -2493,6 +2514,7 @@
   "crates/drivers/hana/src/monitor.rs",
   "crates/drivers/hana/src/properties.rs",
   "crates/drivers/hana/src/schema.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/influxdb/src/properties.rs",
   "crates/drivers/iotdb/src/monitor.rs",
@@ -2852,6 +2874,7 @@
   "crates/dbine-driver/src/info.rs",
   "driver chroma",
   "driver couchdb",
+  "driver helixdb",
   "driver influxdb",
   "driver influxdb1",
   "driver lancedb",
@@ -3060,8 +3083,11 @@
   "crates/drivers/neo4j/src/plan.rs"
  ],
  "Aristas": [
+  "crates/drivers/helixdb/src/lib.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/orientdb/src/lib.rs",
   "crates/drivers/orientdb/src/monitor.rs",
+  "driver helixdb",
   "driver orientdb"
  ],
  "Aristas de la base actual, de todas las clases que heredan de E. Las aristas livianas no son registros y no cuentan.": [
@@ -3120,6 +3146,9 @@
  ],
  "Arreglos y mapas se guardan como JSON.": [
   "crates/dbine-schema/src/dialect/teradata.rs"
+ ],
+ "Asc": [
+  "crates/drivers/helixdb/src/catalog.rs"
  ],
  "Ascendente": [
   "crates/drivers/cassandra/src/ddl.rs"
@@ -4360,6 +4389,7 @@
   "src-tauri/src/secret_sources/zoho.rs"
  ],
  "Bearer": [
+  "crates/drivers/helixdb/src/lib.rs",
   "crates/drivers/milvus/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/weaviate/src/lib.rs",
@@ -5161,8 +5191,14 @@
  "Borra la vista refrescable {0}.": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs"
  ],
+ "Borra las aristas de la etiqueta {0} y sus índices.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
  "Borra las versiones de más de 7 días que no tienen etiqueta, con los archivos que solo ellas usaban.": [
   "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "Borra los nodos de la etiqueta {0} (y sus aristas) y sus índices.": [
+  "crates/drivers/helixdb/src/ddl.rs"
  ],
  "Borra {0} «{1}» de Job Scheduler": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
@@ -7776,6 +7812,7 @@
   "crates/drivers/ahnlich/src/lib.rs",
   "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/chroma/src/properties.rs",
+  "crates/drivers/helixdb/src/lib.rs",
   "crates/drivers/lancedb/src/config.rs",
   "crates/drivers/pinecone/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
@@ -7783,6 +7820,7 @@
   "driver ahnlich",
   "driver ahnlich-ai",
   "driver chroma",
+  "driver helixdb",
   "driver lancedb",
   "driver pinecone",
   "driver qdrant",
@@ -9522,6 +9560,12 @@
  "Conexión de solo lectura y la traza de sentencias costosas está apagada: se muestrean las sentencias en curso; las muy rápidas pueden no verse.": [
   "crates/drivers/hana/src/profiler.rs"
  ],
+ "Conexión de solo lectura: HelixDB planifica la sentencia como una escritura, y no se ejecutó.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
+ "Conexión de solo lectura: HelixDB planifica {0} como una escritura, y no se ejecutó.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
  "Conexión de solo lectura: el plan estimado no admite {0} ni varias sentencias que escriban. Pedí el plan de una sola consulta.": [
   "crates/dbine-driver/src/read_only.rs"
  ],
@@ -9744,6 +9788,10 @@
   "crates/drivers/lancedb/src/delta.rs",
   "crates/drivers/lancedb/src/transfer.rs"
  ],
+ "Conexión de solo lectura: no se pueden escribir nodos ni aristas.": [
+  "crates/drivers/helixdb/src/delta.rs",
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
  "Conexión de solo lectura: no se pueden escribir objetos.": [
   "crates/drivers/weaviate/src/transfer.rs"
  ],
@@ -9817,6 +9865,9 @@
  "Conexión de solo lectura: se bloqueó la función {0}(). Solo se permiten consultas que leen.": [
   "crates/drivers/influxdb/src/v2.rs"
  ],
+ "Conexión de solo lectura: se bloqueó la sentencia. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
  "Conexión de solo lectura: se bloqueó una sentencia con `{0}`. Solo se permiten lecturas (MATCH, RETURN, SHOW…).": [
   "crates/drivers/neo4j/src/lib.rs"
  ],
@@ -9849,6 +9900,9 @@
  ],
  "Conexión de solo lectura: se bloqueó {0} {1}. Solo se permiten los GET y las búsquedas, estadísticas y lecturas de registros.": [
   "crates/drivers/pinecone/src/lib.rs"
+ ],
+ "Conexión de solo lectura: se bloqueó {0}. Solo corren las consultas nativas de lectura (request_type read), las sentencias que HelixDB planifica como lectura, los explain y los GET de estado.": [
+  "crates/drivers/helixdb/src/lib.rs"
  ],
  "Conexión de solo lectura: se bloqueó {0}. Solo se permiten lecturas.": [
   "crates/drivers/kdb/src/guard.rs",
@@ -10193,6 +10247,7 @@
  "Consultas": [
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/couchbase/src/lib.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/milvus/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs",
@@ -12661,6 +12716,7 @@
   "crates/drivers/couchbase/src/backup/plan.rs",
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/etcd/src/lib.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/milvus/src/monitor.rs",
   "crates/drivers/pinecone/src/monitor.rs",
   "crates/drivers/qdrant/src/monitor.rs",
@@ -13718,6 +13774,9 @@
  ],
  "Devuelve el id del job sin esperar a que termine; el avance se ve en el historial.": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "Diagnóstico del servidor": [
+  "crates/drivers/helixdb/src/ops.rs"
  ],
  "Dialecto": [
   "crates/drivers/firebird/src/monitor.rs",
@@ -15273,6 +15332,10 @@
   "driver azure_databricks",
   "driver databricks"
  ],
+ "El ID de la base en Helix Cloud, para un gateway compartido (X-Helix-Database-Id). Vacío para un servidor local o el gateway propio de un clúster.": [
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
+ ],
  "El JSON no es válido: {0}": [
   "crates/drivers/cosmosdb/src/ddl.rs"
  ],
@@ -15380,6 +15443,9 @@
  ],
  "El almacenamiento de la cuenta necesita acceso a SNOWFLAKE.ACCOUNT_USAGE (IMPORTED PRIVILEGES sobre la base SNOWFLAKE).": [
   "crates/drivers/snowflake/src/monitor.rs"
+ ],
+ "El almacenamiento está en estado {0}. «fenced»: otro servidor abrió el mismo almacenamiento como escritor, y este hay que reiniciarlo cuando el otro termine. «failed»: falló el almacenamiento, y reiniciar puede resolverlo.": [
+  "crates/drivers/helixdb/src/ops.rs"
  ],
  "El almacenamiento sale de SNOWFLAKE.ACCOUNT_USAGE, que se actualiza con hasta dos horas de demora (un valor por día).": [
   "crates/drivers/snowflake/src/monitor.rs"
@@ -15883,6 +15949,12 @@
  "El elemento {0} necesita su vector como valor por defecto: p. ej. [0.1, 0.2, 0.3].": [
   "crates/drivers/redis/src/ddl.rs"
  ],
+ "El elemento {0} no tiene la clave de la sincronización: cada elemento tiene que tener todas sus propiedades clave.": [
+  "crates/drivers/helixdb/src/delta.rs"
+ ],
+ "El elemento {0} tiene la propiedad {1}, que apareció mientras se copiaba: la etiqueta cambió durante la copia. Volvé a copiarla.": [
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
  "El emulador de Spanner no tiene backups ni programas de backup.": [
   "crates/drivers/spanner/src/jobs.rs"
  ],
@@ -15986,6 +16058,12 @@
  ],
  "El filtro de la lectura no puede escribir (`{0}`).": [
   "crates/drivers/neo4j/src/transfer.rs"
+ ],
+ "El filtro de sincronización no es válido.": [
+  "crates/drivers/helixdb/src/delta.rs"
+ ],
+ "El filtro de una lectura de HelixDB es un predicado nativo en JSON, por ejemplo {\"eq\": {\"left\": {\"property\": \"año\"}, \"right\": {\"constant\": {\"i64\": 2024}}}}: {0}": [
+  "crates/drivers/helixdb/src/transfer.rs"
  ],
  "El filtro en ambas direcciones puede dar resultados ambiguos y hace más lentas las consultas. Preferí una dirección y CROSSFILTER en las medidas que lo necesiten.": [
   "crates/drivers/powerbi/src/health.rs"
@@ -16985,6 +17063,9 @@
  "El script pausa el job después: si eso falla, la vista se sigue refrescando según su disparador.": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
  ],
+ "El script solo tiene comentarios: no hay nada que ejecutar.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
  "El service principal tiene que estar agregado al workspace.": [
   "crates/drivers/databricks/src/lib.rs",
   "driver azure_databricks"
@@ -17140,6 +17221,9 @@
  "El servidor no pide usuario ni contraseña": [
   "crates/drivers/milvus/src/health.rs"
  ],
+ "El servidor no puede publicar en sus índices vectoriales o de texto el trabajo de esos elementos: no entra en los límites actuales (por ejemplo, después de bajarlos) o falla siempre igual. El registro del servidor nombra cada uno.": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "El servidor no responde a PING": [
   "crates/drivers/ahnlich/src/health.rs"
  ],
@@ -17151,6 +17235,9 @@
  ],
  "El servidor no respondió como Elasticsearch: {0}": [
   "crates/drivers/elasticsearch/src/lib.rs"
+ ],
+ "El servidor no respondió como HelixDB: {0}": [
+  "crates/drivers/helixdb/src/lib.rs"
  ],
  "El servidor no respondió como Milvus: {0}": [
   "crates/drivers/milvus/src/lib.rs"
@@ -17515,6 +17602,9 @@
  "El valor no es un documento JSON válido para la columna {0}.": [
   "crates/drivers/trino/src/transfer.rs"
  ],
+ "El valor no es un vector: se esperaba un arreglo JSON de números, por ejemplo [0.1, 0.2], y llegó {0}.": [
+  "crates/drivers/helixdb/src/value.rs"
+ ],
  "El valor por defecto del servidor": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
@@ -17593,6 +17683,12 @@
  "El vector tiene {0} dimensiones y el índice, {1}.": [
   "crates/drivers/faiss/src/engine.rs",
   "crates/drivers/faiss/src/exec.rs"
+ ],
+ "El vector {0} no tenía índice: se crea uno euclidiano (l2), porque sin índice HelixDB guarda los números como una lista y no puede buscarlos.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "El vector «{0}» no tenía índice: se crea uno euclidiano (l2), porque sin índice HelixDB guarda los números como una lista y no puede buscarlos.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "El vector «{0}» tiene más de un índice vectorial.": [
   "crates/drivers/milvus/src/ddl.rs",
@@ -17745,6 +17841,9 @@
  "El índice vectorial {0} necesita la columna del vector.": [
   "crates/drivers/cassandra/src/ddl.rs"
  ],
+ "El índice vectorial {0} necesita la dimensión de su columna {1}, por ejemplo vector(768).": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
  "El índice vectorial {0} necesita la dimensión: el campo «{1}» tiene que ser de tipo vector(N).": [
   "crates/drivers/couchbase/src/vector.rs"
  ],
@@ -17797,6 +17896,9 @@
  "El índice vectorial «{0}» no puede ser único ni filtrado en {1}.": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "El índice vectorial «{0}» no se crea: HelixDB lo crea sobre un vector solo.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
  "El índice vectorial «{0}» no se crea: Milvus lo crea sobre un vector solo.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -17839,8 +17941,14 @@
   "crates/dbine-schema/src/dialect/qdrant.rs",
   "crates/dbine-schema/src/dialect/starrocks.rs"
  ],
+ "El índice vectorial «{0}» no se crea: «{1}» no es un vector con dimensión en el destino.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
  "El índice vectorial «{0}» no se crea: «{1}» ya tiene el suyo, y Pinecone busca cada índice con una sola métrica.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "El índice vectorial «{0}» no se crea: «{1}» ya tiene su índice vectorial, y HelixDB busca cada vector con una sola distancia.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "El índice vectorial «{0}» no se crea: «{1}» ya tiene su índice vectorial, y Milvus crea uno por vector.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
@@ -17899,6 +18007,12 @@
  "El índice vectorial «{0}»: {1}.": [
   "crates/drivers/clickhouse/src/schema.rs",
   "crates/drivers/sqlite/src/schema.rs"
+ ],
+ "El índice {0} cambia: HelixDB lo borra y lo construye de nuevo con los elementos que ya tiene.": [
+  "crates/drivers/helixdb/src/sync.rs"
+ ],
+ "El índice {0} es sobre {1}, que HelixDB numera solo: queda afuera.": [
+  "crates/drivers/helixdb/src/ddl.rs"
  ],
  "El índice {0} necesita al menos un campo.": [
   "crates/drivers/redis/src/ddl.rs"
@@ -18227,6 +18341,12 @@
  "Elementos": [
   "crates/drivers/databricks/src/scheduler/form.rs",
   "crates/drivers/dremio/src/properties.rs"
+ ],
+ "Elementos con trabajo de índice retenido": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
+ "Elementos con trabajo de índice retenido: {0}.": [
+  "crates/drivers/helixdb/src/ops.rs"
  ],
  "Elena": [
   "src-tauri/src/commands/datagen.rs"
@@ -18817,6 +18937,7 @@
  ],
  "Entero de más de 8 bytes como float: pierde precisión pasados los 15 dígitos.": [
   "crates/dbine-schema/src/dialect/chroma.rs",
+  "crates/dbine-schema/src/dialect/helixdb.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Entero de más de 8 bytes como number: pierde precisión pasados los 15 dígitos.": [
@@ -18830,6 +18951,9 @@
  ],
  "Entero sin signo de 8 bytes como Int64: los valores pasados de 9223372036854775807 no entran.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "Entero sin signo de 8 bytes: HelixDB guarda enteros de 64 bits con signo y no toma los valores pasados de 9223372036854775807.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "Entero sin signo de 8 bytes: int de Weaviate es de 64 bits con signo y no toma los valores pasados de 9223372036854775807.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
@@ -20444,6 +20568,12 @@
  "Este servidor de Chroma no lo implementa: solo Chroma Cloud tiene forks, búsquedas con search, vectores dispersos, estado del índice y funciones adjuntas. Lo que dijo el servidor: {0} (HTTP {1})": [
   "crates/drivers/chroma/src/lib.rs"
  ],
+ "Este servidor de HelixDB no tiene Cypher ni SQL (llegaron con la imagen v0.0.13), y sin ellos no explica ni recibe parámetros.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "Este servidor de HelixDB no tiene Cypher ni SQL (llegaron con la imagen v0.0.13): escribí una consulta nativa, POST /v2/query y su cuerpo JSON.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
  "Este servidor de Pinecone (o un índice pod) no tiene fetch_by_metadata: se muestran los registros de «{0}» que cumplen el filtro más cercanos a un vector fijo, hasta {1} (todos, si son menos).": [
   "crates/drivers/pinecone/src/records.rs"
  ],
@@ -20766,8 +20896,14 @@
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "Etiqueta de aristas {0}.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
  "Etiqueta de confidencialidad": [
   "crates/drivers/powerbi/src/properties.rs"
+ ],
+ "Etiqueta de nodos {0}.": [
+  "crates/drivers/helixdb/src/ddl.rs"
  ],
  "Etiqueta o tipo de relación": [
   "crates/drivers/neo4j/src/ddl.rs"
@@ -20777,6 +20913,7 @@
   "crates/drivers/databricks/src/jobs.rs",
   "crates/drivers/databricks/src/scheduler/form.rs",
   "crates/drivers/databricks/src/scheduler/spec.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/influxdb/src/scheduler/task.rs",
   "crates/drivers/lancedb/src/properties.rs",
   "crates/drivers/pinecone/src/backup.rs",
@@ -20784,6 +20921,12 @@
  ],
  "Etiquetas (labels)": [
   "crates/drivers/bigquery/src/create_db.rs"
+ ],
+ "Etiquetas de aristas": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
+ "Etiquetas de nodos": [
+  "crates/drivers/helixdb/src/ops.rs"
  ],
  "Etiquetas del clúster": [
   "crates/drivers/databricks/src/scheduler/form.rs",
@@ -20797,7 +20940,8 @@
   "crates/drivers/qdrant/src/index_usage.rs"
  ],
  "Euclidean": [
-  "crates/drivers/ahnlich/src/proto.rs"
+  "crates/drivers/ahnlich/src/proto.rs",
+  "crates/drivers/helixdb/src/schema.rs"
  ],
  "Euclídea": [
   "crates/drivers/neo4j/src/ddl.rs"
@@ -21605,6 +21749,9 @@
  "Falta el valor de la credencial «{0}».": [
   "crates/drivers/iotdb/src/scheduler/pipe.rs"
  ],
+ "Falta el valor del filtro de la columna {0}.": [
+  "crates/drivers/helixdb/src/browse.rs"
+ ],
  "Falta el vector de la búsqueda: «vector», «vectors» (varios) o «id» (el de un vector guardado).": [
   "crates/drivers/faiss/src/exec.rs"
  ],
@@ -21973,11 +22120,17 @@
  "Fecha como date, a las 00:00 UTC.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
+ "Fecha como date_time de HelixDB: la medianoche de ese día, en UTC.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
  "Fecha como datetime, a las 00:00 UTC.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Fecha como pdate, a las 00:00 UTC.": [
   "crates/dbine-schema/src/dialect/solr.rs"
+ ],
+ "Fecha con hora sin zona: HelixDB la guarda como UTC.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "Fecha de creación": [
   "crates/drivers/sqlserver/src/agent/job.rs"
@@ -22078,6 +22231,9 @@
  "Fila {0}, columna «{1}»: la clave tiene un campo que empieza con «$», que MongoDB leería como operador.": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
+ "Fila {0}: $id tiene que ser el id de un elemento.": [
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
  "Fila {0}: Chroma necesita el embedding de cada registro, y la fila no lo trae": [
   "crates/drivers/chroma/src/transfer.rs"
  ],
@@ -22099,6 +22255,12 @@
  "Fila {0}: falta la clave, el texto o la imagen que el modelo convierte en vector.": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
  ],
+ "Fila {0}: la clave es nula, y la sincronización no puede ubicar el elemento.": [
+  "crates/drivers/helixdb/src/delta.rs"
+ ],
+ "Fila {0}: la clave {1} es nula.": [
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
  "Fila {0}: un objeto sin id no se puede sincronizar": [
   "crates/drivers/weaviate/src/delta.rs"
  ],
@@ -22108,6 +22270,9 @@
  "Fila {0}: un registro sin id no se puede sincronizar": [
   "crates/drivers/chroma/src/delta.rs",
   "crates/drivers/pinecone/src/delta.rs"
+ ],
+ "Fila {0}: una arista necesita $from y $to, los ids de los nodos que une.": [
+  "crates/drivers/helixdb/src/transfer.rs"
  ],
  "Fila {0}: una entidad sin clave no se puede sincronizar": [
   "crates/drivers/milvus/src/delta.rs"
@@ -23646,6 +23811,9 @@
  "Hamming": [
   "crates/drivers/neo4j/src/ddl.rs"
  ],
+ "Hamming sobre bits como Manhattan (l1): sobre ceros y unos es la misma distancia.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
  "Handle": [
   "crates/drivers/kdb/src/monitor.rs"
  ],
@@ -23933,6 +24101,205 @@
  ],
  "HeavyDB respalda tabla por tabla (DUMP TABLE / RESTORE TABLE), no una base entera": [
   "crates/drivers/odbc/src/backup.rs"
+ ],
+ "Helix Cloud muestra la salud del servidor en su panel.": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
+ "HelixDB agrupa los elementos por un hash de su clave, no por rangos.": [
+  "crates/drivers/helixdb/src/delta.rs"
+ ],
+ "HelixDB asegura una lectura nativa enviada a POST /v2/query sin parámetros en la ruta: DBine no sabe qué cambian esos parámetros, así que esa lectura se aprueba antes de correr.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB crea la etiqueta con su primer elemento.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "HelixDB ejecutó la sentencia, que no devuelve filas.": [
+  "crates/drivers/helixdb/src/rows.rs"
+ ],
+ "HelixDB escribe cada lote en una transacción: si la escritura se corta, quedan los lotes ya escritos.": [
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
+ "HelixDB escribe cada lote en una transacción: si la sincronización se corta, lo aplicado queda y volver a correrla la termina.": [
+  "crates/drivers/helixdb/src/delta.rs"
+ ],
+ "HelixDB está listo para recibir consultas.": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
+ "HelixDB explica solo las sentencias Cypher y SQL: una consulta nativa no tiene plan en su API.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB fija la etiqueta al crear el elemento: insertá uno nuevo con la otra etiqueta y borrá el original.": [
+  "crates/drivers/helixdb/src/edit.rs"
+ ],
+ "HelixDB fija la etiqueta de cada nodo y de cada arista al crearlo, y ninguna operación la cambia: para renombrar una etiqueta hay que crear elementos nuevos con la otra y borrar los originales.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB fija m en 16 y ef_construction en 200: los parámetros del índice no se usan.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB fija m en 16 y ef_construction en 200: los parámetros del índice {0} no se usan.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "HelixDB guarda enteros de 64 bits con signo: {0} no entra.": [
+  "crates/drivers/helixdb/src/transfer.rs",
+  "crates/drivers/helixdb/src/value.rs"
+ ],
+ "HelixDB guarda las fechas con hora en milisegundos: se pierden los micro y nanosegundos.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB guarda los bytes, pero sus consultas Cypher y SQL no los leen: se leen con consultas nativas.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB identifica cada nodo y cada arista por su $id, y la fila no lo trae: agregá la columna $id a la consulta.": [
+  "crates/drivers/helixdb/src/edit.rs"
+ ],
+ "HelixDB indexa los vectores con HNSW: el algoritmo «{0}» se cambia por HNSW.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB indexa los vectores con HNSW: el índice {0} ({1}) se crea como HNSW.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "HelixDB indexa los vectores en float32: los valores de 64 bits pierden precisión.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB indexa una propiedad por índice: el índice «{0}» queda como uno por propiedad ({1}), y una consulta las cruza.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB indexa una sola propiedad por índice: el índice {0} queda afuera.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "HelixDB necesita la dimensión del vector para indexarlo": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB no agrupa en el servidor el resultado de cualquier consulta: Cypher no tiene subconsultas que la envuelvan, y una consulta nativa no se puede envolver. El gráfico se arma con las filas cargadas.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no cambia su configuración por la API: se configura con variables de entorno al arrancar (HELIX_DATA_DIR, S3_BUCKET, los límites de memoria y de caché).": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no cancela una consulta desde otra petición: DBine la corta al cerrar la conexión, y el servidor corta Cypher y SQL a los 30 segundos.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no corre una sentencia Cypher o SQL dentro de una lectura que el servidor asegure: la lee como lectura o escritura por su plan, pero no la encierra en una transacción de solo lectura. Su lectura se aprueba antes de correr; las consultas nativas de lectura (request_type read) sí las asegura el servidor.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no corre {0} {1} como una lectura: escribe o no es una consulta.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
+ "HelixDB no creó {0} de las aristas: sus $from o $to no son ids de nodos que existan.": [
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
+ "HelixDB no cuenta cuántas veces se lee o se escribe cada índice: la lista son los índices de la etiqueta, sin números.": [
+  "crates/drivers/helixdb/src/index_usage.rs"
+ ],
+ "HelixDB no declara propiedades: aparecen con el primer elemento que las tiene. Las de esta etiqueta: {0}.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "HelixDB no desactiva un índice: se crea, se borra, o se reintenta o aborta su construcción.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no es un motor de claves: el explorador lista etiquetas de nodos y de aristas.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no está listo para recibir consultas.": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
+ "HelixDB no guarda NaN ni infinitos en un número.": [
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
+ "HelixDB no hace backups por su API: los datos viven en el almacenamiento que se le configura (disco local, S3, GCS o Azure), y se respaldan copiando ese almacenamiento con el servidor detenido o con las instantáneas del proveedor.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no informa por su API el uso de CPU, de memoria ni las conexiones abiertas.": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
+ "HelixDB no lista lo que está corriendo: su API no muestra las consultas en curso, y la construcción de un índice se consulta solo con el id de operación que devolvió create_index (get_index_operation).": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no registra las consultas que corren: su diagnóstico (GET /v2/diagnostics) muestra las consultas recientes que necesitan un índice o leen sin límite, y eso está en la salud del servidor.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no respondió en 20 segundos.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
+ "HelixDB no tiene bases de datos dentro del servidor: cada servidor (o cada base de Helix Cloud, que se crea desde su panel o con helix cloud) guarda un solo grafo. DBine muestra una sola base, «default».": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene bases de datos que borrar: la única, «default», es el grafo entero del servidor. Las etiquetas desaparecen cuando se borran sus elementos.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene decimales exactos: float (coma flotante de 64 bits) pierde precisión pasados los 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB no tiene decimales exactos: float (coma flotante de 64 bits), exacto hasta 15 dígitos.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB no tiene esquemas: las etiquetas viven directamente en el grafo.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene la distancia {0} del índice {1}: el vector {2} queda con un índice euclidiano (l2).": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "HelixDB no tiene la distancia «{0}»: busca por coseno, euclidiana o Manhattan": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB no tiene producto interno: el índice busca por coseno, que ordena igual los vectores de largo 1 (con otros largos, el orden puede cambiar).": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB no tiene sesiones ni bloqueos: cada petición HTTP es independiente.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene tipos geográficos: el valor queda como texto.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB no tiene trabajos programados: la construcción de cada índice corre sola y se sigue con get_index_operation.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene transacciones manuales: cada consulta nativa, sentencia Cypher o sentencia SQL es una transacción que se confirma sola.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene un planificador: no programa tareas.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene usuarios ni roles: un servidor local no pide autenticación, y Helix Cloud da claves de API de lectura o de lectura y escritura desde su panel.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB no tiene vectores dispersos": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB no tiene índices únicos en las aristas: el índice {0} se crea sin unicidad.": [
+  "crates/drivers/helixdb/src/ddl.rs"
+ ],
+ "HelixDB no toma condiciones SQL dentro de una consulta nativa: usá los filtros de la grilla, o escribí la consulta en SQL o en Cypher en la consola.": [
+  "crates/drivers/helixdb/src/browse.rs"
+ ],
+ "HelixDB numera cada elemento al crearlo, así que uno copiado no conserva su $id: la sincronización necesita una propiedad que identifique cada elemento, por ejemplo una con índice único.": [
+  "crates/drivers/helixdb/src/delta.rs"
+ ],
+ "HelixDB numera cada elemento con su $id: la clave ({0}) queda como propiedades, con un índice de igualdad en cada una.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB numera cada elemento y su $id no cambia: insertá uno nuevo y borrá el original.": [
+  "crates/drivers/helixdb/src/edit.rs"
+ ],
+ "HelixDB numera cada nodo con su $id: la clave ({0}) queda como propiedad, con un índice de igualdad único para encontrar cada nodo por ella.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB reserva los nombres que empiezan con $: «{0}» pasa a llamarse «{1}».": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB respondió {0} sin contenido.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
+ "HelixDB sincroniza por un hash de la clave: agrupar por rangos necesitaría leer toda la etiqueta para conocer el menor y el mayor valor.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
+ "HelixDB tiene índices únicos solo de una propiedad de un nodo: el índice «{0}» se crea sin unicidad.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "HelixDB todavía no está listo para recibir consultas: {0}": [
+  "crates/drivers/helixdb/src/lib.rs"
  ],
  "Heredado de": [
   "crates/drivers/databricks/src/scheduler/form.rs"
@@ -24263,6 +24630,10 @@
   "driver azuresql",
   "driver fabric",
   "driver sqlserver"
+ ],
+ "ID de la base": [
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
  ],
  "ID de la clave de acceso": [
   "crates/drivers/couchbase/src/backup/repo.rs"
@@ -26455,6 +26826,10 @@
  "La clave de {0} cambia y ksqlDB no la modifica: hay que borrarlo y crearlo de nuevo. Se deja como está.": [
   "crates/drivers/ksqldb/src/sync.rs"
  ],
+ "La clave del clúster de Helix Cloud. Vacía para un servidor local, que no pide autenticación.": [
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
+ ],
  "La clave del servicio de claves (AWS KMS, Azure Key Vault, GCP KMS o un archivo local).": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
@@ -26584,6 +26959,9 @@
  ],
  "La colección «{0}» tiene tenants: abrí uno desde la carpeta Tenants o agregá tenant: \"<nombre>\" a la consulta. ({1})": [
   "crates/drivers/weaviate/src/lib.rs"
+ ],
+ "La columna clave {0} no está entre las que se copian.": [
+  "crates/drivers/helixdb/src/delta.rs"
  ],
  "La columna de partición «{0}» no está entre las columnas de la tabla.": [
   "crates/drivers/athena/src/ddl.rs"
@@ -26836,6 +27214,9 @@
  "La consulta no es válida": [
   "crates/drivers/elasticsearch/src/plan.rs"
  ],
+ "La consulta no lee una etiqueta con nodes_where o edges_where: la grilla filtra y ordena las filas cargadas.": [
+  "crates/drivers/helixdb/src/browse.rs"
+ ],
  "La consulta nueva arranca en marcha: procesa su entrada hasta que DBine la pausa (PAUSE).": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
@@ -26859,6 +27240,9 @@
  ],
  "La consulta tiene que empezar con SELECT.": [
   "crates/drivers/influxdb/src/scheduler/cq.rs"
+ ],
+ "La consulta ya no es la lectura nativa de una etiqueta (POST /v2/query con nodes_where o edges_where): la grilla filtra y ordena las filas cargadas.": [
+  "crates/drivers/helixdb/src/browse.rs"
  ],
  "La contraseña de root es «Milvus», la que trae cualquier instalación: cualquiera que la sepa administra el servidor. Cambiala; Milvus pide la actual para hacerlo.": [
   "crates/drivers/milvus/src/health.rs"
@@ -27021,6 +27405,9 @@
  ],
  "La etiqueta": [
   "crates/drivers/neo4j/src/sync.rs"
+ ],
+ "La etiqueta necesita un nombre.": [
+  "crates/drivers/helixdb/src/ddl.rs"
  ],
  "La etiqueta «{0}» nombra la versión {1} de «{2}».": [
   "crates/drivers/lancedb/src/exec.rs"
@@ -28841,6 +29228,9 @@
   "crates/drivers/sqlserver/src/entra.rs",
   "crates/drivers/weaviate/src/monitor.rs"
  ],
+ "Listo para consultas": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "Listo.": [
   "crates/drivers/pinecone/src/rows.rs"
  ],
@@ -29817,6 +30207,7 @@
  ],
  "Línea {0}: falta la ruta después de {1}.": [
   "crates/drivers/elasticsearch/src/console.rs",
+  "crates/drivers/helixdb/src/console.rs",
   "crates/drivers/weaviate/src/console.rs"
  ],
  "Línea {0}: la consulta GraphQL no cierra sus llaves.": [
@@ -31736,6 +32127,7 @@
   "crates/drivers/dremio/src/jobs.rs",
   "crates/drivers/dremio/src/scheduler/reflection.rs",
   "crates/drivers/hana/src/monitor.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/milvus/src/monitor.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/oracle/src/backup.rs",
@@ -31895,6 +32287,7 @@
  ],
  "Moneda como float (coma flotante).": [
   "crates/dbine-schema/src/dialect/chroma.rs",
+  "crates/dbine-schema/src/dialect/helixdb.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
  "Moneda como number (coma flotante de 64 bits).": [
@@ -32269,6 +32662,7 @@
  ],
  "Método HTTP no válido: {0}": [
   "crates/drivers/chroma/src/lib.rs",
+  "crates/drivers/helixdb/src/api.rs",
   "crates/drivers/pinecone/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/weaviate/src/lib.rs"
@@ -32691,6 +33085,9 @@
  "Ningún delta store pide fusión": [
   "crates/drivers/hana/src/health.rs"
  ],
+ "Ningún elemento tiene trabajo de índice retenido.": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "Ningún objeto de Faiss nombra a otro: un índice es un archivo, sin vistas, rutinas ni claves foráneas.": [
   "crates/drivers/faiss/src/unsupported.rs"
  ],
@@ -33068,6 +33465,9 @@
   "crates/drivers/pinecone/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs"
+ ],
+ "No hay ninguna sentencia ni petición para ejecutar.": [
+  "crates/drivers/helixdb/src/lib.rs"
  ],
  "No hay ninguna sentencia para ejecutar.": [
   "crates/drivers/lancedb/src/lib.rs",
@@ -34330,6 +34730,8 @@
   "crates/drivers/couchbase/src/properties.rs",
   "crates/drivers/dremio/src/lib.rs",
   "crates/drivers/elasticsearch/src/monitor.rs",
+  "crates/drivers/helixdb/src/lib.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/mysql/src/monitor.rs",
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/neo4j/src/monitor.rs",
@@ -34338,6 +34740,7 @@
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/spanner/src/monitor.rs",
   "crates/drivers/weaviate/src/monitor.rs",
+  "driver helixdb",
   "driver memgraph",
   "driver neo4j",
   "driver neptune"
@@ -34845,11 +35248,13 @@
  "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
   "crates/drivers/chroma/src/lib.rs",
   "crates/drivers/elasticsearch/src/lib.rs",
+  "crates/drivers/helixdb/src/lib.rs",
   "crates/drivers/milvus/src/lib.rs",
   "crates/drivers/qdrant/src/lib.rs",
   "crates/drivers/solr/src/lib.rs",
   "driver chroma",
   "driver elasticsearch",
+  "driver helixdb",
   "driver milvus",
   "driver opendistro",
   "driver opensearch",
@@ -35039,6 +35444,18 @@
  "Nueva copia de campo (copyField)": [
   "crates/drivers/solr/src/ddl.rs",
   "driver solr"
+ ],
+ "Nueva etiqueta de aristas (script)": [
+  "crates/drivers/helixdb/src/ddl.rs",
+  "driver helixdb"
+ ],
+ "Nueva etiqueta de nodos": [
+  "crates/drivers/helixdb/src/ddl.rs",
+  "driver helixdb"
+ ],
+ "Nueva etiqueta de nodos (script)": [
+  "crates/drivers/helixdb/src/ddl.rs",
+  "driver helixdb"
  ],
  "Nueva fuente": [
   "crates/drivers/postgres/src/design.rs",
@@ -39902,6 +40319,7 @@
   "driver h2",
   "driver hana",
   "driver heavydb",
+  "driver helixdb",
   "driver hive",
   "driver ignite",
   "driver ignite3",
@@ -40623,6 +41041,7 @@
  ],
  "Read": [
   "crates/drivers/cosmosdb/src/ddl.rs",
+  "crates/drivers/helixdb/src/readonly.rs",
   "crates/drivers/postgres/src/plan.rs",
   "crates/drivers/powerbi/src/admin/mod.rs",
   "crates/drivers/powerbi/src/security.rs"
@@ -43143,6 +43562,12 @@
  "Se borra {0} {1}.{2} con sus datos.": [
   "crates/drivers/tdengine/src/sync.rs"
  ],
+ "Se borran las aristas de la etiqueta {0} y sus índices.": [
+  "crates/drivers/helixdb/src/sync.rs"
+ ],
+ "Se borran los nodos de la etiqueta {0}, con sus aristas, y sus índices.": [
+  "crates/drivers/helixdb/src/sync.rs"
+ ],
  "Se borran también las programaciones que solo usa este job: {0}.": [
   "crates/drivers/sqlserver/src/agent/job.rs"
  ],
@@ -43788,6 +44213,9 @@
  "Segundos desde la última confirmación de la réplica más atrasada. Las réplicas confirman cada segundo, así que 0 o 1 es normal; más indica una réplica lenta o con la red cortada.": [
   "crates/drivers/redis/src/monitor.rs"
  ],
+ "Segundos desde que abrió la base": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "Segundos desde que esta réplica recibió algo del primario. El primario manda un ping cada 10 segundos por omisión, así que hasta ese valor es normal; más indica un enlace lento o cortado.": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -44175,6 +44603,7 @@
   "crates/drivers/firebird/src/monitor.rs",
   "crates/drivers/flightsql/src/lib.rs",
   "crates/drivers/hana/src/monitor.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/iotdb/src/monitor.rs",
   "crates/drivers/kdb/src/monitor.rs",
@@ -44255,6 +44684,7 @@
   "driver h2",
   "driver hana",
   "driver heavydb",
+  "driver helixdb",
   "driver hive",
   "driver ignite",
   "driver ignite3",
@@ -46207,6 +46637,7 @@
   "driver h2",
   "driver hana",
   "driver heavydb",
+  "driver helixdb",
   "driver hive",
   "driver ignite",
   "driver ignite3",
@@ -48838,11 +49269,17 @@
  "Tiempo de slot que consumieron los jobs terminados en los últimos 15 minutos, sumado entre todos sus slots. Dividido por 900 000 ms da, aproximadamente, los slots promedio de la ventana (sin los jobs que siguen corriendo).": [
   "crates/drivers/bigquery/src/monitor.rs"
  ],
+ "Tiempo del servidor para contar las etiquetas": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "Tiempo desde el último arranque de la base.": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
  "Tiempo desde la última transacción que esta réplica aplicó, en segundos. Si el primario no escribe, crece aunque la réplica esté al día.": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "Tiempo desde que abrió la base": [
+  "crates/drivers/helixdb/src/ops.rs"
  ],
  "Tiempo desde que arrancó el DataNode cuyo endpoint de métricas se consulta. Si vuelve a cero, se reinició.": [
   "crates/drivers/iotdb/src/monitor.rs"
@@ -49481,6 +49918,9 @@
  ],
  "Tipo {0}": [
   "crates/drivers/odbc/src/jobs/dameng.rs"
+ ],
+ "Tipo «{0}» sin equivalente en HelixDB: queda como texto.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "Tipos": [
   "crates/dbine-driver/src/info.rs",
@@ -50594,6 +51034,9 @@
  "Un evento del sistema": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
  ],
+ "Un gateway de Helix Cloud no da el estado ni el diagnóstico del servidor (GET /healthz, GET /v2/diagnostics): el panel de Helix Cloud los muestra.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
+ ],
  "Un grafo de Snowflake tiene como mucho {0} tareas, la raíz incluida.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
@@ -51055,6 +51498,10 @@
   "driver solr",
   "driver weaviate"
  ],
+ "Una URL escrita en el servidor usa su propio esquema (http:// o https://). Un servidor local de HelixDB atiende en http.": [
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
+ ],
  "Una URL o un texto con qué hacer cuando se dispara (hasta 2048 caracteres).": [
   "crates/drivers/snowflake/src/scheduler/alert.rs"
  ],
@@ -51064,6 +51511,12 @@
  "Una aplicación cliente pública con permisos delegados de Power BI y la URI de redirección http://localhost.": [
   "crates/drivers/powerbi/src/lib.rs",
   "driver powerbi"
+ ],
+ "Una arista de HelixDB no cambia de nodos: insertá una nueva entre los nodos que quieras y borrá la original.": [
+  "crates/drivers/helixdb/src/edit.rs"
+ ],
+ "Una arista nueva necesita $from y $to: los ids de los nodos que une.": [
+  "crates/drivers/helixdb/src/edit.rs"
  ],
  "Una base de tipo «{0}» no se modifica con ALTER DATABASE.": [
   "crates/drivers/neo4j/src/properties.rs"
@@ -51287,6 +51740,9 @@
  "Una lectura protegida ejecuta una sola sentencia.": [
   "crates/drivers/postgres/src/session.rs"
  ],
+ "Una lectura que el servidor asegura es una sola consulta.": [
+  "crates/drivers/helixdb/src/lib.rs"
+ ],
  "Una limpieza no hace una versión nueva: no queda historial.": [
   "crates/drivers/lancedb/src/jobs.rs"
  ],
@@ -51318,6 +51774,9 @@
  ],
  "Una partición": [
   "crates/drivers/cassandra/src/plan.rs"
+ ],
+ "Una petición HTTP de HelixDB no recibe parámetros aparte de su JSON: DBine escribe cada valor como literal.": [
+  "crates/drivers/helixdb/src/unsupported.rs"
  ],
  "Una política de compresión necesita «Comprimir después de» o «Comprimir lo creado antes de», una de las dos.": [
   "crates/drivers/postgres/src/scheduler/timescale.rs"
@@ -53092,6 +53551,9 @@
  "Vector de bits como float32, un 0 o un 1 por dimensión: Chroma no tiene vectores de bits.": [
   "crates/dbine-schema/src/dialect/chroma.rs"
  ],
+ "Vector de bits como float32, un 0 o un 1 por dimensión: HelixDB no tiene vectores de bits.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
  "Vector de bits como float32, un 0 o un 1 por dimensión: Pinecone no tiene vectores de bits.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
@@ -53124,6 +53586,7 @@
   "crates/dbine-schema/src/dialect/ahnlich.rs",
   "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/hana.rs",
+  "crates/dbine-schema/src/dialect/helixdb.rs",
   "crates/dbine-schema/src/dialect/milvus.rs",
   "crates/dbine-schema/src/dialect/mssql.rs",
   "crates/dbine-schema/src/dialect/pinecone.rs",
@@ -53141,6 +53604,9 @@
  ],
  "Vector de enteros de 8 bits como float32: Chroma guarda los embeddings en float32 (los valores no cambian).": [
   "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Vector de enteros de 8 bits como float32: HelixDB indexa en float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "Vector de enteros de 8 bits como float32: Pinecone guarda solo float32 (los valores no cambian).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
@@ -53166,6 +53632,9 @@
  ],
  "Vector de media precisión como float32: Chroma guarda los embeddings en float32 (los valores no cambian).": [
   "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Vector de media precisión como float32: HelixDB indexa en float32 (los valores no cambian).": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "Vector de media precisión como float32: Pinecone guarda solo float32 (los valores no cambian).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
@@ -55677,6 +56146,9 @@
  "contraseña incorrecta": [
   "crates/dbine-tunnel/src/lib.rs"
  ],
+ "control": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "control de transacciones": [
   "crates/drivers/sqlite/src/read_only.rs"
  ],
@@ -56013,6 +56485,7 @@
   "crates/drivers/firebird/src/transfer.rs",
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/hana/src/transfer.rs",
+  "crates/drivers/helixdb/src/transfer.rs",
   "crates/drivers/influxdb/src/transfer.rs",
   "crates/drivers/iotdb/src/transfer.rs",
   "crates/drivers/kdb/src/read.rs",
@@ -56042,6 +56515,9 @@
  ],
  "destino externo": [
   "crates/drivers/oracle/src/scheduler/mod.rs"
+ ],
+ "detalle": [
+  "crates/drivers/helixdb/src/ops.rs"
  ],
  "detener el job": [
   "crates/drivers/postgres/src/jobs/pgagent.rs"
@@ -58631,6 +59107,9 @@
  "elegí una tabla, una vista o una rutina: IBM i no tiene permisos de SQL sobre todo el sistema": [
   "crates/drivers/odbc/src/security/ibm.rs"
  ],
+ "elementos": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "en Ahnlich cada índice de predicado es de un campo: se crea uno por campo": [
   "crates/drivers/ahnlich/src/ddl.rs"
  ],
@@ -59418,6 +59897,7 @@
   "crates/drivers/dynamodb/src/monitor.rs",
   "crates/drivers/elasticsearch/src/monitor.rs",
   "crates/drivers/flightsql/src/lib.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/iotdb/src/monitor.rs",
   "crates/drivers/mongodb/src/monitor.rs",
@@ -60153,6 +60633,9 @@
  ],
  "etcd restaura un snapshot sin el servidor corriendo (etcdutl snapshot restore): no se hace con una conexión": [
   "crates/drivers/etcd/src/backup.rs"
+ ],
+ "etiqueta": [
+  "crates/drivers/helixdb/src/ops.rs"
  ],
  "etiquetas: el valor de «{0}», «{1}», solo admite minúsculas, números, _ y -": [
   "crates/drivers/bigquery/src/create_db.rs",
@@ -63716,6 +64199,10 @@
  ],
  "lo vuelve a «sin empezar» (NOT_STARTED)": [
   "crates/drivers/oracle/src/scheduler/action.rs"
+ ],
+ "localhost o https://<gateway de Helix Cloud>": [
+  "crates/drivers/helixdb/src/lib.rs",
+  "driver helixdb"
  ],
  "localhost o https://api.trychroma.com": [
   "driver chroma"
@@ -67385,6 +67872,9 @@
  "restricción CHECK": [
   "crates/dbine-transfer/src/clone_table.rs"
  ],
+ "resumen": [
+  "crates/drivers/helixdb/src/ops.rs"
+ ],
  "retención": [
   "crates/drivers/elasticsearch/src/jobs.rs",
   "crates/drivers/influxdb/src/create_db.rs",
@@ -68826,6 +69316,7 @@
   "crates/drivers/couchdb/src/monitor.rs",
   "crates/drivers/dremio/src/lib.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/iotdb/src/monitor.rs",
   "crates/drivers/milvus/src/monitor.rs",
   "crates/drivers/mongodb/src/monitor.rs",
@@ -71283,6 +71774,9 @@
  "{0} tiene que empezar con https://": [
   "src-tauri/src/tasks/message.rs"
  ],
+ "{0} tiene que ser el id de un nodo (un entero sin signo), y llegó {1}.": [
+  "crates/drivers/helixdb/src/edit.rs"
+ ],
  "{0} tiene que ser un número entero, no «{1}»": [
   "crates/drivers/lancedb/src/vsearch.rs"
  ],
@@ -71777,6 +72271,15 @@
  ],
  "{0}: DuckDB no tiene vectores dispersos; queda como texto, en la notación del origen.": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
+ ],
+ "{0}: HelixDB necesita la dimensión del vector para indexarlo; queda una lista de números, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "{0}: HelixDB no tiene ese tipo; queda como texto.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
+ ],
+ "{0}: HelixDB no tiene vectores dispersos; queda el texto del origen, sin índice vectorial.": [
+  "crates/dbine-schema/src/dialect/helixdb.rs"
  ],
  "{0}: Hive no borra columnas; se reemplaza la lista entera con REPLACE COLUMNS, que cambia solo los metadatos (los datos de los archivos no se tocan).": [
   "crates/drivers/odbc/src/sync.rs"
@@ -76019,6 +76522,7 @@
   "crates/drivers/elasticsearch/src/scheduler/sm.rs",
   "crates/drivers/faiss/src/lib.rs",
   "crates/drivers/faiss/src/ops.rs",
+  "crates/drivers/helixdb/src/ops.rs",
   "crates/drivers/lancedb/src/health.rs",
   "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/milvus/src/jobs.rs",

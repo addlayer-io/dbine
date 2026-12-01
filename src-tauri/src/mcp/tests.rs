@@ -1012,3 +1012,112 @@ async fn assistant_writes_follow_the_approval_setting() {
         assert!(log.iter().any(|e| e.tool == step), "{step}: {log:?}");
     }
 }
+
+/// HelixDB through `run_query`, against `dbine-test-helixdb` (`DBINE_TEST_HELIXDB_URL`,
+/// default `http://127.0.0.1:25096`; crates/drivers/helixdb/tests/integration.rs says how to run
+/// it): a native read batch runs at once as a read the server enforces (logged
+/// `run_query:enforced`), asking nobody; a mutation inside a read batch is refused there and
+/// writes nothing; Cypher, which HelixDB only plans as a read, asks first. Its nodes go at the
+/// end, passed or not.
+#[tokio::test]
+#[ignore = "needs dbine-test-helixdb"]
+async fn mcp_helixdb_native_reads_are_enforced_live() {
+    use futures_util::FutureExt;
+    let url = std::env::var("DBINE_TEST_HELIXDB_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:25096".into());
+    let cfg = ConnectionConfig {
+        driver: "helixdb".into(),
+        host: url,
+        ..Default::default()
+    };
+    let s = server().await;
+    let mut hx = conn(Some("read"), &[], false);
+    hx.id = "helixdb-conn".into();
+    hx.name = "helix".into();
+    hx.config = cfg.clone();
+    s.rt.inner.state.store.save_connection(&hx).unwrap();
+    let exec = |q: String| {
+        let c = cfg.clone();
+        async move {
+            let mut s = dbine_drivers::open_session(&c, None).await.unwrap();
+            let mut out = dbine_driver::QueryOutcome::default();
+            s.execute(&q, 10, &mut out).await.unwrap();
+            assert!(out.error.is_none(), "{q}: {:?}", out.error);
+            out
+        }
+    };
+    const DOC: &str = "dbine_mcp_hx_doc";
+    const PROBE: &str = "dbine_mcp_hx_probe";
+    let drop = |label: &str| {
+        format!(
+            "POST /v2/query\n{{\"request_type\":\"write\",\"query\":{{\"write\":{{\"entries\":[{{\"query\":{{\"name\":\"d\",\"root\":{{\"drop\":{{\"input\":{{\"nodes_where\":{{\"predicate\":{{\"eq\":{{\"left\":{{\"property\":\"$label\"}},\"right\":{{\"constant\":{{\"string\":\"{label}\"}}}}}}}}}}}}}}}}}}}}],\"returns\":[\"d\"]}}}}}}"
+        )
+    };
+    let cleanup = || async {
+        exec(drop(DOC)).await;
+        exec(drop(PROBE)).await;
+    };
+    cleanup().await;
+    let body = std::panic::AssertUnwindSafe(async {
+        exec(format!("CREATE (:{DOC} {{title: 'uno'}}), (:{DOC} {{title: 'dos'}})")).await;
+        let (_, token) = s.rt.inner.create_client("Claude Code").unwrap();
+        s.rpc(&token, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } })).await;
+        let call = |q: String| {
+            let token = token.clone();
+            let s = &s;
+            async move {
+                // Asking the user would wait for an answer: it mustn't.
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    s.call(&token, "run_query", json!({ "connection": "helix", "database": "", "query": q })),
+                )
+                .await
+                .unwrap_or_else(|_| panic!("run_query waited (an approval?): {q}"))
+            }
+        };
+        let label_is = format!(
+            "{{\"eq\":{{\"left\":{{\"property\":\"$label\"}},\"right\":{{\"constant\":{{\"string\":\"{DOC}\"}}}}}}}}"
+        );
+        let read = format!(
+            "{{\"request_type\":\"read\",\"query\":{{\"read\":{{\"entries\":[{{\"query\":{{\"name\":\"docs\",\"root\":{{\"value_map\":{{\"input\":{{\"nodes_where\":{{\"predicate\":{label_is}}}}},\"properties\":[\"title\"]}}}}}}}}],\"returns\":[\"docs\"]}}}}}}"
+        );
+        for q in [read.clone(), format!("POST /v2/query\n{read}")] {
+            let (r, err) = call(q).await;
+            assert!(!err, "{r}");
+            assert!(r.contains("uno") && r.contains("dos"), "{r}");
+            assert!(!r.contains("Aprobado"), "{r}");
+        }
+        let log = s.rt.inner.activity.list(Some("Claude Code"), None, 100).unwrap();
+        assert!(
+            log.iter().any(|e| e.tool == "run_query:enforced" && e.ok),
+            "{log:?}"
+        );
+        assert!(s.rt.inner.approvals.pending().is_empty());
+        // A mutation inside a read batch: refused by the server, nothing written, nobody asked.
+        let mutation = format!(
+            "{{\"request_type\":\"read\",\"query\":{{\"read\":{{\"entries\":[{{\"query\":{{\"name\":\"w\",\"root\":{{\"add_n\":{{\"label\":\"{PROBE}\",\"properties\":[]}}}}}}}}],\"returns\":[\"w\"]}}}}}}"
+        );
+        let (r, err) = call(mutation).await;
+        assert!(err, "{r}");
+        assert!(r.contains("mutation"), "{r}");
+        assert!(s.rt.inner.approvals.pending().is_empty());
+        let out = exec(format!("MATCH (n:{PROBE}) RETURN count(n) AS c")).await;
+        assert_eq!(out.results[0].rows[0][0], json!(0));
+        // Cypher asks first: rejected, it doesn't run.
+        let ask = s.call(
+            &token,
+            "run_query",
+            json!({ "connection": "helix", "database": "", "query": format!("MATCH (d:{DOC}) RETURN d.title") }),
+        );
+        let ((r, err), _) = tokio::join!(ask, answer_next(&s.rt, approvals::Decision::Reject));
+        assert!(err && r.contains("Rechazado"), "{r}");
+    })
+    .catch_unwind()
+    .await;
+    cleanup().await;
+    if let Err(e) = body {
+        std::panic::resume_unwind(e);
+    }
+}
