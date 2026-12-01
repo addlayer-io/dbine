@@ -4191,7 +4191,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-oracle"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "dbine-driver",
  "oracledb",
