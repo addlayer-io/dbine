@@ -333,6 +333,78 @@ async fn postgres_identity_options_round_trip() {
     }
 }
 
+/// A `nextval(…)` default on a sequence the column doesn't own stays that
+/// default: written as an identity, a nullable column made CREATE TABLE
+/// fail (a DBine copy couldn't be restored, issue #240), and a shared
+/// sequence lost its sharing.
+#[tokio::test]
+#[ignore]
+async fn postgres_sequence_defaults_round_trip() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let cfg = parse_url("postgres", &url);
+    let d = driver("postgres");
+    let mut admin = d.connect(&cfg, None).await.expect("connect");
+    for db in ["dbine_seqdef_src", "dbine_seqdef_dst"] {
+        let _ = admin.drop_database(db).await;
+        admin.create_database(db).await.expect("create_database");
+    }
+    let mut src = d.connect(&cfg, Some("dbine_seqdef_src")).await.unwrap();
+    run(
+        &mut src,
+        "CREATE SEQUENCE compartida;
+        CREATE TABLE pedidos (
+            id serial PRIMARY KEY,
+            ext int DEFAULT nextval('compartida'),
+            cod bigint NOT NULL DEFAULT nextval('compartida')
+        );",
+    )
+    .await;
+    let schema = src.database_schema().await.unwrap();
+    let t = schema.iter().find(|t| t.name == "pedidos").unwrap();
+    let col = |n: &str| t.columns.iter().find(|c| c.name == n).unwrap();
+    assert!(col("id").auto_increment);
+    for n in ["ext", "cod"] {
+        assert!(!col(n).auto_increment, "{n}: {:?}", col(n));
+        let default = col(n).default_value.clone().unwrap_or_default();
+        assert!(default.contains("nextval('compartida'"), "{n}: {default}");
+    }
+    let ddl = d
+        .table_ddl(
+            t,
+            DdlParts {
+                create: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut dst = d.connect(&cfg, Some("dbine_seqdef_dst")).await.unwrap();
+    run(&mut dst, "CREATE SEQUENCE compartida;").await;
+    run(&mut dst, &ddl).await;
+    run(
+        &mut dst,
+        "INSERT INTO pedidos DEFAULT VALUES; INSERT INTO pedidos DEFAULT VALUES;",
+    )
+    .await;
+    // Both columns still take turns on the one sequence.
+    let mut out = QueryOutcome::default();
+    dst.execute(
+        "SELECT string_agg(ext || '/' || cod, ' ' ORDER BY id) FROM pedidos",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.results[0].rows[0], vec![json!("1/2 3/4")], "{ddl}");
+
+    drop((src, dst));
+    for db in ["dbine_seqdef_src", "dbine_seqdef_dst"] {
+        admin.drop_database(db).await.expect("drop_database");
+    }
+}
+
 #[tokio::test]
 #[ignore]
 async fn cockroach_schema_round_trip() {
