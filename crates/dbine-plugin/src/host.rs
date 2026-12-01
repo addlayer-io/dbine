@@ -1577,6 +1577,11 @@ impl State {
                     .function_catalog()
                     .await?,
             ),
+            Call::VectorSearch {
+                driver,
+                target,
+                request,
+            } => Reply::VectorSearch(self.driver(&driver)?.vector_search(&target, &request)?),
             Call::ListObjectsPage { session, query } => Reply::ObjectPage(
                 self.slot(session)?
                     .session
@@ -2099,6 +2104,13 @@ mod tests {
             assert!(got.starts_with("Ok("), "{c}");
             assert!(got.contains(want), "{c}");
         }
+        // A driver without a vector search says so.
+        let got = answer(
+            &st,
+            json!({"VectorSearch": {"driver": d, "target": obj(), "request": {"column": "v", "query": {"kind": "dense", "values": [1]}, "k": 3}}}),
+        )
+        .await;
+        assert!(got.contains("Unsupported"), "{got}");
         // A driver this process doesn't serve.
         let got = answer(
             &st,

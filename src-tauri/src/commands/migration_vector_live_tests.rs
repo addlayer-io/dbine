@@ -17,7 +17,8 @@
 //!   without authentication);
 //! - Weaviate: `dbine-test-weaviate` (`DBINE_TEST_WEAVIATE_URL`, default
 //!   `http://127.0.0.1:25067`, and its gRPC port `DBINE_TEST_WEAVIATE_GRPC_PORT`,
-//!   default 25068).
+//!   default 25068);
+//! - Faiss: no server, a folder of index files under the temp dir, removed at the end.
 //!
 //! Ignored by default:
 //!
@@ -3786,6 +3787,330 @@ async fn vector_live_migration_moves_a_weaviate_collection_back_into_pgvector() 
             }
             check!(g[8] == w[8], "{id}: terms {:?} / {:?}", g[8], w[8]);
         }
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+// -- Faiss: a pgvector table into a folder of Faiss indexes, and back -----------------------------
+
+const FS: &str = "zz_migvec_fs";
+const FS_DB: &str = "dbine_e2e_migvec_fs";
+const FS_BACK_DB: &str = "dbine_e2e_migvec_fsback";
+/// The source table's columns: a vector with an HNSW cosine index (Faiss's vector), a
+/// half-precision one (a field there) and the usual payload. Every row has its vector: Faiss
+/// keeps one per record.
+const FS_COLUMNS: &str = "id int PRIMARY KEY, name text, price numeric(10,2), active boolean, \
+    created timestamp, meta jsonb, emb vector(4), half halfvec(3)";
+
+/// A folder of Faiss indexes under the temp dir, gone at the end; its config.
+struct FaissFolder(PathBuf);
+
+impl FaissFolder {
+    fn new(tag: &str) -> Self {
+        let p = std::env::temp_dir().join(format!(
+            "dbine-migvec-faiss-{tag}-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        FaissFolder(p)
+    }
+
+    fn cfg(&self) -> ConnectionConfig {
+        ConnectionConfig {
+            driver: "faiss".into(),
+            host: self.0.to_string_lossy().into_owned(),
+            ..Default::default()
+        }
+    }
+}
+
+impl Drop for FaissFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn pg_fs_source() -> Res<()> {
+    pg_db(FS_DB).await?;
+    sql(
+        &pgvector(FS_DB),
+        &format!(
+            "CREATE TABLE {FS} ({FS_COLUMNS}); \
+             CREATE INDEX {FS}_emb ON {FS} USING hnsw (emb vector_cosine_ops) WITH (m = 24, ef_construction = 80); \
+             CREATE INDEX {FS}_name ON {FS} (name); \
+             INSERT INTO {FS} VALUES \
+             (1, 'uno', 12.50, true, '2024-01-31 10:00:00', '{{\"a\": 1, \"tags\": [\"x\", \"y\"]}}', \
+              '[1,0,0,0]', '[0.5,0.25,1]'), \
+             (2, 'dos', NULL, false, NULL, NULL, '[0,0.6,0,0.8]', NULL), \
+             (3, NULL, 3, NULL, '2023-06-01 00:00:00.5', '[1, 2]', '[0.1,0.2,0.3,0.4]', '[1,2,3]'), \
+             (4, 'cuatro', 0.25, true, '1999-12-31 23:59:59', '{{}}', '[0.5,-0.5,0.5,0.5]', '[0,0,0]')"
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// The records of `FS` in Faiss folder `cfg`, by id: each column's cell.
+async fn fs_rows(cfg: &ConnectionConfig) -> Res<Vec<serde_json::Map<String, Value>>> {
+    let out = sql(cfg, &format!("reconstruct_n {FS} {{\"n\": 100}}")).await?;
+    let r = out
+        .results
+        .into_iter()
+        .find(|r| !r.columns.is_empty())
+        .ok_or("no result")?;
+    let names: Vec<String> = r.columns.iter().map(|c| c.name.clone()).collect();
+    let mut rows: Vec<serde_json::Map<String, Value>> = r
+        .rows
+        .into_iter()
+        .map(|row| names.iter().cloned().zip(row).collect())
+        .collect();
+    rows.sort_by_key(|m| m.get("id").map(int).unwrap_or_default());
+    Ok(rows)
+}
+
+/// Migrates the source table into the Faiss folder through the migration's code; its plan.
+async fn pg_into_faiss(tag: &str, folder: &FaissFolder) -> Res<MigrationPlan> {
+    let e = env(tag, &[("src", &pgvector(FS_DB)), ("tgt", &folder.cfg())]);
+    let p = plan(&e.state, &plan_args(FS_DB, FS, "faiss"))
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("faiss plan:\n{}\nissues: {:?}", p.script, p.issues);
+    let r = migrate(&e, tag, plan_args(FS_DB, FS, "faiss"), "").await?;
+    println!(
+        "faiss run: {:?} {:?}",
+        r.tables
+            .iter()
+            .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+            .collect::<Vec<_>>(),
+        r.notes
+    );
+    check!(
+        !r.notes.iter().any(|n| n.contains("no se copian")),
+        "columns left out: {:?}",
+        r.notes
+    );
+    Ok(p)
+}
+
+/// pgvector → Faiss: the indexed vector is the index's `vector` (an IDMap2 over HNSW with
+/// its `m` and `ef_construction`; cosine becomes the inner product, said in the plan), the
+/// key its id, every other column a field of the sidecar with its value (the half-precision
+/// vector as a list). Faiss's own search finds a record by its vector afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector"]
+async fn vector_live_migration_moves_a_pgvector_table_into_faiss() {
+    let folder = FaissFolder::new("into");
+    let clean = || async { pg_db_drop(FS_DB).await };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_fs_source().await?;
+        let p = pg_into_faiss("fs", &folder).await?;
+        check!(
+            issues_of(&p, IssueCode::IndexChanged)
+                .iter()
+                .any(|i| i.message.contains("producto interno")),
+            "no note on cosine: {:?}",
+            p.issues
+        );
+        let info = sql(&folder.cfg(), &format!("info {FS}")).await?;
+        let props: Vec<(String, String)> = info.results[0]
+            .rows
+            .iter()
+            .map(|r| {
+                (
+                    r[0].as_str().unwrap_or_default().to_string(),
+                    r[1].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        println!("faiss index: {props:?}");
+        let get = |k: &str| {
+            props
+                .iter()
+                .find(|(p, _)| p == k)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        check!(
+            get("factory") == "IDMap2,HNSW24,Flat",
+            "factory {}",
+            get("factory")
+        );
+        check!(
+            get("metric_type") == "METRIC_INNER_PRODUCT",
+            "metric {}",
+            get("metric_type")
+        );
+        check!(
+            get("hnsw.efConstruction") == "80",
+            "efConstruction {}",
+            get("hnsw.efConstruction")
+        );
+        check!(get("ntotal") == "4", "ntotal {}", get("ntotal"));
+        let got = fs_rows(&folder.cfg()).await?;
+        let want = rows(
+            &pgvector(FS_DB),
+            &format!("SELECT id, name, price::float8, active, created::text, meta, emb::text, half::text FROM {FS} ORDER BY id"),
+        )
+        .await?;
+        println!("faiss rows: {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(g.get("id").map(int) == Some(id), "ids: {got:?}");
+            let field = |k: &str| g.get(k).cloned().unwrap_or(Value::Null);
+            check!(
+                field("name") == w[1],
+                "{id}: name {:?} / {:?}",
+                field("name"),
+                w[1]
+            );
+            let num = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
+            check!(
+                num(&field("price")) == num(&w[2]),
+                "{id}: price {:?} / {:?}",
+                field("price"),
+                w[2]
+            );
+            let truth = |v: &Value| v.as_bool().or_else(|| Some(v.as_str()? == "t"));
+            check!(
+                truth(&field("active")) == truth(&w[3]),
+                "{id}: active {:?} / {:?}",
+                field("active"),
+                w[3]
+            );
+            // Timestamps as text, without the fraction's trailing zeros.
+            let ts = |v: &Value| {
+                v.as_str().map(|s| {
+                    let s = s.replace('T', " ");
+                    if s.contains('.') {
+                        s.trim_end_matches('0').trim_end_matches('.').to_string()
+                    } else {
+                        s
+                    }
+                })
+            };
+            check!(
+                ts(&field("created")) == ts(&w[4]),
+                "{id}: created {:?} / {:?}",
+                field("created"),
+                w[4]
+            );
+            check!(
+                json_cell(&field("meta")) == json_cell(&w[5]),
+                "{id}: meta {:?} / {:?}",
+                field("meta"),
+                w[5]
+            );
+            for (k, wk) in [("vector", 6), ("half", 7)] {
+                let (a, b) = (dense(&field(k)), dense(&w[wk]));
+                check!(
+                    match (&a, &b) {
+                        (Some(a), Some(b)) => close(a, b),
+                        (None, None) => true,
+                        _ => false,
+                    },
+                    "{id}: {k} {:?} / {:?}",
+                    field(k),
+                    w[wk]
+                );
+            }
+        }
+        // Faiss's own search: a record's vector finds it first.
+        let s = sql(
+            &folder.cfg(),
+            &format!("search {FS} {{\"vector\": [0.5, -0.5, 0.5, 0.5], \"k\": 1}}"),
+        )
+        .await?;
+        let first = s.results[0].rows.first().map(|r| int(&r[0]));
+        check!(first == Some(4), "search: {:?}", s.results[0].rows);
+        Ok(())
+    };
+    guarded(body, clean()).await;
+}
+
+/// Faiss → pgvector: the index migrated above goes back into a new database: the records, the
+/// vector (as `vector`, its name in Faiss) and the fields are the source's; the HNSW comes back
+/// with its `m` and `ef_construction`, searched by inner product as in Faiss.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs dbine-test-pgvector"]
+async fn vector_live_migration_moves_a_faiss_index_back_into_pgvector() {
+    let folder = FaissFolder::new("back");
+    let clean = || async {
+        pg_db_drop(FS_DB).await?;
+        pg_db_drop(FS_BACK_DB).await
+    };
+    clean().await.expect("clean up first");
+    let body = async {
+        pg_fs_source().await?;
+        pg_into_faiss("fs-there", &folder).await?;
+        pg_db(FS_BACK_DB).await?;
+        let e = env(
+            "fs-back",
+            &[("src", &folder.cfg()), ("tgt", &pgvector(FS_BACK_DB))],
+        );
+        let p = plan(&e.state, &plan_args("", FS, "postgres"))
+            .await
+            .map_err(|e| e.to_string())?;
+        println!("postgres plan:\n{}\nissues: {:?}", p.script, p.issues);
+        let r = migrate(&e, "fs-back", plan_args("", FS, "postgres"), FS_BACK_DB).await?;
+        println!(
+            "postgres run: {:?} {:?}",
+            r.tables
+                .iter()
+                .map(|t| (&t.name, &t.status, t.rows_done, &t.error))
+                .collect::<Vec<_>>(),
+            r.notes
+        );
+        let got_type = pg_type(FS_BACK_DB, FS, "vector").await?;
+        check!(got_type == "vector(4)", "vector: {got_type}");
+        let want = rows(
+            &pgvector(FS_DB),
+            &format!("SELECT id, name, price::float8, active, emb::text FROM {FS} ORDER BY id"),
+        )
+        .await?;
+        let got = rows(
+            &pgvector(FS_BACK_DB),
+            &format!("SELECT id, name, price::float8, active, vector::text FROM {FS} ORDER BY id"),
+        )
+        .await?;
+        println!("source: {want:?}\nback:   {got:?}");
+        check!(got.len() == want.len(), "rows: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            let id = int(&w[0]);
+            check!(int(&g[0]) == id, "ids: {got:?}");
+            for k in 1..=3 {
+                check!(g[k] == w[k], "{id}: column {k} {:?} / {:?}", g[k], w[k]);
+            }
+            let (a, b) = (dense(&g[4]), dense(&w[4]));
+            check!(
+                a.is_some()
+                    && b.is_some()
+                    && close(
+                        a.as_deref().unwrap_or_default(),
+                        b.as_deref().unwrap_or_default()
+                    ),
+                "{id}: vector {:?} / {:?}",
+                g[4],
+                w[4]
+            );
+        }
+        let ix = rows(
+            &pgvector(FS_BACK_DB),
+            &format!("SELECT indexdef FROM pg_indexes WHERE tablename = '{FS}'"),
+        )
+        .await?;
+        println!("indexes back: {ix:?}");
+        check!(
+            ix.iter()
+                .any(|r| r[0].as_str().is_some_and(|d| d.contains("hnsw")
+                    && d.contains("vector_ip_ops")
+                    && d.contains("m='24'")
+                    && d.contains("ef_construction='80'"))),
+            "no HNSW inner product index on vector: {ix:?}"
+        );
         Ok(())
     };
     guarded(body, clean()).await;

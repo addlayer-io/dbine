@@ -313,6 +313,20 @@ impl Driver for ClickHouseDriver {
         schema::templates(self.flavor)
     }
 
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector::search_spec(self.flavor))
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector::search(self.flavor, &browse_from(self.flavor, target), req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
+    }
+
     fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
         if parts.indexes {
             schema::check_vector_indexes(table)?;
@@ -1296,6 +1310,16 @@ fn kind_of(engine: &str, flavor: Flavor) -> &'static str {
     }
 }
 
+/// What a browse (and a vector search) reads: `` `db`.`t` ``, or a Proton
+/// stream through `table()`, which reads what the stream holds instead of
+/// waiting for new events.
+fn browse_from(flavor: Flavor, obj: &ObjectRef) -> String {
+    if flavor == Flavor::Timeplus && obj.kind == kinds::STREAM {
+        return format!("table({})", schema::q(&obj.name));
+    }
+    schema::qualified(obj.schema(), &obj.name)
+}
+
 fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -1562,16 +1586,9 @@ impl Session for ClickHouseSession {
     }
 
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
-        if self.flavor == Flavor::Timeplus && obj.kind == kinds::STREAM {
-            // table() reads what the stream holds instead of waiting for new events.
-            return format!(
-                "SELECT *\nFROM table({})\nLIMIT {limit}",
-                schema::q(&obj.name)
-            );
-        }
         format!(
             "SELECT *\nFROM {}\nLIMIT {limit}",
-            schema::qualified(obj.schema(), &obj.name)
+            browse_from(self.flavor, obj)
         )
     }
 

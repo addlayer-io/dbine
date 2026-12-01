@@ -420,7 +420,9 @@ fn no_driver_leaks_a_secret_and_every_one_is_mapped_or_explained() {
                 "{}: {q}",
                 info.id
             );
-        } else if !["pymongo", "requests", "ahnlich-client-py"].contains(&what.as_str()) {
+        } else if !["pymongo", "requests", "ahnlich-client-py", "faiss-cpu"]
+            .contains(&what.as_str())
+        {
             assert!(
                 q.starts_with("q = ") && q.ends_with("\nq"),
                 "{}: {q}",
@@ -1210,8 +1212,16 @@ fn a_url_host_exports_the_port_its_driver_uses() {
             "{driver}"
         );
     }
-    // The Elasticsearch crate reads an IPv6 address's port after its `]`.
-    for driver in ["qdrant", "elasticsearch", "opensearch", "solr"] {
+    // The Elasticsearch crate and InfluxDB read an IPv6 address's port
+    // after its `]`, and put the port field before the path.
+    for driver in [
+        "qdrant",
+        "elasticsearch",
+        "opensearch",
+        "solr",
+        "influxdb",
+        "influxdb3",
+    ] {
         assert_eq!(
             base(driver, "http://[::1]/solr", 8983),
             "http://[::1]:8983/solr",
@@ -1847,6 +1857,53 @@ fn pinecone_paths_with_dot_segments_are_refused() {
         assert_eq!(
             err,
             format!("`{m} {p}` has a path a URL parser could read another way (`.` or `..`, `%`, `\\`, `#` or an empty segment): it isn't run from the exported notebook")
+        );
+    }
+}
+
+/// A Faiss folder's console cells: a read is `faiss_frame` (which opens
+/// the index with `faiss.read_index` and runs its method), a write stays a
+/// comment with why.
+#[test]
+fn faiss_reads_are_faiss_methods_and_writes_are_commented() {
+    let (v, cell) = lance_export(
+        cfg("faiss", "/data/indices", 0, "", "", &[]),
+        "search docs {\"vector\": [0.1, 0.2], \"k\": 3, \"nprobe\": 8}",
+    );
+    let all = sources(&v);
+    for want in [
+        "import faiss",
+        "import numpy as np",
+        "faiss_vectores = \"/data/indices\"",
+        "def faiss_frame(folder, command, name, body):",
+        "faiss.read_index_binary(path) if binary else faiss.read_index(path)",
+    ] {
+        assert!(all[1].contains(want), "{want}\n{}", all[1]);
+    }
+    assert_eq!(
+        cell,
+        "docs = faiss_frame(faiss_vectores, \"search\", \"docs\", {\"vector\": [0.1, 0.2], \"k\": 3, \"nprobe\": 8})\ndocs"
+    );
+    let (what, reason) = mapping_of(&conn("Vectores", cfg("faiss", "/x", 0, "", "", &[])));
+    assert_eq!((what.as_str(), reason), ("faiss-cpu", None));
+    let (_, cell) = lance_export(
+        cfg("faiss", "~/idx", 0, "", "", &[]),
+        "# leer\nreconstruct_n \"mis docs\" {\"n\": 10}",
+    );
+    assert_eq!(
+        cell,
+        "docs = faiss_frame(faiss_vectores, \"reconstruct_n\", \"mis docs\", {\"n\": 10})\ndocs"
+    );
+    for (source, says) in [
+        ("add docs {\"vectors\": [[1, 2]]}", "changes the index"),
+        ("remove_ids docs {\"ids\": [1]}", "changes the index"),
+        ("search docs {\"vector\": [1], \"exact\": true}", "nprobe"),
+        ("buscar docs {}", "isn't a command"),
+    ] {
+        let (_, cell) = lance_export(cfg("faiss", "/data/indices", 0, "", "", &[]), source);
+        assert!(
+            cell.starts_with('#') && cell.contains(says),
+            "{source}: {cell}"
         );
     }
 }

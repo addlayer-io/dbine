@@ -403,6 +403,13 @@ The assistant sees each vector index's algorithm, distance and parameters and
 can write the similarity query that fits. Details:
 [vectors.md](vectors.md#ai-assistant-and-mcp).
 
+The providers set up here also turn text into vectors for the
+[vector search](vectors.md#vector-search): the built-in embedding models,
+Ollama, LM Studio, OpenAI, Azure OpenAI, Google Gemini, xAI and
+OpenAI-compatible servers. Anthropic and the Claude Code and Codex CLIs can't
+(they have no embeddings API or only chat). Only the text to search goes to
+the provider.
+
 ## Preferences
 
 They travel with sync:

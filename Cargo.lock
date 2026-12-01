@@ -1542,6 +1542,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bhtsne"
+version = "0.5.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34f986a2c2709d337dd35841f9c2fe4de9f25e9077d8f35938b285038eb2a412"
+dependencies = [
+ "csv",
+ "num-traits",
+ "rand 0.9.5",
+ "rand_distr",
+ "rayon",
+]
+
+[[package]]
 name = "bigdecimal"
 version = "0.4.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3533,6 +3546,7 @@ dependencies = [
  "bitflags 2.13.2",
  "chrono",
  "cipher 0.4.4",
+ "crossbeam-epoch",
  "ctor",
  "dashmap",
  "dbine-ai",
@@ -3546,8 +3560,10 @@ dependencies = [
  "dbine-tls",
  "dbine-transfer",
  "dbine-tunnel",
+ "dbine-vecmap",
  "derive_more-impl",
  "digest 0.10.7",
+ "either",
  "fastrand",
  "flate2",
  "foldhash 0.2.0",
@@ -3727,7 +3743,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-bigquery"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3742,7 +3758,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cassandra"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3772,7 +3788,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-clickhouse"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -3787,7 +3803,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cosmosdb"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3804,7 +3820,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchbase"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3891,7 +3907,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-duckdb"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3925,7 +3941,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-elasticsearch"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3951,6 +3967,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-faiss"
+version = "0.1.0"
+dependencies = [
+ "dbine-driver",
+ "dbine-transfer",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "dbine-driver-firebird"
 version = "0.1.15"
 dependencies = [
@@ -3966,7 +3994,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-flightsql"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-cast 58.4.2",
@@ -3985,7 +4013,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-hana"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "dbine-driver",
  "hdbconnect_async",
@@ -3998,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-influxdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4071,7 +4099,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-libsql"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4102,7 +4130,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-mongodb"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4129,7 +4157,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-neo4j"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -4152,7 +4180,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-odbc"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "dbine-driver",
  "libloading 0.8.9",
@@ -4280,7 +4308,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-redis"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4294,7 +4322,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-snowflake"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -4310,7 +4338,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-solr"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
@@ -4321,7 +4349,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-spanner"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4346,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlserver"
-version = "0.1.25"
+version = "0.1.26"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4368,7 +4396,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlserver_legacy"
-version = "0.1.25"
+version = "0.1.26"
 dependencies = [
  "dbine-driver",
  "dbine-driver-sqlserver",
@@ -4449,6 +4477,7 @@ dependencies = [
  "dbine-driver-dynamodb",
  "dbine-driver-elasticsearch",
  "dbine-driver-etcd",
+ "dbine-driver-faiss",
  "dbine-driver-firebird",
  "dbine-driver-flightsql",
  "dbine-driver-hana",
@@ -4610,6 +4639,16 @@ dependencies = [
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "dbine-vecmap"
+version = "1.7.2"
+dependencies = [
+ "bhtsne",
+ "rayon",
+ "serde",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -7918,13 +7957,10 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema 58.4.2",
  "async-trait",
- "base64 0.22.1",
  "bytes",
- "chrono",
  "datafusion-common",
  "datafusion-physical-plan",
  "futures",
- "hmac 0.12.1",
  "lance",
  "lance-core",
  "lance-index",
@@ -7934,13 +7970,11 @@ dependencies = [
  "lance-table",
  "log",
  "object_store 0.14.2",
- "quick-xml 0.40.1",
  "rand 0.9.5",
  "reqwest 0.13.5",
  "roaring",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
  "url",
  "uuid",
@@ -11267,15 +11301,6 @@ name = "qrcode"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
-
-[[package]]
-name = "quick-xml"
-version = "0.40.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2474bd2e5029e7ccb6abb2ba48cf2383a333851dedf495901544281590c7da7f"
-dependencies = [
- "memchr",
-]
 
 [[package]]
 name = "quick-xml"

@@ -388,6 +388,338 @@ pub fn legacy_index_type(v: &VectorIndex) -> String {
     out
 }
 
+// -- vector search ------------------------------------------------------------------
+
+/// The distance function a search orders by, as ClickHouse or Proton
+/// spells it, and whether a higher value is closer (`dotProduct`, which a
+/// `dotProduct` index serves in descending order). Proton's `dot_product`
+/// takes tuples only, so it has no inner product over arrays.
+fn search_function(flavor: crate::Flavor, m: &str) -> Option<(&'static str, bool)> {
+    use crate::Flavor;
+    Some(match (flavor, m) {
+        (Flavor::ClickHouse, metric::COSINE) => ("cosineDistance", false),
+        (Flavor::ClickHouse, metric::L2) => ("L2Distance", false),
+        (Flavor::ClickHouse, metric::IP) => ("dotProduct", true),
+        (Flavor::ClickHouse, metric::L1) => ("L1Distance", false),
+        (Flavor::Timeplus, metric::COSINE) => ("cosine_distance", false),
+        (Flavor::Timeplus, metric::L2) => ("l2_distance", false),
+        (Flavor::Timeplus, metric::L1) => ("l1_distance", false),
+        _ => return None,
+    })
+}
+
+/// The vector search: any distance function over an array column, exact,
+/// or served by a `vector_similarity` index when the function is the
+/// index's (the app asks with the index's metric). The grid's filters go in
+/// the same `WHERE` (ClickHouse filters before or after the index as it
+/// sees fit).
+pub(crate) fn search_spec(flavor: crate::Flavor) -> dbine_driver::VectorSearchSpec {
+    let metrics: &[&str] = match flavor {
+        crate::Flavor::ClickHouse => &[metric::COSINE, metric::L2, metric::IP, metric::L1],
+        crate::Flavor::Timeplus => &[metric::COSINE, metric::L2, metric::L1],
+    };
+    dbine_driver::VectorSearchSpec {
+        metrics: metrics.iter().map(|m| m.to_string()).collect(),
+        threshold: true,
+        filters: true,
+        ..Default::default()
+    }
+}
+
+/// The distance over arrays as ClickHouse before 22.6 can write it (no
+/// distance functions over arrays), and before 23.5 for `dotProduct` (over
+/// tuples only): `arraySum(arrayMap(…))`, the same value as the function's.
+fn array_expr(m: &str, column: &str, values: &[f64], vector: &str) -> Option<String> {
+    let pairs = |body: &str| format!("arraySum(arrayMap((x, y) -> {body}, {column}, {vector}))");
+    Some(match m {
+        metric::COSINE => {
+            let norm = values.iter().map(|v| v * v).sum::<f64>().sqrt();
+            format!(
+                "1 - {} / (sqrt(arraySum(arrayMap(x -> x * x, {column}))) * {norm})",
+                pairs("x * y")
+            )
+        }
+        metric::L2 => format!("sqrt({})", pairs("(x - y) * (x - y)")),
+        metric::L1 => pairs("abs(x - y)"),
+        metric::IP => pairs("x * y"),
+        _ => return None,
+    })
+}
+
+/// The search as SQL over `from` (what a browse reads: `` `db`.`t` ``, or
+/// Proton's `table(…)`), in the form the index matches: `ORDER BY
+/// <function>(column, [ … ]) LIMIT k`. `filtered` adds the grid's filters to
+/// a `SELECT * FROM …` (the driver's `filtered_browse`). A threshold keeps,
+/// of the nearest `k`, those close enough.
+///
+/// The request carries the server's version (`ClickHouse 24.3.1.2672`): a
+/// ClickHouse before 22.6 measures every distance, and one before 23.5 the
+/// inner product, with [`array_expr`]; an unknown version (and Proton,
+/// whose versions are its own) gets the functions.
+pub(crate) fn search(
+    flavor: crate::Flavor,
+    from: &str,
+    req: &dbine_driver::VectorSearch,
+    filtered: &dyn Fn(&str) -> dbine_driver::Result<String>,
+) -> dbine_driver::Result<dbine_driver::VectorSearchScript> {
+    use dbine_driver::Error;
+    req.check(&search_spec(flavor))?;
+    let vector = req.dense_literal().ok_or_else(|| {
+        Error::Unsupported("ClickHouse busca solo con vectores de números".into())
+    })?;
+    let m = req.metric.as_deref().unwrap_or(metric::COSINE);
+    let (function, higher) = search_function(flavor, m)
+        .ok_or_else(|| Error::Unsupported(format!("este motor no busca con la métrica {m}")))?;
+    let column = crate::schema::q(&req.column);
+    let below = |min: &str| {
+        flavor == crate::Flavor::ClickHouse
+            && req
+                .server_version
+                .as_deref()
+                .filter(|v| !dbine_driver::functions::version_numbers(v).is_empty())
+                .is_some_and(|v| !dbine_driver::functions::version_at_least(v, min))
+    };
+    let older = below("22.6") || (m == metric::IP && below("23.5"));
+    let expr = match req.query {
+        dbine_driver::VectorQuery::Dense { ref values } if older => {
+            array_expr(m, &column, values, &vector).unwrap_or_default()
+        }
+        _ => format!("{function}({column}, {vector})"),
+    };
+    let score = if higher { "score" } else { "distance" };
+    let base = format!("SELECT *\nFROM {from}");
+    let q = if req.filters.is_empty() {
+        base
+    } else {
+        filtered(&base)?
+    };
+    // The score goes in after the filters, so a name in it can't be taken
+    // for the query's FROM.
+    let rest = q.strip_prefix("SELECT *").ok_or_else(|| {
+        Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
+    })?;
+    // Ordered by the expression itself, the template the index matches.
+    let inner = format!(
+        "SELECT *, {expr} AS {score}{rest}\nORDER BY {expr}{}\nLIMIT {}",
+        if higher { " DESC" } else { "" },
+        req.k
+    );
+    let text = match req.threshold {
+        Some(t) if higher => format!(
+            "SELECT * FROM (\n{inner}\n) AS nearest\nWHERE score >= {t}\nORDER BY score DESC"
+        ),
+        Some(t) => format!(
+            "SELECT * FROM (\n{inner}\n) AS nearest\nWHERE distance <= {t}\nORDER BY distance"
+        ),
+        None => inner,
+    };
+    Ok(dbine_driver::VectorSearchScript {
+        text,
+        score_column: score.into(),
+        higher_is_closer: higher,
+    })
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    use crate::Flavor;
+    use dbine_driver::{ColumnFilter, FilterOp, VectorQuery, VectorSearch};
+
+    fn req(values: &[f64]) -> VectorSearch {
+        VectorSearch {
+            column: "embedding".into(),
+            query: VectorQuery::Dense {
+                values: values.to_vec(),
+            },
+            k: 5,
+            metric: None,
+            threshold: None,
+            filters: vec![],
+            keywords: None,
+            fusion: None,
+            alpha: None,
+            column_type: None,
+            index: None,
+            columns: vec![],
+            column_types: vec![],
+            keywords_column: None,
+            server_version: None,
+        }
+    }
+
+    fn filtered(base: &str) -> dbine_driver::Result<String> {
+        crate::schema::filtered_browse(
+            base,
+            &[ColumnFilter {
+                column: "cat".into(),
+                op: FilterOp::IsNull,
+                values: vec![],
+                sql: None,
+            }],
+        )
+    }
+
+    const FROM: &str = "`db`.`items`";
+
+    #[test]
+    fn clickhouse_orders_by_the_distance_function_of_the_metric() {
+        let mut r = req(&[1.0, 2.5, -3.0]);
+        let s = search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, cosineDistance(`embedding`, [1,2.5,-3]) AS distance\nFROM `db`.`items`\nORDER BY cosineDistance(`embedding`, [1,2.5,-3])\nLIMIT 5"
+        );
+        assert_eq!(s.score_column, "distance");
+        assert!(!s.higher_is_closer);
+        assert_eq!(dbine_driver::read_only::first_write(&s.text), None);
+        for (m, f) in [("l2", "L2Distance"), ("l1", "L1Distance")] {
+            r.metric = Some(m.into());
+            let s = search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap();
+            assert!(
+                s.text
+                    .ends_with(&format!("ORDER BY {f}(`embedding`, [1,2.5,-3])\nLIMIT 5")),
+                "{m}: {}",
+                s.text
+            );
+        }
+    }
+
+    #[test]
+    fn the_dot_product_is_a_score_in_descending_order() {
+        let mut r = req(&[1.0, 0.0]);
+        r.metric = Some("ip".into());
+        r.threshold = Some(0.5);
+        let s = search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, dotProduct(`embedding`, [1,0]) AS score\nFROM `db`.`items`\nORDER BY dotProduct(`embedding`, [1,0]) DESC\nLIMIT 5\n) AS nearest\nWHERE score >= 0.5\nORDER BY score DESC"
+        );
+        assert_eq!(s.score_column, "score");
+        assert!(s.higher_is_closer);
+    }
+
+    #[test]
+    fn filters_and_threshold_wrap_the_nearest() {
+        let mut r = req(&[1.0]);
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        r.threshold = Some(0.25);
+        let s = search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, cosineDistance(`embedding`, [1]) AS distance\nFROM `db`.`items`\nWHERE `cat` IS NULL\nORDER BY cosineDistance(`embedding`, [1])\nLIMIT 5\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance"
+        );
+        // A column whose name reads like SQL stays quoted, after the FROM.
+        let mut r = req(&[1.0]);
+        r.column = "a from b`".into();
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        let s = search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap();
+        assert!(
+            s.text
+                .starts_with("SELECT *, cosineDistance(`a from b\\``, [1]) AS distance\nFROM `db`.`items`\nWHERE `cat` IS NULL\n"),
+            "{}",
+            s.text
+        );
+    }
+
+    #[test]
+    fn proton_reads_the_stream_with_its_own_function_names() {
+        let mut r = req(&[1.0, 0.0]);
+        let s = search(Flavor::Timeplus, "table(`events`)", &r, &filtered).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, cosine_distance(`embedding`, [1,0]) AS distance\nFROM table(`events`)\nORDER BY cosine_distance(`embedding`, [1,0])\nLIMIT 5"
+        );
+        r.metric = Some("l2".into());
+        let s = search(Flavor::Timeplus, "table(`events`)", &r, &filtered).unwrap();
+        assert!(s.text.contains("ORDER BY l2_distance("), "{}", s.text);
+        // Proton's dot_product takes tuples, not arrays.
+        r.metric = Some("ip".into());
+        assert!(search(Flavor::Timeplus, "table(`events`)", &r, &filtered).is_err());
+    }
+
+    #[test]
+    fn older_clickhouse_measures_with_array_map() {
+        let at = |v: &str, m: &str| {
+            let mut r = req(&[3.0, 4.0]);
+            r.metric = Some(m.into());
+            r.server_version = Some(v.into());
+            search(Flavor::ClickHouse, FROM, &r, &filtered).unwrap()
+        };
+        // Before 23.5, dotProduct takes tuples only.
+        let s = at("ClickHouse 22.8.21.38", "ip");
+        assert_eq!(
+            s.text,
+            "SELECT *, arraySum(arrayMap((x, y) -> x * y, `embedding`, [3,4])) AS score\nFROM `db`.`items`\nORDER BY arraySum(arrayMap((x, y) -> x * y, `embedding`, [3,4])) DESC\nLIMIT 5"
+        );
+        assert!(s.higher_is_closer);
+        // The other distances take arrays from 22.6.
+        assert!(at("ClickHouse 22.8.21.38", "cosine")
+            .text
+            .contains("cosineDistance(`embedding`, [3,4])"));
+        for v in [
+            "ClickHouse 23.5.1.3174",
+            "ClickHouse 26.10.1.1",
+            "ClickHouse ",
+        ] {
+            assert!(
+                at(v, "ip").text.contains("dotProduct(`embedding`, [3,4])"),
+                "{v}"
+            );
+        }
+        // Before 22.6, every distance.
+        for (m, e) in [
+            (
+                "cosine",
+                "1 - arraySum(arrayMap((x, y) -> x * y, `embedding`, [3,4])) / (sqrt(arraySum(arrayMap(x -> x * x, `embedding`))) * 5)",
+            ),
+            (
+                "l2",
+                "sqrt(arraySum(arrayMap((x, y) -> (x - y) * (x - y), `embedding`, [3,4])))",
+            ),
+            ("l1", "arraySum(arrayMap((x, y) -> abs(x - y), `embedding`, [3,4]))"),
+        ] {
+            let s = at("ClickHouse 22.3.15.33", m);
+            assert!(s.text.starts_with(&format!("SELECT *, {e} AS distance\n")), "{m}: {}", s.text);
+            assert!(s.text.contains(&format!("ORDER BY {e}\n")), "{m}: {}", s.text);
+        }
+        // Proton's versions are its own.
+        let mut r = req(&[1.0]);
+        r.server_version = Some("Timeplus Proton 1.5.2".into());
+        let s = search(Flavor::Timeplus, "table(`events`)", &r, &filtered).unwrap();
+        assert!(s.text.contains("cosine_distance("), "{}", s.text);
+    }
+
+    #[test]
+    fn what_clickhouse_lacks_is_refused() {
+        let spec = search_spec(Flavor::ClickHouse);
+        assert!(!spec.sparse && !spec.server_text && spec.fusions.is_empty());
+        let mut r = req(&[1.0]);
+        r.query = VectorQuery::Sparse {
+            indices: vec![0],
+            values: vec![1.0],
+            dims: None,
+        };
+        assert!(search(Flavor::ClickHouse, FROM, &r, &filtered).is_err());
+        let mut r = req(&[1.0]);
+        r.metric = Some("hamming".into());
+        assert!(search(Flavor::ClickHouse, FROM, &r, &filtered).is_err());
+        let mut r = req(&[1.0]);
+        r.keywords = Some("red".into());
+        assert!(search(Flavor::ClickHouse, FROM, &r, &filtered).is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

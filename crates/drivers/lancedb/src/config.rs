@@ -224,6 +224,17 @@ mod tests {
         assert_eq!(place("db://my-db"), Place::Remote);
     }
 
+    /// Every object store the form offers is built in: the Cargo features
+    /// that bring S3, GCS and Azure come from lance as well as lancedb, and
+    /// dropping one of them must fail here, not on a user's bucket.
+    #[test]
+    fn the_object_stores_the_form_offers_are_built_in() {
+        let stores = lance::io::ObjectStoreRegistry::default();
+        for scheme in ["s3", "gs", "az", "abfss"] {
+            assert!(stores.get_provider(scheme).is_some(), "{scheme}://");
+        }
+    }
+
     #[test]
     fn storage_options_take_lines_or_json() {
         assert_eq!(

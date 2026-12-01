@@ -6,17 +6,30 @@ use dbine_driver::{ConnectionConfig, Error, Field, Result};
 use std::time::Duration;
 
 /// `http(s)://host:port`, from a bare host or a URL typed in the host field
-/// (whose scheme wins over the TLS mode).
+/// (whose scheme wins over the TLS mode). A URL without a port gets the
+/// port field before its path; an IPv6 address's port is the one after its
+/// `]` (as in the Elasticsearch crate and the notebook export).
 pub fn base_url(cfg: &ConnectionConfig, fields: &[Field], default_port: u16) -> String {
     let host = cfg.host.trim().trim_end_matches('/');
     let host = if host.is_empty() { "localhost" } else { host };
-    if host.starts_with("http://") || host.starts_with("https://") {
-        let has_port = host.split("://").nth(1).is_some_and(|h| h.contains(':'));
-        return if has_port || cfg.port == 0 {
-            host.to_string()
+    if let Some((scheme, rest)) = host
+        .split_once("://")
+        .filter(|(s, _)| *s == "http" || *s == "https")
+    {
+        let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
+        let has_port = authority
+            .rsplit_once(']')
+            .map_or(authority, |(_, r)| r)
+            .contains(':');
+        if has_port || cfg.port == 0 {
+            return host.to_string();
+        }
+        let path = if path.is_empty() {
+            String::new()
         } else {
-            format!("{host}:{}", cfg.port)
+            format!("/{path}")
         };
+        return format!("{scheme}://{authority}:{}{path}", cfg.port);
     }
     let scheme = if tls_http::https(cfg, fields) {
         "https"
@@ -159,6 +172,34 @@ mod tests {
         cfg.host = "http://x:9999".into();
         cfg.port = 1;
         assert_eq!(base_url(&cfg, &f, 8086), "http://x:9999");
+    }
+
+    /// An IPv6 address's port is the one after its `]`, as in the
+    /// Elasticsearch crate (and the notebook export's `http_base`): its
+    /// colons aren't a port. The port field goes before a path.
+    #[test]
+    fn ipv6_and_path_urls() {
+        let f = crate::v2::info().fields;
+        let url = |host: &str, port: u16| {
+            let cfg = ConnectionConfig {
+                host: host.into(),
+                port,
+                ..Default::default()
+            };
+            base_url(&cfg, &f, 8086)
+        };
+        assert_eq!(url("http://[::1]", 8086), "http://[::1]:8086");
+        assert_eq!(url("http://[::1]/", 8086), "http://[::1]:8086");
+        assert_eq!(url("http://[::1]:9999", 8086), "http://[::1]:9999");
+        assert_eq!(url("http://[::1]", 0), "http://[::1]");
+        assert_eq!(url("http://[::1]/influx", 8086), "http://[::1]:8086/influx");
+        assert_eq!(
+            url("http://[::1]:9999/influx", 8086),
+            "http://[::1]:9999/influx"
+        );
+        assert_eq!(url("https://db/influx", 8086), "https://db:8086/influx");
+        assert_eq!(url("https://db:443/a:b", 8086), "https://db:443/a:b");
+        assert_eq!(url("https://db/a:b", 8086), "https://db:8086/a:b");
     }
 
     #[test]

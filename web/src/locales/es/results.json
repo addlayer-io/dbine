@@ -140,6 +140,10 @@
     "goToReferencedIn": "Ir a la fila referenciada en {{table}}",
     "referencingRows": "Filas que la referencian",
     "referencingIn": "{{table}} ({{columns}})",
+    "findSimilar": "Buscar similares",
+    "findSimilarBy": "Por {{column}}",
+    "similarNull": "La celda está vacía",
+    "vectorSearch": "Búsqueda vectorial…",
     "linkNull": "El valor es NULL: no hay filas relacionadas",
     "linkNewRow": "La fila es nueva: todavía no está en la tabla",
     "modClick": "{{key}}+clic",
@@ -381,5 +385,10 @@
     "loaded_other": "En las {{rows}} filas traídas",
     "loadedHelp": "La consulta devolvió más filas de las que se trajeron: la búsqueda no ve las demás.",
     "close": "Cerrar la búsqueda (Esc)"
+  },
+  "similar": {
+    "queryName": "Similares en {{table}}",
+    "failed": "No se pudo buscar similares: {{error}}",
+    "noFilters": "Este motor no combina los filtros de la grilla con la búsqueda vectorial: busca en toda la tabla."
   }
 }

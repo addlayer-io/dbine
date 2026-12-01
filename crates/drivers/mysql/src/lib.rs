@@ -590,6 +590,20 @@ impl Driver for MySqlDriver {
         Some(d)
     }
 
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        vectors::search_spec(self.product)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vectors::search(self.product, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
+    }
+
     fn create_templates(&self) -> Vec<CreateTemplate> {
         let kinds: Vec<&'static str> = self.info.object_kinds.iter().map(|k| k.id).collect();
         design::templates(self.variant, &kinds)

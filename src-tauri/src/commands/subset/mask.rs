@@ -16,7 +16,7 @@
 //! of it, and a fixed value goes as written.
 
 use crate::commands::datagen::{self, Rng};
-use crate::commands::vectors::{self, Sparse, SparseText};
+use crate::commands::vectors::{self, Sparse, SparseText, TokenWeights};
 use chrono::{Duration as Days, NaiveDate};
 use dbine_driver::{vector, VectorElement};
 use serde::{Deserialize, Serialize};
@@ -140,7 +140,11 @@ impl Shape {
     /// The shape of a column of type `data_type` that holds the vectors
     /// `vector` says (its engine's classification; `None`: not a vector
     /// column).
-    pub fn of_column(data_type: &str, vector: Option<&dbine_driver::VectorMeta>) -> Shape {
+    pub fn of_column(
+        driver_id: &str,
+        data_type: &str,
+        vector: Option<&dbine_driver::VectorMeta>,
+    ) -> Shape {
         match vector {
             None => Shape::of(data_type),
             Some(m) => Shape {
@@ -149,7 +153,7 @@ impl Shape {
                 vector: Some(if m.sparse {
                     VectorShape::Sparse {
                         element: m.element,
-                        text: SparseText::of_type(data_type),
+                        text: SparseText::of(driver_id, data_type),
                     }
                 } else {
                     VectorShape::Dense {
@@ -319,36 +323,83 @@ impl Masker {
                 }
             }
             (_, VectorShape::Sparse { element, text }) => {
-                let Some(text) = text else {
-                    // A sparse text DBine doesn't read: nothing of it kept.
-                    return Value::Null;
-                };
-                let Some(original) = v.as_str().and_then(|s| Sparse::parse(s, text)) else {
+                // A sparse text DBine doesn't read, or a value that isn't
+                // in it: nothing of it kept.
+                let (Some(text), Some(cell)) = (text, sparse_cell(v)) else {
                     return Value::Null;
                 };
                 let mut rng = self.rng(rule, v);
-                let masked = match rule {
-                    MaskRule::Noise { percent } => {
-                        let factor =
-                            |rng: &mut Rng| 1.0 + (rng.float() * 2.0 - 1.0) * percent.abs() / 100.0;
-                        Sparse {
-                            dims: original.dims,
-                            entries: original
-                                .entries
-                                .iter()
-                                .map(|(i, x)| (*i, element_value(x * factor(&mut rng), element)))
+                let noise = match rule {
+                    // A term weight moves less than all of it: it stays positive.
+                    MaskRule::Noise { percent } if text.positive() => Some(percent.abs().min(99.0)),
+                    MaskRule::Noise { percent } => Some(percent.abs()),
+                    _ => None,
+                };
+                if text == SparseText::Tokens {
+                    let Some(original) = TokenWeights::parse(&cell) else {
+                        return Value::Null;
+                    };
+                    let masked = match noise {
+                        Some(p) => TokenWeights(
+                            original
+                                .0
+                                .into_iter()
+                                .map(|(t, x)| (t, moved(&mut rng, x, p, element)))
                                 .collect(),
+                        ),
+                        // The tokens are the document's own words: made-up ones.
+                        None => datagen::random_tokens(&mut rng),
+                    };
+                    return Value::String(masked.text());
+                }
+                let Some(original) = Sparse::parse(&cell, text) else {
+                    return Value::Null;
+                };
+                let masked = match noise {
+                    Some(p) => Sparse {
+                        dims: original.dims,
+                        entries: original
+                            .entries
+                            .iter()
+                            .map(|(i, x)| (*i, moved(&mut rng, *x, p, element)))
+                            .collect(),
+                    },
+                    None => {
+                        // The original's dimensions; where the engine keeps
+                        // none, its extent or the default range, the larger.
+                        let dims = if text.has_dims() {
+                            original.dims
+                        } else {
+                            original.dims.max(datagen::SPARSE_DIMS as u64)
+                        };
+                        if dims < 3 {
+                            return Value::Null;
                         }
+                        datagen::random_sparse(&mut rng, dims as usize, element, text.positive())
                     }
-                    _ if original.dims >= 3 => {
-                        datagen::random_sparse(&mut rng, original.dims as usize, element)
-                    }
-                    _ => return Value::Null,
                 };
                 Value::String(masked.text(text))
             }
         }
     }
+}
+
+/// A sparse vector cell's text: a string, or JSON (an object, a list) as
+/// its text; `None` for anything else.
+fn sparse_cell(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Object(_) | Value::Array(_) => Some(v.to_string()),
+        _ => None,
+    }
+}
+
+/// `x` moved up to `percent` % either way, as an element of `element` keeps it.
+fn moved(rng: &mut Rng, x: f64, percent: f64, element: VectorElement) -> f64 {
+    element_value(
+        x * (1.0 + (rng.float() * 2.0 - 1.0) * percent / 100.0),
+        element,
+    )
 }
 
 /// `x` as an element of `element` keeps it: a float32, a byte in range.
@@ -377,10 +428,7 @@ fn vector_noise(rng: &mut Rng, x: &[f64], percent: f64, element: VectorElement) 
                     n
                 };
             }
-            element_value(
-                n * (1.0 + (rng.float() * 2.0 - 1.0) * percent / 100.0),
-                element,
-            )
+            moved(rng, n, percent, element)
         })
         .collect();
     Value::Array(out.into_iter().map(dbine_driver::model::json_f64).collect())
@@ -908,7 +956,7 @@ mod tests {
         use dbine_driver::VectorMeta;
         let m = Masker::with_seed(11);
         let meta = VectorMeta::dense(Some(3), VectorElement::F32);
-        let shape = Shape::of_column("vector(3)", Some(&meta));
+        let shape = Shape::of_column("postgres", "vector(3)", Some(&meta));
         assert_eq!((shape.len, shape.numeric), (None, false));
         let v = json!("[0.5,-0.25,1]");
         for rule in [
@@ -953,6 +1001,7 @@ mod tests {
         assert_eq!(m.apply(&MaskRule::ShiftDate { days: 3 }, &v, shape), v);
         // Bytes stay bytes; bits stay bits.
         let bytes = Shape::of_column(
+            "oracle",
             "VECTOR(4, INT8)",
             Some(&VectorMeta::dense(Some(4), VectorElement::I8)),
         );
@@ -968,6 +1017,7 @@ mod tests {
             "{x:?}"
         );
         let bits = Shape::of_column(
+            "postgres",
             "bit(4)",
             Some(&VectorMeta::dense(Some(4), VectorElement::Bit)),
         );
@@ -982,7 +1032,7 @@ mod tests {
         assert_eq!(suggest("name_embedding", "vector(1536)"), None);
         assert_eq!(suggest("dni", "VECTOR(3, FLOAT32)"), None);
         // Without the engine's word, the type alone: text, never cut.
-        assert_eq!(Shape::of_column("vector(3)", None).vector, None);
+        assert_eq!(Shape::of_column("postgres", "vector(3)", None).vector, None);
     }
 
     /// A sparse vector column keeps its engine's text: a hash is a random
@@ -1004,7 +1054,7 @@ mod tests {
                 SparseText::Oracle,
             ),
         ] {
-            let shape = Shape::of_column(ty, Some(&meta));
+            let shape = Shape::of_column("", ty, Some(&meta));
             let out = m.apply(&MaskRule::Hash, &json!(v), shape);
             let s = Sparse::parse(out.as_str().unwrap(), text).expect(ty);
             assert_eq!(s.dims, 10);
@@ -1015,10 +1065,168 @@ mod tests {
             assert!((s.entries[0].1 - 0.5).abs() <= 0.05 + 1e-6);
         }
         // A sparse text DBine doesn't read: nothing of it kept.
-        let shape = Shape::of_column("sparse_vector", Some(&meta));
+        let shape = Shape::of_column("", "sparse_vector", Some(&meta));
         assert_eq!(
             m.apply(&MaskRule::Hash, &json!({"a": 1}), shape),
             Value::Null
         );
+    }
+
+    /// The sparse vectors of the engines that keep no dimension stay in their engine's text:
+    /// a hash or a made-up value is a random sparse vector (the same original masks the same
+    /// way) with positive weights, its positions drawn from the original's extent or, when
+    /// that's smaller, the default range; noise keeps the positions and moves each weight,
+    /// never below zero. What doesn't read as that engine's text becomes NULL, never the
+    /// original.
+    #[test]
+    fn sparse_vectors_of_every_engine_stay_sparse() {
+        use dbine_driver::VectorMeta;
+        let m = Masker::with_seed(5);
+        let meta = VectorMeta::sparse(None, VectorElement::F32);
+        let qdrant = r#"{"indices":[2,7],"values":[0.5,1]}"#;
+        let milvus = r#"{"2":0.5,"7":1}"#;
+        for (driver, ty, v, other, text) in [
+            (
+                "qdrant",
+                "sparse_vector",
+                qdrant,
+                milvus,
+                SparseText::Indices,
+            ),
+            (
+                "pinecone",
+                "sparse_vector",
+                qdrant,
+                milvus,
+                SparseText::Indices,
+            ),
+            (
+                "chroma",
+                "sparse_vector",
+                qdrant,
+                milvus,
+                SparseText::Indices,
+            ),
+            (
+                "milvus",
+                "SparseFloatVector",
+                milvus,
+                qdrant,
+                SparseText::Keys,
+            ),
+            (
+                "opensearch",
+                "sparse_vector",
+                milvus,
+                qdrant,
+                SparseText::Keys,
+            ),
+        ] {
+            let shape = Shape::of_column(driver, ty, Some(&meta));
+            let v = json!(v);
+            for rule in [
+                MaskRule::Hash,
+                MaskRule::Fake {
+                    kind: FakeKind::Name,
+                },
+            ] {
+                let out = m.apply(&rule, &v, shape);
+                let s = Sparse::parse(out.as_str().expect("text"), text).expect(driver);
+                assert!(
+                    !s.entries.is_empty() && s.entries.len() <= 8,
+                    "{driver} {out}"
+                );
+                assert!(
+                    s.entries
+                        .iter()
+                        .all(|(i, x)| (1..=998).contains(i) && *x > 0.0 && *x <= 1.0),
+                    "{driver} {out}"
+                );
+                assert_ne!(out, v, "{driver} {rule:?}");
+                assert_eq!(out, m.apply(&rule, &v, shape), "{driver}: repeatable");
+            }
+            // Positions past the default range: drawn from the original's extent.
+            let far = Sparse {
+                dims: 0,
+                entries: vec![(5000, 0.5)],
+            };
+            let out = m.apply(&MaskRule::Hash, &json!(far.text(text)), shape);
+            let s = Sparse::parse(out.as_str().unwrap(), text).unwrap();
+            assert!(s.entries.iter().all(|(i, _)| *i <= 4999), "{out}");
+            // Noise: the same positions, each weight moved within the percent.
+            let out = m.apply(&MaskRule::Noise { percent: 10.0 }, &v, shape);
+            let s = Sparse::parse(out.as_str().unwrap(), text).expect(driver);
+            assert_eq!(s.entries.iter().map(|e| e.0).collect::<Vec<_>>(), [2, 7]);
+            for ((_, x), was) in s.entries.iter().zip([0.5, 1.0]) {
+                assert!((x - was).abs() <= was * 0.1 + 1e-6, "{driver} {x} {was}");
+            }
+            assert_ne!(out, v, "{driver}");
+            // Past 100 %, a weight still stays above zero.
+            for seed in 0..20 {
+                let out =
+                    Masker::with_seed(seed).apply(&MaskRule::Noise { percent: 400.0 }, &v, shape);
+                let s = Sparse::parse(out.as_str().unwrap(), text).unwrap();
+                assert!(s.entries.iter().all(|(_, x)| *x > 0.0), "{driver} {out}");
+            }
+            // Unreadable as this engine's text (another engine's among them): NULL.
+            for bad in [json!("hola"), json!(other), json!("{2:0.5}/10"), json!(3)] {
+                for rule in [MaskRule::Hash, MaskRule::Noise { percent: 10.0 }] {
+                    assert_eq!(m.apply(&rule, &bad, shape), Value::Null, "{driver} {bad}");
+                }
+            }
+        }
+
+        // Elasticsearch's token map. A hash is a made-up map of the vocabulary's words, none of
+        // the original's tokens, which are the document's own words; noise keeps the tokens and
+        // moves each weight.
+        {
+            let driver = "elasticsearch";
+            let shape = Shape::of_column(driver, "sparse_vector", Some(&meta));
+            let v = json!(r#"{"diabetes":0.8,"insulina":0.4}"#);
+            for rule in [
+                MaskRule::Hash,
+                MaskRule::Fake {
+                    kind: FakeKind::Name,
+                },
+            ] {
+                let out = m.apply(&rule, &v, shape);
+                let t = TokenWeights::parse(out.as_str().expect("text")).expect(driver);
+                assert!(!t.0.is_empty() && t.0.len() <= 8, "{out}");
+                assert!(
+                    t.0.iter()
+                        .all(|(tok, x)| datagen::WORDS.contains(&tok.as_str())
+                            && *x > 0.0
+                            && *x <= 1.0),
+                    "{out}"
+                );
+                assert_eq!(out, m.apply(&rule, &v, shape), "repeatable");
+            }
+            let out = m.apply(&MaskRule::Noise { percent: 10.0 }, &v, shape);
+            let t = TokenWeights::parse(out.as_str().unwrap()).unwrap();
+            assert_eq!(
+                t.0.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
+                ["diabetes", "insulina"]
+            );
+            for ((_, x), was) in t.0.iter().zip([0.8, 0.4]) {
+                assert!((x - was).abs() <= was * 0.1 + 1e-6, "{x} {was}");
+            }
+            assert_ne!(out, v);
+            let out = m.apply(&MaskRule::Noise { percent: 400.0 }, &v, shape);
+            let t = TokenWeights::parse(out.as_str().unwrap()).unwrap();
+            assert!(t.0.iter().all(|(_, x)| *x > 0.0), "{out}");
+            for bad in [
+                json!("hola"),
+                json!(r#"{"a":"x"}"#),
+                json!(qdrant),
+                json!("[1,2]"),
+            ] {
+                for rule in [MaskRule::Hash, MaskRule::Noise { percent: 10.0 }] {
+                    assert_eq!(m.apply(&rule, &bad, shape), Value::Null, "{bad}");
+                }
+            }
+            // NULL and the original go as given.
+            assert_eq!(m.apply(&MaskRule::Null, &v, shape), Value::Null);
+            assert_eq!(m.apply(&MaskRule::Keep, &v, shape), v);
+        }
     }
 }

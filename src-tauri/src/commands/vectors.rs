@@ -315,32 +315,109 @@ pub(crate) fn looks_like_vector_type(native: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// The text a sparse vector column takes, by its type: pgvector's
-/// `sparsevec` (`{1:0.5,3:2}/5`, positions from 1) or Oracle's
-/// `VECTOR(n, FLOAT32, SPARSE)` (`[5,[1,3],[0.5,2]]`).
+/// The text a sparse vector column takes, by its type and its engine
+/// ([`SparseText::of`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SparseText {
+    /// pgvector's `sparsevec`: `{1:0.5,3:2}/5`, positions from 1.
     Pg,
+    /// Oracle's `VECTOR(n, FLOAT32, SPARSE)`: `[5,[1,3],[0.5,2]]`.
     Oracle,
+    /// Qdrant's, Pinecone's and Chroma's `sparse_vector`:
+    /// `{"indices":[0,2],"values":[0.5,2]}`, positions from 0, no dimension.
+    Indices,
+    /// Milvus's `SparseFloatVector`, and OpenSearch's `sparse_vector`, whose
+    /// keys are token ids: `{"0":0.5,"2":2}`, positions from 0 as keys, no
+    /// dimension.
+    Keys,
+    /// Elasticsearch's `sparse_vector`: words with their weights,
+    /// `{"lorem":0.5}`, no positions ([`TokenWeights`]).
+    Tokens,
 }
 
 impl SparseText {
-    /// The sparse text of a column of type `native`; `None` for a type
-    /// that isn't one of these.
-    pub(crate) fn of_type(native: &str) -> Option<SparseText> {
+    /// The sparse text of a column of type `native` on `driver_id`'s
+    /// engine; `None` for a type that isn't one of these. pgvector's and
+    /// Oracle's are told by the type alone; `sparse_vector`, the name of
+    /// Qdrant's, Pinecone's, Chroma's, Elasticsearch's and OpenSearch's
+    /// alike, by the engine.
+    pub(crate) fn of(driver_id: &str, native: &str) -> Option<SparseText> {
         let t = native.trim().to_ascii_lowercase();
         if t.starts_with("sparsevec") {
-            Some(SparseText::Pg)
-        } else if t.starts_with("vector") && t.contains("sparse") {
-            Some(SparseText::Oracle)
-        } else {
-            None
+            return Some(SparseText::Pg);
         }
+        if t.starts_with("vector") && t.contains("sparse") {
+            return Some(SparseText::Oracle);
+        }
+        match (driver_id, t.as_str()) {
+            ("qdrant" | "pinecone" | "chroma", "sparse_vector") => Some(SparseText::Indices),
+            ("milvus", "sparsefloatvector") => Some(SparseText::Keys),
+            ("elasticsearch", "sparse_vector") => Some(SparseText::Tokens),
+            ("opensearch" | "opendistro", "sparse_vector") => Some(SparseText::Keys),
+            _ => None,
+        }
+    }
+
+    /// Whether its vectors carry their dimension (pgvector's, Oracle's).
+    /// The others' is the fewest that hold them ([`Sparse::dims`]).
+    pub(crate) fn has_dims(self) -> bool {
+        matches!(self, SparseText::Pg | SparseText::Oracle)
+    }
+
+    /// Whether its values are term weights (BM25, SPLADE, ELSER), kept
+    /// positive: those of the engines that keep no dimension. Milvus,
+    /// Elasticsearch and OpenSearch take no negative one.
+    pub(crate) fn positive(self) -> bool {
+        !self.has_dims()
+    }
+}
+
+/// The vectors a column of type `native` holds on `driver_id`'s engine, as
+/// test data and masks fill them: [`of_type`]'s, and also Elasticsearch's
+/// and OpenSearch's `sparse_vector`, which `dbine-schema` keeps as JSON (no
+/// other engine's sparse vector has its tokens) but whose values are still
+/// a sparse vector's ([`SparseText::of`]).
+pub(crate) fn of_type_with_tokens(driver_id: &str, native: &str) -> Option<VectorMeta> {
+    of_type(driver_id, native).or_else(|| {
+        let search =
+            dbine_schema::dialect::for_driver(driver_id).is_some_and(|d| d.id() == "elasticsearch");
+        (search && SparseText::of(driver_id, native).is_some())
+            .then(|| VectorMeta::sparse(None, VectorElement::F32))
+    })
+}
+
+/// Elasticsearch's sparse vector: its tokens with their weights, by token.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TokenWeights(pub Vec<(String, f64)>);
+
+impl TokenWeights {
+    /// `text` as a token map (`{"lorem": 0.5}`); `None` when it isn't one.
+    pub(crate) fn parse(text: &str) -> Option<TokenWeights> {
+        let v: Value = serde_json::from_str(text.trim()).ok()?;
+        let mut weights = v
+            .as_object()?
+            .iter()
+            .map(|(token, x)| Some((token.clone(), finite(x)?)))
+            .collect::<Option<Vec<_>>>()?;
+        weights.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(TokenWeights(weights))
+    }
+
+    /// Its text: a JSON object of the tokens and their weights.
+    pub(crate) fn text(&self) -> String {
+        let entries: Vec<String> = self
+            .0
+            .iter()
+            .map(|(token, x)| format!("{}:{}", Value::String(token.clone()), number(*x)))
+            .collect();
+        format!("{{{}}}", entries.join(","))
     }
 }
 
 /// A sparse vector: its dimensions and its non-zero positions (as the
-/// engine's text numbers them) with their values.
+/// engine's text numbers them) with their values. Where the text carries
+/// no dimension (Qdrant's, Milvus's), `dims` is the fewest that hold it:
+/// its highest position plus one (0 for an empty one).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Sparse {
     pub dims: u64,
@@ -350,6 +427,20 @@ pub(crate) struct Sparse {
 /// One number as a vector's text writes it (shortest, `null` if not finite).
 fn number(x: f64) -> String {
     vector::text([x]).trim_matches(['[', ']']).to_string()
+}
+
+/// A JSON number that is a finite one.
+fn finite(x: &Value) -> Option<f64> {
+    x.as_f64().filter(|x| x.is_finite())
+}
+
+/// A sparse vector without a dimension of its own: the fewest that hold
+/// its positions; `None` past `u64`.
+fn dimensionless(entries: Vec<(u64, f64)>) -> Option<Sparse> {
+    let dims = entries
+        .iter()
+        .try_fold(0u64, |most, (i, _)| Some(most.max(i.checked_add(1)?)))?;
+    Some(Sparse { dims, entries })
 }
 
 impl Sparse {
@@ -389,17 +480,46 @@ impl Sparse {
                 let entries = at
                     .iter()
                     .zip(values)
-                    .map(|(i, x)| Some((i.as_u64()?, x.as_f64().filter(|x| x.is_finite())?)))
+                    .map(|(i, x)| Some((i.as_u64()?, finite(x)?)))
                     .collect::<Option<Vec<_>>>()?;
                 Some(Sparse {
                     dims: dims.as_u64()?,
                     entries,
                 })
             }
+            // Only an object can be one (a dense array isn't parsed whole).
+            SparseText::Indices | SparseText::Keys if !t.starts_with('{') => None,
+            SparseText::Indices => {
+                let v: Value = serde_json::from_str(t).ok()?;
+                let at = v.get("indices")?.as_array()?;
+                let values = v.get("values")?.as_array()?;
+                if at.len() != values.len() {
+                    return None;
+                }
+                dimensionless(
+                    at.iter()
+                        .zip(values)
+                        .map(|(i, x)| Some((i.as_u64()?, finite(x)?)))
+                        .collect::<Option<Vec<_>>>()?,
+                )
+            }
+            SparseText::Keys => {
+                let v: Value = serde_json::from_str(t).ok()?;
+                let mut entries = v
+                    .as_object()?
+                    .iter()
+                    .map(|(k, x)| Some((k.trim().parse().ok()?, finite(x)?)))
+                    .collect::<Option<Vec<_>>>()?;
+                entries.sort_by_key(|e| e.0);
+                dimensionless(entries)
+            }
+            // Tokens, not positions: [`TokenWeights`].
+            SparseText::Tokens => None,
         }
     }
 
-    /// Its text in the form `f`.
+    /// Its text in the form `f` (as a token map, each position names its
+    /// token).
     pub(crate) fn text(&self, f: SparseText) -> String {
         match f {
             SparseText::Pg => {
@@ -415,6 +535,30 @@ impl Sparse {
                 let values: Vec<String> = self.entries.iter().map(|(_, x)| number(*x)).collect();
                 format!("[{},[{}],[{}]]", self.dims, at.join(","), values.join(","))
             }
+            SparseText::Indices => {
+                let at: Vec<String> = self.entries.iter().map(|(i, _)| i.to_string()).collect();
+                let values: Vec<String> = self.entries.iter().map(|(_, x)| number(*x)).collect();
+                format!(
+                    "{{\"indices\":[{}],\"values\":[{}]}}",
+                    at.join(","),
+                    values.join(",")
+                )
+            }
+            SparseText::Keys => {
+                let entries: Vec<String> = self
+                    .entries
+                    .iter()
+                    .map(|(i, x)| format!("\"{i}\":{}", number(*x)))
+                    .collect();
+                format!("{{{}}}", entries.join(","))
+            }
+            SparseText::Tokens => TokenWeights(
+                self.entries
+                    .iter()
+                    .map(|(i, x)| (i.to_string(), *x))
+                    .collect(),
+            )
+            .text(),
         }
     }
 }
@@ -453,9 +597,11 @@ impl SparseDims {
         let (Cell::Text(t) | Cell::Json(t)) = cell else {
             return;
         };
-        if let Some(needed) = qdrant_needed(t).or_else(|| milvus_needed(t)) {
+        let dimensionless =
+            Sparse::parse(t, SparseText::Indices).or_else(|| Sparse::parse(t, SparseText::Keys));
+        if let Some(s) = dimensionless {
             self.vectors += 1;
-            self.needed = self.needed.max(needed);
+            self.needed = self.needed.max(s.dims);
             return;
         }
         let carried = Sparse::parse(t, SparseText::Pg)
@@ -484,37 +630,6 @@ impl SparseDims {
             None => DataDims::Dims(self.needed.max(1)),
         }
     }
-}
-
-/// The fewest dimensions Qdrant's sparse vector `t` (`{"indices":[0,9],"values":[…]}`) needs:
-/// its highest index plus one (0 for an empty one); `None` when it isn't one.
-fn qdrant_needed(t: &str) -> Option<u64> {
-    let t = t.trim();
-    if !t.starts_with('{') {
-        return None;
-    }
-    let v: Value = serde_json::from_str(t).ok()?;
-    let at = v.get("indices")?.as_array()?;
-    if at.len() != v.get("values")?.as_array()?.len() {
-        return None;
-    }
-    at.iter()
-        .try_fold(0u64, |most, i| Some(most.max(i.as_u64()?.checked_add(1)?)))
-}
-
-/// The fewest dimensions Milvus's sparse vector `t` (`{"0": 0.5, "9": 1}`, positions from 0 as
-/// keys) needs: its highest position plus one (0 for an empty one); `None` when it isn't one.
-fn milvus_needed(t: &str) -> Option<u64> {
-    let t = t.trim();
-    if !t.starts_with('{') {
-        return None;
-    }
-    let v: Value = serde_json::from_str(t).ok()?;
-    v.as_object()?.iter().try_fold(0u64, |most, (k, v)| {
-        v.as_f64()?;
-        let at: u64 = k.trim().parse().ok()?;
-        Some(most.max(at.checked_add(1)?))
-    })
 }
 
 #[cfg(test)]
@@ -801,14 +916,147 @@ pub(crate) mod tests {
         }
     }
 
+    /// Each engine's sparse text, by the column's type and its engine: pgvector's and Oracle's
+    /// by the type alone; `sparse_vector`, which Qdrant, Pinecone, Chroma, Elasticsearch and
+    /// OpenSearch all call theirs, by the engine (OpenSearch's keys are token ids, written as
+    /// Milvus's positions); Milvus's `SparseFloatVector`.
+    #[test]
+    fn each_engine_has_its_sparse_text() {
+        use SparseText::*;
+        for (driver, ty, want) in [
+            ("postgres", "sparsevec(5)", Some(Pg)),
+            ("", "sparsevec", Some(Pg)),
+            ("oracle", "VECTOR(5, FLOAT32, SPARSE)", Some(Oracle)),
+            ("", "VECTOR(*, INT8, SPARSE)", Some(Oracle)),
+            ("qdrant", "sparse_vector", Some(Indices)),
+            ("pinecone", "sparse_vector", Some(Indices)),
+            ("chroma", "sparse_vector", Some(Indices)),
+            ("milvus", "SparseFloatVector", Some(Keys)),
+            ("elasticsearch", "sparse_vector", Some(Tokens)),
+            ("opensearch", "sparse_vector", Some(Keys)),
+            ("opendistro", "sparse_vector", Some(Keys)),
+            // `sparse_vector` without its engine says nothing; nor does a dense type.
+            ("", "sparse_vector", None),
+            ("weaviate", "sparse_vector", None),
+            ("qdrant", "vector(4)", None),
+            ("milvus", "FloatVector(4)", None),
+            ("elasticsearch", "dense_vector(3)", None),
+            ("postgres", "vector(5)", None),
+        ] {
+            assert_eq!(SparseText::of(driver, ty), want, "{driver} {ty}");
+        }
+        // Only pgvector's and Oracle's carry their dimension; the others hold term weights,
+        // which stay positive.
+        assert!(Pg.has_dims() && Oracle.has_dims());
+        assert!(!Indices.has_dims() && !Keys.has_dims() && !Tokens.has_dims());
+        assert!(!Pg.positive() && !Oracle.positive());
+        assert!(Indices.positive() && Keys.positive() && Tokens.positive());
+        // Elasticsearch's `sparse_vector` is a vector for test data and masks, though
+        // `dbine-schema` keeps it as JSON; nothing else changes.
+        assert_eq!(of_type("elasticsearch", "sparse_vector"), None);
+        for driver in ["elasticsearch", "opensearch"] {
+            assert_eq!(
+                of_type_with_tokens(driver, "sparse_vector"),
+                Some(VectorMeta::sparse(None, VectorElement::F32))
+            );
+        }
+        assert_eq!(
+            of_type_with_tokens("qdrant", "sparse_vector"),
+            of_type("qdrant", "sparse_vector")
+        );
+        assert_eq!(of_type_with_tokens("elasticsearch", "flattened"), None);
+    }
+
+    /// Qdrant's (Pinecone's, Chroma's) and Milvus's sparse text: positions from 0 and no
+    /// dimension, so a vector's is the fewest that hold it, its highest position plus one.
+    #[test]
+    fn dimensionless_sparse_vectors_read_and_write_their_engines_text() {
+        use SparseText::*;
+        let s = Sparse {
+            dims: 8,
+            entries: vec![(0, 0.5), (7, -2.0)],
+        };
+        assert_eq!(s.text(Indices), r#"{"indices":[0,7],"values":[0.5,-2]}"#);
+        assert_eq!(s.text(Keys), r#"{"0":0.5,"7":-2}"#);
+        for f in [Indices, Keys] {
+            assert_eq!(Sparse::parse(&s.text(f), f), Some(s.clone()), "{f:?}");
+        }
+        assert_eq!(
+            Sparse::parse(r#" {"indices": [9, 2], "values": [1, 0.25]} "#, Indices),
+            Some(Sparse {
+                dims: 10,
+                entries: vec![(9, 1.0), (2, 0.25)],
+            })
+        );
+        // Milvus's keys by position, whatever order the text has them in.
+        assert_eq!(
+            Sparse::parse(r#"{"10": 1, "2": 0.5}"#, Keys),
+            Some(Sparse {
+                dims: 11,
+                entries: vec![(2, 0.5), (10, 1.0)],
+            })
+        );
+        let empty = Some(Sparse {
+            dims: 0,
+            entries: Vec::new(),
+        });
+        assert_eq!(
+            Sparse::parse(r#"{"indices":[],"values":[]}"#, Indices),
+            empty
+        );
+        assert_eq!(Sparse::parse("{}", Keys), empty);
+        for bad in [
+            r#"{"indices":[1]}"#,
+            r#"{"indices":[1],"values":[1,2]}"#,
+            r#"{"indices":[-1],"values":[1]}"#,
+            r#"{"indices":[1],"values":["x"]}"#,
+            "{1:0.5}/5",
+            "[5,[1],[1]]",
+            "hola",
+        ] {
+            assert_eq!(Sparse::parse(bad, Indices), None, "{bad}");
+        }
+        for bad in [
+            r#"{"a":1}"#,
+            r#"{"-1":1}"#,
+            r#"{"1":"x"}"#,
+            r#"{"indices":[1],"values":[1]}"#,
+            "[1]",
+            "{1:0.5}/5",
+        ] {
+            assert_eq!(Sparse::parse(bad, Keys), None, "{bad}");
+        }
+        // A token map has no positions to read.
+        assert_eq!(Sparse::parse(r#"{"lorem":0.5}"#, Tokens), None);
+    }
+
+    /// Elasticsearch's (OpenSearch's) sparse vector: each token with its weight, as a JSON
+    /// object, the tokens in order.
+    #[test]
+    fn token_maps_read_and_write_as_json_objects() {
+        let t = TokenWeights(vec![("dolor \"x\"".into(), 2.0), ("lorem".into(), 0.5)]);
+        assert_eq!(t.text(), r#"{"dolor \"x\"":2,"lorem":0.5}"#);
+        assert_eq!(TokenWeights::parse(&t.text()), Some(t.clone()));
+        assert_eq!(
+            TokenWeights::parse(r#" {"lorem": 0.5, "dolor \"x\"": 2e0} "#),
+            Some(t)
+        );
+        assert_eq!(TokenWeights::parse("{}"), Some(TokenWeights(Vec::new())));
+        for bad in [
+            r#"{"a":"x"}"#,
+            r#"{"a":null}"#,
+            "[1,2]",
+            "hola",
+            "{1:0.5}/5",
+            "",
+        ] {
+            assert_eq!(TokenWeights::parse(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn sparse_vectors_read_and_write_their_engines_text() {
-        assert_eq!(SparseText::of_type("sparsevec(5)"), Some(SparseText::Pg));
-        assert_eq!(
-            SparseText::of_type("VECTOR(5, FLOAT32, SPARSE)"),
-            Some(SparseText::Oracle)
-        );
-        assert_eq!(SparseText::of_type("vector(5)"), None);
+        assert_eq!(SparseText::of("", "vector(5)"), None);
         let s = Sparse {
             dims: 5,
             entries: vec![(1, 0.5), (3, -2.0)],

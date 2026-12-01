@@ -61,6 +61,7 @@ mod schema;
 mod sync;
 mod transfer;
 mod unsupported;
+mod vsearch;
 
 /// The API version DBine speaks (`X-Pinecone-API-Version`).
 pub const API_VERSION: &str = "2026-04";
@@ -451,6 +452,19 @@ impl Driver for Pinecone {
     /// By id ascending only: the list's own order (see [`browse`]).
     fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
         browse::sorted_browse(query, sort)
+    }
+
+    /// A vector index's `query`, dense or sparse (see [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::search(target, req)
     }
 
     async fn connect(

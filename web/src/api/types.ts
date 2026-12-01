@@ -187,6 +187,69 @@ export interface DriverInfo {
    *  finds the row by its float32 numbers, so the grid edits and deletes by
    *  it (dbine-schema's `Dialect::vector_is_key`). */
   vector_is_key?: boolean;
+  /** The vector search ("Buscar similares", the search panel;
+   *  `Driver::vector_search_spec`); absent or null: not offered. */
+  vector_search?: VectorSearchSpec | null;
+}
+
+/** How a hybrid search merges its keyword and vector rankings. */
+export type Fusion = 'rrf' | 'weighted';
+
+/** What a driver's vector search can do (`dbine_driver::VectorSearchSpec`);
+ *  dense vectors always. */
+export interface VectorSearchSpec {
+  sparse: boolean;
+  /** The engine turns text into the query vector itself. */
+  server_text: boolean;
+  /** Hybrid search's fusions; empty: no hybrid search. */
+  fusions: Fusion[];
+  /** Metrics a query can choose; empty: the column's index fixes it. */
+  metrics: string[];
+  threshold: boolean;
+  filters: boolean;
+  /** Largest k (0: no limit of its own). */
+  max_k: number;
+  /** The hybrid search names what the keywords search (`keywords_column`). */
+  keyword_field?: boolean;
+}
+
+export type VectorQuery =
+  | { kind: 'dense'; values: number[] }
+  | { kind: 'sparse'; indices: number[]; values: number[]; dims?: number | null }
+  | { kind: 'text'; text: string };
+
+/** A vector search over one table or collection (`dbine_driver::VectorSearch`). */
+export interface VectorSearch {
+  column: string;
+  query: VectorQuery;
+  k: number;
+  metric?: string | null;
+  threshold?: number | null;
+  filters?: { column: string; op: string; values?: unknown[]; sql?: string | null }[];
+  keywords?: string | null;
+  fusion?: Fusion | null;
+  alpha?: number | null;
+  /** The vector column's type (element, dims, sparse), when known. */
+  column_type?: VectorMeta | null;
+  /** The column's vector index as the describe read it. */
+  index?: { name?: string | null; metric?: string | null; algorithm?: string | null } | null;
+  /** The table's columns, in order, when known. */
+  columns?: string[];
+  /** Each column's declared type, in `columns`' order. */
+  column_types?: string[];
+  /** What the keywords search (a text field, a sparse vector). */
+  keywords_column?: string | null;
+  /** The server's version as the session reported it. */
+  server_version?: string | null;
+}
+
+/** A search's native query and how to read its result. */
+export interface VectorSearchScript {
+  text: string;
+  /** The result column with each row's score or distance. */
+  score_column: string;
+  /** Higher is closer (a similarity); false: a distance. */
+  higher_is_closer: boolean;
 }
 
 /** One index and how it's used (`dbine_driver::IndexUsage`). The last four

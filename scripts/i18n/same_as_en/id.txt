@@ -470,6 +470,11 @@ backend:Inquilino (tenant)
 backend:Modelo
 backend:compilación
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 editor.json:tableHover.kind.measure
 editor.json:tableHover.format
@@ -518,3 +523,4 @@ snippets.json:families.ahnlich-ai
 backend:almacén
 backend:término
 backend:la multi-tenancy
+vectors.json:search.stats.time
