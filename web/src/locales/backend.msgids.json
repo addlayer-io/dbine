@@ -58818,6 +58818,7 @@
  "el vector de búsqueda tiene que tener números": [
   "crates/dbine-driver/src/vector_search.rs",
   "crates/drivers/faiss/src/vsearch.rs",
+  "crates/drivers/helixdb/src/vsearch.rs",
   "crates/drivers/libsql/src/search.rs"
  ],
  "el vector disperso necesita la misma cantidad de índices y valores": [
