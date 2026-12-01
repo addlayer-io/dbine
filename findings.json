@@ -32,23 +32,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-11-30",
-      "revision": "c2ca4a6b6d1d",
+      "date": "2026-12-01",
+      "revision": "5704c2081c3f",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 3
+      "found": 5
     },
     {
       "source": "trivy",
-      "date": "2026-11-30",
-      "revision": "c2ca4a6b6d1d",
+      "date": "2026-12-01",
+      "revision": "5704c2081c3f",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-11-30",
+      "date": "2026-12-01",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -4763,6 +4763,30 @@
       "dismissed": "2026-10-21",
       "reason": "used in tests — The flagged assert! message at crates/drivers/snowflake/src/lib.rs:1357 is inside the #[cfg(test)] mod tests at the end of the file, so it is not compiled into the shipped app and only prints hard-coded test fixtures (names, SQL text, dates or error kinds) when that unit test fai",
       "by": "mpanichella"
+    },
+    {
+      "id": "OSV-GHSA-ghv9-86vm-4v8m-cross-spawn-3ebf69",
+      "source": "osv",
+      "severity": "CRITICAL",
+      "kind": "Vulnerable dependency",
+      "title": "cross-spawn 7.0.6: cross-spawn: Command injection on Windows when spawning batch files",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-ghv9-86vm-4v8m",
+      "fixed_version": "6.0.7, 7.1.0",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
+      "id": "OSV-GHSA-qxr8-q827-836c-glob-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "glob 14.0.3: Glob : `ignore` patterns lack the braceExpandMax limit applied to `pattern`",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-qxr8-q827-836c",
+      "fixed_version": "14.0.6",
+      "found": "2026-12-01",
+      "status": "open"
     },
     {
       "id": "OSV-RUSTSEC-2024-0449-unsafe-libyaml-13ee4b",

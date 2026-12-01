@@ -2,14 +2,14 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-11-30._
+_Updated 2026-12-01._
 
 ## Open findings
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 3 | 0 |
+| OSV-Scanner (dependency advisories) | 1 | 0 | 4 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -17,6 +17,7 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
+| OSV-GHSA-ghv9-86vm-4v8m-cross-spawn-3ebf69 | CRITICAL | osv | cross-spawn 7.0.6: cross-spawn: Command injection on Windows when spawning batch files | `web/package-lock.json` | upgrade to 6.0.7, 7.1.0 |
 | CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
 | CS-558ce1fe26 | MEDIUM | claude-security | Improper Privilege Management | `crates/drivers/sqlserver` | pending |
 | CS-74fb77b700 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/drivers/postgres` | pending |
@@ -24,6 +25,7 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | CS-cd117acc17 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/dbine-driver` | pending |
 | CS-e085c93d5f | MEDIUM | claude-security | SQL Injection | `src-tauri` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
+| OSV-GHSA-qxr8-q827-836c-glob-3ebf69 | MEDIUM | osv | glob 14.0.3: Glob : `ignore` patterns lack the braceExpandMax limit applied to `pattern` | `web/package-lock.json` | upgrade to 14.0.6 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-13ee4b | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `Cargo.lock` | upgrade to 5.1.0 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-9761a8 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `mobile/src-tauri/Cargo.lock` | upgrade to 5.1.0 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-c4afe4 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `fuzz/Cargo.lock` | upgrade to 5.1.0 |
@@ -54,10 +56,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
-| codeql | 2026-11-30 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-11-30 | every lockfile (Cargo, npm) at [`c2ca4a6b6`](https://github.com/addlayer-io/dbine/commit/c2ca4a6b6d1d) | 3 open | — |
+| codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`5704c2081`](https://github.com/addlayer-io/dbine/commit/5704c2081c3f) | 5 open | — |
 | scorecard | 2026-11-30 | repository settings and workflows at [`c2ca4a6b6`](https://github.com/addlayer-io/dbine/commit/c2ca4a6b6d1d) | score 7.1/10 | — |
-| trivy | 2026-11-30 | whole repository at [`c2ca4a6b6`](https://github.com/addlayer-io/dbine/commit/c2ca4a6b6d1d) | 0 open | — |
+| trivy | 2026-12-01 | whole repository at [`5704c2081`](https://github.com/addlayer-io/dbine/commit/5704c2081c3f) | 0 open | — |
 
 ## Not counted, and why
 
