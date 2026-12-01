@@ -101,7 +101,16 @@ async fn the_tree_the_columns_the_console_and_read_only() {
         let got: Vec<&str> = edge_cols.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(got, ["$id", "$from", "$to", "w"]);
 
-        // The definition: counts, properties, and the indexes it found.
+        // The definition: counts, properties, and the indexes it found. The
+        // text index builds on its own, like the vector one: wait for it.
+        eventually("the text index", || async {
+            let mut s = connect(&cfg(&url, false)).await.unwrap();
+            s.definition(&doc)
+                .await
+                .unwrap()
+                .is_some_and(|d| d.contains(r#""node_text""#))
+        })
+        .await;
         let def = s.definition(&doc).await.unwrap().unwrap();
         assert!(def.contains("Nodos con esta etiqueta: 3."), "{def}");
         assert!(def.contains(r#""node_vector""#) && def.contains(r#""metric":"cosine""#), "{def}");
