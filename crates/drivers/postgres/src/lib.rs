@@ -553,7 +553,32 @@ impl Driver for PgDriver {
             Some(s) => format!("{}.{}", q(s), q(&table.name)),
             None => q(&table.name),
         };
-        let after: Vec<String> = table
+        // An identity GENERATED ALWAYS takes the rows' own values only
+        // while it is BY DEFAULT (issue #240); the identity options are read
+        // only where the server has identities.
+        let always: Vec<&str> = table
+            .columns
+            .iter()
+            .filter(|c| {
+                c.auto_increment
+                    && c.options
+                        .get(design::IDENTITY_OPTION)
+                        .is_some_and(|o| o.starts_with("ALWAYS"))
+            })
+            .map(|c| c.name.as_str())
+            .collect();
+        let alter = |how: &str| -> Vec<String> {
+            always
+                .iter()
+                .map(|c| {
+                    format!(
+                        "ALTER TABLE {name} ALTER COLUMN {} SET GENERATED {how};",
+                        q(c)
+                    )
+                })
+                .collect()
+        };
+        let mut after: Vec<String> = table
             .columns
             .iter()
             .filter(|c| c.auto_increment)
@@ -566,7 +591,8 @@ impl Driver for PgDriver {
                 )
             })
             .collect();
-        (String::new(), after.join("\n"))
+        after.extend(alter("ALWAYS"));
+        (alter("BY DEFAULT").join("\n"), after.join("\n"))
     }
 
     fn info(&self) -> &DriverInfo {
@@ -882,8 +908,27 @@ impl Driver for PgDriver {
         columns: &[ResultColumn],
         rows: &[Vec<serde_json::Value>],
     ) -> Result<String> {
+        // A generated column's value is the server's to make: it stays out.
+        let keep: Vec<usize> = (0..columns.len())
+            .filter(|&i| !design::is_generated(&columns[i].type_name))
+            .collect();
+        let (columns, rows): (Vec<ResultColumn>, Vec<Vec<serde_json::Value>>) =
+            if keep.len() == columns.len() {
+                (columns.to_vec(), rows.to_vec())
+            } else {
+                (
+                    keep.iter().map(|&i| columns[i].clone()).collect(),
+                    rows.iter()
+                        .map(|r| {
+                            keep.iter()
+                                .map(|&i| r.get(i).cloned().unwrap_or_default())
+                                .collect()
+                        })
+                        .collect(),
+                )
+            };
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-        let rows = vectors::typed_rows(self.variant, columns, rows);
+        let rows = vectors::typed_rows(self.variant, &columns, &rows);
         self.insert_script(target, &names, &rows)
     }
 

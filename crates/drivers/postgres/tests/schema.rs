@@ -416,3 +416,93 @@ async fn cockroach_schema_round_trip() {
 async fn opengauss_schema_round_trip() {
     round_trip("opengauss", "DBINE_TEST_OPENGAUSS_URL").await;
 }
+
+/// A data script's rows into a table with a GENERATED ALWAYS identity and
+/// a generated column: the identity took no value and the generated column
+/// none at all, so the rows didn't restore (issue #240). The script is
+/// written as `scripts::generate` writes it: the table's `data_load_wrap`
+/// around `insert_script_typed` with the catalog's types.
+#[tokio::test]
+#[ignore]
+async fn postgres_identity_always_and_generated_data_round_trip() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let cfg = parse_url("postgres", &url);
+    let d = driver("postgres");
+    let mut admin = d.connect(&cfg, None).await.expect("connect");
+    for db in ["dbine_genid_src", "dbine_genid_dst"] {
+        let _ = admin.drop_database(db).await;
+        admin.create_database(db).await.expect("create_database");
+    }
+    let mut src = d.connect(&cfg, Some("dbine_genid_src")).await.unwrap();
+    run(
+        &mut src,
+        "CREATE TABLE pagos (
+            id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            monto int,
+            doble int GENERATED ALWAYS AS (monto * 2) STORED
+        );
+        INSERT INTO pagos (monto) VALUES (5), (6), (7);
+        DELETE FROM pagos WHERE id = 2;",
+    )
+    .await;
+    let schema = src.database_schema().await.unwrap();
+    let t = schema.iter().find(|t| t.name == "pagos").unwrap();
+    let mut out = QueryOutcome::default();
+    src.execute("SELECT * FROM pagos ORDER BY id", 100, &mut out)
+        .await
+        .unwrap();
+    let data = out.results[0].rows.clone();
+    let types: Vec<dbine_driver::ResultColumn> = t
+        .columns
+        .iter()
+        .map(|c| dbine_driver::ResultColumn::new(c.name.clone(), c.data_type.clone()))
+        .collect();
+    let target = ObjectRef {
+        kind: "table".into(),
+        schema: t.schema.clone(),
+        name: t.name.clone(),
+    };
+    let (before, after) = d.data_load_wrap(t);
+    let script = format!(
+        "{before}\n{}\n{after}",
+        d.insert_script_typed(&target, &types, &data).unwrap()
+    );
+    let ddl = d
+        .table_ddl(
+            t,
+            DdlParts {
+                create: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut dst = d.connect(&cfg, Some("dbine_genid_dst")).await.unwrap();
+    run(&mut dst, &ddl).await;
+    run(&mut dst, &script).await;
+    // The same rows, and the identity ALWAYS again, going on after them.
+    run(&mut dst, "INSERT INTO pagos (monto) VALUES (8);").await;
+    let mut out = QueryOutcome::default();
+    dst.execute(
+        "SELECT string_agg(id || ':' || monto || ':' || doble, ' ' ORDER BY id),
+                (SELECT attidentity::text FROM pg_attribute
+                  WHERE attrelid = 'pagos'::regclass AND attname = 'id')
+         FROM pagos",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out.results[0].rows[0],
+        vec![json!("1:5:10 3:7:14 4:8:16"), json!("a")],
+        "{script}"
+    );
+
+    drop((src, dst));
+    for db in ["dbine_genid_src", "dbine_genid_dst"] {
+        admin.drop_database(db).await.expect("drop_database");
+    }
+}
