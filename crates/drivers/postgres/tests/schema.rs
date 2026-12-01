@@ -506,3 +506,102 @@ async fn postgres_identity_always_and_generated_data_round_trip() {
         admin.drop_database(db).await.expect("drop_database");
     }
 }
+
+/// The rows of `sql` as a database script reads them: through a row sink,
+/// whose runs take their cells whole (issue #240).
+async fn sink_rows(s: &mut Box<dyn Session>, sql: &str) -> Vec<Vec<serde_json::Value>> {
+    #[derive(Default)]
+    struct Collect(Vec<Vec<serde_json::Value>>);
+    impl dbine_driver::RowSink for Collect {
+        fn begin(&mut self, _: usize, _: &[dbine_driver::ResultColumn]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn row(&mut self, index: usize, row: &[serde_json::Value]) -> std::io::Result<()> {
+            if index == 0 {
+                self.0.push(row.to_vec());
+            }
+            Ok(())
+        }
+    }
+    let rows = std::sync::Arc::new(std::sync::Mutex::new(Collect::default()));
+    let mut out = QueryOutcome {
+        sink: Some(dbine_driver::RowSinkRef(rows.clone())),
+        ..Default::default()
+    };
+    dbine_driver::whole_values(true, s.execute(sql, usize::MAX, &mut out))
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n---\n{sql}"));
+    assert_eq!(out.sink_error, None);
+    let mut rows = rows.lock().unwrap();
+    std::mem::take(&mut rows.0)
+}
+
+/// Composite values (a row type, in an array, nested) through a data
+/// script: the grid shows them as JSON objects, which an INSERT can't take
+/// back ("malformed record literal"); a sink's run keeps PostgreSQL's own
+/// text (issue #240).
+#[tokio::test]
+#[ignore]
+async fn postgres_composite_data_round_trip() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let cfg = parse_url("postgres", &url);
+    let d = driver("postgres");
+    let mut admin = d.connect(&cfg, None).await.expect("connect");
+    for db in ["dbine_comp_src", "dbine_comp_dst"] {
+        let _ = admin.drop_database(db).await;
+        admin.create_database(db).await.expect("create_database");
+    }
+    let setup = "CREATE TYPE punto AS (x int, etiqueta text);
+                 CREATE TYPE tramo AS (desde punto, hasta punto, notas text[]);";
+    let mut src = d.connect(&cfg, Some("dbine_comp_src")).await.unwrap();
+    run(&mut src, setup).await;
+    run(
+        &mut src,
+        "CREATE TABLE rutas (id int PRIMARY KEY, p punto, ps punto[], t tramo);
+         INSERT INTO rutas VALUES
+           (1, ROW(1, 'a, \"b\" (c)')::punto, ARRAY[ROW(2, NULL)::punto, ROW(3, '')::punto],
+            ROW(ROW(4, 'x')::punto, NULL, ARRAY['n,1', NULL])::tramo),
+           (2, NULL, NULL, NULL);",
+    )
+    .await;
+    let schema = src.database_schema().await.unwrap();
+    let t = schema.iter().find(|t| t.name == "rutas").unwrap();
+    let data = sink_rows(&mut src, "SELECT * FROM rutas ORDER BY id").await;
+    let types: Vec<dbine_driver::ResultColumn> = t
+        .columns
+        .iter()
+        .map(|c| dbine_driver::ResultColumn::new(c.name.clone(), c.data_type.clone()))
+        .collect();
+    let target = ObjectRef {
+        kind: "table".into(),
+        schema: t.schema.clone(),
+        name: t.name.clone(),
+    };
+    let script = d.insert_script_typed(&target, &types, &data).unwrap();
+    let ddl = d
+        .table_ddl(
+            t,
+            DdlParts {
+                create: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut dst = d.connect(&cfg, Some("dbine_comp_dst")).await.unwrap();
+    run(&mut dst, setup).await;
+    run(&mut dst, &ddl).await;
+    run(&mut dst, &script).await;
+    let read = "SELECT id, p::text, ps::text, t::text FROM rutas ORDER BY id";
+    let (before, after) = (
+        sink_rows(&mut src, read).await,
+        sink_rows(&mut dst, read).await,
+    );
+    drop((src, dst));
+    for db in ["dbine_comp_src", "dbine_comp_dst"] {
+        admin.drop_database(db).await.expect("drop_database");
+    }
+    assert_eq!(after, before, "{script}");
+}
