@@ -281,6 +281,8 @@ pub fn capabilities(v: Variant) -> Capabilities {
         kill_session: supported,
         processes: true,
         cancel_query: crate::processes::cancel_supported(v),
+        statement_progress: crate::eta::supported(v),
+        statement_stats: crate::eta::supported(v),
         database_properties: crate::properties::supported(v),
         jobs: crate::jobs::supported(v),
         scheduler: crate::scheduler::supported(v),
