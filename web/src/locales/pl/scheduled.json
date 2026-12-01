@@ -400,5 +400,20 @@
   "log": {
     "tab": "Log harmonogramu",
     "empty": "Serwer nie ma logów harmonogramu."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Szacowany czas trwania",
+    "basis_one": "Na podstawie ostatniego udanego wykonania.",
+    "basis_few": "Mediana ostatnich {{count}} udanych wykonań.",
+    "basis_many": "Mediana ostatnich {{count}} udanych wykonań.",
+    "basis_other": "Mediana ostatnich {{count}} udanych wykonań.",
+    "summary_one": "Szacowany czas trwania: {{estimate}}, na podstawie ostatniego udanego wykonania.",
+    "summary_few": "Szacowany czas trwania: {{estimate}}, mediana ostatnich {{count}} udanych wykonań.",
+    "summary_many": "Szacowany czas trwania: {{estimate}}, mediana ostatnich {{count}} udanych wykonań.",
+    "summary_other": "Szacowany czas trwania: {{estimate}}, mediana ostatnich {{count}} udanych wykonań.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, dłużej niż szacowano",
+    "elapsedOnly": "Trwa od {{elapsed}}"
   }
 }

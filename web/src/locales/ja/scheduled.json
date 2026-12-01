@@ -376,5 +376,14 @@
   "log": {
     "tab": "スケジューラーのログ",
     "empty": "サーバーにスケジューラーのログがありません。"
+  },
+  "eta": {
+    "approx": "約 {{duration}}",
+    "label": "見積もり時間",
+    "basis_other": "直近 {{count}} 回の成功した実行の中央値です。",
+    "summary_other": "見積もり時間：{{estimate}}（直近 {{count}} 回の成功した実行の中央値）",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}、見積もりを超過",
+    "elapsedOnly": "{{elapsed}} 前から実行中"
   }
 }

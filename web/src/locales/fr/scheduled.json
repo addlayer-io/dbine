@@ -386,5 +386,18 @@
   "log": {
     "tab": "Journal du planificateur",
     "empty": "Le serveur n'a pas de journaux du planificateur."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Durée estimée",
+    "basis_one": "D'après sa dernière exécution réussie.",
+    "basis_many": "Médiane de ses {{count}} dernières exécutions réussies.",
+    "basis_other": "Médiane de ses {{count}} dernières exécutions réussies.",
+    "summary_one": "Durée estimée : {{estimate}}, d'après sa dernière exécution réussie.",
+    "summary_many": "Durée estimée : {{estimate}}, médiane de ses {{count}} dernières exécutions réussies.",
+    "summary_other": "Durée estimée : {{estimate}}, médiane de ses {{count}} dernières exécutions réussies.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, plus que prévu",
+    "elapsedOnly": "En cours depuis {{elapsed}}"
   }
 }

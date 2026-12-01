@@ -388,5 +388,18 @@
   "log": {
     "tab": "Log dello scheduler",
     "empty": "Il server non ha log dello scheduler."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Durata stimata",
+    "basis_one": "In base alla sua ultima esecuzione riuscita.",
+    "basis_many": "Mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "basis_other": "Mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "summary_one": "Durata stimata: {{estimate}}, in base alla sua ultima esecuzione riuscita.",
+    "summary_many": "Durata stimata: {{estimate}}, mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "summary_other": "Durata stimata: {{estimate}}, mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, oltre la stima",
+    "elapsedOnly": "In esecuzione da {{elapsed}}"
   }
 }

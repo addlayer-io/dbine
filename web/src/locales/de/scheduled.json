@@ -384,5 +384,16 @@
   "log": {
     "tab": "Scheduler-Protokoll",
     "empty": "Der Server hat keine Scheduler-Protokolle."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Geschätzte Dauer",
+    "basis_one": "Nach der letzten erfolgreichen Ausführung.",
+    "basis_other": "Median der letzten {{count}} erfolgreichen Ausführungen.",
+    "summary_one": "Geschätzte Dauer: {{estimate}}, nach der letzten erfolgreichen Ausführung.",
+    "summary_other": "Geschätzte Dauer: {{estimate}}, Median der letzten {{count}} erfolgreichen Ausführungen.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, länger als geschätzt",
+    "elapsedOnly": "Läuft seit {{elapsed}}"
   }
 }

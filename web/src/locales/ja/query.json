@@ -116,5 +116,36 @@
     "closeUnpinned": "ピン留めなしを閉じる",
     "ranAt": "実行日時：{{time}}",
     "namePlaceholder": "結果の名前"
+  },
+  "eta": {
+    "approx": "約 {{duration}}",
+    "approxSimilar": "約 {{duration}}（類似）",
+    "approxMore": "約 {{duration}} 以上",
+    "approxMoreSimilar": "約 {{duration}} 以上（類似）",
+    "tip": {
+      "history_other": "この接続でのこのクエリの直近 {{count}} 回の実行の中央値から見積もっています。",
+      "similar_other": "この接続での類似クエリ（値だけが異なる同じクエリ）{{count}} 回の実行の中央値から見積もっています。",
+      "engine_other": "エンジンの統計（{{source}}）から見積もっています。記録された {{count}} 回の実行の平均です。",
+      "enginePlan": "エンジンの実行計画（{{source}}）から見積もっています。",
+      "script": "スクリプトの見積もり時間：見積もりのある文の合計です。",
+      "scriptHistory_other": "{{count}} 件の文：この接続での過去の実行に基づく",
+      "scriptSimilar_other": "{{count}} 件の文：この接続での類似クエリに基づく",
+      "scriptEngine_other": "{{count}} 件の文：エンジンの統計（{{sources}}）に基づく",
+      "unknown_other": "{{count}} 件の文は見積もりがないため、時間がかかる可能性があります。"
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}、見積もりを超過",
+      "percent": "{{elapsed}} · {{percent}}%",
+      "remaining": "{{elapsed}} · 残り {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}}%、残り {{remaining}}"
+    },
+    "runTip": {
+      "left": "残り約 {{remaining}} です。",
+      "over": "見積もり（{{estimate}}）をすでに超えています。",
+      "engine": "エンジンが報告した進行状況（{{source}}）です。",
+      "enginePhase": "エンジンが報告した進行状況（{{source}}）：{{phase}}",
+      "statement": "{{total}} 件中 {{n}} 件目の文です。"
+    }
   }
 }

@@ -376,5 +376,14 @@
   "log": {
     "tab": "调度器日志",
     "empty": "服务器没有调度器日志。"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "预计时长",
+    "basis_other": "最近 {{count}} 次成功执行的中位数。",
+    "summary_other": "预计时长：{{estimate}}，最近 {{count}} 次成功执行的中位数。",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}，超出预计",
+    "elapsedOnly": "已运行 {{elapsed}}"
   }
 }

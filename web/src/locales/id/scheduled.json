@@ -376,5 +376,14 @@
   "log": {
     "tab": "Log penjadwal",
     "empty": "Server tidak memiliki log penjadwal."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Perkiraan durasi",
+    "basis_other": "Median dari {{count}} eksekusi berhasil terakhir.",
+    "summary_other": "Perkiraan durasi: {{estimate}}, median dari {{count}} eksekusi berhasil terakhir.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, melebihi perkiraan",
+    "elapsedOnly": "Berjalan selama {{elapsed}}"
   }
 }

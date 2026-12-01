@@ -388,5 +388,18 @@
   "log": {
     "tab": "Log do agendador",
     "empty": "O servidor não tem logs do agendador."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Duração estimada",
+    "basis_one": "Com base na última execução bem-sucedida.",
+    "basis_many": "Mediana das últimas {{count}} execuções bem-sucedidas.",
+    "basis_other": "Mediana das últimas {{count}} execuções bem-sucedidas.",
+    "summary_one": "Duração estimada: {{estimate}}, com base na última execução bem-sucedida.",
+    "summary_many": "Duração estimada: {{estimate}}, mediana das últimas {{count}} execuções bem-sucedidas.",
+    "summary_other": "Duração estimada: {{estimate}}, mediana das últimas {{count}} execuções bem-sucedidas.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, acima do estimado",
+    "elapsedOnly": "Em execução há {{elapsed}}"
   }
 }

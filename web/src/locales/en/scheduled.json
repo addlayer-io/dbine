@@ -384,5 +384,16 @@
   "log": {
     "tab": "Scheduler log",
     "empty": "The server has no scheduler logs."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Estimated duration",
+    "basis_one": "Based on its last successful run.",
+    "basis_other": "Median of its last {{count}} successful runs.",
+    "summary_one": "Estimated duration: {{estimate}}, based on its last successful run.",
+    "summary_other": "Estimated duration: {{estimate}}, median of its last {{count}} successful runs.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, more than estimated",
+    "elapsedOnly": "Running for {{elapsed}}"
   }
 }

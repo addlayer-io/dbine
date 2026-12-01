@@ -376,5 +376,14 @@
   "log": {
     "tab": "스케줄러 로그",
     "empty": "서버에 스케줄러 로그가 없습니다."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "예상 소요 시간",
+    "basis_other": "최근 성공한 {{count}}회 실행의 중앙값입니다.",
+    "summary_other": "예상 소요 시간: {{estimate}} (최근 성공한 {{count}}회 실행의 중앙값)",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, 예상 초과",
+    "elapsedOnly": "{{elapsed}} 전부터 실행 중"
   }
 }
