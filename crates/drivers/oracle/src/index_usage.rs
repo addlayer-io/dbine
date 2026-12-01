@@ -28,7 +28,12 @@
 //!   no row was never used since tracking started: zeros.
 //! - The writes (`updates`): "db block changes" of the index's segments in
 //!   `V$SEGSTAT` (since the instance started): blocks changed maintaining
-//!   the index, not rows. Refused, they're unknown (`writes_counted`
+//!   the index, not rows, sampled (they grow 16 at a time). Oracle keeps
+//!   a bounded set of segments there (`_object_stats_max_entries`) and
+//!   drops some to make room, so on a busy instance an index not written
+//!   for a while can lose its count (no row, or one counting again from
+//!   0): it reads 0 writes, like one not written since the start, and
+//!   isn't marked unused. Refused, they're unknown (`writes_counted`
 //!   false) and nothing is marked unused.
 //!   The two windows differ: reads persist across restarts, writes restart
 //!   with the instance; and until the first flush a freshly created or used
@@ -103,7 +108,8 @@ pub(crate) const MONITORING_SQL: &str = "SELECT index_name, monitoring, used, st
    FROM user_object_usage
   WHERE :1 = USER AND table_name = :2";
 
-/// Blocks changed in each index's segments since the instance started.
+/// Blocks changed in each index's segments since the instance started, or
+/// since Oracle last began tracking the segment (see the module docs).
 pub(crate) fn writes_sql() -> String {
     format!(
         "SELECT o.owner, o.object_name, SUM(s.value)
