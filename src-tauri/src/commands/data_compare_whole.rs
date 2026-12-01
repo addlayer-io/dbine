@@ -1626,7 +1626,7 @@ async fn read_query(
         queued.fetch_sub(bytes, Ordering::SeqCst);
     };
     let ran = {
-        let run = s.execute(sql, usize::MAX, &mut out);
+        let run = dbine_driver::whole_values(true, s.execute(sql, usize::MAX, &mut out));
         tokio::pin!(run);
         let mut open = true;
         loop {
@@ -2135,7 +2135,7 @@ impl Scratch {
         };
         let s = self.session();
         let r = tokio::select! {
-            r = s.execute(sql, usize::MAX, &mut out) => r,
+            r = dbine_driver::whole_values(true, s.execute(sql, usize::MAX, &mut out)) => r,
             () = ctl.stopped() => return Err(ctl.error()),
         };
         out.sink = None;

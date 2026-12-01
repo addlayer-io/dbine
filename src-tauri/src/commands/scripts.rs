@@ -1046,7 +1046,8 @@ pub(crate) async fn generate(
                 ..Default::default()
             };
             let run = tokio::select! {
-                r = s.execute(&query, usize::MAX, &mut result) => Some(r),
+                // Its cells whole, never cut for display.
+                r = dbine_driver::whole_values(true, s.execute(&query, usize::MAX, &mut result)) => Some(r),
                 _ = entry.cancel.notified() => None,
             };
             match run {
@@ -1817,6 +1818,107 @@ mod tests {
         // MySQL's databases are no schemas to make.
         let s = structure_copy("mysql", None, referencing(None), &[]).await;
         assert!(!s.contains("CREATE SCHEMA"), "{s}");
+    }
+
+    /// Issue #240: a database script with data restores a 1 MiB BLOB and a
+    /// 200K text byte for byte: the cells used to be cut for display (1 KiB
+    /// of a binary), also in what a script writes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sqlite_copy_keeps_big_values_whole() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let (src, dst) = (
+            dir.join(format!("dbine-big-src-{pid}.db")),
+            dir.join(format!("dbine-big-dst-{pid}.db")),
+        );
+        for p in [&src, &dst] {
+            let _ = std::fs::remove_file(p);
+        }
+        let cfg = |p: &std::path::Path| dbine_driver::ConnectionConfig {
+            driver: "sqlite".into(),
+            host: p.display().to_string(),
+            ..Default::default()
+        };
+        let driver = dbine_drivers::find("sqlite").unwrap();
+        async fn exec(s: &mut Box<dyn dbine_driver::Session>, sql: String) -> QueryOutcome {
+            let mut out = QueryOutcome::default();
+            s.execute(&sql, 10, &mut out).await.unwrap();
+            assert_eq!(out.error, None);
+            out
+        }
+        let mut s = driver.connect(&cfg(&src), None).await.unwrap();
+        exec(
+            &mut s,
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, b BLOB, txt TEXT);
+             INSERT INTO t VALUES (1, randomblob(1048576), NULL);"
+                .into(),
+        )
+        .await;
+        // 1 MiB of any bytes above; 200K characters.
+        exec(
+            &mut s,
+            format!("UPDATE t SET txt = '{}'", "ñ''x\\".repeat(50_000)),
+        )
+        .await;
+        let objects = vec![ObjectRef {
+            kind: kinds::TABLE.into(),
+            schema: None,
+            name: "t".into(),
+        }];
+        let entry = Arc::new(crate::state::SessionEntry {
+            connection_id: "c".into(),
+            database: String::new(),
+            session: tokio::sync::Mutex::new(s),
+            cancel: tokio::sync::Notify::new(),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            interrupter: None,
+            autocommit: std::sync::atomic::AtomicBool::new(true),
+            switched_to: std::sync::Mutex::new(None),
+        });
+        let args = GenerateArgs {
+            script_id: "big".into(),
+            connection_id: "c".into(),
+            database: String::new(),
+            objects,
+            options: ScriptOptions {
+                create: true,
+                data: true,
+                ..Default::default()
+            },
+            path: None,
+            target_driver: None,
+            data_tables: None,
+        };
+        let script = generate(None, driver, &entry, &args)
+            .await
+            .unwrap()
+            .script
+            .unwrap();
+        drop(entry);
+        assert!(!script.contains('…'));
+        let mut d = driver.connect(&cfg(&dst), None).await.unwrap();
+        exec(&mut d, script).await;
+        let out = exec(
+            &mut d,
+            format!(
+                "ATTACH '{}' AS src;
+                 SELECT length(t.b), length(t.txt), t.b = s.b AND t.txt = s.txt
+                 FROM t JOIN src.t s ON s.id = t.id",
+                src.display()
+            ),
+        )
+        .await;
+        drop(d);
+        for p in [&src, &dst] {
+            let _ = std::fs::remove_file(p);
+        }
+        let r = out
+            .results
+            .iter()
+            .rev()
+            .find(|r| !r.columns.is_empty())
+            .unwrap();
+        assert_eq!(r.rows[0], vec![json!(1_048_576), json!(200_000), json!(1)]);
     }
 
     /// Issue #240: a row that failed ended its batch before `SET

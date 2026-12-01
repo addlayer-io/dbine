@@ -231,7 +231,7 @@ async fn export(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResult<StepDo
     let finished = {
         let mut s = entry.session.lock().await;
         tokio::select! {
-            r = s.execute(&sql, usize::MAX, &mut out) => Some(r),
+            r = dbine_driver::whole_values(true, s.execute(&sql, usize::MAX, &mut out)) => Some(r),
             _ = entry.cancel.notified() => None,
         }
     };
