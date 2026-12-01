@@ -9,7 +9,7 @@ _Updated 2026-12-01._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
-| OSV-Scanner (dependency advisories) | 1 | 0 | 4 | 0 |
+| OSV-Scanner (dependency advisories) | 1 | 0 | 7 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -29,6 +29,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-13ee4b | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `Cargo.lock` | upgrade to 5.1.0 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-9761a8 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `mobile/src-tauri/Cargo.lock` | upgrade to 5.1.0 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-c4afe4 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `fuzz/Cargo.lock` | upgrade to 5.1.0 |
+| OSV-RUSTSEC-2026-0626-snow-13ee4b | MEDIUM | osv | snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak | `Cargo.lock` | upgrade to 0.10.2, 0.9.7 |
+| OSV-RUSTSEC-2026-0626-snow-9761a8 | MEDIUM | osv | snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak | `mobile/src-tauri/Cargo.lock` | upgrade to 0.10.2, 0.9.7 |
+| OSV-RUSTSEC-2026-0626-snow-c4afe4 | MEDIUM | osv | snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak | `fuzz/Cargo.lock` | upgrade to 0.10.2, 0.9.7 |
 | CS-0909acef9d | LOW | claude-security | Server-Side Request Forgery (SSRF) | `crates/dbine-core` | pending |
 | CS-15cdebe8dc | LOW | claude-security | Server-Side Request Forgery (SSRF) | `src-tauri` | pending |
 | CS-178228fab1 | LOW | claude-security | Improper Restriction of Rendered UI Layers or Frames | `crates/dbine-core` | pending |
@@ -57,9 +60,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
 | codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`a930240b0`](https://github.com/addlayer-io/dbine/commit/a930240b052e) | 5 open | — |
+| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`be21ac14f`](https://github.com/addlayer-io/dbine/commit/be21ac14f5a4) | 8 open | — |
 | scorecard | 2026-12-01 | repository settings and workflows at [`a930240b0`](https://github.com/addlayer-io/dbine/commit/a930240b052e) | score 7.1/10 | — |
-| trivy | 2026-12-01 | whole repository at [`a930240b0`](https://github.com/addlayer-io/dbine/commit/a930240b052e) | 0 open | — |
+| trivy | 2026-12-01 | whole repository at [`be21ac14f`](https://github.com/addlayer-io/dbine/commit/be21ac14f5a4) | 0 open | — |
 
 ## Not counted, and why
 
