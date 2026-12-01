@@ -101,7 +101,9 @@
     "taskReadTitle": "「{{task}}」 작업이 {{connection}} · {{database}}에서 읽으려고 합니다",
     "taskReadTitleNoDb": "「{{task}}」 작업이 {{connection}}에서 읽으려고 합니다",
     "taskIntro": "「{{task}}」 작업의 AI 에이전트가 {{engine}}에서 이 코드를 실행하도록 요청했습니다. 승인하기 전에는 아무것도 실행되지 않습니다.",
-    "taskReadIntro": "「{{task}}」 작업의 AI 에이전트가 {{engine}}에서 이 읽기를 요청했습니다. {{engine}}은(는) 서버에서 읽기 전용임을 보장할 수 없으므로 승인하기 전에는 실행되지 않습니다."
+    "taskReadIntro": "「{{task}}」 작업의 AI 에이전트가 {{engine}}에서 이 읽기를 요청했습니다. {{engine}}은(는) 서버에서 읽기 전용임을 보장할 수 없으므로 승인하기 전에는 실행되지 않습니다.",
+    "taskRunApproveAllWarning": "「모두 승인」을 선택하면 이번 작업 실행이 끝날 때까지 「{{task}}」 작업의 에이전트가 요청하는 모든 작업이 묻지 않고 실행됩니다. 위험은 사용자가 감수해야 합니다. 선택하기 전에 작업이 에이전트에게 무엇을 요청하는지 검토하세요.",
+    "taskRunReadApproveAllWarning": "「모두 승인」을 선택하면 이번 작업 실행이 끝날 때까지 「{{task}}」 작업의 에이전트가 요청하는 모든 읽기가 묻지 않고 실행됩니다. 변경은 계속 확인합니다."
   },
   "ok": "OK",
   "error": "오류",

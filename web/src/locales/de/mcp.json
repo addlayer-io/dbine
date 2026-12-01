@@ -102,7 +102,9 @@
     "taskReadTitle": "Die Aufgabe „{{task}}“ möchte aus {{connection}} · {{database}} lesen",
     "taskReadTitleNoDb": "Die Aufgabe „{{task}}“ möchte aus {{connection}} lesen",
     "taskIntro": "Der KI-Agent der Aufgabe „{{task}}“ hat darum gebeten, diesen Code auf {{engine}} auszuführen. Nichts läuft, bis Sie es genehmigen.",
-    "taskReadIntro": "Der KI-Agent der Aufgabe „{{task}}“ hat um diesen Lesezugriff auf {{engine}} gebeten. {{engine}} kann serverseitig nicht sicherstellen, dass er schreibgeschützt ist, daher läuft er erst nach Ihrer Genehmigung."
+    "taskReadIntro": "Der KI-Agent der Aufgabe „{{task}}“ hat um diesen Lesezugriff auf {{engine}} gebeten. {{engine}} kann serverseitig nicht sicherstellen, dass er schreibgeschützt ist, daher läuft er erst nach Ihrer Genehmigung.",
+    "taskRunApproveAllWarning": "„Alle genehmigen“ führt alles aus, was der Agent der Aufgabe „{{task}}“ verlangt, ohne zu fragen, bis diese Ausführung der Aufgabe endet. Das Risiko liegt bei Ihnen: Prüfen Sie, was die Aufgabe von ihm verlangt, bevor Sie es wählen.",
+    "taskRunReadApproveAllWarning": "„Alle genehmigen“ führt alle Lesezugriffe aus, die der Agent der Aufgabe „{{task}}“ verlangt, ohne zu fragen, bis diese Ausführung der Aufgabe endet. Änderungen werden weiterhin abgefragt."
   },
   "ok": "OK",
   "error": "Fehler",

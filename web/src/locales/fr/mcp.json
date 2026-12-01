@@ -102,7 +102,9 @@
     "taskReadTitle": "La tâche « {{task}} » veut lire dans {{connection}} · {{database}}",
     "taskReadTitleNoDb": "La tâche « {{task}} » veut lire dans {{connection}}",
     "taskIntro": "L'agent IA de la tâche « {{task}} » a demandé d'exécuter ce code sur {{engine}}. Rien n'est exécuté tant que vous ne l'approuvez pas.",
-    "taskReadIntro": "L'agent IA de la tâche « {{task}} » a demandé cette lecture sur {{engine}}. {{engine}} ne peut pas garantir côté serveur qu'elle est en lecture seule : elle n'est donc pas exécutée tant que vous ne l'approuvez pas."
+    "taskReadIntro": "L'agent IA de la tâche « {{task}} » a demandé cette lecture sur {{engine}}. {{engine}} ne peut pas garantir côté serveur qu'elle est en lecture seule : elle n'est donc pas exécutée tant que vous ne l'approuvez pas.",
+    "taskRunApproveAllWarning": "« Tout approuver » exécute sans demander tout ce que réclame l'agent de la tâche « {{task}} », jusqu'à la fin de cette exécution de la tâche. Le risque est pour vous : vérifiez ce que la tâche lui demande avant de le choisir.",
+    "taskRunReadApproveAllWarning": "« Tout approuver » exécute sans demander toutes les lectures que réclame l'agent de la tâche « {{task}} », jusqu'à la fin de cette exécution de la tâche. Les modifications restent soumises à approbation."
   },
   "ok": "OK",
   "error": "Erreur",
