@@ -333,16 +333,17 @@ async fn agent_step_writes_follow_the_setting_headless() {
     );
     assert_eq!(w.count("ventas"), 2);
     assert_eq!(w.count("stock"), 2);
-    let seen = model.seen.lock().unwrap();
-    assert!(seen[1]
-        .messages
-        .last()
-        .unwrap()
-        .content
-        .contains("DBine está cerrado"));
-    assert!(seen[2].messages.last().unwrap().content.contains("prod"));
-    assert!(seen[0].system.contains("- execute"));
-    drop(seen);
+    {
+        let seen = model.seen.lock().unwrap();
+        assert!(seen[1]
+            .messages
+            .last()
+            .unwrap()
+            .content
+            .contains("DBine está cerrado"));
+        assert!(seen[2].messages.last().unwrap().content.contains("prod"));
+        assert!(seen[0].system.contains("- execute"));
+    }
     assert!(w.log().iter().any(|e| e.tool == "execute:no_user"));
     let report = std::fs::read_to_string(&done.outputs["file"]).unwrap();
     assert!(report.contains("no se ejecutó"), "{report}");
