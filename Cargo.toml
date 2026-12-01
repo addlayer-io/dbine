@@ -32,13 +32,15 @@ minisign-verify = "0.2.5"
 # backtrace has no function names.
 # DBine's own copy of tiberius (SQL Server), with its bulk-transfer patches:
 # vendor/tiberius/PATCHES.md. And of hdbconnect_impl (SAP HANA), with
-# REAL_VECTOR: vendor/hdbconnect_impl/PATCHES.md. And of oracledb (Oracle),
-# with fixes for statements run again: vendor/oracledb/PATCHES.md.
+# REAL_VECTOR: vendor/hdbconnect_impl/PATCHES.md. Of oracledb (Oracle),
+# with fixes for statements run again: vendor/oracledb/PATCHES.md. And of
+# duckdb (DuckDB): vendor/duckdb/PATCHES.md.
 [patch.crates-io]
 tiberius = { path = "vendor/tiberius" }
 winauth = { path = "vendor/winauth" }
 hdbconnect_impl = { path = "vendor/hdbconnect_impl" }
 oracledb = { path = "vendor/oracledb" }
+duckdb = { path = "vendor/duckdb" }
 
 [profile.release]
 codegen-units = 1

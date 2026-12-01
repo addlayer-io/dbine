@@ -277,7 +277,10 @@ shared library stays out of the executable):
   already-downloaded library.
 - **When updating DuckDB:** bump the `duckdb` crate, change `VERSION` and the
   sizes and SHA-256 of `ASSET` in `loader.rs`, and regenerate `api_table.rs`
-  if it doesn't compile (the command is in its header).
+  if it doesn't compile (the command is in its header). The crate is DBine's
+  copy in `vendor/duckdb`: replace it with the new version's published
+  sources and apply again the patches in its `PATCHES.md` that upstream
+  doesn't have yet.
 - **Signed macOS:** if the app is signed with the hardened runtime, it needs
   the `com.apple.security.cs.disable-library-validation` entitlement to load a
   library signed by another team.

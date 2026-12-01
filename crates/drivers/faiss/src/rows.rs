@@ -110,10 +110,20 @@ pub fn field_type(values: &mut dyn Iterator<Item = &Value>) -> &'static str {
     t.unwrap_or("text")
 }
 
+/// The column of a search's value: `score` for a similarity (higher is
+/// closer), `distance` for the rest (lower is closer).
+pub fn score_column(similarity: bool) -> &'static str {
+    if similarity {
+        "score"
+    } else {
+        "distance"
+    }
+}
+
 /// The columns of record rows.
 pub struct Layout {
     pub query: bool,
-    /// `distance` or `score`.
+    /// [`score_column`].
     pub score: Option<&'static str>,
     pub vector: bool,
     pub fields: Vec<String>,

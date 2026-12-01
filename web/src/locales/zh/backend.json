@@ -22046,5 +22046,6 @@
   "una conexión de este paso ya no existe: elegila de nuevo en el paso": "此步骤的某个连接已不存在：请在该步骤中重新选择",
   "{0} (no se ejecutó)": "{0}（未执行）",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} 会读取表中的数据，而此步骤不允许向 AI 提供商发送数据：只读取结构。",
-  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 工具 | 连接 | 数据库 | 结果 | 耗时 |"
+  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 工具 | 连接 | 数据库 | 结果 | 耗时 |",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "在 Faiss 中，搜索针对「vector」列，即索引的向量：「{0}」不是该列。"
 }
