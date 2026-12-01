@@ -94,6 +94,10 @@ export type McpApprovalKind = 'read' | 'write';
 export interface McpApprovalRequest {
   id: string;
   kind: McpApprovalKind;
+  /** Who asks: an MCP client, or a scheduled task's agent step (older payloads: an MCP client). */
+  origin?: 'mcp' | 'task';
+  /** The task's name, when a task's agent step asks. */
+  task?: string;
   client_id: string;
   client: string;
   connection: string;
