@@ -1380,12 +1380,23 @@ Particularities:
   `search docs {"vector": [0.1, 0.2, 0.3], "k": 5}`.
   - Reads: `search` (`"vector"`, `"vectors"`, or `"id"` to search as a stored
     vector; `"nprobe"`, `"efSearch"`; `"exact": true` scans every vector),
-    `range_search`, `reconstruct`, `reconstruct_n`, `info` and `list`.
+    `range_search` (`"radius"`: what is within it, a smaller distance or,
+    with `ip` and `jaccard`, a larger score; with `"k"`, only the k closest
+    of those), `reconstruct`, `reconstruct_n`, `info` and `list`.
   - Writes: `add` (alias `add_with_ids`), `update`, `remove_ids`,
     `drop_field`, `train`, `create {"factory", "d", "metric"}`, `set {nprobe,
     efSearch}`, `rename`, `drop`, `backup`, `restore` and `delete_backup`.
   - A read-only connection allows only the reads. Searches run as Faiss's
     do, with `efSearch` and `nprobe`.
+- **Vector search** ("Find similar" and the search panel, see
+  [Vector search](#vector-search)). It writes the console's `search`, or
+  `range_search` with `"radius"` and `"k"` when there is a threshold, and
+  takes the `nprobe` and `efSearch` set on the index. The metric is the
+  index's; the result's column is `score` (higher is closer) for `ip` and
+  `jaccard` on float vectors, and `distance` for the rest (L2 is squared, as
+  Faiss gives it). On a binary index a Hamming threshold t keeps the
+  distances up to t. No filters, sparse, text or hybrid search: Faiss has
+  none.
 - **Refused by Faiss's own rules.** Removing from an HNSW, from an IVF with
   an Array direct map, or from an IDMap over an IVF (Faiss corrupts its ids
   there); changing a vector in an HNSW; and giving ids to an index without an

@@ -3016,6 +3016,8 @@ def faiss_frame(folder, command, name, body):
         found = []
         for q in range(len(xs)):
             part = sorted(zip(D[lims[q]:lims[q + 1]], I[lims[q]:lims[q + 1]]), key=lambda t: -t[0] if score == "score" else t[0])
+            if "k" in body:
+                part = part[: int(body["k"])]
             found.extend((q, i, d) for d, i in part)
     else:
         D, I = index.search(x, int(body.get("k", 10)))
