@@ -13,7 +13,7 @@ use std::time::Duration;
 
 const EXE: &str = env!("CARGO_BIN_EXE_dbine-plugin-host");
 
-fn sqlite_remote() -> Arc<dyn Driver> {
+fn sqlite_remote() -> (Arc<dyn Driver>, Arc<Launcher>) {
     let (_, drivers) = dbine_drivers::packages()
         .into_iter()
         .find(|(p, _)| *p == "sqlite")
@@ -29,7 +29,10 @@ fn sqlite_remote() -> Arc<dyn Driver> {
         vec!["--package".into(), "sqlite".into()],
         None,
     );
-    Arc::new(RemoteDriver::new(meta, launcher))
+    (
+        Arc::new(RemoteDriver::new(meta, launcher.clone())),
+        launcher,
+    )
 }
 
 /// What the script generator's sink does: every 500 rows, the driver
@@ -85,7 +88,8 @@ async fn a_row_sink_may_call_its_own_driver() {
         host: dir.path().join("t.db").display().to_string(),
         ..Default::default()
     };
-    let driver = sqlite_remote();
+    let (driver, launcher) = sqlite_remote();
+    launcher.set_side_idle(Duration::from_millis(300));
     let mut s = driver.connect(&cfg, None).await.unwrap();
     let mut out = QueryOutcome::default();
     s.execute(
@@ -126,6 +130,32 @@ async fn a_row_sink_may_call_its_own_driver() {
         for v in ["'fila 1'", "'fila 500'", "'fila 501'", "'fila 2000'"] {
             assert!(script.text.contains(v), "{v} missing");
         }
+    }
+
+    // The calls went to a second host, which closes once idle.
+    let side = launcher.side_pid().expect("a second host");
+    assert_ne!(Some(side), launcher.pid());
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while launcher.side_pid().is_some() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(launcher.side_pid(), None, "the second host is still up");
+    #[cfg(unix)]
+    {
+        let alive = || {
+            std::process::Command::new("kill")
+                .args(["-0", &side.to_string()])
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while alive() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            !alive(),
+            "the second host's process {side} is still running"
+        );
     }
 
     // The session's host still answers.

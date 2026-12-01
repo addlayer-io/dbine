@@ -732,9 +732,15 @@ pub struct Launcher {
     current: Mutex<Option<Arc<Host>>>,
     /// A second host for the synchronous calls made on the first one's
     /// reader thread ([`Launcher::get_for_sync_call`]), started the first
-    /// time one is.
-    side: Mutex<Option<Arc<Host>>>,
+    /// time one is, and when it was last handed out. It closes once idle
+    /// for `side_idle` ms.
+    side: Mutex<Option<(Arc<Host>, std::time::Instant)>>,
+    side_idle: AtomicU64,
 }
+
+/// How long the second host ([`Launcher::get_for_sync_call`]) stays up
+/// with no call.
+const SIDE_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Launcher {
     pub fn new(
@@ -770,6 +776,7 @@ impl Launcher {
             host: tokio::sync::Mutex::new(None),
             current: Mutex::new(None),
             side: Mutex::new(None),
+            side_idle: AtomicU64::new(SIDE_IDLE.as_millis() as u64),
         })
     }
 
@@ -785,6 +792,7 @@ impl Launcher {
             host: tokio::sync::Mutex::new(None),
             current: Mutex::new(None),
             side: Mutex::new(None),
+            side_idle: AtomicU64::new(SIDE_IDLE.as_millis() as u64),
         })
     }
 
@@ -920,10 +928,11 @@ impl Launcher {
             return Ok(host);
         }
         let mut side = self.side.lock().unwrap();
-        if let Some(h) = side
-            .as_ref()
-            .filter(|h| h.is_alive() && h.version() == host.version())
+        if let Some((h, used)) = side
+            .as_mut()
+            .filter(|(h, _)| h.is_alive() && h.version() == host.version())
         {
+            *used = std::time::Instant::now();
             return Ok(h.clone());
         }
         let me = self.clone();
@@ -936,8 +945,52 @@ impl Launcher {
         })
         .join()
         .map_err(|_| Error::State("no se pudo iniciar el driver".into()))??;
-        *side = Some(started.clone());
+        *side = Some((started.clone(), std::time::Instant::now()));
+        drop(side);
+        // Closes it once idle; a call that has it keeps it until it ends.
+        let me = Arc::downgrade(self);
+        std::thread::spawn(move || loop {
+            let idle = match me.upgrade() {
+                Some(l) => std::time::Duration::from_millis(l.side_idle.load(Ordering::Relaxed)),
+                None => return,
+            };
+            std::thread::sleep((idle / 4).clamp(
+                std::time::Duration::from_millis(50),
+                std::time::Duration::from_secs(15),
+            ));
+            let Some(l) = me.upgrade() else { return };
+            let mut side = l.side.lock().unwrap();
+            let done = match side.as_ref() {
+                None => true,
+                Some((h, used)) => {
+                    !h.is_alive()
+                        || (used.elapsed() >= idle && h.pending.lock().unwrap().is_empty())
+                }
+            };
+            if done {
+                *side = None;
+                return;
+            }
+        });
         Ok(started)
+    }
+
+    /// The second host's process id, while it's up
+    /// ([`Launcher::get_for_sync_call`]).
+    pub fn side_pid(&self) -> Option<u32> {
+        self.side
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(h, _)| h.is_alive())
+            .map(|(h, _)| h.pid())
+    }
+
+    /// How long the second host stays up with no call (tests).
+    #[doc(hidden)]
+    pub fn set_side_idle(&self, idle: std::time::Duration) {
+        self.side_idle
+            .store(idle.as_millis() as u64, Ordering::Relaxed);
     }
 
     /// Start another host the way [`Launcher::get`] starts the first one.
