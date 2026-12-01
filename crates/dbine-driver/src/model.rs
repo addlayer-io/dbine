@@ -615,15 +615,80 @@ pub fn json_f64(v: f64) -> serde_json::Value {
     serde_json::Number::from_f64(v).map_or_else(|| v.to_string().into(), serde_json::Value::Number)
 }
 
-/// Binary shown as `0x…` hex, cut at 1 KiB.
-pub fn json_bytes(b: &[u8]) -> serde_json::Value {
-    const MAX: usize = 1024;
-    let mut s = String::with_capacity(2 + b.len().min(MAX) * 2);
-    s.push_str("0x");
-    for byte in b.iter().take(MAX) {
-        s.push_str(&format!("{byte:02X}"));
+thread_local! {
+    static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this thread converts cells whole: a row sink takes them (an
+/// export, a database script, a copy, a compare…), so no display cap
+/// applies ([`json_bytes`]' 1 KiB, a driver's cap on long text). The grid
+/// keeps the caps; what a sink writes or compares never gets a value cut
+/// short (issue #240). Set by [`whole_values`], and on a thread of its own
+/// by [`WholeValues`].
+pub fn values_whole() -> bool {
+    WHOLE.with(|w| w.get())
+}
+
+/// While alive, this thread converts cells whole (or not); the setting it
+/// had comes back on drop. A driver that converts rows on a thread of its
+/// own (`spawn_blocking`) sets there what [`values_whole`] said where the
+/// run started.
+pub struct WholeValues(bool);
+
+impl WholeValues {
+    pub fn set(on: bool) -> Self {
+        WholeValues(WHOLE.with(|w| w.replace(on)))
     }
-    if b.len() > MAX {
+}
+
+impl Drop for WholeValues {
+    fn drop(&mut self) {
+        WHOLE.with(|w| w.set(self.0));
+    }
+}
+
+/// `run` (a run whose rows go to a sink) with cells converted whole on
+/// every poll when `on`: [`values_whole`] holds wherever it's polled.
+pub fn whole_values<F: std::future::Future>(
+    on: bool,
+    run: F,
+) -> impl std::future::Future<Output = F::Output> {
+    WholeRun {
+        on,
+        run: Box::pin(run),
+    }
+}
+
+struct WholeRun<F> {
+    on: bool,
+    run: std::pin::Pin<Box<F>>,
+}
+
+impl<F: std::future::Future> std::future::Future for WholeRun<F> {
+    type Output = F::Output;
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<F::Output> {
+        let _whole = WholeValues::set(self.on);
+        self.run.as_mut().poll(cx)
+    }
+}
+
+/// Binary shown as `0x…` hex, cut at 1 KiB ([`values_whole`]: whole).
+pub fn json_bytes(b: &[u8]) -> serde_json::Value {
+    let max = if values_whole() { usize::MAX } else { 1024 };
+    json_bytes_upto(b, max)
+}
+
+fn json_bytes_upto(b: &[u8], max: usize) -> serde_json::Value {
+    let mut s = String::with_capacity(2 + b.len().min(max) * 2);
+    s.push_str("0x");
+    for byte in b.iter().take(max) {
+        use std::fmt::Write;
+        let _ = write!(s, "{byte:02X}");
+    }
+    if b.len() > max {
         s.push('…');
     }
     s.into()
@@ -643,17 +708,12 @@ pub fn json_bytes_hex(v: &serde_json::Value) -> Option<&str> {
 /// 1 KiB like other binary. Past 16 MiB they are cut like binary (`…`), and
 /// the map counts them as unreadable.
 pub fn json_spatial_bytes(b: &[u8]) -> serde_json::Value {
-    const MAX: usize = 16 * 1024 * 1024;
-    let mut s = String::with_capacity(2 + b.len().min(MAX) * 2);
-    s.push_str("0x");
-    for byte in b.iter().take(MAX) {
-        use std::fmt::Write;
-        let _ = write!(s, "{byte:02X}");
-    }
-    if b.len() > MAX {
-        s.push('…');
-    }
-    s.into()
+    let max = if values_whole() {
+        usize::MAX
+    } else {
+        16 * 1024 * 1024
+    };
+    json_bytes_upto(b, max)
 }
 
 /// A column type that holds geometries in some engine (`geometry`,
@@ -689,6 +749,46 @@ pub fn is_spatial_blob(b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: cells are cut for display, whole for a sink's run,
+    /// wherever its future is polled.
+    #[test]
+    fn values_are_whole_only_for_a_sinks_run() {
+        let bytes = vec![0x01u8; 2000];
+        assert!(json_bytes(&bytes).as_str().unwrap().ends_with('…'));
+        {
+            let _whole = WholeValues::set(true);
+            assert_eq!(json_bytes(&bytes).as_str().unwrap().len(), 2 + 4000);
+            {
+                let _inner = WholeValues::set(false);
+                assert!(!values_whole());
+            }
+            assert!(values_whole());
+        }
+        assert!(!values_whole());
+        // A future sees it on every poll, and only then.
+        let mut polls = 0;
+        let probe = std::future::poll_fn(|cx| {
+            assert!(values_whole());
+            polls += 1;
+            if polls < 3 {
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            } else {
+                std::task::Poll::Ready(json_bytes(&bytes))
+            }
+        });
+        let mut run = std::pin::pin!(whole_values(true, probe));
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        let v = loop {
+            if let std::task::Poll::Ready(v) = std::future::Future::poll(run.as_mut(), &mut cx) {
+                break v;
+            }
+            assert!(!values_whole());
+        };
+        assert_eq!(v.as_str().unwrap().len(), 2 + 4000);
+    }
+
     use super::*;
 
     #[test]
