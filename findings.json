@@ -33,15 +33,15 @@
     {
       "source": "osv",
       "date": "2026-12-01",
-      "revision": "a3a21eb090e4",
+      "revision": "3d4d6b2af4cb",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 8
+      "found": 7
     },
     {
       "source": "trivy",
       "date": "2026-12-01",
-      "revision": "a3a21eb090e4",
+      "revision": "3d4d6b2af4cb",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,10 +57,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-01",
-      "revision": "a3a21eb090e4",
+      "revision": "c5ede2b1de2c",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7
+      "score": 7.2
     }
   ],
   "findings": [
@@ -4765,18 +4765,6 @@
       "by": "mpanichella"
     },
     {
-      "id": "OSV-GHSA-ghv9-86vm-4v8m-cross-spawn-3ebf69",
-      "source": "osv",
-      "severity": "CRITICAL",
-      "kind": "Vulnerable dependency",
-      "title": "cross-spawn 7.0.6: cross-spawn: Command injection on Windows when spawning batch files",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-ghv9-86vm-4v8m",
-      "fixed_version": "6.0.7, 7.1.0",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
       "id": "OSV-GHSA-qxr8-q827-836c-glob-3ebf69",
       "source": "osv",
       "severity": "MEDIUM",
@@ -4955,17 +4943,6 @@
       "status": "open"
     },
     {
-      "id": "SC-CI-Tests",
-      "source": "scorecard",
-      "severity": "LOW",
-      "kind": "Repository practice",
-      "title": "CI-Tests: 9/10 — 9 out of 10 merged PRs checked by a CI test -- score normalized to 9",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
-      "found": "2026-11-30",
-      "status": "open"
-    },
-    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -4981,7 +4958,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -5014,7 +4991,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 2/10 — 8 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 3/10 — 7 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-11-17",
