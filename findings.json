@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-01",
-      "revision": "2445f316f399",
+      "revision": "3e165fc81fab",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 10
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-01",
-      "revision": "2445f316f399",
+      "revision": "3e165fc81fab",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,7 +57,7 @@
     {
       "source": "scorecard",
       "date": "2026-12-01",
-      "revision": "2445f316f399",
+      "revision": "3e165fc81fab",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 6.9
@@ -4359,6 +4359,19 @@
       "title": "CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value",
       "dismissed": "2026-12-01",
       "reason": "won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing.",
+      "by": "mpanichella"
+    },
+    {
+      "id": "CQ-476",
+      "source": "codeql",
+      "severity": "HIGH",
+      "kind": "Static analysis finding",
+      "component": "vendor/duckdb/src/error.rs",
+      "found": "2026-12-01",
+      "status": "dismissed",
+      "title": "CodeQL rust/access-invalid-pointer: Access of invalid pointer",
+      "dismissed": "2026-12-01",
+      "reason": "false positive — Upstream duckdb-rs 1.20000.2 code, vendored unchanged (only row.rs is patched): every caller of result_from_duckdb_appender passes &mut to a handle it owns (&mut self.app in appender/, a local c_app in inner_connection.rs), so the pointer is always valid.",
       "by": "mpanichella"
     },
     {
