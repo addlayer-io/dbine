@@ -2881,10 +2881,14 @@ impl Shape {
                 c
             })
             .collect();
+        // Composites as JSON objects for the grid; a sink's run (a database
+        // script, an export) keeps PostgreSQL's own text, which an INSERT
+        // takes back as it is (issue #240).
+        let shape_composites = !dbine_driver::values_whole();
         let mut rewrite: Vec<(usize, Rewrite)> = described
             .iter()
             .enumerate()
-            .filter(|(_, c)| crate::composite::has_composite(c.type_(), 0))
+            .filter(|(_, c)| shape_composites && crate::composite::has_composite(c.type_(), 0))
             .map(|(i, c)| (i, Rewrite::Composite(c.type_().clone())))
             .collect();
         if v == Variant::CrateDb {

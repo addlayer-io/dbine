@@ -212,6 +212,17 @@ fn micros(us: u32) -> String {
 mod tests {
     use super::*;
 
+    /// Issue #240: what a row sink takes (a database script, an export) is
+    /// whole; the grid's cells stay cut.
+    #[test]
+    fn bytes_are_whole_for_a_sink() {
+        let bytes = vec![0xFFu8; 2000];
+        let cell = || value_json(Value::Bytes(bytes.clone()), ColumnType::MYSQL_TYPE_BLOB);
+        assert!(cell().as_str().unwrap().ends_with('…'));
+        let _whole = dbine_driver::WholeValues::set(true);
+        assert_eq!(cell().as_str().unwrap().len(), 2 + 4000);
+    }
+
     #[test]
     fn dates_drop_zero_time_only_for_date_columns() {
         let d = Value::Date(2024, 3, 9, 0, 0, 0, 0);

@@ -152,9 +152,11 @@ async fn run_once(session: &mut dyn Session, sql: &str, o: &Options) -> Result<R
         ..Default::default()
     };
     let started = Instant::now();
-    let r = session
-        .execute(sql, o.max_rows.saturating_add(1), &mut out)
-        .await;
+    let r = dbine_driver::whole_values(
+        true,
+        session.execute(sql, o.max_rows.saturating_add(1), &mut out),
+    )
+    .await;
     let ms = started.elapsed().as_secs_f64() * 1000.0;
     if let Err(e) = r {
         return Err(e.to_string());

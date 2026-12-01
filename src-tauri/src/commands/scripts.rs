@@ -218,6 +218,171 @@ fn data_tables<'a>(tables: &[&'a ObjectRef], picked: Option<&[ObjectRef]>) -> Ve
         .collect()
 }
 
+/// `tables` with each one after the tables its foreign keys reference (a
+/// table referencing itself doesn't count), otherwise in their own order:
+/// the order to create and fill them in, and reversed, to drop them. An
+/// engine that writes the keys inside CREATE TABLE (DuckDB, SQLite) or
+/// checks them while rows go in needs the referenced table first, and one
+/// can't drop a table another one still references (issue #240). Tables in
+/// a cycle keep their own order among themselves. `schema` gives each
+/// table's structure (none: it references nothing). Names match ignoring
+/// case, and a key without a schema points to its own table's.
+fn by_references<'a, 's>(
+    tables: &[&'a ObjectRef],
+    schema: impl Fn(&ObjectRef) -> Option<&'s TableSchema>,
+) -> Vec<&'a ObjectRef> {
+    use std::collections::BTreeSet;
+    let key = |sc: Option<&str>, name: &str| {
+        (
+            sc.filter(|s| !s.is_empty()).map(str::to_lowercase),
+            name.to_lowercase(),
+        )
+    };
+    let keys: Vec<_> = tables
+        .iter()
+        .map(|o| match schema(o) {
+            Some(t) => key(t.schema.as_deref(), &t.name),
+            None => key(o.schema(), &o.name),
+        })
+        .collect();
+    let find = |sc: Option<&str>, name: &str| {
+        let (sc, name) = key(sc, name);
+        keys.iter()
+            .position(|(s, n)| *n == name && (s == &sc || s.is_none() || sc.is_none()))
+    };
+    // What each table references, and who references it.
+    let n = tables.len();
+    let mut needs = vec![0usize; n];
+    let mut users: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, o) in tables.iter().enumerate() {
+        let Some(t) = schema(o) else { continue };
+        let mut refs: Vec<usize> = t
+            .foreign_keys
+            .iter()
+            .filter_map(|fk| {
+                find(
+                    fk.ref_schema.as_deref().or(t.schema.as_deref()),
+                    &fk.ref_table,
+                )
+            })
+            .filter(|&j| j != i)
+            .collect();
+        refs.sort_unstable();
+        refs.dedup();
+        needs[i] = refs.len();
+        for j in refs {
+            users[j].push(i);
+        }
+    }
+    // Ready tables by their place in `tables`; in a cycle, the first one
+    // left goes anyway.
+    let mut ready: BTreeSet<usize> = (0..n).filter(|&i| needs[i] == 0).collect();
+    let mut placed = vec![false; n];
+    let mut out = Vec::with_capacity(n);
+    while out.len() < n {
+        let i = match ready.pop_first() {
+            Some(i) => i,
+            None => (0..n).find(|&i| !placed[i]).expect("a table left"),
+        };
+        if placed[i] {
+            continue;
+        }
+        placed[i] = true;
+        out.push(tables[i]);
+        for &u in &users[i] {
+            needs[u] = needs[u].saturating_sub(1);
+            if needs[u] == 0 && !placed[u] {
+                ready.insert(u);
+            }
+        }
+    }
+    out
+}
+
+/// Statements around the tables' DROPs so each table can go whatever
+/// references it (issue #240): an engine refuses to drop a table that
+/// another one's foreign key points to, and tables in a cycle have no
+/// order that works. MySQL and its family, and SQLite, stop checking the
+/// keys meanwhile, as `mysqldump` does; PostgreSQL and SQL Server drop the
+/// tables' own keys first, as `pg_dump --clean` does (only those the engine
+/// writes: `has_keys`). Elsewhere the tables' order is what helps
+/// ([`by_references`]); Oracle's DROP already takes `CASCADE CONSTRAINTS`.
+fn unlock_references(
+    dialect: &str,
+    tables: &[TableSchema],
+    if_exists: bool,
+    has_keys: impl Fn(&TableSchema) -> bool,
+) -> (Vec<String>, Vec<String>) {
+    use dbine_driver::sql::{qualified_name, quote_ident, Quote};
+    if tables.iter().all(|t| t.foreign_keys.is_empty()) {
+        return (Vec::new(), Vec::new());
+    }
+    // The keys a statement of their own drops (SQLite and DuckDB write them
+    // inside CREATE TABLE, unnamed).
+    let keyed: Vec<&TableSchema> = tables
+        .iter()
+        .filter(|t| !t.foreign_keys.is_empty() && has_keys(t))
+        .collect();
+    let named = |t: &TableSchema| -> Vec<String> {
+        t.foreign_keys
+            .iter()
+            .filter_map(|fk| fk.name.clone())
+            .filter(|n| !n.is_empty())
+            .collect()
+    };
+    let schema = |t: &TableSchema| t.schema.clone().filter(|s| !s.is_empty());
+    match dialect {
+        "mysql" => (
+            vec!["SET FOREIGN_KEY_CHECKS = 0;".into()],
+            vec!["SET FOREIGN_KEY_CHECKS = 1;".into()],
+        ),
+        "sqlite" => (
+            vec!["PRAGMA foreign_keys = OFF;".into()],
+            vec!["PRAGMA foreign_keys = ON;".into()],
+        ),
+        "postgres" => {
+            let mut v = Vec::new();
+            for t in &keyed {
+                let table = qualified_name(Quote::Double, schema(t).as_deref(), &t.name);
+                for fk in named(t) {
+                    let fk = quote_ident(Quote::Double, &fk);
+                    v.push(if if_exists {
+                        format!("ALTER TABLE IF EXISTS {table} DROP CONSTRAINT IF EXISTS {fk};")
+                    } else {
+                        format!("ALTER TABLE {table} DROP CONSTRAINT {fk};")
+                    });
+                }
+            }
+            (v, Vec::new())
+        }
+        "mssql" => {
+            let mut v = Vec::new();
+            for t in &keyed {
+                let sc = schema(t);
+                let table = qualified_name(Quote::Bracket, sc.as_deref(), &t.name);
+                for fk in named(t) {
+                    let drop = format!(
+                        "ALTER TABLE {table} DROP CONSTRAINT {};",
+                        quote_ident(Quote::Bracket, &fk)
+                    );
+                    v.push(if if_exists {
+                        // A key belongs to its table's schema.
+                        let id = qualified_name(Quote::Bracket, sc.as_deref(), &fk);
+                        format!(
+                            "IF OBJECT_ID(N'{}', N'F') IS NOT NULL\n    {drop}",
+                            id.replace('\'', "''")
+                        )
+                    } else {
+                        drop
+                    });
+                }
+            }
+            (v, Vec::new())
+        }
+        _ => (Vec::new(), Vec::new()),
+    }
+}
+
 /// Text for a `--` or `//` comment line of a generated script: a name from
 /// the server can't end the comment and turn the rest of the line into a
 /// statement. Line breaks (CR, LF, NEL, U+2028/U+2029) and other control
@@ -508,9 +673,21 @@ pub(crate) async fn generate(
     };
 
     let tables: Vec<&ObjectRef> = args.objects.iter().filter(|o| is_table(&o.kind)).collect();
+    // Each table after the ones it references: created and filled in this
+    // order, dropped in the reverse one.
+    let tables = by_references(&tables, |obj| {
+        schemas.get(&(obj.schema.clone(), obj.name.clone()))
+    });
     let others: Vec<&ObjectRef> = args.objects.iter().filter(|o| !is_table(&o.kind)).collect();
     let (triggers, code): (Vec<&&ObjectRef>, Vec<&&ObjectRef>) =
         others.iter().partition(|o| o.kind == kinds::TRIGGER);
+    // What the tables may use (types, domains, sequences: a column's type
+    // or default) goes before them and is dropped after them; the rest of
+    // the code (views, routines) the other way round.
+    let (early, late): (Vec<&&ObjectRef>, Vec<&&ObjectRef>) = code
+        .iter()
+        .copied()
+        .partition(|o| crate::commands::compare::TABLE_PREREQS.contains(&o.kind.as_str()));
     // The tables whose rows go out (step 5).
     let with_data: Vec<&ObjectRef> = if o.data {
         data_tables(&tables, args.data_tables.as_deref())
@@ -623,15 +800,90 @@ pub(crate) async fn generate(
             }
         }
     }
+    // The same engine: the schemas the objects go to, which another
+    // database may not have (issue #240). Only on engines where creating
+    // one that exists does nothing.
+    let guarded_schemas = matches!(driver.info().dialect, "postgres" | "mssql")
+        || matches!(src_id, "duckdb" | "duckdb_files");
+    if other_engine.is_none() && guarded_schemas && (o.create || o.definitions) {
+        let mut seen: Vec<&str> = args
+            .objects
+            .iter()
+            .filter_map(|obj| obj.schema())
+            .filter(|s| !s.is_empty())
+            .collect();
+        seen.sort_unstable();
+        seen.dedup();
+        for sc in seen {
+            if let Some(stmt) = crate::commands::migration::create_schema(driver.info().dialect, sc)
+            {
+                write(&end_block(&stmt))?;
+            }
+        }
+    }
 
-    // 1. DROP: code first (it may depend on tables), then tables.
+    // 1. DROP, the other way round from what follows: triggers, views and
+    //    routines (they may use the tables), the tables (each before the
+    //    ones it references, their keys out of the way), and last what the
+    //    tables used.
     if o.drop {
-        for obj in others.iter().rev().filter(|_| same_engine) {
+        let pg = driver.info().dialect == "postgres";
+        for obj in triggers
+            .iter()
+            .rev()
+            .chain(late.iter().rev())
+            .filter(|_| same_engine)
+        {
+            if cancelled() {
+                return Err(CommandError::Cancelled);
+            }
             progress(done, &label(obj), false);
-            if let Some(d) = drop_other(driver.as_ref(), obj, o.if_exists) {
-                write(&end_block(&d))?;
+            // PostgreSQL drops a trigger `ON` its table and overloaded
+            // routines one by one: their definitions say how. A trigger
+            // whose table isn't known goes with its table's DROP.
+            let reads = pg
+                && matches!(
+                    obj.kind.as_str(),
+                    kinds::TRIGGER | kinds::FUNCTION | kinds::PROCEDURE
+                );
+            let definition = if reads {
+                s.definition(obj).await.ok().flatten().unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let object = dbine_schema::compare::CodeObject {
+                kind: obj.kind.clone(),
+                schema: obj.schema.clone(),
+                name: obj.name.clone(),
+                definition,
+            };
+            let skip = pg && obj.kind == kinds::TRIGGER && object.definition.is_empty();
+            if !skip {
+                let drops = crate::commands::compare::drop_statements(
+                    driver.as_ref(),
+                    &object,
+                    o.if_exists,
+                );
+                for d in drops.unwrap_or_default() {
+                    write(&end_block(&d))?;
+                }
             }
             done += 1;
+        }
+        let dropped: Vec<TableSchema> = tables.iter().filter_map(|&t| table_schema(t)).collect();
+        // Only the keys the engine writes (as step 5b asks it).
+        let (unlock, relock) = unlock_references(w.info().dialect, &dropped, o.if_exists, |t| {
+            w.table_ddl(
+                t,
+                DdlParts {
+                    foreign_keys: true,
+                    ..Default::default()
+                },
+            )
+            .is_ok_and(|s| !s.trim().is_empty())
+        });
+        for stmt in &unlock {
+            write(&end_block(stmt))?;
         }
         for obj in tables.iter().rev() {
             progress(done, &label(obj), false);
@@ -648,8 +900,31 @@ pub(crate) async fn generate(
             }
             done += 1;
         }
+        for stmt in &relock {
+            write(&end_block(stmt))?;
+        }
+        for obj in early.iter().rev().filter(|_| same_engine) {
+            progress(done, &label(obj), false);
+            if let Some(d) = drop_other(driver.as_ref(), obj, o.if_exists) {
+                write(&end_block(&d))?;
+            }
+            done += 1;
+        }
     }
-    // 2. Tables and their indexes.
+    // 2. What the tables use (types, domains, sequences: a column's type or
+    //    default), then the tables and their indexes.
+    if o.definitions && same_engine {
+        for obj in &early {
+            if cancelled() {
+                return Err(CommandError::Cancelled);
+            }
+            progress(done, &label(obj), false);
+            if let Some(def) = s.definition(obj).await? {
+                write(&end_block(&def))?;
+            }
+            done += 1;
+        }
+    }
     if o.create || o.indexes {
         for obj in &tables {
             if cancelled() {
@@ -679,7 +954,7 @@ pub(crate) async fn generate(
     // 4. Views, routines… (triggers wait until the data is in, so a restore
     //    doesn't fire them on every INSERT).
     if o.definitions && same_engine {
-        for obj in &code {
+        for obj in &late {
             if cancelled() {
                 return Err(CommandError::Cancelled);
             }
@@ -690,8 +965,19 @@ pub(crate) async fn generate(
             done += 1;
         }
     }
-    // 5. Data, streamed through the driver's insert script.
+    // 5. Data, streamed through the driver's insert script. SQLite checks
+    //    its keys (written inside CREATE TABLE) as rows go in: off while
+    //    they do, or tables that reference each other can't be filled.
     let mut rows = 0u64;
+    let data_unlock = if o.data && w.info().dialect == "sqlite" {
+        let filled: Vec<TableSchema> = with_data.iter().filter_map(|&t| table_schema(t)).collect();
+        unlock_references("sqlite", &filled, o.if_exists, |_| false)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    for stmt in &data_unlock.0 {
+        write(&end_block(stmt))?;
+    }
     if o.data {
         for obj in &with_data {
             if cancelled() {
@@ -760,7 +1046,8 @@ pub(crate) async fn generate(
                 ..Default::default()
             };
             let run = tokio::select! {
-                r = s.execute(&query, usize::MAX, &mut result) => Some(r),
+                // Its cells whole, never cut for display.
+                r = dbine_driver::whole_values(true, s.execute(&query, usize::MAX, &mut result)) => Some(r),
                 _ = entry.cancel.notified() => None,
             };
             match run {
@@ -779,6 +1066,13 @@ pub(crate) async fn generate(
             rows += sink.rows;
             drop(sink);
             if !after.is_empty() {
+                // In a batch of its own where the engine has batches: a row
+                // that fails ends its batch, and what the wrap turned on
+                // (SQL Server's IDENTITY_INSERT) must still go off, or the
+                // next table's can't (issue #240).
+                if !sep.is_empty() {
+                    write(&format!("{sep}\n"))?;
+                }
                 write(&format!("{after}\n"))?;
             }
             write(&if sep.is_empty() {
@@ -788,6 +1082,9 @@ pub(crate) async fn generate(
             })?;
             done += 1;
         }
+    }
+    for stmt in &data_unlock.1 {
+        write(&end_block(stmt))?;
     }
     // 5b. Foreign keys, once the tables exist and the rows are in (a data
     //     load then can't trip over a missing parent row).
@@ -1136,6 +1433,564 @@ mod tests {
         assert_eq!(
             drop_other(td.as_ref(), &obj(kinds::VIEW, "db", "v"), false).as_deref(),
             Some("DROP VIEW `db`.`v`;")
+        );
+    }
+
+    /// `name` (in `schema`) with an `id` key and, for each `(key, column,
+    /// referenced table)`, a column referencing that table's `id`.
+    fn keyed(schema: Option<&str>, name: &str, fks: &[(&str, &str, &str)]) -> TableSchema {
+        let column = |name: &str| dbine_driver::ColumnDef {
+            name: name.into(),
+            data_type: "integer".into(),
+            nullable: name != "id",
+            ..Default::default()
+        };
+        TableSchema {
+            kind: kinds::TABLE.into(),
+            schema: schema.map(str::to_string),
+            name: name.into(),
+            columns: std::iter::once("id")
+                .chain(fks.iter().map(|f| f.1))
+                .map(column)
+                .collect(),
+            primary_key: Some(dbine_driver::KeyDef {
+                name: Some(format!("{name}_pk")),
+                columns: vec!["id".into()],
+            }),
+            foreign_keys: fks
+                .iter()
+                .map(|(key, col, to)| dbine_driver::ForeignKeyDef {
+                    name: Some(key.to_string()),
+                    columns: vec![col.to_string()],
+                    ref_schema: schema.map(str::to_string),
+                    ref_table: to.to_string(),
+                    ref_columns: vec!["id".into()],
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// Tables referencing others, themselves and each other (a cycle).
+    fn referencing(schema: Option<&str>) -> Vec<TableSchema> {
+        vec![
+            keyed(
+                schema,
+                "a_child",
+                &[("a_child_fk", "parent_id", "b_parent")],
+            ),
+            keyed(schema, "b_parent", &[]),
+            keyed(schema, "c_self", &[("c_self_fk", "boss_id", "c_self")]),
+            keyed(schema, "d_x", &[("d_x_fk", "y_id", "e_y")]),
+            keyed(schema, "e_y", &[("e_y_fk", "x_id", "d_x")]),
+        ]
+    }
+
+    #[test]
+    fn tables_go_after_the_tables_they_reference() {
+        let tables = referencing(Some("public"));
+        let objs: Vec<ObjectRef> = tables
+            .iter()
+            .map(|t| obj(kinds::TABLE, "public", &t.name))
+            .collect();
+        let refs: Vec<&ObjectRef> = objs.iter().collect();
+        let names = |v: Vec<&ObjectRef>| v.iter().map(|o| o.name.clone()).collect::<Vec<_>>();
+        let find = |o: &ObjectRef| tables.iter().find(|t| t.name == o.name);
+        // The parent first; the cycle in its own order.
+        assert_eq!(
+            names(by_references(&refs, find)),
+            ["b_parent", "a_child", "c_self", "d_x", "e_y"]
+        );
+        // A chain listed backwards, with names in another case and a key
+        // without a schema.
+        let mut chain = [
+            keyed(Some("public"), "t3", &[("k3", "p", "T2")]),
+            keyed(Some("public"), "t2", &[("k2", "p", "t1")]),
+            keyed(Some("public"), "t1", &[]),
+        ];
+        chain[1].foreign_keys[0].ref_schema = None;
+        let objs: Vec<ObjectRef> = chain
+            .iter()
+            .map(|t| obj(kinds::TABLE, "public", &t.name))
+            .collect();
+        let refs: Vec<&ObjectRef> = objs.iter().collect();
+        let find = |o: &ObjectRef| chain.iter().find(|t| t.name == o.name);
+        assert_eq!(names(by_references(&refs, find)), ["t1", "t2", "t3"]);
+        // Another schema's same-named table is another table.
+        let mut other = [
+            keyed(Some("a"), "t", &[("k", "p", "t")]),
+            keyed(Some("b"), "t", &[]),
+        ];
+        other[0].foreign_keys[0].ref_schema = Some("b".into());
+        let objs = [obj(kinds::TABLE, "a", "t"), obj(kinds::TABLE, "b", "t")];
+        let refs: Vec<&ObjectRef> = objs.iter().collect();
+        let find = |o: &ObjectRef| other.iter().find(|t| t.schema == o.schema);
+        let order: Vec<_> = by_references(&refs, find)
+            .iter()
+            .map(|o| o.schema.clone().unwrap())
+            .collect();
+        assert_eq!(order, ["b", "a"]);
+    }
+
+    /// A database whose tables and code are given.
+    struct Catalog {
+        tables: Vec<TableSchema>,
+        /// Definitions by name.
+        code: HashMap<String, String>,
+        /// Rows by table name, read with `SELECT * FROM <name>`.
+        data: HashMap<String, Vec<Vec<Value>>>,
+    }
+
+    #[dbine_driver::async_trait]
+    impl dbine_driver::Session for Catalog {
+        async fn server_version(&mut self) -> dbine_driver::Result<String> {
+            Ok(String::new())
+        }
+        async fn list_databases(&mut self) -> dbine_driver::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn list_objects(&mut self) -> dbine_driver::Result<Vec<dbine_driver::DbObject>> {
+            Ok(Vec::new())
+        }
+        async fn columns(
+            &mut self,
+            _: &ObjectRef,
+        ) -> dbine_driver::Result<Vec<dbine_driver::ColumnInfo>> {
+            Ok(Vec::new())
+        }
+        async fn definition(&mut self, o: &ObjectRef) -> dbine_driver::Result<Option<String>> {
+            Ok(self.code.get(&o.name).cloned())
+        }
+        fn browse_query(&self, o: &ObjectRef, _: u32) -> String {
+            format!("SELECT * FROM {}", o.name)
+        }
+        async fn execute(
+            &mut self,
+            sql: &str,
+            max_rows: usize,
+            out: &mut QueryOutcome,
+        ) -> dbine_driver::Result<()> {
+            let name = sql.strip_prefix("SELECT * FROM ").unwrap_or_default();
+            if let Some(t) = self.tables.iter().find(|t| t.name == name) {
+                out.begin_result(
+                    t.columns
+                        .iter()
+                        .map(|c| ResultColumn::new(c.name.clone(), c.data_type.clone()))
+                        .collect(),
+                );
+                for r in self.data.get(name).cloned().unwrap_or_default() {
+                    out.push_row(r, max_rows);
+                }
+            }
+            Ok(())
+        }
+        async fn database_schema(&mut self) -> dbine_driver::Result<Vec<TableSchema>> {
+            Ok(self.tables.clone())
+        }
+    }
+
+    /// The structure-only copy the Backups view makes (`backup::make_copy`)
+    /// of `tables` and `code` (kind, name, definition), on `driver`.
+    async fn structure_copy(
+        driver: &str,
+        schema: Option<&str>,
+        tables: Vec<TableSchema>,
+        code: &[(&str, &str, &str)],
+    ) -> String {
+        copy(driver, schema, tables, code, HashMap::new()).await
+    }
+
+    /// [`structure_copy`] with rows too (`data`, by table name).
+    async fn copy(
+        driver: &str,
+        schema: Option<&str>,
+        tables: Vec<TableSchema>,
+        code: &[(&str, &str, &str)],
+        data: HashMap<String, Vec<Vec<Value>>>,
+    ) -> String {
+        let with_data = !data.is_empty();
+        let mut objects: Vec<ObjectRef> = tables
+            .iter()
+            .map(|t| ObjectRef {
+                kind: kinds::TABLE.into(),
+                schema: schema.map(str::to_string),
+                name: t.name.clone(),
+            })
+            .chain(code.iter().map(|(kind, name, _)| ObjectRef {
+                kind: kind.to_string(),
+                schema: schema.map(str::to_string),
+                name: name.to_string(),
+            }))
+            .collect();
+        // As the explorer lists them.
+        objects.sort_by(|a, b| a.name.cmp(&b.name));
+        let entry = Arc::new(crate::state::SessionEntry {
+            connection_id: "c".into(),
+            database: "db".into(),
+            session: tokio::sync::Mutex::new(Box::new(Catalog {
+                tables,
+                code: code
+                    .iter()
+                    .map(|(_, name, def)| (name.to_string(), def.to_string()))
+                    .collect(),
+                data,
+            })),
+            cancel: tokio::sync::Notify::new(),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            interrupter: None,
+            autocommit: std::sync::atomic::AtomicBool::new(true),
+            switched_to: std::sync::Mutex::new(None),
+        });
+        let args = GenerateArgs {
+            script_id: "copy".into(),
+            connection_id: "c".into(),
+            database: "db".into(),
+            objects,
+            options: ScriptOptions {
+                drop: true,
+                if_exists: true,
+                create: true,
+                indexes: true,
+                foreign_keys: true,
+                definitions: true,
+                data: with_data,
+                data_limit: None,
+            },
+            path: None,
+            target_driver: None,
+            data_tables: None,
+        };
+        let driver = dbine_drivers::find(driver).unwrap();
+        generate(None, driver, &entry, &args)
+            .await
+            .unwrap()
+            .script
+            .unwrap()
+    }
+
+    /// Where the first line that starts with `start` and has `has` is.
+    fn at(script: &str, start: &str, has: &str) -> usize {
+        let mut pos = 0;
+        for line in script.split_inclusive('\n') {
+            if line.trim_start().starts_with(start) && line.contains(has) {
+                return pos;
+            }
+            pos += line.len();
+        }
+        panic!("no line {start}…{has} in:\n{script}")
+    }
+
+    /// Where the last line that starts with `start` is.
+    fn last(script: &str, start: &str) -> usize {
+        let mut found = None;
+        let mut pos = 0;
+        for line in script.split_inclusive('\n') {
+            if line.trim_start().starts_with(start) {
+                found = Some(pos);
+            }
+            pos += line.len();
+        }
+        found.unwrap_or_else(|| panic!("no line {start}… in:\n{script}"))
+    }
+
+    /// Issue #240: a structure copy restored over a database that has its
+    /// tables stopped at the first table another one referenced, and on
+    /// PostgreSQL its triggers' DROP was a syntax error and its tables came
+    /// before the types they use.
+    #[tokio::test]
+    async fn a_postgres_copy_drops_and_creates_in_an_order_that_works() {
+        let s = structure_copy(
+            "postgres",
+            Some("public"),
+            referencing(Some("public")),
+            &[
+                (kinds::TYPE, "mood", "CREATE TYPE \"public\".\"mood\" AS ENUM ('a');"),
+                (
+                    kinds::FUNCTION,
+                    "f",
+                    "CREATE OR REPLACE FUNCTION public.f()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$BEGIN RETURN NEW; END$function$",
+                ),
+                (
+                    kinds::TRIGGER,
+                    "trg",
+                    "CREATE TRIGGER trg AFTER INSERT ON public.b_parent FOR EACH ROW EXECUTE FUNCTION f()",
+                ),
+            ],
+        )
+        .await;
+        let drop_trigger = at(&s, "DROP TRIGGER IF EXISTS \"trg\" ON public.b_parent;", "");
+        assert!(
+            !s.contains("DROP TRIGGER IF EXISTS \"public\".\"trg\""),
+            "{s}"
+        );
+        // The trigger before its function, both before the tables.
+        assert!(drop_trigger < at(&s, "DROP FUNCTION", "\"f\""), "{s}");
+        let first_drop = at(&s, "DROP TABLE", "");
+        assert!(at(&s, "DROP FUNCTION", "\"f\"") < first_drop, "{s}");
+        // Every key out of the way first, the cycle's too.
+        for (table, key) in [
+            ("a_child", "a_child_fk"),
+            ("c_self", "c_self_fk"),
+            ("d_x", "d_x_fk"),
+            ("e_y", "e_y_fk"),
+        ] {
+            let unlock = format!(
+                "ALTER TABLE IF EXISTS \"public\".\"{table}\" DROP CONSTRAINT IF EXISTS \"{key}\";"
+            );
+            assert!(at(&s, &unlock, "") < first_drop, "{s}");
+        }
+        // The child dropped before its parent, created after it.
+        assert!(at(&s, "DROP TABLE", "\"a_child\"") < at(&s, "DROP TABLE", "\"b_parent\""));
+        assert!(at(&s, "CREATE TABLE", "\"b_parent\"") < at(&s, "CREATE TABLE", "\"a_child\""));
+        // The type dropped after the tables and created before them.
+        assert!(
+            last(&s, "DROP TABLE") < at(&s, "DROP TYPE", "\"mood\""),
+            "{s}"
+        );
+        assert!(
+            at(&s, "CREATE TYPE", "\"mood\"") < at(&s, "CREATE TABLE", ""),
+            "{s}"
+        );
+        // The keys come back once the tables exist.
+        assert!(last(&s, "CREATE TABLE") < at(&s, "ALTER TABLE \"public\".\"e_y\" ADD", ""));
+    }
+
+    #[tokio::test]
+    async fn a_mysql_copy_drops_tables_with_the_key_checks_off() {
+        let s = structure_copy("mysql", None, referencing(None), &[]).await;
+        let off = at(&s, "SET FOREIGN_KEY_CHECKS = 0;", "");
+        let on = at(&s, "SET FOREIGN_KEY_CHECKS = 1;", "");
+        assert!(off < at(&s, "DROP TABLE", ""), "{s}");
+        assert!(
+            last(&s, "DROP TABLE") < on && on < at(&s, "CREATE TABLE", ""),
+            "{s}"
+        );
+        assert!(at(&s, "DROP TABLE", "`a_child`") < at(&s, "DROP TABLE", "`b_parent`"));
+        assert!(at(&s, "CREATE TABLE", "`b_parent`") < at(&s, "CREATE TABLE", "`a_child`"));
+    }
+
+    #[tokio::test]
+    async fn a_sql_server_copy_drops_the_keys_before_the_tables() {
+        let s = structure_copy("sqlserver", Some("dbo"), referencing(Some("dbo")), &[]).await;
+        let first_drop = at(&s, "DROP TABLE", "");
+        for (table, key) in [
+            ("a_child", "a_child_fk"),
+            ("d_x", "d_x_fk"),
+            ("e_y", "e_y_fk"),
+        ] {
+            let check = at(
+                &s,
+                &format!("IF OBJECT_ID(N'[dbo].[{key}]', N'F') IS NOT NULL"),
+                "",
+            );
+            let unlock = at(
+                &s,
+                &format!("ALTER TABLE [dbo].[{table}] DROP CONSTRAINT [{key}];"),
+                "",
+            );
+            assert!(check < unlock && unlock < first_drop, "{s}");
+        }
+        assert!(at(&s, "DROP TABLE", "[a_child]") < at(&s, "DROP TABLE", "[b_parent]"));
+    }
+
+    /// Another database may not have the tables' schema.
+    #[tokio::test]
+    async fn a_copy_makes_the_schemas_it_needs() {
+        let s = structure_copy("postgres", Some("ventas"), referencing(Some("ventas")), &[]).await;
+        let schema = at(&s, "CREATE SCHEMA IF NOT EXISTS \"ventas\";", "");
+        assert!(schema < at(&s, "CREATE TABLE", ""), "{s}");
+        let s = structure_copy("postgres", Some("public"), referencing(Some("public")), &[]).await;
+        assert!(!s.contains("CREATE SCHEMA"), "{s}");
+        let s = structure_copy(
+            "sqlserver",
+            Some("ventas"),
+            referencing(Some("ventas")),
+            &[],
+        )
+        .await;
+        let schema = at(
+            &s,
+            "IF SCHEMA_ID(N'ventas') IS NULL EXEC(N'CREATE SCHEMA [ventas]')",
+            "",
+        );
+        assert!(schema < at(&s, "CREATE TABLE", ""), "{s}");
+        // MySQL's databases are no schemas to make.
+        let s = structure_copy("mysql", None, referencing(None), &[]).await;
+        assert!(!s.contains("CREATE SCHEMA"), "{s}");
+    }
+
+    /// Issue #240: a database script with data restores a 1 MiB BLOB and a
+    /// 200K text byte for byte: the cells used to be cut for display (1 KiB
+    /// of a binary), also in what a script writes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sqlite_copy_keeps_big_values_whole() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let (src, dst) = (
+            dir.join(format!("dbine-big-src-{pid}.db")),
+            dir.join(format!("dbine-big-dst-{pid}.db")),
+        );
+        for p in [&src, &dst] {
+            let _ = std::fs::remove_file(p);
+        }
+        let cfg = |p: &std::path::Path| dbine_driver::ConnectionConfig {
+            driver: "sqlite".into(),
+            host: p.display().to_string(),
+            ..Default::default()
+        };
+        let driver = dbine_drivers::find("sqlite").unwrap();
+        async fn exec(s: &mut Box<dyn dbine_driver::Session>, sql: String) -> QueryOutcome {
+            let mut out = QueryOutcome::default();
+            s.execute(&sql, 10, &mut out).await.unwrap();
+            assert_eq!(out.error, None);
+            out
+        }
+        let mut s = driver.connect(&cfg(&src), None).await.unwrap();
+        exec(
+            &mut s,
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, b BLOB, txt TEXT);
+             INSERT INTO t VALUES (1, randomblob(1048576), NULL);"
+                .into(),
+        )
+        .await;
+        // 1 MiB of any bytes above; 200K characters.
+        exec(
+            &mut s,
+            format!("UPDATE t SET txt = '{}'", "ñ''x\\".repeat(50_000)),
+        )
+        .await;
+        let objects = vec![ObjectRef {
+            kind: kinds::TABLE.into(),
+            schema: None,
+            name: "t".into(),
+        }];
+        let entry = Arc::new(crate::state::SessionEntry {
+            connection_id: "c".into(),
+            database: String::new(),
+            session: tokio::sync::Mutex::new(s),
+            cancel: tokio::sync::Notify::new(),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            interrupter: None,
+            autocommit: std::sync::atomic::AtomicBool::new(true),
+            switched_to: std::sync::Mutex::new(None),
+        });
+        let args = GenerateArgs {
+            script_id: "big".into(),
+            connection_id: "c".into(),
+            database: String::new(),
+            objects,
+            options: ScriptOptions {
+                create: true,
+                data: true,
+                ..Default::default()
+            },
+            path: None,
+            target_driver: None,
+            data_tables: None,
+        };
+        let script = generate(None, driver, &entry, &args)
+            .await
+            .unwrap()
+            .script
+            .unwrap();
+        drop(entry);
+        assert!(!script.contains('…'));
+        let mut d = driver.connect(&cfg(&dst), None).await.unwrap();
+        exec(&mut d, script).await;
+        let out = exec(
+            &mut d,
+            format!(
+                "ATTACH '{}' AS src;
+                 SELECT length(t.b), length(t.txt), t.b = s.b AND t.txt = s.txt
+                 FROM t JOIN src.t s ON s.id = t.id",
+                src.display()
+            ),
+        )
+        .await;
+        drop(d);
+        for p in [&src, &dst] {
+            let _ = std::fs::remove_file(p);
+        }
+        let r = out
+            .results
+            .iter()
+            .rev()
+            .find(|r| !r.columns.is_empty())
+            .unwrap();
+        assert_eq!(r.rows[0], vec![json!(1_048_576), json!(200_000), json!(1)]);
+    }
+
+    /// Issue #240: a row that failed ended its batch before `SET
+    /// IDENTITY_INSERT … OFF`, and the next table's ON then failed too.
+    #[tokio::test]
+    async fn sql_server_identity_insert_goes_off_in_a_batch_of_its_own() {
+        let mut t = keyed(Some("dbo"), "t", &[]);
+        t.columns[0].auto_increment = true;
+        let data = HashMap::from([("t".to_string(), vec![vec![json!(1)], vec![json!(5)]])]);
+        let s = copy("sqlserver", Some("dbo"), vec![t], &[], data).await;
+        let on = at(&s, "SET IDENTITY_INSERT [dbo].[t] ON;", "");
+        let insert = at(&s, "INSERT INTO [dbo].[t]", "");
+        let off = at(&s, "SET IDENTITY_INSERT [dbo].[t] OFF;", "");
+        assert!(on < insert && insert < off, "{s}");
+        assert!(s[..off].trim_end().ends_with("GO"), "{s}");
+    }
+
+    /// Issue #240: SQLite checks the keys inside CREATE TABLE as rows go
+    /// in, so tables that reference each other couldn't be filled.
+    #[tokio::test]
+    async fn a_sqlite_copy_fills_tables_with_the_key_checks_off() {
+        let data = HashMap::from([
+            ("d_x".to_string(), vec![vec![json!(1), json!(1)]]),
+            ("e_y".to_string(), vec![vec![json!(1), json!(1)]]),
+        ]);
+        let s = copy("sqlite", None, referencing(None), &[], data).await;
+        let first = at(&s, "INSERT INTO", "");
+        let last_insert = last(&s, "INSERT INTO");
+        let off = s[..first]
+            .rfind("PRAGMA foreign_keys = OFF;")
+            .expect("off before the rows");
+        let on = s[last_insert..]
+            .find("PRAGMA foreign_keys = ON;")
+            .expect("on after them");
+        assert!(off > last(&s, "CREATE TABLE") && on > 0, "{s}");
+    }
+
+    /// SQLite writes its keys inside CREATE TABLE, unnamed: it stops
+    /// checking them while the tables go.
+    #[tokio::test]
+    async fn a_sqlite_copy_drops_tables_with_the_key_checks_off() {
+        let s = structure_copy("sqlite", None, referencing(None), &[]).await;
+        let off = at(&s, "PRAGMA foreign_keys = OFF;", "");
+        let on = at(&s, "PRAGMA foreign_keys = ON;", "");
+        assert!(off < at(&s, "DROP TABLE", ""), "{s}");
+        assert!(
+            last(&s, "DROP TABLE") < on && on < at(&s, "CREATE TABLE", ""),
+            "{s}"
+        );
+        assert!(at(&s, "CREATE TABLE", "\"b_parent\"") < at(&s, "CREATE TABLE", "\"a_child\""));
+    }
+
+    /// DuckDB writes the keys inside CREATE TABLE: a table referencing one
+    /// not created yet failed.
+    #[tokio::test]
+    async fn a_duckdb_copy_creates_the_referenced_table_first() {
+        let tables = vec![
+            keyed(
+                Some("main"),
+                "a_child",
+                &[("a_child_fk", "parent_id", "b_parent")],
+            ),
+            keyed(Some("main"), "b_parent", &[]),
+        ];
+        let s = structure_copy("duckdb", Some("main"), tables, &[]).await;
+        assert!(
+            at(&s, "CREATE TABLE", "b_parent") < at(&s, "CREATE TABLE", "a_child"),
+            "{s}"
+        );
+        assert!(
+            at(&s, "DROP TABLE", "a_child") < at(&s, "DROP TABLE", "b_parent"),
+            "{s}"
         );
     }
 }

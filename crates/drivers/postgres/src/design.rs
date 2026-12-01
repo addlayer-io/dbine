@@ -624,6 +624,14 @@ fn using(v: Variant, kind: Option<&str>) -> Option<String> {
     }
 }
 
+/// A generated column, as the catalog reads it (`… GENERATED ALWAYS AS
+/// (expr) STORED`): an INSERT can't give it a value.
+pub fn is_generated(type_name: &str) -> bool {
+    let t = type_name.to_ascii_uppercase();
+    t.contains(" GENERATED ALWAYS AS (")
+        && (t.trim_end().ends_with(" STORED") || t.trim_end().ends_with(" VIRTUAL"))
+}
+
 pub fn table_ddl(v: Variant, t: &TableSchema, parts: DdlParts) -> String {
     let t = crate::vectors::sibling_types(v, t);
     let t = t.as_ref();
@@ -974,6 +982,15 @@ pub fn create_templates(v: Variant) -> Vec<CreateTemplate> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn generated_columns_are_told_apart() {
+        assert!(is_generated("integer GENERATED ALWAYS AS ((a * 2)) STORED"));
+        assert!(is_generated("text GENERATED ALWAYS AS (upper(b)) VIRTUAL"));
+        assert!(!is_generated("integer"));
+        assert!(!is_generated("text"));
+    }
+
     use super::*;
     use dbine_driver::{ColumnDef, ForeignKeyDef, IndexDef, KeyDef};
     use serde_json::json;
