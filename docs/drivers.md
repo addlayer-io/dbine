@@ -63,6 +63,25 @@ crates/drivers/<name>/
 | `execute(text, max_rows, out)` | Runs the whole script (see the result format below). |
 | `interrupter()` | A function to cancel from another thread when dropping the session isn't enough. Examples: `KILL QUERY`, a cancel request, an HTTP `DELETE` of the job, or the interrupt of a blocking thread. |
 
+### Estimated time of a query
+
+Optional, with defaults that report nothing. A driver that implements them
+sets the matching `Capabilities` flag. Both run on the Monitor's session and
+must be cheap and read-only; a refusal by the server (no view, no permission)
+is `Ok(None)`, not an error.
+
+| Method | What it returns |
+|---|---|
+| `Session::own_process_id()` | This session's id as `processes` lists it (the server's process, session or connection id), read once before a run. `None` if the engine has none. |
+| `Session::statement_progress(id)` | `StatementProgress { percent, remaining_ms, phase, source }` for the statement session `id` is running, or `None`. Polled every 2 s once a statement has run 3 s. Flag: `Capabilities::statement_progress`. |
+| `Session::statement_stats(sql)` | `StatementStats { mean_ms, executions, source }` from the engine's own record of past runs of that text, or its plan's estimate in time units (`executions` `0`). It never runs `sql`, and has 1.5 s. Flag: `Capabilities::statement_stats`. |
+
+The plugin protocol carries the three (`OwnProcessId`, `StatementProgress`,
+`StatementStats`); a host published before them answers `Unsupported`, which
+the app reads as `None`. What the feature shows and each engine's source:
+[`query-editor.md`](query-editor.md#estimated-time) and
+[`engine-support.md`](engine-support.md#estimated-time).
+
 ### Objects by page (the explorer)
 
 The explorer never reads a whole database. It asks for one page at a time
