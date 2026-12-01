@@ -303,3 +303,4 @@ vectors.json:map.clusters
 vectors.json:map.byCluster
 vectors.json:map.cluster
 tasks.json:elapsed.ms
+lint.json:groups.helixdb

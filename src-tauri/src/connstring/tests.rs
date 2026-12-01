@@ -505,6 +505,36 @@ fn every_engine_has_a_format_and_is_documented() {
 }
 
 #[test]
+fn helixdb_python_and_node() {
+    let mut x = cfg("helixdb", "https://gw.example.com", 0, "", "");
+    x.options.insert("api_key".into(), "hx-secret".into());
+    x.options.insert("database_id".into(), "db-1".into());
+    let c = conn_of(&x);
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "https://gw.example.com"
+    );
+    assert_eq!(
+        text(&c, "helixdb_py", &Fill::Placeholder),
+        "Client(\"https://gw.example.com\").with_api_key(\"${DB_API_KEY}\")"
+    );
+    assert_eq!(
+        text(&c, "node", &Fill::Placeholder),
+        "Client.server(\"https://gw.example.com\").withApiKey(\"${DB_API_KEY}\").withDatabaseId(\"db-1\")"
+    );
+    for fill in [Fill::Placeholder, Fill::Masked] {
+        for b in build_all(&c, &fill) {
+            assert!(!b.text.contains("hx-secret"), "{}: {}", b.id, b.text);
+        }
+    }
+    // A local server, on its port; without a database id.
+    let local = conn_of(&cfg("helixdb", "http://localhost", 6969, "", ""));
+    assert!(text(&local, "helixdb_py", &Fill::Placeholder)
+        .starts_with("Client(\"http://localhost:6969\")"));
+    assert!(!text(&local, "node", &Fill::Placeholder).contains("withDatabaseId"));
+}
+
+#[test]
 fn pinecone_control_plane_python_and_node() {
     let mut x = cfg("pinecone", "", 0, "", "");
     x.options.insert("api_key".into(), "pcsk-secret".into());

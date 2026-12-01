@@ -10,6 +10,7 @@ mod console;
 mod cql;
 mod cypher;
 pub(crate) mod dax;
+mod helixdb;
 mod lex;
 mod mongo;
 mod shell;
@@ -59,6 +60,7 @@ pub enum Group {
     /// Ahnlich and its AI proxy.
     Ahnlich,
     Lancedb,
+    Helixdb,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -120,6 +122,7 @@ pub const RULES: &[Rule] = &[
             G::Pinecone,
             G::Weaviate,
             G::Ahnlich,
+            G::Helixdb,
         ],
     ),
     rule("where-operator", W, &[G::Mongodb]),
@@ -127,14 +130,21 @@ pub const RULES: &[Rule] = &[
     rule(
         "read-all",
         I,
-        &[G::Mongodb, G::Couchdb, G::Etcd, G::Chroma, G::Lancedb],
+        &[
+            G::Mongodb,
+            G::Couchdb,
+            G::Etcd,
+            G::Chroma,
+            G::Lancedb,
+            G::Helixdb,
+        ],
     ),
     rule("keys-command", W, &[G::Redis]),
     rule("flush", E, &[G::Redis]),
     rule("big-read", I, &[G::Redis]),
-    rule("match-without-label", W, &[G::Cypher]),
-    rule("cartesian-product", W, &[G::Cypher]),
-    rule("detach-delete-all", E, &[G::Cypher]),
+    rule("match-without-label", W, &[G::Cypher, G::Helixdb]),
+    rule("cartesian-product", W, &[G::Cypher, G::Helixdb]),
+    rule("detach-delete-all", E, &[G::Cypher, G::Helixdb]),
     rule("filter-whole-table", W, &[G::Dax]),
     rule("error-functions", W, &[G::Dax]),
     rule("divide-operator", W, &[G::Dax]),
@@ -156,10 +166,12 @@ pub const RULES: &[Rule] = &[
             G::Weaviate,
             G::Ahnlich,
             G::Lancedb,
+            G::Helixdb,
         ],
     ),
     rule("model-call", I, &[G::Weaviate]),
     rule("distance-without-limit", W, &[G::Lancedb]),
+    rule("drop-index", W, &[G::Helixdb]),
 ];
 
 pub fn severity(rule: &str) -> Severity {
@@ -227,6 +239,9 @@ pub enum Profile {
     /// Weaviate's console: gRPC searches, GraphQL and REST.
     Weaviate,
     Ahnlich,
+    /// HelixDB's console: each unit (Cypher, SQL, native query, HTTP
+    /// request) with its own rules.
+    Helixdb,
     /// No rules (Flux).
     None,
 }
@@ -265,6 +280,8 @@ impl Profile {
             // and GETKEY as its own).
             Language::Redis if matches!(info.dialect, "ahnlich" | "ahnlich-ai") => Profile::Ahnlich,
             Language::Redis => Profile::Redis,
+            // Its console isn't Cypher only: SQL and native queries too.
+            Language::Cypher if info.id == "helixdb" => Profile::Helixdb,
             Language::Cypher => Profile::Cypher,
             Language::Dax => Profile::Dax,
             Language::Graphql if info.id == "weaviate" => Profile::Weaviate,
@@ -293,6 +310,7 @@ pub fn lint(script: &str, profile: Profile) -> Vec<Finding> {
         Profile::Pinecone => vector::lint_pinecone(script, &mut out),
         Profile::Weaviate => vector::lint_weaviate(script, &mut out),
         Profile::Ahnlich => ahnlich::lint(script, &mut out),
+        Profile::Helixdb => helixdb::lint(script, &mut out),
         Profile::None => {}
     }
     out.sort_by_key(|f| (f.start, f.end));

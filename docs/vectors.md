@@ -610,6 +610,8 @@ groups and outliers can be seen.
   vectorized), `generative` and `rerank` (in GraphQL also `ask` and
   `_additional` fields such as `generate` or `summary`). So do `AGGREGATE`
   and REST requests. The full list is in [`mcp.md`](mcp.md#reads).
+- HelixDB's native read batches run without approval, as above; its Cypher
+  and SQL ask.
 - The other engines whose reads aren't SQL (Cassandra, ScyllaDB, Memgraph,
   Redis, MongoDB, Qdrant, Chroma, Pinecone, Milvus, Ahnlich, Ahnlich AI) ask for
   every read. Qdrant, Chroma and Pinecone can't prove a request is a read: that
@@ -1885,6 +1887,43 @@ text or an image, not with numbers.
 - **Limits.** Sorting by a vector column covers the loaded rows. Weaviate has
   no sparse vectors (its keyword search is BM25 on text): a conversion turns
   them into text.
+
+### HelixDB
+
+| Engine | Where vectors live | Vector index | Tested |
+|---|---|---|---|
+| HelixDB 2 | A property of a node or edge, `float32` | HNSW on (label, property), fixed `m` 16 and `ef_construction` 200; cosine, Euclidean (`l2`) and Manhattan (`l1`); a tenant property | Live on server image v0.0.19; Helix Cloud untested (no account) |
+
+- **There are no vector types.** A vector is a property, and its vector index
+  is on (label, property). HelixDB 1's HelixQL, with its vector types, is
+  archived and isn't supported.
+- **Search and index management exist only in native queries.** Cypher and SQL
+  have no syntax for them. Write the native query as a JSON object in the
+  console ([query-editor.md](query-editor.md)); a search hit carries
+  `$distance` (lower is closer) or `$score` (text search).
+- **Rows.** `$id`, then `$from` and `$to` on edges, `$distance` or `$score` on
+  hits, the properties, and the vectors last, marked as `float32` with their
+  dimension. A `float32` value is shown as the shortest text that reads back
+  the same (`0.1`, not `0.10000000149`).
+- **Indexes are found by probing** each property, because the API lists none:
+  a vector search error gives the dimension, the tenant property and the
+  distance; a text search answers or says the index doesn't exist; a Cypher
+  plan names equality and range indexes. **Edge equality and range indexes
+  can't be found**: no plan shows them.
+- **Designer and DDL.** A vector index by cosine, `l2` or `l1`; equality
+  (including unique); range with a direction; text; tenant. A vector without
+  an index is stored as a list and can't be searched, so a migration gives it a
+  Euclidean index.
+- **Schema conversion.** Sparse vectors aren't HelixDB's. Inner product becomes
+  cosine, Hamming over bits becomes `l1`, and Jaccard is left out. See
+  [schema-conversion.md](schema-conversion.md#engines).
+- **Migration.** A label with its vector property and HNSW index migrates to
+  and from other engines; see
+  [migration.md](migration.md#graph-labels-as-sources). pgvector to HelixDB
+  and back is tested live.
+- **AI assistant and MCP.** A native read batch runs without approval: the
+  server refuses any mutation in a batch marked as a read. Cypher and SQL ask
+  ([mcp.md](mcp.md#reads)).
 
 ### MongoDB and document engines
 
