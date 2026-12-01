@@ -360,7 +360,7 @@ pub async fn export_query_to_file(
         (_, Some(entry)) => {
             let mut s = entry.session.lock().await;
             tokio::select! {
-                r = s.execute(&args.sql, usize::MAX, &mut out) => Some(r),
+                r = dbine_driver::whole_values(true, s.execute(&args.sql, usize::MAX, &mut out)) => Some(r),
                 _ = entry.cancel.notified() => None,
             }
         }
@@ -638,7 +638,7 @@ async fn export_databases(
         } else {
             let mut s = entry.session.lock().await;
             tokio::select! {
-                r = run_script_on(&mut **s, driver.as_ref(), &args.sql, usize::MAX, false, &entry.cancelled, &mut out) => Some(r),
+                r = dbine_driver::whole_values(true, run_script_on(&mut **s, driver.as_ref(), &args.sql, usize::MAX, false, &entry.cancelled, &mut out)) => Some(r),
                 _ = entry.cancel.notified() => None,
             }
         };

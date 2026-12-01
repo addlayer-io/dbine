@@ -17,7 +17,8 @@ const LIKE: &str = "ent-%";
 impl StateStore {
     /// Deletes the managed connections and everything stored about them:
     /// their saved queries (and the queries' versions), migrations,
-    /// contexts, history, backups' rows, lineage links and the scheduled
+    /// contexts, history and statement durations, backups' rows, lineage
+    /// links and the scheduled
     /// tasks that name one. Returns the connection ids that were managed or
     /// named by one of those rows (so the caller can close their sessions).
     /// Idempotent; a normal connection's data is never touched. Not a change
@@ -44,6 +45,9 @@ impl StateStore {
             collect(
                 "SELECT DISTINCT connection_id FROM lineage_links WHERE connection_id LIKE 'ent-%'",
             )?;
+            collect(
+                "SELECT DISTINCT connection_id FROM statement_times WHERE connection_id LIKE 'ent-%'",
+            )?;
             ids.sort();
             ids.dedup();
             // Versions of the saved queries that go.
@@ -60,6 +64,7 @@ impl StateStore {
                 "contexts",
                 "backups",
                 "query_history",
+                "statement_times",
             ] {
                 tx.execute(
                     &format!(
@@ -151,6 +156,7 @@ impl StateStore {
             "SELECT DISTINCT connection_id FROM migrations WHERE connection_id LIKE 'ent-%'",
             "SELECT DISTINCT connection_id FROM contexts WHERE connection_id LIKE 'ent-%'",
             "SELECT DISTINCT connection_id FROM backups WHERE connection_id LIKE 'ent-%'",
+            "SELECT DISTINCT connection_id FROM statement_times WHERE connection_id LIKE 'ent-%'",
         ] {
             let mut st = c.prepare(sql).map_err(db_err)?;
             let rows = st
@@ -184,6 +190,7 @@ impl StateStore {
                 "contexts",
                 "backups",
                 "query_history",
+                "statement_times",
                 "lineage_links",
             ] {
                 tx.execute(
@@ -217,7 +224,8 @@ impl StateStore {
 
     /// Deletes what is stored about some databases of one company
     /// connection (saved queries and their versions, migrations, contexts,
-    /// backups' rows, history, and the scheduled tasks that name the
+    /// backups' rows, history and statement durations, and the scheduled
+    /// tasks that name the
     /// database), leaving the connection and its other databases alone.
     pub fn purge_database_data(&self, id: &str, which: Databases<'_>) -> Result<()> {
         let (cond, dbs) = which.condition();
@@ -244,6 +252,7 @@ impl StateStore {
                 "contexts",
                 "backups",
                 "query_history",
+                "statement_times",
             ] {
                 tx.execute(
                     &format!("DELETE FROM {table} WHERE connection_id = ?1 AND {cond}"),
@@ -342,6 +351,12 @@ mod tests {
                 )
                 .unwrap();
                 c.execute(
+                    "INSERT INTO statement_times (connection_id, database, exact, loose, duration_ms, ok, at)
+                     VALUES (?1, 'db', 'e', 'l', 1, 1, 't')",
+                    [cid],
+                )
+                .unwrap();
+                c.execute(
                     "INSERT INTO backups (id, connection_id, database, path, created_at, size, objects, rows, data, duration_ms)
                      VALUES (?1, ?2, 'db', 'p', 't', 1, 1, 1, 1, 1)",
                     [format!("b-{cid}"), cid.to_string()],
@@ -376,6 +391,7 @@ mod tests {
             ("connections", "id"),
             ("queries", "connection_id"),
             ("query_history", "connection_id"),
+            ("statement_times", "connection_id"),
             ("lineage_links", "connection_id"),
             ("backups", "connection_id"),
             ("contexts", "connection_id"),
@@ -448,6 +464,16 @@ mod tests {
                 [conn, db],
             )
             .unwrap();
+        s.record_statement_times(
+            conn,
+            db,
+            &[crate::statement_times::StatementTime {
+                sql: "SELECT 1".into(),
+                duration_ms: 1,
+                ok: true,
+            }],
+        )
+        .unwrap();
     }
 
     fn rows(s: &StateStore, table: &str, conn: &str) -> i64 {
@@ -478,10 +504,12 @@ mod tests {
         s.purge_connection_data("ent-a").unwrap();
         assert_eq!(rows(&s, "queries", "ent-a"), 0);
         assert_eq!(rows(&s, "query_history", "ent-a"), 0);
+        assert_eq!(rows(&s, "statement_times", "ent-a"), 0);
         assert!(s.get_connection("ent-a").unwrap().is_none());
         for c in ["ent-b", "c1"] {
             assert_eq!(rows(&s, "queries", c), 2, "{c}");
             assert_eq!(rows(&s, "query_history", c), 2, "{c}");
+            assert_eq!(rows(&s, "statement_times", c), 2, "{c}");
             assert!(s.get_connection(c).unwrap().is_some(), "{c}");
         }
         s.purge_connection_data("ent-a").unwrap();
@@ -499,11 +527,13 @@ mod tests {
             .unwrap();
         assert_eq!(rows(&s, "queries", "ent-a"), 1);
         assert_eq!(rows(&s, "query_history", "ent-a"), 1);
+        assert_eq!(rows(&s, "statement_times", "ent-a"), 1);
         assert!(s.get_connection("ent-a").unwrap().is_some());
         // Same database name on other connections: untouched.
         for c in ["ent-b", "c1"] {
             assert_eq!(rows(&s, "queries", c), 2, "{c}");
             assert_eq!(rows(&s, "query_history", c), 2, "{c}");
+            assert_eq!(rows(&s, "statement_times", c), 2, "{c}");
         }
         // Everything but d2 (access went from all to [d2]).
         s.purge_database_data("ent-b", Databases::AllBut(&["d2".to_string()]))

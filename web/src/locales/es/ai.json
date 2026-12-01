@@ -118,7 +118,9 @@
     "approveAll": "Aprobar lecturas en esta conversación",
     "note": "Solo lectura: DBine la corre en una sesión que rechaza cualquier cambio. Si la rechazás, el modelo sigue sin esos datos.",
     "titleStructure": "El modelo ({{model}}) quiere leer la estructura de {{connection}} › {{database}}:",
-    "noteStructure": "Solo la estructura, nunca filas. Con un modelo externo, DBine pregunta antes de cada lectura que el modelo elige: así un servidor no puede usar esas lecturas para sacar datos de la conversación o de tu computadora. Si la rechazás, el modelo sigue sin esa estructura."
+    "noteStructure": "Solo la estructura, nunca filas. Con un modelo externo, DBine pregunta antes de cada lectura que el modelo elige: así un servidor no puede usar esas lecturas para sacar datos de la conversación o de tu computadora. Si la rechazás, el modelo sigue sin esa estructura.",
+    "titleWrite": "El modelo ({{model}}) quiere cambiar {{connection}} › {{database}} con este código:",
+    "noteWrite": "No se ejecuta nada hasta que lo apruebes. Si lo rechazás, el modelo sigue sin ese cambio."
   },
   "link": {
     "title": "Abrir enlace",
@@ -196,5 +198,14 @@
     "removeConfirm": "¿Quitar la clave y la configuración de {{provider}} de este equipo?",
     "urlRequired": "Escribí la URL.",
     "keyRequired": "Pegá la clave de API."
+  },
+  "approvalSetting": {
+    "label": "Pedir aprobación antes de que la IA cambie datos o estructura",
+    "help": "Vale para el asistente, los clientes MCP y el agente de las tareas programadas, y también para las lecturas que el servidor no puede asegurar como de solo lectura. Las conexiones de solo lectura o con la etiqueta prod nunca se cambian.",
+    "locked": "Tu empresa exige esta aprobación, así que no se puede desactivar.",
+    "offNote": "Desactivada: la IA ejecuta sus cambios sin preguntar. Todo queda registrado en Configuración › MCP › Actividad.",
+    "offTitle": "Desactivar la aprobación",
+    "offConfirm": "Sin aprobación, el asistente, los clientes MCP y el agente de las tareas programadas van a ejecutar cambios en tus bases (INSERT, UPDATE, DELETE, DDL) sin preguntarte. Un pedido mal entendido, o un texto de la base que el modelo siga, puede borrar o modificar datos. ¿La desactivás igual?",
+    "offOk": "Desactivar"
   }
 }

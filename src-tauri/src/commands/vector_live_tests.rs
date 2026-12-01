@@ -292,6 +292,7 @@ async fn vector_live_assistant_sees_vector_index_settings() {
                     tool,
                     &json!({ "database": name, "object": "items" }),
                     false,
+                    true,
                 )
                 .await
             }
@@ -705,6 +706,7 @@ async fn vector_live_data_script_and_import() {
             interrupter: None,
             autocommit: std::sync::atomic::AtomicBool::new(true),
             switched_to: std::sync::Mutex::new(None),
+            process_id: Default::default(),
         });
         let args = crate::commands::scripts::GenerateArgs {
             script_id: "vec".into(),

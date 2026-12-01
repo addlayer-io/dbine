@@ -34,7 +34,7 @@ use dbine_driver::{
     Family, Field, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ResultColumn,
     ScriptError, Session, TableSchema, TxState,
 };
-use duckdb::types::Value;
+use duckdb::types::{TimeUnit, Value};
 use duckdb::{AccessMode, Config, Connection, InterruptHandle};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -212,6 +212,33 @@ impl Driver for DuckDbDriver {
             rows,
             100,
             &script_literal,
+        ))
+    }
+
+    /// [`Driver::insert_script`], with MAP and STRUCT values as DuckDB's
+    /// own literals.
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        Ok(dbine_driver::ddl::insert_script_by_column(
+            &schema::SCRIPTS,
+            target.schema(),
+            &target.name,
+            &names,
+            rows,
+            100,
+            &|i, v| {
+                columns
+                    .get(i)
+                    .and_then(|c| {
+                        nested_literal(&c.type_name, v).or_else(|| utc_literal(&c.type_name, v))
+                    })
+                    .unwrap_or_else(|| script_literal(v))
+            },
         ))
     }
 
@@ -450,6 +477,78 @@ fn script_literal(v: &serde_json::Value) -> String {
     vector::literal(v).unwrap_or_else(|| dbine_driver::ddl::sql_literal(&schema::SCRIPTS, v))
 }
 
+/// A TIMESTAMPTZ value as a literal that says it's UTC: results give it
+/// as UTC without an offset, which DuckDB would read in the session's time
+/// zone (issue #240).
+fn utc_literal(type_name: &str, v: &serde_json::Value) -> Option<String> {
+    let ty = type_name.trim().to_ascii_uppercase();
+    if ty != "TIMESTAMPTZ" && ty != "TIMESTAMP WITH TIME ZONE" {
+        return None;
+    }
+    let s = v.as_str()?;
+    // `2024-01-31 13:45:00[.ffffff]`: a time after the date's space.
+    let time = s.split_once(' ')?.1;
+    if time.contains(['+', '-']) || !time.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(format!("'{s}+00'"))
+}
+
+/// A MAP or STRUCT column's value as DuckDB's own literal (`MAP {'k': 1}`,
+/// `{'a': 1}`): results give them as JSON text, which DuckDB can't cast to
+/// a MAP (issue #240). `None` for any other column, or a value that isn't
+/// such JSON.
+fn nested_literal(type_name: &str, v: &serde_json::Value) -> Option<String> {
+    use serde_json::Value as J;
+    let ty = type_name.trim_start().to_ascii_uppercase();
+    let map = ty.starts_with("MAP(");
+    if !map && !ty.starts_with("STRUCT(") {
+        return None;
+    }
+    let parsed;
+    let j = match v {
+        J::String(s) => {
+            parsed = serde_json::from_str::<J>(s).ok()?;
+            &parsed
+        }
+        other => other,
+    };
+    fn lit(j: &J) -> String {
+        match j {
+            J::Null => "NULL".into(),
+            J::Bool(b) => b.to_string(),
+            J::Number(n) => n.to_string(),
+            J::String(s) => format!("'{}'", s.replace('\'', "''")),
+            J::Array(a) => format!("[{}]", a.iter().map(lit).collect::<Vec<_>>().join(", ")),
+            J::Object(o) => format!(
+                "{{{}}}",
+                o.iter()
+                    .map(|(k, v)| format!("'{}': {}", k.replace('\'', "''"), lit(v)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+    match (map, j) {
+        (true, J::Object(_)) => Some(format!("MAP {}", lit(j))),
+        // Keys that aren't text come as `[key, value]` pairs.
+        (true, J::Array(pairs)) => {
+            let entries: Option<Vec<String>> = pairs
+                .iter()
+                .map(|p| match p {
+                    J::Array(kv) if kv.len() == 2 => {
+                        Some(format!("{}: {}", lit(&kv[0]), lit(&kv[1])))
+                    }
+                    _ => None,
+                })
+                .collect();
+            Some(format!("MAP {{{}}}", entries?.join(", ")))
+        }
+        (false, J::Object(_)) => Some(lit(j)),
+        _ => None,
+    }
+}
+
 /// A database with HNSW indexes (the vss extension's) needs vss loaded to
 /// change its tables: without it DuckDB keeps such an index unbound and
 /// refuses every write to the table, and the DDL that recreates one (sync,
@@ -626,9 +725,14 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| Error::State(e.to_string()))?
+    // A sink's run converts its cells whole on that thread too.
+    let whole = dbine_driver::values_whole();
+    tokio::task::spawn_blocking(move || {
+        let _whole = dbine_driver::WholeValues::set(whole);
+        f()
+    })
+    .await
+    .map_err(|e| Error::State(e.to_string()))?
 }
 
 impl DuckDbSession {
@@ -1590,14 +1694,21 @@ fn nested(v: Value) -> serde_json::Value {
         Value::Float(f) => json_f64(f as f64),
         Value::Double(f) => json_f64(f),
         Value::Decimal(d) => d.to_string().into(),
+        // DuckDB's ±infinity, whatever the unit.
+        Value::Timestamp(_, i64::MAX) => "infinity".into(),
+        Value::Timestamp(_, t) if t == -i64::MAX => "-infinity".into(),
         Value::Timestamp(unit, t) => timestamp(unit.to_micros(t)).into(),
         Value::Text(s) | Value::Enum(s) => s.into(),
         Value::Blob(b) => json_bytes(&b),
         // WKB, whole: the map view reads it.
         Value::Geometry(b) => json_spatial_bytes(&b),
+        Value::Date32(i32::MAX) => "infinity".into(),
+        Value::Date32(d) if d == -i32::MAX => "-infinity".into(),
         Value::Date32(d) => chrono::DateTime::from_timestamp(d as i64 * 86_400, 0)
             .map_or_else(|| d.to_string(), |t| t.format("%Y-%m-%d").to_string())
             .into(),
+        // TIME_NS keeps its nanoseconds (#260).
+        Value::Time64(TimeUnit::Nanosecond, t) => clock(t, 9).into(),
         Value::Time64(unit, t) => time_of_day(unit.to_micros(t)).into(),
         Value::Interval {
             months,
@@ -1655,13 +1766,20 @@ fn timestamp(micros: i64) -> String {
 }
 
 fn time_of_day(micros: i64) -> String {
-    let secs = micros.div_euclid(1_000_000);
-    let frac = micros.rem_euclid(1_000_000);
+    clock(micros, 6)
+}
+
+/// `13:45:00`, plus the fraction in `digits` digits when there is one, from
+/// a count of `10^-digits` seconds (6 for `TIME`, 9 for `TIME_NS`).
+fn clock(ticks: i64, digits: usize) -> String {
+    let per = 10_i64.pow(digits as u32);
+    let secs = ticks.div_euclid(per);
+    let frac = ticks.rem_euclid(per);
     let s = format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
     if frac == 0 {
         s
     } else {
-        format!("{s}.{frac:06}")
+        format!("{s}.{frac:0digits$}")
     }
 }
 
@@ -1812,8 +1930,181 @@ mod tests {
     #[test]
     fn temporal_formatting() {
         assert_eq!(time_of_day(3_723_000_001), "01:02:03.000001");
+        assert_eq!(time_of_day(3_723_000_000), "01:02:03");
+        assert_eq!(clock(45_296_123_456_789, 9), "12:34:56.123456789");
+        assert_eq!(clock(3_723_000_000_001, 9), "01:02:03.000000001");
+        assert_eq!(clock(3_723_500_000_000, 9), "01:02:03.500000000");
+        assert_eq!(clock(3_723_000_000_000, 9), "01:02:03");
         assert_eq!(interval(14, 3, 0), "1 years 2 months 3 days");
         assert_eq!(timestamp(0), "1970-01-01 00:00:00");
+    }
+
+    /// #260: a `TIME_NS` (what a Parquet `TIME` in nanoseconds reads as)
+    /// shows its nine digits, alone, `NULL` and nested, in a query's result
+    /// and in a transfer read; it used to panic the driver.
+    #[test]
+    fn time_ns_keeps_its_nanoseconds() {
+        use dbine_driver::transfer::{BatchSink, Cell, ReadSpec, RowBatch, TransferColumn};
+        let c = memory();
+        let (out, r) = run(
+            &c,
+            "SELECT TIME_NS '12:34:56.123456789' AS t, NULL::TIME_NS AS n, \
+             [TIME_NS '01:02:03.000000001'] AS l, {'a': TIME_NS '23:59:59.999999999'} AS s, \
+             TIME '13:45:00.123456' AS us",
+            10,
+        );
+        r.unwrap();
+        assert_eq!(
+            out.results[0].rows[0],
+            vec![
+                serde_json::json!("12:34:56.123456789"),
+                serde_json::Value::Null,
+                "[\"01:02:03.000000001\"]".into(),
+                "{\"a\":\"23:59:59.999999999\"}".into(),
+                "13:45:00.123456".into(),
+            ]
+        );
+
+        #[derive(Default)]
+        struct Collect(Vec<Vec<Cell>>);
+        impl BatchSink for Collect {
+            fn begin(&mut self, _: &[TransferColumn]) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn batch(&mut self, b: RowBatch) -> std::io::Result<()> {
+                self.0.extend(b.rows);
+                Ok(())
+            }
+        }
+        c.execute_batch(
+            "CREATE TABLE tns (t TIME_NS, l TIME_NS[], s STRUCT(a TIME_NS));
+             INSERT INTO tns VALUES (TIME_NS '12:34:56.123456789', [TIME_NS '01:02:03.000000001'], \
+             {'a': TIME_NS '23:59:59.999999999'}), (NULL, NULL, NULL);",
+        )
+        .unwrap();
+        let sink = Arc::new(Mutex::new(Collect::default()));
+        let spec = ReadSpec {
+            table: ObjectRef {
+                kind: kinds::TABLE.into(),
+                schema: Some("main".into()),
+                name: "tns".into(),
+            },
+            columns: None,
+            filter: None,
+        };
+        let sink_ref: dbine_driver::transfer::BatchSinkRef = sink.clone();
+        assert_eq!(transfer::read(&c, "memory", &spec, &sink_ref).unwrap(), 2);
+        let rows = std::mem::take(&mut sink.lock().unwrap().0);
+        assert_eq!(
+            rows,
+            vec![
+                vec![
+                    Cell::Time("12:34:56.123456789".into()),
+                    Cell::Json("[\"01:02:03.000000001\"]".into()),
+                    Cell::Json("{\"a\":\"23:59:59.999999999\"}".into()),
+                ],
+                vec![Cell::Null, Cell::Null, Cell::Null],
+            ]
+        );
+    }
+
+    /// A value of every type DuckDB lists, alone, in a list and in a struct,
+    /// reads without a panic (#260 was `TIME_NS`'s).
+    #[test]
+    fn every_type_reads_without_panicking() {
+        let c = memory();
+        let names: Vec<String> = c
+            .prepare("SELECT DISTINCT type_name FROM duckdb_types() ORDER BY 1")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        // The first of these that casts to a type, not NULL, is its sample.
+        const SAMPLES: &[&str] = &[
+            "1",
+            "'12:34:56.123456789'",
+            "'2024-01-02 03:04:05.123456789'",
+            "'12:34:56+02'",
+            "'1 day 2 hours'",
+            "'123e4567-e89b-12d3-a456-426614174000'",
+            "'101'",
+            "'POINT (1 2)'",
+            "'{\"a\": 1}'",
+            "'\\x01\\x02'::BLOB",
+            "'x'",
+            "true",
+        ];
+        let mut exprs: Vec<String> = [
+            "[1.5, 2.5]::FLOAT[2]",
+            "{'a': 1, 'b': 'x'}",
+            "MAP {'k': 1}",
+            "MAP {1: 'x'}",
+            "union_value(n := 1)::UNION(n INTEGER, s VARCHAR)",
+            "'b'::ENUM('a', 'b')",
+            "1.5::DECIMAL(4,1)",
+            "1.5::DECIMAL(9,2)",
+            "1.5::DECIMAL(18,3)",
+            "1.5::DECIMAL(38,10)",
+            "12::DECIMAL(38,0)",
+            "340282366920938463463374607431768211455::UHUGEINT",
+            "123456789012345678901234567890::BIGNUM",
+        ]
+        .map(String::from)
+        .to_vec();
+        let mut skipped = Vec::new();
+        for ty in &names {
+            let sample = SAMPLES
+                .iter()
+                .map(|s| format!("CAST({s} AS {ty})"))
+                .find(|e| {
+                    c.query_row(&format!("SELECT ({e}) IS NOT NULL"), [], |r| {
+                        r.get::<_, bool>(0)
+                    })
+                    .unwrap_or(false)
+                });
+            match sample {
+                Some(e) => exprs.push(e),
+                None => skipped.push(ty.as_str()),
+            }
+        }
+        for ty in [
+            "time_ns",
+            "timetz",
+            "timestamp_ns",
+            "interval",
+            "bit",
+            "geometry",
+        ] {
+            assert!(
+                exprs.iter().any(|e| e.ends_with(&format!(" AS {ty})"))),
+                "no sample of {ty}"
+            );
+        }
+        let mut panicked = Vec::new();
+        let mut failed = Vec::new();
+        for e in &exprs {
+            for sql in [
+                format!("SELECT {e}"),
+                format!("SELECT [{e}]"),
+                format!("SELECT {{'a': {e}}}"),
+            ] {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&c, &sql, 1)));
+                match r {
+                    Err(p) => panicked.push(format!(
+                        "{sql}: {}",
+                        p.downcast_ref::<String>()
+                            .cloned()
+                            .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                            .unwrap_or_default()
+                    )),
+                    Ok((_, Err(err))) => failed.push(format!("{sql}: {err}")),
+                    Ok(_) => {}
+                }
+            }
+        }
+        eprintln!("no sample: {skipped:?}\nerrors: {failed:#?}");
+        assert!(panicked.is_empty(), "{panicked:#?}");
     }
 
     #[tokio::test]

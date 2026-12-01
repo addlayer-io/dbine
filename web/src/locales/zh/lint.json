@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich 和 Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "查看问题",
@@ -311,6 +312,11 @@
       "title": "未知的列",
       "message": "“{{table}}”没有列“{{column}}”",
       "why": "该列不在表已加载的列中。仅检查带限定的列（别名.列）或 INSERT 列表中的列，且仅当表存在并且其列已加载时才检查。"
+    },
+    "drop-index": {
+      "title": "删除索引",
+      "message": "会删除 {{property}} 的 {{kind}} 索引：数据保留，但使用该索引的搜索会失败或扫描整个标签",
+      "why": "节点和边会保留，但在 HelixDB 中，向量搜索和文本搜索只能配合各自的索引使用：没有索引时，vector_search_… 和 text_search_… 会返回 index_not_found。没有相等索引或范围索引时，按该属性进行的过滤和排序会扫描标签下的所有元素，唯一索引也不再阻止重复值。重新创建会在后台对所有元素重建索引。请确认已连接到正确的服务器，且该索引确为您要删除的索引。"
     }
   }
 }

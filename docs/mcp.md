@@ -24,13 +24,14 @@ Each connection has a level, which decides what a client can do with it:
 | Disabled | Nothing: clients don't see the connection. |
 | Schema | List databases and objects, and see columns, keys, indexes and foreign keys. No data. |
 | Read | Also: sample rows (up to 100), read-only queries (up to 500 rows, 30 s by default) and estimated execution plans. |
-| Write | Also: changes to data and structure with `execute`. Each one is approved in DBine before it runs (see [Approvals](#approvals)). |
+| Write | Also: changes to data and structure with `execute`. Each one is approved in DBine before it runs, unless approvals are turned off (see [Approvals](#approvals)). |
 
 The **default level** is chosen in Settings › MCP and applies to connections
 without their own level. Out of the box it's **Schema**. In each connection's
 form, **MCP access** lets you use the default or set another one.
 
-Two caps always apply, whatever level is chosen:
+Two caps always apply, whatever level is chosen (and whatever the approval
+setting says):
 
 - a connection tagged `prod` (upper or lower case) never goes beyond **Read**;
 - a connection configured as read-only never goes beyond **Read**.
@@ -83,7 +84,8 @@ built-in, side-effect-free functions:
   too: whether a request only reads depends on the connection's API key or user,
   which DBine can't check; Chroma's own server checks no key at all; Ahnlich's
   and Ahnlich AI's too: they have no read-only mode to ask the server for),
-  except Neo4j's Cypher and Weaviate's `SEARCH` and GraphQL. For Cypher the list is
+  except Neo4j's Cypher, Weaviate's `SEARCH` and GraphQL and HelixDB's native
+  read batches. For Cypher the list is
   Neo4j's own functions (Cypher 25's `vector_distance`, `vector_norm`,
   `vector_dimension_count` and `vector()` among them, and
   `vector.similarity.*`) and its vector and full-text index searches
@@ -124,6 +126,20 @@ built-in, side-effect-free functions:
   `explainScore`, `creationTimeUnix`, `lastUpdateTimeUnix`, `isConsistent`
   and `group` in `_additional`. Any other name asks, and so do REST
   requests (whether one only reads depends on the connection's API key).
+  HelixDB's native queries (the JSON operation tree sent to `POST /v2/query`)
+  are server-enforced: a batch marked `request_type: "read"` is refused by
+  the server if it holds any mutation, including `create_index`. It runs
+  without asking only when the text is exactly one batch, written as a JSON
+  object alone or as `POST /v2/query` with the body on the next line, with
+  `request_type: "read"`, a `query` that has only `read`, and no key
+  repeated in any object. The driver rebuilds the batch before sending it
+  (`request_type: "read"` first, only the read batch, each key once), so
+  what the server runs is what was checked. These ask for approval: Cypher
+  and SQL (`/v2/cypher` and `/v2/sql` are translated, and a read can't be
+  told from a write by the text alone), `GET` requests, explains, a path with
+  parameters (a query string: DBine doesn't know what they change),
+  comments, a second unit or extra text, writes, and a `read` batch mixed
+  with `write`. This was checked against server v0.0.19.
   The check sees calls, not what an object runs
   inside: a view, a user-defined cast or operator, or a user's function
   that shadows a built-in's name can still call code, which the read-only
@@ -195,6 +211,28 @@ If you don't answer within **2 minutes**, the request is rejected and the
 assistant receives "no response: rejected". If several arrive at once, they're
 shown one at a time, with the number still waiting. Each request and its
 result (approved, rejected or no response) are recorded in the activity.
+
+The same dialog shows the requests of a scheduled task's
+[AI agent step](scheduled-tasks.md#ai-agent), worded as the task's ("The task
+“Cierre” wants to modify…"): from a run in DBine, and from a run the system
+scheduler started while DBine is open, which asks through the state file. It
+waits as long as the step says (10 minutes by default), and its **Approve
+all** covers the rest of that run only.
+
+### The approval setting and "Approve all"
+
+Whether these requests are asked at all is decided by **Settings › AI ›
+"Ask for approval before the AI changes data or structure"**
+([ai-assistant.md](ai-assistant.md#approvals)), which applies to every AI:
+MCP clients, DBine's assistant and the agent step.
+
+- **On (the default):** each request waits for the dialog above. **Approve
+  all** stays as the per-client option for this session of DBine.
+- **Off:** no dialog: `execute` (at the `write` level) and unenforced reads
+  run at once, and the client receives "run without asking for approval (the
+  user turned it off in DBine)". They're logged as such in the activity. The
+  access levels and the `prod` and read-only caps still apply.
+- A company (DBine Enterprise) can lock the setting on.
 
 ## Connect Claude Code
 
@@ -310,14 +348,20 @@ connection.
 
 The tool says how a read or a write was allowed: `run_query · read enforced
 by the server`, `run_query · approved`, `run_query · approved (approve all)`,
-`run_query · approved in the chat` (DBine's assistant), and the request,
-rejection or lack of response of the ones that asked.
+`run_query · approved in the chat` (DBine's assistant), `execute · without
+asking for approval (turned off)`, and the request, rejection or lack of
+response of the ones that asked. An agent step's call refused because the task
+ran with DBine closed says `rejected: DBine was closed`.
+
+Besides MCP clients, the log has DBine's own AIs: "DBine assistant" (the chat)
+and each scheduled task's agent step, as "Task “name”".
 
 ## Sessions
 
 MCP has no sessions of its own: each call arrives separately. DBine groups a
 client's calls with no pause longer than 30 minutes into a session: what an
-agent did. Settings › MCP lists them, newest first, with the same filters as
+agent did. Each run of a scheduled task's agent step starts a session of its
+own, however soon after the last one. Settings › MCP lists them, newest first, with the same filters as
 the activity: the client, when, the connections it used and what it did (calls,
 reads, writes, rejected and failed ones).
 

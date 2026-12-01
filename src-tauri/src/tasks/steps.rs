@@ -34,13 +34,14 @@ pub(super) async fn run(
         kinds::SEND_MAIL => super::mail::step(ctx.state, step, vars).await,
         kinds::SEND_MESSAGE => super::message::step(ctx.task, step, vars).await,
         kinds::RUN_NOTEBOOK => run_notebook(ctx, step, vars, notebook).await,
+        kinds::AI_AGENT => super::agent::step(ctx, step, vars).await,
         other => Err(CommandError::BadRequest(format!(
             "esta versión de DBine no sabe ejecutar pasos «{other}»"
         ))),
     }
 }
 
-fn config<T: for<'de> Deserialize<'de>>(step: &Step) -> CommandResult<T> {
+pub(super) fn config<T: for<'de> Deserialize<'de>>(step: &Step) -> CommandResult<T> {
     serde_json::from_value(step.config.clone()).map_err(|e| {
         CommandError::BadRequest(format!("la configuración del paso no es válida: {e}"))
     })
@@ -55,7 +56,7 @@ fn need_connection(t: &Target) -> CommandResult<()> {
 
 /// `folder/name` with the variables expanded, the folder created and the
 /// name made safe for every OS.
-fn out_path(folder: &str, name: &str, ext: &str, vars: &Vars) -> CommandResult<PathBuf> {
+pub(super) fn out_path(folder: &str, name: &str, ext: &str, vars: &Vars) -> CommandResult<PathBuf> {
     let vars = &super::without_db_text(vars);
     let folder = expand(folder.trim(), vars);
     if folder.is_empty() {
@@ -231,7 +232,7 @@ async fn export(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResult<StepDo
     let finished = {
         let mut s = entry.session.lock().await;
         tokio::select! {
-            r = s.execute(&sql, usize::MAX, &mut out) => Some(r),
+            r = dbine_driver::whole_values(true, s.execute(&sql, usize::MAX, &mut out)) => Some(r),
             _ = entry.cancel.notified() => None,
         }
     };

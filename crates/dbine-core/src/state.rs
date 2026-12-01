@@ -581,6 +581,9 @@ impl StateStore {
         // Links the user made between a lineage source and a connection.
         conn.execute_batch(crate::lineage_link::TABLE)
             .map_err(db_err)?;
+        // Per-statement durations, for the estimated time (#231).
+        conn.execute_batch(crate::statement_times::TABLE)
+            .map_err(db_err)?;
         let store = Self {
             conn: Mutex::new(conn),
             hook: RwLock::new(None),
@@ -1693,11 +1696,16 @@ impl StateStore {
         rows.collect::<std::result::Result<_, _>>().map_err(db_err)
     }
 
-    /// Delete some entries, or all of them (`None`).
+    /// Delete some entries, or all of them (`None`): then the statements'
+    /// durations too (`statement_times`), what the estimated time goes by.
     pub fn delete_history(&self, ids: Option<&[i64]>) -> Result<()> {
         let c = self.lock()?;
         match ids {
-            None => c.execute("DELETE FROM query_history", []).map_err(db_err)?,
+            None => {
+                c.execute("DELETE FROM statement_times", [])
+                    .map_err(db_err)?;
+                c.execute("DELETE FROM query_history", []).map_err(db_err)?
+            }
             Some(ids) => {
                 let mut n = 0;
                 for id in ids {
@@ -2255,6 +2263,52 @@ impl StateStore {
         Ok(())
     }
 
+    /// Set (or remove) a machine-local setting without telling the windows:
+    /// plumbing between DBine's own processes (the app's heartbeat, the
+    /// approvals a scheduled run asks the open app for), written every few
+    /// seconds, that no window shows. Only keys under [`LOCAL_PREFIX`].
+    pub fn set_local_quietly(&self, key: &str, value: Option<&serde_json::Value>) -> Result<()> {
+        if !key.starts_with(LOCAL_PREFIX) {
+            return Err(Error::State(format!(
+                "{key} is not a machine-local setting"
+            )));
+        }
+        let c = self.lock()?;
+        match value {
+            Some(v) => c.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2",
+                params![key, serde_json::to_string(v)?],
+            ),
+            None => c.execute("DELETE FROM settings WHERE key = ?1", [key]),
+        }
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// The machine-local settings whose key starts with `prefix` (itself
+    /// under [`LOCAL_PREFIX`]), by key.
+    pub fn local_settings(&self, prefix: &str) -> Result<Vec<(String, serde_json::Value)>> {
+        if !prefix.starts_with(LOCAL_PREFIX) {
+            return Ok(Vec::new());
+        }
+        let c = self.lock()?;
+        let mut stmt = c
+            .prepare(
+                "SELECT key, value FROM settings WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([prefix], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(db_err)?;
+        rows.map(|row| {
+            let (k, v) = row.map_err(db_err)?;
+            Ok((k, serde_json::from_str(&v)?))
+        })
+        .collect()
+    }
+
     /// The user preferences (settings outside [`LOCAL_PREFIX`]).
     pub fn list_settings(&self) -> Result<BTreeMap<String, serde_json::Value>> {
         let c = self.lock()?;
@@ -2482,7 +2536,8 @@ fn row_to_project(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     })
 }
 
-fn text_hash(s: &str) -> String {
+/// SHA-256 of a text, hex.
+pub(crate) fn text_hash(s: &str) -> String {
     use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(s.as_bytes()))
 }
@@ -3116,6 +3171,36 @@ mod tests {
         assert!(!s.is_temporary_connection("t2").unwrap());
         assert_eq!(ids(s.list_connections().unwrap()), ["saved", "t2"]);
         assert_eq!(s.purge_temporary_connections().unwrap(), 0);
+    }
+
+    #[test]
+    fn local_settings_written_quietly_and_listed_by_prefix() {
+        let s = StateStore::open_in_memory().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(0));
+        let sink = seen.clone();
+        s.set_change_hook(Box::new(move |_| *sink.lock().unwrap() += 1));
+        s.set_local_quietly("local.relay.a", Some(&serde_json::json!(1)))
+            .unwrap();
+        s.set_local_quietly("local.relay.b", Some(&serde_json::json!({"x": 2})))
+            .unwrap();
+        s.set_local_quietly("local.relayed", Some(&serde_json::json!(3)))
+            .unwrap();
+        assert_eq!(*seen.lock().unwrap(), 0, "no window hears of them");
+        let got = s.local_settings("local.relay.").unwrap();
+        assert_eq!(
+            got,
+            vec![
+                ("local.relay.a".to_string(), serde_json::json!(1)),
+                ("local.relay.b".to_string(), serde_json::json!({"x": 2})),
+            ]
+        );
+        s.set_local_quietly("local.relay.a", None).unwrap();
+        assert_eq!(s.local_settings("local.relay.").unwrap().len(), 1);
+        // Only machine-local keys.
+        assert!(s
+            .set_local_quietly("ui.theme", Some(&serde_json::json!("x")))
+            .is_err());
+        assert!(s.local_settings("ui.").unwrap().is_empty());
     }
 
     #[test]

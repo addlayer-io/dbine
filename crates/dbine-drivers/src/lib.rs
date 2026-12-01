@@ -84,6 +84,7 @@ packages! {
     "faiss" => dbine_driver_faiss,
     "firebird" => dbine_driver_firebird,
     "hana" => dbine_driver_hana,
+    "helixdb" => dbine_driver_helixdb,
     "influxdb" => dbine_driver_influxdb,
     "iotdb" => dbine_driver_iotdb,
     "ksqldb" => dbine_driver_ksqldb,

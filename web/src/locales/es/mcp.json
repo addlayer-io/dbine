@@ -70,7 +70,10 @@
     "rejected": "rechazado",
     "timeout": "sin respuesta",
     "enforced": "lectura asegurada por el servidor",
-    "approved_in_chat": "aprobado en el chat"
+    "approved_in_chat": "aprobado en el chat",
+    "no_approval": "sin pedir aprobación (desactivada)",
+    "no_user": "rechazado: DBine estaba cerrado",
+    "agentStart": "empieza el agente de la tarea"
   },
   "approveAllOn": "Aprueba todo hasta cerrar DBine",
   "approveAllOff": "Quitar",
@@ -93,7 +96,15 @@
     "readTitle": "«{{client}}» quiere leer de {{connection}} · {{database}}",
     "readTitleNoDb": "«{{client}}» quiere leer de {{connection}}",
     "readIntro": "{{client}} pidió esta lectura en {{engine}}. {{engine}} no puede asegurar en el servidor que sea solo de lectura, así que no se ejecuta hasta que la apruebes.",
-    "readApproveAllWarning": "«Aprobar todo» ejecuta sin preguntar todas las lecturas que pida {{client}} hasta que cierres DBine o lo quites en Configuración › MCP. Las escrituras se siguen preguntando."
+    "readApproveAllWarning": "«Aprobar todo» ejecuta sin preguntar todas las lecturas que pida {{client}} hasta que cierres DBine o lo quites en Configuración › MCP. Las escrituras se siguen preguntando.",
+    "taskTitle": "La tarea «{{task}}» quiere modificar {{connection}} · {{database}}",
+    "taskTitleNoDb": "La tarea «{{task}}» quiere modificar {{connection}}",
+    "taskReadTitle": "La tarea «{{task}}» quiere leer de {{connection}} · {{database}}",
+    "taskReadTitleNoDb": "La tarea «{{task}}» quiere leer de {{connection}}",
+    "taskIntro": "El agente de IA de la tarea «{{task}}» pidió ejecutar este código en {{engine}}. No se ejecuta nada hasta que lo apruebes.",
+    "taskReadIntro": "El agente de IA de la tarea «{{task}}» pidió esta lectura en {{engine}}. {{engine}} no puede asegurar en el servidor que sea solo de lectura, así que no se ejecuta hasta que la apruebes.",
+    "taskRunApproveAllWarning": "«Aprobar todo» ejecuta sin preguntar todo lo que pida el agente de la tarea «{{task}}» hasta que termine esta ejecución de la tarea. El riesgo es tuyo: revisá qué le pide la tarea antes de elegirlo.",
+    "taskRunReadApproveAllWarning": "«Aprobar todo» ejecuta sin preguntar todas las lecturas que pida el agente de la tarea «{{task}}» hasta que termine esta ejecución de la tarea. Los cambios se siguen preguntando."
   },
   "ok": "OK",
   "error": "Error",

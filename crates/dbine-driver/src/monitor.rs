@@ -239,3 +239,38 @@ pub struct ServerProcess {
     /// Its current (or last) statement, whole.
     pub sql: Option<String>,
 }
+
+/// What the engine itself records about how long a statement takes
+/// ([`crate::Session::statement_stats`]): the estimate's fallback when DBine
+/// never ran the statement on this connection.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StatementStats {
+    /// Mean time of one run, ms.
+    pub mean_ms: u64,
+    /// How many runs the mean covers (`0` when it is the plan's own
+    /// estimate rather than past runs).
+    #[serde(default)]
+    pub executions: u64,
+    /// Where it comes from, in the engine's words ("pg_stat_statements",
+    /// "v$sql", "sys.dm_exec_query_stats", "events_statements_summary_by_digest",
+    /// "plan"…), shown in the estimate's tooltip.
+    pub source: String,
+}
+
+/// Progress the engine reports for a statement another session is running
+/// ([`crate::Session::statement_progress`]). Engines fill what they report;
+/// the rest stays `None`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StatementProgress {
+    /// Done so far, 0 to 100.
+    pub percent: Option<f64>,
+    /// The engine's own estimate of what is left, ms.
+    pub remaining_ms: Option<u64>,
+    /// What it is doing, in the engine's words ("building index: scanning
+    /// table", "Table Scan", "stage/sql/alter table (read PK and internal
+    /// sort)"…).
+    pub phase: Option<String>,
+    /// Where it comes from ("v$session_longops", "sys.dm_exec_requests",
+    /// "pg_stat_progress_create_index", "events_stages_current"…).
+    pub source: String,
+}

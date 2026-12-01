@@ -2,8 +2,8 @@
 
 A task runs on its own, at the time you choose, **with DBine closed**: it runs
 a script, exports a query, compares two schemas, makes a backup, documents a
-database, runs a notebook or sends an email, and notifies you with a system
-notification.
+database, runs a notebook, has an AI agent check or change your databases, or
+sends an email or a message, and notifies you with a system notification.
 
 ## Where it is
 
@@ -253,7 +253,99 @@ Nobody is there to answer, so the step **never asks**:
   read-only connection is refused.
 - The opt-ins and authorizations are stored in the task (this machine's
   state); the MCP server and the assistant have no tools for scheduled
-  tasks, and the phone app can only run a saved task, never edit it.
+  tasks (an [AI agent step](#ai-agent) can't edit them either), and the phone
+  app can only run a saved task, never edit it.
+
+### AI agent
+
+An AI model does a job on the connections you choose, with DBine's own tools,
+and leaves a report: compare a migration's source and target every night and
+raise an alert only if they differ, check the quality of critical tables after
+each load, or read what an export left and summarize it for the mail that
+follows.
+
+- **Provider and model:** any of the [assistant's](ai-assistant.md#providers):
+  the built-in model, Ollama, LM Studio, Claude Code, Codex or an API key.
+  Claude Code and Codex run with the user's own account and get no tools or
+  MCP servers of their own: DBine runs the tools and answers them, as in the
+  chat (`src-tauri/src/commands/ai_loop.rs`, the same loop).
+- **What it has to do:** the prompt, with the task's [variables](#variables)
+  (`{date}`, `{task}`, `{steps.1.file}`…). `{results}`, `{alerts}` and an
+  earlier agent's `{steps.N.answer}` stay as written: they're database text.
+- **Connections it may use:** one or more, and for each, optionally, the
+  databases. The agent sees nothing else: `list_connections` lists only
+  these, and a call to another connection or database is refused and the
+  agent told so.
+- **Reads:** the structure always (databases, objects, columns, indexes and
+  their usage). Rows (`sample_rows`, `run_query`, `explain`) with a local
+  model; with a remote one (Claude Code, Codex, an API key) only with
+  **Allow sending data to the provider**, off by default: off, it gets the
+  structure only, as in the chat, and the data tools aren't offered.
+- **Allow changes (writes and DDL):** off by default. On, the agent also gets
+  `execute` and the editor warns what it means. A read-only connection or one
+  tagged `prod` is never changed. What a change returns reaches a remote model
+  as counts only, unless it may receive data.
+- **Limits:** at most **30** tool calls, **15 minutes**, and **10 minutes** of
+  wait for each approval, by default. Asking for more calls than allowed, not
+  finishing in time or a provider error **fails the step**; **If it fails**
+  decides what follows, as for any step.
+- **Only if…:** as for any step (see [above](#only-if)).
+- **Folder and file name:** where the report goes (`.md`).
+
+**Approvals.** The task's saved approval (see
+[Changes are approved](#changes-are-approved)) can't cover the agent: its SQL
+isn't known before it runs. The **AI approval setting** decides instead
+(Settings › AI, [ai-assistant.md](ai-assistant.md#approvals)), for the changes
+and for the reads the server can't enforce as read-only:
+
+| | Approval on (default) | Approval off |
+|---|---|---|
+| Run in DBine (**Run now**, the phone app) | DBine's approval dialog, worded as the task's, plus a system notification; it waits up to the step's limit and is rejected after it | Runs without asking |
+| Run by the system scheduler, DBine open | The same dialog in the open DBine, plus a system notification, asked through the state store (below); it waits up to the step's limit and is rejected after it, or at once if DBine closes meanwhile | Runs without asking |
+| Run by the system scheduler, DBine closed | **Refused at once**: there is nobody to ask | Runs without asking |
+
+A refused call doesn't run: the agent is told and goes on, and the step lists
+each refusal in its messages and in the report. Saving a task whose agent may
+make changes says this. **Approve all** in the dialog covers the rest of that
+run only.
+
+**How a scheduled run asks the open DBine.** The system scheduler's run is a
+process of its own (see [below](#how-it-runs-with-dbine-closed)), so it asks
+through the state file, as cancelling a run does
+(`src-tauri/src/mcp/relay.rs`):
+
+- While DBine is open it writes a heartbeat, `local.gui-alive`, every 3
+  seconds. A run counts DBine as open when the heartbeat is under 10 seconds
+  old; DBine removes it when it closes.
+- The run writes each request (the task, the connection and database, the
+  kind, the exact code and when it ends) under
+  `local.approval-request.<id>`, and checks `local.approval-answer.<id>`
+  every second until the step's wait ends.
+- DBine checks for requests every second, shows each in its approval dialog
+  and writes the answer back.
+- The run removes both entries once it has the answer, gives up or stops.
+  What a process that died left is removed by age: a request a minute past
+  its end, an answer a minute old.
+- These entries are machine-local, never part of a backup or of cloud sync,
+  and the windows aren't told of them.
+
+**Log.** Every call goes to the MCP activity (Settings › MCP › Activity) as
+**Task “name”**, with how it was allowed, and each run is a
+[session](mcp.md#sessions) of its own that can be opened as a notebook.
+
+**Report.** A Markdown file with the task, the step and the start time, the
+agent's final answer, the alerts it raised and every tool call with its
+connection, database, result and duration. The answer is written in DBine's
+interface language.
+
+**Alerts.** The agent can call `raise_alert` with a reason: the step gets an
+alert ("El agente avisó: …"), so the task notifies with **If it fails or finds
+differences**, and the later steps with **Only if… A previous step raised an
+alert** run.
+
+It produces `file` (the report), `answer` (the final answer, for a later mail
+or message: like `{results}`, it's left as written anywhere else), `calls`
+and `refused`.
 
 ### Send an email
 
@@ -354,10 +446,11 @@ In file names, folders, scripts, emails and messages you can use:
 | `{results}` | one line per step that ran before this one: ✓ fine, ✗ failed or – not run (its **Only if…**), its number, name and summary |
 | `{alerts}` | the alerts the earlier steps raised, one per line |
 
-`{results}` and `{alerts}` work only in the text of a mail or a message
-(subject and body): they carry text that comes from the databases, such as an
-earlier step's error, so a script's SQL, a file name or folder, an address or
-an attachment path leaves them as written. They're written in DBine's interface language (the one
+`{results}`, `{alerts}` and an AI agent's `{steps.N.answer}` work only in the
+text of a mail or a message (subject and body): they carry text that comes
+from the databases, such as an earlier step's error or what the agent read,
+so a script's SQL, a file name or folder, an address, an attachment path or
+another agent's prompt leaves them as written. They're written in DBine's interface language (the one
 picked in **Settings › General › Language**, or the system's), also when the
 task runs with DBine closed. Errors that come from a database server stay in
 the server's own words.
@@ -375,6 +468,7 @@ What each step produces:
 | DBine copy | `file`, `rows` |
 | Document the database | `file`, `tables` |
 | Run a notebook | `file`, `html`, `markdown`, `notebook`, `cells` |
+| AI agent | `file`, `answer`, `calls`, `refused` |
 | Send an email | `recipients` |
 
 Example: a step 1 that exports and a step 2 that saves a copy as
@@ -423,13 +517,24 @@ approved.
 - Exporting, comparing, making backups, documenting the database and sending
   emails or messages do not ask for approval: they do not change the database (the
   comparison writes a script to a file, it does not run it).
+- An **AI agent** step isn't part of this approval: its SQL isn't known before
+  it runs. The AI approval setting decides for it (see [AI agent](#ai-agent)).
 
 ## How it runs with DBine closed
 
 When saving, DBine registers the task in the system scheduler. At the given
 time, the system starts DBine in a **windowless mode**: it loads the task,
 runs it and exits. In that mode nothing else of the app starts (no MCP
-server, no updater, no telemetry, no cloud sync).
+server, no updater, no telemetry, no cloud sync). A task with an
+[AI agent](#ai-agent) step also loads the AI providers (with their API keys,
+read from the vault with the same 45-second limit as passwords) and the MCP
+activity log, without starting the MCP server; the built-in model's engine is
+downloaded on first use as in the app. Whatever needs the user's approval is
+asked of DBine when it's open, and refused at once when it's closed (see
+[AI agent](#ai-agent)).
+
+This mode runs every scheduled run, also when DBine is open: only **Run now**
+and the phone app run the task inside the app.
 
 The system entry carries **only the task id**, never connections or
 passwords.
@@ -478,6 +583,13 @@ Each task keeps its **last 200 runs**. For each one you can see:
 - the server messages (`PRINT`, warnings) and the errors.
 
 **Results, data rows and passwords are not stored.**
+
+## Estimated duration
+
+The task list and the task's tab show the **estimated duration**: the median
+of its last 20 successful runs, from the history above. A running task shows
+the time it has been running against it (`elapsed / estimate`, and "más de lo
+estimado" once past it). A task with no successful run has no estimate.
 
 ## Settings › Mail
 
@@ -540,6 +652,12 @@ Tasks add no methods to the drivers: each step type uses what already exists.
 - **Send a message:** it does not use the driver; it posts to the chat
   service over HTTPS (`src-tauri/src/tasks/message.rs`). Command:
   `scheduled_message_test` (the **Test** button).
+- **AI agent:** the MCP server's tools (`mcp::tools::task_call`, scoped to the
+  step's connections and databases) and the assistant's tool loop
+  (`commands/ai_loop.rs`), in `src-tauri/src/tasks/agent.rs`. Its config
+  (`ai_agent`): `provider`, `model`, `prompt`, `connections`
+  (`[{connection_id, databases}]`), `allow_data`, `allow_writes`,
+  `max_calls`, `max_minutes`, `approval_minutes`, `folder`, `file_name`.
 
 The model (`ScheduledTask`, `Step`, `TaskRun`) is in
 `crates/dbine-core/src/tasks.rs`. Each step type is a function in

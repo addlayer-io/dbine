@@ -538,6 +538,8 @@ impl Driver for HanaDriver {
             // REAL_VECTOR and HALF_VECTOR (HANA Cloud): describes, DDL,
             // literals, transfers and HNSW vector indexes (see `vector`).
             vectors: true,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }
@@ -1788,7 +1790,10 @@ async fn vector_columns(
 async fn vector_cell(v: HdbValue<'static>) -> Value {
     let bytes = match v {
         HdbValue::BINARY(b) => b,
-        HdbValue::ASYNC_BLOB(mut b) => match b.read_slice(0, BLOB_CAP).await {
+        HdbValue::ASYNC_BLOB(mut b) => match b
+            .read_slice(0, lob_cap(b.total_byte_length(), BLOB_CAP))
+            .await
+        {
             Ok(bytes) => bytes,
             Err(e) => return format!("<{}>", message(&e)).into(),
         },
@@ -1824,19 +1829,24 @@ async fn cell(v: HdbValue<'static>) -> Value {
         HdbValue::SECONDTIME(t) => t.to_string().into(),
         HdbValue::ASYNC_CLOB(mut c) => {
             let total = c.total_byte_length();
-            match c.read_slice(0, TEXT_CAP).await {
-                Ok(s) => capped(s.data, total > u64::from(TEXT_CAP)).into(),
+            let cap = lob_cap(total, TEXT_CAP);
+            match c.read_slice(0, cap).await {
+                Ok(s) => capped(s.data, total > u64::from(cap)).into(),
                 Err(e) => format!("<{}>", message(&e)).into(),
             }
         }
         HdbValue::ASYNC_NCLOB(mut c) => {
             let total = c.total_char_length();
-            match c.read_slice(0, TEXT_CAP).await {
-                Ok(s) => capped(s.data, total > u64::from(TEXT_CAP)).into(),
+            let cap = lob_cap(total, TEXT_CAP);
+            match c.read_slice(0, cap).await {
+                Ok(s) => capped(s.data, total > u64::from(cap)).into(),
                 Err(e) => format!("<{}>", message(&e)).into(),
             }
         }
-        HdbValue::ASYNC_BLOB(mut b) => match b.read_slice(0, BLOB_CAP).await {
+        HdbValue::ASYNC_BLOB(mut b) => match b
+            .read_slice(0, lob_cap(b.total_byte_length(), BLOB_CAP))
+            .await
+        {
             Ok(bytes) => json_bytes(&bytes),
             Err(e) => format!("<{}>", message(&e)).into(),
         },
@@ -1848,6 +1858,16 @@ async fn cell(v: HdbValue<'static>) -> Value {
             Value::Array(arr).to_string().into()
         }
         other => other.to_string().into(),
+    }
+}
+
+/// How much of a LOB of `total` to read: up to `cap` for the grid, all of
+/// it for a sink's run ([`dbine_driver::values_whole`]).
+fn lob_cap(total: u64, cap: u32) -> u32 {
+    if dbine_driver::values_whole() {
+        u32::try_from(total).unwrap_or(u32::MAX)
+    } else {
+        cap
     }
 }
 
@@ -1894,6 +1914,15 @@ fn format_type(ty: &str, len: Option<i64>, scale: Option<i64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: a sink's run reads a LOB whole, the grid up to its cap.
+    #[test]
+    fn lobs_are_read_whole_for_a_sink() {
+        assert_eq!(lob_cap(5_000_000, TEXT_CAP), TEXT_CAP);
+        let _whole = dbine_driver::WholeValues::set(true);
+        assert_eq!(lob_cap(5_000_000, TEXT_CAP), 5_000_000);
+        assert_eq!(lob_cap(u64::MAX, BLOB_CAP), u32::MAX);
+    }
+
     use super::*;
 
     #[test]

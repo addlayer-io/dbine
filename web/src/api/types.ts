@@ -789,6 +789,62 @@ export interface QueryMessage {
   message: Message;
 }
 
+/** Where a statement's expected time comes from: its own past runs on this
+ *  connection and database, runs of a similar statement (other literals),
+ *  or the engine's own statistics. */
+export type EtaSource = 'history' | 'similar' | 'engine';
+
+/** One statement's expected time (`query_estimate`, `query-estimate`).
+ *  `start`/`end` are UTF-16 offsets in the text sent. */
+export interface StatementEta {
+  start: number;
+  end: number;
+  line: number;
+  /** Null: nothing to go on. */
+  ms: number | null;
+  source: EtaSource | null;
+  /** The past runs behind it (the engine's executions for `engine`). */
+  runs: number;
+  /** For `engine`: the engine's statistics it read ("pg_stat_statements", "v$sql"…). */
+  engine_source: string | null;
+}
+
+/** How long a text is expected to take, statement by statement. */
+export interface QueryEstimate {
+  statements: StatementEta[];
+  /** The sum of the known statements; null: none known. */
+  total_ms: number | null;
+  /** Statements without an estimate. */
+  unknown: number;
+}
+
+/** Event `query-estimate`: the estimate of what a run runs, at its start,
+ *  and again if the engine's statistics fill some statements. */
+export interface QueryEstimateEvent {
+  session_id: string;
+  estimate: QueryEstimate;
+}
+
+/** Progress the engine reports for a running statement. */
+export interface StatementProgress {
+  /** 0 to 100. */
+  percent: number | null;
+  remaining_ms: number | null;
+  /** What it's doing, in the engine's words. */
+  phase: string | null;
+  /** Where it comes from ("v$session_longops", "sys.dm_exec_requests"…). */
+  source: string;
+}
+
+/** Event `query-engine-progress`: every ~2 s once a statement ran longer
+ *  than ~3 s, on engines that report it. `progress: null`: nothing to report
+ *  (back to the estimate). */
+export interface QueryEngineProgress {
+  session_id: string;
+  statement: number;
+  progress: StatementProgress | null;
+}
+
 export interface PlanNode {
   op: string;
   detail: string;

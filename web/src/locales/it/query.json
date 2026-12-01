@@ -120,5 +120,50 @@
     "closeUnpinned": "Chiudi le non fissate",
     "ranAt": "Eseguita: {{time}}",
     "namePlaceholder": "Nome del risultato"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (simile)",
+    "approxMore": "≈ {{duration}} o più",
+    "approxMoreSimilar": "≈ {{duration}} o più (simile)",
+    "tip": {
+      "history_one": "Stima in base all'ultima esecuzione di questa query su questa connessione.",
+      "history_many": "Stima: mediana delle ultime {{count}} esecuzioni di questa query su questa connessione.",
+      "history_other": "Stima: mediana delle ultime {{count}} esecuzioni di questa query su questa connessione.",
+      "similar_one": "Stima in base a un'esecuzione di una query simile (la stessa con altri valori) su questa connessione.",
+      "similar_many": "Stima: mediana di {{count}} esecuzioni di query simili (le stesse con altri valori) su questa connessione.",
+      "similar_other": "Stima: mediana di {{count}} esecuzioni di query simili (le stesse con altri valori) su questa connessione.",
+      "engine_one": "Stima in base alle statistiche del motore ({{source}}): {{count}} esecuzione registrata.",
+      "engine_many": "Stima in base alle statistiche del motore ({{source}}): media di {{count}} esecuzioni registrate.",
+      "engine_other": "Stima in base alle statistiche del motore ({{source}}): media di {{count}} esecuzioni registrate.",
+      "enginePlan": "Stima in base al piano del motore ({{source}}).",
+      "script": "Durata stimata dello script: somma delle istruzioni con una stima.",
+      "scriptHistory_one": "{{count}} istruzione in base alle esecuzioni precedenti su questa connessione.",
+      "scriptHistory_many": "{{count}} istruzioni in base alle esecuzioni precedenti su questa connessione.",
+      "scriptHistory_other": "{{count}} istruzioni in base alle esecuzioni precedenti su questa connessione.",
+      "scriptSimilar_one": "{{count}} istruzione in base a query simili su questa connessione.",
+      "scriptSimilar_many": "{{count}} istruzioni in base a query simili su questa connessione.",
+      "scriptSimilar_other": "{{count}} istruzioni in base a query simili su questa connessione.",
+      "scriptEngine_one": "{{count}} istruzione in base alle statistiche del motore ({{sources}}).",
+      "scriptEngine_many": "{{count}} istruzioni in base alle statistiche del motore ({{sources}}).",
+      "scriptEngine_other": "{{count}} istruzioni in base alle statistiche del motore ({{sources}}).",
+      "unknown_one": "{{count}} istruzione non ha una stima: può richiedere più tempo.",
+      "unknown_many": "{{count}} istruzioni non hanno una stima: possono richiedere più tempo.",
+      "unknown_other": "{{count}} istruzioni non hanno una stima: possono richiedere più tempo."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, oltre la stima",
+      "percent": "{{elapsed}} · {{percent}}%",
+      "remaining": "{{elapsed}} · mancano {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}}%, mancano {{remaining}}"
+    },
+    "runTip": {
+      "left": "Mancano circa {{remaining}}.",
+      "over": "Ha già superato la durata stimata ({{estimate}}).",
+      "engine": "Avanzamento comunicato dal motore ({{source}}).",
+      "enginePhase": "Avanzamento comunicato dal motore ({{source}}): {{phase}}.",
+      "statement": "Istruzione {{n}} di {{total}}."
+    }
   }
 }

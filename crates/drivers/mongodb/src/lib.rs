@@ -575,6 +575,8 @@ impl Driver for MongoDriver {
             // Atlas Vector Search / mongot, DocumentDB and FerretDB vector
             // indexes, BinData vectors (see `vector`).
             vectors: true,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }

@@ -353,6 +353,15 @@ pub struct Capabilities {
     /// Its sessions implement `Session::cancel_query`.
     #[serde(default)]
     pub cancel_query: bool,
+    /// Its sessions implement `Session::own_process_id` and
+    /// `Session::statement_progress` (engine-reported progress of a running
+    /// statement).
+    #[serde(default)]
+    pub statement_progress: bool,
+    /// Its sessions implement `Session::statement_stats` (the engine's own
+    /// record of how long a statement takes).
+    #[serde(default)]
+    pub statement_stats: bool,
     /// Its sessions implement `Session::database_properties` and
     /// `alter_database` ("Propiedades" on a database).
     #[serde(default)]

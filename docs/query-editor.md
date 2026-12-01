@@ -111,6 +111,20 @@ Comments and blank lines belong to no statement.
   whole body, a `{` starts a GraphQL query. An SQL line is refused with a
   hint, since Weaviate has no SQL. Whole lines starting with `#` or `//`
   between statements are comments.
+- **HelixDB (console).** Four kinds of unit in one script. **Cypher** is the
+  default: a statement ends at `;` or at a blank line (HelixDB runs it at
+  `POST /v2/cypher`). A unit that starts with `SELECT`, `INSERT`, `UPDATE`,
+  `DELETE` or `TRUNCATE` is **SQL**, which HelixDB translates to Cypher
+  (`POST /v2/sql`). A **JSON object** on its own is a native query, the
+  operation tree sent to `POST /v2/query`; it ends where its braces close. A
+  `METHOD /path` line with its JSON body below is a raw **HTTP request**
+  (`GET /v2/diagnostics`, `POST /v2/cypher/explain`…). Vector search and index
+  management (`vector_search_nodes`, `create_index`) exist only in native
+  queries: Cypher and SQL have no syntax for them. Whole lines starting with
+  `#`, `//` or `--` between units are comments. The language is Cypher with
+  its own dialect, so `(:Label)` and `[:REL]` aren't taken for `:name`
+  parameters. Errors are placed on their line. It is HelixDB 2; HelixQL (v1)
+  isn't supported.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -160,6 +174,76 @@ running, the text goes through [parameters](#parameters); how a script runs
 statement by statement, its messages and its errors are in
 [Script execution](script-execution.md). Every key above can be changed:
 [Keyboard shortcuts](#keyboard-shortcuts).
+
+## Estimated time
+
+Next to the clock in the editor's status bar, DBine shows how long what **Run**
+would run is likely to take: `≈ 2 min 10 s`. It is the selection or, with
+nothing selected, the whole script. The tooltip says where the figure comes
+from and how many runs it rests on. Nothing is shown when DBine has no basis
+for an estimate.
+
+### Before running
+
+- **From DBine's own runs.** The estimate is the median of the last 20
+  successful runs of the same statement on that connection and database.
+  "Same statement" ignores comments and spaces.
+- **Similar statements.** If DBine never ran that exact statement, it uses the
+  median of the "similar" ones: the same statement with other literals or
+  other values for the `:name` parameters. The estimate is then labelled
+  `≈ 2 min (similar)`.
+- **A script** sums the statements that have an estimate. When some have none,
+  it reads `≈ 2 min o más` ("or more") and the tooltip counts them.
+- A statement that failed doesn't count towards the median.
+- Stored procedures and `EXEC` or `CALL` statements are statements like any
+  other; with different arguments they match through the similar ones.
+
+What is stored for this is described in [history](history.md#estimated-times).
+
+### When the run starts
+
+For the statements DBine never ran on that connection, it asks the engine's own
+statistics when the run starts, on the Monitor's session, with a limit of
+1.5 s. It never delays the run: if the engine answers later or not at all, the
+statement simply has no estimate. The tooltip names the engine view the figure
+comes from.
+
+The statistics cover every database or schema of the server, because the call
+has no database. The engines that give them, with versions and requirements,
+are in [engine support](engine-support.md#estimated-time).
+
+### While it runs
+
+- The clock shows `elapsed / estimate` with a thin bar. Past the estimate it
+  keeps counting and says "más de lo estimado" (more than estimated); it never
+  shows a negative time left. In a script the tooltip says which statement is
+  running.
+- **Engine-reported progress wins** over the estimate when the engine gives
+  any. Once a statement has run 3 s, DBine asks the engine every 2 s, on the
+  Monitor's session, and shows its percent and time left (the tooltip adds
+  the phase and the view it comes from). Only some statements report progress
+  (long maintenance and loading operations, for the most part); which ones,
+  per engine, is in [engine support](engine-support.md#estimated-time).
+- Progress polling stops by itself after three failed polls in a row.
+
+Server jobs and scheduled tasks show their own estimate: see
+[server jobs](server-jobs.md#estimated-duration) and
+[scheduled tasks](scheduled-tasks.md#estimated-duration).
+
+### Contract
+
+- `Session::own_process_id()`: the id of the tab's session as `processes`
+  lists it, read once before a run. Default `None`.
+- `Session::statement_progress(id)`: the progress the engine reports for the
+  statement that session is running (`StatementProgress`: `percent`,
+  `remaining_ms`, `phase`, `source`). Default `None`. Runs on the Monitor's
+  session; it must be cheap and read-only.
+- `Session::statement_stats(sql)`: what the engine records about past runs of
+  that text (`StatementStats`: `mean_ms`, `executions`, `source`). Default
+  `None`. It never runs `sql`.
+- `Capabilities::statement_progress` and `Capabilities::statement_stats`
+  declare them. Commands and events:
+  [`api-commands.md`](api-commands.md#estimated-time-of-a-query).
 
 ## Function completion
 
@@ -243,6 +327,9 @@ completed as keywords, not as functions.
   and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
   static catalog: Pinecone lists none.
 - **LanceDB.** DataFusion's scalar, aggregate, window and table functions and LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`, read from the console's own context.
+- **HelixDB.** The functions of the Cypher profile it accepts and the keys of
+  a native query, from a static catalog: HelixDB lists none and gives no
+  version.
 - **Faiss.** The console's commands (`search`, `range_search`, `reconstruct`, `add`, `create`, `set`, `backup`…), each with the shape of its JSON body, from a static catalog.
 - **Milvus.** The functions and operators of its boolean expressions (the
   `filter` of queries and searches), `count(*)` and the keys of its search

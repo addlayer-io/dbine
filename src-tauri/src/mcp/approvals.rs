@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-/// How long a write waits for the user's answer before it's rejected.
+/// How long an MCP client's write waits for the user's answer before it's
+/// rejected (an agent step waits as long as the step says).
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What a request asks for: the dialog says it, and "approve all" is kept
@@ -30,11 +31,27 @@ pub enum ApprovalKind {
     Read,
 }
 
-/// What the dialog shows. Never holds secrets.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+/// Who asks: an MCP client, or a scheduled task's agent step (the dialog
+/// words it apart: `client` is then the task's name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    #[default]
+    Mcp,
+    Task,
+}
+
+/// What the dialog shows. Never holds secrets. Read back when a scheduled
+/// run relays it through the state store (`relay`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ApprovalRequest {
     pub id: String,
     pub kind: ApprovalKind,
+    #[serde(default)]
+    pub origin: Origin,
+    /// The task's name, when a scheduled task's agent step asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     pub client_id: String,
     pub client: String,
     pub connection: String,
@@ -68,6 +85,10 @@ pub enum Outcome {
     AutoApproved,
     Rejected,
     TimedOut,
+    /// The approval setting is off (Settings › AI): nobody was asked.
+    NotAsked,
+    /// Nobody can answer (a scheduled run with DBine closed): refused at once.
+    NoUser,
 }
 
 /// Told about every change of the pending list; `new` when a request was
@@ -176,8 +197,8 @@ impl Approvals {
         Ok(())
     }
 
-    /// Tests: approve everything of `kind` for a client, as if chosen in the dialog.
-    #[cfg(test)]
+    /// Approve everything of `kind` for a client, as if chosen in the
+    /// dialog (tests; a scheduled run told "approve all" by the open app).
     pub fn approve_all_for(&self, client_id: &str, kind: ApprovalKind) {
         self.approve_all
             .lock()
@@ -247,6 +268,8 @@ mod tests {
         ApprovalRequest {
             id: id.into(),
             kind,
+            origin: Origin::Mcp,
+            task: None,
             client_id: client.into(),
             client: client.into(),
             connection: "c".into(),

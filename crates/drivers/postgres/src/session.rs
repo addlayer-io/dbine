@@ -2011,6 +2011,22 @@ impl Session for PgSession {
         result
     }
 
+    // Fully qualified reads (see `eta`): no shield around them.
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        crate::eta::own_id(self).await
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        crate::eta::progress(self, id).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        crate::eta::stats(self, sql).await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
         let risk = self.at_risk().await?;
         let entered = self.enter_read(risk).await?;
@@ -2881,10 +2897,14 @@ impl Shape {
                 c
             })
             .collect();
+        // Composites as JSON objects for the grid; a sink's run (a database
+        // script, an export) keeps PostgreSQL's own text, which an INSERT
+        // takes back as it is (issue #240).
+        let shape_composites = !dbine_driver::values_whole();
         let mut rewrite: Vec<(usize, Rewrite)> = described
             .iter()
             .enumerate()
-            .filter(|(_, c)| crate::composite::has_composite(c.type_(), 0))
+            .filter(|(_, c)| shape_composites && crate::composite::has_composite(c.type_(), 0))
             .map(|(i, c)| (i, Rewrite::Composite(c.type_().clone())))
             .collect();
         if v == Variant::CrateDb {

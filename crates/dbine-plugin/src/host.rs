@@ -409,6 +409,9 @@ impl Call {
             | LineageGraph { session, .. }
             | Processes { session }
             | CancelQuery { session, .. }
+            | OwnProcessId { session }
+            | StatementProgress { session, .. }
+            | StatementStats { session, .. }
             | CreateDatabaseChoices { session }
             | CreateDatabaseWith { session, .. }
             | DatabaseProperties { session, .. }
@@ -840,12 +843,14 @@ impl State {
                         },
                     )));
                 }
-                let r = slot
-                    .session
-                    .lock()
-                    .await
-                    .execute(&text, max_rows as usize, &mut out)
-                    .await;
+                // The app's sink takes the rows: their cells whole.
+                let mut session = slot.session.lock().await;
+                let r = dbine_driver::whole_values(
+                    sink,
+                    session.execute(&text, max_rows as usize, &mut out),
+                )
+                .await;
+                drop(session);
                 run_reply(out, r)
             }
             Call::Explain {
@@ -873,12 +878,12 @@ impl State {
             } => {
                 let slot = self.slot(session)?;
                 let mut out = self.outcome(id, sink, &sink_failed);
-                let r = slot
-                    .session
-                    .lock()
-                    .await
-                    .execute_bound(&statement, max_rows as usize, &mut out)
-                    .await;
+                let mut session = slot.session.lock().await;
+                let r = dbine_driver::whole_values(
+                    sink,
+                    session.execute_bound(&statement, max_rows as usize, &mut out),
+                )
+                .await;
                 run_reply(out, r)
             }
             Call::RunReadOnly {
@@ -1293,6 +1298,30 @@ impl State {
             Call::Processes { session } => {
                 Reply::Processes(self.slot(session)?.session.lock().await.processes().await?)
             }
+            Call::OwnProcessId { session } => Reply::OwnProcessId(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .own_process_id()
+                    .await?,
+            ),
+            Call::StatementProgress { session, id } => Reply::StatementProgress(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .statement_progress(&id)
+                    .await?,
+            ),
+            Call::StatementStats { session, sql } => Reply::StatementStats(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .statement_stats(&sql)
+                    .await?,
+            ),
             Call::CreateDatabaseChoices { session } => Reply::Choices(
                 self.slot(session)?
                     .session
@@ -2174,6 +2203,19 @@ mod tests {
             (
                 json!({"CancelQuery": {"session": s, "id": "1"}}),
                 "Ok(Unit)",
+            ),
+            // The contract's defaults: nothing reported.
+            (
+                json!({"OwnProcessId": {"session": s}}),
+                "Ok(OwnProcessId(None))",
+            ),
+            (
+                json!({"StatementProgress": {"session": s, "id": "1"}}),
+                "Ok(StatementProgress(None))",
+            ),
+            (
+                json!({"StatementStats": {"session": s, "sql": "SELECT 1"}}),
+                "Ok(StatementStats(None))",
             ),
             (
                 json!({"SetAutocommit": {"session": s, "on": false}}),

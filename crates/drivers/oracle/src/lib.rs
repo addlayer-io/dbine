@@ -22,6 +22,7 @@ mod blocking;
 mod create_db;
 mod ddl;
 mod dependents;
+mod eta;
 mod functions;
 mod health;
 mod index_usage;
@@ -720,6 +721,9 @@ impl Driver for OracleDriver {
             // VECTOR (23ai): results, describes, literals, transfers and
             // HNSW / IVF vector indexes (see `vector`).
             vectors: true,
+            // V$SESSION_LONGOPS and V$SQL (see `eta`).
+            statement_progress: true,
+            statement_stats: true,
             billed_metadata: false,
         }
     }
@@ -800,15 +804,30 @@ impl Driver for OracleDriver {
         rows: &[Vec<Value>],
     ) -> Result<String> {
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-        Ok(insert_rows(
-            target,
-            &names,
-            rows,
-            &|i, v| match columns.get(i) {
-                Some(c) => typed_literal(target, c, v),
-                None => literal(v),
-            },
-        ))
+        let lit = |i: usize, v: &Value| match columns.get(i) {
+            Some(c) => typed_literal(target, c, v),
+            None => literal(v),
+        };
+        // A BLOB past what one SQL literal holds goes through PL/SQL.
+        let blobs: Vec<bool> = columns.iter().map(|c| is_blob(&c.type_name)).collect();
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let long: Vec<usize> = (0..r.len())
+                    .filter(|&i| {
+                        blobs.get(i).copied().unwrap_or(false)
+                            && dbine_driver::json_bytes_hex(&r[i])
+                                .is_some_and(|h| h.len() > SQL_HEX_MAX)
+                    })
+                    .collect();
+                if long.is_empty() {
+                    insert_rows(target, &names, std::slice::from_ref(r), &lit)
+                } else {
+                    blob_block(target, &names, r, &long, &lit)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
     }
 
     fn update_script_typed(
@@ -967,7 +986,10 @@ impl OracleSession {
         let shared = self.shared.clone();
         let config = self.config.clone();
         let schema = self.schema.clone();
+        // A sink's run converts its cells whole on this thread too.
+        let whole = dbine_driver::values_whole();
         let (value, reconnected) = tokio::task::spawn_blocking(move || {
+            let _whole = dbine_driver::WholeValues::set(whole);
             let mut conn = shared.conn.lock().map_err(|_| poisoned())?;
             let mut reconnected = false;
             if shared.killed.swap(false, Ordering::SeqCst) {
@@ -1701,6 +1723,23 @@ impl Session for OracleSession {
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
         let id = id.to_string();
         self.run(move |c| processes::cancel(c, &id)).await
+    }
+
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        self.run(eta::own_id).await
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        let id = id.to_string();
+        self.run(move |c| eta::progress(c, &id)).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        let sql = sql.to_string();
+        self.run(move |c| eta::stats(c, &sql)).await
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::jobs::JobList> {
@@ -2857,7 +2896,7 @@ fn run_converted(
 fn geometry_text(row: &Row, i: usize) -> Value {
     match row.get::<Option<String>>(i) {
         Ok(Some(mut s)) => {
-            if s.len() > spatial::TEXT_CAP {
+            if s.len() > spatial::TEXT_CAP && !dbine_driver::values_whole() {
                 let mut end = spatial::TEXT_CAP;
                 while !s.is_char_boundary(end) {
                     end -= 1;
@@ -3317,7 +3356,11 @@ fn shift(date: (i32, u32, u32), h: u32, mi: u32, minutes: i32) -> ((i32, u32, u3
     (date, (rem / 60) as u32, (rem % 60) as u32)
 }
 
+/// Whole for a sink's run ([`dbine_driver::values_whole`]).
 fn cap(mut s: String) -> String {
+    if dbine_driver::values_whole() {
+        return s;
+    }
     if let Some((i, _)) = s.char_indices().nth(TEXT_CAP) {
         s.truncate(i);
         s.push('…');
@@ -3471,9 +3514,145 @@ fn typed_literal(target: &ObjectRef, c: &ResultColumn, v: &Value) -> String {
         None if !c.type_name.trim().is_empty() => match v {
             Value::Array(_) | Value::Object(_) => vector::text_literal(&v.to_string()),
             Value::String(s) if is_long_text(&c.type_name) => vector::text_literal(s),
-            _ => dbine_driver::ddl::sql_literal(&ddl::FLAVOR, v),
+            _ => conversion_literal(&c.type_name, v)
+                .unwrap_or_else(|| dbine_driver::ddl::sql_literal(&ddl::FLAVOR, v)),
         },
         None => column_literal(target, &c.name, v),
+    }
+}
+
+/// A value of a column whose type takes no implicit conversion from the
+/// text the results give (issue #240): bytes (`0x…`) through `HEXTORAW`,
+/// dates and timestamps through `TO_DATE` / `TO_TIMESTAMP[_TZ]` with their
+/// format (not the session's NLS one), intervals (ISO 8601, as the client
+/// writes them) through `TO_DSINTERVAL` / `TO_YMINTERVAL`, an
+/// SDO_GEOMETRY's (E)WKT through its constructor and XML through
+/// `XMLTYPE`. `None` for any other column or value.
+fn conversion_literal(type_name: &str, v: &Value) -> Option<String> {
+    let ty = type_name.trim().to_ascii_uppercase();
+    let ty = ty.rsplit('.').next().unwrap_or(&ty);
+    let s = v.as_str()?;
+    let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+    let base = ty.split('(').next().unwrap_or("").trim();
+    if matches!(base, "RAW" | "LONG RAW" | "BLOB") {
+        let hex = dbine_driver::json_bytes_hex(v)?;
+        return Some(if base == "BLOB" {
+            format!("TO_BLOB(HEXTORAW('{hex}'))")
+        } else {
+            format!("HEXTORAW('{hex}')")
+        });
+    }
+    if base == "DATE" {
+        return Some(format!("TO_DATE({}, 'SYYYY-MM-DD HH24:MI:SS')", quoted(s)));
+    }
+    if base.starts_with("TIMESTAMP") {
+        let frac = if s.contains('.') { ".FF" } else { "" };
+        return Some(if ty.contains("TIME ZONE") && s.matches(' ').count() >= 2 {
+            format!(
+                "TO_TIMESTAMP_TZ({}, 'SYYYY-MM-DD HH24:MI:SS{frac} TZH:TZM')",
+                quoted(s)
+            )
+        } else {
+            format!(
+                "TO_TIMESTAMP({}, 'SYYYY-MM-DD HH24:MI:SS{frac}')",
+                quoted(s)
+            )
+        });
+    }
+    if base.starts_with("INTERVAL") && s.starts_with('P') {
+        let iso = iso_interval(s);
+        return Some(if ty.contains("MONTH") {
+            format!("TO_YMINTERVAL({})", quoted(&iso))
+        } else {
+            format!("TO_DSINTERVAL({})", quoted(&iso))
+        });
+    }
+    if base == "SDO_GEOMETRY" {
+        let (srid, wkt) = match s.strip_prefix("SRID=").and_then(|r| r.split_once(';')) {
+            Some((n, wkt)) if n.parse::<i64>().is_ok() => (n.to_string(), wkt),
+            _ => ("NULL".to_string(), s),
+        };
+        return Some(format!(
+            "SDO_GEOMETRY({}, {srid})",
+            vector::text_literal(wkt)
+        ));
+    }
+    if base == "XMLTYPE" {
+        return Some(format!("XMLTYPE({})", vector::text_literal(s)));
+    }
+    None
+}
+
+/// Hex digits in one `HEXTORAW('…')` of a SQL statement (a literal holds
+/// 4000 bytes).
+const SQL_HEX_MAX: usize = 4000;
+
+fn is_blob(type_name: &str) -> bool {
+    let t = type_name.trim().to_ascii_uppercase();
+    t == "BLOB" || t.ends_with(".BLOB")
+}
+
+/// One row whose BLOBs at `long` are bigger than a SQL literal holds, as a
+/// PL/SQL block that builds each one in a temporary LOB (16,000 bytes per
+/// PL/SQL literal) and inserts the row with them (issue #240).
+fn blob_block(
+    target: &ObjectRef,
+    columns: &[String],
+    row: &[Value],
+    long: &[usize],
+    lit: &dyn Fn(usize, &Value) -> String,
+) -> String {
+    let name = dbine_driver::sql::qualified_name(Quote::Double, target.schema(), &target.name);
+    let cols: Vec<String> = columns
+        .iter()
+        .map(|c| dbine_driver::sql::quote_ident(Quote::Double, c))
+        .collect();
+    let mut s = String::from("DECLARE\n");
+    for i in long {
+        s.push_str(&format!("  b{i} BLOB;\n"));
+    }
+    s.push_str("BEGIN\n");
+    for &i in long {
+        s.push_str(&format!("  DBMS_LOB.CREATETEMPORARY(b{i}, TRUE);\n"));
+        let hex = dbine_driver::json_bytes_hex(&row[i]).unwrap_or_default();
+        for chunk in hex.as_bytes().chunks(32_000) {
+            let chunk = std::str::from_utf8(chunk).unwrap_or_default();
+            s.push_str(&format!(
+                "  DBMS_LOB.WRITEAPPEND(b{i}, {}, HEXTORAW('{chunk}'));\n",
+                chunk.len() / 2
+            ));
+        }
+    }
+    let values: Vec<String> = row
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            if long.contains(&i) {
+                format!("b{i}")
+            } else {
+                lit(i, v)
+            }
+        })
+        .collect();
+    s.push_str(&format!(
+        "  INSERT INTO {name} ({}) VALUES ({});\n",
+        cols.join(", "),
+        values.join(", ")
+    ));
+    for i in long {
+        s.push_str(&format!("  DBMS_LOB.FREETEMPORARY(b{i});\n"));
+    }
+    s.push_str("END;\n/");
+    s
+}
+
+/// The client writes a negative interval with each part negative
+/// (`P-1DT-2H-3M-4.5S`); Oracle reads the sign before the `P`.
+fn iso_interval(s: &str) -> String {
+    if s.contains('-') {
+        format!("-{}", s.replace('-', ""))
+    } else {
+        s.to_string()
     }
 }
 
@@ -3559,6 +3738,95 @@ fn format_type(
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: a sink's run takes long text whole, and a BLOB past a
+    /// SQL literal goes in through PL/SQL.
+    #[test]
+    fn long_values_are_whole_for_a_sink() {
+        let long = "é".repeat(TEXT_CAP + 5);
+        assert!(cap(long.clone()).ends_with('…'));
+        {
+            let _whole = dbine_driver::WholeValues::set(true);
+            assert_eq!(cap(long.clone()), long);
+        }
+        let blob = Value::from(format!("0x{}", "AB".repeat(20_000)));
+        let target = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "T".into(),
+        };
+        let cols = [
+            ResultColumn::new("ID", "NUMBER"),
+            ResultColumn::new("B", "BLOB"),
+        ];
+        let s = drivers()[0]
+            .insert_script_typed(&target, &cols, &[vec![Value::from(1), blob]])
+            .unwrap();
+        assert!(
+            s.starts_with("DECLARE\n  b1 BLOB;\nBEGIN\n"),
+            "{}",
+            &s[..200]
+        );
+        assert_eq!(
+            s.matches("DBMS_LOB.WRITEAPPEND(b1, 16000, HEXTORAW('")
+                .count(),
+            1
+        );
+        assert_eq!(
+            s.matches("DBMS_LOB.WRITEAPPEND(b1, 4000, HEXTORAW('")
+                .count(),
+            1
+        );
+        assert!(s.contains("INSERT INTO \"T\" (\"ID\", \"B\") VALUES (1, b1);"));
+        assert!(s.ends_with("END;\n/"));
+    }
+
+    /// Issue #240: values whose type Oracle doesn't take from text went to
+    /// a data script as quoted text.
+    #[test]
+    fn data_script_values_go_through_their_conversion() {
+        let lit = |ty: &str, v: &str| conversion_literal(ty, &Value::from(v));
+        assert_eq!(
+            lit("RAW(16)", "0x00FF").as_deref(),
+            Some("HEXTORAW('00FF')")
+        );
+        assert_eq!(
+            lit("BLOB", "0xDEADBEEF").as_deref(),
+            Some("TO_BLOB(HEXTORAW('DEADBEEF'))")
+        );
+        // A value cut at 1 KiB isn't bytes to write.
+        assert_eq!(lit("BLOB", "0xDEAD…"), None);
+        assert_eq!(
+            lit("DATE", "2024-01-02 03:04:05").as_deref(),
+            Some("TO_DATE('2024-01-02 03:04:05', 'SYYYY-MM-DD HH24:MI:SS')")
+        );
+        assert_eq!(
+            lit("TIMESTAMP(6)", "2024-01-02 03:04:05.5").as_deref(),
+            Some("TO_TIMESTAMP('2024-01-02 03:04:05.5', 'SYYYY-MM-DD HH24:MI:SS.FF')")
+        );
+        assert_eq!(
+            lit("TIMESTAMP(6) WITH TIME ZONE", "2024-01-02 03:04:05 +05:30").as_deref(),
+            Some("TO_TIMESTAMP_TZ('2024-01-02 03:04:05 +05:30', 'SYYYY-MM-DD HH24:MI:SS TZH:TZM')")
+        );
+        assert_eq!(
+            lit("INTERVAL DAY(3) TO SECOND(6)", "P-1DT-2H-3M-4.5S").as_deref(),
+            Some("TO_DSINTERVAL('-P1DT2H3M4.5S')")
+        );
+        assert_eq!(
+            lit("INTERVAL YEAR(2) TO MONTH", "P1Y2M").as_deref(),
+            Some("TO_YMINTERVAL('P1Y2M')")
+        );
+        assert_eq!(
+            lit("MDSYS.SDO_GEOMETRY", "SRID=4326;POINT (1 2)").as_deref(),
+            Some("SDO_GEOMETRY('POINT (1 2)', 4326)")
+        );
+        assert_eq!(
+            lit("SDO_GEOMETRY", "POINT (1 2)").as_deref(),
+            Some("SDO_GEOMETRY('POINT (1 2)', NULL)")
+        );
+        assert_eq!(lit("XMLTYPE", "<a/>").as_deref(), Some("XMLTYPE('<a/>')"));
+        assert_eq!(lit("VARCHAR2(10)", "0x41"), None);
+    }
+
     use super::*;
 
     #[test]

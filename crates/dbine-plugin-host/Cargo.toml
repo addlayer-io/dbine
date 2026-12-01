@@ -14,7 +14,7 @@ path = "src/main.rs"
 # in dbine-driver / dbine-plugin they should all get. Part of each
 # published file's id (docs/on-demand-drivers.md).
 [package.metadata.dbine]
-drivers-epoch = 4
+drivers-epoch = 5
 
 [dependencies]
 # One process-wide TLS crypto provider, installed at start: with several
@@ -53,6 +53,7 @@ default = [
     "faiss",
     "firebird",
     "hana",
+    "helixdb",
     "influxdb",
     "iotdb",
     "ksqldb",
@@ -103,6 +104,7 @@ elasticsearch = ["dbine-drivers/elasticsearch"]
 faiss = ["dbine-drivers/faiss"]
 firebird = ["dbine-drivers/firebird"]
 hana = ["dbine-drivers/hana"]
+helixdb = ["dbine-drivers/helixdb"]
 influxdb = ["dbine-drivers/influxdb"]
 iotdb = ["dbine-drivers/iotdb"]
 ksqldb = ["dbine-drivers/ksqldb"]

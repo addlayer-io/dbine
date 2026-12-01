@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod ai_loop;
 pub mod ai_task;
 pub mod azure_firewall;
 pub mod backup;
@@ -17,6 +18,7 @@ pub mod datagen;
 pub mod db_health;
 pub mod dbdocs;
 pub mod drivers;
+pub mod estimate;
 pub mod explorer;
 pub mod export;
 pub mod feedback;
