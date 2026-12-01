@@ -202,10 +202,32 @@ pub fn value_as(v: &Json, element: &str) -> String {
     }
 }
 
-/// A `BINARY` / `VARBINARY` column's type (a describe's or a result's).
-fn is_binary(type_name: &str) -> bool {
-    let base = type_name.split('(').next().unwrap_or("").trim();
-    base.eq_ignore_ascii_case("BINARY") || base.eq_ignore_ascii_case("VARBINARY")
+#[derive(Clone, Copy)]
+enum Kind {
+    Binary,
+    /// VARIANT, OBJECT or ARRAY, with the cast PARSE_JSON's VARIANT takes.
+    Semi(&'static str),
+    Ltz,
+    Other,
+}
+
+/// What a column's type (a describe's or a result's) asks of a data
+/// script's values.
+fn kind_of(type_name: &str) -> Kind {
+    let base = type_name
+        .split('(')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    match base.as_str() {
+        "BINARY" | "VARBINARY" => Kind::Binary,
+        "VARIANT" => Kind::Semi(""),
+        "OBJECT" => Kind::Semi("::OBJECT"),
+        "ARRAY" => Kind::Semi("::ARRAY"),
+        "TIMESTAMP_LTZ" | "TIMESTAMPLTZ" => Kind::Ltz,
+        _ => Kind::Other,
+    }
 }
 
 /// The element a column's vectors are cast to: `INT` when its type
@@ -286,24 +308,53 @@ pub fn insert_script_typed(
         cols(&names)
     );
     let elements: Vec<&str> = columns.iter().map(|c| vector_element(Some(c))).collect();
-    let binary: Vec<bool> = columns.iter().map(|c| is_binary(&c.type_name)).collect();
+    let kinds: Vec<Kind> = columns.iter().map(|c| kind_of(&c.type_name)).collect();
+    // What a typed INSERT writes for a value of a column of `kind`: an
+    // expression (`TO_BINARY`, `PARSE_JSON`), which only an INSERT … SELECT
+    // takes, or a constant (issue #240).
+    let typed = |i: usize, v: &Json| -> Option<(String, bool)> {
+        match kinds.get(i).copied().unwrap_or(Kind::Other) {
+            // Results give bytes as `0x…`, which a BINARY column can't take
+            // as text.
+            Kind::Binary => dbine_driver::json_bytes_hex(v)
+                .map(|hex| (format!("TO_BINARY('{hex}', 'HEX')"), true)),
+            // Results give VARIANT, OBJECT and ARRAY values as JSON text,
+            // which would be stored as a string (or refused).
+            Kind::Semi(cast) => {
+                let text = match v {
+                    Json::Null => return None,
+                    Json::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                Some((format!("PARSE_JSON({}){cast}", lit(&text)), true))
+            }
+            // Results give TIMESTAMP_LTZ in UTC without an offset, which the
+            // session would read in its own time zone.
+            Kind::Ltz => v
+                .as_str()
+                .filter(|s| {
+                    s.len() >= 19 && s.as_bytes()[10] == b' ' && !s[11..].contains(['+', '-'])
+                })
+                .map(|s| (lit(&format!("{s} +00:00")), false)),
+            Kind::Other => None,
+        }
+    };
+    let needs_select = |r: &Vec<Json>| {
+        has_vector(r) || (0..r.len()).any(|i| typed(i, &r[i]).is_some_and(|(_, expr)| expr))
+    };
     let values = |r: &Vec<Json>| {
         r.iter()
             .enumerate()
-            .map(|(i, v)| match dbine_driver::json_bytes_hex(v) {
-                // Results give bytes as `0x…`, which a BINARY column can't
-                // take as text (issue #240).
-                Some(hex) if binary.get(i).copied().unwrap_or(false) => {
-                    format!("TO_BINARY('{hex}', 'HEX')")
-                }
-                _ => value_as(v, elements.get(i).copied().unwrap_or("FLOAT")),
+            .map(|(i, v)| match typed(i, v) {
+                Some((l, _)) => l,
+                None => value_as(v, elements.get(i).copied().unwrap_or("FLOAT")),
             })
             .collect::<Vec<_>>()
             .join(", ")
     };
     rows.chunks(100)
         .map(|chunk| {
-            if chunk.iter().any(|r| has_vector(r)) {
+            if chunk.iter().any(needs_select) {
                 let selects: Vec<String> = chunk
                     .iter()
                     .map(|r| format!("SELECT {}", values(r)))
@@ -664,7 +715,52 @@ mod tests {
             &cols,
             &[vec![Json::from("0x0A0B"), Json::from("0x41")]],
         );
-        assert!(s.contains("TO_BINARY('0A0B', 'HEX'), '0x41'"), "{s}");
+        assert!(s.contains("SELECT TO_BINARY('0A0B', 'HEX'), '0x41'"), "{s}");
+    }
+
+    /// Issue #240: VARIANT, OBJECT and ARRAY values went as JSON text (a
+    /// string, or refused), TIMESTAMP_LTZ values (UTC) moved to the
+    /// session's time zone.
+    #[test]
+    fn semi_structured_and_ltz_values_restore() {
+        let cols = [
+            ResultColumn::new("v", "VARIANT"),
+            ResultColumn::new("o", "OBJECT"),
+            ResultColumn::new("a", "ARRAY"),
+            ResultColumn::new("t", "TIMESTAMP_LTZ(9)"),
+        ];
+        let s = insert_script_typed(
+            None,
+            "T",
+            &cols,
+            &[
+                vec![
+                    Json::from("\"x'y\""),
+                    Json::from(r#"{"k":1}"#),
+                    Json::from("[1,null]"),
+                    Json::from("2024-01-02 03:04:05.5"),
+                ],
+                vec![Json::Null, Json::Null, Json::Null, Json::Null],
+            ],
+        );
+        assert!(
+            s.contains(
+                "SELECT PARSE_JSON('\"x''y\"'), PARSE_JSON('{\"k\":1}')::OBJECT, PARSE_JSON('[1,null]')::ARRAY, '2024-01-02 03:04:05.5 +00:00'"
+            ),
+            "{s}"
+        );
+        assert!(s.contains("UNION ALL SELECT NULL, NULL, NULL, NULL"), "{s}");
+        // Only a timestamp: a plain VALUES.
+        let s = insert_script_typed(
+            None,
+            "T",
+            &cols[3..],
+            &[vec![Json::from("2024-01-02 03:04:05")]],
+        );
+        assert!(
+            s.contains("VALUES\n  ('2024-01-02 03:04:05 +00:00');"),
+            "{s}"
+        );
     }
 
     use super::*;
