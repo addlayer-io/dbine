@@ -725,9 +725,14 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| Error::State(e.to_string()))?
+    // A sink's run converts its cells whole on that thread too.
+    let whole = dbine_driver::values_whole();
+    tokio::task::spawn_blocking(move || {
+        let _whole = dbine_driver::WholeValues::set(whole);
+        f()
+    })
+    .await
+    .map_err(|e| Error::State(e.to_string()))?
 }
 
 impl DuckDbSession {

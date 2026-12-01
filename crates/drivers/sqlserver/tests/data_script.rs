@@ -49,6 +49,35 @@ async fn rows(s: &mut Box<dyn Session>, sql: &str) -> Vec<Vec<serde_json::Value>
         .unwrap_or_default()
 }
 
+/// The rows of `sql` as a database script reads them: through a row sink,
+/// whose runs take their cells whole (issue #240).
+async fn sink_rows(s: &mut Box<dyn Session>, sql: &str) -> Vec<Vec<serde_json::Value>> {
+    #[derive(Default)]
+    struct Collect(Vec<Vec<serde_json::Value>>);
+    impl dbine_driver::RowSink for Collect {
+        fn begin(&mut self, _: usize, _: &[dbine_driver::ResultColumn]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn row(&mut self, index: usize, row: &[serde_json::Value]) -> std::io::Result<()> {
+            if index == 0 {
+                self.0.push(row.to_vec());
+            }
+            Ok(())
+        }
+    }
+    let rows = std::sync::Arc::new(std::sync::Mutex::new(Collect::default()));
+    let mut out = QueryOutcome {
+        sink: Some(dbine_driver::RowSinkRef(rows.clone())),
+        ..Default::default()
+    };
+    dbine_driver::whole_values(true, s.execute(sql, usize::MAX, &mut out))
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n---\n{sql}"));
+    assert_eq!(out.sink_error, None);
+    let mut rows = rows.lock().unwrap();
+    std::mem::take(&mut rows.0)
+}
+
 #[tokio::test]
 #[ignore]
 async fn sqlserver_data_round_trip() {
@@ -74,7 +103,8 @@ async fn sqlserver_data_round_trip() {
         &mut a,
         "CREATE TABLE dbo.datos (
             id int IDENTITY PRIMARY KEY, sv sql_variant, b varbinary(10), dt datetime2(7),
-            dto datetimeoffset(7), t time(7), doble AS (id * 2), rv rowversion
+            dto datetimeoffset(7), t time(7), doble AS (id * 2), rv rowversion,
+            big varbinary(max), long_txt nvarchar(max)
         )",
     )
     .await;
@@ -86,9 +116,17 @@ async fn sqlserver_data_round_trip() {
             (NULL, NULL, NULL, NULL, NULL)",
     )
     .await;
+    rows(
+        &mut a,
+        "INSERT INTO dbo.datos (big, long_txt) VALUES (
+            CAST(REPLICATE(CAST(0x00FF2780DEADBEEF AS varbinary(max)), 131072) AS varbinary(max)),
+            REPLICATE(CAST(N'ñ''x\\' AS nvarchar(max)), 50000))",
+    )
+    .await;
     let schema = a.database_schema().await.unwrap();
     let t = schema.iter().find(|t| t.name == "datos").unwrap();
-    let data = rows(&mut a, "SELECT * FROM dbo.datos ORDER BY id").await;
+    // As the backup reads it: 1 MiB and 200K values come whole.
+    let data = sink_rows(&mut a, "SELECT * FROM dbo.datos ORDER BY id").await;
     let types: Vec<dbine_driver::ResultColumn> = t
         .columns
         .iter()
@@ -118,7 +156,9 @@ async fn sqlserver_data_round_trip() {
     rows(&mut b, &script).await;
     let read = "SELECT id, CAST(sv AS nvarchar(100)), CAST(SQL_VARIANT_PROPERTY(sv, 'BaseType') AS nvarchar(20)),
                        CONVERT(varchar(30), b, 1), CONVERT(varchar(40), dt, 121), CONVERT(varchar(40), dto, 121),
-                       CONVERT(varchar(20), t, 121), doble
+                       CONVERT(varchar(20), t, 121), doble,
+                       DATALENGTH(big), CONVERT(varchar(70), HASHBYTES('SHA2_256', big), 1),
+                       LEN(long_txt), CONVERT(varchar(70), HASHBYTES('SHA2_256', long_txt), 1)
                 FROM dbo.datos ORDER BY id";
     let (x, y) = (rows(&mut a, read).await, rows(&mut b, read).await);
 
@@ -127,5 +167,7 @@ async fn sqlserver_data_round_trip() {
         rows(&mut admin, &drop_db(db)).await;
     }
     // A string sql_variant comes back as nvarchar; a number keeps its type.
-    assert_eq!(y, x, "{script}");
+    assert_eq!(y, x);
+    assert_eq!(x[3][8], serde_json::json!(1_048_576));
+    assert_eq!(x[3][10], serde_json::json!(200_000));
 }

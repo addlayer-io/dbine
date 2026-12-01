@@ -57,6 +57,35 @@ async fn rows(s: &mut Box<dyn Session>, sql: &str) -> Vec<Vec<serde_json::Value>
         .unwrap_or_default()
 }
 
+/// The rows of `sql` as a database script reads them: through a row sink,
+/// whose runs take their cells whole (issue #240).
+async fn sink_rows(s: &mut Box<dyn Session>, sql: &str) -> Vec<Vec<serde_json::Value>> {
+    #[derive(Default)]
+    struct Collect(Vec<Vec<serde_json::Value>>);
+    impl dbine_driver::RowSink for Collect {
+        fn begin(&mut self, _: usize, _: &[dbine_driver::ResultColumn]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn row(&mut self, index: usize, row: &[serde_json::Value]) -> std::io::Result<()> {
+            if index == 0 {
+                self.0.push(row.to_vec());
+            }
+            Ok(())
+        }
+    }
+    let rows = std::sync::Arc::new(std::sync::Mutex::new(Collect::default()));
+    let mut out = QueryOutcome {
+        sink: Some(dbine_driver::RowSinkRef(rows.clone())),
+        ..Default::default()
+    };
+    dbine_driver::whole_values(true, s.execute(sql, usize::MAX, &mut out))
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n---\n{sql}"));
+    assert_eq!(out.sink_error, None);
+    let mut rows = rows.lock().unwrap();
+    std::mem::take(&mut rows.0)
+}
+
 async fn round_trip(id: &str, env: &str) {
     let Ok(url) = std::env::var(env) else {
         eprintln!("{env} not set; skipping");
@@ -75,17 +104,19 @@ async fn round_trip(id: &str, env: &str) {
         &mut a,
         "CREATE TABLE bytes (
             id int PRIMARY KEY, b binary(4), vb varbinary(10), bl blob, empty_bl blob,
-            bt bit(8), g geometry, p point, txt varchar(10)
+            bt bit(8), g geometry, p point, txt varchar(10), big longblob, long_txt mediumtext
         );
         INSERT INTO bytes VALUES
           (1, X'00FF2700', X'0A0B', X'DEADBEEF00', X'', b'00000010',
-           ST_GeomFromText('LINESTRING(0 0, 1 1)'), POINT(1, -1), '0x41'),
-          (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);",
+           ST_GeomFromText('LINESTRING(0 0, 1 1)'), POINT(1, -1), '0x41',
+           REPEAT(X'00FF2780DEADBEEF', 131072), REPEAT('ñ''x\\\\', 50000)),
+          (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);",
     )
     .await;
     let schema = a.database_schema().await.unwrap();
     let t = schema.iter().find(|t| t.name == "bytes").unwrap();
-    let data = rows(&mut a, "SELECT * FROM bytes ORDER BY id").await;
+    // As the backup reads it: 1 MiB and 200K values come whole.
+    let data = sink_rows(&mut a, "SELECT * FROM bytes ORDER BY id").await;
     let types: Vec<dbine_driver::ResultColumn> = t
         .columns
         .iter()
@@ -109,11 +140,14 @@ async fn round_trip(id: &str, env: &str) {
     let mut b = d.connect(&cfg, Some(dst)).await.unwrap();
     rows(&mut b, &ddl).await;
     rows(&mut b, &script).await;
-    let read = "SELECT id, HEX(b), HEX(vb), HEX(bl), HEX(empty_bl), bt + 0, ST_AsText(g), ST_AsText(p), txt
+    let read = "SELECT id, HEX(b), HEX(vb), HEX(bl), HEX(empty_bl), bt + 0, ST_AsText(g), ST_AsText(p), txt,
+                       LENGTH(big), MD5(big), CHAR_LENGTH(long_txt), MD5(long_txt)
                 FROM bytes ORDER BY id";
     let (before, after) = (rows(&mut a, read).await, rows(&mut b, read).await);
     assert_eq!(after, before, "{script}");
     assert_eq!(before[0][3], serde_json::json!("DEADBEEF00"));
+    assert_eq!(before[0][9], serde_json::json!(1_048_576));
+    assert_eq!(before[0][11], serde_json::json!(200_000));
 
     drop((a, b));
     for db in [src, dst] {
