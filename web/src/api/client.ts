@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { tb } from '../i18n/backend';
 import type {
   AzureFirewallPlan, AzureFirewallRuleAdded, ColumnInfo, ConnectDetail, ConnectResult, ConnectionConfig, ConnectionFolder, DatabaseObjects, DbObject, DependencyReport, DependencyTarget, DriverInfo, IndexUsageReport, KeyPage, KeyScan, CachedLineage, LineageGraph, LineageScope, LineageStep, OpenedSource, LocatedSource, CrossUsers, SourceMatch, ExternalRef, MonitorSnapshot, ObjectPage, ObjectQuery, ObjectRef, Permissions, ProfiledStatement, ProfilerStarted,
-  ExecuteResponse, FilteredBrowse, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
+  ExecuteResponse, FilteredBrowse, QueryEstimate, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
 } from './types';
 import type { ColumnFilter } from '../composables/gridFilter';
 import type { MultiDbResponse } from './types';
@@ -248,6 +248,11 @@ export const api = {
       },
     });
   },
+  /** How long `sql` is expected to take, statement by statement, from
+   *  DBine's own history of this connection and database (never contacts the
+   *  server): the editor's estimate before running. */
+  queryEstimate: (a: { connectionId: string; database: string; sql: string }) =>
+    invoke<QueryEstimate>('query_estimate', { connectionId: a.connectionId, database: a.database, sql: a.sql }),
   /** The script cut as the engine's tool would. `statements`: statement by
    *  statement even inside T-SQL batches (run the statement at the cursor). */
   splitScript: (a: { connectionId?: string; driver?: string; sql: string; statements?: boolean }) =>

@@ -385,5 +385,16 @@
   "log": {
     "tab": "Registro del planificador",
     "empty": "El servidor no tiene registros del planificador."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Duración estimada",
+    "basis_one": "Según su última ejecución correcta.",
+    "basis_other": "La mediana de sus últimas {{count}} ejecuciones correctas.",
+    "summary_one": "Duración estimada: {{estimate}}, según su última ejecución correcta.",
+    "summary_other": "Duración estimada: {{estimate}}, la mediana de sus últimas {{count}} ejecuciones correctas.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, más de lo estimado",
+    "elapsedOnly": "En ejecución desde hace {{elapsed}}"
   }
 }
