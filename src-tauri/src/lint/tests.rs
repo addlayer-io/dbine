@@ -950,8 +950,60 @@ fn flux_has_no_rules() {
     assert!(lint("from(bucket: \"b\") |> range(start: 0)", Profile::None).is_empty());
 }
 
-/// A 5,000-line script lints in under 50 ms (a release build; a debug
-/// build gets more room).
+/// How many times longer the big script of a growth check is.
+pub(super) const GROWTH: usize = 4;
+
+/// Lints `small` and `big`, the same script [`GROWTH`] times as long, and
+/// checks that the time grows linearly: about `GROWTH` times as long, where
+/// a quadratic pass (each line reading the whole script again, say) takes
+/// `GROWTH²` times; the bound is halfway between the two, on a log scale.
+/// A ratio, not a time: a slow or busy machine (CI runs the tests in
+/// parallel, in a debug build) slows both alike, which a bound in ms
+/// didn't survive. Each size counts its fastest of a few runs, interleaved,
+/// so a moment of contention doesn't land on one size only; and a ratio
+/// over the bound is measured again: a quadratic pass is over it every
+/// time, a burst of contention seldom three times running. Returns the big
+/// script's findings.
+pub(super) fn grows_linearly(name: &str, p: Profile, small: &str, big: &str) -> Vec<Finding> {
+    use std::time::{Duration, Instant};
+    const RUNS: usize = 3;
+    const ATTEMPTS: usize = 3;
+    let time = |script: &str| {
+        let started = Instant::now();
+        let found = lint(script, p);
+        (started.elapsed(), found)
+    };
+    // Warm up (lazy tables, the allocator) before timing.
+    time(small);
+    let bound = (GROWTH as f64).powf(1.5);
+    let (lines_small, lines_big) = (small.lines().count(), big.lines().count());
+    let mut best = f64::INFINITY;
+    for _ in 0..ATTEMPTS {
+        let (mut fast_small, mut fast_big) = (Duration::MAX, Duration::MAX);
+        let mut found = Vec::new();
+        for _ in 0..RUNS {
+            fast_small = fast_small.min(time(small).0);
+            let (took, f) = time(big);
+            fast_big = fast_big.min(took);
+            found = f;
+        }
+        let ratio = fast_big.as_secs_f64() / fast_small.as_secs_f64().max(1e-9);
+        eprintln!(
+            "lint {name}: {lines_small} lines {fast_small:?}, {lines_big} lines {fast_big:?}: x{ratio:.1}"
+        );
+        if ratio < bound {
+            return found;
+        }
+        best = best.min(ratio);
+    }
+    panic!(
+        "{name}: {lines_big} lines took at best {best:.1} times as long as {lines_small} \
+         in {ATTEMPTS} attempts; linear is about {GROWTH}, the bound {bound}"
+    );
+}
+
+/// Big scripts lint in time linear in their length (see
+/// [`grows_linearly`]): 1,250 and 5,000 lines of each profile.
 #[test]
 fn big_scripts_are_fast() {
     let unit = "SELECT a.id, upper(b.name) FROM a JOIN b ON a.id = b.a_id WHERE a.x = 'ñ%' AND b.y LIKE 'z%' ORDER BY 1;\n\
@@ -959,22 +1011,18 @@ fn big_scripts_are_fast() {
                 INSERT INTO t (a, b) VALUES (1, 'x');\n\
                 -- a comment\n\
                 DELETE FROM t WHERE id = 2;\n";
-    let script = unit.repeat(1000);
+    let (small, script) = (unit.repeat(1000 / GROWTH), unit.repeat(1000));
     assert_eq!(script.lines().count(), 5000);
-    let limit = if cfg!(debug_assertions) { 500 } else { 50 };
     for p in [pg(), ms(), my(), ora()] {
-        let started = std::time::Instant::now();
-        let found = lint(&script, p);
-        let took = started.elapsed();
-        eprintln!("lint 5000 lines {p:?}: {took:?}");
-        assert!(!found.is_empty());
-        assert!(took.as_millis() < limit, "{p:?}: {took:?}");
+        assert!(!grows_linearly(&name(&p), p, &small, &script).is_empty());
     }
-    let mongo = "db.users.find({ name: /abc/ }).limit(5)\n".repeat(5000);
-    let started = std::time::Instant::now();
-    lint(&mongo, Profile::Mongodb);
-    eprintln!("lint 5000 lines Mongodb: {:?}", started.elapsed());
-    assert!(started.elapsed().as_millis() < limit);
+    let mongo = "db.users.find({ name: /abc/ }).limit(5)\n";
+    grows_linearly(
+        "Mongodb",
+        Profile::Mongodb,
+        &mongo.repeat(5000 / GROWTH),
+        &mongo.repeat(5000),
+    );
     // The vector consoles: five lines per unit, with its findings.
     let consoles = [
         (
@@ -1022,31 +1070,40 @@ fn big_scripts_are_fast() {
     for (p, unit, each) in consoles {
         let script = unit.repeat(1000);
         assert_eq!(script.lines().count(), 5000, "{p:?}");
-        let started = std::time::Instant::now();
-        let found = lint(&script, p);
-        let took = started.elapsed();
-        eprintln!("lint 5000 lines {p:?}: {took:?}");
+        let found = grows_linearly(&name(&p), p, &unit.repeat(1000 / GROWTH), &script);
         assert_eq!(found.len(), 1000 * each, "{p:?}");
-        assert!(took.as_millis() < limit, "{p:?}: {took:?}");
     }
-    // One HelixDB native batch of 5,000 lines: its body is read once, not
-    // again at each line.
+    // One HelixDB native batch: its body is read once, not again at each
+    // line.
     let entry = "{\"query\": {\"name\": \"x\", \"root\": {\"limit\": {\"input\": {\"value_map\": {\"input\": {\"nodes\": {\"reference\": \"all\"}}}}, \"count\": {\"literal\": 10}}}}},\n";
-    let batch = format!(
-        "{{\"request_type\": \"read\", \"query\": {{\"read\": {{\"entries\": [\n{}{{}}\n], \"returns\": [\"x\"]}}}}}}",
-        entry.repeat(4997)
+    let batch = |lines: usize| {
+        format!(
+            "{{\"request_type\": \"read\", \"query\": {{\"read\": {{\"entries\": [\n{}{{}}\n], \"returns\": [\"x\"]}}}}}}",
+            entry.repeat(lines - 3)
+        )
+    };
+    let big = batch(5000);
+    assert_eq!(big.lines().count(), 5000);
+    let found = grows_linearly(
+        "a HelixDB batch",
+        Profile::Helixdb,
+        &batch(5000 / GROWTH),
+        &big,
     );
-    assert_eq!(batch.lines().count(), 5000);
-    let started = std::time::Instant::now();
-    let found = lint(&batch, Profile::Helixdb);
-    let took = started.elapsed();
-    eprintln!("lint a 5000-line HelixDB batch: {took:?}");
     assert!(found.is_empty(), "{found:?}");
-    assert!(took.as_millis() < limit, "{took:?}");
 }
 
 fn lance() -> Profile {
     Profile::Sql(ScriptDialect::generic(), Flavor::Lancedb)
+}
+
+/// A profile's name for the growth checks' messages: the flavor of a SQL
+/// one, whose dialect would take a screen.
+fn name(p: &Profile) -> String {
+    match p {
+        Profile::Sql(_, flavor) => format!("{flavor:?}"),
+        p => format!("{p:?}"),
+    }
 }
 
 /// `script` breaks `rule`, and its message shows `value` as `key`.
