@@ -1916,6 +1916,18 @@ text or an image, not with numbers.
   hits, the properties, and the vectors last, marked as `float32` with their
   dimension. A `float32` value is shown as the shortest text that reads back
   the same (`0.1`, not `0.10000000149`).
+- **Vector search** ("Find similar" and the search panel, see
+  [Vector search](#vector-search)). It writes a native read:
+  `vector_search_nodes` (or `_edges`) over the label's index, or
+  `vector_search_nodes_within` when the grid has filters, which pick the
+  candidates before the search (HelixDB's pre-filtered search, not a filter
+  after it). The metric is the index's. The result's column is `$distance`,
+  lower is closer with every metric: cosine gives `(1 - cos) / 2`, `l2` the
+  squared distance and `l1` the sum of differences, and a threshold is in that
+  same scale. Up to 800 results; a pre-filtered search refuses a filter that
+  leaves more than 1,000,000 candidates, and a tenant-partitioned index is
+  refused by the server (the search can't name the tenant). No sparse, text or
+  hybrid search: HelixDB has none.
 - **Indexes are found by probing** each property, because the API lists none:
   a vector search error gives the dimension, the tenant property and the
   distance; a text search answers or says the index doesn't exist; a Cypher
