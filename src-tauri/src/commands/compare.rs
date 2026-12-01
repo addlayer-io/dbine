@@ -39,7 +39,7 @@ const FULLTEXT_CATALOG: &str = "fulltext_catalog";
 const FULLTEXT_STOPLIST: &str = "fulltext_stoplist";
 /// What tables use (column types, defaults, full-text indexes): created
 /// before the tables, dropped after them.
-const TABLE_PREREQS: &[&str] = &[
+pub(crate) const TABLE_PREREQS: &[&str] = &[
     kinds::TYPE,
     DOMAIN,
     kinds::SEQUENCE,
@@ -615,7 +615,7 @@ pub(crate) fn plan_around(
         };
         let prereq = TABLE_PREREQS.contains(&o.kind.as_str());
         if drop && !(create && IN_PLACE.contains(&o.kind.as_str())) {
-            match drop_statements(driver, o) {
+            match drop_statements(driver, o, true) {
                 // Only dropped: after the tables that may still use it.
                 Some(s) if prereq && !create => late.push((o, s)),
                 Some(s) => before.push((o, s)),
@@ -720,13 +720,19 @@ fn dropped_warning(dropped: &[&CodeObject]) -> String {
 /// The statements that drop `o`. Most engines name it and that's it;
 /// PostgreSQL drops a trigger `ON` its table, and same-named functions (or
 /// procedures) one signature at a time, since the bare name is ambiguous.
-fn drop_statements(driver: &dyn Driver, o: &CodeObject) -> Option<Vec<String>> {
+/// Also the database script's (`scripts::generate`), which says whether
+/// they take `IF EXISTS`.
+pub(crate) fn drop_statements(
+    driver: &dyn Driver,
+    o: &CodeObject,
+    if_exists: bool,
+) -> Option<Vec<String>> {
     let r = ObjectRef {
         kind: o.kind.clone(),
         schema: o.schema.clone(),
         name: o.name.clone(),
     };
-    let plain = crate::commands::scripts::drop_other(driver, &r, true)?;
+    let plain = crate::commands::scripts::drop_other(driver, &r, if_exists)?;
     if driver.info().dialect != "postgres" {
         return Some(vec![plain]);
     }
