@@ -74345,6 +74345,7 @@
  "«{0}» no es un id de sesión (PID)": [
   "crates/drivers/dsql/src/processes.rs",
   "crates/drivers/postgres/src/blocking.rs",
+  "crates/drivers/postgres/src/eta.rs",
   "crates/drivers/postgres/src/processes.rs"
  ],
  "«{0}» no es un id de sesión de CockroachDB": [
@@ -74367,6 +74368,7 @@
   "crates/drivers/postgres/src/processes.rs"
  ],
  "«{0}» no es un id de sesión de SQL Server": [
+  "crates/drivers/sqlserver/src/eta.rs",
   "crates/drivers/sqlserver/src/monitor.rs"
  ],
  "«{0}» no es un id de sesión de Vertica": [
