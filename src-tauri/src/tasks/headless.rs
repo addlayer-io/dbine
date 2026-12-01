@@ -1,6 +1,9 @@
 //! `dbine --run-task <id>`: the OS scheduler starts the app this way. It
 //! runs the task with no window and exits; nothing of the app's start runs
 //! (single instance, windows, updater, MCP server, telemetry, cloud sync).
+//! An agent step gets what it needs here: the AI providers and the tools'
+//! activity log (tasks/agent.rs); with nobody to ask, what needs the user's
+//! approval is refused.
 //!
 //! Exit codes: 0 it worked (alerts included), 1 it failed or ended with
 //! errors, 2 it couldn't start (no such task, the state didn't open).
@@ -133,6 +136,15 @@ fn run_logged(task_id: &str, dir: &std::path::Path, data_dir: &std::path::Path) 
                 Ok(Err(e)) => return Err(e.to_string()),
                 Err(_) => return Err(keychain_message("no respondió")),
             }
+        }
+        // An agent step: the tools' runtime (its activity log, no MCP
+        // server) and the AI providers with their keys, the same way.
+        if task
+            .steps
+            .iter()
+            .any(|s| s.kind == dbine_core::tasks::kinds::AI_AGENT)
+        {
+            crate::tasks::agent::prepare_headless(&state, dir, data_dir, SECRETS_LIMIT).await?;
         }
         Ok(crate::tasks::run_task(&state, None, &task, "schedule").await)
     });

@@ -48,6 +48,9 @@ pub struct ApprovalRequest {
     pub kind: ApprovalKind,
     #[serde(default)]
     pub origin: Origin,
+    /// The task's name, when a scheduled task's agent step asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     pub client_id: String,
     pub client: String,
     pub connection: String,
@@ -265,6 +268,7 @@ mod tests {
             id: id.into(),
             kind,
             origin: Origin::Mcp,
+            task: None,
             client_id: client.into(),
             client: client.into(),
             connection: "c".into(),

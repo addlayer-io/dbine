@@ -8,7 +8,7 @@
 //! Answers are compact text; no tool ever shows hosts, users or secrets.
 
 use super::activity::ActivityEntry;
-use super::approvals::{ApprovalKind, ApprovalRequest, Origin, Outcome, APPROVAL_TIMEOUT};
+use super::approvals::{ApprovalKind, ApprovalRequest, Outcome, APPROVAL_TIMEOUT};
 use super::reads::{self, Attempt, How, Refused, NO_USER};
 use super::{cap_of, effective_level, load_config, Inner, McpClient, McpLevel};
 use crate::commands::explorer::{META_LIMIT, SCHEMA_LIMIT};
@@ -252,7 +252,9 @@ pub type OnRequest = Arc<dyn Fn(&ApprovalRequest) + Send + Sync>;
 /// its own client in the log and the approval dialog, only the step's
 /// connections and databases, at the step's level.
 pub struct TaskCaller {
-    /// The log's and the dialog's client: the task's name, and the id
+    /// The task's name, for the approval dialog.
+    pub task: String,
+    /// The log's and the dialog's client: "Tarea «name»", and the id
     /// "approve all" is kept under (`task:<id>`).
     pub client: McpClient,
     pub connections: Vec<TaskScope>,
@@ -270,6 +272,17 @@ pub struct TaskCaller {
     pub on_request: Option<OnRequest>,
 }
 
+/// What an agent step's call did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskOutcome {
+    /// What the model gets.
+    pub text: String,
+    pub failed: bool,
+    /// It didn't run for want of the user's approval: rejected, unanswered,
+    /// or nobody to ask (DBine closed).
+    pub refused: bool,
+}
+
 /// A scheduled task's agent step: the same tools, on its connections only,
 /// logged under the task's name.
 pub async fn task_call(
@@ -277,13 +290,16 @@ pub async fn task_call(
     caller: &TaskCaller,
     tool: &str,
     args: &Value,
-) -> (String, bool) {
-    crate::commands::telemetry::track_backend_feature(&inner.state, "task_agent_tool");
+) -> TaskOutcome {
     if tool == super::write::TOOL {
         return super::write::task_execute(inner, caller, args).await;
     }
     if !TASK_TOOLS.contains(&tool) {
-        return (format!("herramienta desconocida: {tool}"), true);
+        return TaskOutcome {
+            text: format!("herramienta desconocida: {tool}"),
+            failed: true,
+            refused: false,
+        };
     }
     let mut connection = String::new();
     let mut phase = None;
@@ -297,7 +313,8 @@ pub async fn task_call(
         Who::Task(caller),
     )
     .await;
-    logged(
+    let refused = matches!(phase, Some("rejected" | "timeout" | NO_USER));
+    let (text, failed) = logged(
         inner,
         &caller.client.name,
         tool,
@@ -305,7 +322,12 @@ pub async fn task_call(
         args,
         connection,
         result,
-    )
+    );
+    TaskOutcome {
+        text,
+        failed,
+        refused,
+    }
 }
 
 /// Who approves a read the engine can't enforce on the server.
@@ -1347,7 +1369,7 @@ pub(crate) async fn approve_read(
     code: &str,
 ) -> Result<How, Refused> {
     let required = super::policy::required(&inner.state);
-    let (client, wait, origin) = match who {
+    let (client, wait, task) = match who {
         Who::Chat { approved: true } => return Ok(How::ApprovedInChat),
         Who::Chat { approved: false } if required => {
             return Err(Refused {
@@ -1357,17 +1379,17 @@ pub(crate) async fn approve_read(
         }
         _ if !required => return Ok(How::Unasked),
         Who::Chat { .. } => return Ok(How::Unasked),
-        Who::Mcp(client) => (client, APPROVAL_TIMEOUT, Origin::Mcp),
+        Who::Mcp(client) => (client, APPROVAL_TIMEOUT, None),
         Who::Task(caller) if !caller.interactive => {
             return Err(Refused {
                 message: NO_USER_MESSAGE.into(),
                 phase: NO_USER,
             })
         }
-        Who::Task(caller) => (&caller.client, caller.wait, Origin::Task),
+        Who::Task(caller) => (&caller.client, caller.wait, Some(caller.task.as_str())),
     };
     let request =
-        super::write::approval_request(ApprovalKind::Read, client, conn, db, code, wait, origin)
+        super::write::approval_request(ApprovalKind::Read, client, conn, db, code, wait, task)
             .map_err(|message| Refused {
                 message,
                 phase: "request",

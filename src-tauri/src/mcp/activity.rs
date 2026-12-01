@@ -19,6 +19,9 @@ const KEEP: i64 = 10_000;
 pub const CODE_MAX: usize = 64 * 1024;
 /// A pause longer than this ends a client's session.
 pub const SESSION_GAP: chrono::Duration = chrono::Duration::minutes(30);
+/// The entry a scheduled task's agent step logs when it starts: each run is
+/// a session of its own (its summary is the step's name).
+pub const AGENT_START: &str = "agent:start";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ActivityEntry {
@@ -233,9 +236,13 @@ pub fn group(entries: &[ActivityEntry], gap: chrono::Duration) -> Vec<Session> {
     let mut last_at: Vec<Option<chrono::DateTime<chrono::FixedOffset>>> = Vec::new();
     for e in entries {
         let now = at(e);
+        // An agent step's run starts its own session, however soon after
+        // the last one.
+        let starts = e.tool == AGENT_START;
         let current = open
             .get(e.client.as_str())
             .copied()
+            .filter(|_| !starts)
             .filter(|&i| match (last_at[i], now) {
                 (Some(prev), Some(now)) => now - prev <= gap,
                 _ => true,
@@ -271,7 +278,7 @@ pub fn group(entries: &[ActivityEntry], gap: chrono::Duration) -> Vec<Session> {
             s.connections.push(e.connection.clone());
         }
         let step = phase(&e.tool);
-        if step == Some("request") {
+        if step == Some("request") || starts {
             continue;
         }
         s.calls += 1;

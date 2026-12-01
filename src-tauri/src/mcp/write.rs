@@ -15,8 +15,8 @@ use super::approvals::{ApprovalKind, ApprovalRequest, Origin, Outcome, APPROVAL_
 use super::reads::{NO_APPROVAL, NO_USER};
 use super::tools::{
     arg, arg_num, check_task_database, code_of, database_of, failure, find_connection,
-    find_task_connection, results_text, run_on, summary, Op, TaskCaller, ASSISTANT_CLIENT,
-    NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX,
+    find_task_connection, results_text, run_on, summary, Op, TaskCaller, TaskOutcome,
+    ASSISTANT_CLIENT, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX,
 };
 use super::{cap_of, effective_level, load_config, Cap, Inner, McpClient, McpLevel};
 use dbine_core::SavedConnection;
@@ -92,7 +92,8 @@ impl Writer<'_> {
 
 /// An MCP client's `execute`.
 pub async fn call(inner: &Inner, client: &McpClient, args: &Value) -> (String, bool) {
-    execute(inner, Writer::Mcp(client), args).await
+    let (text, failed, _) = execute(inner, Writer::Mcp(client), args).await;
+    (text, failed)
 }
 
 /// DBine's assistant's `execute`, on its tab's connection. `approved`: the
@@ -105,7 +106,7 @@ pub async fn assistant_execute(
     rows: bool,
     approved: bool,
 ) -> (String, bool) {
-    execute(
+    let (text, failed, _) = execute(
         inner,
         Writer::Chat {
             conn,
@@ -114,7 +115,8 @@ pub async fn assistant_execute(
         },
         args,
     )
-    .await
+    .await;
+    (text, failed)
 }
 
 /// The assistant's write the user rejected in the chat: logged, not run.
@@ -132,8 +134,13 @@ pub fn assistant_rejected(inner: &Inner, conn: &SavedConnection, args: &Value) {
 }
 
 /// An agent step's `execute`, on one of its connections.
-pub async fn task_execute(inner: &Inner, caller: &TaskCaller, args: &Value) -> (String, bool) {
-    execute(inner, Writer::Task(caller), args).await
+pub async fn task_execute(inner: &Inner, caller: &TaskCaller, args: &Value) -> TaskOutcome {
+    let (text, failed, refused) = execute(inner, Writer::Task(caller), args).await;
+    TaskOutcome {
+        text,
+        failed,
+        refused,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -162,7 +169,8 @@ fn record(
     })
 }
 
-async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool) {
+/// `(text for the model, failed, refused for want of approval)`.
+async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool, bool) {
     let client = who.client().to_string();
     let mut connection = String::new();
     let log = |tool: &str, connection: &str, ok: bool, rows: Option<u64>, error: Option<String>| {
@@ -172,7 +180,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool)
         Ok(p) => p,
         Err(e) => {
             log(TOOL, &connection, false, None, Some(e.clone()));
-            return (e, true);
+            return (e, true, false);
         }
     };
     let required = super::policy::required(&inner.state);
@@ -203,6 +211,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool)
             return (
                 "Rechazado por el usuario en DBine: no se ejecutó nada.".to_string(),
                 true,
+                true,
             );
         }
         Outcome::TimedOut => {
@@ -217,6 +226,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool)
                     prepared.wait.as_secs()
                 ),
                 true,
+                true,
             );
         }
         Outcome::NoUser => {
@@ -227,7 +237,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool)
                 None,
                 Some(NO_USER_MESSAGE.into()),
             );
-            return (NO_USER_MESSAGE.to_string(), true);
+            return (NO_USER_MESSAGE.to_string(), true, true);
         }
         Outcome::Approved if matches!(who, Writer::Chat { .. }) => APPROVED_IN_CHAT.to_string(),
         Outcome::Approved => APPROVED.to_string(),
@@ -262,7 +272,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool)
             } else {
                 counts_text(&out)
             };
-            (format!("{head}\n\n{body}"), false)
+            (format!("{head}\n\n{body}"), false, false)
         }
         Err(e) => {
             log(&step, &connection, false, None, Some(e.clone()));
@@ -271,7 +281,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool)
             } else {
                 "Aprobado por el usuario, pero falló al ejecutarse"
             };
-            (format!("{head}: {e}"), true)
+            (format!("{head}: {e}"), true, false)
         }
     }
 }
@@ -317,13 +327,13 @@ async fn prepare(
     args: &Value,
     connection: &mut String,
 ) -> Result<Prepared, String> {
-    let (conn, client, wait, origin) = match who {
+    let (conn, client, wait, task) = match who {
         Writer::Mcp(client) => {
             let default = load_config(&inner.state).default_level;
             let (conn, level) = find_connection(inner, arg(args, "connection")?, default)?;
             *connection = conn.name.clone();
             check_write(&conn, level, default)?;
-            (conn, client.clone(), APPROVAL_TIMEOUT, Origin::Mcp)
+            (conn, client.clone(), APPROVAL_TIMEOUT, None)
         }
         Writer::Chat { conn, .. } => {
             *connection = conn.name.clone();
@@ -335,7 +345,7 @@ async fn prepare(
                 created_at: String::new(),
                 last_used_at: None,
             };
-            (conn.clone(), client, APPROVAL_TIMEOUT, Origin::Mcp)
+            (conn.clone(), client, APPROVAL_TIMEOUT, None)
         }
         Writer::Task(caller) => {
             let (conn, level) = find_task_connection(inner, caller, arg(args, "connection")?)?;
@@ -348,7 +358,12 @@ async fn prepare(
                 );
             }
             check_task_database(caller, &conn, arg(args, "database")?)?;
-            (conn, caller.client.clone(), caller.wait, Origin::Task)
+            (
+                conn,
+                caller.client.clone(),
+                caller.wait,
+                Some(caller.task.as_str()),
+            )
         }
     };
     let db = arg(args, "database")?;
@@ -356,7 +371,7 @@ async fn prepare(
     if code.is_empty() {
         return Err("falta el código a ejecutar («code» está vacío)".into());
     }
-    let request = approval_request(ApprovalKind::Write, &client, &conn, db, code, wait, origin)?;
+    let request = approval_request(ApprovalKind::Write, &client, &conn, db, code, wait, task)?;
     let session = write_session(inner, &conn, db).await?;
     Ok(Prepared {
         request,
@@ -381,7 +396,7 @@ pub(super) fn approval_request(
     db: &str,
     code: &str,
     wait: Duration,
-    origin: Origin,
+    task: Option<&str>,
 ) -> Result<ApprovalRequest, String> {
     let driver = dbine_drivers::find(&conn.config.driver)
         .ok_or_else(|| format!("esta versión no incluye el driver '{}'", conn.config.driver))?;
@@ -390,7 +405,12 @@ pub(super) fn approval_request(
     Ok(ApprovalRequest {
         id: uuid::Uuid::new_v4().to_string(),
         kind,
-        origin,
+        origin: if task.is_some() {
+            Origin::Task
+        } else {
+            Origin::Mcp
+        },
+        task: task.map(str::to_string),
         client_id: client.id.clone(),
         client: client.name.clone(),
         connection: conn.name.clone(),
