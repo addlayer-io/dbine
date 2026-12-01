@@ -57,9 +57,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
 | codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`530b73007`](https://github.com/addlayer-io/dbine/commit/530b7300773c) | 5 open | — |
-| scorecard | 2026-12-01 | repository settings and workflows at [`530b73007`](https://github.com/addlayer-io/dbine/commit/530b7300773c) | score 7/10 | — |
-| trivy | 2026-12-01 | whole repository at [`530b73007`](https://github.com/addlayer-io/dbine/commit/530b7300773c) | 0 open | — |
+| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`e7f666407`](https://github.com/addlayer-io/dbine/commit/e7f666407875) | 5 open | — |
+| scorecard | 2026-12-01 | repository settings and workflows at [`e7f666407`](https://github.com/addlayer-io/dbine/commit/e7f666407875) | score 7/10 | — |
+| trivy | 2026-12-01 | whole repository at [`e7f666407`](https://github.com/addlayer-io/dbine/commit/e7f666407875) | 0 open | — |
 
 ## Not counted, and why
 
@@ -444,6 +444,6 @@ OpenSSF Scorecard: **7/10** (2026-12-01). The checks below 10, with Scorecard's 
 | Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 3/10 — 7 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
-| CI-Tests: 5/10 — 5 out of 9 merged PRs checked by a CI test -- score normalized to 5 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
+| CI-Tests: 6/10 — 6 out of 9 merged PRs checked by a CI test -- score normalized to 6 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
