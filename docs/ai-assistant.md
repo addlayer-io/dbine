@@ -7,18 +7,32 @@ bar or with ⌘I. It is useful for:
 - explaining or fixing the query in the editor;
 - understanding the database structure.
 
-## Main rule: the assistant never writes
+## Main rule: changes only with your approval
 
-The assistant **never changes the database**: whatever modifies data or
-structure it writes as code, and running it is left in the user's hands.
+By default the assistant **changes nothing without your approval**. What
+modifies data or structure it writes as code for you to run, or, when you
+ask it to make the change, it asks to run that exact code and waits for
+your yes ([Approvals](#approvals)).
 
-- There is no technical path for it to write. With a local model it can
-  **read** the tab's connection (see "Query the whole connection"), and only
-  through the read tools of the MCP server, which open read-only sessions and
-  reject any write. Claude Code and Codex get only the catalog tools
-  (metadata, never rows).
-- If the user asks it "drop table X", the assistant writes the `DROP TABLE`
-  and nothing else.
+- **Reads:** with a local model it can read the tab's connection (see "Query
+  the whole connection") through the read tools of the MCP server, which
+  open read-only sessions and reject any write. Claude Code, Codex and the
+  API-key providers get only the catalog tools (metadata, never rows).
+- **Changes:** on the tab's connection it can also run `execute`, the MCP
+  server's write tool, when you ask it to make a change ("delete the test
+  rows", "add the column"). The chat shows a card with the model, the
+  connection › database and the exact code, with **Approve** and **Reject**;
+  "Approve reads in this conversation" never covers a change. If you reject
+  it, nothing runs and the model is told so. Never on a read-only connection
+  or one tagged `prod`: there the assistant only reads.
+- **What it gets back from a change:** the rows affected. A local model also
+  sees the rows a statement returns (up to 100); a remote model gets only
+  how many there were, never their values.
+- **Logged:** every change, approved, rejected or run without asking, is in
+  the MCP activity as "DBine assistant" (Settings › MCP › Activity).
+- If you ask it "write the query to drop table X", it writes the
+  `DROP TABLE` and nothing else: it runs a change only when you ask for the
+  change itself.
 - Each code block has three actions:
   - **Add to query**: the main action. It appends the code to the end of the
     open query and leaves it selected. If there is no open query, it opens a
@@ -33,7 +47,34 @@ structure it writes as code, and running it is left in the user's hands.
   the model says.
 - The prompt also tells it that it does not run anything nor claim to have
   run anything, with an example at the end, which is what small models
-  respect best.
+  respect best. Where it may change the connection, a last part (in English,
+  like every new prompt) describes `execute`: only when the user asks for the
+  change, and never say something changed unless DBine's result says so.
+
+## Approvals
+
+One setting decides whether the AI waits for you: **Settings › AI › "Ask for
+approval before the AI changes data or structure"**.
+
+- **What it covers:** every AI that reaches your databases through DBine:
+  this assistant, [MCP clients](mcp.md#approvals) and the scheduled tasks'
+  [AI agent step](scheduled-tasks.md#ai-agent). It covers changes
+  (`execute`) and the reads the server can't enforce as read-only
+  ([engine-support.md](engine-support.md#server-enforced-reads-mcp-and-the-ai-assistant)).
+- **On (the default):** each such call waits for your approval: the chat's
+  card, or DBine's approval dialog for MCP clients and agent steps.
+- **Off:** turning it off asks first, with what it means. Then those calls
+  run without asking, and they're still logged in the MCP activity, marked
+  "without asking for approval": they go through the same tools, never
+  another path. It's your decision: DBine doesn't second-guess it.
+- **What stays, on or off:** a read-only connection and the `prod` tag cap
+  the AI at reading; MCP's per-connection level still applies to MCP
+  clients; remote models still get no rows unless you opt in (the chat never
+  sends them; an agent step only with its own opt-in).
+- **Company lock:** DBine Enterprise can require it
+  (`require_ai_approval`): the switch stays on and can't be turned off.
+- **Where it's kept:** on this machine only (`local.ai.require_approval`), so
+  a cloud backup never turns it off on another computer.
 
 ## Query the whole connection (local models)
 
@@ -54,7 +95,8 @@ front (it would not fit in the context): it asks for it as it needs it.
   the usage of its indexes (`index_usage`). These are catalog reads that DBine
   does, not SQL from the model. With Claude Code or Codex, only the list of
   databases: their other catalog reads ask first (below).
-- **What it reads only with your approval:** sample rows and **read-only**
+- **What it reads only with your approval** (while [approvals](#approvals)
+  are on; off, they run without asking): sample rows and **read-only**
   queries (`sample_rows`, `run_query`, `explain`). Before running each one,
   the chat shows a card with the model (for example "Qwen2.5-Coder 32B,
   local"), the connection › database and the exact query, with **Approve**,
@@ -73,8 +115,10 @@ front (it would not fit in the context): it asks for it as it needs it.
   sessions, write rejection, row and time limits. It does not depend on the
   MCP configuration, and it applies only to the tab's connection (it does not
   see other connections). Each read is recorded in the MCP activity as
-  "DBine assistant", saying whether the server enforced it or it was
-  approved in the chat.
+  "DBine assistant", saying whether the server enforced it, it was
+  approved in the chat or it ran without asking (approvals off). The
+  exchange itself (asking, answering, the limits) is
+  `src-tauri/src/commands/ai_loop.rs`, which the scheduled agent step shares.
 - **Limits:** up to 12 reads per answer; a repeated query is not run again.
   Each result is trimmed to 12,000 characters.
 - **In the chat:** while it reads you see "Querying the connection: structure
@@ -99,7 +143,9 @@ front (it would not fit in the context): it asks for it as it needs it.
   card first, with the tool and its arguments: which database and object the
   model names reaches the server, and the model may be following text that
   server wrote (a comment, an object's name), with Codex after reading files
-  on this computer. "Approve reads in this conversation" covers these too.
+  on this computer. "Approve reads in this conversation" covers these too,
+  and with approvals off they don't ask. They may also run a change with
+  `execute` (above); what it returns comes back as counts, never rows.
   Each call is a new process (`--no-session-persistence`), so the follow-up
   carries the conversation so far, with each tool call and its result.
 - **Another database:** a tool that names a database other than the tab's is
@@ -124,10 +170,10 @@ order, or a provider with the user's own API key:
 |---|---|---|
 | **Built into DBine** | llama.cpp inside the app (Metal on Mac) with Qwen2.5-Coder 3B, 7B or 32B, downloaded once | Local: nothing leaves the machine |
 | **Ollama** | local server (`localhost:11434` or `OLLAMA_HOST`) | Local |
-| **Claude Code** | the `claude` CLI with the user's account | The question, the structure, the editor and the metadata the model asks for go to Anthropic |
+| **Claude Code** | the `claude` CLI with the user's account | The question, the structure, the editor, the metadata the model asks for and the code of the changes it asks to run go to Anthropic; never rows, except the rows a scheduled agent step reads when that step allows sending data |
 | **Codex** | the `codex` CLI with the user's account | Same, to OpenAI |
 | **LM Studio** | local OpenAI-compatible server (`localhost:1234`) | Local |
-| **OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok, OpenAI-compatible** | the provider's API with the user's own key ([below](#your-own-api-key)) | The question, the structure, the editor and the metadata the model asks for go to that provider |
+| **OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok, OpenAI-compatible** | the provider's API with the user's own key ([below](#your-own-api-key)) | The question, the structure, the editor, the metadata the model asks for and the code of the changes it asks to run go to that provider; never rows, except the rows a scheduled agent step reads when that step allows sending data |
 
 **Detection:**
 - An app opened from the Finder does not inherit the terminal's PATH. That is
@@ -283,7 +329,8 @@ It is built in `src-tauri/src/commands/ai.rs`:
   doubled, `DEFINE MEASURE` and `VAR`, `TOPN`, `SUMMARIZECOLUMNS` and
   `CALCULATETABLE`, how `BLANK` compares, to use the model's measures, and
   that DAX queries only read.
-- **Data rows are never sent.**
+- **Data rows are never sent** with the question. A local model gets the
+  rows it reads through the tools; a remote one never does in the chat.
 - **Contexts:** the user's notes, see the next section.
 
 ## Contexts
@@ -340,6 +387,10 @@ of data compare. They go through `src-tauri/src/commands/ai_task.rs`:
 Screens that need reads or a conversation use the chat instead. Schema
 compare's script review and the notebooks' **Explain** send a prepared
 question to the panel. Its reads then ask for approval as usual.
+
+The scheduled tasks' [AI agent step](scheduled-tasks.md#ai-agent) is not one
+of these: it uses the chat's tools and tool loop, on the connections the
+step names.
 
 `DBINE_AI_LIVE_MODEL=<an Ollama model> cargo test -p dbine ai_task_live --
 --ignored --nocapture` tries the prompts against a real local model.
@@ -456,6 +507,9 @@ on disk and can't be read outside DBine:
 | `ai_api_save` | `{ provider, key, url, model }` | Saves an API-key provider: the key to the vault (empty keeps it), the URL and model to the settings |
 | `ai_api_remove` | `{ provider }` | Removes its key and settings from this machine |
 | `ai_api_test` | `{ provider, key, url, model }` | "Probar": the form's values, else the saved ones, against the provider |
+| `ai_approve` | `{ request_id, decision }` | The answer to a card in the chat: `approve`, `approve_all` (reads only) or `reject` |
+| `ai_approval_setting` | — | `{ required, locked }`: whether the AI waits for approval, and whether the company locks it on |
+| `ai_set_approval_setting` | `{ required }` | Turns approvals on or off (refused off while the company locks it) |
 
 To try a provider from the terminal:
 

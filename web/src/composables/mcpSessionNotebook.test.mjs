@@ -87,3 +87,18 @@ test('code with backticks keeps its fence closed', () => {
   assert.equal(fenced('select 1'), '```sql\nselect 1\n```');
   assert.equal(fenced('db.c.find({ a: "```" })', 'js'), '````js\ndb.c.find({ a: "```" })\n````');
 });
+
+test("a task agent's session: its start isn't a call, and what nobody could approve is text", () => {
+  const nb = sessionNotebook({ ...session, client: 'Tarea «Cierre»' }, [
+    call('agent:start', { connection: '', database: '', summary: 'Revisión' }),
+    call('execute:no_user', { code: 'DELETE FROM clientes', ok: false }),
+    call('execute:no_approval', { code: 'UPDATE clientes SET activo = 1', rows: 3 }),
+    call('run_query:no_user', { code: 'SELECT fn()', ok: false }),
+  ], text, time);
+  assert.deepEqual(nb.cells.map((c) => c.source), [
+    '## TITLE Tarea «Cierre»\n\nSUMMARY 9',
+    'REJECTED\n\n```sql\nDELETE FROM clientes\n```',
+    `WROTE @t${id - 1} 3\n\n\`\`\`sql\nUPDATE clientes SET activo = 1\n\`\`\``,
+    'REJECTED\n\n```sql\nSELECT fn()\n```',
+  ]);
+});

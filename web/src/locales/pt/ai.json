@@ -118,7 +118,9 @@
     "approveAll": "Aprovar leituras nesta conversa",
     "note": "Somente leitura: o DBine a executa em uma sessão que rejeita qualquer alteração. Se você a rejeitar, o modelo segue sem esses dados.",
     "titleStructure": "O modelo ({{model}}) quer ler a estrutura de {{connection}} › {{database}}:",
-    "noteStructure": "Somente a estrutura, nunca linhas. Com um modelo externo, o DBine pergunta antes de cada leitura que o modelo escolhe: assim um servidor não pode usar essas leituras para tirar dados da conversa ou do seu computador. Se você a rejeitar, o modelo segue sem essa estrutura."
+    "noteStructure": "Somente a estrutura, nunca linhas. Com um modelo externo, o DBine pergunta antes de cada leitura que o modelo escolhe: assim um servidor não pode usar essas leituras para tirar dados da conversa ou do seu computador. Se você a rejeitar, o modelo segue sem essa estrutura.",
+    "titleWrite": "O modelo ({{model}}) quer alterar {{connection}} › {{database}} com este código:",
+    "noteWrite": "Nada é executado até você aprovar. Se você rejeitar, o modelo segue sem essa alteração."
   },
   "link": {
     "title": "Abrir link",
@@ -196,5 +198,14 @@
     "removeConfirm": "Remover a chave e a configuração de {{provider}} deste computador?",
     "urlRequired": "Digite a URL.",
     "keyRequired": "Cole a chave de API."
+  },
+  "approvalSetting": {
+    "label": "Pedir aprovação antes de a IA alterar dados ou estrutura",
+    "help": "Vale para o assistente, os clientes MCP e o agente das tarefas agendadas, e também para as leituras que o servidor não consegue garantir como somente leitura. Conexões somente leitura ou com a tag prod nunca são alteradas.",
+    "locked": "Sua empresa exige esta aprovação, então não é possível desativá-la.",
+    "offNote": "Desativada: a IA executa suas alterações sem perguntar. Tudo fica registrado em Configurações › MCP › Atividade.",
+    "offTitle": "Desativar a aprovação",
+    "offConfirm": "Sem aprovação, o assistente, os clientes MCP e o agente das tarefas agendadas vão executar alterações nos seus bancos (INSERT, UPDATE, DELETE, DDL) sem perguntar. Um pedido mal interpretado, ou um texto do banco que o modelo siga, pode apagar ou modificar dados. Desativar mesmo assim?",
+    "offOk": "Desativar"
   }
 }
