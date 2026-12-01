@@ -59,7 +59,7 @@ export interface UiMessage extends ChatMessage {
   contextsLeftOut?: string[];
   /** A read of rows waiting for the user's Aprobar / Rechazar. */
   /** A read waiting for the user: `data` (rows, `sql` is its query) or `structure` (a remote model's catalog read, `sql` is the tool and its arguments). */
-  approval?: { requestId: string; label: string; connection: string; database: string; sql: string; kind: 'data' | 'structure' };
+  approval?: { requestId: string; label: string; connection: string; database: string; sql: string; kind: 'data' | 'structure' | 'write' };
 }
 
 let seq = 0;
@@ -252,7 +252,7 @@ export const useAiStore = defineStore('ai', {
           });
           await listen<{ chat_id: string; request_id: string; label: string; connection: string; database: string; sql: string; kind?: string }>('ai-approval', (e) => {
             const m = this.messages.find((x) => x.id === e.payload.chat_id);
-            if (m?.pending) m.approval = { requestId: e.payload.request_id, label: e.payload.label, connection: e.payload.connection, database: e.payload.database, sql: e.payload.sql, kind: e.payload.kind === 'structure' ? 'structure' : 'data' };
+            if (m?.pending) m.approval = { requestId: e.payload.request_id, label: e.payload.label, connection: e.payload.connection, database: e.payload.database, sql: e.payload.sql, kind: e.payload.kind === 'structure' || e.payload.kind === 'write' ? e.payload.kind : 'data' };
           });
           await listen<{ chat_id: string; label: string; ok: boolean }>('ai-tool', (e) => {
             const m = this.messages.find((x) => x.id === e.payload.chat_id);
@@ -345,7 +345,8 @@ export const useAiStore = defineStore('ai', {
       const a = m.approval;
       if (!a) return;
       m.approval = undefined;
-      if (decision === 'approve_all') this.approveReads = true;
+      // "Aprobar lecturas en esta conversación" never covers a write.
+      if (decision === 'approve_all' && a.kind !== 'write') this.approveReads = true;
       try { await aiApi.approve(a.requestId, decision); } catch { /* the answer already ended */ }
     },
     persist() {

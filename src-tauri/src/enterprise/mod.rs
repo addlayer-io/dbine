@@ -764,6 +764,11 @@ impl Enterprise {
         }
         self.persist();
         self.refresh_status_fields();
+        // The company requires approving the AI's changes: the saved
+        // setting goes back on, so the scheduler's runs keep it too.
+        if catalog.settings[crate::mcp::policy::ENTERPRISE_SETTING].as_bool() == Some(true) {
+            crate::mcp::policy::keep_locked(&self.store);
+        }
         {
             let mut st = self.status.lock().unwrap();
             st.online = true;

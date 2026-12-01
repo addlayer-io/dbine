@@ -2428,6 +2428,9 @@
   "crates/drivers/sqlserver/src/agent/mod.rs",
   "crates/drivers/sqlserver/src/agent/operator.rs"
  ],
+ "Alertas del agente": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "Alertas del planificador": [
   "crates/drivers/odbc/src/scheduler/informix.rs"
  ],
@@ -15208,6 +15211,9 @@
   "crates/drivers/oracle/src/scheduler/job.rs",
   "crates/drivers/oracle/src/scheduler/program.rs"
  ],
+ "Ejecutado sin pedir aprobación (el usuario la desactivó en DBine).": [
+  "src-tauri/src/mcp/write.rs"
+ ],
  "Ejecutar": [
   "crates/drivers/bigquery/src/scheduler/backfill.rs"
  ],
@@ -15414,8 +15420,17 @@
  "El acceso condicional de tu organización bloqueó el inicio de sesión (AADSTS53003). Pedile a un administrador que permita esta aplicación para Power BI.": [
   "crates/drivers/powerbi/src/auth/browser.rs"
  ],
+ "El agente avisó: {0}": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "El agente del Scheduler (destino externo) que se conecta a la base remota.": [
   "crates/drivers/oracle/src/scheduler/destination.rs"
+ ],
+ "El agente no usó herramientas.": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
+ "El agente respondió después de {0} llamadas a herramientas: informe en {1}": [
+  "src-tauri/src/tasks/agent.rs"
  ],
  "El algoritmo SVS-VAMANA indexa solo vectores FLOAT32 y FLOAT16.": [
   "crates/drivers/redis/src/vectors.rs"
@@ -21490,6 +21505,9 @@
   "crates/drivers/bigquery/src/scheduler.rs",
   "crates/drivers/oracle/src/scheduler/job.rs"
  ],
+ "Falló al ejecutarse: {0}": [
+  "src-tauri/src/mcp/write.rs"
+ ],
  "Falló después de {0}: {1}": [
   "src-tauri/src/link.rs"
  ],
@@ -23766,6 +23784,12 @@
  "Hace ahora un backup completo del repositorio «{0}» («Ejecutar ahora» hace uno incremental).": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
+ "Hace falta la aprobación del usuario y DBine está cerrado: no se ejecutó nada. Para que estos pasos corran sin aprobación, el usuario la puede desactivar en Configuración › IA.": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
+ "Hace falta la aprobación del usuario: no se ejecutó nada.": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "Hace falta ser admin, o el dueño de la base con CREATEDB.": [
   "crates/drivers/postgres/src/rename.rs"
  ],
@@ -24297,6 +24321,9 @@
  ],
  "Herramienta": [
   "crates/drivers/odbc/src/backup.rs"
+ ],
+ "Herramientas que usó el agente": [
+  "src-tauri/src/tasks/agent.rs"
  ],
  "Hilos": [
   "crates/drivers/drill/src/lib.rs",
@@ -26369,6 +26396,9 @@
  ],
  "La CPU del sistema necesita el permiso MONITOR RESOURCE (MonitorPhysicalSummary).": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "La IA de esta tarea espera tu aprobación en DBine para ejecutar código en «{0}».": [
+  "src-tauri/src/tasks/agent.rs"
  ],
  "La IA respondió algo que DBine no pudo leer. Probá de nuevo o con otro modelo.": [
   "src-tauri/src/commands/ai_task.rs"
@@ -33623,6 +33653,9 @@
  "No se creó la tarea: no se le pudo poner una etiqueta ({0})": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
  ],
+ "No se ejecutó {0} en «{1}»: {2}": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "No se ejecutó: ningún paso anterior falló.": [
   "src-tauri/src/tasks/mod.rs"
  ],
@@ -33745,6 +33778,9 @@
  ],
  "No se pudieron leer las bases y sus tamaños": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "No se pudieron leer las claves de los proveedores de IA del llavero del sistema: no respondió. Abrí DBine una vez y permití el acceso al llavero.": [
+  "src-tauri/src/tasks/agent.rs"
  ],
  "No se pudieron leer las conexiones (MON$ATTACHMENTS): {0}": [
   "crates/drivers/firebird/src/processes.rs"
@@ -42047,6 +42083,9 @@
  ],
  "Respuesta": [
   "crates/drivers/sqlserver/src/agent/alert.rs"
+ ],
+ "Respuesta del agente": [
+  "src-tauri/src/tasks/agent.rs"
  ],
  "Respuesta generada para todo el resultado: {0}": [
   "crates/drivers/weaviate/src/rows.rs"
@@ -55577,8 +55616,14 @@
   "crates/drivers/powerbi/src/refresh/jobs.rs",
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
  ],
+ "cambio en la conexión: {0}": [
+  "src-tauri/src/commands/ai.rs"
+ ],
  "cambio en las tablas base": [
   "crates/drivers/mysql/src/jobs/doris.rs"
+ ],
+ "cambio en {0}: {1}": [
+  "src-tauri/src/commands/ai.rs"
  ],
  "cambios": [
   "crates/drivers/couchdb/src/monitor.rs"
@@ -56892,6 +56937,12 @@
  "el adjunto «{0}» llega sin su contenido (solo la referencia al original); no se puede copiar": [
   "crates/drivers/couchdb/src/transfer.rs"
  ],
+ "el agente no terminó en {0} minutos: el paso se detuvo": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
+ "el agente pidió más de {0} llamadas a herramientas, el límite del paso: no terminó": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "el ajuste de HNSW no puede ser vacío": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
@@ -57989,6 +58040,12 @@
  "el parámetro «{0}» tiene {1} elementos: el {2} no existe": [
   "src-tauri/src/secret_sources/ssm.rs"
  ],
+ "el paso de agente necesita al menos una conexión": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
+ "el paso de agente necesita una indicación: qué tiene que hacer": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "el paso necesita las dos bases": [
   "src-tauri/src/tasks/steps.rs"
  ],
@@ -58134,6 +58191,9 @@
  "el programa hace backups de este índice": [
   "crates/drivers/pinecone/src/deps.rs",
   "crates/drivers/pinecone/src/jobs.rs"
+ ],
+ "el proveedor de IA falló: {0}": [
+  "src-tauri/src/tasks/agent.rs"
  ],
  "el proxy de IA agrupa las entradas por un hash de su clave, no por rangos": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
@@ -60389,6 +60449,9 @@
  "este origen no tiene una lista para examinar": [
   "src-tauri/src/secret_sources/browse.rs"
  ],
+ "este paso no permite cambiar datos ni estructura: el usuario lo puede habilitar en el paso, con «Permitir cambios».": [
+  "src-tauri/src/mcp/write.rs"
+ ],
  "este pg_cron no guarda el historial de ejecuciones (cron.job_run_details)": [
   "crates/drivers/postgres/src/jobs/cron.rs",
   "crates/drivers/postgres/src/scheduler/cron.rs"
@@ -60655,7 +60718,8 @@
   "crates/drivers/dremio/src/profiler.rs",
   "crates/drivers/postgres/src/backup.rs",
   "crates/drivers/snowflake/src/profiler.rs",
-  "crates/drivers/trino/src/profiler.rs"
+  "crates/drivers/trino/src/profiler.rs",
+  "src-tauri/src/tasks/agent.rs"
  ],
  "falló (SQL{0})": [
   "crates/drivers/odbc/src/backup.rs"
@@ -62117,6 +62181,9 @@
  "la base «{0}»": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
  ],
+ "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "la base «{0}» no tiene throughput propio: lo tiene cada contenedor, o la cuenta es serverless": [
   "crates/drivers/cosmosdb/src/properties.rs"
  ],
@@ -62697,6 +62764,9 @@
  "la conexión {0} ya se cerró o no existe": [
   "crates/drivers/orientdb/src/processes.rs"
  ],
+ "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": [
+  "src-tauri/src/mcp/write.rs"
+ ],
  "la conexión «{0}» necesita conectarse primero (abrila y volvé a intentar)": [
   "src-tauri/src/commands/cross.rs"
  ],
@@ -62706,10 +62776,16 @@
  "la conexión «{0}» necesita la contraseña: el usuario tiene que conectarse una vez desde DBine en esta sesión": [
   "src-tauri/src/mcp/tools.rs"
  ],
+ "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "la conexión «{0}» tiene el nivel «{1}» por MCP y {2} necesita «{3}». El usuario lo puede cambiar en DBine, en la conexión o en Configuración › MCP.": [
   "src-tauri/src/mcp/tools.rs"
  ],
  "la conexión «{0}» tiene el nivel «{1}» por MCP y {2} necesita «{3}».{4}": [
+  "src-tauri/src/mcp/write.rs"
+ ],
+ "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": [
   "src-tauri/src/mcp/write.rs"
  ],
  "la conexión «{0}» toma un secreto ({1}) de un origen que todavía no se confirmó en esta computadora: abrila en DBine para revisarlo": [
@@ -63056,6 +63132,9 @@
  ],
  "la ejecución terminó sin respuesta": [
   "src-tauri/src/commands/multi_db.rs"
+ ],
+ "la empresa exige aprobar los cambios de la IA: no se puede desactivar": [
+  "src-tauri/src/mcp/policy.rs"
  ],
  "la empresa no permite usar el asistente de IA con sus conexiones": [
   "src-tauri/src/enterprise/mod.rs"
@@ -65327,6 +65406,9 @@
  "no se editan documentos en una vista de CouchDB": [
   "crates/drivers/couchdb/src/ddl.rs"
  ],
+ "no se ejecutó": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "no se eligió ninguna base": [
   "src-tauri/src/commands/multi_db.rs"
  ],
@@ -65997,6 +66079,7 @@
  "no se pudo escribir {0}: {1}": [
   "src-tauri/src/commands/dbdocs.rs",
   "src-tauri/src/commands/health.rs",
+  "src-tauri/src/tasks/agent.rs",
   "src-tauri/src/tasks/steps.rs"
  ],
  "no se pudo esperar al navegador: {0}": [
@@ -68108,6 +68191,9 @@
  "se ejecuta en la base «{0}»": [
   "crates/drivers/postgres/src/jobs/cron.rs"
  ],
+ "se ejecutó": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "se empezó a construir {0}": [
   "crates/dbine-transfer/src/clone_table/analytics.rs"
  ],
@@ -69685,6 +69771,9 @@
  "una comparación de consultas no genera script: una consulta no es una tabla": [
   "src-tauri/src/commands/data_compare.rs"
  ],
+ "una conexión de este paso ya no existe: elegila de nuevo en el paso": [
+  "src-tauri/src/tasks/agent.rs"
+ ],
  "una conexión que no sea de solo lectura": [
   "crates/drivers/faiss/src/lib.rs",
   "crates/drivers/lancedb/src/lib.rs",
@@ -70316,6 +70405,9 @@
  "{0} (más antigua interesante: {1}, más antigua activa: {2}, siguiente: {3})": [
   "crates/drivers/firebird/src/health.rs"
  ],
+ "{0} (no se ejecutó)": [
+  "src-tauri/src/commands/ai.rs"
+ ],
  "{0} (no se leyó)": [
   "src-tauri/src/commands/ai.rs"
  ],
@@ -70795,6 +70887,9 @@
  ],
  "{0} indexa vectores de una columna NOT NULL: la columna queda NOT NULL.": [
   "crates/dbine-schema/src/dialect/starrocks.rs"
+ ],
+ "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": [
+  "src-tauri/src/mcp/tools.rs"
  ],
  "{0} lleva un texto o una lista de textos, no {1}.": [
   "crates/drivers/weaviate/src/filtered.rs"
@@ -72923,6 +73018,9 @@
  ],
  "{id} es el id de la tarea nueva; si una etiqueta no se puede poner, la tarea se borra. Etiquetas: {0}.": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
+ ],
+ "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": [
+  "src-tauri/src/tasks/agent.rs"
  ],
  "«A partir de»: «{0}» no es una fecha y hora válida.": [
   "crates/drivers/elasticsearch/src/scheduler/os_transform.rs"

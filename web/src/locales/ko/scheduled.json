@@ -68,7 +68,8 @@
     "document": "데이터베이스 문서화",
     "run_notebook": "노트북 실행",
     "send_mail": "메일 보내기",
-    "send_message": "메시지 보내기"
+    "send_message": "메시지 보내기",
+    "ai_agent": "AI 에이전트"
   },
   "step": {
     "namePlaceholder": "이름(선택)",
@@ -376,5 +377,33 @@
   "log": {
     "tab": "스케줄러 로그",
     "empty": "서버에 스케줄러 로그가 없습니다."
+  },
+  "agent": {
+    "provider": "AI 제공자",
+    "providerPlaceholder": "제공자 선택",
+    "model": "모델",
+    "modelPlaceholder": "제공자의 기본 모델",
+    "providerUnavailable": "이 제공자는 지금 이 컴퓨터에서 사용할 수 없습니다. 사용할 수 있을 때까지 이 단계는 실패합니다.",
+    "prompt": "수행할 작업",
+    "promptPlaceholder": "예: 판매 테이블의 행 수를 원본과 대상 간에 비교하고, 다른 것이 있으면 알려 주세요.",
+    "promptHint": "작업 변수({date}, {task}, {steps.1.file} 등)를 사용할 수 있습니다. {results}, {alerts}와 다른 에이전트의 응답은 데이터베이스에서 온 텍스트이므로 여기서는 치환되지 않습니다.",
+    "connections": "사용할 수 있는 연결",
+    "connectionsPlaceholder": "연결을 하나 이상 선택",
+    "allDatabases": "모든 데이터베이스",
+    "readOnlyConnection": "읽기 전용: AI가 절대 변경하지 않습니다.",
+    "connectionsHint": "에이전트는 이 연결만 볼 수 있으며, 데이터베이스를 선택하면 해당 데이터베이스만 볼 수 있습니다. 에이전트의 모든 동작은 작업의 세션으로 설정 › MCP › 활동에 기록됩니다.",
+    "allowData": "제공자에게 데이터 전송 허용",
+    "allowDataOff": "꺼져 있으면 모델은 채팅과 마찬가지로 구조(이름, 열, 인덱스)만 받고 행은 절대 받지 않습니다.",
+    "allowDataOn": "에이전트가 읽은 행(쿼리, 샘플 행)이 AI 제공자에게 전송됩니다.",
+    "localData": "로컬 모델입니다. 에이전트가 읽은 내용은 이 컴퓨터를 벗어나지 않습니다.",
+    "allowWrites": "변경 허용(쓰기 및 DDL)",
+    "allowWritesWarning": "에이전트가 이 연결의 데이터나 구조를 변경할 수 있게 됩니다. AI 승인이 켜져 있으면 각 변경은 DBine이 열려 있을 때 승인을 기다리며, 작업이 DBine이 닫힌 상태로 실행되면 거부됩니다. 승인을 껐다면 묻지 않고 실행됩니다. 읽기 전용 연결이나 prod 태그가 있는 연결은 절대 변경되지 않습니다.",
+    "openAiSettings": "설정 › AI 열기",
+    "maxCalls": "도구 호출 최대 횟수",
+    "maxMinutes": "최대 시간(분)",
+    "approvalMinutes": "승인별 대기 시간(분)",
+    "limitsHint": "에이전트가 더 많은 호출을 요청하거나 제시간에 끝내지 못하면 단계가 실패합니다. 승인 대기 시간은 DBine이 열려 있을 때만 흐릅니다.",
+    "outputsHint": "응답과 사용한 각 도구가 담긴 Markdown 보고서를 남깁니다. 다음 단계에서는 {steps.N.file}을, 메일이나 메시지에서는 {steps.N.answer}도 사용할 수 있습니다. 에이전트가 알림을 표시하면 알림을 기다리는 다음 단계가 실행됩니다.",
+    "savedWrites": "작업을 저장했습니다. 이 작업의 에이전트는 변경을 수행할 수 있으며, SQL을 미리 알 수 없으므로 저장 시 요청하는 승인은 이를 포함하지 않습니다. 이는 설정 › AI에서 결정합니다. 승인이 켜져 있으면 각 변경이 DBine에서 승인을 기다리고, DBine이 닫혀 있으면 거부됩니다."
   }
 }

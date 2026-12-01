@@ -6,6 +6,7 @@
 //! `steps.rs` that takes its JSON config and returns what it did, so a new
 //! kind is one more arm there.
 
+pub(crate) mod agent;
 pub mod headless;
 mod i18n;
 pub mod mail;
@@ -388,6 +389,17 @@ pub fn connections_of(state: &AppState, task: &ScheduledTask) -> Vec<String> {
                     .map(|o| crate::notebook::headless::connections(state, &o))
                     .unwrap_or_default()
             }
+            kinds::AI_AGENT => step
+                .config
+                .get("connections")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|c| c.get("connection_id").and_then(Value::as_str))
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
             kinds::COMPARE_SCHEMAS => ["source", "target"]
                 .iter()
                 .filter_map(|k| {
@@ -611,12 +623,24 @@ fn skipped(step: &Step, before: &[StepRun]) -> Option<&'static str> {
 /// message's or a mail's text may use them: in SQL, a path, an address or an
 /// option, crafted data echoed in an error could inject SQL or pick a file.
 const DB_TEXT_VARS: [&str; 2] = ["results", "alerts"];
+/// The outputs that are database text too: an agent step's answer
+/// (`{steps.<n>.answer}`), written from what it read.
+const DB_TEXT_OUTPUTS: [&str; 1] = ["answer"];
 
-/// The task's variables without [`DB_TEXT_VARS`], for everything that isn't
-/// a message's or a mail's text: `{results}` and `{alerts}` stay as written.
+fn db_text(key: &str) -> bool {
+    DB_TEXT_VARS.contains(&key)
+        || key
+            .strip_prefix("steps.")
+            .and_then(|k| k.split_once('.'))
+            .is_some_and(|(_, out)| DB_TEXT_OUTPUTS.contains(&out))
+}
+
+/// The task's variables without the database text ([`DB_TEXT_VARS`], an
+/// agent's answer), for everything that isn't a message's or a mail's text:
+/// `{results}`, `{alerts}` and `{steps.<n>.answer}` stay as written.
 pub(crate) fn without_db_text(vars: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     vars.iter()
-        .filter(|(k, _)| !DB_TEXT_VARS.contains(&k.as_str()))
+        .filter(|(k, _)| !db_text(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }

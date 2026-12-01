@@ -106,7 +106,9 @@
     "approveAll": "Setujui pembacaan di percakapan ini",
     "note": "Hanya baca: DBine menjalankannya dalam sesi yang menolak perubahan apa pun. Jika ditolak, model tetap tanpa data tersebut.",
     "titleStructure": "Model ({{model}}) ingin membaca struktur {{connection}} › {{database}}:",
-    "noteStructure": "Hanya struktur, tidak pernah baris. Dengan model eksternal, DBine bertanya sebelum setiap pembacaan yang dipilih model, sehingga server tidak dapat memakai pembacaan itu untuk mengambil data dari percakapan atau komputer Anda. Jika ditolak, model tetap tanpa struktur tersebut."
+    "noteStructure": "Hanya struktur, tidak pernah baris. Dengan model eksternal, DBine bertanya sebelum setiap pembacaan yang dipilih model, sehingga server tidak dapat memakai pembacaan itu untuk mengambil data dari percakapan atau komputer Anda. Jika ditolak, model tetap tanpa struktur tersebut.",
+    "titleWrite": "Model ({{model}}) ingin mengubah {{connection}} › {{database}} dengan kode ini:",
+    "noteWrite": "Tidak ada yang dijalankan sampai Anda menyetujui. Jika ditolak, model tetap berjalan tanpa perubahan itu."
   },
   "link": {
     "title": "Buka tautan",
@@ -182,5 +184,14 @@
     "removeConfirm": "Hapus kunci dan konfigurasi {{provider}} dari komputer ini?",
     "urlRequired": "Masukkan URL.",
     "keyRequired": "Tempel kunci API."
+  },
+  "approvalSetting": {
+    "label": "Minta persetujuan sebelum AI mengubah data atau struktur",
+    "help": "Berlaku untuk asisten, klien MCP, dan agen tugas terjadwal, serta untuk pembacaan yang tidak dapat dipastikan server sebagai hanya baca. Koneksi hanya baca atau dengan tag prod tidak pernah diubah.",
+    "locked": "Organisasi Anda mewajibkan persetujuan ini, sehingga tidak dapat dinonaktifkan.",
+    "offNote": "Nonaktif: AI menjalankan perubahannya tanpa bertanya. Semuanya dicatat di Pengaturan › MCP › Aktivitas.",
+    "offTitle": "Nonaktifkan persetujuan",
+    "offConfirm": "Tanpa persetujuan, asisten, klien MCP, dan agen tugas terjadwal akan menjalankan perubahan pada basis data Anda (INSERT, UPDATE, DELETE, DDL) tanpa bertanya. Permintaan yang salah dipahami, atau teks di basis data yang diikuti model, dapat menghapus atau mengubah data. Tetap nonaktifkan?",
+    "offOk": "Nonaktifkan"
   }
 }
