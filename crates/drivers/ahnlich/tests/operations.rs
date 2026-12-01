@@ -20,6 +20,7 @@ use dbine_driver::{
 use futures::FutureExt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
+use std::time::{Duration, Instant};
 
 fn cfg(url: &str) -> ConnectionConfig {
     let mut c = ConnectionConfig {
@@ -59,6 +60,7 @@ async fn seed(s: &mut Box<dyn Session>, name: &str, entries: usize, indexes: &st
     )
     .await
     .expect("create");
+    let mut last = String::new();
     for chunk in (0..entries).collect::<Vec<_>>().chunks(5_000) {
         let rows: Vec<String> = chunk
             .iter()
@@ -71,9 +73,45 @@ async fn seed(s: &mut Box<dyn Session>, name: &str, entries: usize, indexes: &st
                 )
             })
             .collect();
-        run(s, &format!("SET ({}) IN {name}", rows.join(", ")))
-            .await
-            .expect("set");
+        last = format!("SET ({}) IN {name}", rows.join(", "));
+        run(s, &last).await.expect("set");
+    }
+    counted(s, name, entries, &last).await;
+}
+
+/// Waits until the server counts `entries` in `name`. Ahnlich recounts a
+/// written store in the background (every 60 ms, its
+/// `--size-calculation-interval`) and LISTSTORES and GETSTORE answer with
+/// the last count: while a recount runs, a store just written shows the
+/// count from before it (seen: 80,000 of 100,000, for about 10 ms). The
+/// tests check that count (the monitor's, a store big enough for the
+/// health check), so it must hold every entry, and still a recount later:
+/// one that began before the last SET can store its short count after a
+/// read had the right one, and then only another write has the server
+/// count again, so `last` (the last SET) is written again, unchanged.
+async fn counted(s: &mut Box<dyn Session>, name: &str, entries: usize, last: &str) {
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut right = 0;
+    loop {
+        let out = run(s, &format!("GETSTORE {name}")).await.expect("getstore");
+        let len = out.results[0].rows[0][1].clone();
+        if len == serde_json::json!(entries) {
+            right += 1;
+            if right == 2 {
+                return;
+            }
+        } else {
+            eprintln!("{name}: the server counts {len} entries, not {entries} yet");
+            assert!(
+                Instant::now() < until,
+                "{name}: the server still counts {len} entries, not {entries}"
+            );
+            if right > 0 {
+                run(s, last).await.expect("set again");
+            }
+            right = 0;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
 
