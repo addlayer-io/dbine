@@ -21860,5 +21860,6 @@
   "«{0}» no es un campo de filtro del índice vectorial «{1}»: agregalo al índice como campo filter para filtrar la búsqueda": "「{0}」不是向量索引「{1}」的筛选字段：请将其作为 filter 字段添加到索引中，才能筛选搜索",
   "«{0}» no es un campo vectorial": "「{0}」不是向量字段",
   "«{0}» no es una columna de «{1}»": "「{0}」不是「{1}」的列",
-  "«{0}» se busca con un vector {1}": "「{0}」使用{1}向量搜索"
+  "«{0}» se busca con un vector {1}": "「{0}」使用{1}向量搜索",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "在 Faiss 中，搜索针对「vector」列，即索引的向量：「{0}」不是该列。"
 }

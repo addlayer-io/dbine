@@ -21860,5 +21860,6 @@
   "«{0}» no es un campo de filtro del índice vectorial «{1}»: agregalo al índice como campo filter para filtrar la búsqueda": "«{0}» bukan kolom filter pada indeks vektor «{1}»: tambahkan ke indeks sebagai kolom filter untuk memfilter pencarian",
   "«{0}» no es un campo vectorial": "«{0}» bukan kolom vektor",
   "«{0}» no es una columna de «{1}»": "«{0}» bukan kolom milik «{1}»",
-  "«{0}» se busca con un vector {1}": "«{0}» dicari dengan vektor {1}"
+  "«{0}» se busca con un vector {1}": "«{0}» dicari dengan vektor {1}",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Di Faiss, pencarian dilakukan pada kolom «vector», yaitu vektor indeks: «{0}» bukan kolom itu."
 }

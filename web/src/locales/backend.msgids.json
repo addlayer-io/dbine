@@ -18288,6 +18288,9 @@
  "En Faiss la columna del vector se llama «vector», no «{0}».": [
   "crates/drivers/faiss/src/ddl.rs"
  ],
+ "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": [
+  "crates/drivers/faiss/src/vsearch.rs"
+ ],
  "En Keyspaces el datacenter es la región.": [
   "crates/drivers/cassandra/src/lib.rs",
   "driver keyspaces"
@@ -58278,6 +58281,7 @@
  ],
  "el vector de búsqueda tiene que tener números": [
   "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/faiss/src/vsearch.rs",
   "crates/drivers/libsql/src/search.rs"
  ],
  "el vector disperso necesita la misma cantidad de índices y valores": [

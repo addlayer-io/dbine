@@ -21860,5 +21860,6 @@
   "«{0}» no es un campo de filtro del índice vectorial «{1}»: agregalo al índice como campo filter para filtrar la búsqueda": "«{0}» non è un campo di filtro dell'indice vettoriale «{1}»: aggiungilo all'indice come campo filter per filtrare la ricerca",
   "«{0}» no es un campo vectorial": "«{0}» non è un campo vettoriale",
   "«{0}» no es una columna de «{1}»": "«{0}» non è una colonna di «{1}»",
-  "«{0}» se busca con un vector {1}": "«{0}» si cerca con un vettore {1}"
+  "«{0}» se busca con un vector {1}": "«{0}» si cerca con un vettore {1}",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "In Faiss si cerca nella colonna «vector», il vettore dell'indice: «{0}» non lo è."
 }

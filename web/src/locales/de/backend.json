@@ -21860,5 +21860,6 @@
   "«{0}» no es un campo de filtro del índice vectorial «{1}»: agregalo al índice como campo filter para filtrar la búsqueda": "«{0}» ist kein Filterfeld des Vektorindex «{1}»: Fügen Sie es dem Index als filter-Feld hinzu, um die Suche zu filtern",
   "«{0}» no es un campo vectorial": "«{0}» ist kein Vektorfeld",
   "«{0}» no es una columna de «{1}»": "«{0}» ist keine Spalte von «{1}»",
-  "«{0}» se busca con un vector {1}": "«{0}» wird mit einem {1} Vektor gesucht"
+  "«{0}» se busca con un vector {1}": "«{0}» wird mit einem {1} Vektor gesucht",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "In Faiss wird in der Spalte «vector» gesucht, dem Vektor des Index: «{0}» ist sie nicht."
 }

@@ -21860,5 +21860,6 @@
   "«{0}» no es un campo de filtro del índice vectorial «{1}»: agregalo al índice como campo filter para filtrar la búsqueda": "«{0}»은(는) 벡터 인덱스 «{1}»의 필터 필드가 아닙니다. 검색을 필터링하려면 filter 필드로 인덱스에 추가하세요",
   "«{0}» no es un campo vectorial": "«{0}»은(는) 벡터 필드가 아닙니다",
   "«{0}» no es una columna de «{1}»": "«{0}»은(는) «{1}»의 열이 아닙니다",
-  "«{0}» se busca con un vector {1}": "«{0}»은(는) {1} 벡터로 검색합니다"
+  "«{0}» se busca con un vector {1}": "«{0}»은(는) {1} 벡터로 검색합니다",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss에서는 인덱스의 벡터인 «vector» 열에서 검색합니다. «{0}»은(는) 해당하지 않습니다."
 }
