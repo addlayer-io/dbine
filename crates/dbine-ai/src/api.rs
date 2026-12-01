@@ -136,7 +136,7 @@ pub(crate) fn client() -> reqwest::Client {
 }
 
 /// An OpenAI-compatible provider's key: a Bearer token, or Azure's `api-key`.
-fn authorize(
+pub(crate) fn authorize(
     kind: ProviderKind,
     rb: reqwest::RequestBuilder,
     key: Option<&str>,
@@ -226,6 +226,12 @@ fn chat_model(id: &str) -> bool {
 /// An OpenAI-style model list: the chat models, newest first (`created`),
 /// without Gemini's `models/` prefix, once each.
 pub(crate) fn parse_models(body: &str) -> Vec<ModelInfo> {
+    parse_models_where(body, chat_model)
+}
+
+/// An OpenAI-style model list, keeping the ids `keep` accepts: newest first
+/// (`created`), without Gemini's `models/` prefix, once each.
+pub(crate) fn parse_models_where(body: &str, keep: fn(&str) -> bool) -> Vec<ModelInfo> {
     let v: Value = serde_json::from_str(body).unwrap_or_default();
     let mut items: Vec<(i64, String)> = v
         .get("data")
@@ -235,7 +241,7 @@ pub(crate) fn parse_models(body: &str) -> Vec<ModelInfo> {
                 .filter_map(|m| {
                     let id = m.get("id")?.as_str()?;
                     let id = id.strip_prefix("models/").unwrap_or(id);
-                    chat_model(id).then(|| {
+                    keep(id).then(|| {
                         (
                             m.get("created").and_then(Value::as_i64).unwrap_or(0),
                             id.to_string(),

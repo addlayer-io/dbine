@@ -61,6 +61,7 @@ mod schema;
 mod sync;
 mod transfer;
 mod unsupported;
+mod vsearch;
 
 /// The API version DBine speaks (`X-Pinecone-API-Version`).
 pub const API_VERSION: &str = "2026-04";
@@ -453,6 +454,19 @@ impl Driver for Pinecone {
         browse::sorted_browse(query, sort)
     }
 
+    /// A vector index's `query`, dense or sparse (see [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::search(target, req)
+    }
+
     async fn connect(
         &self,
         cfg: &ConnectionConfig,
@@ -528,10 +542,7 @@ impl Pinecone {
                 http::clip(&body, 200)
             )));
         }
-        let server = match said {
-            Some(v) => format!("Pinecone (API {v})"),
-            None => format!("Pinecone (API {version} pedida; el servidor no dice la suya)"),
-        };
+        let server = version_text(said.as_deref(), &version);
         Ok(PineconeSession {
             tls_pin: tls.pin_seen(),
             scheme: if control.starts_with("http://") {
@@ -554,6 +565,17 @@ impl Pinecone {
             indexes: Mutex::new(HashMap::new()),
         })
     }
+}
+
+/// What `server_version` says: the API version the server answers with
+/// (`said`), or the one the connection asks for when it says none (Pinecone
+/// Local).
+fn version_text(said: Option<&str>, asked: &str) -> String {
+    let v = said
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(asked);
+    format!("Pinecone (API {v})")
 }
 
 pub struct PineconeSession {
@@ -1353,6 +1375,23 @@ mod tests {
         assert!(versions
             .iter()
             .any(|(p, v)| p == "/indexes/docs" && v == API_VERSION));
+    }
+
+    #[tokio::test]
+    async fn the_version_is_the_servers_or_else_the_one_asked_for() {
+        assert_eq!(
+            version_text(Some("2025-10"), API_VERSION),
+            "Pinecone (API 2025-10)"
+        );
+        assert_eq!(version_text(Some(" "), "2026-04"), "Pinecone (API 2026-04)");
+        // A server that says none (Pinecone Local, as this stand-in).
+        let m = mock::serve(|_, r| match r.path.as_str() {
+            "/indexes" => (200, r#"{"indexes":[]}"#.into()),
+            _ => (404, "{}".into()),
+        })
+        .await;
+        let mut s = m.session(false, None).await;
+        assert_eq!(s.server_version().await.unwrap(), "Pinecone (API 2026-04)");
     }
 
     #[test]

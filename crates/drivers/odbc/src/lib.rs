@@ -40,10 +40,12 @@ mod sync;
 mod tls;
 mod transfer;
 mod vector;
+mod vector_search;
 
 use dbine_driver::sql::{
-    leading_keyword, qualified_name, select_top, split_script, split_statements, strip_comments,
-    Limit, Quote, ScriptDefaults, ScriptDialect, ScriptMode, StatementKind,
+    leading_keyword, name_tokens, qualified_name, select_top, split_script, split_statements,
+    strip_comments, Limit, Quote, ScriptDefaults, ScriptDialect, ScriptMode, StatementKind,
+    TokenKind,
 };
 use dbine_driver::{
     async_trait, kinds, Capabilities, ColumnDef, ColumnInfo, ConnectionConfig, CreateTemplate,
@@ -380,6 +382,21 @@ impl Driver for OdbcDriver {
         properties::script(self.preset, database, changes)
     }
 
+    /// Db2 LUW's `VECTOR_DISTANCE`, see `vector_search`.
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        vector_search::spec(self.preset)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::script(self.preset, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
+    }
+
     fn designer(&self) -> Option<DesignerSpec> {
         // SuiteAnalytics Connect is read-only.
         (design::eng(self.preset) != design::Eng::NetSuite).then(|| design::designer(self.preset))
@@ -711,7 +728,7 @@ fn unit_statements(text: &str, d: &ScriptDialect) -> Vec<String> {
     let pieces: Vec<String> = split_script(text, d)
         .into_iter()
         .filter(|s| s.kind != StatementKind::ClientCommand)
-        .map(|s| strip_comments(&s.text, d, true).trim().to_string())
+        .map(|s| sent_text(&s.text, d, true))
         .filter(|s| !s.is_empty())
         .collect();
     if pieces.len() > 1
@@ -722,6 +739,83 @@ fn unit_statements(text: &str, d: &ScriptDialect) -> Vec<String> {
         return vec![text.trim().to_string()];
     }
     pieces
+}
+
+/// What the driver sends of a statement it split: a definition the server
+/// keeps as its source ([`keeps_source`]) as written, comments and all, so
+/// a procedure created from the editor keeps them; any other statement
+/// without its comments, optimizer hints kept when `keep_hints` (as
+/// `split_statements` sends them, which the ODBC engines have always got).
+fn sent_text(stmt: &str, d: &ScriptDialect, keep_hints: bool) -> String {
+    if keeps_source(stmt, d) {
+        stmt.trim().to_string()
+    } else {
+        strip_comments(stmt, d, keep_hints).trim().to_string()
+    }
+}
+
+/// A definition whose text the server stores as its source (Db2's
+/// `SYSCAT.ROUTINES.TEXT`, `SYSCAT.VIEWS.TEXT`…): `CREATE|ALTER|REPLACE`,
+/// its modifiers (`OR REPLACE`, `TEMPORARY`, `DISTINCT`…), then a routine,
+/// trigger, view, package, type, module, method, event or macro, right
+/// after the modifiers (`CREATE TABLE procedure (…)` isn't one). Only the
+/// statement's first KiB is read: its head is there.
+fn keeps_source(stmt: &str, d: &ScriptDialect) -> bool {
+    const VERBS: &[&str] = &["create", "alter", "replace"];
+    const MODIFIERS: &[&str] = &[
+        "or",
+        "replace",
+        "alter",
+        "temp",
+        "temporary",
+        "global",
+        "local",
+        "secure",
+        "recursive",
+        "materialized",
+        "aggregate",
+        "constraint",
+        "distinct",
+        "editionable",
+        "noneditionable",
+        "editioning",
+        "force",
+        "noforce",
+    ];
+    const KINDS: &[&str] = &[
+        "procedure",
+        "proc",
+        "function",
+        "trigger",
+        "view",
+        "package",
+        "type",
+        "module",
+        "method",
+        "event",
+        "macro",
+    ];
+    let starts_with = |w: &str| {
+        stmt.get(..w.len())
+            .is_some_and(|h| h.eq_ignore_ascii_case(w))
+    };
+    if !VERBS.iter().any(|v| starts_with(v)) {
+        return false;
+    }
+    let mut end = stmt.len().min(1024);
+    while !stmt.is_char_boundary(end) {
+        end -= 1;
+    }
+    let head = &stmt[..end];
+    // Bare words only: a quoted name is never a keyword.
+    let mut words = name_tokens(head, d)
+        .into_iter()
+        .take_while(|t| t.kind == TokenKind::Name && head.as_bytes()[t.start].is_ascii_alphabetic())
+        .map(|t| t.text.to_ascii_lowercase());
+    words.next().is_some_and(|w| VERBS.contains(&w.as_str()))
+        && words
+            .find(|w| !MODIFIERS.contains(&w.as_str()))
+            .is_some_and(|w| KINDS.contains(&w.as_str()))
 }
 
 /// BTEQ-like statements of a Teradata script: the shared lexer's, with a
@@ -810,18 +904,14 @@ fn preset_statements(p: &Preset, batch: Batch, text: &str) -> Result<Vec<String>
 fn placed_statements(p: &Preset, batch: Batch, text: &str) -> Result<Vec<(String, usize)>> {
     match (p.id, batch) {
         ("teradata", Batch::Statements) => Ok(teradata_units(text, &script_dialect(p))),
-        // As `split_statements`, keeping where each one starts.
+        // As `split_statements`, keeping where each one starts (and the
+        // comments of a definition).
         (_, Batch::Statements) => {
             let d = ScriptDialect::generic();
             Ok(split_script(text, &d)
                 .into_iter()
                 .filter(|s| s.kind != StatementKind::ClientCommand)
-                .map(|s| {
-                    (
-                        strip_comments(&s.text, &d, false).trim().to_string(),
-                        s.start,
-                    )
-                })
+                .map(|s| (sent_text(&s.text, &d, false), s.start))
                 .filter(|(s, _)| !s.is_empty())
                 .collect())
         }
@@ -2786,6 +2876,66 @@ mod tests {
             )
             .len(),
             2
+        );
+    }
+
+    /// A routine, trigger, view, package, type or module definition goes
+    /// with its comments, as written: the server stores that text as its
+    /// source (Db2's `SYSCAT.ROUTINES.TEXT`), and the explorer shows it.
+    /// Other statements still go without them.
+    #[test]
+    fn definitions_keep_their_comments() {
+        let d = script_dialect(preset("db2"));
+        let proc = "CREATE OR REPLACE PROCEDURE p()\nLANGUAGE SQL\n-- why it exists\nBEGIN\n  \
+                    DECLARE x INT; /* a /* nested */ note */\n  SET x = 1; -- done\nEND";
+        assert_eq!(
+            unit_statements(&format!("{proc};\nVALUES 1 -- one\n"), &d),
+            vec![proc.to_string(), "VALUES 1".to_string()]
+        );
+        for def in [
+            "CREATE FUNCTION f() RETURNS INT LANGUAGE SQL -- one\nRETURN 1",
+            "create view v as -- the active ones\nselect 1 as a from t",
+            "CREATE OR REPLACE TRIGGER t AFTER INSERT ON x FOR EACH ROW\n/* log */ BEGIN ATOMIC END",
+            "CREATE DISTINCT TYPE money AS DECIMAL(9,2) /* cents */",
+            "CREATE OR REPLACE PACKAGE BODY k AS -- body\nEND k",
+            "ALTER MODULE m ADD PROCEDURE q() BEGIN -- q\nEND",
+            "CREATE MODULE m -- holds q",
+        ] {
+            assert_eq!(unit_statements(def, &d), vec![def.to_string()], "{def}");
+        }
+        // Not a definition: comments out, hints kept.
+        for (stmt, sent) in [
+            (
+                "CREATE TABLE procedure (a INT) -- c",
+                "CREATE TABLE procedure (a INT)",
+            ),
+            (
+                "CREATE TABLE \"VIEW\" (a INT) /* c */",
+                "CREATE TABLE \"VIEW\" (a INT)",
+            ),
+            ("SET x = 1 -- c", "SET x = 1"),
+            (
+                "SELECT /*+ hint */ 1 /* c */ FROM t",
+                "SELECT /*+ hint */ 1   FROM t",
+            ),
+        ] {
+            assert_eq!(unit_statements(stmt, &d), vec![sent.to_string()], "{stmt}");
+        }
+
+        // The presets the driver splits whole (generic dialect), "Una
+        // sentencia por vez".
+        let script =
+            "-- head\nCREATE PROCEDURE p() BEGIN -- body\n SELECT 1; END;\nselect 2 -- two\n";
+        let got = placed_statements(preset("informix"), Batch::Statements, script).unwrap();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "CREATE PROCEDURE p() BEGIN -- body\n SELECT 1; END".to_string(),
+                    8
+                ),
+                ("select 2".to_string(), 59),
+            ]
         );
     }
 

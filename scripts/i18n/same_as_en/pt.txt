@@ -257,6 +257,11 @@ backend:{0}: pg_proc listed no functions
 snippets.json:families.dax
 backend:Área de trabajo
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 lint.json:rules.hasonevalue-values.message
 vectors.json:metric.l1
@@ -293,3 +298,7 @@ snippets.json:families.ahnlich
 snippets.json:families.ahnlich-ai
 backend:Almacenes
 backend:almacén
+vectors.json:search.stats.time
+vectors.json:map.clusters
+vectors.json:map.byCluster
+vectors.json:map.cluster

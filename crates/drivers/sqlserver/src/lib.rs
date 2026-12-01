@@ -32,6 +32,7 @@ mod structure;
 mod transfer;
 mod variant;
 mod vector;
+mod vector_search;
 
 use dbine_driver::sql::{qualified_name, select_top, Limit, Quote};
 use dbine_driver::{
@@ -338,6 +339,27 @@ impl Driver for SqlServerDriver {
             vectors: vectors(self.variant),
             billed_metadata: false,
         }
+    }
+
+    /// `VECTOR_DISTANCE` (SQL Server 2025, Azure SQL); Fabric and Babelfish
+    /// have no vectors.
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        vectors(self.variant).then(vector_search::spec)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        if !vectors(self.variant) {
+            return Err(Error::Unsupported(
+                "este motor no ofrece búsqueda vectorial".into(),
+            ));
+        }
+        vector_search::script(self.variant, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
     }
 
     fn designer(&self) -> Option<DesignerSpec> {

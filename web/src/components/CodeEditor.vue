@@ -209,7 +209,7 @@ function nameSource(dialect: SQLDialect) {
   const quote = (label: string) => open + label + close;
 
   return (ctx: CompletionContext): CompletionResult | null => {
-    const { result, needNames, needColumns, columnsIn, needDatabase } = nameCompletion(ctx, names().tree, quote);
+    const { result, needNames, needColumns, columnsIn, needDatabase } = nameCompletion(ctx, names().tree, quote, props.dialect);
     const n = names();
     if (needNames && !n.namesAsked) {
       // No names yet (the tab's connection isn't open): ask once; the list
@@ -346,7 +346,7 @@ function functionsAt(ctx: CompletionContext): CompletionResult | null {
   if (!offersAny(index, flavor)) return null;
   const memo = functionsMemo.get(ctx.state);
   if (memo && memo.pos === ctx.pos && memo.explicit === ctx.explicit) return memo.result;
-  const result = functionCompletion(ctx, index, flavor);
+  const result = functionCompletion(ctx, index, flavor, props.dialect);
   functionsMemo.set(ctx.state, { pos: ctx.pos, explicit: ctx.explicit, result });
   return result;
 }

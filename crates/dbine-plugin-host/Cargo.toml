@@ -50,6 +50,7 @@ default = [
     "duckdb",
     "dynamodb",
     "elasticsearch",
+    "faiss",
     "firebird",
     "hana",
     "influxdb",
@@ -99,6 +100,7 @@ dsql = ["dbine-drivers/dsql"]
 duckdb = ["dbine-drivers/duckdb"]
 dynamodb = ["dbine-drivers/dynamodb"]
 elasticsearch = ["dbine-drivers/elasticsearch"]
+faiss = ["dbine-drivers/faiss"]
 firebird = ["dbine-drivers/firebird"]
 hana = ["dbine-drivers/hana"]
 influxdb = ["dbine-drivers/influxdb"]

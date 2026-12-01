@@ -59,6 +59,9 @@
  " (el motor respondió {0})": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
+ " (el tipo del campo no se leyó: FLOAT32)": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
  " (en todos)": [
   "crates/drivers/neo4j/src/lib.rs"
  ],
@@ -79,6 +82,9 @@
  ],
  " (quedaron escritos {0} ítems en {1}": [
   "crates/drivers/dynamodb/src/transfer.rs"
+ ],
+ " (sus índices: {0})": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  " (un índice sobre la columna convertida a halfvec llega a 4000)": [
   "crates/dbine-schema/src/dialect/postgres.rs",
@@ -976,6 +982,9 @@
  "/ruta/a/mi-base, s3://bucket/ruta o db://mi-base": [
   "driver lancedb"
  ],
+ "/ruta/a/mis-indices o /ruta/a/docs.faiss": [
+  "driver faiss"
+ ],
  "/var/solr/backups (vacío = la de por defecto)": [
   "crates/drivers/solr/src/backup.rs"
  ],
@@ -1178,8 +1187,14 @@
  "7 días": [
   "crates/drivers/bigquery/src/properties.rs"
  ],
+ "768 dimensiones · el más usado · 274 MB": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
  "9091 o http://servidor:9091": [
   "driver milvus"
+ ],
+ ": esta versión combina por posición (RRF)": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  ":param {0} necesita un mapa.": [
   "crates/drivers/neo4j/src/lib.rs"
@@ -1213,6 +1228,18 @@
  ],
  "<la nueva contraseña>": [
   "crates/drivers/milvus/src/health.rs"
+ ],
+ "<índice>": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "<índice> {\"ids\": [...], \"vectors\": [[...]], \"fields\": [{0}]}": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "<índice> {\"vectors\": [[...]], \"ids\": [...], \"fields\": [{0}]}": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "<índice> {0}": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "A esa hora el job no se ejecuta (ningún día si no hay fecha).": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
@@ -2016,6 +2043,12 @@
  "Ahnlich agrupa las entradas por un hash de su vector, no por rangos": [
   "crates/drivers/ahnlich/src/delta.rs"
  ],
+ "Ahnlich busca con un vector de números": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
+ ],
+ "Ahnlich busca por la clave de cada entrada, su vector, no por «{0}»": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
+ ],
  "Ahnlich compara los valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla": [
   "crates/drivers/ahnlich/src/browse.rs"
  ],
@@ -2602,6 +2635,9 @@
  "Amazon Keyspaces no renombra columnas, tablas ni keyspaces.": [
   "crates/drivers/cassandra/src/rename.rs"
  ],
+ "Amazon Keyspaces no tiene vectores ni búsqueda vectorial": [
+  "crates/drivers/cassandra/src/lib.rs"
+ ],
  "Amazon Keyspaces no tiene vectores: {0} pasa a {1}, sin la dimensión.": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
  ],
@@ -2909,6 +2945,9 @@
  "Archivos de bases (uno por shard) que el nodo tiene abiertos ahora. Cerca del límite max_dbs_open, CouchDB cierra y reabre bases y los pedidos se vuelven más lentos.": [
   "crates/drivers/couchdb/src/monitor.rs"
  ],
+ "Archivos de campos que no son JSON": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Archivos de datos (HFiles)": [
   "crates/drivers/phoenix/src/monitor.rs"
  ],
@@ -3049,6 +3088,7 @@
  ],
  "Array": [
   "crates/dbine-schema/src/dialect/clickhouse.rs",
+  "crates/drivers/faiss/src/describe.rs",
   "crates/drivers/milvus/src/collection.rs",
   "crates/drivers/milvus/src/ddl.rs",
   "crates/drivers/milvus/src/values.rs",
@@ -4411,6 +4451,9 @@
  ],
  "BigQuery borra cada snapshot al vencer.": [
   "crates/drivers/bigquery/src/backup.rs"
+ ],
+ "BigQuery busca solo con vectores de números": [
+  "crates/drivers/bigquery/src/vector_search.rs"
  ],
  "BigQuery devolvió filas de {0} columnas y se pidieron {1} de {2}": [
   "crates/drivers/bigquery/src/transfer.rs"
@@ -6316,6 +6359,9 @@
   "crates/drivers/odbc/src/scheduler/ase.rs",
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
+ "Cada índice de Faiss se copia entero, archivo y campos: el grafo, las listas y el entrenamiento quedan iguales.": [
+  "crates/drivers/faiss/src/transfer.rs"
+ ],
  "Cada ítem necesita un campo «id» de texto: la carga no tiene la columna id o la fila la tiene vacía.": [
   "crates/drivers/cosmosdb/src/transfer.rs"
  ],
@@ -6830,6 +6876,9 @@
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
+ "Campos de ids que no están en el índice": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Campos de la metadata: {0}. Pinecone no tiene esquema de metadata: se guardan como llegan; solo se declaran los indexados para filtrar.": [
   "crates/drivers/pinecone/src/ddl.rs"
  ],
@@ -7026,6 +7075,7 @@
  ],
  "Carpeta": [
   "crates/drivers/duckdb/src/files.rs",
+  "crates/drivers/faiss/src/ops.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/solr/src/backup.rs",
   "driver duckdb_files",
@@ -7108,6 +7158,10 @@
  "Carpeta o URI de la base": [
   "crates/drivers/lancedb/src/config.rs",
   "driver lancedb"
+ ],
+ "Carpeta o archivo del índice": [
+  "crates/drivers/faiss/src/config.rs",
+  "driver faiss"
  ],
  "Carpeta personal": [
   "crates/drivers/dremio/src/properties.rs"
@@ -7342,8 +7396,14 @@
  "Chroma agrupa los registros por un hash de su id, no por rangos": [
   "crates/drivers/chroma/src/delta.rs"
  ],
+ "Chroma busca con un vector de números": [
+  "crates/drivers/chroma/src/vsearch.rs"
+ ],
  "Chroma busca en el documento por texto, no lo compara con mayor y menor ni como booleano: el filtro se aplica en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
+ ],
+ "Chroma busca por el embedding de la colección, no por «{0}»": [
+  "crates/drivers/chroma/src/vsearch.rs"
  ],
  "Chroma busca un texto dentro del documento, no dentro de un valor de los metadatos: el filtro se aplica en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
@@ -7885,6 +7945,9 @@
  ],
  "ClickHouse admite hasta Decimal(76, S); el origen tiene {0} dígitos.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
+ ],
+ "ClickHouse busca solo con vectores de números": [
+  "crates/drivers/clickhouse/src/vector.rs"
  ],
  "ClickHouse lo crea sobre columnas Array(Float32), Array(Float64) o Array(BFloat16)": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
@@ -9040,6 +9103,9 @@
  "Con nivel 2; 0 hace fsync en cada escritura.": [
   "crates/drivers/tdengine/src/properties.rs"
  ],
+ "Con nprobe = 1 (lo de Faiss por omisión) la búsqueda solo revisa la lista más cercana y pierde vecinos cerca de los bordes.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Con ondblog u ontape (requiere un backup de nivel 0), no con SQL.": [
   "crates/drivers/odbc/src/properties.rs"
  ],
@@ -9813,6 +9879,9 @@
  ],
  "Conexión de solo lectura: solo se permiten sentencias SELECT.": [
   "crates/drivers/dynamodb/src/lib.rs"
+ ],
+ "Conexión de solo lectura: {0} cambia el índice.\nSolo se permiten list, info, search, range_search, reconstruct y reconstruct_n.": [
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "Conexión {0}": [
   "crates/dbine-core/src/conn_import/ads.rs"
@@ -11091,6 +11160,9 @@
  "Crashdumps": [
   "crates/drivers/odbc/src/presets.rs"
  ],
+ "CrateDB busca solo con vectores de números": [
+  "crates/drivers/postgres/src/vectors.rs"
+ ],
  "CrateDB guarda las últimas 10.000 consultas por nodo (stats.jobs_log_size).": [
   "crates/drivers/postgres/src/profiler.rs"
  ],
@@ -11340,6 +11412,9 @@
  ],
  "Crear el repositorio (tipo fs)": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "Crear el índice con la fábrica IDMap2,… y volver a agregar los vectores con sus ids.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Crear estadísticas (AUTO_CREATE_STATISTICS)": [
   "crates/drivers/sqlserver/src/properties.rs"
@@ -12042,6 +12117,9 @@
  "DBine crea el namespace en cada índice serverless del proyecto con POST /indexes/<índice>/namespaces y {0}, un pedido por índice: el script depende de los índices que haya.": [
   "crates/drivers/pinecone/src/unsupported.rs"
  ],
+ "DBine entrena el cuantizador escalar con el mínimo y el máximo de cada dimensión (RS_minmax), el de Faiss por omisión.\nEste índice pide otra estadística: entrenalo con Faiss.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
  "DBine guarda estas sentencias en una sola transacción (SET TRANSACTION AUTOCOMMIT DDL OFF): si una falla, se deshacen todas y el job queda como estaba.": [
   "crates/drivers/hana/src/scheduler/mod.rs"
  ],
@@ -12066,17 +12144,32 @@
  "DBine no borra conjuntos de backup de Dameng (SF_BAKSET_REMOVE cambia de firma entre versiones)": [
   "crates/drivers/odbc/src/backup.rs"
  ],
+ "DBine no calcula la distancia de Gower: necesita saber qué dimensiones son categóricas, y Faiss no lo guarda en el índice.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
  "DBine no cambia este tipo de schedule de CockroachDB": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
  "DBine no conoce este tipo de schedule: se ve tal como está y solo se puede borrar.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
+ "DBine no conoce las columnas de «{0}»: abrí la tabla (SELECT *) y volvé a buscar": [
+  "crates/drivers/cassandra/src/search.rs"
+ ],
+ "DBine no conoce los índices de Atlas Search de «{0}»: abrí la colección para que lea sus índices y volvé a buscar": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "DBine no conoce un índice vectorial sobre «{0}» en «{1}»: abrí la colección para que lea sus índices (o creá uno) y volvé a buscar": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
  "DBine no crea claves foráneas en DSQL: se omiten las de {0}.": [
   "crates/drivers/dsql/src/sync.rs"
  ],
  "DBine no crea tablas en un modelo semántico de Power BI: es un destino de solo lectura (sus tablas se publican desde Power BI Desktop o Fabric).": [
   "crates/dbine-schema/src/dialect/powerbi.rs"
+ ],
+ "DBine no crea índices con la fábrica «{0}».\nCrea Flat, HNSW32 (o HNSW32,Flat, HNSW32,SQ8, HNSW32,PQ16), IVF1024,Flat, IVF1024,PQ16, IVF1024,SQ8, IVF1024_HNSW32,Flat, PQ16, SQ8, SQfp16 y los binarios BFlat, BHNSW32 y BIVF1024, cada uno con IDMap, o IDMap2, delante si se quieren ids propios.": [
+  "crates/drivers/faiss/src/factory.rs"
  ],
  "DBine no elige el proveedor de ejecución (EXECUTIONPROVIDER): el proxy usa el que tiene configurado": [
   "crates/drivers/ahnlich/src/dsl/ai.rs"
@@ -12086,6 +12179,15 @@
  ],
  "DBine no encuentra la tabla de este schedule de TTL.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
+ ],
+ "DBine no lee este cuantizador escalar de Faiss (qtype {0}).\nDBine lee SQ8, SQ4, SQ6, SQfp16, SQbf16, SQ8_uniform, SQ4_uniform, SQ8_direct y SQ8_direct_signed.": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
+ "DBine no lee este tipo de índice de Faiss: {0} (código {1}).\nDBine lee Flat, IDMap, IDMap2, HNSW (Flat, SQ y PQ), IVF (Flat, SQ y PQ), PQ y SQ, y los binarios Flat, IDMap, HNSW e IVF.": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
+ "DBine no lee las listas invertidas de Faiss de tipo {0}: lee las ArrayInvertedLists (ilar).": [
+  "crates/drivers/faiss/src/format/read.rs"
  ],
  "DBine no leyó todavía el índice {0}: abrilo de nuevo para que lea sus campos": [
   "crates/drivers/redis/src/ddl.rs"
@@ -12689,6 +12791,9 @@
  ],
  "Dañado": [
   "crates/drivers/sqlserver/src/backup.rs"
+ ],
+ "Db2 busca solo con vectores de números": [
+  "crates/drivers/odbc/src/vector_search.rs"
  ],
  "Db2 cuenta los accesos a cada índice (INDEX_SCANS) sin separar búsquedas puntuales de recorridos por rango: se muestran como lecturas. Escrituras: KEY_UPDATES + INCLUDE_COL_UPDATES. Último uso: SYSCAT.INDEXES.LASTUSED.": [
   "crates/drivers/odbc/src/index_usage.rs"
@@ -14257,7 +14362,8 @@
  ],
  "Dragonfly": [
   "crates/drivers/redis/src/lib.rs",
-  "crates/drivers/redis/src/monitor.rs"
+  "crates/drivers/redis/src/monitor.rs",
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "Dragonfly no tiene CLIENT UNBLOCK: no se puede cortar el comando bloqueante de otro cliente sin cerrar su conexión (CLIENT KILL)": [
   "crates/drivers/redis/src/processes.rs"
@@ -14330,6 +14436,9 @@
  ],
  "Dremio no tiene WITH GRANT OPTION: otorgá MANAGE GRANTS sobre el objeto": [
   "crates/drivers/dremio/src/security.rs"
+ ],
+ "Dremio no tiene las funciones vectoriales de DuckDB (array_cosine_distance y las demás) con las que se escribe esta búsqueda": [
+  "crates/drivers/duckdb/src/vector_search.rs"
  ],
  "Dremio no tiene restricciones con nombre": [
   "crates/drivers/dremio/src/rename.rs"
@@ -14471,6 +14580,9 @@
  ],
  "DuckDB admite hasta 38 dígitos; el origen tiene {0}.": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
+ ],
+ "DuckDB busca solo con vectores de números": [
+  "crates/drivers/duckdb/src/vector_search.rs"
  ],
  "DuckDB corre dentro de DBine: no hay servidor, sesiones remotas ni uso de CPU propio que informar.": [
   "crates/drivers/duckdb/src/monitor.rs"
@@ -15281,20 +15393,41 @@
  "El archivo .dbine.json tiene que ser un objeto JSON": [
   "src-tauri/src/commands/projects.rs"
  ],
+ "El archivo .jsonl o .json con el nombre del índice no se pudo leer: las filas se ven sin sus campos.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "El archivo .py (o la carpeta) en el directorio de plugins del servidor, o gh:… del repositorio de plugins de InfluxData.": [
   "crates/drivers/influxdb/src/scheduler/trigger.rs"
+ ],
+ "El archivo de campos tiene registros cuyo id no está en el índice (entre paréntesis, cuántos).": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "El archivo de campos «{0}» no es JSON válido: {1}": [
+  "crates/drivers/faiss/src/sidecar.rs"
  ],
  "El archivo del plugin lo usan también: {0}; pasan a ejecutar el código nuevo.": [
   "crates/drivers/influxdb/src/scheduler/trigger.rs"
  ],
+ "El archivo no es un índice de Faiss válido: el campo {0} tiene un valor imposible ({1}).": [
+  "crates/drivers/faiss/src/format/io.rs"
+ ],
+ "El archivo no es un índice de Faiss: no empieza con un tipo de índice que Faiss escriba (empieza con {0}).": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
  "El archivo queda en el disco del servidor H2. SCRIPT escribe SQL que se restaura con RUNSCRIPT (indicá la ruta del archivo); BACKUP copia el archivo de la base en un .zip que solo se restaura con el servidor detenido (org.h2.tools.Restore). H2 no guarda un historial de backups ni los borra.": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "El archivo termina antes de tiempo: no es un índice de Faiss completo.": [
+  "crates/drivers/faiss/src/format/io.rs"
  ],
  "El archivo tiene que ser un nombre, sin carpetas (la carpeta la da el directorio).": [
   "crates/drivers/oracle/src/backup.rs"
  ],
  "El archivo traía datos de conexión o credenciales: DBine los ignoró y no los guarda.": [
   "src-tauri/src/notebook.rs"
+ ],
+ "El archivo «{0}» es de solo lectura: el sistema no deja escribirlo.": [
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "El argumento {0} necesita su tipo.": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
@@ -17421,6 +17554,12 @@
  "El vector no declara su dimensión: queda sin vector_length, y Spanner no le crea un índice vectorial hasta fijarla.": [
   "crates/dbine-schema/src/dialect/spanner.rs"
  ],
+ "El vector no es del tipo del índice: un índice binario toma bits, y uno de números, números.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "El vector no tiene dimensión fija y Faiss la pide: queda como campo, una lista de números.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
  "El vector no tiene dimensión fija: libSQL no crea índices vectoriales sobre una columna sin dimensión.": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
  ],
@@ -17435,6 +17574,10 @@
  ],
  "El vector queda como lista de FLOAT: la propiedad no fija su dimensión ({0}); la fija el índice vectorial.": [
   "crates/dbine-schema/src/dialect/graph.rs"
+ ],
+ "El vector tiene {0} dimensiones y el índice, {1}.": [
+  "crates/drivers/faiss/src/engine.rs",
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "El vector «{0}» tiene más de un índice vectorial.": [
   "crates/drivers/milvus/src/ddl.rs",
@@ -17535,6 +17678,12 @@
  ],
  "El índice necesita un nombre.": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "El índice no está entrenado: primero hay que entrenarlo con vectores de ejemplo (train).": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "El índice no tiene la columna «{0}».": [
+  "crates/drivers/faiss/src/transfer.rs"
  ],
  "El índice primario no descarta gránulos: lee los {0} (~{1} filas)": [
   "crates/drivers/clickhouse/src/plan.rs"
@@ -17892,7 +18041,8 @@
  ],
  "Elasticsearch": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
-  "crates/drivers/elasticsearch/src/lib.rs"
+  "crates/drivers/elasticsearch/src/lib.rs",
+  "crates/drivers/elasticsearch/src/vector_search.rs"
  ],
  "Elasticsearch 7 no tiene índices vectoriales (ANN): el de {0} no tiene efecto; se busca con script_score.": [
   "crates/drivers/elasticsearch/src/lib.rs"
@@ -18134,6 +18284,9 @@
  ],
  "En FULL el log se vacía solo con backups de log: sin ellos crece hasta llenar el disco. Programá backups de log, o pasá a SIMPLE si no necesitás restaurar a un momento puntual.": [
   "crates/drivers/sqlserver/src/health.rs"
+ ],
+ "En Faiss la columna del vector se llama «vector», no «{0}».": [
+  "crates/drivers/faiss/src/ddl.rs"
  ],
  "En Keyspaces el datacenter es la región.": [
   "crates/drivers/cassandra/src/lib.rs",
@@ -19816,6 +19969,15 @@
  "Esta conexión entró sin clave de API: el servidor tiene AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true y cualquiera que llegue a su puerto lee y escribe todo. Activá las claves de API (AUTHENTICATION_APIKEY_ENABLED) u OIDC, y RBAC para dar a cada uno lo suyo.": [
   "crates/drivers/weaviate/src/health.rs"
  ],
+ "Esta conexión es un solo índice: para borrarlo, conectá su carpeta.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Esta conexión es un solo índice: para crear otros, conectá la carpeta.": [
+  "crates/drivers/faiss/src/store.rs"
+ ],
+ "Esta conexión es un solo índice: para renombrarlo, conectá su carpeta.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "Esta conexión usa TLS antiguo (1.0/1.1) y este componente de SQL Server no lo incluye: actualizá DBine para que descargue el que lo permite, o desactivá la opción.": [
   "crates/drivers/sqlserver/src/lib.rs"
  ],
@@ -20521,6 +20683,18 @@
  "Este índice": [
   "crates/drivers/lancedb/src/index.rs"
  ],
+ "Este índice HNSW se guardó sin sus vectores (IO_FLAG_SKIP_STORAGE): no hay vectores que leer ni dónde buscar.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "Este índice IVF se guardó sin sus listas invertidas: no hay vectores que leer ni dónde buscar.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "Este índice IVF tiene un mapa directo de tipo arreglo: Faiss solo le agrega vectores con ids seguidos desde su cantidad actual.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "Este índice no guarda ids: cada vector toma su posición.\nPara elegir los ids, el índice tiene que estar dentro de un IDMap (una fábrica que empiece con IDMap,).": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
  "Estilo": [
   "crates/drivers/oracle/src/jobs.rs",
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -20953,6 +21127,142 @@
   "crates/drivers/powerbi/src/refresh/mod.rs",
   "crates/drivers/powerbi/src/scanner.rs"
  ],
+ "Faiss": [
+  "crates/drivers/faiss/src/lib.rs"
+ ],
+ "Faiss (formato de índices de faiss 1.x, leído y escrito por DBine; comprobado con faiss-cpu 1.16.0)": [
+  "crates/drivers/faiss/src/lib.rs"
+ ],
+ "Faiss busca los vectores binarios con Hamming, y el índice usa «{0}»": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss es una biblioteca, no un servidor: no hay consultas de otros clientes que registrar.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss es una biblioteca, no un servidor: no hay nada en marcha que vigilar.\nLos archivos de cada índice están en sus propiedades y en la revisión de salud.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss es una biblioteca, no un servidor: no hay procesos ni consultas de otros clientes que listar o cancelar.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss es una biblioteca, no un servidor: no hay sesiones de otros clientes que listar, bloquear ni terminar.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss guarda float32: los números de más precisión se redondean.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss guarda float32: los valores no cambian.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss guarda un vector por registro: una fila sin «{0}» no se puede copiar, y la copia se detiene en ella.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss guarda vectores: las filas nuevas necesitan la columna «vector».": [
+  "crates/drivers/faiss/src/edit.rs"
+ ],
+ "Faiss guarda índices de vectores, no claves sueltas que buscar.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss identifica cada vector por un entero de 64 bits, y la clave ({0}) no lo es: queda como campo, y Faiss numera los vectores por posición.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss indexa vectores de dimensión fija, y la columna queda como campo": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss indexa vectores densos, y un vector disperso queda como campo": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss mide L2, producto interno o L1, y el índice usa «{0}»": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss no agrupa ni suma: DBine agrupa las filas que leyó.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no borra vectores de un HNSW, de un IVF con mapa directo de tipo arreglo ni de un IDMap alrededor de un IVF.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "Faiss no borra vectores de un índice HNSW: su grafo no lo permite.\nHay que crear el índice de nuevo sin esos vectores.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "Faiss no borra vectores de un índice IVF con el mapa directo de tipo arreglo: hay que cambiarlo a una tabla hash (make_direct_map con Hashtable) o quitarlo.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "Faiss no cambia el id de un vector: hay que agregarlo con el id nuevo y borrar el viejo.": [
+  "crates/drivers/faiss/src/edit.rs"
+ ],
+ "Faiss no cambia el tipo, las dimensiones ni la distancia de un índice que ya existe: {0} queda como está.\nPara cambiarlo hay que crearlo de nuevo y volver a agregar sus vectores (una migración lo hace).": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
+ "Faiss no cambia un vector de un índice HNSW: su grafo lo enlaza por ese vector, y tampoco lo borra.\nLos campos sí se cambian; el vector, creando el índice de nuevo.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Faiss no cuenta las búsquedas: {0} tiene {1} vectores de {2} dimensiones ({3}).": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "Faiss no filtra por valores: busca por vectores y lee por id.\nLa grilla filtra las filas que cargó.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no filtra por valores: el filtro de una lectura es una lista de ids, {0}.": [
+  "crates/drivers/faiss/src/transfer.rs"
+ ],
+ "Faiss no guarda vectores dispersos: queda como campo de texto, con la notación del origen.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss no ordena por columnas: una búsqueda ordena por distancia.\nLa grilla ordena las filas que cargó.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no tiene bases de datos: la conexión es una carpeta (o un índice), y «{0}» no es «default».": [
+  "crates/drivers/faiss/src/lib.rs"
+ ],
+ "Faiss no tiene bases de datos: la conexión es una carpeta de índices (o un índice).\nOtra carpeta es otra conexión.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no tiene binarios: el campo guarda su texto hexadecimal (0x…).": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss no tiene columnas que renombrar: id y vector son fijos, y los campos se renombran en el archivo de campos.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "Faiss no tiene el algoritmo «{0}» en el diseñador: son hnsw, ivf y flat.\nOtros índices se crean con su cadena de fábrica.": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
+ "Faiss no tiene fechas: el campo guarda su texto ISO 8601.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss no tiene la cuantización «{0}»: el índice queda sin cuantizar.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss no tiene la cuantización «{0}»: son sq8, sq4, sq6, fp16, bf16 y pq<M> (pq16, pq16x4).": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
+ "Faiss no tiene la distancia coseno: queda el producto interno (ip), que ordena igual si los vectores están normalizados; DBine no los normaliza.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss no tiene la distancia «{0}»: tiene l2, ip, l1, linf, lp, canberra, braycurtis, jensenshannon, jaccard y naneuclidean.\nPara el coseno, usá ip con vectores normalizados.": [
+  "crates/drivers/faiss/src/ddl.rs",
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Faiss no tiene planes de consulta: una búsqueda recorre el índice como su tipo indica (las listas de un IVF, el grafo de un HNSW, todos los vectores de un Flat).\nLa información del índice (info) dice cuál es.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no tiene tareas programadas: cada comando corre cuando se pide.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no tiene transacciones: cada comando escribe el archivo del índice entero.\nPara volver atrás está la copia de seguridad del índice.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no tiene un planificador: cada comando corre cuando se pide.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no tiene usuarios ni permisos: manda el sistema de archivos, y la conexión puede ser de solo lectura.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
+ "Faiss no tiene índices aparte del de su vector: «{0}» queda fuera.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Faiss renombra índices (sus archivos), nada más.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Falla de una región (REGION)": [
   "crates/drivers/postgres/src/create_db.rs",
   "crates/drivers/postgres/src/properties.rs"
@@ -21277,6 +21587,9 @@
  "Falta el valor de la credencial «{0}».": [
   "crates/drivers/iotdb/src/scheduler/pipe.rs"
  ],
+ "Falta el vector de la búsqueda: «vector», «vectors» (varios) o «id» (el de un vector guardado).": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "Falta el vector: un índice de Pinecone guarda un vector denso (vector(n)), uno disperso (sparse_vector) o los dos; o convierte texto con un modelo (opción embed).": [
   "crates/drivers/pinecone/src/ddl.rs"
  ],
@@ -21332,6 +21645,9 @@
  ],
  "Falta la cadena de conexión, o el wallet y el nombre de la base para armar el alias.": [
   "crates/drivers/oracle/src/lib.rs"
+ ],
+ "Falta la carpeta o el archivo del índice.": [
+  "crates/drivers/faiss/src/config.rs"
  ],
  "Falta la carpeta o la URI de la base.": [
   "crates/drivers/lancedb/src/config.rs"
@@ -21505,6 +21821,36 @@
  ],
  "Falta «Unidades»: cuántas tiene el recurso.": [
   "crates/drivers/oracle/src/scheduler/resource.rs"
+ ],
+ "Falta «backup», el nombre de la copia.": [
+  "crates/drivers/faiss/src/backup.rs"
+ ],
+ "Falta «d», las dimensiones de los vectores.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «field», el campo que borrar.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «ids», la lista de ids que leer.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «ids», los ids de los vectores que borrar.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «ids», los ids de los vectores que cambiar.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «radius», el radio de la búsqueda (un número).": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «to», el nombre nuevo del índice.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «vectors», la lista de vectores que agregar.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Falta «vectors», los vectores de ejemplo con que entrenar.": [
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "Faltan el Client ID o el certificado de la entidad de servicio.": [
   "crates/drivers/powerbi/src/config.rs"
@@ -22141,6 +22487,11 @@
  "FixedString rellena con bytes nulos, no con espacios.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
  ],
+ "Flat": [
+  "crates/drivers/faiss/src/ddl.rs",
+  "crates/drivers/faiss/src/exec.rs",
+  "crates/drivers/faiss/src/factory.rs"
+ ],
  "Flight SQL es un protocolo, no un motor: el DDL para cambiar el esquema depende de la base que está detrás (DuckDB, Dremio, InfluxDB 3, Doris…) y varias no lo aceptan por Flight SQL; conectate con el driver propio de ese motor para sincronizar esquemas": [
   "crates/drivers/flightsql/src/lib.rs"
  ],
@@ -22516,6 +22867,9 @@
  "Fusiones de segmentos de Lucene completadas, contadas por shard. Acompañan a la indexación; muchas seguidas consumen disco y CPU.": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
+ "Fábrica de Faiss": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
  "Físico (PHYSICAL)": [
   "crates/drivers/bigquery/src/properties.rs"
  ],
@@ -22779,6 +23133,9 @@
  "Grafo": [
   "crates/drivers/snowflake/src/scheduler/graph.rs",
   "crates/drivers/snowflake/src/scheduler/task.rs"
+ ],
+ "Grafo HNSW de M = {0}, {1} niveles; una búsqueda sigue {2} candidatos (efSearch).": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Grafo de tareas": [
   "crates/drivers/snowflake/src/jobs.rs"
@@ -23136,6 +23493,9 @@
  "HNSW de la colección (JSON)": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
+ "HNSW guardados sin sus vectores": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "HNSW no tiene el ajuste «{0}»: distance, ef_construction, maximum_connections, maximum_connections_zero, extend_candidates, keep_pruned_connections": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
@@ -23288,6 +23648,9 @@
  ],
  "Hashes con campos que vencen (subexpiry)": [
   "crates/drivers/redis/src/properties.rs"
+ ],
+ "Hashtable": [
+  "crates/drivers/faiss/src/describe.rs"
  ],
  "Hasta": [
   "crates/drivers/bigquery/src/scheduler/backfill.rs",
@@ -23445,6 +23808,10 @@
  ],
  "Hay {0} errores más.": [
   "crates/drivers/weaviate/src/lib.rs"
+ ],
+ "Hay {0} vectores y {1} ids: tiene que haber un id por vector.": [
+  "crates/drivers/faiss/src/engine.rs",
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "Hay {0}: Power BI Desktop crea una tabla de fechas oculta por cada columna de fecha, y agrandan el modelo. Desactivá «Fecha y hora automáticas» en Archivo › Opciones › Carga de datos de Power BI Desktop y usá una tabla de fechas propia.": [
   "crates/drivers/powerbi/src/health.rs"
@@ -23958,6 +24325,15 @@
  "ISO 8601, entre el más antiguo restaurable y ahora. Vacío: ahora.": [
   "crates/drivers/cassandra/src/backup.rs"
  ],
+ "IVF con listas desparejas": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "IVF con listas vacías": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "IVF que buscan en una sola lista": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Iceberg": [
   "crates/drivers/athena/src/ddl.rs",
   "crates/drivers/clickhouse/src/references.rs",
@@ -24180,6 +24556,9 @@
  ],
  "Imagen: carpeta del servidor donde se copian los archivos. Archivo único: ruta y nombre base del archivo (el servidor le agrega la extensión).": [
   "crates/drivers/odbc/src/backup.rs"
+ ],
+ "Imiq": [
+  "crates/drivers/faiss/src/format/read.rs"
  ],
  "Impact": [
   "crates/drivers/sqlserver/src/plan.rs"
@@ -25069,6 +25448,21 @@
  "Iteraciones a la vez": [
   "crates/drivers/databricks/src/scheduler/form.rs",
   "crates/drivers/databricks/src/scheduler/spec.rs"
+ ],
+ "Iwrq": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
+ "Iwrr": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
+ "Ixrq": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
+ "Ixrr": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
+ "JACCARD compara vectores BINARY: el vector de búsqueda tiene que ser de 0 y 1, en múltiplos de 8": [
+  "crates/drivers/oracle/src/vector_search.rs"
  ],
  "JAR en el servidor": [
   "crates/drivers/iotdb/src/scheduler/plugin.rs"
@@ -26019,6 +26413,12 @@
  "La clave de partición jerárquica admite hasta 3 rutas: se usan las 3 primeras columnas de la clave.": [
   "crates/dbine-schema/src/dialect/cosmosdb.rs"
  ],
+ "La clave de un índice de Faiss es su columna «id», un entero de 64 bits.": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
+ "La clave de un índice de Faiss es su «id».": [
+  "crates/drivers/faiss/src/transfer.rs"
+ ],
  "La clave de un índice es S, N o B, y «{0}» no lo es.": [
   "crates/dbine-schema/src/dialect/dynamodb.rs"
  ],
@@ -26097,6 +26497,9 @@
  "La clave «{0}» es el id de cada registro: pasa a llamarse «id».": [
   "crates/dbine-schema/src/dialect/chroma.rs",
   "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "La clave «{0}» es el id de cada vector en Faiss: pasa a llamarse «id».": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "La clave «{0}» pasa de {1} a Int64: Milvus tiene claves Int64 o VarChar.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
@@ -26316,6 +26719,9 @@
  "La configuración del servidor (RDB$CONFIG) solo la ven SYSDBA y RDB$ADMIN.": [
   "crates/drivers/firebird/src/monitor.rs"
  ],
+ "La consola de Faiss recibe los valores en el cuerpo JSON de cada comando: DBine los escribe ahí.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
  "La consola de LanceDB recibe los valores en el texto de la sentencia: DBine los escribe como literales.": [
   "crates/drivers/lancedb/src/unsupported.rs"
  ],
@@ -26440,11 +26846,20 @@
  "La contraseña va con un «Usuario».": [
   "crates/drivers/odbc/src/scheduler/db2zos.rs"
  ],
+ "La copia directa de Faiss lleva el índice con todos sus campos; para algunas columnas se copia por lotes.": [
+  "crates/drivers/faiss/src/transfer.rs"
+ ],
+ "La copia directa es entre dos conexiones de Faiss.": [
+  "crates/drivers/faiss/src/transfer.rs"
+ ],
  "La credencial «{0}» no dice de qué parte del pipe es.": [
   "crates/drivers/iotdb/src/scheduler/pipe.rs"
  ],
  "La credencial «{0}» no existe en este servidor.": [
   "crates/drivers/sqlserver/src/agent/proxy.rs"
+ ],
+ "La cuantización PQ necesita partes que dividan las dimensiones: el índice queda sin cuantizar.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "La cuenta con cuyos privilegios corre el evento.": [
   "crates/drivers/mysql/src/scheduler/events.rs"
@@ -26712,6 +27127,9 @@
  ],
  "La lectura terminó con una fila incompleta.": [
   "crates/drivers/spanner/src/transfer.rs"
+ ],
+ "La lista más grande tiene más de diez veces el promedio: las búsquedas que caen en ella recorren mucho más.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "La marca de tiempo {0} no es una fecha y hora ni un entero en nanosegundos.": [
   "crates/drivers/influxdb/src/transfer.rs"
@@ -27444,6 +27862,9 @@
  "LanceDB borró las filas y agregó las nuevas en dos versiones: si algo fallaba entre las dos, la tabla quedaba vacía (la versión anterior sigue disponible para restaurarla).": [
   "crates/drivers/lancedb/src/transfer.rs"
  ],
+ "LanceDB busca con un vector de números": [
+  "crates/drivers/lancedb/src/vsearch.rs"
+ ],
  "LanceDB es una base embebida (o un servicio, en LanceDB Cloud y Enterprise): no hay sesiones de otros clientes que listar, bloquear ni terminar desde DBine.": [
   "crates/drivers/lancedb/src/unsupported.rs"
  ],
@@ -27736,6 +28157,9 @@
  "Las dependencias de las tareas forman un ciclo (pasa por «{0}»).": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
+ "Las dimensiones tienen que ser un número entre 1 y {0}.": [
+  "crates/drivers/faiss/src/factory.rs"
+ ],
  "Las entidades más viejas que esto se borran solas. Vacío o 0: nunca.": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
@@ -27783,6 +28207,12 @@
  ],
  "Las lecturas se conservan entre reinicios; las escrituras (V$SEGSTAT) se cuentan desde el arranque de la instancia.": [
   "crates/drivers/oracle/src/index_usage.rs"
+ ],
+ "Las listas de este índice IVF están en otro archivo (OnDiskInvertedLists): DBine lee las que están dentro del índice.": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
+ "Las listas que revisa una búsqueda de este IVF: más listas, más exacta y más lenta.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Las llamadas corren una por una: si la creación falla, el job programado queda borrado.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
@@ -28304,7 +28734,8 @@
  "Like": [
   "crates/drivers/weaviate/src/browse.rs",
   "crates/drivers/weaviate/src/filtered.rs",
-  "crates/drivers/weaviate/src/transfer.rs"
+  "crates/drivers/weaviate/src/transfer.rs",
+  "src-tauri/src/lint/vector.rs"
  ],
  "Lima": [
   "src-tauri/src/commands/datagen.rs"
@@ -28367,6 +28798,9 @@
   "crates/drivers/sqlserver/src/structure.rs",
   "driver azuresql",
   "driver sqlserver"
+ ],
+ "Listas: {0}, revisa {1} por búsqueda; la más grande tiene {2} vectores y {3} están vacías.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Listening": [
   "crates/drivers/orientdb/src/monitor.rs"
@@ -28698,8 +29132,14 @@
  "Los campos no se renombran: hay que reindexar en un índice nuevo con el campo renombrado (_reindex con un script) o agregar un alias de campo (type: alias).": [
   "crates/drivers/elasticsearch/src/rename.rs"
  ],
+ "Los campos y los ids de Faiss son enteros con signo de 64 bits: los mayores que 9223372036854775807 no entran.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
  "Los campos {0} no se declaran: Pinecone los guarda como metadata de cada documento, filtrable.": [
   "crates/drivers/pinecone/src/documents.rs"
+ ],
+ "Los candidatos que sigue una búsqueda de este HNSW: más candidatos, más exacta y más lenta.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Los changefeeds de la tabla no reciben las filas que borra la TTL.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
@@ -28992,6 +29432,9 @@
  ],
  "Los programas de una base recién creada pueden tardar hasta 24 horas en hacer su primer backup.": [
   "crates/drivers/spanner/src/scheduler.rs"
+ ],
+ "Los programas que abren el archivo de «{0}» dejan de encontrarlo hasta que usen «{1}».": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Los programas que usan «{0}» dejan de encontrar la tabla hasta que usen «{1}».": [
   "crates/drivers/lancedb/src/rename.rs"
@@ -29330,6 +29773,18 @@
  "Línea {0}: después de {1} va el pedido en JSON, por ejemplo {2} {\"collection\": \"<Colección>\", \"limit\": 10}.": [
   "crates/drivers/weaviate/src/console.rs"
  ],
+ "Línea {0}: el cuerpo de {1} no es JSON válido ({2}).": [
+  "crates/drivers/faiss/src/console.rs"
+ ],
+ "Línea {0}: el cuerpo de {1} tiene que ser un objeto JSON, entre llaves.": [
+  "crates/drivers/faiss/src/console.rs"
+ ],
+ "Línea {0}: falta el nombre del índice después de {1}.": [
+  "crates/drivers/faiss/src/console.rs"
+ ],
+ "Línea {0}: falta la comilla que cierra el nombre del índice.": [
+  "crates/drivers/faiss/src/console.rs"
+ ],
  "Línea {0}: falta la ruta después de {1}.": [
   "crates/drivers/elasticsearch/src/console.rs",
   "crates/drivers/weaviate/src/console.rs"
@@ -29342,6 +29797,9 @@
  ],
  "Línea {0}: se esperaba una petición (GET /ruta, POST /ruta…) o una sentencia SQL: {1}": [
   "crates/drivers/elasticsearch/src/console.rs"
+ ],
+ "Línea {0}: «{1}» no es un comando de Faiss.\nLos comandos son list, info, search, range_search, reconstruct, reconstruct_n, add, update, remove_ids, drop_field, train, create, set, rename, drop, backup, restore y delete_backup.": [
+  "crates/drivers/faiss/src/console.rs"
  ],
  "Líneas de line protocol aceptadas en escrituras; cada línea es un punto con uno o más campos. Mide la ingesta.": [
   "crates/drivers/influxdb/src/monitor.rs"
@@ -29489,6 +29947,9 @@
  ],
  "Manticore no admite NULL: no se puede borrar por una clave con valor nulo": [
   "crates/drivers/mysql/src/design.rs"
+ ],
+ "Manticore no aplica un umbral a la búsqueda híbrida": [
+  "crates/drivers/mysql/src/vectors.rs"
  ],
  "Manticore no borra backups por SQL: se borra su carpeta": [
   "crates/drivers/mysql/src/backup.rs"
@@ -30818,6 +31279,12 @@
  "Milvus borra entidades por su clave primaria: todas las filas tienen que traer la misma": [
   "crates/drivers/milvus/src/edit.rs"
  ],
+ "Milvus busca las palabras clave con BM25 en el campo disperso que una función BM25 llena desde el texto, no en el texto mismo: elegí ese campo en lugar de «{0}»": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "Milvus busca las palabras clave en el campo disperso de una función BM25: «{0}» es {1}": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
  "Milvus busca los vectores dispersos por producto interno: la distancia «{0}» queda ip, y los vecinos pueden salir en otro orden": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -30895,6 +31362,9 @@
  ],
  "Milvus no acepta valores negativos en un vector disperso, y este tiene {0} en la posición {1}.": [
   "crates/drivers/milvus/src/values.rs"
+ ],
+ "Milvus no aplica un umbral a la búsqueda híbrida (su puntaje es el del reranking, no una distancia): buscá sin palabras clave para usar un umbral": [
+  "crates/drivers/milvus/src/vsearch.rs"
  ],
  "Milvus no asegura en el servidor que un pedido solo lea: depende de los privilegios del usuario o de la clave, que DBine no puede comprobar. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
   "crates/drivers/milvus/src/unsupported.rs"
@@ -32191,6 +32661,9 @@
  "Ningún delta store pide fusión": [
   "crates/drivers/hana/src/health.rs"
  ],
+ "Ningún objeto de Faiss nombra a otro: un índice es un archivo, sin vistas, rutinas ni claves foráneas.": [
+  "crates/drivers/faiss/src/unsupported.rs"
+ ],
  "Ningún paso de la cadena que ejecuta el job {0} se está ejecutando ahora.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
@@ -32386,6 +32859,12 @@
  "No existe el grupo «{0}».": [
   "crates/drivers/odbc/src/scheduler/informix.rs"
  ],
+ "No existe el id {0} en el índice.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "No existe el id {0} en «{1}».": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "No existe el namespace «{0}».": [
   "crates/drivers/lancedb/src/lib.rs",
   "crates/drivers/lancedb/src/namespace.rs"
@@ -32416,6 +32895,9 @@
  ],
  "No existe el índice de búsqueda {0}: crealo antes de cargarle documentos.": [
   "crates/drivers/redis/src/transfer.rs"
+ ],
+ "No existe el índice «{0}».": [
+  "crates/drivers/faiss/src/store.rs"
  ],
  "No existe ese evento programado en esta base.": [
   "crates/drivers/orientdb/src/scheduler/mod.rs"
@@ -32452,6 +32934,9 @@
   "crates/drivers/lancedb/src/query.rs",
   "crates/drivers/lancedb/src/transfer.rs"
  ],
+ "No existe la copia «{0}».": [
+  "crates/drivers/faiss/src/backup.rs"
+ ],
  "No existe la función «{0}» en esta base.": [
   "crates/drivers/orientdb/src/scheduler/mod.rs"
  ],
@@ -32482,6 +32967,9 @@
  ],
  "No existe la tarea {0}.{1}.{2} o el rol no la ve.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
+ ],
+ "No existe «{0}»: la conexión necesita una carpeta con índices de Faiss o un archivo de índice.": [
+  "crates/drivers/faiss/src/store.rs"
  ],
  "No falla por errores que se puedan reintentar: reintenta para siempre.": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
@@ -32571,7 +33059,8 @@
  ],
  "No hay ningún comando para ejecutar.": [
   "crates/drivers/ahnlich/src/ai/mod.rs",
-  "crates/drivers/ahnlich/src/lib.rs"
+  "crates/drivers/ahnlich/src/lib.rs",
+  "crates/drivers/faiss/src/lib.rs"
  ],
  "No hay ningún documento con {0} en {1}.": [
   "crates/drivers/cosmosdb/src/lib.rs"
@@ -33090,6 +33579,9 @@
  "No se pudieron listar los workgroups: {0}": [
   "crates/drivers/athena/src/monitor.rs"
  ],
+ "No se pudo abrir el índice «{0}»: {1}": [
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
  "No se pudo abrir la conexión TCPS ({0}). El listener de Oracle suele atender TCPS en el puerto 2484; si no tiene TCPS configurado, elegí TCP en PROTOCOL (puerto 1521).": [
   "crates/drivers/oracle/src/lib.rs"
  ],
@@ -33147,6 +33639,9 @@
  ],
  "No se pudo empezar la consulta en Athena: {0}": [
   "crates/drivers/athena/src/transfer.rs"
+ ],
+ "No se pudo escribir el archivo del índice: {0}": [
+  "crates/drivers/faiss/src/format/io.rs"
  ],
  "No se pudo escribir el snapshot: {0}": [
   "crates/drivers/etcd/src/backup.rs"
@@ -33261,6 +33756,13 @@
  "No se pudo leer el JMX del Master de HBase en {0}: indicá la URL de su interfaz web en la conexión (campo «Master de HBase») para ver CPU, memoria, regiones y pedidos.": [
   "crates/drivers/phoenix/src/monitor.rs"
  ],
+ "No se pudo leer el archivo de campos «{0}»: {1}": [
+  "crates/drivers/faiss/src/sidecar.rs"
+ ],
+ "No se pudo leer el archivo del índice: {0}": [
+  "crates/drivers/faiss/src/format/io.rs",
+  "crates/drivers/faiss/src/format/read.rs"
+ ],
  "No se pudo leer el archivo «{0}»: {1}.": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
@@ -33354,6 +33856,9 @@
  ],
  "No se pudo leer la cantidad de sentencias (gs_sql_count)": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "No se pudo leer la carpeta «{0}»: {1}": [
+  "crates/drivers/faiss/src/store.rs"
  ],
  "No se pudo leer la carpeta «{0}»: {1}.": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -35362,6 +35867,7 @@
  "Nuevo índice": [
   "crates/drivers/couchbase/src/ddl.rs",
   "crates/drivers/elasticsearch/src/ddl.rs",
+  "crates/drivers/faiss/src/ddl.rs",
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/orientdb/src/ddl.rs",
@@ -35370,6 +35876,7 @@
   "driver couchbase",
   "driver documentdb",
   "driver elasticsearch",
+  "driver faiss",
   "driver ferretdb",
   "driver memgraph",
   "driver mongodb",
@@ -35381,7 +35888,9 @@
   "driver pinecone"
  ],
  "Nuevo índice (script)": [
+  "crates/drivers/faiss/src/lib.rs",
   "crates/drivers/pinecone/src/ddl.rs",
+  "driver faiss",
   "driver pinecone"
  ],
  "Nuevo índice Mango": [
@@ -35559,6 +36068,12 @@
  ],
  "Números del 1 al 31 separados por comas; los negativos cuentan desde el final del mes.": [
   "crates/drivers/oracle/src/scheduler/timing.rs"
+ ],
+ "O todas las filas nuevas traen su id, o ninguna (el índice les da los suyos).": [
+  "crates/drivers/faiss/src/edit.rs"
+ ],
+ "O todas las filas traen su id, o ninguna (el índice les da los suyos).": [
+  "crates/drivers/faiss/src/transfer.rs"
  ],
  "OAuth de service principal": [
   "crates/drivers/databricks/src/lib.rs",
@@ -35771,6 +36286,7 @@
  ],
  "Ollama": [
   "crates/dbine-ai/src/detect.rs",
+  "crates/dbine-ai/src/embed.rs",
   "crates/dbine-ai/src/env.rs",
   "crates/dbine-ai/src/lib.rs",
   "crates/dbine-ai/src/ollama.rs"
@@ -35889,6 +36405,9 @@
   "driver teradata",
   "driver timechodb"
  ],
+ "Opcional: la cadena de faiss.index_factory. Si se escribe, manda sobre el índice vectorial del diseñador.": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
  "Opcional: la cuenta con la que se inicia sesión. Las conexiones sin usuario de la misma nube, inquilino y aplicación comparten una sola cuenta: para usar otra, escribila acá.": [
   "crates/drivers/powerbi/src/lib.rs",
   "driver powerbi"
@@ -35980,7 +36499,7 @@
  "Opción de recuperación desconocida: {0}.": [
   "crates/drivers/sqlserver/src/backup.rs"
  ],
- "Opción desconocida «{0}»: metric, nprobes, refine_factor, ef o use_index": [
+ "Opción desconocida «{0}»: metric, nprobes, refine_factor, ef, use_index, lower_bound o upper_bound": [
   "crates/drivers/lancedb/src/vsearch.rs"
  ],
  "Opción sin valor: «{0}» (clave=valor)": [
@@ -36538,6 +37057,9 @@
  "PLUS ARCHIVELOG: el backup se puede restaurar sin el archivo de logs.": [
   "crates/drivers/mysql/src/backup.rs"
  ],
+ "PQ y SQ guardan un código del vector: lo que se lee de vuelta (reconstruct) es una aproximación, y la exportación lleva esa aproximación.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "PREFERRED (TLS si el servidor lo ofrece, sin verificar)": [
   "crates/drivers/mysql/src/lib.rs",
   "driver aurora-mysql",
@@ -36649,6 +37171,9 @@
  "Para borrar un registro de Pinecone hace falta su id.": [
   "crates/drivers/pinecone/src/edit.rs"
  ],
+ "Para borrar un vector de Faiss hace falta su id.": [
+  "crates/drivers/faiss/src/edit.rs"
+ ],
  "Para borrar un índice de Neo4j hace falta su nombre.": [
   "crates/drivers/neo4j/src/ddl.rs"
  ],
@@ -36660,6 +37185,9 @@
  ],
  "Para cambiar el trabajo (procedimiento o JCL) cambiá también el «Nombre»: Db2 for z/OS no lo cambia en una tarea, así que se crea una nueva antes de borrar esta, y con el mismo nombre habría que borrarla primero y podrías quedarte sin ella.": [
   "crates/drivers/odbc/src/scheduler/db2zos.rs"
+ ],
+ "Para cambiar un vector de Faiss hace falta su id.": [
+  "crates/drivers/faiss/src/edit.rs"
  ],
  "Para cargar el vector set {0} hace falta una columna vector (o una de tipo vectorial).": [
   "crates/drivers/redis/src/transfer.rs"
@@ -36687,6 +37215,12 @@
   "crates/drivers/bigquery/src/gcp.rs",
   "driver bigquery",
   "driver spanner"
+ ],
+ "Para entrenar el índice hacen falta vectores de ejemplo.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "Para entrenar este índice hacen falta al menos {0} vectores de ejemplo, uno por centroide.": [
+  "crates/drivers/faiss/src/engine.rs"
  ],
  "Para escribir puntos en InfluxDB hace falta una columna time (la marca de tiempo).": [
   "crates/drivers/influxdb/src/transfer.rs"
@@ -37580,6 +38114,9 @@
  "Photon": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
+ "Pickles al lado de un índice": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Pico (bytes)": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
@@ -37604,11 +38141,11 @@
   "crates/drivers/pinecone/src/deps.rs",
   "crates/drivers/pinecone/src/lib.rs"
  ],
- "Pinecone (API {0} pedida; el servidor no dice la suya)": [
-  "crates/drivers/pinecone/src/lib.rs"
- ],
  "Pinecone agrupa los registros por un hash de su id (un texto), no por rangos": [
   "crates/drivers/pinecone/src/delta.rs"
+ ],
+ "Pinecone busca en values o sparse_values de un índice de vectores; «{0}» es un campo de un índice de documentos, que se busca con documents/search": [
+  "crates/drivers/pinecone/src/vsearch.rs"
  ],
  "Pinecone cancela solo las importaciones: la creación o el cambio de un índice, las colecciones y las restauraciones terminan solos.": [
   "crates/drivers/pinecone/src/processes.rs"
@@ -37783,6 +38320,9 @@
  ],
  "Pinecone no filtra por una clave que empieza con $ («{0}»): se hace en la grilla": [
   "crates/drivers/pinecone/src/browse.rs"
+ ],
+ "Pinecone no filtra una búsqueda por id: se filtra en la grilla": [
+  "crates/drivers/pinecone/src/vsearch.rs"
  ],
  "Pinecone no guarda los pedidos que recibe para leerlos desde su API: la cantidad y la duración de las búsquedas y escrituras están en las métricas de Prometheus del proyecto.": [
   "crates/drivers/pinecone/src/unsupported.rs"
@@ -39592,11 +40132,17 @@
  "Qdrant busca cada vector disperso con su propio índice invertido, por producto interno, no por «{0}»": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "Qdrant busca las palabras clave en un vector disperso (con su BM25) o en un campo con índice de texto completo que puntúa (Qdrant 1.20): «{0}» es {1}": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "Qdrant compara con mayor y menor solo números y fechas: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/qdrant/src/browse.rs"
  ],
  "Qdrant compara palabras o valores enteros, no busca un texto dentro de otro: el filtro se aplica en la grilla": [
   "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "Qdrant convierte texto solo en un vector disperso, con su BM25 (qdrant/bm25): el vector sin nombre es denso; generalo con un modelo de IA": [
+  "crates/drivers/qdrant/src/vsearch.rs"
  ],
  "Qdrant devuelve los puntos por id solo de menor a mayor: se ordenan las filas cargadas": [
   "crates/drivers/qdrant/src/browse.rs"
@@ -39636,6 +40182,9 @@
  ],
  "Qdrant no agrega vectores dispersos a una colección que ya existe («{0}»).": [
   "crates/drivers/qdrant/src/sync.rs"
+ ],
+ "Qdrant no aplica un umbral a la búsqueda híbrida (su puntaje es el de la fusión, no una similitud): buscá sin palabras clave para usar un umbral": [
+  "crates/drivers/qdrant/src/vsearch.rs"
  ],
  "Qdrant no asegura en el servidor que un pedido solo lea: depende de la clave de la conexión, que DBine no puede comprobar. Cada consulta del asistente o de MCP se aprueba antes de correr.": [
   "crates/drivers/qdrant/src/unsupported.rs"
@@ -40298,7 +40847,11 @@
   "crates/dbine-driver/src/params.rs",
   "crates/drivers/clickhouse/src/references.rs",
   "crates/drivers/redis/src/lib.rs",
-  "crates/drivers/redis/src/monitor.rs"
+  "crates/drivers/redis/src/monitor.rs",
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
+ "Redis busca solo con vectores densos": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "Redis lee claves enteras: no filtra la lectura por lotes": [
   "crates/drivers/redis/src/transfer.rs"
@@ -41799,6 +42352,9 @@
  "Réplicas que confirman cada escritura": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
+ "SAP HANA busca solo con vectores de números": [
+  "crates/drivers/hana/src/vector_search.rs"
+ ],
  "SAP HANA no actualiza las vistas, procedimientos y funciones que usan el nombre viejo: quedan inválidos hasta que se reponen con CREATE OR REPLACE. En una versión de HANA sin CREATE OR REPLACE ese paso falla y hay que borrarlos y crearlos a mano.": [
   "crates/drivers/hana/src/rename.rs"
  ],
@@ -41974,6 +42530,9 @@
  ],
  "SQL Server admite vectores de hasta {0} dimensiones": [
   "crates/dbine-schema/src/dialect/mssql.rs"
+ ],
+ "SQL Server busca solo con vectores de números": [
+  "crates/drivers/sqlserver/src/vector_search.rs"
  ],
  "SQL Server deja de mantenerlo y libera su espacio: para volver a usarlo hay que reconstruirlo.": [
   "crates/drivers/sqlserver/src/index_usage.rs"
@@ -42442,6 +43001,9 @@
   "crates/drivers/ahnlich/src/ai/sync.rs",
   "crates/drivers/ahnlich/src/sync.rs"
  ],
+ "Se borra el campo {0} de cada registro de {1}.": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
  "Se borra el campo {0}.{1} del esquema: sus valores ya indexados dejan de poder buscarse.": [
   "crates/drivers/solr/src/sync.rs"
  ],
@@ -42459,6 +43021,9 @@
  ],
  "Se borra el índice {0} con todos sus registros, en todos sus namespaces.": [
   "crates/drivers/pinecone/src/sync.rs"
+ ],
+ "Se borra el índice {0} con todos sus vectores y su archivo de campos.": [
+  "crates/drivers/faiss/src/ddl.rs"
  ],
  "Se borra la clase {0} con todos sus registros.": [
   "crates/drivers/orientdb/src/sync.rs"
@@ -42671,6 +43236,9 @@
  ],
  "Se escribe según el tipo del parámetro: los números tal cual, el resto como texto entre comillas.": [
   "crates/drivers/hana/src/scheduler/mod.rs"
+ ],
+ "Se escribieron con IO_FLAG_SKIP_STORAGE: el grafo está, pero no hay vectores que leer ni dónde buscar.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Se esperaba un nombre en «{0}»": [
   "crates/drivers/lancedb/src/stmt.rs"
@@ -44501,6 +45069,9 @@
   "crates/drivers/firebird/src/properties.rs",
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
+ "Sin clave en el origen, Faiss numera los vectores por posición: copiar de nuevo los agrega otra vez.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
  "Sin clave primaria el motor usa una clave interna oculta, nada impide filas duplicadas y, con replicación por filas, cada UPDATE o DELETE recorre la tabla entera en las réplicas. Group Replication y sql_require_primary_key la exigen.": [
   "crates/drivers/mysql/src/health.rs"
  ],
@@ -44910,6 +45481,9 @@
  "Sin tildar, sigue la serie anterior con un backup incremental.": [
   "crates/drivers/odbc/src/backup.rs"
  ],
+ "Sin un IDMap, el id de cada vector es su posición: borrar uno renumera los que siguen, y los datos de otro sistema no se pueden enlazar por id.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Sin un warehouse en la conexión, solo se muestran los warehouses y los bloqueos.": [
   "crates/drivers/snowflake/src/monitor.rs"
  ],
@@ -44961,6 +45535,9 @@
  ],
  "Sincronizar": [
   "src-tauri/src/commands/projects_git.rs"
+ ],
+ "Sincronizar por filas necesita ids propios, y este índice numera sus vectores por posición: para dejarlo igual hay que copiarlo entero.": [
+  "crates/drivers/faiss/src/transfer.rs"
  ],
  "Sincronía": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -45144,6 +45721,9 @@
  "Snowflake borra un grafo de tareas solo suspendido.": [
   "crates/drivers/snowflake/src/scheduler/graph.rs"
  ],
+ "Snowflake busca solo con vectores de números": [
+  "crates/drivers/snowflake/src/vector_search.rs"
+ ],
  "Snowflake cambia un grafo (o una tarea suelta) solo con la raíz suspendida: el script la suspende primero y la reanuda al final.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
@@ -45299,6 +45879,9 @@
  ],
  "Sobra «{0}» al final de la sentencia.": [
   "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Sobre bits, Faiss busca con Hamming, que ordena igual que «{0}» (sobre 0 y 1 son la misma distancia).": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "Sobre bits, LanceDB indexa con Hamming, que ordena igual que L2 (la distancia L2 al cuadrado de dos vectores de 0 y 1 es su distancia Hamming).": [
   "crates/dbine-schema/src/dialect/lancedb.rs"
@@ -45573,6 +46156,7 @@
   "driver etcd",
   "driver exasol",
   "driver fabric",
+  "driver faiss",
   "driver ferretdb",
   "driver firebird",
   "driver flightsql",
@@ -45908,6 +46492,9 @@
  "Solr SQL solo está disponible en SolrCloud. En modo standalone usá GET /solr/<core>/select?q=…": [
   "crates/drivers/solr/src/lib.rs"
  ],
+ "Solr busca solo con vectores densos": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
  "Solr guarda las fechas con precisión de milisegundos y «{0}» trae {1}: se perderían los dígitos de más.": [
   "crates/drivers/solr/src/transfer.rs"
  ],
@@ -46036,6 +46623,9 @@
  "Spanner": [
   "crates/dbine-core/src/conn_import/mod.rs",
   "crates/drivers/spanner/src/rename.rs"
+ ],
+ "Spanner busca solo con vectores de números": [
+  "crates/drivers/spanner/src/vector_search.rs"
  ],
  "Spanner devolvió filas sin sus columnas.": [
   "crates/drivers/spanner/src/transfer.rs"
@@ -46391,7 +46981,8 @@
  "Strong": [
   "crates/drivers/milvus/src/ddl.rs",
   "crates/drivers/milvus/src/lib.rs",
-  "crates/drivers/milvus/src/transfer.rs"
+  "crates/drivers/milvus/src/transfer.rs",
+  "crates/drivers/milvus/src/vsearch.rs"
  ],
  "Su cadena se trabó": [
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -48887,6 +49478,9 @@
   "driver timescaledb",
   "driver yugabytedb"
  ],
+ "Tipos de índice de Faiss que DBine no lee, o archivos dañados: se ven en el árbol pero no se abren.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Todas": [
   "crates/drivers/postgres/src/properties.rs"
  ],
@@ -49816,6 +50410,9 @@
  "Umbrella": [
   "src-tauri/src/commands/datagen.rs"
  ],
+ "Un .pkl con el nombre del índice (el docstore de LangChain) no se abre: leer un pickle ejecuta código.\nLos campos se leen de un .jsonl o .json.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Un 0 es el valor por defecto de Dremio para el origen.": [
   "crates/drivers/dremio/src/scheduler/policy.rs"
  ],
@@ -49828,12 +50425,24 @@
  "Un CREATE … AS SELECT crea su stream o tabla; una INSERT INTO escribe en un stream que ya existe.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
+ "Un IDMap alrededor de un IVF no puede borrar vectores sin desordenar sus ids.\nEl IVF ya guarda los ids él mismo: conviene usarlo sin el IDMap.": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
+ "Un IDMap necesita el id de cada vector: Faiss no los inventa (add_with_ids).": [
+  "crates/drivers/faiss/src/engine.rs"
+ ],
  "Un INSERT INTO … SELECT …; en un job continuo, desde una función de tabla de archivos como S3(…).": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
+ ],
+ "Un IVF, un PQ o un SQ8 sin entrenar no recibe vectores ni busca.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Un PEM con el certificado y su clave privada (PKCS#8, con o sin contraseña), o un PFX / PKCS#12. La clave tiene que ser RSA. El certificado sin la clave se sube en Certificados y secretos del registro de la aplicación.": [
   "crates/drivers/powerbi/src/lib.rs",
   "driver powerbi"
+ ],
+ "Un PQ de {0} partes necesita que las dimensiones ({1}) sean múltiplo de {2}.": [
+  "crates/drivers/faiss/src/factory.rs"
  ],
  "Un SELECT o VALUES que devuelve una fila con los argumentos de entrada del procedimiento. Vacío: el procedimiento no recibe argumentos.": [
   "crates/drivers/odbc/src/scheduler/db2.rs"
@@ -49900,6 +50509,9 @@
  ],
  "Un cambio en la consulta o en sus propiedades se aplica en el lugar (CREATE OR REPLACE): conserva su id, su estado y sus offsets, si ksqlDB acepta el cambio. Cambiar el destino (topic, formatos, particiones…) o marcar «Recrear la consulta» la termina, borra su stream o tabla (el topic queda) y la crea de nuevo: se pierden su estado y sus offsets, y vuelve a leer su entrada desde «Leer desde».": [
   "crates/drivers/ksqldb/src/scheduler.rs"
+ ],
+ "Un campo de Faiss guarda números JSON (de 64 bits): un decimal puede redondearse.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "Un carácter, TAB o SPACE.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
@@ -49971,6 +50583,10 @@
  "Un host o una URI: neo4j+s://xxxx.databases.neo4j.io (Aura), bolt://servidor:7687.": [
   "crates/drivers/neo4j/src/lib.rs",
   "driver neo4j"
+ ],
+ "Un id de Faiss es un número entero de 64 bits.": [
+  "crates/drivers/faiss/src/edit.rs",
+  "crates/drivers/faiss/src/transfer.rs"
  ],
  "Un id nuevo crea el watch «{0}» y borra «{1}»: el historial queda con el id viejo.": [
   "crates/drivers/elasticsearch/src/scheduler/watch.rs"
@@ -50276,6 +50892,13 @@
  "Un vector BINARY de Oracle tiene una cantidad de dimensiones múltiplo de 8: queda como INT8.": [
   "crates/dbine-schema/src/dialect/oracle.rs"
  ],
+ "Un vector binario son bits: cada número tiene que ser 0 o 1.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "Un vector de Faiss es una lista de números, por ejemplo [0.1, 0.2, 0.3].": [
+  "crates/drivers/faiss/src/edit.rs",
+  "crates/drivers/faiss/src/transfer.rs"
+ ],
  "Un vector de bytes queda con IVF_FLAT, el índice que LanceDB arma sobre ellos.": [
   "crates/dbine-schema/src/dialect/lancedb.rs"
  ],
@@ -50296,6 +50919,24 @@
  ],
  "Un índice UNUSABLE no se usa en las consultas y, si es único, hace fallar los INSERT y UPDATE de la tabla. Suele quedar así después de mover la tabla o de una carga directa. Reconstruirlo lo vuelve a habilitar.": [
   "crates/drivers/oracle/src/health.rs"
+ ],
+ "Un índice binario de Faiss pide un múltiplo de 8 bits: el vector queda de números, con 0 y 1.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Un índice de Faiss es su archivo: renombrarlo renombra el archivo y su archivo de campos.\nNingún objeto lo nombra, pero los programas que abren el archivo viejo dejan de encontrarlo.": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "Un índice de Faiss guarda un vector por registro, y «{0}» tiene dos: {1} y {2}.": [
+  "crates/drivers/faiss/src/ddl.rs"
+ ],
+ "Un índice de Faiss guarda un vector por registro: «{0}» queda como campo, una lista de números, sin índice.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Un índice de Faiss guarda vectores, y la tabla no tiene un vector de dimensión fija: no se puede crear.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
+ "Un índice de Faiss necesita una columna vector(n) o bit(n), y «{0}» no tiene.": [
+  "crates/drivers/faiss/src/ddl.rs"
  ],
  "Un índice de documentos declara sus campos: varios vectores con nombre, textos con búsqueda de texto completo o con un modelo de embeddings; el resto es metadata. Pinecone Local no los tiene.": [
   "crates/drivers/pinecone/src/ddl.rs"
@@ -50401,6 +51042,10 @@
   "crates/drivers/lancedb/src/config.rs",
   "driver lancedb"
  ],
+ "Una carpeta con índices de Faiss (archivos .faiss o .index, cada uno un índice del árbol) o la ruta de un solo índice. Los campos de cada vector, si los hay, van en un archivo .jsonl o .json con el mismo nombre al lado.": [
+  "crates/drivers/faiss/src/config.rs",
+  "driver faiss"
+ ],
  "Una carpeta nueva (no tiene que existir) en el servidor, donde MySQL pueda escribir.": [
   "crates/drivers/mysql/src/backup.rs"
  ],
@@ -50449,6 +51094,9 @@
  ],
  "Una conversión no tiene programa: no se habilita ni se deshabilita; mientras está pendiente o en curso, se cancela.": [
   "crates/drivers/pinecone/src/jobs.rs"
+ ],
+ "Una copia de cada archivo de índice (y su archivo de campos) en la carpeta .faiss-backups, al lado de los índices. Restaurar reemplaza el índice actual por la copia.": [
+  "crates/drivers/faiss/src/backup.rs"
  ],
  "Una credencial no tiene nombre de atributo.": [
   "crates/drivers/iotdb/src/scheduler/pipe.rs"
@@ -50605,6 +51253,9 @@
  ],
  "Una lista JSON o una referencia a un valor ({job.parameters.lista}).": [
   "crates/drivers/databricks/src/scheduler/form.rs"
+ ],
+ "Una lista vacía es un centroide que no recibe vectores: el índice se entrenó con datos distintos de los que guarda, o tiene más listas que las que pide su cantidad de vectores.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Una o más llamadas PL/SQL, cada una terminada en «;».": [
   "crates/drivers/oracle/src/scheduler/job.rs"
@@ -52155,6 +52806,9 @@
  "Vacío: todos los buckets del cluster.": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
+ "Vacío: todos los índices de la carpeta.": [
+  "crates/drivers/faiss/src/backup.rs"
+ ],
  "Vacío: un intervalo después de crearlo.": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
  ],
@@ -53265,8 +53919,14 @@
  "Weaviate busca dentro de «{0}» palabra por palabra ({1}): solo encuentra una palabra entera o un pedazo de una, no un texto que cruza palabras ni el principio o el final del valor; el filtro se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
  ],
+ "Weaviate busca las palabras clave (BM25) en propiedades de texto: «{0}» es {1}": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "Weaviate busca un texto dentro de otro solo en propiedades de texto: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
+ ],
+ "Weaviate busca un texto dentro de «{0}» según cómo lo divide en palabras (su tokenización), que la búsqueda no trae: filtrá por igualdad, o en la grilla": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate compara con mayor y menor solo textos, números y fechas: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
@@ -53328,6 +53988,9 @@
  "Weaviate necesita las propiedades de «{0}» ({1}): escribilas en la opción «nested_properties», por ejemplo [{\"name\": \"a\", \"dataType\": [\"text\"]}].": [
   "crates/drivers/weaviate/src/ddl.rs"
  ],
+ "Weaviate no aplica un puntaje mínimo a la búsqueda híbrida: buscá sin palabras clave para usar un umbral de distancia": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "Weaviate no borra un vector de un objeto («{0}»): hay que reemplazar el objeto entero (PUT /v1/objects/<colección>/<id>) sin ese vector": [
   "crates/drivers/weaviate/src/edit.rs"
  ],
@@ -53357,6 +54020,9 @@
  ],
  "Weaviate no está listo para atender": [
   "crates/drivers/weaviate/src/health.rs"
+ ],
+ "Weaviate no filtra por un vector: el filtro de «{0}» se aplica en la grilla": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate no filtra «{0}» ({1}) por valor: el filtro se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
@@ -53482,7 +54148,8 @@
   "crates/drivers/weaviate/src/unsupported.rs"
  ],
  "Weaviate no tiene vectores dispersos": [
-  "crates/dbine-schema/src/dialect/weaviate.rs"
+  "crates/dbine-schema/src/dialect/weaviate.rs",
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate no tiene vectores dispersos (su búsqueda por palabras es BM25 sobre los textos): el vector queda como su texto, sin índice vectorial.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
@@ -53525,6 +54192,9 @@
  ],
  "Weaviate solo tiene puntos (geoCoordinates): el dato espacial queda como texto (GeoJSON).": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
+ ],
+ "Weaviate tipa el valor de cada filtro por el tipo de la propiedad, que la búsqueda no trae: el filtro se aplica en la grilla": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "Weaviate toma «Colecciones» o «Colecciones excluidas», no las dos.": [
   "crates/drivers/weaviate/src/backup.rs"
@@ -53680,6 +54350,9 @@
  ],
  "Ya existe el programa de backup «{0}» en la base «{1}».": [
   "crates/drivers/spanner/src/scheduler.rs"
+ ],
+ "Ya existe el índice «{0}».": [
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "Ya existe la tabla «{0}».": [
   "crates/drivers/lancedb/src/exec.rs",
@@ -53949,6 +54622,9 @@
   "crates/drivers/clickhouse/src/transfer.rs",
   "crates/drivers/mysql/src/jobs/clock.rs"
  ],
+ "[<índice>]": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "[{ \"query_level_trigger\": { \"name\": \"hay errores\", \"severity\": \"1\", \"condition\": { \"script\": {0} }, \"actions\": [] } }]": [
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs"
  ],
@@ -54197,6 +54873,9 @@
  "aplicación de inicio de sesión desconocida": [
   "crates/drivers/powerbi/src/config.rs"
  ],
+ "aplicar un umbral a la búsqueda vectorial (el parser vectorSimilarity)": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
  "aprobaciones de archivos": [
   "src-tauri/src/notebook/access.rs"
  ],
@@ -54356,6 +55035,12 @@
  ],
  "build": [
   "crates/drivers/iotdb/src/monitor.rs"
+ ],
+ "buscar con el índice hnsw: hace falta Ahnlich 0.2 o posterior (el servidor es {0})": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
+ ],
+ "buscar en un vector con nombre": [
+  "crates/drivers/weaviate/src/vsearch.rs"
  ],
  "byte (entero de -128 a 127)": [
   "crates/drivers/solr/src/transfer.rs"
@@ -54702,6 +55387,12 @@
  "comando vacío": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "combinar palabras clave con la búsqueda vectorial (la consulta hybrid)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
+ "combinar palabras clave por posición (RRF)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "comillas sin cerrar": [
   "crates/drivers/etcd/src/command.rs",
   "crates/drivers/redis/src/command.rs"
@@ -54761,11 +55452,17 @@
  "con filtro, el origen se lee por lotes en una transacción de solo lectura": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
+ "con filtros": [
+  "crates/drivers/neo4j/src/search.rs"
+ ],
  "con funciones de agregado no se puede mostrar «*»: elegí las columnas": [
   "src-tauri/src/commands/query_builder.rs"
  ],
  "con los tokens de recurso que pide la aplicación con la clave de la cuenta": [
   "crates/drivers/cosmosdb/src/security.rs"
+ ],
+ "con otra similitud que la del índice": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "con otras mayúsculas": [
   "crates/drivers/mysql/src/rename_db.rs"
@@ -55267,6 +55964,7 @@
   "crates/drivers/dynamodb/src/transfer.rs",
   "crates/drivers/elasticsearch/src/transfer.rs",
   "crates/drivers/etcd/src/transfer.rs",
+  "crates/drivers/faiss/src/transfer.rs",
   "crates/drivers/firebird/src/transfer.rs",
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/hana/src/transfer.rs",
@@ -55880,6 +56578,9 @@
  ],
  "el campo «{0}» se llena por copyField desde «{1}»: Solr le pone esa copia y no puede guardar el valor propio de la fila ({2}), que se perdería.": [
   "crates/drivers/solr/src/transfer.rs"
+ ],
+ "el campo «{0}» tiene {1} dimensiones y el vector de búsqueda {2}": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "el campo «{0}» viene sin valor (NULL) en la fila, pero se llena por copyField desde «{1}»: Solr le pondría esa copia y dejaría de ser NULL. Dejá el campo fuera de la carga o quitá el copyField del esquema de destino.": [
   "crates/drivers/solr/src/transfer.rs"
@@ -56525,6 +57226,12 @@
  "el mail no tiene destinatarios": [
   "src-tauri/src/tasks/mail.rs"
  ],
+ "el mapa es de 2 o 3 dimensiones": [
+  "crates/dbine-vecmap/src/lib.rs"
+ ],
+ "el mapa toma hasta {0} vectores": [
+  "crates/dbine-vecmap/src/lib.rs"
+ ],
  "el mensaje quedó vacío": [
   "src-tauri/src/tasks/message.rs"
  ],
@@ -56542,6 +57249,15 @@
   "crates/dbine-ai/src/embedded.rs"
  ],
  "el modelo integrado no responde": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el modelo integrado no responde ({0})": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el modelo integrado: la respuesta no trae un vector": [
+  "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el modelo integrado: {0} (HTTP {1})": [
   "crates/dbine-ai/src/embedded.rs"
  ],
  "el modelo {0} no está descargado": [
@@ -56571,6 +57287,9 @@
  ],
  "el motor de IA se cerró al cargar el modelo ({0}): {1}": [
   "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el motor detrás de este servidor es SQLite, que no tiene funciones vectoriales": [
+  "crates/drivers/duckdb/src/vector_search.rs"
  ],
  "el motor detrás de un ODBC genérico es desconocido: DBine no sabe cómo lee ni escribe sus usuarios y permisos": [
   "crates/drivers/odbc/src/security.rs"
@@ -56838,6 +57557,12 @@
  "el permiso {0} no dice a quién se otorga": [
   "src-tauri/src/commands/schemas.rs"
  ],
+ "el peso de cada lado (RRF ponderado)": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "el peso tiene que estar entre 0 y 1": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
  "el pipeline de la vista no es válido: {0}": [
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/mongodb/src/sync.rs"
@@ -56933,6 +57658,9 @@
  ],
  "el proxy de IA agrupa las entradas por un hash de su clave, no por rangos": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
+ ],
+ "el proxy de IA de Ahnlich busca con un texto, que convierte en vector su modelo: un vector se busca en la base (ahnlich-db)": [
+  "crates/drivers/ahnlich/src/vsearch.rs"
  ],
  "el proxy de IA escribe cada entrada por su clave, el texto o la imagen que su modelo convierte en vector: la clave tiene que ser la columna «key»": [
   "crates/drivers/ahnlich/src/ai/transfer.rs"
@@ -57344,6 +58072,15 @@
  "el tamaño, la distancia, el tipo o los vectores por punto de «{0}» no cambian en una colección existente.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
+ "el texto con el BM25 del servidor": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "el texto en un campo denso (una función de embeddings)": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "el texto en un campo disperso (BM25)": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
  "el texto entre comillas no es válido: {0}": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
@@ -57423,6 +58160,13 @@
  ],
  "el túnel SSH no pudo llegar a {0}:{1}: {2}": [
   "crates/dbine-tunnel/src/lib.rs"
+ ],
+ "el umbral se aplica a la búsqueda por vector sola, sin palabras clave": [
+  "crates/drivers/elasticsearch/src/vector_search.rs",
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
+ "el umbral tiene que ser un número": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "el uso de CPU": [
   "crates/drivers/sqlserver/src/monitor.rs"
@@ -57529,6 +58273,22 @@
  "el valor {0} tiene hora y no entra en un DATE sin perderla": [
   "crates/drivers/iotdb/src/transfer.rs"
  ],
+ "el vector de búsqueda es todo ceros: no tiene dirección para la similitud coseno": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "el vector de búsqueda tiene que tener números": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/libsql/src/search.rs"
+ ],
+ "el vector disperso necesita la misma cantidad de índices y valores": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "el vector disperso repite una posición": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "el vector disperso tiene {0} dimensiones: sus índices van de 0 a {1}": [
+  "crates/drivers/oracle/src/vector_search.rs"
+ ],
  "el vector sin nombre no pasa a tener nombre (ni al revés) en una colección existente.": [
   "crates/drivers/qdrant/src/sync.rs"
  ],
@@ -57537,6 +58297,9 @@
  ],
  "el vector tiene {0} dimensiones y la columna, {1}": [
   "crates/drivers/cassandra/src/transfer.rs"
+ ],
+ "el vectorSearch de Amazon DocumentDB": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "el warehouse {0} está suspendido: el historial de las tareas no lo reanuda para no consumir créditos": [
   "crates/drivers/snowflake/src/jobs.rs"
@@ -57625,6 +58388,9 @@
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/mongodb/src/vector.rs"
  ],
+ "el índice {0} no tiene el campo «{1}»": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
  "el índice {0} no tiene un campo knnVector en «{1}»": [
   "crates/drivers/mongodb/src/vector.rs"
  ],
@@ -57635,6 +58401,9 @@
  ],
  "el índice «{0}» del clon se llama «{1}»: «{2}» ya existe en el esquema": [
   "crates/dbine-transfer/src/clone_table/embedded.rs"
+ ],
+ "el índice «{0}» es de Atlas Search (knnVector): la búsqueda vectorial usa un índice de tipo vectorSearch": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "el índice «{0}» no guarda _source (`_source.enabled: false`): no hay de dónde leer sus documentos completos": [
   "crates/drivers/elasticsearch/src/transfer.rs"
@@ -57694,8 +58463,20 @@
   "crates/drivers/bigquery/src/security.rs",
   "crates/drivers/couchbase/src/security.rs"
  ],
+ "elegí dónde buscar las palabras clave: el campo disperso que llena una función BM25": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "elegí dónde buscar las palabras clave: un vector disperso (Qdrant le aplica su BM25) o un campo con índice de texto completo": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "elegí dónde guardar el backup": [
   "src-tauri/src/sync.rs"
+ ],
+ "elegí el campo de texto donde buscar las palabras clave (uno con índice de texto completo)": [
+  "crates/drivers/cosmosdb/src/search.rs"
+ ],
+ "elegí el campo de texto donde buscar las palabras clave (uno de un índice de Atlas Search)": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "elegí el dueño del esquema": [
   "crates/drivers/databricks/src/security.rs",
@@ -57723,6 +58504,9 @@
  "elegí la columna clave para actualizar por clave": [
   "crates/dbine-driver/src/write.rs",
   "src-tauri/src/notebook/write.rs"
+ ],
+ "elegí la columna de vectores": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "elegí la conexión de {0}": [
   "src-tauri/src/commands/data_compare_query.rs"
@@ -57752,6 +58536,12 @@
  ],
  "elegí un modelo de Ollama": [
   "crates/dbine-ai/src/ollama.rs"
+ ],
+ "elegí un modelo de embeddings de {0}": [
+  "crates/dbine-ai/src/embed.rs"
+ ],
+ "elegí un modelo de embeddings integrado": [
+  "crates/dbine-ai/src/embedded.rs"
  ],
  "elegí un modelo de {0}": [
   "crates/dbine-ai/src/api.rs"
@@ -58010,6 +58800,9 @@
  ],
  "en transacción (MULTI)": [
   "crates/drivers/redis/src/processes.rs"
+ ],
+ "en un conjunto vectorial el umbral es una similitud entre 0 y 1": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "en un motor de grafos, los nodos de una etiqueta no se copian sin sus relaciones": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -58295,11 +59088,18 @@
  "escribí el scope con su bucket, «bucket.scope» (por ejemplo «mibucket.{0}»)": [
   "crates/drivers/couchbase/src/ddl.rs"
  ],
+ "escribí el texto a buscar": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "escribí el texto que querés convertir en vector": [
+  "crates/dbine-ai/src/embed.rs"
+ ],
  "escribí la URL de {0}": [
   "src-tauri/src/commands/ai.rs"
  ],
  "escribí la URL de {0} en el asistente": [
-  "crates/dbine-ai/src/api.rs"
+  "crates/dbine-ai/src/api.rs",
+  "crates/dbine-ai/src/embed.rs"
  ],
  "escribí la consulta de {0}": [
   "src-tauri/src/commands/data_compare_query.rs"
@@ -58674,8 +59474,22 @@
  "este motor": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "este motor busca con la métrica que fija la columna o su índice": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "este motor busca solo con vectores de números": [
+  "crates/drivers/cassandra/src/search.rs",
+  "crates/drivers/cosmosdb/src/search.rs",
+  "crates/drivers/couchbase/src/search.rs",
+  "crates/drivers/mongodb/src/search.rs",
+  "crates/drivers/neo4j/src/search.rs"
+ ],
  "este motor consulta una tabla a la vez: se usa solo «{0}»": [
   "src-tauri/src/commands/query_builder.rs"
+ ],
+ "este motor devuelve hasta {0} resultados por búsqueda": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "este motor hace sus backups con gpbackup / gprestore, herramientas de línea de comandos": [
   "crates/drivers/postgres/src/backup.rs"
@@ -58713,6 +59527,9 @@
  "este motor no aplica cambios de esquema": [
   "crates/dbine-driver/src/lib.rs"
  ],
+ "este motor no aplica un umbral a la búsqueda": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
  "este motor no asegura lecturas de solo lectura en el servidor": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/mysql/src/session.rs",
@@ -58747,6 +59564,29 @@
  "este motor no busca claves en el servidor": [
   "crates/dbine-driver/src/lib.rs"
  ],
+ "este motor no busca con la métrica {0}": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/ahnlich/src/vsearch.rs",
+  "crates/drivers/bigquery/src/vector_search.rs",
+  "crates/drivers/clickhouse/src/vector.rs",
+  "crates/drivers/cosmosdb/src/search.rs",
+  "crates/drivers/couchbase/src/search.rs",
+  "crates/drivers/duckdb/src/vector_search.rs",
+  "crates/drivers/hana/src/vector_search.rs",
+  "crates/drivers/lancedb/src/vsearch.rs",
+  "crates/drivers/libsql/src/search.rs",
+  "crates/drivers/mongodb/src/search.rs",
+  "crates/drivers/odbc/src/vector_search.rs",
+  "crates/drivers/oracle/src/vector_search.rs",
+  "crates/drivers/postgres/src/vectors.rs",
+  "crates/drivers/snowflake/src/vector_search.rs",
+  "crates/drivers/spanner/src/vector_search.rs",
+  "crates/drivers/sqlserver/src/vector_search.rs"
+ ],
+ "este motor no busca con vectores dispersos": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/mysql/src/vectors.rs"
+ ],
  "este motor no cancela la sentencia de otra sesión sin cerrarla": [
   "crates/drivers/odbc/src/processes.rs"
  ],
@@ -58758,6 +59598,15 @@
  ],
  "este motor no combina condiciones con OR: se usa solo el primer grupo de filtros": [
   "src-tauri/src/commands/query_builder.rs"
+ ],
+ "este motor no combina palabras clave con la búsqueda vectorial de esa forma": [
+  "crates/dbine-driver/src/vector_search.rs"
+ ],
+ "este motor no convierte texto en vector: generalo con un modelo de IA": [
+  "crates/dbine-driver/src/vector_search.rs",
+  "crates/drivers/oracle/src/vector_search.rs",
+  "crates/drivers/pinecone/src/vsearch.rs",
+  "crates/drivers/postgres/src/vectors.rs"
  ],
  "este motor no copia tablas directamente entre bases": [
   "crates/dbine-driver/src/lib.rs",
@@ -58797,6 +59646,9 @@
  ],
  "este motor no filtra en el servidor": [
   "crates/dbine-driver/src/lib.rs"
+ ],
+ "este motor no filtra la búsqueda vectorial en el servidor": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "este motor no filtra la lectura por lotes": [
   "crates/dbine-driver/src/transfer.rs"
@@ -58872,6 +59724,14 @@
  ],
  "este motor no ofrece backups por SQL": [
   "crates/drivers/odbc/src/backup.rs"
+ ],
+ "este motor no ofrece búsqueda vectorial": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/mysql/src/vectors.rs",
+  "crates/drivers/neo4j/src/search.rs",
+  "crates/drivers/odbc/src/vector_search.rs",
+  "crates/drivers/postgres/src/vectors.rs",
+  "crates/drivers/sqlserver/src/lib.rs"
  ],
  "este motor no ofrece el operador «{0}»": [
   "src-tauri/src/commands/query_builder.rs"
@@ -59070,6 +59930,9 @@
  ],
  "este servidor libSQL no informa transacciones (necesita Hrana 3): usá BEGIN y COMMIT": [
   "crates/drivers/libsql/src/lib.rs"
+ ],
+ "este servidor no tiene conjuntos vectoriales: buscá en un índice de búsqueda": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "este servidor no tiene cuotas de recursos (llegan con Qdrant 1.18)": [
   "crates/drivers/qdrant/src/properties.rs"
@@ -59867,6 +60730,15 @@
  "filtra en ambas direcciones": [
   "crates/drivers/powerbi/src/objects.rs"
  ],
+ "filtrar la búsqueda por id: hace falta Chroma 1.0 o posterior (el servidor es {0}, cuyo query no toma ids)": [
+  "crates/drivers/chroma/src/vsearch.rs"
+ ],
+ "filtrar mientras busca (Solr 9.0 filtra solo los más cercanos que encontró)": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
+ "filtrar mientras busca (con el motor Lucene; Faiss desde 2.9)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "filtro de seguridad (RLS)": [
   "crates/drivers/powerbi/src/dependencies.rs",
   "crates/drivers/powerbi/src/lineage.rs"
@@ -60064,11 +60936,29 @@
  "habla el protocolo {0} y esta versión de DBine el {1}": [
   "crates/dbine-plugin/src/remote.rs"
  ],
+ "hace falta MariaDB 11.7 o posterior para la búsqueda vectorial": [
+  "crates/drivers/mysql/src/vectors.rs"
+ ],
+ "hace falta SQL Server 2025 o posterior para la búsqueda vectorial": [
+  "crates/drivers/sqlserver/src/vector_search.rs"
+ ],
+ "hace falta Solr {0} o posterior para {1}": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
  "hace falta ser administrador de Power BI y autorizar la API de administración en Ajustes": [
   "crates/drivers/powerbi/src/auth/mod.rs"
  ],
+ "hace falta {0} {1} o posterior para combinar palabras clave con la búsqueda vectorial (FT.HYBRID)": [
+  "crates/drivers/redis/src/vector_search.rs"
+ ],
+ "hace falta {0} {1} o posterior para {2}": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "hace menos de 1 h": [
   "crates/drivers/clickhouse/src/health.rs"
+ ],
+ "hacen falta al menos 3 vectores para dibujar un mapa": [
+  "crates/dbine-vecmap/src/lib.rs"
  ],
  "hana: no se pudo cancelar la sentencia: {0}": [
   "crates/drivers/hana/src/lib.rs"
@@ -60760,11 +61650,50 @@
  "la búsqueda JSON no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
+ "la búsqueda con la Query API (points/query)": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "la búsqueda de Solr no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/solr/src/ddl.rs"
  ],
  "la búsqueda exacta (flat) queda aproximada: Pinecone elige el algoritmo del índice": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "la búsqueda híbrida ($rankFusion)": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda híbrida de DBine en MongoDB combina $vectorSearch con Atlas Search ($rankFusion): este servidor busca vectores con {0}": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda híbrida no aplica un umbral: su puntaje combina las dos búsquedas y no es una similitud": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda vectorial (ANN OF con un índice SAI) necesita Cassandra 5.0 o posterior; este servidor es {0}": [
+  "crates/drivers/cassandra/src/search.rs"
+ ],
+ "la búsqueda vectorial (los campos DenseVectorField)": [
+  "crates/drivers/solr/src/vector_search.rs"
+ ],
+ "la búsqueda vectorial (sus funciones vectoriales)": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
+ "la búsqueda vectorial de DBine busca nodos de una etiqueta": [
+  "crates/drivers/neo4j/src/search.rs"
+ ],
+ "la búsqueda vectorial de Memgraph necesita la versión 3.0 o posterior (antes era experimental, con otra API); este servidor es {0}": [
+  "crates/drivers/neo4j/src/search.rs"
+ ],
+ "la búsqueda vectorial de MongoDB filtra «{0}» solo por igualdad, rango o lista de valores (sin texto parcial ni nulos)": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda vectorial en SQL++ necesita Couchbase Server 7.6.6 o posterior (con índices vectoriales, 8.0); este servidor es {0}": [
+  "crates/drivers/couchbase/src/search.rs"
+ ],
+ "la búsqueda vectorial es de SAP HANA Cloud: hace falta SAP HANA Cloud (versión 4) o posterior": [
+  "crates/drivers/hana/src/vector_search.rs"
+ ],
+ "la búsqueda vectorial necesita Neo4j 5.11 o posterior (índices vectoriales; la búsqueda exacta, 5.18); este servidor es {0}": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "la cadena de conexión no tiene Server ni Data Source": [
   "crates/dbine-core/src/conn_import/urls.rs"
@@ -60774,6 +61703,9 @@
  ],
  "la cantidad de filas tiene que estar entre 1 y {0}": [
   "src-tauri/src/commands/datagen.rs"
+ ],
+ "la cantidad de resultados tiene que ser al menos 1": [
+  "crates/dbine-driver/src/vector_search.rs"
  ],
  "la cantidad de shards": [
   "crates/drivers/elasticsearch/src/sync.rs"
@@ -61186,6 +62118,9 @@
  ],
  "la columna «{0}» {1}": [
   "crates/drivers/snowflake/src/transfer.rs"
+ ],
+ "la combinación ponderada por puntaje ($scoreFusion)": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "la comparación es parcial: una fila de un solo lado puede existir del otro más allá de lo leído, así que no se inserta ni se borra": [
   "src-tauri/src/commands/data_compare.rs"
@@ -62213,8 +63148,14 @@
  "la tabla necesita al menos una columna": [
   "crates/drivers/mysql/src/design.rs"
  ],
+ "la tabla no devolvió filas": [
+  "src-tauri/src/commands/vector_map.rs"
+ ],
  "la tabla no tiene clave primaria: elegí las columnas que identifican cada fila": [
   "src-tauri/src/commands/data_compare.rs"
+ ],
+ "la tabla no tiene la columna {0}": [
+  "src-tauri/src/commands/vector_map.rs"
  ],
  "la tabla no tiene la columna «{0}»": [
   "crates/drivers/bigquery/src/transfer.rs",
@@ -62498,6 +63439,15 @@
  "las métricas (V$SYSMETRIC)": [
   "crates/drivers/oracle/src/monitor.rs"
  ],
+ "las palabras clave (BM25)": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "las palabras clave en un campo con índice de texto completo": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "las palabras clave en un vector disperso, con el BM25 del servidor": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
  "las particiones": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
@@ -62609,6 +63559,9 @@
  ],
  "libSQL / Turso no expone las conexiones ni las consultas en curso: cada pedido Hrana es independiente y el servidor no tiene una vista ni una API para listarlas o cancelarlas": [
   "crates/drivers/libsql/src/lib.rs"
+ ],
+ "libSQL busca solo con vectores de números": [
+  "crates/drivers/libsql/src/search.rs"
  ],
  "libSQL lo crea sobre columnas vectoriales (F32_BLOB(n), F64_BLOB(n)…)": [
   "crates/dbine-schema/src/dialect/sqlite.rs"
@@ -62896,6 +63849,9 @@
  ],
  "los usuarios, roles y permisos de la base no forman parte del clon": [
   "crates/drivers/sqlserver/src/clone.rs"
+ ],
+ "los vectores tienen dimensiones distintas ({0} y {1})": [
+  "crates/dbine-vecmap/src/lib.rs"
  ],
  "los índices HNSW de DuckDB miden distancia L2, coseno o producto interno, y el índice usa «{0}»": [
   "crates/dbine-schema/src/dialect/duckdb.rs"
@@ -63188,6 +64144,9 @@
  ],
  "ningún job": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
+ ],
+ "ningún índice de Atlas Search de «{0}» indexa «{1}» como texto{2}: creá uno de tipo search que lo mapee como string (o con mapeo dinámico) para buscar palabras clave": [
+  "crates/drivers/mongodb/src/search.rs"
  ],
  "nivel de MCP desconocido: {0}": [
   "src-tauri/src/mcp/mod.rs"
@@ -64106,6 +65065,14 @@
  "no se pudo actualizar el driver «{0}» a {1}: {2}": [
   "crates/dbine-plugin/src/updater.rs"
  ],
+ "no se pudo agregar el filtro a la búsqueda vectorial": [
+  "crates/drivers/bigquery/src/vector_search.rs",
+  "crates/drivers/hana/src/vector_search.rs",
+  "crates/drivers/mysql/src/vectors.rs",
+  "crates/drivers/odbc/src/vector_search.rs",
+  "crates/drivers/oracle/src/vector_search.rs",
+  "crates/drivers/sqlserver/src/vector_search.rs"
+ ],
  "no se pudo agregar el filtro a la consulta de este objeto": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/ahnlich/src/browse.rs",
@@ -64113,10 +65080,12 @@
   "crates/drivers/cassandra/src/ddl.rs",
   "crates/drivers/chroma/src/browse.rs",
   "crates/drivers/clickhouse/src/schema.rs",
+  "crates/drivers/clickhouse/src/vector.rs",
   "crates/drivers/cosmosdb/src/ddl.rs",
   "crates/drivers/couchbase/src/ddl.rs",
   "crates/drivers/databricks/src/ddl.rs",
   "crates/drivers/drill/src/lib.rs",
+  "crates/drivers/duckdb/src/vector_search.rs",
   "crates/drivers/dynamodb/src/ddl.rs",
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/influxdb/src/v1.rs",
@@ -64124,6 +65093,7 @@
   "crates/drivers/influxdb/src/v3.rs",
   "crates/drivers/iotdb/src/lib.rs",
   "crates/drivers/ksqldb/src/ddl.rs",
+  "crates/drivers/libsql/src/search.rs",
   "crates/drivers/milvus/src/browse.rs",
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/mysql/src/design.rs",
@@ -64133,7 +65103,9 @@
   "crates/drivers/phoenix/src/ddl.rs",
   "crates/drivers/pinecone/src/browse.rs",
   "crates/drivers/snowflake/src/ddl.rs",
+  "crates/drivers/snowflake/src/vector_search.rs",
   "crates/drivers/spanner/src/lib.rs",
+  "crates/drivers/spanner/src/vector_search.rs",
   "crates/drivers/tdengine/src/lib.rs"
  ],
  "no se pudo agregar el filtro a la consulta de este objeto: se aplica en la grilla": [
@@ -66574,6 +67546,7 @@
  "se canceló": [
   "crates/dbine-ai/src/lib.rs",
   "crates/dbine-sync/src/lib.rs",
+  "crates/dbine-vecmap/src/lib.rs",
   "crates/drivers/trino/src/transfer.rs"
  ],
  "se canceló el desbloqueo de 1Password": [
@@ -67157,6 +68130,9 @@
  ],
  "sin stream": [
   "crates/dbine-link/src/net.rs"
+ ],
+ "sin un índice vectorial de la propiedad": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "sin valor por defecto": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
@@ -67847,6 +68823,9 @@
  "trabajos en curso en «{0}»: {1}": [
   "crates/dbine-transfer/src/clone_table/analytics.rs"
  ],
+ "train <índice> {0}": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "transacción abierta": [
   "src-tauri/src/commands/db_health.rs"
  ],
@@ -67929,6 +68908,9 @@
  "un CREATE {0} donde se esperaba {1}{2}": [
   "crates/drivers/oracle/src/rename.rs"
  ],
+ "un IVF de Faiss mide L2 o producto interno, y el índice usa «l1»": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
  "un JSON dentro de un tipo anidado (STRUCT, lista, MAP o UNION) se carga desde una cadena JSON con el texto del documento, como lo lee DBine; un texto suelto en esa posición no es un documento JSON y no se carga para no cambiar su significado": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
@@ -67983,6 +68965,9 @@
  ],
  "un comando": [
   "src-tauri/src/secret_sources/mod.rs"
+ ],
+ "un conjunto vectorial no combina palabras clave con la búsqueda": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "un dato del Central Credential Provider no es válido": [
   "crates/dbine-core/src/secret_accounts.rs",
@@ -68091,6 +69076,9 @@
  "un texto": [
   "crates/drivers/couchbase/src/transfer.rs"
  ],
+ "un texto con palabras clave": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "un texto de {0} caracteres": [
   "crates/drivers/oracle/src/transfer.rs"
  ],
@@ -68154,6 +69142,9 @@
  "un vector set no tiene la columna {0}": [
   "crates/drivers/redis/src/ddl.rs"
  ],
+ "un vector tiene un valor que no es un número": [
+  "crates/dbine-vecmap/src/lib.rs"
+ ],
  "un warehouse de Fabric se crea desde el portal de Fabric": [
   "crates/drivers/sqlserver/src/create_db.rs"
  ],
@@ -68200,6 +69191,7 @@
   "src-tauri/src/commands/data_compare.rs"
  ],
  "una conexión que no sea de solo lectura": [
+  "crates/drivers/faiss/src/lib.rs",
   "crates/drivers/lancedb/src/lib.rs",
   "crates/drivers/powerbi/src/security.rs"
  ],
@@ -69005,6 +69997,12 @@
  "{0} busca los vectores de bits solo por distancia de Hamming, no «{1}»": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
+ "{0} busca solo con vectores de números": [
+  "crates/drivers/mysql/src/vectors.rs"
+ ],
+ "{0} busca solo con vectores densos": [
+  "crates/drivers/elasticsearch/src/vector_search.rs"
+ ],
  "{0} bytes inesperados para {1}": [
   "crates/drivers/postgres/src/transfer.rs"
  ],
@@ -69119,6 +70117,9 @@
  ],
  "{0} corre después de «{1}», que no es del grafo.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
+ ],
+ "{0} da vectores de {1} dimensiones y la columna tiene {2}: elegí el modelo con el que se generaron sus vectores": [
+  "crates/dbine-ai/src/embed.rs"
  ],
  "{0} de PartiQL necesita la clave primaria completa en el WHERE: DynamoDB lo rechazará": [
   "crates/drivers/dynamodb/src/plan.rs"
@@ -69330,6 +70331,9 @@
  "{0} mutaciones trabadas, {1} con error": [
   "crates/drivers/clickhouse/src/health.rs"
  ],
+ "{0} necesita MongoDB {1}.{2} o posterior; este servidor es {3}.{4}{5}": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
  "{0} necesita PostgreSQL {1} o posterior en el servidor": [
   "crates/drivers/postgres/src/create_db.rs"
  ],
@@ -69388,6 +70392,9 @@
  ],
  "{0} no borra campos de una colección existente: collections/fields/drop llegó en Milvus 3.0. Para quitar el campo, creá la colección de nuevo sin él y copiá sus entidades.": [
   "crates/drivers/milvus/src/lib.rs"
+ ],
+ "{0} no busca con la métrica {1}": [
+  "crates/drivers/mysql/src/vectors.rs"
  ],
  "{0} no cabe exacto en un {1}; se redondearía": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -69547,6 +70554,9 @@
  ],
  "{0} no genera el script de creación de una base": [
   "crates/drivers/odbc/src/create_db.rs"
+ ],
+ "{0} no genera embeddings: usá el modelo integrado, Ollama, LM Studio o una clave de API de OpenAI, Azure OpenAI, Gemini o un servidor compatible con OpenAI": [
+  "crates/dbine-ai/src/embed.rs"
  ],
  "{0} no guarda la zona horaria de una hora.": [
   "crates/dbine-schema/src/dialect/dremio.rs",
@@ -70189,7 +71199,8 @@
   "crates/drivers/redis/src/ddl.rs"
  ],
  "{0} tiene que ser un número, no «{1}»": [
-  "crates/drivers/lancedb/src/index.rs"
+  "crates/drivers/lancedb/src/index.rs",
+  "crates/drivers/lancedb/src/vsearch.rs"
  ],
  "{0} tiene que ser un número.": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
@@ -70290,6 +71301,9 @@
  "{0} · partición {1} ({2} partes)": [
   "crates/drivers/clickhouse/src/health.rs"
  ],
+ "{0} · se descarga la primera vez": [
+  "crates/dbine-ai/src/embed.rs"
+ ],
  "{0} · {1} (lo cubre {2})": [
   "crates/drivers/mysql/src/health.rs"
  ],
@@ -70337,6 +71351,9 @@
  "{0} — El tipo vector, los índices vectoriales y las funciones VECTOR_* son de SQL Server 2025 y Azure SQL.": [
   "crates/drivers/sqlserver/src/vector.rs"
  ],
+ "{0} — VECTOR_SEARCH es una función preliminar en SQL Server 2025: la base la reconoce con PREVIEW_FEATURES activado (ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON).": [
+  "crates/drivers/sqlserver/src/vector.rs"
+ ],
  "{0}() lleva {1} argumentos: el vector de la columna, el de la consulta{2}": [
   "crates/drivers/lancedb/src/query.rs"
  ],
@@ -70354,6 +71371,9 @@
  ],
  "{0}, después de {1}": [
   "crates/drivers/snowflake/src/jobs.rs"
+ ],
+ "{0}, la búsqueda es exacta (vector.similarity.*), que necesita Neo4j 5.18 o posterior; este servidor es {1}": [
+  "crates/drivers/neo4j/src/search.rs"
  ],
  "{0}, que depende de {1}, y {2} no se clona: {3}": [
   "crates/drivers/sqlserver/src/clone.rs"
@@ -70921,6 +71941,15 @@
  "{0}: guarda sus entradas originales (STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, sin STOREORIGINAL, y volver a cargar sus entradas; se deja como está.": [
   "crates/drivers/ahnlich/src/ai/sync.rs"
  ],
+ "{0}: hace falta Milvus {1}.{2} o posterior (el servidor es {3})": [
+  "crates/drivers/milvus/src/vsearch.rs"
+ ],
+ "{0}: hace falta Qdrant {1} o posterior (el servidor es {2})": [
+  "crates/drivers/qdrant/src/vsearch.rs"
+ ],
+ "{0}: hace falta Weaviate {1}.{2} o posterior (el servidor es {3})": [
+  "crates/drivers/weaviate/src/vsearch.rs"
+ ],
  "{0}: identidad del destino en {1}, como en el origen": [
   "src-tauri/src/commands/migration.rs"
  ],
@@ -71004,6 +72033,9 @@
  ],
  "{0}: la opción {1} se quitó en el origen; CQL no la vuelve al valor por defecto, se deja como está.": [
   "crates/drivers/cassandra/src/sync.rs"
+ ],
+ "{0}: la respuesta no trae un vector": [
+  "crates/dbine-ai/src/embed.rs"
  ],
  "{0}: la restricción CHECK [{1}] no se crea porque usa {2}": [
   "crates/drivers/sqlserver/src/clone.rs"
@@ -71801,14 +72833,26 @@
  "«az account show» no devolvió JSON": [
   "src-tauri/src/secret_sources/azure.rs"
  ],
+ "«efSearch» y «efConstruction» son de los índices HNSW, y «{0}» no lo es.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "«ejecutar ahora» usa exectask_async, que solo se puede llamar con la conexión abierta en la base sysadmin": [
   "crates/drivers/odbc/src/jobs/informix.rs"
  ],
  "«embedding» no tiene índice vectorial: Chroma lo indexa con HNSW y la distancia l2 (euclídea), que guarda los valores como llegan.": [
   "crates/dbine-schema/src/dialect/chroma.rs"
  ],
+ "«fields» tiene que ser una lista de objetos, uno por vector.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "«gcloud config list» no devolvió JSON": [
   "src-tauri/src/secret_sources/gcp.rs"
+ ],
+ "«ids» tiene que ser una lista de números enteros (los ids de Faiss son int64).": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "«id» no es el id de Faiss: queda como el campo «source_id».": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "«id» no es el id de los objetos, y Weaviate reserva ese nombre: la propiedad se llama «{0}».": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
@@ -71822,8 +72866,14 @@
  "«key» no tiene índice vectorial: Ahnlich no guarda una distancia por almacén, cada búsqueda nombra la suya y recorre todas las entradas (euclideandistance es la euclídea, Euclid); los valores se guardan como llegan, sin normalizar.": [
   "crates/dbine-schema/src/dialect/ahnlich.rs"
  ],
+ "«k» tiene que ser un número entero mayor que cero.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "«limit» tiene que ser un número entero: «{0}».": [
   "crates/drivers/pinecone/src/records.rs"
+ ],
+ "«nprobe» es de los índices IVF, y «{0}» no lo es.": [
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "«op whoami» no dijo con qué cuenta inició sesión": [
   "src-tauri/src/secret_sources/onepassword.rs"
@@ -71913,6 +72963,12 @@
  ],
  "«trunc log on chkpt» está apagado": [
   "crates/drivers/odbc/src/health.rs"
+ ],
+ "«vectors» tiene que ser una lista de vectores, cada uno una lista de números (en un índice binario, de 0 y 1).": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "«vector» no es el vector del índice: queda como el campo «source_vector».": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "«{0}.{1}» no acepta nulos: elegí otra regla": [
   "src-tauri/src/commands/subset/mod.rs"
@@ -72040,6 +73096,9 @@
  ],
  "«{0}» es el vector de cada entrada, su clave: pasa a llamarse «key».": [
   "crates/dbine-schema/src/dialect/ahnlich.rs"
+ ],
+ "«{0}» es el vector del índice de Faiss: pasa a llamarse «vector».": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "«{0}» es el vector denso de cada registro: en Pinecone, «values».": [
   "crates/dbine-schema/src/dialect/pinecone.rs",
@@ -72243,6 +73302,9 @@
  "«{0}» necesita credenciales y no hay una sesión que sirva: {1} ({2})": [
   "src-tauri/src/notebook/remote.rs"
  ],
+ "«{0}» necesita entrenarse antes de recibir vectores: train {1} {\"vectors\": […]}.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "«{0}» necesita su dimensión: vector(n), de 1 a {1}.": [
   "crates/drivers/pinecone/src/documents.rs"
  ],
@@ -72394,6 +73456,12 @@
  ],
  "«{0}» no es un cambio de un paso de una cadena en curso.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
+ ],
+ "«{0}» no es un campo de filtro del índice vectorial «{1}»: agregalo al índice como campo filter para filtrar la búsqueda": [
+  "crates/drivers/mongodb/src/search.rs"
+ ],
+ "«{0}» no es un campo vectorial": [
+  "crates/drivers/redis/src/vector_search.rs"
  ],
  "«{0}» no es un certificado: pesa más de 1 MB": [
   "crates/drivers/powerbi/src/auth/certificate.rs"
@@ -73428,11 +74496,17 @@
  "«{0}» no es una colección (bucket.scope.colección)": [
   "crates/drivers/couchbase/src/security.rs"
  ],
+ "«{0}» no es una columna de «{1}»": [
+  "crates/drivers/cassandra/src/search.rs"
+ ],
  "«{0}» no es una comparación válida (<, = o >).": [
   "crates/drivers/sqlserver/src/agent/alert.rs"
  ],
  "«{0}» no es una consulta programada: DBine solo administra las consultas programadas del servicio de transferencia.": [
   "crates/drivers/bigquery/src/scheduler.rs"
+ ],
+ "«{0}» no es una copia de este índice.": [
+  "crates/drivers/faiss/src/backup.rs"
  ],
  "«{0}» no es una cuenta de este servidor.": [
   "crates/drivers/mysql/src/scheduler/events.rs"
@@ -73595,6 +74669,9 @@
  ],
  "«{0}» no es una propiedad de una base de Milvus que DBine cambie: ponela en «Otras propiedades».": [
   "crates/drivers/milvus/src/properties.rs"
+ ],
+ "«{0}» no es una propiedad que Faiss cambie: se cambian nprobe y efSearch de cada índice.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "«{0}» no es una propiedad que LanceDB cambie: se cambian la configuración y los metadatos de cada tabla.": [
   "crates/drivers/lancedb/src/properties.rs"
@@ -73774,6 +74851,9 @@
  "«{0}» no sirve como nombre de base: tiene caracteres que los motores no aceptan en uno": [
   "src-tauri/src/commands/rename.rs"
  ],
+ "«{0}» no sirve como nombre de índice: es el nombre de su archivo, sin carpetas, sin un punto al principio y sin / \\ : * ? \" < > |.": [
+  "crates/drivers/faiss/src/store.rs"
+ ],
  "«{0}» no sirve como nombre nuevo del namespace: no puede estar vacío, ser __default__ ni el mismo.": [
   "crates/drivers/pinecone/src/rename.rs"
  ],
@@ -73854,6 +74934,9 @@
  "«{0}» no tiene índice vectorial: queda un HNSW con l2-squared (el cuadrado de la distancia euclidiana, que ordena igual que ella), como en los demás motores vectoriales, que no supone vectores normalizados; el de Weaviate por defecto sería cosine.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
+ "«{0}» no tiene índice vectorial: queda un índice Flat de Faiss con distancia L2, búsqueda exacta y sin entrenar, que no cambia los valores.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
+ ],
  "«{0}» pasa a ser el atributo {1}# de la columna {2}.": [
   "crates/dbine-schema/src/dialect/kdb.rs"
  ],
@@ -73874,6 +74957,9 @@
  ],
  "«{0}» pide confirmación antes de ejecutar y una tarea no puede confirmar: abrí la tarea y marcá «Permitir ejecutar en {1} sin confirmar» en el paso": [
   "src-tauri/src/notebook/headless.rs"
+ ],
+ "«{0}» queda como HNSW, el índice de grafo de Faiss.": [
+  "crates/dbine-schema/src/dialect/faiss.rs"
  ],
  "«{0}» queda como IVF_HNSW_SQ, el índice vectorial de LanceDB más parecido.": [
   "crates/dbine-schema/src/dialect/lancedb.rs"
@@ -73901,6 +74987,9 @@
  ],
  "«{0}» repite el campo «{1}», que ya tiene su propia columna": [
   "crates/drivers/elasticsearch/src/transfer.rs"
+ ],
+ "«{0}» se busca con un vector {1}": [
+  "crates/drivers/pinecone/src/vsearch.rs"
  ],
  "«{0}» se cargó con las primeras {1} filas (el tope por tabla de Configuración › Notebooks)": [
   "src-tauri/src/notebook/local.rs"
@@ -74027,11 +75116,20 @@
   "crates/drivers/clickhouse/src/scheduler/refresh.rs",
   "crates/drivers/clickhouse/src/scheduler/task.rs"
  ],
+ "«{0}» tiene que ser true o false.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
  "«{0}» tiene que ser un número entero de {1} a {2}.": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
  ],
  "«{0}» tiene que ser un número entero desde {1}.": [
   "crates/drivers/tdengine/src/scheduler/stream.rs"
+ ],
+ "«{0}» tiene que ser un número entero mayor o igual que cero.": [
+  "crates/drivers/faiss/src/exec.rs"
+ ],
+ "«{0}» tiene que ser un número entero mayor que cero.": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "«{0}» tiene que ser un número entero.": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -74134,6 +75232,9 @@
  ],
  "«{0}» ya es un índice de documentos.": [
   "crates/drivers/pinecone/src/jobs.rs"
+ ],
+ "«{0}» ya está entrenado: Faiss no lo entrena de nuevo.": [
+  "crates/drivers/faiss/src/exec.rs"
  ],
  "«{0}» ya tiene su índice vectorial": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs",
@@ -74628,6 +75729,7 @@
  ],
  "Índice": [
   "crates/drivers/cassandra/src/plan.rs",
+  "crates/drivers/faiss/src/backup.rs",
   "crates/drivers/odbc/src/backup.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/odbc/src/plan.rs",
@@ -74817,6 +75919,8 @@
   "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs",
+  "crates/drivers/faiss/src/lib.rs",
+  "crates/drivers/faiss/src/ops.rs",
   "crates/drivers/lancedb/src/health.rs",
   "crates/drivers/lancedb/src/monitor.rs",
   "crates/drivers/milvus/src/jobs.rs",
@@ -74830,6 +75934,7 @@
   "crates/drivers/sqlite/src/properties.rs",
   "driver couchbase",
   "driver elasticsearch",
+  "driver faiss",
   "driver memgraph",
   "driver neo4j",
   "driver opendistro",
@@ -74898,8 +76003,17 @@
  "Índices por armar": [
   "crates/drivers/milvus/src/monitor.rs"
  ],
+ "Índices que DBine no lee": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "Índices que no borran vectores": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
  "Índices que no están listos": [
   "crates/drivers/pinecone/src/monitor.rs"
+ ],
+ "Índices que no guardan el vector exacto": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Índices que no se pudieron crear": [
   "crates/drivers/pinecone/src/health.rs"
@@ -74917,6 +76031,12 @@
  ],
  "Índices secundarios globales de las tablas descritas, sumados. Cada uno replica los atributos que proyecta y consume su propia capacidad de escritura.": [
   "crates/drivers/dynamodb/src/monitor.rs"
+ ],
+ "Índices sin entrenar": [
+  "crates/drivers/faiss/src/ops.rs"
+ ],
+ "Índices sin ids propios": [
+  "crates/drivers/faiss/src/ops.rs"
  ],
  "Índices sin protección contra borrado": [
   "crates/drivers/pinecone/src/health.rs"
@@ -75201,7 +76321,8 @@
  "índice": [
   "crates/drivers/chroma/src/monitor.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
-  "crates/drivers/elasticsearch/src/monitor.rs"
+  "crates/drivers/elasticsearch/src/monitor.rs",
+  "crates/drivers/faiss/src/backup.rs"
  ],
  "índice confirmado": [
   "crates/drivers/ahnlich/src/monitor.rs"

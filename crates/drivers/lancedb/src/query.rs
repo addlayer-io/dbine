@@ -350,6 +350,9 @@ pub async fn nearest_query(
     if !search.use_index {
         q = q.bypass_vector_index();
     }
+    if search.lower_bound.is_some() || search.upper_bound.is_some() {
+        q = q.distance_range(search.lower_bound, search.upper_bound);
+    }
     if let Some(f) = &search.filter {
         q = q.only_if(f);
     }

@@ -3,7 +3,9 @@
 //!
 //! The options are LanceDB's: `metric` (`l2`, also `euclidean`, the
 //! default; `cosine`; `dot`; `hamming` for binary vectors), `nprobes`,
-//! `refine_factor`, `ef`, and `use_index=false` for a flat scan.
+//! `refine_factor`, `ef`, `use_index=false` for a flat scan, and
+//! `lower_bound` / `upper_bound`, the distances its `distance_range` keeps
+//! (from the lower one, up to but not including the upper one).
 
 use lancedb::datafusion::sql::sqlparser::ast::{
     Expr, FunctionArg, FunctionArgExpr, FunctionArguments, GroupByExpr, Ident, LimitClause,
@@ -25,6 +27,9 @@ pub struct Search {
     pub refine_factor: Option<u32>,
     pub ef: Option<usize>,
     pub use_index: bool,
+    /// `distance_range`'s bounds.
+    pub lower_bound: Option<f32>,
+    pub upper_bound: Option<f32>,
     /// The query's WHERE, applied before the search (LanceDB's prefilter).
     pub filter: Option<String>,
     pub limit: usize,
@@ -39,6 +44,8 @@ pub struct Options {
     pub refine_factor: Option<u32>,
     pub ef: Option<usize>,
     pub use_index: bool,
+    pub lower_bound: Option<f32>,
+    pub upper_bound: Option<f32>,
 }
 
 pub fn options(text: &str) -> Result<Options, String> {
@@ -48,6 +55,8 @@ pub fn options(text: &str) -> Result<Options, String> {
         refine_factor: None,
         ef: None,
         use_index: true,
+        lower_bound: None,
+        upper_bound: None,
     };
     for part in text.split(',') {
         let part = part.trim();
@@ -61,6 +70,12 @@ pub fn options(text: &str) -> Result<Options, String> {
         let number = |v: &str| -> Result<usize, String> {
             v.parse()
                 .map_err(|_| format!("{k} tiene que ser un número entero, no «{v}»"))
+        };
+        let float = |v: &str| -> Result<f32, String> {
+            v.parse::<f32>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| format!("{k} tiene que ser un número, no «{v}»"))
         };
         match k.as_str() {
             "metric" | "distance_type" => {
@@ -79,6 +94,8 @@ pub fn options(text: &str) -> Result<Options, String> {
             "nprobes" => o.nprobes = Some(number(v)?),
             "refine_factor" => o.refine_factor = Some(number(v)? as u32),
             "ef" => o.ef = Some(number(v)?),
+            "lower_bound" => o.lower_bound = Some(float(v)?),
+            "upper_bound" => o.upper_bound = Some(float(v)?),
             "use_index" => {
                 o.use_index = match v.to_ascii_lowercase().as_str() {
                     "true" | "1" | "yes" => true,
@@ -88,7 +105,7 @@ pub fn options(text: &str) -> Result<Options, String> {
             }
             other => {
                 return Err(format!(
-                    "Opción desconocida «{other}»: metric, nprobes, refine_factor, ef o use_index"
+                    "Opción desconocida «{other}»: metric, nprobes, refine_factor, ef, use_index, lower_bound o upper_bound"
                 ))
             }
         }
@@ -199,6 +216,8 @@ pub fn detect(sql: &str) -> Option<Search> {
         refine_factor: opts.refine_factor,
         ef: opts.ef,
         use_index: opts.use_index,
+        lower_bound: opts.lower_bound,
+        upper_bound: opts.upper_bound,
         filter: select.selection.as_ref().map(|e| e.to_string()),
         limit,
         offset,
@@ -246,6 +265,92 @@ fn integer(e: &Expr) -> Option<usize> {
         .map(|n| n as usize)
 }
 
+// -- the search panel's query -----------------------------------------------------
+
+/// What the vector search (docs/vectors.md) offers on LanceDB: the metrics
+/// `distance()` takes (the index's should be asked for, or the search
+/// scans), `upper_bound` as the threshold, and the WHERE as the filters.
+/// No sparse vectors, text (LanceDB's embedding functions run in its
+/// clients) or keywords (its hybrid search is the clients' too: the SQL
+/// form has none).
+pub fn spec() -> dbine_driver::VectorSearchSpec {
+    use dbine_driver::vector::metric;
+    dbine_driver::VectorSearchSpec {
+        metrics: [metric::L2, metric::COSINE, metric::IP, metric::HAMMING]
+            .iter()
+            .map(|m| m.to_string())
+            .collect(),
+        threshold: true,
+        filters: true,
+        ..Default::default()
+    }
+}
+
+/// LanceDB's name for a metric of [`spec`].
+fn metric_option(m: &str) -> Option<&'static str> {
+    use dbine_driver::vector::metric;
+    Some(match m {
+        metric::L2 => "l2",
+        metric::COSINE => "cosine",
+        metric::IP => "dot",
+        metric::HAMMING => "hamming",
+        _ => return None,
+    })
+}
+
+/// The search as LanceDB SQL's form of one. `filtered` adds the grid's
+/// filters to a `SELECT * FROM t` (the driver's `filtered_browse`).
+/// `_distance` is lower-is-closer in every metric (squared L2, `1 -
+/// cosine`, `1 - dot`, Hamming), and the threshold is `upper_bound`, which
+/// keeps the distances below it.
+pub fn script(
+    target: &dbine_driver::ObjectRef,
+    req: &dbine_driver::VectorSearch,
+    filtered: &dyn Fn(&str) -> dbine_driver::Result<String>,
+) -> dbine_driver::Result<dbine_driver::VectorSearchScript> {
+    use dbine_driver::sql::{quote_ident, Quote};
+    use dbine_driver::Error;
+    req.check(&spec())?;
+    let values = match &req.query {
+        dbine_driver::VectorQuery::Dense { values } => values,
+        _ => {
+            return Err(Error::Unsupported(
+                "LanceDB busca con un vector de números".into(),
+            ))
+        }
+    };
+    let base = format!("SELECT * FROM {}", quote_ident(Quote::Double, &target.name));
+    let q = if req.filters.is_empty() {
+        base
+    } else {
+        filtered(&base)?
+    };
+    let mut options = Vec::new();
+    if let Some(m) = &req.metric {
+        let o = metric_option(m)
+            .ok_or_else(|| Error::Unsupported(format!("este motor no busca con la métrica {m}")))?;
+        options.push(format!("metric={o}"));
+    }
+    if let Some(t) = req.threshold {
+        options.push(format!("upper_bound={t}"));
+    }
+    let options = if options.is_empty() {
+        String::new()
+    } else {
+        format!(", '{}'", options.join(","))
+    };
+    let vector = dbine_driver::vector::text(values.iter().copied());
+    Ok(dbine_driver::VectorSearchScript {
+        text: format!(
+            "{q}\nORDER BY distance({}, {vector}{options})\nLIMIT {}",
+            quote_ident(Quote::Double, &req.column),
+            req.k
+        ),
+        score_column: "_distance".into(),
+        higher_is_closer: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +372,8 @@ mod tests {
                 refine_factor: None,
                 ef: None,
                 use_index: true,
+                lower_bound: None,
+                upper_bound: None,
                 filter: None,
                 limit: 10,
                 offset: 0,
@@ -326,6 +433,8 @@ mod tests {
                 refine_factor: Some(2),
                 ef: Some(64),
                 use_index: true,
+                lower_bound: None,
+                upper_bound: None,
             }
         );
         assert_eq!(options("").unwrap().metric, DistanceType::L2);
@@ -336,5 +445,105 @@ mod tests {
         assert!(options("metric=manhattan").is_err());
         assert!(options("nprobes=many").is_err());
         assert!(options("colour=red").is_err());
+        let o = options("metric=cosine, upper_bound=0.25, lower_bound=-1").unwrap();
+        assert_eq!((o.lower_bound, o.upper_bound), (Some(-1.0), Some(0.25)));
+        assert!(options("upper_bound=near").is_err());
+    }
+
+    fn search_req(values: &[f64]) -> dbine_driver::VectorSearch {
+        dbine_driver::VectorSearch {
+            column: "vector".into(),
+            query: dbine_driver::VectorQuery::Dense {
+                values: values.to_vec(),
+            },
+            k: 5,
+            metric: None,
+            threshold: None,
+            filters: vec![],
+            keywords: None,
+            fusion: None,
+            alpha: None,
+            column_type: None,
+            index: None,
+            columns: vec![],
+            column_types: vec![],
+            keywords_column: None,
+            server_version: None,
+        }
+    }
+
+    fn docs() -> dbine_driver::ObjectRef {
+        dbine_driver::ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "Docs".into(),
+        }
+    }
+
+    fn where_cat(base: &str) -> dbine_driver::Result<String> {
+        Ok(format!("{base} WHERE \"cat\" = 'b'"))
+    }
+
+    #[test]
+    fn the_search_panel_writes_lancedb_sqls_form() {
+        let s = script(&docs(), &search_req(&[1.0, 0.5, -2.0]), &where_cat).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM \"Docs\"\nORDER BY distance(\"vector\", [1,0.5,-2])\nLIMIT 5"
+        );
+        assert_eq!(
+            (s.score_column.as_str(), s.higher_is_closer),
+            ("_distance", false)
+        );
+        // What the console runs as LanceDB's search, with the same parts.
+        let d = detect(&s.text).unwrap();
+        assert_eq!((d.table.as_str(), d.column.as_str()), ("Docs", "vector"));
+        assert_eq!((d.limit, d.metric), (5, DistanceType::L2));
+
+        let mut r = search_req(&[1.0]);
+        r.metric = Some("ip".into());
+        r.threshold = Some(0.25);
+        r.filters = vec![dbine_driver::ColumnFilter {
+            column: "cat".into(),
+            op: dbine_driver::FilterOp::Eq,
+            values: vec![serde_json::json!("b")],
+            sql: None,
+        }];
+        let s = script(&docs(), &r, &where_cat).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM \"Docs\" WHERE \"cat\" = 'b'\nORDER BY distance(\"vector\", [1], 'metric=dot,upper_bound=0.25')\nLIMIT 5"
+        );
+        let d = detect(&s.text).unwrap();
+        assert_eq!(d.metric, DistanceType::Dot);
+        assert_eq!(d.upper_bound, Some(0.25));
+        assert_eq!(d.filter.as_deref(), Some("\"cat\" = 'b'"));
+        for (m, o) in [
+            ("cosine", DistanceType::Cosine),
+            ("hamming", DistanceType::Hamming),
+            ("l2", DistanceType::L2),
+        ] {
+            let mut r = search_req(&[1.0]);
+            r.metric = Some(m.into());
+            assert_eq!(
+                detect(&script(&docs(), &r, &where_cat).unwrap().text)
+                    .unwrap()
+                    .metric,
+                o
+            );
+        }
+    }
+
+    #[test]
+    fn what_the_sql_form_cant_say_is_refused() {
+        let mut r = search_req(&[1.0]);
+        r.keywords = Some("red".into());
+        assert!(script(&docs(), &r, &where_cat).is_err());
+        let mut r = search_req(&[1.0]);
+        r.query = dbine_driver::VectorQuery::Text { text: "red".into() };
+        assert!(script(&docs(), &r, &where_cat).is_err());
+        let mut r = search_req(&[1.0]);
+        r.metric = Some("l1".into());
+        assert!(script(&docs(), &r, &where_cat).is_err());
     }
 }

@@ -171,6 +171,19 @@ impl Driver for LanceDb {
         properties::alter_script(changes)
     }
 
+    /// LanceDB SQL's `ORDER BY distance(…) LIMIT k` (see [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::script(target, req, &|q| self.filtered_browse(q, &req.filters))
+    }
+
     /// Columns with LanceDB's types (vectors `FLOAT[n]`…), the unenforced
     /// primary key, and vector, scalar and full-text indexes (see [`ddl`]).
     fn designer(&self) -> Option<DesignerSpec> {

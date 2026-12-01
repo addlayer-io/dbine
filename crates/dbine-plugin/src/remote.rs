@@ -961,6 +961,23 @@ impl Driver for RemoteDriver {
     fn supports_map_login(&self) -> bool {
         self.meta.supports_map_login
     }
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        self.meta.vector_search.clone()
+    }
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        match self.blocking(Call::VectorSearch {
+            driver: self.id(),
+            target: target.clone(),
+            request: req.clone(),
+        })? {
+            Reply::VectorSearch(s) => Ok(s),
+            _ => Err(unexpected()),
+        }
+    }
     fn map_login_script(
         &self,
         login: &str,

@@ -18,7 +18,14 @@ Sybase, ClickHouse and Db2 (LUW, IBM i and z/OS; checked live on Db2 LUW
 never runs: in `VALUES 1 /* off /* note */ ; DROP TABLE t; */` only
 `VALUES 1` runs. An unclosed nested comment runs to the end of the script,
 as on the server. On the other engines the first `*/` ends the comment. The
-editor's parameters and name lookups read comments the same way.
+editor's parameters, name lookups and suggestions, and the grid's detection
+of the table a query reads, read comments the same way.
+
+The ODBC engines get a procedure, function, trigger, view, package, type or
+module definition as written, comments included, so the source the server
+stores (and the explorer shows) keeps them. Their other statements are
+sent as before, with their comments taken out (Teradata's, and batches
+ended by `GO`, go as written).
 
 Each engine also has its own terminator, which DBine understands:
 
@@ -83,7 +90,7 @@ the script runs, not at the end:
 the cursor is, delimited with the same lexer rules (a `;`, a `GO` batch, a
 PL/SQL block); with the cursor between two statements, the one before it.
 Engines whose statements don't end in `;` (Redis and etcd, MongoDB, the
-Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone, Milvus, Weaviate and CouchDB consoles, Ahnlich and Ahnlich AI (a command ends at a `;` or its line), Cassandra, Neo4j, Cosmos
+Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone, Milvus, Weaviate, Faiss and CouchDB consoles, Ahnlich and Ahnlich AI (a command ends at a `;` or its line), Cassandra, Neo4j, Cosmos
 DB, InfluxDB 1, DynamoDB, KDB+) are cut as their execution cuts them:
 [Statements on other engines](query-editor.md#statements-on-other-engines).
 The lens above each statement (**▶ Run**)

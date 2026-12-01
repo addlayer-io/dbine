@@ -327,6 +327,11 @@ and queries are organized inside each database.
   MongoDB Atlas to Oracle, SQL Server, Elasticsearch, Redis and more, and keeps
   them through migration, clone and compare. Details:
   [`docs/vectors.md`](docs/vectors.md).
+- **Vector search and embeddings map:** finds the rows nearest to a row, a
+  vector or a text (turned into a vector by the built-in models or the AI
+  provider you set up), with the engine's own query, and draws a table's
+  vectors on a 2D or 3D map with clusters. Details:
+  [`docs/vectors.md`](docs/vectors.md#vector-search).
 
 ### Administration
 
@@ -508,7 +513,7 @@ all of them. The exceptions, with their reason, are in
 | Wide-column | Cassandra · ScyllaDB · Amazon Keyspaces · Phoenix |
 | Time series | InfluxDB 1/2/3 · IoTDB · GreptimeDB · TDengine · KDB+ |
 | Search | Elasticsearch · OpenSearch · Solr · Manticore |
-| Vector | Qdrant · Chroma · Pinecone · LanceDB · Milvus · Ahnlich · Ahnlich AI · Weaviate |
+| Vector | Qdrant · Chroma · Pinecone · LanceDB · Faiss · Milvus · Ahnlich · Ahnlich AI · Weaviate |
 | Streaming | ksqlDB · Timeplus |
 
 No driver needs vendor libraries for the app to start:

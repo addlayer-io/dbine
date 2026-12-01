@@ -157,6 +157,16 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     Ok(dsl::text_of(&cmd))
 }
 
+/// The filters as one condition (`None` without any), for a command
+/// written whole (the vector search's `GETSIMN`).
+pub fn where_of(filters: &[ColumnFilter]) -> Result<Option<PredicateCondition>> {
+    let mut all = Vec::new();
+    for f in filters {
+        all.extend(condition(f)?);
+    }
+    Ok(dsl::all_of(all))
+}
+
 /// Ahnlich has no order but its own.
 pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
     if sort.is_empty() {
