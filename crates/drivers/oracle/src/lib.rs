@@ -800,15 +800,30 @@ impl Driver for OracleDriver {
         rows: &[Vec<Value>],
     ) -> Result<String> {
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-        Ok(insert_rows(
-            target,
-            &names,
-            rows,
-            &|i, v| match columns.get(i) {
-                Some(c) => typed_literal(target, c, v),
-                None => literal(v),
-            },
-        ))
+        let lit = |i: usize, v: &Value| match columns.get(i) {
+            Some(c) => typed_literal(target, c, v),
+            None => literal(v),
+        };
+        // A BLOB past what one SQL literal holds goes through PL/SQL.
+        let blobs: Vec<bool> = columns.iter().map(|c| is_blob(&c.type_name)).collect();
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let long: Vec<usize> = (0..r.len())
+                    .filter(|&i| {
+                        blobs.get(i).copied().unwrap_or(false)
+                            && dbine_driver::json_bytes_hex(&r[i])
+                                .is_some_and(|h| h.len() > SQL_HEX_MAX)
+                    })
+                    .collect();
+                if long.is_empty() {
+                    insert_rows(target, &names, std::slice::from_ref(r), &lit)
+                } else {
+                    blob_block(target, &names, r, &long, &lit)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
     }
 
     fn update_script_typed(
@@ -967,7 +982,10 @@ impl OracleSession {
         let shared = self.shared.clone();
         let config = self.config.clone();
         let schema = self.schema.clone();
+        // A sink's run converts its cells whole on this thread too.
+        let whole = dbine_driver::values_whole();
         let (value, reconnected) = tokio::task::spawn_blocking(move || {
+            let _whole = dbine_driver::WholeValues::set(whole);
             let mut conn = shared.conn.lock().map_err(|_| poisoned())?;
             let mut reconnected = false;
             if shared.killed.swap(false, Ordering::SeqCst) {
@@ -2857,7 +2875,7 @@ fn run_converted(
 fn geometry_text(row: &Row, i: usize) -> Value {
     match row.get::<Option<String>>(i) {
         Ok(Some(mut s)) => {
-            if s.len() > spatial::TEXT_CAP {
+            if s.len() > spatial::TEXT_CAP && !dbine_driver::values_whole() {
                 let mut end = spatial::TEXT_CAP;
                 while !s.is_char_boundary(end) {
                     end -= 1;
@@ -3317,7 +3335,11 @@ fn shift(date: (i32, u32, u32), h: u32, mi: u32, minutes: i32) -> ((i32, u32, u3
     (date, (rem / 60) as u32, (rem % 60) as u32)
 }
 
+/// Whole for a sink's run ([`dbine_driver::values_whole`]).
 fn cap(mut s: String) -> String {
+    if dbine_driver::values_whole() {
+        return s;
+    }
     if let Some((i, _)) = s.char_indices().nth(TEXT_CAP) {
         s.truncate(i);
         s.push('…');
@@ -3540,6 +3562,69 @@ fn conversion_literal(type_name: &str, v: &Value) -> Option<String> {
     None
 }
 
+/// Hex digits in one `HEXTORAW('…')` of a SQL statement (a literal holds
+/// 4000 bytes).
+const SQL_HEX_MAX: usize = 4000;
+
+fn is_blob(type_name: &str) -> bool {
+    let t = type_name.trim().to_ascii_uppercase();
+    t == "BLOB" || t.ends_with(".BLOB")
+}
+
+/// One row whose BLOBs at `long` are bigger than a SQL literal holds, as a
+/// PL/SQL block that builds each one in a temporary LOB (16,000 bytes per
+/// PL/SQL literal) and inserts the row with them (issue #240).
+fn blob_block(
+    target: &ObjectRef,
+    columns: &[String],
+    row: &[Value],
+    long: &[usize],
+    lit: &dyn Fn(usize, &Value) -> String,
+) -> String {
+    let name = dbine_driver::sql::qualified_name(Quote::Double, target.schema(), &target.name);
+    let cols: Vec<String> = columns
+        .iter()
+        .map(|c| dbine_driver::sql::quote_ident(Quote::Double, c))
+        .collect();
+    let mut s = String::from("DECLARE\n");
+    for i in long {
+        s.push_str(&format!("  b{i} BLOB;\n"));
+    }
+    s.push_str("BEGIN\n");
+    for &i in long {
+        s.push_str(&format!("  DBMS_LOB.CREATETEMPORARY(b{i}, TRUE);\n"));
+        let hex = dbine_driver::json_bytes_hex(&row[i]).unwrap_or_default();
+        for chunk in hex.as_bytes().chunks(32_000) {
+            let chunk = std::str::from_utf8(chunk).unwrap_or_default();
+            s.push_str(&format!(
+                "  DBMS_LOB.WRITEAPPEND(b{i}, {}, HEXTORAW('{chunk}'));\n",
+                chunk.len() / 2
+            ));
+        }
+    }
+    let values: Vec<String> = row
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            if long.contains(&i) {
+                format!("b{i}")
+            } else {
+                lit(i, v)
+            }
+        })
+        .collect();
+    s.push_str(&format!(
+        "  INSERT INTO {name} ({}) VALUES ({});\n",
+        cols.join(", "),
+        values.join(", ")
+    ));
+    for i in long {
+        s.push_str(&format!("  DBMS_LOB.FREETEMPORARY(b{i});\n"));
+    }
+    s.push_str("END;\n/");
+    s
+}
+
 /// The client writes a negative interval with each part negative
 /// (`P-1DT-2H-3M-4.5S`); Oracle reads the sign before the `P`.
 fn iso_interval(s: &str) -> String {
@@ -3632,6 +3717,48 @@ fn format_type(
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: a sink's run takes long text whole, and a BLOB past a
+    /// SQL literal goes in through PL/SQL.
+    #[test]
+    fn long_values_are_whole_for_a_sink() {
+        let long = "é".repeat(TEXT_CAP + 5);
+        assert!(cap(long.clone()).ends_with('…'));
+        {
+            let _whole = dbine_driver::WholeValues::set(true);
+            assert_eq!(cap(long.clone()), long);
+        }
+        let blob = Value::from(format!("0x{}", "AB".repeat(20_000)));
+        let target = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "T".into(),
+        };
+        let cols = [
+            ResultColumn::new("ID", "NUMBER"),
+            ResultColumn::new("B", "BLOB"),
+        ];
+        let s = drivers()[0]
+            .insert_script_typed(&target, &cols, &[vec![Value::from(1), blob]])
+            .unwrap();
+        assert!(
+            s.starts_with("DECLARE\n  b1 BLOB;\nBEGIN\n"),
+            "{}",
+            &s[..200]
+        );
+        assert_eq!(
+            s.matches("DBMS_LOB.WRITEAPPEND(b1, 16000, HEXTORAW('")
+                .count(),
+            1
+        );
+        assert_eq!(
+            s.matches("DBMS_LOB.WRITEAPPEND(b1, 4000, HEXTORAW('")
+                .count(),
+            1
+        );
+        assert!(s.contains("INSERT INTO \"T\" (\"ID\", \"B\") VALUES (1, b1);"));
+        assert!(s.ends_with("END;\n/"));
+    }
+
     /// Issue #240: values whose type Oracle doesn't take from text went to
     /// a data script as quoted text.
     #[test]
