@@ -122,6 +122,32 @@ fn dead(package: &str) -> Error {
 /// How long a host may take to say it's ready.
 const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long a spawn waits for a busy executable (see [`spawn_when_free`]).
+const BUSY_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `cmd.spawn()`, tried again for a moment while the executable is busy
+/// (ETXTBSY, on Linux). A file can't be executed while a process has it
+/// open for writing, and a child that another thread of this process forks
+/// inherits every descriptor open at that moment until it execs: a host
+/// just written (the updater's download, a test's script) is busy for the
+/// few milliseconds any other spawn takes. That's not a broken host.
+fn spawn_when_free(cmd: &mut Command) -> std::io::Result<Child> {
+    let until = std::time::Instant::now() + BUSY_FOR;
+    let mut pause = std::time::Duration::from_millis(5);
+    loop {
+        match cmd.spawn() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && std::time::Instant::now() + pause < until =>
+            {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(std::time::Duration::from_millis(200));
+            }
+            r => return r,
+        }
+    }
+}
+
 /// Why a host didn't start.
 enum SpawnError {
     /// The host itself is broken (it exits or stays silent before greeting,
@@ -173,7 +199,7 @@ impl Host {
             // CREATE_NO_WINDOW: no console window per driver.
             cmd.creation_flags(0x0800_0000);
         }
-        let mut child = cmd.spawn().map_err(|e| {
+        let mut child = spawn_when_free(&mut cmd).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 SpawnError::Other(Error::Connect(format!(
                     "no se pudo iniciar el driver «{package}»: el sistema o el antivirus lo bloqueó ({e}). Permití {} y volvé a conectar.",
@@ -3154,11 +3180,14 @@ mod tests {
             Box<dyn std::io::Read + Send>,
         )> {
             *self.1.lock().unwrap() += 1;
-            let mut child = Command::new(&self.0)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
+            // The fake host was just written: busy while a child another
+            // test forked meanwhile still holds it open.
+            let mut child = spawn_when_free(
+                Command::new(&self.0)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped()),
+            )
+            .unwrap();
             let w = child.stdin.take().unwrap();
             let r = child.stdout.take().unwrap();
             // The process lives as long as its stream.
@@ -3218,6 +3247,35 @@ mod tests {
             "{}",
             bad[0].1
         );
+    }
+
+    /// A host still open for writing (here by the test; in the app, by a
+    /// child another thread forked while the file was being written, until
+    /// that child execs) can't be executed for a moment, ETXTBSY on Linux:
+    /// it starts once it's free and isn't taken for a broken host.
+    #[tokio::test]
+    async fn a_host_busy_for_a_moment_starts_and_is_not_bad() {
+        let dir = tempfile::tempdir().unwrap();
+        let busy = fake_host(dir.path(), "busy", "1.0.1+p1.e3", &[]);
+        let prev = fake_host(dir.path(), "prev", "1.0.0+p1.e3", &[]);
+        let writer = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&busy)
+            .unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(writer);
+        });
+        let source = src(
+            target(&busy, "1.0.1+p1.e3"),
+            Some(target(&prev, "1.0.0+p1.e3")),
+        );
+        let launcher = Launcher::new("fake", None, source.clone());
+        let h = launcher.get().await.unwrap();
+        free.join().unwrap();
+        let bad = source.bad.lock().unwrap().clone();
+        assert_eq!(h.version(), "1.0.1+p1.e3", "{bad:?}");
+        assert!(bad.is_empty(), "{bad:?}");
     }
 
     #[tokio::test]
