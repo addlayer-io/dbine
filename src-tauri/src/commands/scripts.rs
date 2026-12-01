@@ -965,8 +965,19 @@ pub(crate) async fn generate(
             done += 1;
         }
     }
-    // 5. Data, streamed through the driver's insert script.
+    // 5. Data, streamed through the driver's insert script. SQLite checks
+    //    its keys (written inside CREATE TABLE) as rows go in: off while
+    //    they do, or tables that reference each other can't be filled.
     let mut rows = 0u64;
+    let data_unlock = if o.data && w.info().dialect == "sqlite" {
+        let filled: Vec<TableSchema> = with_data.iter().filter_map(|&t| table_schema(t)).collect();
+        unlock_references("sqlite", &filled, o.if_exists, |_| false)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    for stmt in &data_unlock.0 {
+        write(&end_block(stmt))?;
+    }
     if o.data {
         for obj in &with_data {
             if cancelled() {
@@ -1054,6 +1065,13 @@ pub(crate) async fn generate(
             rows += sink.rows;
             drop(sink);
             if !after.is_empty() {
+                // In a batch of its own where the engine has batches: a row
+                // that fails ends its batch, and what the wrap turned on
+                // (SQL Server's IDENTITY_INSERT) must still go off, or the
+                // next table's can't (issue #240).
+                if !sep.is_empty() {
+                    write(&format!("{sep}\n"))?;
+                }
                 write(&format!("{after}\n"))?;
             }
             write(&if sep.is_empty() {
@@ -1063,6 +1081,9 @@ pub(crate) async fn generate(
             })?;
             done += 1;
         }
+    }
+    for stmt in &data_unlock.1 {
+        write(&end_block(stmt))?;
     }
     // 5b. Foreign keys, once the tables exist and the rows are in (a data
     //     load then can't trip over a missing parent row).
@@ -1516,6 +1537,8 @@ mod tests {
         tables: Vec<TableSchema>,
         /// Definitions by name.
         code: HashMap<String, String>,
+        /// Rows by table name, read with `SELECT * FROM <name>`.
+        data: HashMap<String, Vec<Vec<Value>>>,
     }
 
     #[dbine_driver::async_trait]
@@ -1538,15 +1561,27 @@ mod tests {
         async fn definition(&mut self, o: &ObjectRef) -> dbine_driver::Result<Option<String>> {
             Ok(self.code.get(&o.name).cloned())
         }
-        fn browse_query(&self, _: &ObjectRef, _: u32) -> String {
-            String::new()
+        fn browse_query(&self, o: &ObjectRef, _: u32) -> String {
+            format!("SELECT * FROM {}", o.name)
         }
         async fn execute(
             &mut self,
-            _: &str,
-            _: usize,
-            _: &mut QueryOutcome,
+            sql: &str,
+            max_rows: usize,
+            out: &mut QueryOutcome,
         ) -> dbine_driver::Result<()> {
+            let name = sql.strip_prefix("SELECT * FROM ").unwrap_or_default();
+            if let Some(t) = self.tables.iter().find(|t| t.name == name) {
+                out.begin_result(
+                    t.columns
+                        .iter()
+                        .map(|c| ResultColumn::new(c.name.clone(), c.data_type.clone()))
+                        .collect(),
+                );
+                for r in self.data.get(name).cloned().unwrap_or_default() {
+                    out.push_row(r, max_rows);
+                }
+            }
             Ok(())
         }
         async fn database_schema(&mut self) -> dbine_driver::Result<Vec<TableSchema>> {
@@ -1562,6 +1597,18 @@ mod tests {
         tables: Vec<TableSchema>,
         code: &[(&str, &str, &str)],
     ) -> String {
+        copy(driver, schema, tables, code, HashMap::new()).await
+    }
+
+    /// [`structure_copy`] with rows too (`data`, by table name).
+    async fn copy(
+        driver: &str,
+        schema: Option<&str>,
+        tables: Vec<TableSchema>,
+        code: &[(&str, &str, &str)],
+        data: HashMap<String, Vec<Vec<Value>>>,
+    ) -> String {
+        let with_data = !data.is_empty();
         let mut objects: Vec<ObjectRef> = tables
             .iter()
             .map(|t| ObjectRef {
@@ -1586,6 +1633,7 @@ mod tests {
                     .iter()
                     .map(|(_, name, def)| (name.to_string(), def.to_string()))
                     .collect(),
+                data,
             })),
             cancel: tokio::sync::Notify::new(),
             cancelled: std::sync::atomic::AtomicBool::new(false),
@@ -1605,7 +1653,7 @@ mod tests {
                 indexes: true,
                 foreign_keys: true,
                 definitions: true,
-                data: false,
+                data: with_data,
                 data_limit: None,
             },
             path: None,
@@ -1769,6 +1817,41 @@ mod tests {
         // MySQL's databases are no schemas to make.
         let s = structure_copy("mysql", None, referencing(None), &[]).await;
         assert!(!s.contains("CREATE SCHEMA"), "{s}");
+    }
+
+    /// Issue #240: a row that failed ended its batch before `SET
+    /// IDENTITY_INSERT … OFF`, and the next table's ON then failed too.
+    #[tokio::test]
+    async fn sql_server_identity_insert_goes_off_in_a_batch_of_its_own() {
+        let mut t = keyed(Some("dbo"), "t", &[]);
+        t.columns[0].auto_increment = true;
+        let data = HashMap::from([("t".to_string(), vec![vec![json!(1)], vec![json!(5)]])]);
+        let s = copy("sqlserver", Some("dbo"), vec![t], &[], data).await;
+        let on = at(&s, "SET IDENTITY_INSERT [dbo].[t] ON;", "");
+        let insert = at(&s, "INSERT INTO [dbo].[t]", "");
+        let off = at(&s, "SET IDENTITY_INSERT [dbo].[t] OFF;", "");
+        assert!(on < insert && insert < off, "{s}");
+        assert!(s[..off].trim_end().ends_with("GO"), "{s}");
+    }
+
+    /// Issue #240: SQLite checks the keys inside CREATE TABLE as rows go
+    /// in, so tables that reference each other couldn't be filled.
+    #[tokio::test]
+    async fn a_sqlite_copy_fills_tables_with_the_key_checks_off() {
+        let data = HashMap::from([
+            ("d_x".to_string(), vec![vec![json!(1), json!(1)]]),
+            ("e_y".to_string(), vec![vec![json!(1), json!(1)]]),
+        ]);
+        let s = copy("sqlite", None, referencing(None), &[], data).await;
+        let first = at(&s, "INSERT INTO", "");
+        let last_insert = last(&s, "INSERT INTO");
+        let off = s[..first]
+            .rfind("PRAGMA foreign_keys = OFF;")
+            .expect("off before the rows");
+        let on = s[last_insert..]
+            .find("PRAGMA foreign_keys = ON;")
+            .expect("on after them");
+        assert!(off > last(&s, "CREATE TABLE") && on > 0, "{s}");
     }
 
     /// SQLite writes its keys inside CREATE TABLE, unnamed: it stops
