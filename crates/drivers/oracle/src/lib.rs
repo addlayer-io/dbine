@@ -3471,9 +3471,82 @@ fn typed_literal(target: &ObjectRef, c: &ResultColumn, v: &Value) -> String {
         None if !c.type_name.trim().is_empty() => match v {
             Value::Array(_) | Value::Object(_) => vector::text_literal(&v.to_string()),
             Value::String(s) if is_long_text(&c.type_name) => vector::text_literal(s),
-            _ => dbine_driver::ddl::sql_literal(&ddl::FLAVOR, v),
+            _ => conversion_literal(&c.type_name, v)
+                .unwrap_or_else(|| dbine_driver::ddl::sql_literal(&ddl::FLAVOR, v)),
         },
         None => column_literal(target, &c.name, v),
+    }
+}
+
+/// A value of a column whose type takes no implicit conversion from the
+/// text the results give (issue #240): bytes (`0x…`) through `HEXTORAW`,
+/// dates and timestamps through `TO_DATE` / `TO_TIMESTAMP[_TZ]` with their
+/// format (not the session's NLS one), intervals (ISO 8601, as the client
+/// writes them) through `TO_DSINTERVAL` / `TO_YMINTERVAL`, an
+/// SDO_GEOMETRY's (E)WKT through its constructor and XML through
+/// `XMLTYPE`. `None` for any other column or value.
+fn conversion_literal(type_name: &str, v: &Value) -> Option<String> {
+    let ty = type_name.trim().to_ascii_uppercase();
+    let ty = ty.rsplit('.').next().unwrap_or(&ty);
+    let s = v.as_str()?;
+    let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+    let base = ty.split('(').next().unwrap_or("").trim();
+    if matches!(base, "RAW" | "LONG RAW" | "BLOB") {
+        let hex = dbine_driver::json_bytes_hex(v)?;
+        return Some(if base == "BLOB" {
+            format!("TO_BLOB(HEXTORAW('{hex}'))")
+        } else {
+            format!("HEXTORAW('{hex}')")
+        });
+    }
+    if base == "DATE" {
+        return Some(format!("TO_DATE({}, 'SYYYY-MM-DD HH24:MI:SS')", quoted(s)));
+    }
+    if base.starts_with("TIMESTAMP") {
+        let frac = if s.contains('.') { ".FF" } else { "" };
+        return Some(if ty.contains("TIME ZONE") && s.matches(' ').count() >= 2 {
+            format!(
+                "TO_TIMESTAMP_TZ({}, 'SYYYY-MM-DD HH24:MI:SS{frac} TZH:TZM')",
+                quoted(s)
+            )
+        } else {
+            format!(
+                "TO_TIMESTAMP({}, 'SYYYY-MM-DD HH24:MI:SS{frac}')",
+                quoted(s)
+            )
+        });
+    }
+    if base.starts_with("INTERVAL") && s.starts_with('P') {
+        let iso = iso_interval(s);
+        return Some(if ty.contains("MONTH") {
+            format!("TO_YMINTERVAL({})", quoted(&iso))
+        } else {
+            format!("TO_DSINTERVAL({})", quoted(&iso))
+        });
+    }
+    if base == "SDO_GEOMETRY" {
+        let (srid, wkt) = match s.strip_prefix("SRID=").and_then(|r| r.split_once(';')) {
+            Some((n, wkt)) if n.parse::<i64>().is_ok() => (n.to_string(), wkt),
+            _ => ("NULL".to_string(), s),
+        };
+        return Some(format!(
+            "SDO_GEOMETRY({}, {srid})",
+            vector::text_literal(wkt)
+        ));
+    }
+    if base == "XMLTYPE" {
+        return Some(format!("XMLTYPE({})", vector::text_literal(s)));
+    }
+    None
+}
+
+/// The client writes a negative interval with each part negative
+/// (`P-1DT-2H-3M-4.5S`); Oracle reads the sign before the `P`.
+fn iso_interval(s: &str) -> String {
+    if s.contains('-') {
+        format!("-{}", s.replace('-', ""))
+    } else {
+        s.to_string()
     }
 }
 
@@ -3559,6 +3632,53 @@ fn format_type(
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: values whose type Oracle doesn't take from text went to
+    /// a data script as quoted text.
+    #[test]
+    fn data_script_values_go_through_their_conversion() {
+        let lit = |ty: &str, v: &str| conversion_literal(ty, &Value::from(v));
+        assert_eq!(
+            lit("RAW(16)", "0x00FF").as_deref(),
+            Some("HEXTORAW('00FF')")
+        );
+        assert_eq!(
+            lit("BLOB", "0xDEADBEEF").as_deref(),
+            Some("TO_BLOB(HEXTORAW('DEADBEEF'))")
+        );
+        // A value cut at 1 KiB isn't bytes to write.
+        assert_eq!(lit("BLOB", "0xDEAD…"), None);
+        assert_eq!(
+            lit("DATE", "2024-01-02 03:04:05").as_deref(),
+            Some("TO_DATE('2024-01-02 03:04:05', 'SYYYY-MM-DD HH24:MI:SS')")
+        );
+        assert_eq!(
+            lit("TIMESTAMP(6)", "2024-01-02 03:04:05.5").as_deref(),
+            Some("TO_TIMESTAMP('2024-01-02 03:04:05.5', 'SYYYY-MM-DD HH24:MI:SS.FF')")
+        );
+        assert_eq!(
+            lit("TIMESTAMP(6) WITH TIME ZONE", "2024-01-02 03:04:05 +05:30").as_deref(),
+            Some("TO_TIMESTAMP_TZ('2024-01-02 03:04:05 +05:30', 'SYYYY-MM-DD HH24:MI:SS TZH:TZM')")
+        );
+        assert_eq!(
+            lit("INTERVAL DAY(3) TO SECOND(6)", "P-1DT-2H-3M-4.5S").as_deref(),
+            Some("TO_DSINTERVAL('-P1DT2H3M4.5S')")
+        );
+        assert_eq!(
+            lit("INTERVAL YEAR(2) TO MONTH", "P1Y2M").as_deref(),
+            Some("TO_YMINTERVAL('P1Y2M')")
+        );
+        assert_eq!(
+            lit("MDSYS.SDO_GEOMETRY", "SRID=4326;POINT (1 2)").as_deref(),
+            Some("SDO_GEOMETRY('POINT (1 2)', 4326)")
+        );
+        assert_eq!(
+            lit("SDO_GEOMETRY", "POINT (1 2)").as_deref(),
+            Some("SDO_GEOMETRY('POINT (1 2)', NULL)")
+        );
+        assert_eq!(lit("XMLTYPE", "<a/>").as_deref(), Some("XMLTYPE('<a/>')"));
+        assert_eq!(lit("VARCHAR2(10)", "0x41"), None);
+    }
+
     use super::*;
 
     #[test]
