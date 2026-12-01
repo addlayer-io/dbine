@@ -115,6 +115,20 @@ watch(targetConnection, async (id) => {
 const targetDbChoices = computed(() => (targetDbs.value.length || !targetDatabase.value ? targetDbs.value : [targetDatabase.value]));
 
 // -- tables ----------------------------------------------------------------------------------
+/** A graph's kinds a migration copies as tables, by source driver (`graph_kinds` in
+ *  src-tauri/src/commands/migration.rs): HelixDB's node and edge labels, the Cypher engines'
+ *  labels and relationship types. */
+const GRAPH_KINDS: Record<string, string[]> = {
+  helixdb: ['label', 'edge'],
+  neo4j: ['label', 'relationship'],
+  memgraph: ['label', 'relationship'],
+  neptune: ['label', 'relationship'],
+};
+/** What the migration copies (`migratable` there): tables, the collections of document and
+ *  vector stores, and a graph's labels. */
+function migratableKind(kind: string): boolean {
+  return kind === 'table' || kind === 'collection' || (GRAPH_KINDS[sourceDriver.value?.id ?? ''] ?? []).includes(kind);
+}
 const tables = ref<{ key: string; schema: string | null; name: string }[]>([]);
 const picked = ref<Set<string>>(new Set());
 const tableFilter = ref('');
@@ -128,9 +142,12 @@ async function loadTables(force = false) {
     await conns.loadAllObjects(props.tab.connectionId, props.tab.database, force);
     const state = conns.objects[dbKey(props.tab.connectionId, props.tab.database)];
     if (state?.status === 'error') tablesError.value = state.error;
+    // A node label and an edge label of the same name are one entry: the migration picks by name.
+    const seen = new Set<string>();
     tables.value = (conns.objects[dbKey(props.tab.connectionId, props.tab.database)]?.items ?? [])
-      .filter((o) => o.kind === 'table' && !o.parent)
+      .filter((o) => migratableKind(o.kind) && !o.parent)
       .map((o) => ({ key: `${o.schema ?? ''}.${o.name}`, schema: o.schema, name: o.name }))
+      .filter((o) => !seen.has(o.key) && !!seen.add(o.key))
       .sort((a, b) => a.key.localeCompare(b.key));
     picked.value = new Set(tables.value.map((t) => t.key));
   } finally {

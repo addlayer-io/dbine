@@ -123,6 +123,9 @@ mod tests {
         assert_eq!(profile("redis"), Profile::Redis);
         assert_eq!(profile("etcd"), Profile::Etcd);
         assert_eq!(profile("neo4j"), Profile::Cypher);
+        // HelixDB's console: Cypher, SQL and native queries, each unit its
+        // own rules.
+        assert_eq!(profile("helixdb"), Profile::Helixdb);
         assert_eq!(profile("influxdb"), Profile::None);
         // The vector engines: their own consoles' rules.
         assert_eq!(profile("qdrant"), Profile::Qdrant);

@@ -303,6 +303,32 @@ why:
   - Indexes are a property's inverted indexes: filterable for any, range for
     a number or a date. Unique and partial ones are plain, one per property.
     Details in [vectors.md](vectors.md#weaviate).
+- **HelixDB:**
+  - Each table is a node label (HelixDB 2). Every node gets an `$id` from the
+    server, so the source's key becomes properties, with a unique equality
+    index when it is one property of a node (several properties get one
+    equality index each). Names that start with `$` are reserved: the
+    column is renamed, said.
+  - Types: integers `integer` (an unsigned 8-byte integer past the signed
+    range is reported), decimals and money `float` (exact up to 15 digits,
+    said), dates `date_time` (midnight UTC), timestamps in milliseconds
+    (micro and nanoseconds are lost), timestamps without a zone as UTC,
+    bytes `bytes` (Cypher and SQL can't read them: only native queries),
+    spatial and unknown types `string`, said.
+  - Vectors are `float32`, a property indexed by (label, property). `float64`
+    and `int32` lose precision and bits become 0 and 1, said. Sparse vectors
+    aren't HelixDB's: the index is left out with the reason. The index is HNSW
+    with `m` 16 and `ef_construction` 200, fixed: those parameters aren't
+    used. Distances are cosine, Euclidean (`l2`) and Manhattan (`l1`): inner
+    product becomes cosine (the same order for vectors of length 1), Hamming
+    over bits becomes `l1`, and Jaccard and others are left out. An index
+    covers one vector and one distance. A vector without an index gets a
+    Euclidean one, said.
+  - Other indexes: one per property (a multi-column index becomes one per
+    column); unique only for one property of a node.
+  - No other constraints or foreign keys come in. An edge label is made from
+    the migration's edge tables (`$from`, `$to`).
+  Details in [vectors.md](vectors.md#helixdb).
 - **KDB+ (q):**
   - A keyed table's key is the primary key, both ways. A key that holds
     every column can't be one in q (a keyed table needs a value column): the

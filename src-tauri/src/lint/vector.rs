@@ -56,7 +56,7 @@ fn whole(script: &str, rule: &'static str, r: &Request) -> Finding {
 }
 
 /// The value of `key` among the members of the object at `open`.
-fn member(t: &[Tok], open: usize, key: &str) -> Option<usize> {
+pub(super) fn member(t: &[Tok], open: usize, key: &str) -> Option<usize> {
     if !t.get(open)?.p('{') {
         return None;
     }

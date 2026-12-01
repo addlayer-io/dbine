@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich und Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Probleme anzeigen",
@@ -312,6 +313,11 @@
       "title": "Unbekannte Spalte",
       "message": "„{{table}}“ hat keine Spalte „{{column}}“",
       "why": "Die Spalte gehört nicht zu den geladenen Spalten der Tabelle. Geprüft werden nur qualifizierte Spalten (alias.spalte) oder die in einer INSERT-Liste, und nur wenn die Tabelle existiert und ihre Spalten bereits geladen sind."
+    },
+    "drop-index": {
+      "title": "Einen Index löschen",
+      "message": "Löscht den {{kind}}-Index von {{property}}: Die Daten bleiben, aber die Suchen, die ihn verwenden, schlagen fehl oder durchlaufen das gesamte Label",
+      "why": "Die Knoten und Kanten bleiben, aber in HelixDB funktionieren Vektor- und Textsuchen nur mit ihrem Index: Ohne ihn antworten vector_search_… und text_search_… mit index_not_found. Ohne Gleichheits- oder Bereichsindex durchlaufen Filter und Sortierungen nach dieser Eigenschaft alle Elemente des Labels, und ein eindeutiger Index verhindert doppelte Werte nicht mehr. Wird er erneut angelegt, wird er im Hintergrund über alle Elemente neu aufgebaut. Prüfen Sie, ob Sie mit dem richtigen Server verbunden sind und ob es der gewünschte Index ist."
     }
   }
 }
