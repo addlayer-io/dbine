@@ -33,15 +33,15 @@
     {
       "source": "osv",
       "date": "2026-12-01",
-      "revision": "44756505f17e",
+      "revision": "6e175a0b1df5",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 10
+      "found": 3
     },
     {
       "source": "trivy",
       "date": "2026-12-01",
-      "revision": "44756505f17e",
+      "revision": "6e175a0b1df5",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,10 +57,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-01",
-      "revision": "0a01689dbc5a",
+      "revision": "44756505f17e",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 6.9
+      "score": 6.8
     }
   ],
   "findings": [
@@ -4856,54 +4856,6 @@
       "by": "mpanichella"
     },
     {
-      "id": "OSV-GHSA-c859-jr93-m5j4-minimatch-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "minimatch 11.0.4: minimatch: minimatch.escape() output matches more or less than the literal input",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-c859-jr93-m5j4",
-      "fixed_version": "11.0.8",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
-      "id": "OSV-GHSA-cf2h-pxjq-68xw-minimatch-3ebf69",
-      "source": "osv",
-      "severity": "HIGH",
-      "kind": "Vulnerable dependency",
-      "title": "minimatch 11.0.4: minimatch: Quadratic compile time for long wildcard patterns (regression in 11.0.0 `mergeRows`)",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-cf2h-pxjq-68xw",
-      "fixed_version": "11.0.7",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
-      "id": "OSV-GHSA-hqmv-qgp3-jx75-minimatch-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "minimatch 11.0.4: minimatch: Global pattern cache retains large expansions, enabling memory exhaustion",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-hqmv-qgp3-jx75",
-      "fixed_version": "11.0.8",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
-      "id": "OSV-GHSA-qxr8-q827-836c-glob-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "glob 14.0.3: Glob : `ignore` patterns lack the braceExpandMax limit applied to `pattern`",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-qxr8-q827-836c",
-      "fixed_version": "14.0.6",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
       "id": "OSV-RUSTSEC-2024-0449-unsafe-libyaml-13ee4b",
       "source": "osv",
       "severity": "NOTICE",
@@ -5012,42 +4964,6 @@
       "status": "open"
     },
     {
-      "id": "OSV-RUSTSEC-2026-0626-snow-13ee4b",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0626",
-      "fixed_version": "0.10.2, 0.9.7",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0626-snow-9761a8",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak",
-      "component": "mobile/src-tauri/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0626",
-      "fixed_version": "0.10.2, 0.9.7",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0626-snow-c4afe4",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak",
-      "component": "fuzz/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0626",
-      "fixed_version": "0.10.2, 0.9.7",
-      "found": "2026-12-01",
-      "status": "open"
-    },
-    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -5070,6 +4986,17 @@
       "status": "open"
     },
     {
+      "id": "SC-CI-Tests",
+      "source": "scorecard",
+      "severity": "LOW",
+      "kind": "Repository practice",
+      "title": "CI-Tests: 3/10 — 3 out of 10 merged PRs checked by a CI test -- score normalized to 3",
+      "component": "repository",
+      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -5085,7 +5012,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",

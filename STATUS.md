@@ -9,7 +9,7 @@ _Updated 2026-12-01._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
-| OSV-Scanner (dependency advisories) | 0 | 1 | 9 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 0 | 3 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -17,7 +17,6 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
-| OSV-GHSA-cf2h-pxjq-68xw-minimatch-3ebf69 | HIGH | osv | minimatch 11.0.4: minimatch: Quadratic compile time for long wildcard patterns (regression in 11.0.0 `mergeRows`) | `web/package-lock.json` | upgrade to 11.0.7 |
 | CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
 | CS-558ce1fe26 | MEDIUM | claude-security | Improper Privilege Management | `crates/drivers/sqlserver` | pending |
 | CS-74fb77b700 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/drivers/postgres` | pending |
@@ -25,15 +24,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | CS-cd117acc17 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/dbine-driver` | pending |
 | CS-e085c93d5f | MEDIUM | claude-security | SQL Injection | `src-tauri` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
-| OSV-GHSA-c859-jr93-m5j4-minimatch-3ebf69 | MEDIUM | osv | minimatch 11.0.4: minimatch: minimatch.escape() output matches more or less than the literal input | `web/package-lock.json` | upgrade to 11.0.8 |
-| OSV-GHSA-hqmv-qgp3-jx75-minimatch-3ebf69 | MEDIUM | osv | minimatch 11.0.4: minimatch: Global pattern cache retains large expansions, enabling memory exhaustion | `web/package-lock.json` | upgrade to 11.0.8 |
-| OSV-GHSA-qxr8-q827-836c-glob-3ebf69 | MEDIUM | osv | glob 14.0.3: Glob : `ignore` patterns lack the braceExpandMax limit applied to `pattern` | `web/package-lock.json` | upgrade to 14.0.6 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-13ee4b | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `Cargo.lock` | upgrade to 5.1.0 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-9761a8 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `mobile/src-tauri/Cargo.lock` | upgrade to 5.1.0 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-c4afe4 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `fuzz/Cargo.lock` | upgrade to 5.1.0 |
-| OSV-RUSTSEC-2026-0626-snow-13ee4b | MEDIUM | osv | snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak | `Cargo.lock` | upgrade to 0.10.2, 0.9.7 |
-| OSV-RUSTSEC-2026-0626-snow-9761a8 | MEDIUM | osv | snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak | `mobile/src-tauri/Cargo.lock` | upgrade to 0.10.2, 0.9.7 |
-| OSV-RUSTSEC-2026-0626-snow-c4afe4 | MEDIUM | osv | snow 0.9.6: `HandshakeState` error rollback does not restore the `CipherState`, leading to unauthenticated DoS and potential encrypted public key leak | `fuzz/Cargo.lock` | upgrade to 0.10.2, 0.9.7 |
 | CS-0909acef9d | LOW | claude-security | Server-Side Request Forgery (SSRF) | `crates/dbine-core` | pending |
 | CS-15cdebe8dc | LOW | claude-security | Server-Side Request Forgery (SSRF) | `src-tauri` | pending |
 | CS-178228fab1 | LOW | claude-security | Improper Restriction of Rendered UI Layers or Frames | `crates/dbine-core` | pending |
@@ -62,9 +55,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
 | codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`44756505f`](https://github.com/addlayer-io/dbine/commit/44756505f17e) | 10 open | — |
-| scorecard | 2026-12-01 | repository settings and workflows at [`0a01689db`](https://github.com/addlayer-io/dbine/commit/0a01689dbc5a) | score 6.9/10 | — |
-| trivy | 2026-12-01 | whole repository at [`44756505f`](https://github.com/addlayer-io/dbine/commit/44756505f17e) | 0 open | — |
+| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`6e175a0b1`](https://github.com/addlayer-io/dbine/commit/6e175a0b1df5) | 3 open | — |
+| scorecard | 2026-12-01 | repository settings and workflows at [`44756505f`](https://github.com/addlayer-io/dbine/commit/44756505f17e) | score 6.8/10 | — |
+| trivy | 2026-12-01 | whole repository at [`6e175a0b1`](https://github.com/addlayer-io/dbine/commit/6e175a0b1df5) | 0 open | — |
 
 ## Not counted, and why
 
@@ -447,14 +440,15 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 ## Repository practices
 
-OpenSSF Scorecard: **6.9/10** (2026-12-01). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **6.8/10** (2026-12-01). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 0/10 — 10 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
+| CI-Tests: 3/10 — 3 out of 10 merged PRs checked by a CI test -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
