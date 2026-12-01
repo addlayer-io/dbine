@@ -587,9 +587,17 @@ async fn mcp_unenforced_read_asks_the_user() {
 
     // DBine's assistant: approved in the chat, nothing pending here.
     assert_eq!(
-        approve_read(inner, Who::Chat, "run_query", &args, &conn, "", "select 1")
-            .await
-            .unwrap(),
+        approve_read(
+            inner,
+            Who::Chat { approved: true },
+            "run_query",
+            &args,
+            &conn,
+            "",
+            "select 1"
+        )
+        .await
+        .unwrap(),
         How::ApprovedInChat
     );
     assert!(inner.approvals.pending().is_empty());
@@ -607,8 +615,8 @@ fn load_connection(s: &Server, id: &str) -> SavedConnection {
 }
 
 /// DBine's own assistant (a local model): on its connection, whatever MCP's
-/// level for it says (even hidden from MCP); rows only with "datos"; never a
-/// write; every call logged as "Asistente de DBine".
+/// level for it says (even hidden from MCP); rows only with "datos"; no
+/// write on a read-only connection; every call logged as "Asistente de DBine".
 #[tokio::test]
 async fn assistant_reads_its_connection_at_the_chats_level() {
     let s = server().await;
@@ -628,6 +636,7 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "describe_object",
         &json!({ "database": "", "object": "people" }),
         false,
+        true,
     )
     .await;
     assert!(!err && desc.contains("name"), "{desc}");
@@ -637,6 +646,7 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "index_usage",
         &json!({ "database": "", "object": "people" }),
         false,
+        true,
     )
     .await;
     assert!(!err && usage.contains("indexes of people"), "{usage}");
@@ -646,6 +656,7 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "run_query",
         &json!({ "database": "", "query": "select name from people" }),
         false,
+        true,
     )
     .await;
     assert!(
@@ -658,6 +669,7 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "run_query",
         &json!({ "database": "", "query": "select name from people order by id" }),
         true,
+        true,
     )
     .await;
     assert!(!err && rows.contains("ana"), "{rows}");
@@ -667,18 +679,23 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "run_query",
         &json!({ "database": "", "query": "delete from people" }),
         true,
-    )
-    .await;
-    assert!(err && msg.contains("DELETE"), "{msg}");
-    let (msg, err) = super::tools::assistant_call(
-        inner,
-        &hidden,
-        "execute",
-        &json!({ "database": "", "code": "delete from people" }),
         true,
     )
     .await;
-    assert!(err && msg.contains("desconocida"), "{msg}");
+    assert!(err && msg.contains("DELETE"), "{msg}");
+    // A read-only connection never takes the assistant's write.
+    let mut read_only = hidden.clone();
+    read_only.config.read_only = true;
+    let (msg, err) = super::tools::assistant_call(
+        inner,
+        &read_only,
+        "execute",
+        &json!({ "database": "", "code": "delete from people" }),
+        true,
+        true,
+    )
+    .await;
+    assert!(err && msg.contains("solo lectura"), "{msg}");
     let log = inner
         .activity
         .list(Some("Asistente de DBine"), None, 100)
@@ -704,6 +721,7 @@ async fn index_usage_overview_of_a_database() {
         &conn,
         "index_usage",
         &json!({ "database": "" }),
+        true,
         true,
     )
     .await;
@@ -815,5 +833,182 @@ async fn mcp_neo4j_cypher25_vector_reads_are_enforced_live() {
     exec("DROP INDEX dbine_mcp_vec IF EXISTS").await;
     if let Err(e) = body {
         std::panic::resume_unwind(e);
+    }
+}
+
+/// The approval setting (Settings › AI) off: an MCP client's writes and
+/// unenforced reads run without asking, logged as such; the levels and the
+/// read-only and `prod` caps still apply. Back on, they ask again.
+#[tokio::test]
+async fn mcp_approval_setting_off_runs_without_asking() {
+    use super::reads::How;
+    use super::tools::{approve_read, Who};
+    let s = server().await;
+    let inner = &s.rt.inner;
+    let (claude, token) = inner.create_client("Claude Code").unwrap();
+    let mut w = load_connection(&s, "read-conn");
+    w.id = "write-conn".into();
+    w.name = "escritura".into();
+    w.mcp_level = Some("write".into());
+    inner.state.store.save_connection(&w).unwrap();
+    let mut prod = w.clone();
+    prod.id = "prod-conn".into();
+    prod.name = "produccion".into();
+    prod.tags = vec!["prod".into()];
+    inner.state.store.save_connection(&prod).unwrap();
+    assert!(policy::required(&inner.state), "on by default");
+    policy::set(&inner.state.store, false, false).unwrap();
+    let args = |conn: &str, code: &str| json!({ "connection": conn, "database": "", "code": code });
+
+    // A write runs at once: nothing pending, logged as run without asking.
+    let (r, err) = s
+        .call(
+            &token,
+            "execute",
+            args("escritura", "insert into people (name) values ('dani')"),
+        )
+        .await;
+    assert!(
+        !err && r.contains("sin pedir aprobación") && r.contains("1 rows affected"),
+        "{r}"
+    );
+    assert!(inner.approvals.pending().is_empty());
+    let log = inner.activity.list(Some("Claude Code"), None, 100).unwrap();
+    assert!(
+        log.iter()
+            .any(|e| e.tool == "execute:no_approval" && e.ok && e.rows == Some(1)),
+        "{log:?}"
+    );
+    assert!(!log.iter().any(|e| e.tool == "execute:request"));
+    // The level and the caps still apply.
+    let (msg, err) = s
+        .call(&token, "execute", args("lectura", "delete from people"))
+        .await;
+    assert!(err && msg.contains("escritura"), "{msg}");
+    let (msg, err) = s
+        .call(&token, "execute", args("produccion", "delete from people"))
+        .await;
+    assert!(err && msg.contains("prod"), "{msg}");
+    // An unenforced read doesn't ask either.
+    let conn = load_connection(&s, "read-conn");
+    let q = json!({ "connection": "lectura", "database": "", "query": "select 1" });
+    let read = || {
+        approve_read(
+            inner,
+            Who::Mcp(&claude),
+            "run_query",
+            &q,
+            &conn,
+            "",
+            "select 1",
+        )
+    };
+    assert_eq!(read().await.unwrap(), How::Unasked);
+    assert_eq!(How::Unasked.phase(), "no_approval");
+    assert!(inner.approvals.pending().is_empty());
+
+    // Back on: the write waits for the user again.
+    policy::set(&inner.state.store, false, true).unwrap();
+    let (r, _) = tokio::join!(
+        s.call(&token, "execute", args("escritura", "delete from people")),
+        answer_next(&s.rt, approvals::Decision::Reject)
+    );
+    assert!(r.1 && r.0.contains("Rechazado"), "{}", r.0);
+    let (r, _) = tokio::join!(read(), answer_next(&s.rt, approvals::Decision::Approve));
+    assert_eq!(r.unwrap(), How::Approved);
+}
+
+/// DBine's assistant writes on its tab's connection: with the setting on
+/// only what the user approved in the chat runs; off, it runs without
+/// asking; a read-only or `prod` connection never takes it; a remote model
+/// gets counts, never the rows a write returns.
+#[tokio::test]
+async fn assistant_writes_follow_the_approval_setting() {
+    use super::tools::assistant_call;
+    let s = server().await;
+    let inner = &s.rt.inner;
+    let conn = load_connection(&s, "schema-conn");
+    let write = |code: &str| json!({ "database": "", "code": code });
+    let count = || async {
+        let (rows, _) = assistant_call(
+            inner,
+            &conn,
+            "run_query",
+            &json!({ "database": "", "query": "select count(*) as n from people" }),
+            true,
+            true,
+        )
+        .await;
+        rows
+    };
+
+    // On: approved in the chat, it runs.
+    let (r, err) = assistant_call(
+        inner,
+        &conn,
+        "execute",
+        &write("insert into people (name) values ('eva')"),
+        true,
+        true,
+    )
+    .await;
+    assert!(!err && r.contains("1 rows affected"), "{r}");
+    assert!(count().await.contains("\n3\n"));
+    // On, but not approved (never happens: the chat asks first): nothing runs.
+    let (r, err) = assistant_call(
+        inner,
+        &conn,
+        "execute",
+        &write("delete from people"),
+        true,
+        false,
+    )
+    .await;
+    assert!(err && r.contains("Rechazado"), "{r}");
+    assert!(count().await.contains("\n3\n"));
+    // The user rejected it in the chat: logged, not run.
+    crate::mcp::write::assistant_rejected(inner, &conn, &write("delete from people"));
+
+    // Off: it runs without asking, and a remote model gets only the counts.
+    policy::set(&inner.state.store, false, false).unwrap();
+    let (r, err) = assistant_call(
+        inner,
+        &conn,
+        "execute",
+        &write("insert into people (name) values ('zed') returning name"),
+        false,
+        false,
+    )
+    .await;
+    assert!(
+        !err && r.contains("sin pedir aprobación") && !r.contains("zed"),
+        "{r}"
+    );
+    assert!(count().await.contains("\n4\n"));
+    // A `prod` connection: refused whatever the setting.
+    let mut prod = conn.clone();
+    prod.tags = vec!["prod".into()];
+    let (r, err) = assistant_call(
+        inner,
+        &prod,
+        "execute",
+        &write("delete from people"),
+        true,
+        false,
+    )
+    .await;
+    assert!(err && r.contains("prod"), "{r}");
+    assert!(count().await.contains("\n4\n"));
+
+    let log = inner
+        .activity
+        .list(Some("Asistente de DBine"), None, 100)
+        .unwrap();
+    for step in [
+        "execute:approved_in_chat",
+        "execute:rejected",
+        "execute:no_approval",
+    ] {
+        assert!(log.iter().any(|e| e.tool == step), "{step}: {log:?}");
     }
 }

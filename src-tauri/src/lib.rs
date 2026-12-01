@@ -707,6 +707,8 @@ pub fn run() {
             commands::ai::ai_chat,
             commands::ai::ai_fix_error,
             commands::ai::ai_approve,
+            commands::ai::ai_approval_setting,
+            commands::ai::ai_set_approval_setting,
             commands::ai::ai_cancel,
             commands::ai::ai_download_model,
             commands::ai::ai_embed,

@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-/// How long a write waits for the user's answer before it's rejected.
+/// How long an MCP client's write waits for the user's answer before it's
+/// rejected (an agent step waits as long as the step says).
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What a request asks for: the dialog says it, and "approve all" is kept
@@ -30,11 +31,23 @@ pub enum ApprovalKind {
     Read,
 }
 
+/// Who asks: an MCP client, or a scheduled task's agent step (the dialog
+/// words it apart: `client` is then the task's name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    #[default]
+    Mcp,
+    Task,
+}
+
 /// What the dialog shows. Never holds secrets.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ApprovalRequest {
     pub id: String,
     pub kind: ApprovalKind,
+    #[serde(default)]
+    pub origin: Origin,
     pub client_id: String,
     pub client: String,
     pub connection: String,
@@ -68,6 +81,10 @@ pub enum Outcome {
     AutoApproved,
     Rejected,
     TimedOut,
+    /// The approval setting is off (Settings › AI): nobody was asked.
+    NotAsked,
+    /// Nobody can answer (a scheduled run with DBine closed): refused at once.
+    NoUser,
 }
 
 /// Told about every change of the pending list; `new` when a request was
@@ -247,6 +264,7 @@ mod tests {
         ApprovalRequest {
             id: id.into(),
             kind,
+            origin: Origin::Mcp,
             client_id: client.into(),
             client: client.into(),
             connection: "c".into(),

@@ -55,7 +55,8 @@ pub struct Session {
     pub reads: u32,
     /// Writes that ran (`execute`, approved).
     pub writes: u32,
-    /// Reads and writes the user rejected or left unanswered.
+    /// Reads and writes the user rejected or left unanswered (or that
+    /// nobody could approve: an agent step with DBine closed).
     pub rejected: u32,
     /// Calls that failed.
     pub errors: u32,
@@ -275,7 +276,7 @@ pub fn group(entries: &[ActivityEntry], gap: chrono::Duration) -> Vec<Session> {
         }
         s.calls += 1;
         match (base(&e.tool), step) {
-            (_, Some("rejected" | "timeout")) => s.rejected += 1,
+            (_, Some("rejected" | "timeout" | "no_user")) => s.rejected += 1,
             _ if !e.ok => s.errors += 1,
             ("execute", _) => s.writes += 1,
             ("run_query" | "explain" | "sample_rows", _) => s.reads += 1,
