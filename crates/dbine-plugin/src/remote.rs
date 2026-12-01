@@ -87,6 +87,10 @@ pub struct Host {
     alive: AtomicBool,
     /// The host's process; None for a dialed host (its stream ends with it).
     child: Mutex<Option<Child>>,
+    /// The thread that reads the host's frames, where its runs' row sinks
+    /// run: a synchronous call made there would wait for a reply that only
+    /// this thread can read.
+    reader: std::sync::OnceLock<std::thread::ThreadId>,
 }
 
 impl Drop for Host {
@@ -337,9 +341,10 @@ impl Host {
             next: AtomicU64::new(1),
             alive: AtomicBool::new(true),
             child: Mutex::new(child),
+            reader: std::sync::OnceLock::new(),
         });
         let weak = Arc::downgrade(&host);
-        std::thread::spawn(move || loop {
+        let thread = std::thread::spawn(move || loop {
             let msg: Option<FromHost> = read_frame(&mut reader).ok().flatten();
             let Some(host) = weak.upgrade() else { return };
             match msg {
@@ -350,12 +355,22 @@ impl Host {
                 }
             }
         });
+        // Set before any call can be made: nothing reaches the reader
+        // thread until then.
+        let _ = host.reader.set(thread.thread().id());
         host
     }
 
     /// What the host said it is: its driver id.
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// Whether the calling thread is the one reading this host's frames (a
+    /// row sink of one of its runs): a call made from it would wait for a
+    /// reply that this very thread should read.
+    fn on_reader_thread(&self) -> bool {
+        self.reader.get() == Some(&std::thread::current().id())
     }
 
     pub fn is_alive(&self) -> bool {
@@ -715,7 +730,17 @@ pub struct Launcher {
     dialer: Option<Arc<dyn Dialer>>,
     host: tokio::sync::Mutex<Option<Arc<Host>>>,
     current: Mutex<Option<Arc<Host>>>,
+    /// A second host for the synchronous calls made on the first one's
+    /// reader thread ([`Launcher::get_for_sync_call`]), started the first
+    /// time one is, and when it was last handed out. It closes once idle
+    /// for `side_idle` ms.
+    side: Mutex<Option<(Arc<Host>, std::time::Instant)>>,
+    side_idle: AtomicU64,
 }
+
+/// How long the second host ([`Launcher::get_for_sync_call`]) stays up
+/// with no call.
+const SIDE_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Launcher {
     pub fn new(
@@ -750,6 +775,8 @@ impl Launcher {
             dialer: None,
             host: tokio::sync::Mutex::new(None),
             current: Mutex::new(None),
+            side: Mutex::new(None),
+            side_idle: AtomicU64::new(SIDE_IDLE.as_millis() as u64),
         })
     }
 
@@ -764,6 +791,8 @@ impl Launcher {
             dialer: Some(dialer),
             host: tokio::sync::Mutex::new(None),
             current: Mutex::new(None),
+            side: Mutex::new(None),
+            side_idle: AtomicU64::new(SIDE_IDLE.as_millis() as u64),
         })
     }
 
@@ -883,6 +912,99 @@ impl Launcher {
         .join()
         .map_err(|_| Error::State("no se pudo iniciar el driver".into()))?
     }
+
+    /// The host for a synchronous call (`insert_script`, `table_ddl`…):
+    /// the running one, unless the call is made on its reader thread. That
+    /// is where a run's row sink runs, and a sink may call its driver (a
+    /// database script with data writes each batch of rows as the driver's
+    /// INSERTs, issue #240): the call's reply would come in on the very
+    /// thread waiting for it, and both the run and the host would hang for
+    /// good. Such calls go to a second host of the same driver instead, so
+    /// the reader thread still holds the first one back (a slow sink slows
+    /// the run down rather than piling up its rows).
+    fn get_for_sync_call(self: &Arc<Self>) -> Result<Arc<Host>> {
+        let host = self.get_blocking()?;
+        if !host.on_reader_thread() {
+            return Ok(host);
+        }
+        let mut side = self.side.lock().unwrap();
+        if let Some((h, used)) = side
+            .as_mut()
+            .filter(|(h, _)| h.is_alive() && h.version() == host.version())
+        {
+            *used = std::time::Instant::now();
+            return Ok(h.clone());
+        }
+        let me = self.clone();
+        let started = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| Error::State(e.to_string()))?;
+            rt.block_on(me.start_side())
+        })
+        .join()
+        .map_err(|_| Error::State("no se pudo iniciar el driver".into()))??;
+        *side = Some((started.clone(), std::time::Instant::now()));
+        drop(side);
+        // Closes it once idle; a call that has it keeps it until it ends.
+        let me = Arc::downgrade(self);
+        std::thread::spawn(move || loop {
+            let idle = match me.upgrade() {
+                Some(l) => std::time::Duration::from_millis(l.side_idle.load(Ordering::Relaxed)),
+                None => return,
+            };
+            std::thread::sleep((idle / 4).clamp(
+                std::time::Duration::from_millis(50),
+                std::time::Duration::from_secs(15),
+            ));
+            let Some(l) = me.upgrade() else { return };
+            let mut side = l.side.lock().unwrap();
+            let done = match side.as_ref() {
+                None => true,
+                Some((h, used)) => {
+                    !h.is_alive()
+                        || (used.elapsed() >= idle && h.pending.lock().unwrap().is_empty())
+                }
+            };
+            if done {
+                *side = None;
+                return;
+            }
+        });
+        Ok(started)
+    }
+
+    /// The second host's process id, while it's up
+    /// ([`Launcher::get_for_sync_call`]).
+    pub fn side_pid(&self) -> Option<u32> {
+        self.side
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(h, _)| h.is_alive())
+            .map(|(h, _)| h.pid())
+    }
+
+    /// How long the second host stays up with no call (tests).
+    #[doc(hidden)]
+    pub fn set_side_idle(&self, idle: std::time::Duration) {
+        self.side_idle
+            .store(idle.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Start another host the way [`Launcher::get`] starts the first one.
+    async fn start_side(&self) -> Result<Arc<Host>> {
+        if let Some(d) = &self.dialer {
+            let (w, r) = d.dial(&self.package).await?;
+            let pkg = self.package.clone();
+            return tokio::task::spawn_blocking(move || Host::greet(&pkg, w, r))
+                .await
+                .map_err(|e| Error::State(e.to_string()))?;
+        }
+        let target = self.source.resolve().await?;
+        self.start(&target).await.map_err(SpawnError::into_error)
+    }
 }
 
 /// A driver served by a host process.
@@ -927,7 +1049,7 @@ impl RemoteDriver {
     }
 
     fn blocking(&self, call: Call) -> Result<Reply> {
-        self.launcher.get_blocking()?.call_blocking(call)
+        self.launcher.get_for_sync_call()?.call_blocking(call)
     }
 
     fn id(&self) -> String {

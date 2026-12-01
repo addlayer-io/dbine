@@ -973,45 +973,58 @@ impl Stmt<'_> {
             let whole = ind != SQL_NO_TOTAL && (ind as usize) < cap;
             let bytes = if whole { ind as usize } else { cap - 2 };
             out.extend_from_slice(&buf[..bytes / 2]);
-            if rc == SQL_SUCCESS || whole || out.len() >= MAX_TEXT {
+            // A sink's run takes the text whole, the grid up to MAX_TEXT.
+            if rc == SQL_SUCCESS
+                || whole
+                || (out.len() >= MAX_TEXT && !dbine_driver::values_whole())
+            {
                 break;
             }
         }
         Ok(Some(from_wide(&out)))
     }
 
-    /// Up to a bit more than `json_bytes` shows, so it can mark the cut.
+    /// Up to a bit more than `json_bytes` shows, so it can mark the cut;
+    /// whole, in chunks, for a sink's run ([`dbine_driver::values_whole`]).
     fn get_binary(&self, col: u16) -> Result<Option<Vec<u8>>> {
-        let mut buf = vec![0u8; 2048];
-        let mut ind: SqlLen = 0;
-        // SAFETY: buffer length in bytes.
-        let rc = unsafe {
-            (self.api.SQLGetData)(
-                self.h.0,
-                col,
-                SQL_C_BINARY,
-                buf.as_mut_ptr() as *mut c_void,
-                buf.len() as SqlLen,
-                &mut ind,
-            )
-        };
-        if rc == SQL_NO_DATA {
-            return Ok(Some(Vec::new()));
+        let whole = dbine_driver::values_whole();
+        let mut buf = vec![0u8; if whole { 256 * 1024 } else { 2048 }];
+        let mut out = Vec::new();
+        loop {
+            let mut ind: SqlLen = 0;
+            // SAFETY: buffer length in bytes.
+            let rc = unsafe {
+                (self.api.SQLGetData)(
+                    self.h.0,
+                    col,
+                    SQL_C_BINARY,
+                    buf.as_mut_ptr() as *mut c_void,
+                    buf.len() as SqlLen,
+                    &mut ind,
+                )
+            };
+            if rc == SQL_NO_DATA {
+                break;
+            }
+            if !ok(rc) {
+                return Err(self.err());
+            }
+            let ind = sql_len(ind, self.len32);
+            if ind == SQL_NULL_DATA {
+                return Ok(None);
+            }
+            let n = if ind == SQL_NO_TOTAL || ind as usize > buf.len() {
+                buf.len()
+            } else {
+                ind as usize
+            };
+            out.extend_from_slice(&buf[..n]);
+            // SQL_SUCCESS: that was the rest of it.
+            if !whole || rc == SQL_SUCCESS {
+                break;
+            }
         }
-        if !ok(rc) {
-            return Err(self.err());
-        }
-        let ind = sql_len(ind, self.len32);
-        if ind == SQL_NULL_DATA {
-            return Ok(None);
-        }
-        let n = if ind == SQL_NO_TOTAL || ind as usize > buf.len() {
-            buf.len()
-        } else {
-            ind as usize
-        };
-        buf.truncate(n);
-        Ok(Some(buf))
+        Ok(Some(out))
     }
 
     pub fn cell(&self, col: u16, kind: Kind) -> Result<Value> {

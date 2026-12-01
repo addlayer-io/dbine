@@ -709,7 +709,25 @@ impl Driver for MySqlDriver {
                     .collect()
             })
             .collect();
-        self.insert_script(target, &names, &rows)
+        // Bytes as hex literals, by the column's type.
+        let binary: Vec<bool> = columns
+            .iter()
+            .map(|c| c.vector.is_none() && design::is_binary_type(&c.type_name))
+            .collect();
+        let rows: Vec<Vec<serde_json::Value>> = if vectors::supported(self.product) {
+            rows
+        } else {
+            rows.iter()
+                .map(|r| r.iter().map(vectors::array_as_text).collect())
+                .collect()
+        };
+        Ok(design::insert_script_binary(
+            self.variant,
+            target,
+            &names,
+            &rows,
+            &binary,
+        ))
     }
 
     fn update_script_typed(

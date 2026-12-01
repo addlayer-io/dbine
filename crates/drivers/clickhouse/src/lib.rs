@@ -402,6 +402,23 @@ impl Driver for ClickHouseDriver {
         ))
     }
 
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        let types: Vec<String> = columns.iter().map(|c| c.type_name.clone()).collect();
+        Ok(schema::insert_script_typed(
+            target.schema(),
+            &target.name,
+            &names,
+            &types,
+            rows,
+        ))
+    }
+
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
         Ok(schema::update_script(
             self.flavor,

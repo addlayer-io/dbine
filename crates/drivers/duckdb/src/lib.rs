@@ -215,6 +215,33 @@ impl Driver for DuckDbDriver {
         ))
     }
 
+    /// [`Driver::insert_script`], with MAP and STRUCT values as DuckDB's
+    /// own literals.
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        Ok(dbine_driver::ddl::insert_script_by_column(
+            &schema::SCRIPTS,
+            target.schema(),
+            &target.name,
+            &names,
+            rows,
+            100,
+            &|i, v| {
+                columns
+                    .get(i)
+                    .and_then(|c| {
+                        nested_literal(&c.type_name, v).or_else(|| utc_literal(&c.type_name, v))
+                    })
+                    .unwrap_or_else(|| script_literal(v))
+            },
+        ))
+    }
+
     fn update_script(
         &self,
         target: &ObjectRef,
@@ -450,6 +477,78 @@ fn script_literal(v: &serde_json::Value) -> String {
     vector::literal(v).unwrap_or_else(|| dbine_driver::ddl::sql_literal(&schema::SCRIPTS, v))
 }
 
+/// A TIMESTAMPTZ value as a literal that says it's UTC: results give it
+/// as UTC without an offset, which DuckDB would read in the session's time
+/// zone (issue #240).
+fn utc_literal(type_name: &str, v: &serde_json::Value) -> Option<String> {
+    let ty = type_name.trim().to_ascii_uppercase();
+    if ty != "TIMESTAMPTZ" && ty != "TIMESTAMP WITH TIME ZONE" {
+        return None;
+    }
+    let s = v.as_str()?;
+    // `2024-01-31 13:45:00[.ffffff]`: a time after the date's space.
+    let time = s.split_once(' ')?.1;
+    if time.contains(['+', '-']) || !time.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(format!("'{s}+00'"))
+}
+
+/// A MAP or STRUCT column's value as DuckDB's own literal (`MAP {'k': 1}`,
+/// `{'a': 1}`): results give them as JSON text, which DuckDB can't cast to
+/// a MAP (issue #240). `None` for any other column, or a value that isn't
+/// such JSON.
+fn nested_literal(type_name: &str, v: &serde_json::Value) -> Option<String> {
+    use serde_json::Value as J;
+    let ty = type_name.trim_start().to_ascii_uppercase();
+    let map = ty.starts_with("MAP(");
+    if !map && !ty.starts_with("STRUCT(") {
+        return None;
+    }
+    let parsed;
+    let j = match v {
+        J::String(s) => {
+            parsed = serde_json::from_str::<J>(s).ok()?;
+            &parsed
+        }
+        other => other,
+    };
+    fn lit(j: &J) -> String {
+        match j {
+            J::Null => "NULL".into(),
+            J::Bool(b) => b.to_string(),
+            J::Number(n) => n.to_string(),
+            J::String(s) => format!("'{}'", s.replace('\'', "''")),
+            J::Array(a) => format!("[{}]", a.iter().map(lit).collect::<Vec<_>>().join(", ")),
+            J::Object(o) => format!(
+                "{{{}}}",
+                o.iter()
+                    .map(|(k, v)| format!("'{}': {}", k.replace('\'', "''"), lit(v)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+    match (map, j) {
+        (true, J::Object(_)) => Some(format!("MAP {}", lit(j))),
+        // Keys that aren't text come as `[key, value]` pairs.
+        (true, J::Array(pairs)) => {
+            let entries: Option<Vec<String>> = pairs
+                .iter()
+                .map(|p| match p {
+                    J::Array(kv) if kv.len() == 2 => {
+                        Some(format!("{}: {}", lit(&kv[0]), lit(&kv[1])))
+                    }
+                    _ => None,
+                })
+                .collect();
+            Some(format!("MAP {{{}}}", entries?.join(", ")))
+        }
+        (false, J::Object(_)) => Some(lit(j)),
+        _ => None,
+    }
+}
+
 /// A database with HNSW indexes (the vss extension's) needs vss loaded to
 /// change its tables: without it DuckDB keeps such an index unbound and
 /// refuses every write to the table, and the DDL that recreates one (sync,
@@ -626,9 +725,14 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| Error::State(e.to_string()))?
+    // A sink's run converts its cells whole on that thread too.
+    let whole = dbine_driver::values_whole();
+    tokio::task::spawn_blocking(move || {
+        let _whole = dbine_driver::WholeValues::set(whole);
+        f()
+    })
+    .await
+    .map_err(|e| Error::State(e.to_string()))?
 }
 
 impl DuckDbSession {
@@ -1590,11 +1694,16 @@ fn nested(v: Value) -> serde_json::Value {
         Value::Float(f) => json_f64(f as f64),
         Value::Double(f) => json_f64(f),
         Value::Decimal(d) => d.to_string().into(),
+        // DuckDB's ±infinity, whatever the unit.
+        Value::Timestamp(_, i64::MAX) => "infinity".into(),
+        Value::Timestamp(_, t) if t == -i64::MAX => "-infinity".into(),
         Value::Timestamp(unit, t) => timestamp(unit.to_micros(t)).into(),
         Value::Text(s) | Value::Enum(s) => s.into(),
         Value::Blob(b) => json_bytes(&b),
         // WKB, whole: the map view reads it.
         Value::Geometry(b) => json_spatial_bytes(&b),
+        Value::Date32(i32::MAX) => "infinity".into(),
+        Value::Date32(d) if d == -i32::MAX => "-infinity".into(),
         Value::Date32(d) => chrono::DateTime::from_timestamp(d as i64 * 86_400, 0)
             .map_or_else(|| d.to_string(), |t| t.format("%Y-%m-%d").to_string())
             .into(),

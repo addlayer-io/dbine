@@ -3981,7 +3981,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-firebird"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4380,7 +4380,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlite"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "dbine-driver",
  "rusqlite",

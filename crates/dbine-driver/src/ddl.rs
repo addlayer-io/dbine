@@ -368,10 +368,34 @@ pub fn insert_script_with(
     batch: usize,
     lit: &dyn Fn(&Value) -> String,
 ) -> String {
+    insert_script_by_column(f, schema, table, columns, rows, batch, &|_, v| lit(v))
+}
+
+/// [`insert_script_with`], where `lit` also gets the value's column (its
+/// index in `columns`): a driver that knows the columns' types writes each
+/// value as its column takes it.
+pub fn insert_script_by_column(
+    f: &SqlFlavor,
+    schema: Option<&str>,
+    table: &str,
+    columns: &[String],
+    rows: &[Vec<Value>],
+    batch: usize,
+    lit: &dyn Fn(usize, &Value) -> String,
+) -> String {
     let name = qualified_name(f.quote, schema.filter(|s| !s.is_empty()), table);
     let cols: Vec<String> = columns.iter().map(|c| q(f, c)).collect();
     let head = format!("INSERT INTO {name} ({}) VALUES", cols.join(", "));
-    let tuple = |r: &Vec<Value>| format!("({})", r.iter().map(lit).collect::<Vec<_>>().join(", "));
+    let tuple = |r: &Vec<Value>| {
+        format!(
+            "({})",
+            r.iter()
+                .enumerate()
+                .map(|(i, v)| lit(i, v))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
     let per = if f.multi_row_insert { batch.max(1) } else { 1 };
     rows.chunks(per)
         .map(|chunk| {

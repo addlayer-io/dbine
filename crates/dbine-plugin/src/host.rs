@@ -840,12 +840,14 @@ impl State {
                         },
                     )));
                 }
-                let r = slot
-                    .session
-                    .lock()
-                    .await
-                    .execute(&text, max_rows as usize, &mut out)
-                    .await;
+                // The app's sink takes the rows: their cells whole.
+                let mut session = slot.session.lock().await;
+                let r = dbine_driver::whole_values(
+                    sink,
+                    session.execute(&text, max_rows as usize, &mut out),
+                )
+                .await;
+                drop(session);
                 run_reply(out, r)
             }
             Call::Explain {
@@ -873,12 +875,12 @@ impl State {
             } => {
                 let slot = self.slot(session)?;
                 let mut out = self.outcome(id, sink, &sink_failed);
-                let r = slot
-                    .session
-                    .lock()
-                    .await
-                    .execute_bound(&statement, max_rows as usize, &mut out)
-                    .await;
+                let mut session = slot.session.lock().await;
+                let r = dbine_driver::whole_values(
+                    sink,
+                    session.execute_bound(&statement, max_rows as usize, &mut out),
+                )
+                .await;
                 run_reply(out, r)
             }
             Call::RunReadOnly {
