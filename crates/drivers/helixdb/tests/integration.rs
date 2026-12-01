@@ -102,7 +102,8 @@ async fn the_tree_the_columns_the_console_and_read_only() {
         assert_eq!(got, ["$id", "$from", "$to", "w"]);
 
         // The definition: counts, properties, and the indexes it found. The
-        // text index builds on its own, like the vector one: wait for it.
+        // text index builds on its own, like the vector one: wait for it, on
+        // a new session (a session keeps the indexes it already probed).
         eventually("the text index", || async {
             let mut s = connect(&cfg(&url, false)).await.unwrap();
             s.definition(&doc)
@@ -111,7 +112,8 @@ async fn the_tree_the_columns_the_console_and_read_only() {
                 .is_some_and(|d| d.contains(r#""node_text""#))
         })
         .await;
-        let def = s.definition(&doc).await.unwrap().unwrap();
+        let mut fresh = connect(&cfg(&url, false)).await.unwrap();
+        let def = fresh.definition(&doc).await.unwrap().unwrap();
         assert!(def.contains("Nodos con esta etiqueta: 3."), "{def}");
         assert!(def.contains(r#""node_vector""#) && def.contains(r#""metric":"cosine""#), "{def}");
         assert!(def.contains(r#""node_equality""#) && def.contains(r#""unique":true"#), "{def}");
