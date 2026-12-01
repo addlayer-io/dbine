@@ -70,7 +70,10 @@
     "rejected": "拒否済み",
     "timeout": "応答なし",
     "enforced": "サーバーで読み取り専用を保証",
-    "approved_in_chat": "チャットで承認"
+    "approved_in_chat": "チャットで承認",
+    "no_approval": "承認を求めずに実行(無効)",
+    "no_user": "拒否: DBine が閉じていました",
+    "agentStart": "タスクのエージェントを開始"
   },
   "approveAllOn": "DBine を閉じるまですべて承認",
   "approveAllOff": "解除",
@@ -92,7 +95,15 @@
     "readTitle": "「{{client}}」が {{connection}} · {{database}} から読み取ろうとしています",
     "readTitleNoDb": "「{{client}}」が {{connection}} から読み取ろうとしています",
     "readIntro": "{{client}} が {{engine}} でこの読み取りを要求しました。{{engine}} はサーバー側で読み取り専用を保証できないため、承認するまで実行されません。",
-    "readApproveAllWarning": "「すべて承認」を選ぶと、DBine を閉じるか 設定 › MCP で解除するまで、{{client}} が要求するすべての読み取りを確認なしで実行します。書き込みは引き続き確認されます。"
+    "readApproveAllWarning": "「すべて承認」を選ぶと、DBine を閉じるか 設定 › MCP で解除するまで、{{client}} が要求するすべての読み取りを確認なしで実行します。書き込みは引き続き確認されます。",
+    "taskTitle": "タスク「{{task}}」が {{connection}} · {{database}} を変更しようとしています",
+    "taskTitleNoDb": "タスク「{{task}}」が {{connection}} を変更しようとしています",
+    "taskReadTitle": "タスク「{{task}}」が {{connection}} · {{database}} から読み取ろうとしています",
+    "taskReadTitleNoDb": "タスク「{{task}}」が {{connection}} から読み取ろうとしています",
+    "taskIntro": "タスク「{{task}}」の AI エージェントが {{engine}} で次のコードの実行を要求しました。承認するまで何も実行されません。",
+    "taskReadIntro": "タスク「{{task}}」の AI エージェントが {{engine}} での次の読み取りを要求しました。{{engine}} はサーバー側で読み取り専用であることを保証できないため、承認するまで実行されません。",
+    "taskApproveAllWarning": "「すべて承認」を選ぶと、DBine を閉じるまで、タスク「{{task}}」のエージェントが要求するすべての操作を確認なしで実行します。リスクはご自身の責任となります。選ぶ前に、タスクがエージェントに何を求めているか確認してください。",
+    "taskReadApproveAllWarning": "「すべて承認」を選ぶと、DBine を閉じるまで、タスク「{{task}}」のエージェントが要求するすべての読み取りを確認なしで実行します。変更は引き続き確認されます。"
   },
   "ok": "OK",
   "error": "エラー",

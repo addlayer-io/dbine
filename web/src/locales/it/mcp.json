@@ -70,7 +70,10 @@
     "rejected": "rifiutato",
     "timeout": "nessuna risposta",
     "enforced": "lettura garantita dal server",
-    "approved_in_chat": "approvato nella chat"
+    "approved_in_chat": "approvato nella chat",
+    "no_approval": "senza chiedere approvazione (disattivata)",
+    "no_user": "rifiutato: DBine era chiuso",
+    "agentStart": "l'agente dell'attività si avvia"
   },
   "approveAllOn": "Approva tutto fino alla chiusura di DBine",
   "approveAllOff": "Rimuovi",
@@ -93,7 +96,15 @@
     "readTitle": "«{{client}}» vuole leggere da {{connection}} · {{database}}",
     "readTitleNoDb": "«{{client}}» vuole leggere da {{connection}}",
     "readIntro": "{{client}} ha chiesto questa lettura su {{engine}}. {{engine}} non può garantire sul server che sia di sola lettura, quindi non viene eseguito nulla finché non la approvi.",
-    "readApproveAllWarning": "«Approva tutto» esegue senza chiedere tutte le letture che {{client}} richiede finché non chiudi DBine o lo rimuovi in Impostazioni › MCP. Le scritture vengono ancora chieste."
+    "readApproveAllWarning": "«Approva tutto» esegue senza chiedere tutte le letture che {{client}} richiede finché non chiudi DBine o lo rimuovi in Impostazioni › MCP. Le scritture vengono ancora chieste.",
+    "taskTitle": "L'attività «{{task}}» vuole modificare {{connection}} · {{database}}",
+    "taskTitleNoDb": "L'attività «{{task}}» vuole modificare {{connection}}",
+    "taskReadTitle": "L'attività «{{task}}» vuole leggere da {{connection}} · {{database}}",
+    "taskReadTitleNoDb": "L'attività «{{task}}» vuole leggere da {{connection}}",
+    "taskIntro": "L'agente IA dell'attività «{{task}}» ha chiesto di eseguire questo codice su {{engine}}. Non viene eseguito nulla finché non lo approvi.",
+    "taskReadIntro": "L'agente IA dell'attività «{{task}}» ha chiesto questa lettura su {{engine}}. {{engine}} non può garantire sul server che sia di sola lettura, quindi non viene eseguita finché non la approvi.",
+    "taskApproveAllWarning": "«Approva tutto» esegue senza chiedere tutto ciò che richiede l'agente dell'attività «{{task}}» finché non chiudi DBine. Il rischio è tuo: controlla cosa chiede l'attività prima di sceglierlo.",
+    "taskReadApproveAllWarning": "«Approva tutto» esegue senza chiedere tutte le letture che richiede l'agente dell'attività «{{task}}» finché non chiudi DBine. Le modifiche vengono comunque chieste."
   },
   "ok": "OK",
   "error": "Errore",

@@ -70,7 +70,10 @@
     "rejected": "abgelehnt",
     "timeout": "keine Antwort",
     "enforced": "Lesezugriff vom Server erzwungen",
-    "approved_in_chat": "im Chat genehmigt"
+    "approved_in_chat": "im Chat genehmigt",
+    "no_approval": "ohne Genehmigung (deaktiviert)",
+    "no_user": "abgelehnt: DBine war geschlossen",
+    "agentStart": "der Agent der Aufgabe startet"
   },
   "approveAllOn": "Alles wird bis zum Schließen von DBine genehmigt",
   "approveAllOff": "Entfernen",
@@ -93,7 +96,15 @@
     "readTitle": "„{{client}}“ möchte aus {{connection}} · {{database}} lesen",
     "readTitleNoDb": "„{{client}}“ möchte aus {{connection}} lesen",
     "readIntro": "{{client}} hat um diesen Lesezugriff auf {{engine}} gebeten. {{engine}} kann auf dem Server nicht garantieren, dass er schreibgeschützt ist, daher läuft nichts, bis Sie genehmigen.",
-    "readApproveAllWarning": "„Alle genehmigen“ führt jeden Lesezugriff aus, den {{client}} verlangt, ohne zu fragen, bis Sie DBine schließen oder ihn in Einstellungen › MCP entfernen. Schreibzugriffe werden weiterhin abgefragt."
+    "readApproveAllWarning": "„Alle genehmigen“ führt jeden Lesezugriff aus, den {{client}} verlangt, ohne zu fragen, bis Sie DBine schließen oder ihn in Einstellungen › MCP entfernen. Schreibzugriffe werden weiterhin abgefragt.",
+    "taskTitle": "Die Aufgabe „{{task}}“ möchte {{connection}} · {{database}} ändern",
+    "taskTitleNoDb": "Die Aufgabe „{{task}}“ möchte {{connection}} ändern",
+    "taskReadTitle": "Die Aufgabe „{{task}}“ möchte aus {{connection}} · {{database}} lesen",
+    "taskReadTitleNoDb": "Die Aufgabe „{{task}}“ möchte aus {{connection}} lesen",
+    "taskIntro": "Der KI-Agent der Aufgabe „{{task}}“ hat darum gebeten, diesen Code auf {{engine}} auszuführen. Nichts läuft, bis Sie es genehmigen.",
+    "taskReadIntro": "Der KI-Agent der Aufgabe „{{task}}“ hat um diesen Lesezugriff auf {{engine}} gebeten. {{engine}} kann serverseitig nicht sicherstellen, dass er schreibgeschützt ist, daher läuft er erst nach Ihrer Genehmigung.",
+    "taskApproveAllWarning": "„Alle genehmigen“ führt alles aus, was der Agent der Aufgabe „{{task}}“ verlangt, ohne zu fragen, bis Sie DBine schließen. Das Risiko liegt bei Ihnen: Prüfen Sie, was die Aufgabe von ihm verlangt, bevor Sie es wählen.",
+    "taskReadApproveAllWarning": "„Alle genehmigen“ führt alle Lesezugriffe aus, die der Agent der Aufgabe „{{task}}“ verlangt, ohne zu fragen, bis Sie DBine schließen. Änderungen werden weiterhin abgefragt."
   },
   "ok": "OK",
   "error": "Fehler",

@@ -70,7 +70,10 @@
     "rejected": "거부됨",
     "timeout": "응답 없음",
     "enforced": "서버에서 읽기 보장",
-    "approved_in_chat": "채팅에서 승인됨"
+    "approved_in_chat": "채팅에서 승인됨",
+    "no_approval": "승인을 요청하지 않음(꺼짐)",
+    "no_user": "거부됨: DBine이 닫혀 있었습니다",
+    "agentStart": "작업의 에이전트 시작"
   },
   "approveAllOn": "DBine을 닫을 때까지 모두 승인",
   "approveAllOff": "해제",
@@ -92,7 +95,15 @@
     "readTitle": "「{{client}}」이(가) {{connection}} · {{database}}에서 읽으려고 합니다",
     "readTitleNoDb": "「{{client}}」이(가) {{connection}}에서 읽으려고 합니다",
     "readIntro": "{{client}}이(가) {{engine}}에서 이 읽기를 요청했습니다. {{engine}}은(는) 서버에서 읽기 전용임을 보장할 수 없으므로 승인하기 전에는 실행되지 않습니다.",
-    "readApproveAllWarning": "「모두 승인」을 선택하면 DBine을 닫거나 설정 › MCP에서 해제할 때까지 {{client}}이(가) 요청하는 모든 읽기가 묻지 않고 실행됩니다. 쓰기는 계속 확인을 요청합니다."
+    "readApproveAllWarning": "「모두 승인」을 선택하면 DBine을 닫거나 설정 › MCP에서 해제할 때까지 {{client}}이(가) 요청하는 모든 읽기가 묻지 않고 실행됩니다. 쓰기는 계속 확인을 요청합니다.",
+    "taskTitle": "「{{task}}」 작업이 {{connection}} · {{database}}을(를) 수정하려고 합니다",
+    "taskTitleNoDb": "「{{task}}」 작업이 {{connection}}을(를) 수정하려고 합니다",
+    "taskReadTitle": "「{{task}}」 작업이 {{connection}} · {{database}}에서 읽으려고 합니다",
+    "taskReadTitleNoDb": "「{{task}}」 작업이 {{connection}}에서 읽으려고 합니다",
+    "taskIntro": "「{{task}}」 작업의 AI 에이전트가 {{engine}}에서 이 코드를 실행하도록 요청했습니다. 승인하기 전에는 아무것도 실행되지 않습니다.",
+    "taskReadIntro": "「{{task}}」 작업의 AI 에이전트가 {{engine}}에서 이 읽기를 요청했습니다. {{engine}}은(는) 서버에서 읽기 전용임을 보장할 수 없으므로 승인하기 전에는 실행되지 않습니다.",
+    "taskApproveAllWarning": "「모두 승인」을 선택하면 DBine을 닫을 때까지 「{{task}}」 작업의 에이전트가 요청하는 모든 작업이 묻지 않고 실행됩니다. 위험은 사용자가 감수해야 합니다. 선택하기 전에 작업이 에이전트에게 무엇을 요청하는지 검토하세요.",
+    "taskReadApproveAllWarning": "「모두 승인」을 선택하면 DBine을 닫을 때까지 「{{task}}」 작업의 에이전트가 요청하는 모든 읽기가 묻지 않고 실행됩니다. 변경은 계속 확인합니다."
   },
   "ok": "OK",
   "error": "오류",
