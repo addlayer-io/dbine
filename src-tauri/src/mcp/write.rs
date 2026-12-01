@@ -276,12 +276,12 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
         }
         Err(e) => {
             log(&step, &connection, false, None, Some(e.clone()));
-            let head = if outcome == Outcome::NotAsked {
-                "Falló al ejecutarse"
+            let text = if outcome == Outcome::NotAsked {
+                format!("Falló al ejecutarse: {e}")
             } else {
-                "Aprobado por el usuario, pero falló al ejecutarse"
+                format!("Aprobado por el usuario, pero falló al ejecutarse: {e}")
             };
-            (format!("{head}: {e}"), true, false)
+            (text, true, false)
         }
     }
 }

@@ -510,22 +510,23 @@ fn offered(c: &Config) -> Vec<&'static str> {
         .collect()
 }
 
-/// The language the answer is written in, by the UI's code.
+/// The language the answer is written in, by the UI's code. Raw strings:
+/// they only go to the model (scripts/i18n/extract_backend.py skips them).
 fn language_name(code: &str) -> &'static str {
     match dbine_ai::prompts::lang(code) {
-        "es" => "Spanish",
-        "pt" => "Portuguese (Brazil)",
-        "fr" => "French",
-        "it" => "Italian",
-        "de" => "German",
-        "ru" => "Russian",
-        "zh" => "Simplified Chinese",
-        "ja" => "Japanese",
-        "ko" => "Korean",
-        "uk" => "Ukrainian",
-        "pl" => "Polish",
-        "id" => "Indonesian",
-        _ => "English",
+        "es" => r"Spanish",
+        "pt" => r"Portuguese (Brazil)",
+        "fr" => r"French",
+        "it" => r"Italian",
+        "de" => r"German",
+        "ru" => r"Russian",
+        "zh" => r"Simplified Chinese",
+        "ja" => r"Japanese",
+        "ko" => r"Korean",
+        "uk" => r"Ukrainian",
+        "pl" => r"Polish",
+        "id" => r"Indonesian",
+        _ => r"English",
     }
 }
 
@@ -583,7 +584,7 @@ fn instructions(task: &str, c: &Config, tools: &[&str], lang: &str) -> String {
              Never say something ran or changed unless a <result> says so.",
             c.max_calls()
         ),
-        format!("Write the answer in {}.", language_name(lang)),
+        format!(r"Write the answer in {}.", language_name(lang)),
     ]);
     lines.join("\n")
 }

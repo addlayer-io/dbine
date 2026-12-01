@@ -1475,7 +1475,8 @@ fn task_connections(inner: &Inner, caller: &TaskCaller) -> Result<Done, String> 
     }
     let n = lines.len() as u64;
     let text = if lines.is_empty() {
-        "(this step has no connections)".to_string()
+        // Only the model reads it (a raw string: not a UI message).
+        r"(this step has no connections)".to_string()
     } else {
         format!(
             "name | engine | level | databases | id\n{}",

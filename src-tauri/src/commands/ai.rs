@@ -667,12 +667,7 @@ impl super::ai_loop::Host for ChatHost<'_> {
                     .err();
             }
             if let Some(why) = blocked {
-                let verb = if name == crate::mcp::write::TOOL {
-                    "no se ejecutó"
-                } else {
-                    "no se leyó"
-                };
-                self.tool_event(&format!("{} ({verb})", tool_label(name, targs)), false);
+                self.tool_event(&not_done(name, tool_label(name, targs)), false);
                 return Ok((why, true));
             }
             if !self.asked.insert(format!("{name}{targs}")) {
@@ -703,12 +698,7 @@ impl super::ai_loop::Host for ChatHost<'_> {
             };
             let (result, failed) = match refused {
                 Some(why) => {
-                    let verb = if name == crate::mcp::write::TOOL {
-                        "no se ejecutó"
-                    } else {
-                        "no se leyó"
-                    };
-                    label = format!("{label} ({verb})");
+                    label = not_done(name, label);
                     (why, true)
                 }
                 // Stop ends the turn mid-read too (a whole database's index
@@ -737,6 +727,16 @@ impl super::ai_loop::Host for ChatHost<'_> {
             self.tool_event(&label, !failed);
             Ok((result, failed))
         })
+    }
+}
+
+/// A call's label in the chat when it didn't run: whole sentences, so the
+/// backend catalog translates each.
+fn not_done(name: &str, label: String) -> String {
+    if name == crate::mcp::write::TOOL {
+        format!("{label} (no se ejecutó)")
+    } else {
+        format!("{label} (no se leyó)")
     }
 }
 
