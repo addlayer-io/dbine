@@ -184,6 +184,8 @@ SQL
     ready neo4j docker exec dbine-test-ci-neo4j cypher-shell -u neo4j -p dbine-test-pass 'RETURN 1'
     export DBINE_TEST_NEO4J_URL=neo4j:dbine-test-pass@localhost:17687
     cargo test -p dbine-driver-neo4j --test hostile_names -- --ignored
+    # The ids a migration reads with a label's properties (Neo4j's half of tests/transfer.rs's).
+    cargo test -p dbine-driver-neo4j --test transfer -- --ignored --exact transfer_ids_neo4j
     ;;
   qdrant)
     # One server without a key and one with an API key and a read-only key
@@ -196,6 +198,14 @@ SQL
     export DBINE_TEST_QDRANT_URL=http://localhost:25061
     export DBINE_TEST_QDRANT_KEY_URL=http://localhost:25063
     run_tests qdrant
+    ;;
+  helixdb)
+    # In memory, no key (a local server asks for none): every test makes its own dbine_it_* /
+    # dbine_op_* labels and drops their elements and indexes (crates/drivers/helixdb/tests/*.rs).
+    start helixdb -p 25096:8080 ghcr.io/helixdb/helixdb:latest
+    ready helixdb curl -sf http://localhost:25096/readyz
+    export DBINE_TEST_HELIXDB_URL=http://localhost:25096
+    run_tests helixdb
     ;;
   chroma)
     # One server without a key, and one behind nginx that asks for a token, as Chroma Cloud asks

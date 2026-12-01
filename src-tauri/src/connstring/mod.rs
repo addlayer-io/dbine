@@ -731,7 +731,7 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
         | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" | "pinecone"
-        | "milvus" | "weaviate" => http(&mut b),
+        | "milvus" | "weaviate" | "helixdb" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -2533,6 +2533,29 @@ fn http(b: &mut B) {
                 ])),
                 vec![],
             );
+        }
+        "helixdb" => {
+            // The API key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let key = match b.s("api_key") {
+                Some(V::T(k) | V::R(k)) => Some(k),
+                _ => None,
+            };
+            let mut py_code = format!("Client({})", py(&base));
+            if let Some(k) = &key {
+                py_code.push_str(&format!(".with_api_key({})", py(k)));
+            }
+            b.push("helixdb_py", "Python (helix-db)", py_code, vec![]);
+            let js_str = |v: &str| Value::String(v.to_string()).to_string();
+            let mut node = format!("Client.server({})", js_str(&base));
+            if let Some(k) = &key {
+                node.push_str(&format!(".withApiKey({})", js_str(k)));
+            }
+            if let Some(d) = c.opt("database_id").filter(|d| !d.is_empty()) {
+                node.push_str(&format!(".withDatabaseId({})", js_str(d)));
+            }
+            b.push("node", "Node.js (@helix-db/helix-db)", node, vec![]);
         }
         "chroma" => {
             // The key goes in a header, never in the URL.

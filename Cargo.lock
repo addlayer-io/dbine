@@ -4025,6 +4025,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbine-driver-helixdb"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "dbine-driver",
+ "dbine-driver-elasticsearch",
+ "dbine-transfer",
+ "futures",
+ "reqwest 0.13.5",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "dbine-driver-influxdb"
 version = "0.1.16"
 dependencies = [
@@ -4481,6 +4497,7 @@ dependencies = [
  "dbine-driver-firebird",
  "dbine-driver-flightsql",
  "dbine-driver-hana",
+ "dbine-driver-helixdb",
  "dbine-driver-influxdb",
  "dbine-driver-iotdb",
  "dbine-driver-kdb",

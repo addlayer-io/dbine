@@ -424,3 +424,4 @@ vectors.json:search.text.provider
 vectors.json:search.stats.time
 vectors.json:map.byCluster
 vectors.json:map.cluster
+lint.json:groups.helixdb

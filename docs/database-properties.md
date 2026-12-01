@@ -62,6 +62,7 @@ reports**: an option from a newer version appears only if it exists.
 | Azure Cosmos DB | The database's shared throughput (manual or autoscale). With per-container throughput or *serverless*, it is only viewed. |
 | Neo4j | Data from `SHOW DATABASE` and counts. In Enterprise, access, topology, transaction log enrichment and Cypher version are changed; Community, data only. |
 | Memgraph | Data from `SHOW STORAGE INFO`; the storage mode and isolation have their own statements outside this dialog. |
+| HelixDB | Read-only. The API version, whether the server has Cypher and SQL, the counts of nodes, edges and labels, and (on a server, not a Helix Cloud gateway) its mode, storage, index runtime, elements with held-back index work and uptime. HelixDB 2's settings are environment variables read at start. |
 | OrientDB | Time zone, locale, charset, date formats, cluster selection, conflict strategy, validation, strict SQL and own attributes. |
 | InfluxDB | 1: retention policies (duration, shard group, replication, default). 2: retention, shard group duration and the bucket's description. 3: retention period (from 3.2). On HTTP versions the "script" is the request that is sent. |
 | IoTDB | The whole database's TTL and the number of schema and data region groups. |
