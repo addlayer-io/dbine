@@ -1641,6 +1641,7 @@ mod tests {
             interrupter: None,
             autocommit: std::sync::atomic::AtomicBool::new(true),
             switched_to: std::sync::Mutex::new(None),
+            process_id: Default::default(),
         });
         let args = GenerateArgs {
             script_id: "copy".into(),
@@ -1874,6 +1875,7 @@ mod tests {
             interrupter: None,
             autocommit: std::sync::atomic::AtomicBool::new(true),
             switched_to: std::sync::Mutex::new(None),
+            process_id: Default::default(),
         });
         let args = GenerateArgs {
             script_id: "big".into(),
