@@ -1429,6 +1429,13 @@ fn literal(p: &Preset, v: &Value) -> String {
 /// JSON text, never as a vector. Every other value, and every other
 /// preset, as [`literal`].
 pub fn typed_literal(p: &Preset, c: Option<&dbine_driver::ResultColumn>, v: &Value) -> String {
+    // Bytes (`0x…`, as the results give them) as the engine's binary
+    // literal, never as text (issue #240).
+    if let Some(l) = c.and_then(|c| {
+        dbine_driver::json_bytes_hex(v).and_then(|hex| binary_literal(p, &c.type_name, hex))
+    }) {
+        return l;
+    }
     match c {
         Some(c) if eng(p) == Eng::Db2 => {
             if c.vector.is_some() || crate::vector::is_vector(&c.type_name) {
@@ -1441,6 +1448,34 @@ pub fn typed_literal(p: &Preset, c: Option<&dbine_driver::ResultColumn>, v: &Val
             }
         }
         _ => literal(p, v),
+    }
+}
+
+/// `hex` as a binary literal for a column of `type_name` on the preset's
+/// engine: Db2's `BX'…'` (`X'…'` for `FOR BIT DATA` text), Teradata's
+/// `'…'XB`, Vertica's `X'…'`, Sybase's `0x…`; `None` elsewhere, or for a
+/// column that doesn't hold bytes.
+fn binary_literal(p: &Preset, type_name: &str, hex: &str) -> Option<String> {
+    let t = type_name.trim().to_ascii_uppercase();
+    let base = t.split('(').next().unwrap_or("").trim();
+    let bytes = |names: &[&str]| names.contains(&base);
+    match eng(p) {
+        Eng::Db2 | Eng::Db2i | Eng::Db2zos if t.contains("FOR BIT DATA") => {
+            Some(format!("X'{hex}'"))
+        }
+        Eng::Db2 | Eng::Db2i | Eng::Db2zos
+            if bytes(&["BINARY", "VARBINARY", "BLOB", "BINARY LARGE OBJECT"]) =>
+        {
+            Some(format!("BX'{hex}'"))
+        }
+        Eng::Teradata if bytes(&["BYTE", "VARBYTE", "BLOB"]) => Some(format!("'{hex}'XB")),
+        Eng::Vertica if bytes(&["BINARY", "VARBINARY", "LONG VARBINARY", "BYTEA", "RAW"]) => {
+            Some(format!("X'{hex}'"))
+        }
+        Eng::Ase | Eng::Sqla if bytes(&["BINARY", "VARBINARY", "IMAGE", "LONG BINARY"]) => {
+            Some(format!("0x{hex}"))
+        }
+        _ => None,
     }
 }
 
@@ -2030,6 +2065,26 @@ pub fn create_templates(p: &Preset) -> Vec<CreateTemplate> {
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: bytes went to a data script as '0x…' text.
+    #[test]
+    fn bytes_go_as_each_engines_binary_literal() {
+        let lit = |id: &str, ty: &str, v: &str| {
+            typed_literal(
+                preset(id),
+                Some(&dbine_driver::ResultColumn::new("c", ty)),
+                &Value::from(v),
+            )
+        };
+        assert_eq!(lit("db2", "VARBINARY(16)", "0x00FF"), "BX'00FF'");
+        assert_eq!(lit("db2", "BLOB(1048576)", "0x0A"), "BX'0A'");
+        assert_eq!(lit("db2", "VARCHAR(8) FOR BIT DATA", "0x41"), "X'41'");
+        assert_eq!(lit("db2", "VARCHAR(8)", "0x41"), "'0x41'");
+        assert_eq!(lit("teradata", "VARBYTE(10)", "0x0A0B"), "'0A0B'XB");
+        assert_eq!(lit("vertica", "VARBINARY(10)", "0x0A"), "X'0A'");
+        // A value cut for display isn't bytes to write.
+        assert_eq!(lit("db2", "BLOB(10)", "0x0A…"), "'0x0A…'");
+    }
+
     use super::*;
     use crate::presets::PRESETS;
     use dbine_driver::{ColumnDef, ForeignKeyDef, IndexDef, KeyDef};
