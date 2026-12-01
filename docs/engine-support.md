@@ -5322,7 +5322,7 @@ The PostgreSQL family is PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora Pos
 | Fabric (warehouse), Babelfish | Statistics and progress | They are not SQL Server's engine: they don't have `sys.dm_exec_query_stats` or the request's `percent_complete`. |
 | Oracle without access to the V$ views | Statistics and progress | `V$SQL` and `V$SESSION_LONGOPS` need `SELECT_CATALOG_ROLE` or `SELECT ANY DICTIONARY`. |
 | All the engines above | Progress for most statements | The engine only reports progress for some operations; an ordinary `SELECT` or `UPDATE` in PostgreSQL, MySQL and SQL Server reports none. The estimate is then DBine's own. |
-| Engines of the PostgreSQL family not listed above (CockroachDB, Redshift, KingbaseES, openGauss…) and every other engine | Statistics and progress | **Pending**, not impossible for all: DBine reads only the views above; each of these engines has its own statistics or progress views (`SHOW QUERIES`, `STL_QUERY`, `v$session_longops`-like views…) that have not been written. They show the estimate from DBine's own history. |
+| Engines of the PostgreSQL family not listed above (CockroachDB, Redshift, KingbaseES, openGauss…) and every other engine | Statistics and progress | **Pending**, not checked engine by engine: DBine reads only the views above, and what each of these engines offers has not been written or ruled out. They show the estimate from DBine's own history. |
 | Any | Estimate of a notebook cell with parameters | A cell's `sql` has the parameter values already written, so it would record a statement per value. It doesn't record, and shows no estimate from history. |
 
 ## Scheduled tasks

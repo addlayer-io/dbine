@@ -338,7 +338,7 @@ Events, emitted by `execute_query` while an editor run goes on:
   `null`), or `null` when the engine reports nothing for it. It is only
   emitted for drivers with `capabilities.statement_progress`.
 
-Both stop when the run ends; cancelling the run (`cancel_query`) cancels them.
+Both stop when the run ends.
 The statements' durations are recorded when each one ends (the
 `statement_times` table: hashes, never SQL).
 
