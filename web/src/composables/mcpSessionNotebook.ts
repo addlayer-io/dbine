@@ -68,8 +68,10 @@ export function sessionNotebook(session: McpSession, calls: McpActivity[], text:
   let first: NotebookTarget | null = null;
   for (const c of calls) {
     const [tool, phase] = split(c.tool);
-    if (phase === 'request') continue;
-    const refused = phase === 'rejected' || phase === 'timeout';
+    // A request comes back with its answer; an agent step's start isn't a call.
+    if (phase === 'request' || tool === 'agent') continue;
+    // `no_user`: an agent step with DBine closed, nobody to approve it.
+    const refused = phase === 'rejected' || phase === 'timeout' || phase === 'no_user';
     if (tool === 'execute') {
       flush();
       const note = refused ? text.rejected(phase === 'timeout')

@@ -70,7 +70,10 @@
     "rejected": "rejeté",
     "timeout": "sans réponse",
     "enforced": "lecture garantie par le serveur",
-    "approved_in_chat": "approuvé dans le chat"
+    "approved_in_chat": "approuvé dans le chat",
+    "no_approval": "sans demander d'approbation (désactivée)",
+    "no_user": "refusé : DBine était fermé",
+    "agentStart": "l'agent de la tâche démarre"
   },
   "approveAllOn": "Approuve tout jusqu'à la fermeture de DBine",
   "approveAllOff": "Retirer",
@@ -93,7 +96,15 @@
     "readTitle": "« {{client}} » veut lire depuis {{connection}} · {{database}}",
     "readTitleNoDb": "« {{client}} » veut lire depuis {{connection}}",
     "readIntro": "{{client}} a demandé cette lecture sur {{engine}}. {{engine}} ne peut pas garantir côté serveur qu'elle soit en lecture seule : rien n'est exécuté tant que vous ne l'approuvez pas.",
-    "readApproveAllWarning": "« Tout approuver » exécute sans demander toutes les lectures que {{client}} réclame, jusqu'à la fermeture de DBine ou son retrait dans Paramètres › MCP. Les écritures restent soumises à approbation."
+    "readApproveAllWarning": "« Tout approuver » exécute sans demander toutes les lectures que {{client}} réclame, jusqu'à la fermeture de DBine ou son retrait dans Paramètres › MCP. Les écritures restent soumises à approbation.",
+    "taskTitle": "La tâche « {{task}} » veut modifier {{connection}} · {{database}}",
+    "taskTitleNoDb": "La tâche « {{task}} » veut modifier {{connection}}",
+    "taskReadTitle": "La tâche « {{task}} » veut lire dans {{connection}} · {{database}}",
+    "taskReadTitleNoDb": "La tâche « {{task}} » veut lire dans {{connection}}",
+    "taskIntro": "L'agent IA de la tâche « {{task}} » a demandé d'exécuter ce code sur {{engine}}. Rien n'est exécuté tant que vous ne l'approuvez pas.",
+    "taskReadIntro": "L'agent IA de la tâche « {{task}} » a demandé cette lecture sur {{engine}}. {{engine}} ne peut pas garantir côté serveur qu'elle est en lecture seule : elle n'est donc pas exécutée tant que vous ne l'approuvez pas.",
+    "taskRunApproveAllWarning": "« Tout approuver » exécute sans demander tout ce que réclame l'agent de la tâche « {{task}} », jusqu'à la fin de cette exécution de la tâche. Le risque est pour vous : vérifiez ce que la tâche lui demande avant de le choisir.",
+    "taskRunReadApproveAllWarning": "« Tout approuver » exécute sans demander toutes les lectures que réclame l'agent de la tâche « {{task}} », jusqu'à la fin de cette exécution de la tâche. Les modifications restent soumises à approbation."
   },
   "ok": "OK",
   "error": "Erreur",

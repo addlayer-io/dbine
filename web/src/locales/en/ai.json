@@ -117,7 +117,9 @@
     "approveAll": "Approve reads in this conversation",
     "note": "Read-only: DBine runs it in a session that rejects any change. If you reject it, the model carries on without that data.",
     "titleStructure": "The model ({{model}}) wants to read the structure of {{connection}} › {{database}}:",
-    "noteStructure": "Structure only, never rows. With an external model, DBine asks before each read the model picks, so a server can't use those reads to take data out of the conversation or your computer. If you reject it, the model carries on without that structure."
+    "noteStructure": "Structure only, never rows. With an external model, DBine asks before each read the model picks, so a server can't use those reads to take data out of the conversation or your computer. If you reject it, the model carries on without that structure.",
+    "titleWrite": "The model ({{model}}) wants to change {{connection}} › {{database}} with this code:",
+    "noteWrite": "Nothing runs until you approve it. If you reject it, the model carries on without that change."
   },
   "link": {
     "title": "Open link",
@@ -194,5 +196,14 @@
     "removeConfirm": "Remove the key and settings of {{provider}} from this computer?",
     "urlRequired": "Enter the URL.",
     "keyRequired": "Paste the API key."
+  },
+  "approvalSetting": {
+    "label": "Ask for approval before the AI changes data or structure",
+    "help": "It applies to the assistant, MCP clients and the scheduled tasks' agent, and also to reads the server can't guarantee as read-only. Read-only connections and those tagged prod are never changed.",
+    "locked": "Your company requires this approval, so it can't be turned off.",
+    "offNote": "Off: the AI runs its changes without asking. Everything is logged in Settings › MCP › Activity.",
+    "offTitle": "Turn off approval",
+    "offConfirm": "Without approval, the assistant, MCP clients and the scheduled tasks' agent will run changes on your databases (INSERT, UPDATE, DELETE, DDL) without asking you. A misunderstood request, or text from the database that the model follows, can delete or change data. Turn it off anyway?",
+    "offOk": "Turn off"
   }
 }

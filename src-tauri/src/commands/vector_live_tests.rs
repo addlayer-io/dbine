@@ -292,6 +292,7 @@ async fn vector_live_assistant_sees_vector_index_settings() {
                     tool,
                     &json!({ "database": name, "object": "items" }),
                     false,
+                    true,
                 )
                 .await
             }

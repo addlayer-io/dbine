@@ -826,8 +826,9 @@ a table with the result, the same way every month.
   runs only with that token, once, for 15 minutes, and refuses it when any
   of those changed or the DataFrame no longer has those rows. A read-only
   connection is refused there too (its session refuses writes as well). No
-  MCP tool or assistant tool reaches it (the assistant never writes;
-  MCP's own `execute` takes one statement and asks in DBine).
+  MCP tool or assistant tool reaches it (the assistant's and MCP's
+  `execute` take the code the AI wrote, never a DataFrame, and ask in
+  DBine unless the AI approval setting is off).
 - **How it writes** (`dbine_driver::write`):
   - SQL engines: the rows are bulk loaded (the engine's own bulk path:
     `INSERT BULK`, `COPY`, `LOAD DATA`, array DML, the appender…) into a

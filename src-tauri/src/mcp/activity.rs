@@ -19,6 +19,9 @@ const KEEP: i64 = 10_000;
 pub const CODE_MAX: usize = 64 * 1024;
 /// A pause longer than this ends a client's session.
 pub const SESSION_GAP: chrono::Duration = chrono::Duration::minutes(30);
+/// The entry a scheduled task's agent step logs when it starts: each run is
+/// a session of its own (its summary is the step's name).
+pub const AGENT_START: &str = "agent:start";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ActivityEntry {
@@ -55,7 +58,8 @@ pub struct Session {
     pub reads: u32,
     /// Writes that ran (`execute`, approved).
     pub writes: u32,
-    /// Reads and writes the user rejected or left unanswered.
+    /// Reads and writes the user rejected or left unanswered (or that
+    /// nobody could approve: an agent step with DBine closed).
     pub rejected: u32,
     /// Calls that failed.
     pub errors: u32,
@@ -232,9 +236,13 @@ pub fn group(entries: &[ActivityEntry], gap: chrono::Duration) -> Vec<Session> {
     let mut last_at: Vec<Option<chrono::DateTime<chrono::FixedOffset>>> = Vec::new();
     for e in entries {
         let now = at(e);
+        // An agent step's run starts its own session, however soon after
+        // the last one.
+        let starts = e.tool == AGENT_START;
         let current = open
             .get(e.client.as_str())
             .copied()
+            .filter(|_| !starts)
             .filter(|&i| match (last_at[i], now) {
                 (Some(prev), Some(now)) => now - prev <= gap,
                 _ => true,
@@ -270,12 +278,12 @@ pub fn group(entries: &[ActivityEntry], gap: chrono::Duration) -> Vec<Session> {
             s.connections.push(e.connection.clone());
         }
         let step = phase(&e.tool);
-        if step == Some("request") {
+        if step == Some("request") || starts {
             continue;
         }
         s.calls += 1;
         match (base(&e.tool), step) {
-            (_, Some("rejected" | "timeout")) => s.rejected += 1,
+            (_, Some("rejected" | "timeout" | "no_user")) => s.rejected += 1,
             _ if !e.ok => s.errors += 1,
             ("execute", _) => s.writes += 1,
             ("run_query" | "explain" | "sample_rows", _) => s.reads += 1,

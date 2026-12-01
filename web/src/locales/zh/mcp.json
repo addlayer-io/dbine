@@ -70,7 +70,10 @@
     "rejected": "已拒绝",
     "timeout": "无响应",
     "enforced": "由服务器强制只读",
-    "approved_in_chat": "已在聊天中批准"
+    "approved_in_chat": "已在聊天中批准",
+    "no_approval": "未请求批准（已关闭）",
+    "no_user": "已拒绝：DBine 已关闭",
+    "agentStart": "任务的智能体启动"
   },
   "approveAllOn": "在 DBine 关闭之前批准所有操作",
   "approveAllOff": "移除",
@@ -92,7 +95,15 @@
     "readTitle": "“{{client}}”想要读取 {{connection}} · {{database}}",
     "readTitleNoDb": "“{{client}}”想要读取 {{connection}}",
     "readIntro": "{{client}} 请求在 {{engine}} 上执行此读取。{{engine}} 无法在服务器端保证只读，因此在你批准之前不会运行任何内容。",
-    "readApproveAllWarning": "“全部批准”会不经询问地运行 {{client}} 的所有读取请求，直到你关闭 DBine 或在设置 › MCP 中移除它。写入仍会询问。"
+    "readApproveAllWarning": "“全部批准”会不经询问地运行 {{client}} 的所有读取请求，直到你关闭 DBine 或在设置 › MCP 中移除它。写入仍会询问。",
+    "taskTitle": "任务“{{task}}”想要修改 {{connection}} · {{database}}",
+    "taskTitleNoDb": "任务“{{task}}”想要修改 {{connection}}",
+    "taskReadTitle": "任务“{{task}}”想要读取 {{connection}} · {{database}}",
+    "taskReadTitleNoDb": "任务“{{task}}”想要读取 {{connection}}",
+    "taskIntro": "任务“{{task}}”的 AI 智能体请求在 {{engine}} 上运行此代码。在你批准之前不会运行任何内容。",
+    "taskReadIntro": "任务“{{task}}”的 AI 智能体请求在 {{engine}} 上执行此读取。{{engine}} 无法在服务器端保证其为只读，因此在你批准之前不会运行。",
+    "taskRunApproveAllWarning": "“全部批准”会不经询问地运行任务“{{task}}”的智能体的所有请求，直到本次任务运行结束。风险由你承担：选择前请先查看该任务对它提出了哪些要求。",
+    "taskRunReadApproveAllWarning": "“全部批准”会不经询问地运行任务“{{task}}”的智能体请求的所有读取，直到本次任务运行结束。更改仍会询问。"
   },
   "ok": "确定",
   "error": "错误",

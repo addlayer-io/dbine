@@ -118,7 +118,9 @@
     "approveAll": "Approva le letture in questa conversazione",
     "note": "Sola lettura: DBine la esegue in una sessione che rifiuta qualsiasi modifica. Se la rifiuti, il modello prosegue senza quei dati.",
     "titleStructure": "Il modello ({{model}}) vuole leggere la struttura di {{connection}} › {{database}}:",
-    "noteStructure": "Solo la struttura, mai righe. Con un modello esterno, DBine chiede prima di ogni lettura scelta dal modello: così un server non può usare quelle letture per portare fuori dati dalla conversazione o dal tuo computer. Se la rifiuti, il modello prosegue senza quella struttura."
+    "noteStructure": "Solo la struttura, mai righe. Con un modello esterno, DBine chiede prima di ogni lettura scelta dal modello: così un server non può usare quelle letture per portare fuori dati dalla conversazione o dal tuo computer. Se la rifiuti, il modello prosegue senza quella struttura.",
+    "titleWrite": "Il modello ({{model}}) vuole modificare {{connection}} › {{database}} con questo codice:",
+    "noteWrite": "Non viene eseguito nulla finché non lo approvi. Se lo rifiuti, il modello prosegue senza questa modifica."
   },
   "link": {
     "title": "Apri link",
@@ -196,5 +198,14 @@
     "removeConfirm": "Rimuovere la chiave e la configurazione di {{provider}} da questo computer?",
     "urlRequired": "Scrivi l'URL.",
     "keyRequired": "Incolla la chiave API."
+  },
+  "approvalSetting": {
+    "label": "Chiedi l'approvazione prima che l'IA modifichi dati o struttura",
+    "help": "Vale per l'assistente, i client MCP e l'agente delle attività pianificate, e anche per le letture che il server non può garantire come di sola lettura. Le connessioni di sola lettura o con il tag prod non vengono mai modificate.",
+    "locked": "La tua organizzazione richiede questa approvazione, quindi non può essere disattivata.",
+    "offNote": "Disattivata: l'IA esegue le sue modifiche senza chiedere. Tutto viene registrato in Impostazioni › MCP › Attività.",
+    "offTitle": "Disattiva l'approvazione",
+    "offConfirm": "Senza approvazione, l'assistente, i client MCP e l'agente delle attività pianificate eseguiranno modifiche sui tuoi database (INSERT, UPDATE, DELETE, DDL) senza chiederti nulla. Una richiesta fraintesa, o un testo del database che il modello segue, può eliminare o modificare dati. La disattivi comunque?",
+    "offOk": "Disattiva"
   }
 }

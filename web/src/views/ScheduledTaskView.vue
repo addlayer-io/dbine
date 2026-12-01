@@ -19,7 +19,7 @@ const { t } = useTranslation();
 const store = useScheduledStore();
 const tabs = useTabsStore();
 
-const KINDS: StepKind[] = ['run_script', 'export', 'compare_schemas', 'backup', 'document', 'run_notebook', 'send_mail', 'send_message'];
+const KINDS: StepKind[] = ['run_script', 'export', 'compare_schemas', 'backup', 'document', 'run_notebook', 'ai_agent', 'send_mail', 'send_message'];
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 const task = ref<ScheduledTask>(newTask());
@@ -116,6 +116,9 @@ async function save() {
     load();
     loadRuns();
     if (r.schedule_error) ElMessage.warning({ message: t('scheduled:notScheduled', { error: tb(r.schedule_error) }), duration: 8000 });
+    // An agent step that may change things: the saved approval doesn't
+    // cover it (its SQL isn't known before it runs); Settings › AI does.
+    else if (task.value.steps.some((s) => s.kind === 'ai_agent' && s.config.allow_writes)) ElMessage.warning({ message: t('scheduled:agent.savedWrites'), duration: 10000 });
     else ElMessage.success(t('scheduled:saved'));
   } catch (e) {
     ElMessage.error(errorMessage(e));

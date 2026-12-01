@@ -70,7 +70,10 @@
     "rejected": "ditolak",
     "timeout": "tanpa respons",
     "enforced": "pembacaan dijamin oleh server",
-    "approved_in_chat": "disetujui di obrolan"
+    "approved_in_chat": "disetujui di obrolan",
+    "no_approval": "tanpa meminta persetujuan (dinonaktifkan)",
+    "no_user": "ditolak: DBine sedang tertutup",
+    "agentStart": "agen tugas dimulai"
   },
   "approveAllOn": "Menyetujui semua sampai DBine ditutup",
   "approveAllOff": "Hapus",
@@ -92,7 +95,15 @@
     "readTitle": "«{{client}}» ingin membaca dari {{connection}} · {{database}}",
     "readTitleNoDb": "«{{client}}» ingin membaca dari {{connection}}",
     "readIntro": "{{client}} meminta pembacaan ini di {{engine}}. {{engine}} tidak dapat menjamin di server bahwa ini baca-saja, sehingga tidak dijalankan sampai Anda menyetujui.",
-    "readApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua pembacaan yang diminta {{client}} sampai Anda menutup DBine atau menghapusnya di Pengaturan › MCP. Penulisan tetap akan ditanyakan."
+    "readApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua pembacaan yang diminta {{client}} sampai Anda menutup DBine atau menghapusnya di Pengaturan › MCP. Penulisan tetap akan ditanyakan.",
+    "taskTitle": "Tugas «{{task}}» ingin mengubah {{connection}} · {{database}}",
+    "taskTitleNoDb": "Tugas «{{task}}» ingin mengubah {{connection}}",
+    "taskReadTitle": "Tugas «{{task}}» ingin membaca dari {{connection}} · {{database}}",
+    "taskReadTitleNoDb": "Tugas «{{task}}» ingin membaca dari {{connection}}",
+    "taskIntro": "Agen AI dari tugas «{{task}}» meminta untuk menjalankan kode ini di {{engine}}. Tidak ada yang dijalankan sampai Anda menyetujui.",
+    "taskReadIntro": "Agen AI dari tugas «{{task}}» meminta pembacaan ini di {{engine}}. {{engine}} tidak dapat memastikan di sisi server bahwa ini hanya baca, sehingga tidak dijalankan sampai Anda menyetujuinya.",
+    "taskRunApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua yang diminta agen tugas «{{task}}» sampai eksekusi tugas ini selesai. Risikonya ada pada Anda: periksa apa yang diminta tugas dari agen sebelum memilihnya.",
+    "taskRunReadApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua pembacaan yang diminta agen tugas «{{task}}» sampai eksekusi tugas ini selesai. Perubahan tetap ditanyakan."
   },
   "ok": "OK",
   "error": "Kesalahan",
