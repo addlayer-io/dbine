@@ -9,14 +9,18 @@ _Updated 2026-12-01._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 7 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 1 | 9 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
-| CodeQL (static analysis) | 0 | 0 | 0 | 0 |
+| CodeQL (static analysis) | 3 | 0 | 0 | 0 |
 
 Findings from the source-code review and CodeQL show only their kind and component while they're open.
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
+| CQ-477 | CRITICAL | codeql | Static analysis finding | `vendor` | pending |
+| CQ-478 | CRITICAL | codeql | Static analysis finding | `vendor` | pending |
+| CQ-479 | CRITICAL | codeql | Static analysis finding | `crates/dbine-driver` | pending |
+| OSV-GHSA-cf2h-pxjq-68xw-minimatch-3ebf69 | HIGH | osv | minimatch 11.0.4: minimatch: Quadratic compile time for long wildcard patterns (regression in 11.0.0 `mergeRows`) | `web/package-lock.json` | upgrade to 11.0.7 |
 | CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
 | CS-558ce1fe26 | MEDIUM | claude-security | Improper Privilege Management | `crates/drivers/sqlserver` | pending |
 | CS-74fb77b700 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/drivers/postgres` | pending |
@@ -24,6 +28,8 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | CS-cd117acc17 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/dbine-driver` | pending |
 | CS-e085c93d5f | MEDIUM | claude-security | SQL Injection | `src-tauri` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
+| OSV-GHSA-c859-jr93-m5j4-minimatch-3ebf69 | MEDIUM | osv | minimatch 11.0.4: minimatch: minimatch.escape() output matches more or less than the literal input | `web/package-lock.json` | upgrade to 11.0.8 |
+| OSV-GHSA-hqmv-qgp3-jx75-minimatch-3ebf69 | MEDIUM | osv | minimatch 11.0.4: minimatch: Global pattern cache retains large expansions, enabling memory exhaustion | `web/package-lock.json` | upgrade to 11.0.8 |
 | OSV-GHSA-qxr8-q827-836c-glob-3ebf69 | MEDIUM | osv | glob 14.0.3: Glob : `ignore` patterns lack the braceExpandMax limit applied to `pattern` | `web/package-lock.json` | upgrade to 14.0.6 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-13ee4b | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `Cargo.lock` | upgrade to 5.1.0 |
 | OSV-RUSTSEC-2026-0620-curve25519-dalek-9761a8 | MEDIUM | osv | curve25519-dalek 4.1.3: Scalar Multiplication Arithmetic Bug in AVX-512 Backend | `mobile/src-tauri/Cargo.lock` | upgrade to 5.1.0 |
@@ -58,10 +64,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
-| codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`c5ede2b1d`](https://github.com/addlayer-io/dbine/commit/c5ede2b1de2c) | 7 open | — |
-| scorecard | 2026-12-01 | repository settings and workflows at [`c5ede2b1d`](https://github.com/addlayer-io/dbine/commit/c5ede2b1de2c) | score 7.2/10 | — |
-| trivy | 2026-12-01 | whole repository at [`c5ede2b1d`](https://github.com/addlayer-io/dbine/commit/c5ede2b1de2c) | 0 open | — |
+| codeql | 2026-12-01 | Rust, TypeScript/Vue and workflows | 3 open | — |
+| osv | 2026-12-01 | every lockfile (Cargo, npm) at [`40a11ad34`](https://github.com/addlayer-io/dbine/commit/40a11ad34bd0) | 10 open | — |
+| scorecard | 2026-12-01 | repository settings and workflows at [`40a11ad34`](https://github.com/addlayer-io/dbine/commit/40a11ad34bd0) | score 7.2/10 | — |
+| trivy | 2026-12-01 | whole repository at [`40a11ad34`](https://github.com/addlayer-io/dbine/commit/40a11ad34bd0) | 0 open | — |
 
 ## Not counted, and why
 
@@ -375,6 +381,9 @@ Findings reviewed and found not to affect DBine. Each one says why and who decid
 | CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/hdbconnect_impl/src/conn/authentication/scram_sha256.rs` | used in tests — Vendored hdbconnect_impl 0.32.0 (upstream code, vendor/hdbconnect_impl): the SCRAM-SHA256 known-answer test in #[cfg(test)] mod tests; "manager" is the sample password of the test vector, never built into DBine. | mpanichella |
 | CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/hdbconnect_impl/src/protocol/parts/client_info.rs` | false positive — Vendored hdbconnect_impl 0.32.0 (upstream code): ClientInfoKey::as_ref returns the HANA protocol client-info key names (APPLICATION, APPLICATIONUSER, DRIVER…), not a credential. | mpanichella |
 | CodeQL rust/cleartext-storage-database: Cleartext storage of sensitive information in a database | `crates/drivers/postgres/src/session.rs` | false positive — The flagged values are fixed SQL text, not credentials: the role list only asks the server whether each role has a password (rolpassword IS NOT NULL, a boolean). DBine reads, sends and stores no password in this query. | mpanichella |
+| CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/oracledb/src/messages/auth.rs` | won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing. | mpanichella |
+| CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/oracledb/src/messages/auth.rs` | won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing. | mpanichella |
+| CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value | `vendor/oracledb/src/messages/auth.rs` | won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing. | mpanichella |
 | CodeQL js/insufficient-key-size: Use of a weak cryptographic key | `src-tauri/src/secret_sources/testdata/zoho-vectors.mjs` | used in tests — src-tauri/src/secret_sources/testdata/zoho-vectors.mjs is a test-vector generator that reproduces Zoho Vault's RSA_1024 organization-key format with a throwaway key; it is not shipped. | mpanichella |
 | CodeQL js/incomplete-multi-character-sanitization: Incomplete multi-character sanitization | `web/src/composables/releaseNotes.ts` | false positive — noteBlocks returns plain text that UpdateNotice.vue renders only with text interpolation ({{ b.text }}, never v-html), so any leftover '<script' is shown as literal text and cannot create an element. | mpanichella |
 | CodeQL js/insecure-randomness: Insecure randomness | `web/src/components/GenerateDataDialog.vue` | false positive — Math.random here makes the data generator's run id (for progress events and cancel) and its reproducible fake-data seed; neither is a secret, token or key. | mpanichella |
@@ -443,7 +452,7 @@ OpenSSF Scorecard: **7.2/10** (2026-12-01). The checks below 10, with Scorecard'
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 3/10 — 7 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |

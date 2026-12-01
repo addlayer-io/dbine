@@ -33,15 +33,15 @@
     {
       "source": "osv",
       "date": "2026-12-01",
-      "revision": "c5ede2b1de2c",
+      "revision": "40a11ad34bd0",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 7
+      "found": 10
     },
     {
       "source": "trivy",
       "date": "2026-12-01",
-      "revision": "c5ede2b1de2c",
+      "revision": "40a11ad34bd0",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -52,12 +52,12 @@
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
-      "found": 0
+      "found": 3
     },
     {
       "source": "scorecard",
       "date": "2026-12-01",
-      "revision": "c5ede2b1de2c",
+      "revision": "40a11ad34bd0",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 7.2
@@ -4323,6 +4323,72 @@
       "by": "mpanichella"
     },
     {
+      "id": "CQ-472",
+      "source": "codeql",
+      "severity": "CRITICAL",
+      "kind": "Static analysis finding",
+      "component": "vendor/oracledb/src/messages/auth.rs",
+      "found": "2026-11-29",
+      "status": "dismissed",
+      "title": "CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value",
+      "dismissed": "2026-12-01",
+      "reason": "won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing.",
+      "by": "mpanichella"
+    },
+    {
+      "id": "CQ-473",
+      "source": "codeql",
+      "severity": "CRITICAL",
+      "kind": "Static analysis finding",
+      "component": "vendor/oracledb/src/messages/auth.rs",
+      "found": "2026-11-29",
+      "status": "dismissed",
+      "title": "CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value",
+      "dismissed": "2026-12-01",
+      "reason": "won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing.",
+      "by": "mpanichella"
+    },
+    {
+      "id": "CQ-474",
+      "source": "codeql",
+      "severity": "CRITICAL",
+      "kind": "Static analysis finding",
+      "component": "vendor/oracledb/src/messages/auth.rs",
+      "found": "2026-11-29",
+      "status": "dismissed",
+      "title": "CodeQL rust/hard-coded-cryptographic-value: Hard-coded cryptographic value",
+      "dismissed": "2026-12-01",
+      "reason": "won't fix — Oracle's O5LOGON authentication protocol fixes a zero IV for these AES-CBC steps, as Oracle's own thin clients do; the server refuses any other. The values encrypted are random session-key parts, so the fixed IV reveals nothing.",
+      "by": "mpanichella"
+    },
+    {
+      "id": "CQ-477",
+      "source": "codeql",
+      "severity": "CRITICAL",
+      "kind": "Static analysis finding",
+      "component": "vendor",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
+      "id": "CQ-478",
+      "source": "codeql",
+      "severity": "CRITICAL",
+      "kind": "Static analysis finding",
+      "component": "vendor",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
+      "id": "CQ-479",
+      "source": "codeql",
+      "severity": "CRITICAL",
+      "kind": "Static analysis finding",
+      "component": "crates/dbine-driver",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
       "id": "CQ-66",
       "source": "codeql",
       "severity": "HIGH",
@@ -4765,6 +4831,42 @@
       "by": "mpanichella"
     },
     {
+      "id": "OSV-GHSA-c859-jr93-m5j4-minimatch-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "minimatch 11.0.4: minimatch: minimatch.escape() output matches more or less than the literal input",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-c859-jr93-m5j4",
+      "fixed_version": "11.0.8",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
+      "id": "OSV-GHSA-cf2h-pxjq-68xw-minimatch-3ebf69",
+      "source": "osv",
+      "severity": "HIGH",
+      "kind": "Vulnerable dependency",
+      "title": "minimatch 11.0.4: minimatch: Quadratic compile time for long wildcard patterns (regression in 11.0.0 `mergeRows`)",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-cf2h-pxjq-68xw",
+      "fixed_version": "11.0.7",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
+      "id": "OSV-GHSA-hqmv-qgp3-jx75-minimatch-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "minimatch 11.0.4: minimatch: Global pattern cache retains large expansions, enabling memory exhaustion",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-hqmv-qgp3-jx75",
+      "fixed_version": "11.0.8",
+      "found": "2026-12-01",
+      "status": "open"
+    },
+    {
       "id": "OSV-GHSA-qxr8-q827-836c-glob-3ebf69",
       "source": "osv",
       "severity": "MEDIUM",
@@ -4958,7 +5060,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
