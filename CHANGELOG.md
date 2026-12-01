@@ -39,6 +39,7 @@
 - **Comments in procedures created on Db2 and the other ODBC engines:** a procedure, function, trigger or view created from the editor was stored without its comments, because the ODBC driver took every comment out of a statement before sending it. A definition now reaches the server as written, so the source the explorer shows keeps its comments. Other statements are sent as before. Update the ODBC driver.
 - **Suggestions and grid editing after a nested comment:** on Db2, PostgreSQL, SQL Server, Sybase and ClickHouse, the editor's suggestions and the grid's detection of the table a query reads took a comment such as `/* a /* b */ c */` as ending at its first `*/`, so after one they could suggest the wrong names or find the wrong table to edit. They read it as the server does now.
 - **InfluxDB at an IPv6 address:** with a host written as a URL such as `http://[::1]` and a port, DBine connected on the URL's default port (80) instead of the connection's, and a URL with a path got the port after the path. It now adds the port as the notebook export does. Update the InfluxDB driver.
+- **Backups and scripts with data no longer stop halfway:** a DBine copy, or a database script, that included the rows stayed at the same percentage for good when it reached a table with 500 rows or more, on every engine except SQLite. It now goes on to the end ([#240](https://github.com/addlayer-io/dbine/issues/240)).
 
 ## [1.7.2] - 2026-11-28
 
