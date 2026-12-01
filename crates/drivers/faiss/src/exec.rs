@@ -316,8 +316,10 @@ impl FaissSession {
             },
         };
         let qs = queries(&idx, &data);
-        let k = usize_of(body, &["k"], Some(10))?.unwrap_or(10);
-        if k == 0 && !range {
+        // `search` keeps the `k` closest (10 by default); `range_search`
+        // everything within the radius, or its `k` closest when given.
+        let k = usize_of(body, &["k"], (!range).then_some(10))?;
+        if k == Some(0) {
             return Err(Error::Query(
                 "«k» tiene que ser un número entero mayor que cero.".into(),
             ));
@@ -334,16 +336,19 @@ impl FaissSession {
         let mut layout = Layout::new(&idx, sc.as_deref());
         layout.query = qs.len() > 1;
         layout.vector = with_vector;
-        layout.score = Some(if !idx.is_binary() && idx.metric().is_similarity() {
-            "score"
-        } else {
-            "distance"
-        });
+        layout.score = Some(rows::score_column(
+            !idx.is_binary() && idx.metric().is_similarity(),
+        ));
         let mut all = Vec::with_capacity(qs.len());
         for q in &qs {
             let hits = match radius {
-                Some(r) => engine::range_search(&idx, &query_ref(q), r, &p)?,
-                None => engine::search(&idx, &query_ref(q), k, &p)?,
+                Some(r) => {
+                    // Closest first: the cut keeps the `k` closest.
+                    let mut hits = engine::range_search(&idx, &query_ref(q), r, &p)?;
+                    hits.truncate(k.unwrap_or(usize::MAX));
+                    hits
+                }
+                None => engine::search(&idx, &query_ref(q), k.unwrap_or(10), &p)?,
             };
             all.push(hits);
         }
