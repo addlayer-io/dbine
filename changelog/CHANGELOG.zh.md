@@ -13,10 +13,17 @@
 - **Milvus：**使用用户名和密码或令牌连接 Milvus 服务器或 Zilliz Cloud。数据库、集合、别名和分区显示在资源管理器中，每个实体是一行，包含其字段和向量（float、float16、bfloat16、int8、二进制和稀疏），控制台支持 Milvus 自己的 REST 请求，例如用于相似度搜索的 `POST /v2/vectordb/entities/search`。还提供集合设计器，包含 Milvus 为每种向量类型接受的所有索引和度量、网格内编辑、与任何引擎之间的传输、与其他引擎之间的迁移、数据和架构比较、用户、角色和权限、带修复的健康检查、作为作业的加载、压缩、flush、索引构建和导入，以及 Milvus 3.0 上作为备份的快照。设置管理端口（9091）后，监视器会增加服务器指标，Profiler 会增加其慢查询日志。
 - **Ahnlich：**连接 Ahnlich 向量存储及其 AI 代理。存储显示在资源管理器中，控制台支持 Ahnlich 自己的命令，例如用于相似度搜索的 `GETSIMN`。在数据库中，每个条目的向量就是它的键，网格按该键编辑和比较条目。通过 AI 代理，条目是文本或图像，由存储的模型转换为向量，因此可以按语义搜索。两者都提供存储设计器、网格内编辑、与任何引擎之间的传输、与其他引擎之间的迁移、数据和架构比较、监视器以及健康检查。
 - **Weaviate：**使用 API 密钥连接 Weaviate 服务器或 Weaviate Cloud。集合及其租户和别名显示在资源管理器中，每个对象是一行，包含其属性和向量，控制台支持 Weaviate 自己的请求：以 JSON 编写 gRPC 请求的 `SEARCH` 和 `AGGREGATE`（在不带 GraphQL 的 Weaviate Cloud 集群上同样可用）、服务器仍支持处的 GraphQL 查询，以及 REST 请求。编辑器对这三种都提供高亮和补全。还提供集合设计器、网格内编辑、与任何引擎之间的传输、与其他引擎之间的迁移、数据和架构比较、备份、用户、角色和权限、作为外键的交叉引用、监视器以及健康检查。助手和 MCP 无需询问即可执行不调用模型的搜索。
+- **Faiss 索引文件：**无需安装任何东西，即可打开包含 Faiss 索引（`.faiss`、`.index`）的文件夹或单个索引：DBine 读写 Faiss 自己的文件格式，文件仍与 Python 中的 Faiss 兼容。每个索引是一张由 id 和向量组成的表，元数据来自旁边可选的 JSON 附属文件，控制台支持 Faiss 自己的操作，例如带有 `k`、`nprobe` 和 `efSearch` 的 `search`。Flat、IDMap、HNSW、IVF、PQ 和 SQ 索引以及二进制索引可以浏览、在 Faiss 允许的范围内编辑、从工厂字符串创建、与任何引擎之间复制、迁移、比较，并作为文件副本备份，还提供针对未训练或无法搜索的索引的健康检查。
+- **所有支持向量的引擎上的向量搜索：**右键单击任何带有向量的行并选择**查找相似项**：DBine 会用该行的向量写出引擎自己的最近邻查询，若该列有向量索引则由其处理，并在立即运行的新查询中打开，因此您始终能看到运行了什么。表（或向量单元格）上的**向量搜索…**可以按粘贴的向量、按您配置的 AI 模型转换成向量的文本，或按引擎自带的向量化器搜索，并可设置结果数量、度量、阈值、网格的筛选条件，以及在引擎支持时用于混合搜索的关键字。结果会显示搜索耗时、得分的离散程度、第一个结果领先的明显程度和查询向量的范数，并与同一列上一次搜索进行比较：共同的结果及其排名的变化。支持带 pgvector 及其同类扩展的 PostgreSQL、CockroachDB、CrateDB、RisingWave、MySQL 9、MariaDB、TiDB、OceanBase、SingleStore、Doris、StarRocks、Databend、GreptimeDB、Manticore、SQL Server 2025 和 Azure SQL、Oracle 23ai、SAP HANA Cloud、Db2、Elasticsearch、OpenSearch、Solr、Redis、Valkey、Dragonfly、MongoDB Atlas、FerretDB、Cosmos DB、Couchbase、Cassandra、Neo4j、Memgraph、ClickHouse、DuckDB、libSQL、BigQuery、Spanner、Snowflake、Qdrant、Chroma、Milvus、Weaviate、LanceDB、Pinecone 和 Ahnlich；每个引擎会写出其版本支持的形式，或说明需要哪个版本。请更新驱动。
+- **文本转向量：**向量搜索使用助手的提供方把文本转换成向量：内置模型、Ollama、LM Studio，或您自己的 OpenAI、Azure OpenAI、Google Gemini、xAI 或 OpenAI 兼容服务器的密钥。内置模型会在首次使用时下载其嵌入模型：与 Ollama 提供的相同的 nomic-embed-text，以及能很好理解西班牙语和其他语言的 bge-m3。使用内置模型、Ollama 或 LM Studio 时不会向任何地方发送任何内容；使用 API 密钥时，只有您输入的文本会发送给该提供方，DBine 会事先告知。向量必须具有该列的维度：DBine 只向模型询问一次，且从不截断向量。
+- **嵌入向量地图：**表上的**嵌入向量地图…**会用 PCA、t-SNE 或 UMAP 以 2D 或 3D 绘制其前若干行（最多 5,000 行）的向量，按某一列或按在原始向量上找到的聚类（k-means 或 DBSCAN）着色，每个点以某一列命名。单击某个点可查看其在样本中的最近邻；3D 地图拖动时旋转，用滚轮缩放。它始终会说明显示的是样本，而不是整张表。
 
 ### 改进
 - **更安静的首次启动：**DBine 首先提供的是导入电脑上其他数据库工具的连接（如果找到的话），随后才是关于使用数据的提示。支持项目的提醒不再在第一次出现；它会等到 DBine 在 7 个不同的日子被使用过，之后每月出现一次。
 - **隐藏的标签页更早释放内存：**超过 5 分钟（原为 30 分钟）没有查看的查询编辑器会从内存中释放其结果，并在您再次打开其标签页时从您电脑上的加密副本恢复，无需执行任何操作（[#216](https://github.com/addlayer-io/dbine/issues/216)）。
+- **助手在 Db2 上的向量搜索：**助手和 MCP 无需询问即可运行 Db2 的向量搜索，与其他内置向量函数只读的引擎一样。
+- **更多引擎的测试数据与掩码中的稀疏向量：**现在，**生成测试数据**会以各引擎自己的形式填充 Qdrant、Milvus、Pinecone、Chroma Cloud、Elasticsearch 和 OpenSearch 的稀疏向量，而不是留空；掩码后的子集会把它们保留为稀疏向量，而不是清空。其值与词项权重一样保持为正。在 Elasticsearch 上，测试数据使用小词表中的词，掩码后的向量会得到编造的词，因此文档自己的词不会进入副本。
+- **向量数据库的代码质量：**编辑器现在会标记 Qdrant、Chroma、Milvus、Pinecone、Weaviate、Ahnlich 和 LanceDB 中有风险的请求：筛选条件匹配全部内容的删除或更新、删除整个集合、索引、存储或表、不带限制的完整读取、不带 `LIMIT` 的 LanceDB 向量搜索，以及调用由您的提供方计费的模型的 Weaviate 搜索。
 
 ### 修复
 - **MariaDB 11.8.10 及更高版本中的函数说明：**在这些版本中，编辑器对内置函数的建议没有说明，因为其帮助表不再包含每个函数的语法。现在会再次显示服务器的说明以及 DBine 已知的参数。请更新 MySQL 驱动。
@@ -25,6 +32,10 @@
 - **迁移到 DynamoDB：**新表不再因“目标中缺少列”而复制失败；这是因为新的 DynamoDB 表在有行之前只描述其键。
 - **安全，PostgreSQL：**在另一个用户创建了与 PostgreSQL 自带函数或运算符同名的函数或运算符的数据库中，DBine 对自身工作施加的保护会在写入行的笔记本单元格中途失效，因此以 Update 或 Upsert 模式写入仍可能以您的权限执行该用户的代码。现在它对整个写入（包括其事务）都有效。请更新 PostgreSQL 驱动。
 - **安全，重命名：**重命名后重新放回的代码，现在在其注释会因服务器是否嵌套注释而读法不同时，也会留待审查；在被删除并重新创建的情况下（如 CockroachDB），若其以所有者的权限运行（`SECURITY DEFINER`）却没有指明该所有者，也会留待审查，因为重新创建后它将以您的身份运行。被重命名对象自身的定义，在引擎为重命名而重新编写它的情况下（SQL Server 和 Babelfish 的模块、某些引擎的视图），同样会被检查；未通过时，脚本会被拒绝，需手动重命名该对象。
+- **Db2 中的嵌套注释：**Db2 会把一个 `/* … */` 内部的另一个 `/* … */` 当作嵌套，DBine 现在在 Db2 for LUW、IBM i 和 z/OS 上也以同样方式读取。带有嵌套注释的查询，例如 `SELECT 1 /* a /* b */ c */ FROM SYSIBM.SYSDUMMY1`，不再失败；在其内部被注释掉的语句，例如 `/* old /* note */ DROP TABLE t; */`，不再运行。编辑器的参数和名称查找在 Db2、PostgreSQL、SQL Server、Sybase 和 ClickHouse 上也像服务器一样读取嵌套注释。请更新 ODBC 驱动。
+- **在 Db2 和其他 ODBC 引擎上创建的过程中的注释：**从编辑器创建的过程、函数、触发器或视图被保存时没有注释，因为 ODBC 驱动在发送前会去掉语句中的所有注释。现在定义会按原样发送到服务器，因此资源管理器显示的源码会保留其注释。其他语句的发送方式不变。请更新 ODBC 驱动。
+- **嵌套注释之后的建议和网格编辑：**在 Db2、PostgreSQL、SQL Server、Sybase 和 ClickHouse 上，编辑器的建议以及为在网格中编辑而检测查询所读取的表时，会把 `/* a /* b */ c */` 这样的注释当作在第一个 `*/` 处结束，因此在其后可能建议错误的名称，或找到错误的待编辑表。现在它们像服务器一样读取。
+- **IPv6 地址上的 InfluxDB：**当主机写成 `http://[::1]` 这样的 URL 并带有端口时，DBine 会连接到 URL 的默认端口（80）而不是连接的端口，带路径的 URL 则会把端口加在路径之后。现在它像笔记本导出一样添加端口。请更新 InfluxDB 驱动。
 
 ## [1.7.2] - 2026-11-28
 
