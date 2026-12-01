@@ -938,6 +938,7 @@ async fn duck_entry(
         cancelled: Default::default(),
         autocommit: std::sync::atomic::AtomicBool::new(true),
         switched_to: Default::default(),
+        process_id: Default::default(),
     });
     state.sessions.insert(key.to_string(), entry.clone());
     Ok(entry)
