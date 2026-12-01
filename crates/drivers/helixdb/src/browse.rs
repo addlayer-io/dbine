@@ -182,8 +182,9 @@ fn boolean(column: &str, b: bool) -> J {
     )
 }
 
-/// One column filter as a HelixDB predicate.
-fn condition(f: &ColumnFilter) -> Result<J> {
+/// One column filter as a HelixDB predicate (the browse's, and the
+/// vector search's candidate scan: `vsearch`).
+pub(crate) fn condition(f: &ColumnFilter) -> Result<J> {
     let c = f.column.as_str();
     Ok(match f.op {
         FilterOp::Eq => compare("eq", c, first(f)?)?,

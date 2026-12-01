@@ -22046,5 +22046,6 @@
   "una conexión de este paso ya no existe: elegila de nuevo en el paso": "이 단계의 연결이 더 이상 없습니다. 단계에서 다시 선택하세요",
   "{0} (no se ejecutó)": "{0}(실행하지 않음)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0}은(는) 테이블의 데이터를 읽는데, 이 단계에서는 AI 제공자에게 데이터를 보낼 수 없습니다. 구조만 읽습니다.",
-  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 도구 | 연결 | 데이터베이스 | 결과 | 소요 시간 |"
+  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 도구 | 연결 | 데이터베이스 | 결과 | 소요 시간 |",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss에서는 인덱스의 벡터인 «vector» 열에서 검색합니다. «{0}»은(는) 해당하지 않습니다."
 }

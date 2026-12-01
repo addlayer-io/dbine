@@ -22046,5 +22046,6 @@
   "una conexión de este paso ya no existe: elegila de nuevo en el paso": "une connexion de cette étape n'existe plus : choisissez-la à nouveau dans l'étape",
   "{0} (no se ejecutó)": "{0} (non exécuté)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} lit des données des tables, et cette étape n'autorise pas l'envoi de données au fournisseur d'IA : elle ne lit que la structure.",
-  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Outil | Connexion | Base de données | Résultat | Durée |"
+  "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Outil | Connexion | Base de données | Résultat | Durée |",
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Dans Faiss, la recherche porte sur la colonne «vector», le vecteur de l'index : «{0}» n'est pas cette colonne."
 }

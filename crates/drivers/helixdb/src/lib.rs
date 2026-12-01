@@ -45,6 +45,7 @@ mod sync;
 mod transfer;
 mod unsupported;
 mod value;
+mod vsearch;
 
 /// Node labels, in the tree.
 pub const LABEL: &str = "label";
@@ -203,6 +204,20 @@ impl Driver for HelixDb {
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
         edit::delete_script(target, keys)
+    }
+
+    /// A native read of the vector index's hits, prefiltered by the grid's
+    /// filters (see [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::script(target, req)
     }
 
     /// A label's indexes: vector (HNSW with HelixDB's fixed settings),

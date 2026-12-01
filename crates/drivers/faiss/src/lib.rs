@@ -35,6 +35,7 @@ mod steps;
 pub mod store;
 mod transfer;
 mod unsupported;
+pub mod vsearch;
 
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
     vec![Arc::new(Faiss)]
@@ -69,7 +70,7 @@ fn info() -> &'static DriverInfo {
 
 pub const QUERY_HELP: &str = "Consola de Faiss: un comando por bloque, con los métodos de Faiss: el comando, el índice y un cuerpo JSON; los bloques se separan con una línea en blanco.\n\
   search docs {\"vector\": [0.1, 0.2, 0.3], \"k\": 5}   (o \"vectors\": [[…], […]], o \"id\": 7 para buscar como un vector guardado; \"nprobe\", \"efSearch\", \"exact\": true)\n\
-  range_search docs {\"vector\": [0.1, 0.2, 0.3], \"radius\": 0.5}\n\
+  range_search docs {\"vector\": [0.1, 0.2, 0.3], \"radius\": 0.5}   (lo que queda dentro del radio: una distancia menor o, con ip y jaccard, un puntaje mayor; con \"k\", solo los k más cercanos)\n\
   reconstruct docs {\"ids\": [7, 8]}   |   reconstruct_n docs {\"start\": 0, \"n\": 100}\n\
   add docs {\"ids\": [7], \"vectors\": [[0.1, 0.2, 0.3]], \"fields\": [{\"titulo\": \"a\"}]}   (sin \"ids\", Faiss da las posiciones; los ids propios piden un IDMap o un IVF)\n\
   update docs {\"ids\": [7], \"vectors\": [[…]], \"fields\": [{…}]}   |   remove_ids docs {\"ids\": [7]}   |   drop_field docs {\"field\": \"titulo\"}\n\
@@ -112,6 +113,20 @@ impl Driver for Faiss {
             database_properties: true,
             ..Capabilities::default()
         }
+    }
+
+    /// The console's `search`, or `range_search` with a threshold (see
+    /// [`vsearch`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vsearch::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vsearch::script(target, req)
     }
 
     /// Faiss's plain search has no plan to show.

@@ -111,7 +111,7 @@ pub fn function_catalog() -> Vec<FunctionInfo> {
         c("list", ""),
         c("info", "<índice>"),
         c("search", "<índice> {\"vector\": [...], \"k\": 10, \"nprobe\": 1, \"efSearch\": 16, \"exact\": false}"),
-        c("range_search", "<índice> {\"vector\": [...], \"radius\": 0.5}"),
+        c("range_search", "<índice> {\"vector\": [...], \"radius\": 0.5, \"k\": 10}"),
         c("reconstruct", "<índice> {\"ids\": [...]}"),
         c("reconstruct_n", "<índice> {\"start\": 0, \"n\": 100}"),
         c("add", "<índice> {\"vectors\": [[...]], \"ids\": [...], \"fields\": [{...}]}"),
