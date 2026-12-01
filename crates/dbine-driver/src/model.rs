@@ -629,6 +629,14 @@ pub fn json_bytes(b: &[u8]) -> serde_json::Value {
     s.into()
 }
 
+/// The hex digits of a whole [`json_bytes`] / [`json_spatial_bytes`] value
+/// (`0x…`, maybe empty), for a script that writes it back as a binary
+/// literal; `None` for anything else, a value cut short (`…`) included.
+pub fn json_bytes_hex(v: &serde_json::Value) -> Option<&str> {
+    let hex = v.as_str()?.strip_prefix("0x")?;
+    (hex.len() % 2 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hex)
+}
+
 /// A spatial value's bytes (WKB, EWKB, MySQL's SRID + WKB, SQL Server's
 /// geometry serialization, SpatiaLite / GeoPackage blobs) as `0x…` hex,
 /// whole: the results' map view decodes them in the UI, so they aren't cut at
