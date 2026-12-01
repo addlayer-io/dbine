@@ -140,6 +140,11 @@ Each button appears only where the engine has the action (see
 - **Ahnlich and Ahnlich AI** list the connected clients and since when
   (`LISTCLIENTS`). Ahnlich runs no work of its own that a client can see, and
   its protocol has no call to disconnect a client or cancel its commands.
+- **HelixDB** has no processes: its API doesn't list the queries running,
+  can't cancel one from another request (DBine cuts it by closing the
+  connection, and the server cuts Cypher and SQL at 30 seconds) and has no
+  sessions. An index build is followed with its operation id in the Monitor
+  and the index's own operations.
 - **Weaviate** has no processes: it doesn't list the requests it is serving
   or let them be cancelled, and it has no sessions. What runs on its own
   (backups, the indexing queue) is in the Monitor and in Backups.

@@ -735,3 +735,132 @@ async fn transfer_rules2_memgraph() {
     let url = std::env::var("DBINE_TEST_MEMGRAPH_URL").unwrap_or_else(|_| "localhost:27687".into());
     rules2("memgraph", &url).await;
 }
+
+fn relationship(name: &str) -> ObjectRef {
+    ObjectRef {
+        kind: "relationship".into(),
+        schema: None,
+        name: name.into(),
+    }
+}
+
+/// `Err` with the message when `cond` doesn't hold (the test cleans up before it fails).
+macro_rules! ensure {
+    ($cond:expr, $($msg:tt)+) => {
+        if !$cond {
+            return Err(format!($($msg)+));
+        }
+    };
+}
+
+/// The ids a migration reads besides the properties, by HelixDB's names: `$id` a node's or a
+/// relationship's, `$from` / `$to` a relationship's start and end nodes', as text (`elementId`
+/// on Neo4j 5, `id` as text on Memgraph), on labels whose names need quoting. Asked for alone;
+/// a read of every column stays the properties, and a node has no ends.
+async fn ids(id: &str, url: &str, id_of: &str) {
+    let mut s = open(id, url).await;
+    let (person, knows) = ("Dbine Ids Person", "DBINE IDS KNOWS");
+    let clean = format!("MATCH (n:`{person}`) DETACH DELETE n");
+    run(&mut s, &clean).await;
+    run(
+        &mut s,
+        &format!(
+            "CREATE (a:`{person}` {{name: 'ana'}}), (b:`{person}` {{name: 'beto'}}), \
+             (a)-[:`{knows}` {{since: 2020}}]->(b)"
+        ),
+    )
+    .await;
+    let r: Result<(), String> = async {
+        let people = run(
+            &mut s,
+            &format!("MATCH (n:`{person}`) RETURN {id_of} AS id, n.name AS name ORDER BY name"),
+        )
+        .await;
+        let want: Vec<(String, String)> = people.results[0]
+            .rows
+            .iter()
+            .map(|r| {
+                let t = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
+                (t(&r[0]), t(&r[1]))
+            })
+            .collect();
+        ensure!(want.len() == 2 && !want[0].0.is_empty(), "{want:?}");
+        let text = |c: &Cell| match c {
+            Cell::Text(t) => t.clone(),
+            other => format!("not text: {other:?}"),
+        };
+        let got = read(&mut s, person, Some(vec!["$id", "name"]))
+            .await
+            .map_err(|e| e.to_string())?;
+        let types: Vec<(&str, &str)> = got
+            .columns
+            .iter()
+            .map(|c| (c.name.as_str(), c.type_name.as_str()))
+            .collect();
+        ensure!(
+            types == [("$id", "STRING"), ("name", "STRING")],
+            "{types:?}"
+        );
+        let mut rows: Vec<(String, String)> = got
+            .rows
+            .iter()
+            .map(|r| (text(&r[0]), text(&r[1])))
+            .collect();
+        rows.sort_by(|a, b| a.1.cmp(&b.1));
+        ensure!(rows == want, "{rows:?} / {want:?}");
+        // The relationship's own id and its ends, which are the nodes' ids.
+        let sink = Arc::new(Mutex::new(Collect::default()));
+        let spec = ReadSpec {
+            table: relationship(knows),
+            columns: Some(["$id", "$from", "$to", "since"].map(String::from).to_vec()),
+            filter: None,
+        };
+        s.read_batches(&spec, sink.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        let got = std::mem::take(&mut *sink.lock().unwrap());
+        ensure!(got.rows.len() == 1, "{:?}", got.rows);
+        let r = &got.rows[0];
+        ensure!(
+            !text(&r[0]).is_empty() && !text(&r[0]).starts_with("not text"),
+            "{r:?}"
+        );
+        ensure!(
+            (text(&r[1]), text(&r[2])) == (want[0].0.clone(), want[1].0.clone()),
+            "{r:?} / {want:?}"
+        );
+        ensure!(r[3] == Cell::Int(2020), "{r:?}");
+        // Every column: the properties only.
+        let all = read(&mut s, person, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let names: Vec<&str> = all.columns.iter().map(|c| c.name.as_str()).collect();
+        ensure!(names == ["name"], "{names:?}");
+        // A node has no ends.
+        match read(&mut s, person, Some(vec!["$from"])).await {
+            Err(e) => ensure!(e.to_string().contains("$from"), "{e}"),
+            Ok(_) => return Err("a node read $from".into()),
+        }
+        Ok(())
+    }
+    .await;
+    run(&mut s, &clean).await;
+    r.unwrap();
+}
+
+#[tokio::test]
+#[ignore]
+async fn transfer_ids_neo4j() {
+    let _one = SERIAL.lock().await;
+    let url = std::env::var("DBINE_TEST_NEO4J_URL")
+        .unwrap_or_else(|_| "neo4j:dbine-test-pass@localhost:17687".into());
+    ids("neo4j", &url, "elementId(n)").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn transfer_ids_memgraph() {
+    let _one = SERIAL.lock().await;
+    let url = std::env::var("DBINE_TEST_MEMGRAPH_URL").unwrap_or_else(|_| "localhost:27687".into());
+    ids("memgraph", &url, "toString(id(n))").await;
+}

@@ -66,7 +66,8 @@ These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
 `BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch, Qdrant and Milvus 3.0 snapshots, Weaviate's
 backup modules, Chroma Cloud forks, the backups and collections of a Pinecone project, the tags
 on a LanceDB table's versions, the file copies of Faiss…),
-where they exist (Ahnlich has none: it saves its data to a file when started
+where they exist (HelixDB has none: its API has no backup call, so its storage is copied
+with the server stopped or with the storage provider's snapshots; Ahnlich has none: it saves its data to a file when started
 with `--enable-persistence`, and a backup is a copy of that file):
 
 - **History:** what the server has on record (date, type, database, size,

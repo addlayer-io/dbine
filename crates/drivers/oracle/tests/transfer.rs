@@ -869,6 +869,59 @@ async fn transfer_dates_zones_and_json() {
     }
 }
 
+/// A table read again in the same session after its statistics were
+/// gathered (as the server's automatic statistics job does): the read's
+/// cached describe query is described again by the server, which used to
+/// end the native copy with ORA-01002 (`transfer_dates_zones_and_json`
+/// failed so now and then in CI).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn transfer_reads_again_after_statistics() {
+    let driver = dbine_driver_oracle::drivers().remove(0);
+    let mut s = session().await;
+    let mut t = session().await;
+    let ddl = "(id NUMBER PRIMARY KEY, tz TIMESTAMP WITH TIME ZONE, js JSON, cl CLOB)";
+    for name in ["dbine_tr_ssrc", "dbine_tr_sdst"] {
+        drop_table(&mut s, name).await;
+        run(&mut s, &format!("CREATE TABLE {name} {ddl}")).await;
+    }
+    run(
+        &mut s,
+        "INSERT INTO dbine_tr_ssrc SELECT level, TIMESTAMP '2024-07-01 10:00:00 America/New_York', JSON('{\"n\":' || level || '}'), 'texto ' || level
+           FROM dual CONNECT BY level <= 3",
+    )
+    .await;
+    run(&mut s, "COMMIT").await;
+    let (cols, _, n) = read(&mut s, "DBINE_TR_SSRC").await;
+    assert_eq!(n, 3);
+    run(
+        &mut s,
+        "BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, 'DBINE_TR_SSRC', no_invalidate => FALSE); END;",
+    )
+    .await;
+    let (_, batches, n) = read(&mut s, "DBINE_TR_SSRC").await;
+    assert_eq!(n, 3, "read again");
+    assert_eq!(sorted(&batches)[2][3], Cell::Text("texto 3".into()));
+    let spec = dbine_driver::transfer::CopySpec {
+        source: ReadSpec {
+            table: table("DBINE_TR_SSRC"),
+            columns: None,
+            filter: None,
+        },
+        target: load_spec("DBINE_TR_SDST", &cols, false, false),
+    };
+    let n = driver
+        .copy_native(&mut *s, &mut *t, &spec, &|_| {})
+        .await
+        .expect("copy_native after the statistics");
+    assert_eq!(n, 3);
+    let out = run(&mut s, "SELECT COUNT(*) FROM dbine_tr_sdst").await;
+    assert_eq!(out.results[0].rows[0][0], serde_json::json!(3));
+    for name in ["dbine_tr_ssrc", "dbine_tr_sdst"] {
+        drop_table(&mut s, name).await;
+    }
+}
+
 /// The grid shows WITH TIME ZONE values with their own local clock, and a
 /// value the client can't decode (a region) is an error, not a dead session.
 #[tokio::test(flavor = "multi_thread")]

@@ -112,7 +112,9 @@
     "approveAll": "Lesezugriffe in dieser Unterhaltung genehmigen",
     "note": "Schreibgeschützt: DBine führt sie in einer Sitzung aus, die jede Änderung ablehnt. Wenn Sie ablehnen, macht das Modell ohne diese Daten weiter.",
     "titleStructure": "Das Modell ({{model}}) möchte die Struktur von {{connection}} › {{database}} lesen:",
-    "noteStructure": "Nur die Struktur, nie Zeilen. Bei einem externen Modell fragt DBine vor jedem Lesezugriff nach, den das Modell wählt: So kann ein Server diese Zugriffe nicht nutzen, um Daten aus der Unterhaltung oder von Ihrem Computer abzuziehen. Wenn Sie ablehnen, macht das Modell ohne diese Struktur weiter."
+    "noteStructure": "Nur die Struktur, nie Zeilen. Bei einem externen Modell fragt DBine vor jedem Lesezugriff nach, den das Modell wählt: So kann ein Server diese Zugriffe nicht nutzen, um Daten aus der Unterhaltung oder von Ihrem Computer abzuziehen. Wenn Sie ablehnen, macht das Modell ohne diese Struktur weiter.",
+    "titleWrite": "Das Modell ({{model}}) möchte {{connection}} › {{database}} mit diesem Code ändern:",
+    "noteWrite": "Nichts läuft, bis Sie es genehmigen. Wenn Sie ablehnen, macht das Modell ohne diese Änderung weiter."
   },
   "link": {
     "title": "Link öffnen",
@@ -189,5 +191,14 @@
     "removeConfirm": "Schlüssel und Einstellungen von {{provider}} von diesem Computer entfernen?",
     "urlRequired": "Geben Sie die URL ein.",
     "keyRequired": "Fügen Sie den API-Schlüssel ein."
+  },
+  "approvalSetting": {
+    "label": "Vor Änderungen an Daten oder Struktur durch die KI Genehmigung verlangen",
+    "help": "Gilt für den Assistenten, MCP-Clients und den Agenten der geplanten Aufgaben sowie für Lesezugriffe, die der Server nicht als schreibgeschützt sicherstellen kann. Schreibgeschützte Verbindungen und Verbindungen mit dem Tag prod werden nie geändert.",
+    "locked": "Ihr Unternehmen verlangt diese Genehmigung, daher lässt sie sich nicht deaktivieren.",
+    "offNote": "Deaktiviert: Die KI führt ihre Änderungen ohne Rückfrage aus. Alles wird in Einstellungen › MCP › Aktivität protokolliert.",
+    "offTitle": "Genehmigung deaktivieren",
+    "offConfirm": "Ohne Genehmigung führen der Assistent, MCP-Clients und der Agent der geplanten Aufgaben Änderungen an Ihren Datenbanken (INSERT, UPDATE, DELETE, DDL) ohne Rückfrage aus. Eine missverstandene Anfrage oder ein Text in der Datenbank, dem das Modell folgt, kann Daten löschen oder ändern. Trotzdem deaktivieren?",
+    "offOk": "Deaktivieren"
   }
 }

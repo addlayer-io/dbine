@@ -160,7 +160,7 @@ function sessionCounts(s: McpSession) {
 }
 
 const sessionText: SessionText = {
-  title: (s) => t('mcp:sessions.nbTitle', { client: s.client, when: sessionWhen(s) }),
+  title: (s) => t('mcp:sessions.nbTitle', { client: tb(s.client), when: sessionWhen(s) }),
   summary: (s) => [sessionCounts(s), s.connections.length ? t('mcp:sessions.nbConnections', { names: s.connections.join(', ') }) : '']
     .filter(Boolean).join('\n\n'),
   explored: (items) => `${t('mcp:sessions.nbExplored')}\n\n${items}`,
@@ -196,6 +196,8 @@ function fmtDate(iso: string | null | undefined) {
 /** The log's `execute:approved`… as "execute · aprobado". */
 function toolLabel(tool: string) {
   const [name, phase] = tool.split(':');
+  // An agent step's run starts (tasks/agent.rs): "inicio del agente".
+  if (name === 'agent') return t('mcp:phase.agentStart');
   return phase ? `${name} · ${t(`mcp:phase.${phase}`)}` : tool;
 }
 
@@ -303,7 +305,7 @@ onBeforeUnmount(() => unlisten?.());
         <el-table-column :label="$t('mcp:col.at')" width="190">
           <template #default="{ row }">{{ sessionWhen(row) }}</template>
         </el-table-column>
-        <el-table-column prop="client" :label="$t('mcp:col.client')" width="110" show-overflow-tooltip />
+        <el-table-column prop="client" :label="$t('mcp:col.client')" width="110" show-overflow-tooltip><template #default="{ row }">{{ tb(row.client) }}</template></el-table-column>
         <el-table-column :label="$t('mcp:sessions.connections')" width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.connections.join(', ') }}</template>
         </el-table-column>
@@ -324,7 +326,7 @@ onBeforeUnmount(() => unlisten?.());
         <el-table-column :label="$t('mcp:col.at')" width="150">
           <template #default="{ row }">{{ fmtDate(row.at) }}</template>
         </el-table-column>
-        <el-table-column prop="client" :label="$t('mcp:col.client')" width="110" show-overflow-tooltip />
+        <el-table-column prop="client" :label="$t('mcp:col.client')" width="110" show-overflow-tooltip><template #default="{ row }">{{ tb(row.client) }}</template></el-table-column>
         <el-table-column prop="connection" :label="$t('mcp:col.connection')" width="120" show-overflow-tooltip />
         <el-table-column :label="$t('mcp:col.tool')" width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ toolLabel(row.tool) }}</template>

@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich dan Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Lihat masalah",
@@ -311,6 +312,11 @@
       "title": "Kolom tidak dikenal",
       "message": "«{{table}}» tidak memiliki kolom «{{column}}»",
       "why": "Kolom tersebut tidak termasuk kolom tabel yang sudah dimuat. Hanya kolom yang dikualifikasi (alias.kolom) atau dari daftar INSERT yang diperiksa, dan hanya jika tabelnya ada dan kolomnya sudah dimuat."
+    },
+    "drop-index": {
+      "title": "Menghapus indeks",
+      "message": "Menghapus indeks {{kind}} pada {{property}}: data tetap ada, tetapi pencarian yang memakainya gagal atau memindai seluruh label",
+      "why": "Node dan edge tetap ada, tetapi di HelixDB pencarian vektor dan teks hanya berfungsi dengan indeksnya: tanpa indeks, vector_search_… dan text_search_… menjawab index_not_found. Tanpa indeks kesetaraan atau rentang, filter dan pengurutan pada properti itu memindai semua elemen label, dan indeks unik tidak lagi mencegah nilai yang berulang. Membuatnya kembali akan membangunnya ulang pada semua elemen, di latar belakang. Pastikan terhubung ke server yang benar dan indeks tersebut memang yang diinginkan."
     }
   }
 }

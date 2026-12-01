@@ -24,6 +24,8 @@ pub mod kinds {
     pub const SEND_MAIL: &str = "send_mail";
     pub const RUN_NOTEBOOK: &str = "run_notebook";
     pub const SEND_MESSAGE: &str = "send_message";
+    /// An AI model works on chosen connections through DBine's tools.
+    pub const AI_AGENT: &str = "ai_agent";
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -35,7 +35,8 @@
     "pinecone": "Pinecone",
     "weaviate": "Weaviate",
     "ahnlich": "Ahnlich y Ahnlich AI",
-    "lancedb": "LanceDB"
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Ver problemas",
@@ -303,6 +304,11 @@
       "title": "ORDER BY distance(…) sin LIMIT",
       "message": "ORDER BY distance(…) sin LIMIT calcula la distancia de cada fila y ordena la tabla entera",
       "why": "LanceDB hace la búsqueda vectorial con su índice solo en la forma ORDER BY distance(…) LIMIT k. Sin LIMIT, la consulta calcula la distancia de todas las filas y las ordena todas: un recorrido completo, sin índice. Agregá LIMIT con la cantidad de vecinos que necesitás."
+    },
+    "drop-index": {
+      "title": "Borrar un índice",
+      "message": "Borra el índice {{kind}} de {{property}}: los datos quedan, pero las búsquedas que lo usan fallan o recorren toda la etiqueta",
+      "why": "Los nodos y las aristas quedan, pero en HelixDB las búsquedas vectoriales y de texto solo funcionan con su índice: sin él, vector_search_… y text_search_… responden index_not_found. Sin un índice de igualdad o de rango, los filtros y los órdenes por esa propiedad recorren todos los elementos de la etiqueta, y un índice único deja de impedir valores repetidos. Volver a crearlo lo reconstruye sobre todos los elementos, en segundo plano. Asegurate de estar conectado al servidor correcto y de que el índice sea el que querés."
     },
     "unknown-table": {
       "title": "Tabla desconocida",

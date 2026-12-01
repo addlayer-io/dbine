@@ -111,6 +111,20 @@ Comments and blank lines belong to no statement.
   whole body, a `{` starts a GraphQL query. An SQL line is refused with a
   hint, since Weaviate has no SQL. Whole lines starting with `#` or `//`
   between statements are comments.
+- **HelixDB (console).** Four kinds of unit in one script. **Cypher** is the
+  default: a statement ends at `;` or at a blank line (HelixDB runs it at
+  `POST /v2/cypher`). A unit that starts with `SELECT`, `INSERT`, `UPDATE`,
+  `DELETE` or `TRUNCATE` is **SQL**, which HelixDB translates to Cypher
+  (`POST /v2/sql`). A **JSON object** on its own is a native query, the
+  operation tree sent to `POST /v2/query`; it ends where its braces close. A
+  `METHOD /path` line with its JSON body below is a raw **HTTP request**
+  (`GET /v2/diagnostics`, `POST /v2/cypher/explain`…). Vector search and index
+  management (`vector_search_nodes`, `create_index`) exist only in native
+  queries: Cypher and SQL have no syntax for them. Whole lines starting with
+  `#`, `//` or `--` between units are comments. The language is Cypher with
+  its own dialect, so `(:Label)` and `[:REL]` aren't taken for `:name`
+  parameters. Errors are placed on their line. It is HelixDB 2; HelixQL (v1)
+  isn't supported.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -243,6 +257,9 @@ completed as keywords, not as functions.
   and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
   static catalog: Pinecone lists none.
 - **LanceDB.** DataFusion's scalar, aggregate, window and table functions and LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`, read from the console's own context.
+- **HelixDB.** The functions of the Cypher profile it accepts and the keys of
+  a native query, from a static catalog: HelixDB lists none and gives no
+  version.
 - **Faiss.** The console's commands (`search`, `range_search`, `reconstruct`, `add`, `create`, `set`, `backup`…), each with the shape of its JSON body, from a static catalog.
 - **Milvus.** The functions and operators of its boolean expressions (the
   `filter` of queries and searches), `count(*)` and the keys of its search

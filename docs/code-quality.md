@@ -110,10 +110,10 @@ In addition to `select-star`, `dml-without-where` and `leading-wildcard`:
 
 | Rule | Severity | Detects |
 |---|---|---|
-| `write-all` | Error | A write without a filter, or with one that matches everything. Also in the search consoles, etcd, Qdrant, Pinecone, Weaviate and Ahnlich. |
+| `write-all` | Error | A write without a filter, or with one that matches everything. Also in the search consoles, etcd, Qdrant, Pinecone, Weaviate, Ahnlich and HelixDB. |
 | `where-operator` | Warning | `$where`, which runs JavaScript per document. |
 | `unanchored-regex` | Warning | A regular expression that doesn't start with `^`. Also in CouchDB. |
-| `read-all` | Suggestion | A read without a filter. Also in CouchDB, etcd, Chroma and LanceDB. |
+| `read-all` | Suggestion | A read without a filter. Also in CouchDB, etcd, Chroma, LanceDB and HelixDB. |
 
 ### CouchDB
 
@@ -128,10 +128,11 @@ In addition to `select-star`, `dml-without-where` and `leading-wildcard`:
 Each vector database gets rules for its own requests or statements. A rule
 flags only what the engine really does: what a server refuses or bounds by
 itself isn't flagged, and that was checked against Qdrant, Chroma 0.5.23,
-0.6.3 and 1.x, Milvus 2.6, Weaviate and Pinecone Local containers (Ahnlich's
-and LanceDB's from their languages as DBine's drivers read them). The rule
-they share is `drop-collection` (Warning): deleting a whole collection,
-index, namespace, store or table, with all its records.
+0.6.3 and 1.x, Milvus 2.6, Weaviate, Pinecone Local and HelixDB v0.0.19
+containers (Ahnlich's and LanceDB's from their languages as DBine's drivers
+read them). The rule they share is `drop-collection` (Warning): deleting a
+whole collection, index, namespace, store, table or label, with all its
+records.
 
 #### Qdrant
 
@@ -221,6 +222,44 @@ The rules of all SQL engines (`dml-without-where`, `leading-wildcard`,
 
 `DROP INDEX` and `DROP TAG` keep the rows and aren't flagged.
 
+#### HelixDB
+
+Its console holds four kinds of unit, cut where the driver cuts them (see
+[query-editor.md](query-editor.md)), and each one gets the rules of its
+language:
+
+- **Cypher** statements: the rules of
+  [Neo4j, Memgraph and Neptune](#neo4j-memgraph-and-neptune). A statement ends
+  at `;` or at a blank line, so each one is checked on its own.
+- **SQL** statements (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`):
+  the rules of [all SQL engines](#all-sql-engines).
+- **Native queries**, the operation tree alone or after `POST /v2/query`:
+  HelixDB's own rules, below.
+- **Other HTTP requests** (`GET /v2/diagnostics`, `POST /v2/cypher/explain`…):
+  none.
+
+The comment lines between units (`#`, `//`, `--`) aren't read.
+
+| Rule | Severity | Detects |
+|---|---|---|
+| `write-all` | Error | `drop` of every node or every edge (`{"nodes": {"reference": "all"}}`, `{"edges": …}`), `drop_edge` from every node to every node (`"to": "all"`), and `set_property` or `remove_property` on every node or edge, or on every element of a label. |
+| `drop-collection` | Warning | `drop` of every element of a label: `nodes_where` or `edges_where` whose predicate is only `$label = "…"` (also within `and` or `or`), or `has_label` over every element. That is how a label is dropped, and a node takes its edges with it. Also `drop_edge_labeled` from every node to every node. |
+| `drop-index` | Warning | `drop_index` of a vector, text, equality or range index (`node_vector`, `edge_text`…). The elements stay, but a vector or text search answers `index_not_found`, filters and sorts on the property scan the whole label, and a unique index no longer refuses repeated values. |
+| `read-all` | Suggestion | An entry that returns every node or edge, or every element of a label, with no `limit` or `range`. HelixDB's diagnostics list these reads as unbounded scans. |
+
+A selection is followed through the operations that keep every element
+(`dedup`, `as`, `store`, `order_by`, `order_by_multiple` and the projections:
+`value_map`, `values`, `project`, `edge_properties`, `id`, `label`). A
+`limit`, `range`, `where` or `has`, a traversal, ids, a variable or a predicate
+on another property make it partial, and partial selections aren't flagged.
+
+Not flagged: what the server refuses (an empty `and` or `or`, and
+`drop_edge_by_id` of every edge, `"edges": "all"`); a vector or text search
+without `k`, which the server requires; and `count`, `group_count` and the
+other aggregates over everything, which return one row. Checked against
+HelixDB v0.0.19: each flagged write removed or changed what its rule says,
+and `drop_index` kept the nodes.
+
 ### Redis, Valkey and Dragonfly
 
 | Rule | Severity | Detects |
@@ -240,6 +279,9 @@ The rules of all SQL engines (`dml-without-where`, `leading-wildcard`,
 | `match-without-label` | Warning | A `MATCH` without a label or properties: it scans all the nodes. |
 | `cartesian-product` | Warning | Disconnected patterns, separated by a comma. |
 | `detach-delete-all` | Error | `DETACH DELETE` without `WHERE`. |
+
+HelixDB's Cypher statements get them too, each statement on its own (see
+[HelixDB](#helixdb)).
 
 ### Power BI (DAX)
 
