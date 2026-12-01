@@ -776,6 +776,17 @@ impl Session for ReadOnlySession {
     async fn processes(&mut self) -> Result<Vec<crate::ServerProcess>> {
         self.inner.processes().await
     }
+    // Reads of the engine's own views: the estimated time works on a
+    // read-only connection too.
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        self.inner.own_process_id().await
+    }
+    async fn statement_progress(&mut self, id: &str) -> Result<Option<crate::StatementProgress>> {
+        self.inner.statement_progress(id).await
+    }
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<crate::StatementStats>> {
+        self.inner.statement_stats(sql).await
+    }
     async fn cancel_query(&mut self, _id: &str) -> Result<()> {
         Err(Error::Query(
             "Conexión de solo lectura: no se pueden cancelar consultas de otras sesiones.".into(),
