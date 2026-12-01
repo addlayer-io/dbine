@@ -202,6 +202,12 @@ pub fn value_as(v: &Json, element: &str) -> String {
     }
 }
 
+/// A `BINARY` / `VARBINARY` column's type (a describe's or a result's).
+fn is_binary(type_name: &str) -> bool {
+    let base = type_name.split('(').next().unwrap_or("").trim();
+    base.eq_ignore_ascii_case("BINARY") || base.eq_ignore_ascii_case("VARBINARY")
+}
+
 /// The element a column's vectors are cast to: `INT` when its type
 /// (`VECTOR(INT, 3)`, from a describe or a result) or its vector meta
 /// says so, `FLOAT` otherwise (also for a column the caller didn't type).
@@ -280,10 +286,18 @@ pub fn insert_script_typed(
         cols(&names)
     );
     let elements: Vec<&str> = columns.iter().map(|c| vector_element(Some(c))).collect();
+    let binary: Vec<bool> = columns.iter().map(|c| is_binary(&c.type_name)).collect();
     let values = |r: &Vec<Json>| {
         r.iter()
             .enumerate()
-            .map(|(i, v)| value_as(v, elements.get(i).copied().unwrap_or("FLOAT")))
+            .map(|(i, v)| match dbine_driver::json_bytes_hex(v) {
+                // Results give bytes as `0x…`, which a BINARY column can't
+                // take as text (issue #240).
+                Some(hex) if binary.get(i).copied().unwrap_or(false) => {
+                    format!("TO_BINARY('{hex}', 'HEX')")
+                }
+                _ => value_as(v, elements.get(i).copied().unwrap_or("FLOAT")),
+            })
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -635,6 +649,24 @@ pub fn assemble(
 
 #[cfg(test)]
 mod tests {
+
+    /// Issue #240: BINARY values went as '0x…' text, which Snowflake's
+    /// default hex input refuses.
+    #[test]
+    fn binaries_go_as_hex() {
+        let cols = [
+            ResultColumn::new("b", "BINARY(8000000)"),
+            ResultColumn::new("s", "VARCHAR"),
+        ];
+        let s = insert_script_typed(
+            None,
+            "T",
+            &cols,
+            &[vec![Json::from("0x0A0B"), Json::from("0x41")]],
+        );
+        assert!(s.contains("TO_BINARY('0A0B', 'HEX'), '0x41'"), "{s}");
+    }
+
     use super::*;
     use serde_json::json;
 
