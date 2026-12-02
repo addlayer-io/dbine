@@ -11,9 +11,12 @@
 //! approval setting, and with DBine closed it doesn't run.
 //!
 //! It reads tokens (`dbine_driver::sql`), not a full grammar: what it
-//! can't place goes to the user rather than through.
+//! can't place goes to the user rather than through. Comments the server
+//! runs (MySQL's and MariaDB's versioned ones) are read as code.
 
-use dbine_driver::sql::{code_tokens, name_tokens, NameToken, ScriptDialect, TokenKind};
+use dbine_driver::sql::{
+    code_tokens, expose_versioned, name_tokens, NameToken, ScriptDialect, TokenKind,
+};
 use dbine_driver::{DriverInfo, Language};
 use std::collections::HashSet;
 
@@ -244,6 +247,9 @@ struct Chain<'a> {
 enum Place {
     Object,
     Expression,
+    /// After a `,` or a `(` the reader can't place (nothing before says
+    /// what the list holds): read as both.
+    Unresolved,
 }
 
 /// Words after which a name is an expression's (a column, `alias.column`).
@@ -329,7 +335,49 @@ const LIST_ENDS: &[&str] = &["end", "begin", "pivot", "unpivot", "on", "like"];
 
 /// Words a `,` list of objects starts after (`FROM a, b`, `DROP TABLE a, b`).
 const LIST_STARTS: &[&str] = &[
-    "from", "join", "update", "table", "tables", "truncate", "into", "delete",
+    "from",
+    "join",
+    "straight_join",
+    "update",
+    "table",
+    "tables",
+    "view",
+    "truncate",
+    "into",
+    "delete",
+];
+
+/// Words a FROM clause's tables start after (`UPDATE a JOIN b` too): a `,`
+/// at that level starts another table, also after a join's `ON` or
+/// `USING` condition, until one of [`FROM_ENDS`].
+const FROM_STARTS: &[&str] = &["from", "join", "straight_join", "update"];
+
+/// The clause words that end a FROM clause's tables.
+const FROM_ENDS: &[&str] = &[
+    "where",
+    "group",
+    "having",
+    "order",
+    "limit",
+    "offset",
+    "fetch",
+    "union",
+    "intersect",
+    "except",
+    "minus",
+    "window",
+    "qualify",
+    "set",
+    "values",
+    "returning",
+    "select",
+    "into",
+    "prewhere",
+    "settings",
+    "format",
+    "connect",
+    "start",
+    "duplicate",
 ];
 
 /// Words that start a statement at the top level.
@@ -337,6 +385,14 @@ const STATEMENT_WORDS: &[&str] = &[
     "select", "with", "insert", "update", "delete", "merge", "create", "alter", "drop", "grant",
     "revoke", "deny", "truncate", "use", "exec", "execute", "declare", "show", "describe", "desc",
     "exchange", "rename", "lock", "call", "copy", "explain",
+];
+
+/// Of those, the ones that start a statement only as its first word, not
+/// in the middle of a T-SQL batch (`ORDER BY a DESC`, `FROM t WITH
+/// (NOLOCK)`, `USE INDEX`, `RENAME TO`, `LOCK IN SHARE MODE`).
+const ONLY_FIRST: &[&str] = &[
+    "with", "use", "show", "describe", "desc", "explain", "exchange", "rename", "lock", "call",
+    "copy",
 ];
 
 /// What a parenthesized query starts with: there `FROM` lists objects;
@@ -578,14 +634,73 @@ struct Frame {
     joined: bool,
     /// A `,` continues a list of objects.
     objects: bool,
+    /// In a FROM clause's tables ([`FROM_STARTS`]): a `,` starts another
+    /// table, also after a join's condition.
+    from: bool,
+    /// A `,` continues a list of expressions (the select list, `BY`, a
+    /// call's arguments, `IN (…)`): the reader knows what it lists.
+    exprs: bool,
+    /// The parenthesis opens where tables go (`FROM (a, b)`, `JOIN (…)`).
+    tables: bool,
 }
 
-fn sql(code: &str, dialect: &ScriptDialect, allowed: &[String], r: &Rules, found: &mut Found) {
+/// The `(` at `i` opens a level: where tables go, or a list of expressions
+/// (a call, `IN (…)`, `VALUES (…)`), or, at a statement's start, a list the
+/// reader can't tell.
+fn open(toks: &[NameToken<'_>], words: &[Option<String>], i: usize, parent: &Frame) -> Frame {
+    let before = i.checked_sub(1).map(|p| &toks[p]);
+    let punct = |p: &str| before.is_some_and(|b| b.kind == TokenKind::Punct && b.text == p);
+    let tables = if punct("(") {
+        parent.tables
+    } else if punct(",") {
+        parent.from
+    } else {
+        i > 0
+            && matches!(
+                words[i - 1].as_deref(),
+                Some("from" | "join" | "straight_join")
+            )
+    };
+    Frame {
+        tables,
+        from: tables,
+        exprs: !tables && before.is_some() && !punct(";"),
+        ..Frame::default()
+    }
+}
+
+/// The token before the name at `i`, past an `IF [NOT] EXISTS` (`DROP
+/// TABLE IF EXISTS a`): what says where the name stands.
+fn before_name(words: &[Option<String>], i: usize) -> Option<usize> {
+    let word = |k: usize| words.get(k).and_then(|w| w.as_deref());
+    let p = i.checked_sub(1)?;
+    if word(p) != Some("exists") {
+        return Some(p);
+    }
+    match (
+        p.checked_sub(1).and_then(word),
+        p.checked_sub(2).and_then(word),
+    ) {
+        (Some("if"), _) => p.checked_sub(2),
+        (Some("not"), Some("if")) => p.checked_sub(3),
+        _ => Some(p),
+    }
+}
+
+fn sql(raw: &str, dialect: &ScriptDialect, allowed: &[String], r: &Rules, found: &mut Found) {
     let allowed = Allowed {
         list: allowed,
         fold: r.fold,
     };
+    // MySQL's and MariaDB's versioned comments (`/*!50000 … */`) run on the
+    // server: read as code, as the approval and the read-only guard read
+    // them. Offsets don't move.
+    let text = expose_versioned(raw, dialect);
+    let code: &str = &text;
     let toks = code_tokens(code, dialect);
+    if !versioned_clean(raw, code, &toks, dialect) {
+        found.unsure();
+    }
     let words = words(code, &toks);
     let word = |i: usize| words.get(i).and_then(|w| w.as_deref());
     // The names and the names used other than first in a dotted name
@@ -612,7 +727,10 @@ fn sql(code: &str, dialect: &ScriptDialect, allowed: &[String], r: &Rules, found
         match t.kind {
             TokenKind::Punct => {
                 match t.text {
-                    "(" => frames.push(Frame::default()),
+                    "(" => {
+                        let f = open(&toks, &words, i, frames.last().expect("a frame"));
+                        frames.push(f);
+                    }
                     ")" if frames.len() > 1 => {
                         frames.pop();
                     }
@@ -657,22 +775,34 @@ fn sql(code: &str, dialect: &ScriptDialect, allowed: &[String], r: &Rules, found
         if c.parts.len() == 1 {
             if let Some(w) = w {
                 let top = frames.len() == 1;
+                let first = frames[0].lead.is_none();
                 let f = frames.last_mut().expect("a frame");
                 if f.lead.is_none() {
                     f.lead = Some(w.to_string());
                 }
-                if top && STATEMENT_WORDS.contains(&w) {
+                let starts = STATEMENT_WORDS.contains(&w) && (first || !ONLY_FIRST.contains(&w));
+                if top && starts {
                     frames[0] = Frame {
                         lead: Some(w.to_string()),
                         ..Frame::default()
                     };
                 }
                 let f = frames.last_mut().expect("a frame");
-                if w == "join" || w == "using" {
+                if matches!(w, "join" | "using" | "straight_join") {
                     f.joined = true;
                 }
                 if EXPRESSION_WORDS.contains(&w) || LIST_ENDS.contains(&w) {
                     f.objects = false;
+                    f.exprs = true;
+                }
+                if FROM_ENDS.contains(&w) {
+                    f.from = false;
+                }
+                // ClickHouse's `ARRAY JOIN a, b` lists arrays, not tables.
+                if w == "join" && i > 0 && word(i - 1) == Some("array") {
+                    f.objects = false;
+                    f.from = false;
+                    f.exprs = true;
                 }
             }
         }
@@ -702,14 +832,101 @@ fn sql(code: &str, dialect: &ScriptDialect, allowed: &[String], r: &Rules, found
             judge(c, place, call, r, &allowed, &local, found);
         }
         if place == Place::Object && !compared {
-            let starts = i > 0 && word(i - 1).is_some_and(|p| LIST_STARTS.contains(&p));
+            let after = before_name(&words, i).and_then(word);
             let f = frames.last_mut().expect("a frame");
-            let continues = f.objects && is_punct(prev, ",");
+            // `FROM (a, b)`: the parenthesis' first table.
+            let opens =
+                is_punct(prev, "(") && f.tables && !w.is_some_and(|w| QUERY_WORDS.contains(&w));
+            let starts = opens || after.is_some_and(|p| LIST_STARTS.contains(&p));
+            let continues = (f.objects || f.from) && is_punct(prev, ",");
             if starts || continues {
                 f.objects = true;
             }
+            if opens || after.is_some_and(|p| FROM_STARTS.contains(&p)) {
+                f.from = true;
+            }
         }
     }
+}
+
+/// Whether the comments of `raw` the server runs as code read the same
+/// opened (`exposed` is `raw` through [`expose_versioned`], `toks` its
+/// tokens): every block ends where the server ends it, after version
+/// digits the server reads the same way, and no other kind is left closed
+/// (TiDB's `/*T! … */`, one inside another comment).
+fn versioned_clean(
+    raw: &str,
+    exposed: &str,
+    toks: &[NameToken<'_>],
+    dialect: &ScriptDialect,
+) -> bool {
+    let e = exposed.as_bytes();
+    let in_token = |at: usize| {
+        let k = toks.partition_point(|t| t.end <= at);
+        toks.get(k).is_some_and(|t| t.start <= at)
+    };
+    let left_closed = exposed.match_indices("/*").any(|(at, _)| {
+        let marker = match e.get(at + 2) {
+            Some(b'!') => true,
+            Some(c) if c.is_ascii_alphabetic() => e.get(at + 3) == Some(&b'!'),
+            _ => false,
+        };
+        marker && !in_token(at)
+    });
+    if left_closed {
+        return false;
+    }
+    // `expose_versioned` blanks only each block's marker with its version
+    // digits, and its `*/`.
+    let r = raw.as_bytes();
+    let mut body = None;
+    let mut i = 0;
+    while i < r.len() {
+        if r[i] == e[i] {
+            i += 1;
+            continue;
+        }
+        if r[i..].starts_with(b"*/") {
+            let Some(from) = body.take() else {
+                return false;
+            };
+            if !reads_to_its_end(&exposed[from..i], dialect) {
+                return false;
+            }
+            i += 2;
+            continue;
+        }
+        if body.is_some() {
+            return false;
+        }
+        let marker = if r[i..].starts_with(b"/*M!") { 4 } else { 3 };
+        let mut j = i + marker;
+        while j < r.len() && r[j] != e[j] && !r[j..].starts_with(b"*/") {
+            j += 1;
+        }
+        // The server reads five or six digits (`/*!50000`, `/*M!100101`),
+        // then the text: digits glued to a name read otherwise there.
+        let digits = j - i - marker;
+        let apart = r.get(j).is_none_or(u8::is_ascii_whitespace) || r[j..].starts_with(b"*/");
+        if digits != 0 && !(matches!(digits, 5 | 6) && apart) {
+            return false;
+        }
+        body = Some(j);
+        i = j;
+    }
+    // A block without its `*/`.
+    body.is_none()
+}
+
+/// Whether reading `text` (a versioned comment's) ends outside any string,
+/// quoted name or comment, as where the server ends the block: a word put
+/// after it reads as a word.
+fn reads_to_its_end(text: &str, dialect: &ScriptDialect) -> bool {
+    const END: &str = "dbine_block_end";
+    let probe = format!("{text} {END}");
+    name_tokens(&probe, dialect)
+        .last()
+        .is_some_and(|t| t.kind == TokenKind::Name && t.start == text.len() + 1 && t.text == END)
 }
 
 /// Where the name at `i` stands, by what comes before it.
@@ -720,8 +937,8 @@ fn place(
     frames: &[Frame],
     lead0: Option<&str>,
 ) -> Place {
-    use Place::{Expression, Object};
-    let Some(p) = i.checked_sub(1) else {
+    use Place::{Expression, Object, Unresolved};
+    let Some(p) = before_name(words, i) else {
         return Object;
     };
     let word = |k: usize| words.get(k).and_then(|w| w.as_deref());
@@ -730,9 +947,10 @@ fn place(
     let prev = &toks[p];
     match prev.kind {
         TokenKind::Punct => match prev.text {
-            "," if frame.objects => Object,
-            // `FROM (a JOIN b)`
-            "(" if p >= 1 && matches!(word(p - 1), Some("from" | "join")) => Object,
+            "," if frame.objects || frame.from => Object,
+            // `FROM (a JOIN b)`, `FROM ((a, b))`
+            "(" if frame.tables => Object,
+            "," | "(" if !frame.exprs => Unresolved,
             _ => Expression,
         },
         TokenKind::String => Object,
@@ -773,6 +991,22 @@ fn judge(
     let n = c.parts.len();
     // A function is an object, wherever it's called.
     let place = if call { Place::Object } else { place };
+    if place == Place::Unresolved {
+        // A column (`alias.column`, `db.table.column`), and an object whose
+        // database can't be ruled out: one not the step's goes to the user.
+        judge(c, Place::Expression, false, r, allowed, local, found);
+        if let Some((at, before)) = db_part(r.naming, n, Place::Object) {
+            let part = c.parts[at];
+            let own = allowed.has(part.text, part.quoted)
+                || (r.naming == Naming::Duck
+                    && n == 2
+                    && DUCK_SCHEMAS.contains(&part.text.to_lowercase().as_str()));
+            if !part.text.is_empty() && part.text != "*" && (before || !own) {
+                found.unsure();
+            }
+        }
+        return;
+    }
     let Some((at, before)) = db_part(r.naming, n, place) else {
         return;
     };
@@ -971,55 +1205,163 @@ fn words_with_databases(
     }
 }
 
-/// Redis: one command per line; databases are `db0`, `db1`…
+/// Redis: one command per line, read as the driver reads it
+/// ([`redis_args`]); databases are `db0`, `db1`…
 fn redis(code: &str, allowed: &[String], found: &mut Found) {
     let index = |a: &str| a.strip_prefix("db").unwrap_or(a).parse::<i64>().ok();
-    let db = |arg: Option<&&str>, found: &mut Found| match arg
-        .and_then(|a| a.trim_matches(['"', '\'']).parse::<i64>().ok())
+    let db = |arg: Option<&[u8]>, found: &mut Found| match arg
+        .and_then(|a| std::str::from_utf8(a).ok())
+        .and_then(|a| a.parse::<i64>().ok())
     {
         Some(n) if allowed.iter().any(|a| index(a) == Some(n)) => {}
         Some(n) => found.outside(&format!("db{n}")),
         None => found.unsure(),
     };
-    for line in code.lines() {
-        let args: Vec<&str> = line.split_whitespace().collect();
-        let Some(cmd) = args.first() else { continue };
-        if cmd.starts_with('#') || cmd.starts_with("//") {
+    for raw in code.split('\n') {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        // A line the driver doesn't parse: it runs nothing of the script.
+        let Some((args, _)) = redis_args(line) else {
+            found.unsure();
             continue;
-        }
-        match cmd.to_ascii_uppercase().as_str() {
-            "SELECT" => db(args.get(1), found),
-            "MOVE" => db(args.get(2), found),
+        };
+        let Some(cmd) = args.first() else { continue };
+        let arg = |k: usize| args.get(k).map(Vec::as_slice);
+        match String::from_utf8_lossy(cmd).to_ascii_uppercase().as_str() {
+            "SELECT" => db(arg(1), found),
+            "MOVE" => db(arg(2), found),
             "SWAPDB" => {
-                db(args.get(1), found);
-                db(args.get(2), found);
+                db(arg(1), found);
+                db(arg(2), found);
             }
+            // `COPY source destination [DB n] [REPLACE]`
             "COPY" => {
-                if let Some(k) = args.iter().position(|a| a.eq_ignore_ascii_case("db")) {
-                    db(args.get(k + 1), found);
+                for (k, a) in args.iter().enumerate().skip(3) {
+                    if a.eq_ignore_ascii_case(b"db") {
+                        db(arg(k + 1), found);
+                    }
                 }
             }
-            // Scripts and functions can select another database.
+            // The connection's state from scratch, database 0 with it.
+            "RESET" => db(Some(b"0"), found),
+            // Scripts and functions can select another database; FLUSHALL
+            // empties every one.
             "EVAL" | "EVALSHA" | "EVAL_RO" | "EVALSHA_RO" | "FCALL" | "FCALL_RO" | "FUNCTION"
-            | "SCRIPT" | "MIGRATE" => found.unsure(),
+            | "SCRIPT" | "MIGRATE" | "FLUSHALL" => found.unsure(),
             _ => {}
         }
     }
 }
 
-/// MongoDB: the shell's `use x`; what else can name a database (`$out` or
-/// `$merge` into one, admin commands, a `db` field) goes to the user.
+/// A line's arguments as the Redis driver reads them before it sends the
+/// command (crates/drivers/redis/src/command.rs, `parse_args`; the driver
+/// crate isn't in the release app): `redis-cli` quoting, `"…"` with
+/// backslash escapes (`\x41` too), `'…'` with only `\'`, and `#` where an
+/// argument starts comments out the rest. With the range from the first
+/// argument to the end of the last; `None` where the driver refuses the
+/// line (an open quote, a closing one not followed by a blank).
+fn redis_args(line: &str) -> Option<(Vec<Vec<u8>>, std::ops::Range<usize>)> {
+    let hex = |c: u8| (c as char).to_digit(16).unwrap_or(0) as u8;
+    let b = line.as_bytes();
+    let mut args = Vec::new();
+    let (mut from, mut to) = (0, 0);
+    let mut i = 0;
+    loop {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= b.len() || b[i] == b'#' {
+            return Some((args, from..to));
+        }
+        if args.is_empty() {
+            from = i;
+        }
+        let mut cur = Vec::new();
+        let mut quote: Option<u8> = None;
+        loop {
+            if i >= b.len() {
+                if quote.is_some() {
+                    return None;
+                }
+                break;
+            }
+            let c = b[i];
+            match quote {
+                Some(b'"') => match c {
+                    b'\\' if i + 1 < b.len() => {
+                        let n = b[i + 1];
+                        if n == b'x'
+                            && i + 3 < b.len()
+                            && b[i + 2].is_ascii_hexdigit()
+                            && b[i + 3].is_ascii_hexdigit()
+                        {
+                            cur.push(hex(b[i + 2]) * 16 + hex(b[i + 3]));
+                            i += 4;
+                            continue;
+                        }
+                        cur.push(match n {
+                            b'n' => b'\n',
+                            b'r' => b'\r',
+                            b't' => b'\t',
+                            b'b' => 8,
+                            b'a' => 7,
+                            other => other,
+                        });
+                        i += 2;
+                        continue;
+                    }
+                    b'"' => {
+                        quote = None;
+                        if i + 1 < b.len() && !b[i + 1].is_ascii_whitespace() {
+                            return None;
+                        }
+                    }
+                    _ => cur.push(c),
+                },
+                Some(_) => match c {
+                    b'\\' if i + 1 < b.len() && b[i + 1] == b'\'' => {
+                        cur.push(b'\'');
+                        i += 2;
+                        continue;
+                    }
+                    b'\'' => {
+                        quote = None;
+                        if i + 1 < b.len() && !b[i + 1].is_ascii_whitespace() {
+                            return None;
+                        }
+                    }
+                    _ => cur.push(c),
+                },
+                None => match c {
+                    b'"' | b'\'' => quote = Some(c),
+                    c if c.is_ascii_whitespace() => break,
+                    _ => cur.push(c),
+                },
+            }
+            i += 1;
+        }
+        args.push(cur);
+        to = i;
+    }
+}
+
+/// MongoDB: every `use x` the shell reads as a switch ([`mongo_read`]:
+/// wherever a unit starts, after a `;`, a call or a comment on the same
+/// line too); what else can name a database (`$out` or `$merge` into one,
+/// admin commands, a `db` field) goes to the user, and so does code DBine
+/// can't read as the shell does.
 fn mongo(code: &str, allowed: &[String], found: &mut Found) {
-    for line in code.lines() {
-        let mut w = line.split_whitespace();
-        if w.next() == Some("use") {
-            if let Some(db) = w.next() {
-                let db = db.trim_end_matches(';').trim_matches(['"', '\'']);
+    match mongo_read(code) {
+        Some(read) => {
+            for db in &read.uses {
                 if !allowed.iter().any(|a| a == db) {
                     found.outside(db);
                 }
             }
+            if read.db_field {
+                found.unsure();
+            }
         }
+        None => found.unsure(),
     }
     let lower = code.to_ascii_lowercase();
     let unsure = [
@@ -1040,6 +1382,188 @@ fn mongo(code: &str, allowed: &[String], found: &mut Found) {
     if unsure.iter().any(|m| lower.contains(m)) {
         found.unsure();
     }
+}
+
+/// What MongoDB code holds for [`mongo`].
+#[derive(Debug, Default, PartialEq)]
+struct MongoRead {
+    /// Each `use`'s database, as the shell takes it.
+    uses: Vec<String>,
+    /// A field named `db` or `$db`, however it's written.
+    db_field: bool,
+}
+
+/// MongoDB code read as the driver's shell parser reads it
+/// (crates/drivers/mongodb/src/shell.rs; the driver crate isn't in the
+/// release app): its strings (escapes decoded), regexes and comments, and
+/// the `use` / `show` helpers, which take the rest of their line wherever
+/// a unit can start (outside brackets, not after a `.`). `None` where a
+/// string or a regex doesn't end or a `use` takes more than a name: the
+/// parser refuses that script, and DBine doesn't guess what it meant.
+fn mongo_read(code: &str) -> Option<MongoRead> {
+    let s: Vec<char> = code.chars().collect();
+    let mut out = MongoRead::default();
+    let mut depth = 0usize;
+    // The last character read, blank space and comments left out.
+    let mut last = None;
+    // The name or string just read: a `:` after it makes it a field's.
+    let mut name: Option<String> = None;
+    let mut i = 0;
+    while let Some(&c) = s.get(i) {
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        if c == '/' && matches!(s.get(i + 1), Some('/' | '*')) {
+            i = mongo_comment_end(&s, i);
+            continue;
+        }
+        let (next, read) = match c {
+            '"' | '\'' => {
+                let (text, end) = mongo_string(&s, i)?;
+                (end, Some(text))
+            }
+            '/' => (mongo_regex_end(&s, i)?, None),
+            c if c.is_alphanumeric() || c == '_' || c == '$' => {
+                let mut end = i;
+                while s
+                    .get(end)
+                    .is_some_and(|&c| c.is_alphanumeric() || c == '_' || c == '$')
+                {
+                    end += 1;
+                }
+                let w: String = s[i..end].iter().collect();
+                let helper = depth == 0 && last != Some('.') && (w == "use" || w == "show");
+                if let Some((arg, line_end)) = helper.then(|| mongo_helper(&s, end)).flatten() {
+                    if w == "use" {
+                        if arg.contains(char::is_whitespace) {
+                            return None;
+                        }
+                        out.uses
+                            .push(arg.trim_matches(|c| c == '"' || c == '\'').to_string());
+                    }
+                    i = line_end;
+                    last = None;
+                    name = None;
+                    continue;
+                }
+                (end, Some(w))
+            }
+            ':' => {
+                let field = name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("db") || n.eq_ignore_ascii_case("$db"));
+                out.db_field |= field;
+                (i + 1, None)
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                (i + 1, None)
+            }
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                (i + 1, None)
+            }
+            _ => (i + 1, None),
+        };
+        name = read;
+        last = s.get(next - 1).copied();
+        i = next;
+    }
+    Some(out)
+}
+
+/// Past the `//` comment (its line break too) or the `/* */` one at `i`.
+fn mongo_comment_end(s: &[char], mut i: usize) -> usize {
+    if s.get(i + 1) == Some(&'/') {
+        while let Some(&c) = s.get(i) {
+            i += 1;
+            if c == '\n' {
+                break;
+            }
+        }
+        return i;
+    }
+    i += 2;
+    while i < s.len() && !(s[i] == '*' && s.get(i + 1) == Some(&'/')) {
+        i += 1;
+    }
+    (i + 2).min(s.len())
+}
+
+/// The string at `i` (`"…"` or `'…'`, over lines too), decoded, and where
+/// it ends; `None` when it doesn't.
+fn mongo_string(s: &[char], i: usize) -> Option<(String, usize)> {
+    let q = s[i];
+    let mut i = i + 1;
+    let mut out = String::new();
+    loop {
+        let c = *s.get(i)?;
+        i += 1;
+        match c {
+            c if c == q => return Some((out, i)),
+            '\\' => {
+                let e = *s.get(i)?;
+                i += 1;
+                match e {
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    'r' => out.push('\r'),
+                    'b' => out.push('\u{8}'),
+                    'f' => out.push('\u{c}'),
+                    '0' => out.push('\0'),
+                    'u' => {
+                        let hex: String = s.get(i..i + 4)?.iter().collect();
+                        out.push(
+                            u32::from_str_radix(&hex, 16)
+                                .ok()
+                                .and_then(char::from_u32)?,
+                        );
+                        i += 4;
+                    }
+                    other => out.push(other),
+                }
+            }
+            c => out.push(c),
+        }
+    }
+}
+
+/// Where the regex at `i` (`/…/flags`) ends; `None` when it doesn't.
+fn mongo_regex_end(s: &[char], i: usize) -> Option<usize> {
+    let mut i = i + 1;
+    let mut class = false;
+    loop {
+        let c = *s.get(i)?;
+        i += 1;
+        match c {
+            '\\' if i < s.len() => i += 1,
+            '[' => class = true,
+            ']' => class = false,
+            '/' if !class => break,
+            _ => {}
+        }
+    }
+    while s.get(i).is_some_and(char::is_ascii_alphabetic) {
+        i += 1;
+    }
+    Some(i)
+}
+
+/// A `use` / `show` helper's argument (the rest of its line, as the shell
+/// takes it) and where the line ends, from `i` just past the word; `None`
+/// when it isn't one (no blank after the word, or nothing after it).
+fn mongo_helper(s: &[char], i: usize) -> Option<(String, usize)> {
+    if !s.get(i).is_some_and(|c| c.is_whitespace()) {
+        return None;
+    }
+    let end = s[i..]
+        .iter()
+        .position(|&c| c == '\n')
+        .map_or(s.len(), |n| i + n);
+    let rest: String = s[i..end].iter().collect();
+    let arg = rest.trim().trim_end_matches(';').trim();
+    (!arg.is_empty()).then(|| (arg.to_string(), end))
 }
 
 /// Neo4j: `USE x` (also inside `CALL { … }`) and the database commands;
