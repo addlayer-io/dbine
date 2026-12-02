@@ -389,10 +389,10 @@ const STATEMENT_WORDS: &[&str] = &[
 
 /// Of those, the ones that start a statement only as its first word, not
 /// in the middle of a T-SQL batch (`ORDER BY a DESC`, `FROM t WITH
-/// (NOLOCK)`, `USE INDEX`, `RENAME TO`, `LOCK IN SHARE MODE`).
+/// (NOLOCK)`, `USE INDEX`, `RENAME TO`, `LOCK IN SHARE MODE`). SHOW is not
+/// one: InfluxQL runs a `USE db` line as its own unit, with no `;`.
 const ONLY_FIRST: &[&str] = &[
-    "with", "use", "show", "describe", "desc", "explain", "exchange", "rename", "lock", "call",
-    "copy",
+    "with", "use", "describe", "desc", "explain", "exchange", "rename", "lock", "call", "copy",
 ];
 
 /// What a parenthesized query starts with: there `FROM` lists objects;
@@ -692,13 +692,16 @@ fn sql(raw: &str, dialect: &ScriptDialect, allowed: &[String], r: &Rules, found:
         list: allowed,
         fold: r.fold,
     };
-    // MySQL's and MariaDB's versioned comments (`/*!50000 … */`) run on the
-    // server: read as code, as the approval and the read-only guard read
-    // them. Offsets don't move.
+    // MySQL's and MariaDB's versioned comments (`/*!50000 … */`) may run on
+    // the server: read as code, as the approval and the read-only guard
+    // read them, so a name in one still counts. Offsets don't move. Whether
+    // the server runs a block depends on its version and kind (`/*M!` only
+    // on MariaDB, other engines never), and words in a block it skips
+    // change how the code it runs reads: any block opened goes to the user.
     let text = expose_versioned(raw, dialect);
     let code: &str = &text;
     let toks = code_tokens(code, dialect);
-    if !versioned_clean(raw, code, &toks, dialect) {
+    if code != raw || !versioned_clean(raw, code, &toks, dialect) {
         found.unsure();
     }
     let words = words(code, &toks);
