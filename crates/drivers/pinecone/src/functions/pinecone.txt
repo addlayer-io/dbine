@@ -1,0 +1,53 @@
+# Pinecone's query language, the JSON of the console's requests, for the
+# editor's completion. Pinecone doesn't list it: a static catalog of what
+# its API reference describes (API 2026-04, and the document indexes'
+# search of 2026-07).
+
+# Metadata filter operators.
+o $eq
+o $ne
+o $gt
+o $gte
+o $lt
+o $lte
+o $in
+o $nin
+o $exists
+o $and
+o $or
+# A query (POST /indexes/<index>/query).
+o topK
+o vector
+o sparseVector
+o id
+o filter
+o namespace
+o includeValues
+o includeMetadata
+# Sparse values.
+o indices
+o values
+# Records (vectors/upsert, update, fetch_by_metadata).
+o vectors
+o metadata
+o sparse_values
+o setMetadata
+o deleteAll
+o ids
+o limit
+o paginationToken
+# Integrated records (records/namespaces/<namespace>/search).
+o query
+o inputs
+o top_k
+o rerank
+o fields
+# Document indexes (namespaces/<namespace>/documents/search, API 2026-07).
+o score_by
+o include_fields
+o dense_vector
+o sparse_vector
+o text
+o query_string
+o embed
+o field

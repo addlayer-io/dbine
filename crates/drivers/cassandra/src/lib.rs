@@ -21,6 +21,7 @@ mod profiler;
 mod properties;
 mod references;
 mod rename;
+mod search;
 mod security;
 mod stats;
 mod steps;
@@ -287,6 +288,24 @@ impl Driver for CassandraDriver {
 
     fn designer(&self) -> Option<DesignerSpec> {
         Some(ddl::designer(self.info.id))
+    }
+
+    /// ANN over a vector index; Keyspaces has no vectors.
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        (self.flavor != Flavor::Keyspaces).then(search::spec)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        if self.flavor == Flavor::Keyspaces {
+            return Err(Error::Unsupported(
+                "Amazon Keyspaces no tiene vectores ni búsqueda vectorial".into(),
+            ));
+        }
+        search::search(target, req, &|q| ddl::filtered_browse(q, &req.filters))
     }
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
@@ -1160,6 +1179,9 @@ impl CassandraSession {
         let mut paging = PagingState::start();
         let mut started = false;
         let mut trace_id = None;
+        // A `SELECT *` with a vector column: its table, for the vector
+        // search (see `search`).
+        let mut table_read: Option<(String, String, Vec<String>, Vec<String>)> = None;
         loop {
             let (res, next) = self
                 .session
@@ -1181,6 +1203,24 @@ impl CassandraSession {
             }
             let rows = res.into_rows_result().map_err(Error::query)?;
             if !started {
+                let specs = rows.column_specs();
+                if search::selects_all(stmt)
+                    && specs.iter().any(|c| value::vector_meta(c.typ()).is_some())
+                {
+                    if let Some(first) = specs.iter().next() {
+                        let t = first.table_spec();
+                        table_read = Some((
+                            t.ks_name().to_string(),
+                            t.table_name().to_string(),
+                            specs.iter().map(|c| c.name().to_string()).collect(),
+                            specs
+                                .iter()
+                                .filter(|c| value::vector_meta(c.typ()).is_some())
+                                .map(|c| c.name().to_string())
+                                .collect(),
+                        ));
+                    }
+                }
                 out.begin_result(
                     rows.column_specs()
                         .iter()
@@ -1221,6 +1261,9 @@ impl CassandraSession {
                 PagingStateResponse::NoMorePages => break,
             }
         }
+        if let Some((ks, table, columns, vectors)) = table_read {
+            self.note_table(&ks, &table, columns, &vectors).await;
+        }
         let Some(id) = trace_id else { return Ok(None) };
         match self.session.get_tracing_info(&id).await {
             Ok(info) => Ok(Some(info)),
@@ -1229,6 +1272,45 @@ impl CassandraSession {
                 Ok(None)
             }
         }
+    }
+
+    /// Notes a table's columns and its vector indexes' similarity for the
+    /// vector search (`search::note`). An index that can't be read leaves
+    /// the similarity unknown (cosine, the engines' default).
+    async fn note_table(&self, ks: &str, table: &str, columns: Vec<String>, vectors: &[String]) {
+        let mut similarity = std::collections::HashMap::new();
+        let rows = self
+            .rows(
+                "SELECT kind, options FROM system_schema.indexes WHERE keyspace_name = ? AND table_name = ?",
+                (ks, table),
+            )
+            .await
+            .unwrap_or_default();
+        for r in &rows {
+            let kind = index_kind(map_value(r, 1, "class_name").as_deref());
+            let target = map_value(r, 1, "target").unwrap_or_default();
+            let options: BTreeMap<String, String> = map_entries(r, 1)
+                .into_iter()
+                .filter(|(k, _)| k != "target" && k != "class_name")
+                .collect();
+            let column = json_target(&target)
+                .and_then(|(c, _)| c.into_iter().next())
+                .unwrap_or_else(|| unquote_target(&target).to_string());
+            let (vector, _) = index_vector(kind.as_deref(), &target, options, |c| {
+                vectors.iter().any(|x| x == c)
+            });
+            if let Some(m) = vector.and_then(|v| v.metric) {
+                similarity.insert(column, m);
+            }
+        }
+        search::note(
+            ks,
+            table,
+            search::Table {
+                columns,
+                similarity,
+            },
+        );
     }
 
     /// Keys and indexed columns of a table (none when it isn't one).

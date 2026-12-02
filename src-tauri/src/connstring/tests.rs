@@ -505,6 +505,70 @@ fn every_engine_has_a_format_and_is_documented() {
 }
 
 #[test]
+fn helixdb_python_and_node() {
+    let mut x = cfg("helixdb", "https://gw.example.com", 0, "", "");
+    x.options.insert("api_key".into(), "hx-secret".into());
+    x.options.insert("database_id".into(), "db-1".into());
+    let c = conn_of(&x);
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "https://gw.example.com"
+    );
+    assert_eq!(
+        text(&c, "helixdb_py", &Fill::Placeholder),
+        "Client(\"https://gw.example.com\").with_api_key(\"${DB_API_KEY}\")"
+    );
+    assert_eq!(
+        text(&c, "node", &Fill::Placeholder),
+        "Client.server(\"https://gw.example.com\").withApiKey(\"${DB_API_KEY}\").withDatabaseId(\"db-1\")"
+    );
+    for fill in [Fill::Placeholder, Fill::Masked] {
+        for b in build_all(&c, &fill) {
+            assert!(!b.text.contains("hx-secret"), "{}: {}", b.id, b.text);
+        }
+    }
+    // A local server, on its port; without a database id.
+    let local = conn_of(&cfg("helixdb", "http://localhost", 6969, "", ""));
+    assert!(text(&local, "helixdb_py", &Fill::Placeholder)
+        .starts_with("Client(\"http://localhost:6969\")"));
+    assert!(!text(&local, "node", &Fill::Placeholder).contains("withDatabaseId"));
+}
+
+#[test]
+fn pinecone_control_plane_python_and_node() {
+    let mut x = cfg("pinecone", "", 0, "", "");
+    x.options.insert("api_key".into(), "pcsk-secret".into());
+    let c = conn_of(&x);
+    // api.pinecone.io by default: the clients need only the key.
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "https://api.pinecone.io"
+    );
+    assert_eq!(
+        text(&c, "pinecone", &Fill::Placeholder),
+        "Pinecone(api_key=\"${DB_API_KEY}\")"
+    );
+    let node: Value = serde_json::from_str(&text(&c, "node", &Fill::Placeholder)).unwrap();
+    assert_eq!(node, json!({"apiKey": "${DB_API_KEY}"}));
+    for fill in [Fill::Placeholder, Fill::Masked] {
+        for b in build_all(&c, &fill) {
+            assert!(!b.text.contains("pcsk-secret"), "{}: {}", b.id, b.text);
+        }
+    }
+    // Pinecone Local: its control plane goes to the clients too.
+    let mut local = cfg("pinecone", "http://localhost:5080", 0, "", "");
+    local.options.insert("api_key".into(), "k".into());
+    let c = conn_of(&local);
+    assert_eq!(text(&c, "uri", &Fill::Placeholder), "http://localhost:5080");
+    assert_eq!(
+        text(&c, "pinecone", &Fill::Placeholder),
+        "Pinecone(api_key=\"${DB_API_KEY}\", host=\"http://localhost:5080\")"
+    );
+    let node: Value = serde_json::from_str(&text(&c, "node", &Fill::Placeholder)).unwrap();
+    assert_eq!(node["controllerHostUrl"], json!("http://localhost:5080"));
+}
+
+#[test]
 fn power_bi_xmla_rest_and_python() {
     let mut x = cfg("powerbi", "", 0, "Finanzas › Ventas; 2026", "");
     x.options.insert("auth_mode".into(), "entra_sp".into());
@@ -921,4 +985,252 @@ fn python_export_uses_the_same_sslmode() {
         "",
     );
     assert_eq!(libpq_sslmode(&p.tls, false).as_deref(), Some("verify-full"));
+}
+
+/// Chroma: the URL, chromadb's HttpClient and the JS client's options; the
+/// key always in a header, as the form says which.
+#[test]
+fn chroma_url_python_and_node() {
+    let mut x = cfg("chroma", "chroma.example.com", 8001, "docs", "");
+    x.options.insert("tenant".into(), "acme".into());
+    x.options.insert("ssl".into(), "false".into());
+    let c = conn_of(&x);
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "http://chroma.example.com:8001"
+    );
+    let py = text(&c, "chromadb", &Fill::Placeholder);
+    assert!(
+        py.starts_with("chromadb.HttpClient(host=\"chroma.example.com\", port=8001, ssl=False, headers={\"X-Chroma-Token\": ")
+            && py.ends_with(", tenant=\"acme\", database=\"docs\")"),
+        "{py}"
+    );
+    let node = text(&c, "node", &Fill::Placeholder);
+    assert!(
+        node.contains("\"host\": \"chroma.example.com\"")
+            && node.contains("\"port\": 8001")
+            && node.contains("\"ssl\": false")
+            && node.contains("\"X-Chroma-Token\""),
+        "{node}"
+    );
+    // Chroma Cloud with the key as a bearer; the saved key never shows.
+    let mut x = cfg("chroma", "https://api.trychroma.com", 0, "", "");
+    x.options
+        .insert("auth_header".into(), "authorization".into());
+    let c = conn_of(&x);
+    let py = text(&c, "chromadb", &Fill::Placeholder);
+    assert!(
+        py.contains("port=443, ssl=True") && py.contains("{\"Authorization\": \"Bearer "),
+        "{py}"
+    );
+    let v = values(&[("api_key", "ck-secret")]);
+    assert!(text(&c, "chromadb", &Fill::Values(&v)).contains("\"Bearer ck-secret\""));
+    for b in build_all(&c, &Fill::Masked) {
+        assert!(!b.text.contains("ck-secret"), "{}: {}", b.id, b.text);
+    }
+}
+
+#[test]
+fn faiss_folder_and_index_file() {
+    let ph = &Fill::Placeholder;
+    let folder = conn_of(&cfg("faiss", "/data/indices", 0, "", ""));
+    assert_eq!(text(&folder, "path", ph), "/data/indices");
+    assert_eq!(
+        text(&folder, "python", ph),
+        "{p: faiss.read_index(p) for p in glob.glob(os.path.join(\"/data/indices\", \"*.faiss\"))}"
+    );
+    let file = conn_of(&cfg("faiss", "/data/docs.faiss", 0, "", ""));
+    assert_eq!(
+        text(&file, "python", ph),
+        "faiss.read_index(\"/data/docs.faiss\")"
+    );
+}
+
+#[test]
+fn lancedb_directory_and_cloud() {
+    let ph = &Fill::Placeholder;
+    let local = conn_of(&cfg("lancedb", "/data/lance", 0, "", ""));
+    assert_eq!(text(&local, "uri", ph), "/data/lance");
+    assert_eq!(
+        text(&local, "python", ph),
+        "lancedb.connect(\"/data/lance\")"
+    );
+    let mut x = cfg("lancedb", "db://ventas", 0, "", "");
+    x.options.insert("api_key".into(), "sk-secret".into());
+    x.options.insert("region".into(), "eu-west-1".into());
+    let cloud = conn_of(&x);
+    // The saved key never shows; the placeholder stands for it.
+    let py = text(&cloud, "python", ph);
+    assert_eq!(
+        py,
+        "lancedb.connect(\"db://ventas\", api_key=\"${DB_API_KEY}\", region=\"eu-west-1\")"
+    );
+    assert!(!text(&cloud, "node", ph).contains("sk-secret"));
+    assert!(text(&cloud, "node", ph).contains("\"apiKey\": \"${DB_API_KEY}\""));
+}
+
+#[test]
+fn milvus_uri_pymilvus_and_node() {
+    let mut x = cfg("milvus", "http://127.0.0.1", 25065, "docs", "root");
+    x.options.insert("secure".into(), "false".into());
+    let c = conn_of(&x);
+    let pw = values(&[("password", "Milvus")]);
+    // The URI carries no credentials; the token is `user:password`.
+    assert_eq!(
+        text(&c, "uri", &Fill::Values(&pw)),
+        "http://127.0.0.1:25065"
+    );
+    assert_eq!(
+        text(&c, "pymilvus", &Fill::Values(&pw)),
+        "MilvusClient(uri=\"http://127.0.0.1:25065\", token=\"root:Milvus\", db_name=\"docs\")"
+    );
+    let node: serde_json::Value =
+        serde_json::from_str(&text(&c, "node", &Fill::Values(&pw))).unwrap();
+    assert_eq!(
+        node,
+        serde_json::json!({"address": "http://127.0.0.1:25065", "token": "root:Milvus", "database": "docs"})
+    );
+    assert!(!text(&c, "pymilvus", &Fill::Masked).contains("Milvus\""));
+    // Zilliz Cloud: an API key, no user.
+    let mut z = cfg("milvus", "https://in03-x.cloud.zilliz.com", 443, "", "");
+    z.username = None;
+    let c = conn_of(&z);
+    assert_eq!(
+        text(
+            &c,
+            "pymilvus",
+            &Fill::Values(&values(&[("api_key", "k-1")]))
+        ),
+        "MilvusClient(uri=\"https://in03-x.cloud.zilliz.com:443\", token=\"k-1\")"
+    );
+}
+
+/// Ahnlich's AI proxy: the CLI's AI agent, the Node.js AI client and its
+/// own default port.
+#[test]
+fn ahnlich_ai_has_its_own_cli_agent_and_node_client() {
+    let ph = &Fill::Placeholder;
+    let mut plain = cfg("ahnlich-ai", "ai.example.com", 25081, "", "");
+    plain.options.insert("tls".into(), "false".into());
+    let c = conn_of(&plain);
+    assert_eq!(text(&c, "uri", ph), "http://ai.example.com:25081");
+    assert_eq!(
+        text(&c, "cli", ph),
+        "ahnlich-cli ahnlich --agent ai --host ai.example.com --port 25081"
+    );
+    assert_eq!(
+        text(&c, "node", ph),
+        "createAiClient(\"ai.example.com:25081\")"
+    );
+    // Its own default port.
+    let mut d = cfg("ahnlich-ai", "ai.example.com", 0, "", "");
+    d.options.insert("tls".into(), "false".into());
+    assert_eq!(text(&conn_of(&d), "uri", ph), "http://ai.example.com:1370");
+}
+
+/// Ahnlich: its gRPC address (the Rust client's), its CLI without
+/// authentication, Python's grpclib channel and the Node.js client; the
+/// key goes in the `authorization` header, never in the address.
+#[test]
+fn ahnlich_address_cli_python_and_node() {
+    let ph = &Fill::Placeholder;
+    let mut plain = cfg("ahnlich", "db.example.com", 25080, "", "");
+    plain.options.insert("tls".into(), "false".into());
+    let c = conn_of(&plain);
+    assert_eq!(text(&c, "uri", ph), "http://db.example.com:25080");
+    assert_eq!(
+        text(&c, "cli", ph),
+        "ahnlich-cli ahnlich --agent db --host db.example.com --port 25080"
+    );
+    assert_eq!(
+        text(&c, "python", ph),
+        "channel = Channel(host=\"db.example.com\", port=25080)"
+    );
+    assert_eq!(
+        text(&c, "node", ph),
+        "createDbClient(\"db.example.com:25080\")"
+    );
+    // With a user (the server's --enable-auth), which needs TLS: the CLI
+    // can't send either.
+    let mut auth = cfg("ahnlich", "db.example.com", 0, "", "ana");
+    auth.options.insert("tls".into(), "true".into());
+    auth.options
+        .insert("ca_cert".into(), "/etc/ahnlich/ca.crt".into());
+    let c = conn_of(&auth);
+    assert_eq!(text(&c, "uri", ph), "https://db.example.com:1369");
+    assert!(build(&c, "cli", ph).is_none());
+    assert_eq!(
+        text(&c, "python", ph),
+        "channel = Channel(host=\"db.example.com\", port=1369, ssl=ssl.create_default_context(cafile=\"/etc/ahnlich/ca.crt\"))\nmetadata = {\"authorization\": \"Bearer ana:${DB_PASSWORD}\"}"
+    );
+    assert_eq!(
+        text(&c, "node", ph),
+        "createDbClient(\"db.example.com:1369\", {\n  caCert: fs.readFileSync(\"/etc/ahnlich/ca.crt\"),\n  auth: { username: \"ana\", apiKey: \"${DB_PASSWORD}\" },\n})"
+    );
+    let uri = build(&c, "uri", ph).unwrap();
+    assert!(uri.notes.iter().any(|n| n.code == "credentials_apart"));
+}
+
+#[test]
+fn weaviate_url_and_python() {
+    let mut x = cfg("weaviate", "db.example.com", 0, "", "");
+    x.options.insert("api_key".into(), "k-123".into());
+    let c = conn_of(&x);
+    assert_eq!(
+        text(&c, "uri", &Fill::Placeholder),
+        "http://db.example.com:8080"
+    );
+    let py = text(&c, "weaviate_client", &Fill::Placeholder);
+    assert!(
+        py.starts_with("weaviate.connect_to_custom(http_host=\"db.example.com\", http_port=8080, http_secure=False, grpc_host=\"db.example.com\", grpc_port=50051, grpc_secure=False, auth_credentials=Auth.api_key("),
+        "{py}"
+    );
+    // Weaviate Cloud: its own call, with the cluster's URL.
+    let mut x = cfg(
+        "weaviate",
+        "https://abc.c0.europe-west3.gcp.weaviate.cloud",
+        443,
+        "",
+        "",
+    );
+    x.options.insert("api_key".into(), "k-123".into());
+    let c = conn_of(&x);
+    let py = text(&c, "weaviate_client", &Fill::Placeholder);
+    assert!(
+        py.starts_with("weaviate.connect_to_weaviate_cloud(cluster_url=\"https://abc.c0.europe-west3.gcp.weaviate.cloud:443\", auth_credentials=Auth.api_key("),
+        "{py}"
+    );
+    // The key never shows in the URL, nor saved in a preview.
+    for fill in [Fill::Placeholder, Fill::Masked] {
+        for b in build_all(&c, &fill) {
+            assert!(!b.text.contains("k-123"), "{}: {}", b.id, b.text);
+        }
+    }
+    // Without a key: anonymous.
+    let c = conn_of(&cfg("weaviate", "localhost", 8080, "", ""));
+    let none = values(&[]);
+    let built = build(&c, "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(!built.text.contains("auth_credentials"), "{}", built.text);
+    // The connection's gRPC port and server, as the driver reads through them.
+    let mut x = cfg("weaviate", "localhost", 25067, "", "");
+    x.options.insert("grpc_port".into(), "25068".into());
+    let built = build(&conn_of(&x), "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(
+        built
+            .text
+            .contains("grpc_host=\"localhost\", grpc_port=25068,"),
+        "{}",
+        built.text
+    );
+    let mut x = cfg("weaviate", "rest.example.com", 0, "", "");
+    x.options
+        .insert("grpc_host".into(), "grpc.example.com:9443".into());
+    let built = build(&conn_of(&x), "weaviate_client", &Fill::Values(&none)).unwrap();
+    assert!(
+        built
+            .text
+            .contains("grpc_host=\"grpc.example.com\", grpc_port=9443,"),
+        "{}",
+        built.text
+    );
 }

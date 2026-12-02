@@ -35,12 +35,19 @@ const current = computed(() => (mine.value ? queue.value[0] : null) ?? null);
 const busy = ref(false);
 /** The texts of a read or of a write (older payloads have no kind: a write). */
 const isRead = computed(() => current.value?.kind === 'read');
+/** A scheduled task's agent step asks (not an MCP client). */
+const isTask = computed(() => current.value?.origin === 'task');
 const title = computed(() => {
   const c = current.value;
   if (!c) return '';
-  const key = isRead.value ? (c.database ? 'mcp:approval.readTitle' : 'mcp:approval.readTitleNoDb') : (c.database ? 'mcp:approval.title' : 'mcp:approval.titleNoDb');
-  return t(key, { client: c.client, connection: c.connection, database: c.database });
+  const key = isTask.value
+    ? (isRead.value ? (c.database ? 'mcp:approval.taskReadTitle' : 'mcp:approval.taskReadTitleNoDb') : (c.database ? 'mcp:approval.taskTitle' : 'mcp:approval.taskTitleNoDb'))
+    : isRead.value ? (c.database ? 'mcp:approval.readTitle' : 'mcp:approval.readTitleNoDb') : (c.database ? 'mcp:approval.title' : 'mcp:approval.titleNoDb');
+  return t(key, { client: c.client, task: c.task ?? '', connection: c.connection, database: c.database });
 });
+const intro = computed(() => (isTask.value ? (isRead.value ? 'mcp:approval.taskReadIntro' : 'mcp:approval.taskIntro') : (isRead.value ? 'mcp:approval.readIntro' : 'mcp:approval.intro')));
+// A task's "Aprobar todo" covers the rest of that run (its client is the run).
+const warning = computed(() => (isTask.value ? (isRead.value ? 'mcp:approval.taskRunReadApproveAllWarning' : 'mcp:approval.taskRunApproveAllWarning') : (isRead.value ? 'mcp:approval.readApproveAllWarning' : 'mcp:approval.approveAllWarning')));
 const now = ref(Date.now());
 
 const secondsLeft = computed(() => {
@@ -111,7 +118,7 @@ onBeforeUnmount(() => {
     <template v-if="current">
       <p class="mcp-ap-muted">
         <el-tag size="small" :type="isRead ? 'info' : 'warning'" class="mcp-ap-kind">{{ $t(isRead ? 'mcp:approval.kindRead' : 'mcp:approval.kindWrite') }}</el-tag>
-        {{ $t(isRead ? 'mcp:approval.readIntro' : 'mcp:approval.intro', { client: current.client, engine: current.engine }) }}
+        {{ $t(intro, { client: current.client, task: current.task ?? '', engine: current.engine }) }}
         <span v-if="queue.length > 1" class="mcp-ap-queue">{{ $t('mcp:approval.pending', { count: queue.length - 1 }) }}</span>
       </p>
       <div class="mcp-ap-code">
@@ -120,7 +127,7 @@ onBeforeUnmount(() => {
       <p class="mcp-ap-muted">{{ $t('mcp:approval.countdown', { time: countdown }) }}</p>
       <div class="mcp-ap-warn">
         <el-icon><ei-warning-filled /></el-icon>
-        <span>{{ $t(isRead ? 'mcp:approval.readApproveAllWarning' : 'mcp:approval.approveAllWarning', { client: current.client }) }}</span>
+        <span>{{ $t(warning, { client: current.client, task: current.task ?? '' }) }}</span>
       </div>
     </template>
     <template #footer>

@@ -70,7 +70,11 @@
     "rejected": "已拒绝",
     "timeout": "无响应",
     "enforced": "由服务器强制只读",
-    "approved_in_chat": "已在聊天中批准"
+    "approved_in_chat": "已在聊天中批准",
+    "no_approval": "未请求批准（已关闭）",
+    "no_user": "已拒绝：DBine 已关闭",
+    "refused": "已拒绝：查询会写入，而此工具只读",
+    "agentStart": "任务的智能体启动"
   },
   "approveAllOn": "在 DBine 关闭之前批准所有操作",
   "approveAllOff": "移除",
@@ -92,7 +96,15 @@
     "readTitle": "“{{client}}”想要读取 {{connection}} · {{database}}",
     "readTitleNoDb": "“{{client}}”想要读取 {{connection}}",
     "readIntro": "{{client}} 请求在 {{engine}} 上执行此读取。{{engine}} 无法在服务器端保证只读，因此在你批准之前不会运行任何内容。",
-    "readApproveAllWarning": "“全部批准”会不经询问地运行 {{client}} 的所有读取请求，直到你关闭 DBine 或在设置 › MCP 中移除它。写入仍会询问。"
+    "readApproveAllWarning": "“全部批准”会不经询问地运行 {{client}} 的所有读取请求，直到你关闭 DBine 或在设置 › MCP 中移除它。写入仍会询问。",
+    "taskTitle": "任务“{{task}}”想要修改 {{connection}} · {{database}}",
+    "taskTitleNoDb": "任务“{{task}}”想要修改 {{connection}}",
+    "taskReadTitle": "任务“{{task}}”想要读取 {{connection}} · {{database}}",
+    "taskReadTitleNoDb": "任务“{{task}}”想要读取 {{connection}}",
+    "taskIntro": "任务“{{task}}”的 AI 智能体请求在 {{engine}} 上运行此代码。在你批准之前不会运行任何内容。",
+    "taskReadIntro": "任务“{{task}}”的 AI 智能体请求在 {{engine}} 上执行此读取。{{engine}} 无法在服务器端保证其为只读，因此在你批准之前不会运行。",
+    "taskRunApproveAllWarning": "“全部批准”会不经询问地运行任务“{{task}}”的智能体的所有请求，直到本次任务运行结束。风险由你承担：选择前请先查看该任务对它提出了哪些要求。",
+    "taskRunReadApproveAllWarning": "“全部批准”会不经询问地运行任务“{{task}}”的智能体请求的所有读取，直到本次任务运行结束。更改仍会询问。"
   },
   "ok": "确定",
   "error": "错误",
@@ -116,5 +128,30 @@
     "vscode": "在终端中运行（Copilot 在代理模式下使用）。",
     "windsurf": "粘贴到 ~/.codeium/windsurf/mcp_config.json。",
     "chatgpt": "ChatGPT 无法连接：它从 OpenAI 的服务器调用 MCP 服务器，需要公网 URL，而 DBine 的服务器出于设计只在这台电脑上监听。要使用 OpenAI 模型，请使用 Codex。"
+  },
+  "sessions": {
+    "title": "智能体会话",
+    "help": "同一客户端连续的调用（间隔不超过 30 分钟）构成一个会话。将其作为笔记本打开，即可查看智能体做了什么并从那里继续：它的查询会成为所用连接上的 SQL 单元格，它的写入会成为文本，因此不会再次执行。",
+    "none": "还没有会话",
+    "connections": "连接",
+    "what": "做了什么",
+    "open": "作为笔记本打开",
+    "callsTitle": "所有调用",
+    "calls_other": "{{count}} 次调用",
+    "reads_other": "{{count}} 次读取",
+    "writes_other": "{{count}} 次写入",
+    "rejected_other": "{{count}} 次被拒绝",
+    "errors_other": "{{count}} 个错误",
+    "nbTitle": "{{client}} 的会话，{{when}}",
+    "nbConnections": "连接：{{names}}",
+    "nbExplored": "已查看：",
+    "nbPlan": "请求了此查询的执行计划：",
+    "nbWrote": "智能体执行了这次写入，批准时间 {{at}}：",
+    "nbWroteRows_other": "智能体执行了这次写入，批准时间 {{at}}（影响 {{count}} 行）：",
+    "nbRejected": "在 DBine 中被拒绝：未执行。",
+    "nbTimeout": "DBine 中无响应：未执行。",
+    "nbRefused": "DBine 已拒绝：该查询会写入，而此工具只读，因此未执行。",
+    "nbFailed": "失败：{{error}}",
+    "nbNotKept": "查询过长，无法完整保存：{{summary}}"
   }
 }

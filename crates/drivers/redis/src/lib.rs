@@ -23,6 +23,7 @@ mod shape;
 mod stats;
 mod steps;
 mod transfer;
+mod vector_search;
 mod vectors;
 
 use dbine_driver::keys::{glob_escape, has_wildcards};
@@ -436,6 +437,20 @@ impl Driver for RedisDriver {
         keys: &[Vec<(String, serde_json::Value)>],
     ) -> Result<String> {
         ddl::delete_script(target, keys)
+    }
+
+    /// KNN in a search index, `VSIM` in a vector set (see
+    /// [`vector_search`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::spec(self.server))
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::search(self.server, &self.known(), target, req)
     }
 
     /// Redis commands read whole keys (a string, a hash, a list…): nothing
@@ -1144,17 +1159,7 @@ impl Session for RedisSession {
     async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
         // A search index: the FT.CREATE that makes it.
         if obj.kind == kinds::INDEX {
-            return Ok(self.ft_index(&obj.name).await.map(|ix| {
-                let mut s = ix.create_command();
-                let unknown = ix.unreported_vectors();
-                if !unknown.is_empty() {
-                    s.push_str(&format!(
-                        "\n# FT.INFO de este servidor no informa la configuración de {}: completá su algoritmo, TYPE, DIM y DISTANCE_METRIC antes de ejecutarlo.",
-                        unknown.join(", ")
-                    ));
-                }
-                s
-            }));
+            return Ok(self.ft_index(&obj.name).await.map(|ix| ix.definition()));
         }
         let key = obj.name.as_bytes();
         let t = self.key_type(&obj.name).await?;

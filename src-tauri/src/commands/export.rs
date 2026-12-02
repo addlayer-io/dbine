@@ -360,7 +360,7 @@ pub async fn export_query_to_file(
         (_, Some(entry)) => {
             let mut s = entry.session.lock().await;
             tokio::select! {
-                r = s.execute(&args.sql, usize::MAX, &mut out) => Some(r),
+                r = dbine_driver::whole_values(true, s.execute(&args.sql, usize::MAX, &mut out)) => Some(r),
                 _ = entry.cancel.notified() => None,
             }
         }
@@ -638,7 +638,7 @@ async fn export_databases(
         } else {
             let mut s = entry.session.lock().await;
             tokio::select! {
-                r = run_script_on(&mut **s, driver.as_ref(), &args.sql, usize::MAX, false, &entry.cancelled, &mut out) => Some(r),
+                r = dbine_driver::whole_values(true, run_script_on(&mut **s, driver.as_ref(), &args.sql, usize::MAX, false, &entry.cancelled, &mut out)) => Some(r),
                 _ = entry.cancel.notified() => None,
             }
         };
@@ -905,6 +905,11 @@ mod tests {
             ("exasol", Exasol),
             ("netezza", Netezza),
             ("dremio", Dremio),
+            // LanceDB SQL (DataFusion) reads '…' the standard way and has
+            // `chr(92)` and `||` (checked live: the LanceDB driver's
+            // `strings_are_standard`), but SourceStrings has no form named
+            // for it yet: the dual-safe one.
+            ("lancedb", Unknown),
             // Unknown: the dual-safe form, or the standard one if the user
             // says the target reads strings the standard way.
             // No INSERT … VALUES on the engine, so the script never runs on

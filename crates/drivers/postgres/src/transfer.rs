@@ -1277,17 +1277,33 @@ pub(crate) async fn bulk_load(
     let cols = column_list(&spec.columns);
     let probe = probe(s, &table, Some(&spec.columns)).await?;
     let kinds: Vec<Option<Kind>> = probe.iter().map(|(_, t)| Kind::of(t.oid())).collect();
-    // A vector going into a `sparsevec` or `bit(n)` column is written as
-    // that type reads it ([`shaped`]). Neither type has a binary `Kind`, so
-    // such a load always goes as text.
-    let shapes: Vec<Option<&str>> = probe
+    // A vector going into a `sparsevec` or `bit(n)` column, or a JSON array
+    // into an array column, is written as that type reads it ([`shaped`]).
+    // None of those types has a binary `Kind`, so such a load always goes
+    // as text.
+    let mut shapes: Vec<Option<Shape>> = probe
         .iter()
         .map(|(_, t)| match t.name() {
-            "sparsevec" if crate::vectors::pgvector(s.variant) => Some("sparsevec"),
-            "bit" | "varbit" => Some("bit"),
+            "sparsevec" if crate::vectors::pgvector(s.variant) => Some(Shape::Sparse(None)),
+            "bit" | "varbit" => Some(Shape::Bits),
+            _ if matches!(t.kind(), tokio_postgres::types::Kind::Array(_))
+                && !matches!(s.variant, Variant::Redshift | Variant::H2 | Variant::Denodo) =>
+            {
+                Some(Shape::Array)
+            }
             _ => None,
         })
         .collect();
+    // A `sparsevec`'s declared dimensions (`sparsevec(10)`), for a sparse
+    // vector that carries none (Qdrant's).
+    if shapes.iter().any(|s| matches!(s, Some(Shape::Sparse(_)))) {
+        let catalog = describe(s, &table, &probe).await;
+        for (shape, c) in shapes.iter_mut().zip(&catalog) {
+            if let Some(Shape::Sparse(dims)) = shape {
+                *dims = declared_dims(&c.type_name);
+            }
+        }
+    }
     let any_shaped = shapes.iter().any(Option::is_some);
     let binary = binary_copy(s.variant) && kinds.iter().all(Option::is_some);
     let copy = if binary {
@@ -1368,19 +1384,44 @@ pub(crate) async fn bulk_load(
     Ok(total)
 }
 
-/// A cell going into a column of `shape` (`"sparsevec"`, `"bit"`; `None`
-/// for any other type): a dense vector (a JSON array, the contract's form)
-/// or Oracle's sparse text (`[5,[0,3],[1.5,-2]]`) into a `sparsevec` as
-/// its notation (`{1:1.5,4:-2}/5`); a binary vector (one 0 or 1 per
-/// dimension, the contract's form) into a `bit(n)` as its bit string
-/// (`1011`). Anything else goes as it is.
-fn shaped(c: &Cell, shape: Option<&str>) -> Cell {
+/// A load column whose values are written as its type reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// pgvector's `sparsevec`, with the dimensions it declares.
+    Sparse(Option<u32>),
+    /// `bit(n)` / `varbit`.
+    Bits,
+    /// An array (`text[]`, `integer[]`…).
+    Array,
+}
+
+/// The dimensions a type declares, as the catalog spells it
+/// (`sparsevec(10)`: 10); `None` without them.
+fn declared_dims(type_name: &str) -> Option<u32> {
+    let (_, rest) = type_name.split_once('(')?;
+    rest.split_once(')')?.0.trim().parse().ok()
+}
+
+/// A cell going into a column of `shape` (`None` for any other type): a
+/// dense vector (a JSON array, the contract's form) or Oracle's sparse
+/// text (`[5,[0,3],[1.5,-2]]`) into a `sparsevec` as its notation
+/// (`{1:1.5,4:-2}/5`); a binary vector (one 0 or 1 per dimension, the
+/// contract's form) into a `bit(n)` as its bit string (`1011`); a JSON
+/// array into an array as its literal (`{"a","b"}`). Anything else goes as
+/// it is.
+fn shaped(c: &Cell, shape: Option<Shape>) -> Cell {
     match (c, shape) {
-        (Cell::Text(t) | Cell::Json(t), Some("sparsevec")) => {
-            Cell::Text(crate::vectors::sparse_text(t).into_owned())
+        (Cell::Text(t) | Cell::Json(t), Some(Shape::Sparse(dims))) => {
+            Cell::Text(crate::vectors::sparse_text(t, dims).into_owned())
         }
-        (Cell::Text(t) | Cell::Json(t), Some(_)) => {
+        (Cell::Text(t) | Cell::Json(t), Some(Shape::Bits)) => {
             Cell::Text(crate::vectors::bit_text(t).into_owned())
+        }
+        (Cell::Text(t) | Cell::Json(t), Some(Shape::Array)) => {
+            match crate::vectors::json_array(t) {
+                Some(items) => Cell::Text(crate::vectors::pg_array_text(&items)),
+                None => c.clone(),
+            }
         }
         (c, _) => c.clone(),
     }
@@ -1431,6 +1472,41 @@ pub(crate) async fn copy_native(
     };
     let (Some(src), Some(dst)) = (pg_session(source), pg_session(target)) else {
         return unsupported("las sesiones no son de PostgreSQL");
+    };
+    let src_risk = src.at_risk().await?;
+    let dst_risk = dst.at_risk().await?;
+    let mut named = spec.clone();
+    if src_risk {
+        named.source.table = src.resolved(&named.source.table).await?;
+    }
+    if dst_risk {
+        named.target.table = dst.resolved(&named.target.table).await?;
+    }
+    let reading = src.enter_read(src_risk).await?;
+    let writing = match dst.enter_read(dst_risk).await {
+        Ok(entered) => entered,
+        Err(e) => {
+            src.leave_read(reading).await;
+            return Err(e);
+        }
+    };
+    let copied = copy_between(src, dst, &named, progress).await;
+    src.leave_read(reading).await;
+    dst.leave_read(writing).await;
+    copied
+}
+
+/// [`copy_native`] once both ends are PostgreSQL sessions.
+async fn copy_between(
+    src: &mut PgSession,
+    dst: &mut PgSession,
+    spec: &CopySpec,
+    progress: Progress<'_>,
+) -> Result<u64> {
+    let unsupported = |why: &str| {
+        Err(Error::Unsupported(format!(
+            "copia directa no disponible: {why}"
+        )))
     };
     if !native_capable(src.variant, dst.variant) {
         return unsupported("el motor no tiene COPY binario");
@@ -1597,7 +1673,7 @@ mod tests {
     fn vectors_load_as_sparsevec_and_bit_take_them() {
         let text = |s: &str| Cell::Text(s.into());
         let json = |s: &str| Cell::Json(s.into());
-        let sp = Some("sparsevec");
+        let sp = Some(Shape::Sparse(None));
         assert_eq!(shaped(&json("[0,1.5,0,-2,0]"), sp), text("{2:1.5,4:-2}/5"));
         assert_eq!(
             shaped(&text("[5,[0,3],[1.5,-2]]"), sp),
@@ -1606,7 +1682,15 @@ mod tests {
         assert_eq!(shaped(&text("[5,[],[]]"), sp), text("{}/5"));
         assert_eq!(shaped(&text("{1:1.5}/5"), sp), text("{1:1.5}/5"));
         assert_eq!(shaped(&Cell::Null, sp), Cell::Null);
-        let bit = Some("bit");
+        // Qdrant's (positions from 0, no dimensions): the column's, when
+        // it declares them.
+        let qd = json(r#"{"indices":[0,3],"values":[1.5,-2]}"#);
+        assert_eq!(shaped(&qd, sp), text("{1:1.5,4:-2}/4"));
+        assert_eq!(
+            shaped(&qd, Some(Shape::Sparse(Some(10)))),
+            text("{1:1.5,4:-2}/10")
+        );
+        let bit = Some(Shape::Bits);
         assert_eq!(
             shaped(&text("[1,1,0,0,1,0,0,1,0,0,0,0,1,1,1,1]"), bit),
             text("1100100100001111")
@@ -1614,6 +1698,30 @@ mod tests {
         assert_eq!(shaped(&json("[0,1]"), bit), text("01"));
         assert_eq!(shaped(&text("1011"), bit), text("1011"));
         assert_eq!(shaped(&text("[1,0]"), None), text("[1,0]"));
+        // A column's declared dimensions, from the catalog's spelling.
+        assert_eq!(declared_dims("sparsevec(10)"), Some(10));
+        assert_eq!(declared_dims("public.sparsevec(3)"), Some(3));
+        assert_eq!(declared_dims("sparsevec"), None);
+        assert_eq!(declared_dims("bit(4)"), Some(4));
+    }
+
+    /// A JSON array (Pinecone's list of texts, a JSON engine's array) into a
+    /// PostgreSQL array as its literal, as the insert scripts write it; a
+    /// literal already, or what isn't a JSON array, goes as it is.
+    #[test]
+    fn json_arrays_load_into_arrays() {
+        let text = |s: &str| Cell::Text(s.into());
+        let json = |s: &str| Cell::Json(s.into());
+        let arr = Some(Shape::Array);
+        assert_eq!(
+            shaped(&json(r#"["x","y \"z\""]"#), arr),
+            text(r#"{"x","y \"z\""}"#)
+        );
+        assert_eq!(shaped(&json("[1,2.5,null]"), arr), text("{1,2.5,NULL}"));
+        assert_eq!(shaped(&json("[]"), arr), text("{}"));
+        assert_eq!(shaped(&text("{x,y}"), arr), text("{x,y}"));
+        assert_eq!(shaped(&text("[1:2]={a,b}"), arr), text("[1:2]={a,b}"));
+        assert_eq!(shaped(&Cell::Null, arr), Cell::Null);
     }
 
     #[test]

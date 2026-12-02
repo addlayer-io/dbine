@@ -397,7 +397,7 @@ fn json_num_text(x: &Value) -> Option<String> {
     }
 }
 
-fn std_metric(m: &str) -> String {
+pub(crate) fn std_metric(m: &str) -> String {
     atlas_metric(m)
         .map(str::to_string)
         .unwrap_or_else(|| m.to_string())
@@ -405,7 +405,7 @@ fn std_metric(m: &str) -> String {
 
 /// A search index's definition (`latestDefinition`, the one being built,
 /// else `definition`) as relaxed Extended JSON.
-fn definition_of(spec: &Document) -> Option<Value> {
+pub(crate) fn definition_of(spec: &Document) -> Option<Value> {
     spec.get_document("latestDefinition")
         .or_else(|_| spec.get_document("definition"))
         .ok()
@@ -413,7 +413,7 @@ fn definition_of(spec: &Document) -> Option<Value> {
 }
 
 /// The type of a `$listSearchIndexes` entry (`search` when it doesn't say).
-fn search_type(spec: &Document) -> &str {
+pub(crate) fn search_type(spec: &Document) -> &str {
     spec.get_str("type").unwrap_or(FTS)
 }
 
@@ -1838,13 +1838,17 @@ impl crate::MongoSession {
                 defs.extend(plain_index_def(&d));
             }
         }
-        defs.extend(
-            self.search_indexes(db, coll)
-                .await
-                .unwrap_or_default()
-                .iter()
-                .filter_map(search_index_def),
-        );
+        let search = self.search_indexes(db, coll).await;
+        let complete = search.is_ok();
+        let search = search.unwrap_or_default();
+        defs.extend(search.iter().filter_map(search_index_def));
+        // The vector search names these indexes, and the hybrid search the
+        // text ones (see `crate::search`); not when the search indexes
+        // couldn't be read.
+        if complete {
+            crate::search::note(coll, &defs);
+            crate::search::note_text(coll, &search);
+        }
         for ix in &defs {
             for (p, dims) in vector_fields_of(ix) {
                 paths.insert(p, VectorMeta::dense(dims, VectorElement::F32));
@@ -1892,6 +1896,11 @@ impl crate::MongoSession {
         }
         if let Some(c) = coll {
             note_binary_fields(c, &noted);
+        }
+        // A field of BinData vectors reads its collection's indexes too, so
+        // a search from the result knows them (see `crate::search`).
+        if let (Some(c), false, true) = (coll, out.is_empty(), arrays.is_empty()) {
+            self.vector_paths(db, c).await;
         }
         if let (false, Some(c)) = (arrays.is_empty(), coll) {
             let paths = self.vector_paths(db, c).await;

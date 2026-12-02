@@ -102,6 +102,7 @@
   },
   "moreActions": "更多操作",
   "runs": {
+    "pauseLost": "标签页暂停期间，无法恢复此结果已保存的行。请重新运行查询以查看这些行。",
     "label": "运行结果",
     "pin": "固定",
     "unpin": "取消固定",
@@ -115,5 +116,36 @@
     "closeUnpinned": "关闭未固定的",
     "ranAt": "运行时间：{{time}}",
     "namePlaceholder": "结果名称"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}}（相似）",
+    "approxMore": "≈ {{duration}} 或更长",
+    "approxMoreSimilar": "≈ {{duration}} 或更长（相似）",
+    "tip": {
+      "history_other": "预计时间：此连接上该查询最近 {{count}} 次执行的中位数。",
+      "similar_other": "预计时间：此连接上 {{count}} 次相似查询（相同查询、值不同）执行的中位数。",
+      "engine_other": "预计时间依据引擎统计（{{source}}）：{{count}} 次已记录执行的平均值。",
+      "enginePlan": "预计时间依据引擎的执行计划（{{source}}）。",
+      "script": "脚本预计时间：有估计值的各语句之和。",
+      "scriptHistory_other": "{{count}} 条语句依据此连接上的历史执行。",
+      "scriptSimilar_other": "{{count}} 条语句依据此连接上的相似查询。",
+      "scriptEngine_other": "{{count}} 条语句依据引擎统计（{{sources}}）。",
+      "unknown_other": "{{count}} 条语句没有估计值，可能耗时更长。"
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}，超出预计",
+      "percent": "{{elapsed}} · {{percent}}%",
+      "remaining": "{{elapsed}} · 剩余 {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}}%，剩余 {{remaining}}"
+    },
+    "runTip": {
+      "left": "还剩约 {{remaining}}。",
+      "over": "已超过预计时间（{{estimate}}）。",
+      "engine": "引擎报告的进度（{{source}}）。",
+      "enginePhase": "引擎报告的进度（{{source}}）：{{phase}}。",
+      "statement": "第 {{n}} 条语句，共 {{total}} 条。"
+    }
   }
 }

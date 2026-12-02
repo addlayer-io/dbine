@@ -2712,6 +2712,21 @@ impl Session for MySqlSession {
         crate::processes::cancel(self, id).await
     }
 
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        Ok(crate::eta::own_id(self))
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        crate::eta::progress(self, id).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        crate::eta::stats(self, sql).await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::jobs::JobList> {
         crate::jobs::list(self).await
     }
@@ -3053,6 +3068,16 @@ impl Session for MySqlSession {
         scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::DependencyReport> {
         crate::references::references(self, target, scan).await
+    }
+
+    /// What depends on the object: catalog queries filtered by it (see
+    /// `dependents`), not the contract's scan of every definition.
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        crate::dependents::dependents(self, target, scan).await
     }
 
     /// The whole database's lineage: the catalog's views, foreign keys and

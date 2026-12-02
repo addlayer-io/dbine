@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/dbine-driver", "crates/dbine-tls", "crates/dbine-core", "crates/dbine-sync", "crates/dbine-schema", "crates/dbine-ai", "crates/dbine-drivers", "crates/dbine-plugin", "crates/dbine-plugin-host", "crates/dbine-tunnel", "crates/dbine-transfer", "crates/dbine-link", "crates/drivers/*", "src-tauri"]
+members = ["crates/dbine-driver", "crates/dbine-tls", "crates/dbine-core", "crates/dbine-sync", "crates/dbine-schema", "crates/dbine-ai", "crates/dbine-drivers", "crates/dbine-plugin", "crates/dbine-plugin-host", "crates/dbine-tunnel", "crates/dbine-transfer", "crates/dbine-link", "crates/dbine-vecmap", "crates/drivers/*", "src-tauri"]
 resolver = "2"
 
 [workspace.package]
-version = "1.7.0"
+version = "1.8.0"
 edition = "2021"
 license = "Apache-2.0"
 
@@ -32,11 +32,15 @@ minisign-verify = "0.2.5"
 # backtrace has no function names.
 # DBine's own copy of tiberius (SQL Server), with its bulk-transfer patches:
 # vendor/tiberius/PATCHES.md. And of hdbconnect_impl (SAP HANA), with
-# REAL_VECTOR: vendor/hdbconnect_impl/PATCHES.md.
+# REAL_VECTOR: vendor/hdbconnect_impl/PATCHES.md. Of oracledb (Oracle),
+# with fixes for statements run again: vendor/oracledb/PATCHES.md. And of
+# duckdb (DuckDB): vendor/duckdb/PATCHES.md.
 [patch.crates-io]
 tiberius = { path = "vendor/tiberius" }
 winauth = { path = "vendor/winauth" }
 hdbconnect_impl = { path = "vendor/hdbconnect_impl" }
+oracledb = { path = "vendor/oracledb" }
+duckdb = { path = "vendor/duckdb" }
 
 [profile.release]
 codegen-units = 1

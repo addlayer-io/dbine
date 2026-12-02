@@ -185,6 +185,21 @@ fn has(set: &Option<HashSet<String>>, name: &str) -> bool {
 
 /// The first column of a query on the target (read only).
 async fn target_column(t: &mut dyn Session, sql: &str) -> Option<Vec<String>> {
+    // A PostgreSQL target: not as a statement of the user's, which would put
+    // the session's path back.
+    if let Some(pg) = t.as_any().and_then(|a| a.downcast_mut::<PgSession>()) {
+        return match pg.text(sql).await {
+            Ok(rows) => Some(
+                rows.iter()
+                    .filter_map(|r| r.get(0).map(str::to_string))
+                    .collect(),
+            ),
+            Err(e) => {
+                tracing::debug!("clone: target query failed: {e}");
+                None
+            }
+        };
+    }
     let mut out = QueryOutcome::default();
     if let Err(e) = t.execute(sql, usize::MAX, &mut out).await {
         tracing::debug!("clone: target query failed: {e}");
@@ -659,7 +674,7 @@ async fn functions(s: &PgSession, schemas: &[String], extra: &[u32]) -> Result<V
         "SELECT p.oid, {kind}, quote_ident(n.nspname) || '.' || quote_ident(p.proname) || '(' || pg_get_function_identity_arguments(p.oid) || ')',
                 CASE WHEN {kind} <> 'a' THEN pg_get_functiondef(p.oid) END,
                 {body} OR EXISTS (
-                    SELECT 1 FROM unnest(ARRAY[p.prorettype] || p.proargtypes::oid[] || COALESCE(p.proallargtypes, '{{}}'::oid[])) u(t)
+                    SELECT 1 FROM pg_catalog.unnest(ARRAY[p.prorettype] || p.proargtypes::oid[] || COALESCE(p.proallargtypes, '{{}}'::oid[])) u(t)
                     JOIN pg_type ty ON ty.oid = u.t OR ty.typarray = u.t
                     JOIN pg_class rc ON rc.oid = ty.typrelid WHERE rc.relkind IN ('r', 'p', 'v', 'm', 'f')),
                 obj_description(p.oid, 'pg_proc'),
@@ -818,7 +833,7 @@ impl UserType {
 
 async fn user_types(s: &PgSession, seed: &[u32]) -> Result<Vec<UserType>> {
     let sql = "WITH RECURSIVE t(oid) AS (
-                   SELECT unnest($1::oid[])
+                   SELECT pg_catalog.unnest($1::oid[])
                    UNION
                    SELECT x.oid FROM t JOIN pg_type ty ON ty.oid = t.oid
                    CROSS JOIN LATERAL (
@@ -960,14 +975,14 @@ async fn extensions(
     types: &[u32],
 ) -> Result<Vec<(String, String)>> {
     let sql = "WITH objs(classid, objid) AS (
-                   SELECT 'pg_class'::regclass::oid, x FROM unnest($1::oid[]) x
+                   SELECT 'pg_class'::regclass::oid, x FROM pg_catalog.unnest($1::oid[]) x
                    UNION ALL SELECT 'pg_class'::regclass::oid, i.indexrelid FROM pg_index i WHERE i.indrelid = ANY($1::oid[])
                    UNION ALL SELECT 'pg_attrdef'::regclass::oid, d.oid FROM pg_attrdef d WHERE d.adrelid = ANY($1::oid[])
                    UNION ALL SELECT 'pg_constraint'::regclass::oid, c.oid FROM pg_constraint c WHERE c.conrelid = ANY($1::oid[])
                    UNION ALL SELECT 'pg_trigger'::regclass::oid, t.oid FROM pg_trigger t WHERE t.tgrelid = ANY($1::oid[])
                    UNION ALL SELECT 'pg_rewrite'::regclass::oid, r.oid FROM pg_rewrite r WHERE r.ev_class = ANY($1::oid[])
-                   UNION ALL SELECT 'pg_proc'::regclass::oid, x FROM unnest($2::oid[]) x
-                   UNION ALL SELECT 'pg_type'::regclass::oid, x FROM unnest($3::oid[]) x
+                   UNION ALL SELECT 'pg_proc'::regclass::oid, x FROM pg_catalog.unnest($2::oid[]) x
+                   UNION ALL SELECT 'pg_type'::regclass::oid, x FROM pg_catalog.unnest($3::oid[]) x
                ), refs AS (
                    SELECT d.refclassid, d.refobjid FROM pg_depend d JOIN objs o ON o.classid = d.classid AND o.objid = d.objid
                ), refs2 AS (
@@ -1258,11 +1273,47 @@ pub(crate) async fn script(
             v.info().name
         )));
     }
+    // The target's own protection, around what's read there.
+    let guard = match target.as_any().and_then(|a| a.downcast_mut::<PgSession>()) {
+        Some(pg) => {
+            let risk = pg.at_risk().await?;
+            Some(pg.enter_read(risk).await?)
+        }
+        None => None,
+    };
     let tgt = target_info(target).await;
+    if let (Some(entered), Some(pg)) = (
+        guard,
+        target.as_any().and_then(|a| a.downcast_mut::<PgSession>()),
+    ) {
+        pg.leave_read(entered).await;
+    }
     let s = source
         .as_any()
         .and_then(|a| a.downcast_mut::<PgSession>())
         .ok_or_else(|| Error::Unsupported("el origen no es una sesión de PostgreSQL".into()))?;
+    // The source is read protected where it needs to be; the tables listed
+    // without a schema are found first, by the session's path.
+    let risk = s.at_risk().await?;
+    let mut named = tables.to_vec();
+    if risk {
+        for t in &mut named {
+            *t = s.resolved(t).await?;
+        }
+    }
+    let entered = s.enter_read(risk).await?;
+    let result = script_of(v, s, tgt, &named).await;
+    s.leave_read(entered).await;
+    result
+}
+
+/// [`script`] once both ends are known.
+async fn script_of(
+    v: Variant,
+    s: &mut PgSession,
+    tgt: Target,
+    tables: &[ObjectRef],
+) -> Result<CloneScript> {
     s.require_extended()?;
     if s.version > 0 && s.version < 100000 {
         return Err(Error::Unsupported(

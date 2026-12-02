@@ -776,7 +776,9 @@ impl Dialect for Olap {
         let ivf = v
             .algorithm
             .as_deref()
-            .is_some_and(|a| a.to_ascii_lowercase().starts_with("ivf"));
+            .map(str::to_ascii_lowercase)
+            // LanceDB's IVF_HNSW_* are HNSW graphs inside IVF partitions.
+            .is_some_and(|a| a.starts_with("ivf") && !a.contains("hnsw"));
         let algorithm = match (ivf, self.doris) {
             (false, _) => "hnsw",
             (true, true) => "ivf",

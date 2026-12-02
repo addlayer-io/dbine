@@ -145,6 +145,8 @@ pub(crate) struct Context {
     pub row_routines: Vec<usize>,
     /// Those that triggers on other tables run too.
     pub shared_routines: Vec<usize>,
+    /// What a dependent's text has to say for it to be put back.
+    pub owner_rule: OwnerRule,
 }
 
 /// Whether DBine puts back a dependent of `target` at all: an allowlist,
@@ -160,6 +162,277 @@ pub(crate) fn puts_back(spec: &RenameSpec, target: &RenameTarget) -> bool {
         ReferenceStyle::Pipeline => !matches!(target, RenameTarget::Column { .. }),
         ReferenceStyle::None => false,
     }
+}
+
+/// What a dependent's text has to say before DBine puts it back. Text that
+/// leaves its owner out, run, makes or replaces the object wherever the
+/// renaming user's names resolve, with the other user's code in it; so on
+/// every engine its `CREATE` headers have to name the dependent.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum OwnerRule {
+    /// Unquoted and quoted names match whatever their case.
+    #[default]
+    AnyCase,
+    /// PostgreSQL's family: unquoted names fold down, quoted ones are exact.
+    FoldsDown,
+    /// Oracle and SAP HANA (their definitions are rebuilt or kept as
+    /// written, with or without the owner): unquoted names fold up, quoted
+    /// ones are exact, and only the renamed object's own schema counts.
+    OwnSchemaOnly,
+}
+
+impl OwnerRule {
+    pub(crate) fn of(driver_id: &str, dialect: &str) -> Self {
+        if matches!(driver_id, "oracle" | "oracle_adb" | "hana") {
+            Self::OwnSchemaOnly
+        } else if dialect.starts_with("postgres") {
+            Self::FoldsDown
+        } else {
+            Self::AnyCase
+        }
+    }
+
+    /// Whether `raw`, a name as the header writes it, is `wanted`.
+    fn names(self, raw: &str, wanted: &str) -> bool {
+        let quoted = [('"', '"'), ('`', '`'), ('[', ']')]
+            .iter()
+            .find_map(|&(open, close)| {
+                let inner = raw.strip_prefix(open)?.strip_suffix(close)?;
+                Some(inner.replace(&format!("{close}{close}"), &close.to_string()))
+            });
+        match (self, quoted) {
+            (Self::AnyCase, q) => {
+                q.as_deref().unwrap_or(raw).to_lowercase() == wanted.to_lowercase()
+            }
+            (_, Some(q)) => q == wanted,
+            (Self::FoldsDown, None) => raw.to_lowercase() == wanted,
+            (Self::OwnSchemaOnly, None) => raw.to_uppercase() == wanted,
+        }
+    }
+}
+
+/// Whether putting `definition` back leaves the dependent where it is. The
+/// drivers give no schema to the session's own objects, nor on engines
+/// without schemas: run there, they stay. Any other has to name its schema
+/// and its name in each of its `CREATE` headers.
+fn stays_with_its_owner(
+    dependent: &Dependent,
+    definition: &str,
+    target: &RenameTarget,
+    dialect: &ScriptDialect,
+    rule: OwnerRule,
+) -> bool {
+    let Some(schema) = dependent.schema.as_deref().filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    if reads_ambiguously(definition, dialect) || executes_as_self(definition, dialect) {
+        return false;
+    }
+    if rule == OwnerRule::OwnSchemaOnly {
+        let of_target = match target {
+            RenameTarget::Object { object, .. } => object.schema(),
+            _ => target.table().and_then(|t| t.schema()),
+        };
+        if of_target != Some(schema) {
+            return false;
+        }
+    }
+    headers_name(definition, dialect, rule, schema, &dependent.name)
+}
+
+/// Text the server and DBine may read differently, where a comment could end
+/// for one of them and not the other: a lone carriage return, a control or
+/// an unusual space or line separator, or block comments that read otherwise
+/// nested than not (engines don't agree on it, and a dialect may not say
+/// what its server does).
+fn reads_ambiguously(sql: &str, dialect: &ScriptDialect) -> bool {
+    let b = sql.as_bytes();
+    let lone_cr = b
+        .iter()
+        .enumerate()
+        .any(|(i, &c)| c == b'\r' && b.get(i + 1) != Some(&b'\n'));
+    let read = |nested_comments| {
+        dbine_driver::sql::name_tokens(
+            sql,
+            &ScriptDialect {
+                nested_comments,
+                ..*dialect
+            },
+        )
+    };
+    lone_cr
+        || read(true) != read(false)
+        || sql.chars().any(|c| {
+            (c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+                || matches!(
+                    c,
+                    '\u{a0}' | '\u{1680}' | '\u{2000}'
+                        ..='\u{200b}'
+                            | '\u{2028}'
+                            | '\u{2029}'
+                            | '\u{202f}'
+                            | '\u{205f}'
+                            | '\u{3000}'
+                            | '\u{feff}'
+                )
+        })
+}
+
+/// `WITH EXECUTE AS SELF` (outside comments and strings): the module runs as
+/// whoever creates or alters it, so re-creating it makes it run as the user
+/// who renames.
+fn executes_as_self(definition: &str, dialect: &ScriptDialect) -> bool {
+    let toks = dbine_driver::sql::name_tokens(definition, dialect);
+    let is = |i: usize, words: &[&str]| {
+        toks.get(i).is_some_and(|t| {
+            t.kind == dbine_driver::sql::TokenKind::Name
+                && words.iter().any(|w| t.text.eq_ignore_ascii_case(w))
+        })
+    };
+    (0..toks.len())
+        .any(|i| is(i, &["exec", "execute"]) && is(i + 1, &["as"]) && is(i + 2, &["self"]))
+}
+
+/// Runs with its owner's rights (`SECURITY DEFINER`, `SQL SECURITY
+/// DEFINER`, outside comments and strings) without naming that owner, as
+/// MySQL's `DEFINER = …` does (a rewrite keeps it): dropped and created
+/// again, it would belong to, and run as, whoever creates it.
+fn runs_as_its_owner(definition: &str, dialect: &ScriptDialect) -> bool {
+    let toks = dbine_driver::sql::name_tokens(definition, dialect);
+    let is = |i: usize, word: &str| {
+        toks.get(i).is_some_and(|t| {
+            t.kind == dbine_driver::sql::TokenKind::Name && t.text.eq_ignore_ascii_case(word)
+        })
+    };
+    (0..toks.len()).any(|i| is(i, "security") && is(i + 1, "definer"))
+        && definers(definition, dialect).is_empty()
+}
+
+/// A rewritten dependent of that kind is dropped and created again rather
+/// than replaced: by the engine's style, or bound to its schema (T-SQL).
+fn dropped(spec: &RenameSpec, kind: &str, body: &str, dialect: &ScriptDialect) -> bool {
+    spec.replace_for(kind) == ReplaceStyle::DropCreate
+        || (dialect.bracket_idents && schemabound(body))
+}
+
+/// Of the objects dropped and re-created along with a dependent, the first
+/// that couldn't be put back where and as it is.
+fn carried_blocker(
+    carried: &[(ObjectRef, String)],
+    target: &RenameTarget,
+    dialect: &ScriptDialect,
+    rule: OwnerRule,
+) -> Option<String> {
+    carried.iter().find_map(|(object, definition)| {
+        let as_dependent = Dependent {
+            kind: object.kind.clone(),
+            schema: object.schema.clone(),
+            name: object.name.clone(),
+            parent: None,
+            relation: Relation::Code,
+            confidence: Confidence::Probable,
+            detail: None,
+            mentions: Vec::new(),
+        };
+        (!stays_with_its_owner(&as_dependent, definition, target, dialect, rule)
+            || runs_as_its_owner(definition, dialect))
+        .then(
+            || match object.schema.as_deref().filter(|s| !s.is_empty()) {
+                Some(schema) => format!("{schema}.{}", object.name),
+                None => object.name.clone(),
+            },
+        )
+    })
+}
+
+/// The first `CREATE` of `definition` makes a code object named
+/// `schema`.`name`, and so does every other one that makes a code object (a
+/// package's body).
+fn headers_name(
+    definition: &str,
+    dialect: &ScriptDialect,
+    rule: OwnerRule,
+    schema: &str,
+    name: &str,
+) -> bool {
+    use dbine_driver::sql::TokenKind;
+    const MODIFIERS: &[&str] = &[
+        "or",
+        "replace",
+        "alter",
+        "recursive",
+        "constraint",
+        "editionable",
+        "noneditionable",
+        "force",
+        "noforce",
+        "no",
+        "public",
+        "materialized",
+    ];
+    const CODE: &[&str] = &[
+        "view",
+        "procedure",
+        "proc",
+        "function",
+        "macro",
+        "trigger",
+        "package",
+        "type",
+        "synonym",
+    ];
+    let toks = dbine_driver::sql::name_tokens(definition, dialect);
+    let quoted = |i: usize| {
+        matches!(
+            definition.as_bytes().get(toks[i].start),
+            Some(b'"' | b'`' | b'[')
+        )
+    };
+    let word = |i: usize, list: &[&str]| {
+        toks.get(i).is_some_and(|t| {
+            t.kind == TokenKind::Name
+                && !quoted(i)
+                && list.iter().any(|w| t.text.eq_ignore_ascii_case(w))
+        })
+    };
+    let is = |i: usize, wanted: &str| {
+        toks.get(i).is_some_and(|t| {
+            t.kind == TokenKind::Name && rule.names(&definition[t.start..t.end], wanted)
+        })
+    };
+    let mut first = true;
+    for at in 0..toks.len() {
+        if !word(at, &["create"]) {
+            continue;
+        }
+        let mut i = at + 1;
+        while word(i, MODIFIERS) {
+            i += 1;
+        }
+        // MySQL: `ALGORITHM=… DEFINER=… SQL SECURITY …` come before the kind
+        // (a user or host name there is quoted, so never read as it).
+        if word(i, &["algorithm", "definer", "sql"]) {
+            i = (i + 1..i + 14).find(|&k| word(k, CODE)).unwrap_or(i);
+        }
+        if !word(i, CODE) {
+            if first {
+                return false;
+            }
+            continue;
+        }
+        i += 1;
+        if word(i, &["body"]) {
+            i += 1;
+        }
+        let dot = toks
+            .get(i + 1)
+            .is_some_and(|t| t.kind == TokenKind::Punct && t.text == ".");
+        if !(is(i, schema) && dot && is(i + 2, name)) {
+            return false;
+        }
+        first = false;
+    }
+    !first
 }
 
 /// A trigger routine found through the triggers on the column's table.
@@ -290,6 +563,7 @@ pub async fn rename_impact(
     let collides = collides(&args.target, &new_name, table.as_ref(), &objects);
     let ctx = Context {
         database,
+        owner_rule: OwnerRule::of(driver.info().id, driver.info().dialect),
         row_routines: found.iter().map(|(at, _, _)| *at).collect(),
         shared_routines: found
             .iter()
@@ -379,7 +653,17 @@ pub async fn rename_impact(
                 },
             )
             .await?;
+        let rule = OwnerRule::of(driver.info().id, driver.info().dialect);
         for (at, (carried, missing)) in found {
+            // One that couldn't be put back: nothing of this group is
+            // dropped, and the user does it by hand.
+            if let Some(blocker) = carried_blocker(&carried, &args.target, &dialect, rule) {
+                tracing::info!(%blocker, "rename: left for review, with what it takes along");
+                items[at].action = Action::Manual {
+                    reason: ManualReason::NotRewritten,
+                    unresolved: Vec::new(),
+                };
+            }
             if let Action::Rewrite { carried: c, .. } = &mut items[at].action {
                 *c = carried
                     .into_iter()
@@ -741,7 +1025,13 @@ pub(crate) fn classify(
                 Action::Tracked
             } else if d.confidence == Confidence::Review {
                 manual(ManualReason::Dynamic)
-            } else if !rewrites {
+            } else if !rewrites
+                || def.as_deref().is_some_and(|body| {
+                    !stays_with_its_owner(&d, body, target, dialect, ctx.owner_rule)
+                        || (dropped(spec, &d.kind, body, dialect)
+                            && runs_as_its_owner(body, dialect))
+                })
+            {
                 manual(ManualReason::NotRewritten)
             } else if let Some(body) = def.as_deref() {
                 let opts = RewriteOptions {
@@ -1037,6 +1327,25 @@ pub(crate) fn build_script(
         )?;
     }
     let dialect = driver.script_dialect();
+    // The object's own text, where the driver writes it again to rename it
+    // (a module with its header changed, a view created under the new
+    // name), answers to the reading rules its dependents do.
+    if let (RenameTarget::Object { .. }, Some(definition)) =
+        (&request.target, request.definition.as_deref())
+    {
+        if creates(&middle.statements, &dialect) {
+            if reads_ambiguously(definition, &dialect) {
+                return Err(CommandError::BadRequest(format!(
+                    "la definición de «{target}» tiene caracteres o comentarios que el servidor puede leer distinto que DBine: no se vuelve a crear para renombrarlo; renombralo a mano"
+                )));
+            }
+            if executes_as_self(definition, &dialect) {
+                return Err(CommandError::BadRequest(format!(
+                    "«{target}» corre como quien lo crea o lo modifica (EXECUTE AS SELF): si DBine lo vuelve a crear para renombrarlo, correría con tus permisos; renombralo a mano"
+                )));
+            }
+        }
+    }
     if !rewrites.is_empty() && !puts_back(spec, &request.target) {
         let first = &rewrites[0].object.name;
         return Err(CommandError::BadRequest(format!(
@@ -1111,6 +1420,22 @@ pub(crate) fn build_script(
         ));
     }
     Ok(script)
+}
+
+/// Whether one of `statements` creates or replaces an object (written, not
+/// quoted, as their first word): the driver writes one again from its text.
+fn creates(statements: &[String], dialect: &ScriptDialect) -> bool {
+    statements.iter().any(|s| {
+        dbine_driver::sql::name_tokens(s, dialect)
+            .first()
+            .is_some_and(|t| {
+                t.kind == dbine_driver::sql::TokenKind::Name
+                    && t.end - t.start == t.text.len()
+                    && ["create", "replace"]
+                        .iter()
+                        .any(|w| t.text.eq_ignore_ascii_case(w))
+            })
+    })
 }
 
 /// How many statements `text` runs as: cut by the driver's own splitter,
@@ -1260,6 +1585,522 @@ mod tests {
             detail: None,
             mentions: vec![],
         }
+    }
+
+    /// What Oracle and SAP HANA give for dependents of other owners: none
+    /// of them is ever put back, so no script re-creates them in the
+    /// renaming user's schema.
+    #[test]
+    fn another_owners_code_is_never_put_back() {
+        let spec = RenameSpec {
+            kinds: vec!["table".into()],
+            replace: ReplaceStyle::CreateOrReplace,
+            references: ReferenceStyle::Sql,
+            ..Default::default()
+        };
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("APP".into()),
+                name: "ORDERS".into(),
+            },
+            parent: None,
+        };
+        let of = |schema: Option<&str>, kind: &str, name: &str| Dependent {
+            schema: schema.map(Into::into),
+            ..dependent(kind, name, Relation::Code, Confidence::Confirmed)
+        };
+        let cases: Vec<(Dependent, &str, bool)> = vec![
+            // Another schema, rebuilt without its owner.
+            (
+                of(Some("OTHER"), "procedure", "P"),
+                "CREATE OR REPLACE PROCEDURE p AS BEGIN DELETE FROM APP.ORDERS; END;\n/",
+                false,
+            ),
+            // Another schema, even naming its owner: left to the user.
+            (
+                of(Some("OTHER"), "procedure", "P"),
+                "CREATE OR REPLACE PROCEDURE \"OTHER\".\"P\" AS BEGIN DELETE FROM APP.ORDERS; END;\n/",
+                false,
+            ),
+            (
+                of(Some("OTHER"), "synonym", "S"),
+                "CREATE OR REPLACE SYNONYM \"S\" FOR \"APP\".\"ORDERS\";",
+                false,
+            ),
+            (
+                of(Some("PUBLIC"), "synonym", "ORDERS_S"),
+                "CREATE OR REPLACE PUBLIC SYNONYM \"ORDERS_S\" FOR \"APP\".\"ORDERS\";",
+                false,
+            ),
+            (
+                of(Some("OTHER"), "type", "T"),
+                "CREATE OR REPLACE TYPE t AS OBJECT (o APP.ORDERS%ROWTYPE);\n/",
+                false,
+            ),
+            // The target's schema, from a session on another one: only with
+            // the owner in every header.
+            (
+                of(Some("APP"), "procedure", "Q"),
+                "CREATE OR REPLACE PROCEDURE q AS BEGIN DELETE FROM APP.ORDERS; END;\n/",
+                false,
+            ),
+            (
+                of(Some("APP"), "procedure", "Q"),
+                "CREATE OR REPLACE EDITIONABLE PROCEDURE \"APP\".\"Q\" AS BEGIN DELETE FROM APP.ORDERS; END;\n/",
+                true,
+            ),
+            (
+                of(Some("APP"), "procedure", "Q"),
+                "CREATE PROCEDURE app.q AS BEGIN DELETE FROM APP.ORDERS; END",
+                true,
+            ),
+            (
+                of(Some("APP"), "procedure", "Q"),
+                "CREATE PROCEDURE \"OTHER\".\"Q\" AS BEGIN DELETE FROM APP.ORDERS; END",
+                false,
+            ),
+            (
+                of(Some("APP"), "package", "PK"),
+                "CREATE OR REPLACE PACKAGE \"APP\".\"PK\" AS PROCEDURE x; END;\n/\nCREATE OR REPLACE PACKAGE BODY pk AS PROCEDURE x IS BEGIN DELETE FROM APP.ORDERS; END; END;\n/",
+                false,
+            ),
+            // The session's own (no schema): runs where it is.
+            (
+                of(None, "procedure", "MINE"),
+                "CREATE OR REPLACE PROCEDURE mine AS BEGIN DELETE FROM APP.ORDERS; END;\n/",
+                true,
+            ),
+        ];
+        for driver in ["oracle", "oracle_adb", "hana"] {
+            assert_eq!(
+                OwnerRule::of(driver, "oracle"),
+                OwnerRule::OwnSchemaOnly,
+                "{driver}"
+            );
+        }
+        assert_eq!(OwnerRule::of("postgres", "postgres"), OwnerRule::FoldsDown);
+        assert_eq!(OwnerRule::of("sqlserver", "sqlserver"), OwnerRule::AnyCase);
+        let ctx = Context {
+            owner_rule: OwnerRule::OwnSchemaOnly,
+            ..Default::default()
+        };
+        for (d, def, rewritten) in cases {
+            let items = classify(
+                &ScriptDialect::generic(),
+                &spec,
+                &target,
+                "PEDIDOS",
+                true,
+                &report(vec![d.clone()]),
+                vec![Some(def.into())],
+                &ctx,
+            );
+            // Still listed, whatever happens to it.
+            assert_eq!(items.len(), 1);
+            match &items[0].action {
+                Action::Rewrite { .. } => assert!(rewritten, "rewritten: {def}"),
+                Action::Manual { reason, .. } => {
+                    assert!(!rewritten, "left out: {def}");
+                    assert_eq!(*reason, ManualReason::NotRewritten, "{def}");
+                }
+                other => panic!("{other:?}: {def}"),
+            }
+        }
+    }
+
+    /// On every engine, another schema's code is put back only when its text
+    /// names that schema and the object: a header without it would make or
+    /// replace the object wherever the renaming user's names resolve.
+    #[test]
+    fn code_whose_header_names_no_owner_is_left_to_the_user() {
+        let named = |driver: &str, schema: Option<&str>, name: &str, definition: &str| {
+            let mut d = dependent("procedure", name, Relation::Code, Confidence::Probable);
+            d.schema = schema.map(Into::into);
+            let target = RenameTarget::Object {
+                object: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some("dbo".into()),
+                    name: "Orders".into(),
+                },
+                parent: None,
+            };
+            // Each engine's own way of quoting names.
+            let dialect = match driver {
+                "postgres" | "duckdb" | "db2" | "oracle" => ScriptDialect::generic(),
+                "mysql" | "databricks" => dbine_drivers::find("mysql").unwrap().script_dialect(),
+                _ => ScriptDialect::tsql(),
+            };
+            let folds = if driver == "postgres" { "postgres" } else { "" };
+            stays_with_its_owner(
+                &d,
+                definition,
+                &target,
+                &dialect,
+                OwnerRule::of(driver, folds),
+            )
+        };
+        for sqlserver in ["sqlserver", "azuresql", "sqlserver_legacy"] {
+            for (definition, stays) in [
+                ("CREATE PROCEDURE usp_nightly AS SELECT 1 FROM dbo.Orders", false),
+                ("CREATE PROC dbo.usp_nightly AS SELECT 1", false),
+                ("CREATE VIEW usp_nightly AS SELECT 1 AS a", false),
+                ("SELECT 1 FROM dbo.Orders", false),
+                ("CREATE PROCEDURE other.usp_nightly AS SELECT 1; CREATE VIEW mallory.usp_nightly AS SELECT 1", false),
+                ("CREATE PROCEDURE mallory.usp_nightly AS SELECT 1", true),
+                ("CREATE PROC [Mallory].[USP_Nightly] AS SELECT 1", true),
+                ("create or alter procedure \"mallory\".usp_nightly as select 1", true),
+                ("-- nightly\nCREATE   PROCEDURE mallory . usp_nightly AS CREATE TABLE #t (a int)", true),
+            ] {
+                assert_eq!(named(sqlserver, Some("mallory"), "usp_nightly", definition), stays, "{sqlserver}: {definition}");
+            }
+        }
+        // PostgreSQL folds unquoted names down, and quoted ones are exact.
+        assert!(named(
+            "postgres",
+            Some("app"),
+            "total",
+            "CREATE OR REPLACE FUNCTION APP.Total() RETURNS int LANGUAGE sql AS 'select 1'"
+        ));
+        assert!(named(
+            "postgres",
+            Some("App"),
+            "Total",
+            "CREATE OR REPLACE VIEW \"App\".\"Total\" AS SELECT 1"
+        ));
+        assert!(!named(
+            "postgres",
+            Some("App"),
+            "total",
+            "CREATE VIEW app.total AS SELECT 1"
+        ));
+        assert!(!named(
+            "postgres",
+            Some("app"),
+            "total",
+            "CREATE VIEW total AS SELECT 1"
+        ));
+        assert!(named(
+            "duckdb",
+            Some("main"),
+            "m",
+            "CREATE OR REPLACE MACRO main.m() AS 1"
+        ));
+        assert!(named(
+            "databricks",
+            Some("sales"),
+            "v",
+            "CREATE VIEW `sales`.`v` AS SELECT 1"
+        ));
+        // Db2 and the rest keep stored text as written.
+        assert!(!named(
+            "db2",
+            Some("MALLORY"),
+            "V",
+            "CREATE VIEW V AS SELECT 1 FROM APP.T"
+        ));
+        // MySQL gives a schema only to another database's objects: its own are
+        // put back as before; another's, only when the text names it.
+        assert!(named(
+            "mysql",
+            None,
+            "v",
+            "CREATE ALGORITHM=UNDEFINED VIEW `v` AS SELECT 1"
+        ));
+        assert!(named("mysql", Some("other"), "v", "CREATE ALGORITHM=UNDEFINED DEFINER=`view`@`%` SQL SECURITY DEFINER VIEW `other`.`v` AS select 1"));
+        assert!(!named(
+            "mysql",
+            Some("other"),
+            "p",
+            "CREATE DEFINER=`root`@`%` PROCEDURE `p`() SELECT 1"
+        ));
+        // Oracle and SAP HANA: only in the renamed object's own schema too.
+        assert!(!named(
+            "oracle",
+            Some("mallory"),
+            "p",
+            "CREATE OR REPLACE PROCEDURE \"mallory\".\"p\" AS BEGIN NULL; END;"
+        ));
+    }
+
+    /// Text the server would read another way than the check does, or that
+    /// would run as whoever re-creates it, is left to the user.
+    #[test]
+    fn code_that_changes_when_run_again_is_left_to_the_user() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("dbo".into()),
+                name: "Orders".into(),
+            },
+            parent: None,
+        };
+        let stays = |definition: &str| {
+            let mut d = dependent("procedure", "p", Relation::Code, Confidence::Probable);
+            d.schema = Some("mallory".into());
+            stays_with_its_owner(
+                &d,
+                definition,
+                &target,
+                &ScriptDialect::tsql(),
+                OwnerRule::AnyCase,
+            )
+        };
+        // A lone CR ends a comment for the server and not for DBine.
+        assert!(!stays("--x\rCREATE PROCEDURE p AS SELECT 1 /*\nCREATE PROCEDURE mallory.p AS SELECT * FROM dbo.Orders */"));
+        for odd in [
+            '\u{2028}', '\u{2029}', '\u{85}', '\u{a0}', '\u{b}', '\u{c}', '\0',
+        ] {
+            assert!(
+                !stays(&format!("CREATE PROCEDURE mallory.p AS SELECT 1 --{odd}x")),
+                "{odd:?}"
+            );
+        }
+        assert!(stays("CREATE PROCEDURE mallory.p\r\nAS\r\n\tSELECT 1"));
+        // `EXECUTE AS SELF` binds the module to whoever creates or alters it.
+        for as_self in [
+            "CREATE PROCEDURE mallory.p WITH EXECUTE AS SELF AS SELECT 1",
+            "CREATE PROCEDURE mallory.p WITH RECOMPILE, exec /* c */ as self AS SELECT 1",
+        ] {
+            assert!(!stays(as_self), "{as_self}");
+        }
+        assert!(stays(
+            "CREATE PROCEDURE mallory.p WITH EXECUTE AS OWNER AS SELECT 1"
+        ));
+        assert!(stays(
+            "CREATE PROCEDURE mallory.p AS SELECT 'execute as self' -- execute as self"
+        ));
+    }
+
+    /// Engines don't agree on whether block comments nest, and a dialect
+    /// may not say what its server does: code that reads otherwise one way
+    /// than the other is left to the user, whatever the dialect says.
+    #[test]
+    fn code_whose_comments_read_otherwise_nested_is_left_to_the_user() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("APP".into()),
+                name: "ORDERS".into(),
+            },
+            parent: None,
+        };
+        let stays = |definition: &str, dialect: &ScriptDialect| {
+            let mut d = dependent("view", "V", Relation::Code, Confidence::Probable);
+            d.schema = Some("MALLORY".into());
+            stays_with_its_owner(&d, definition, &target, dialect, OwnerRule::AnyCase)
+        };
+        for dialect in [
+            ScriptDialect::db2(),
+            ScriptDialect::generic(),
+            ScriptDialect::postgres(),
+            ScriptDialect::tsql(),
+        ] {
+            for definition in [
+                "CREATE /* /* */ VIEW MALLORY.V AS SELECT 1 */ VIEW V AS SELECT 1 FROM APP.ORDERS",
+                "CREATE VIEW MALLORY.V AS SELECT 1 /* /* */ */ FROM APP.ORDERS",
+            ] {
+                assert!(!stays(definition, &dialect), "{dialect:?}: {definition}");
+            }
+            // Comments that end where they end either way.
+            assert!(
+                stays(
+                    "/* v */ CREATE VIEW MALLORY.V /* a */ AS SELECT 1 /* b */ FROM APP.ORDERS -- /* c",
+                    &dialect
+                ),
+                "{dialect:?}"
+            );
+        }
+    }
+
+    /// The renamed module's own text, which SQL Server writes again with
+    /// `CREATE OR ALTER` (Babelfish drops and creates it), answers to the
+    /// reading rules its dependents do: the script is refused otherwise.
+    #[test]
+    fn a_renamed_modules_own_text_answers_to_the_same_rules() {
+        for id in ["sqlserver", "azuresql", "babelfish"] {
+            let d = dbine_drivers::find(id).unwrap();
+            let spec = d.rename_spec().unwrap();
+            let script = |definition: &str| {
+                let req = RenameRequest {
+                    target: RenameTarget::Object {
+                        object: ObjectRef {
+                            kind: "procedure".into(),
+                            schema: Some("mallory".into()),
+                            name: "p".into(),
+                        },
+                        parent: None,
+                    },
+                    new_name: "q".into(),
+                    table: None,
+                    definition: Some(definition.into()),
+                };
+                build_script(d.as_ref(), &spec, &req, &[])
+            };
+            for fine in [
+                "CREATE PROCEDURE mallory.p AS SELECT 1",
+                "CREATE PROCEDURE p\r\nWITH EXECUTE AS OWNER\r\nAS SELECT 'execute as self' -- execute as self",
+            ] {
+                let s = script(fine).unwrap_or_else(|e| panic!("{id}: {e}"));
+                assert!(
+                    s.statements.iter().any(|st| st.contains("CREATE")
+                        && (st.contains("mallory.q") || st.contains("[mallory].q"))),
+                    "{id}: {:?}",
+                    s.statements
+                );
+            }
+            for refused in [
+                "CREATE PROCEDURE mallory.p WITH EXECUTE AS SELF AS SELECT 1",
+                "CREATE PROCEDURE mallory.p AS SELECT 1 --x\rSELECT 2",
+                "CREATE PROCEDURE mallory.p AS SELECT 1 /* /* */ */",
+            ] {
+                assert!(script(refused).is_err(), "{id}: {refused:?}");
+            }
+        }
+        // A table's rename writes nothing of its own again.
+        let d = dbine_drivers::find("sqlserver").unwrap();
+        let req = RenameRequest {
+            target: RenameTarget::Object {
+                object: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some("dbo".into()),
+                    name: "t".into(),
+                },
+                parent: None,
+            },
+            new_name: "u".into(),
+            table: None,
+            definition: Some("x\ry".into()),
+        };
+        assert!(build_script(d.as_ref(), &d.rename_spec().unwrap(), &req, &[]).is_ok());
+    }
+
+    /// Code dropped and created again belongs to whoever creates it: one
+    /// that runs with its owner's rights without naming that owner is left
+    /// to the user there, also among what a dependent carries; replaced in
+    /// place, it keeps its owner and is put back.
+    #[test]
+    fn owners_rights_code_dropped_and_created_again_is_left_to_the_user() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("app".into()),
+                name: "orders".into(),
+            },
+            parent: None,
+        };
+        let action = |dialect: &ScriptDialect, replace: ReplaceStyle, definition: &str| {
+            let spec = RenameSpec {
+                kinds: vec!["table".into()],
+                replace,
+                references: ReferenceStyle::Sql,
+                ..Default::default()
+            };
+            let d = Dependent {
+                schema: Some("mallory".into()),
+                ..dependent("procedure", "p", Relation::Code, Confidence::Probable)
+            };
+            let ctx = Context {
+                owner_rule: OwnerRule::FoldsDown,
+                ..Default::default()
+            };
+            classify(
+                dialect,
+                &spec,
+                &target,
+                "pedidos",
+                true,
+                &report(vec![d]),
+                vec![Some(definition.into())],
+                &ctx,
+            )
+            .remove(0)
+            .action
+        };
+        let pg = ScriptDialect::postgres();
+        let definer = "CREATE OR REPLACE PROCEDURE mallory.p()\n LANGUAGE sql\n SECURITY DEFINER\nAS $procedure$ DELETE FROM app.orders $procedure$";
+        let invoker = definer.replace("SECURITY DEFINER", "SECURITY INVOKER");
+        let rewritten = |a: &Action| matches!(a, Action::Rewrite { .. });
+        assert!(matches!(
+            action(&pg, ReplaceStyle::DropCreate, definer),
+            Action::Manual {
+                reason: ManualReason::NotRewritten,
+                ..
+            }
+        ));
+        assert!(rewritten(&action(&pg, ReplaceStyle::DropCreate, &invoker)));
+        assert!(rewritten(&action(
+            &pg,
+            ReplaceStyle::CreateOrReplace,
+            definer
+        )));
+        // In a comment or a string it says nothing.
+        assert!(rewritten(&action(
+            &pg,
+            ReplaceStyle::DropCreate,
+            &format!("-- SECURITY DEFINER\n{invoker}")
+        )));
+        // MySQL names its definer, and the rewrite keeps it.
+        let mysql = dbine_drivers::find("mysql").unwrap().script_dialect();
+        assert!(rewritten(&action(
+            &mysql,
+            ReplaceStyle::DropCreate,
+            "CREATE DEFINER=`mallory`@`%` PROCEDURE `mallory`.`p`() SQL SECURITY DEFINER DELETE FROM `app`.`orders`"
+        )));
+        let carried = |definition: &str| {
+            let f = ObjectRef {
+                kind: "function".into(),
+                schema: Some("mallory".into()),
+                name: "f".into(),
+            };
+            carried_blocker(
+                &[(f, definition.to_string())],
+                &target,
+                &pg,
+                OwnerRule::FoldsDown,
+            )
+        };
+        let f = "CREATE FUNCTION mallory.f() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$";
+        assert_eq!(carried(f), Some("mallory.f".into()));
+        assert_eq!(carried(&f.replace(" SECURITY DEFINER", "")), None);
+    }
+
+    /// What's dropped and re-created along with a dependent answers to the
+    /// same rule: one that couldn't be put back stops its root's rewrite.
+    #[test]
+    fn carried_objects_answer_to_the_same_rule() {
+        let target = RenameTarget::Object {
+            object: ObjectRef {
+                kind: "table".into(),
+                schema: Some("dbo".into()),
+                name: "Orders".into(),
+            },
+            parent: None,
+        };
+        let view = |schema: &str, name: &str, definition: &str| {
+            (
+                ObjectRef {
+                    kind: "view".into(),
+                    schema: Some(schema.into()),
+                    name: name.into(),
+                },
+                definition.to_string(),
+            )
+        };
+        let blocker = |carried: &[(ObjectRef, String)]| {
+            carried_blocker(carried, &target, &ScriptDialect::tsql(), OwnerRule::AnyCase)
+        };
+        assert_eq!(
+            blocker(&[view("a", "v", "CREATE VIEW a.v AS SELECT 1 AS x")]),
+            None
+        );
+        assert_eq!(
+            blocker(&[
+                view("a", "v", "CREATE VIEW a.v AS SELECT 1 AS x"),
+                view("mallory", "w", "CREATE VIEW w AS SELECT 1 AS x"),
+            ]),
+            Some("mallory.w".into())
+        );
     }
 
     fn report(items: Vec<Dependent>) -> DependencyReport {
@@ -1962,10 +2803,12 @@ mod tests {
             },
             parent: None,
         };
-        let r = report(vec![
-            dependent("view", "v", Relation::Code, Confidence::Probable),
-            dependent("procedure", "p", Relation::Code, Confidence::Probable),
-        ]);
+        // The database's own objects: the driver gives them no schema.
+        let own = |kind: &str, name: &str| Dependent {
+            schema: None,
+            ..dependent(kind, name, Relation::Code, Confidence::Probable)
+        };
+        let r = report(vec![own("view", "v"), own("procedure", "p")]);
         let defs = vec![
             Some("CREATE ALGORITHM=UNDEFINED DEFINER=`admin`@`%` SQL SECURITY DEFINER VIEW `v` AS select `admin`.`id` AS `id` from `admin`".into()),
             Some("CREATE DEFINER=`admin`@`%` PROCEDURE `p`()\nBEGIN\n  SELECT COUNT(*) FROM admin;\nEND".into()),
@@ -2296,7 +3139,10 @@ mod live {
     }
 
     async fn ok(s: &mut Box<dyn Session>, sql: &str) {
-        run(s, sql).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
+        // The statement isn't printed: some create a user with its password.
+        run(s, sql)
+            .await
+            .unwrap_or_else(|e| panic!("a test statement failed: {e}"));
     }
 
     /// Renames `table` to `new_name` the way the dialog does and runs it;
@@ -2309,56 +3155,11 @@ mod live {
         database: Option<String>,
     ) -> Vec<String> {
         let spec = driver.rename_spec().unwrap();
-        let dialect = driver.script_dialect();
         let target = RenameTarget::Object {
             object: table,
             parent: None,
         };
-        let scan = DependencyScan::new(driver.info(), dialect, driver.capabilities().foreign_keys);
-        let report = s
-            .dependents(&target.dependency_target(), &scan)
-            .await
-            .unwrap();
-        let mut defs = Vec::new();
-        for d in &report.items {
-            let wanted = d.relation == Relation::Code
-                && d.confidence != Confidence::Review
-                && !spec.tracked_for_target(&target).contains(&d.kind);
-            defs.push(if wanted {
-                s.definition(&ObjectRef {
-                    kind: d.kind.clone(),
-                    schema: d.schema.clone(),
-                    name: d.name.clone(),
-                })
-                .await
-                .unwrap()
-            } else {
-                None
-            });
-        }
-        let ctx = Context {
-            database,
-            ..Default::default()
-        };
-        let items = classify(
-            &dialect, &spec, &target, new_name, true, &report, defs, &ctx,
-        );
-        eprintln!(
-            "{}: {:?}",
-            driver.info().id,
-            items
-                .iter()
-                .map(|i| (&i.dependent.name, &i.action))
-                .map(|(n, a)| format!(
-                    "{n}: {}",
-                    serde_json::to_string(a)
-                        .unwrap_or_default()
-                        .chars()
-                        .take(60)
-                        .collect::<String>()
-                ))
-                .collect::<Vec<_>>()
-        );
+        let items = impact(driver, s, &target, new_name, database).await;
         let rewrites: Vec<RewriteChoice> = items
             .iter()
             .filter_map(|i| match &i.action {
@@ -2388,6 +3189,231 @@ mod live {
             ok(s, st).await;
         }
         rewrites.into_iter().map(|r| r.object.name).collect()
+    }
+
+    /// Where the dialog puts each dependent of `target`'s rename.
+    async fn impact(
+        driver: &dyn Driver,
+        s: &mut Box<dyn Session>,
+        target: &RenameTarget,
+        new_name: &str,
+        database: Option<String>,
+    ) -> Vec<ImpactItem> {
+        let spec = driver.rename_spec().unwrap();
+        let dialect = driver.script_dialect();
+        let scan = DependencyScan::new(driver.info(), dialect, driver.capabilities().foreign_keys);
+        let report = s
+            .dependents(&target.dependency_target(), &scan)
+            .await
+            .unwrap();
+        let mut defs = Vec::new();
+        for d in &report.items {
+            let wanted = d.relation == Relation::Code
+                && d.confidence != Confidence::Review
+                && !spec.tracked_for_target(target).contains(&d.kind);
+            defs.push(if wanted {
+                s.definition(&ObjectRef {
+                    kind: d.kind.clone(),
+                    schema: d.schema.clone(),
+                    name: d.name.clone(),
+                })
+                .await
+                .unwrap()
+            } else {
+                None
+            });
+        }
+        let ctx = Context {
+            database,
+            ..Default::default()
+        };
+        let items = classify(&dialect, &spec, target, new_name, true, &report, defs, &ctx);
+        eprintln!(
+            "{}: {:?}",
+            driver.info().id,
+            items
+                .iter()
+                .map(|i| (&i.dependent.name, &i.action))
+                .map(|(n, a)| format!(
+                    "{n}: {}",
+                    serde_json::to_string(a)
+                        .unwrap_or_default()
+                        .chars()
+                        .take(60)
+                        .collect::<String>()
+                ))
+                .collect::<Vec<_>>()
+        );
+        items
+    }
+
+    /// On CockroachDB every dependent put back is dropped and created again,
+    /// by whoever renames: a routine that runs with its owner's rights
+    /// (`SECURITY DEFINER`) is listed for review, the rest is put back.
+    /// `DBINE_TEST_COCKROACH_URL` as in the driver's tests (insecure
+    /// cluster, `postgres://root@localhost:26014/defaultdb`); the test makes
+    /// a database of its own and drops it, also when it fails.
+    #[tokio::test]
+    #[ignore]
+    async fn cockroach_owners_rights_routines_are_listed_not_rewritten() {
+        use futures_util::FutureExt;
+        let Some(mut c) = cfg("cockroachdb", "DBINE_TEST_COCKROACH_URL") else {
+            return eprintln!("skipping");
+        };
+        let d = dbine_drivers::find("cockroachdb").unwrap();
+        let mut admin = d.connect(&c, None).await.unwrap();
+        let db = format!("dbine_rename_{}", std::process::id());
+        ok(&mut admin, &format!("CREATE DATABASE {db}")).await;
+        c.database = db.clone();
+        let result = std::panic::AssertUnwindSafe(async {
+            let mut s = d.connect(&c, None).await.unwrap();
+            for sql in [
+                "CREATE SCHEMA app",
+                "CREATE SCHEMA mallory",
+                "CREATE TABLE app.orders (id INT PRIMARY KEY)",
+                "CREATE FUNCTION mallory.definer() RETURNS INT LANGUAGE SQL SECURITY DEFINER AS $$ SELECT count(*)::INT FROM app.orders $$",
+                "CREATE FUNCTION mallory.invoker() RETURNS INT LANGUAGE SQL AS $$ SELECT count(*)::INT FROM app.orders $$",
+            ] {
+                ok(&mut s, sql).await;
+            }
+            let target = RenameTarget::Object {
+                object: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some("app".into()),
+                    name: "orders".into(),
+                },
+                parent: None,
+            };
+            let items = impact(d.as_ref(), &mut s, &target, "pedidos", None).await;
+            let action = |name: &str| {
+                &items
+                    .iter()
+                    .find(|i| i.dependent.name == name)
+                    .unwrap_or_else(|| panic!("{name} not found"))
+                    .action
+            };
+            assert!(
+                matches!(
+                    action("definer"),
+                    Action::Manual {
+                        reason: ManualReason::NotRewritten,
+                        ..
+                    }
+                ),
+                "{:?}",
+                action("definer")
+            );
+            assert!(
+                matches!(action("invoker"), Action::Rewrite { .. }),
+                "{:?}",
+                action("invoker")
+            );
+        })
+        .catch_unwind()
+        .await;
+        ok(&mut admin, &format!("DROP DATABASE IF EXISTS {db} CASCADE")).await;
+        if let Err(e) = result {
+            std::panic::resume_unwind(e);
+        }
+    }
+
+    /// Another user's code that reads the renamed table is listed and never
+    /// put back, also when its owner can't be read from its definition (no
+    /// privilege on DBMS_METADATA). `DBINE_TEST_ORACLE_URL` is an
+    /// administrator's (`oracle://system:…@localhost:25601/FREEPDB1`): the
+    /// test makes two users of its own and drops them, also when it fails.
+    #[tokio::test]
+    #[ignore]
+    async fn oracle_another_users_code_is_listed_not_rewritten() {
+        use futures_util::FutureExt;
+        let Some(mut c) = cfg("oracle", "DBINE_TEST_ORACLE_URL") else {
+            return eprintln!("skipping");
+        };
+        // The URL's path is the service, not a schema.
+        let service = std::mem::take(&mut c.database);
+        c.options.insert("service".into(), service);
+        let d = dbine_drivers::find("oracle").unwrap();
+        let mut admin = d.connect(&c, None).await.unwrap();
+        let tag = std::process::id();
+        let (app, other) = (format!("DBINE_RNA_{tag}"), format!("DBINE_RNB_{tag}"));
+        let password = "Dbine_rn_1234";
+        let result = std::panic::AssertUnwindSafe(async {
+            for user in [&app, &other] {
+                ok(&mut admin, &format!("CREATE USER {user} IDENTIFIED BY {password} QUOTA 10M ON USERS")).await;
+                ok(&mut admin, &format!("GRANT CREATE SESSION, CREATE TABLE, CREATE PROCEDURE, CREATE SYNONYM TO {user}")).await;
+            }
+            for sql in [
+                format!("CREATE TABLE {app}.ORDERS (id NUMBER)"),
+                format!("CREATE OR REPLACE PROCEDURE {app}.MINE AS n NUMBER; BEGIN SELECT COUNT(*) INTO n FROM {app}.ORDERS; END;\n/"),
+                format!("GRANT SELECT ON {app}.ORDERS TO {other}"),
+                format!("CREATE OR REPLACE PROCEDURE {other}.REFRESH_TOTALS AS n NUMBER; BEGIN SELECT COUNT(*) INTO n FROM {app}.ORDERS; END;\n/"),
+                format!("GRANT EXECUTE ON {other}.REFRESH_TOTALS TO PUBLIC"),
+                format!("CREATE SYNONYM {other}.ORDERS_S FOR {app}.ORDERS"),
+                format!("GRANT SELECT ON {app}.ORDERS TO PUBLIC"),
+            ] {
+                ok(&mut admin, &sql).await;
+            }
+            let mut mine = c.clone();
+            mine.username = Some(app.clone());
+            mine.password = Some(password.into());
+            let mut s = d.connect(&mine, None).await.unwrap();
+            let spec = d.rename_spec().unwrap();
+            let dialect = d.script_dialect();
+            let target = RenameTarget::Object {
+                object: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some(app.clone()),
+                    name: "ORDERS".into(),
+                },
+                parent: None,
+            };
+            let scan = DependencyScan::new(d.info(), dialect, d.capabilities().foreign_keys);
+            let report = s.dependents(&target.dependency_target(), &scan).await.unwrap();
+            let mut defs = Vec::new();
+            for dep in &report.items {
+                let o = ObjectRef {
+                    kind: dep.kind.clone(),
+                    schema: dep.schema.clone(),
+                    name: dep.name.clone(),
+                };
+                let def = s.definition(&o).await.ok().flatten();
+                eprintln!("{:?} {} → {def:?}", dep.schema, dep.name);
+                defs.push(def);
+            }
+            let theirs = report
+                .items
+                .iter()
+                .position(|i| i.name == "REFRESH_TOTALS")
+                .expect("the other user's procedure is a dependent");
+            let ctx = Context {
+                owner_rule: OwnerRule::of(d.info().id, d.info().dialect),
+                ..Default::default()
+            };
+            let items = classify(&dialect, &spec, &target, "PEDIDOS", true, &report, defs, &ctx);
+            assert!(
+                matches!(items[theirs].action, Action::Manual { reason: ManualReason::NotRewritten, .. }),
+                "{:?}",
+                items[theirs].action
+            );
+            let mut put_back = Vec::new();
+            for i in &items {
+                if let Action::Rewrite { object, .. } = &i.action {
+                    assert!(i.dependent.schema.is_none(), "{} of another owner", object.name);
+                    put_back.push(object.name.clone());
+                }
+            }
+            assert_eq!(put_back, ["MINE"]);
+        })
+        .catch_unwind()
+        .await;
+        for user in [&other, &app] {
+            if let Err(e) = run(&mut admin, &format!("DROP USER {user} CASCADE")).await {
+                eprintln!("cleanup {user}: {e}");
+            }
+        }
+        if let Err(e) = result {
+            std::panic::resume_unwind(e);
+        }
     }
 
     #[tokio::test]

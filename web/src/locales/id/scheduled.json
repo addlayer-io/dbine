@@ -68,7 +68,8 @@
     "document": "Dokumentasikan basis data",
     "run_notebook": "Jalankan notebook",
     "send_mail": "Kirim surel",
-    "send_message": "Kirim pesan"
+    "send_message": "Kirim pesan",
+    "ai_agent": "Agen AI"
   },
   "step": {
     "namePlaceholder": "Nama (opsional)",
@@ -376,5 +377,42 @@
   "log": {
     "tab": "Log penjadwal",
     "empty": "Server tidak memiliki log penjadwal."
+  },
+  "agent": {
+    "provider": "Penyedia AI",
+    "providerPlaceholder": "Pilih penyedia",
+    "model": "Model",
+    "modelPlaceholder": "Model default penyedia",
+    "providerUnavailable": "Penyedia ini sedang tidak tersedia di komputer ini: langkah akan gagal sampai tersedia.",
+    "prompt": "Apa yang harus dilakukan",
+    "promptPlaceholder": "Contoh: bandingkan jumlah baris tabel penjualan antara sumber dan tujuan, dan beri tahu jika ada yang berbeda.",
+    "promptHint": "Anda dapat memakai variabel tugas ({date}, {task}, {steps.1.file}…). {results}, {alerts}, dan jawaban agen lain tidak diganti di sini, karena berupa teks yang berasal dari basis data.",
+    "connections": "Koneksi yang dapat dipakai",
+    "connectionsPlaceholder": "Pilih satu koneksi atau lebih",
+    "allDatabases": "Semua basis data",
+    "readOnlyConnection": "Hanya baca: AI tidak pernah mengubahnya.",
+    "connectionsHint": "Agen hanya melihat koneksi ini dan, jika Anda memilih basis data, hanya basis data tersebut. Semua yang dilakukannya dicatat di Pengaturan › MCP › Aktivitas, sebagai sesi tugas.",
+    "allowData": "Izinkan pengiriman data ke penyedia",
+    "allowDataOff": "Jika nonaktif, model hanya menerima struktur (nama, kolom, indeks) dan tidak pernah baris, seperti di obrolan.",
+    "allowDataOn": "Baris yang dibaca agen (kueri, baris contoh) dikirim ke penyedia AI.",
+    "localData": "Ini model lokal: yang dibaca agen tidak keluar dari komputer ini.",
+    "allowWrites": "Izinkan perubahan (penulisan dan DDL)",
+    "allowWritesWarning": "Agen akan dapat mengubah data atau struktur koneksi ini. Dengan persetujuan AI aktif, setiap perubahan menunggu persetujuan Anda di DBine jika terbuka, dan ditolak jika tugas berjalan saat DBine tertutup. Jika dinonaktifkan, perubahan dijalankan tanpa bertanya. Koneksi hanya baca atau dengan tag prod tidak pernah diubah.",
+    "openAiSettings": "Buka Pengaturan › AI",
+    "maxCalls": "Maksimum panggilan alat",
+    "maxMinutes": "Waktu maksimum (menit)",
+    "approvalMinutes": "Menunggu setiap persetujuan (menit)",
+    "limitsHint": "Jika agen meminta lebih banyak panggilan atau tidak selesai tepat waktu, langkah gagal. Waktu tunggu persetujuan hanya berjalan saat DBine terbuka.",
+    "outputsHint": "Menghasilkan laporan Markdown berisi jawaban dan setiap alat yang dipakai. Langkah berikutnya dapat memakai {steps.N.file} dan, di email atau pesan, {steps.N.answer}. Jika agen menandai peringatan, langkah berikutnya yang menunggu peringatan dijalankan.",
+    "savedWrites": "Tugas disimpan. Agen tugas ini dapat melakukan perubahan, dan persetujuan yang diminta saat menyimpan tidak mencakupnya karena SQL-nya tidak diketahui sebelumnya. Hal ini ditentukan oleh Pengaturan › AI: dengan persetujuan aktif, setiap perubahan menunggunya di DBine, dan saat DBine tertutup perubahan ditolak."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Perkiraan durasi",
+    "basis_other": "Median dari {{count}} eksekusi berhasil terakhir.",
+    "summary_other": "Perkiraan durasi: {{estimate}}, median dari {{count}} eksekusi berhasil terakhir.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, melebihi perkiraan",
+    "elapsedOnly": "Berjalan selama {{elapsed}}"
   }
 }

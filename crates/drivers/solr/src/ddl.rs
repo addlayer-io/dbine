@@ -723,10 +723,20 @@ pub fn collection_schema(
 /// matches are wildcards (case-sensitive on string fields), null is a
 /// field without value. SQL conditions don't apply.
 pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> Result<String> {
-    use dbine_driver::filter::FilterOp;
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
+    let params: Vec<String> = filter_queries(filters)?
+        .iter()
+        .map(|q| format!("fq={}", url_encode(q)))
+        .collect();
+    Ok(add_params(browse, &params))
+}
+
+/// The grid's column filters as Lucene filter queries, one per filter (see
+/// [`filtered_browse`]): `fq` parameters, or a JSON request's `filter`.
+pub(crate) fn filter_queries(filters: &[dbine_driver::ColumnFilter]) -> Result<Vec<String>> {
+    use dbine_driver::filter::FilterOp;
     // A term with Lucene's special characters (and spaces) escaped.
     let term = |s: &str| {
         let mut out = String::with_capacity(s.len());
@@ -802,11 +812,7 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
             }
         });
     }
-    let params: Vec<String> = fqs
-        .iter()
-        .map(|q| format!("fq={}", url_encode(q)))
-        .collect();
-    Ok(add_params(browse, &params))
+    Ok(fqs)
 }
 
 fn url_encode(s: &str) -> String {

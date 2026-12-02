@@ -24,9 +24,9 @@ use crate::catalog_api::HIVE_METASTORE;
 use crate::health::escape;
 use crate::DatabricksSession;
 use dbine_driver::dependencies::{
-    references_scan, used_names, used_objects, Confidence, DependencyReport, DependencyScan,
-    DependencyTarget, Dependent, ExternalRef, Mention, Relation, UsedName, LINE_CHARS, LOOKUP_CAP,
-    MAX_MENTIONS,
+    foreign_key_parents, references_scan, used_names, used_objects, Confidence, DependencyReport,
+    DependencyScan, DependencyTarget, Dependent, ExternalRef, Mention, Relation, UsedName,
+    LINE_CHARS, LOOKUP_CAP, MAX_MENTIONS,
 };
 use dbine_driver::{kinds, DbObject, Error, ObjectQuery, Result, Session};
 use serde_json::{json, Value as Json};
@@ -332,11 +332,13 @@ impl DatabricksSession {
             code_refs(self, target, scan, &catalog, "Databricks", &mut r).await?;
             r
         } else {
-            // A table: its own foreign keys (one query on the warehouse, never
-            // the whole catalog's). Lineage doesn't need it: a failure only
-            // leaves the keys out.
-            match self.own_foreign_keys(&t, scan).await {
-                Ok(r) => r,
+            // A table: its foreign keys (on the warehouse). Lineage doesn't
+            // need it: a failure only leaves the keys out.
+            match crate::index_usage::foreign_keys_read(self, &t).await {
+                Ok(fks) => DependencyReport {
+                    items: foreign_key_parents(&fks, &t),
+                    ..Default::default()
+                },
                 Err(e) => {
                     tracing::debug!("databricks foreign keys of {}: {e}", t.name);
                     DependencyReport {
@@ -430,31 +432,6 @@ impl DatabricksSession {
             }
         }
         Ok(json!({ "upstreams": ups, "downstreams": downs }))
-    }
-
-    /// A table's own foreign keys, as what it uses (one query).
-    async fn own_foreign_keys(
-        &mut self,
-        t: &dbine_driver::ObjectRef,
-        scan: &DependencyScan,
-    ) -> Result<DependencyReport> {
-        let mut report = DependencyReport::default();
-        if scan.foreign_keys && t.kind == kinds::TABLE {
-            let schema = t
-                .schema()
-                .or(self.schema.as_deref())
-                .unwrap_or("default")
-                .to_string();
-            let sql = crate::index_usage::foreign_keys_sql(self.catalog()?);
-            let rows = self.text_rows(&sql, &[&schema, &t.name]).await?;
-            report
-                .items
-                .extend(dbine_driver::dependencies::foreign_key_parents(
-                    &crate::index_usage::foreign_keys(&rows),
-                    t,
-                ));
-        }
-        Ok(report)
     }
 
     /// What reads one table or view (`Session::dependents`), the native way: the lineage API's
@@ -1356,6 +1333,7 @@ mod tests {
                 kinds::FUNCTION.into(),
             ],
             has_schemas: true,
+            databases: None,
         }
     }
 

@@ -219,7 +219,9 @@ impl Dialect for Postgres {
         };
         let asked = v.algorithm.as_deref().unwrap_or("").to_ascii_lowercase();
         // IVFFlat has no L1 or Jaccard, and doesn't index sparsevec.
+        // LanceDB's IVF_HNSW_* are HNSW graphs inside IVF partitions: HNSW.
         let ivf = asked.starts_with("ivf")
+            && !asked.contains("hnsw")
             && !matches!(metric.as_deref(), Some(m::L1) | Some(m::JACCARD))
             && target != Some("sparsevec");
         let algorithm = if ivf { "ivfflat" } else { "hnsw" };
@@ -886,6 +888,23 @@ mod tests {
             .unwrap();
         assert_eq!(kind.as_deref(), Some("ivfflat"));
         assert_eq!(v, vi("ivfflat", "l2", &[("lists", "100")]));
+        // LanceDB's IVF_HNSW_* are HNSW graphs (inside IVF partitions):
+        // HNSW, with their `m` and `ef_construction`.
+        let (kind, v) = Postgres
+            .vector_index_pair(
+                &vi(
+                    "ivf_hnsw_sq",
+                    "cosine",
+                    &[("m", "24"), ("ef_construction", "80"), ("lists", "4")],
+                ),
+                None,
+            )
+            .unwrap();
+        assert_eq!(kind.as_deref(), Some("hnsw"));
+        assert_eq!(
+            v,
+            vi("hnsw", "cosine", &[("m", "24"), ("ef_construction", "80")])
+        );
         // DiskANN, C-SPANN, a flat index…: HNSW.
         let (_, v) = Postgres
             .vector_index_pair(

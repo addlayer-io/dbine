@@ -1338,7 +1338,6 @@ pub(crate) fn index_schema(name: &str, idx: &J, flavor: Flavor) -> TableSchema {
 /// `wildcard` / `prefix` queries (escaped); null is a missing field. SQL
 /// conditions don't apply to the query DSL.
 pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> Result<String> {
-    use dbine_driver::filter::FilterOp;
     use serde_json::json;
     if filters.is_empty() {
         return Ok(browse.to_string());
@@ -1349,6 +1348,18 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
             "no se pudo agregar el filtro a la consulta de este objeto".into(),
         ));
     };
+    let clauses = filter_clauses(filters)?;
+    body.insert("query".into(), json!({ "bool": { "filter": clauses } }));
+    let body = serde_json::to_string_pretty(&Value::Object(body))
+        .map_err(|e| Error::Query(e.to_string()))?;
+    Ok(format!("{head}\n{body}"))
+}
+
+/// The grid's column filters as query DSL clauses, one per filter (see
+/// [`filtered_browse`]), for a `bool` query's `filter` or a k-NN search's.
+pub(crate) fn filter_clauses(filters: &[dbine_driver::ColumnFilter]) -> Result<Vec<Value>> {
+    use dbine_driver::filter::FilterOp;
+    use serde_json::json;
     let wild = |s: &str| {
         s.replace('\\', "\\\\")
             .replace('*', "\\*")
@@ -1416,10 +1427,7 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
             }
         });
     }
-    body.insert("query".into(), json!({ "bool": { "filter": clauses } }));
-    let body = serde_json::to_string_pretty(&Value::Object(body))
-        .map_err(|e| Error::Query(e.to_string()))?;
-    Ok(format!("{head}\n{body}"))
+    Ok(clauses)
 }
 
 /// The browse request (filtered or not) sorted by the grid's columns: a

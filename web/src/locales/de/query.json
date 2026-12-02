@@ -104,6 +104,7 @@
   },
   "moreActions": "Weitere Aktionen",
   "runs": {
+    "pauseLost": "Die gespeicherten Zeilen dieses Ergebnisses konnten nicht wiederhergestellt werden, während der Tab pausiert war. Führen Sie die Abfrage erneut aus, um sie anzuzeigen.",
     "label": "Ergebnisse der Ausführungen",
     "pin": "Anheften",
     "unpin": "Lösen",
@@ -117,5 +118,43 @@
     "closeUnpinned": "Nicht angeheftete schließen",
     "ranAt": "Ausgeführt: {{time}}",
     "namePlaceholder": "Name des Ergebnisses"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (ähnlich)",
+    "approxMore": "≈ {{duration}} oder mehr",
+    "approxMoreSimilar": "≈ {{duration}} oder mehr (ähnlich)",
+    "tip": {
+      "history_one": "Geschätzt nach der letzten Ausführung dieser Abfrage in dieser Verbindung.",
+      "history_other": "Geschätzt: Median der letzten {{count}} Ausführungen dieser Abfrage in dieser Verbindung.",
+      "similar_one": "Geschätzt nach einer Ausführung einer ähnlichen Abfrage (dieselbe mit anderen Werten) in dieser Verbindung.",
+      "similar_other": "Geschätzt: Median von {{count}} Ausführungen ähnlicher Abfragen (dieselben mit anderen Werten) in dieser Verbindung.",
+      "engine_one": "Geschätzt nach den Statistiken der Engine ({{source}}): {{count}} erfasste Ausführung.",
+      "engine_other": "Geschätzt nach den Statistiken der Engine ({{source}}): Durchschnitt von {{count}} erfassten Ausführungen.",
+      "enginePlan": "Geschätzt nach dem Plan der Engine ({{source}}).",
+      "script": "Geschätzte Skriptdauer: Summe der Anweisungen mit Schätzung.",
+      "scriptHistory_one": "{{count}} Anweisung nach früheren Ausführungen in dieser Verbindung.",
+      "scriptHistory_other": "{{count}} Anweisungen nach früheren Ausführungen in dieser Verbindung.",
+      "scriptSimilar_one": "{{count}} Anweisung nach ähnlichen Abfragen in dieser Verbindung.",
+      "scriptSimilar_other": "{{count}} Anweisungen nach ähnlichen Abfragen in dieser Verbindung.",
+      "scriptEngine_one": "{{count}} Anweisung nach den Statistiken der Engine ({{sources}}).",
+      "scriptEngine_other": "{{count}} Anweisungen nach den Statistiken der Engine ({{sources}}).",
+      "unknown_one": "{{count}} Anweisung hat keine Schätzung: Es kann länger dauern.",
+      "unknown_other": "{{count}} Anweisungen haben keine Schätzung: Es kann länger dauern."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, länger als geschätzt",
+      "percent": "{{elapsed}} · {{percent}} %",
+      "remaining": "{{elapsed}} · noch {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}} %, noch {{remaining}}"
+    },
+    "runTip": {
+      "left": "Noch etwa {{remaining}}.",
+      "over": "Dauert bereits länger als geschätzt ({{estimate}}).",
+      "engine": "Fortschritt laut Engine ({{source}}).",
+      "enginePhase": "Fortschritt laut Engine ({{source}}): {{phase}}.",
+      "statement": "Anweisung {{n}} von {{total}}."
+    }
   }
 }

@@ -893,3 +893,194 @@ async fn multi_row_transfer_read_and_load() {
     drop_tables(&mut s, &[SRC, DST]).await;
     r.unwrap();
 }
+
+// --------------------------------------------------------------- comments
+
+/// A session that sends the text as written, in one call (the connection's
+/// "whole text at once"): what the server itself reads, comments and all.
+async fn open_raw() -> Option<Box<dyn Session>> {
+    let mut c = cfg()?;
+    c.options.insert("batch_mode".into(), "script".into());
+    Some(driver().connect(&c, None).await.expect("connect"))
+}
+
+/// Db2 nests `/* */`, and DBine reads it so. Sent as written, a nested
+/// comment runs and an unclosed one fails on the server; through DBine's
+/// splitter the nested one runs too, and code commented out inside it never
+/// does. In a routine body as well. (The rename check leaves code whose
+/// comments read otherwise nested than not for review on every engine; this
+/// pins what Db2 itself does.)
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a Db2 LUW server (DBINE_TEST_ODBC_DB2)"]
+async fn nested_comments() {
+    let Some((_, mut s)) = open().await else {
+        return;
+    };
+    let mut raw = open_raw().await.expect("raw session");
+    const P: &str = "DBINE_T_NEST_P";
+    let drop_proc = format!("DROP PROCEDURE {SCHEMA}.{P}");
+    let _ = exec(&mut s, &drop_proc).await;
+    let r = async {
+        let one = vec![vec![json!(1)]];
+        let nested = "SELECT 1 AS N /* a /* b */ c */ FROM SYSIBM.SYSDUMMY1";
+        let unclosed = "SELECT 1 AS N /* a /* b */ FROM SYSIBM.SYSDUMMY1";
+
+        // The server, as written.
+        let got = select(&mut raw, nested).await?;
+        check(got.rows == one, format!("as written: {:?}", got.rows))?;
+        let e = exec(&mut raw, unclosed)
+            .await
+            .err()
+            .ok_or("an unclosed nested comment ran")?;
+        check(e.contains("SQL0104N"), format!("unclosed: {e}"))?;
+
+        // DBine's splitter.
+        let got = select(&mut s, nested).await?;
+        check(got.rows == one, format!("split: {:?}", got.rows))?;
+        let out = exec(&mut s, "VALUES 1 /* off /* a */ ; VALUES 2; */").await?;
+        let rows: Vec<_> = out
+            .results
+            .iter()
+            .filter(|r| !r.columns.is_empty())
+            .map(|r| r.rows.clone())
+            .collect();
+        check(
+            rows == [one.clone()],
+            format!("commented out ran: {rows:?}"),
+        )?;
+
+        // A routine body: the statement inside the nested comment is out.
+        let create = format!(
+            "CREATE PROCEDURE {SCHEMA}.{P} () LANGUAGE SQL DYNAMIC RESULT SETS 1 \
+             BEGIN \
+               DECLARE r INT DEFAULT 0; \
+               DECLARE c CURSOR WITH RETURN FOR SELECT r AS R FROM SYSIBM.SYSDUMMY1; \
+               /* a /* b */ SET r = 2; */ \
+               SET r = 1; \
+               OPEN c; \
+             END"
+        );
+        for (how, session) in [("as written", &mut raw), ("split", &mut s)] {
+            exec(session, &create).await?;
+            let got = select(session, &format!("CALL {SCHEMA}.{P}()")).await;
+            exec(session, &drop_proc).await?;
+            let got = got?;
+            check(got.rows == one, format!("{how}: CALL gave {:?}", got.rows))?;
+        }
+        Ok::<_, String>(())
+    }
+    .await;
+    let _ = exec(&mut s, &drop_proc).await;
+    r.unwrap();
+}
+
+/// A procedure, function, view and trigger created from the editor keep
+/// their comments: the app's units (the driver's split), run one by one
+/// as the app does, reach the server as written, so the catalog's source
+/// (what the explorer shows) has them. Nested comments too. Statements
+/// around them still run.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a Db2 LUW server (DBINE_TEST_ODBC_DB2)"]
+async fn definitions_keep_their_comments() {
+    let Some((d, mut s)) = open().await else {
+        return;
+    };
+    const T: &str = "DBINE_T_CMT";
+    const P: &str = "DBINE_T_CMT_P";
+    const F: &str = "DBINE_T_CMT_F";
+    const V: &str = "DBINE_T_CMT_V";
+    const G: &str = "DBINE_T_CMT_G";
+    let cleanup = [
+        format!("DROP TRIGGER {SCHEMA}.{G}"),
+        format!("DROP VIEW {SCHEMA}.{V}"),
+        format!("DROP FUNCTION {SCHEMA}.{F}"),
+        format!("DROP PROCEDURE {SCHEMA}.{P}"),
+        format!("DROP TABLE {SCHEMA}.{T}"),
+    ];
+    for c in &cleanup {
+        let _ = exec(&mut s, c).await;
+    }
+    let script = format!(
+        "CREATE TABLE {SCHEMA}.{T} (ID INT NOT NULL); -- the table\n\
+         CREATE OR REPLACE PROCEDURE {SCHEMA}.{P} (OUT R INT)\n\
+         LANGUAGE SQL\n\
+         -- p: why it exists\n\
+         BEGIN\n\
+         \x20 /* outer /* nested */ still the comment */\n\
+         \x20 SET R = 1; -- one\n\
+         END;\n\
+         CREATE FUNCTION {SCHEMA}.{F} () RETURNS INT LANGUAGE SQL\n\
+         -- f: the answer\n\
+         RETURN 42;\n\
+         CREATE VIEW {SCHEMA}.{V} AS\n\
+         -- v: every id\n\
+         SELECT ID FROM {SCHEMA}.{T};\n\
+         CREATE TRIGGER {SCHEMA}.{G} NO CASCADE BEFORE INSERT ON {SCHEMA}.{T}\n\
+         REFERENCING NEW AS N FOR EACH ROW\n\
+         -- g: ids start at 1\n\
+         BEGIN ATOMIC\n\
+         \x20 /* g body */\n\
+         \x20 SET N.ID = N.ID + 1; -- the shift\n\
+         END;\n\
+         INSERT INTO {SCHEMA}.{T} VALUES (1) -- still runs\n"
+    );
+    let r = async {
+        for u in d.split_script(&script) {
+            if u.kind != dbine_driver::StatementKind::ClientCommand {
+                exec(&mut s, &u.text).await?;
+            }
+        }
+        let source = |kind: &str, name: &str| ObjectRef {
+            kind: kind.into(),
+            schema: Some(SCHEMA.into()),
+            name: name.into(),
+        };
+        let mut texts = Vec::new();
+        for (kind, name) in [("procedure", P), ("function", F), ("view", V)] {
+            let text = s
+                .definition(&source(kind, name))
+                .await
+                .map_err(|e| format!("{kind}: {e}"))?
+                .ok_or(format!("{kind}: no definition"))?;
+            texts.push((kind, text));
+        }
+        let got = select(
+            &mut s,
+            &format!(
+                "SELECT TEXT FROM SYSCAT.TRIGGERS WHERE TRIGSCHEMA = '{SCHEMA}' AND TRIGNAME = '{G}'"
+            ),
+        )
+        .await?;
+        let trigger = got
+            .rows
+            .first()
+            .and_then(|r| r.first())
+            .and_then(|v| v.as_str())
+            .ok_or(format!("trigger text: {:?}", got.rows))?;
+        texts.push(("trigger", trigger.to_string()));
+        for (kind, want) in [
+            ("procedure", "-- p: why it exists"),
+            ("procedure", "/* outer /* nested */ still the comment */"),
+            ("procedure", "SET R = 1; -- one"),
+            ("function", "-- f: the answer"),
+            ("view", "-- v: every id"),
+            ("trigger", "-- g: ids start at 1"),
+            ("trigger", "/* g body */"),
+            ("trigger", "-- the shift"),
+        ] {
+            let text = &texts.iter().find(|(k, _)| *k == kind).unwrap().1;
+            check(text.contains(want), format!("{kind} lost {want:?}:\n{text}"))?;
+        }
+        // They run, and so does what's around them.
+        let got = select(&mut s, &format!("VALUES {SCHEMA}.{F}()")).await?;
+        check(got.rows == [vec![json!(42)]], format!("function: {:?}", got.rows))?;
+        let got = select(&mut s, &format!("SELECT ID FROM {SCHEMA}.{V}")).await?;
+        check(got.rows == [vec![json!(2)]], format!("trigger and view: {:?}", got.rows))?;
+        Ok::<_, String>(())
+    }
+    .await;
+    for c in &cleanup {
+        let _ = exec(&mut s, c).await;
+    }
+    r.unwrap();
+}

@@ -28,7 +28,15 @@
     "redis": "Redis, Valkey et Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j, Memgraph et Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich et Ahnlich AI",
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Voir les problèmes",
@@ -184,8 +192,8 @@
     },
     "write-all": {
       "title": "Écriture sans filtre",
-      "message": "{{call}} n'a pas de filtre : touche tout",
-      "why": "Sans filtre, l'opération modifie ou supprime tous les documents ou clés. Si c'est ce que vous voulez, écrivez le filtre explicite ou utilisez l'opération de vidage du moteur ; sinon, ajoutez la condition."
+      "message": "{{call}} ne filtre rien : touche tout",
+      "why": "Sans filtre, ou avec un filtre qui laisse tout passer, l'opération modifie ou supprime tous les documents, enregistrements ou clés. Si c'est ce que vous voulez, écrivez le filtre explicite ou utilisez l'opération de vidage du moteur ; sinon, ajoutez la condition."
     },
     "where-operator": {
       "title": "$where",
@@ -200,7 +208,7 @@
     "read-all": {
       "title": "Lecture sans filtre",
       "message": "{{call}} sans filtre lit tout",
-      "why": "Ramène tous les documents ou clés. Ajoutez un filtre, une projection et une limite pour ne ramener que ce dont vous avez besoin."
+      "why": "Ramène tous les documents, enregistrements ou clés. Ajoutez un filtre, une projection et une limite pour ne ramener que ce dont vous avez besoin."
     },
     "keys-command": {
       "title": "KEYS",
@@ -282,6 +290,21 @@
       "message": "{{fn}} : stockez la valeur dans une variable",
       "why": "EARLIER et EARLIEST lisent un contexte de ligne antérieur et rendent la formule difficile à suivre. Stockez la valeur dans une variable (VAR) avant l'itérateur et utilisez-la à l'intérieur : le résultat est le même et la formule se lit de haut en bas."
     },
+    "drop-collection": {
+      "title": "Supprimer une collection entière",
+      "message": "{{call}} supprime entièrement ce qu'il nomme, avec toutes ses données",
+      "why": "Supprime la collection, l'index, le namespace, le store ou la table avec tous ses enregistrements, et c'est irréversible : seule une sauvegarde permet de les récupérer. Assurez-vous d'être connecté au bon serveur et que le nom est bien celui que vous voulez. Pour ne retirer que certains enregistrements, supprimez-les avec un filtre."
+    },
+    "model-call": {
+      "title": "Recherche qui appelle un modèle",
+      "message": "{{call}} fait appeler un modèle par Weaviate, et le fournisseur le facture",
+      "why": "Avec nearText, hybrid, ask et les recherches par image, audio ou vidéo, Weaviate envoie le texte ou le fichier au vectoriseur de la collection pour le convertir en vecteur ; avec generate, à un modèle génératif, et avec rerank, à un reranker. Si le module appartient à un fournisseur externe, chaque recherche est facturée sur votre compte. Pour chercher avec un vecteur que vous avez déjà, utilisez nearVector, ou passez le vecteur à hybrid."
+    },
+    "distance-without-limit": {
+      "title": "ORDER BY distance(…) sans LIMIT",
+      "message": "ORDER BY distance(…) sans LIMIT calcule la distance de chaque ligne et trie toute la table",
+      "why": "LanceDB n'effectue la recherche vectorielle avec son index que sous la forme ORDER BY distance(…) LIMIT k. Sans LIMIT, la requête calcule la distance de toutes les lignes et les trie toutes : un parcours complet, sans index. Ajoutez LIMIT avec le nombre de voisins dont vous avez besoin."
+    },
     "unknown-table": {
       "title": "Table inconnue",
       "message": "« {{name}} » n'existe pas dans cette base",
@@ -291,6 +314,11 @@
       "title": "Colonne inconnue",
       "message": "« {{table}} » n'a pas de colonne « {{column}} »",
       "why": "La colonne ne figure pas parmi les colonnes chargées de la table. Seules les colonnes qualifiées (alias.colonne) ou celles de la liste d'un INSERT sont vérifiées, et uniquement lorsque la table existe et que ses colonnes sont déjà chargées."
+    },
+    "drop-index": {
+      "title": "Supprimer un index",
+      "message": "Supprime l'index {{kind}} de {{property}} : les données restent, mais les recherches qui l'utilisent échouent ou parcourent tout le label",
+      "why": "Les nœuds et les arêtes restent, mais dans HelixDB les recherches vectorielles et textuelles ne fonctionnent qu'avec leur index : sans lui, vector_search_… et text_search_… répondent index_not_found. Sans index d'égalité ou de plage, les filtres et les tris sur cette propriété parcourent tous les éléments du label, et un index unique n'empêche plus les valeurs répétées. Le recréer le reconstruit sur tous les éléments, en arrière-plan. Vérifiez que vous êtes connecté au bon serveur et que l'index est bien celui que vous voulez."
     }
   }
 }

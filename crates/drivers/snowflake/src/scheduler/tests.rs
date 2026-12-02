@@ -516,6 +516,18 @@ fn a_script_ends_each_statement_and_keeps_line_comments_apart() {
     assert!(Plan::new(None, "x").script().contains("No hay cambios"));
 }
 
+/// A task's name goes into the script's header: a carriage return in it
+/// (which the editor takes as a line end) stays inside the comment.
+#[test]
+fn a_header_line_break_stays_in_the_comment() {
+    let mut p = Plan::new(None, "Ejecuta la tarea DB.S.T\rSELECT 1 una vez");
+    p.push("ALTER TASK t SUSPEND".into());
+    let s = p.script();
+    for l in s.split(['\n', '\r']).filter(|l| l.contains("SELECT 1")) {
+        assert!(l.starts_with("-- "), "{s:?}");
+    }
+}
+
 #[tokio::test]
 async fn futures_run_together_in_order() {
     let futs: Vec<_> = (0..20)

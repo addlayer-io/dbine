@@ -82,6 +82,23 @@ copy it; on a commit, copy its hash.
 - The connection name is stored with the entry, so it stays readable if the
   connection is renamed or deleted. To reopen it, the connection must exist.
 
+## Estimated times
+
+To estimate how long a statement will take (see
+[estimated time](query-editor.md#estimated-time)), each statement that ends in
+an editor run is also recorded in a separate local table, `statement_times`:
+
+- **Never the SQL.** Only two hashes of the statement (one ignoring comments
+  and spaces, one that also ignores literals and `:name` parameters), the
+  connection, the database, the duration, whether it succeeded and the time.
+- The last 20 runs of each statement are kept, and 50,000 rows in all (the
+  oldest go first).
+- It is cleared when you delete the whole history, and by the company purges
+  of DBine Enterprise. Deleting a single entry doesn't touch it.
+- Like the history, it stays on this machine: it isn't part of a backup or
+  of cloud sync.
+- Execution plans and notebook cells with parameters don't record.
+
 ## Commands
 
 - `execute_query` with `record: true` stores the run.

@@ -701,6 +701,8 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "sqlite" => sqlite(&mut b),
         "libsql" => libsql(&mut b),
         "duckdb" | "duckdb_files" => duckdb(&mut b),
+        "lancedb" => lancedb(&mut b),
+        "faiss" => faiss(&mut b),
         "mongodb" | "documentdb" | "ferretdb" => mongo(&mut b),
         "redis" | "valkey" | "dragonfly" => redis(&mut b),
         "cassandra" | "scylladb" | "keyspaces" => cassandra(&mut b),
@@ -722,11 +724,14 @@ pub fn build_all(c: &Conn, fill: &Fill) -> Vec<Built> {
         "firebird" => firebird(&mut b),
         "tdengine" => tdengine(&mut b),
         "kdb" => kdb(&mut b),
+        "ahnlich" => ahnlich(&mut b, false),
+        "ahnlich-ai" => ahnlich(&mut b, true),
         "powerbi" => powerbi(&mut b),
         "influxdb" | "influxdb1" | "influxdb3" => influx(&mut b),
         "oracle" | "oracle_adb" => oracle(&mut b),
         "elasticsearch" | "opensearch" | "opendistro" | "solr" | "couchdb" | "ksqldb"
-        | "orientdb" | "etcd" | "iotdb" | "timechodb" => http(&mut b),
+        | "orientdb" | "etcd" | "iotdb" | "timechodb" | "qdrant" | "chroma" | "pinecone"
+        | "milvus" | "weaviate" | "helixdb" => http(&mut b),
         _ if python::ODBC_IDS.contains(&id) => odbc_engine(&mut b),
         _ => match c.dialect.as_str() {
             "postgres" => postgres(&mut b),
@@ -1794,6 +1799,74 @@ fn libsql(b: &mut B) {
     );
 }
 
+/// LanceDB: the directory or URI as is; LanceDB Cloud / Enterprise
+/// (`db://`) with its key apart, as LanceDB's own clients take it.
+fn lancedb(b: &mut B) {
+    let c = b.c;
+    let uri = file_path(c);
+    let remote = uri.starts_with("db://");
+    let notes = if remote {
+        vec![note("token_apart", &[])]
+    } else {
+        vec![]
+    };
+    b.push("uri", "URI", uri.clone(), notes);
+    let py = python::py_lit;
+    let region = c.opt("region").unwrap_or("us-east-1").to_string();
+    let host = c.opt("host_override").map(str::to_string);
+    let mut args = vec![py(&uri)];
+    if remote {
+        if let Some(V::T(k) | V::R(k)) = b.s("api_key") {
+            args.push(format!("api_key={}", py(&k)));
+        }
+        args.push(format!("region={}", py(&region)));
+        if let Some(h) = &host {
+            args.push(format!("host_override={}", py(h)));
+        }
+    }
+    b.push(
+        "python",
+        "Python (lancedb)",
+        format!("lancedb.connect({})", args.join(", ")),
+        vec![],
+    );
+    let mut members = vec![("uri", js(&uri))];
+    if remote {
+        members.push(("apiKey", jv(b.s("api_key"))));
+        members.push(("region", js(&region)));
+        members.push((
+            "hostOverride",
+            host.as_deref().map(js).unwrap_or(Value::Null),
+        ));
+    }
+    b.push(
+        "node",
+        "Node.js (@lancedb/lancedb) · JSON",
+        pretty(&obj(members)),
+        vec![],
+    );
+}
+
+/// A folder of Faiss indexes, or one index file: Python reads a file with
+/// `faiss.read_index` (`read_index_binary` for a binary one).
+fn faiss(b: &mut B) {
+    let c = b.c;
+    let path = file_path(c);
+    b.push("path", "", path.clone(), vec![]);
+    let lower = path.to_ascii_lowercase();
+    let one_file = lower.ends_with(".faiss") || lower.ends_with(".index");
+    let py = python::py_lit;
+    let code = if one_file {
+        format!("faiss.read_index({})", py(&path))
+    } else {
+        format!(
+            "{{p: faiss.read_index(p) for p in glob.glob(os.path.join({}, \"*.faiss\"))}}",
+            py(&path)
+        )
+    };
+    b.push("python", "Python (faiss)", code, vec![]);
+}
+
 fn duckdb(b: &mut B) {
     let c = b.c;
     let path = file_path(c);
@@ -2436,6 +2509,261 @@ fn http(b: &mut B) {
                 vec![note("credentials_apart", &[])]
             };
             b.push("uri", "URL (endpoint)", base, n);
+        }
+        "qdrant" => {
+            // The API key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let mut args = vec![format!("url={}", py(&base))];
+            if let Some(V::T(k) | V::R(k)) = b.s("api_key") {
+                args.push(format!("api_key={}", py(&k)));
+            }
+            b.push(
+                "qdrant_client",
+                "Python (qdrant-client)",
+                format!("QdrantClient({})", args.join(", ")),
+                vec![],
+            );
+            b.push(
+                "node",
+                "Node.js (@qdrant/js-client-rest) · JSON",
+                pretty(&obj(vec![
+                    ("url", js(&base)),
+                    ("apiKey", jv(b.s("api_key"))),
+                ])),
+                vec![],
+            );
+        }
+        "helixdb" => {
+            // The API key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let key = match b.s("api_key") {
+                Some(V::T(k) | V::R(k)) => Some(k),
+                _ => None,
+            };
+            let mut py_code = format!("Client({})", py(&base));
+            if let Some(k) = &key {
+                py_code.push_str(&format!(".with_api_key({})", py(k)));
+            }
+            b.push("helixdb_py", "Python (helix-db)", py_code, vec![]);
+            let js_str = |v: &str| Value::String(v.to_string()).to_string();
+            let mut node = format!("Client.server({})", js_str(&base));
+            if let Some(k) = &key {
+                node.push_str(&format!(".withApiKey({})", js_str(k)));
+            }
+            if let Some(d) = c.opt("database_id").filter(|d| !d.is_empty()) {
+                node.push_str(&format!(".withDatabaseId({})", js_str(d)));
+            }
+            b.push("node", "Node.js (@helix-db/helix-db)", node, vec![]);
+        }
+        "chroma" => {
+            // The key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let authority = base
+                .split_once("://")
+                .map_or(base.as_str(), |(_, r)| r)
+                .split('/')
+                .next()
+                .unwrap_or_default();
+            let (host, port) = match authority.rsplit_once(':') {
+                Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.to_string()),
+                _ => (
+                    authority.to_string(),
+                    if tls { "443" } else { "8000" }.into(),
+                ),
+            };
+            let bearer = c.opt("auth_header") == Some("authorization");
+            let header = if bearer {
+                "Authorization"
+            } else {
+                "X-Chroma-Token"
+            };
+            let key = b.s("api_key").map(|v| match v {
+                V::T(k) if bearer => V::T(format!("Bearer {k}")),
+                V::R(k) if bearer => V::R(format!("Bearer {k}")),
+                other => other,
+            });
+            let py = python::py_lit;
+            let mut args = vec![
+                format!("host={}", py(&host)),
+                format!("port={port}"),
+                format!("ssl={}", if tls { "True" } else { "False" }),
+            ];
+            if let Some(V::T(k) | V::R(k)) = &key {
+                args.push(format!("headers={{{}: {}}}", py(header), py(k)));
+            }
+            for k in ["tenant", "database"] {
+                let v = if k == "database" {
+                    Some(c.database.as_str()).filter(|d| !d.is_empty())
+                } else {
+                    c.opt(k)
+                };
+                if let Some(v) = v {
+                    args.push(format!("{k}={}", py(v)));
+                }
+            }
+            b.push(
+                "chromadb",
+                "Python (chromadb)",
+                format!("chromadb.HttpClient({})", args.join(", ")),
+                vec![],
+            );
+            b.push(
+                "node",
+                "Node.js (chromadb) · JSON",
+                pretty(&obj(vec![
+                    ("host", js(&host)),
+                    ("port", json!(port.parse::<u16>().unwrap_or(8000))),
+                    ("ssl", json!(tls)),
+                    ("tenant", c.opt("tenant").map_or(Value::Null, |t| json!(t))),
+                    ("database", js(&c.database)),
+                    (
+                        "headers",
+                        match key {
+                            Some(k) => json!({ header: k.json() }),
+                            None => Value::Null,
+                        },
+                    ),
+                ])),
+                vec![],
+            );
+        }
+        "pinecone" => {
+            // The control plane: api.pinecone.io unless the connection names
+            // another (Pinecone Local, a private endpoint). The API key goes
+            // in a header, never in the URL.
+            let host = c.py.host.trim();
+            let custom = !host.is_empty();
+            let base = if !custom {
+                "https://api.pinecone.io".to_string()
+            } else if host.contains("://") {
+                host.trim_end_matches('/').to_string()
+            } else {
+                format!("https://{}", host.trim_end_matches('/'))
+            };
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let mut args = Vec::new();
+            if let Some(V::T(k) | V::R(k)) = b.s("api_key") {
+                args.push(format!("api_key={}", py(&k)));
+            }
+            if custom {
+                args.push(format!("host={}", py(&base)));
+            }
+            b.push(
+                "pinecone",
+                "Python (pinecone)",
+                format!("Pinecone({})", args.join(", ")),
+                vec![],
+            );
+            let mut fields = vec![("apiKey", jv(b.s("api_key")))];
+            if custom {
+                fields.push(("controllerHostUrl", js(&base)));
+            }
+            b.push(
+                "node",
+                "Node.js (@pinecone-database/pinecone) · JSON",
+                pretty(&obj(fields)),
+                vec![],
+            );
+        }
+        "milvus" => {
+            // The credentials go apart, never in the URL: the API key or
+            // token, else `user:password` (as the driver sends them).
+            b.push("uri", "URI", base.clone(), vec![note("token_apart", &[])]);
+            let token = if c.user.is_empty() {
+                b.s("api_key")
+            } else {
+                b.pw().map(|p| match p {
+                    V::T(s) => V::T(format!("{}:{s}", c.user)),
+                    V::R(r) => V::R(format!("{}:{r}", c.user)),
+                })
+            };
+            let py = python::py_lit;
+            let mut args = vec![format!("uri={}", py(&base))];
+            if let Some(V::T(k) | V::R(k)) = &token {
+                args.push(format!("token={}", py(k)));
+            }
+            if !c.database.is_empty() {
+                args.push(format!("db_name={}", py(&c.database)));
+            }
+            b.push(
+                "pymilvus",
+                "Python (pymilvus)",
+                format!("MilvusClient({})", args.join(", ")),
+                vec![],
+            );
+            b.push(
+                "node",
+                "Node.js (@zilliz/milvus2-sdk-node) · JSON",
+                pretty(&obj(vec![
+                    ("address", js(&base)),
+                    ("token", jv(token)),
+                    ("database", js(&c.database)),
+                ])),
+                vec![],
+            );
+        }
+        "weaviate" => {
+            // The API key goes in a header, never in the URL.
+            b.push("uri", "URL", base.clone(), vec![note("token_apart", &[])]);
+            let py = python::py_lit;
+            let auth = match b.s("api_key") {
+                Some(V::T(k) | V::R(k)) => Some(format!("Auth.api_key({})", py(&k))),
+                _ => None,
+            };
+            let (scheme, rest) = base.split_once("://").unwrap_or(("http", base.as_str()));
+            let secure = if scheme == "https" { "True" } else { "False" };
+            let authority = rest.split('/').next().unwrap_or(rest);
+            let (host, port) = match authority.rsplit_once(':') {
+                Some((h, p)) if p.bytes().all(|c| c.is_ascii_digit()) => (h, p.to_string()),
+                _ => (
+                    authority,
+                    if secure == "True" { "443" } else { "80" }.to_string(),
+                ),
+            };
+            let cloud = host.ends_with(".weaviate.cloud") || host.ends_with(".weaviate.network");
+            let mut args = if cloud && c.opt("grpc_host").is_none() && c.opt("grpc_port").is_none()
+            {
+                vec![format!("cluster_url={}", py(&base))]
+            } else {
+                // The v4 client searches over gRPC: the connection's gRPC
+                // server and port (the driver's own fields), else the same
+                // server on Weaviate's port.
+                let (grpc_host, own) = match c.opt("grpc_host").map(|h| h.rsplit_once(':')) {
+                    Some(Some((h, p))) if p.bytes().all(|b| b.is_ascii_digit()) => {
+                        (h.to_string(), Some(p.to_string()))
+                    }
+                    Some(_) => (c.opt("grpc_host").unwrap_or(host).to_string(), None),
+                    None => (host.to_string(), None),
+                };
+                let grpc_port = c
+                    .opt("grpc_port")
+                    .map(str::to_string)
+                    .or(own)
+                    .unwrap_or_else(|| "50051".into());
+                vec![
+                    format!("http_host={}", py(host)),
+                    format!("http_port={port}"),
+                    format!("http_secure={secure}"),
+                    format!("grpc_host={}", py(&grpc_host)),
+                    format!("grpc_port={grpc_port}"),
+                    format!("grpc_secure={secure}"),
+                ]
+            };
+            args.extend(auth.map(|a| format!("auth_credentials={a}")));
+            let call = if args[0].starts_with("cluster_url=") {
+                "connect_to_weaviate_cloud"
+            } else {
+                "connect_to_custom"
+            };
+            b.push(
+                "weaviate_client",
+                "Python (weaviate-client)",
+                format!("weaviate.{call}({})", args.join(", ")),
+                vec![],
+            );
         }
         "couchdb" => {
             let pw = b.pw();
@@ -3398,6 +3726,89 @@ fn tdengine(b: &mut B) {
 }
 
 /// KDB+: the handle q opens (`hopen`), and PyKX's connection.
+/// Ahnlich's DB server: its gRPC address (as the Rust client takes it), its
+/// CLI (which sends no credentials and has no TLS: only without them),
+/// Python's grpclib channel and the Node.js client. The user and key go in
+/// the `authorization` header, never in the address. `ai`: the AI proxy
+/// (`ahnlich-ai`), whose CLI agent and Node.js client are its own.
+fn ahnlich(b: &mut B, ai: bool) {
+    let c = b.c;
+    let scheme = if c.encrypt { "https" } else { "http" };
+    let creds = if c.user.is_empty() {
+        vec![]
+    } else {
+        vec![note("credentials_apart", &[])]
+    };
+    b.push("uri", "URL (gRPC)", format!("{scheme}://{}", c.hp()), creds);
+    if c.user.is_empty() && !c.encrypt {
+        b.push(
+            "cli",
+            "CLI (ahnlich-cli)",
+            format!(
+                "ahnlich-cli ahnlich --agent {} --host {} --port {}",
+                if ai { "ai" } else { "db" },
+                c.host_or_localhost(),
+                c.port
+            ),
+            vec![],
+        );
+    }
+    let py = python::py_lit;
+    let ca = c.opt("ca_cert");
+    let mut args = vec![
+        format!("host={}", py(c.host_or_localhost())),
+        format!("port={}", c.port),
+    ];
+    if c.encrypt {
+        args.push(match ca {
+            Some(path) => format!("ssl=ssl.create_default_context(cafile={})", py(path)),
+            None => "ssl=True".into(),
+        });
+    }
+    let token = b
+        .pw()
+        .map(|pw| format!("Bearer {}:{}", c.user, pw.esc(|s| s.to_string())));
+    let mut text = format!("channel = Channel({})", args.join(", "));
+    if let Some(t) = &token {
+        text.push_str(&format!("\nmetadata = {{\"authorization\": {}}}", py(t)));
+    }
+    b.push(
+        "python",
+        "Python (ahnlich-client-py, grpclib)",
+        text,
+        vec![],
+    );
+    let jstr = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let mut opts = Vec::new();
+    if let (true, Some(path)) = (c.encrypt, ca) {
+        opts.push(format!("  caCert: fs.readFileSync({}),", jstr(path)));
+    }
+    if let Some(pw) = b.pw() {
+        opts.push(format!(
+            "  auth: {{ username: {}, apiKey: {} }},",
+            jstr(&c.user),
+            jstr(&pw.esc(|s| s.to_string()))
+        ));
+    }
+    let at = jstr(&c.hp());
+    let create = if ai {
+        "createAiClient"
+    } else {
+        "createDbClient"
+    };
+    let node = if opts.is_empty() {
+        format!("{create}({at})")
+    } else {
+        format!("{create}({at}, {{\n{}\n}})", opts.join("\n"))
+    };
+    b.push(
+        "node",
+        "Node.js (@deven96/ahnlich-client-node)",
+        node,
+        vec![],
+    );
+}
+
 fn kdb(b: &mut B) {
     let c = b.c;
     let host = c.host_or_localhost();

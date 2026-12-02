@@ -12,7 +12,7 @@ export type Schedule =
 
 export type Notify = 'never' | 'failure' | 'always';
 export type OnError = 'stop' | 'continue';
-export type StepKind = 'run_script' | 'export' | 'compare_schemas' | 'backup' | 'send_mail' | 'document' | 'run_notebook' | 'send_message';
+export type StepKind = 'run_script' | 'export' | 'compare_schemas' | 'backup' | 'send_mail' | 'document' | 'run_notebook' | 'send_message' | 'ai_agent';
 /** A step's "Solo si…" (`config.when`): the runner skips it otherwise. */
 export type StepWhen = 'always' | 'alert' | 'errors';
 export type RunStatus = 'running' | 'ok' | 'partial' | 'failed';
@@ -176,6 +176,10 @@ export function newStep(kind: StepKind): Step {
     document: { connection_id: '', database: '', folder: '', file_name: '{task}-{date}', options: defaultDocOptions() },
     send_mail: { to: '', cc: '', subject: '{task}: {date}', body: '', html_body: '', attachments: [], when: 'always' },
     send_message: { channel: 'teams', url: '', token: '', chat_id: '', text: '{results}', when: 'always' },
+    ai_agent: {
+      provider: '', model: '', prompt: '', connections: [], allow_data: false, allow_writes: false,
+      max_calls: 30, max_minutes: 15, approval_minutes: 10, folder: '', file_name: '{task}-{datetime}', when: 'always',
+    },
     run_notebook: {
       path: '', params: {}, targets: {}, unconfirmed: [], write_cells: [],
       save: { mode: 'folder', folder: '', file_name: '{notebook}-{datetime}' },

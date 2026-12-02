@@ -28,7 +28,15 @@
     "redis": "Redis, Valkey and Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j, Memgraph and Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich and Ahnlich AI",
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "View problems",
@@ -184,8 +192,8 @@
     },
     "write-all": {
       "title": "Write without a filter",
-      "message": "{{call}} has no filter: it affects everything",
-      "why": "Without a filter, the operation changes or deletes all documents or keys. If that is what you want, write the explicit filter or use the engine's truncate operation; otherwise, add the condition."
+      "message": "{{call}} filters nothing: it affects everything",
+      "why": "Without a filter, or with one that lets everything through, the operation changes or deletes all documents, records or keys. If that is what you want, write the explicit filter or use the engine's truncate operation; otherwise, add the condition."
     },
     "where-operator": {
       "title": "$where",
@@ -200,7 +208,7 @@
     "read-all": {
       "title": "Read without a filter",
       "message": "{{call}} without a filter reads everything",
-      "why": "It fetches all documents or keys. Add a filter, a projection and a limit to fetch only what you need."
+      "why": "It fetches all documents, records or keys. Add a filter, a projection and a limit to fetch only what you need."
     },
     "keys-command": {
       "title": "KEYS",
@@ -281,6 +289,26 @@
       "title": "EARLIER and EARLIEST",
       "message": "{{fn}}: store the value in a variable",
       "why": "EARLIER and EARLIEST read an earlier row context and make the formula hard to follow. Store the value in a variable (VAR) before the iterator and use it inside: the result is the same and the formula reads top to bottom."
+    },
+    "drop-collection": {
+      "title": "Dropping a whole collection",
+      "message": "{{call}} deletes what it names entirely, with all its data",
+      "why": "It deletes the collection, index, namespace, store or table together with all its records, and it can't be undone: they only come back from a backup. Make sure you are connected to the right server and that the name is the one you want. If you only want to remove some records, delete them with a filter."
+    },
+    "model-call": {
+      "title": "Search that calls a model",
+      "message": "{{call}} makes Weaviate call a model, and the provider bills for it",
+      "why": "With nearText, hybrid, ask and the image, audio or video searches, Weaviate sends the text or the file to the collection's vectorizer to turn it into a vector; with generate, to a generative model, and with rerank, to a reranker. If the module belongs to an external provider, each search is billed to your account. To search with a vector you already have, use nearVector, or pass the vector to hybrid."
+    },
+    "distance-without-limit": {
+      "title": "ORDER BY distance(…) without LIMIT",
+      "message": "ORDER BY distance(…) without LIMIT computes the distance of every row and sorts the whole table",
+      "why": "LanceDB runs the vector search on its index only in the form ORDER BY distance(…) LIMIT k. Without LIMIT, the query computes the distance of all rows and sorts them all: a full scan, with no index. Add LIMIT with the number of neighbors you need."
+    },
+    "drop-index": {
+      "title": "Dropping an index",
+      "message": "Drops the {{kind}} index on {{property}}: the data stays, but the searches that use it fail or scan the whole label",
+      "why": "The nodes and edges stay, but in HelixDB vector and text searches only work with their index: without it, vector_search_… and text_search_… answer index_not_found. Without an equality or range index, filters and sorts on that property scan every element of the label, and a unique index no longer prevents repeated values. Creating it again rebuilds it over every element, in the background. Make sure you are connected to the right server and that the index is the one you want."
     },
     "unknown-table": {
       "title": "Unknown table",

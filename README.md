@@ -51,10 +51,18 @@ and queries are organized inside each database.
   [`docs/explorer-cache.md`](docs/explorer-cache.md#the-filter).
 - **Dependencies and lineage:** what an object uses and what uses it (tables,
   views, routines, foreign keys and sources outside the database), as a list
-  or as a lineage diagram that opens level by level. Details:
-  [`docs/engine-support.md`](docs/engine-support.md#dependencies).
+  or as a lineage diagram that opens level by level. The lineage also crosses
+  connections: it follows an outside source into the connection that holds it
+  (from a Power BI table to the SQL database it reads, for example) and shows
+  which Power BI tables read an object. Details:
+  [`docs/engine-support.md`](docs/engine-support.md#dependencies) and
+  [lineage across connections](docs/engine-support.md#lineage-across-connections).
 - **Folders and groups**, for example per client or per environment. They can
   be nested and colored, and servers are moved between them by dragging.
+- **Sample databases** to try DBine before connecting your own: a store in
+  SQLite, the same data with differences in DuckDB, CSV and Parquet files, and
+  a tour notebook that crosses them. Details:
+  [`docs/sample-databases.md`](docs/sample-databases.md).
 - **Import connections** from DBeaver, DbGate, DataGrip / JetBrains, Azure Data
   Studio and SSMS, or by pasting connection URLs. DBine reads those tools'
   files, shows what it found and saves the ones you pick. Passwords go
@@ -319,6 +327,11 @@ and queries are organized inside each database.
   MongoDB Atlas to Oracle, SQL Server, Elasticsearch, Redis and more, and keeps
   them through migration, clone and compare. Details:
   [`docs/vectors.md`](docs/vectors.md).
+- **Vector search and embeddings map:** finds the rows nearest to a row, a
+  vector or a text (turned into a vector by the built-in models or the AI
+  provider you set up), with the engine's own query, and draws a table's
+  vectors on a 2D or 3D map with clusters. Details:
+  [`docs/vectors.md`](docs/vectors.md#vector-search).
 
 ### Administration
 
@@ -351,9 +364,9 @@ and queries are organized inside each database.
 
   Details: [`docs/backups.md`](docs/backups.md).
 - **Scheduled tasks:** scripts, exports, schema comparisons, backups, database
-  documentation and emails that run by themselves with DBine closed, with a
-  system notification, history and prior approval of anything that changes
-  data. Details: [`docs/scheduled-tasks.md`](docs/scheduled-tasks.md).
+  documentation, an AI agent that checks your databases and reports, and
+  emails that run by themselves with DBine closed, with a system
+  notification, history and prior approval of anything that changes data. Details: [`docs/scheduled-tasks.md`](docs/scheduled-tasks.md).
 - **Server jobs:** each server's own scheduled work next to DBine's tasks —
   SQL Server Agent, Oracle DBMS_SCHEDULER, pg_cron, pgAgent, TimescaleDB,
   Snowflake tasks, Databricks jobs, Power BI refreshes, MySQL events and more — with their steps
@@ -401,13 +414,24 @@ never sees the data. Details: [`docs/sync.md`](docs/sync.md).
 A chat in the right sidebar (⌘I). It writes queries, explains or fixes the
 editor's one and answers about the database's structure.
 
-- **It never runs anything.** Its code is appended to the open query, or
-  replaces it when fixing it, and the user decides whether to run it.
+- **Changes only with your approval.** The user chooses whether to add its
+  code to the open query or replace the editor's content with it, and whether
+  to run it. When asked to make a change, it shows the exact code and runs it
+  only once approved; a setting turns approvals off, and read-only or `prod`
+  connections are never changed.
+- **Analyze with AI on a failed query:** when asked, it explains why the query
+  failed and proposes a fix, shown as a diff over the editor, to accept or
+  reject. It sends the SQL that ran, the error and the database's structure.
+  It never sends result rows, though a server's error message can quote a
+  value (a duplicate key, for example).
 - **It uses what is on the machine:**
   - the **built-in model** (llama.cpp with Qwen2.5-Coder 3B or 7B), which runs
     locally and is downloaded only once, the first time it is used;
   - Ollama or LM Studio;
-  - Claude Code or Codex with the user's account, without tools.
+  - Claude Code or Codex with the user's account, without tools;
+  - or the user's own API key for OpenAI, Anthropic, Azure OpenAI, Google
+    Gemini, xAI Grok or any OpenAI-compatible server, billed by the provider to
+    the user's account. The key stays encrypted on the machine.
 - **It never sends data rows.** As context it receives the engine, the
   structure and the editor.
 - **Contexts:** notes per connection or database, and instructions for every
@@ -430,13 +454,34 @@ while DBine is open. It ships turned off.
   tagged `prod` or read-only never go beyond Read.
 - **Every write is approved:** DBine comes to the front and shows the client,
   the connection, the database and the exact code to approve or reject it. If
-  you don't answer within 2 minutes, it is rejected and nothing runs.
+  you don't answer within 2 minutes, it is rejected and nothing runs. One
+  setting, for every AI, turns approvals off.
 - **One token per client,** revocable separately. DBine listens only on this
   machine and rejects requests that come from browser pages.
 - **Local activity log** with the last 10,000 calls, filterable by client or by
   connection. It doesn't store passwords or secrets.
 
 Details: [`docs/mcp.md`](docs/mcp.md).
+
+### Phone app (Android)
+
+A companion app, paired with DBine by scanning a QR code, to follow your
+databases away from the computer. It works while DBine is open.
+
+- It shows each connection's Monitor, blocking chains, running statements and
+  health check, plus the queries running in DBine's editor and the scheduled
+  tasks with their runs.
+- It notifies you when a long query finishes and when a scheduled task fails or
+  raises an alert.
+- With permission given to that phone, it ends sessions, cancels queries, and
+  runs or cancels tasks, each action confirmed with the phone's biometrics or
+  PIN.
+- Connections and passwords stay on the computer, and the channel is
+  end-to-end encrypted. It works on the local network; access from outside it
+  is optional, through your own relay or iroh's public servers.
+
+Details: [`docs/mobile-companion.md`](docs/mobile-companion.md) and
+[`docs/mobile-security.md`](docs/mobile-security.md).
 
 ### Security
 
@@ -468,10 +513,11 @@ all of them. The exceptions, with their reason, are in
 | Analytical | DuckDB · CSV / Parquet / JSON files · ClickHouse · Trino · Presto · Starburst · BigQuery · Athena · Snowflake · Databricks · Redshift · StarRocks · Doris · Databend · Hive · Impala · Drill · Dremio · Calcite Avatica · Flight SQL · Teradata · Vertica · Exasol · Netezza · Ocient · Power BI (semantic models, with Microsoft Fabric) |
 | Document | MongoDB · CouchDB · Couchbase · Azure Cosmos DB |
 | Key-value | Redis · Valkey · Dragonfly · DynamoDB · etcd |
-| Graph | Neo4j · Memgraph · Amazon Neptune · OrientDB |
+| Graph | Neo4j · Memgraph · Amazon Neptune · OrientDB · HelixDB |
 | Wide-column | Cassandra · ScyllaDB · Amazon Keyspaces · Phoenix |
 | Time series | InfluxDB 1/2/3 · IoTDB · GreptimeDB · TDengine · KDB+ |
 | Search | Elasticsearch · OpenSearch · Solr · Manticore |
+| Vector | Qdrant · Chroma · Pinecone · LanceDB · Faiss · Milvus · Ahnlich · Ahnlich AI · Weaviate · HelixDB |
 | Streaming | ksqlDB · Timeplus |
 
 No driver needs vendor libraries for the app to start:
@@ -490,7 +536,8 @@ No driver needs vendor libraries for the app to start:
 DBine is free and will stay that way. If it's useful to you, you can support it
 with whatever you like, once or every month, from
 [Buy Me a Coffee](https://buymeacoffee.com/addlayer). It is support, not
-a license: the app works the same.
+a license: the app works the same. DBine reminds you about it only after you
+have used it on 7 different days, and then once a month.
 
 ## Feedback and contributing
 
@@ -513,6 +560,8 @@ The installers are in
   `brew install --cask addlayer-io/tap/dbine`.
 - **Linux:** `.AppImage`, `.deb`, `.rpm` or `.flatpak`
   ([how to install the `.flatpak`](docs/flathub.md#downloadable-flatpak)).
+- **Android (phone app):** the `-android.apk`, also at
+  [dbine.com/download/android](https://dbine.com/download/android).
 
 The macOS app is signed with an Apple Developer ID and notarized by Apple, and
 the Windows installer and app are signed with a code-signing certificate.

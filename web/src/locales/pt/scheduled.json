@@ -71,7 +71,8 @@
     "document": "Documentar o banco de dados",
     "run_notebook": "Executar notebook",
     "send_mail": "Enviar um e-mail",
-    "send_message": "Enviar uma mensagem"
+    "send_message": "Enviar uma mensagem",
+    "ai_agent": "Agente de IA"
   },
   "step": {
     "namePlaceholder": "Nome (opcional)",
@@ -388,5 +389,46 @@
   "log": {
     "tab": "Log do agendador",
     "empty": "O servidor não tem logs do agendador."
+  },
+  "agent": {
+    "provider": "Provedor de IA",
+    "providerPlaceholder": "Escolha um provedor",
+    "model": "Modelo",
+    "modelPlaceholder": "O modelo padrão do provedor",
+    "providerUnavailable": "Este provedor não está disponível agora neste computador: o passo vai falhar até que esteja.",
+    "prompt": "O que deve fazer",
+    "promptPlaceholder": "Por exemplo: compare a quantidade de linhas das tabelas de vendas entre a origem e o destino, e avise se alguma for diferente.",
+    "promptHint": "Você pode usar as variáveis da tarefa ({date}, {task}, {steps.1.file}…). {results}, {alerts} e a resposta de outro agente não são substituídos aqui, porque são texto vindo do banco.",
+    "connections": "Conexões que pode usar",
+    "connectionsPlaceholder": "Escolha uma ou mais conexões",
+    "allDatabases": "Todos os bancos",
+    "readOnlyConnection": "Somente leitura: a IA nunca a altera.",
+    "connectionsHint": "O agente só vê estas conexões e, se você escolher bancos, só esses bancos. Tudo o que ele faz fica em Configurações › MCP › Atividade, como uma sessão da tarefa.",
+    "allowData": "Permitir o envio de dados ao provedor",
+    "allowDataOff": "Desativado, o modelo recebe só a estrutura (nomes, colunas, índices) e nunca linhas, como no chat.",
+    "allowDataOn": "As linhas que o agente ler (consultas, linhas de amostra) são enviadas ao provedor de IA.",
+    "localData": "É um modelo local: o que o agente ler não sai deste computador.",
+    "allowWrites": "Permitir alterações (escrita e DDL)",
+    "allowWritesWarning": "O agente poderá alterar dados ou estrutura destas conexões. Com a aprovação da IA ativada, cada alteração espera sua aprovação no DBine se ele estiver aberto, e é rejeitada se a tarefa rodar com o DBine fechado. Se você a desativou, é executada sem perguntar. Conexões somente leitura ou com a tag prod nunca são alteradas.",
+    "openAiSettings": "Abrir Configurações › IA",
+    "maxCalls": "Máximo de chamadas a ferramentas",
+    "maxMinutes": "Tempo máximo (minutos)",
+    "approvalMinutes": "Espera de cada aprovação (minutos)",
+    "limitsHint": "Se o agente pedir mais chamadas ou não terminar a tempo, o passo falha. A espera de uma aprovação só corre com o DBine aberto.",
+    "outputsHint": "Gera um relatório em Markdown com a resposta e cada ferramenta que usou. Os passos seguintes podem usar {steps.N.file} e, em um e-mail ou mensagem, {steps.N.answer}. Se o agente sinalizar um alerta, os passos seguintes que esperam um alerta são executados.",
+    "savedWrites": "Tarefa salva. O agente desta tarefa pode fazer alterações, e a aprovação pedida ao salvar não o cobre porque seu SQL não é conhecido de antemão. Quem decide é Configurações › IA: com a aprovação ativada, cada alteração a espera no DBine, e com o DBine fechado é rejeitada."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Duração estimada",
+    "basis_one": "Com base na última execução bem-sucedida.",
+    "basis_many": "Mediana das últimas {{count}} execuções bem-sucedidas.",
+    "basis_other": "Mediana das últimas {{count}} execuções bem-sucedidas.",
+    "summary_one": "Duração estimada: {{estimate}}, com base na última execução bem-sucedida.",
+    "summary_many": "Duração estimada: {{estimate}}, mediana das últimas {{count}} execuções bem-sucedidas.",
+    "summary_other": "Duração estimada: {{estimate}}, mediana das últimas {{count}} execuções bem-sucedidas.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, acima do estimado",
+    "elapsedOnly": "Em execução há {{elapsed}}"
   }
 }

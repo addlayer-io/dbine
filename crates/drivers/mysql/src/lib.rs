@@ -13,7 +13,9 @@ mod cells;
 #[path = "../../postgres/src/cloud_auth.rs"]
 pub(crate) mod cloud_auth;
 mod create_db;
+mod dependents;
 mod design;
+mod eta;
 mod functions;
 mod health;
 mod index_usage;
@@ -589,6 +591,20 @@ impl Driver for MySqlDriver {
         Some(d)
     }
 
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        vectors::search_spec(self.product)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vectors::search(self.product, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
+    }
+
     fn create_templates(&self) -> Vec<CreateTemplate> {
         let kinds: Vec<&'static str> = self.info.object_kinds.iter().map(|k| k.id).collect();
         design::templates(self.variant, &kinds)
@@ -694,7 +710,25 @@ impl Driver for MySqlDriver {
                     .collect()
             })
             .collect();
-        self.insert_script(target, &names, &rows)
+        // Bytes as hex literals, by the column's type.
+        let binary: Vec<bool> = columns
+            .iter()
+            .map(|c| c.vector.is_none() && design::is_binary_type(&c.type_name))
+            .collect();
+        let rows: Vec<Vec<serde_json::Value>> = if vectors::supported(self.product) {
+            rows
+        } else {
+            rows.iter()
+                .map(|r| r.iter().map(vectors::array_as_text).collect())
+                .collect()
+        };
+        Ok(design::insert_script_binary(
+            self.variant,
+            target,
+            &names,
+            &rows,
+            &binary,
+        ))
     }
 
     fn update_script_typed(

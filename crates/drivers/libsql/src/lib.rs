@@ -5,6 +5,7 @@
 //! opens it.
 
 mod hrana;
+mod search;
 #[path = "../../influxdb/src/tls_http.rs"]
 mod tls_http;
 mod transfer;
@@ -239,6 +240,18 @@ impl Driver for LibsqlDriver {
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
         schema::create_templates()
+    }
+
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(search::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        search::search(target, req, &|q| self.filtered_browse(q, &req.filters))
     }
 
     /// A vector index libSQL can't make on its column (one without a

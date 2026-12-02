@@ -54,6 +54,13 @@ pub struct DriverDescriptor {
     script_defaults: dbine_driver::ScriptDefaults,
     /// The editor offers the Auto/Manual transactions toggle.
     supports_manual_transactions: bool,
+    /// The engine keys each row by its vector (Ahnlich), so a vector primary
+    /// key finds the row by its exact float32 numbers: the grid edits and
+    /// deletes by it (`dbine_schema`'s `Dialect::vector_is_key`).
+    vector_is_key: bool,
+    /// The vector search ("Buscar similares" and the search panel); absent:
+    /// not offered (`Driver::vector_search_spec`).
+    vector_search: Option<dbine_driver::VectorSearchSpec>,
 }
 
 #[tauri::command]
@@ -85,6 +92,9 @@ pub async fn list_drivers() -> CommandResult<Vec<DriverDescriptor>> {
             script_mode: d.script_mode(),
             script_defaults: d.script_defaults(),
             supports_manual_transactions: d.supports_manual_transactions(),
+            vector_is_key: dbine_schema::dialect::for_driver(d.info().id)
+                .is_some_and(|x| x.vector_is_key()),
+            vector_search: d.vector_search_spec(),
         })
         .collect())
 }
@@ -737,6 +747,26 @@ pub async fn disconnect(state: State<'_, AppState>, args: ConnectionIdArgs) -> C
 mod tests {
     use super::*;
     use source_defs::SecretSource;
+
+    /// The UI learns which engines key each row by its vector (the grid
+    /// edits and deletes by it): only Ahnlich.
+    #[tokio::test]
+    async fn the_drivers_say_whether_a_vector_is_the_row_s_identity() {
+        let drivers = list_drivers().await.unwrap();
+        let keyed = |id: &str| {
+            drivers
+                .iter()
+                .find(|d| d.info.id == id)
+                .unwrap_or_else(|| panic!("no driver {id}"))
+                .vector_is_key
+        };
+        assert!(keyed("ahnlich"));
+        for id in ["postgres", "qdrant", "mysql", "oracle", "redis", "sqlite"] {
+            assert!(!keyed(id), "{id}");
+        }
+        let json = serde_json::to_value(&drivers[0]).unwrap();
+        assert!(json.get("vector_is_key").is_some(), "{json}");
+    }
 
     #[test]
     fn a_pin_stays_with_its_server() {

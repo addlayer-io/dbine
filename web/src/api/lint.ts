@@ -7,7 +7,9 @@ export type LintSeverity = 'error' | 'warning' | 'info';
 
 export type LintGroup =
   | 'sql' | 'tsql' | 'postgres' | 'mysql' | 'oracle' | 'influxql' | 'cql'
-  | 'mongodb' | 'couchdb' | 'search' | 'redis' | 'etcd' | 'cypher' | 'dax';
+  | 'mongodb' | 'couchdb' | 'search' | 'redis' | 'etcd' | 'cypher' | 'dax'
+  | 'qdrant' | 'chroma' | 'milvus' | 'pinecone' | 'weaviate' | 'ahnlich' | 'lancedb'
+  | 'helixdb';
 
 export interface LintRule {
   id: string;

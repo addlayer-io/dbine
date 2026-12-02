@@ -1,6 +1,7 @@
 //! CockroachDB's profiler, Monitor and permission check for users that
 //! aren't `admin`: one with the VIEWACTIVITY system privilege (sees every
-//! session) and one without grants (sees only its own). The test creates and
+//! session) and one without grants (sees only its own); and the cluster's
+//! own statements, which the profiler leaves out. The test creates and
 //! drops both users; it needs an insecure cluster (no passwords):
 //!
 //! ```sh
@@ -186,4 +187,66 @@ async fn non_admin_users() {
     );
 
     cleanup(&mut s).await;
+}
+
+/// Runs `sql` on `s` after the profiler has had a look.
+async fn slow_after(s: &mut Box<dyn Session>, sql: String) {
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut out = QueryOutcome::default();
+    s.execute(&sql, 10, &mut out).await.expect("slow");
+}
+
+/// The cluster's own statements (its internal executor's, application
+/// `$ internal-…`) aren't a client's: the profiler leaves them out. Some
+/// quote a client's statement (each new statement fingerprint is saved
+/// with an INSERT INTO system.statements holding its text), and a look that
+/// caught one showed the client's statement twice. A client may take that
+/// application name, which makes the case repeatable; the same statement
+/// from a plain client is seen once.
+#[tokio::test]
+#[ignore]
+async fn the_clusters_own_statements_are_left_out() {
+    let env = "DBINE_TEST_COCKROACH_URL";
+    let Some(admin) = cfg(env) else {
+        eprintln!("{env} not set; skipping");
+        return;
+    };
+    let d = driver();
+    let mut p = d.connect(&admin, None).await.unwrap();
+    let mut client = d.connect(&admin, None).await.unwrap();
+    let mut internal = d.connect(&admin, None).await.unwrap();
+    run(
+        &mut internal,
+        "SET application_name = '$ internal-dbine-test'",
+    )
+    .await;
+    p.profiler_start(&ProfilerOptions {
+        database: admin.database.clone(),
+        change_server: false,
+    })
+    .await
+    .expect("profiler_start");
+    let marker = format!("dbine_internal_{}", std::process::id());
+    let slow = |who: &str| format!("SELECT pg_sleep(1.2), 1 AS {marker}_{who}");
+    let watch = async {
+        let mut got = Vec::new();
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until {
+            got.extend(p.profiler_poll().await.expect("profiler_poll"));
+        }
+        got
+    };
+    let ((), (), got) = tokio::join!(
+        slow_after(&mut client, slow("client")),
+        slow_after(&mut internal, slow("internal")),
+        watch
+    );
+    p.profiler_stop().await.unwrap();
+    let seen = |who: &str| {
+        got.iter()
+            .filter(|st| st.text.contains(&format!("{marker}_{who}")))
+            .count()
+    };
+    assert_eq!(seen("client"), 1, "the client's statement once: {got:#?}");
+    assert_eq!(seen("internal"), 0, "no internal statement: {got:#?}");
 }

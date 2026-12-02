@@ -15,9 +15,22 @@ use std::future::Future;
 
 mod allowlist;
 mod cypher;
+mod graphql;
+mod helixdb;
 pub(crate) use allowlist::{
     approval_free, dax_approval_free, extension_calls, extension_check_sql, vector_extension,
 };
+
+/// The log's step of a read or write that ran without asking because the
+/// approval setting is off.
+pub(crate) const NO_APPROVAL: &str = "no_approval";
+/// The log's step of a call refused at once because nobody could approve
+/// it (a scheduled run with DBine closed).
+pub(crate) const NO_USER: &str = "no_user";
+/// The log's step of a `run_query` or `explain` refused before it ran
+/// because it writes: apart from a read that failed, so an agent's session
+/// opened as a notebook keeps it as text, never as a cell to run.
+pub(crate) const REFUSED: &str = "refused";
 
 /// How a read was allowed to run: the activity log says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +44,8 @@ pub(crate) enum How {
     /// DBine's assistant: the user approved it in the chat (or chose to
     /// approve the conversation's reads).
     ApprovedInChat,
+    /// The approval setting is off (Settings › AI): it ran without asking.
+    Unasked,
 }
 
 impl How {
@@ -41,6 +56,7 @@ impl How {
             How::Approved => "approved",
             How::AutoApproved => "auto_approved",
             How::ApprovedInChat => "approved_in_chat",
+            How::Unasked => NO_APPROVAL,
         }
     }
 }

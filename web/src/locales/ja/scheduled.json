@@ -68,7 +68,8 @@
     "document": "データベースをドキュメント化",
     "run_notebook": "ノートブックを実行",
     "send_mail": "メールを送信",
-    "send_message": "メッセージを送信"
+    "send_message": "メッセージを送信",
+    "ai_agent": "AI エージェント"
   },
   "step": {
     "namePlaceholder": "名前(任意)",
@@ -376,5 +377,42 @@
   "log": {
     "tab": "スケジューラーのログ",
     "empty": "サーバーにスケジューラーのログがありません。"
+  },
+  "agent": {
+    "provider": "AI プロバイダー",
+    "providerPlaceholder": "プロバイダーを選択",
+    "model": "モデル",
+    "modelPlaceholder": "プロバイダーのデフォルトモデル",
+    "providerUnavailable": "このプロバイダーは現在このコンピューターで利用できません。利用できるようになるまで、このステップは失敗します。",
+    "prompt": "実行する内容",
+    "promptPlaceholder": "例: 売上テーブルの行数をソースとターゲットで比較し、違いがあれば知らせてください。",
+    "promptHint": "タスクの変数({date}、{task}、{steps.1.file} など)を使えます。{results}、{alerts} と他のエージェントの回答は、データベース由来のテキストのため、ここでは置換されません。",
+    "connections": "使用できる接続",
+    "connectionsPlaceholder": "接続を 1 つ以上選択",
+    "allDatabases": "すべてのデータベース",
+    "readOnlyConnection": "読み取り専用: AI は変更しません。",
+    "connectionsHint": "エージェントはこれらの接続のみ、データベースを選んだ場合はそのデータベースのみを参照できます。エージェントの操作はすべて、タスクのセッションとして 設定 › MCP › アクティビティ に記録されます。",
+    "allowData": "プロバイダーへのデータ送信を許可",
+    "allowDataOff": "無効の場合、モデルが受け取るのは構造(名前、列、インデックス)のみで、チャットと同様に行は一切受け取りません。",
+    "allowDataOn": "エージェントが読み取った行(クエリ、サンプル行)が AI プロバイダーに送信されます。",
+    "localData": "ローカルモデルです。エージェントが読み取った内容はこのコンピューターの外に出ません。",
+    "allowWrites": "変更を許可(書き込みと DDL)",
+    "allowWritesWarning": "エージェントがこれらの接続のデータや構造を変更できるようになります。AI の承認が有効な場合、各変更は DBine が開いていればその承認を待ち、タスクが DBine を閉じた状態で実行されると拒否されます。無効にしている場合は、確認なしで実行されます。読み取り専用の接続や prod タグの付いた接続は変更されません。",
+    "openAiSettings": "設定 › AI を開く",
+    "maxCalls": "ツール呼び出しの最大回数",
+    "maxMinutes": "最大時間(分)",
+    "approvalMinutes": "各承認の待機時間(分)",
+    "limitsHint": "エージェントがより多くの呼び出しを要求した場合や、時間内に終わらない場合、ステップは失敗します。承認の待機時間は DBine が開いている間のみ進みます。",
+    "outputsHint": "回答と使用した各ツールを含む Markdown のレポートを出力します。後続のステップでは {steps.N.file} を使え、メールやメッセージでは {steps.N.answer} も使えます。エージェントがアラートを出すと、アラートを待つ後続のステップが実行されます。",
+    "savedWrites": "タスクを保存しました。このタスクのエージェントは変更を行える可能性がありますが、SQL が事前に分からないため、保存時に求める承認の対象には含まれません。これは 設定 › AI で決まります。承認が有効なら各変更は DBine で承認を待ち、DBine が閉じている場合は拒否されます。"
+  },
+  "eta": {
+    "approx": "約 {{duration}}",
+    "label": "見積もり時間",
+    "basis_other": "直近 {{count}} 回の成功した実行の中央値です。",
+    "summary_other": "見積もり時間：{{estimate}}（直近 {{count}} 回の成功した実行の中央値）",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}、見積もりを超過",
+    "elapsedOnly": "{{elapsed}} 前から実行中"
   }
 }
