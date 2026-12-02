@@ -22047,5 +22047,11 @@
   "{0} (no se ejecutó)": "{0} (не виконано)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} читає дані таблиць, а цей крок не дозволяє надсилати дані провайдеру ШІ: він читає лише структуру.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Інструмент | З'єднання | База даних | Результат | Тривалість |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "У Faiss пошук виконується за стовпцем «vector» — вектором індексу: «{0}» ним не є."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "У Faiss пошук виконується за стовпцем «vector» — вектором індексу: «{0}» ним не є.",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "код називає базу «{0}», яка не входить до баз цього кроку: агент використовує лише {1}",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine не може підтвердити, що цей код використовує лише бази даних цього кроку, тому потрібне схвалення користувача, а DBine закритий: нічого не виконано. Називайте лише ці бази, без динамічного коду.",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "Рушій повернув помилку. Ця модель не отримує її текст: DBine показує його користувачеві.",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "Ця модель не отримує ні того, що було повернуто, ні кількості змінених рядків: DBine показує це користувачеві.",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Не вдалося виконати. Ця модель не отримує помилку: DBine показує її користувачеві.",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Схвалено користувачем, але під час виконання сталася помилка. Ця модель не отримує помилку: DBine показує її користувачеві."
 }

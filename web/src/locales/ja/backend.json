@@ -22047,5 +22047,11 @@
   "{0} (no se ejecutó)": "{0}(未実行)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} はテーブルのデータを読み取りますが、このステップでは AI プロバイダーへのデータ送信が許可されていません。構造のみ読み取ります。",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | ツール | 接続 | データベース | 結果 | 所要時間 |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss では「vector」列（インデックスのベクトル）を検索します。「{0}」は該当しません。"
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss では「vector」列（インデックスのベクトル）を検索します。「{0}」は該当しません。",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "コードがデータベース「{0}」を指定していますが、このステップのものではありません。エージェントは {1} のみ使用します",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine は、このコードがこのステップのデータベースのみを使用していることを確認できないため、ユーザーの承認が必要ですが、DBine が閉じています。何も実行されませんでした。これらのデータベースのみを指定し、動的コードは使用しないでください。",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "エンジンがエラーを返しました。このモデルにはエラーのテキストは渡されません。DBine がユーザーに表示します。",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "このモデルには、返された内容も変更された行数も渡されません。DBine がユーザーに表示します。",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "実行に失敗しました。このモデルにはエラーは渡されません。DBine がユーザーに表示します。",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "ユーザーが承認しましたが、実行時に失敗しました。このモデルにはエラーは渡されません。DBine がユーザーに表示します。"
 }

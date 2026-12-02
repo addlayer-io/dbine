@@ -22047,5 +22047,11 @@
   "{0} (no se ejecutó)": "{0} (tidak dijalankan)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} membaca data dari tabel, dan langkah ini tidak mengizinkan pengiriman data ke penyedia AI: hanya membaca struktur.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Alat | Koneksi | Basis data | Hasil | Durasi |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Di Faiss, pencarian dilakukan pada kolom «vector», yaitu vektor indeks: «{0}» bukan kolom itu."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Di Faiss, pencarian dilakukan pada kolom «vector», yaitu vektor indeks: «{0}» bukan kolom itu.",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "kode menyebut basis data «{0}», yang bukan salah satu basis data langkah ini: agen hanya memakai {1}",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine tidak dapat memastikan bahwa kode ini hanya memakai basis data langkah ini, sehingga persetujuan pengguna diperlukan, dan DBine tertutup: tidak ada yang dijalankan. Sebutkan hanya basis data tersebut, tanpa kode dinamis.",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "Mesin mengembalikan kesalahan. Model ini tidak menerima teksnya: DBine menampilkannya kepada pengguna.",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "Model ini tidak menerima hasil yang dikembalikan maupun jumlah baris yang berubah: DBine menampilkannya kepada pengguna.",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Gagal dijalankan. Model ini tidak menerima kesalahannya: DBine menampilkannya kepada pengguna.",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Disetujui oleh pengguna, tetapi gagal saat dijalankan. Model ini tidak menerima kesalahannya: DBine menampilkannya kepada pengguna."
 }

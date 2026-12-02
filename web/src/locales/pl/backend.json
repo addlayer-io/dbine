@@ -22047,5 +22047,11 @@
   "{0} (no se ejecutó)": "{0} (nie wykonano)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} odczytuje dane z tabel, a ten krok nie pozwala wysyłać danych do dostawcy AI: odczytuje tylko strukturę.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Narzędzie | Połączenie | Baza danych | Wynik | Czas trwania |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "W Faiss wyszukuje się w kolumnie «vector», czyli wektorze indeksu: «{0}» nią nie jest."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "W Faiss wyszukuje się w kolumnie «vector», czyli wektorze indeksu: «{0}» nią nie jest.",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "kod wskazuje bazę „{0}”, która nie należy do baz tego kroku: agent używa tylko {1}",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine nie może potwierdzić, że ten kod używa tylko baz danych tego kroku, więc wymagane jest zatwierdzenie użytkownika, a DBine jest zamknięty: nic nie zostało wykonane. Wskaż tylko te bazy, bez kodu dynamicznego.",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "Silnik zwrócił błąd. Ten model nie otrzymuje jego tekstu: DBine pokazuje go użytkownikowi.",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "Ten model nie otrzymuje zwróconych danych ani liczby zmienionych wierszy: DBine pokazuje je użytkownikowi.",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Nie udało się wykonać. Ten model nie otrzymuje błędu: DBine pokazuje go użytkownikowi.",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Zatwierdzone przez użytkownika, ale wykonanie się nie powiodło. Ten model nie otrzymuje błędu: DBine pokazuje go użytkownikowi."
 }

@@ -22047,5 +22047,11 @@
   "{0} (no se ejecutó)": "{0} (nicht ausgeführt)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} liest Daten aus den Tabellen, und dieser Schritt erlaubt nicht, Daten an den KI-Anbieter zu senden: Er liest nur die Struktur.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Tool | Verbindung | Datenbank | Ergebnis | Dauer |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "In Faiss wird in der Spalte «vector» gesucht, dem Vektor des Index: «{0}» ist sie nicht."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "In Faiss wird in der Spalte «vector» gesucht, dem Vektor des Index: «{0}» ist sie nicht.",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "der Code nennt die Datenbank «{0}», die nicht zu diesem Schritt gehört: Der Agent verwendet nur {1}",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine kann nicht bestätigen, dass dieser Code nur die Datenbanken dieses Schritts verwendet. Deshalb ist die Genehmigung des Benutzers erforderlich, und DBine ist geschlossen: Es wurde nichts ausgeführt. Nennen Sie nur diese Datenbanken, ohne dynamischen Code.",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "Die Engine hat einen Fehler zurückgegeben. Dieses Modell erhält dessen Text nicht: DBine zeigt ihn dem Benutzer an.",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "Dieses Modell erhält weder das Ergebnis noch die Anzahl der geänderten Zeilen: DBine zeigt sie dem Benutzer an.",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Ausführung fehlgeschlagen. Dieses Modell erhält den Fehler nicht: DBine zeigt ihn dem Benutzer an.",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Vom Benutzer genehmigt, aber bei der Ausführung fehlgeschlagen. Dieses Modell erhält den Fehler nicht: DBine zeigt ihn dem Benutzer an."
 }
