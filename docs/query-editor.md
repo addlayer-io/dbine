@@ -42,6 +42,89 @@ Comments and blank lines belong to no statement.
   close or the next request. A line starting with `SELECT`, `SHOW`,
   `DESCRIBE` or `DESC` is an SQL statement up to its `;`, a blank line or the
   next request. Lines starting with `#` or `//` are comments.
+- **Qdrant (console).** The same request form as the search consoles: a
+  method line (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`) with its path, and its
+  JSON body up to a blank line. An SQL line is refused with a hint, since
+  Qdrant has no SQL. Lines starting with `#` or `//` are comments.
+- **Chroma (console).** The same request form: a method line (`GET`,
+  `POST`, `PUT`, `DELETE`) with its path, and its JSON body up to a blank
+  line. Paths are Chroma's own (`/api/v2/...`) or short ones relative to the
+  connection's tenant and database (`/collections/<name>/get`,
+  `/databases`), so a script runs on whichever database the tab is on. A
+  collection is named by its name or by its id. Lines starting with `#` or
+  `//` are comments. Chroma has no SQL and takes no parameters apart from
+  the JSON body: each value is written as a JSON literal in the request.
+- **Pinecone (console).** One request per block: a method line (`GET`,
+  `POST`, `PATCH`, `DELETE`) with its path, and its JSON body. Blocks are
+  separated by a blank line. `/indexes`, `/collections`, `/backups` and
+  `/restore-jobs` go to the control plane. A path written
+  `/indexes/<index>/<operation>` (`query`, `vectors/upsert`,
+  `describe_index_stats`…) is sent to that index's own host, and a request
+  without a `namespace` goes to the namespace of the tab. A document index
+  (API 2026-07) takes `/indexes/<index>/documents/search` and the other
+  document operations. `GET /indexes/<index>/vectors/list?fetch=true` is
+  DBine's own: it lists the ids and fetches the records. Each record is a
+  row. Pinecone has no SQL.
+- **Milvus (console).** A request is `POST /v2/vectordb/<category>/<action>`
+  (REST API v2: every request is a `POST`) with its JSON body, up to a blank
+  line; for example `POST /v2/vectordb/entities/search`. The database is the
+  tab's, or the body's `dbName`. Milvus queries and searches only collections
+  loaded in memory. Lines starting with `#` or `//` are comments.
+- **Faiss (console).** A statement is a Faiss method: the command, the index
+  name and a JSON body, up to a blank line; for example
+  `search docs {"vector": [0.1, 0.2, 0.3], "k": 5}`. A script runs its
+  commands in order and stops at the first error. A read-only connection runs
+  only the reads (`search`, `range_search`, `reconstruct`, `reconstruct_n`,
+  `info`, `list`).
+- **Ahnlich and Ahnlich AI (console).** The language of `ahnlich-cli`: a
+  statement is a command (`LISTSTORES`, `CREATESTORE`, `SET`, `GETSIMN`,
+  `GETKEY`, `GETPRED`, `DELKEY`, `DROPSTORE`, `INFOSERVER`…) that ends at a `;`
+  or at the end of its line, and goes on while a parenthesis, bracket or
+  brace is open. Vectors are written `[0.1, 0.2]`, values `{author: ana}`,
+  and a value with commas, parentheses or spaces at its ends goes in double
+  quotes. A store of another schema takes `SCHEMA <name>` at the end. Lines
+  starting with `#` are comments. A failed command doesn't stop the script
+  (the tab's switch changes that). In Ahnlich AI the keys are texts, or
+  images as `/x` followed by their bytes in hexadecimal:
+  `GETSIMN 5 WITH [a small animal] USING cosinesimilarity IN notes`.
+- **Weaviate (console).** Three kinds of statement in one script. A search
+  is `SEARCH` or `AGGREGATE` and Weaviate's gRPC request as JSON
+  (`SearchRequest` or `AggregateRequest` in proto3 JSON, the form grpcurl
+  takes: field names in camelCase or as the `.proto` writes them, enums by
+  name), on the keyword's line or below it, up to a blank line once its
+  braces close: `SEARCH {"collection": "Article", "limit": 5, "nearVector":
+  {"vector": [0.1, 0.2]}, "metadata": {"distance": true}}`. It goes to
+  Weaviate's gRPC API, the search API that replaces GraphQL, which Weaviate
+  deprecated on October 26, 2026 (new Weaviate Cloud clusters come without
+  it, the rest lose it on December 1, 2026 or May 1, 2027; self-hosted keeps
+  it until at least May 1, 2027), so it runs on any server. A name the
+  request doesn't have is an error placed in the JSON. Its objects come as
+  the rows of a GraphQL `Get` (DBine always asks for the id); an `AGGREGATE`
+  as one row, or one per group. A GraphQL query starts at a line that begins
+  with `{` or with `query` (also `mutation`, `subscription` or `fragment`) and
+  ends where its braces close; blank lines inside it belong to it. On a
+  server without GraphQL it fails saying to write a `SEARCH` instead. A REST
+  request is a `METHOD /v1/…` line (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+  `HEAD`) with its JSON body below, up to a blank line once the braces close;
+  REST's search API (`POST /v1/search/<Collection>/near-vector`, `bm25`,
+  `hybrid`…, a preview from Weaviate 1.39.7) answers as rows too. After a
+  whole body, a `{` starts a GraphQL query. An SQL line is refused with a
+  hint, since Weaviate has no SQL. Whole lines starting with `#` or `//`
+  between statements are comments.
+- **HelixDB (console).** Four kinds of unit in one script. **Cypher** is the
+  default: a statement ends at `;` or at a blank line (HelixDB runs it at
+  `POST /v2/cypher`). A unit that starts with `SELECT`, `INSERT`, `UPDATE`,
+  `DELETE` or `TRUNCATE` is **SQL**, which HelixDB translates to Cypher
+  (`POST /v2/sql`). A **JSON object** on its own is a native query, the
+  operation tree sent to `POST /v2/query`; it ends where its braces close. A
+  `METHOD /path` line with its JSON body below is a raw **HTTP request**
+  (`GET /v2/diagnostics`, `POST /v2/cypher/explain`…). Vector search and index
+  management (`vector_search_nodes`, `create_index`) exist only in native
+  queries: Cypher and SQL have no syntax for them. Whole lines starting with
+  `#`, `//` or `--` between units are comments. The language is Cypher with
+  its own dialect, so `(:Label)` and `[:REL]` aren't taken for `:name`
+  parameters. Errors are placed on their line. It is HelixDB 2; HelixQL (v1)
+  isn't supported.
 - **CouchDB.** A statement is an HTTP line (`GET`, `POST`, `PUT`, `DELETE`,
   `HEAD`, `COPY`) with its path (`POST` and `PUT` take the JSON after it as
   their body) or a Mango query. Several queries in a row are one statement
@@ -91,6 +174,76 @@ running, the text goes through [parameters](#parameters); how a script runs
 statement by statement, its messages and its errors are in
 [Script execution](script-execution.md). Every key above can be changed:
 [Keyboard shortcuts](#keyboard-shortcuts).
+
+## Estimated time
+
+Next to the clock in the editor's status bar, DBine shows how long what **Run**
+would run is likely to take: `≈ 2 min 10 s`. It is the selection or, with
+nothing selected, the whole script. The tooltip says where the figure comes
+from and how many runs it rests on. Nothing is shown when DBine has no basis
+for an estimate.
+
+### Before running
+
+- **From DBine's own runs.** The estimate is the median of the last 20
+  successful runs of the same statement on that connection and database.
+  "Same statement" ignores comments and spaces.
+- **Similar statements.** If DBine never ran that exact statement, it uses the
+  median of the "similar" ones: the same statement with other literals or
+  other values for the `:name` parameters. The estimate is then labelled
+  `≈ 2 min (similar)`.
+- **A script** sums the statements that have an estimate. When some have none,
+  it reads `≈ 2 min o más` ("or more") and the tooltip counts them.
+- A statement that failed doesn't count towards the median.
+- Stored procedures and `EXEC` or `CALL` statements are statements like any
+  other; with different arguments they match through the similar ones.
+
+What is stored for this is described in [history](history.md#estimated-times).
+
+### When the run starts
+
+For the statements DBine never ran on that connection, it asks the engine's own
+statistics when the run starts, on the Monitor's session, with a limit of
+1.5 s. It never delays the run: if the engine answers later or not at all, the
+statement simply has no estimate. The tooltip names the engine view the figure
+comes from.
+
+The statistics cover every database or schema of the server, because the call
+has no database. The engines that give them, with versions and requirements,
+are in [engine support](engine-support.md#estimated-time).
+
+### While it runs
+
+- The clock shows `elapsed / estimate` with a thin bar. Past the estimate it
+  keeps counting and says "más de lo estimado" (more than estimated); it never
+  shows a negative time left. In a script the tooltip says which statement is
+  running.
+- **Engine-reported progress wins** over the estimate when the engine gives
+  any. Once a statement has run 3 s, DBine asks the engine every 2 s, on the
+  Monitor's session, and shows its percent and time left (the tooltip adds
+  the phase and the view it comes from). Only some statements report progress
+  (long maintenance and loading operations, for the most part); which ones,
+  per engine, is in [engine support](engine-support.md#estimated-time).
+- Progress polling stops by itself after three failed polls in a row.
+
+Server jobs and scheduled tasks show their own estimate: see
+[server jobs](server-jobs.md#estimated-duration) and
+[scheduled tasks](scheduled-tasks.md#estimated-duration).
+
+### Contract
+
+- `Session::own_process_id()`: the id of the tab's session as `processes`
+  lists it, read once before a run. Default `None`.
+- `Session::statement_progress(id)`: the progress the engine reports for the
+  statement that session is running (`StatementProgress`: `percent`,
+  `remaining_ms`, `phase`, `source`). Default `None`. Runs on the Monitor's
+  session; it must be cheap and read-only.
+- `Session::statement_stats(sql)`: what the engine records about past runs of
+  that text (`StatementStats`: `mean_ms`, `executions`, `source`). Default
+  `None`. It never runs `sql`.
+- `Capabilities::statement_progress` and `Capabilities::statement_stats`
+  declare them. Commands and events:
+  [`api-commands.md`](api-commands.md#estimated-time-of-a-query).
 
 ## Function completion
 
@@ -162,6 +315,51 @@ completed as keywords, not as functions.
 - **Solr.** Function queries inside JSON string values, because its catalog
   has no operators. Where operators exist (MongoDB, CouchDB), string values
   are data and get no suggestions.
+- **Qdrant.** The keys of the query JSON (filter clauses and conditions, the
+  Query API, recommendations, score formulas), offered from a static
+  catalog filtered by the server's version.
+- **Chroma.** The keys of the request JSON (the `where` and
+  `where_document` operators, the `include` values, the collection's
+  settings and Chroma Cloud's search expressions), offered from a static
+  catalog: Chroma lists none of them, and its `/version` is the API's (1.0.0
+  on every 1.x server), so nothing is filtered by version.
+- **Pinecone.** The metadata filter operators (`$eq`, `$in`, `$exists`, `$or`…)
+  and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
+  static catalog: Pinecone lists none.
+- **LanceDB.** DataFusion's scalar, aggregate, window and table functions and LanceDB's `distance()`, `exact_distance()`, `cosine_distance()`, `inner_product()` and `fts()`, read from the console's own context.
+- **HelixDB.** The functions of the Cypher profile it accepts and the keys of
+  a native query, from a static catalog: HelixDB lists none and gives no
+  version.
+- **Faiss.** The console's commands (`search`, `range_search`, `reconstruct`, `add`, `create`, `set`, `backup`…), each with the shape of its JSON body, from a static catalog.
+- **Milvus.** The functions and operators of its boolean expressions (the
+  `filter` of queries and searches), `count(*)` and the keys of its search
+  requests, from a static catalog filtered by the server's version (Milvus
+  doesn't list them).
+- **Ahnlich and Ahnlich AI.** The commands and the words they take
+  (algorithms, models, `WHERE`, `SCHEMA`), from a static catalog: Ahnlich
+  lists none of them.
+- **Weaviate.** The editor has a GraphQL language: highlighting of
+  `SEARCH` and `AGGREGATE` and their JSON, of the query (comments, strings,
+  `$variables`, directives, enums) and of the REST request lines (method,
+  path and the JSON body). In a `SEARCH` or `AGGREGATE`, completion follows
+  the request's messages by the keys around the cursor: each message's
+  fields (`nearVector`, `filters`, `sortBy`, `properties`, `metadata`…, and
+  inside them theirs), the enums' values (`OPERATOR_EQUAL`…), the
+  connection's collections in `"collection"` and `"targetCollection"`, and
+  the collection's properties where a property goes (`nonRefProperties`, a
+  filter's `target`, `path`). In GraphQL, completion follows where the
+  cursor is: `Get`, `Aggregate` and `Explore` at the top; the connection's
+  collections inside them (never a tenant); a collection's arguments in its
+  parentheses (`where`, `limit`, `nearVector`, `hybrid`…); the keys of each
+  argument; the operators after `operator:`; the properties in its braces and
+  inside `path: ["…"]`, plus `_additional` and its fields (or `meta` and
+  `groupedBy` in an `Aggregate`). In a REST request: the methods (and
+  `SEARCH` and `AGGREGATE`) at the start of a statement, the paths after a
+  method, and the collections in `"class"`.
+  The arguments and fields come from a static catalog filtered by the
+  server's version and its modules (`nearText` only shows with a vectorizer).
+  Nothing is offered inside comments or plain strings. `.graphql` and `.gql`
+  files open with this language.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The

@@ -31,6 +31,7 @@ pub mod steps;
 mod sync;
 pub mod tls;
 mod transfer;
+mod vector_search;
 pub mod vectors;
 
 use base64::Engine;
@@ -552,6 +553,19 @@ impl Driver for Es {
         ddl::sorted_browse(query, sort, self.opensearch)
     }
 
+    /// The k-NN search of the flavor (see [`vector_search`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::spec(self.flavor))
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::search(self.flavor, target, req)
+    }
+
     async fn connect(
         &self,
         cfg: &ConnectionConfig,
@@ -998,11 +1012,12 @@ impl EsSession {
             .collect()
     }
 
-    /// A write's body with what the server needs that DBine writes another
-    /// way: bit (binary) vectors given one 0 / 1 per dimension, as results
-    /// and scripts show them, packed into their bytes from the target's
-    /// mapping; and, on Elasticsearch 7, the `"index": false` of vectors
-    /// without a vector index (it has no such parameter). `None`: as it is.
+    /// A write's (or a k-NN search's) body with what the server needs that
+    /// DBine writes another way: bit (binary) vectors given one 0 / 1 per
+    /// dimension, as results and scripts show them, packed into their bytes
+    /// from the target's mapping; and, on Elasticsearch 7, the
+    /// `"index": false` of vectors without a vector index (it has no such
+    /// parameter). `None`: as it is.
     async fn adapted_body(&self, req: &Request) -> Option<String> {
         let body = req.body.as_deref()?;
         if !matches!(req.method.as_str(), "PUT" | "POST") {
@@ -1036,6 +1051,16 @@ impl EsSession {
                     return None;
                 }
                 vectors::pack_bulk(body, index, &|i| fields.get(i).cloned())
+            }
+            // A k-NN search's query vector of a bit field, one 0 / 1 per
+            // dimension (see `vector_search`).
+            "_search" => {
+                let fields = self.index_vectors(&[index?.to_string()]).await.pop()?;
+                if !has_bits(&fields) {
+                    return None;
+                }
+                let mut q = J::parse(body).ok()?;
+                vector_search::pack_query_bits(&mut q, &fields).then(|| q.compact())
             }
             op @ ("_doc" | "_create" | "_update" | "_update_by_query") => {
                 let fields = self.index_vectors(&[index?.to_string()]).await.pop()?;

@@ -28,7 +28,15 @@
     "redis": "Redis, Valkey e Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j, Memgraph e Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich e Ahnlich AI",
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Ver problemas",
@@ -184,8 +192,8 @@
     },
     "write-all": {
       "title": "Escrita sem filtro",
-      "message": "{{call}} não tem filtro: afeta tudo",
-      "why": "Sem um filtro, a operação altera ou apaga todos os documentos ou chaves. Se é isso que você quer, escreva o filtro explícito ou use a operação de esvaziamento do motor; se não, adicione a condição."
+      "message": "{{call}} não filtra nada: afeta tudo",
+      "why": "Sem um filtro, ou com um que deixa passar tudo, a operação altera ou apaga todos os documentos, registros ou chaves. Se é isso que você quer, escreva o filtro explícito ou use a operação de esvaziamento do motor; se não, adicione a condição."
     },
     "where-operator": {
       "title": "$where",
@@ -200,7 +208,7 @@
     "read-all": {
       "title": "Leitura sem filtro",
       "message": "{{call}} sem filtro lê tudo",
-      "why": "Traz todos os documentos ou chaves. Adicione um filtro, uma projeção e um limite para trazer apenas o que você precisa."
+      "why": "Traz todos os documentos, registros ou chaves. Adicione um filtro, uma projeção e um limite para trazer apenas o que você precisa."
     },
     "keys-command": {
       "title": "KEYS",
@@ -282,6 +290,21 @@
       "message": "{{fn}}: guarde o valor em uma variável",
       "why": "EARLIER e EARLIEST leem um contexto de linha anterior e dificultam o acompanhamento da fórmula. Guarde o valor em uma variável (VAR) antes do iterador e use-a dentro: o resultado é o mesmo e a fórmula se lê de cima para baixo."
     },
+    "drop-collection": {
+      "title": "Apagar uma coleção inteira",
+      "message": "{{call}} apaga por completo o que nomeia, com todos os seus dados",
+      "why": "Apaga a coleção, o índice, o namespace, o store ou a tabela junto com todos os seus registros, e não pode ser desfeito: eles só voltam de um backup. Certifique-se de estar conectado ao servidor correto e de que o nome é o que você quer. Se quiser tirar apenas alguns registros, apague-os com um filtro."
+    },
+    "model-call": {
+      "title": "Busca que chama um modelo",
+      "message": "{{call}} faz o Weaviate chamar um modelo, e o provedor cobra por isso",
+      "why": "Com nearText, hybrid, ask e as buscas por imagem, áudio ou vídeo, o Weaviate envia o texto ou o arquivo ao vetorizador da coleção para convertê-lo em um vetor; com generate, a um modelo generativo, e com rerank, a um reranker. Se o módulo for de um provedor externo, cada busca é cobrada na sua conta. Para buscar com um vetor que você já tem, use nearVector, ou passe o vetor para o hybrid."
+    },
+    "distance-without-limit": {
+      "title": "ORDER BY distance(…) sem LIMIT",
+      "message": "ORDER BY distance(…) sem LIMIT calcula a distância de cada linha e ordena a tabela inteira",
+      "why": "O LanceDB faz a busca vetorial com seu índice apenas na forma ORDER BY distance(…) LIMIT k. Sem LIMIT, a consulta calcula a distância de todas as linhas e ordena todas elas: uma varredura completa, sem índice. Adicione LIMIT com a quantidade de vizinhos de que você precisa."
+    },
     "unknown-table": {
       "title": "Tabela desconhecida",
       "message": "“{{name}}” não existe neste banco",
@@ -291,6 +314,11 @@
       "title": "Coluna desconhecida",
       "message": "“{{table}}” não tem a coluna “{{column}}”",
       "why": "A coluna não está entre as colunas carregadas da tabela. Só são verificadas colunas qualificadas (alias.coluna) ou da lista de um INSERT, e somente quando a tabela existe e suas colunas já foram carregadas."
+    },
+    "drop-index": {
+      "title": "Apagar um índice",
+      "message": "Apaga o índice {{kind}} de {{property}}: os dados ficam, mas as buscas que o usam falham ou percorrem todo o rótulo",
+      "why": "Os nós e as arestas ficam, mas no HelixDB as buscas vetoriais e de texto só funcionam com o seu índice: sem ele, vector_search_… e text_search_… respondem index_not_found. Sem um índice de igualdade ou de intervalo, os filtros e as ordenações por essa propriedade percorrem todos os elementos do rótulo, e um índice único deixa de impedir valores repetidos. Criá-lo de novo o reconstrói sobre todos os elementos, em segundo plano. Confirme que você está conectado ao servidor certo e que o índice é o que você quer."
     }
   }
 }

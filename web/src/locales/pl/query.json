@@ -108,6 +108,7 @@
   },
   "moreActions": "Więcej akcji",
   "runs": {
+    "pauseLost": "Nie można było odzyskać zapisanych wierszy tego wyniku, gdy karta była wstrzymana. Uruchom zapytanie ponownie, aby je zobaczyć.",
     "label": "Wyniki uruchomień",
     "pin": "Przypnij",
     "unpin": "Odepnij",
@@ -121,5 +122,57 @@
     "closeUnpinned": "Zamknij nieprzypięte",
     "ranAt": "Uruchomiono: {{time}}",
     "namePlaceholder": "Nazwa wyniku"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (podobne)",
+    "approxMore": "≈ {{duration}} lub więcej",
+    "approxMoreSimilar": "≈ {{duration}} lub więcej (podobne)",
+    "tip": {
+      "history_one": "Szacunek na podstawie ostatniego wykonania tego zapytania na tym połączeniu.",
+      "history_few": "Szacunek: mediana ostatnich {{count}} wykonań tego zapytania na tym połączeniu.",
+      "history_many": "Szacunek: mediana ostatnich {{count}} wykonań tego zapytania na tym połączeniu.",
+      "history_other": "Szacunek: mediana ostatnich {{count}} wykonań tego zapytania na tym połączeniu.",
+      "similar_one": "Szacunek na podstawie jednego wykonania podobnego zapytania (tego samego z innymi wartościami) na tym połączeniu.",
+      "similar_few": "Szacunek: mediana {{count}} wykonań podobnych zapytań (tych samych z innymi wartościami) na tym połączeniu.",
+      "similar_many": "Szacunek: mediana {{count}} wykonań podobnych zapytań (tych samych z innymi wartościami) na tym połączeniu.",
+      "similar_other": "Szacunek: mediana {{count}} wykonań podobnych zapytań (tych samych z innymi wartościami) na tym połączeniu.",
+      "engine_one": "Szacunek na podstawie statystyk silnika ({{source}}): {{count}} zapisane wykonanie.",
+      "engine_few": "Szacunek na podstawie statystyk silnika ({{source}}): średnia z {{count}} zapisanych wykonań.",
+      "engine_many": "Szacunek na podstawie statystyk silnika ({{source}}): średnia z {{count}} zapisanych wykonań.",
+      "engine_other": "Szacunek na podstawie statystyk silnika ({{source}}): średnia z {{count}} zapisanych wykonań.",
+      "enginePlan": "Szacunek na podstawie planu silnika ({{source}}).",
+      "script": "Szacowany czas skryptu: suma instrukcji, które mają szacunek.",
+      "scriptHistory_one": "{{count}} instrukcja: na podstawie poprzednich wykonań na tym połączeniu.",
+      "scriptHistory_few": "{{count}} instrukcje: na podstawie poprzednich wykonań na tym połączeniu.",
+      "scriptHistory_many": "{{count}} instrukcji: na podstawie poprzednich wykonań na tym połączeniu.",
+      "scriptHistory_other": "{{count}} instrukcji: na podstawie poprzednich wykonań na tym połączeniu.",
+      "scriptSimilar_one": "{{count}} instrukcja: na podstawie podobnych zapytań na tym połączeniu.",
+      "scriptSimilar_few": "{{count}} instrukcje: na podstawie podobnych zapytań na tym połączeniu.",
+      "scriptSimilar_many": "{{count}} instrukcji: na podstawie podobnych zapytań na tym połączeniu.",
+      "scriptSimilar_other": "{{count}} instrukcji: na podstawie podobnych zapytań na tym połączeniu.",
+      "scriptEngine_one": "{{count}} instrukcja: na podstawie statystyk silnika ({{sources}}).",
+      "scriptEngine_few": "{{count}} instrukcje: na podstawie statystyk silnika ({{sources}}).",
+      "scriptEngine_many": "{{count}} instrukcji: na podstawie statystyk silnika ({{sources}}).",
+      "scriptEngine_other": "{{count}} instrukcji: na podstawie statystyk silnika ({{sources}}).",
+      "unknown_one": "{{count}} instrukcja nie ma szacunku: może trwać dłużej.",
+      "unknown_few": "{{count}} instrukcje nie mają szacunku: mogą trwać dłużej.",
+      "unknown_many": "{{count}} instrukcji nie ma szacunku: mogą trwać dłużej.",
+      "unknown_other": "{{count}} instrukcji nie ma szacunku: mogą trwać dłużej."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, dłużej niż szacowano",
+      "percent": "{{elapsed}} · {{percent}}%",
+      "remaining": "{{elapsed}} · pozostało {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}}%, pozostało {{remaining}}"
+    },
+    "runTip": {
+      "left": "Pozostało około {{remaining}}.",
+      "over": "Trwa już dłużej niż szacowano ({{estimate}}).",
+      "engine": "Postęp zgłaszany przez silnik ({{source}}).",
+      "enginePhase": "Postęp zgłaszany przez silnik ({{source}}): {{phase}}.",
+      "statement": "Instrukcja {{n}} z {{total}}."
+    }
   }
 }

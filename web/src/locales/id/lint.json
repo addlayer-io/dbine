@@ -28,7 +28,15 @@
     "redis": "Redis, Valkey, dan Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j, Memgraph, dan Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich dan Ahnlich AI",
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "Lihat masalah",
@@ -182,8 +190,8 @@
     },
     "write-all": {
       "title": "Penulisan tanpa filter",
-      "message": "{{call}} tidak memiliki filter: memengaruhi semuanya",
-      "why": "Tanpa filter, operasi mengubah atau menghapus semua dokumen atau kunci. Jika memang itu tujuannya, tulis filter secara eksplisit atau gunakan operasi pengosongan milik mesin; jika tidak, tambahkan kondisinya."
+      "message": "{{call}} tidak menyaring apa pun: memengaruhi semuanya",
+      "why": "Tanpa filter, atau dengan filter yang meloloskan semuanya, operasi mengubah atau menghapus semua dokumen, rekaman, atau kunci. Jika memang itu tujuannya, tulis filter secara eksplisit atau gunakan operasi pengosongan milik mesin; jika tidak, tambahkan kondisinya."
     },
     "where-operator": {
       "title": "$where",
@@ -198,7 +206,7 @@
     "read-all": {
       "title": "Pembacaan tanpa filter",
       "message": "{{call}} tanpa filter membaca semuanya",
-      "why": "Mengambil semua dokumen atau kunci. Tambahkan filter, proyeksi, dan batas untuk mengambil hanya yang dibutuhkan."
+      "why": "Mengambil semua dokumen, rekaman, atau kunci. Tambahkan filter, proyeksi, dan batas untuk mengambil hanya yang dibutuhkan."
     },
     "keys-command": {
       "title": "KEYS",
@@ -280,6 +288,21 @@
       "message": "{{fn}}: simpan nilai dalam variabel",
       "why": "EARLIER dan EARLIEST membaca konteks baris sebelumnya dan membuat rumus sulit diikuti. Simpan nilai dalam variabel (VAR) sebelum iterator dan gunakan di dalamnya: hasilnya sama dan rumus terbaca dari atas ke bawah."
     },
+    "drop-collection": {
+      "title": "Menghapus seluruh koleksi",
+      "message": "{{call}} menghapus sepenuhnya apa yang disebutkannya, beserta semua datanya",
+      "why": "Menghapus koleksi, indeks, namespace, store, atau tabel beserta semua rekamannya, dan tidak bisa dibatalkan: rekaman hanya bisa dikembalikan dari cadangan. Pastikan Anda terhubung ke server yang benar dan namanya memang yang Anda inginkan. Jika hanya ingin menghapus sebagian rekaman, hapus dengan filter."
+    },
+    "model-call": {
+      "title": "Pencarian yang memanggil model",
+      "message": "{{call}} membuat Weaviate memanggil model, dan penyedianya menagih biayanya",
+      "why": "Dengan nearText, hybrid, ask, dan pencarian berdasarkan gambar, audio, atau video, Weaviate mengirim teks atau file ke vectorizer koleksi untuk mengubahnya menjadi vektor; dengan generate, ke model generatif, dan dengan rerank, ke reranker. Jika modul itu milik penyedia eksternal, setiap pencarian ditagihkan ke akun Anda. Untuk mencari dengan vektor yang sudah Anda miliki, gunakan nearVector, atau berikan vektornya ke hybrid."
+    },
+    "distance-without-limit": {
+      "title": "ORDER BY distance(…) tanpa LIMIT",
+      "message": "ORDER BY distance(…) tanpa LIMIT menghitung jarak setiap baris dan mengurutkan seluruh tabel",
+      "why": "LanceDB menjalankan pencarian vektor dengan indeksnya hanya dalam bentuk ORDER BY distance(…) LIMIT k. Tanpa LIMIT, kueri menghitung jarak semua baris dan mengurutkan semuanya: pemindaian penuh, tanpa indeks. Tambahkan LIMIT dengan jumlah tetangga yang Anda butuhkan."
+    },
     "unknown-table": {
       "title": "Tabel tidak dikenal",
       "message": "«{{name}}» tidak ada di basis data ini",
@@ -289,6 +312,11 @@
       "title": "Kolom tidak dikenal",
       "message": "«{{table}}» tidak memiliki kolom «{{column}}»",
       "why": "Kolom tersebut tidak termasuk kolom tabel yang sudah dimuat. Hanya kolom yang dikualifikasi (alias.kolom) atau dari daftar INSERT yang diperiksa, dan hanya jika tabelnya ada dan kolomnya sudah dimuat."
+    },
+    "drop-index": {
+      "title": "Menghapus indeks",
+      "message": "Menghapus indeks {{kind}} pada {{property}}: data tetap ada, tetapi pencarian yang memakainya gagal atau memindai seluruh label",
+      "why": "Node dan edge tetap ada, tetapi di HelixDB pencarian vektor dan teks hanya berfungsi dengan indeksnya: tanpa indeks, vector_search_… dan text_search_… menjawab index_not_found. Tanpa indeks kesetaraan atau rentang, filter dan pengurutan pada properti itu memindai semua elemen label, dan indeks unik tidak lagi mencegah nilai yang berulang. Membuatnya kembali akan membangunnya ulang pada semua elemen, di latar belakang. Pastikan terhubung ke server yang benar dan indeks tersebut memang yang diinginkan."
     }
   }
 }

@@ -447,7 +447,6 @@ backend:Msg
 backend:Security must be explicitly enabled
 backend:Shared
 backend:bytes
-backend:clickhouse: readonly profile, sending no output settings
 backend:Aborted
 backend:Changed database context
 backend:Changed database context to
@@ -867,6 +866,11 @@ backend:Variant
 backend:Viewer
 backend:Write
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 backend:DRIVER={ODBC Driver 18 for SQL Server};SERVER=host,1433;UID=usuario;PWD=…
 backend:database: mibase
@@ -895,3 +899,8 @@ backend:Pulsar
 backend:Redpanda
 backend:Snowflake stage
 backend:Timeplus
+backend:no more {0} sessions for {1}/{2}: {3}
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+vectors.json:search.stats.time
+lint.json:groups.helixdb

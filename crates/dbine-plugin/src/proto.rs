@@ -440,6 +440,28 @@ pub enum Call {
         session: u64,
         id: String,
     },
+    /// This session's id as `Processes` reports it
+    /// (`Session::own_process_id`). A host published before it answers
+    /// `Unsupported`, which the app reads as `None`; the app only asks
+    /// drivers whose capabilities say `statement_progress`.
+    OwnProcessId {
+        session: u64,
+    },
+    /// The progress the engine reports for another session's statement
+    /// (`Session::statement_progress`). Same as `OwnProcessId` for older
+    /// hosts.
+    StatementProgress {
+        session: u64,
+        id: String,
+    },
+    /// What the engine records about past runs of a statement
+    /// (`Session::statement_stats`). A host published before it answers
+    /// `Unsupported`, which the app reads as `None`; the app only asks
+    /// drivers whose capabilities say `statement_stats`.
+    StatementStats {
+        session: u64,
+        sql: String,
+    },
     /// "Nueva base de datos" with options: the script, the server's
     /// suggestions, and the creation. A host published before them
     /// answers `Unsupported`; the app only asks drivers whose manifest
@@ -685,6 +707,14 @@ pub enum Call {
         session: u64,
         query: dbine_driver::ObjectQuery,
     },
+    /// The native query of a vector search (`Driver::vector_search`). A host
+    /// published before it answers `Unsupported` (and its manifest doesn't
+    /// offer it).
+    VectorSearch {
+        driver: String,
+        target: ObjectRef,
+        request: dbine_driver::VectorSearch,
+    },
 }
 
 /// Host → app.
@@ -790,6 +820,9 @@ pub enum Reply {
     JobReferences(dbine_driver::DependencyReport),
     LineageGraph(dbine_driver::dependencies::LineageGraph),
     Processes(Vec<dbine_driver::ServerProcess>),
+    OwnProcessId(Option<String>),
+    StatementProgress(Option<dbine_driver::StatementProgress>),
+    StatementStats(Option<dbine_driver::StatementStats>),
     Choices(Vec<dbine_driver::FieldChoices>),
     DatabaseProperties(dbine_driver::DatabaseProperties),
     CodeSearch(Option<dbine_driver::search::CodeSearchReport>),
@@ -805,6 +838,7 @@ pub enum Reply {
     SchedulerLogs(Vec<dbine_driver::MonitorTable>),
     Functions(Vec<dbine_driver::FunctionInfo>),
     ObjectPage(dbine_driver::ObjectPage),
+    VectorSearch(dbine_driver::VectorSearchScript),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -904,6 +938,11 @@ pub struct DriverMeta {
     /// manifests: not offered).
     #[serde(default)]
     pub supports_map_login: bool,
+    /// The vector search (`Driver::vector_search_spec`; absent in older
+    /// manifests: not offered). Left out when absent, so the manifest of a
+    /// driver without it stays as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_search: Option<dbine_driver::VectorSearchSpec>,
 }
 
 /// The contract's metadata types hold `&'static str` (interned when read),
@@ -962,6 +1001,7 @@ impl DriverMeta {
             rename: d.rename_spec(),
             create_database_fields: d.create_database_fields(),
             supports_map_login: d.supports_map_login(),
+            vector_search: d.vector_search_spec(),
         }
     }
 }
@@ -1142,6 +1182,30 @@ mod tests {
         let m: Meta = rmp_serde::from_slice(&body).unwrap();
         assert_eq!(m.script_mode, Some(dbine_driver::ScriptMode::Batches));
         assert!(m.script_dialect.is_none());
+    }
+
+    #[test]
+    fn a_folder_field_reaches_older_and_newer_apps() {
+        let f = dbine_driver::Field::file("Carpeta").directory();
+        // Fields read as `'static` (their texts are leaked), as the manifest is.
+        let body: &'static [u8] = rmp_serde::to_vec_named(&f).unwrap().leak();
+        let back: dbine_driver::Field = rmp_serde::from_slice(body).unwrap();
+        assert!(back.directory && matches!(back.kind, dbine_driver::FieldKind::File));
+        // An older app's field, without the flag: it reads a file field.
+        #[derive(Deserialize)]
+        struct OldField {
+            kind: dbine_driver::FieldKind,
+            required: bool,
+        }
+        let old: OldField = rmp_serde::from_slice(body).unwrap();
+        assert!(matches!(old.kind, dbine_driver::FieldKind::File) && old.required);
+        // An older host's field (the flag is never sent unset): no folder
+        // picker.
+        let plain: &'static [u8] = rmp_serde::to_vec_named(&dbine_driver::Field::file("Archivo"))
+            .unwrap()
+            .leak();
+        let back: dbine_driver::Field = rmp_serde::from_slice(plain).unwrap();
+        assert!(!back.directory);
     }
 
     #[test]
@@ -1423,6 +1487,7 @@ mod tests {
                         foreign_keys: true,
                         written_kinds: vec!["view".into()],
                         has_schemas: true,
+                        databases: None,
                     },
                 },
                 "Dependents",
@@ -1765,6 +1830,54 @@ mod tests {
                 },
                 "ListObjectsPage",
             ),
+            (
+                56,
+                Call::VectorSearch {
+                    driver: "postgres".into(),
+                    target: ObjectRef {
+                        kind: "table".into(),
+                        schema: Some("public".into()),
+                        name: "items".into(),
+                    },
+                    request: dbine_driver::VectorSearch {
+                        column: "embedding".into(),
+                        query: dbine_driver::VectorQuery::Dense {
+                            values: vec![0.5, 1.0],
+                        },
+                        k: 5,
+                        metric: None,
+                        threshold: None,
+                        filters: vec![],
+                        keywords: None,
+                        fusion: None,
+                        alpha: None,
+                        column_type: None,
+                        index: None,
+                        columns: vec![],
+                        column_types: vec![],
+                        keywords_column: None,
+                        server_version: None,
+                    },
+                },
+                "VectorSearch",
+            ),
+            (57, Call::OwnProcessId { session: 3 }, "OwnProcessId"),
+            (
+                58,
+                Call::StatementProgress {
+                    session: 3,
+                    id: "53".into(),
+                },
+                "StatementProgress",
+            ),
+            (
+                59,
+                Call::StatementStats {
+                    session: 3,
+                    sql: "SELECT 1".into(),
+                },
+                "StatementStats",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -1782,6 +1895,42 @@ mod tests {
         .unwrap();
         let p: dbine_driver::Permissions = rmp_serde::from_slice(&body).unwrap();
         assert_eq!(p.create_schema, dbine_driver::Access::Unknown);
+    }
+
+    #[test]
+    fn statement_progress_and_stats_round_trip() {
+        let progress = dbine_driver::StatementProgress {
+            percent: Some(42.5),
+            remaining_ms: Some(9_000),
+            phase: Some("building index: scanning table".into()),
+            source: "pg_stat_progress_create_index".into(),
+        };
+        let body =
+            rmp_serde::to_vec_named(&Reply::StatementProgress(Some(progress.clone()))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::StatementProgress(back) => assert_eq!(back, Some(progress)),
+            other => panic!("{other:?}"),
+        }
+        let stats = dbine_driver::StatementStats {
+            mean_ms: 1_250,
+            executions: 8,
+            source: "v$sql".into(),
+        };
+        let body = rmp_serde::to_vec_named(&Reply::StatementStats(Some(stats.clone()))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::StatementStats(back) => assert_eq!(back, Some(stats)),
+            other => panic!("{other:?}"),
+        }
+        let body = rmp_serde::to_vec_named(&Reply::OwnProcessId(Some("53".into()))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::OwnProcessId(back) => assert_eq!(back.as_deref(), Some("53")),
+            other => panic!("{other:?}"),
+        }
+        let body = rmp_serde::to_vec_named(&Reply::StatementProgress(None)).unwrap();
+        assert!(matches!(
+            rmp_serde::from_slice::<Reply>(&body).unwrap(),
+            Reply::StatementProgress(None)
+        ));
     }
 
     #[test]

@@ -306,6 +306,8 @@ impl Driver for PowerBiDriver {
             jobs: true,
             scheduler: true,
             vectors: false,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }

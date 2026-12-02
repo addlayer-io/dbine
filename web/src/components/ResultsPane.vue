@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { arrivalOrder } from '../composables/arrivalOrder';
+import type { GridState, PaneState } from '../composables/paneState';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, shallowRef } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
@@ -25,14 +27,21 @@ import { wholeChartByDefault } from '../composables/chartWhole';
 const MapView = defineAsyncComponent(() => import('./MapView.vue'));
 import ExportDialog, { type ExportSource } from './ExportDialog.vue';
 import type { MultiDbExport } from '../composables/multiDbParts';
-import type { FilterState } from '../composables/gridFilter';
+import type { ColumnFilter, FilterState } from '../composables/gridFilter';
 import { EXPORT_FORMATS, defaultOptions, exportApi, fileName, type ExportFormat } from '../composables/export';
 import { inCodeEditor, isMac, isSaveShortcut, modalOpen } from '../composables/shortcuts';
 import { bindingLabel, registerCommand } from '../composables/commands';
 import { inFocusedEditor } from '../stores/editorGroups';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
 import { useConnectionsStore } from '../stores/connections';
-import { jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
+import { findTable, jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
+import { cellQuery, indexMetric, searchableColumns, similarRequest, tableHints } from '../composables/vectorSearch';
+import type { TableSchema } from '../api/schema-types';
+import { vectorSearchQuery } from '../api/vectorSearch';
+import { newQuery } from '../composables/actions';
+import { rememberSearch, searchOf } from '../composables/vectorSearchRuns';
+import VectorSearchStats from './VectorSearchStats.vue';
+import VectorSearchDialog from './VectorSearchDialog.vue';
 import { rowsForScripts, scriptValue, vectorMeta } from '../composables/vector';
 
 // What a run produced: one sub-tab per result set, "Plan de ejecución" when
@@ -92,6 +101,9 @@ const props = defineProps<{
   chartKey?: string | number;
   /** The map view's source to start from (by column name). */
   mapSettings?: MapSettings | null;
+  /** How this pane looked before its tab was paused (pauseRuns.ts): it
+   *  starts that way. Read once, with the outcome already there. */
+  restore?: PaneState | null;
 }>();
 const emit = defineEmits<{
   'update:view': [view: View];
@@ -117,7 +129,9 @@ const active = ref<number | 'messages' | 'plan'>(0);
  *  JSON tree between results (a per-viewer preference). */
 export type View = 'table' | 'chart' | 'tree' | 'map';
 const VIEW_KEY = 'dbine.resultsView.json';
-const documents = computed(() => props.editSource?.language === 'json');
+/** Results of a document engine: JSON consoles, and Weaviate's GraphQL. */
+const documentLanguage = (l: string | undefined) => l === 'json' || l === 'graphql';
+const documents = computed(() => documentLanguage(props.editSource?.language));
 function savedView(): View {
   try { return documents.value && localStorage.getItem(VIEW_KEY) === 'tree' ? 'tree' : 'table'; } catch { return 'table'; }
 }
@@ -196,7 +210,7 @@ const pending = computed(() => editCount.value + deleteCount.value + newCount.va
 /** A query's results sorted on the loaded rows, per result set. */
 const localSort = reactive<Record<number, SortKey[]>>({});
 /** Each result set's rows in the order they arrived ("no sort" again). */
-const arrived = new WeakMap<object, Cell[][]>();
+const arrived = arrivalOrder<Cell[]>();
 /** Bumped on each local sort: the rows are replaced in the result object,
  *  which needn't be reactive. */
 const sortTick = ref(0);
@@ -211,19 +225,10 @@ function onSort(keys: SortKey[]) {
   const r = current.value;
   const i = active.value;
   if (!r || typeof i !== 'number') return;
-  if (!arrived.has(r.rows)) arrived.set(r.rows, r.rows.slice());
-  const first = arrived.get(r.rows)!;
   const before = r.rows;
-  let after: Cell[][];
-  if (keys.length) {
-    after = sortRows(before, r.columns, keys);
-  } else {
-    // Back to the arrival order; rows that came later (saved inserts) stay last.
-    const live = new Set(before);
-    const known = new Set(first);
-    after = first.filter((row) => live.has(row)).concat(before.filter((row) => !known.has(row)));
-  }
-  arrived.set(after, first);
+  // No keys: back to the arrival order.
+  const after: Cell[][] = keys.length ? sortRows(before, r.columns, keys) : arrived.of(before);
+  arrived.moved(before, after);
   // Pending edits and deletions follow their rows; new rows stay at the end.
   const at = new Map(after.map((row, k) => [row, k]));
   const move = (k: number) => (k < before.length ? at.get(before[k]) ?? k : k);
@@ -362,7 +367,7 @@ watch(
     let target = src.target ?? null;
     if (!target) {
       const { script, pos } = scriptOf(src.script);
-      const inferred = inferTarget(script, pos, src.language);
+      const inferred = inferTarget(script, pos, src.language, props.dialect ?? '');
       if (!inferred.target) { setup.value = inferred.reason; return; }
       target = inferred.target;
     }
@@ -394,8 +399,8 @@ watch(
     let source: ((name: string) => string | null) | null = (n) => n;
     if (!target) {
       const { script, pos } = scriptOf(src.script);
-      target = inferTarget(script, pos, src.language).target;
-      source = inferColumnSources(script, pos);
+      target = inferTarget(script, pos, src.language, props.dialect ?? '').target;
+      source = inferColumnSources(script, pos, props.dialect ?? '');
     }
     if (!target || !source) return;
     try {
@@ -416,6 +421,75 @@ function follow(link: FkLink, row: number) {
   if (!src || !filters) return;
   openFiltered(src.connectionId, src.database, link.table, filters);
 }
+
+// "Buscar similares" (docs/vectors.md): a vector cell of a table's rows
+// searches its nearest rows with the driver's native query, opened in a new
+// query that runs at once, so the user sees what ran.
+const searchSpec = computed(() => (props.editSource ? conns.driverOf(props.editSource.connectionId)?.vector_search ?? null : null));
+const similarColumns = computed(() => {
+  const s = setup.value;
+  if (!s || typeof s === 'string' || !current.value) return [];
+  return searchableColumns(current.value.columns, searchSpec.value);
+});
+/** The search panel opened from a cell, with its vector. */
+const searchPanel = ref<{ connectionId: string; database: string; object: ObjectRef; column: string; vector: string; filters: ColumnFilter[] } | null>(null);
+async function findSimilar(row: number, col: number, panel = false) {
+  const src = props.editSource;
+  const s = setup.value;
+  const spec = searchSpec.value;
+  const r = current.value;
+  if (!src || !s || typeof s === 'string' || !spec || !r) return;
+  const column = r.columns[col];
+  if (panel) {
+    searchPanel.value = {
+      connectionId: src.connectionId, database: src.database, object: s.target, column: column.name, vector: String(r.rows[row]?.[col] ?? ''),
+      filters: Object.values(props.filters ?? {}).flatMap((f) => f.filters),
+    };
+    return;
+  }
+  const query = cellQuery(column, r.rows[row]?.[col]);
+  if (!query) return;
+  // The table's describe (cached): the index's metric, the index and the
+  // columns for the request (and, read by the driver, what it needs).
+  let table: TableSchema | undefined;
+  try {
+    table = findTable(await relationsSchema(src.connectionId, src.database), s.target);
+  } catch { /* no schema: the driver's defaults */ }
+  const metric = indexMetric(table, column.name, spec);
+  // The row as the user knows it: its key's values, else its number.
+  const keyText = s.all ? '' : s.keyColumns
+    .map((k) => r.columns.findIndex((c) => c.name === k))
+    .filter((i) => i >= 0)
+    .map((i) => String(r.rows[row]?.[i] ?? 'NULL'))
+    .join(', ');
+  const label = t('vectors:search.label.similar', { row: keyText || String(row + 1) });
+  try {
+    // The grid's filters go with the search where the engine combines them.
+    const gridFilters = Object.values(props.filters ?? {}).flatMap((f) => f.filters);
+    if (gridFilters.length && !spec.filters) ElMessage.info(t('results:similar.noFilters'));
+    const req = {
+      ...similarRequest(column.name, query, metric, spec), ...tableHints(table, column.name),
+      column_type: column.vector ?? null, server_version: conns.live[src.connectionId]?.serverVersion || null,
+      filters: spec.filters ? gridFilters : [],
+    };
+    const script = await vectorSearchQuery(src.connectionId, s.target, req);
+    rememberSearch(script, {
+      connectionId: src.connectionId, database: src.database, table: s.target, column: column.name, k: req.k,
+      vector: query.kind === 'dense' ? query.values : null, label,
+    });
+    await newQuery(src.connectionId, src.database, script.text, t('results:similar.queryName', { table: s.target.name }), true);
+  } catch (e) {
+    ElMessage.error(t('results:similar.failed', { error: errorMessage(e) }));
+  }
+}
+
+// A vector search DBine wrote (find similar, the search panel): its result
+// shows the search's statistics and the comparison with the previous one.
+const searchRun = computed(() => searchOf(props.source?.sql));
+const searchKeys = computed(() => {
+  const s = setup.value;
+  return s && typeof s !== 'string' && !s.all ? s.keyColumns : [];
+});
 
 const canEdit = computed(() => !!setup.value && typeof setup.value !== 'string');
 const noEditReason = computed(() => (typeof setup.value === 'string' ? setup.value : props.editSource ? t('results:edit.lookingUpTable') : null));
@@ -482,7 +556,7 @@ const insertTarget = computed<ObjectRef | null>(() => {
   return props.editSource?.target ?? null;
 });
 /** Document engines add documents as JSON; a result with no columns too. */
-const addsDocuments = computed(() => props.editSource?.language === 'json' || !current.value);
+const addsDocuments = computed(() => documentLanguage(props.editSource?.language) || !current.value);
 // Whether the engine writes INSERTs (InfluxDB doesn't): asked once per
 // table with no rows, the error is the reason.
 const insertReason = ref<string | null>(null);
@@ -684,7 +758,7 @@ function pendingText(key: 'summary' | 'hint') {
     editCount.value ? t('results:edit.changed', { count: editCount.value, rows: editRows.value }) : null,
     deleteCount.value ? t('results:edit.deletes', { count: deleteCount.value }) : null,
     currentAdded.value.length ? t('results:edit.newRows', { count: currentAdded.value.length }) : null,
-    docs.value.length ? t(props.editSource?.language === 'json' ? 'results:edit.newDocs' : 'results:edit.newRows', { count: docs.value.length }) : null,
+    docs.value.length ? t(documentLanguage(props.editSource?.language) ? 'results:edit.newDocs' : 'results:edit.newRows', { count: docs.value.length }) : null,
   ].filter((p): p is string => !!p);
   const list = listOf(parts);
   if (key === 'summary') return t('results:edit.pending', { list });
@@ -1052,6 +1126,54 @@ const liveText = computed(() => {
   const err = props.outcome?.error ?? props.outcome?.errors?.[0]?.message;
   return statusText.value && err ? `${statusText.value}. ${tb(err)}` : statusText.value;
 });
+
+// -- paused tabs: what the pane shows, kept while its rows are released ----------------------
+/** The chart and map as the user left them. */
+const chartKept = shallowRef<ChartState | null>(props.restore?.chart ?? null);
+const mapKept = shallowRef<MapSettings | null>(props.restore?.map ?? null);
+function onChartSettings(s: ChartState) {
+  chartKept.value = s;
+  emit('update:chartSettings', s);
+}
+function onMapSettings(m: MapSettings) {
+  mapKept.value = m;
+  emit('update:mapSettings', m);
+}
+/** The restored grid's start, for its first mount only. */
+const gridStart = shallowRef<GridState | null>(props.restore?.grid ?? null);
+if (props.restore) {
+  const r = props.restore;
+  show.value = r.view;
+  picked.value = true;
+  for (const [i, keys] of Object.entries(r.sorts)) {
+    active.value = Number(i);
+    onSort(keys);
+  }
+  active.value = r.active;
+  // A grid mounted later (another sub-result) starts as any other.
+  onMounted(() => { void nextTick(() => { gridStart.value = null; }); });
+}
+
+/** Something here would be lost with the pane: edits not applied, an open dialog. */
+function busy() {
+  return pending.value || applyOpen.value || applying.value || docOpen.value || !!exporting.value;
+}
+
+/** What the pane shows, and its outcome with the rows as they arrived (so
+ *  "no sort" still goes back to that order after a pause). */
+function capture(): { pane: PaneState; outcome: QueryOutcome } {
+  const outcome = props.outcome!;
+  const sorts: PaneState['sorts'] = {};
+  for (const [i, keys] of Object.entries(localSort)) if (keys.length) sorts[Number(i)] = keys.map((k) => ({ ...k }));
+  return {
+    pane: {
+      active: active.value, view: show.value, sorts, grid: grid.value?.viewState() ?? null,
+      chart: chartKept.value, map: mapKept.value,
+    },
+    outcome: { ...outcome, results: outcome.results.map((x) => ({ ...x, rows: arrived.of(x.rows) })) },
+  };
+}
+defineExpose({ busy, capture });
 </script>
 
 <template>
@@ -1087,7 +1209,7 @@ const liveText = computed(() => {
         :title="insertReason ? $t('results:insert.cant', { reason: insertReason }) : undefined"
         @click="addRow"
       >
-        <el-icon><ei-plus /></el-icon> {{ addsDocuments && editSource?.language === 'json' ? $t('results:insert.addDocument') : $t('results:insert.addRow') }}
+        <el-icon><ei-plus /></el-icon> {{ addsDocuments && documentLanguage(editSource?.language) ? $t('results:insert.addDocument') : $t('results:insert.addRow') }}
       </button>
       <button
         v-if="current && view === 'table'"
@@ -1153,6 +1275,11 @@ const liveText = computed(() => {
       <div v-if="current.truncated" class="rp-trunc">
         {{ $t(sortedLoaded ? 'results:truncatedSorted' : 'results:truncated', { shown: current.rows.length.toLocaleString(locale()), total: totalText(current) }) }}
       </div>
+      <VectorSearchStats v-if="searchRun" :run="searchRun" :columns="current.columns" :rows="current.rows" :key-columns="searchKeys" :time-ms="outcome?.elapsed_ms ?? null" />
+      <VectorSearchDialog
+        v-if="searchPanel" :connection-id="searchPanel.connectionId" :database="searchPanel.database" :object="searchPanel.object"
+        :initial="{ column: searchPanel.column, vector: searchPanel.vector, filters: searchPanel.filters }" @close="searchPanel = null"
+      />
       <GridSearchBar
         v-if="finder.open && view === 'table'"
         ref="searchBar"
@@ -1167,12 +1294,12 @@ const liveText = computed(() => {
         :key="`${active}:${chartKey ?? ''}`"
         :columns="current.columns"
         :rows="current.rows"
-        :settings="chartSettings"
-        :stored-points="chartPoints"
-        :stored-aggregate="chartAggregate"
+        :settings="chartKept ?? chartSettings"
+        :stored-points="chartKept?.points ?? chartPoints"
+        :stored-aggregate="chartKept ? chartKept.aggregate : chartAggregate"
         :source="chartSource"
         :whole-by-default="chartWholeByDefault"
-        @update:settings="(s: ChartState) => emit('update:chartSettings', s)"
+        @update:settings="onChartSettings"
       />
       <MapView
         v-else-if="view === 'map'"
@@ -1180,8 +1307,8 @@ const liveText = computed(() => {
         :columns="current.columns"
         :rows="current.rows"
         :detected="spatial"
-        :settings="mapSettings"
-        @update:settings="(m: MapSettings) => emit('update:mapSettings', m)"
+        :settings="mapKept ?? mapSettings"
+        @update:settings="onMapSettings"
       />
       <JsonTreeView
         v-else-if="view === 'tree'"
@@ -1203,6 +1330,7 @@ const liveText = computed(() => {
       <template v-else>
       <ResultGrid
         ref="grid"
+        :initial-state="gridStart"
         :columns="current.columns"
         :rows="shownRows"
         :copy-context="{ table: table ?? null, dialect: dialect ?? '', keyColumns, script: copyScript }"
@@ -1228,7 +1356,9 @@ const liveText = computed(() => {
         :current="searchCurrent"
         :only-columns="finder.columnsShown"
         :marks="searchMarks"
+        :similar-columns="similarColumns"
         @follow="(l, r) => follow(l, toFull(r))"
+        @similar="(r, c, panel) => findSimilar(toFull(r), c, panel)"
         @edit="(r, c, v) => onEdit(toFull(r), c, v)"
         @delete="(rows, mark) => onDelete(rows.map(toFull), mark)"
         @add="addRow"
@@ -1255,7 +1385,7 @@ const liveText = computed(() => {
     </div>
     <AddDocumentDialog
       :open="docOpen"
-      :documents="editSource?.language === 'json'"
+      :documents="documentLanguage(editSource?.language)"
       :fields="current?.columns.map((c) => c.name) ?? []"
       :columns="current?.columns ?? []"
       @close="docOpen = false"
@@ -1326,7 +1456,10 @@ const liveText = computed(() => {
 .rp-empty kbd { font-family: var(--nm-mono); padding: 0 4px; border: 1px solid var(--nm-border); border-radius: 3px; }
 .rp-trunc { padding: 3px 10px; font-size: 11.5px; color: var(--nm-warning); border-bottom: 1px solid var(--nm-border-soft); }
 .rp-messages { flex: 1; overflow: auto; padding: 8px 12px; font-family: var(--nm-mono); font-size: 12px; }
-.rp-msg { padding: 2px 0; white-space: pre-wrap; }
+/* A run of text with no space (a JSON value, a CSV row, a long error) wraps
+   too: left on one line, a big message made a line millions of pixels wide,
+   and the web view drew all of it on every step of a sideways scroll (#281). */
+.rp-msg { padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rp-msg.error { color: var(--nm-danger); }
 .rp-msg.warning { color: var(--nm-warning); }
 .rp-msg-line {

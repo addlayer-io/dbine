@@ -28,7 +28,15 @@
     "redis": "Redis、Valkey 和 Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j、Memgraph 和 Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich 和 Ahnlich AI",
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "查看问题",
@@ -182,8 +190,8 @@
     },
     "write-all": {
       "title": "无过滤条件的写入",
-      "message": "{{call}} 没有过滤条件：会影响所有内容",
-      "why": "没有过滤条件时，该操作会更改或删除所有文档或键。如果这正是你想要的，请写出明确的过滤条件，或使用引擎的清空操作；否则请添加条件。"
+      "message": "{{call}} 没有过滤任何内容：会影响所有内容",
+      "why": "没有过滤条件，或过滤条件放行一切时，该操作会更改或删除所有文档、记录或键。如果这正是你想要的，请写出明确的过滤条件，或使用引擎的清空操作；否则请添加条件。"
     },
     "where-operator": {
       "title": "$where",
@@ -198,7 +206,7 @@
     "read-all": {
       "title": "无过滤条件的读取",
       "message": "{{call}} 没有过滤条件，会读取所有内容",
-      "why": "它会获取所有文档或键。请添加过滤条件、投影和限制，只获取所需内容。"
+      "why": "它会获取所有文档、记录或键。请添加过滤条件、投影和限制，只获取所需内容。"
     },
     "keys-command": {
       "title": "KEYS",
@@ -280,6 +288,21 @@
       "message": "{{fn}}：请将值保存到变量中",
       "why": "EARLIER 和 EARLIEST 会读取上一级行上下文，使公式难以理解。请在迭代器之前把值保存到变量（VAR）中，并在内部使用：结果相同，公式也可以自上而下阅读。"
     },
+    "drop-collection": {
+      "title": "删除整个集合",
+      "message": "{{call}} 会彻底删除它指定的对象及其全部数据",
+      "why": "它会删除集合、索引、命名空间、存储库或表及其所有记录，且无法撤销：只能从备份中恢复。请确认你连接的是正确的服务器，并且名称正是你想要的。如果只想移除部分记录，请用过滤条件删除它们。"
+    },
+    "model-call": {
+      "title": "会调用模型的搜索",
+      "message": "{{call}} 会让 Weaviate 调用模型，并由提供商计费",
+      "why": "使用 nearText、hybrid、ask 以及按图像、音频或视频搜索时，Weaviate 会把文本或文件发送给集合的向量化器，将其转换为向量；使用 generate 时发送给生成模型，使用 rerank 时发送给重排序模型（reranker）。如果该模块来自外部提供商，每次搜索都会计入你的账户。要用已有的向量搜索，请使用 nearVector，或把向量传给 hybrid。"
+    },
+    "distance-without-limit": {
+      "title": "没有 LIMIT 的 ORDER BY distance(…)",
+      "message": "没有 LIMIT 的 ORDER BY distance(…) 会计算每一行的距离并对整张表排序",
+      "why": "只有在 ORDER BY distance(…) LIMIT k 这种形式下，LanceDB 才会用其索引进行向量搜索。没有 LIMIT 时，查询会计算所有行的距离并全部排序：这是一次不使用索引的全表扫描。请添加 LIMIT，指定你需要的近邻数量。"
+    },
     "unknown-table": {
       "title": "未知的表",
       "message": "“{{name}}”在此数据库中不存在",
@@ -289,6 +312,11 @@
       "title": "未知的列",
       "message": "“{{table}}”没有列“{{column}}”",
       "why": "该列不在表已加载的列中。仅检查带限定的列（别名.列）或 INSERT 列表中的列，且仅当表存在并且其列已加载时才检查。"
+    },
+    "drop-index": {
+      "title": "删除索引",
+      "message": "会删除 {{property}} 的 {{kind}} 索引：数据保留，但使用该索引的搜索会失败或扫描整个标签",
+      "why": "节点和边会保留，但在 HelixDB 中，向量搜索和文本搜索只能配合各自的索引使用：没有索引时，vector_search_… 和 text_search_… 会返回 index_not_found。没有相等索引或范围索引时，按该属性进行的过滤和排序会扫描标签下的所有元素，唯一索引也不再阻止重复值。重新创建会在后台对所有元素重建索引。请确认已连接到正确的服务器，且该索引确为您要删除的索引。"
     }
   }
 }

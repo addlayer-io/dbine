@@ -46,6 +46,24 @@ When it finishes, the explorer refreshes and the object's open tabs (data,
 structure, definition, indexes, dependencies) are renamed to the new object.
 Query tabs aren't touched: if any names the old name, DBine says how many.
 
+### Milvus
+
+Milvus renames collections and aliases (per-engine detail in
+[engine support](engine-support.md#rename-with-impact)):
+
+- A **collection** is renamed with `collections/rename`, in its database or
+  into another one: type `<database>.<name>` (Milvus names have no dots). In
+  the same database its aliases follow it; into another database Milvus asks
+  to drop its aliases first.
+- An **alias** isn't renamed by Milvus: DBine makes the new alias for the same
+  collection and then drops the old one, so the collection answers to both
+  meanwhile.
+- Fields, indexes and databases aren't renamed. DBine refuses them and says
+  what to do instead.
+- What depends on a collection is what Milvus records: its aliases, each
+  field's index and each function's input and output fields. There is no code
+  that names objects.
+
 ## Renaming a database
 
 Right-click a database in the explorer › **Rename…**. It appears on engines
@@ -168,6 +186,34 @@ MariaDB `DEFINER`, `SQL SECURITY`, `SECURITY DEFINER|INVOKER`, Oracle
 `AUTHID` and `EXECUTE AS`. A user or role called like the renamed object
 stays as it was. If a rewrite would still change a `DEFINER`, the dependent is
 left for review.
+
+Code that belongs to a schema (the engine gives its dependent one) is
+rewritten only when each of its `CREATE` headers names that schema and the
+object. Text that leaves the schema out would, run as written, create or
+replace the object wherever your own unqualified names resolve, with the other
+user's code in it, so it is left for review. This applies to every engine; on
+Oracle and SAP HANA, code of a schema other than the renamed object's is
+always left for review. MySQL and MariaDB give a schema only to objects of
+another database, so the database's own are rewritten as before.
+
+Such code is also left for review when its text holds a character the server
+and DBine may read differently (a lone carriage return, a control or an unusual
+space or line separator) or a block comment that reads otherwise nested than
+not nested (engines don't agree on whether `/* … */` nests), since a comment
+could end for one and not for the other, and when it declares `EXECUTE AS
+SELF`, which re-creating it would bind to you. Code that is dropped and created
+again (rather than replaced) is also left for review when it runs with its
+owner's rights without naming that owner (`SECURITY DEFINER`, `SQL SECURITY
+DEFINER` without MySQL's `DEFINER = …`): created again, it would belong to you
+and run as you. What is dropped and re-created along with a dependent answers
+to the same rules: if one of them wouldn't pass, the whole group is left for
+review and nothing of it is dropped.
+
+The renamed object's own text answers to the same reading checks where the
+engine writes it again to rename it (a SQL Server or Babelfish module renamed
+with its header changed, a view created under its new name): if it reads
+ambiguously or declares `EXECUTE AS SELF`, the script is refused and the
+object is renamed by hand.
 
 Some engines never get their dependents re-created. On Snowflake and on
 Trino, Presto and Starburst (`RenameSpec.references` is `None`), everything

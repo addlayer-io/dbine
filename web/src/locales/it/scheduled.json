@@ -71,7 +71,8 @@
     "document": "Documenta il database",
     "run_notebook": "Esegui notebook",
     "send_mail": "Invia un'email",
-    "send_message": "Invia un messaggio"
+    "send_message": "Invia un messaggio",
+    "ai_agent": "Agente IA"
   },
   "step": {
     "namePlaceholder": "Nome (facoltativo)",
@@ -388,5 +389,46 @@
   "log": {
     "tab": "Log dello scheduler",
     "empty": "Il server non ha log dello scheduler."
+  },
+  "agent": {
+    "provider": "Provider IA",
+    "providerPlaceholder": "Scegli un provider",
+    "model": "Modello",
+    "modelPlaceholder": "Il modello predefinito del provider",
+    "providerUnavailable": "Questo provider al momento non è disponibile su questo computer: il passaggio fallirà finché non lo sarà.",
+    "prompt": "Cosa deve fare",
+    "promptPlaceholder": "Ad esempio: confronta il numero di righe delle tabelle delle vendite tra origine e destinazione e avvisa se qualcuna differisce.",
+    "promptHint": "Puoi usare le variabili dell'attività ({date}, {task}, {steps.1.file}…). {results}, {alerts} e la risposta di un altro agente non vengono sostituiti qui, perché sono testo che arriva dal database.",
+    "connections": "Connessioni che può usare",
+    "connectionsPlaceholder": "Scegli una o più connessioni",
+    "allDatabases": "Tutti i database",
+    "readOnlyConnection": "Sola lettura: l'IA non la modifica mai.",
+    "connectionsHint": "L'agente vede solo queste connessioni e, se scegli dei database, solo quelli. Tutto ciò che fa viene registrato in Impostazioni › MCP › Attività, come una sessione dell'attività.",
+    "allowData": "Consenti l'invio di dati al provider",
+    "allowDataOff": "Disattivato, il modello riceve solo la struttura (nomi, colonne, indici) e mai righe, come nella chat.",
+    "allowDataOn": "Le righe che l'agente legge (query, righe di esempio) vengono inviate al provider IA.",
+    "localData": "È un modello locale: ciò che l'agente legge non esce da questo computer.",
+    "allowWrites": "Consenti modifiche (scrittura e DDL)",
+    "allowWritesWarning": "L'agente potrà modificare dati o struttura di queste connessioni. Con l'approvazione dell'IA attiva, ogni modifica attende la tua approvazione in DBine se è aperto, e viene rifiutata se l'attività viene eseguita con DBine chiuso. Se l'hai disattivata, viene eseguita senza chiedere. Le connessioni di sola lettura o con il tag prod non vengono mai modificate.",
+    "openAiSettings": "Apri Impostazioni › IA",
+    "maxCalls": "Massimo di chiamate agli strumenti",
+    "maxMinutes": "Tempo massimo (minuti)",
+    "approvalMinutes": "Attesa di ogni approvazione (minuti)",
+    "limitsHint": "Se l'agente richiede più chiamate o non termina in tempo, il passaggio fallisce. L'attesa di un'approvazione scorre solo con DBine aperto.",
+    "outputsHint": "Produce un report in Markdown con la risposta e ogni strumento usato. I passaggi successivi possono usare {steps.N.file} e, in una mail o in un messaggio, {steps.N.answer}. Se l'agente segnala un avviso, vengono eseguiti i passaggi successivi che attendono un avviso.",
+    "savedWrites": "Attività salvata. L'agente di questa attività può fare modifiche, e l'approvazione richiesta al salvataggio non le copre perché il suo SQL non è noto in anticipo. Lo decide Impostazioni › IA: con l'approvazione attiva, ogni modifica la attende in DBine, e con DBine chiuso viene rifiutata."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Durata stimata",
+    "basis_one": "In base alla sua ultima esecuzione riuscita.",
+    "basis_many": "Mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "basis_other": "Mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "summary_one": "Durata stimata: {{estimate}}, in base alla sua ultima esecuzione riuscita.",
+    "summary_many": "Durata stimata: {{estimate}}, mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "summary_other": "Durata stimata: {{estimate}}, mediana delle sue ultime {{count}} esecuzioni riuscite.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, oltre la stima",
+    "elapsedOnly": "In esecuzione da {{elapsed}}"
   }
 }

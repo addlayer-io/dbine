@@ -6,7 +6,7 @@
 //!   connection's current or last statement with its start and end; there is
 //!   no per-statement history without the server's log.
 //! - CockroachDB: `crdb_internal.cluster_queries` (running statements),
-//!   sampled.
+//!   sampled, without the cluster's own statements (`COCKROACH_INTERNAL`).
 //! - H2: `INFORMATION_SCHEMA.SESSIONS` (the executing statement), sampled.
 //! - Redshift (`sys_query_history`), Yellowbrick (`sys.log_query`), CrateDB
 //!   (`sys.jobs_log`) and Materialize (`mz_internal.mz_recent_activity_log`)
@@ -317,6 +317,16 @@ async fn cockroach_fallback(s: &PgSession, first: &str) -> Result<Vec<SimpleQuer
     })
 }
 
+/// The application name of CockroachDB's internal executor: the cluster's
+/// own statements (jobs, statistics, its system tables), not a client's.
+/// The profiler leaves them out, as `SHOW CLUSTER STATEMENTS` does without
+/// `ALL`. Some quote a client's statement: each new statement fingerprint is
+/// saved with an `INSERT INTO system.statements` whose values hold its text
+/// (`$ internal-batch-insert-statements`), and a look that caught it showed
+/// the client's statement twice. `$ public-internal…` statements run for a
+/// user and stay.
+const COCKROACH_INTERNAL: &str = "$ internal";
+
 /// What each connection runs now (or last ran), except this one.
 fn sample_sql(s: &PgSession) -> String {
     match s.variant {
@@ -327,6 +337,7 @@ fn sample_sql(s: &PgSession) -> String {
                     NULLIF(application_name, '') AS app, client_address AS client \
              FROM crdb_internal.cluster_queries \
              WHERE session_id <> (SELECT session_id FROM [SHOW session_id]) \
+               AND application_name NOT LIKE '{COCKROACH_INTERNAL}%' \
                AND query NOT LIKE '/* dbine:describe */%'",
             utc("start")
         ),

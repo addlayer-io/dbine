@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia';
 import { errorMessage } from '../api/client';
-import { jobsApi, type JobList, type ServerJob } from '../api/jobs';
+import { jobsApi, type JobList, type JobRun, type ServerJob } from '../api/jobs';
 import { schedulerApi, type SchedulerInfo, type SchedulerItem, type SchedulerKind, type SchedulerList } from '../api/scheduler';
 import type { SavedConnection } from '../api/types';
+import { jobEstimate, runningSince, type DurationEstimate } from '../composables/runEta';
 import { t } from '../i18n';
 import { useConnectionsStore } from './connections';
 import { readJson, writeJson } from './storage';
@@ -22,6 +23,13 @@ export interface JobsEntry {
   list: JobList | null;
   /** When the list was read (ms), 0: never. */
   at: number;
+}
+
+/** A job's usual duration and, while it runs, when its run started (#231). */
+export interface JobEta {
+  estimate: DurationEstimate | null;
+  /** RFC 3339; null: not running, or unknown. */
+  since: string | null;
 }
 
 /** A kind's objects (`schedulerApi.items`), read when its node opens. */
@@ -55,6 +63,12 @@ let changeSeq = 0;
  *  connection + kind for a kind's objects): they run once more when it
  *  ends, so a refresh after a change never shows what was read before it. */
 const readAgain = new Set<string>();
+/** Running jobs whose runs were read for this run (connection + job): the
+ *  list reads a job's runs once per run, never on every refresh. */
+const runningRead = new Set<string>();
+/** How many runs give a job's estimate (the median takes the successful ones). */
+const ETA_RUNS = 30;
+export const jobKey = (connectionId: string, jobId: string) => `${connectionId}\u0000${jobId}`;
 
 export const useServerJobsStore = defineStore('serverJobs', {
   state: () => ({
@@ -72,6 +86,9 @@ export const useServerJobsStore = defineStore('serverJobs', {
      *  actions, a job turned on or off): an open designer of it reads it
      *  again, asking first if it has changes. */
     changed: null as { seq: number; connectionId: string; kind: string; id: string } | null,
+    /** Each job's estimate (`jobKey`), from the runs a job's tab read, or
+     *  read once while it runs: a job never read shows none. */
+    etas: {} as Record<string, JobEta>,
   }),
   getters: {
     /** Saved connections whose driver lists jobs (or manages its
@@ -219,6 +236,7 @@ export const useServerJobsStore = defineStore('serverJobs', {
         const scheduler = this.hasScheduler(connectionId) ? this.loadScheduler(connectionId, opts) : null;
         e.list = conns.driverOf(connectionId)?.capabilities.jobs ? await jobsApi.list(connectionId) : { jobs: [] };
         e.error = null;
+        void this.readRunning(connectionId, e.list.jobs);
         await scheduler;
       } catch (err) {
         e.error = errorMessage(err);
@@ -238,6 +256,37 @@ export const useServerJobsStore = defineStore('serverJobs', {
       if (!this.isExpanded(connectionId)) this.toggle(connectionId);
       else void this.load(connectionId);
       this.focus = { seq: ++focusSeq, connectionId };
+    },
+    /** Keeps what a job's runs say of its duration (the job's tab, or a
+     *  running job's read below). */
+    noteRuns(connectionId: string, job: ServerJob, runs: JobRun[]) {
+      this.etas[jobKey(connectionId, job.id)] = { estimate: jobEstimate(runs), since: runningSince(job, runs) };
+    },
+    /** The runs of the jobs that started running since the last read: once
+     *  per run, for their elapsed time against the estimate. Jobs that ended
+     *  keep their estimate. */
+    async readRunning(connectionId: string, jobs: ServerJob[]) {
+      const reads: Promise<void>[] = [];
+      for (const job of jobs) {
+        const key = jobKey(connectionId, job.id);
+        if (!job.running) {
+          runningRead.delete(key);
+          const known = this.etas[key];
+          if (known?.since) known.since = null;
+          continue;
+        }
+        if (runningRead.has(key)) continue;
+        runningRead.add(key);
+        if (!job.has_history) {
+          this.etas[key] = { estimate: this.etas[key]?.estimate ?? null, since: runningSince(job, []) };
+          continue;
+        }
+        reads.push(jobsApi.runs(connectionId, job.id, ETA_RUNS)
+          .then((runs) => this.noteRuns(connectionId, job, runs))
+          // Not again during this run: the row shows no estimate.
+          .catch(() => {}));
+      }
+      await Promise.all(reads);
     },
     /** A job as the last read of its connection has it. */
     job(connectionId: string, id: string): ServerJob | undefined {

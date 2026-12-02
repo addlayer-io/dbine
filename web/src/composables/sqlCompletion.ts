@@ -21,6 +21,7 @@
 //   nothing; the backend asks for each file when the cell runs.
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
+import { blockCommentEnd, nestsComments } from './sqlLexer';
 
 /** A name completion offers: a schema, a table or a column. */
 export interface NameNode {
@@ -155,9 +156,10 @@ export function inStringOrComment(ctx: CompletionContext): boolean {
 // -- the statement under the cursor ----------------------------------------------------------
 /** `doc` with comments and the insides of string literals blanked, same
  *  length (newlines, quotes and quoted names stay): the regexes below only
- *  see code. */
-export function maskSql(doc: string): string {
+ *  see code. `/* … *\/` nests where the `dialect` nests it (sqlLexer.ts). */
+export function maskSql(doc: string, dialect = ''): string {
   const blank = (s: string) => s.replace(/[^\n]/g, ' ');
+  const nested = nestsComments(dialect);
   const n = doc.length;
   let out = '';
   let i = 0;
@@ -165,8 +167,8 @@ export function maskSql(doc: string): string {
     const c = doc[i];
     const two = doc.slice(i, i + 2);
     if (two === '--' || two === '/*') {
-      let end = two === '--' ? doc.indexOf('\n', i) : doc.indexOf('*/', i + 2);
-      end = end < 0 ? n : two === '--' ? end : end + 2;
+      let end = two === '--' ? doc.indexOf('\n', i) : blockCommentEnd(doc, i, nested);
+      if (end < 0) end = n;
       out += blank(doc.slice(i, end));
       i = end;
     } else if (c === "'") {
@@ -472,8 +474,8 @@ export interface NameAnswer {
  *  name (`sales.`, `orders.`, an alias, a CTE). Aliases, CTEs and the
  *  columns offered come from the statement under the cursor only, and from
  *  the query (or subquery) it is in. `quote` wraps a name that needs it
- *  (`[x]`, `"x"`). */
-export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (label: string) => string): NameAnswer {
+ *  (`[x]`, `"x"`). `dialect`: the editor's, for how its comments nest. */
+export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (label: string) => string, dialect = ''): NameAnswer {
   if (inStringOrComment(ctx)) return { result: null };
   const word = ctx.matchBefore(/[\w$#]*/) ?? { from: ctx.pos, text: '' };
   let parents = parentsBefore(ctx.state.sliceDoc(Math.max(0, word.from - 300), word.from));
@@ -489,7 +491,7 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
   };
   const done = (options: Completion[]): NameAnswer => ({ result: { from: word.from, options, validFor: /^[\w$#]*$/ } });
 
-  const masked = maskSql(ctx.state.doc.toString());
+  const masked = maskSql(ctx.state.doc.toString(), dialect);
   const stmt = statementAt(masked, word.from);
   const scope = new StatementScope(masked.slice(stmt.from, stmt.to), tree);
   const { query, chain } = scope.at(word.from - stmt.from);

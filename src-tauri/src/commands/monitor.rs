@@ -1,8 +1,27 @@
 use crate::error::CommandResult;
-use crate::state::AppState;
+use crate::state::{AppState, SessionEntry};
 use dbine_driver::{Error, MonitorSnapshot};
 use serde::Deserialize;
+use std::sync::Arc;
 use tauri::State;
+
+/// The key of a connection's Monitor session.
+pub(crate) fn monitor_key(connection_id: &str) -> String {
+    format!("monitor:{connection_id}")
+}
+
+/// The connection's Monitor session, opened if missing: the dashboard's,
+/// the blocking chains', and the estimated time's engine reads (#231). A
+/// session of its own, so those reads never wait behind the explorer or a
+/// running query.
+pub(crate) async fn monitor_entry(
+    state: &AppState,
+    connection_id: &str,
+) -> CommandResult<Arc<SessionEntry>> {
+    state
+        .session(&monitor_key(connection_id), connection_id, "")
+        .await
+}
 
 #[derive(Deserialize)]
 pub struct MonitorArgs {
@@ -17,8 +36,8 @@ pub async fn monitor_snapshot(
     state: State<'_, AppState>,
     args: MonitorArgs,
 ) -> CommandResult<MonitorSnapshot> {
-    let key = format!("monitor:{}", args.connection_id);
-    let entry = state.session(&key, &args.connection_id, "").await?;
+    let key = monitor_key(&args.connection_id);
+    let entry = monitor_entry(&state, &args.connection_id).await?;
     let result = entry.session.lock().await.monitor().await;
     if matches!(
         result,
@@ -37,8 +56,8 @@ pub async fn monitor_blocking(
     state: State<'_, AppState>,
     args: MonitorArgs,
 ) -> CommandResult<Vec<dbine_driver::BlockedSession>> {
-    let key = format!("monitor:{}", args.connection_id);
-    let entry = state.session(&key, &args.connection_id, "").await?;
+    let key = monitor_key(&args.connection_id);
+    let entry = monitor_entry(&state, &args.connection_id).await?;
     let result = entry.session.lock().await.blocking().await;
     if matches!(
         result,
@@ -63,8 +82,7 @@ pub async fn monitor_kill_session(
     state: State<'_, AppState>,
     args: KillSessionArgs,
 ) -> CommandResult<()> {
-    let key = format!("monitor:{}", args.connection_id);
-    let entry = state.session(&key, &args.connection_id, "").await?;
+    let entry = monitor_entry(&state, &args.connection_id).await?;
     let result = entry.session.lock().await.kill_session(&args.id).await;
     Ok(result?)
 }
@@ -95,8 +113,7 @@ pub async fn monitor_cancel_query(
     state: State<'_, AppState>,
     args: KillSessionArgs,
 ) -> CommandResult<()> {
-    let key = format!("monitor:{}", args.connection_id);
-    let entry = state.session(&key, &args.connection_id, "").await?;
+    let entry = monitor_entry(&state, &args.connection_id).await?;
     let result = entry.session.lock().await.cancel_query(&args.id).await;
     Ok(result?)
 }

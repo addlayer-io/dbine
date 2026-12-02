@@ -106,6 +106,7 @@
   },
   "moreActions": "Plus d'actions",
   "runs": {
+    "pauseLost": "Impossible de récupérer les lignes enregistrées de ce résultat pendant que l'onglet était en pause. Exécutez à nouveau la requête pour les voir.",
     "label": "Résultats des exécutions",
     "pin": "Épingler",
     "unpin": "Désépingler",
@@ -119,5 +120,50 @@
     "closeUnpinned": "Fermer les non épinglés",
     "ranAt": "Exécutée : {{time}}",
     "namePlaceholder": "Nom du résultat"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (similaire)",
+    "approxMore": "≈ {{duration}} ou plus",
+    "approxMoreSimilar": "≈ {{duration}} ou plus (similaire)",
+    "tip": {
+      "history_one": "Estimation d'après la dernière exécution de cette requête sur cette connexion.",
+      "history_many": "Estimation : médiane des {{count}} dernières exécutions de cette requête sur cette connexion.",
+      "history_other": "Estimation : médiane des {{count}} dernières exécutions de cette requête sur cette connexion.",
+      "similar_one": "Estimation d'après une exécution d'une requête similaire (la même avec d'autres valeurs) sur cette connexion.",
+      "similar_many": "Estimation : médiane de {{count}} exécutions de requêtes similaires (les mêmes avec d'autres valeurs) sur cette connexion.",
+      "similar_other": "Estimation : médiane de {{count}} exécutions de requêtes similaires (les mêmes avec d'autres valeurs) sur cette connexion.",
+      "engine_one": "Estimation d'après les statistiques du moteur ({{source}}) : {{count}} exécution enregistrée.",
+      "engine_many": "Estimation d'après les statistiques du moteur ({{source}}) : moyenne de {{count}} exécutions enregistrées.",
+      "engine_other": "Estimation d'après les statistiques du moteur ({{source}}) : moyenne de {{count}} exécutions enregistrées.",
+      "enginePlan": "Estimation d'après le plan du moteur ({{source}}).",
+      "script": "Durée estimée du script : somme des instructions estimées.",
+      "scriptHistory_one": "{{count}} instruction d'après ses exécutions précédentes sur cette connexion.",
+      "scriptHistory_many": "{{count}} instructions d'après leurs exécutions précédentes sur cette connexion.",
+      "scriptHistory_other": "{{count}} instructions d'après leurs exécutions précédentes sur cette connexion.",
+      "scriptSimilar_one": "{{count}} instruction d'après des requêtes similaires sur cette connexion.",
+      "scriptSimilar_many": "{{count}} instructions d'après des requêtes similaires sur cette connexion.",
+      "scriptSimilar_other": "{{count}} instructions d'après des requêtes similaires sur cette connexion.",
+      "scriptEngine_one": "{{count}} instruction d'après les statistiques du moteur ({{sources}}).",
+      "scriptEngine_many": "{{count}} instructions d'après les statistiques du moteur ({{sources}}).",
+      "scriptEngine_other": "{{count}} instructions d'après les statistiques du moteur ({{sources}}).",
+      "unknown_one": "{{count}} instruction n'a pas d'estimation : elle peut durer plus longtemps.",
+      "unknown_many": "{{count}} instructions n'ont pas d'estimation : elles peuvent durer plus longtemps.",
+      "unknown_other": "{{count}} instructions n'ont pas d'estimation : elles peuvent durer plus longtemps."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, plus que prévu",
+      "percent": "{{elapsed}} · {{percent}} %",
+      "remaining": "{{elapsed}} · reste {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}} %, reste {{remaining}}"
+    },
+    "runTip": {
+      "left": "Il reste environ {{remaining}}.",
+      "over": "A déjà dépassé la durée estimée ({{estimate}}).",
+      "engine": "Progression indiquée par le moteur ({{source}}).",
+      "enginePhase": "Progression indiquée par le moteur ({{source}}) : {{phase}}.",
+      "statement": "Instruction {{n}} sur {{total}}."
+    }
   }
 }

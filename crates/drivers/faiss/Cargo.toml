@@ -1,0 +1,26 @@
+[package]
+name = "dbine-driver-faiss"
+version = "0.1.0"  # the driver's own version: bump it when the driver changes (docs/on-demand-drivers.md)
+edition.workspace = true
+license.workspace = true
+
+# Faiss is a library, not a server: an index is a file `faiss.write_index`
+# wrote. DBine reads and writes that file format itself (src/format), with
+# Faiss's own algorithms for search, add and train (src/algo), so no native
+# library is downloaded or bundled.
+[dependencies]
+dbine-driver = { path = "../../dbine-driver" }
+tokio.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+# Temporary files beside the ones they replace, with names nobody can guess.
+tempfile = "3"
+
+# Copies of index files as APFS clones (fclonefileat).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
+dbine-transfer = { path = "../../dbine-transfer" }

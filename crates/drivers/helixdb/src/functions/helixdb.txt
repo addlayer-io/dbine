@@ -1,0 +1,201 @@
+# HelixDB's languages, for the editor's completion. HelixDB lists none and
+# reports no version, so the catalog is static: the Cypher profile's
+# functions as its guide lists them (docs.helix-db.com, "Query HelixDB with
+# Cypher", What is supported), then the keys of a native query, the v2
+# operation tree (operations, predicates, expressions, values, index specs).
+
+# Cypher: graph and list functions.
+s id(element) -> INTEGER
+s type(relationship) -> STRING
+s labels(node) -> LIST<STRING>
+s properties(element) -> MAP
+s keys(element) -> LIST<STRING>
+s exists(property) -> BOOLEAN
+s size(list_or_string) -> INTEGER
+s length(path) -> INTEGER
+s nodes(path) -> LIST<NODE>
+s relationships(path) -> LIST<RELATIONSHIP>
+s head(list) -> ANY
+s last(list) -> ANY
+s range(start, end [, step]) -> LIST<INTEGER>
+s reverse(list_or_string) -> LIST | STRING
+# Cypher: scalar functions.
+s coalesce(expression [, expression]*) -> ANY
+s abs(number) -> NUMBER
+s toString(value) -> STRING
+s toInteger(value) -> INTEGER
+s toInt(value) -> INTEGER
+s toFloat(value) -> FLOAT
+s toBoolean(value) -> BOOLEAN
+s toStringOrNull(value) -> STRING
+s toIntegerOrNull(value) -> INTEGER
+s toFloatOrNull(value) -> FLOAT
+s toBooleanOrNull(value) -> BOOLEAN
+s trim(string) -> STRING
+s ltrim(string) -> STRING
+s rtrim(string) -> STRING
+s toLower(string) -> STRING
+s toUpper(string) -> STRING
+s substring(string, start [, length]) -> STRING
+# Cypher: date-times (UTC).
+s datetime([text_or_map]) -> DATETIME
+s datetimeOrNull(value) -> DATETIME
+s requireDatetime(value) -> DATETIME
+s timestamp() -> INTEGER
+# Cypher: aggregates.
+a count(expression) -> INTEGER
+a sum(expression) -> NUMBER
+a avg(expression) -> FLOAT
+a min(expression) -> ANY
+a max(expression) -> ANY
+a collect(expression) -> LIST
+
+# Native queries: sources.
+o nodes
+o nodes_where
+o edges
+o edges_where
+o vector_search_nodes
+o vector_search_edges
+o vector_search_nodes_within
+o vector_search_edges_within
+o text_search_nodes
+o text_search_edges
+o text_search_nodes_within
+o text_search_edges_within
+# Traversal steps.
+o out
+o in
+o both
+o out_e
+o in_e
+o both_e
+o out_n
+o in_n
+o other_n
+o repeat
+o shortest_path
+o path
+o simple_path
+# Filters.
+o has
+o has_label
+o has_key
+o where
+o dedup
+o within
+o without
+o edge_has
+o edge_has_label
+o limit
+o skip
+o range
+# Variables.
+o as
+o store
+o select
+o bind
+o inject
+# Projections and aggregates.
+o count
+o exists
+o id
+o label
+o values
+o value_map
+o project
+o project_bindings
+o edge_properties
+o order_by
+o order_by_multiple
+o group
+o group_count
+o aggregate_by
+o fold
+o unfold
+o union
+o choose
+o coalesce
+o optional
+o with_sack
+o sack_set
+o sack_add
+o sack_get
+# Writes.
+o add_n
+o add_e
+o set_property
+o remove_property
+o drop
+o drop_edge
+o drop_edge_labeled
+o drop_edge_by_id
+# Indexes.
+o create_index
+o drop_index
+o get_index_operation
+o retry_index_operation
+o abort_index_operation
+o node_equality
+o node_range
+o node_vector
+o node_text
+o edge_equality
+o edge_range
+o edge_vector
+o edge_text
+o if_not_exists
+o tenant_property
+o dimension
+o metric
+# Predicates.
+o eq
+o neq
+o gt
+o gte
+o lt
+o lte
+o between
+o is_null
+o is_not_null
+o starts_with
+o ends_with
+o contains
+o is_in
+o and
+o or
+o not
+o compare
+# Expressions and values.
+o property
+o constant
+o param
+o literal
+o value
+o string
+o i64
+o f64
+o f32
+o bool
+o date_time
+o bytes
+o f32_array
+o f64_array
+o i64_array
+o string_array
+o array
+o object
+# The request.
+o request_type
+o query_name
+o entries
+o returns
+o for_each
+o condition
+o var_not_empty
+o var_empty
+o var_min_size
+o prev_not_empty
+o parameters
+o parameter_types
+o search_consistency

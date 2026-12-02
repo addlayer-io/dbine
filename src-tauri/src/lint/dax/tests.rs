@@ -1,3 +1,4 @@
+use crate::lint::tests::{grows_linearly, GROWTH};
 use crate::lint::{lint, severity, Finding, Profile, Severity, RULES};
 
 fn found(script: &str) -> Vec<Finding> {
@@ -428,8 +429,8 @@ fn partial_code_is_safe() {
     }
 }
 
-/// A 5,000-line script lints in under 50 ms (a release build; a debug
-/// build gets more room).
+/// A big script lints in time linear in its length (see
+/// [`grows_linearly`]): 1,250 and 5,000 lines.
 #[test]
 fn big_scripts_are_fast() {
     let unit = "DEFINE MEASURE 'Sales'[Total] = SUM('Sales'[Amount])\n\
@@ -439,11 +440,6 @@ fn big_scripts_are_fast() {
                 EVALUATE ROW(\"x\", CALCULATE([Total], FILTER('Sales', 'Sales'[Qty] > 1)))\n";
     let script = unit.repeat(1000);
     assert_eq!(script.lines().count(), 5000);
-    let limit = if cfg!(debug_assertions) { 500 } else { 50 };
-    let started = std::time::Instant::now();
-    let found = found(&script);
-    let took = started.elapsed();
-    eprintln!("lint 5000 lines DAX: {took:?}");
-    assert!(!found.is_empty());
-    assert!(took.as_millis() < limit, "{took:?}");
+    let small = unit.repeat(1000 / GROWTH);
+    assert!(!grows_linearly("DAX", Profile::Dax, &small, &script).is_empty());
 }

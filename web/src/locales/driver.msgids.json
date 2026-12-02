@@ -129,6 +129,12 @@
     "virtuoso",
     "zen"
   ],
+  "/ruta/a/mi-base, s3://bucket/ruta o db://mi-base": [
+    "lancedb"
+  ],
+  "/ruta/a/mis-indices o /ruta/a/docs.faiss": [
+    "faiss"
+  ],
   "00000000-0000-0000-0000-000000000000 o contoso.onmicrosoft.com": [
     "azuresql",
     "fabric",
@@ -136,8 +142,14 @@
     "postgres",
     "sqlserver"
   ],
+  "2026-04 (la que usa DBine)": [
+    "pinecone"
+  ],
   "3<instancia>15 en una base única; 3<instancia>41 (SQL del tenant) o 3<instancia>13 (SYSTEMDB) en contenedores; 443 en SAP HANA Cloud.": [
     "hana"
+  ],
+  "9091 o http://servidor:9091": [
+    "milvus"
   ],
   "ADC usa GOOGLE_APPLICATION_CREDENTIALS, `gcloud auth application-default login` o el servidor de metadatos.": [
     "bigquery",
@@ -166,13 +178,24 @@
   "Activala si el cluster tiene la autenticación IAM habilitada: firma cada pedido con las credenciales de abajo.": [
     "neptune"
   ],
+  "Ahnlich usa TLS cuando el servidor pide autenticación (--enable-auth). Un servidor sin ella habla sin cifrar: desmarcalo.": [
+    "ahnlich",
+    "ahnlich-ai"
+  ],
   "Alias": [
     "elasticsearch",
+    "milvus",
     "opendistro",
-    "opensearch"
+    "opensearch",
+    "qdrant",
+    "weaviate"
   ],
   "Allow": [
     "teradata"
+  ],
+  "Almacenes": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "Aplicación para iniciar sesión": [
     "powerbi"
@@ -192,12 +215,18 @@
     "valkey"
   ],
   "Archivo PEM de la CA que firmó el certificado del servidor (como curl --cacert).": [
+    "chroma",
     "couchdb",
+    "helixdb",
     "influxdb",
     "influxdb1",
+    "lancedb",
+    "milvus",
     "orientdb",
+    "qdrant",
     "solr",
-    "tdengine"
+    "tdengine",
+    "weaviate"
   ],
   "Archivo de base de datos": [
     "sqlite"
@@ -210,6 +239,7 @@
     "duckdb_files"
   ],
   "Aristas": [
+    "helixdb",
     "orientdb"
   ],
   "Atributos adicionales": [
@@ -282,6 +312,9 @@
   "Autenticación IAM (SigV4)": [
     "neptune"
   ],
+  "Authorization: Bearer": [
+    "chroma"
+  ],
   "Automática": [
     "powerbi"
   ],
@@ -353,6 +386,7 @@
     "azure_databricks",
     "azuresql",
     "babelfish",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudsql-mysql",
@@ -389,6 +423,7 @@
     "mariadb",
     "materialize",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -456,6 +491,7 @@
     "aurora_postgres",
     "azuresql",
     "babelfish",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudsql-mysql",
@@ -484,6 +520,7 @@
     "mariadb",
     "materialize",
     "memgraph",
+    "milvus",
     "mongodb",
     "mysql",
     "neo4j",
@@ -639,6 +676,12 @@
   "Carpeta de tnsnames.ora": [
     "oracle"
   ],
+  "Carpeta o URI de la base": [
+    "lancedb"
+  ],
+  "Carpeta o archivo del índice": [
+    "faiss"
+  ],
   "Catálogo": [
     "flightsql",
     "odbc",
@@ -679,6 +722,9 @@
   "China (21Vianet)": [
     "powerbi"
   ],
+  "Chroma Cloud la lee de X-Chroma-Token; un servidor con token propio o un proxy suele leerla de Authorization: Bearer.": [
+    "chroma"
+  ],
   "Cifra la conexión (obligatorio en SAP HANA Cloud). Por un túnel SSH el certificado se verifica contra 127.0.0.1: el cliente no permite indicar el nombre real del servidor.": [
     "hana"
   ],
@@ -712,6 +758,19 @@
     "elasticsearch",
     "opendistro",
     "opensearch"
+  ],
+  "Clave de API": [
+    "ahnlich",
+    "ahnlich-ai",
+    "chroma",
+    "helixdb",
+    "lancedb",
+    "pinecone",
+    "qdrant",
+    "weaviate"
+  ],
+  "Clave de API o token": [
+    "milvus"
   ],
   "Clave de cuenta de servicio (JSON)": [
     "bigquery",
@@ -763,11 +822,15 @@
     "couchbase"
   ],
   "Colecciones": [
+    "chroma",
     "couchbase",
     "documentdb",
     "ferretdb",
+    "milvus",
     "mongodb",
-    "solr"
+    "qdrant",
+    "solr",
+    "weaviate"
   ],
   "Comprueba que el nombre del servidor figure en su certificado.": [
     "ksqldb"
@@ -796,6 +859,9 @@
   ],
   "Con el wallet: arma el alias de tnsnames.ora (nombre_servicio).": [
     "oracle_adb"
+  ],
+  "Con la autenticación de Milvus activada (por ejemplo root). Vacío si el servidor no la pide.": [
+    "milvus"
   ],
   "Con permiso de escritura en el modelo trae medidas, relaciones y jerarquías también en áreas de trabajo Pro. Pide el permiso SemanticModel.ReadWrite.All y solo lo usa para leer.": [
     "powerbi"
@@ -882,6 +948,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -945,6 +1012,9 @@
   ],
   "Contraseña o un token de IAM pegado. Para no pegar tokens que vencen, elegí Autenticación → Google Cloud IAM.": [
     "cloudsql-mysql"
+  ],
+  "Convertir un índice de vectores en uno de documentos (script)": [
+    "pinecone"
   ],
   "Credencial predeterminada (variables de entorno, identidad administrada, Azure CLI)": [
     "powerbi"
@@ -1114,6 +1184,9 @@
     "azure_databricks",
     "databricks"
   ],
+  "El ID de la base en Helix Cloud, para un gateway compartido (X-Helix-Database-Id). Vacío para un servidor local o el gateway propio de un clúster.": [
+    "helixdb"
+  ],
   "El certificado de la CA en PEM (Drill JDBC usa un almacén JKS).": [
     "drill"
   ],
@@ -1157,6 +1230,15 @@
   "El paquete de CA de Amazon RDS/DocumentDB (global-bundle.pem), descargable desde la documentación de AWS.": [
     "documentdb"
   ],
+  "El puerto de administración de Milvus (9091 en una instalación estándar) o su URL: de ahí salen el Monitor, los procesos, el profiler y las tareas de índices. Vacío, esas partes lo piden. Zilliz Cloud no lo expone.": [
+    "milvus"
+  ],
+  "El puerto de la API gRPC de Weaviate, por donde DBine lee los objetos y busca (su API GraphQL está en desuso). Vacío: 50051, o 443 en Weaviate Cloud. Si no responde, DBine usa gRPC-Web en el puerto REST (Weaviate 1.38.3 o posterior).": [
+    "weaviate"
+  ],
+  "El puerto donde Weaviate sirve sus métricas de Prometheus (PROMETHEUS_MONITORING_ENABLED=true, 2112 por omisión), en el mismo servidor y sin la clave. Vacío: el Monitor muestra los nodos y el cluster, pero no la memoria, la CPU ni los tiempos de las consultas.": [
+    "weaviate"
+  ],
   "El rol con permiso de SuiteAnalytics Connect (Role ID).": [
     "netsuite"
   ],
@@ -1186,6 +1268,9 @@
   "En lugar de usuario y contraseña (Dremio Software 24 o posterior).": [
     "dremio"
   ],
+  "Encabezado de la clave": [
+    "chroma"
+  ],
   "Encabezados": [
     "flightsql"
   ],
@@ -1210,6 +1295,9 @@
     "bigquery",
     "dynamodb",
     "spanner"
+  ],
+  "Endpoints privados": [
+    "pinecone"
   ],
   "Entidad de servicio (Client ID y certificado)": [
     "powerbi"
@@ -1293,6 +1381,8 @@
     "snowflake"
   ],
   "Esquemas": [
+    "ahnlich",
+    "ahnlich-ai",
     "drill",
     "hana",
     "oracle",
@@ -1405,11 +1495,15 @@
     "fabric",
     "sqlserver"
   ],
+  "ID de la base": [
+    "helixdb"
+  ],
   "ID de rol": [
     "netsuite"
   ],
   "ID del proyecto": [
     "bigquery",
+    "pinecone",
     "spanner"
   ],
   "Identidad administrada de Azure": [
@@ -1516,6 +1610,9 @@
   "La base de H2: un nombre bajo el directorio base del servidor (-baseDir), como «test».": [
     "h2"
   ],
+  "La base de datos de Milvus; vacía: default.": [
+    "milvus"
+  ],
   "La cadena predeterminada usa variables de entorno, ~/.aws, SSO o el rol de la instancia.": [
     "athena",
     "dsql",
@@ -1525,8 +1622,32 @@
   "La carpeta con los archivos (podés elegir cualquier archivo de adentro). Cada .csv, .tsv, .parquet, .json, .jsonl o .ndjson (también comprimidos con .gz) queda como una vista.": [
     "duckdb_files"
   ],
+  "La clave de API de Zilliz Cloud, o un token usuario:contraseña. Si está, se usa en lugar del usuario y la contraseña.": [
+    "milvus"
+  ],
+  "La clave de ese usuario. Vacía si el proxy no pide autenticación.": [
+    "ahnlich-ai"
+  ],
+  "La clave de ese usuario. Vacía si el servidor no pide autenticación.": [
+    "ahnlich"
+  ],
+  "La clave del clúster de Helix Cloud. Vacía para un servidor local, que no pide autenticación.": [
+    "helixdb"
+  ],
   "La cuenta de Entra ID (usuario@dominio): obligatoria con la integrada, opcional con la interactiva.": [
     "fabric"
+  ],
+  "La de Chroma Cloud, o el token que pide el servidor. Vacía si el servidor no pide.": [
+    "chroma"
+  ],
+  "La de Qdrant Cloud o la de la configuración del servidor (service.api_key). Vacía si el servidor no pide.": [
+    "qdrant"
+  ],
+  "La de Weaviate Cloud o una de AUTHENTICATION_APIKEY_ALLOWED_KEYS del servidor, o un token de OIDC. Vacía si el servidor permite el acceso anónimo.": [
+    "weaviate"
+  ],
+  "La de la consola de Pinecone (API keys). Cada clave es de un proyecto: la conexión ve los índices de ese proyecto.": [
+    "pinecone"
   ],
   "La del PFX o la de la clave privada cifrada. Vacía si no tiene.": [
     "powerbi"
@@ -1540,6 +1661,12 @@
   "La predeterminada de TDengine es taosdata.": [
     "tdengine"
   ],
+  "La que DBine manda en X-Pinecone-API-Version. Pinecone Local entiende hasta 2025-01.": [
+    "pinecone"
+  ],
+  "La que se abre primero; el árbol muestra todas las del tenant.": [
+    "chroma"
+  ],
   "La que se eligió al descargar el wallet (no la del usuario ADMIN).": [
     "oracle_adb"
   ],
@@ -1548,6 +1675,18 @@
   ],
   "La ruta del endpoint HiveServer2 por HTTP; en Cloudera Data Warehouse suele ser «cliservice».": [
     "cloudera"
+  ],
+  "LanceDB Cloud o Enterprise (db://…). Vacía para una carpeta o un bucket.": [
+    "lancedb"
+  ],
+  "LanceDB Cloud: la región de la base. Vacía: us-east-1.": [
+    "lancedb"
+  ],
+  "LanceDB Enterprise: la URL de su API. Vacía para LanceDB Cloud.": [
+    "lancedb"
+  ],
+  "LanceDB Enterprise: su punto Flight SQL. Con él, las consultas corren en el servidor; sin él, DBine las planifica con DataFusion sobre las tablas.": [
+    "lancedb"
   ],
   "Las consultas DAX nunca cambian el modelo. Desmarcado permite actualizar el modelo, cambiar sus programaciones y sus permisos, renombrarlo y borrarlo.": [
     "powerbi"
@@ -1567,6 +1706,10 @@
   "Listas de palabras irrelevantes": [
     "azuresql",
     "sqlserver"
+  ],
+  "Los esquemas que muestra el árbol además de public, separados por comas: Ahnlich no los lista.": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "Límite de las consultas push (s)": [
     "ksqldb"
@@ -1644,6 +1787,10 @@
     "opendistro",
     "opensearch"
   ],
+  "Namespaces": [
+    "lancedb",
+    "pinecone"
+  ],
   "Necesaria si el workgroup no define una.": [
     "athena"
   ],
@@ -1680,6 +1827,7 @@
     "influxdb3"
   ],
   "Nodos": [
+    "helixdb",
     "memgraph",
     "neo4j",
     "neptune"
@@ -1813,10 +1961,17 @@
     "gbase8s",
     "informix"
   ],
+  "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto (443 para Weaviate Cloud).": [
+    "weaviate"
+  ],
   "Nombre del servidor o URL completa. Si la URL no trae puerto, se usa el del campo Puerto.": [
+    "chroma",
     "elasticsearch",
+    "helixdb",
+    "milvus",
     "opendistro",
     "opensearch",
+    "qdrant",
     "solr"
   ],
   "Normal": [
@@ -1844,14 +1999,22 @@
     "etcd"
   ],
   "Nueva colección": [
+    "chroma",
     "couchbase",
     "documentdb",
     "ferretdb",
+    "milvus",
     "mongodb",
-    "solr"
+    "qdrant",
+    "solr",
+    "weaviate"
   ],
   "Nueva colección (script)": [
-    "solr"
+    "chroma",
+    "milvus",
+    "qdrant",
+    "solr",
+    "weaviate"
   ],
   "Nueva colección capped": [
     "documentdb",
@@ -1865,6 +2028,15 @@
   ],
   "Nueva copia de campo (copyField)": [
     "solr"
+  ],
+  "Nueva etiqueta de aristas (script)": [
+    "helixdb"
+  ],
+  "Nueva etiqueta de nodos": [
+    "helixdb"
+  ],
+  "Nueva etiqueta de nodos (script)": [
+    "helixdb"
   ],
   "Nueva fuente": [
     "materialize",
@@ -1972,6 +2144,9 @@
   "Nueva macro de tabla": [
     "duckdb",
     "duckdb_files"
+  ],
+  "Nueva partición": [
+    "milvus"
   ],
   "Nueva plantilla de dispositivo": [
     "iotdb",
@@ -2098,6 +2273,7 @@
     "keyspaces",
     "kingbase",
     "kyuubi",
+    "lancedb",
     "libsql",
     "machbase",
     "manticore",
@@ -2150,6 +2326,9 @@
   ],
   "Nueva tabla (JSON de CreateTable)": [
     "dynamodb"
+  ],
+  "Nueva tabla (script)": [
+    "lancedb"
   ],
   "Nueva tabla agregada (CREATE TABLE AS SELECT)": [
     "ksqldb"
@@ -2315,8 +2494,22 @@
   ],
   "Nuevo alias": [
     "elasticsearch",
+    "milvus",
     "opendistro",
-    "opensearch"
+    "opensearch",
+    "qdrant"
+  ],
+  "Nuevo almacén": [
+    "ahnlich"
+  ],
+  "Nuevo almacén (script)": [
+    "ahnlich"
+  ],
+  "Nuevo almacén de IA": [
+    "ahnlich-ai"
+  ],
+  "Nuevo almacén de IA (script)": [
+    "ahnlich-ai"
   ],
   "Nuevo campo": [
     "solr"
@@ -2476,6 +2669,9 @@
   "Nuevo stream externo (Kafka)": [
     "timeplus"
   ],
+  "Nuevo tenant": [
+    "weaviate"
+  ],
   "Nuevo tipo": [
     "oracle",
     "oracle_adb"
@@ -2545,6 +2741,7 @@
     "couchbase",
     "documentdb",
     "elasticsearch",
+    "faiss",
     "ferretdb",
     "memgraph",
     "mongodb",
@@ -2552,7 +2749,12 @@
     "opendistro",
     "opensearch",
     "orientdb",
-    "phoenix"
+    "phoenix",
+    "pinecone"
+  ],
+  "Nuevo índice (script)": [
+    "faiss",
+    "pinecone"
   ],
   "Nuevo índice Mango": [
     "couchdb"
@@ -2560,8 +2762,20 @@
   "Nuevo índice SAI": [
     "cassandra"
   ],
+  "Nuevo índice con modelo de embeddings (script)": [
+    "pinecone"
+  ],
+  "Nuevo índice de documentos (script)": [
+    "pinecone"
+  ],
+  "Nuevo índice de payload": [
+    "qdrant"
+  ],
   "Nuevo índice de texto completo": [
     "neo4j"
+  ],
+  "Nuevo índice disperso (script)": [
+    "pinecone"
   ],
   "Nuevo índice primario": [
     "couchbase"
@@ -2624,6 +2838,9 @@
   "Opcional. Reemplaza servidor, puerto y servicio. Acepta un descriptor completo, una cadena Easy Connect (host:puerto/servicio) o un alias de tnsnames.ora.": [
     "oracle"
   ],
+  "Opcional: el ID del proyecto de la clave (en la consola de Pinecone, Settings). Con él, el Monitor muestra dónde leer las métricas de Prometheus del proyecto.": [
+    "pinecone"
+  ],
   "Opcional: el certificado del servidor o la CA que lo firmó (PEM o DER), además de los del sistema.": [
     "babelfish",
     "sqlserver"
@@ -2632,6 +2849,10 @@
     "azuresql",
     "babelfish",
     "sqlserver"
+  ],
+  "Opcional: la CA que firmó el certificado del servidor (su --tls-cert si es autofirmado), en PEM.": [
+    "ahnlich",
+    "ahnlich-ai"
   ],
   "Opcional: la CA que firmó el certificado del servidor, en PEM.": [
     "altibase",
@@ -2683,6 +2904,9 @@
     "mysql",
     "postgres"
   ],
+  "Opciones de almacenamiento": [
+    "lancedb"
+  ],
   "Optional (TLS solo en el inicio de sesión, sin verificar)": [
     "sqlserver"
   ],
@@ -2733,6 +2957,9 @@
   "Para verificar el servidor: la CA del clúster (gcloud alloydb clusters describe).": [
     "alloydb"
   ],
+  "Particiones": [
+    "milvus"
+  ],
   "Perfil": [
     "athena",
     "dsql",
@@ -2757,6 +2984,9 @@
   ],
   "Perspectivas": [
     "powerbi"
+  ],
+  "Plano de control": [
+    "pinecone"
   ],
   "Prefer": [
     "teradata"
@@ -2863,6 +3093,8 @@
     "yugabytedb"
   ],
   "Puerto": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -2872,6 +3104,7 @@
     "babelfish",
     "cache",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudera",
@@ -2909,6 +3142,7 @@
     "h2",
     "hana",
     "heavydb",
+    "helixdb",
     "hive",
     "ignite",
     "ignite3",
@@ -2930,6 +3164,7 @@
     "mariadb",
     "materialize",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -2950,6 +3185,7 @@
     "phoenix",
     "postgres",
     "presto",
+    "qdrant",
     "redis",
     "redshift",
     "risingwave",
@@ -2974,6 +3210,7 @@
     "velodb",
     "vertica",
     "virtuoso",
+    "weaviate",
     "yellowbrick",
     "yugabytedb",
     "zen"
@@ -2989,6 +3226,15 @@
   ],
   "Puerto de administración": [
     "couchbase"
+  ],
+  "Puerto de administración (métricas)": [
+    "milvus"
+  ],
+  "Puerto de métricas": [
+    "weaviate"
+  ],
+  "Puerto gRPC": [
+    "weaviate"
   ],
   "Pública (api.powerbi.com)": [
     "powerbi"
@@ -3013,6 +3259,7 @@
     "athena",
     "dsql",
     "dynamodb",
+    "lancedb",
     "neptune"
   ],
   "Región (datacenter)": [
@@ -3250,6 +3497,8 @@
     "couchbase"
   ],
   "Servidor": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -3259,6 +3508,7 @@
     "babelfish",
     "cache",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudera",
@@ -3296,6 +3546,7 @@
     "h2",
     "hana",
     "heavydb",
+    "helixdb",
     "hive",
     "ignite",
     "ignite3",
@@ -3318,6 +3569,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -3338,6 +3590,7 @@
     "phoenix",
     "postgres",
     "presto",
+    "qdrant",
     "redis",
     "redshift",
     "risingwave",
@@ -3362,9 +3615,16 @@
     "velodb",
     "vertica",
     "virtuoso",
+    "weaviate",
     "yellowbrick",
     "yugabytedb",
     "zen"
+  ],
+  "Servidor SQL (Enterprise)": [
+    "lancedb"
+  ],
+  "Servidor gRPC": [
+    "weaviate"
   ],
   "Servidor o URL (https://… para InfluxDB Cloud).": [
     "influxdb"
@@ -3453,6 +3713,8 @@
   ],
   "Solo lectura": [
     "access",
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "athena",
@@ -3465,6 +3727,7 @@
     "bigquery",
     "cache",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cloudberry",
     "cloudera",
@@ -3498,6 +3761,7 @@
     "etcd",
     "exasol",
     "fabric",
+    "faiss",
     "ferretdb",
     "firebird",
     "flightsql",
@@ -3509,6 +3773,7 @@
     "h2",
     "hana",
     "heavydb",
+    "helixdb",
     "hive",
     "ignite",
     "ignite3",
@@ -3525,6 +3790,7 @@
     "kingbase",
     "ksqldb",
     "kyuubi",
+    "lancedb",
     "libsql",
     "machbase",
     "manticore",
@@ -3532,6 +3798,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -3552,9 +3819,11 @@
     "oracle_adb",
     "orientdb",
     "phoenix",
+    "pinecone",
     "postgres",
     "powerbi",
     "presto",
+    "qdrant",
     "redis",
     "redshift",
     "risingwave",
@@ -3582,6 +3851,7 @@
     "velodb",
     "vertica",
     "virtuoso",
+    "weaviate",
     "yellowbrick",
     "yugabytedb",
     "zen"
@@ -3617,6 +3887,15 @@
   ],
   "Solo si Drill tiene autenticación; sin ella, el usuario se ignora.": [
     "drill"
+  ],
+  "Solo si el proxy pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+    "ahnlich-ai"
+  ],
+  "Solo si el servidor pide autenticación (--enable-auth): un usuario de su archivo --auth-config.": [
+    "ahnlich"
+  ],
+  "Solo si la API gRPC está en otro nombre que la REST (otro balanceador, otro dominio). Vacío: el mismo servidor; en Weaviate Cloud, grpc-<servidor>. Usa el mismo TLS, la misma CA y la misma clave que REST.": [
+    "weaviate"
   ],
   "Solo si la autenticación de etcd está habilitada.": [
     "etcd"
@@ -3706,6 +3985,7 @@
     "kingbase",
     "ksqldb",
     "kyuubi",
+    "lancedb",
     "libsql",
     "machbase",
     "manticore",
@@ -3769,8 +4049,14 @@
   "Tareas": [
     "snowflake"
   ],
+  "Tenant": [
+    "chroma"
+  ],
   "Tenant ID (Entra ID)": [
     "azure_databricks"
+  ],
+  "Tenants": [
+    "weaviate"
   ],
   "Tiempo máximo de consulta (s)": [
     "powerbi"
@@ -3932,6 +4218,9 @@
     "iotdb",
     "timechodb"
   ],
+  "URL del servidor (Enterprise)": [
+    "lancedb"
+  ],
   "Ubicación": [
     "bigquery"
   ],
@@ -3967,19 +4256,38 @@
     "fabric",
     "sqlserver"
   ],
+  "Una URL escrita en el plano de control usa su propio esquema (http:// para Pinecone Local).": [
+    "pinecone"
+  ],
   "Una URL escrita en el servidor usa su propio esquema (http:// o https://).": [
+    "chroma",
     "couchdb",
     "elasticsearch",
+    "milvus",
     "opendistro",
     "opensearch",
     "orientdb",
-    "solr"
+    "qdrant",
+    "solr",
+    "weaviate"
+  ],
+  "Una URL escrita en el servidor usa su propio esquema (http:// o https://). Un servidor local de HelixDB atiende en http.": [
+    "helixdb"
   ],
   "Una aplicación cliente pública con permisos delegados de Power BI y la URI de redirección http://localhost.": [
     "powerbi"
   ],
+  "Una carpeta con tablas Lance (se crea si no existe), una URI de almacenamiento (s3://, gs://, az://) o LanceDB Cloud / Enterprise (db://<base>).": [
+    "lancedb"
+  ],
+  "Una carpeta con índices de Faiss (archivos .faiss o .index, cada uno un índice del árbol) o la ruta de un solo índice. Los campos de cada vector, si los hay, van en un archivo .jsonl o .json con el mismo nombre al lado.": [
+    "faiss"
+  ],
   "Una consulta EMIT CHANGES se corta al llegar al máximo de filas o a este tiempo.": [
     "ksqldb"
+  ],
+  "Una por línea, clave=valor, como las toma LanceDB (aws_*, google_*, azure_*, allow_http…). Vacío para una carpeta local o las credenciales del entorno.": [
+    "lancedb"
   ],
   "Una sentencia por vez (separadas por ;)": [
     "access",
@@ -4026,7 +4334,12 @@
     "cassandra",
     "scylladb"
   ],
+  "Usa el host privado de cada índice (private_host, por AWS PrivateLink o Private Service Connect): DBine tiene que estar en esa red.": [
+    "pinecone"
+  ],
   "Usuario": [
+    "ahnlich",
+    "ahnlich-ai",
     "alloydb",
     "altibase",
     "aurora-mysql",
@@ -4093,6 +4406,7 @@
     "materialize",
     "maxdb",
     "memgraph",
+    "milvus",
     "mimer",
     "monetdb",
     "mongodb",
@@ -4200,6 +4514,12 @@
   "Vacío si el servidor corre sin autenticación.": [
     "influxdb3"
   ],
+  "Vacío: api.pinecone.io. Para Pinecone Local o un endpoint privado, su URL (por ejemplo http://localhost:5080).": [
+    "pinecone"
+  ],
+  "Vacío: el de la clave (Chroma Cloud) o default_tenant.": [
+    "chroma"
+  ],
   "Valor de CUSTOMDATA()": [
     "powerbi"
   ],
@@ -4224,6 +4544,9 @@
     "cassandra",
     "keyspaces",
     "scylladb"
+  ],
+  "Versión de la API": [
+    "pinecone"
   ],
   "Vertica": [
     "vertica"
@@ -4399,6 +4722,13 @@
   "Zona horaria": [
     "tdengine"
   ],
+  "analytics, tenant_1": [
+    "ahnlich",
+    "ahnlich-ai"
+  ],
+  "aws_access_key_id=…\naws_secret_access_key=…\naws_region=us-east-1": [
+    "lancedb"
+  ],
   "bolt+s cifra y verifica el certificado; bolt+ssc cifra sin verificarlo; bolt no cifra. Un esquema escrito en el servidor (neo4j+s://…) tiene prioridad.": [
     "memgraph",
     "neo4j"
@@ -4434,6 +4764,9 @@
     "yellowbrick",
     "yugabytedb"
   ],
+  "el mismo servidor": [
+    "weaviate"
+  ],
   "executeDaxQueries (Arrow, capacidad Premium o Fabric)": [
     "powerbi"
   ],
@@ -4446,6 +4779,15 @@
   "libsql://mibase-miorg.turso.io o http://localhost:8080": [
     "libsql"
   ],
+  "localhost o https://<gateway de Helix Cloud>": [
+    "helixdb"
+  ],
+  "localhost o https://api.trychroma.com": [
+    "chroma"
+  ],
+  "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443": [
+    "milvus"
+  ],
   "localhost o https://mi-cluster:9200": [
     "elasticsearch",
     "opendistro",
@@ -4453,6 +4795,12 @@
   ],
   "localhost o https://mi-solr:8983": [
     "solr"
+  ],
+  "localhost o https://xyz.cloud.qdrant.io": [
+    "qdrant"
+  ],
+  "localhost o https://xyz.weaviate.cloud": [
+    "weaviate"
   ],
   "low (más concurrencia)": [
     "oracle_adb"
@@ -4578,11 +4926,13 @@
   "Índices": [
     "couchbase",
     "elasticsearch",
+    "faiss",
     "memgraph",
     "neo4j",
     "opendistro",
     "opensearch",
-    "orientdb"
+    "orientdb",
+    "pinecone"
   ],
   "Índices de búsqueda": [
     "dragonfly",

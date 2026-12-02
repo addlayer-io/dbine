@@ -78,7 +78,8 @@
   },
   "privacy": {
     "local": "Local : rien ne quitte cette machine.",
-    "remote": "Envoyé à {{vendor}} avec votre compte : la question, la structure et l'éditeur, jamais les données."
+    "remote": "Envoyé à {{vendor}} avec votre compte : la question, la structure et l'éditeur, jamais les données.",
+    "remoteOwn": "Envoyé à votre serveur : la question, la structure et l'éditeur, jamais les données."
   },
   "empty": {
     "lead": "Demandez-lui des requêtes, d'expliquer ou de corriger celle de l'éditeur, ou interrogez-le sur la structure de la base.",
@@ -117,7 +118,9 @@
     "approveAll": "Approuver les lectures dans cette conversation",
     "note": "Lecture seule : DBine l'exécute dans une session qui refuse toute modification. Si vous la refusez, le modèle continue sans ces données.",
     "titleStructure": "Le modèle ({{model}}) veut lire la structure de {{connection}} › {{database}} :",
-    "noteStructure": "Uniquement la structure, jamais de lignes. Avec un modèle externe, DBine demande avant chaque lecture choisie par le modèle : un serveur ne peut ainsi pas utiliser ces lectures pour sortir des données de la conversation ou de votre ordinateur. Si vous la refusez, le modèle continue sans cette structure."
+    "noteStructure": "Uniquement la structure, jamais de lignes. Avec un modèle externe, DBine demande avant chaque lecture choisie par le modèle : un serveur ne peut ainsi pas utiliser ces lectures pour sortir des données de la conversation ou de votre ordinateur. Si vous la refusez, le modèle continue sans cette structure.",
+    "titleWrite": "Le modèle ({{model}}) veut modifier {{connection}} › {{database}} avec ce code :",
+    "noteWrite": "Rien n'est exécuté tant que vous ne l'approuvez pas. Si vous le refusez, le modèle continue sans cette modification."
   },
   "link": {
     "title": "Ouvrir le lien",
@@ -168,5 +171,41 @@
     "cancelled": "Annulé : rien n'a été modifié.",
     "again": "Analyser à nouveau",
     "failed": "Impossible d'analyser : {{error}}"
+  },
+  "api": {
+    "heading": "Avec votre clé d'API",
+    "lead": "Utilisez votre compte OpenAI, Anthropic, Azure OpenAI, Google Gemini ou xAI Grok, ou un serveur compatible OpenAI. Le fournisseur facture votre compte ; DBine ne facture rien.",
+    "configure": "Configurer",
+    "edit": "Modifier",
+    "title": "{{provider}} avec votre clé d'API",
+    "key": "Clé d'API",
+    "keyOptional": "Clé d'API (si le serveur en demande une)",
+    "keyPlaceholder": "Collez votre clé",
+    "keySaved": "Enregistrée sur cet ordinateur : laissez vide pour la conserver",
+    "keyWhere": "Obtenez-la sur {{site}}.",
+    "azureUrl": "Point de terminaison de la ressource",
+    "baseUrl": "URL de base",
+    "model": "Modèle",
+    "modelPlaceholder": "Choisissez-en un dans la liste ou saisissez-le",
+    "deployment": "Déploiement",
+    "deploymentPlaceholder": "Le nom du déploiement dans Azure",
+    "privacy": "À chaque question, {{vendor}} reçoit la question, la structure de la base, le texte de l'éditeur et la dernière erreur, selon ses conditions. Jamais de lignes de données.",
+    "privacyOwn": "À chaque question, ce serveur reçoit la question, la structure de la base, le texte de l'éditeur et la dernière erreur. Jamais de lignes de données.",
+    "cost": "{{vendor}} facture votre compte selon votre utilisation. DBine ne facture rien.",
+    "local": "La clé reste chiffrée sur cet ordinateur : elle ne voyage pas avec la sauvegarde dans le cloud.",
+    "test": "Tester",
+    "remove": "Retirer",
+    "removeConfirm": "Retirer la clé et la configuration de {{provider}} de cet ordinateur ?",
+    "urlRequired": "Saisissez l'URL.",
+    "keyRequired": "Collez la clé d'API."
+  },
+  "approvalSetting": {
+    "label": "Demander une approbation avant que l'IA modifie des données ou la structure",
+    "help": "S'applique à l'assistant, aux clients MCP et à l'agent des tâches planifiées, ainsi qu'aux lectures que le serveur ne peut pas garantir en lecture seule. Les connexions en lecture seule ou avec le tag prod ne sont jamais modifiées.",
+    "locked": "Votre organisation exige cette approbation : elle ne peut pas être désactivée.",
+    "offNote": "Désactivée : l'IA exécute ses modifications sans demander. Tout est consigné dans Paramètres › MCP › Activité.",
+    "offTitle": "Désactiver l'approbation",
+    "offConfirm": "Sans approbation, l'assistant, les clients MCP et l'agent des tâches planifiées exécuteront des modifications sur vos bases (INSERT, UPDATE, DELETE, DDL) sans vous demander. Une demande mal comprise, ou un texte de la base que le modèle suit, peut supprimer ou modifier des données. La désactiver quand même ?",
+    "offOk": "Désactiver"
   }
 }

@@ -70,7 +70,11 @@
     "rejected": "ditolak",
     "timeout": "tanpa respons",
     "enforced": "pembacaan dijamin oleh server",
-    "approved_in_chat": "disetujui di obrolan"
+    "approved_in_chat": "disetujui di obrolan",
+    "no_approval": "tanpa meminta persetujuan (dinonaktifkan)",
+    "no_user": "ditolak: DBine sedang tertutup",
+    "refused": "ditolak: kueri menulis data, sedangkan alat ini hanya membaca",
+    "agentStart": "agen tugas dimulai"
   },
   "approveAllOn": "Menyetujui semua sampai DBine ditutup",
   "approveAllOff": "Hapus",
@@ -92,7 +96,15 @@
     "readTitle": "«{{client}}» ingin membaca dari {{connection}} · {{database}}",
     "readTitleNoDb": "«{{client}}» ingin membaca dari {{connection}}",
     "readIntro": "{{client}} meminta pembacaan ini di {{engine}}. {{engine}} tidak dapat menjamin di server bahwa ini baca-saja, sehingga tidak dijalankan sampai Anda menyetujui.",
-    "readApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua pembacaan yang diminta {{client}} sampai Anda menutup DBine atau menghapusnya di Pengaturan › MCP. Penulisan tetap akan ditanyakan."
+    "readApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua pembacaan yang diminta {{client}} sampai Anda menutup DBine atau menghapusnya di Pengaturan › MCP. Penulisan tetap akan ditanyakan.",
+    "taskTitle": "Tugas «{{task}}» ingin mengubah {{connection}} · {{database}}",
+    "taskTitleNoDb": "Tugas «{{task}}» ingin mengubah {{connection}}",
+    "taskReadTitle": "Tugas «{{task}}» ingin membaca dari {{connection}} · {{database}}",
+    "taskReadTitleNoDb": "Tugas «{{task}}» ingin membaca dari {{connection}}",
+    "taskIntro": "Agen AI dari tugas «{{task}}» meminta untuk menjalankan kode ini di {{engine}}. Tidak ada yang dijalankan sampai Anda menyetujui.",
+    "taskReadIntro": "Agen AI dari tugas «{{task}}» meminta pembacaan ini di {{engine}}. {{engine}} tidak dapat memastikan di sisi server bahwa ini hanya baca, sehingga tidak dijalankan sampai Anda menyetujuinya.",
+    "taskRunApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua yang diminta agen tugas «{{task}}» sampai eksekusi tugas ini selesai. Risikonya ada pada Anda: periksa apa yang diminta tugas dari agen sebelum memilihnya.",
+    "taskRunReadApproveAllWarning": "«Setujui semua» menjalankan tanpa bertanya semua pembacaan yang diminta agen tugas «{{task}}» sampai eksekusi tugas ini selesai. Perubahan tetap ditanyakan."
   },
   "ok": "OK",
   "error": "Kesalahan",
@@ -116,5 +128,30 @@
     "vscode": "Jalankan di terminal (digunakan oleh Copilot dalam mode agen).",
     "windsurf": "Tempel di ~/.codeium/windsurf/mcp_config.json.",
     "chatgpt": "ChatGPT tidak dapat terhubung: ia memanggil server MCP dari server OpenAI dan membutuhkan URL publik, sedangkan server DBine sengaja hanya mendengarkan di mesin ini. Untuk memakai model OpenAI, gunakan Codex."
+  },
+  "sessions": {
+    "title": "Sesi agen",
+    "help": "Panggilan berturut-turut dari klien yang sama, tanpa jeda lebih dari 30 menit, membentuk satu sesi. Buka sebagai notebook untuk melihat apa yang dilakukan agen dan melanjutkan dari sana: kuerinya menjadi sel SQL pada koneksi yang digunakan, dan penulisannya menjadi teks agar tidak dijalankan lagi.",
+    "none": "Belum ada sesi",
+    "connections": "Koneksi",
+    "what": "Yang dilakukan",
+    "open": "Buka sebagai notebook",
+    "callsTitle": "Semua panggilan",
+    "calls_other": "{{count}} panggilan",
+    "reads_other": "{{count}} pembacaan",
+    "writes_other": "{{count}} penulisan",
+    "rejected_other": "{{count}} ditolak",
+    "errors_other": "{{count}} kesalahan",
+    "nbTitle": "Sesi {{client}}, {{when}}",
+    "nbConnections": "Koneksi: {{names}}",
+    "nbExplored": "Dijelajahi:",
+    "nbPlan": "Meminta rencana eksekusi kueri ini:",
+    "nbWrote": "Agen menjalankan penulisan ini, disetujui pukul {{at}}:",
+    "nbWroteRows_other": "Agen menjalankan penulisan ini, disetujui pukul {{at}} ({{count}} baris terpengaruh):",
+    "nbRejected": "Ditolak di DBine: tidak dijalankan.",
+    "nbTimeout": "Tidak ada respons di DBine: tidak dijalankan.",
+    "nbRefused": "DBine menolaknya karena kueri ini menulis data, sedangkan alat ini hanya membaca: tidak dijalankan.",
+    "nbFailed": "Gagal: {{error}}",
+    "nbNotKept": "Kueri yang terlalu panjang untuk disimpan utuh: {{summary}}"
   }
 }

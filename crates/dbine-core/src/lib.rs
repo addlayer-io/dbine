@@ -5,6 +5,7 @@ pub mod cache;
 pub mod conn_import;
 pub mod export;
 pub mod file_grants;
+pub mod fingerprint;
 pub mod import;
 pub mod lineage_link;
 pub mod purge;
@@ -13,6 +14,7 @@ pub mod secret_sources;
 pub mod secrets;
 pub mod ssh_profiles;
 pub mod state;
+pub mod statement_times;
 pub mod tasks;
 
 pub use cache::ExplorerCache;

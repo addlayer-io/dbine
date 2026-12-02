@@ -103,6 +103,11 @@ backend:s SIN(float_exp) -> FLOAT
 backend:{0}: pg_proc listed no functions
 snippets.json:families.dax
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 backend:DRIVER={ODBC Driver 18 for SQL Server};SERVER=host,1433;UID=usuario;PWD=…
 backend:database: mibase
@@ -127,3 +132,7 @@ backend:Pulsar
 backend:Redpanda
 backend:Snowflake stage
 backend:Timeplus
+backend:no more {0} sessions for {1}/{2}: {3}
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+lint.json:groups.helixdb

@@ -171,9 +171,10 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> String {
         for ix in &t.indexes {
             match crate::indexes::create(t, ix, parts.if_exists) {
                 Some(s) => out.push(s),
+                // The name is the source's: kept on the comment's line.
                 None => out.push(format!(
                     "-- BigQuery solo tiene índices vectoriales y de búsqueda: el índice {} no se crea.",
-                    ident(&ix.name)
+                    crate::health::comment_text(&ident(&ix.name))
                 )),
             }
         }
@@ -934,6 +935,27 @@ mod tests {
             p.options.get(CLUSTER_BY).map(String::as_str),
             Some("cliente_id, estado")
         );
+    }
+
+    /// An index BigQuery can't create (another engine's, in a copy or a
+    /// sync) is said in a comment that its name can't end.
+    #[test]
+    fn an_index_name_stays_in_its_comment() {
+        let mut p = sample()[1].clone();
+        p.indexes = vec![dbine_driver::IndexDef {
+            name: "ix\nSELECT 1;\r\u{2028}x".into(),
+            columns: vec!["estado".into()],
+            ..Default::default()
+        }];
+        let s = table_ddl(
+            &p,
+            DdlParts {
+                indexes: true,
+                ..Default::default()
+            },
+        );
+        assert!(s.starts_with("-- BigQuery solo tiene"), "{s:?}");
+        assert!(!s.contains(['\n', '\r', '\u{2028}']), "{s:?}");
     }
 
     #[test]

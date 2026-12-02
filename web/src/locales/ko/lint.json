@@ -28,7 +28,15 @@
     "redis": "Redis, Valkey, Dragonfly",
     "etcd": "etcd",
     "cypher": "Neo4j, Memgraph, Neptune",
-    "dax": "Power BI (DAX)"
+    "dax": "Power BI (DAX)",
+    "qdrant": "Qdrant",
+    "chroma": "Chroma",
+    "milvus": "Milvus",
+    "pinecone": "Pinecone",
+    "weaviate": "Weaviate",
+    "ahnlich": "Ahnlich 및 Ahnlich AI",
+    "lancedb": "LanceDB",
+    "helixdb": "HelixDB"
   },
   "problems": {
     "button": "문제 보기",
@@ -182,8 +190,8 @@
     },
     "write-all": {
       "title": "필터 없는 쓰기",
-      "message": "{{call}}에 필터가 없습니다: 전체에 영향을 줍니다",
-      "why": "필터가 없으면 작업이 모든 문서 또는 키를 변경하거나 삭제합니다. 의도한 것이라면 명시적인 필터를 쓰거나 엔진의 비우기 작업을 사용하고, 아니라면 조건을 추가하세요."
+      "message": "{{call}}은(는) 아무것도 거르지 않습니다: 전체에 영향을 줍니다",
+      "why": "필터가 없거나 모든 것을 통과시키는 필터라면 작업이 모든 문서, 레코드 또는 키를 변경하거나 삭제합니다. 의도한 것이라면 명시적인 필터를 쓰거나 엔진의 비우기 작업을 사용하고, 아니라면 조건을 추가하세요."
     },
     "where-operator": {
       "title": "$where",
@@ -198,7 +206,7 @@
     "read-all": {
       "title": "필터 없는 읽기",
       "message": "필터 없는 {{call}}은(는) 전체를 읽습니다",
-      "why": "모든 문서 또는 키를 가져옵니다. 필요한 것만 가져오도록 필터, 프로젝션, 제한을 추가하세요."
+      "why": "모든 문서, 레코드 또는 키를 가져옵니다. 필요한 것만 가져오도록 필터, 프로젝션, 제한을 추가하세요."
     },
     "keys-command": {
       "title": "KEYS",
@@ -280,6 +288,21 @@
       "message": "{{fn}}: 값을 변수에 저장하세요",
       "why": "EARLIER와 EARLIEST는 이전 행 컨텍스트를 읽기 때문에 수식을 따라가기 어렵게 만듭니다. 반복기 앞에서 값을 변수(VAR)에 저장하고 안에서 사용하세요. 결과는 같고 수식을 위에서 아래로 읽을 수 있습니다."
     },
+    "drop-collection": {
+      "title": "컬렉션 전체 삭제",
+      "message": "{{call}}은(는) 지정한 대상을 모든 데이터와 함께 완전히 삭제합니다",
+      "why": "컬렉션, 인덱스, 네임스페이스, 스토어 또는 테이블을 모든 레코드와 함께 삭제하며 되돌릴 수 없습니다. 백업에서만 복구할 수 있습니다. 올바른 서버에 연결되어 있는지, 이름이 의도한 것인지 확인하세요. 일부 레코드만 지우려면 필터로 삭제하세요."
+    },
+    "model-call": {
+      "title": "모델을 호출하는 검색",
+      "message": "{{call}}은(는) Weaviate가 모델을 호출하게 하며, 그 요금은 공급자가 청구합니다",
+      "why": "nearText, hybrid, ask와 이미지·오디오·동영상 검색에서는 Weaviate가 텍스트나 파일을 컬렉션의 벡터라이저로 보내 벡터로 변환합니다. generate는 생성 모델로, rerank는 리랭커로 보냅니다. 모듈이 외부 공급자의 것이라면 검색할 때마다 사용자 계정에 요금이 청구됩니다. 이미 가진 벡터로 검색하려면 nearVector를 쓰거나 hybrid에 벡터를 전달하세요."
+    },
+    "distance-without-limit": {
+      "title": "LIMIT 없는 ORDER BY distance(…)",
+      "message": "LIMIT 없는 ORDER BY distance(…)는 모든 행의 거리를 계산하고 테이블 전체를 정렬합니다",
+      "why": "LanceDB는 ORDER BY distance(…) LIMIT k 형태일 때만 인덱스로 벡터 검색을 합니다. LIMIT이 없으면 쿼리가 모든 행의 거리를 계산하고 모두 정렬합니다. 인덱스 없는 전체 스캔입니다. 필요한 이웃 수를 LIMIT으로 지정하세요."
+    },
     "unknown-table": {
       "title": "알 수 없는 테이블",
       "message": "「{{name}}」이(가) 이 데이터베이스에 없습니다",
@@ -289,6 +312,11 @@
       "title": "알 수 없는 열",
       "message": "「{{table}}」에 열 「{{column}}」이(가) 없습니다",
       "why": "이 열이 불러온 테이블 열 목록에 없습니다. 한정된 열(별칭.열)이나 INSERT의 열 목록에 있는 열만, 테이블이 존재하고 열이 이미 불러와진 경우에만 검사합니다."
+    },
+    "drop-index": {
+      "title": "인덱스 삭제",
+      "message": "{{property}}의 {{kind}} 인덱스를 삭제합니다. 데이터는 남지만 이 인덱스를 쓰는 검색은 실패하거나 레이블 전체를 훑습니다",
+      "why": "노드와 에지는 남지만, HelixDB에서 벡터 검색과 텍스트 검색은 해당 인덱스가 있어야만 동작합니다. 인덱스가 없으면 vector_search_…와 text_search_…는 index_not_found를 반환합니다. 동등 인덱스나 범위 인덱스가 없으면 해당 속성의 필터와 정렬이 레이블의 모든 요소를 훑고, 고유 인덱스는 더 이상 중복 값을 막지 못합니다. 다시 만들면 백그라운드에서 모든 요소에 대해 재구성됩니다. 올바른 서버에 연결되어 있는지, 그리고 원하는 인덱스가 맞는지 확인하십시오."
     }
   }
 }

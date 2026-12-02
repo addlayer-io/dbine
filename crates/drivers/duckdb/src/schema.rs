@@ -252,14 +252,39 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> String {
         indexes: false,
         ..parts
     };
-    let body = ddl::table_ddl(&FLAVOR, &t, rest);
+    let mut body = ddl::table_ddl(&FLAVOR, &t, rest);
+    // UNIQUE constraints inside CREATE TABLE: a foreign key may reference
+    // one, never a unique index, and a table referencing this one may come
+    // right after it (issue #240).
+    let constraints: Vec<String> = t
+        .indexes
+        .iter()
+        .filter(|ix| is_constraint(ix))
+        .map(|ix| {
+            let cols: Vec<String> = ix
+                .columns
+                .iter()
+                .map(|c| dbine_driver::sql::quote_ident(Quote::Double, c))
+                .collect();
+            format!(",\n    UNIQUE ({})", cols.join(", "))
+        })
+        .collect();
+    if parts.create && !constraints.is_empty() {
+        if let Some(at) = body.find("\n);") {
+            body.insert_str(at, &constraints.concat());
+        }
+    }
     if !body.is_empty() {
         out.push(body);
     }
     if parts.indexes {
         let name = qualified_name(Quote::Double, schema, &t.name);
         let mut prelude = false;
-        for ix in &t.indexes {
+        for ix in t
+            .indexes
+            .iter()
+            .filter(|ix| !(parts.create && is_constraint(ix)))
+        {
             let keys = ix
                 .columns
                 .iter()
@@ -306,6 +331,14 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> String {
         }
     }
     out.join("\n")
+}
+
+/// Index option: `UNIQUE` on the index behind a UNIQUE constraint (DuckDB
+/// lists those among its constraints, not its indexes).
+pub const CONSTRAINT: &str = "constraint";
+
+fn is_constraint(ix: &IndexDef) -> bool {
+    ix.options.get(CONSTRAINT).is_some_and(|c| c == "UNIQUE")
 }
 
 /// Index option: the `WITH (…)` of an index of an extension's kind
@@ -914,12 +947,14 @@ pub fn assemble(cat: Catalog) -> Vec<TableSchema> {
                     columns: cols,
                 })
             }
-            // Backed by an ART index, like CREATE UNIQUE INDEX.
+            // Backed by an ART index, like CREATE UNIQUE INDEX, but only a
+            // constraint can be what a foreign key references.
             "UNIQUE" => t.indexes.push(IndexDef {
                 name: s(r, 3),
                 columns: cols,
                 unique: true,
                 kind: Some("ART".into()),
+                options: [(CONSTRAINT.to_string(), "UNIQUE".to_string())].into(),
                 ..Default::default()
             }),
             "FOREIGN KEY" => t.foreign_keys.push(ForeignKeyDef {

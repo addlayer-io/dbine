@@ -141,6 +141,7 @@ backend:Cloud SQL para MySQL
 backend:Cloud SQL para PostgreSQL
 backend:Delta (en línea)
 backend:Delta (fuera de línea)
+backend:Ejecutor
 backend:En línea
 backend:En línea (ONLINE)
 backend:Formato
@@ -236,6 +237,11 @@ snippets.json:families.dax
 backend:Modelo
 backend:importación
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 editor.json:tableHover.format
 vectors.json:viewer.min
@@ -267,3 +273,14 @@ backend:Timeplus
 dependencies.json:database.tab
 dependencies.json:kind.notebook
 dependencies.json:kind.pipeline
+backend:no more {0} sessions for {1}/{2}: {3}
+ai.json:api.model
+backend:Traslado
+backend:Importación
+backend:Importación {0}
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+vectors.json:search.stats.time
+tasks.json:elapsed.ms
+lint.json:groups.helixdb
+scheduled.json:agent.model

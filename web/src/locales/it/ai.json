@@ -78,7 +78,8 @@
   },
   "privacy": {
     "local": "Locale: nulla esce da questa macchina.",
-    "remote": "Va a {{vendor}} con il tuo account: la domanda, la struttura e l'editor, mai i dati."
+    "remote": "Va a {{vendor}} con il tuo account: la domanda, la struttura e l'editor, mai i dati.",
+    "remoteOwn": "Va al tuo server: la domanda, la struttura e l'editor, mai i dati."
   },
   "empty": {
     "lead": "Chiedigli query, di spiegare o correggere quella dell'editor, o chiedigli della struttura del database.",
@@ -117,7 +118,9 @@
     "approveAll": "Approva le letture in questa conversazione",
     "note": "Sola lettura: DBine la esegue in una sessione che rifiuta qualsiasi modifica. Se la rifiuti, il modello prosegue senza quei dati.",
     "titleStructure": "Il modello ({{model}}) vuole leggere la struttura di {{connection}} › {{database}}:",
-    "noteStructure": "Solo la struttura, mai righe. Con un modello esterno, DBine chiede prima di ogni lettura scelta dal modello: così un server non può usare quelle letture per portare fuori dati dalla conversazione o dal tuo computer. Se la rifiuti, il modello prosegue senza quella struttura."
+    "noteStructure": "Solo la struttura, mai righe. Con un modello esterno, DBine chiede prima di ogni lettura scelta dal modello: così un server non può usare quelle letture per portare fuori dati dalla conversazione o dal tuo computer. Se la rifiuti, il modello prosegue senza quella struttura.",
+    "titleWrite": "Il modello ({{model}}) vuole modificare {{connection}} › {{database}} con questo codice:",
+    "noteWrite": "Non viene eseguito nulla finché non lo approvi. Se lo rifiuti, il modello prosegue senza questa modifica."
   },
   "link": {
     "title": "Apri link",
@@ -168,5 +171,41 @@
     "cancelled": "Annullato: non è stato modificato nulla.",
     "again": "Analizza di nuovo",
     "failed": "Impossibile analizzare: {{error}}"
+  },
+  "api": {
+    "heading": "Con la tua chiave API",
+    "lead": "Usa il tuo account OpenAI, Anthropic, Azure OpenAI, Google Gemini o xAI Grok, o un server compatibile con OpenAI. Il provider addebita sul tuo account; DBine non addebita nulla.",
+    "configure": "Configura",
+    "edit": "Modifica",
+    "title": "{{provider}} con la tua chiave API",
+    "key": "Chiave API",
+    "keyOptional": "Chiave API (se il server la richiede)",
+    "keyPlaceholder": "Incolla la tua chiave",
+    "keySaved": "Salvata su questo computer: lasciala vuota per non cambiarla",
+    "keyWhere": "La ottieni su {{site}}.",
+    "azureUrl": "Endpoint della risorsa",
+    "baseUrl": "URL di base",
+    "model": "Modello",
+    "modelPlaceholder": "Scegline uno dall'elenco o scrivilo",
+    "deployment": "Distribuzione",
+    "deploymentPlaceholder": "Il nome della distribuzione in Azure",
+    "privacy": "A ogni domanda, {{vendor}} riceve la domanda, la struttura del database, il testo dell'editor e l'ultimo errore, secondo i suoi termini. Mai righe di dati.",
+    "privacyOwn": "A ogni domanda, quel server riceve la domanda, la struttura del database, il testo dell'editor e l'ultimo errore. Mai righe di dati.",
+    "cost": "{{vendor}} addebita sul tuo account in base all'uso. DBine non addebita nulla.",
+    "local": "La chiave resta cifrata su questo computer: non viaggia con il backup nel cloud.",
+    "test": "Prova",
+    "remove": "Rimuovi",
+    "removeConfirm": "Rimuovere la chiave e la configurazione di {{provider}} da questo computer?",
+    "urlRequired": "Scrivi l'URL.",
+    "keyRequired": "Incolla la chiave API."
+  },
+  "approvalSetting": {
+    "label": "Chiedi l'approvazione prima che l'IA modifichi dati o struttura",
+    "help": "Vale per l'assistente, i client MCP e l'agente delle attività pianificate, e anche per le letture che il server non può garantire come di sola lettura. Le connessioni di sola lettura o con il tag prod non vengono mai modificate.",
+    "locked": "La tua organizzazione richiede questa approvazione, quindi non può essere disattivata.",
+    "offNote": "Disattivata: l'IA esegue le sue modifiche senza chiedere. Tutto viene registrato in Impostazioni › MCP › Attività.",
+    "offTitle": "Disattiva l'approvazione",
+    "offConfirm": "Senza approvazione, l'assistente, i client MCP e l'agente delle attività pianificate eseguiranno modifiche sui tuoi database (INSERT, UPDATE, DELETE, DDL) senza chiederti nulla. Una richiesta fraintesa, o un testo del database che il modello segue, può eliminare o modificare dati. La disattivi comunque?",
+    "offOk": "Disattiva"
   }
 }

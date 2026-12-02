@@ -1035,12 +1035,22 @@ fn vector_functions(driver: &str) -> &'static [&'static str] {
             "normalize_vector",
         ],
         "cosmosdb" => &["vectordistance"],
+        "lancedb" => LANCEDB,
         // Not `vector_embedding` (it runs a model).
         "hana" => &[
             "cosine_similarity",
             "l2distance",
             "to_real_vector",
             "cardinality",
+        ],
+        // Db2 12.1.2+ (the ODBC preset): the vector search's functions and
+        // the vector's own readers.
+        "db2" => &[
+            "vector_distance",
+            "vector",
+            "vector_dimension_count",
+            "vector_norm",
+            "vector_serialize",
         ],
         _ => &[],
     }
@@ -1140,6 +1150,321 @@ const PGVECTOR: &[&str] = &[
     "subvector",
     "hamming_distance",
     "jaccard_distance",
+];
+
+/// LanceDB: DBine plans its reads with DataFusion (`Session::run_read_only`,
+/// writes refused by the planner), in a context with DataFusion's built-ins
+/// and LanceDB's own functions (`distance`, `exact_distance`,
+/// `cosine_distance`, `inner_product`, the `fts` table function) and no
+/// others: no user's function can take one of these names. None has a side
+/// effect: DataFusion's built-ins compute (some are volatile, `random()`,
+/// `now()`, `uuid()`, none writes or reads a file), and `fts` searches a
+/// table. DataFusion 54's names (its scalar, aggregate, window and table
+/// functions), the one LanceDB 0.41 brings.
+const LANCEDB: &[&str] = &[
+    "abs",
+    "acos",
+    "acosh",
+    "approx_distinct",
+    "approx_median",
+    "approx_percentile_cont",
+    "approx_percentile_cont_with_weight",
+    "array_agg",
+    "array_any_value",
+    "array_append",
+    "array_cat",
+    "array_compact",
+    "array_concat",
+    "array_contains",
+    "array_dims",
+    "array_distance",
+    "array_distinct",
+    "array_element",
+    "array_empty",
+    "array_except",
+    "array_extract",
+    "array_has",
+    "array_has_all",
+    "array_has_any",
+    "array_indexof",
+    "array_intersect",
+    "array_join",
+    "array_length",
+    "array_max",
+    "array_min",
+    "array_ndims",
+    "array_normalize",
+    "array_pop_back",
+    "array_pop_front",
+    "array_position",
+    "array_positions",
+    "array_prepend",
+    "array_push_back",
+    "array_push_front",
+    "array_remove",
+    "array_remove_all",
+    "array_remove_n",
+    "array_repeat",
+    "array_replace",
+    "array_replace_all",
+    "array_replace_n",
+    "array_resize",
+    "array_reverse",
+    "array_slice",
+    "array_sort",
+    "array_to_string",
+    "array_union",
+    "arrays_overlap",
+    "arrays_zip",
+    "arrow_cast",
+    "arrow_field",
+    "arrow_metadata",
+    "arrow_try_cast",
+    "arrow_typeof",
+    "ascii",
+    "asin",
+    "asinh",
+    "atan",
+    "atan2",
+    "atanh",
+    "avg",
+    "bit_and",
+    "bit_length",
+    "bit_or",
+    "bit_xor",
+    "bool_and",
+    "bool_or",
+    "btrim",
+    "cardinality",
+    "cast_to_type",
+    "cbrt",
+    "ceil",
+    "char_length",
+    "character_length",
+    "chr",
+    "coalesce",
+    "concat",
+    "concat_ws",
+    "contains",
+    "corr",
+    "cos",
+    "cosh",
+    "cosine_distance",
+    "cot",
+    "count",
+    "covar",
+    "covar_pop",
+    "covar_samp",
+    "cume_dist",
+    "current_date",
+    "current_time",
+    "current_timestamp",
+    "date_bin",
+    "date_format",
+    "date_part",
+    "date_trunc",
+    "datepart",
+    "datetrunc",
+    "decode",
+    "degrees",
+    "dense_rank",
+    "digest",
+    "distance",
+    "dot_product",
+    "element_at",
+    "empty",
+    "encode",
+    "ends_with",
+    "exact_distance",
+    "exp",
+    "factorial",
+    "find_in_set",
+    "first_value",
+    "flatten",
+    "floor",
+    "from_unixtime",
+    "fts",
+    "gcd",
+    "generate_series",
+    "get_field",
+    "greatest",
+    "grouping",
+    "ifnull",
+    "initcap",
+    "inner_product",
+    "instr",
+    "isnan",
+    "iszero",
+    "lag",
+    "last_value",
+    "lcm",
+    "lead",
+    "least",
+    "left",
+    "length",
+    "levenshtein",
+    "list_any_value",
+    "list_append",
+    "list_cat",
+    "list_compact",
+    "list_concat",
+    "list_contains",
+    "list_dims",
+    "list_distance",
+    "list_distinct",
+    "list_element",
+    "list_empty",
+    "list_except",
+    "list_extract",
+    "list_has",
+    "list_has_all",
+    "list_has_any",
+    "list_indexof",
+    "list_intersect",
+    "list_join",
+    "list_length",
+    "list_max",
+    "list_ndims",
+    "list_normalize",
+    "list_pop_back",
+    "list_pop_front",
+    "list_position",
+    "list_positions",
+    "list_prepend",
+    "list_push_back",
+    "list_push_front",
+    "list_remove",
+    "list_remove_all",
+    "list_remove_n",
+    "list_repeat",
+    "list_replace",
+    "list_replace_all",
+    "list_replace_n",
+    "list_resize",
+    "list_reverse",
+    "list_slice",
+    "list_sort",
+    "list_to_string",
+    "list_union",
+    "list_zip",
+    "ln",
+    "log",
+    "log10",
+    "log2",
+    "lower",
+    "lpad",
+    "ltrim",
+    "make_array",
+    "make_date",
+    "make_list",
+    "make_time",
+    "map",
+    "map_entries",
+    "map_extract",
+    "map_keys",
+    "map_values",
+    "max",
+    "md5",
+    "mean",
+    "median",
+    "min",
+    "named_struct",
+    "nanvl",
+    "now",
+    "nth_value",
+    "ntile",
+    "nullif",
+    "nvl",
+    "nvl2",
+    "octet_length",
+    "overlay",
+    "percent_rank",
+    "percentile_cont",
+    "pi",
+    "position",
+    "pow",
+    "power",
+    "quantile_cont",
+    "radians",
+    "rand",
+    "random",
+    "range",
+    "rank",
+    "regexp_count",
+    "regexp_instr",
+    "regexp_like",
+    "regexp_match",
+    "regexp_replace",
+    "regr_avgx",
+    "regr_avgy",
+    "regr_count",
+    "regr_intercept",
+    "regr_r2",
+    "regr_slope",
+    "regr_sxx",
+    "regr_sxy",
+    "regr_syy",
+    "repeat",
+    "replace",
+    "reverse",
+    "right",
+    "round",
+    "row",
+    "row_number",
+    "rpad",
+    "rtrim",
+    "sha224",
+    "sha256",
+    "sha384",
+    "sha512",
+    "signum",
+    "sin",
+    "sinh",
+    "split_part",
+    "sqrt",
+    "starts_with",
+    "stddev",
+    "stddev_pop",
+    "stddev_samp",
+    "string_agg",
+    "string_to_array",
+    "string_to_list",
+    "strpos",
+    "struct",
+    "substr",
+    "substr_index",
+    "substring",
+    "substring_index",
+    "sum",
+    "tan",
+    "tanh",
+    "to_char",
+    "to_date",
+    "to_hex",
+    "to_local_time",
+    "to_time",
+    "to_timestamp",
+    "to_timestamp_micros",
+    "to_timestamp_millis",
+    "to_timestamp_nanos",
+    "to_timestamp_seconds",
+    "to_unixtime",
+    "today",
+    "translate",
+    "trim",
+    "trunc",
+    "try_cast_to_type",
+    "union_extract",
+    "union_tag",
+    "upper",
+    "uuid",
+    "var",
+    "var_pop",
+    "var_population",
+    "var_samp",
+    "var_sample",
+    "version",
+    "with_metadata",
 ];
 
 /// CockroachDB's native vectors (25.2), pgvector's names.
@@ -1284,7 +1609,9 @@ pub(crate) fn dax_approval_free(units: &[ScriptStatement]) -> Result<(), String>
 }
 
 /// `driver` is the driver's id (its vector functions, [`vector_functions`]);
-/// `hint` its dialect hint (the family's built-ins).
+/// `hint` its dialect hint (the family's built-ins). HelixDB's console takes
+/// Cypher, SQL and native queries: only a native read batch skips the
+/// approval ([`super::helixdb`]), whatever the driver's language says.
 pub(crate) fn approval_free(
     language: Language,
     driver: &str,
@@ -1292,8 +1619,14 @@ pub(crate) fn approval_free(
     dialect: &ScriptDialect,
     query: &str,
 ) -> Result<(), String> {
+    if driver == "helixdb" {
+        return super::helixdb::approval_free(query);
+    }
     if language == Language::Cypher {
         return super::cypher::approval_free(driver, query);
+    }
+    if language == Language::Graphql {
+        return super::graphql::approval_free(driver, query);
     }
     if language != Language::Sql {
         return Err(format!("{language:?} statements aren't checked"));
@@ -1777,6 +2110,12 @@ mod tests {
             let id = d.info().id;
             let list = vector_functions(id);
             for f in never.iter().chain(&models) {
+                // A bare `distance` could be a user's function elsewhere; on
+                // LanceDB it's the console's own (its DataFusion context has
+                // no user functions).
+                if id == "lancedb" && *f == "distance" {
+                    continue;
+                }
                 assert!(!list.contains(f), "{f} is listed for {id}");
             }
             assert!(
@@ -1794,6 +2133,45 @@ mod tests {
         let d = dbine_drivers::find(driver).expect(driver);
         let info = d.info();
         approval_free(info.language, info.id, info.dialect, &d.script_dialect(), q)
+    }
+
+    /// Weaviate's GraphQL goes to its own check (`reads::graphql`), as the
+    /// driver describes itself: a similarity search over a given vector
+    /// skips the approval, one that vectorizes text with a model asks.
+    #[test]
+    fn mcp_allowlist_weaviate_graphql_goes_to_its_own_check() {
+        assert_eq!(
+            on(
+                "weaviate",
+                r#"{ Get { Article(nearVector: {vector: [0.1, 0.2]}, where: {path: ["year"], operator: Equal, valueInt: 2001}) { title _additional { id distance } } } }"#
+            ),
+            Ok(())
+        );
+        assert!(on(
+            "weaviate",
+            r#"{ Get { Article(nearText: {concepts: ["x"]}) { title } } }"#
+        )
+        .is_err());
+        assert!(on("weaviate", "GET /v1/schema").is_err());
+    }
+
+    /// HelixDB, whose driver says Cypher, goes to its own check (`reads::helixdb`): a native
+    /// read batch skips the approval, which the server enforces; Cypher and SQL, which it only
+    /// plans as reads, ask, even calling nothing but Neo4j's built-ins.
+    #[test]
+    fn mcp_allowlist_helixdb_native_reads_go_to_their_own_check() {
+        let read = r#"{"request_type":"read","query":{"read":{"entries":[{"query":{"name":"n","root":{"count":{"input":{"nodes":{}}}}}}],"returns":["n"]}}}"#;
+        assert_eq!(on("helixdb", read), Ok(()));
+        assert_eq!(on("helixdb", &format!("POST /v2/query\n{read}")), Ok(()));
+        for q in [
+            "MATCH (d:Doc) RETURN count(d)",
+            "SELECT count(*) FROM Doc",
+            r#"{"request_type":"write","query":{"write":{"entries":[]}}}"#,
+        ] {
+            assert!(on("helixdb", q).is_err(), "{q}");
+        }
+        // The same Cypher skips it on Neo4j, which runs it in READ access mode.
+        assert_eq!(on("neo4j", "MATCH (d:Doc) RETURN count(d)"), Ok(()));
     }
 
     /// Similarity searches run without approval where the server enforces
@@ -1861,6 +2239,14 @@ mod tests {
             on(
                 "oracle",
                 "SELECT id FROM t ORDER BY VECTOR_DISTANCE(v, TO_VECTOR('[1,2]'), COSINE) FETCH FIRST 5 ROWS ONLY"
+            ),
+            Ok(())
+        );
+        // The vector search's own query on Db2.
+        assert_eq!(
+            on(
+                "db2",
+                "SELECT t.*, VECTOR_DISTANCE(t.\"V\", VECTOR('[1,2]', 2, FLOAT32), COSINE) AS \"distance\" FROM \"T\" t ORDER BY \"distance\" FETCH FIRST 5 ROWS ONLY"
             ),
             Ok(())
         );
@@ -2086,5 +2472,42 @@ mod tests {
         );
         // The check itself calls no function the allowlist doesn't know.
         assert_eq!(on("postgres", &sql), Ok(()));
+    }
+
+    /// LanceDB's reads are planned by DataFusion in DBine, with writes
+    /// refused by the planner (`Session::run_read_only`): its functions are
+    /// DataFusion's built-ins and LanceDB's own (`distance()`, `fts()`…),
+    /// none with a side effect, and the context has no others, so a read
+    /// that calls only those runs without approval.
+    #[test]
+    fn mcp_allowlist_lancedb_reads_need_no_approval() {
+        for q in [
+            "SELECT id, _distance FROM docs ORDER BY distance(vec, [1.0, 0.0], 'metric=cosine,nprobes=20') LIMIT 5",
+            "SELECT id, exact_distance(vec, [1.0, 0.0]), cosine_distance(vec, [1.0, 0.0]), inner_product(vec, [1.0, 0.0]) FROM docs",
+            r#"SELECT id, _score FROM fts('docs', '{"match": {"column": "t", "terms": "cat"}}') LIMIT 5"#,
+            "SELECT array_length(vec), array_distance(vec, make_array(1.0, 0.0)), cardinality(vec), arrow_typeof(vec) FROM docs",
+            "SELECT date_trunc('day', ts), to_char(ts, '%Y'), regexp_like(t, 'a.*'), concat_ws('-', t, t), substr(t, 1, 2), length(t) FROM docs",
+            "SELECT approx_percentile_cont(n, 0.5), median(n), stddev(n), string_agg(t, ','), array_agg(id), approx_distinct(t) FROM docs",
+            "SELECT id, row_number() OVER (ORDER BY n) FROM docs",
+            "SELECT * FROM generate_series(1, 3)",
+            "SELECT * FROM range(1, 3)",
+        ] {
+            assert_eq!(on("lancedb", q), Ok(()), "{q}");
+        }
+        // Anything else asks: a name DataFusion and LanceDB don't have, a
+        // qualified or a quoted one.
+        assert_eq!(
+            on("lancedb", "SELECT my_udf(x) FROM t"),
+            Err("my_udf".into())
+        );
+        assert_eq!(on("lancedb", "SELECT pg_sleep(1)"), Err("pg_sleep".into()));
+        assert_eq!(on("lancedb", "SELECT s.f(1)"), Err("s.f".into()));
+        assert!(on("lancedb", r#"SELECT "distance"(v, v) FROM t"#).is_err());
+        // LanceDB's names are LanceDB's only.
+        assert_eq!(
+            on("duckdb", "SELECT distance(v, v) FROM t"),
+            Err("distance".into())
+        );
+        assert_eq!(on("sqlite", "SELECT fts('t', 'x')"), Err("fts".into()));
     }
 }

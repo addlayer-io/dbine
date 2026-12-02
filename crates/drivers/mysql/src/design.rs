@@ -41,6 +41,8 @@ pub(crate) fn capabilities(v: Variant) -> Capabilities {
         jobs: crate::jobs::supported(v),
         scheduler: crate::jobs::supported(v),
         vectors: crate::vectors::supported(v),
+        statement_progress: crate::eta::progress_supported(v),
+        statement_stats: crate::eta::stats_supported(v),
         billed_metadata: false,
     }
 }
@@ -1707,20 +1709,48 @@ pub(crate) fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> String {
+    insert_script_binary(v, target, columns, rows, &[])
+}
+
+/// Whether a column of type `ty` holds bytes: the binary strings, BLOBs,
+/// BIT and the spatial types (MySQL's own SRID + WKB).
+pub(crate) fn is_binary_type(ty: &str) -> bool {
+    let t = ty.trim().to_ascii_lowercase();
+    let base = t.split(['(', ' ']).next().unwrap_or("");
+    matches!(
+        base,
+        "binary" | "varbinary" | "tinyblob" | "blob" | "mediumblob" | "longblob" | "bit"
+    ) || dbine_driver::is_spatial_type(&t)
+}
+
+/// [`insert_script`], with the columns that hold bytes (`binary`, by
+/// position; missing ones don't): their `0x…` values (as the results give
+/// them) go as hex literals, `X'…'`, which a binary string, a BLOB, a BIT
+/// and a geometry all take, never as text (issue #240).
+pub(crate) fn insert_script_binary(
+    v: Variant,
+    target: &ObjectRef,
+    columns: &[String],
+    rows: &[Vec<Value>],
+    binary: &[bool],
+) -> String {
     if v == Variant::Manticore {
         return manticore_inserts(&target.name, columns, rows);
     }
     // Backslashes are escapes in the default sql_mode (and in the
     // emulations); the builder doubles the quotes.
     let f = flavor(v);
-    ddl::insert_script_with(
+    ddl::insert_script_by_column(
         &f,
         target.schema(),
         &target.name,
         columns,
         rows,
         100,
-        &|c| value_literal(v, &f, c),
+        &|i, c| match dbine_driver::json_bytes_hex(c) {
+            Some(hex) if binary.get(i).copied().unwrap_or(false) => format!("X'{hex}'"),
+            _ => value_literal(v, &f, c),
+        },
     )
 }
 
@@ -1979,6 +2009,45 @@ pub(crate) fn manticore_value(v: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// Issue #240: bytes went to a data script as text ('0x…'), which a
+    /// BINARY(n) refused and a BLOB stored as those characters.
+    #[test]
+    fn bytes_go_to_a_data_script_as_hex_literals() {
+        let target = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let types = [
+            "binary(4)",
+            "blob",
+            "bit(8)",
+            "geometry",
+            "varchar(10)",
+            "varbinary(9)",
+        ];
+        let binary: Vec<bool> = types.iter().map(|t| is_binary_type(t)).collect();
+        assert_eq!(binary, [true, true, true, true, false, true]);
+        let names: Vec<String> = ["b", "bl", "bt", "g", "s", "cut"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let row = vec![
+            serde_json::json!("0x00FF2700"),
+            serde_json::json!("0x"),
+            serde_json::json!("0x02"),
+            serde_json::json!("0xE6100000010100000000000000000024400000000000003440"),
+            serde_json::json!("0x41"),
+            serde_json::json!("0xABCD…"),
+        ];
+        let s = insert_script_binary(Variant::MySql, &target, &names, &[row], &binary);
+        assert!(
+            s.contains("(X'00FF2700', X'', X'02', X'E6100000010100000000000000000024400000000000003440', '0x41', '0xABCD…')"),
+            "{s}"
+        );
+    }
+
     use super::*;
     use dbine_driver::{ColumnDef, ForeignKeyDef, IndexDef, KeyDef};
     use serde_json::json;

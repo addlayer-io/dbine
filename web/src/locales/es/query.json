@@ -106,6 +106,7 @@
   },
   "moreActions": "Más acciones",
   "runs": {
+    "pauseLost": "No se pudieron recuperar las filas guardadas de este resultado mientras la pestaña estaba en pausa. Volvé a ejecutar la consulta para verlas.",
     "label": "Resultados de las ejecuciones",
     "pin": "Fijar",
     "unpin": "Quitar fijación",
@@ -119,5 +120,43 @@
     "closeUnpinned": "Cerrar las no fijadas",
     "ranAt": "Ejecutada: {{time}}",
     "namePlaceholder": "Nombre del resultado"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (similar)",
+    "approxMore": "≈ {{duration}} o más",
+    "approxMoreSimilar": "≈ {{duration}} o más (similar)",
+    "tip": {
+      "history_one": "Tiempo estimado según la última ejecución de esta consulta en esta conexión.",
+      "history_other": "Tiempo estimado: la mediana de las últimas {{count}} ejecuciones de esta consulta en esta conexión.",
+      "similar_one": "Tiempo estimado según una ejecución de una consulta parecida (la misma con otros valores) en esta conexión.",
+      "similar_other": "Tiempo estimado: la mediana de {{count}} ejecuciones de consultas parecidas (la misma con otros valores) en esta conexión.",
+      "engine_one": "Tiempo estimado según las estadísticas del motor ({{source}}): {{count}} ejecución registrada.",
+      "engine_other": "Tiempo estimado según las estadísticas del motor ({{source}}): el promedio de {{count}} ejecuciones registradas.",
+      "enginePlan": "Tiempo estimado según el plan del motor ({{source}}).",
+      "script": "Tiempo estimado del script: la suma de las sentencias que tienen estimación.",
+      "scriptHistory_one": "{{count}} sentencia según sus ejecuciones anteriores en esta conexión.",
+      "scriptHistory_other": "{{count}} sentencias según sus ejecuciones anteriores en esta conexión.",
+      "scriptSimilar_one": "{{count}} sentencia según consultas parecidas en esta conexión.",
+      "scriptSimilar_other": "{{count}} sentencias según consultas parecidas en esta conexión.",
+      "scriptEngine_one": "{{count}} sentencia según las estadísticas del motor ({{sources}}).",
+      "scriptEngine_other": "{{count}} sentencias según las estadísticas del motor ({{sources}}).",
+      "unknown_one": "{{count}} sentencia no tiene estimación: puede tardar más.",
+      "unknown_other": "{{count}} sentencias no tienen estimación: puede tardar más."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, más de lo estimado",
+      "percent": "{{elapsed}} · {{percent}} %",
+      "remaining": "{{elapsed}} · faltan {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}} %, faltan {{remaining}}"
+    },
+    "runTip": {
+      "left": "Faltan unos {{remaining}}.",
+      "over": "Ya tardó más de lo estimado ({{estimate}}).",
+      "engine": "Progreso que informa el motor ({{source}}).",
+      "enginePhase": "Progreso que informa el motor ({{source}}): {{phase}}.",
+      "statement": "Sentencia {{n}} de {{total}}."
+    }
   }
 }

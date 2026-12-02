@@ -364,13 +364,66 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> String {
+    insert_script_typed(schema, table, columns, &[], rows)
+}
+
+/// The geo types, whose values are tuples (a point) and arrays of them.
+fn is_geo(type_name: &str) -> bool {
+    let t = type_name.trim();
+    let t = t
+        .strip_prefix("Nullable(")
+        .and_then(|t| t.strip_suffix(')'))
+        .unwrap_or(t);
+    matches!(
+        t.to_ascii_lowercase().as_str(),
+        "point" | "ring" | "linestring" | "multilinestring" | "polygon" | "multipolygon"
+    )
+}
+
+/// A geo value as ClickHouse writes it, `(x, y)` points in `[…]` arrays:
+/// results give it as JSON arrays (`[[1,2],[3,4]]`), which ClickHouse reads
+/// as arrays, not as the tuples a point is (issue #240).
+fn geo_literal(v: &Value) -> Option<String> {
+    fn lit(j: &Value) -> Option<String> {
+        let a = j.as_array()?;
+        if a.len() == 2 && a.iter().all(Value::is_number) {
+            return Some(format!("({}, {})", a[0], a[1]));
+        }
+        let items: Option<Vec<String>> = a.iter().map(lit).collect();
+        Some(format!("[{}]", items?.join(", ")))
+    }
+    match v {
+        Value::String(s) => lit(&serde_json::from_str(s).ok()?),
+        Value::Array(_) => lit(v),
+        _ => None,
+    }
+}
+
+/// [`insert_script`] knowing the columns' types (`types`, by position; a
+/// missing one is untyped): a geo value goes as tuples.
+pub fn insert_script_typed(
+    schema: Option<&str>,
+    table: &str,
+    columns: &[String],
+    types: &[String],
+    rows: &[Vec<Value>],
+) -> String {
     let name = qualified(schema, table);
     let cols: Vec<String> = columns.iter().map(|c| q(c)).collect();
+    let geo: Vec<bool> = types.iter().map(|t| is_geo(t)).collect();
+    let cell = |i: usize, v: &Value| match geo.get(i) {
+        Some(true) => geo_literal(v).unwrap_or_else(|| literal(v)),
+        _ => literal(v),
+    };
     rows.chunks(1000)
         .map(|chunk| {
             let tuples: Vec<String> = chunk
                 .iter()
-                .map(|r| format!("({})", r.iter().map(literal).collect::<Vec<_>>().join(", ")))
+                .map(|r| {
+                    let cells: Vec<String> =
+                        r.iter().enumerate().map(|(i, v)| cell(i, v)).collect();
+                    format!("({})", cells.join(", "))
+                })
                 .collect();
             format!(
                 "INSERT INTO {name} ({}) VALUES\n  {};",
@@ -1217,6 +1270,32 @@ pub fn assemble(flavor: Flavor, database: &str, cat: Catalog) -> Vec<TableSchema
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: geo values went as JSON text, which ClickHouse reads as
+    /// arrays, not the tuples a point is.
+    #[test]
+    fn geo_values_go_as_tuples() {
+        let types: Vec<String> = ["Point", "Nullable(Polygon)", "Array(Array(Float64))"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let cols: Vec<String> = ["p", "poly", "a"].iter().map(|s| s.to_string()).collect();
+        let s = insert_script_typed(
+            None,
+            "t",
+            &cols,
+            &types,
+            &[vec![
+                Value::from("[1.5,-2]"),
+                Value::from("[[[0,0],[1,0],[1,1],[0,0]]]"),
+                Value::from("[[1,2]]"),
+            ]],
+        );
+        assert!(
+            s.contains("((1.5, -2), [[(0, 0), (1, 0), (1, 1), (0, 0)]], '[[1,2]]')"),
+            "{s}"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

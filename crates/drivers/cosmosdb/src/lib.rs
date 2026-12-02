@@ -49,6 +49,7 @@ mod objects_page;
 mod permissions;
 mod plan;
 mod properties;
+mod search;
 mod security;
 mod stats;
 mod steps;
@@ -305,6 +306,18 @@ impl Driver for CosmosDriver {
 
     fn designer(&self) -> Option<DesignerSpec> {
         Some(ddl::designer())
+    }
+
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(search::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        search::search(target, req, &|q| ddl::filtered_browse(q, &req.filters))
     }
 
     fn create_templates(&self) -> Vec<CreateTemplate> {

@@ -9,7 +9,7 @@ export type Family =
 
 /** `unknown`: a language a newer driver declares that this app doesn't
  *  know (Rust's `#[serde(other)]`); the editor treats it as plain text. */
-export type Language = 'sql' | 'cql' | 'json' | 'redis' | 'flux' | 'cypher' | 'dax' | 'unknown';
+export type Language = 'sql' | 'cql' | 'json' | 'redis' | 'flux' | 'cypher' | 'dax' | 'graphql' | 'unknown';
 
 /** What a function catalog entry is (crates/dbine-driver/src/functions.rs):
  *  where the editor offers it and what picking it inserts. */
@@ -61,6 +61,8 @@ export interface Field {
   /** What a saved connection without this option behaves as, by its legacy
    *  (encrypt, trust_server_certificate): [ff, ft, tf, tt]; '' : not set. */
   legacy?: [string, string, string, string] | null;
+  /** A `file` field whose picker chooses a folder (absent: a file). */
+  directory?: boolean;
 }
 
 /** How sure a TLS setting is about the server (dbine_driver::TlsLevel). */
@@ -181,6 +183,73 @@ export interface DriverInfo {
   rename?: RenameSpec | null;
   /** "Asignar login…" in Users and permissions (`Driver::supports_map_login`). */
   supports_map_login?: boolean;
+  /** The engine keys each row by its vector (Ahnlich): a vector primary key
+   *  finds the row by its float32 numbers, so the grid edits and deletes by
+   *  it (dbine-schema's `Dialect::vector_is_key`). */
+  vector_is_key?: boolean;
+  /** The vector search ("Buscar similares", the search panel;
+   *  `Driver::vector_search_spec`); absent or null: not offered. */
+  vector_search?: VectorSearchSpec | null;
+}
+
+/** How a hybrid search merges its keyword and vector rankings. */
+export type Fusion = 'rrf' | 'weighted';
+
+/** What a driver's vector search can do (`dbine_driver::VectorSearchSpec`);
+ *  dense vectors always. */
+export interface VectorSearchSpec {
+  sparse: boolean;
+  /** The engine turns text into the query vector itself. */
+  server_text: boolean;
+  /** Hybrid search's fusions; empty: no hybrid search. */
+  fusions: Fusion[];
+  /** Metrics a query can choose; empty: the column's index fixes it. */
+  metrics: string[];
+  threshold: boolean;
+  filters: boolean;
+  /** Largest k (0: no limit of its own). */
+  max_k: number;
+  /** The hybrid search names what the keywords search (`keywords_column`). */
+  keyword_field?: boolean;
+}
+
+export type VectorQuery =
+  | { kind: 'dense'; values: number[] }
+  | { kind: 'sparse'; indices: number[]; values: number[]; dims?: number | null }
+  | { kind: 'text'; text: string };
+
+/** A vector search over one table or collection (`dbine_driver::VectorSearch`). */
+export interface VectorSearch {
+  column: string;
+  query: VectorQuery;
+  k: number;
+  metric?: string | null;
+  threshold?: number | null;
+  filters?: { column: string; op: string; values?: unknown[]; sql?: string | null }[];
+  keywords?: string | null;
+  fusion?: Fusion | null;
+  alpha?: number | null;
+  /** The vector column's type (element, dims, sparse), when known. */
+  column_type?: VectorMeta | null;
+  /** The column's vector index as the describe read it. */
+  index?: { name?: string | null; metric?: string | null; algorithm?: string | null } | null;
+  /** The table's columns, in order, when known. */
+  columns?: string[];
+  /** Each column's declared type, in `columns`' order. */
+  column_types?: string[];
+  /** What the keywords search (a text field, a sparse vector). */
+  keywords_column?: string | null;
+  /** The server's version as the session reported it. */
+  server_version?: string | null;
+}
+
+/** A search's native query and how to read its result. */
+export interface VectorSearchScript {
+  text: string;
+  /** The result column with each row's score or distance. */
+  score_column: string;
+  /** Higher is closer (a similarity); false: a distance. */
+  higher_is_closer: boolean;
 }
 
 /** One index and how it's used (`dbine_driver::IndexUsage`). The last four
@@ -718,6 +787,62 @@ export interface QueryProgress {
 export interface QueryMessage {
   session_id: string;
   message: Message;
+}
+
+/** Where a statement's expected time comes from: its own past runs on this
+ *  connection and database, runs of a similar statement (other literals),
+ *  or the engine's own statistics. */
+export type EtaSource = 'history' | 'similar' | 'engine';
+
+/** One statement's expected time (`query_estimate`, `query-estimate`).
+ *  `start`/`end` are UTF-16 offsets in the text sent. */
+export interface StatementEta {
+  start: number;
+  end: number;
+  line: number;
+  /** Null: nothing to go on. */
+  ms: number | null;
+  source: EtaSource | null;
+  /** The past runs behind it (the engine's executions for `engine`). */
+  runs: number;
+  /** For `engine`: the engine's statistics it read ("pg_stat_statements", "v$sql"…). */
+  engine_source: string | null;
+}
+
+/** How long a text is expected to take, statement by statement. */
+export interface QueryEstimate {
+  statements: StatementEta[];
+  /** The sum of the known statements; null: none known. */
+  total_ms: number | null;
+  /** Statements without an estimate. */
+  unknown: number;
+}
+
+/** Event `query-estimate`: the estimate of what a run runs, at its start,
+ *  and again if the engine's statistics fill some statements. */
+export interface QueryEstimateEvent {
+  session_id: string;
+  estimate: QueryEstimate;
+}
+
+/** Progress the engine reports for a running statement. */
+export interface StatementProgress {
+  /** 0 to 100. */
+  percent: number | null;
+  remaining_ms: number | null;
+  /** What it's doing, in the engine's words. */
+  phase: string | null;
+  /** Where it comes from ("v$session_longops", "sys.dm_exec_requests"…). */
+  source: string;
+}
+
+/** Event `query-engine-progress`: every ~2 s once a statement ran longer
+ *  than ~3 s, on engines that report it. `progress: null`: nothing to report
+ *  (back to the estimate). */
+export interface QueryEngineProgress {
+  session_id: string;
+  statement: number;
+  progress: StatementProgress | null;
 }
 
 export interface PlanNode {
