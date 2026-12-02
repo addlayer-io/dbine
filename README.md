@@ -673,6 +673,12 @@ git push origin v0.2.0
   `DBINE_MICROSOFT_CLIENT_ID` exist, the build includes them.
 - **Dry run without publishing:** Actions › release › Run workflow builds
   everything and leaves the installers as artifacts.
+- **Before tagging:** run that dry run on `release/<version>`, and run
+  `platform-check` by hand (all drivers) too; tag only the sha where both are
+  green, and never move a tag. After the security scan or the dry run the
+  branch takes only fixes for blockers, and one release owner decides what
+  enters. Pull requests that touch drivers or `mobile/` run `platform-check`
+  on their own. Details: `.claude/agents/release.md`.
 - The installer ships only the SQLite driver. The others are built separately,
   uploaded to the same release, and the app downloads them the first time they
   are used: [`docs/on-demand-drivers.md`](docs/on-demand-drivers.md).
