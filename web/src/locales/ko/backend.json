@@ -22048,6 +22048,12 @@
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0}은(는) 테이블의 데이터를 읽는데, 이 단계에서는 AI 제공자에게 데이터를 보낼 수 없습니다. 구조만 읽습니다.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 도구 | 연결 | 데이터베이스 | 결과 | 소요 시간 |",
   "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss에서는 인덱스의 벡터인 «vector» 열에서 검색합니다. «{0}»은(는) 해당하지 않습니다.",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "코드가 데이터베이스 「{0}」을(를) 지정했지만 이 단계의 데이터베이스가 아닙니다. 에이전트는 {1}만 사용합니다",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine은 이 코드가 이 단계의 데이터베이스만 사용하는지 확인할 수 없으므로 사용자의 승인이 필요한데 DBine이 닫혀 있습니다. 아무것도 실행되지 않았습니다. 해당 데이터베이스만 지정하고 동적 코드는 사용하지 마세요.",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "엔진이 오류를 반환했습니다. 이 모델은 오류 텍스트를 받지 않으며, DBine이 사용자에게 표시합니다.",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "이 모델은 반환된 내용이나 변경된 행 수를 받지 않으며, DBine이 사용자에게 표시합니다.",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "실행하지 못했습니다. 이 모델은 오류를 받지 않으며, DBine이 사용자에게 표시합니다.",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "사용자가 승인했지만 실행하는 중 실패했습니다. 이 모델은 오류를 받지 않으며, DBine이 사용자에게 표시합니다.",
   "El puerto de administración no está cifrado": "관리 포트가 암호화되어 있지 않습니다",
   "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "관리 포트(메트릭)는 http를 사용합니다. Milvus는 해당 포트에서 사용자와 비밀번호를 요구하지 않으므로 DBine은 이를 보내지 않지만, 메트릭, 연결된 클라이언트, 느린 쿼리가 네트워크에서 평문으로 전송되며 포트에 접근할 수 있는 사람은 누구나 읽을 수 있습니다. 접근할 수 있는 대상을 제한하거나 TLS가 적용된 프록시 뒤에 두고 연결에 해당 https URL을 입력하세요.",
   "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "백업 폴더 «{0}»은(는) 다른 위치로 연결되는 링크입니다. DBine은 링크를 통해 백업을 쓰지 않습니다. 폴더로 교체하세요."

@@ -367,7 +367,11 @@ const phaseText = computed(() => ({
           <template v-else>
             <details v-if="m.tools?.length" class="ai-tools" :open="m.pending">
               <summary>{{ $t('ai:tools.read', { count: m.tools.length }) }}</summary>
-              <div v-for="(x, i) in m.tools" :key="i" :class="{ bad: !x.ok }">{{ x.label }}</div>
+              <template v-for="(x, i) in m.tools" :key="i">
+                <div :class="{ bad: !x.ok }">{{ x.label }}</div>
+                <!-- What a remote model didn't get: the engine's error or what a change did. -->
+                <pre v-if="x.detail" class="ai-tool-detail nm-selectable">{{ x.detail }}</pre>
+              </template>
             </details>
             <div v-if="m.approval" class="ai-approve">
               <div class="ai-approve-head">
@@ -476,6 +480,7 @@ const phaseText = computed(() => ({
 .ai-tools summary { cursor: pointer; }
 .ai-tools div { padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-tools div.bad { color: var(--nm-danger); }
+.ai-tools .ai-tool-detail { margin: 2px 0 4px 14px; padding: 4px 6px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--nm-mono, monospace); font-size: 11px; border-radius: 4px; background: color-mix(in srgb, var(--nm-text) 6%, transparent); }
 .ai-history { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
 .ai-history-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .ai-chat-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 5px; cursor: pointer; }

@@ -281,6 +281,10 @@ struct ToolEvent<'a> {
     /// What it read, for the chat ("estructura de ventas.clientes en tenant-compras").
     label: &'a str,
     ok: bool,
+    /// What a remote model didn't get, for the user only: the engine's error
+    /// or what a change did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<&'a str>,
 }
 
 #[derive(Clone, Serialize)]
@@ -502,13 +506,14 @@ impl ChatHost<'_> {
         );
     }
 
-    fn tool_event(&self, label: &str, ok: bool) {
+    fn tool_event(&self, label: &str, ok: bool, detail: Option<&str>) {
         let _ = self.app.emit(
             "ai-tool",
             ToolEvent {
                 chat_id: self.id,
                 label,
                 ok,
+                detail,
             },
         );
     }
@@ -667,7 +672,7 @@ impl super::ai_loop::Host for ChatHost<'_> {
                     .err();
             }
             if let Some(why) = blocked {
-                self.tool_event(&not_done(name, tool_label(name, targs)), false);
+                self.tool_event(&not_done(name, tool_label(name, targs)), false, None);
                 return Ok((why, true));
             }
             if !self.asked.insert(format!("{name}{targs}")) {
@@ -696,6 +701,7 @@ impl super::ai_loop::Host for ChatHost<'_> {
                 }
                 _ => None,
             };
+            let mut withheld = None;
             let (result, failed) = match refused {
                 Some(why) => {
                     label = not_done(name, label);
@@ -707,10 +713,14 @@ impl super::ai_loop::Host for ChatHost<'_> {
                     // Rows only for a local model (prepare_call already
                     // refused them to a remote one).
                     let approved = required && asks.is_some();
-                    let (text, failed) = tokio::select! {
+                    // A remote model only learns whether a change worked, and
+                    // gets no engine error: the chat's tool line shows them.
+                    let reply = tokio::select! {
                         r = crate::mcp::tools::assistant_call(self.mcp, conn, name, targs, self.provider.local(), approved) => r,
                         _ = self.cancel.cancelled() => return Err(AiError::Cancelled),
                     };
+                    withheld = reply.withheld;
+                    let (text, failed) = (reply.text, reply.failed);
                     let db = targs["database"].as_str().unwrap_or("");
                     if failed
                         && name != "list_databases"
@@ -724,7 +734,7 @@ impl super::ai_loop::Host for ChatHost<'_> {
                     }
                 }
             };
-            self.tool_event(&label, !failed);
+            self.tool_event(&label, !failed, withheld.as_deref());
             Ok((result, failed))
         })
     }
@@ -1548,7 +1558,7 @@ fn approval_kind(provider: ProviderKind, name: &str) -> Option<&'static str> {
 /// a database reads the tab's; one naming another database of the
 /// connection reads that one (only when the model asks: nothing is read
 /// ahead). A data tool from a remote model is refused with why; `execute`
-/// isn't (what it returns comes back as counts, without rows).
+/// isn't (the model only learns whether it worked: mcp/write.rs).
 fn prepare_call(
     provider: ProviderKind,
     name: &str,

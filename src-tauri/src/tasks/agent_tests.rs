@@ -473,6 +473,44 @@ async fn agent_step_remote_model_gets_metadata_only() {
     assert_eq!(run.steps[0].outputs["calls"], "0", "{run:#?}");
 }
 
+/// A remote model's write (approvals off, so it runs) gets only whether it
+/// worked unless the step lets it see data: an engine error quoting a
+/// row's value stays in the activity log.
+#[tokio::test]
+async fn agent_step_remote_model_gets_no_write_details() {
+    let w = world("remote-write");
+    crate::mcp::policy::set(&w.state.store, false, false).unwrap();
+    // SQLite's error names the file it couldn't open: a row's value here.
+    let leak = tool(
+        "execute",
+        json!({ "connection": "ventas", "database": "", "code": "attach database '/dbine-no-such-dir/' || (select name from people where id = 1) as z" }),
+    );
+    let insert = tool(
+        "execute",
+        json!({ "connection": "ventas", "database": "", "code": "insert into people (name) values ('eva')" }),
+    );
+    for (allow_data, details) in [(false, false), (true, true)] {
+        let model = Arc::new(Scripted::new(&[&leak, &insert, "listo"]));
+        w.script(model.clone(), false);
+        let step = w.agent(json!({
+            "provider": "claude_code",
+            "allow_writes": true,
+            "allow_data": allow_data
+        }));
+        let run = w.run(vec![step]).await;
+        assert_eq!(run.status, RunStatus::Ok, "{run:#?}");
+        let seen = model.seen.lock().unwrap();
+        let failed = &seen[1].messages.last().unwrap().content;
+        let worked = &seen[2].messages.last().unwrap().content;
+        assert!(failed.contains("<error>"), "{failed}");
+        assert_eq!(failed.contains("ana"), details, "{failed}");
+        assert!(worked.contains("<result>"), "{worked}");
+        assert_eq!(worked.contains("1 rows affected"), details, "{worked}");
+    }
+    assert!(w.log().iter().any(|e| e.tool == "execute:no_approval"
+        && e.error.as_deref().is_some_and(|x| x.contains("ana"))));
+}
+
 /// `raise_alert` sets the step's alert: a later "Solo si hay alertas" step
 /// runs, and reads the agent's outputs, but not its answer in SQL.
 #[tokio::test]

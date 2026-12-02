@@ -17,6 +17,7 @@ pub mod commands;
 pub mod policy;
 pub(crate) mod reads;
 pub(crate) mod relay;
+pub(crate) mod scope;
 mod server;
 #[cfg(test)]
 mod tests;
