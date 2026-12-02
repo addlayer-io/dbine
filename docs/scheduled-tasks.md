@@ -322,16 +322,22 @@ Flux. So when a step lists databases, DBine reads the code of every
 the engine resolves names:
 
 - Code that names a database outside the list, or switches to one (`USE`,
-  `SELECT n`, `ALTER SESSION SET CURRENT_SCHEMA`), is **refused** before
-  anything connects, and the agent is told which database.
+  `SELECT n` or `RESET` on Redis, `ALTER SESSION SET CURRENT_SCHEMA`), is
+  **refused** before anything connects, and the agent is told which
+  database. MySQL's and MariaDB's versioned comments (`/*! … */`,
+  `/*M! … */`) run on the server, so they're read as code; MongoDB and
+  Redis code is read the way their drivers read it.
 - Code DBine can't read with confidence **waits for the user's approval**,
   whatever the approval setting, and with DBine closed it is refused: dynamic
   code (`EXEC (…)`, `sp_executesql`, `PREPARE`, `EXECUTE IMMEDIATE`,
   `DO` blocks), object names inside strings (`OPENQUERY`, `dblink`,
   ClickHouse's `remote` or `dictGet`, Snowflake's `IDENTIFIER`), a database
   link or a linked server, a name it can't tell from a database (a DuckDB
-  `x.table`, an Oracle `package.function`, `SHOW TABLES FROM x`), and the
-  engines whose code it doesn't read for this
+  `x.table`, an Oracle `package.function`, `SHOW TABLES FROM x`, an `a.b`
+  in a list it can't tell tables from columns in), a versioned comment it
+  can't open the way the server does and TiDB's `/*T! … */` ones, MongoDB
+  code the shell wouldn't parse, Redis scripts, functions and `FLUSHALL`,
+  and the engines whose code it doesn't read for this
   (Couchbase, Drill, IoTDB, Informix, and the JSON-based engines other than
   MongoDB). Writing the names of the step's own databases, or none, avoids it.
 - On MySQL, MariaDB and ClickHouse, `information_schema` and `system` are
