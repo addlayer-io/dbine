@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improvements
+
+- **Databricks lineage of one table, much faster:** **View dependencies…** and **View lineage…** on a Databricks table or view now read that table's lineage from Unity Catalog's `system.access.table_lineage` in one query, in both directions, with the jobs, notebooks, pipelines, queries and dashboards that carried each line. If your account can't read that system table, DBine asks the lineage API instead. The names of jobs, pipelines, queries and dashboards are looked up in parallel and remembered for an hour, and the views that read a table are found with one query instead of reading the whole catalog.
+
 ## [1.8.0] - 2026-12-02
 
 ### New
