@@ -1456,7 +1456,10 @@ defineExpose({ busy, capture });
 .rp-empty kbd { font-family: var(--nm-mono); padding: 0 4px; border: 1px solid var(--nm-border); border-radius: 3px; }
 .rp-trunc { padding: 3px 10px; font-size: 11.5px; color: var(--nm-warning); border-bottom: 1px solid var(--nm-border-soft); }
 .rp-messages { flex: 1; overflow: auto; padding: 8px 12px; font-family: var(--nm-mono); font-size: 12px; }
-.rp-msg { padding: 2px 0; white-space: pre-wrap; }
+/* A run of text with no space (a JSON value, a CSV row, a long error) wraps
+   too: left on one line, a big message made a line millions of pixels wide,
+   and the web view drew all of it on every step of a sideways scroll (#281). */
+.rp-msg { padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rp-msg.error { color: var(--nm-danger); }
 .rp-msg.warning { color: var(--nm-warning); }
 .rp-msg-line {
