@@ -1,0 +1,204 @@
+name: platform-check
+
+# What the release compiles and pull request CI doesn't: the driver hosts for
+# Windows, Linux and macOS, and the phone app's Android build. A failure there
+# used to show only when the release tag ran release.yml / drivers.yml; this
+# finds it on the pull request that causes it.
+#
+# Nothing is published or signed and no installer is produced: Windows really
+# builds the hosts (a debug build, which links them), Linux and macOS run
+# `cargo check` (every build script and dependency compiles, no linking), and
+# Android runs the same `cargo tauri android build` as release.yml, in debug.
+#
+# A pull request builds only the drivers it changes (scripts/ci/platform_check.py);
+# a change to what every host shares (the driver contract, the plugin crates,
+# Cargo.toml/Cargo.lock) adds one driver per kind of native build. Run by hand
+# (Actions → platform-check → Run workflow) it builds all of them: the release
+# owner does that on release/<version> before tagging (.claude/agents/release.md).
+
+on:
+  pull_request:
+    paths:
+      - "crates/drivers/**"
+      - "crates/dbine-driver/**"
+      - "crates/dbine-plugin/**"
+      - "crates/dbine-plugin-host/**"
+      - "crates/dbine-drivers/**"
+      - "crates/dbine-link/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain*"
+      - ".cargo/**"
+      - "vendor/**"
+      - "src-tauri/tauri.conf.json"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "mobile/**"
+      - ".github/actions/driver-hosts/**"
+      - "scripts/build-driver-hosts.py"
+      - "scripts/ci/platform_check.py"
+      - "scripts/ci/test_platform_check.py"
+      - ".github/workflows/platform-check.yml"
+  workflow_dispatch:
+    inputs:
+      all_drivers:
+        description: "Every driver and Android (otherwise only what the branch changed since main)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      hosts: ${{ steps.plan.outputs.hosts }}
+      android: ${{ steps.plan.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Tests of the selection
+        run: python3 scripts/ci/test_platform_check.py
+
+      - name: What to build
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ALL: ${{ inputs.all_drivers }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$ALL" != "true" ]; then
+            git fetch --quiet origin main
+            BASE_SHA=$(git merge-base origin/main HEAD)
+            HEAD_SHA=$(git rev-parse HEAD)
+            EVENT=pull_request
+          fi
+          python3 scripts/ci/platform_check.py --event "$EVENT" --base "$BASE_SHA" --head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+  # The same setup (system libraries, Perl for OpenSSL, toolchain) release.yml
+  # and drivers.yml use, then one host per driver of the group, each with its
+  # own feature like scripts/build-driver-hosts.py (`--no-default-features
+  # --features <driver>`). Every driver of the group runs even if one fails.
+  hosts:
+    needs: plan
+    if: needs.plan.outputs.hosts == 'true'
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      # No debug info: a PDB of every host would only make the Windows link slower.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/driver-hosts
+        with:
+          target: ${{ matrix.target }}
+          save-cache: "false"
+
+      - name: Compile the hosts
+        shell: bash
+        env:
+          DRIVERS: ${{ matrix.drivers }}
+          TARGET: ${{ matrix.target }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          failed=""
+          for d in ${DRIVERS//,/ }; do
+            echo "::group::$MODE $d ($TARGET)"
+            if ! cargo "$MODE" --quiet -p dbine-plugin-host --target "$TARGET" --no-default-features --features "$d"; then
+              echo "::error title=Host $d does not compile for $TARGET::cargo $MODE of dbine-plugin-host --features $d failed"
+              failed="$failed $d"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "Failed:$failed"
+            exit 1
+          fi
+
+  # release.yml's `android` job up to the build: no signing and no secrets.
+  android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      TAURI_CLI_VERSION: "2.12.1"
+      ANDROID_PLATFORM: "36"
+      ANDROID_BUILD_TOOLS: "36.0.0"
+      ANDROID_NDK: "27.2.12479018"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/src-tauri/gen/android/*.gradle*
+            mobile/src-tauri/gen/android/app/*.gradle*
+            mobile/src-tauri/gen/android/buildSrc/*.gradle*
+            mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Android SDK and NDK
+        shell: bash
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "mobile/src-tauri -> target"
+          key: aarch64-linux-android
+          save-if: "false"
+
+      - name: Cache tauri-cli
+        id: tauri-cli
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-${{ runner.os }}-${{ env.TAURI_CLI_VERSION }}
+
+      - name: Install tauri-cli
+        if: steps.tauri-cli.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install the phone app's dependencies
+        run: npm ci --prefix mobile
+
+      # Debug, arm64: the tauri-cli's check that @tauri-apps/api and the tauri
+      # crate share a minor, the Gradle project and the NDK compile all run;
+      # only the release optimization (fat LTO) and the signing don't.
+      - name: Build the APK
+        working-directory: mobile
+        run: cargo tauri android build --debug --apk --target aarch64

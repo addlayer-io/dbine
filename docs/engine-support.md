@@ -4669,7 +4669,53 @@ Drivers whose engine records dependencies answer from their catalog instead:
   and the base table of a snapshot or clone are **Confirmed**. Tables of
   another project, an external table's files, `EXTERNAL_QUERY` connections
   (with the tables their query names), JavaScript libraries and remote
-  function endpoints are listed as sources outside the database.
+  function endpoints are listed as sources outside the database. What
+  **Data Lineage** saw feed a table, view or materialized view (a
+  `searchLinks` call on the `target` side, **Confirmed**, with the day it last
+  ran and the process that carried it) is added; the API is not a query job,
+  so this stays free, and it adds nothing when the API is off or not allowed.
+
+  **What reads a table (the Dependencias panel), native first:** one
+  `searchLinks` call on the `source` side of the Data Lineage API
+  (`datalineage.googleapis.com`, `bigquery:project.dataset.table`, in the
+  dataset's location) is the source: the tables and views that were written
+  from it, **Confirmed**, each with the day it last ran and its process
+  (`batchSearchLinkProcesses` and `processes.get`: the process's name and
+  system, such as BigQuery, Composer or Dataflow); a target in another project
+  or a non-BigQuery asset is listed outside the database. It needs the API
+  enabled in the project and `roles/datalineage.viewer`, and it only knows jobs
+  that ran after the API was enabled, for 30 days. When the API is off,
+  forbidden or has nothing, the query jobs of the last 14 days are read from
+  `INFORMATION_SCHEMA.JOBS_BY_PROJECT` of the dataset's region
+  (`referenced_tables` and `destination_table` of jobs that finished OK:
+  **Confirmed**; needs `bigquery.jobs.listAll`): it is billed by the bytes it
+  scans, so it never selects the query text, it filters on `creation_time` (the
+  partition) and it is dry-run first and skipped, with a note, past 1 GiB. The
+  views, materialized views and routines that name the table come from one
+  query on the dataset (`INFORMATION_SCHEMA.TABLES.ddl` and `ROUTINES.ddl`, the
+  name filtered by the server, **Probable**, with the lines), and the tables
+  whose foreign keys point at it from one query on `TABLE_CONSTRAINTS` and
+  `CONSTRAINT_COLUMN_USAGE` (**Confirmed**); both are metadata views, billed
+  the 10 MB minimum. Only when those can't be read does the generic scan run
+  (one billed job per object), with a note. A reader in another dataset shows
+  only if Data Lineage or the jobs saw it: definitions are searched in the
+  table's own dataset.
+
+  **Native vs generic (BigQuery lineage):** one table's lineage is native
+  (Data Lineage, then the jobs history, then the dataset's definitions in one
+  query). The lineage of a dataset is native too: its definitions in one query
+  (views and routines, **Probable**), the foreign keys in one query, and for the
+  tables one `searchLinks` call each (up to 150 tables, eight at a time; the
+  first alone, so an API that is off isn't asked 150 times). When the API
+  can't answer, or has no links at all, the jobs history gives every pair of the
+  dataset in one query (same filters and dry run). The generic scan runs only if
+  the definitions query can't be read. Column lineage isn't read. Not tested
+  against a real project (no account was available): the requests and the
+  answers are checked against Google's documentation and a fake service in
+  unit tests; what is unverified is listed in the tests' report (the lineage
+  location of a multi-region dataset, the exact shape of a BigQuery process, and
+  that `CONSTRAINT_COLUMN_USAGE` names the referenced table of a foreign key,
+  which the existing schema read already assumes).
 - **Snowflake:** What an object uses comes from
   `SNOWFLAKE.ACCOUNT_USAGE.OBJECT_DEPENDENCIES` (**Confirmed**), merged with
   its own definition read as in the default version (**Probable**).
@@ -4680,8 +4726,33 @@ Drivers whose engine records dependencies answer from their catalog instead:
   (`INFORMATION_SCHEMA.EXTERNAL_TABLES`) are listed as sources outside the
   database. A table's foreign keys are **Confirmed**. Without access to
   ACCOUNT_USAGE (IMPORTED PRIVILEGES on the SNOWFLAKE database), the
-  definition is used and a note says so. Not yet tested against a real
-  account.
+  definition is used and a note says so. For a table or view, what it was
+  made from also comes from `SNOWFLAKE.CORE.GET_LINEAGE` (upstream, one
+  level; **Confirmed**), which covers data movement too (`CREATE TABLE AS
+  SELECT`, `INSERT … SELECT`, `MERGE`, `COPY INTO`, clones). What reads a
+  table or view is the same call downstream, completed for that one object
+  with `OBJECT_DEPENDENCIES` (`WHERE referenced_* = ?`, never the whole
+  account) and the tables whose foreign keys point at it
+  (`INFORMATION_SCHEMA`); no definition is read. The call needs Enterprise
+  Edition or higher and the `VIEW LINEAGE` privilege (PUBLIC has it by
+  default); without it only the structural catalog and foreign keys answer,
+  with a note. Any other object (a function, a view's column…) asks the
+  structural catalog alone. Only when neither can be read does the
+  contract's scan of definitions run, with a note. It has no lineage for shared
+  databases, the `SNOWFLAKE` database or `INFORMATION_SCHEMA`, keeps one
+  year, and doesn't know data movement before November 2024. A procedure
+  that only names the table isn't in it (a note-less gap when the call
+  answers). Not yet tested against a real account.
+
+  **Native vs generic (Snowflake lineage):** the lineage of one table or
+  view is native (`GET_LINEAGE` one level, expanded by asking again about
+  the neighbor; the structural catalog and foreign keys for that object
+  only); the generic scan of definitions is only the fallback. The lineage
+  of a whole database stays the catalog read (`OBJECT_DEPENDENCIES`,
+  narrowed to the schemas asked for) plus the generic scan for what the
+  catalog doesn't track; `GET_LINEAGE` isn't added there because it answers
+  for one object at a time (one call per object would be the whole database
+  again).
 - **Databricks:** For tables, views and materialized views, what they use
   comes from Unity Catalog's lineage API
   (`/api/2.0/lineage-tracking/table-lineage`): upstream tables of the same
@@ -4696,6 +4767,53 @@ Drivers whose engine records dependencies answer from their catalog instead:
   For `hive_metastore`, or without BROWSE or SELECT on the table, the
   definition and the keys are used and a note says so. Not yet tested against
   a real workspace.
+- **Dremio:** For a table or view, what reads it and (for a view) what it
+  reads come from the catalog's own lineage graph,
+  `GET /api/v3/catalog/{id}/graph` (its `parents` and `children`), after one
+  `GET /api/v3/catalog/by-path/…` for the id; both over the REST login the
+  driver already uses. Datasets of the target's own space or source are
+  **Confirmed** items; those of another space or source are listed as sources
+  outside the database. One object costs two calls and each expansion of a
+  card asks the same for that neighbor, so no definition is read.
+  Dremio documents the graph call for Enterprise and Cloud: where it isn't
+  there (the open-source edition answers 404), the login can't see the
+  dataset, or the target is a column or anything but a table or view, the
+  default scan of definitions runs, with a note. A table's own parents
+  (a table reads nothing) and the lineage of the whole database stay the
+  default version: Dremio has no call for the whole graph, it would be one
+  call per dataset. Column lineage and reflections' dependencies aren't read.
+
+  **Native vs generic (Dremio lineage):** per object, native (the graph
+  API); whole database, generic. Tested with a fake REST server (the two
+  calls, the parsing and the fallback), not against a real Dremio: there is
+  no Dremio test container, and the graph call is not in the open-source
+  edition.
+
+  **Per table or view (the Dependencias panel), native first:** one statement
+  over `system.access.table_lineage` for that table only, in both directions
+  (`target_table_full_name = t` is what feeds it, `source_table_full_name = t`
+  is what reads it), with an `event_date` window of the last 90 days so the
+  partitions are pruned, `GROUP BY ALL` and a limit of 5,000 rows. The same
+  rows carry the notebook, job, pipeline, query or dashboard of each line.
+  Expanding a card in the diagram asks the same statement for that neighbor.
+  Only when that system table can't be read (no SELECT on it, no `system`
+  schema) is the lineage API (`/api/2.0/lineage-tracking/table-lineage`, every
+  page of it) asked instead, and only when neither answers (or for
+  `hive_metastore`, a function or a column) does the generic scan of
+  definitions run, with the note. What reads a table is completed with the
+  views whose definition names it (one query over `information_schema.views`,
+  **Probable**) and the tables whose foreign keys point at it. Nothing reads
+  the catalog's definitions one by one.
+
+  **Native vs generic (Databricks lineage):** the lineage of one object is
+  native (system table, then REST). The lineage of a whole database is native
+  too (one query over `system.access.table_lineage`, the last 90 days,
+  narrowed to the schemas asked for) plus the generic scan of definitions for
+  what hasn't run. The names of jobs, pipelines, queries and Lakeview or
+  legacy dashboards are looked up in parallel (eight at a time) and kept for an
+  hour; Databricks has no call that gives a notebook's name from its id, so a
+  notebook shows its id with a link to it. Column lineage
+  (`system.access.column_lineage`) isn't read.
 
 The engines not listed here use the default version. A driver process
 published before answers `References` with Unsupported, and the app runs the
@@ -4794,8 +4912,9 @@ does and an **Analizar** button, because reading every definition can take long.
 | SAP HANA | `SYS.OBJECT_DEPENDENCIES`, `SYS.REFERENTIAL_CONSTRAINTS`, virtual tables as external sources |
 | MySQL, MariaDB | `VIEW_TABLE_USAGE` and `VIEW_ROUTINE_USAGE` (MySQL 8: **Confirmed**; MariaDB and older MySQL read each view's definition: **Probable**), `KEY_COLUMN_USAGE`, `TRIGGERS`; routines parsed; events as jobs |
 | ClickHouse | `system.tables` (`dependencies_*`, materialized views' targets, Distributed, Buffer and Dictionary sources), views' queries (**Probable**); dictionaries are nodes |
-| Snowflake | `ACCOUNT_USAGE.OBJECT_DEPENDENCIES` (**Confirmed**, with its latency), external tables' files; tasks stay nodes |
+| Snowflake | `ACCOUNT_USAGE.OBJECT_DEPENDENCIES` (**Confirmed**, with its latency, narrowed to the schemas asked for), external tables' files; tasks stay nodes; one table or view: `SNOWFLAKE.CORE.GET_LINEAGE` (Enterprise Edition) |
 | Databricks | `system.access.table_lineage` (**Confirmed**, last 365 days, up to 200,000 rows): jobs, notebooks, pipelines, queries and dashboards as external sources; definitions and foreign keys from the default scan |
+| BigQuery | the dataset's views, materialized views and routines in one `INFORMATION_SCHEMA` query (**Probable**), foreign keys in one query, and Data Lineage's `searchLinks` per table (**Confirmed**, last 30 days of what ran since the API was enabled), or the last 14 days of `JOBS_BY_PROJECT` in one dry-run-guarded query when the API is off; other datasets, projects and Cloud Storage as external sources; scheduled queries as jobs |
 | MongoDB | the views' `viewOn` and pipelines (`$lookup`, `$graphLookup`, `$unionWith`) (**Confirmed**) |
 | Power BI | `INFO.CALCDEPENDENCY()` for the whole model in the lineage (and filtered by the object in dependents) (**Confirmed** with write permission on a model on capacity; else the DAX is resolved against the model: **Probable**), relationships, roles' table filters, and each partition's Power Query sources as external sources |
 
@@ -4815,7 +4934,7 @@ is left out, and why:
 Tested against real servers: SQL Server (with the Agent), PostgreSQL,
 CockroachDB, pg_cron, Oracle, Db2, MySQL, MariaDB, ClickHouse and MongoDB, and
 the PostgreSQL test also against YugabyteDB and TimescaleDB. Not against a
-real server: SAP HANA, Snowflake, Databricks, Power BI, Materialize, RisingWave,
+real server: SAP HANA, Snowflake, Databricks, BigQuery, Power BI, Materialize, RisingWave,
 Redshift, Yellowbrick, Greenplum, EDB and the other PostgreSQL forks, Azure SQL,
 Fabric and Babelfish (unit tests of the queries and the row mapping only).
 

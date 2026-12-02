@@ -178,6 +178,44 @@ fn scope_influxql_show_after_use_line() {
         on("influxdb1", "SHOW MEASUREMENTS ON ventas"),
         Scope::Inside
     );
+    assert_eq!(
+        on("influxdb1", "USE ventas\nSHOW MEASUREMENTS ON ventas"),
+        Scope::Inside
+    );
+    assert_eq!(
+        on("influxdb1", "USE ventas\nUSE rrhh\nSELECT * FROM cpu"),
+        outside("rrhh")
+    );
+    assert_ne!(
+        on(
+            "influxdb1",
+            "USE ventas\n-- next\n\nUSE ventas\nSHOW SERIES ON rrhh"
+        ),
+        Scope::Inside
+    );
+}
+
+/// `show` in the middle of a statement is a name (an alias), not a new
+/// statement: the tables after it are still read as tables.
+#[test]
+fn scope_show_as_an_alias() {
+    assert_eq!(
+        on(
+            "sqlserver",
+            "SELECT * FROM ventas.dbo.a show, (rrhh.dbo.empleados CROSS JOIN ventas.dbo.b)"
+        ),
+        outside("rrhh")
+    );
+    for (id, code) in [
+        (
+            "sqlserver",
+            "SELECT * FROM dbo.a AS show, (rrhh.dbo.t CROSS JOIN dbo.b)",
+        ),
+        ("trino", "SELECT * FROM ventas.s.a show, (rrhh.s.t)"),
+        ("databricks", "SELECT * FROM ventas.s.a show, (rrhh.s.t)"),
+    ] {
+        assert_ne!(on(id, code), Scope::Inside, "{id}: {code}");
+    }
 }
 
 /// A FROM clause's tables, after a join's condition or inside parentheses.

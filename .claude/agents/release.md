@@ -30,6 +30,25 @@ findings, at any severity) for the range since the last release users have.
 They run in parallel. Report both results, with the security report folder,
 when you ask for the OK. Any failure or finding stops the release.
 
+## Release rules
+
+1. **Dry run before the tag.** Before any release tag, run `release.yml` by
+   hand (Actions > release > Run workflow, dry run) on `release/<version>`,
+   and `platform-check.yml` by hand with `all_drivers` on, which compiles every
+   driver host for Windows, Linux and macOS and the Android build
+   (`drivers.yml` takes one driver at a time: use it for a driver released on
+   its own). Tag only the sha where all of them are green. Never move a tag.
+2. **Frozen after the checks.** After the security scan or the dry run,
+   `release/<version>` takes only fixes for blockers. Anything else waits for
+   the next release.
+3. **One release owner.** One session owns the release and decides what
+   enters `release/<version>`. The others send it their fixes, they don't
+   push to the branch.
+
+Pull requests get a lighter version of rule 1: `platform-check.yml` builds the
+hosts of the drivers a PR changes, and the Android build when it touches
+`mobile/` or the `@tauri-apps/*` pins.
+
 ## Versions
 
 - **App:** `version` in `[workspace.package]` of the root `Cargo.toml` and in

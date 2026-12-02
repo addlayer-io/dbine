@@ -15,7 +15,7 @@
 //! runs (MySQL's and MariaDB's versioned ones) are read as code.
 
 use dbine_driver::sql::{
-    code_tokens, expose_versioned, name_tokens, NameToken, ScriptDialect, TokenKind,
+    code_tokens, expose_versioned, name_tokens, split_script, NameToken, ScriptDialect, TokenKind,
 };
 use dbine_driver::{DriverInfo, Language};
 use std::collections::HashSet;
@@ -43,6 +43,11 @@ pub(crate) fn check(
     match reader(info) {
         Reader::Isolated => {}
         Reader::Unknown => found.unsure(),
+        Reader::Sql(rules) if rules.use_lines => {
+            for unit in use_line_units(code) {
+                sql(unit, dialect, allowed, &rules, &mut found);
+            }
+        }
         Reader::Sql(rules) => sql(code, dialect, allowed, &rules, &mut found),
         Reader::Redis => redis(code, allowed, &mut found),
         Reader::Mongo => mongo(code, allowed, &mut found),
@@ -116,6 +121,8 @@ struct Rules {
     /// Words followed by a database's name (`DATABASE x`; `SCHEMA x` where
     /// schemas are the databases; `KEYSPACE x`).
     db_words: &'static [&'static str],
+    /// A `USE db` line is a statement of its own, with no `;` (InfluxQL).
+    use_lines: bool,
 }
 
 const DB_WORDS: &[&str] = &["database", "catalog"];
@@ -131,6 +138,7 @@ fn rules(naming: Naming, fold: Fold) -> Rules {
         links: false,
         split_quoted: false,
         use_picks_schema: false,
+        use_lines: false,
         db_words: if naming == Naming::Db {
             DB_SCHEMA_WORDS
         } else {
@@ -165,8 +173,13 @@ fn reader(info: &DriverInfo) -> Reader {
                 ..rules(Naming::Db, Fold::None)
             }),
             "postgres" => sql(rules(Naming::DbSchema, Fold::Lower)),
-            "mssql" | "sybase" | "influxql" => sql(Rules {
+            "mssql" | "sybase" => sql(Rules {
                 dotdot: true,
+                ..rules(Naming::DbSchema, Fold::None)
+            }),
+            "influxql" => sql(Rules {
+                dotdot: true,
+                use_lines: true,
                 ..rules(Naming::DbSchema, Fold::None)
             }),
             "snowflake" | "netezza" => sql(Rules {
@@ -389,11 +402,40 @@ const STATEMENT_WORDS: &[&str] = &[
 
 /// Of those, the ones that start a statement only as its first word, not
 /// in the middle of a T-SQL batch (`ORDER BY a DESC`, `FROM t WITH
-/// (NOLOCK)`, `USE INDEX`, `RENAME TO`, `LOCK IN SHARE MODE`). SHOW is not
-/// one: InfluxQL runs a `USE db` line as its own unit, with no `;`.
+/// (NOLOCK)`, `USE INDEX`, `RENAME TO`, `LOCK IN SHARE MODE`, a table
+/// aliased `show`). InfluxQL's `USE db` line, a statement with no `;`, is
+/// cut off before reading ([`use_line_units`]).
 const ONLY_FIRST: &[&str] = &[
-    "with", "use", "describe", "desc", "explain", "exchange", "rename", "lock", "call", "copy",
+    "with", "use", "show", "describe", "desc", "explain", "exchange", "rename", "lock", "call",
+    "copy",
 ];
+
+/// InfluxQL's units as its driver cuts them (`units` in
+/// crates/drivers/influxdb/src/v1.rs): statements end at `;`, and a line
+/// that starts with `USE` ends at its line.
+fn use_line_units(code: &str) -> Vec<&str> {
+    let mut units = Vec::new();
+    let mut queue: std::collections::VecDeque<&str> = split_script(code, &ScriptDialect::generic())
+        .into_iter()
+        .map(|u| &code[u.start..u.end])
+        .collect();
+    while let Some(u) = queue.pop_front() {
+        let first = u.split(char::is_whitespace).next().unwrap_or_default();
+        match u.find('\n') {
+            Some(nl) if first.eq_ignore_ascii_case("use") => {
+                units.push(&u[..nl]);
+                // The rest from its first token, as the splitter leaves
+                // comments and blank lines out of a unit.
+                let rest = &u[nl + 1..];
+                if let Some(next) = split_script(rest, &ScriptDialect::generic()).first() {
+                    queue.push_front(&rest[next.start..]);
+                }
+            }
+            _ => units.push(u),
+        }
+    }
+    units
+}
 
 /// What a parenthesized query starts with: there `FROM` lists objects;
 /// inside a call (`EXTRACT(YEAR FROM o.fecha)`) it doesn't.

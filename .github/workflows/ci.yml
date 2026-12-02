@@ -16,10 +16,30 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# How the Rust jobs keep what they compiled between runs (each sets the env below, and
+# RUSTC_WRAPPER=sccache once rust-cache has restored):
+#
+# - rust-cache keeps the registry and, for the test parts and Clippy, the dependencies (crates.io,
+#   git) built, with their build scripts and procedural macros: restored, cargo finds them fresh
+#   and compiles none of them. The live jobs keep the registry only (see there).
+# - sccache keeps the workspace's own libraries (drivers, shared crates, vendored crates), which
+#   rust-cache leaves out, and whatever else cargo compiles that it can: a crate whose sources and
+#   dependencies didn't change comes from the Actions cache instead of being compiled again. It
+#   can't keep what rustc links (the test binaries, the app's library, a cdylib, the binaries),
+#   procedural macros, or Clippy's runs on the workspace. It needs CARGO_INCREMENTAL=0.
+#
+# The two keep different things, so neither undoes the other. Pull requests read both and write
+# neither (rust-cache's save-if, SCCACHE_GHA_RW_MODE): main's runs fill them, so the repository's
+# 10 GB of Actions cache hold main's state, not a copy per pull request.
+#
+#   CARGO_INCREMENTAL: 0
+#   SCCACHE_GHA_ENABLED: "true"
+#   SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+
 jobs:
-  # What a pull request needs, from the files it changes (scripts/ci/changes.py): the Rust and the
-  # frontend steps of `test`, which `live (<engine>)` jobs, and the `live` job. A push to main and a
-  # run by hand get everything.
+  # What a pull request needs, from the files it changes (scripts/ci/changes.py): which parts of
+  # `test` (the frontend, the Rust jobs), which `live (<engine>)` jobs, and the `live` job. A push to
+  # main and a run by hand get everything.
   changes:
     runs-on: ubuntu-22.04
     outputs:
@@ -37,6 +57,14 @@ jobs:
       - name: Tests of the change detection
         run: python3 scripts/ci/test_changes.py
 
+      # The Tauri CLI refuses to build when a Tauri crate and its npm package differ in minor
+      # version; CI doesn't run it, so a lone bump would otherwise fail only the release. Failing
+      # here fails `test`.
+      - name: Tauri crates and npm packages on the same minor
+        run: |
+          python3 scripts/ci/test_tauri_versions.py
+          python3 scripts/ci/tauri_versions.py
+
       - name: What changed
         id: changes
         env:
@@ -45,42 +73,96 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci/changes.py --event "$EVENT" --base "$BASE_SHA" --head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  # The required check: it always reports. Its Rust steps run when `rust` is true, its frontend
-  # steps when `web` is; with neither it passes in seconds. If `changes` didn't succeed, it fails
-  # rather than pass without testing.
+  # The required check ("Protect main" requires `test`): it always reports, and it passes only when
+  # every part the pull request needs passed: `web` (frontend build, lint, unit tests), `clippy`
+  # (format and Clippy) and `rust tests` (the Rust tests, in three parts). Those run side by side, so
+  # a Clippy warning fails `test` like a failing test does, and nothing waits for anything else. A
+  # part `changes` found nothing to do for is skipped, and passes; with no part, `test` passes in
+  # seconds. If `changes` didn't succeed, it fails rather than pass without testing.
   test:
-    needs: changes
+    needs: [changes, web, clippy, rust-tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
+    steps:
+      - name: Every part passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUST: ${{ needs.changes.outputs.rust }}
+          WEB: ${{ needs.changes.outputs.web }}
+          WEB_RESULT: ${{ needs.web.result }}
+          CLIPPY_RESULT: ${{ needs.clippy.result }}
+          TESTS_RESULT: ${{ needs.rust-tests.result }}
+        run: |
+          if [ "$CHANGES" != success ]; then
+            echo "::error::The changes job didn't succeed, so there's no telling what to test."
+            exit 1
+          fi
+          status=0
+          # part <name> <needed: true|false> <its job's result>
+          part() {
+            if [ "$2" != true ]; then
+              echo "$1: nothing to do (scripts/ci/changes.py)"
+            elif [ "$3" = success ]; then
+              echo "$1: passed"
+            else
+              echo "::error::$1: $3"
+              status=1
+            fi
+          }
+          part "Frontend (web)" "$WEB" "$WEB_RESULT"
+          part "Format and Clippy (clippy)" "$RUST" "$CLIPPY_RESULT"
+          part "Rust tests (rust tests)" "$RUST" "$TESTS_RESULT"
+          exit "$status"
+
+  # The frontend: type-check and build, lint, unit tests. When `web` is true.
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Frontend (type-check + build)
+        run: |
+          npm ci --prefix web
+          npm run build --prefix web
+
+      # The TypeScript/Vue style guide (web/eslint.config.js).
+      - name: Frontend lint
+        run: npm run lint --prefix web
+
+      # The frontend's unit tests (src/**/*.test.mjs: completion, charts,
+      # notebooks, keybindings…). Node 24 strips their TypeScript imports.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Frontend unit tests
+        working-directory: web
+        run: node --test $(find src -name '*.test.mjs' | sort)
+
+  # Format and Clippy, side by side with the tests. When `rust` is true. Clippy only checks (no
+  # binaries), so it needs no extra disk.
+  clippy:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-22.04
     env:
-      # One test binary per driver crate: without debug info they fit on the
-      # runner's disk (with it, linking ran out of space). CI only; release
-      # builds are unaffected.
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
     steps:
-      - name: What changed
-        if: needs.changes.result != 'success'
-        run: |
-          echo "::error::The changes job didn't succeed, so there's no telling what to test."
-          exit 1
-
-      - name: Nothing to test
-        if: needs.changes.outputs.rust != 'true' && needs.changes.outputs.web != 'true'
-        run: echo "No Rust or frontend change (scripts/ci/changes.py)."
-
-      # The runner ships toolchains DBine doesn't use; they take ~25 GB.
-      - name: Free disk space
-        if: needs.changes.outputs.rust == 'true'
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true'
 
+      # The app's build scripts look these up even for a check.
       - name: Linux system dependencies
-        if: needs.changes.outputs.rust == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
@@ -88,60 +170,37 @@ jobs:
             libkrb5-dev  # Kerberos (GSSAPI) for Windows authentication: SQL Server, MongoDB
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        if: needs.changes.outputs.rust == 'true'
         with:
           toolchain: stable
           components: clippy, rustfmt
 
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+          disable_annotations: true
+
+      # target/ too: Clippy leans on it. sccache can't keep Clippy's runs on the workspace's crates
+      # (it takes `clippy-driver rustc` for two input files), only the dependencies' checks: built
+      # locally with 4 jobs, a run with sccache alone took 167 s, against 84 s with the
+      # dependencies restored and 315 s with neither.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: needs.changes.outputs.rust == 'true'
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: needs.changes.outputs.web == 'true'
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Frontend (type-check + build)
-        if: needs.changes.outputs.web == 'true'
-        run: |
-          npm ci --prefix web
-          npm run build --prefix web
-
-      # The TypeScript/Vue style guide (web/eslint.config.js).
-      - name: Frontend lint
-        if: needs.changes.outputs.web == 'true'
-        run: npm run lint --prefix web
-
-      # The frontend's unit tests (src/**/*.test.mjs: completion, charts,
-      # notebooks, keybindings…). Node 24 strips their TypeScript imports.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: needs.changes.outputs.web == 'true'
-        with:
-          node-version: 24
-
-      - name: Frontend unit tests
-        if: needs.changes.outputs.web == 'true'
-        working-directory: web
-        run: node --test $(find src -name '*.test.mjs' | sort)
+      # After rust-cache, which hashes the RUST* variables into its key: RUSTC_WRAPPER changes no
+      # build, and set before it would only make the cache's entries new ones.
+      - name: Compile through sccache
+        run: echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
 
       # rustfmt's default style (CONTRIBUTING.md): run `cargo fmt` before committing.
       - name: Format
-        if: needs.changes.outputs.rust == 'true'
         run: |
           cargo fmt --all -- --check
           cargo fmt --manifest-path mobile/src-tauri/Cargo.toml -- --check
 
-      # Unit tests only: integration tests need real servers and are #[ignore].
-      - name: Rust tests
-        if: needs.changes.outputs.rust == 'true'
-        run: cargo test --workspace
-
       # Warnings are errors (CONTRIBUTING.md): fix them, or allow one on its
       # item with the reason.
       - name: Clippy
-        if: needs.changes.outputs.rust == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       # The release builds the app without the downloadable drivers' crates
@@ -149,8 +208,100 @@ jobs:
       # configuration compiles (the drivers' plugin registry) is checked
       # here too, so a break shows on the pull request, not first on a tag.
       - name: Clippy, as the release builds the app
-        if: needs.changes.outputs.rust == 'true'
         run: cargo clippy -p dbine --no-default-features --features plugins -- -D warnings
+
+      - name: sccache stats
+        if: ${{ !cancelled() }}
+        run: sccache --show-stats
+
+  # The Rust tests but the ones against real servers (those are #[ignore]; the live jobs run them),
+  # when `rust` is true. `cargo test --workspace`, split by target into three parts side by side,
+  # each compiling and running about a third of it: most of the time goes to the test binaries,
+  # which no cache can keep (rustc links them). Every part selects the whole workspace, so the
+  # dependencies' features, and so their builds, are the same in all three: they share one
+  # rust-cache entry and sccache's objects.
+  rust-tests:
+    name: rust tests (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each crate's unit tests and the binaries', and then the doctests. `cargo test` also
+          # builds the examples, so this part builds them too (as tests: they have none).
+          - part: unit
+            targets: "--lib --bins --examples"
+          # The integration tests (each crate's tests/*.rs), by the test's name: a to l, and every
+          # other name. Together they're `--test '*'`.
+          - part: integration a-l
+            targets: "--test '[a-l]*'"
+          - part: integration m-z
+            targets: "--test '[!a-l]*'"
+    env:
+      # One test binary per test file: without debug info they fit on the
+      # runner's disk (with it, linking ran out of space). CI only; release
+      # builds are unaffected.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+    steps:
+      # An integration part's binaries take ~45 GB, of the ~80 GB a runner has free. For room to
+      # spare, the toolchains the runner ships and DBine doesn't use (~25 GB) are deleted in the
+      # background, while the next steps set up and the build starts: it took ~3 minutes in the
+      # foreground. The unit part's binaries take ~20 GB, so it skips this.
+      - name: Free disk space
+        if: matrix.part != 'unit'
+        run: |
+          nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            > /dev/null 2>&1 &
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf libssl-dev libxdo-dev \
+            libkrb5-dev  # Kerberos (GSSAPI) for Windows authentication: SQL Server, MongoDB
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+          disable_annotations: true
+
+      # target/ too: the dependencies' build scripts and procedural macros, which sccache can't
+      # keep. One entry for the three parts, saved by one of them: the `test` job's, which they
+      # took over.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'unit' }}
+
+      # After rust-cache, which hashes the RUST* variables into its key: RUSTC_WRAPPER changes no
+      # build, and set before it would only make the cache's entries new ones.
+      - name: Compile through sccache
+        run: echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+
+      # Without --ignored: the tests that need a real server are #[ignore].
+      - name: Rust tests
+        run: cargo test --workspace ${{ matrix.targets }}
+
+      - name: Doctests
+        if: matrix.part == 'unit'
+        run: cargo test --workspace --doc
+
+      - name: sccache stats and disk
+        if: ${{ !cancelled() }}
+        run: |
+          sccache --show-stats
+          df -h /
 
   # Fixes only a real server can show: a ClickHouse without the output
   # settings DBine asks for (22.8, issue #19), and queries reading another
@@ -163,6 +314,8 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
       DBINE_TEST_CLICKHOUSE_22_URL: http://dbine:dbine@localhost:25124
       DBINE_TEST_CLICKHOUSE_URL: http://dbine:dbine@localhost:25123
       DBINE_TEST_MYSQL_URL: mysql://root:pw@localhost:25011
@@ -212,7 +365,24 @@ jobs:
         with:
           toolchain: stable
 
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+          disable_annotations: true
+
+      # The registry only, not target/: for a live suite (a few hundred crates) sccache does as well
+      # (PostgreSQL's, built locally with 4 jobs: 12 s, against 10 s with the dependencies restored
+      # and 22 s with neither), and fifteen target/ entries took 5.6 of the repository's 10 GB of
+      # Actions cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # After rust-cache, which hashes the RUST* variables into its key: RUSTC_WRAPPER changes no
+      # build, and set before it would only make the cache's entries new ones.
+      - name: Compile through sccache
+        run: echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
 
       - name: Wait for ClickHouse
         run: |
@@ -237,6 +407,10 @@ jobs:
           # and the Agent's jobs in it, as a real server answers them.
           cargo test -p dbine-driver-sqlserver --test lineage_graph --test lineage_jobs -- --ignored --test-threads=1
 
+      - name: sccache stats
+        if: ${{ !cancelled() }}
+        run: sccache --show-stats
+
   # Every test of a driver against its own servers (scripts/ci/live-engine.sh starts them in Docker),
   # one engine per job, side by side: a change to the driver contract or to a driver that breaks an
   # engine fails here, not on a user's computer. Engines that need a cloud account (Snowflake,
@@ -256,6 +430,8 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -268,9 +444,29 @@ jobs:
         with:
           toolchain: stable
 
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+          disable_annotations: true
+
+      # The registry only, not target/: for a live suite (a few hundred crates) sccache does as well
+      # (PostgreSQL's, built locally with 4 jobs: 12 s, against 10 s with the dependencies restored
+      # and 22 s with neither), and fifteen target/ entries took 5.6 of the repository's 10 GB of
+      # Actions cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: live-${{ matrix.engine }}
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # After rust-cache, which hashes the RUST* variables into its key: RUSTC_WRAPPER changes no
+      # build, and set before it would only make the cache's entries new ones.
+      - name: Compile through sccache
+        run: echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
 
       - name: Live tests
         run: scripts/ci/live-engine.sh ${{ matrix.engine }}
+
+      - name: sccache stats
+        if: ${{ !cancelled() }}
+        run: sccache --show-stats
