@@ -37,6 +37,14 @@ jobs:
       - name: Tests of the change detection
         run: python3 scripts/ci/test_changes.py
 
+      # The Tauri CLI refuses to build when a Tauri crate and its npm package differ in minor
+      # version; CI doesn't run it, so a lone bump would otherwise fail only the release. Failing
+      # here fails `test`.
+      - name: Tauri crates and npm packages on the same minor
+        run: |
+          python3 scripts/ci/test_tauri_versions.py
+          python3 scripts/ci/tauri_versions.py
+
       - name: What changed
         id: changes
         env:
