@@ -1159,17 +1159,7 @@ impl Session for RedisSession {
     async fn definition(&mut self, obj: &ObjectRef) -> Result<Option<String>> {
         // A search index: the FT.CREATE that makes it.
         if obj.kind == kinds::INDEX {
-            return Ok(self.ft_index(&obj.name).await.map(|ix| {
-                let mut s = ix.create_command();
-                let unknown = ix.unreported_vectors();
-                if !unknown.is_empty() {
-                    s.push_str(&format!(
-                        "\n# FT.INFO de este servidor no informa la configuración de {}: completá su algoritmo, TYPE, DIM y DISTANCE_METRIC antes de ejecutarlo.",
-                        unknown.join(", ")
-                    ));
-                }
-                s
-            }));
+            return Ok(self.ft_index(&obj.name).await.map(|ix| ix.definition()));
         }
         let key = obj.name.as_bytes();
         let t = self.key_type(&obj.name).await?;
