@@ -101,12 +101,36 @@ POST /v2/query
     ]
 }
 
-/// A comment line of the console.
+/// A comment of the console: each line of `text` on its own `// ` line,
+/// whatever ends it (`\n`, `\r\n`, `\r`, or Unicode's line separators,
+/// which an editor may take as line ends too).
 pub fn comment(text: &str) -> String {
-    text.lines()
+    text.replace("\r\n", "\n")
+        .replace(['\r', '\u{85}', '\u{2028}', '\u{2029}'], "\n")
+        .lines()
         .map(|l| format!("// {l}"))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A name as a comment shows it: its control characters (a line break, a
+/// tab…) and Unicode's line separators escaped (`\n`), so a name from the
+/// database stays on its line.
+pub fn shown(name: &str) -> std::borrow::Cow<'_, str> {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if !name.contains(odd) {
+        return name.into();
+    }
+    name.chars()
+        .map(|c| {
+            if odd(c) {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect::<String>()
+        .into()
 }
 
 /// A vector index's distance: DBine's standard name as HelixDB's. `None`
@@ -341,13 +365,19 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
     }
     let entity = Entity::of_kind(&t.kind);
     let (indexes, notes) = indexes_of(t)?;
+    // The name as the comments show it.
+    let shown_name = shown(name);
     let mut out = Vec::new();
     if parts.drop {
         let what = match entity {
             Entity::Node => {
-                format!("Borra los nodos de la etiqueta {name} (y sus aristas) y sus índices.")
+                format!(
+                    "Borra los nodos de la etiqueta {shown_name} (y sus aristas) y sus índices."
+                )
             }
-            Entity::Edge => format!("Borra las aristas de la etiqueta {name} y sus índices."),
+            Entity::Edge => {
+                format!("Borra las aristas de la etiqueta {shown_name} y sus índices.")
+            }
         };
         out.push(format!(
             "{}\n{}",
@@ -360,8 +390,8 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
     }
     if parts.create || parts.indexes {
         let mut text = vec![comment(&match entity {
-            Entity::Node => format!("Etiqueta de nodos {name}."),
-            Entity::Edge => format!("Etiqueta de aristas {name}."),
+            Entity::Node => format!("Etiqueta de nodos {shown_name}."),
+            Entity::Edge => format!("Etiqueta de aristas {shown_name}."),
         })];
         if parts.create {
             let props: Vec<String> = t
@@ -370,9 +400,9 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
                 .filter(|c| !c.name.starts_with('$'))
                 .map(|c| {
                     if c.data_type.is_empty() {
-                        c.name.clone()
+                        shown(&c.name).into_owned()
                     } else {
-                        format!("{} ({})", c.name, c.data_type)
+                        format!("{} ({})", shown(&c.name), shown(&c.data_type))
                     }
                 })
                 .collect();
@@ -593,6 +623,46 @@ mod tests {
         assert_eq!(units.len(), 2, "{drop}");
         assert!(drop.contains(r#""drop_index""#), "{drop}");
         assert!(drop.contains(r#""nodes_where""#), "{drop}");
+    }
+
+    /// A label or property name with a line break stays on its comment's
+    /// line, whatever the line break.
+    #[test]
+    fn names_with_line_breaks_stay_in_their_comments() {
+        for name in [
+            "Doc\nMATCH (n) RETURN n",
+            "Doc\rMATCH (n) RETURN n",
+            "Doc\u{2028}x",
+        ] {
+            let mut t = table(
+                crate::LABEL,
+                vec![col(&format!("p{name}"), "string")],
+                vec![],
+            );
+            t.name = name.into();
+            let all = DdlParts {
+                drop: true,
+                create: true,
+                indexes: true,
+                ..Default::default()
+            };
+            let text = table_ddl(&t, all).unwrap();
+            // The comments have no line break of their own (the request's
+            // JSON keeps the name as it is, escaped where JSON needs it).
+            for l in text.split('\n').filter(|l| l.starts_with("//")) {
+                assert!(
+                    !l.contains(['\r', '\u{2028}', '\u{2029}', '\u{85}']),
+                    "{text:?}"
+                );
+            }
+            // The drop request alone runs.
+            assert_eq!(crate::console::split(&text).len(), 1, "{text:?}");
+            assert!(
+                !text.lines().any(|l| l.trim_start().starts_with("MATCH")),
+                "{text:?}"
+            );
+        }
+        assert_eq!(comment("a\r\nb\rc\u{2028}d"), "// a\n// b\n// c\n// d");
     }
 
     #[test]
