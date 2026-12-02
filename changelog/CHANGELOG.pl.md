@@ -1,7 +1,7 @@
 # Zmiany
 
 
-## [1.8.0] - 2026-11-29
+## [1.8.0] - 2026-12-02
 
 ### Nowości
 - **Agent AI w zaplanowanych zadaniach:** nowy krok, **Agent AI**, sprawia, że wybrany przez Ciebie model (wbudowany, Ollama, LM Studio, Claude Code, Codex lub Twój własny klucz API) pracuje na wskazanych połączeniach, a opcjonalnie bazach, z własnymi narzędziami DBine i promptem przyjmującym zmienne zadania. Odczytuje strukturę; wiersze tylko z modelem lokalnym albo z opcją **Zezwól na wysyłanie danych do dostawcy**; zmiany tylko z opcją **Zezwól na zmiany (zapis i DDL)** i nigdy w połączeniu tylko do odczytu ani `prod`. Zostawia raport w Markdown z odpowiedzią i każdym wykonanym zapytaniem, może zgłosić alert w krokach, które na niego czekają, i przekazuje `{steps.N.file}` oraz swoją odpowiedź do późniejszego maila lub wiadomości. Limity wywołań narzędzi, czasu i oczekiwania na zatwierdzenie powodują błąd kroku po ich osiągnięciu. Każde wywołanie jest zapisywane w Ustawienia › MCP jako sesja zadania ([#206](https://github.com/addlayer-io/dbine/issues/206)).

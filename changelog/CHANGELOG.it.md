@@ -1,6 +1,6 @@
 # Modifiche
 
-## [1.8.0] - 2026-11-29
+## [1.8.0] - 2026-12-02
 
 ### Novità
 - **Agente IA nelle attività pianificate:** un nuovo passaggio, **Agente IA**, fa lavorare un modello a tua scelta (quello integrato, Ollama, LM Studio, Claude Code, Codex o la tua chiave API) sulle connessioni, ed eventualmente sui database, che indichi, con gli strumenti propri di DBine e un prompt che accetta le variabili dell'attività. Legge la struttura; le righe, solo con un modello locale o con **Consenti l'invio di dati al provider**; le modifiche, solo con **Consenti modifiche (scrittura e DDL)**, e mai su una connessione di sola lettura o `prod`. Lascia un report in Markdown con la sua risposta e tutte le query eseguite, può sollevare un avviso nei passaggi che ne attendono uno, e passa `{steps.N.file}` e la sua risposta a una mail o a un messaggio successivo. I limiti di chiamate agli strumenti, di tempo e di attesa di un'approvazione fanno fallire il passaggio quando vengono raggiunti. Ogni chiamata viene registrata in Impostazioni › MCP come una sessione dell'attività ([#206](https://github.com/addlayer-io/dbine/issues/206)).

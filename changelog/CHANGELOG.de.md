@@ -1,6 +1,6 @@
 # Änderungen
 
-## [1.8.0] - 2026-11-29
+## [1.8.0] - 2026-12-02
 
 ### Neu
 - **KI-Agent in geplanten Aufgaben:** Ein neuer Schritt, **KI-Agent**, lässt ein Modell Ihrer Wahl (das integrierte, Ollama, LM Studio, Claude Code, Codex oder Ihren eigenen API-Schlüssel) an den Verbindungen und optional den Datenbanken arbeiten, die Sie ihm zuweisen, mit den eigenen Werkzeugen von DBine und einem Prompt, der die Variablen der Aufgabe übernimmt. Er liest die Struktur; Zeilen nur mit einem lokalen Modell oder mit **Senden von Daten an den Anbieter erlauben**; Änderungen nur mit **Änderungen erlauben (Schreiben und DDL)**, und nie bei einer schreibgeschützten oder `prod`-Verbindung. Er hinterlässt einen Markdown-Bericht mit seiner Antwort und allen ausgeführten Abfragen, kann bei den Schritten, die darauf warten, einen Alarm auslösen und gibt `{steps.N.file}` und seine Antwort an eine spätere Mail oder Nachricht weiter. Grenzen für Werkzeugaufrufe, Zeit und das Warten auf eine Genehmigung lassen den Schritt scheitern, wenn sie erreicht werden. Jeder Aufruf wird in Einstellungen › MCP als Sitzung der Aufgabe protokolliert ([#206](https://github.com/addlayer-io/dbine/issues/206)).

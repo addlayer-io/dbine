@@ -1,6 +1,6 @@
 # Cambios
 
-## [1.8.0] - 2026-11-29
+## [1.8.0] - 2026-12-02
 
 ### Nuevo
 - **Agente de IA en las tareas programadas:** un paso nuevo, **Agente IA**, hace que un modelo a tu elección (el integrado, Ollama, LM Studio, Claude Code, Codex o tu propia clave de API) trabaje sobre las conexiones, y opcionalmente las bases, que le indiques, con las herramientas propias de DBine y un prompt que acepta las variables de la tarea. Lee la estructura; las filas, solo con un modelo local o con **Permitir enviar datos al proveedor**; los cambios, solo con **Permitir cambios (escritura y DDL)**, y nunca en una conexión de solo lectura o `prod`. Deja un informe en Markdown con su respuesta y todas las consultas que hizo, puede levantar una alerta en los pasos que esperan una, y pasa `{steps.N.file}` y su respuesta a un mail o mensaje posterior. Los límites de llamadas a herramientas, de tiempo y de espera de una aprobación hacen fallar el paso cuando se alcanzan. Cada llamada queda registrada en Configuración › MCP como una sesión de la tarea ([#206](https://github.com/addlayer-io/dbine/issues/206)).

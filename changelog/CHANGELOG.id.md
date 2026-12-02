@@ -1,7 +1,7 @@
 # Perubahan
 
 
-## [1.8.0] - 2026-11-29
+## [1.8.0] - 2026-12-02
 
 ### Baru
 - **Agen AI dalam tugas terjadwal:** langkah baru, **Agen AI**, membuat model pilihan Anda (model bawaan, Ollama, LM Studio, Claude Code, Codex, atau kunci API Anda sendiri) bekerja pada koneksi, dan opsional basis data, yang Anda tentukan, dengan alat bawaan DBine dan prompt yang menerima variabel tugas. Agen membaca struktur; baris hanya dengan model lokal atau dengan **Izinkan pengiriman data ke penyedia**; perubahan hanya dengan **Izinkan perubahan (penulisan dan DDL)**, dan tidak pernah pada koneksi baca-saja atau `prod`. Agen meninggalkan laporan Markdown berisi jawabannya dan semua kueri yang dijalankannya, dapat memunculkan peringatan pada langkah yang menunggunya, dan meneruskan `{steps.N.file}` serta jawabannya ke email atau pesan berikutnya. Batas jumlah panggilan alat, waktu, dan penantian persetujuan membuat langkah gagal saat tercapai. Setiap panggilan dicatat di Pengaturan › MCP sebagai sesi tugas ([#206](https://github.com/addlayer-io/dbine/issues/206)).
