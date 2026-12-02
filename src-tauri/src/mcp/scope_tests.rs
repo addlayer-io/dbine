@@ -112,10 +112,8 @@ fn scope_versioned_comments() {
             &["ventas"],
             Scope::Inside,
             &[
-                "/*!40101 SET NAMES utf8 */",
-                "SELECT /*! STRAIGHT_JOIN */ * FROM ventas.t",
                 "SELECT /*+ MAX_EXECUTION_TIME(1000) */ * FROM t",
-                "SELECT 1 /*!50000 , 2 */, '/*! rrhh.t */'",
+                "SELECT '/*! rrhh.t */' FROM ventas.t",
             ],
         );
         all(
@@ -123,6 +121,18 @@ fn scope_versioned_comments() {
             &["ventas"],
             Scope::Unsure,
             &[
+                // Whether the server runs a block depends on its version
+                // and kind, so nothing opened reads as surely inside.
+                "/*!40101 SET NAMES utf8 */",
+                "SELECT /*! STRAIGHT_JOIN */ * FROM ventas.t",
+                "SELECT 1 /*!50000 , 2 */, '/*! rrhh.t */'",
+                // Words in a block the server skips must not hide a name
+                // it runs.
+                "/*M!999999 (TABLE */ SELECT * FROM rrhh.empleados",
+                "SELECT * FROM /*M! where */ rrhh.empleados",
+                "SELECT * FROM /*!99999 where */ rrhh.empleados",
+                "SELECT * FROM t, /*!99999 where */ rrhh.empleados",
+                "/*!99999 (TABLE */ SELECT * FROM /*! rrhh.t */",
                 // TiDB runs its own kind.
                 "SELECT /*T! * FROM rrhh.empleados */ 1",
                 "SELECT /*T![clustered_index] * FROM rrhh.empleados */ 1",
@@ -135,6 +145,39 @@ fn scope_versioned_comments() {
             ],
         );
     }
+}
+
+/// Other engines read `/*! … */` as a plain comment: what it holds must
+/// not change how the reader places the code the server runs.
+#[test]
+fn scope_versioned_comments_elsewhere() {
+    for (id, code) in [
+        ("sqlserver", "/*! (x */ SELECT * FROM rrhh.dbo.empleados"),
+        ("sqlserver", "SELECT * FROM /*! where */ rrhh.dbo.empleados"),
+        ("sqlserver", "/*! (x */ DELETE FROM rrhh.dbo.t"),
+        ("clickhouse", "SELECT * FROM /*! where */ rrhh.empleados"),
+        ("postgres", "/*! (x */ SELECT * FROM rrhh.public.t"),
+    ] {
+        assert_ne!(on(id, code), Scope::Inside, "{id}: {code}");
+    }
+}
+
+/// InfluxQL runs a `USE db` line as its own unit, with no `;`: a SHOW on
+/// the next line still starts a statement.
+#[test]
+fn scope_influxql_show_after_use_line() {
+    for code in [
+        "USE ventas\nSHOW MEASUREMENTS ON rrhh",
+        "USE ventas\nSHOW TAG VALUES ON rrhh WITH KEY = host",
+        "USE ventas\nSHOW SERIES ON rrhh",
+    ] {
+        assert_ne!(on("influxdb1", code), Scope::Inside, "{code}");
+    }
+    assert_eq!(on("influxdb1", "SHOW MEASUREMENTS ON rrhh"), Scope::Unsure);
+    assert_eq!(
+        on("influxdb1", "SHOW MEASUREMENTS ON ventas"),
+        Scope::Inside
+    );
 }
 
 /// A FROM clause's tables, after a join's condition or inside parentheses.

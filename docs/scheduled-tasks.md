@@ -325,8 +325,8 @@ the engine resolves names:
   `SELECT n` or `RESET` on Redis, `ALTER SESSION SET CURRENT_SCHEMA`), is
   **refused** before anything connects, and the agent is told which
   database. MySQL's and MariaDB's versioned comments (`/*! … */`,
-  `/*M! … */`) run on the server, so they're read as code; MongoDB and
-  Redis code is read the way their drivers read it.
+  `/*M! … */`) may run on the server, so a database named in one counts;
+  MongoDB and Redis code is read the way their drivers read it.
 - Code DBine can't read with confidence **waits for the user's approval**,
   whatever the approval setting, and with DBine closed it is refused: dynamic
   code (`EXEC (…)`, `sp_executesql`, `PREPARE`, `EXECUTE IMMEDIATE`,
@@ -334,8 +334,9 @@ the engine resolves names:
   ClickHouse's `remote` or `dictGet`, Snowflake's `IDENTIFIER`), a database
   link or a linked server, a name it can't tell from a database (a DuckDB
   `x.table`, an Oracle `package.function`, `SHOW TABLES FROM x`, an `a.b`
-  in a list it can't tell tables from columns in), a versioned comment it
-  can't open the way the server does and TiDB's `/*T! … */` ones, MongoDB
+  in a list it can't tell tables from columns in), any versioned comment
+  (whether the server runs one depends on its version and kind, and on
+  other engines it is a plain comment) and TiDB's `/*T! … */` ones, MongoDB
   code the shell wouldn't parse, Redis scripts, functions and `FLUSHALL`,
   and the engines whose code it doesn't read for this
   (Couchbase, Drill, IoTDB, Informix, and the JSON-based engines other than
