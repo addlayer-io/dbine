@@ -22047,5 +22047,11 @@
   "{0} (no se ejecutó)": "{0} (non exécuté)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} lit des données des tables, et cette étape n'autorise pas l'envoi de données au fournisseur d'IA : elle ne lit que la structure.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Outil | Connexion | Base de données | Résultat | Durée |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Dans Faiss, la recherche porte sur la colonne «vector», le vecteur de l'index : «{0}» n'est pas cette colonne."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Dans Faiss, la recherche porte sur la colonne «vector», le vecteur de l'index : «{0}» n'est pas cette colonne.",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "le code nomme la base « {0} », qui ne fait pas partie de celles de cette étape : l'agent n'utilise que {1}",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine ne peut pas confirmer que ce code n'utilise que les bases de données de cette étape, l'approbation de l'utilisateur est donc requise, et DBine est fermé : rien n'a été exécuté. Ne nommez que ces bases, sans code dynamique.",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "Le moteur a renvoyé une erreur. Ce modèle n'en reçoit pas le texte : DBine l'affiche à l'utilisateur.",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "Ce modèle ne reçoit ni ce qui a été renvoyé ni le nombre de lignes modifiées : DBine l'affiche à l'utilisateur.",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Échec de l'exécution. Ce modèle ne reçoit pas l'erreur : DBine l'affiche à l'utilisateur.",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Approuvé par l'utilisateur, mais l'exécution a échoué. Ce modèle ne reçoit pas l'erreur : DBine l'affiche à l'utilisateur."
 }

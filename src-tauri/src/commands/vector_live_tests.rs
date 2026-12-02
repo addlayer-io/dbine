@@ -295,6 +295,7 @@ async fn vector_live_assistant_sees_vector_index_settings() {
                     true,
                 )
                 .await
+                .parts()
             }
         };
         let (described, failed) = call("describe_object").await;

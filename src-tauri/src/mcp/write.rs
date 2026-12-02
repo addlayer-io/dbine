@@ -7,16 +7,24 @@
 //! DBine's dialog, `approvals`; the assistant in the chat), unless the
 //! approval setting is off (Settings › AI, `policy`): then it runs without
 //! asking. An agent step run with DBine closed is refused at once while
-//! approvals are on. The log gets the request and then its outcome
-//! (approved and run, run without asking, rejected, no answer).
+//! approvals are on. An agent step limited to some databases has its code
+//! read first (`scope`): naming another database is refused, and code DBine
+//! can't place asks whatever the setting. The log gets the request and then
+//! its outcome (approved and run, run without asking, rejected, no answer).
+//!
+//! A model that may not see data (a remote one without the user's opt-in)
+//! only learns whether the code worked: the rows it returned, the counts
+//! and the engine's error can carry table data, so they stay for the user
+//! (the log, the chat's tool line).
 
 use super::activity::ActivityEntry;
 use super::approvals::{ApprovalKind, ApprovalRequest, Origin, Outcome, APPROVAL_TIMEOUT};
 use super::reads::{NO_APPROVAL, NO_USER};
 use super::tools::{
-    arg, arg_num, ask_task, can_ask, check_task_database, code_of, database_of, failure,
-    find_connection, find_task_connection, results_text, run_on, summary, Op, TaskCaller,
-    TaskOutcome, ASSISTANT_CLIENT, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX,
+    arg, arg_num, ask_task, can_ask, check_task_code, check_task_database, code_of, database_of,
+    failure, find_connection, find_task_connection, results_text, run_on, summary, withholding, Op,
+    Reply, TaskCaller, TaskOutcome, ASSISTANT_CLIENT, ERROR_WITHHELD, NO_USER_MESSAGE,
+    TIMEOUT_DEFAULT, TIMEOUT_MAX, UNSURE_NO_USER,
 };
 use super::{cap_of, effective_level, load_config, Cap, Inner, McpClient, McpLevel};
 use dbine_core::SavedConnection;
@@ -80,8 +88,9 @@ impl Writer<'_> {
         }
     }
 
-    /// Whether the model may see the rows a statement returns.
-    fn rows(&self) -> bool {
+    /// Whether the model may see what the code did: the rows a statement
+    /// returns, the counts and the engine's errors.
+    fn details(&self) -> bool {
         match self {
             Writer::Mcp(_) => true,
             Writer::Chat { rows, .. } => *rows,
@@ -92,8 +101,8 @@ impl Writer<'_> {
 
 /// An MCP client's `execute`.
 pub async fn call(inner: &Inner, client: &McpClient, args: &Value) -> (String, bool) {
-    let (text, failed, _) = execute(inner, Writer::Mcp(client), args).await;
-    (text, failed)
+    let done = execute(inner, Writer::Mcp(client), args).await;
+    (done.text, done.failed)
 }
 
 /// DBine's assistant's `execute`, on its tab's connection. `approved`: the
@@ -105,8 +114,8 @@ pub async fn assistant_execute(
     args: &Value,
     rows: bool,
     approved: bool,
-) -> (String, bool) {
-    let (text, failed, _) = execute(
+) -> Reply {
+    let done = execute(
         inner,
         Writer::Chat {
             conn,
@@ -116,7 +125,11 @@ pub async fn assistant_execute(
         args,
     )
     .await;
-    (text, failed)
+    Reply {
+        text: done.text,
+        failed: done.failed,
+        withheld: done.withheld,
+    }
 }
 
 /// The assistant's write the user rejected in the chat: logged, not run.
@@ -135,13 +148,39 @@ pub fn assistant_rejected(inner: &Inner, conn: &SavedConnection, args: &Value) {
 
 /// An agent step's `execute`, on one of its connections.
 pub async fn task_execute(inner: &Inner, caller: &TaskCaller, args: &Value) -> TaskOutcome {
-    let (text, failed, refused) = execute(inner, Writer::Task(caller), args).await;
+    let done = execute(inner, Writer::Task(caller), args).await;
     TaskOutcome {
-        text,
-        failed,
-        refused,
+        text: done.text,
+        failed: done.failed,
+        refused: done.refused,
     }
 }
+
+/// What an `execute` did.
+struct Executed {
+    /// What the model gets.
+    text: String,
+    failed: bool,
+    /// It didn't run for want of the user's approval.
+    refused: bool,
+    /// What the model didn't get (it may not see data), for the user.
+    withheld: Option<String>,
+}
+
+impl Executed {
+    fn new(text: String, failed: bool, refused: bool) -> Self {
+        Self {
+            text,
+            failed,
+            refused,
+            withheld: None,
+        }
+    }
+}
+
+/// What a model that may not see data learns of a change that ran.
+const RAN_WITHHELD: &str =
+    "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.";
 
 #[allow(clippy::too_many_arguments)]
 fn record(
@@ -169,21 +208,31 @@ fn record(
     })
 }
 
-/// `(text for the model, failed, refused for want of approval)`.
-async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool, bool) {
+async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> Executed {
     let client = who.client().to_string();
     let mut connection = String::new();
     let log = |tool: &str, connection: &str, ok: bool, rows: Option<u64>, error: Option<String>| {
         record(inner, &client, tool, connection, args, ok, rows, error)
     };
-    let prepared = match prepare(inner, who, args, &mut connection).await {
+    let (prepared, withheld) =
+        withholding(who.details(), prepare(inner, who, args, &mut connection)).await;
+    let prepared = match prepared {
         Ok(p) => p,
         Err(e) => {
-            log(TOOL, &connection, false, None, Some(e.clone()));
-            return (e, true, false);
+            let full = match &withheld {
+                Some(w) => e.replace(ERROR_WITHHELD, w),
+                None => e.clone(),
+            };
+            log(TOOL, &connection, false, None, Some(full));
+            return Executed {
+                withheld,
+                ..Executed::new(e, true, false)
+            };
         }
     };
-    let required = super::policy::required(&inner.state);
+    // Code DBine can't place within an agent step's databases asks whatever
+    // the setting.
+    let required = super::policy::required(&inner.state) || prepared.unsure;
     let outcome = match who {
         Writer::Chat { approved: true, .. } => Outcome::Approved,
         _ if !required => Outcome::NotAsked,
@@ -207,7 +256,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
         Outcome::Rejected => {
             let e = "rechazado por el usuario: no se ejecutó nada".to_string();
             log(REJECTED, &connection, false, None, Some(e.clone()));
-            return (
+            return Executed::new(
                 "Rechazado por el usuario en DBine: no se ejecutó nada.".to_string(),
                 true,
                 true,
@@ -219,7 +268,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
                 prepared.wait.as_secs()
             );
             log(TIMEOUT, &connection, false, None, Some(e));
-            return (
+            return Executed::new(
                 format!(
                     "Sin respuesta del usuario en {} segundos: rechazado, no se ejecutó nada.",
                     prepared.wait.as_secs()
@@ -229,21 +278,50 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
             );
         }
         Outcome::NoUser => {
+            let why = if prepared.unsure {
+                UNSURE_NO_USER
+            } else {
+                NO_USER_MESSAGE
+            };
             log(
                 &format!("{TOOL}:{NO_USER}"),
                 &connection,
                 false,
                 None,
-                Some(NO_USER_MESSAGE.into()),
+                Some(why.into()),
             );
-            return (NO_USER_MESSAGE.to_string(), true, true);
+            return Executed::new(why.to_string(), true, true);
         }
         Outcome::Approved if matches!(who, Writer::Chat { .. }) => APPROVED_IN_CHAT.to_string(),
         Outcome::Approved => APPROVED.to_string(),
         Outcome::AutoApproved => AUTO_APPROVED.to_string(),
         Outcome::NotAsked => format!("{TOOL}:{NO_APPROVAL}"),
     };
-    let (key, entry) = prepared.session;
+    let (key, entry) = match prepared.session {
+        Some(s) => s,
+        // Opened only now: it was code DBine couldn't place, approved.
+        None => {
+            let (opened, withheld) = withholding(
+                who.details(),
+                write_session(inner, &prepared.conn, &prepared.db),
+            )
+            .await;
+            match opened {
+                Ok(s) => s,
+                Err(e) => {
+                    let full = match &withheld {
+                        Some(w) => e.replace(ERROR_WITHHELD, w),
+                        None => e.clone(),
+                    };
+                    log(&step, &connection, false, None, Some(full));
+                    return Executed {
+                        withheld,
+                        ..Executed::new(e, true, false)
+                    };
+                }
+            }
+        }
+    };
     match run_on(
         inner,
         &key,
@@ -266,27 +344,41 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
                 }
                 _ => "Aprobado por el usuario y ejecutado.",
             };
-            let body = if who.rows() {
-                results_text(&out, SHOW_MAX).text
-            } else {
-                counts_text(&out)
-            };
-            (format!("{head}\n\n{body}"), false, false)
+            if !who.details() {
+                return Executed {
+                    withheld: Some(counts_text(&out)),
+                    ..Executed::new(format!("{head} {RAN_WITHHELD}"), false, false)
+                };
+            }
+            let body = results_text(&out, SHOW_MAX).text;
+            Executed::new(format!("{head}\n\n{body}"), false, false)
         }
         Err(e) => {
             log(&step, &connection, false, None, Some(e.clone()));
-            let text = if outcome == Outcome::NotAsked {
+            let not_asked = outcome == Outcome::NotAsked;
+            if !who.details() {
+                let text = if not_asked {
+                    "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario."
+                } else {
+                    "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario."
+                };
+                return Executed {
+                    withheld: Some(e),
+                    ..Executed::new(text.to_string(), true, false)
+                };
+            }
+            let text = if not_asked {
                 format!("Falló al ejecutarse: {e}")
             } else {
                 format!("Aprobado por el usuario, pero falló al ejecutarse: {e}")
             };
-            (text, true, false)
+            Executed::new(text, true, false)
         }
     }
 }
 
-/// What a model that may not see rows gets back from a write: the counts
-/// of each statement, never the rows it returned.
+/// What a change did, for the user when the model may not see it: the
+/// counts of each statement, never the rows it returned.
 fn counts_text(out: &QueryOutcome) -> String {
     out.results
         .iter()
@@ -300,7 +392,7 @@ fn counts_text(out: &QueryOutcome) -> String {
                 format!("statement {}: {affected}", i + 1)
             } else {
                 format!(
-                    "statement {}: {affected}; it returned {} rows (not shown: this model only gets metadata)",
+                    "statement {}: {affected}; it returned {} rows",
                     i + 1,
                     r.rows.len()
                 )
@@ -315,7 +407,12 @@ struct Prepared {
     wait: Duration,
     code: String,
     limit: Duration,
-    session: (String, std::sync::Arc<crate::state::SessionEntry>),
+    /// `None` until the user approves code DBine can't place.
+    session: Option<(String, std::sync::Arc<crate::state::SessionEntry>)>,
+    conn: SavedConnection,
+    db: String,
+    /// An agent step's code DBine can't place within its databases.
+    unsure: bool,
 }
 
 /// Everything short of running: the level, the arguments and a session of
@@ -326,6 +423,7 @@ async fn prepare(
     args: &Value,
     connection: &mut String,
 ) -> Result<Prepared, String> {
+    let mut unsure = false;
     let (conn, client, wait, task) = match who {
         Writer::Mcp(client) => {
             let default = load_config(&inner.state).default_level;
@@ -357,6 +455,7 @@ async fn prepare(
                 );
             }
             check_task_database(caller, &conn, arg(args, "database")?)?;
+            unsure = check_task_code(caller, &conn, arg(args, "code")?)?;
             (
                 conn,
                 caller.client.clone(),
@@ -371,7 +470,11 @@ async fn prepare(
         return Err("falta el código a ejecutar («code» está vacío)".into());
     }
     let request = approval_request(ApprovalKind::Write, &client, &conn, db, code, wait, task)?;
-    let session = write_session(inner, &conn, db).await?;
+    // Nothing connects before the user approves what DBine can't place.
+    let session = match unsure {
+        true => None,
+        false => Some(write_session(inner, &conn, db).await?),
+    };
     Ok(Prepared {
         request,
         wait,
@@ -383,6 +486,9 @@ async fn prepare(
             TIMEOUT_MAX,
         )),
         session,
+        db: db.to_string(),
+        conn,
+        unsure,
     })
 }
 

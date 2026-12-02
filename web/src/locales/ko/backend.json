@@ -22047,5 +22047,11 @@
   "{0} (no se ejecutó)": "{0}(실행하지 않음)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0}은(는) 테이블의 데이터를 읽는데, 이 단계에서는 AI 제공자에게 데이터를 보낼 수 없습니다. 구조만 읽습니다.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 도구 | 연결 | 데이터베이스 | 결과 | 소요 시간 |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss에서는 인덱스의 벡터인 «vector» 열에서 검색합니다. «{0}»은(는) 해당하지 않습니다."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss에서는 인덱스의 벡터인 «vector» 열에서 검색합니다. «{0}»은(는) 해당하지 않습니다.",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "코드가 데이터베이스 「{0}」을(를) 지정했지만 이 단계의 데이터베이스가 아닙니다. 에이전트는 {1}만 사용합니다",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine은 이 코드가 이 단계의 데이터베이스만 사용하는지 확인할 수 없으므로 사용자의 승인이 필요한데 DBine이 닫혀 있습니다. 아무것도 실행되지 않았습니다. 해당 데이터베이스만 지정하고 동적 코드는 사용하지 마세요.",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "엔진이 오류를 반환했습니다. 이 모델은 오류 텍스트를 받지 않으며, DBine이 사용자에게 표시합니다.",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "이 모델은 반환된 내용이나 변경된 행 수를 받지 않으며, DBine이 사용자에게 표시합니다.",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "실행하지 못했습니다. 이 모델은 오류를 받지 않으며, DBine이 사용자에게 표시합니다.",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "사용자가 승인했지만 실행하는 중 실패했습니다. 이 모델은 오류를 받지 않으며, DBine이 사용자에게 표시합니다."
 }
