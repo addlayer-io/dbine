@@ -68,6 +68,7 @@
 - **Bezpieczeństwo, Snowflake:** nazwa zadania w nagłówku skryptu projektanta harmonogramu pozostaje w swoim komentarzu, nawet z powrotem karetki. Zaktualizuj sterownik Snowflake.
 - **Bezpieczeństwo, Weaviate:** uwagi w skrypcie kolekcji zachowują nazwę z innego silnika w swoim wierszu komentarza, nawet z powrotem karetki. Zaktualizuj sterownik Weaviate.
 - **Filtry siatki w tabeli o nietypowej nazwie:** filtr na tabeli, której nazwa w cudzysłowie zawierała koniec wiersza, `;` lub słowo `limit`, był umieszczany wewnątrz nazwy, więc zapytanie kończyło się błędem. Teraz trafia za całą nazwę. Zaktualizuj sterowniki.
+- **Duże komunikaty przewijają się płynnie:** na karcie **Komunikaty** zapytania i w panelu **Dane wyjściowe** długi fragment tekstu bez spacji, taki jak wartość JSON, wiersz CSV lub długi błąd, jest teraz zawijany na krawędzi panelu. Wcześniej pozostawał w jednym bardzo szerokim wierszu, a przewijanie w poziomie komunikatu o rozmiarze około 1 MB działało z opóźnieniami ([#281](https://github.com/addlayer-io/dbine/issues/281)).
 
 ## [1.7.2] - 2026-11-28
 

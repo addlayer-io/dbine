@@ -67,6 +67,7 @@
 - **Sécurité, Snowflake :** le nom d'une tâche dans l'en-tête du script du concepteur du planificateur reste dans son commentaire, même avec un retour chariot. Mettez à jour le pilote Snowflake.
 - **Sécurité, Weaviate :** les notes du script d'une collection gardent sur leur ligne de commentaire un nom venant d'un autre moteur, même avec un retour chariot. Mettez à jour le pilote Weaviate.
 - **Les filtres de la grille sur une table au nom inhabituel :** un filtre sur une table dont le nom entre guillemets contenait un saut de ligne, un `;` ou le mot `limit` était placé à l'intérieur du nom, si bien que la requête échouait. Il est maintenant placé après le nom entier. Mettez à jour les pilotes.
+- **Les gros messages défilent sans à-coups :** dans l'onglet **Messages** d'une requête et dans le panneau **Sortie**, un long passage de texte sans espaces, comme une valeur JSON, une ligne CSV ou une longue erreur, passe désormais à la ligne au bord du panneau. Avant, il restait sur une seule ligne très large, et le défilement horizontal dans un message d'environ 1 Mo saccadait ([#281](https://github.com/addlayer-io/dbine/issues/281)).
 
 ## [1.7.2] - 2026-11-28
 

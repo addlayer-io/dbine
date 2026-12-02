@@ -68,6 +68,7 @@
 - **Keamanan, Snowflake:** nama tugas di header skrip desainer penjadwal tetap berada di dalam komentarnya, bahkan bila mengandung carriage return. Perbarui driver Snowflake.
 - **Keamanan, Weaviate:** catatan pada skrip koleksi menjaga nama dari engine lain tetap pada baris komentarnya, bahkan bila mengandung carriage return. Perbarui driver Weaviate.
 - **Filter grid pada tabel dengan nama tidak lazim:** filter pada tabel yang namanya bertanda kutip berisi jeda baris, `;`, atau kata `limit` ditempatkan di dalam nama, sehingga kueri gagal. Kini filter ditempatkan setelah seluruh nama. Perbarui driver.
+- **Pesan besar bergulir dengan mulus:** di tab **Pesan** sebuah kueri dan di panel **Keluaran**, teks panjang tanpa spasi, seperti nilai JSON, baris CSV, atau galat yang panjang, kini dipecah di tepi panel. Sebelumnya teks itu tetap berada di satu baris yang sangat lebar, dan menggulir ke samping pada pesan berukuran sekitar 1 MB terasa tersendat ([#281](https://github.com/addlayer-io/dbine/issues/281)).
 
 ## [1.7.2] - 2026-11-28
 

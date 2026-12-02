@@ -67,6 +67,7 @@
 - **Sicherheit, Snowflake:** der Name eines Tasks im Kopf des Skripts des Scheduler-Designers bleibt innerhalb seines Kommentars, auch wenn er einen Wagenrücklauf enthält. Aktualisieren Sie den Snowflake-Treiber.
 - **Sicherheit, Weaviate:** die Hinweise im Skript einer Collection halten einen Namen aus einer anderen Engine in ihrer Kommentarzeile, auch wenn er einen Wagenrücklauf enthält. Aktualisieren Sie den Weaviate-Treiber.
 - **Die Filter des Rasters bei einer Tabelle mit ungewöhnlichem Namen:** ein Filter auf eine Tabelle, deren Name in Anführungszeichen einen Zeilenumbruch, ein `;` oder das Wort `limit` enthält, wurde in den Namen eingefügt, sodass die Abfrage fehlschlug. Er steht jetzt hinter dem ganzen Namen. Aktualisieren Sie die Treiber.
+- **Große Meldungen scrollen flüssig:** Im Tab **Meldungen** einer Abfrage und im Bereich **Ausgabe** wird ein langer Text ohne Leerzeichen, etwa ein JSON-Wert, eine CSV-Zeile oder ein langer Fehler, jetzt am Rand des Bereichs umgebrochen. Zuvor blieb er in einer sehr breiten Zeile, und das seitliche Scrollen durch eine Meldung von etwa 1 MB ruckelte ([#281](https://github.com/addlayer-io/dbine/issues/281)).
 
 ## [1.7.2] - 2026-11-28
 

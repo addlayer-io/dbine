@@ -67,6 +67,7 @@
 - **Seguridad, Snowflake:** el nombre de una tarea en el encabezado del script del diseñador de tareas programadas queda dentro de su comentario, incluso con un retorno de carro. Actualizá el driver de Snowflake.
 - **Seguridad, Weaviate:** las notas del script de una colección mantienen en su línea de comentario un nombre de otro motor, incluso con un retorno de carro. Actualizá el driver de Weaviate.
 - **Los filtros de la grilla en una tabla con un nombre poco común:** un filtro sobre una tabla cuyo nombre entre comillas tenía un salto de línea, un `;` o la palabra `limit` se colocaba dentro del nombre, así que la consulta fallaba. Ahora va después del nombre completo. Actualizá los drivers.
+- **Los mensajes grandes se desplazan con fluidez:** en la pestaña **Mensajes** de una consulta y en el panel **Salida**, un tramo largo de texto sin espacios, como un valor JSON, una fila CSV o un error largo, ahora se parte en el borde del panel. Antes quedaba en una sola línea muy ancha, y desplazarse hacia los costados por un mensaje de cerca de 1 MB se trababa ([#281](https://github.com/addlayer-io/dbine/issues/281)).
 
 ## [1.7.2] - 2026-11-28
 

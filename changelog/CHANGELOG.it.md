@@ -67,6 +67,7 @@
 - **Sicurezza, Snowflake:** il nome di un'attività nell'intestazione dello script del designer dello scheduler resta dentro il suo commento, anche con un ritorno a capo. Aggiorna il driver Snowflake.
 - **Sicurezza, Weaviate:** le note dello script di una collezione mantengono sulla loro riga di commento un nome di un altro motore, anche con un ritorno a capo. Aggiorna il driver Weaviate.
 - **I filtri della griglia su una tabella con un nome insolito:** un filtro su una tabella il cui nome tra apici conteneva un a capo, un `;` o la parola `limit` veniva inserito dentro il nome, così la query falliva. Ora va dopo il nome intero. Aggiorna i driver.
+- **I messaggi grandi scorrono in modo fluido:** nella scheda **Messaggi** di una query e nel pannello **Output**, un lungo tratto di testo senza spazi, come un valore JSON, una riga CSV o un errore lungo, ora va a capo al bordo del pannello. Prima restava su un'unica riga molto larga, e scorrere lateralmente in un messaggio di circa 1 MB risultava a scatti ([#281](https://github.com/addlayer-io/dbine/issues/281)).
 
 ## [1.7.2] - 2026-11-28
 
