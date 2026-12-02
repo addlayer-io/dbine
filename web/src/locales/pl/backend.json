@@ -22047,5 +22047,8 @@
   "{0} (no se ejecutó)": "{0} (nie wykonano)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} odczytuje dane z tabel, a ten krok nie pozwala wysyłać danych do dostawcy AI: odczytuje tylko strukturę.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Narzędzie | Połączenie | Baza danych | Wynik | Czas trwania |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "W Faiss wyszukuje się w kolumnie «vector», czyli wektorze indeksu: «{0}» nią nie jest."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "W Faiss wyszukuje się w kolumnie «vector», czyli wektorze indeksu: «{0}» nią nie jest.",
+  "El puerto de administración no está cifrado": "Port administracyjny nie jest szyfrowany",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "Port administracyjny (metryki) używa http. DBine nie wysyła do niego użytkownika ani hasła, ponieważ Milvus nie wymaga ich w tym miejscu, ale metryki, połączeni klienci i wolne zapytania przesyłane są siecią w postaci jawnej, a każdy, kto dotrze do portu, może je odczytać. Ogranicz krąg osób z dostępem do portu lub umieść go za proxy z TLS i wpisz jego adres https w połączeniu.",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "Folder kopii «{0}» jest dowiązaniem do innego miejsca: DBine nie zapisuje kopii przez dowiązania. Zastąp go zwykłym folderem."
 }

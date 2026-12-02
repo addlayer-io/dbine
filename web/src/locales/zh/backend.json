@@ -22047,5 +22047,8 @@
   "{0} (no se ejecutó)": "{0}（未执行）",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} 会读取表中的数据，而此步骤不允许向 AI 提供商发送数据：只读取结构。",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 工具 | 连接 | 数据库 | 结果 | 耗时 |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "在 Faiss 中，搜索针对「vector」列，即索引的向量：「{0}」不是该列。"
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "在 Faiss 中，搜索针对「vector」列，即索引的向量：「{0}」不是该列。",
+  "El puerto de administración no está cifrado": "管理端口未加密",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "管理端口（指标）使用 http。DBine 不会向其发送用户名和密码,因为 Milvus 在该端口不要求这些信息,但指标、已连接的客户端和慢查询会以明文在网络中传输,任何能访问该端口的人都可以读取。请限制可访问该端口的来源,或将其置于带 TLS 的代理之后,并在连接中填写代理的 https URL。",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "备份文件夹「{0}」是指向其他位置的链接：DBine 不会通过链接写入备份。请将其替换为普通文件夹。"
 }

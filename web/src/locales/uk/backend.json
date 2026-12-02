@@ -22047,5 +22047,8 @@
   "{0} (no se ejecutó)": "{0} (не виконано)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} читає дані таблиць, а цей крок не дозволяє надсилати дані провайдеру ШІ: він читає лише структуру.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Інструмент | З'єднання | База даних | Результат | Тривалість |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "У Faiss пошук виконується за стовпцем «vector» — вектором індексу: «{0}» ним не є."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "У Faiss пошук виконується за стовпцем «vector» — вектором індексу: «{0}» ним не є.",
+  "El puerto de administración no está cifrado": "Порт адміністрування не зашифрований",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "Порт адміністрування (метрики) використовує http. DBine не надсилає на нього ім'я користувача та пароль, бо Milvus не вимагає їх там, але метрики, підключені клієнти та повільні запити передаються мережею у відкритому вигляді, і будь-хто, хто дістається порту, може їх прочитати. Обмежте коло тих, хто має доступ до порту, або розмістіть його за проксі з TLS і вкажіть його https-URL у підключенні.",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "Папка копій «{0}» — це посилання на інше місце: DBine не записує копії через посилання. Замініть її звичайною папкою."
 }
