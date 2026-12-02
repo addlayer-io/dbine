@@ -17,6 +17,7 @@ const text = {
   plan: () => 'PLAN',
   wrote: (at, rows) => `WROTE ${at} ${rows}`,
   rejected: (timeout) => (timeout ? 'TIMEOUT' : 'REJECTED'),
+  refused: () => 'REFUSED',
   failed: (e) => `FAILED ${e}`,
   notKept: (summary) => `NOTKEPT ${summary}`,
 };
@@ -45,7 +46,7 @@ test('an agent session becomes text, SQL cells on its targets and its writes as 
   ], text, time);
 
   const kinds = nb.cells.map((c) => c.kind);
-  assert.deepEqual(kinds, ['markdown', 'markdown', 'sql', 'markdown', 'sql', 'markdown', 'markdown', 'sql', 'markdown', 'markdown', 'markdown']);
+  assert.deepEqual(kinds, ['markdown', 'markdown', 'sql', 'markdown', 'sql', 'markdown', 'markdown', 'markdown', 'markdown', 'markdown']);
   assert.equal(nb.cells[0].source, '## TITLE Claude Code\n\nSUMMARY 9');
   // What it only looked at: one list, without repeats, before its first query.
   assert.equal(nb.cells[1].source, 'EXPLORED\n- `list_connections`\n- `list_objects` ventas › shop\n- `describe_object` ventas › shop.clientes');
@@ -54,16 +55,15 @@ test('an agent session becomes text, SQL cells on its targets and its writes as 
   assert.deepEqual(nb.cells[2].target, { connection: 'ventas', database: 'shop', environment: null });
   assert.equal(nb.cells[3].source, 'PLAN');
   assert.deepEqual(nb.cells[4].target, { connection: 'dw', database: null, environment: null });
-  // A rejected read is text; a failed one keeps its cell, after the error.
+  // A rejected read is text, and so is a failed one, after its error.
   assert.equal(nb.cells[5].source, 'REJECTED\n\n```sql\nSELECT fn()\n```');
-  assert.equal(nb.cells[6].source, 'FAILED no such column');
-  assert.equal(nb.cells[7].source, 'SELECT nope');
+  assert.equal(nb.cells[6].source, 'FAILED no such column\n\n```sql\nSELECT nope\n```');
   // Writes never as SQL cells: "Run all" can't run them again.
-  assert.equal(nb.cells[8].source, 'WROTE @t11 1\n\n```sql\nUPDATE clientes SET activo = 0 WHERE id = 7\n```');
-  assert.equal(nb.cells[9].source, 'TIMEOUT\n\n```sql\nDELETE FROM clientes\n```');
+  assert.equal(nb.cells[7].source, 'WROTE @t11 1\n\n```sql\nUPDATE clientes SET activo = 0 WHERE id = 7\n```');
+  assert.equal(nb.cells[8].source, 'TIMEOUT\n\n```sql\nDELETE FROM clientes\n```');
   assert.ok(!nb.cells.some((c) => c.kind === 'sql' && /UPDATE|DELETE/.test(c.source)));
   // What it looked at last closes the notebook.
-  assert.equal(nb.cells[10].source, 'EXPLORED\n- `sample_rows` ventas › shop.pedidos');
+  assert.equal(nb.cells[9].source, 'EXPLORED\n- `sample_rows` ventas › shop.pedidos');
   // New cells go where its first query went; no results kept from the agent.
   assert.deepEqual(nb.target, { connection: 'ventas', database: 'shop', environment: null });
   assert.ok(nb.cells.every((c) => c.result === null));
@@ -101,4 +101,37 @@ test("a task agent's session: its start isn't a call, and what nobody could appr
     `WROTE @t${id - 1} 3\n\n\`\`\`sql\nUPDATE clientes SET activo = 1\n\`\`\``,
     'REJECTED\n\n```sql\nSELECT fn()\n```',
   ]);
+});
+
+test('only a read that ran becomes a SQL cell: a write the read tools refused, or a failed read, is text', () => {
+  const nb = sessionNotebook(session, [
+    call('run_query:refused', { code: 'DELETE FROM clientes', ok: false, error: 'only reads' }),
+    call('explain:refused', { code: 'DROP TABLE pedidos', ok: false, error: 'only reads' }),
+    // A refused phase is never a cell, whatever the entry says of the call.
+    call('run_query:refused', { code: 'TRUNCATE clientes' }),
+    // As earlier versions logged a refused write: no phase, only the failure.
+    call('run_query', { code: 'UPDATE clientes SET activo = 0', ok: false, error: 'only reads' }),
+    // A read that failed on the server.
+    call('run_query:enforced', { code: 'SELECT * FROM nope', ok: false, error: 'no such table: nope' }),
+    call('explain:approved', { code: 'SELECT * FROM nada', ok: false, error: 'no such table: nada' }),
+    call('run_query:refused', { code: null, ok: false, error: 'only reads', summary: '[shop] DELETE …' }),
+    // A read that ran is still a cell on its target.
+    call('run_query:enforced', { code: 'SELECT count(*) FROM clientes', connection: 'dw', database: 'ventas' }),
+  ], text, time);
+  assert.deepEqual(nb.cells.map((c) => c.source), [
+    '## TITLE Claude Code\n\nSUMMARY 9',
+    'REFUSED\n\n```sql\nDELETE FROM clientes\n```',
+    'REFUSED\n\n```sql\nDROP TABLE pedidos\n```',
+    'REFUSED\n\n```sql\nTRUNCATE clientes\n```',
+    'FAILED only reads\n\n```sql\nUPDATE clientes SET activo = 0\n```',
+    'FAILED no such table: nope\n\n```sql\nSELECT * FROM nope\n```',
+    'FAILED no such table: nada\n\n```sql\nSELECT * FROM nada\n```',
+    'REFUSED',
+    'SELECT count(*) FROM clientes',
+  ]);
+  const sql = nb.cells.filter((c) => c.kind === 'sql');
+  assert.deepEqual(sql.map((c) => c.source), ['SELECT count(*) FROM clientes']);
+  assert.deepEqual(sql[0].target, { connection: 'dw', database: 'ventas', environment: null });
+  // New cells go where the first read that ran went.
+  assert.deepEqual(nb.target, { connection: 'dw', database: 'ventas', environment: null });
 });

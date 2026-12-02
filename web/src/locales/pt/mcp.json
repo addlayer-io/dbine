@@ -73,6 +73,7 @@
     "approved_in_chat": "aprovado no chat",
     "no_approval": "sem pedir aprovação (desativada)",
     "no_user": "rejeitado: o DBine estava fechado",
+    "refused": "rejeitado: a consulta escreve e esta ferramenta só lê",
     "agentStart": "o agente da tarefa começa"
   },
   "approveAllOn": "Aprova tudo até fechar o DBine",
@@ -162,6 +163,7 @@
     "nbWroteRows_other": "O agente executou esta escrita, aprovada às {{at}} ({{count}} linhas afetadas):",
     "nbRejected": "Rejeitada no DBine: não foi executada.",
     "nbTimeout": "Sem resposta no DBine: não foi executada.",
+    "nbRefused": "O DBine a rejeitou porque escreve, e esta ferramenta só lê: não foi executada.",
     "nbFailed": "Falhou: {{error}}",
     "nbNotKept": "Uma consulta longa demais para ser guardada inteira: {{summary}}"
   }

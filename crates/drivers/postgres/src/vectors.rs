@@ -1688,18 +1688,30 @@ pub(crate) fn search(
     req.check(&spec)?;
     let table = qualified_name(Quote::Double, target.schema(), &target.name);
     let col = quote_ident(Quote::Double, &req.column);
-    // The filters' WHERE, with the search's own condition (CrateDB) first.
+    // The filters' WHERE, with the search's own condition (CrateDB) first:
+    // the filters are what follows `base` in the filtered browse, never a
+    // piece of it (a quoted name can hold a line break), or it's refused.
     let with_filters = |base: &str, own: Option<&str>| -> dbine_driver::Result<String> {
         let q = if req.filters.is_empty() {
             base.to_string()
         } else {
             filtered(base)?
         };
-        Ok(match (own, q.split_once("\nWHERE ")) {
-            (Some(own), Some((head, cond))) => format!("{head}\nWHERE {own}\n  AND ({cond})"),
-            (Some(own), None) => format!("{q}\nWHERE {own}"),
-            (None, _) => q,
-        })
+        let Some(own) = own else {
+            return Ok(q);
+        };
+        match q.strip_prefix(base) {
+            Some("") => Ok(format!("{base}\nWHERE {own}")),
+            Some(rest) => match rest.strip_prefix("\nWHERE ") {
+                Some(cond) => Ok(format!("{base}\nWHERE {own}\n  AND ({cond})")),
+                None => Err(dbine_driver::Error::Unsupported(
+                    "no se pudo agregar el filtro a la búsqueda vectorial".into(),
+                )),
+            },
+            None => Err(dbine_driver::Error::Unsupported(
+                "no se pudo agregar el filtro a la búsqueda vectorial".into(),
+            )),
+        }
     };
     if v == Variant::CrateDb {
         let values = match &req.query {
@@ -2989,6 +3001,37 @@ mod search_tests {
         assert!(s.higher_is_closer);
         r.metric = Some("cosine".into());
         assert!(search(Variant::CrateDb, &target(), &r, &where_is_null).is_err());
+    }
+
+    /// CrateDB's own condition goes before the grid's, which comes from
+    /// the browse only when it starts with the search's own query: a
+    /// table name with a line break stays in its quotes, and a browse
+    /// that doesn't start with it is refused.
+    #[test]
+    fn cratedb_takes_the_grids_condition_only_after_its_query() {
+        let mut r = req(dense(&[1.0, 2.5]));
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        let odd = ObjectRef {
+            kind: "table".into(),
+            schema: Some("doc".into()),
+            name: "t\nx".into(),
+        };
+        let filtered = |q: &str| {
+            dbine_driver::filter::insert_where(q, "\"cat\" IS NULL")
+                .ok_or_else(|| dbine_driver::Error::Unsupported("x".into()))
+        };
+        let s = search(Variant::CrateDb, &odd, &r, &filtered).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, _score AS score FROM \"doc\".\"t\nx\"\nWHERE KNN_MATCH(\"embedding\", [1,2.5], 5)\n  AND (\"cat\" IS NULL)\nORDER BY _score DESC\nLIMIT 5"
+        );
+        let elsewhere = |_: &str| Ok("SELECT * FROM \"x\"\nWHERE \"cat\" IS NULL".to_string());
+        assert!(search(Variant::CrateDb, &target(), &r, &elsewhere).is_err());
     }
 
     #[test]

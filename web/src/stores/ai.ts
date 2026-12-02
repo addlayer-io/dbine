@@ -54,7 +54,9 @@ export interface UiMessage extends ChatMessage {
   pending?: boolean;
   provider?: string;
   /** What a local model read from the connection to answer. */
-  tools?: { label: string; ok: boolean }[];
+  /** `detail`: what a remote model didn't get (the engine's error, what a
+   *  change did), shown to the user only. */
+  tools?: { label: string; ok: boolean; detail?: string }[];
   /** Active contexts that didn't fit in the prompt. */
   contextsLeftOut?: string[];
   /** A read of rows waiting for the user's Aprobar / Rechazar. */
@@ -254,9 +256,9 @@ export const useAiStore = defineStore('ai', {
             const m = this.messages.find((x) => x.id === e.payload.chat_id);
             if (m?.pending) m.approval = { requestId: e.payload.request_id, label: e.payload.label, connection: e.payload.connection, database: e.payload.database, sql: e.payload.sql, kind: e.payload.kind === 'structure' || e.payload.kind === 'write' ? e.payload.kind : 'data' };
           });
-          await listen<{ chat_id: string; label: string; ok: boolean }>('ai-tool', (e) => {
+          await listen<{ chat_id: string; label: string; ok: boolean; detail?: string }>('ai-tool', (e) => {
             const m = this.messages.find((x) => x.id === e.payload.chat_id);
-            if (m?.pending) (m.tools ??= []).push({ label: e.payload.label, ok: e.payload.ok });
+            if (m?.pending) (m.tools ??= []).push({ label: e.payload.label, ok: e.payload.ok, ...(e.payload.detail ? { detail: e.payload.detail } : {}) });
           });
           await listen<{ chat_id: string; phase: string; note: string | null }>('ai-status', (e) => {
             if (e.payload.chat_id === this.running) {

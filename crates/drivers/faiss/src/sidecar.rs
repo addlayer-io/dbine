@@ -10,10 +10,11 @@
 //! A new one is written as JSON Lines. Pickles (LangChain's `index.pkl`)
 //! are never read: unpickling runs code.
 
-use crate::format::io::write_err;
+use crate::format::io::{replace_file, write_err};
 use dbine_driver::{Error, Result};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,17 +279,8 @@ impl Sidecar {
     /// Written whole beside the old one, then renamed over it.
     pub fn save(&self) -> Result<()> {
         let text = self.text()?;
-        let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
-        let name = self
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let tmp = dir.join(format!(".{name}.dbine-{}.tmp", std::process::id()));
-        std::fs::write(&tmp, text).map_err(write_err)?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            write_err(e)
+        replace_file(&self.path, |f| {
+            f.write_all(text.as_bytes()).map_err(write_err)
         })
     }
 }

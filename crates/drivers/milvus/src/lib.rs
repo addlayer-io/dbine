@@ -568,9 +568,10 @@ impl Driver for Milvus {
             });
         }
         let version = grpc::version(&tls, &base, token.as_deref()).await;
+        let admin = admin::Port::new(cfg.option(admin::FIELD), &base, &tls, &client)?;
         Ok(Box::new(MilvusSession {
             tls_pin: tls.pin_seen(),
-            admin: admin::url(cfg.option(admin::FIELD), &base),
+            admin,
             user: user_of(cfg),
             authenticated: token.is_some(),
             factory_root: token.as_deref() == Some("root:Milvus"),
@@ -592,9 +593,8 @@ impl Driver for Milvus {
 pub struct MilvusSession {
     /// The certificate accepted on trust, to pin (`Session::tls_pin_seen`).
     tls_pin: Option<String>,
-    /// The management port's base URL (see [`admin`]), when the connection
-    /// has one.
-    pub(crate) admin: Option<String>,
+    /// The management port (see [`admin`]), when the connection has one.
+    pub(crate) admin: Option<admin::Port>,
     /// The user the connection signs in as (`None` with an API key or no
     /// credentials).
     pub(crate) user: Option<String>,

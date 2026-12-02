@@ -2,9 +2,9 @@
 //! `model`, byte for byte as `faiss/impl/index_write.cpp` writes them, and
 //! the file written whole beside the old one, then renamed over it.
 
-use super::io::{write_err, Writer};
+use super::io::{replace_file, write_err, Writer};
 use super::model::*;
-use dbine_driver::{Error, Result};
+use dbine_driver::Result;
 use std::io::Write;
 use std::path::Path;
 
@@ -245,28 +245,12 @@ pub fn to_bytes(idx: &Index) -> Result<Vec<u8>> {
 /// Write `idx` to `path`: to a temporary file in the same folder, then
 /// renamed over `path`, so a reader never sees half an index.
 pub fn write_file(path: &Path, idx: &Index) -> Result<()> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.dbine-{}.tmp", std::process::id()));
-    let result = (|| {
-        let f = std::fs::File::create(&tmp).map_err(write_err)?;
-        let mut w = Writer::new(std::io::BufWriter::new(f));
+    replace_file(path, |f| {
+        let mut w = Writer::new(std::io::BufWriter::new(&mut *f));
         write_index(&mut w, idx)?;
-        let f = w.finish()?;
-        f.into_inner()
-            .map_err(|e| write_err(e.into_error()))?
-            .sync_all()
-            .map_err(write_err)?;
-        std::fs::rename(&tmp, path).map_err(write_err)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result.map_err(|e| match e {
-        Error::Query(m) => Error::Query(m),
-        other => other,
+        w.finish()?
+            .into_inner()
+            .map_err(|e| write_err(e.into_error()))?;
+        f.sync_all().map_err(write_err)
     })
 }

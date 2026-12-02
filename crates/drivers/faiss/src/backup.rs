@@ -4,7 +4,7 @@
 //! `restore` copies one back over the index; `delete_backup` removes it.
 
 use crate::console::quote;
-use crate::format::io::write_err;
+use crate::format::io::{clone_over, replace_file, write_err};
 use crate::FaissSession;
 use dbine_driver::{
     BackupAction, BackupEntry, BackupSpec, Error, Field, FieldKind, QueryOutcome, Result,
@@ -102,14 +102,19 @@ fn parse_name(file: &str) -> Option<(String, String, String)> {
     Some((name.to_string(), when, ext.to_string()))
 }
 
-/// A file copied whole beside its target, then renamed over it.
+/// A file copied whole beside its target, then renamed over it (see
+/// [`replace_file`]), with the source's permissions, as `std::fs::copy`
+/// gives them. On APFS the copy is a clone (see [`clone_over`]): instant,
+/// and without taking the space twice.
 pub fn copy(from: &Path, to: &Path) -> Result<()> {
-    let dir = to.parent().unwrap_or_else(|| Path::new("."));
-    let tmp = dir.join(format!(".dbine-copy-{}.tmp", std::process::id()));
-    std::fs::copy(from, &tmp).map_err(write_err)?;
-    std::fs::rename(&tmp, to).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        write_err(e)
+    let mut src = std::fs::File::open(from).map_err(write_err)?;
+    if clone_over(&src, to)? {
+        return Ok(());
+    }
+    let perms = src.metadata().map_err(write_err)?.permissions();
+    replace_file(to, |f| {
+        std::io::copy(&mut src, f).map_err(write_err)?;
+        f.set_permissions(perms).map_err(write_err)
     })
 }
 
@@ -143,6 +148,12 @@ impl FaissSession {
             None => self.store.entries()?,
         };
         let dir = self.backup_dir();
+        // A link there would take the copies wherever it points.
+        if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(Error::Query(format!(
+                "La carpeta de copias «{DIR}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta."
+            )));
+        }
         std::fs::create_dir_all(&dir).map_err(write_err)?;
         let st = stamp_now();
         for e in &entries {

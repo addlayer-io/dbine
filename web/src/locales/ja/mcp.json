@@ -73,6 +73,7 @@
     "approved_in_chat": "チャットで承認",
     "no_approval": "承認を求めずに実行(無効)",
     "no_user": "拒否: DBine が閉じていました",
+    "refused": "拒否: クエリが書き込みを行いますが、このツールは読み取り専用です",
     "agentStart": "タスクのエージェントを開始"
   },
   "approveAllOn": "DBine を閉じるまですべて承認",
@@ -149,6 +150,7 @@
     "nbWroteRows_other": "エージェントが実行した書き込みです({{at}} に承認、{{count}} 行が影響を受けました):",
     "nbRejected": "DBine で拒否されました: 実行されていません。",
     "nbTimeout": "DBine で応答がありませんでした: 実行されていません。",
+    "nbRefused": "このクエリは書き込みを行い、このツールは読み取り専用のため、DBine が拒否しました。実行されていません。",
     "nbFailed": "失敗しました: {{error}}",
     "nbNotKept": "長すぎて全体を保存できなかったクエリ: {{summary}}"
   }

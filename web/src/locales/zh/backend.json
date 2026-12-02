@@ -22047,5 +22047,14 @@
   "{0} (no se ejecutó)": "{0}（未执行）",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} 会读取表中的数据，而此步骤不允许向 AI 提供商发送数据：只读取结构。",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 工具 | 连接 | 数据库 | 结果 | 耗时 |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "在 Faiss 中，搜索针对「vector」列，即索引的向量：「{0}」不是该列。"
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "在 Faiss 中，搜索针对「vector」列，即索引的向量：「{0}」不是该列。",
+  "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": "代码指定了数据库“{0}”，它不属于此步骤：智能体只使用 {1}",
+  "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": "DBine 无法确认此代码只使用此步骤的数据库，因此需要用户批准，而 DBine 已关闭：未执行任何操作。请只指定这些数据库，不要使用动态代码。",
+  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "引擎返回了错误。此模型不会收到错误文本：DBine 会将其显示给用户。",
+  "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "此模型不会收到返回的内容，也不会收到更改的行数：DBine 会将其显示给用户。",
+  "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "执行失败。此模型不会收到该错误：DBine 会将其显示给用户。",
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "已由用户批准，但执行失败。此模型不会收到该错误：DBine 会将其显示给用户。",
+  "El puerto de administración no está cifrado": "管理端口未加密",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "管理端口（指标）使用 http。DBine 不会向其发送用户名和密码,因为 Milvus 在该端口不要求这些信息,但指标、已连接的客户端和慢查询会以明文在网络中传输,任何能访问该端口的人都可以读取。请限制可访问该端口的来源,或将其置于带 TLS 的代理之后,并在连接中填写代理的 https URL。",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "备份文件夹「{0}」是指向其他位置的链接：DBine 不会通过链接写入备份。请将其替换为普通文件夹。"
 }

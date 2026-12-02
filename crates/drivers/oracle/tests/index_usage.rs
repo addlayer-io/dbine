@@ -178,7 +178,7 @@ async fn index_usage_live() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(1000);
     let start = Instant::now();
-    let r = loop {
+    let mut r = loop {
         let r = s.index_usage(&table()).await.unwrap().unwrap().derived();
         if get(&r, "IX_SEEKED").seeks > 0 || start.elapsed() > Duration::from_secs(wait) {
             break r;
@@ -190,6 +190,33 @@ async fn index_usage_live() {
         );
         tokio::time::sleep(Duration::from_secs(30)).await;
     };
+    // V$SEGSTAT keeps a bounded set of segments (`_object_stats_max_entries`)
+    // and drops some to make room: on an instance that ran other suites first
+    // (CI runs them all on one), IX_UNTOUCHED, written only by the setup's
+    // insert, can lose its count while the test waits, and its writes read 0.
+    // More rows write it again without reading it (as many as the setup's:
+    // V$SEGSTAT samples block changes, 16 at a time, so one row may not
+    // show), and the report is read right after (once more, should Oracle
+    // drop the count in between).
+    eprintln!(
+        "flushed; IX_UNTOUCHED's writes so far: {}",
+        get(&r, "IX_UNTOUCHED").updates
+    );
+    for round in 1..=3 {
+        let from = round * 1000;
+        run(
+            &mut s,
+            &format!(
+                "INSERT INTO t SELECT {from} + LEVEL, {from} + LEVEL, MOD(LEVEL, 7), 'y' || LEVEL, 1 \
+                 FROM dual CONNECT BY LEVEL <= 500;\nCOMMIT;"
+            ),
+        )
+        .await;
+        r = s.index_usage(&table()).await.unwrap().unwrap().derived();
+        if get(&r, "IX_UNTOUCHED").updates > 0 {
+            break;
+        }
+    }
     eprintln!("{r:#?}");
     let seeked = get(&r, "IX_SEEKED");
     assert_eq!(seeked.seeks, 5, "{seeked:?}");
@@ -206,7 +233,7 @@ async fn index_usage_live() {
     assert_eq!(untouched.seeks, 0, "{untouched:?}");
     assert!(
         untouched.unused,
-        "written by the insert, never read: {untouched:?}"
+        "written by the inserts, never read: {untouched:?}"
     );
     assert!(
         r.note

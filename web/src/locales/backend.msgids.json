@@ -3,7 +3,7 @@
   "crates/drivers/odbc/src/functions.rs"
  ],
  "\n# FT.INFO de este servidor no informa la configuración de {0}: completá su algoritmo, TYPE, DIM y DISTANCE_METRIC antes de ejecutarlo.": [
-  "crates/drivers/redis/src/lib.rs"
+  "crates/drivers/redis/src/vectors.rs"
  ],
  "\n-- Dremio no tiene WITH GRANT OPTION: poder otorgar es MANAGE GRANTS sobre la carpeta.\nGRANT MANAGE GRANTS ON {0} TO {1};": [
   "crates/drivers/dremio/src/security.rs"
@@ -2818,6 +2818,9 @@
  ],
  "Aprobado por el usuario y ejecutado.": [
   "src-tauri/src/mcp/tools.rs",
+  "src-tauri/src/mcp/write.rs"
+ ],
+ "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": [
   "src-tauri/src/mcp/write.rs"
  ],
  "Aprobado por el usuario, pero falló al ejecutarse: {0}": [
@@ -12262,6 +12265,9 @@
  "DBine no pudo leer la sentencia de la consulta {0}: se ve en su detalle, pero no se edita desde el diseñador.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
+ "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "DBine no puede escribir este job como un script que se lea igual: revisá el nombre y la consulta.": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
  ],
@@ -16404,6 +16410,9 @@
  "El motor de la tabla propia, con sus cláusulas (ORDER BY, PARTITION BY, TTL, SETTINGS…). Vacío: el motor predeterminado del servidor.": [
   "crates/drivers/clickhouse/src/scheduler/refresh.rs"
  ],
+ "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "El más chico (balanced)": [
   "crates/drivers/orientdb/src/properties.rs"
  ],
@@ -16949,12 +16958,18 @@
  "El puerto acepta conexiones sin contraseña": [
   "crates/drivers/kdb/src/health.rs"
  ],
+ "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": [
+  "crates/drivers/milvus/src/health.rs"
+ ],
  "El puerto de administración de Milvus (9091 en una instalación estándar) o su URL: de ahí salen el Monitor, los procesos, el profiler y las tareas de índices. Vacío, esas partes lo piden. Zilliz Cloud no lo expone.": [
   "crates/drivers/milvus/src/lib.rs",
   "driver milvus"
  ],
  "El puerto de administración de Milvus ({0}{1}) respondió HTTP {2}: {3}": [
   "crates/drivers/milvus/src/admin.rs"
+ ],
+ "El puerto de administración no está cifrado": [
+  "crates/drivers/milvus/src/health.rs"
  ],
  "El puerto de administración no respondió como Milvus en /api/v1/{0}: {1}": [
   "crates/drivers/milvus/src/admin.rs"
@@ -20529,6 +20544,9 @@
  "Este job tiene un disparador que DBine no conoce: se conserva como está.": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
+ "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": [
+  "src-tauri/src/mcp/write.rs"
+ ],
  "Este modelo se lee mejor con la API de Fabric": [
   "src-tauri/src/commands/cross.rs"
  ],
@@ -21504,6 +21522,9 @@
  "Falló": [
   "crates/drivers/bigquery/src/scheduler.rs",
   "crates/drivers/oracle/src/scheduler/job.rs"
+ ],
+ "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": [
+  "src-tauri/src/mcp/write.rs"
  ],
  "Falló al ejecutarse: {0}": [
   "src-tauri/src/mcp/write.rs"
@@ -26732,6 +26753,9 @@
  "La carpeta con los archivos (podés elegir cualquier archivo de adentro). Cada .csv, .tsv, .parquet, .json, .jsonl o .ndjson (también comprimidos con .gz) queda como una vista.": [
   "crates/drivers/duckdb/src/files.rs",
   "driver duckdb_files"
+ ],
+ "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": [
+  "crates/drivers/faiss/src/backup.rs"
  ],
  "La categoría de alertas «{0}» no existe.": [
   "crates/drivers/sqlserver/src/agent/alert.rs"
@@ -57321,6 +57345,9 @@
  "el código está incompleto": [
   "crates/dbine-link/src/lib.rs"
  ],
+ "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "el databank": [
   "crates/drivers/odbc/src/backup.rs"
  ],
@@ -65645,6 +65672,8 @@
   "crates/drivers/mysql/src/vectors.rs",
   "crates/drivers/odbc/src/vector_search.rs",
   "crates/drivers/oracle/src/vector_search.rs",
+  "crates/drivers/postgres/src/vectors.rs",
+  "crates/drivers/spanner/src/vector_search.rs",
   "crates/drivers/sqlserver/src/vector_search.rs"
  ],
  "no se pudo agregar el filtro a la consulta de este objeto": [

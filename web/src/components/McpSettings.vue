@@ -167,6 +167,7 @@ const sessionText: SessionText = {
   plan: () => t('mcp:sessions.nbPlan'),
   wrote: (at, rows) => (rows === null ? t('mcp:sessions.nbWrote', { at }) : t('mcp:sessions.nbWroteRows', { at, count: rows })),
   rejected: (timeout) => t(timeout ? 'mcp:sessions.nbTimeout' : 'mcp:sessions.nbRejected'),
+  refused: () => t('mcp:sessions.nbRefused'),
   failed: (error) => t('mcp:sessions.nbFailed', { error: tb(error) }),
   notKept: (summary) => t('mcp:sessions.nbNotKept', { summary }),
 };

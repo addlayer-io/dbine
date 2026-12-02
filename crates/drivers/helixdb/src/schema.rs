@@ -620,6 +620,11 @@ pub fn definition(
     sample: &[J],
     indexes: &[Index],
 ) -> String {
+    use crate::ddl::shown;
+    // The names as `shown` (their line breaks and other control characters
+    // escaped): each of these comments is one line, whatever the names
+    // hold, and keeps its translated text.
+    let label = shown(label);
     let mut text = match entity {
         Entity::Node => {
             format!("// Etiqueta de nodos {label}. Nodos con esta etiqueta: {count}.\n")
@@ -634,9 +639,9 @@ pub fn definition(
         .filter(|c| !c.name.starts_with('$'))
         .map(|c| {
             if c.data_type.is_empty() {
-                c.name.clone()
+                shown(&c.name).into_owned()
             } else {
-                format!("{} ({})", c.name, c.data_type)
+                format!("{} ({})", shown(&c.name), shown(&c.data_type))
             }
         })
         .collect();
@@ -758,6 +763,36 @@ mod tests {
         assert!(d.contains("\"node_vector\""), "{d}");
         let d = definition(Entity::Edge, "CITES", 0, &[], &[]);
         assert!(d.contains("Sin índices"), "{d}");
+    }
+
+    /// A label or property name with a line break (HelixDB keeps any
+    /// name) stays on its comment's line: the definition runs only the
+    /// request that creates its indexes, or nothing.
+    #[test]
+    fn names_with_line_breaks_stay_in_their_comments() {
+        let sample = vec![J::parse(
+            r#"{"$id":0,"$label":"Doc","x\nMATCH (n) RETURN n\n//":1,"y\rMATCH (m) RETURN m":2}"#,
+        )
+        .unwrap()];
+        for label in [
+            "Doc",
+            "Doc\nMATCH (n) RETURN n\n//",
+            "Doc\rMATCH (n) RETURN n",
+            "Doc\u{2028}MATCH (n) RETURN n",
+        ] {
+            for (indexes, units) in [(vec![], 0), (vec![vector_index()], 1)] {
+                let d = definition(Entity::Node, label, 1, &sample, &indexes);
+                assert_eq!(crate::console::split(&d).len(), units, "{d}");
+                assert!(
+                    !d.contains(['\r', '\u{2028}', '\u{2029}', '\u{85}']),
+                    "{d:?}"
+                );
+                assert!(
+                    !d.lines().any(|l| l.trim_start().starts_with("MATCH")),
+                    "{d:?}"
+                );
+            }
+        }
     }
 
     #[test]

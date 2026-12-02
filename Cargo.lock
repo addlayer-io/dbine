@@ -3973,6 +3973,7 @@ version = "0.1.0"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
+ "libc",
  "serde_json",
  "tempfile",
  "tokio",

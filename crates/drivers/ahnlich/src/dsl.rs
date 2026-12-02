@@ -157,6 +157,12 @@ pub struct Placed {
 /// The statements of `text`, in order: each ends at a `;` or a line end
 /// outside parentheses, brackets and quotes. Comment lines (`#` first on
 /// the line) and blank ones give nothing.
+///
+/// Quotes and raw values are read where the parser reads them: a `"` opens
+/// a quoted text only at the start of a name or a value, and a value that
+/// doesn't start with one runs as it is up to its delimiter ([`ends_raw`]),
+/// a `"` or a `;` in it included. So the statements are the ones the
+/// parser would read, and a value can't end one early.
 pub fn statements(text: &str) -> Vec<Placed> {
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -174,6 +180,12 @@ pub fn statements(text: &str) -> Vec<Placed> {
         }
     };
     let mut line_blank = true;
+    // A value comes next (after `:`, `=`, `[`, or `(` and `,` in an
+    // `IN (…)` list); the depths of the open `IN` lists; and whether the
+    // last word was `IN`.
+    let mut value_next = false;
+    let mut lists: Vec<usize> = Vec::new();
+    let mut after_in = false;
     while i < b.len() {
         let c = b[i];
         if c == b'\n' {
@@ -181,6 +193,8 @@ pub fn statements(text: &str) -> Vec<Placed> {
             line_blank = true;
             if depth == 0 {
                 close(&mut cur, &mut out);
+                (value_next, after_in) = (false, false);
+                lists.clear();
             }
             i += 1;
             continue;
@@ -197,8 +211,24 @@ pub fn statements(text: &str) -> Vec<Placed> {
             continue;
         }
         line_blank = false;
+        if std::mem::take(&mut value_next) && c != b'"' && !ends_raw(c) {
+            // A raw value: to its delimiter, as the parser reads it.
+            let start = i;
+            while i < b.len() && !ends_raw(b[i]) {
+                i += 1;
+            }
+            let mut last = i - 1;
+            while last > start && b[last].is_ascii_whitespace() {
+                last -= 1;
+            }
+            cur.get_or_insert((start, line, last)).2 = last;
+            after_in = false;
+            continue;
+        }
         if c == b';' && depth == 0 {
             close(&mut cur, &mut out);
+            (value_next, after_in) = (false, false);
+            lists.clear();
             i += 1;
             continue;
         }
@@ -220,14 +250,42 @@ pub fn statements(text: &str) -> Vec<Placed> {
             if let Some(c) = cur.as_mut() {
                 c.2 = end;
             }
+            after_in = false;
             i += 1;
             continue;
         }
+        if word_byte(c) {
+            let start = i;
+            while i < b.len() && word_byte(b[i]) {
+                i += 1;
+            }
+            after_in = text[start..i].eq_ignore_ascii_case("in");
+            if let Some(c) = cur.as_mut() {
+                c.2 = i - 1;
+            }
+            continue;
+        }
         match c {
-            b'(' | b'[' => depth += 1,
-            b')' | b']' => depth = depth.saturating_sub(1),
+            b'(' | b'[' => {
+                depth += 1;
+                if c == b'[' || after_in {
+                    value_next = true;
+                }
+                if c == b'(' && after_in {
+                    lists.push(depth);
+                }
+            }
+            b')' | b']' => {
+                if lists.last() == Some(&depth) {
+                    lists.pop();
+                }
+                depth = depth.saturating_sub(1);
+            }
+            b',' => value_next = lists.last() == Some(&depth),
+            b':' | b'=' => value_next = true,
             _ => {}
         }
+        after_in = false;
         // The last byte of a UTF-8 character.
         let mut last = i;
         while last + 1 < b.len() && (b[last + 1] & 0xC0) == 0x80 {
@@ -1283,13 +1341,13 @@ pub fn number(x: f32) -> String {
     format!("{x}")
 }
 
-/// A text value as the CLI's raw text when it reads back the same, else
-/// between quotes.
+/// A text value as the CLI's raw text when it reads back the same and has
+/// no double quote anywhere, else between quotes.
 fn text(s: &str) -> String {
     let raw_ok = !s.is_empty()
         && s.trim() == s
         && !s.bytes().any(ends_raw)
-        && !s.starts_with('"')
+        && !s.contains('"')
         && !s.starts_with('#')
         && !s.starts_with("/x")
         && !s.starts_with("/a")
@@ -2145,6 +2203,171 @@ mod tests {
                 other => panic!("{other:?}"),
             },
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// A double quote inside a raw value is the value's, as the parser
+    /// reads it: the splitter doesn't take it as the start of a quoted
+    /// text, so what follows can't end the statement early.
+    #[test]
+    fn the_splitter_reads_quotes_where_the_parser_does() {
+        for text in [
+            r#"SET (([1, 2], {a: x"y, b: "));PING;(("})) IN docs"#,
+            r#"GETPRED ((a = x"y) AND (b IN (p"q, "));PING;((", r))) IN docs"#,
+            r#"GETPRED (a = x "y;z) IN docs"#,
+        ] {
+            let units = statements(text);
+            assert_eq!(units.len(), 1, "{text}: {units:?}");
+            assert_eq!((units[0].start, units[0].end), (0, text.len()));
+            parse(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        }
+        let text = r#"SET (([1, 2], {a: x"y})) IN docs; PING"#;
+        assert_eq!(statements(text).len(), 2);
+        let text = "SET (([1], {a: \"x;\ny\"})) IN s\nGETPRED (a = q\"r) IN s\nPING";
+        let got: Vec<&str> = statements(text)
+            .iter()
+            .map(|p| &text[p.start..p.end])
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "SET (([1], {a: \"x;\ny\"})) IN s",
+                "GETPRED (a = q\"r) IN s",
+                "PING"
+            ]
+        );
+    }
+
+    /// Any text DBine writes into a SET, a DELKEY or a GETPRED (and the AI
+    /// proxy's SET and DELKEY) is one statement, the whole script, and reads
+    /// back the same: names, keys and values from arbitrary strings.
+    #[test]
+    fn written_text_is_one_statement_that_reads_back_the_same() {
+        const PIECES: &[&str] = &[
+            "a", "Z", "0", "9", " ", "\"", "'", ";", "(", ")", "[", "]", "{", "}", ",", ":", "=",
+            "!", "#", "\\", "\n", "\r", "\t", "/", "x", "-", "_", "é", "\u{a0}", "none", "IN",
+            "AND", "/x", "));", "PING",
+        ];
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut gen = |min: usize| -> String {
+            let n = min + (next() % 7) as usize;
+            (0..n)
+                .map(|_| PIECES[(next() % PIECES.len() as u64) as usize])
+                .collect()
+        };
+        let one = |text: &str| {
+            let units = statements(text);
+            assert_eq!(units.len(), 1, "{text:?}: {units:?}");
+            assert_eq!((units[0].start, units[0].end), (0, text.len()), "{text:?}");
+        };
+        let mut cases: Vec<Vec<String>> = vec![
+            ["x\"y", "));PING;((", "docs"].map(String::from).to_vec(),
+            ["\"", "a\"b\"c;d", "s"].map(String::from).to_vec(),
+        ];
+        for _ in 0..3000 {
+            cases.push((0..3).map(|i| gen(usize::from(i != 0))).collect());
+        }
+        for c in &cases {
+            let (v, w, store) = (&c[0], &c[1], &c[2]);
+            let store = if store.is_empty() { "s" } else { store };
+            let schema = Some(w.as_str())
+                .filter(|s| !s.is_empty() && s.trim() == *s && *s != PUBLIC)
+                .map(String::from);
+            let values = StoreValue {
+                value: BTreeMap::from([
+                    (w.clone(), text_value(v.clone())),
+                    (format!("k{v}"), text_value(w.clone())),
+                ]),
+            };
+            let key = StoreKey {
+                key: vec![1.0, -0.5],
+            };
+            let cond = |k: &str, x: &str, y: &str| {
+                let tv = |s: &str| text_value(s.into());
+                PredicateCondition {
+                    kind: Some(Ck::Or(Box::new(OrCondition {
+                        left: Some(Box::new(eq(k, x))),
+                        right: Some(Box::new(
+                            all_of(vec![
+                                predicate(Pk::NotEquals(NotEquals {
+                                    key: x.into(),
+                                    value: Some(tv(x)),
+                                })),
+                                predicate(Pk::In(In {
+                                    key: k.into(),
+                                    values: vec![tv(x), tv(y), tv("")],
+                                })),
+                                predicate(Pk::NotIn(NotIn {
+                                    key: x.into(),
+                                    values: vec![tv(y)],
+                                })),
+                            ])
+                            .unwrap(),
+                        )),
+                    }))),
+                }
+            };
+            let k = if w.is_empty() { "k" } else { w.as_str() };
+            let x = if v.is_empty() { "x" } else { v.as_str() };
+            for cmd in [
+                Command::Set(q::Set {
+                    store: store.into(),
+                    inputs: vec![DbStoreEntry {
+                        key: Some(key.clone()),
+                        value: Some(values.clone()),
+                    }],
+                    schema: schema.clone(),
+                }),
+                Command::DelKey(q::DelKey {
+                    store: store.into(),
+                    keys: vec![key.clone()],
+                    schema: schema.clone(),
+                }),
+                Command::GetPred(q::GetPred {
+                    store: store.into(),
+                    condition: Some(cond(k, x, v)),
+                    schema: schema.clone(),
+                }),
+            ] {
+                let text = text_of(&cmd);
+                one(&text);
+                assert_eq!(parse(&text).as_ref(), Ok(&cmd), "{text:?}");
+            }
+            // The AI proxy's: text inputs where the DB has vectors.
+            let input = |s: &str| crate::proto::keyval::StoreInput {
+                value: Some(crate::proto::keyval::store_input::Value::RawString(
+                    s.into(),
+                )),
+            };
+            let entries = vec![crate::proto::keyval::AiStoreEntry {
+                key: Some(input(v)),
+                value: Some(values.clone()),
+            }];
+            let text = ai::set_text(&entries, store, schema.as_deref());
+            one(&text);
+            match ai::parse(&text) {
+                Ok(ai::AiCommand::Set(r)) => {
+                    assert_eq!(r.inputs, entries, "{text:?}");
+                    assert_eq!((r.store.as_str(), &r.schema), (store, &schema));
+                }
+                other => panic!("{text:?}: {other:?}"),
+            }
+            let keys = vec![input(v), input(w)];
+            let text = ai::delkey_text(&keys, store, schema.as_deref());
+            one(&text);
+            match ai::parse(&text) {
+                Ok(ai::AiCommand::DelKey(r)) => {
+                    assert_eq!(r.keys, keys, "{text:?}");
+                    assert_eq!((r.store.as_str(), &r.schema), (store, &schema));
+                }
+                other => panic!("{text:?}: {other:?}"),
+            }
         }
     }
 }

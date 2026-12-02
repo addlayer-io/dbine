@@ -689,8 +689,10 @@ pub fn class_json(t: &TableSchema) -> Result<(J, Vec<String>)> {
     Ok((J::Obj(body), notes))
 }
 
+/// A `#` line: a line break in `s` (a name from another engine), a carriage
+/// return too, which the editor takes as a line end, stays in it.
 fn comment(s: &str) -> String {
-    format!("# {}", s.replace('\n', " "))
+    format!("# {}", s.replace(['\n', '\r'], " "))
 }
 
 /// The table's script: its `DELETE` (with `drop`), and the `POST` that
@@ -1084,6 +1086,35 @@ mod tests {
             .unwrap(),
             "DELETE /v1/schema/Docs"
         );
+    }
+
+    /// An index name from another engine goes into the notes' comments:
+    /// a line break in it (a carriage return too, which the editor takes
+    /// as a line end) stays inside its comment.
+    #[test]
+    fn a_name_with_a_line_break_stays_in_its_comment() {
+        let t = TableSchema {
+            name: "Docs".into(),
+            columns: vec![col("title", "text")],
+            indexes: vec![dbine_driver::IndexDef {
+                name: "ix\r\nGET /v1/y".into(),
+                columns: vec!["title".into()],
+                unique: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let ddl = table_ddl(
+            &t,
+            DdlParts {
+                create: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for l in ddl.split(['\n', '\r']).filter(|l| l.contains("GET /v1/")) {
+            assert!(l.starts_with("# "), "{ddl:?}");
+        }
     }
 
     #[test]

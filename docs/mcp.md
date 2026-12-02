@@ -217,7 +217,11 @@ The same dialog shows the requests of a scheduled task's
 “Cierre” wants to modify…"): from a run in DBine, and from a run the system
 scheduler started while DBine is open, which asks through the state file. It
 waits as long as the step says (10 minutes by default), and its **Approve
-all** covers the rest of that run only.
+all** covers the rest of that run only. When the step lists the databases it
+may use, code that names another one is refused before the dialog, and code
+DBine can't place within them asks even with the approval setting off
+([scheduled-tasks.md](scheduled-tasks.md#ai-agent), "Databases the agent may
+use").
 
 ### The approval setting and "Approve all"
 
@@ -231,7 +235,8 @@ MCP clients, DBine's assistant and the agent step.
 - **Off:** no dialog: `execute` (at the `write` level) and unenforced reads
   run at once, and the client receives "run without asking for approval (the
   user turned it off in DBine)". They're logged as such in the activity. The
-  access levels and the `prod` and read-only caps still apply.
+  access levels and the `prod` and read-only caps still apply, and so does an
+  agent step's list of databases.
 - A company (DBine Enterprise) can lock the setting on.
 
 ## Connect Claude Code
@@ -342,7 +347,11 @@ created, and the port is the one listed in Settings → MCP server.
 Every call is recorded on this machine with the time, the client, the
 connection, the database, the tool, a summary (the query, trimmed), the
 whole query or code of `run_query`, `explain` and `execute` (up to 64 KB),
-and the result with the number of rows. Never the rows themselves. The last
+and the result with the number of rows, or the engine's error. Never the rows
+themselves. When DBine's assistant or an agent step uses a remote model that
+may not receive data, the model only learns whether a call worked: the
+engine's error and what a change did stay here (and, in the chat, under the
+call). The last
 10,000 are kept and shown in Settings › MCP, filterable by client or by
 connection.
 
@@ -351,7 +360,9 @@ by the server`, `run_query · approved`, `run_query · approved (approve all)`,
 `run_query · approved in the chat` (DBine's assistant), `execute · without
 asking for approval (turned off)`, and the request, rejection or lack of
 response of the ones that asked. An agent step's call refused because the task
-ran with DBine closed says `rejected: DBine was closed`.
+ran with DBine closed says `rejected: DBine was closed`, and a write sent to
+`run_query` or `explain`, refused before it reaches the server, says
+`run_query · refused: the query writes and this tool only reads`.
 
 Besides MCP clients, the log has DBine's own AIs: "DBine assistant" (the chat)
 and each scheduled task's agent step, as "Task “name”".
@@ -372,13 +383,14 @@ work from:
 - What it only looked at (connections, databases, objects, their structure,
   sample rows) in one text cell, as a list, without repeats.
 - Each query it read with (`run_query`, `explain`) as a SQL cell on the
-  connection and database it used, in order. A failed one keeps its cell, after
-  the error. A rejected one is text. No results come from the agent: you run
-  the cells.
+  connection and database it used, in order. Only the ones that ran: a query
+  that was rejected, refused because it writes, or failed is text with its code
+  (after the error, when it failed), so "Run all" doesn't run it. No results
+  come from the agent: you run the cells.
 - Each write as text with its code, approved or not ("the agent ran this
   write, approved at 14:32"): never a SQL cell, so "Run all" doesn't run it
   again.
-- New cells go to the connection and database of its first query.
+- New cells go to the connection and database of its first query that ran.
 
 The notebook is like any other: it can be edited, run, charted and saved.
 Calls recorded before DBine kept whole queries show their summary instead.
