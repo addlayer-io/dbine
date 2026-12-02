@@ -32,23 +32,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-01",
-      "revision": "6e175a0b1df5",
+      "date": "2026-12-02",
+      "revision": "a17eb51e9141",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 3
     },
     {
       "source": "trivy",
-      "date": "2026-12-01",
-      "revision": "6e175a0b1df5",
+      "date": "2026-12-02",
+      "revision": "a17eb51e9141",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-01",
+      "date": "2026-12-02",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -57,10 +57,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-01",
-      "revision": "44756505f17e",
+      "revision": "6e175a0b1df5",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 6.8
+      "score": 7.1
     }
   ],
   "findings": [
@@ -4990,7 +4990,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 3/10 — 3 out of 10 merged PRs checked by a CI test -- score normalized to 3",
+      "title": "CI-Tests: 3/10 — 4 out of 11 merged PRs checked by a CI test -- score normalized to 3",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-01",
@@ -5012,7 +5012,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -5045,7 +5045,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 0/10 — 10 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 5/10 — 5 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-11-17",
