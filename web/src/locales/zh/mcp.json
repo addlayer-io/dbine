@@ -73,6 +73,7 @@
     "approved_in_chat": "已在聊天中批准",
     "no_approval": "未请求批准（已关闭）",
     "no_user": "已拒绝：DBine 已关闭",
+    "refused": "已拒绝：查询会写入，而此工具只读",
     "agentStart": "任务的智能体启动"
   },
   "approveAllOn": "在 DBine 关闭之前批准所有操作",
@@ -149,6 +150,7 @@
     "nbWroteRows_other": "智能体执行了这次写入，批准时间 {{at}}（影响 {{count}} 行）：",
     "nbRejected": "在 DBine 中被拒绝：未执行。",
     "nbTimeout": "DBine 中无响应：未执行。",
+    "nbRefused": "DBine 已拒绝：该查询会写入，而此工具只读，因此未执行。",
     "nbFailed": "失败：{{error}}",
     "nbNotKept": "查询过长，无法完整保存：{{summary}}"
   }

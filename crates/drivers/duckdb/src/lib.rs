@@ -479,19 +479,49 @@ fn script_literal(v: &serde_json::Value) -> String {
 
 /// A TIMESTAMPTZ value as a literal that says it's UTC: results give it
 /// as UTC without an offset, which DuckDB would read in the session's time
-/// zone (issue #240).
+/// zone (issue #240). Only a value shaped like a timestamp without an
+/// offset gets it; any other text (`infinity`, one with its own offset, a
+/// file's cell that isn't a timestamp at all) is `None`, and goes as the
+/// usual escaped literal.
 fn utc_literal(type_name: &str, v: &serde_json::Value) -> Option<String> {
     let ty = type_name.trim().to_ascii_uppercase();
     if ty != "TIMESTAMPTZ" && ty != "TIMESTAMP WITH TIME ZONE" {
         return None;
     }
     let s = v.as_str()?;
-    // `2024-01-31 13:45:00[.ffffff]`: a time after the date's space.
-    let time = s.split_once(' ')?.1;
-    if time.contains(['+', '-']) || !time.starts_with(|c: char| c.is_ascii_digit()) {
+    if !is_plain_timestamp(s) {
         return None;
     }
-    Some(format!("'{s}+00'"))
+    Some(format!("'{}+00'", s.replace('\'', "''")))
+}
+
+/// `2024-01-31 13:45:00[.ffffff]` (or with a `T`, a year of four digits or
+/// more, maybe negative): digits, `-`, `:`, `.` and the one separator, and
+/// nothing else.
+fn is_plain_timestamp(s: &str) -> bool {
+    fn digits(s: &str, n: Option<usize>) -> bool {
+        !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) && n.is_none_or(|n| s.len() == n)
+    }
+    let Some((date, time)) = s.split_once([' ', 'T']) else {
+        return false;
+    };
+    let date = date.strip_prefix('-').unwrap_or(date);
+    let mut d = date.split('-');
+    let (Some(y), Some(m), Some(day), None) = (d.next(), d.next(), d.next(), d.next()) else {
+        return false;
+    };
+    let (clock, fraction) = match time.split_once('.') {
+        Some((c, f)) => (c, Some(f)),
+        None => (time, None),
+    };
+    let mut t = clock.split(':');
+    let (Some(h), Some(min), Some(sec), None) = (t.next(), t.next(), t.next(), t.next()) else {
+        return false;
+    };
+    digits(y, None)
+        && y.len() >= 4
+        && [m, day, h, min, sec].iter().all(|p| digits(p, Some(2)))
+        && fraction.is_none_or(|f| digits(f, None))
 }
 
 /// A MAP or STRUCT column's value as DuckDB's own literal (`MAP {'k': 1}`,
@@ -2233,5 +2263,63 @@ mod tests {
             files.create_schema_script(None, "v", None),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    /// A TIMESTAMPTZ cell gets `+00` only when it's a timestamp: any other
+    /// text (a file's cell, another database's) stays one quoted literal,
+    /// so a typed INSERT script is one statement per batch whatever the
+    /// cells say.
+    #[test]
+    fn a_timestamptz_cell_is_one_literal_whatever_it_says() {
+        let d = drivers().remove(0);
+        let cols = [dbine_driver::ResultColumn::new(
+            "ts".to_string(),
+            "TIMESTAMPTZ".to_string(),
+        )];
+        let target = ObjectRef {
+            kind: kinds::TABLE.into(),
+            schema: Some("main".into()),
+            name: "t".into(),
+        };
+        for cell in [
+            "2024-01-01 10:00:00'); SELECT ('",
+            "2024-01-01 10:00:00' || 'x",
+            "2024-01-01 1'",
+            "x 1'",
+        ] {
+            let script = d
+                .insert_script_typed(&target, &cols, &[vec![serde_json::json!(cell)]])
+                .unwrap();
+            assert_eq!(split_statements(&script).len(), 1, "{script}");
+            assert!(script.contains(&cell.replace('\'', "''")), "{script}");
+        }
+        // Timestamps still say they're UTC.
+        for (cell, lit) in [
+            ("2024-01-31 13:45:00", "'2024-01-31 13:45:00+00'"),
+            (
+                "2024-01-31 13:45:00.123456",
+                "'2024-01-31 13:45:00.123456+00'",
+            ),
+            ("2024-01-31T13:45:00", "'2024-01-31T13:45:00+00'"),
+        ] {
+            assert_eq!(
+                utc_literal("TIMESTAMPTZ", &serde_json::json!(cell)).as_deref(),
+                Some(lit)
+            );
+        }
+        for not in [
+            "infinity",
+            "2024-01-31 13:45:00+02",
+            "2024-01-31  13:45:00",
+            "2024-01-31 13:45:00.",
+            "2024-01-31 13:45:00 x",
+            "2024-01-31 13:45",
+        ] {
+            assert_eq!(
+                utc_literal("TIMESTAMPTZ", &serde_json::json!(not)),
+                None,
+                "{not}"
+            );
+        }
     }
 }

@@ -73,6 +73,7 @@
     "approved_in_chat": "채팅에서 승인됨",
     "no_approval": "승인을 요청하지 않음(꺼짐)",
     "no_user": "거부됨: DBine이 닫혀 있었습니다",
+    "refused": "거부됨: 쿼리가 쓰기를 하지만 이 도구는 읽기만 합니다",
     "agentStart": "작업의 에이전트 시작"
   },
   "approveAllOn": "DBine을 닫을 때까지 모두 승인",
@@ -149,6 +150,7 @@
     "nbWroteRows_other": "에이전트가 이 쓰기를 실행했으며, {{at}}에 승인되었습니다({{count}}개 행 영향):",
     "nbRejected": "DBine에서 거부됨: 실행되지 않았습니다.",
     "nbTimeout": "DBine에서 응답 없음: 실행되지 않았습니다.",
+    "nbRefused": "쓰기 쿼리이고 이 도구는 읽기만 하므로 DBine이 거부했습니다. 실행되지 않았습니다.",
     "nbFailed": "실패: {{error}}",
     "nbNotKept": "전체를 저장하기에는 너무 긴 쿼리: {{summary}}"
   }

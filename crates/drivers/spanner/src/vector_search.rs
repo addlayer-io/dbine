@@ -85,15 +85,23 @@ pub fn search(
         qualified_name(Quote::Backtick, target.schema(), &target.name)
     );
     let q = if req.filters.is_empty() {
-        base
+        base.clone()
     } else {
         filtered(&base)?
     };
-    // The search's own condition first, then the grid's filters.
+    // The search's own condition first, then the grid's filters: what
+    // follows `base` in the filtered browse, never a piece of it (a quoted
+    // name can hold a line break), or the search is refused.
     let not_null = format!("{col} IS NOT NULL");
-    let q = match q.split_once("\nWHERE ") {
-        Some((head, cond)) => format!("{head}\nWHERE {not_null}\n  AND ({cond})"),
-        None => format!("{q}\nWHERE {not_null}"),
+    let refused =
+        || Error::Unsupported("no se pudo agregar el filtro a la búsqueda vectorial".into());
+    let q = match q.strip_prefix(&base) {
+        Some("") => format!("{base}\nWHERE {not_null}"),
+        Some(rest) => {
+            let cond = rest.strip_prefix("\nWHERE ").ok_or_else(refused)?;
+            format!("{base}\nWHERE {not_null}\n  AND ({cond})")
+        }
+        None => return Err(refused()),
     };
     // The score goes in after the filters, so a name in it can't be taken
     // for the query's FROM.
@@ -190,6 +198,34 @@ mod tests {
         );
         r.metric = Some("l1".into());
         assert!(search(&target(), &r, &where_is_null).is_err());
+    }
+
+    /// The grid's condition comes from the browse only when it starts
+    /// with the search's own query: a table name with a line break stays
+    /// in its quotes, and a browse that doesn't start with it is refused.
+    #[test]
+    fn the_grids_condition_comes_only_after_the_query() {
+        let mut r = req(&[1.0]);
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        let odd = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t\nx".into(),
+        };
+        let s = search(&odd, &r, &|q| crate::filtered_browse(q, &r.filters)).unwrap();
+        assert!(
+            s.text
+                .contains("\nFROM `t\nx`\nWHERE `embedding` IS NOT NULL\n  AND (`cat` IS NULL)\n"),
+            "{}",
+            s.text
+        );
+        let elsewhere = |_: &str| Ok("SELECT *\nFROM `x`\nWHERE `cat` IS NULL".to_string());
+        assert!(search(&target(), &r, &elsewhere).is_err());
     }
 
     #[test]

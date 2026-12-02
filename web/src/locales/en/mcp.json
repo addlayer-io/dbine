@@ -73,6 +73,7 @@
     "approved_in_chat": "approved in the chat",
     "no_approval": "without asking for approval (turned off)",
     "no_user": "rejected: DBine was closed",
+    "refused": "refused: the query writes and this tool only reads",
     "agentStart": "the task's agent starts"
   },
   "approveAllOn": "Approving everything until DBine is closed",
@@ -156,6 +157,7 @@
     "nbWroteRows_other": "The agent ran this write, approved at {{at}} ({{count}} rows affected):",
     "nbRejected": "Rejected in DBine: it was not run.",
     "nbTimeout": "No response in DBine: it was not run.",
+    "nbRefused": "DBine refused it because it writes, and this tool only reads: it was not run.",
     "nbFailed": "Failed: {{error}}",
     "nbNotKept": "A query too long to keep in full: {{summary}}"
   }

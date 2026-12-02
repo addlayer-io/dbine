@@ -380,10 +380,12 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> String {
                     } else {
                         format!("{s};")
                     }),
+                    // `why` names the source's algorithm or distance: both
+                    // kept on the comment's line, as the name.
                     Err(why) => out.push(format!(
                         "-- Índice vectorial {} omitido: {}.",
                         ix.name.replace(['\r', '\n'], " "),
-                        why
+                        why.replace(['\r', '\n'], " ")
                     )),
                 }
                 continue;
@@ -949,6 +951,26 @@ mod tests {
             ddl.starts_with("-- Índice vectorial IX_EMB omitido"),
             "{ddl}"
         );
+        // The source's algorithm or distance stays on the comment's line,
+        // whatever it holds.
+        for (algorithm, metric) in [
+            ("hnsw", "x\nSELECT 1 FROM DUMMY"),
+            ("x\rSELECT 1 FROM DUMMY", "cosine"),
+        ] {
+            let mut odd = t.clone();
+            let v = odd.indexes[0].vector.as_mut().unwrap();
+            v.algorithm = Some(algorithm.into());
+            v.metric = Some(metric.into());
+            let ddl = table_ddl(
+                &odd,
+                DdlParts {
+                    indexes: true,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(ddl.lines().count(), 1, "{ddl:?}");
+            assert!(!ddl.contains('\r'), "{ddl:?}");
+        }
         // A changed distance remakes the index.
         let mut new = t.clone();
         new.indexes[0].vector.as_mut().unwrap().metric = Some("l2".into());

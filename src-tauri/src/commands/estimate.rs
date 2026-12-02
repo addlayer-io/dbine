@@ -169,7 +169,7 @@ pub(crate) fn local_estimate(
                         eta.runs = e.runs;
                     }
                     Ok(None) => {}
-                    Err(e) => tracing::debug!(%e, "no estimate for a statement"),
+                    Err(e) => tracing::debug!(%e, "estimate unavailable for a statement"),
                 }
             }
             eta
@@ -211,7 +211,7 @@ async fn fill_from_engine(
     let entry = match monitor_entry(state, connection_id).await {
         Ok(e) => e,
         Err(e) => {
-            tracing::debug!(%e, "no Monitor session for the engine's statistics");
+            tracing::debug!(%e, "Monitor session unavailable for the engine's statistics");
             return false;
         }
     };
@@ -652,7 +652,7 @@ async fn poll_progress(
             None => match monitor_entry(&state, &connection_id).await {
                 Ok(e) => entry.insert(e).clone(),
                 Err(e) => {
-                    tracing::debug!(%e, "no Monitor session for the statement's progress");
+                    tracing::debug!(%e, "Monitor session unavailable for the statement's progress");
                     return;
                 }
             },

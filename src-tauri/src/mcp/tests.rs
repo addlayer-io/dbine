@@ -317,7 +317,7 @@ async fn mcp_server_end_to_end() {
             .activity
             .list(Some("Claude Code"), Some("lectura"), 100)
             .unwrap();
-    assert!(log.iter().any(|e| e.tool == "run_query" && !e.ok));
+    assert!(log.iter().any(|e| e.tool == "run_query:refused" && !e.ok));
     // A read says whether the server enforced it or it was approved.
     let read = |e: &&activity::ActivityEntry| {
         e.tool == "run_query:enforced" || e.tool == "run_query:auto_approved"
@@ -361,6 +361,77 @@ async fn mcp_server_end_to_end() {
         .await
         .unwrap();
     assert_eq!(r.status(), 403);
+}
+
+/// A write sent to the read tools is logged under its own step, `refused`,
+/// so the session's notebook keeps it as text instead of a runnable cell.
+/// A read that fails, or that the connection's level doesn't allow, isn't.
+#[tokio::test]
+async fn mcp_write_refused_by_a_read_tool_is_logged_as_refused() {
+    let s = server().await;
+    let (claude, token) = s.rt.inner.create_client("Claude Code").unwrap();
+    s.rt.inner
+        .approvals
+        .approve_all_for(&claude.id, approvals::ApprovalKind::Read);
+    let calls = [
+        ("run_query", "lectura", "delete from people"),
+        ("explain", "lectura", "update people set name = 'x'"),
+        ("run_query", "lectura", "select * from nope"),
+        ("run_query", "solo esquema", "select * from people"),
+    ];
+    for (tool, connection, query) in calls {
+        let (msg, err) = s
+            .call(
+                &token,
+                tool,
+                json!({ "connection": connection, "database": "", "query": query }),
+            )
+            .await;
+        assert!(err, "{tool} {query}: {msg}");
+    }
+
+    let log =
+        s.rt.inner
+            .activity
+            .list(Some("Claude Code"), None, 100)
+            .unwrap();
+    let entry = |code: &str| {
+        log.iter()
+            .find(|e| e.code.as_deref() == Some(code))
+            .unwrap_or_else(|| panic!("{code} not logged: {log:?}"))
+    };
+    let refused = entry("delete from people");
+    assert_eq!(refused.tool, "run_query:refused");
+    assert!(
+        !refused.ok
+            && refused
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("DELETE"))
+    );
+    let refused = entry("update people set name = 'x'");
+    assert_eq!(refused.tool, "explain:refused");
+    assert!(
+        !refused.ok
+            && refused
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("UPDATE"))
+    );
+    let failed = entry("select * from nope");
+    assert!(
+        !failed.ok && !failed.tool.ends_with(":refused"),
+        "{failed:?}"
+    );
+    let not_allowed = entry("select * from people");
+    assert!(
+        !not_allowed.ok && not_allowed.tool == "run_query",
+        "{not_allowed:?}"
+    );
+
+    // Nothing was written.
+    let (rows, err) = s.call(&token, "run_query", json!({ "connection": "lectura", "database": "", "query": "select count(*) as n from people" })).await;
+    assert!(!err && rows.contains('2'), "{rows}");
 }
 
 /// Answer the next write request with `decision` once it's pending.

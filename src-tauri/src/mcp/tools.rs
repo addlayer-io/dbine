@@ -9,7 +9,7 @@
 
 use super::activity::ActivityEntry;
 use super::approvals::{ApprovalKind, ApprovalRequest, Outcome, APPROVAL_TIMEOUT};
-use super::reads::{self, Attempt, How, Refused, NO_USER};
+use super::reads::{self, Attempt, How, Refused, NO_USER, REFUSED};
 use super::{cap_of, effective_level, load_config, Inner, McpClient, McpLevel};
 use crate::commands::explorer::{META_LIMIT, SCHEMA_LIMIT};
 use crate::error::CommandError;
@@ -712,7 +712,7 @@ async fn run(
         }
         "run_query" => {
             let query = arg(args, "query")?;
-            refuse_writes(&conn, query)?;
+            refuse_writes(&conn, query, phase)?;
             let max = arg_num(args, "max_rows", QUERY_DEFAULT, QUERY_MAX);
             let limit = Duration::from_secs(arg_num(
                 args,
@@ -773,7 +773,7 @@ async fn run(
                     driver.info().name
                 ));
             }
-            refuse_writes(&conn, query)?;
+            refuse_writes(&conn, query, phase)?;
             let limit = Duration::from_secs(TIMEOUT_DEFAULT);
             let session = match unsure {
                 true => None,
@@ -1412,19 +1412,33 @@ fn only_zero(out: &QueryOutcome) -> bool {
     }
 }
 
-fn refuse_writes(conn: &SavedConnection, query: &str) -> Result<(), String> {
+/// `refuse_writes_in` for the connection's engine. A write it refuses is
+/// logged under its own step (`run_query:refused`), apart from a read that
+/// failed.
+fn refuse_writes(
+    conn: &SavedConnection,
+    query: &str,
+    phase: &mut Option<&'static str>,
+) -> Result<(), String> {
     let driver = dbine_drivers::find(&conn.config.driver)
         .ok_or_else(|| format!("esta versión no incluye el driver '{}'", conn.config.driver))?;
+    let language = driver.info().language;
     // DAX: only queries; the driver's own commands (permissions, renames)
     // change the model.
-    if driver.info().language == Language::Dax {
-        if let Some(kw) = dbine_driver::read_only::dax_first_write(&driver.split_script(query)) {
-            return Err(format!(
-                "DBine solo permite lecturas por MCP: la consulta tiene un comando {kw}"
-            ));
+    let write = if language == Language::Dax {
+        dbine_driver::read_only::dax_first_write(&driver.split_script(query)).map(|kw| {
+            format!("DBine solo permite lecturas por MCP: la consulta tiene un comando {kw}")
+        })
+    } else {
+        refuse_writes_in(language, query).err()
+    };
+    match write {
+        Some(e) => {
+            *phase = Some(REFUSED);
+            Err(e)
         }
+        None => Ok(()),
     }
-    refuse_writes_in(driver.info().language, query)
 }
 
 pub(super) enum Op {

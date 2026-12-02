@@ -6,8 +6,9 @@ import { emptyNotebook, newCell } from './notebookModel';
 // agent did, to go on from there. The queries it read with are SQL cells on
 // the connection and database it used; what it only looked at (connections,
 // objects, their structure) goes in one line of text; its writes, approved or
-// not, are text with the code, so "Run all" never runs them again. No rows:
-// the user runs the cells. No Vue, no i18n: the texts come in `text`.
+// not, are text with the code, so "Run all" never runs them again, and so are
+// the reads that didn't run: rejected, refused because they write, or failed.
+// No rows: the user runs the cells. No Vue, no i18n: the texts come in `text`.
 
 /** The notebook's texts, in the UI's language. */
 export interface SessionText {
@@ -23,6 +24,8 @@ export interface SessionText {
   wrote: (at: string, rows: number | null) => string;
   /** Something the user rejected (`timeout`: left unanswered). */
   rejected: (timeout: boolean) => string;
+  /** A read refused because it writes. */
+  refused: () => string;
   /** A call that failed, with the server's error. */
   failed: (error: string) => string;
   /** A query the log didn't keep whole. */
@@ -30,6 +33,9 @@ export interface SessionText {
 }
 
 const READS = new Set(['run_query', 'explain']);
+
+/** The log's step for a read refused because it writes (`run_query:refused`, mcp/tools.rs). */
+const REFUSED = 'refused';
 
 const split = (tool: string): [string, string | null] => {
   const i = tool.indexOf(':');
@@ -71,10 +77,10 @@ export function sessionNotebook(session: McpSession, calls: McpActivity[], text:
     // A request comes back with its answer; an agent step's start isn't a call.
     if (phase === 'request' || tool === 'agent') continue;
     // `no_user`: an agent step with DBine closed, nobody to approve it.
-    const refused = phase === 'rejected' || phase === 'timeout' || phase === 'no_user';
+    const rejected = phase === 'rejected' || phase === 'timeout' || phase === 'no_user';
     if (tool === 'execute') {
       flush();
-      const note = refused ? text.rejected(phase === 'timeout')
+      const note = rejected ? text.rejected(phase === 'timeout')
         : !c.ok ? text.failed(c.error ?? '')
           : text.wrote(time(c.at), c.rows);
       cells.push(markdown(c.code ? `${note}\n\n${fenced(c.code)}` : `${note}\n\n${c.summary}`));
@@ -86,16 +92,21 @@ export function sessionNotebook(session: McpSession, calls: McpActivity[], text:
       continue;
     }
     flush();
-    if (refused) {
-      cells.push(markdown(c.code ? `${text.rejected(phase === 'timeout')}\n\n${fenced(c.code)}` : text.rejected(phase === 'timeout')));
+    // Only a read that ran becomes a cell: one that didn't is text with its
+    // code, whether the log says it was refused or only that it failed.
+    const note = rejected ? text.rejected(phase === 'timeout')
+      : phase === REFUSED ? text.refused()
+        : !c.ok ? text.failed(c.error ?? '')
+          : null;
+    if (note !== null) {
+      cells.push(markdown(c.code ? `${note}\n\n${fenced(c.code)}` : note));
       continue;
     }
     if (!c.code) {
       cells.push(markdown(text.notKept(c.summary)));
       continue;
     }
-    if (!c.ok) cells.push(markdown(text.failed(c.error ?? '')));
-    else if (tool === 'explain') cells.push(markdown(text.plan()));
+    if (tool === 'explain') cells.push(markdown(text.plan()));
     const sql = newCell('sql', c.code);
     sql.target = targetOf(c);
     first ??= sql.target;

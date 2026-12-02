@@ -2,9 +2,17 @@
 # vendored crates' tests are never built into DBine. Test modules inside src/
 # (#[cfg(test)]) can't be told apart by path; their alerts are dismissed as
 # "used in tests", each with the reason (shown on the security status page).
+# Nor does DBine build the vendored crates' examples, documentation or helper
+# binaries (src/bin), and oracledb's src/test_config.rs, though compiled into
+# the library, is read only by its own tests and helper binaries. The vendored
+# crates' real src/ stays analyzed.
 paths-ignore:
   - "**/tests/**"
   - "**/testdata/**"
   - "**/test_*.py"
   - "**/*.test.mjs"
   - "web/src/preview/**"
+  - "vendor/*/examples/**"
+  - "vendor/*/doc/**"
+  - "vendor/*/src/bin/**"
+  - "vendor/oracledb/src/test_config.rs"

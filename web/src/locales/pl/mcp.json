@@ -73,6 +73,7 @@
     "approved_in_chat": "zatwierdzone w czacie",
     "no_approval": "bez pytania o zatwierdzenie (wyłączone)",
     "no_user": "odrzucone: DBine był zamknięty",
+    "refused": "odrzucone: zapytanie zapisuje dane, a to narzędzie tylko odczytuje",
     "agentStart": "agent zadania startuje"
   },
   "approveAllOn": "Zatwierdza wszystko do zamknięcia DBine",
@@ -170,6 +171,7 @@
     "nbWroteRows_other": "Agent wykonał ten zapis, zatwierdzony o {{at}} (wierszy: {{count}}):",
     "nbRejected": "Odrzucono w DBine: nie wykonano.",
     "nbTimeout": "Brak odpowiedzi w DBine: nie wykonano.",
+    "nbRefused": "DBine odrzucił je, ponieważ zapisuje dane, a to narzędzie tylko odczytuje: nie wykonano.",
     "nbFailed": "Niepowodzenie: {{error}}",
     "nbNotKept": "Zapytanie zbyt długie, aby zapisać je w całości: {{summary}}"
   }

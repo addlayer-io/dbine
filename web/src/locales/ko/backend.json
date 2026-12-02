@@ -22053,5 +22053,8 @@
   "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "엔진이 오류를 반환했습니다. 이 모델은 오류 텍스트를 받지 않으며, DBine이 사용자에게 표시합니다.",
   "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "이 모델은 반환된 내용이나 변경된 행 수를 받지 않으며, DBine이 사용자에게 표시합니다.",
   "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "실행하지 못했습니다. 이 모델은 오류를 받지 않으며, DBine이 사용자에게 표시합니다.",
-  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "사용자가 승인했지만 실행하는 중 실패했습니다. 이 모델은 오류를 받지 않으며, DBine이 사용자에게 표시합니다."
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "사용자가 승인했지만 실행하는 중 실패했습니다. 이 모델은 오류를 받지 않으며, DBine이 사용자에게 표시합니다.",
+  "El puerto de administración no está cifrado": "관리 포트가 암호화되어 있지 않습니다",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "관리 포트(메트릭)는 http를 사용합니다. Milvus는 해당 포트에서 사용자와 비밀번호를 요구하지 않으므로 DBine은 이를 보내지 않지만, 메트릭, 연결된 클라이언트, 느린 쿼리가 네트워크에서 평문으로 전송되며 포트에 접근할 수 있는 사람은 누구나 읽을 수 있습니다. 접근할 수 있는 대상을 제한하거나 TLS가 적용된 프록시 뒤에 두고 연결에 해당 https URL을 입력하세요.",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "백업 폴더 «{0}»은(는) 다른 위치로 연결되는 링크입니다. DBine은 링크를 통해 백업을 쓰지 않습니다. 폴더로 교체하세요."
 }

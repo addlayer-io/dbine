@@ -39,6 +39,8 @@ pub struct Auth {
     pub https: bool,
     /// It's root with the factory password (`Milvus`).
     pub factory_root: bool,
+    /// The management port is set and over plain http.
+    pub admin_plain_http: bool,
 }
 
 /// What the checks look at.
@@ -366,6 +368,12 @@ fn security(out: &mut Vec<HealthCheck>, a: &Auth) {
                 .detail("La conexión usa http: el usuario y la contraseña (o la clave) van legibles por la red. Activá TLS en el servidor (common.security.tlsMode) y conectate con https."),
         );
     }
+    if a.admin_plain_http {
+        out.push(
+            HealthCheck::new("admin_plain_http", SECURITY, "El puerto de administración no está cifrado", Severity::Warning)
+                .detail("El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión."),
+        );
+    }
     if a.factory_root {
         out.push(
             HealthCheck::new("root_factory_password", SECURITY, "root tiene la contraseña de fábrica", Severity::Critical)
@@ -526,6 +534,7 @@ impl crate::MilvusSession {
                 credentials: self.authenticated,
                 https: self.base.starts_with("https://"),
                 factory_root: self.factory_root,
+                admin_plain_http: self.admin.as_ref().is_some_and(|p| p.plain_http()),
             },
         }))
     }
@@ -572,6 +581,7 @@ mod tests {
             credentials: true,
             https: true,
             factory_root: false,
+            admin_plain_http: false,
         }
     }
 
@@ -674,6 +684,7 @@ mod tests {
                 credentials: true,
                 https: false,
                 factory_root: true,
+                admin_plain_http: true,
             },
             ..Default::default()
         });
@@ -693,6 +704,7 @@ mod tests {
         assert!(by_id(&c, "memory_high").title.contains("95"));
         assert!(!c.iter().any(|x| x.id == "disk_high"));
         assert!(c.iter().any(|x| x.id == "plain_http"));
+        assert_eq!(by_id(&c, "admin_plain_http").severity, Severity::Warning);
         assert_eq!(
             by_id(&c, "root_factory_password").severity,
             Severity::Critical
@@ -717,5 +729,25 @@ mod tests {
             .unwrap()
             .contains("authorizationEnabled"));
         assert!(!c.iter().any(|x| x.id == "plain_http"));
+        // Over https, and with the management port over https or not set.
+        let c = checks(&Facts {
+            database: "default",
+            auth: auth(),
+            ..Default::default()
+        });
+        assert!(!c
+            .iter()
+            .any(|x| x.id == "plain_http" || x.id == "admin_plain_http"));
+        // The management port over http, with the rest over https.
+        let c = checks(&Facts {
+            database: "default",
+            auth: Auth {
+                admin_plain_http: true,
+                ..auth()
+            },
+            ..Default::default()
+        });
+        assert!(!c.iter().any(|x| x.id == "plain_http"));
+        assert!(c.iter().any(|x| x.id == "admin_plain_http"));
     }
 }

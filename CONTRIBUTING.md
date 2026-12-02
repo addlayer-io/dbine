@@ -62,6 +62,45 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Tests:** add tests for what you change. Engine-specific behavior is
   tested against real servers in Docker where an image exists.
 
+## What CI runs
+
+A pull request runs only what its changes need. `scripts/ci/changes.py`
+decides it from the files the pull request changes since it left `main`:
+
+- **`test`**, the check a pull request needs to merge, always reports. Its
+  Rust steps (format, tests, Clippy) run when Rust code, a `Cargo.toml`,
+  `Cargo.lock`, the toolchain or a file the Rust code embeds or its tests
+  read changes (some locale files, `docs/engine-support.md`,
+  `docs/connection-strings.md`, the TLS test certificates). Its frontend steps
+  (build, lint, unit tests) run when `web/` changes. A pull request that
+  changes neither, such as most documentation, passes it in seconds.
+- **`live (<engine>)`**, the driver tests against real servers: only the
+  engines whose driver crate changed, plus every engine whose crate builds on
+  it (a change to the Elasticsearch driver also runs Qdrant, Chroma, Pinecone,
+  Milvus, Weaviate and HelixDB). Every engine runs when something they all
+  build on changes: a `crates/dbine-*` crate, `src-tauri/`, the workspace's
+  `Cargo.toml`, `Cargo.lock`, the toolchain, `vendor/` or the TLS test
+  servers.
+- **`live`** (ClickHouse, MySQL and MariaDB, SQL Server): when one of those
+  drivers, or what they build on, changes.
+- **CodeQL** analyzes Rust when Rust code or a manifest changes, and
+  TypeScript/JavaScript when `web/` or another TypeScript, JavaScript, Vue or
+  HTML file changes. It analyzes the workflows on every pull request: that
+  takes a minute or two.
+- **Security** (Trivy, the Gradle wrapper) runs on every pull request.
+- A change to CI itself (`.github/workflows/ci.yml`, `scripts/ci/`) runs all
+  of CI, and one to CodeQL's workflow or configuration runs every language.
+- A new push to a pull request cancels the CI and CodeQL runs for the one
+  before.
+
+A push to `main` and a run by hand run everything, as do the weekly scheduled
+runs of CodeQL and Security. To see what a branch would run:
+
+```bash
+python3 scripts/ci/changes.py --event pull_request --base main --head HEAD
+python3 scripts/ci/test_changes.py   # the decision's tests
+```
+
 ## License
 
 DBine is licensed under the [Apache License 2.0](LICENSE). By contributing,

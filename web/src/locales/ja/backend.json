@@ -22053,5 +22053,8 @@
   "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": "エンジンがエラーを返しました。このモデルにはエラーのテキストは渡されません。DBine がユーザーに表示します。",
   "Este modelo no recibe lo que devolvió ni cuántas filas cambió: DBine se lo muestra al usuario.": "このモデルには、返された内容も変更された行数も渡されません。DBine がユーザーに表示します。",
   "Falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "実行に失敗しました。このモデルにはエラーは渡されません。DBine がユーザーに表示します。",
-  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "ユーザーが承認しましたが、実行時に失敗しました。このモデルにはエラーは渡されません。DBine がユーザーに表示します。"
+  "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "ユーザーが承認しましたが、実行時に失敗しました。このモデルにはエラーは渡されません。DBine がユーザーに表示します。",
+  "El puerto de administración no está cifrado": "管理ポートが暗号化されていません",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "管理ポート(メトリクス)は http を使用しています。Milvus はそこでユーザー名とパスワードを要求しないため、DBine は送信しませんが、メトリクス、接続中のクライアント、低速クエリはネットワーク上で平文のまま流れ、ポートに到達できる人なら誰でも読み取れます。ポートに到達できる相手を制限するか、TLS 付きのプロキシの背後に置き、その https URL を接続に入力してください。",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "バックアップフォルダ「{0}」は別の場所へのリンクです。DBine はリンクを経由してバックアップを書き込みません。フォルダに置き換えてください。"
 }
