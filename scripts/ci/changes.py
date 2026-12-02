@@ -6,8 +6,8 @@
 The files are `git diff <base>...<head>`: what the pull request changes since it left its base
 branch. Prints one GitHub Actions output per line:
 
-    rust=true|false   the `test` job's Rust steps: format, tests, Clippy
-    web=true|false    its frontend steps: build, lint, unit tests
+    rust=true|false   the Rust parts of `test`: the `clippy` job (format, Clippy) and `rust tests`
+    web=true|false    its frontend part, the `web` job: build, lint, unit tests
     engines=[...]     the `live (<engine>)` jobs, as JSON (the engines of live-engine.sh)
     live=true|false   the `live` job: ClickHouse, MySQL and MariaDB, SQL Server
     codeql=[...]      the languages CodeQL analyzes, as JSON
@@ -19,6 +19,7 @@ Tests: python3 scripts/ci/test_changes.py
 
 import argparse
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -42,7 +43,7 @@ CODEQL = ["actions", "javascript-typescript", "rust"]
 # CI's own files: a change to one runs all of CI.
 CI_ITSELF = (".github/workflows/ci.yml", "scripts/ci/")
 
-# What the `test` job's Rust steps read: the Rust code and manifests, the toolchain, and the files
+# What the Rust parts of `test` read: the Rust code and manifests, the toolchain, and the files
 # the Rust code embeds (include_str!, include_bytes!) or its tests read.
 RUST = (
     "*.rs", "Cargo.toml", "*/Cargo.toml", "Cargo.lock", "*/Cargo.lock",
@@ -59,17 +60,20 @@ RUST = (
     "docs/engine-support.md", "docs/connection-strings.md",
 )
 
-# What its frontend steps read: web/, and the app's sample databases, which a unit test compares
+# What its frontend part reads: web/, and the app's sample databases, which a unit test compares
 # with the frontend's (web/src/composables/sampleDatabases.test.mjs).
 WEB = ("web/", "src-tauri/src/samples.rs")
 
-# What every live suite builds on, besides the driver crates: the shared crates (every folder of
-# crates/ but a driver's), the app, the workspace's manifest and lockfile, the toolchain, the
-# vendored crates, and the TLS servers and certificates the suites connect to.
+# What every live suite builds on, besides the crates it compiles (live_crates()): the workspace's
+# manifest and lockfile, the toolchain, and the TLS servers and certificates the suites connect to.
+# Not the app (src-tauri/), nor a shared or vendored crate outside live_crates(): no suite compiles
+# them, so a change to one runs the Rust parts of `test` alone.
 LIVE_SHARED = (
-    "crates/", "src-tauri/", "Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml",
-    ".cargo/", "vendor/", "tests/", "scripts/tls-test-servers.sh",
+    "Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".cargo/", "tests/",
+    "scripts/tls-test-servers.sh",
 )
+# The driver crates the live suites test: the `live-engines` matrix and the `live` job.
+LIVE_DRIVERS = sorted(set(ENGINES) | set(LIVE_JOB))
 
 # CodeQL: its own workflow and configuration run every language; otherwise each language runs when
 # a file it analyzes changes. The workflows' analysis runs on every pull request: it takes a minute
@@ -92,6 +96,17 @@ CODEQL_FILES = {
 # taken both from the source's folder and from the crate's.
 MANIFEST_PATH = re.compile(r'\bpath\s*=\s*"([^"]+)"')
 OUTSIDE_PATH = re.compile(r'"(?:\{\})?/?((?:\.\./)+[^"\s{}]+)"')
+
+# A crate's [package] table in its Cargo.toml (up to the next table) and the name in it; a table of
+# its dependencies ([dependencies], [target.'cfg(…)'.dev-dependencies], [build-dependencies.foo]…)
+# and a dependency in one; a package of Cargo.lock: its name and its dependencies.
+PACKAGE_TABLE = re.compile(r'^\[package\][ \t]*$(.*?)(?=^\[|\Z)', re.M | re.S)
+PACKAGE_NAME = re.compile(r'^name\s*=\s*"([^"]+)"', re.M)
+DEPENDENCY_TABLE = re.compile(r'\[(?:target\..+\.)?(dev-|build-)?dependencies(?:\.([\w-]+))?\]$')
+DEPENDENCY = re.compile(r'"?([\w-]+)"?\s*[.=]')
+RENAMED = re.compile(r'\bpackage\s*=\s*"([^"]+)"')
+LOCK_NAME = re.compile(r'^name = "([^"]+)"', re.M)
+LOCK_DEPENDENCIES = re.compile(r'^dependencies = \[(.*?)^\]', re.M | re.S)
 
 
 def matches(path, patterns):
@@ -139,13 +154,82 @@ def driver_inputs(root=ROOT):
     return inputs
 
 
+def repo_crates(root=ROOT):
+    """The crates built from this repository's folders: package name → folder, as "crates/dbine-tls/"."""
+    manifests = [*root.glob("crates/*/Cargo.toml"), *root.glob("crates/drivers/*/Cargo.toml"),
+                 *root.glob("vendor/*/Cargo.toml"), root / "src-tauri" / "Cargo.toml"]
+    crates = {}
+    for manifest in manifests:
+        table = PACKAGE_TABLE.search(manifest.read_text()) if manifest.is_file() else None
+        name = table and PACKAGE_NAME.search(table.group(1))
+        if name:
+            crates[name.group(1)] = manifest.parent.relative_to(root).as_posix() + "/"
+    return crates
+
+
+def dev_only(manifest):
+    """The packages a Cargo.toml's text takes only as dev-dependencies: what its own tests build,
+    and a crate depending on it doesn't."""
+    kinds = {"": set(), "dev-": set(), "build-": set()}
+    kind = table = None
+    for line in manifest.splitlines():
+        line = line.split("#")[0].strip()
+        if line.startswith("["):
+            m = DEPENDENCY_TABLE.match(line)
+            kind, table = (m.group(1) or "", m.group(2)) if m else (None, None)
+            if table:
+                kinds[kind].add(table)
+        elif kind is not None:
+            # A table's own lines are its settings; a crate renamed by its key comes under its name.
+            for m in (RENAMED.search(line), None if table else DEPENDENCY.match(line)):
+                if m:
+                    kinds[kind].add(m.group(1))
+    return kinds["dev-"] - kinds[""] - kinds["build-"]
+
+
+def lock_dependencies(root=ROOT):
+    """Cargo.lock's packages: name → the names of its dependencies. The lockfile has every
+    dependency any feature or platform can take, and the dev-dependencies of this repository's
+    crates."""
+    deps = {}
+    for block in (root / "Cargo.lock").read_text().split("[[package]]")[1:]:
+        listed = LOCK_DEPENDENCIES.search(block)
+        names = re.findall(r'"([^" ]+)', listed.group(1)) if listed else []
+        deps.setdefault(LOCK_NAME.search(block).group(1), set()).update(names)
+    return deps
+
+
+@functools.lru_cache(maxsize=None)
+def live_crates(root=ROOT):
+    """The folders of the crates the live suites compile, other than driver crates (driver_inputs()
+    has those): every crate of this repository Cargo.lock has their driver crates depend on,
+    directly or not, a vendored crate a crates.io one takes included. A tested driver crate's
+    dev-dependencies count; those of a crate it depends on don't, cargo doesn't build them."""
+    crates = repo_crates(root)
+    deps = lock_dependencies(root)
+    tested = [name for name, folder in crates.items() if driver_of(folder + "Cargo.toml") in LIVE_DRIVERS]
+    seen, todo = set(tested), list(tested)
+    while todo:
+        name = todo.pop()
+        skip = set()
+        if name in crates and name not in tested:
+            skip = dev_only((root / crates[name] / "Cargo.toml").read_text())
+        for dep in deps.get(name, set()) - skip:
+            if dep not in seen:
+                seen.add(dep)
+                todo.append(dep)
+    return tuple(sorted(crates[name] for name in seen
+                        if name in crates and not driver_of(crates[name] + "Cargo.toml")))
+
+
 def everything():
     return {"rust": True, "web": True, "engines": list(ENGINES), "live": True, "codeql": list(CODEQL)}
 
 
-def decide(event, files, inputs=None):
+def decide(event, files, inputs=None, shared=None):
     """({output: value}, {output: why}). `files` is None when they couldn't be listed; `inputs` is
-    driver_inputs(), worked out here when a driver crate changed and it's not given."""
+    driver_inputs(), worked out here when a driver crate changed and it's not given; `shared` is
+    live_crates(), worked out here when it's not given."""
     if event != "pull_request" or files is None:
         why = "not a pull request" if event != "pull_request" else "the changed files are unknown"
         return everything(), {key: f"everything: {why}" for key in everything()}
@@ -156,12 +240,13 @@ def decide(event, files, inputs=None):
     ci_itself = first(CI_ITSELF)
     rust = ci_itself or first(RUST)
     web = ci_itself or first(WEB)
-    shared = ci_itself or next((f for f in files if not driver_of(f) and matches(f, LIVE_SHARED)), None)
+    shared = LIVE_SHARED + tuple(live_crates() if shared is None else shared)
+    all_live = ci_itself or next((f for f in files if not driver_of(f) and matches(f, shared)), None)
 
     engines, live = [], False
-    if shared:
+    if all_live:
         engines, live = list(ENGINES), True
-        because = f"all: {shared}"
+        because = f"all: {all_live}"
     else:
         changed = {d for d in map(driver_of, files) if d}
         if changed:
