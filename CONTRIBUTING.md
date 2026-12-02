@@ -67,20 +67,34 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 A pull request runs only what its changes need. `scripts/ci/changes.py`
 decides it from the files the pull request changes since it left `main`:
 
-- **`test`**, the check a pull request needs to merge, always reports. Its
-  Rust steps (format, tests, Clippy) run when Rust code, a `Cargo.toml`,
-  `Cargo.lock`, the toolchain or a file the Rust code embeds or its tests
-  read changes (some locale files, `docs/engine-support.md`,
-  `docs/connection-strings.md`, the TLS test certificates). Its frontend steps
-  (build, lint, unit tests) run when `web/` changes. A pull request that
-  changes neither, such as most documentation, passes it in seconds.
+- **`test`**, the check a pull request needs to merge, always reports. It
+  passes when every part the pull request needs passed. The parts are jobs of
+  their own and run side by side, so none waits for another:
+  - **`clippy`**: the format check (`cargo fmt`) and Clippy, as the workspace
+    builds and as the release builds the app. Warnings are errors, so a
+    warning fails `test`.
+  - **`rust tests (unit)`**, **`rust tests (integration a-l)`** and
+    **`rust tests (integration m-z)`**: `cargo test --workspace`, split by
+    target. The first runs each crate's unit tests and the doctests; the
+    other two run the integration tests (`tests/*.rs`), by the test's name.
+  - **`web`**: the frontend's build, lint and unit tests.
+
+  `clippy` and the Rust tests run when Rust code, a `Cargo.toml`,
+  `Cargo.lock`, the toolchain or a file the Rust code embeds or its tests read
+  changes (some locale files, `docs/engine-support.md`,
+  `docs/connection-strings.md`, the TLS test certificates); `web` runs when
+  `web/` changes. A pull request that changes neither, such as most
+  documentation, passes `test` in seconds.
 - **`live (<engine>)`**, the driver tests against real servers: only the
   engines whose driver crate changed, plus every engine whose crate builds on
   it (a change to the Elasticsearch driver also runs Qdrant, Chroma, Pinecone,
   Milvus, Weaviate and HelixDB). Every engine runs when something they all
-  build on changes: a `crates/dbine-*` crate, `src-tauri/`, the workspace's
-  `Cargo.toml`, `Cargo.lock`, the toolchain, `vendor/` or the TLS test
-  servers.
+  build on changes: another crate the suites compile (`crates/dbine-driver`,
+  `crates/dbine-tls`, `crates/dbine-transfer`, and the vendored `tiberius`,
+  `winauth` and `oracledb`; `changes.py` finds them in `Cargo.lock`), the
+  workspace's `Cargo.toml`, `Cargo.lock`, the toolchain or the TLS test
+  servers. The app (`src-tauri/`) and the other shared and vendored crates
+  run no engine: no suite compiles them.
 - **`live`** (ClickHouse, MySQL and MariaDB, SQL Server): when one of those
   drivers, or what they build on, changes.
 - **CodeQL** analyzes Rust when Rust code or a manifest changes, and
@@ -92,6 +106,13 @@ decides it from the files the pull request changes since it left `main`:
   of CI, and one to CodeQL's workflow or configuration runs every language.
 - A new push to a pull request cancels the CI and CodeQL runs for the one
   before.
+- The Rust jobs keep what they compiled in the Actions cache: rust-cache keeps
+  the dependencies built for the tests and Clippy, and sccache the
+  workspace's own crates (and, for the live jobs, their dependencies), so a
+  crate whose sources and dependencies didn't change isn't compiled again.
+  Neither can keep what rustc links (the test binaries, the app), which every
+  run compiles. Pull requests read both caches and write neither; `main`'s
+  runs fill them. Each Rust job prints `sccache --show-stats` at its end.
 
 A push to `main` and a run by hand run everything, as do the weekly scheduled
 runs of CodeQL and Security. To see what a branch would run:
