@@ -12262,6 +12262,9 @@
  "DBine no pudo leer la sentencia de la consulta {0}: se ve en su detalle, pero no se edita desde el diseñador.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
+ "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "DBine no puede escribir este job como un script que se lea igual: revisá el nombre y la consulta.": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
  ],
@@ -57320,6 +57323,9 @@
  ],
  "el código está incompleto": [
   "crates/dbine-link/src/lib.rs"
+ ],
+ "el código nombra la base «{0}», que no es una de las de este paso: el agente solo usa {1}": [
+  "src-tauri/src/mcp/tools.rs"
  ],
  "el databank": [
   "crates/drivers/odbc/src/backup.rs"

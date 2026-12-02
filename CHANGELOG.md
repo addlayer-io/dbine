@@ -54,6 +54,7 @@
 - **Long values whole in copies, exports and compares:** the grid shows binary values up to 1 KiB, and Oracle and SAP HANA text up to 64K, ending in `…`; a database script, an export, a data compare or a migration from an engine without batched reads got them cut the same way, so a copy lost the rest of each such value. Everything they read now comes whole, a 1 MiB BLOB or a 200K CLOB included; the grid still shows the start. Oracle BLOBs too big for one SQL literal go into the script as a short PL/SQL block. Update the drivers ([#240](https://github.com/addlayer-io/dbine/issues/240)).
 - **CockroachDB's profiler shows only your statements:** it also listed the statements CockroachDB runs for itself, such as the one that records each new statement's fingerprint, so a statement could appear twice. Update the PostgreSQL driver.
 - **A driver update on Linux is kept:** a driver just downloaded could be set aside as broken, and the previous version used instead, when its file was still briefly busy as DBine started it.
+- **Security, AI agent step:** an AI agent step limited to some databases now also checks the databases its SQL names. Code that names another database, or switches to one, is refused; code DBine can't place within the step's databases waits for your approval, even with approvals turned off, and doesn't run while DBine is closed.
 
 ## [1.7.2] - 2026-11-28
 

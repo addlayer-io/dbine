@@ -217,7 +217,11 @@ The same dialog shows the requests of a scheduled task's
 “Cierre” wants to modify…"): from a run in DBine, and from a run the system
 scheduler started while DBine is open, which asks through the state file. It
 waits as long as the step says (10 minutes by default), and its **Approve
-all** covers the rest of that run only.
+all** covers the rest of that run only. When the step lists the databases it
+may use, code that names another one is refused before the dialog, and code
+DBine can't place within them asks even with the approval setting off
+([scheduled-tasks.md](scheduled-tasks.md#ai-agent), "Databases the agent may
+use").
 
 ### The approval setting and "Approve all"
 
@@ -231,7 +235,8 @@ MCP clients, DBine's assistant and the agent step.
 - **Off:** no dialog: `execute` (at the `write` level) and unenforced reads
   run at once, and the client receives "run without asking for approval (the
   user turned it off in DBine)". They're logged as such in the activity. The
-  access levels and the `prod` and read-only caps still apply.
+  access levels and the `prod` and read-only caps still apply, and so does an
+  agent step's list of databases.
 - A company (DBine Enterprise) can lock the setting on.
 
 ## Connect Claude Code

@@ -506,6 +506,9 @@ async fn run(
         (None, _) => find_connection(inner, arg(args, "connection")?, default)?,
     };
     *connection = conn.name.clone();
+    // An agent step's code DBine can't place within its databases: the user
+    // approves it first, whatever the approval setting (scope.rs).
+    let mut unsure = false;
     let needs = match tool {
         "sample_rows" | "run_query" | "explain" => McpLevel::Read,
         _ => McpLevel::Schema,
@@ -518,6 +521,9 @@ async fn run(
         }
         if tool != "list_databases" {
             check_task_database(caller, &conn, arg(args, "database")?)?;
+        }
+        if matches!(tool, "run_query" | "explain") {
+            unsure = check_task_code(caller, &conn, arg(args, "query")?)?;
         }
     }
     if level < needs {
@@ -623,16 +629,24 @@ async fn run(
                 TIMEOUT_DEFAULT,
                 TIMEOUT_MAX,
             ));
-            let (key, entry) = read_only_session(inner, &conn, db).await?;
+            // Nothing connects before the user approves what DBine can't
+            // place.
+            let session = match unsure {
+                true => None,
+                false => Some(read_only_session(inner, &conn, db).await?),
+            };
             let routed = reads::route(
-                approval_free(&conn, query),
+                !unsure && approval_free(&conn, query),
                 async {
-                    if !extension_calls_ok(inner, &key, &entry, &conn, query, limit).await {
+                    let Some((key, entry)) = &session else {
+                        return Ok(Attempt::NotEnforced);
+                    };
+                    if !extension_calls_ok(inner, key, entry, &conn, query, limit).await {
                         return Ok(Attempt::NotEnforced);
                     }
                     match run_op(
                         inner,
-                        &key,
+                        key,
                         entry.clone(),
                         Op::ReadOnly(query.to_string(), max as usize),
                         limit,
@@ -644,7 +658,7 @@ async fn run(
                         Err(RunFail::Failed(e)) => Err(e),
                     }
                 },
-                approve_read(inner, who, tool, args, &conn, db, query),
+                approve_read(inner, who, tool, args, &conn, db, query, unsure),
                 run_read_only(
                     inner,
                     &conn,
@@ -670,7 +684,10 @@ async fn run(
             }
             refuse_writes(&conn, query)?;
             let limit = Duration::from_secs(TIMEOUT_DEFAULT);
-            let (key, entry) = read_only_session(inner, &conn, db).await?;
+            let session = match unsure {
+                true => None,
+                false => Some(read_only_session(inner, &conn, db).await?),
+            };
             // An estimated plan runs nothing where the engine enforces reads
             // (asked with a trivial read, `Op::Probe`: only `Unsupported`
             // says it can't). Elsewhere (SQL Server runs the batch under SHOWPLAN)
@@ -678,16 +695,19 @@ async fn run(
             // A function outside the allowlist asks too: the planner may
             // run one (a user's function declared IMMUTABLE).
             let routed = reads::route(
-                approval_free(&conn, query),
+                !unsure && approval_free(&conn, query),
                 async {
-                    if !extension_calls_ok(inner, &key, &entry, &conn, query, limit).await {
+                    let Some((key, entry)) = &session else {
+                        return Ok(Attempt::NotEnforced);
+                    };
+                    if !extension_calls_ok(inner, key, entry, &conn, query, limit).await {
                         return Ok(Attempt::NotEnforced);
                     }
-                    match run_op(inner, &key, entry.clone(), Op::Probe, limit).await {
+                    match run_op(inner, key, entry.clone(), Op::Probe, limit).await {
                         Err(RunFail::Unsupported) => Ok(Attempt::NotEnforced),
                         _ => run_on(
                             inner,
-                            &key,
+                            key,
                             entry.clone(),
                             Op::Explain(query.to_string()),
                             limit,
@@ -696,7 +716,7 @@ async fn run(
                         .map(Attempt::Done),
                     }
                 },
-                approve_read(inner, who, tool, args, &conn, db, query),
+                approve_read(inner, who, tool, args, &conn, db, query, unsure),
                 run_read_only(inner, &conn, db, Op::Explain(query.to_string()), limit),
             )
             .await;
@@ -1361,7 +1381,10 @@ fn approved_head(how: How, mut done: Done) -> Done {
 /// for an MCP client or an agent step (the log gets the request first, as
 /// for `execute`); DBine's assistant was already approved in the chat.
 /// With the approval setting off nobody is asked; an agent step running
-/// with DBine closed is refused at once while it's on.
+/// with DBine closed is refused at once while it's on. An agent step's
+/// read DBine can't place within its databases (`unsure`) asks whatever the
+/// setting.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn approve_read(
     inner: &Inner,
     who: Who<'_>,
@@ -1370,8 +1393,14 @@ pub(crate) async fn approve_read(
     conn: &SavedConnection,
     db: &str,
     code: &str,
+    unsure: bool,
 ) -> Result<How, Refused> {
-    let required = super::policy::required(&inner.state);
+    let required = super::policy::required(&inner.state) || unsure;
+    let no_user = if unsure {
+        UNSURE_NO_USER
+    } else {
+        NO_USER_MESSAGE
+    };
     let (client, wait, task) = match who {
         Who::Chat { approved: true } => return Ok(How::ApprovedInChat),
         Who::Chat { approved: false } if required => {
@@ -1385,7 +1414,7 @@ pub(crate) async fn approve_read(
         Who::Mcp(client) => (client, APPROVAL_TIMEOUT, None),
         Who::Task(caller) if !can_ask(inner, caller) => {
             return Err(Refused {
-                message: NO_USER_MESSAGE.into(),
+                message: no_user.into(),
                 phase: NO_USER,
             })
         }
@@ -1423,7 +1452,7 @@ pub(crate) async fn approve_read(
             phase: "rejected",
         }),
         Outcome::NoUser => Err(Refused {
-            message: NO_USER_MESSAGE.into(),
+            message: no_user.into(),
             phase: NO_USER,
         }),
         Outcome::TimedOut => Err(Refused {
@@ -1471,6 +1500,9 @@ pub(super) const NO_USER_MESSAGE: &str = "Hace falta la aprobación del usuario 
 /// A call of DBine's assistant that reached the tools unapproved while the
 /// approval setting is on (it never should: the chat asks first).
 const NEEDS_APPROVAL: &str = "Hace falta la aprobación del usuario: no se ejecutó nada.";
+/// What an agent step's call DBine can't place within its databases gets
+/// with DBine closed: turning approvals off doesn't let it run.
+pub(super) const UNSURE_NO_USER: &str = "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.";
 
 /// The connections an agent step may use, as list_connections shows them.
 fn task_connections(inner: &Inner, caller: &TaskCaller) -> Result<Done, String> {
@@ -1593,6 +1625,32 @@ pub(super) fn check_task_database(
         conn.name,
         allowed.join(", ")
     ))
+}
+
+/// What an agent step's `code` names, when the step lists databases on
+/// `conn` (scope.rs): a database outside the list is refused; `Ok(true)`
+/// when DBine can't tell, and the user approves the call first whatever the
+/// approval setting.
+pub(super) fn check_task_code(
+    caller: &TaskCaller,
+    conn: &SavedConnection,
+    code: &str,
+) -> Result<bool, String> {
+    let allowed = task_databases(caller, conn);
+    if allowed.is_empty() {
+        return Ok(false);
+    }
+    let Some(driver) = dbine_drivers::find(&conn.config.driver) else {
+        return Ok(true);
+    };
+    match super::scope::check(driver.info(), &driver.script_dialect(), allowed, code) {
+        super::scope::Scope::Inside => Ok(false),
+        super::scope::Scope::Unsure => Ok(true),
+        super::scope::Scope::Outside(db) => Err(format!(
+            "el código nombra la base «{db}», que no es una de las de este paso: el agente solo usa {}",
+            allowed.join(", ")
+        )),
+    }
 }
 
 /// A read-only session of MCP's own for the database: `cfg.read_only` is

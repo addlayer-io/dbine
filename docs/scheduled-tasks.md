@@ -275,7 +275,8 @@ follows.
 - **Connections it may use:** one or more, and for each, optionally, the
   databases. The agent sees nothing else: `list_connections` lists only
   these, and a call to another connection or database is refused and the
-  agent told so.
+  agent told so. **Databases the agent may use**, below, says how a list of
+  databases is kept.
 - **Reads:** the structure always (databases, objects, columns, indexes and
   their usage). Rows (`sample_rows`, `run_query`, `explain`) with a local
   model; with a remote one (Claude Code, Codex, an API key) only with
@@ -308,6 +309,39 @@ A refused call doesn't run: the agent is told and goes on, and the step lists
 each refusal in its messages and in the report. Saving a task whose agent may
 make changes says this. **Approve all** in the dialog covers the rest of that
 run only.
+
+**Databases the agent may use.** The database a call names only picks the
+session it runs in. On many engines code run there can still reach another
+database: `rrhh.empleados` on MySQL, MariaDB, ClickHouse or Cassandra,
+`rrhh.dbo.empleados` or `USE rrhh` on SQL Server, `rrhh.public.t` on
+Snowflake, Databricks or Trino, another attached database on DuckDB,
+`SELECT 3` on Redis, `use rrhh` in MongoDB, `USE rrhh` in Neo4j, a bucket in
+Flux. So when a step lists databases, DBine reads the code of every
+`run_query`, `explain` and `execute` (`src-tauri/src/mcp/scope.rs`) the way
+the engine resolves names:
+
+- Code that names a database outside the list, or switches to one (`USE`,
+  `SELECT n`, `ALTER SESSION SET CURRENT_SCHEMA`), is **refused** before
+  anything connects, and the agent is told which database.
+- Code DBine can't read with confidence **waits for the user's approval**,
+  whatever the approval setting, and with DBine closed it is refused: dynamic
+  code (`EXEC (…)`, `sp_executesql`, `PREPARE`, `EXECUTE IMMEDIATE`,
+  `DO` blocks), object names inside strings (`OPENQUERY`, `dblink`,
+  ClickHouse's `remote` or `dictGet`, Snowflake's `IDENTIFIER`), a database
+  link or a linked server, a name it can't tell from a database (a DuckDB
+  `x.table`, an Oracle `package.function`, `SHOW TABLES FROM x`), and the
+  engines whose code it doesn't read for this
+  (Couchbase, Drill, IoTDB, Informix, and the JSON-based engines other than
+  MongoDB). Writing the names of the step's own databases, or none, avoids it.
+- On MySQL, MariaDB and ClickHouse, `information_schema` and `system` are
+  databases of their own, and they describe every database: the agent reads
+  its databases' structure with `list_objects` and `describe_object` instead.
+- On PostgreSQL, `schema.table` is the current database's: only a
+  three-part name names a database. DAX, Cosmos DB and OrientDB queries can't
+  reach another database, so the database argument is the whole boundary.
+- Views, procedures and functions run with whatever their definition reads:
+  a list of databases limits what the agent names, not what objects of those
+  databases were written to reach. The connection's login is what limits that.
 
 **How a scheduled run asks the open DBine.** The system scheduler's run is a
 process of its own (see [below](#how-it-runs-with-dbine-closed)), so it asks

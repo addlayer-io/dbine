@@ -7,16 +7,18 @@
 //! DBine's dialog, `approvals`; the assistant in the chat), unless the
 //! approval setting is off (Settings › AI, `policy`): then it runs without
 //! asking. An agent step run with DBine closed is refused at once while
-//! approvals are on. The log gets the request and then its outcome
-//! (approved and run, run without asking, rejected, no answer).
+//! approvals are on. An agent step limited to some databases has its code
+//! read first (`scope`): naming another database is refused, and code DBine
+//! can't place asks whatever the setting. The log gets the request and then
+//! its outcome (approved and run, run without asking, rejected, no answer).
 
 use super::activity::ActivityEntry;
 use super::approvals::{ApprovalKind, ApprovalRequest, Origin, Outcome, APPROVAL_TIMEOUT};
 use super::reads::{NO_APPROVAL, NO_USER};
 use super::tools::{
-    arg, arg_num, ask_task, can_ask, check_task_database, code_of, database_of, failure,
-    find_connection, find_task_connection, results_text, run_on, summary, Op, TaskCaller,
-    TaskOutcome, ASSISTANT_CLIENT, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX,
+    arg, arg_num, ask_task, can_ask, check_task_code, check_task_database, code_of, database_of,
+    failure, find_connection, find_task_connection, results_text, run_on, summary, Op, TaskCaller,
+    TaskOutcome, ASSISTANT_CLIENT, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX, UNSURE_NO_USER,
 };
 use super::{cap_of, effective_level, load_config, Cap, Inner, McpClient, McpLevel};
 use dbine_core::SavedConnection;
@@ -183,7 +185,9 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
             return (e, true, false);
         }
     };
-    let required = super::policy::required(&inner.state);
+    // Code DBine can't place within an agent step's databases asks whatever
+    // the setting.
+    let required = super::policy::required(&inner.state) || prepared.unsure;
     let outcome = match who {
         Writer::Chat { approved: true, .. } => Outcome::Approved,
         _ if !required => Outcome::NotAsked,
@@ -229,21 +233,36 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> (String, bool,
             );
         }
         Outcome::NoUser => {
+            let why = if prepared.unsure {
+                UNSURE_NO_USER
+            } else {
+                NO_USER_MESSAGE
+            };
             log(
                 &format!("{TOOL}:{NO_USER}"),
                 &connection,
                 false,
                 None,
-                Some(NO_USER_MESSAGE.into()),
+                Some(why.into()),
             );
-            return (NO_USER_MESSAGE.to_string(), true, true);
+            return (why.to_string(), true, true);
         }
         Outcome::Approved if matches!(who, Writer::Chat { .. }) => APPROVED_IN_CHAT.to_string(),
         Outcome::Approved => APPROVED.to_string(),
         Outcome::AutoApproved => AUTO_APPROVED.to_string(),
         Outcome::NotAsked => format!("{TOOL}:{NO_APPROVAL}"),
     };
-    let (key, entry) = prepared.session;
+    let (key, entry) = match prepared.session {
+        Some(s) => s,
+        // Opened only now: it was code DBine couldn't place, approved.
+        None => match write_session(inner, &prepared.conn, &prepared.db).await {
+            Ok(s) => s,
+            Err(e) => {
+                log(&step, &connection, false, None, Some(e.clone()));
+                return (e, true, false);
+            }
+        },
+    };
     match run_on(
         inner,
         &key,
@@ -315,7 +334,12 @@ struct Prepared {
     wait: Duration,
     code: String,
     limit: Duration,
-    session: (String, std::sync::Arc<crate::state::SessionEntry>),
+    /// `None` until the user approves code DBine can't place.
+    session: Option<(String, std::sync::Arc<crate::state::SessionEntry>)>,
+    conn: SavedConnection,
+    db: String,
+    /// An agent step's code DBine can't place within its databases.
+    unsure: bool,
 }
 
 /// Everything short of running: the level, the arguments and a session of
@@ -326,6 +350,7 @@ async fn prepare(
     args: &Value,
     connection: &mut String,
 ) -> Result<Prepared, String> {
+    let mut unsure = false;
     let (conn, client, wait, task) = match who {
         Writer::Mcp(client) => {
             let default = load_config(&inner.state).default_level;
@@ -357,6 +382,7 @@ async fn prepare(
                 );
             }
             check_task_database(caller, &conn, arg(args, "database")?)?;
+            unsure = check_task_code(caller, &conn, arg(args, "code")?)?;
             (
                 conn,
                 caller.client.clone(),
@@ -371,7 +397,11 @@ async fn prepare(
         return Err("falta el código a ejecutar («code» está vacío)".into());
     }
     let request = approval_request(ApprovalKind::Write, &client, &conn, db, code, wait, task)?;
-    let session = write_session(inner, &conn, db).await?;
+    // Nothing connects before the user approves what DBine can't place.
+    let session = match unsure {
+        true => None,
+        false => Some(write_session(inner, &conn, db).await?),
+    };
     Ok(Prepared {
         request,
         wait,
@@ -383,6 +413,9 @@ async fn prepare(
             TIMEOUT_MAX,
         )),
         session,
+        db: db.to_string(),
+        conn,
+        unsure,
     })
 }
 
