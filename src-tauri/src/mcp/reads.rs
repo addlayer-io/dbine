@@ -27,6 +27,10 @@ pub(crate) const NO_APPROVAL: &str = "no_approval";
 /// The log's step of a call refused at once because nobody could approve
 /// it (a scheduled run with DBine closed).
 pub(crate) const NO_USER: &str = "no_user";
+/// The log's step of a `run_query` or `explain` refused before it ran
+/// because it writes: apart from a read that failed, so an agent's session
+/// opened as a notebook keeps it as text, never as a cell to run.
+pub(crate) const REFUSED: &str = "refused";
 
 /// How a read was allowed to run: the activity log says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

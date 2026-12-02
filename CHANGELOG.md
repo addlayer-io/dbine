@@ -55,6 +55,7 @@
 - **CockroachDB's profiler shows only your statements:** it also listed the statements CockroachDB runs for itself, such as the one that records each new statement's fingerprint, so a statement could appear twice. Update the PostgreSQL driver.
 - **A driver update on Linux is kept:** a driver just downloaded could be set aside as broken, and the previous version used instead, when its file was still briefly busy as DBine started it.
 - **Embeddings map tooltips show labels as text:** a point's label or colour group that contained HTML was read as HTML in the map's tooltip. The tooltip now shows every value from the table as plain text, as the charts do.
+- **An agent's session as a notebook runs only the queries that ran:** a query the agent sent to its read tools that DBine refused because it writes, or one that failed, became a SQL cell that **Run all** would run. It's now text with its code, like the agent's writes, and the MCP activity marks a query refused because it writes as **refused**.
 
 ## [1.7.2] - 2026-11-28
 
