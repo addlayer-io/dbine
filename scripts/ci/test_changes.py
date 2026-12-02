@@ -7,6 +7,8 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
+import textwrap
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -87,15 +89,27 @@ class PullRequest(unittest.TestCase):
         self.assertEqual(r, {"rust": True, "web": False, "engines": [], "live": False, "codeql": ["actions", "rust"]})
 
     def test_shared_paths_run_every_engine(self):
-        for f in ["crates/dbine-driver/src/lib.rs", "crates/dbine-tls/src/lib.rs", "Cargo.lock", "Cargo.toml",
-                  ".github/workflows/ci.yml", "src-tauri/src/lib.rs", "vendor/tiberius/src/lib.rs",
-                  "rust-toolchain.toml", "scripts/ci/live-engine.sh", "tests/tls/ca.pem",
-                  "scripts/tls-test-servers.sh", ".cargo/config.toml"]:
+        for f in ["crates/dbine-driver/src/lib.rs", "crates/dbine-tls/src/lib.rs", "crates/dbine-transfer/src/lib.rs",
+                  "Cargo.lock", "Cargo.toml", ".github/workflows/ci.yml", "vendor/tiberius/src/lib.rs",
+                  "vendor/winauth/src/lib.rs", "vendor/oracledb/src/lib.rs", "rust-toolchain.toml",
+                  "scripts/ci/live-engine.sh", "tests/tls/ca.pem", "scripts/tls-test-servers.sh",
+                  ".cargo/config.toml"]:
             with self.subTest(f):
                 r = pr(f, "crates/drivers/qdrant/src/lib.rs")
                 self.assertEqual(r["engines"], ALL)
                 self.assertTrue(r["live"])
                 self.assertTrue(r["rust"])
+
+    def test_what_no_live_suite_compiles_runs_the_rust_steps_only(self):
+        # The app and the crates only it builds: dbine-drivers is a dev-dependency of dbine-transfer,
+        # which cargo doesn't build for a suite that depends on dbine-transfer.
+        for f in ["src-tauri/src/lib.rs", "src-tauri/Cargo.toml", "src-tauri/build.rs",
+                  "crates/dbine-core/src/lib.rs", "crates/dbine-drivers/src/lib.rs",
+                  "crates/dbine-plugin-host/src/lib.rs", "crates/dbine-ai/src/lib.rs",
+                  "vendor/duckdb/src/lib.rs", "vendor/hdbconnect_impl/src/lib.rs"]:
+            with self.subTest(f):
+                r = pr(f)
+                self.assertEqual((r["rust"], r["engines"], r["live"]), (True, [], False))
 
     def test_ci_itself_runs_all_of_ci(self):
         for f in [".github/workflows/ci.yml", "scripts/ci/changes.py", "scripts/ci/test_changes.py"]:
@@ -122,6 +136,80 @@ class PullRequest(unittest.TestCase):
             with self.subTest(f):
                 r = pr(f)
                 self.assertEqual((r["rust"], r["web"], r["engines"], r["live"]), (True, False, [], False))
+
+
+class LiveCrates(unittest.TestCase):
+    """What the live suites compile, from the manifests and Cargo.lock (changes.live_crates)."""
+
+    def test_the_suites_build_on_the_driver_contract_not_the_app(self):
+        shared = changes.live_crates()
+        self.assertIn("crates/dbine-driver/", shared)
+        self.assertNotIn("src-tauri/", shared)
+        for folder in shared:
+            with self.subTest(folder):
+                self.assertTrue((ROOT / folder / "Cargo.toml").is_file())
+                self.assertIsNone(changes.driver_of(folder + "Cargo.toml"))
+
+    def test_a_made_up_repository(self):
+        # PostgreSQL's suite: its crate depends on `shared` and on a crates.io crate that takes the
+        # vendored tiberius; its own tests take `helper`. `shared`'s tests take `only-shared-tests`,
+        # which cargo doesn't build for PostgreSQL's suite, and nothing a suite builds takes duckdb.
+        manifests = {
+            "crates/drivers/postgres": ("dbine-driver-postgres",
+                                        '[dependencies]\nshared = { path = "../../shared" }\nbb8-thing = "1"\n'
+                                        '\n[dev-dependencies]\nhelper = { path = "../../helper" }\n'),
+            "crates/shared": ("shared", '[dev-dependencies]\nonly-shared-tests = { path = "../only-shared-tests" }\n'),
+            "crates/helper": ("helper", ""),
+            "crates/only-shared-tests": ("only-shared-tests", ""),
+            "vendor/tiberius": ("tiberius", ""),
+            "vendor/duckdb": ("duckdb", ""),
+            "src-tauri": ("dbine", '[dependencies]\nshared = { path = "../crates/shared" }\nduckdb = "1"\n'),
+        }
+        lock = {"dbine-driver-postgres": ["shared", "bb8-thing", "helper"], "shared": ["only-shared-tests"],
+                "bb8-thing": ["tiberius"], "helper": [], "only-shared-tests": [], "tiberius": [],
+                "duckdb": [], "dbine": ["shared", "duckdb"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for folder, (name, deps) in manifests.items():
+                (root / folder).mkdir(parents=True)
+                (root / folder / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n\n{deps}')
+            (root / "Cargo.lock").write_text("version = 4\n" + "".join(
+                f'\n[[package]]\nname = "{name}"\nversion = "1.0.0"\n'
+                + ("dependencies = [\n" + "".join(f' "{d}",\n' for d in deps) + "]\n" if deps else "")
+                for name, deps in lock.items()))
+            self.assertEqual(changes.live_crates(root), ("crates/helper/", "crates/shared/", "vendor/tiberius/"))
+
+    def test_dev_dependencies_only(self):
+        manifest = textwrap.dedent("""\
+            [package]
+            name = "x"
+
+            [dependencies]
+            tokio = { version = "1", features = [
+                "rt",
+            ] }
+            serde.workspace = true
+
+            [dev-dependencies]
+            tokio = { version = "1", features = ["full"] }
+            tempfile = "3"  # scratch folders
+            alias = { package = "real-name", version = "1" }
+
+            [target.'cfg(unix)'.dev-dependencies]
+            nix = "0.29"
+
+            [dev-dependencies.big]
+            version = "2"
+            package = "big-real"
+
+            [build-dependencies]
+            cc = "1"
+
+            [features]
+            extra = ["dep:tempfile"]
+            """)
+        self.assertTrue({"tempfile", "real-name", "nix", "big-real"} <= changes.dev_only(manifest))
+        self.assertFalse({"tokio", "serde", "cc", "extra"} & changes.dev_only(manifest))
 
 
 class CodeQL(unittest.TestCase):
@@ -219,6 +307,27 @@ class InStep(unittest.TestCase):
         for path in sorted(found):
             with self.subTest(path):
                 self.assertTrue(changes.matches(path, changes.RUST))
+
+    def test_files_the_live_suites_read_run_every_engine(self):
+        # Every path the sources of a crate a suite compiles reach outside the driver crates (a
+        # module, an embedded file, a file its tests read) runs every engine.
+        shared = changes.LIVE_SHARED + changes.live_crates()
+        crates = [ROOT / "crates/drivers" / d for d in changes.LIVE_DRIVERS] + [ROOT / f for f in changes.live_crates()]
+        found = set()
+        for crate in crates:
+            for source in crate.rglob("*.rs"):
+                if "target" in source.relative_to(ROOT).parts:
+                    continue
+                for path in changes.OUTSIDE_PATH.findall(source.read_text(errors="replace")):
+                    for base in {source.parent, crate}:
+                        target = pathlib.Path(os.path.normpath(base / path))
+                        if target.exists() and target.is_relative_to(ROOT):
+                            found.add(target.relative_to(ROOT).as_posix())
+        self.assertIn("tests/tls/ca.pem", found)
+        for path in sorted(found):
+            with self.subTest(path):
+                self.assertTrue(changes.driver_of(path + "/x") or changes.matches(path, shared)
+                                or changes.matches(path + "/", shared))
 
     def test_files_the_frontend_tests_read_run_the_frontend_steps(self):
         read = re.compile(r"""join\(here,\s*['"]([^'"]+)['"]""")
