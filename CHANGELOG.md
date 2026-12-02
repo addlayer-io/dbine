@@ -70,6 +70,7 @@
 - **Security, Snowflake:** a task's name in the header of the scheduler designer's script stays inside its comment, even with a carriage return in it. Update the Snowflake driver.
 - **Security, Weaviate:** the notes of a collection's script keep a name from another engine on their comment line, even with a carriage return in it. Update the Weaviate driver.
 - **The grid's filters on a table with an unusual name:** a filter on a table whose quoted name holds a line break, a `;` or the word `limit` was placed inside the name, so the query failed. It now goes after the whole name. Update the drivers.
+- **Large messages scroll smoothly:** in a query's **Messages** tab and in the **Output** panel, a long stretch of text with no spaces, such as a JSON value, a CSV row or a long error, now wraps at the edge of the pane. Before, it stayed on one very wide line, and scrolling sideways through a message of about 1 MB lagged ([#281](https://github.com/addlayer-io/dbine/issues/281)).
 
 ## [1.7.2] - 2026-11-28
 
