@@ -4,7 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { tb } from '../i18n/backend';
-import { aiApi, type AiModel, type AiProvider, type AiProviderKind } from '../api/ai';
+import { aiApi, isApiProvider, vendorOf, type AiModel, type AiProvider, type AiProviderKind } from '../api/ai';
+import AiApiKeyDialog from './AiApiKeyDialog.vue';
 import { newQuery } from '../composables/actions';
 import SparklesIcon from './SparklesIcon.vue';
 import { useAiStore, type UiMessage } from '../stores/ai';
@@ -94,6 +95,10 @@ function modelName(p: AiProvider, m: AiModel): string {
   return m.id || tb(p.label);
 }
 
+/** The approval card's texts: a read of rows, of the structure, or a change. */
+const approvalTitle = { data: 'ai:approval.title', structure: 'ai:approval.titleStructure', write: 'ai:approval.titleWrite' } as const;
+const approvalNote = { data: 'ai:approval.note', structure: 'ai:approval.noteStructure', write: 'ai:approval.noteWrite' } as const;
+
 /** The model in use, for the read-approval card ("Qwen2.5-Coder 32B, local"). */
 const modelLabel = computed(() => {
   const p = provider.value;
@@ -179,6 +184,8 @@ async function copy(code: string) {
 
 // -- setup -------------------------------------------------------------------------------
 const busy = ref<string | null>(null);
+/** The API-key provider whose form is open. */
+const keyFor = ref<AiProvider | null>(null);
 async function download(id: string) {
   try { await ai.downloadModel(id); } catch (e) { ElMessage.error(errorMessage(e)); }
 }
@@ -282,7 +289,7 @@ const phaseText = computed(() => ({
         </div>
 
         <h4>{{ $t('ai:setup.detected') }}</h4>
-        <div v-for="p in ai.providers.filter((x) => x.kind !== 'embedded')" :key="p.kind" class="ai-prov">
+        <div v-for="p in ai.providers.filter((x) => x.kind !== 'embedded' && !isApiProvider(x.kind))" :key="p.kind" class="ai-prov">
           <span class="ai-dot" :class="{ ok: p.available, warn: p.installed && !p.available }" />
           <div>
             <strong>{{ tb(p.label) }}</strong>
@@ -298,6 +305,18 @@ const phaseText = computed(() => ({
         <p class="ai-muted ai-small">
           {{ $t('ai:setup.cliNote') }}
         </p>
+
+        <h4>{{ $t('ai:api.heading') }}</h4>
+        <p class="ai-muted ai-small">{{ $t('ai:api.lead') }}</p>
+        <div v-for="p in ai.providers.filter((x) => isApiProvider(x.kind))" :key="p.kind" class="ai-prov" :data-test="`ai-api-${p.kind}`">
+          <span class="ai-dot" :class="{ ok: p.available, warn: (p.key_saved || !!p.base_url) && !p.available }" />
+          <div>
+            <strong>{{ tb(p.label) }}</strong>
+            <span class="ai-muted">{{ tb(p.status) }}</span>
+          </div>
+          <el-button size="small" text @click="keyFor = p">{{ $t(p.key_saved || p.base_url ? 'ai:api.edit' : 'ai:api.configure') }}</el-button>
+          <el-button v-if="p.available" size="small" text @click="ai.choose(p.kind); showSetup = false">{{ $t('ai:setup.use') }}</el-button>
+        </div>
         <el-button size="small" :loading="ai.detecting" @click="ai.refresh()"><el-icon><ei-refresh /></el-icon>&nbsp;{{ $t('ai:setup.redetect') }}</el-button>
       </template>
     </section>
@@ -310,7 +329,8 @@ const phaseText = computed(() => ({
       <div class="ai-privacy" :class="{ local: provider.local }">
         <el-icon><ei-lock /></el-icon>
         <span v-if="provider.local">{{ $t('ai:privacy.local') }}</span>
-        <span v-else>{{ $t('ai:privacy.remote', { vendor: provider.kind === 'claude_code' ? 'Anthropic' : 'OpenAI' }) }}</span>
+        <span v-else-if="vendorOf(provider.kind)">{{ $t('ai:privacy.remote', { vendor: vendorOf(provider.kind) }) }}</span>
+        <span v-else>{{ $t('ai:privacy.remoteOwn') }}</span>
       </div>
       <div v-if="chatContexts.length" class="ai-contexts">
         <span class="ai-contexts-label">{{ $t('ai:contexts.inUse') }}</span>
@@ -347,20 +367,24 @@ const phaseText = computed(() => ({
           <template v-else>
             <details v-if="m.tools?.length" class="ai-tools" :open="m.pending">
               <summary>{{ $t('ai:tools.read', { count: m.tools.length }) }}</summary>
-              <div v-for="(x, i) in m.tools" :key="i" :class="{ bad: !x.ok }">{{ x.label }}</div>
+              <template v-for="(x, i) in m.tools" :key="i">
+                <div :class="{ bad: !x.ok }">{{ x.label }}</div>
+                <!-- What a remote model didn't get: the engine's error or what a change did. -->
+                <pre v-if="x.detail" class="ai-tool-detail nm-selectable">{{ x.detail }}</pre>
+              </template>
             </details>
             <div v-if="m.approval" class="ai-approve">
               <div class="ai-approve-head">
                 <el-icon><ei-warning-filled /></el-icon>
-                <span>{{ $t(m.approval.kind === 'structure' ? 'ai:approval.titleStructure' : 'ai:approval.title', { model: provider ? modelLabel : '', connection: m.approval.connection, database: m.approval.database || '—' }) }}</span>
+                <span>{{ $t(approvalTitle[m.approval.kind], { model: provider ? modelLabel : '', connection: m.approval.connection, database: m.approval.database || '—' }) }}</span>
               </div>
               <pre class="nm-selectable">{{ m.approval.sql }}</pre>
               <div class="ai-approve-acts">
                 <el-button size="small" type="primary" @click="ai.decide(m, 'approve')">{{ $t('ai:approval.approve') }}</el-button>
                 <el-button size="small" @click="ai.decide(m, 'reject')">{{ $t('ai:approval.reject') }}</el-button>
-                <el-button size="small" text @click="ai.decide(m, 'approve_all')">{{ $t('ai:approval.approveAll') }}</el-button>
+                <el-button v-if="m.approval.kind !== 'write'" size="small" text @click="ai.decide(m, 'approve_all')">{{ $t('ai:approval.approveAll') }}</el-button>
               </div>
-              <div class="ai-muted ai-small">{{ $t(m.approval.kind === 'structure' ? 'ai:approval.noteStructure' : 'ai:approval.note') }}</div>
+              <div class="ai-muted ai-small">{{ $t(approvalNote[m.approval.kind]) }}</div>
             </div>
             <details v-if="thinkingOf(m)" class="ai-think">
               <summary>{{ $t('ai:reasoning') }}</summary>
@@ -415,6 +439,7 @@ const phaseText = computed(() => ({
         <el-button v-else class="ai-send" type="primary" :disabled="!input.trim()" @click="send()"><el-icon><ei-promotion /></el-icon>&nbsp;{{ $t('ai:compose.send') }}</el-button>
       </div>
     </template>
+    <AiApiKeyDialog :provider="keyFor" @close="keyFor = null" @changed="ai.refresh()" />
   </aside>
 </template>
 
@@ -455,6 +480,7 @@ const phaseText = computed(() => ({
 .ai-tools summary { cursor: pointer; }
 .ai-tools div { padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-tools div.bad { color: var(--nm-danger); }
+.ai-tools .ai-tool-detail { margin: 2px 0 4px 14px; padding: 4px 6px; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--nm-mono, monospace); font-size: 11px; border-radius: 4px; background: color-mix(in srgb, var(--nm-text) 6%, transparent); }
 .ai-history { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
 .ai-history-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .ai-chat-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 5px; cursor: pointer; }

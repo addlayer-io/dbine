@@ -481,7 +481,8 @@ pub async fn read_via_execute<S: crate::Session + ?Sized>(
         sink: Some(crate::RowSinkRef(adapter.clone())),
         ..Default::default()
     };
-    let r = session.execute(&query, usize::MAX, &mut out).await;
+    // A sink takes the rows: their cells whole.
+    let r = crate::whole_values(true, session.execute(&query, usize::MAX, &mut out)).await;
     out.sink = None;
     let rows = adapter
         .lock()

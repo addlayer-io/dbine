@@ -30,7 +30,7 @@ use crate::session::{at, MySqlSession};
 use crate::Variant;
 use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
 use dbine_driver::Result;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const MYSQL: &str = include_str!("functions/mysql.txt");
 const MARIADB: &str = include_str!("functions/mariadb.txt");
@@ -45,8 +45,10 @@ const GREPTIMEDB: &str = include_str!("functions/greptimedb.txt");
 
 /// The function topics of the help tables, with their category path (the
 /// category, its parent and grandparent: MySQL nests the spatial ones one
-/// level deeper, MariaDB files them under "Geographic Features").
-const HELP_SQL: &str = "SELECT c.name, IFNULL(p.name, ''), IFNULL(g.name, ''), t.description
+/// level deeper, MariaDB files them under "Geographic Features"), the
+/// topic's text and its name.
+const HELP_SQL: &str =
+    "SELECT c.name, IFNULL(p.name, ''), IFNULL(g.name, ''), t.description, t.name
   FROM mysql.help_topic t
   JOIN mysql.help_category c ON c.help_category_id = t.help_category_id
   LEFT JOIN mysql.help_category p ON p.help_category_id = c.parent_category_id
@@ -117,14 +119,13 @@ impl MySqlSession {
     /// The help tables' functions plus what only the static catalog has;
     /// the static catalog alone when the tables are empty or unreadable.
     async fn help_catalog(&mut self, fallback: &str, version: &str) -> Vec<FunctionInfo> {
-        let rows: Vec<[String; 4]> = self
+        let rows: Vec<[String; 5]> = self
             .optional_rows(HELP_SQL)
             .await
             .iter()
-            .map(|r| [0, 1, 2, 3].map(|i| at(r, i).unwrap_or_default()))
+            .map(|r| [0, 1, 2, 3, 4].map(|i| at(r, i).unwrap_or_default()))
             .collect();
-        let help = from_help_rows(&rows);
-        complete(help, parse_catalog(fallback, Some(version)))
+        help_with_fallback(&rows, parse_catalog(fallback, Some(version)))
     }
 
     /// TiDB: the scalar functions `SHOW BUILTINS` lists, with the static
@@ -280,11 +281,29 @@ fn complete(server: Vec<FunctionInfo>, fallback: Vec<FunctionInfo>) -> Vec<Funct
     out
 }
 
-/// The function topics of `HELP_SQL`'s rows, one entry per signature.
-fn from_help_rows(rows: &[[String; 4]]) -> Vec<FunctionInfo> {
+/// The help tables' functions, completed from the static catalog. A topic
+/// lends its description, by its name, to an entry that has none: MariaDB
+/// 11.8.10 and later write their topics without a `Syntax` section, so they
+/// give no signature, and the static catalog brings the arguments while the
+/// server's help still brings the text.
+fn help_with_fallback(rows: &[[String; 5]], fallback: Vec<FunctionInfo>) -> Vec<FunctionInfo> {
+    let (help, described) = from_help_rows(rows);
+    let mut out = complete(help, fallback);
+    for f in out.iter_mut().filter(|f| f.description.is_empty()) {
+        if let Some(d) = described.get(&f.name.to_ascii_uppercase()) {
+            f.description.clone_from(d);
+        }
+    }
+    out
+}
+
+/// The function topics of `HELP_SQL`'s rows, one entry per signature, and
+/// each topic's description by its name (upper case).
+fn from_help_rows(rows: &[[String; 5]]) -> (Vec<FunctionInfo>, HashMap<String, String>) {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for [category, parent, grand, text] in rows {
+    let mut described = HashMap::new();
+    for [category, parent, grand, text, topic] in rows {
         if SKIPPED_CATEGORIES.contains(&category.as_str()) {
             continue;
         }
@@ -300,8 +319,13 @@ fn from_help_rows(rows: &[[String; 4]]) -> Vec<FunctionInfo> {
                     .description(description.clone()),
             );
         }
+        if !description.is_empty() {
+            described
+                .entry(topic.trim().to_ascii_uppercase())
+                .or_insert(description);
+        }
     }
-    out
+    (out, described)
 }
 
 fn help_kind(category: &str, parent: &str, grand: &str, name: &str) -> FunctionKind {
@@ -1063,8 +1087,8 @@ mod tests {
 
     #[test]
     fn help_rows_map_to_kinds() {
-        let row = |c: &str, p: &str, g: &str, t: &str| [c, p, g, t].map(String::from);
-        let got = from_help_rows(&[
+        let row = |c: &str, p: &str, g: &str, t: &str| [c, p, g, t, ""].map(String::from);
+        let (got, _) = from_help_rows(&[
             row("Aggregate Functions and Modifiers", "Functions", "", "Syntax:\nCOUNT(expr) [over_clause]\n\nReturns a count.\n"),
             row("Functions and Modifiers for Use with GROUP BY", "Contents", "", "Syntax:\nSUM([DISTINCT] expr)\n\nReturns the sum.\n"),
             row("Window Functions", "Functions", "", "ROW_NUMBER() over_clause\n\nReturns the number.\n"),
@@ -1088,6 +1112,37 @@ mod tests {
             ]
         );
         assert_eq!(got[5].description, "Returns the string str in upper case.");
+    }
+
+    #[test]
+    fn mariadb_topics_without_syntax_describe_the_static_entries() {
+        // MariaDB 11.8.10 and later: no `Syntax` section, so no signature.
+        let row = |c: &str, p: &str, t: &str, n: &str| [c, p, "", t, n].map(String::from);
+        let got = help_with_fallback(
+            &[
+                row("Functions", "Contents", "Description\n-----------\n\nReturns the first non-NULL value in the list.\n\nExamples\n--------\n\nSELECT COALESCE(NULL,1);\n", "COALESCE"),
+                row("String Functions", "Functions", "Syntax:\nUPPER(str)\n\nReturns the string str in upper case.\n", "UPPER"),
+                row("Numeric Functions", "Functions", "Description\n-----------\n\nRounds the argument.\n", "Round"),
+                row("Spider Functions", "Functions", "Description\n-----------\n\nCopies tables.\n", "ABS"),
+            ],
+            parse_catalog("s COALESCE(value,...)\ns UPPER(s)\ns ROUND(X)\ns ABS(X)", None),
+        );
+        let f = |n: &str| got.iter().find(|f| f.name == n).unwrap();
+        assert_eq!(f("COALESCE").args, "(value,...)");
+        assert_eq!(
+            f("COALESCE").description,
+            "Returns the first non-NULL value in the list."
+        );
+        assert_eq!(f("ROUND").description, "Rounds the argument.");
+        // The help's own entry keeps its signature and text.
+        assert_eq!(f("UPPER").args, "(str)");
+        assert_eq!(
+            f("UPPER").description,
+            "Returns the string str in upper case."
+        );
+        // Skipped categories describe nothing.
+        assert_eq!(f("ABS").description, "");
+        assert_eq!(names(&got), ["UPPER", "COALESCE", "ROUND", "ABS"]);
     }
 
     #[test]
@@ -1386,13 +1441,15 @@ mod tests {
 
     #[test]
     fn spider_functions_come_only_from_mysql_func() {
-        let got = from_help_rows(&[[
+        let (got, described) = from_help_rows(&[[
             "Spider Functions".to_string(),
             "Functions".to_string(),
             String::new(),
             "Syntax\n------\n\nSPIDER_DIRECT_SQL('sql', 'tmp_table_list', 'parameters')\n\nDescription\n-----------\n\nExecutes a statement.\n".to_string(),
+            "SPIDER_DIRECT_SQL".to_string(),
         ]]);
         assert!(got.is_empty(), "{:?}", names(&got));
+        assert!(described.is_empty());
         assert!(!parse_catalog(MARIADB, None)
             .iter()
             .any(|f| f.name.starts_with("SPIDER_")));

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
@@ -10,9 +10,13 @@ import { useScheduledStore } from '../stores/scheduled';
 import { useServerJobsStore } from '../stores/serverJobs';
 import { readJson, writeJson } from '../stores/storage';
 import { useTabsStore } from '../stores/tabs';
+import { formatElapsed, formatEtaValue } from '../stores/tasks';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
+import EtaBar from './EtaBar.vue';
 import ServerJobsSection from './ServerJobsSection.vue';
 import { vKeyActivate } from '../composables/keyActivate';
+import { useNow } from '../composables/liveNow';
+import { localTime, runningAgainst } from '../composables/runEta';
 
 // "Programadas" (the ⏰ in the activity bar): "En DBine", the tasks DBine
 // runs on this computer (docs/scheduled-tasks.md), each with its schedule,
@@ -43,6 +47,20 @@ onMounted(() => {
   timer = setInterval(() => store.load(), 60_000);
 });
 onUnmounted(() => clearInterval(timer));
+
+// Each task's usual duration (#231) and, while it runs, its elapsed time against it.
+const now = useNow(() => store.items.some((i) => i.last_run?.status === 'running'));
+const etaOf = computed(() => {
+  const out: Record<string, { text: string; tip: string; fraction: number | null; over: boolean; running: boolean }> = {};
+  for (const item of store.items) {
+    const est = store.etas[item.id]?.estimate ?? null;
+    const tip = est ? `${t('scheduled:eta.label')}\n${t('scheduled:eta.basis', { count: est.runs })}` : '';
+    const at = item.last_run?.status === 'running' ? localTime(item.last_run.started_at) : null;
+    if (at != null) out[item.id] = { ...runningAgainst(Math.max(0, now.value - at), est, (k, o) => t(k, o), formatElapsed, formatEtaValue), tip, running: true };
+    else if (est) out[item.id] = { text: formatEtaValue(est.ms), tip, fraction: null, over: false, running: false };
+  }
+  return out;
+});
 
 function when(item: TaskItem): string {
   const s = item.schedule;
@@ -132,9 +150,13 @@ function openMenu(ev: MouseEvent, item: TaskItem) {
         <div class="ss-meta">
           <span>{{ when(item) }}</span>
           <span class="ss-sp" />
-          <span v-if="!item.enabled">{{ $t('scheduled:disabled') }}</span>
-          <span v-else-if="item.next_run" :title="$t('scheduled:nextRun')">→ {{ item.next_run.slice(5) }}</span>
+          <span v-if="etaOf[item.id]" class="ss-eta" :class="{ over: etaOf[item.id].over }" :title="etaOf[item.id].tip">{{ etaOf[item.id].text }}</span>
+          <template v-if="!etaOf[item.id]?.running">
+            <span v-if="!item.enabled">{{ $t('scheduled:disabled') }}</span>
+            <span v-else-if="item.next_run" :title="$t('scheduled:nextRun')">→ {{ item.next_run.slice(5) }}</span>
+          </template>
         </div>
+        <EtaBar v-if="etaOf[item.id]?.running && etaOf[item.id].fraction != null" class="ss-bar" :fraction="etaOf[item.id].fraction" :over="etaOf[item.id].over" />
       </div>
       </template>
       <div v-key-activate class="ss-section" @click="toggleSection('servers')">
@@ -176,4 +198,7 @@ function openMenu(ev: MouseEvent, item: TaskItem) {
 .ss-warn { color: var(--nm-warning); }
 .ss-meta { display: flex; gap: 6px; padding-left: 15px; margin-top: 2px; font-size: 11px; color: var(--nm-text-dim); font-variant-numeric: tabular-nums; }
 .ss-sp { flex: 1; }
+.ss-eta { flex: none; white-space: nowrap; }
+.ss-eta.over { color: var(--nm-warning); }
+.ss-bar { margin: 4px 0 0 15px; }
 </style>

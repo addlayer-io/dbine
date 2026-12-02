@@ -37,7 +37,8 @@
     "seconds": "{{n}} dtk",
     "minutes": "{{n}} mnt {{s}} dtk",
     "hours": "{{n}} j {{m}} mnt",
-    "days": "{{n}} h {{h}} j"
+    "days": "{{n}} h {{h}} j",
+    "ms": "{{n}} ms"
   },
   "eta": {
     "calculating": "menghitung…",

@@ -814,7 +814,7 @@ async fn probe(
         ..Default::default()
     };
     let ran = tokio::select! {
-        r = s.execute(query, 1, &mut out) => Some(r),
+        r = dbine_driver::whole_values(true, s.execute(query, 1, &mut out)) => Some(r),
         () = first.notified() => None,
         () = ctl.stopped() => return Err(ctl.error()),
     };

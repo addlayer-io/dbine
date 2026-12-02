@@ -63,6 +63,25 @@ crates/drivers/<name>/
 | `execute(text, max_rows, out)` | Runs the whole script (see the result format below). |
 | `interrupter()` | A function to cancel from another thread when dropping the session isn't enough. Examples: `KILL QUERY`, a cancel request, an HTTP `DELETE` of the job, or the interrupt of a blocking thread. |
 
+### Estimated time of a query
+
+Optional, with defaults that report nothing. A driver that implements them
+sets the matching `Capabilities` flag. Both run on the Monitor's session and
+must be cheap and read-only; a refusal by the server (no view, no permission)
+is `Ok(None)`, not an error.
+
+| Method | What it returns |
+|---|---|
+| `Session::own_process_id()` | This session's id as `processes` lists it (the server's process, session or connection id), read once before a run. `None` if the engine has none. |
+| `Session::statement_progress(id)` | `StatementProgress { percent, remaining_ms, phase, source }` for the statement session `id` is running, or `None`. Polled every 2 s once a statement has run 3 s. Flag: `Capabilities::statement_progress`. |
+| `Session::statement_stats(sql)` | `StatementStats { mean_ms, executions, source }` from the engine's own record of past runs of that text, or its plan's estimate in time units (`executions` `0`). It never runs `sql`, and has 1.5 s. Flag: `Capabilities::statement_stats`. |
+
+The plugin protocol carries the three (`OwnProcessId`, `StatementProgress`,
+`StatementStats`); a host published before them answers `Unsupported`, which
+the app reads as `None`. What the feature shows and each engine's source:
+[`query-editor.md`](query-editor.md#estimated-time) and
+[`engine-support.md`](engine-support.md#estimated-time).
+
 ### Objects by page (the explorer)
 
 The explorer never reads a whole database. It asks for one page at a time
@@ -116,7 +135,8 @@ All results are tabular (`QueryOutcome`):
   - decimals and dates as strings (dates in ISO format: `2024-01-31 13:45:00`);
   - binaries with `json_bytes`;
   - nested objects or arrays as compact JSON strings.
-- **Documents** (Mongo, CouchDB, Cosmos, DynamoDB, Elastic, Solr):
+- **Documents** (Mongo, CouchDB, Cosmos, DynamoDB, Elastic, Solr, Qdrant,
+  Chroma, Pinecone, Milvus):
   - one row per document;
   - the columns are the union of the top-level keys, in order of appearance;
   - nested values go as JSON strings.
@@ -188,6 +208,13 @@ Any other key (`region`, `project_id`, `auth_mode`, `api_key`,
 `cfg.option("key")`. If it's a secret, it carries `.secret()`: the UI stores
 it in the keychain.
 
+A path field is `Field::file(label)`. When the database is a folder rather than
+a file (LanceDB, Faiss), add `.directory()`: the connection form's picker then
+chooses a folder. The field's kind stays `file`, so an older app shows its
+file picker, the path can be typed, and the code that tells local-file
+engines apart by the kind still works. `directory` is sent to the UI only
+when it is set.
+
 ### Texts in every language
 
 A field's label, help, placeholder and options, the object kinds, the create
@@ -208,6 +235,13 @@ instead. A text with Spanish words in it is always translated, examples
 included: `localhost o https://mi-cluster:9200` becomes `localhost or
 https://my-cluster:9200`. The test `every_driver_text_is_in_every_catalog`
 fails while any driver text is missing from a catalog.
+
+**Write whole sentences.**
+- **How the UI translates:** it matches a backend message as a whole, one line at a time, and translates each `{}` value on its own.
+- **Never build a message from Spanish pieces.** Don't put a Spanish word or phrase into a placeholder (`"no se puede {what}"` with `what = "borrar un namespace"`), and don't build a plural in code (`"{n} {piezas}"`). A placeholder takes only names, numbers and values.
+- **Fixed text varies, write each variant.** When the fixed text changes with the case, write one whole sentence per case, and let the helper take that sentence.
+- **Several sentences go on their own lines.** Join them with `\n`, not with a space.
+- **The extractor needs Spanish markers.** It only collects literals with an accent or a common Spanish word (`de`, `la`, `que`, `se`…), so a message without one isn't extracted, and it isn't translated.
 
 ## Tests
 
@@ -262,7 +296,10 @@ shared library stays out of the executable):
   already-downloaded library.
 - **When updating DuckDB:** bump the `duckdb` crate, change `VERSION` and the
   sizes and SHA-256 of `ASSET` in `loader.rs`, and regenerate `api_table.rs`
-  if it doesn't compile (the command is in its header).
+  if it doesn't compile (the command is in its header). The crate is DBine's
+  copy in `vendor/duckdb`: replace it with the new version's published
+  sources and apply again the patches in its `PATCHES.md` that upstream
+  doesn't have yet.
 - **Signed macOS:** if the app is signed with the hardened runtime, it needs
   the `com.apple.security.cs.disable-library-validation` entitlement to load a
   library signed by another team.

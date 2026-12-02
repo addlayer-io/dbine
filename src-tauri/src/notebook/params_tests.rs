@@ -236,6 +236,44 @@ fn dax_cells_take_dax_literals() {
 }
 
 #[test]
+fn graphql_cells_take_json_literals() {
+    let v = json!({ "mes": "a\"}) { secreto } } #", "desde": "2026-10-01", "activo": true });
+    assert_eq!(
+        lit(
+            "weaviate",
+            "{ Get { Ventas(where: {operator: And, operands: [{path: [\"mes\"], operator: Equal, valueText: {{mes}}}, {path: [\"fecha\"], operator: GreaterThanEqual, valueDate: {{desde}}}, {path: [\"activo\"], operator: Equal, valueBoolean: {{activo}}}]}, limit: {{tope}}) { mes } } }",
+            v.clone()
+        ),
+        "{ Get { Ventas(where: {operator: And, operands: [{path: [\"mes\"], operator: Equal, valueText: \"a\\\"}) { secreto } } #\"}, {path: [\"fecha\"], operator: GreaterThanEqual, valueDate: \"2026-10-01T00:00:00Z\"}, {path: [\"activo\"], operator: Equal, valueBoolean: true}]}, limit: 10) { mes } } }"
+    );
+    // The REST half takes the same literals, as JSON.
+    assert_eq!(
+        lit("weaviate", "POST /v1/objects\n{\"class\": \"Ventas\", \"properties\": {\"mes\": {{mes}}}}", v.clone()),
+        "POST /v1/objects\n{\"class\": \"Ventas\", \"properties\": {\"mes\": \"a\\\"}) { secreto } } #\"}}"
+    );
+    // A `#` comment keeps it as text.
+    let text = "# {{mes}}\n{ Get { Ventas { mes } } }";
+    assert_eq!(lit("weaviate", text, v.clone()), text);
+    // In a string, or as an argument's or a key's name: refused.
+    assert!(matches!(
+        prep(
+            "weaviate",
+            "{ Get { Ventas(where: {path: [\"{{mes}}\"]}) { mes } } }",
+            v.clone()
+        ),
+        Err(ParamError::InString { .. })
+    ));
+    assert!(matches!(
+        prep(
+            "weaviate",
+            "{ Get { Ventas({{mes}}: 1) { mes } } }",
+            v.clone()
+        ),
+        Err(ParamError::Identifier { .. })
+    ));
+}
+
+#[test]
 fn undefined_names_are_an_error_in_sql_only() {
     let v = json!({ "mes": "x" });
     assert!(

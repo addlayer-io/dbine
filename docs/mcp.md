@@ -24,13 +24,14 @@ Each connection has a level, which decides what a client can do with it:
 | Disabled | Nothing: clients don't see the connection. |
 | Schema | List databases and objects, and see columns, keys, indexes and foreign keys. No data. |
 | Read | Also: sample rows (up to 100), read-only queries (up to 500 rows, 30 s by default) and estimated execution plans. |
-| Write | Also: changes to data and structure with `execute`. Each one is approved in DBine before it runs (see [Approvals](#approvals)). |
+| Write | Also: changes to data and structure with `execute`. Each one is approved in DBine before it runs, unless approvals are turned off (see [Approvals](#approvals)). |
 
 The **default level** is chosen in Settings › MCP and applies to connections
 without their own level. Out of the box it's **Schema**. In each connection's
 form, **MCP access** lets you use the default or set another one.
 
-Two caps always apply, whatever level is chosen:
+Two caps always apply, whatever level is chosen (and whatever the approval
+setting says):
 
 - a connection tagged `prod` (upper or lower case) never goes beyond **Read**;
 - a connection configured as read-only never goes beyond **Read**.
@@ -79,14 +80,67 @@ built-in, side-effect-free functions:
   schema-qualified names (except PostgreSQL built-ins under `pg_catalog`),
   quoted names, functions that sleep, lock, touch sequences, settings or
   files, and every function that runs SQL text. Statements in a language
-  other than SQL always ask, except Neo4j's Cypher: there the list is
+  other than SQL always ask (Qdrant's, Chroma's, Pinecone's and Milvus's requests
+  too: whether a request only reads depends on the connection's API key or user,
+  which DBine can't check; Chroma's own server checks no key at all; Ahnlich's
+  and Ahnlich AI's too: they have no read-only mode to ask the server for),
+  except Neo4j's Cypher, Weaviate's `SEARCH` and GraphQL and HelixDB's native
+  read batches. For Cypher the list is
   Neo4j's own functions (Cypher 25's `vector_distance`, `vector_norm`,
   `vector_dimension_count` and `vector()` among them, and
   `vector.similarity.*`) and its vector and full-text index searches
   (`db.index.vector.queryNodes`…); a plugin's function or procedure (APOC,
   GDS), any other procedure, `LOAD CSV` or a name in backticks asks. A
-  Cypher write isn't asked about: the enforced read refuses it. The check
-  sees calls, not what an object runs
+  Cypher write isn't asked about: the enforced read refuses it. Weaviate's
+  search API is gRPC (its GraphQL is deprecated, and new Weaviate Cloud
+  clusters come without it): a `SEARCH` is its `SearchRequest` as JSON, and
+  the driver sends it to the `Search` call and nowhere else, which has no
+  way to write. It runs without asking only when the text is exactly one
+  `SEARCH` (the keyword and one JSON object, with no comment lines or other
+  units around it) and every field of the request, by its `.proto` name or
+  its JSON name and each once, is on the list of those that read stored
+  data: `collection`, `tenant`, `consistency_level`, `properties`,
+  `metadata`, `group_by`, `limit`, `offset`, `autocut`, `after`, `sort_by`,
+  `filters`, `bm25_search`, `near_vector`, `near_object` and the API flags
+  (`uses_123_api`, `uses_125_api`, `uses_127_api`); the messages under those
+  hold no model call. `hybrid_search`, `near_text`, `near_image`,
+  `near_audio`, `near_video`, `near_depth`, `near_thermal`, `near_imu`,
+  `generative` and `rerank` make Weaviate call a model module and ask, and so
+  do `boost` (not reviewed), any other name and `AGGREGATE`; the driver
+  checks the fields again on the message it sends. The list is pinned to the
+  `SearchRequest` of the server's version by a live test. Weaviate's
+  GraphQL has no mutations, so a query sent to its GraphQL endpoint can't
+  write, but some arguments and fields make
+  Weaviate call a model module, which bills your AI provider account
+  (`nearText`, `nearImage` and the other `near…` searches of a module,
+  `ask`, `hybrid`, whose query is vectorized, and `_additional` fields such
+  as `generate`, `rerank` or `summary`). So a GraphQL query runs without
+  asking only when the text is exactly one query (`Get`, `Aggregate` or
+  `Explore`, with no comment lines, REST requests or other queries around
+  it), with no variables, directives or named fragments, and every
+  argument, key of an argument's object and `_additional` field it uses is
+  on the list of those that only read stored data: `where`, `limit`,
+  `offset`, `after`, `sort`, `nearVector`, `nearObject`, `bm25`, `groupBy`,
+  `group`, `autocut`, `objectLimit`, `tenant` and `consistencyLevel`; and
+  `id`, `vector`, `vectors`, `distance`, `certainty`, `score`,
+  `explainScore`, `creationTimeUnix`, `lastUpdateTimeUnix`, `isConsistent`
+  and `group` in `_additional`. Any other name asks, and so do REST
+  requests (whether one only reads depends on the connection's API key).
+  HelixDB's native queries (the JSON operation tree sent to `POST /v2/query`)
+  are server-enforced: a batch marked `request_type: "read"` is refused by
+  the server if it holds any mutation, including `create_index`. It runs
+  without asking only when the text is exactly one batch, written as a JSON
+  object alone or as `POST /v2/query` with the body on the next line, with
+  `request_type: "read"`, a `query` that has only `read`, and no key
+  repeated in any object. The driver rebuilds the batch before sending it
+  (`request_type: "read"` first, only the read batch, each key once), so
+  what the server runs is what was checked. These ask for approval: Cypher
+  and SQL (`/v2/cypher` and `/v2/sql` are translated, and a read can't be
+  told from a write by the text alone), `GET` requests, explains, a path with
+  parameters (a query string: DBine doesn't know what they change),
+  comments, a second unit or extra text, writes, and a `read` batch mixed
+  with `write`. This was checked against server v0.0.19.
+  The check sees calls, not what an object runs
   inside: a view, a user-defined cast or operator, or a user's function
   that shadows a built-in's name can still call code, which the read-only
   transaction contains but can't undo if it acts outside it.
@@ -126,6 +180,10 @@ use `execute`.
 A similarity search over vectors runs without approval where the server
 enforces the read and every function it calls is a side-effect-free built-in;
 the tools also describe each vector index (algorithm, distance, parameters).
+In LanceDB, DBine plans the read itself with DataFusion, with DDL, DML and
+statements disallowed, so no write can run. A read runs without approval when
+it calls only DataFusion's built-ins and LanceDB's own distances and `fts`.
+In Faiss every read needs approval, like a write.
 Details: [vectors.md](vectors.md#ai-assistant-and-mcp).
 
 ## Approvals
@@ -153,6 +211,33 @@ If you don't answer within **2 minutes**, the request is rejected and the
 assistant receives "no response: rejected". If several arrive at once, they're
 shown one at a time, with the number still waiting. Each request and its
 result (approved, rejected or no response) are recorded in the activity.
+
+The same dialog shows the requests of a scheduled task's
+[AI agent step](scheduled-tasks.md#ai-agent), worded as the task's ("The task
+“Cierre” wants to modify…"): from a run in DBine, and from a run the system
+scheduler started while DBine is open, which asks through the state file. It
+waits as long as the step says (10 minutes by default), and its **Approve
+all** covers the rest of that run only. When the step lists the databases it
+may use, code that names another one is refused before the dialog, and code
+DBine can't place within them asks even with the approval setting off
+([scheduled-tasks.md](scheduled-tasks.md#ai-agent), "Databases the agent may
+use").
+
+### The approval setting and "Approve all"
+
+Whether these requests are asked at all is decided by **Settings › AI ›
+"Ask for approval before the AI changes data or structure"**
+([ai-assistant.md](ai-assistant.md#approvals)), which applies to every AI:
+MCP clients, DBine's assistant and the agent step.
+
+- **On (the default):** each request waits for the dialog above. **Approve
+  all** stays as the per-client option for this session of DBine.
+- **Off:** no dialog: `execute` (at the `write` level) and unenforced reads
+  run at once, and the client receives "run without asking for approval (the
+  user turned it off in DBine)". They're logged as such in the activity. The
+  access levels and the `prod` and read-only caps still apply, and so does an
+  agent step's list of databases.
+- A company (DBine Enterprise) can lock the setting on.
 
 ## Connect Claude Code
 
@@ -260,14 +345,55 @@ created, and the port is the one listed in Settings → MCP server.
 ## Activity
 
 Every call is recorded on this machine with the time, the client, the
-connection, the tool, a summary (the query, trimmed) and the result with the
-number of rows. The last 10,000 are kept and shown in Settings › MCP,
-filterable by client or by connection.
+connection, the database, the tool, a summary (the query, trimmed), the
+whole query or code of `run_query`, `explain` and `execute` (up to 64 KB),
+and the result with the number of rows, or the engine's error. Never the rows
+themselves. When DBine's assistant or an agent step uses a remote model that
+may not receive data, the model only learns whether a call worked: the
+engine's error and what a change did stay here (and, in the chat, under the
+call). The last
+10,000 are kept and shown in Settings › MCP, filterable by client or by
+connection.
 
 The tool says how a read or a write was allowed: `run_query · read enforced
 by the server`, `run_query · approved`, `run_query · approved (approve all)`,
-`run_query · approved in the chat` (DBine's assistant), and the request,
-rejection or lack of response of the ones that asked.
+`run_query · approved in the chat` (DBine's assistant), `execute · without
+asking for approval (turned off)`, and the request, rejection or lack of
+response of the ones that asked. An agent step's call refused because the task
+ran with DBine closed says `rejected: DBine was closed`, and a write sent to
+`run_query` or `explain`, refused before it reaches the server, says
+`run_query · refused: the query writes and this tool only reads`.
+
+Besides MCP clients, the log has DBine's own AIs: "DBine assistant" (the chat)
+and each scheduled task's agent step, as "Task “name”".
+
+## Sessions
+
+MCP has no sessions of its own: each call arrives separately. DBine groups a
+client's calls with no pause longer than 30 minutes into a session: what an
+agent did. Each run of a scheduled task's agent step starts a session of its
+own, however soon after the last one. Settings › MCP lists them, newest first, with the same filters as
+the activity: the client, when, the connections it used and what it did (calls,
+reads, writes, rejected and failed ones).
+
+**Open as notebook** turns a session into an untitled notebook to continue the
+work from:
+
+- A first text cell with the client, the time and the counts.
+- What it only looked at (connections, databases, objects, their structure,
+  sample rows) in one text cell, as a list, without repeats.
+- Each query it read with (`run_query`, `explain`) as a SQL cell on the
+  connection and database it used, in order. Only the ones that ran: a query
+  that was rejected, refused because it writes, or failed is text with its code
+  (after the error, when it failed), so "Run all" doesn't run it. No results
+  come from the agent: you run the cells.
+- Each write as text with its code, approved or not ("the agent ran this
+  write, approved at 14:32"): never a SQL cell, so "Run all" doesn't run it
+  again.
+- New cells go to the connection and database of its first query that ran.
+
+The notebook is like any other: it can be edited, run, charted and saved.
+Calls recorded before DBine kept whole queries show their summary instead.
 
 ## Security
 

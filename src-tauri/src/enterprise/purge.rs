@@ -575,6 +575,7 @@ mod tests {
             interrupter: None,
             autocommit: AtomicBool::new(true),
             switched_to: Default::default(),
+            process_id: Default::default(),
         })
     }
 

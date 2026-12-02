@@ -352,6 +352,8 @@ backend:colecciones
 backend:colección
 backend:compresión
 backend:descripción
+backend:dimensión
+backend:distancia
 backend:documento
 backend:documentos
 backend:fase
@@ -478,6 +480,11 @@ backend:Limitación
 backend:Perspectivas
 backend:Referencia cultural
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 editor.json:tableHover.format
 backend:Servicio / SID
@@ -523,3 +530,30 @@ dependencies.json:database.relations
 dependencies.json:kind.notebook
 dependencies.json:kind.pipeline
 dependencies.json:database.kinds
+backend:no more {0} sessions for {1}/{2}: {3}
+backend:Colección
+backend:Puntos
+backend:puntos
+backend:Conversión
+backend:Dimensión
+backend:Fragmentos
+backend:equipo
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+backend:Almacenes
+backend:Clientes
+backend:almacén
+backend:Módulos
+backend:Módulos (JSON)
+backend:<índice> {"ids": [...], "vectors": [[...]], "fields": [{0}]}
+backend:<índice> {"vectors": [[...]], "ids": [...], "fields": [{0}]}
+backend:train <índice> {0}
+vectors.json:search.stats.distance
+vectors.json:search.stats.time
+vectors.json:map.projection
+vectors.json:map.clusters
+vectors.json:map.byCluster
+vectors.json:map.cluster
+vectors.json:map.all
+tasks.json:elapsed.ms
+lint.json:groups.helixdb

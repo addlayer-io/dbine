@@ -119,6 +119,35 @@ Each button appears only where the engine has the action (see
 - **CouchDB** lists tasks (indexing, compaction, replication); only
   transient replications can be cancelled. One defined in a `_replicator`
   document is stopped by changing that document.
+- **Qdrant** lists the server's own work, all marked as system: running
+  optimizations, snapshot creations and recoveries, and shard transfers (in a
+  cluster). Only a shard transfer can be cancelled (it is aborted): Qdrant has
+  no sessions, and its API can't stop an optimization or a snapshot.
+- **Chroma** has no processes: its API has no sessions, running requests or
+  background jobs to list, and no call to stop one. The tab says so.
+- **Pinecone** has no sessions or queries to list, so it lists its long tasks:
+  the bulk imports and restore jobs in progress, the indexes that aren't ready
+  (being created, scaled or deleted), the collections being made and the
+  conversions of vector indexes into document indexes. Only an import and a
+  conversion can be cancelled.
+- **Milvus** has no list of running requests, so it lists its background work
+  and its clients: collections that are loading, index builds with rows
+  pending and bulk imports in progress (from the REST API), and, with the
+  connection's management port, the query coordinator's tasks (loads and
+  balances), compaction plans, index builds, import tasks and the connected
+  SDK clients (shown idle). Nothing can be cancelled and there are no sessions
+  or locks: its API has none.
+- **Ahnlich and Ahnlich AI** list the connected clients and since when
+  (`LISTCLIENTS`). Ahnlich runs no work of its own that a client can see, and
+  its protocol has no call to disconnect a client or cancel its commands.
+- **HelixDB** has no processes: its API doesn't list the queries running,
+  can't cancel one from another request (DBine cuts it by closing the
+  connection, and the server cuts Cypher and SQL at 30 seconds) and has no
+  sessions. An index build is followed with its operation id in the Monitor
+  and the index's own operations.
+- **Weaviate** has no processes: it doesn't list the requests it is serving
+  or let them be cancelled, and it has no sessions. What runs on its own
+  (backups, the indexing queue) is in the Monitor and in Backups.
 - **Query-centered engines** have no sessions: they list **running
   queries**, not sessions. They are ClickHouse, Trino, Presto, Starburst,
   BigQuery, Athena, Databricks, Dremio, Drill, Spanner, Couchbase and

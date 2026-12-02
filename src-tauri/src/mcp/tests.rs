@@ -317,7 +317,7 @@ async fn mcp_server_end_to_end() {
             .activity
             .list(Some("Claude Code"), Some("lectura"), 100)
             .unwrap();
-    assert!(log.iter().any(|e| e.tool == "run_query" && !e.ok));
+    assert!(log.iter().any(|e| e.tool == "run_query:refused" && !e.ok));
     // A read says whether the server enforced it or it was approved.
     let read = |e: &&activity::ActivityEntry| {
         e.tool == "run_query:enforced" || e.tool == "run_query:auto_approved"
@@ -361,6 +361,77 @@ async fn mcp_server_end_to_end() {
         .await
         .unwrap();
     assert_eq!(r.status(), 403);
+}
+
+/// A write sent to the read tools is logged under its own step, `refused`,
+/// so the session's notebook keeps it as text instead of a runnable cell.
+/// A read that fails, or that the connection's level doesn't allow, isn't.
+#[tokio::test]
+async fn mcp_write_refused_by_a_read_tool_is_logged_as_refused() {
+    let s = server().await;
+    let (claude, token) = s.rt.inner.create_client("Claude Code").unwrap();
+    s.rt.inner
+        .approvals
+        .approve_all_for(&claude.id, approvals::ApprovalKind::Read);
+    let calls = [
+        ("run_query", "lectura", "delete from people"),
+        ("explain", "lectura", "update people set name = 'x'"),
+        ("run_query", "lectura", "select * from nope"),
+        ("run_query", "solo esquema", "select * from people"),
+    ];
+    for (tool, connection, query) in calls {
+        let (msg, err) = s
+            .call(
+                &token,
+                tool,
+                json!({ "connection": connection, "database": "", "query": query }),
+            )
+            .await;
+        assert!(err, "{tool} {query}: {msg}");
+    }
+
+    let log =
+        s.rt.inner
+            .activity
+            .list(Some("Claude Code"), None, 100)
+            .unwrap();
+    let entry = |code: &str| {
+        log.iter()
+            .find(|e| e.code.as_deref() == Some(code))
+            .unwrap_or_else(|| panic!("{code} not logged: {log:?}"))
+    };
+    let refused = entry("delete from people");
+    assert_eq!(refused.tool, "run_query:refused");
+    assert!(
+        !refused.ok
+            && refused
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("DELETE"))
+    );
+    let refused = entry("update people set name = 'x'");
+    assert_eq!(refused.tool, "explain:refused");
+    assert!(
+        !refused.ok
+            && refused
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("UPDATE"))
+    );
+    let failed = entry("select * from nope");
+    assert!(
+        !failed.ok && !failed.tool.ends_with(":refused"),
+        "{failed:?}"
+    );
+    let not_allowed = entry("select * from people");
+    assert!(
+        !not_allowed.ok && not_allowed.tool == "run_query",
+        "{not_allowed:?}"
+    );
+
+    // Nothing was written.
+    let (rows, err) = s.call(&token, "run_query", json!({ "connection": "lectura", "database": "", "query": "select count(*) as n from people" })).await;
+    assert!(!err && rows.contains('2'), "{rows}");
 }
 
 /// Answer the next write request with `decision` once it's pending.
@@ -450,6 +521,41 @@ async fn mcp_write_needs_the_level_and_the_users_approval() {
     assert!(req_seen
         .iter()
         .any(|e| e.tool == "execute:approved" && e.ok && e.rows == Some(1)));
+    // The log keeps each call's whole code: what the session's notebook shows.
+    let approved = req_seen
+        .iter()
+        .find(|e| e.tool == "execute:approved")
+        .unwrap();
+    assert_eq!(
+        approved.code.as_deref(),
+        Some("insert into people (name) values ('carla')")
+    );
+    let read = req_seen
+        .iter()
+        .find(|e| e.tool.starts_with("run_query:") && e.ok)
+        .unwrap();
+    assert_eq!(
+        read.code.as_deref(),
+        Some("select count(*) as n from people")
+    );
+    // All of it, so far, is one session of Claude Code's.
+    let sessions =
+        s.rt.inner
+            .activity
+            .sessions(Some("Claude Code"), None, 10)
+            .unwrap();
+    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    assert!(sessions[0].writes >= 1 && sessions[0].rejected >= 1 && sessions[0].reads >= 1);
+    assert!(sessions[0].connections.contains(&"escritura".to_string()));
+    let calls =
+        s.rt.inner
+            .activity
+            .calls("Claude Code", sessions[0].first_id, sessions[0].last_id)
+            .unwrap();
+    assert!(calls.windows(2).all(|w| w[0].id < w[1].id), "oldest first");
+    assert!(calls
+        .iter()
+        .any(|e| e.tool == "execute:rejected" && e.code.as_deref() == Some("delete from people")));
 
     // Approve all: the next one runs without asking, until it's removed.
     let (r, _) = tokio::join!(
@@ -519,6 +625,7 @@ async fn mcp_unenforced_read_asks_the_user() {
             &conn,
             "",
             "select * from people",
+            false,
         )
     };
     let (r, _) = tokio::join!(ask(), async {
@@ -552,9 +659,18 @@ async fn mcp_unenforced_read_asks_the_user() {
 
     // DBine's assistant: approved in the chat, nothing pending here.
     assert_eq!(
-        approve_read(inner, Who::Chat, "run_query", &args, &conn, "", "select 1")
-            .await
-            .unwrap(),
+        approve_read(
+            inner,
+            Who::Chat { approved: true },
+            "run_query",
+            &args,
+            &conn,
+            "",
+            "select 1",
+            false,
+        )
+        .await
+        .unwrap(),
         How::ApprovedInChat
     );
     assert!(inner.approvals.pending().is_empty());
@@ -572,8 +688,8 @@ fn load_connection(s: &Server, id: &str) -> SavedConnection {
 }
 
 /// DBine's own assistant (a local model): on its connection, whatever MCP's
-/// level for it says (even hidden from MCP); rows only with "datos"; never a
-/// write; every call logged as "Asistente de DBine".
+/// level for it says (even hidden from MCP); rows only with "datos"; no
+/// write on a read-only connection; every call logged as "Asistente de DBine".
 #[tokio::test]
 async fn assistant_reads_its_connection_at_the_chats_level() {
     let s = server().await;
@@ -593,8 +709,10 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "describe_object",
         &json!({ "database": "", "object": "people" }),
         false,
+        true,
     )
-    .await;
+    .await
+    .parts();
     assert!(!err && desc.contains("name"), "{desc}");
     let (usage, err) = super::tools::assistant_call(
         inner,
@@ -602,8 +720,10 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "index_usage",
         &json!({ "database": "", "object": "people" }),
         false,
+        true,
     )
-    .await;
+    .await
+    .parts();
     assert!(!err && usage.contains("indexes of people"), "{usage}");
     let (msg, err) = super::tools::assistant_call(
         inner,
@@ -611,8 +731,10 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "run_query",
         &json!({ "database": "", "query": "select name from people" }),
         false,
+        true,
     )
-    .await;
+    .await
+    .parts();
     assert!(
         err && msg.contains("lectura"),
         "no rows without «datos»: {msg}"
@@ -623,8 +745,10 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "run_query",
         &json!({ "database": "", "query": "select name from people order by id" }),
         true,
+        true,
     )
-    .await;
+    .await
+    .parts();
     assert!(!err && rows.contains("ana"), "{rows}");
     let (msg, err) = super::tools::assistant_call(
         inner,
@@ -632,18 +756,25 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         "run_query",
         &json!({ "database": "", "query": "delete from people" }),
         true,
+        true,
     )
-    .await;
+    .await
+    .parts();
     assert!(err && msg.contains("DELETE"), "{msg}");
+    // A read-only connection never takes the assistant's write.
+    let mut read_only = hidden.clone();
+    read_only.config.read_only = true;
     let (msg, err) = super::tools::assistant_call(
         inner,
-        &hidden,
+        &read_only,
         "execute",
         &json!({ "database": "", "code": "delete from people" }),
         true,
+        true,
     )
-    .await;
-    assert!(err && msg.contains("desconocida"), "{msg}");
+    .await
+    .parts();
+    assert!(err && msg.contains("solo lectura"), "{msg}");
     let log = inner
         .activity
         .list(Some("Asistente de DBine"), None, 100)
@@ -670,8 +801,10 @@ async fn index_usage_overview_of_a_database() {
         "index_usage",
         &json!({ "database": "" }),
         true,
+        true,
     )
-    .await;
+    .await
+    .parts();
     assert!(
         !err && text.contains("tables read") && text.contains("UNUSED"),
         "{text}"
@@ -781,4 +914,496 @@ async fn mcp_neo4j_cypher25_vector_reads_are_enforced_live() {
     if let Err(e) = body {
         std::panic::resume_unwind(e);
     }
+}
+
+/// The approval setting (Settings › AI) off: an MCP client's writes and
+/// unenforced reads run without asking, logged as such; the levels and the
+/// read-only and `prod` caps still apply. Back on, they ask again.
+#[tokio::test]
+async fn mcp_approval_setting_off_runs_without_asking() {
+    use super::reads::How;
+    use super::tools::{approve_read, Who};
+    let s = server().await;
+    let inner = &s.rt.inner;
+    let (claude, token) = inner.create_client("Claude Code").unwrap();
+    let mut w = load_connection(&s, "read-conn");
+    w.id = "write-conn".into();
+    w.name = "escritura".into();
+    w.mcp_level = Some("write".into());
+    inner.state.store.save_connection(&w).unwrap();
+    let mut prod = w.clone();
+    prod.id = "prod-conn".into();
+    prod.name = "produccion".into();
+    prod.tags = vec!["prod".into()];
+    inner.state.store.save_connection(&prod).unwrap();
+    assert!(policy::required(&inner.state), "on by default");
+    policy::set(&inner.state.store, false, false).unwrap();
+    let args = |conn: &str, code: &str| json!({ "connection": conn, "database": "", "code": code });
+
+    // A write runs at once: nothing pending, logged as run without asking.
+    let (r, err) = s
+        .call(
+            &token,
+            "execute",
+            args("escritura", "insert into people (name) values ('dani')"),
+        )
+        .await;
+    assert!(
+        !err && r.contains("sin pedir aprobación") && r.contains("1 rows affected"),
+        "{r}"
+    );
+    assert!(inner.approvals.pending().is_empty());
+    let log = inner.activity.list(Some("Claude Code"), None, 100).unwrap();
+    assert!(
+        log.iter()
+            .any(|e| e.tool == "execute:no_approval" && e.ok && e.rows == Some(1)),
+        "{log:?}"
+    );
+    assert!(!log.iter().any(|e| e.tool == "execute:request"));
+    // The level and the caps still apply.
+    let (msg, err) = s
+        .call(&token, "execute", args("lectura", "delete from people"))
+        .await;
+    assert!(err && msg.contains("escritura"), "{msg}");
+    let (msg, err) = s
+        .call(&token, "execute", args("produccion", "delete from people"))
+        .await;
+    assert!(err && msg.contains("prod"), "{msg}");
+    // An unenforced read doesn't ask either.
+    let conn = load_connection(&s, "read-conn");
+    let q = json!({ "connection": "lectura", "database": "", "query": "select 1" });
+    let read = || {
+        approve_read(
+            inner,
+            Who::Mcp(&claude),
+            "run_query",
+            &q,
+            &conn,
+            "",
+            "select 1",
+            false,
+        )
+    };
+    assert_eq!(read().await.unwrap(), How::Unasked);
+    assert_eq!(How::Unasked.phase(), "no_approval");
+    assert!(inner.approvals.pending().is_empty());
+
+    // Back on: the write waits for the user again.
+    policy::set(&inner.state.store, false, true).unwrap();
+    let (r, _) = tokio::join!(
+        s.call(&token, "execute", args("escritura", "delete from people")),
+        answer_next(&s.rt, approvals::Decision::Reject)
+    );
+    assert!(r.1 && r.0.contains("Rechazado"), "{}", r.0);
+    let (r, _) = tokio::join!(read(), answer_next(&s.rt, approvals::Decision::Approve));
+    assert_eq!(r.unwrap(), How::Approved);
+}
+
+/// DBine's assistant writes on its tab's connection: with the setting on
+/// only what the user approved in the chat runs; off, it runs without
+/// asking; a read-only or `prod` connection never takes it; a remote model
+/// gets counts, never the rows a write returns.
+#[tokio::test]
+async fn assistant_writes_follow_the_approval_setting() {
+    use super::tools::assistant_call;
+    let s = server().await;
+    let inner = &s.rt.inner;
+    let conn = load_connection(&s, "schema-conn");
+    let write = |code: &str| json!({ "database": "", "code": code });
+    let count = || async {
+        let (rows, _) = assistant_call(
+            inner,
+            &conn,
+            "run_query",
+            &json!({ "database": "", "query": "select count(*) as n from people" }),
+            true,
+            true,
+        )
+        .await
+        .parts();
+        rows
+    };
+
+    // On: approved in the chat, it runs.
+    let (r, err) = assistant_call(
+        inner,
+        &conn,
+        "execute",
+        &write("insert into people (name) values ('eva')"),
+        true,
+        true,
+    )
+    .await
+    .parts();
+    assert!(!err && r.contains("1 rows affected"), "{r}");
+    assert!(count().await.contains("\n3\n"));
+    // On, but not approved (never happens: the chat asks first): nothing runs.
+    let (r, err) = assistant_call(
+        inner,
+        &conn,
+        "execute",
+        &write("delete from people"),
+        true,
+        false,
+    )
+    .await
+    .parts();
+    assert!(err && r.contains("Rechazado"), "{r}");
+    assert!(count().await.contains("\n3\n"));
+    // The user rejected it in the chat: logged, not run.
+    crate::mcp::write::assistant_rejected(inner, &conn, &write("delete from people"));
+
+    // Off: it runs without asking, and a remote model gets only the counts.
+    policy::set(&inner.state.store, false, false).unwrap();
+    let (r, err) = assistant_call(
+        inner,
+        &conn,
+        "execute",
+        &write("insert into people (name) values ('zed') returning name"),
+        false,
+        false,
+    )
+    .await
+    .parts();
+    assert!(
+        !err && r.contains("sin pedir aprobación") && !r.contains("zed"),
+        "{r}"
+    );
+    assert!(count().await.contains("\n4\n"));
+    // A `prod` connection: refused whatever the setting.
+    let mut prod = conn.clone();
+    prod.tags = vec!["prod".into()];
+    let (r, err) = assistant_call(
+        inner,
+        &prod,
+        "execute",
+        &write("delete from people"),
+        true,
+        false,
+    )
+    .await
+    .parts();
+    assert!(err && r.contains("prod"), "{r}");
+    assert!(count().await.contains("\n4\n"));
+
+    let log = inner
+        .activity
+        .list(Some("Asistente de DBine"), None, 100)
+        .unwrap();
+    for step in [
+        "execute:approved_in_chat",
+        "execute:rejected",
+        "execute:no_approval",
+    ] {
+        assert!(log.iter().any(|e| e.tool == step), "{step}: {log:?}");
+    }
+}
+
+/// HelixDB through `run_query`, against `dbine-test-helixdb` (`DBINE_TEST_HELIXDB_URL`,
+/// default `http://127.0.0.1:25096`; crates/drivers/helixdb/tests/integration.rs says how to run
+/// it): a native read batch runs at once as a read the server enforces (logged
+/// `run_query:enforced`), asking nobody; a mutation inside a read batch is refused there and
+/// writes nothing; Cypher, which HelixDB only plans as a read, asks first. Its nodes go at the
+/// end, passed or not.
+#[tokio::test]
+#[ignore = "needs dbine-test-helixdb"]
+async fn mcp_helixdb_native_reads_are_enforced_live() {
+    use futures_util::FutureExt;
+    let url = std::env::var("DBINE_TEST_HELIXDB_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:25096".into());
+    let cfg = ConnectionConfig {
+        driver: "helixdb".into(),
+        host: url,
+        ..Default::default()
+    };
+    let s = server().await;
+    let mut hx = conn(Some("read"), &[], false);
+    hx.id = "helixdb-conn".into();
+    hx.name = "helix".into();
+    hx.config = cfg.clone();
+    s.rt.inner.state.store.save_connection(&hx).unwrap();
+    let exec = |q: String| {
+        let c = cfg.clone();
+        async move {
+            let mut s = dbine_drivers::open_session(&c, None).await.unwrap();
+            let mut out = dbine_driver::QueryOutcome::default();
+            s.execute(&q, 10, &mut out).await.unwrap();
+            assert!(out.error.is_none(), "{q}: {:?}", out.error);
+            out
+        }
+    };
+    const DOC: &str = "dbine_mcp_hx_doc";
+    const PROBE: &str = "dbine_mcp_hx_probe";
+    let drop = |label: &str| {
+        format!(
+            "POST /v2/query\n{{\"request_type\":\"write\",\"query\":{{\"write\":{{\"entries\":[{{\"query\":{{\"name\":\"d\",\"root\":{{\"drop\":{{\"input\":{{\"nodes_where\":{{\"predicate\":{{\"eq\":{{\"left\":{{\"property\":\"$label\"}},\"right\":{{\"constant\":{{\"string\":\"{label}\"}}}}}}}}}}}}}}}}}}}}],\"returns\":[\"d\"]}}}}}}"
+        )
+    };
+    let cleanup = || async {
+        exec(drop(DOC)).await;
+        exec(drop(PROBE)).await;
+    };
+    cleanup().await;
+    let body = std::panic::AssertUnwindSafe(async {
+        exec(format!("CREATE (:{DOC} {{title: 'uno'}}), (:{DOC} {{title: 'dos'}})")).await;
+        let (_, token) = s.rt.inner.create_client("Claude Code").unwrap();
+        s.rpc(&token, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } })).await;
+        let call = |q: String| {
+            let token = token.clone();
+            let s = &s;
+            async move {
+                // Asking the user would wait for an answer: it mustn't.
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    s.call(&token, "run_query", json!({ "connection": "helix", "database": "", "query": q })),
+                )
+                .await
+                .unwrap_or_else(|_| panic!("run_query waited (an approval?): {q}"))
+            }
+        };
+        let label_is = format!(
+            "{{\"eq\":{{\"left\":{{\"property\":\"$label\"}},\"right\":{{\"constant\":{{\"string\":\"{DOC}\"}}}}}}}}"
+        );
+        let read = format!(
+            "{{\"request_type\":\"read\",\"query\":{{\"read\":{{\"entries\":[{{\"query\":{{\"name\":\"docs\",\"root\":{{\"value_map\":{{\"input\":{{\"nodes_where\":{{\"predicate\":{label_is}}}}},\"properties\":[\"title\"]}}}}}}}}],\"returns\":[\"docs\"]}}}}}}"
+        );
+        for q in [read.clone(), format!("POST /v2/query\n{read}")] {
+            let (r, err) = call(q).await;
+            assert!(!err, "{r}");
+            assert!(r.contains("uno") && r.contains("dos"), "{r}");
+            assert!(!r.contains("Aprobado"), "{r}");
+        }
+        let log = s.rt.inner.activity.list(Some("Claude Code"), None, 100).unwrap();
+        assert!(
+            log.iter().any(|e| e.tool == "run_query:enforced" && e.ok),
+            "{log:?}"
+        );
+        assert!(s.rt.inner.approvals.pending().is_empty());
+        // A mutation inside a read batch: refused by the server, nothing written, nobody asked.
+        let mutation = format!(
+            "{{\"request_type\":\"read\",\"query\":{{\"read\":{{\"entries\":[{{\"query\":{{\"name\":\"w\",\"root\":{{\"add_n\":{{\"label\":\"{PROBE}\",\"properties\":[]}}}}}}}}],\"returns\":[\"w\"]}}}}}}"
+        );
+        let (r, err) = call(mutation).await;
+        assert!(err, "{r}");
+        assert!(r.contains("mutation"), "{r}");
+        assert!(s.rt.inner.approvals.pending().is_empty());
+        let out = exec(format!("MATCH (n:{PROBE}) RETURN count(n) AS c")).await;
+        assert_eq!(out.results[0].rows[0][0], json!(0));
+        // Cypher asks first: rejected, it doesn't run.
+        let ask = s.call(
+            &token,
+            "run_query",
+            json!({ "connection": "helix", "database": "", "query": format!("MATCH (d:{DOC}) RETURN d.title") }),
+        );
+        let ((r, err), _) = tokio::join!(ask, answer_next(&s.rt, approvals::Decision::Reject));
+        assert!(err && r.contains("Rechazado"), "{r}");
+    })
+    .catch_unwind()
+    .await;
+    cleanup().await;
+    if let Err(e) = body {
+        std::panic::resume_unwind(e);
+    }
+}
+
+/// An agent step that may use only the database `ventas` of a MySQL and a
+/// SQL Server connection. The step's caller, with DBine closed.
+fn ventas_only(state: &AppState) -> super::tools::TaskCaller {
+    use super::tools::{TaskCaller, TaskScope};
+    for (id, driver) in [("my", "mysql"), ("ms", "sqlserver")] {
+        state
+            .store
+            .save_connection(&SavedConnection {
+                id: id.into(),
+                name: id.into(),
+                color: None,
+                config: ConnectionConfig {
+                    driver: driver.into(),
+                    // Nothing listens there: what isn't refused fails to connect.
+                    host: "127.0.0.1".into(),
+                    port: 1,
+                    username: Some("u".into()),
+                    ..Default::default()
+                },
+                save_password: false,
+                folder_id: None,
+                tags: vec![],
+                mcp_level: None,
+                updated_at: String::new(),
+            })
+            .unwrap();
+    }
+    TaskCaller {
+        task: "x".into(),
+        client: McpClient {
+            id: "task:x".into(),
+            name: "Tarea «x»".into(),
+            token_hash: String::new(),
+            created_at: String::new(),
+            last_used_at: None,
+        },
+        connections: ["my", "ms"]
+            .into_iter()
+            .map(|c| TaskScope {
+                connection_id: c.into(),
+                databases: vec!["ventas".into()],
+            })
+            .collect(),
+        level: McpLevel::Write,
+        rows: true,
+        interactive: false,
+        wait: std::time::Duration::from_secs(1),
+        on_request: None,
+    }
+}
+
+/// An agent step limited to `ventas`: SQL naming another database (or
+/// switching to it) is refused before anything connects, on MySQL and on
+/// SQL Server, for reads and writes; SQL DBine can't read with confidence
+/// waits for the user's approval, even with approvals off, so with DBine
+/// closed it's refused. Its own database, named or not, goes on.
+#[tokio::test]
+async fn agent_step_sql_keeps_to_its_databases() {
+    use super::tools::task_call;
+    let state = AppState::new(StateStore::open_in_memory().unwrap());
+    let caller = ventas_only(&state);
+    let rt = McpRuntime::with_log(state, activity::ActivityLog::in_memory());
+    let inner = &rt.inner;
+    // Approvals off: only the step's own rule can stop these.
+    policy::set(&inner.state.store, false, false).unwrap();
+    let read =
+        |conn: &str, sql: &str| json!({ "connection": conn, "database": "ventas", "query": sql });
+    let write =
+        |conn: &str, sql: &str| json!({ "connection": conn, "database": "ventas", "code": sql });
+    for (tool, args) in [
+        ("run_query", read("my", "SELECT * FROM rrhh.empleados")),
+        (
+            "run_query",
+            read("my", "select e.* from `rrhh`.empleados e"),
+        ),
+        ("run_query", read("ms", "SELECT * FROM rrhh.dbo.empleados")),
+        ("run_query", read("ms", "SELECT * FROM [rrhh]..[empleados]")),
+        ("explain", read("my", "SELECT * FROM rrhh.empleados")),
+        ("run_query", read("my", "USE rrhh")),
+        ("run_query", read("ms", "USE rrhh; SELECT * FROM empleados")),
+        ("execute", write("my", "DELETE FROM rrhh.empleados")),
+        (
+            "execute",
+            write(
+                "ms",
+                "INSERT INTO ventas.dbo.t SELECT * FROM rrhh.dbo.empleados",
+            ),
+        ),
+        ("execute", write("my", "USE rrhh")),
+        ("execute", write("my", "DROP DATABASE rrhh")),
+    ] {
+        let out = task_call(inner, &caller, tool, &args).await;
+        assert!(
+            out.failed && !out.refused && out.text.contains("«rrhh»"),
+            "{tool} {args}: {out:?}"
+        );
+    }
+    // What DBine can't read goes to the user: nobody to ask, so refused.
+    for (tool, args) in [
+        // A linked server's database: not this server's.
+        (
+            "run_query",
+            read("ms", "SELECT * FROM otro.ventas.dbo.empleados"),
+        ),
+        // An alias named like the database, where a table goes.
+        (
+            "explain",
+            read("my", "SELECT * FROM ventas.t AS rrhh, rrhh.empleados"),
+        ),
+        (
+            "execute",
+            write("ms", "EXEC sp_executesql N'DELETE FROM rrhh.dbo.empleados'"),
+        ),
+        (
+            "execute",
+            write(
+                "my",
+                "PREPARE s FROM 'DELETE FROM rrhh.empleados'; EXECUTE s",
+            ),
+        ),
+    ] {
+        let out = task_call(inner, &caller, tool, &args).await;
+        assert!(
+            out.failed && out.refused && out.text.contains("DBine está cerrado"),
+            "{tool} {args}: {out:?}"
+        );
+    }
+    let log = inner.activity.list(Some("Tarea «x»"), None, 100).unwrap();
+    assert!(log.iter().any(|e| e.tool == "run_query:no_user"), "{log:?}");
+    assert!(log.iter().any(|e| e.tool == "execute:no_user"), "{log:?}");
+    // Its own database, named or not: not refused (here it fails to connect).
+    for (tool, args) in [
+        ("run_query", read("my", "SELECT * FROM ventas.t")),
+        ("run_query", read("my", "SELECT * FROM t")),
+        ("run_query", read("ms", "SELECT * FROM ventas.dbo.t")),
+        ("run_query", read("ms", "SELECT * FROM dbo.t")),
+        ("execute", write("my", "DELETE FROM ventas.t WHERE id = 1")),
+        ("execute", write("ms", "DELETE FROM t WHERE id = 1")),
+    ] {
+        let out = task_call(inner, &caller, tool, &args).await;
+        assert!(
+            !out.refused && !out.text.contains("no es una de las de este paso"),
+            "{tool} {args}: {out:?}"
+        );
+    }
+}
+
+/// A remote model's `execute` (approvals off, so it runs) gets only
+/// whether it worked: the counts and an engine error that quotes a row's
+/// value stay for the user, in the chat's tool line and the activity log.
+/// A local model gets them.
+#[tokio::test]
+async fn remote_model_gets_only_whether_a_write_worked() {
+    use super::tools::assistant_call;
+    let s = server().await;
+    let inner = &s.rt.inner;
+    let conn = load_connection(&s, "schema-conn");
+    policy::set(&inner.state.store, false, false).unwrap();
+    // SQLite's error names the file it couldn't open: a row's value here.
+    let leak = json!({ "database": "", "code": "attach database '/dbine-no-such-dir/' || (select name from people where id = 1) as z" });
+    let r = assistant_call(inner, &conn, "execute", &leak, false, false).await;
+    assert!(
+        r.failed && !r.text.contains("ana") && r.text.contains("Falló"),
+        "{r:?}"
+    );
+    assert!(
+        r.withheld.as_deref().is_some_and(|w| w.contains("ana")),
+        "{r:?}"
+    );
+    let log = inner
+        .activity
+        .list(Some("Asistente de DBine"), None, 100)
+        .unwrap();
+    assert!(
+        log.iter().any(|e| e.tool == "execute:no_approval"
+            && e.error.as_deref().is_some_and(|x| x.contains("ana"))),
+        "{log:?}"
+    );
+    let insert = json!({ "database": "", "code": "insert into people (name) values ('eva')" });
+    let r = assistant_call(inner, &conn, "execute", &insert, false, false).await;
+    assert!(
+        !r.failed && !r.text.contains("rows affected") && !r.text.contains("statement"),
+        "{r:?}"
+    );
+    assert!(
+        r.withheld
+            .as_deref()
+            .is_some_and(|w| w.contains("1 rows affected")),
+        "{r:?}"
+    );
+    // A local model gets the error and the counts.
+    let r = assistant_call(inner, &conn, "execute", &leak, true, false).await;
+    assert!(
+        r.failed && r.text.contains("ana") && r.withheld.is_none(),
+        "{r:?}"
+    );
+    let r = assistant_call(inner, &conn, "execute", &insert, true, false).await;
+    assert!(!r.failed && r.text.contains("1 rows affected"), "{r:?}");
 }

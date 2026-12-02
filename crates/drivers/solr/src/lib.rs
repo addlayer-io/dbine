@@ -21,6 +21,7 @@ mod security;
 mod stats;
 mod sync;
 pub mod transfer;
+mod vector_search;
 pub mod vectors;
 
 use dbine_driver::{
@@ -422,6 +423,19 @@ impl Driver for Solr {
 
     fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
         ddl::sorted_browse(query, sort)
+    }
+
+    /// `{!knn}` over a dense vector field (see [`vector_search`]).
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::search(target, req)
     }
 
     async fn connect(

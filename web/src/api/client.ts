@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { tb } from '../i18n/backend';
 import type {
   AzureFirewallPlan, AzureFirewallRuleAdded, ColumnInfo, ConnectDetail, ConnectResult, ConnectionConfig, ConnectionFolder, DatabaseObjects, DbObject, DependencyReport, DependencyTarget, DriverInfo, IndexUsageReport, KeyPage, KeyScan, CachedLineage, LineageGraph, LineageScope, LineageStep, OpenedSource, LocatedSource, CrossUsers, SourceMatch, ExternalRef, MonitorSnapshot, ObjectPage, ObjectQuery, ObjectRef, Permissions, ProfiledStatement, ProfilerStarted,
-  ExecuteResponse, FilteredBrowse, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
+  ExecuteResponse, FilteredBrowse, QueryEstimate, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
 } from './types';
 import type { ColumnFilter } from '../composables/gridFilter';
 import type { MultiDbResponse } from './types';
@@ -248,6 +248,11 @@ export const api = {
       },
     });
   },
+  /** How long `sql` is expected to take, statement by statement, from
+   *  DBine's own history of this connection and database (never contacts the
+   *  server): the editor's estimate before running. */
+  queryEstimate: (a: { connectionId: string; database: string; sql: string }) =>
+    invoke<QueryEstimate>('query_estimate', { connectionId: a.connectionId, database: a.database, sql: a.sql }),
   /** The script cut as the engine's tool would. `statements`: statement by
    *  statement even inside T-SQL batches (run the statement at the cursor). */
   splitScript: (a: { connectionId?: string; driver?: string; sql: string; statements?: boolean }) =>
@@ -267,7 +272,9 @@ export const api = {
   getQuery: (id: string) => invoke<SavedQuery>('get_query', { args: { id } }),
   /** `checkpoint`: always keep the text as a version (an explicit save);
    *  otherwise at most one a minute while typing. */
-  saveQuery: (query: SavedQuery, checkpoint = false) => invoke<SavedQuery>('save_query', { args: { query, checkpoint } }),
+  /** `generated`: the query DBine writes for an opened data file. `kept_connection`: this save kept an opened file's connection. */
+  saveQuery: (query: SavedQuery, checkpoint = false, generated = false) =>
+    invoke<SavedQuery & { kept_connection?: string }>('save_query', { args: { query, checkpoint, generated } }),
   deleteQuery: (id: string) => invoke<void>('delete_query', { args: { id } }),
 
   getLogDir: () => invoke<string | null>('get_log_dir'),
@@ -309,6 +316,9 @@ export const api = {
   /** An outcome the editor put together or changed (several databases, saved edits). */
   resultsSave: (store: StoreArgs, outcome: QueryOutcome) =>
     invoke<{ stored: boolean } | null>('results_save', { args: { ...store, outcome } }),
+  /** A paused editor's run: written as it is in memory and kept from the space cap. */
+  resultsHold: (store: StoreArgs, outcome: QueryOutcome) => invoke<boolean>('results_hold', { args: { ...store, outcome } }),
+  resultsRelease: (ids: string[]) => invoke<void>('results_release', { args: { ids } }),
   resultsPin: (id: string, pinned: boolean) => invoke<void>('results_pin', { args: { id, pinned } }),
   resultsDelete: (ids: string[]) => invoke<void>('results_delete', { args: { ids } }),
   resultsDeleteTab: (tabId: string) => invoke<void>('results_delete_tab', { args: { tab_id: tabId } }),

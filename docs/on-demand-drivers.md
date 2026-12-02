@@ -27,6 +27,12 @@ tests check it (`crates/dbine-plugin-host/tests/parity.rs`).
 - **Offline:** the `DBINE_DRIVERS_DIR` variable points to a folder that
   already has the drivers (`dbine-driver-<crate>[.exe]`), and then nothing is
   downloaded or updated. More in [Environment variables](#environment-variables).
+- **LanceDB:** its driver is large, about 58 MB compressed. It is downloaded
+  only the first time someone connects to LanceDB, like the others, and not
+  before.
+
+- **Faiss:** it needs no native library: DBine reads and writes the Faiss
+  index files itself.
 
 ## How it works
 

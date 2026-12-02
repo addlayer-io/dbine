@@ -157,6 +157,10 @@ export interface Capabilities {
   processes?: boolean;
   /** Its sessions stop another session's statement. */
   cancel_query?: boolean;
+  /** It reports the progress of a running statement (the editor's clock: `query-engine-progress`). */
+  statement_progress?: boolean;
+  /** It records how long statements take (the estimate's fallback when DBine never ran one). */
+  statement_stats?: boolean;
   /** "Propiedades" on its databases: view and change their settings. */
   database_properties?: boolean;
   /** The server's jobs ("Programadas › En los servidores"). */

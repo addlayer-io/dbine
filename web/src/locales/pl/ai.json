@@ -82,7 +82,8 @@
   },
   "privacy": {
     "local": "Lokalnie: nic nie opuszcza tego komputera.",
-    "remote": "Trafia do {{vendor}} z Twoim kontem: pytanie, struktura i edytor, nigdy dane."
+    "remote": "Trafia do {{vendor}} z Twoim kontem: pytanie, struktura i edytor, nigdy dane.",
+    "remoteOwn": "Trafia do Twojego serwera: pytanie, struktura i edytor, nigdy dane."
   },
   "empty": {
     "lead": "Poproś o zapytania, o wyjaśnienie lub poprawienie zapytania z edytora albo zapytaj o strukturę bazy.",
@@ -123,7 +124,9 @@
     "approveAll": "Zatwierdzaj odczyty w tej rozmowie",
     "note": "Tylko do odczytu: DBine uruchamia je w sesji, która odrzuca każdą zmianę. Jeśli je odrzucisz, model nadal nie będzie mieć tych danych.",
     "titleStructure": "Model ({{model}}) chce odczytać strukturę {{connection}} › {{database}}:",
-    "noteStructure": "Tylko struktura, nigdy wiersze. Przy modelu zewnętrznym DBine pyta przed każdym odczytem wybranym przez model, dzięki czemu serwer nie może użyć tych odczytów do wyniesienia danych z rozmowy ani z Twojego komputera. Jeśli go odrzucisz, model nadal nie będzie mieć tej struktury."
+    "noteStructure": "Tylko struktura, nigdy wiersze. Przy modelu zewnętrznym DBine pyta przed każdym odczytem wybranym przez model, dzięki czemu serwer nie może użyć tych odczytów do wyniesienia danych z rozmowy ani z Twojego komputera. Jeśli go odrzucisz, model nadal nie będzie mieć tej struktury.",
+    "titleWrite": "Model ({{model}}) chce zmienić {{connection}} › {{database}} za pomocą tego kodu:",
+    "noteWrite": "Nic nie zostanie uruchomione, dopóki tego nie zatwierdzisz. Jeśli odrzucisz, model będzie działać dalej bez tej zmiany."
   },
   "link": {
     "title": "Otwórz łącze",
@@ -175,5 +178,41 @@
     "cancelled": "Anulowano: nic nie zmieniono.",
     "again": "Analizuj ponownie",
     "failed": "Nie można przeanalizować: {{error}}"
+  },
+  "api": {
+    "heading": "Z Twoim kluczem API",
+    "lead": "Użyj swojego konta OpenAI, Anthropic, Azure OpenAI, Google Gemini lub xAI Grok albo serwera zgodnego z OpenAI. Opłaty nalicza dostawca na Twoim koncie; DBine nic nie pobiera.",
+    "configure": "Skonfiguruj",
+    "edit": "Edytuj",
+    "title": "{{provider}} z Twoim kluczem API",
+    "key": "Klucz API",
+    "keyOptional": "Klucz API (jeśli serwer go wymaga)",
+    "keyPlaceholder": "Wklej swój klucz",
+    "keySaved": "Zapisany na tym komputerze: zostaw puste, aby go nie zmieniać",
+    "keyWhere": "Uzyskasz go na {{site}}.",
+    "azureUrl": "Punkt końcowy zasobu",
+    "baseUrl": "Bazowy URL",
+    "model": "Model",
+    "modelPlaceholder": "Wybierz z listy lub wpisz",
+    "deployment": "Wdrożenie",
+    "deploymentPlaceholder": "Nazwa wdrożenia w Azure",
+    "privacy": "Z każdym pytaniem {{vendor}} otrzymuje pytanie, strukturę bazy, tekst edytora i ostatni błąd, na swoich warunkach. Nigdy wierszy danych.",
+    "privacyOwn": "Z każdym pytaniem ten serwer otrzymuje pytanie, strukturę bazy, tekst edytora i ostatni błąd. Nigdy wierszy danych.",
+    "cost": "{{vendor}} nalicza opłaty na Twoim koncie zależnie od użycia. DBine nic nie pobiera.",
+    "local": "Klucz pozostaje zaszyfrowany na tym komputerze: nie trafia do kopii zapasowej w chmurze.",
+    "test": "Testuj",
+    "remove": "Usuń",
+    "removeConfirm": "Usunąć klucz i konfigurację {{provider}} z tego komputera?",
+    "urlRequired": "Wpisz URL.",
+    "keyRequired": "Wklej klucz API."
+  },
+  "approvalSetting": {
+    "label": "Pytaj o zatwierdzenie, zanim AI zmieni dane lub strukturę",
+    "help": "Dotyczy asystenta, klientów MCP i agenta zaplanowanych zadań, a także odczytów, których serwer nie może zagwarantować jako tylko do odczytu. Połączenia tylko do odczytu lub z tagiem prod nigdy nie są zmieniane.",
+    "locked": "Twoja organizacja wymaga tego zatwierdzania, więc nie można go wyłączyć.",
+    "offNote": "Wyłączone: AI wykonuje swoje zmiany bez pytania. Wszystko jest zapisywane w Ustawienia › MCP › Aktywność.",
+    "offTitle": "Wyłącz zatwierdzanie",
+    "offConfirm": "Bez zatwierdzania asystent, klienci MCP i agent zaplanowanych zadań będą wykonywać zmiany w Twoich bazach (INSERT, UPDATE, DELETE, DDL) bez pytania. Źle zrozumiane polecenie lub tekst w bazie, za którym podąży model, może usunąć lub zmodyfikować dane. Wyłączyć mimo to?",
+    "offOk": "Wyłącz"
   }
 }

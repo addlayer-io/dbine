@@ -1,4 +1,5 @@
 <script lang="ts">
+import { wakeAll } from '../composables/pauseRuns';
 import { ref as moduleRef, shallowRef as moduleShallowRef } from 'vue';
 import type { TaskHandle as ModuleTaskHandle } from '../stores/tasks';
 import type { ResultsStatus } from '../api/types';
@@ -38,6 +39,7 @@ import { RUN_LENS_SETTING } from '../composables/resultNames';
 import { GRID_TYPES_KEY } from '../composables/gridHeader';
 import MailSettings from './MailSettings.vue';
 import McpSettings from './McpSettings.vue';
+import AiApprovalSetting from './AiApprovalSetting.vue';
 import { GLOBAL_INSTRUCTIONS } from '../composables/contexts';
 import MapSettings from './MapSettings.vue';
 import NotebookSettings from './notebook/NotebookSettings.vue';
@@ -149,6 +151,8 @@ async function clearStoredResults(ask = true) {
     } catch { return; }
   }
   try {
+    // Paused editors have those rows only there: they read them back first.
+    await wakeAll();
     // A run going on now doesn't store its results when it ends.
     noteResultsClear();
     await api.resultsClear();
@@ -674,6 +678,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
       <!-- The local MCP server (docs/mcp.md) -->
       <section v-else-if="section === 'ai'" class="st-body">
         <h3>{{ $t('ai:contexts.settingsNav') }}</h3>
+        <AiApprovalSetting />
         <p class="st-ai-note">{{ $t('ai:contexts.globalHelp') }}</p>
         <el-input
           :model-value="globalInstructions"

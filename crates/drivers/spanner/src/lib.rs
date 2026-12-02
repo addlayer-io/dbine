@@ -24,6 +24,7 @@ mod security;
 mod structure;
 mod sync;
 mod transfer;
+mod vector_search;
 
 use base64::Engine;
 use dbine_driver::sql::{qualified_name, quote_ident, select_top, split_statements, Limit, Quote};
@@ -261,6 +262,18 @@ impl Driver for SpannerDriver {
             label: "Nueva vista",
             template: "CREATE VIEW `{name}` SQL SECURITY INVOKER AS\nSELECT\n    t.id,\n    t.nombre\nFROM tabla AS t;".into(),
         }]
+    }
+
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::search(target, req, &|q| self.filtered_browse(q, &req.filters))
     }
 
     fn supports_schema_sync(&self) -> bool {

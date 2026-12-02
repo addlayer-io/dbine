@@ -102,6 +102,7 @@
   },
   "moreActions": "Tindakan lainnya",
   "runs": {
+    "pauseLost": "Baris tersimpan dari hasil ini tidak dapat dipulihkan selama tab dijeda. Jalankan lagi kueri untuk melihatnya.",
     "label": "Hasil eksekusi",
     "pin": "Sematkan",
     "unpin": "Lepas sematan",
@@ -115,5 +116,36 @@
     "closeUnpinned": "Tutup yang tidak disematkan",
     "ranAt": "Dijalankan: {{time}}",
     "namePlaceholder": "Nama hasil"
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "approxSimilar": "≈ {{duration}} (serupa)",
+    "approxMore": "≈ {{duration}} atau lebih",
+    "approxMoreSimilar": "≈ {{duration}} atau lebih (serupa)",
+    "tip": {
+      "history_other": "Perkiraan: median dari {{count}} eksekusi terakhir kueri ini pada koneksi ini.",
+      "similar_other": "Perkiraan: median dari {{count}} eksekusi kueri serupa (kueri yang sama dengan nilai lain) pada koneksi ini.",
+      "engine_other": "Perkiraan berdasarkan statistik mesin ({{source}}): rata-rata dari {{count}} eksekusi yang tercatat.",
+      "enginePlan": "Perkiraan berdasarkan rencana mesin ({{source}}).",
+      "script": "Perkiraan waktu skrip: jumlah pernyataan yang memiliki perkiraan.",
+      "scriptHistory_other": "{{count}} pernyataan berdasarkan eksekusi sebelumnya pada koneksi ini.",
+      "scriptSimilar_other": "{{count}} pernyataan berdasarkan kueri serupa pada koneksi ini.",
+      "scriptEngine_other": "{{count}} pernyataan berdasarkan statistik mesin ({{sources}}).",
+      "unknown_other": "{{count}} pernyataan tidak memiliki perkiraan: bisa lebih lama."
+    },
+    "running": {
+      "estimate": "{{elapsed}} / {{estimate}}",
+      "over": "{{elapsed}} / {{estimate}}, melebihi perkiraan",
+      "percent": "{{elapsed}} · {{percent}}%",
+      "remaining": "{{elapsed}} · sisa {{remaining}}",
+      "percentRemaining": "{{elapsed}} · {{percent}}%, sisa {{remaining}}"
+    },
+    "runTip": {
+      "left": "Sisa sekitar {{remaining}}.",
+      "over": "Sudah melebihi perkiraan ({{estimate}}).",
+      "engine": "Kemajuan yang dilaporkan mesin ({{source}}).",
+      "enginePhase": "Kemajuan yang dilaporkan mesin ({{source}}): {{phase}}.",
+      "statement": "Pernyataan {{n}} dari {{total}}."
+    }
   }
 }

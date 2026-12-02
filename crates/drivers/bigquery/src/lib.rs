@@ -30,6 +30,7 @@ mod security;
 mod stats;
 mod sync;
 mod transfer;
+mod vector_search;
 
 use dbine_driver::sql::{quote_ident, select_top, split_statements, Limit, Quote};
 use dbine_driver::{
@@ -318,6 +319,18 @@ impl Driver for BigQueryDriver {
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
         ddl::templates()
+    }
+
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(vector_search::spec())
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        vector_search::search(target, req, &|q| self.filtered_browse(q, &req.filters))
     }
 
     /// Search and vector indexes, with the jobs that used them (see

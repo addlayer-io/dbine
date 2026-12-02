@@ -2,6 +2,7 @@
 import { ensureConnectedOrTell } from '../composables/connectionGate';
 import ImportConnectionsDialog from './ImportConnectionsDialog.vue';
 import ImportSuggestion from './ImportSuggestion.vue';
+import SampleDatabases from './SampleDatabases.vue';
 import SupportReminder from './SupportReminder.vue';
 import TelemetryConsent from './TelemetryConsent.vue';
 import UpdateNotice from './UpdateNotice.vue';
@@ -21,6 +22,9 @@ import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
 import { readJson, writeJson } from '../stores/storage';
 import { confirmNative } from '../native';
+import { samplesApi } from '../api/samples';
+import { openSampleTour } from '../composables/sampleTour';
+import { SAMPLE_CONNECTION_IDS, SAMPLES_FOLDER_ID } from '../composables/sampleDatabases';
 import { createDatabase, creatingDatabase, deleteQuery, dropDatabase, dropObjects, duplicateQuery, newFromTemplate, newQuery, renameQuery } from '../composables/actions';
 import {
   deleteSavedMigration, duplicateSavedMigration, newMigration, openSavedMigration, renameSavedMigration, savedMigrationState, type SavedMigrationState,
@@ -32,6 +36,8 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import EngineIcon from './EngineIcon.vue';
 import KeySearchRow from './KeySearchRow.vue';
 import CloneTableDialog from './CloneTableDialog.vue';
+import VectorSearchDialog from './VectorSearchDialog.vue';
+import VectorMapDialog from './VectorMapDialog.vue';
 import SchemaDialog from './SchemaDialog.vue';
 import CreateDatabaseDialog from './CreateDatabaseDialog.vue';
 import DatabasePropertiesDialog from './DatabasePropertiesDialog.vue';
@@ -842,6 +848,10 @@ function linkProject(connectionId: string, database: string, mode: 'link' | 'clo
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
 /** "Clonar…": the table being cloned. */
 const cloning = ref<{ connectionId: string; database: string; object: { kind: string; schema: string | null; name: string } } | null>(null);
+/** "Mapa de embeddings…" open on a table. */
+const vectorMapping = ref<{ connectionId: string; database: string; object: { kind: string; schema: string | null; name: string } } | null>(null);
+/** "Búsqueda vectorial…" open on a table. */
+const vectorSearching = ref<{ connectionId: string; database: string; object: { kind: string; schema: string | null; name: string } } | null>(null);
 /** "Eliminar índice…": the index being dropped. */
 const droppingIndex = ref<DropIndexTarget | null>(null);
 const renaming = ref<RenameDialogTarget | null>(null);
@@ -933,6 +943,18 @@ async function removeFolder(f: ConnectionFolder) {
     { title: t('explorer:confirm.deleteFolderTitle'), okLabel: t('common:delete') },
   );
   if (ok) await conns.deleteFolder(f.id);
+}
+
+/** "Quitar las bases de ejemplo": their connections, folder and files, for good. */
+async function removeSamples() {
+  const ok = await confirmNative(t('samples:confirm.remove'), { title: t('samples:confirm.removeTitle'), okLabel: t('common:delete') });
+  if (!ok) return;
+  for (const id of SAMPLE_CONNECTION_IDS) if (conns.live[id]) await disconnect(id);
+  try {
+    await samplesApi.remove();
+  } catch (e) {
+    ElMessage.error(errorMessage(e));
+  }
 }
 
 async function disconnectAll(folderId: string) {
@@ -1062,12 +1084,14 @@ async function onContext(e: MouseEvent, n: TNode) {
     }
     case 'group': {
       const f = n.folder!;
-      items.push({ label: t('explorer:menu.newConnectionHere'), action: () => ui.newConnection(f.id) });
+      if (f.id === SAMPLES_FOLDER_ID) items.push({ label: t('samples:menu.openTour'), action: openSampleTour });
+      items.push({ label: t('explorer:menu.newConnectionHere'), divided: f.id === SAMPLES_FOLDER_ID, action: () => ui.newConnection(f.id) });
       items.push({ label: t('explorer:menu.newSubfolder'), action: () => ui.newFolder(f.id) });
       items.push({ label: t('explorer:menu.editFolder'), action: () => ui.editFolder(f.id), divided: true });
       items.push({ label: t('explorer:menu.moveTo'), action: () => ui.moveItem({ kind: 'folder', id: f.id }) });
       items.push({ label: t('explorer:menu.disconnectAll'), action: () => disconnectAll(f.id) });
-      items.push({ label: t('explorer:menu.deleteFolder'), danger: true, divided: true, action: () => removeFolder(f) });
+      if (f.id === SAMPLES_FOLDER_ID) items.push({ label: t('samples:menu.remove'), danger: true, divided: true, action: removeSamples });
+      items.push({ label: t('explorer:menu.deleteFolder'), danger: true, divided: f.id !== SAMPLES_FOLDER_ID, action: () => removeFolder(f) });
       break;
     }
     case 'database':
@@ -1180,6 +1204,11 @@ async function onContext(e: MouseEvent, n: TNode) {
       }
       // Only reads here: the copy goes to another database.
       if ((kind?.browsable ?? true) && (kind?.has_columns ?? true)) items.push({ label: t('subset:menu'), action: () => tabs.openSubset(cid!, db, ref) });
+      // Only where the engine searches vectors; the dialog says when the table has no vector column.
+      if ((kind?.browsable ?? true) && conns.driverOf(cid!)?.vector_search) {
+        items.push({ label: t('vectors:search.menu'), action: () => { vectorSearching.value = { connectionId: cid!, database: db, object: ref }; } });
+        items.push({ label: t('vectors:map.menu'), action: () => { vectorMapping.value = { connectionId: cid!, database: db, object: ref }; } });
+      }
       if (kind?.browsable ?? true) {
         items.push({
           label: t('explorer:menu.newSelectQuery'), divided: true,
@@ -2037,6 +2066,8 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
       <EnterpriseAccessDialog />
     </template>
     <CloneTableDialog v-if="cloning" :connection-id="cloning.connectionId" :database="cloning.database" :object="cloning.object" @close="cloning = null" />
+    <VectorMapDialog v-if="vectorMapping" :connection-id="vectorMapping.connectionId" :database="vectorMapping.database" :object="vectorMapping.object" @close="vectorMapping = null" />
+    <VectorSearchDialog v-if="vectorSearching" :connection-id="vectorSearching.connectionId" :database="vectorSearching.database" :object="vectorSearching.object" @close="vectorSearching = null" />
     <CreateDatabaseDialog v-if="creatingDatabase" :connection-id="creatingDatabase" @close="creatingDatabase = null" />
     <GenerateDataDialog v-if="generatingData" :connection-id="generatingData.connectionId" :database="generatingData.database" :table="generatingData.table" @close="generatingData = null" />
     <DbDocsDialog />
@@ -2050,6 +2081,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
       <div v-if="tip" class="ex-tip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
     </Teleport>
     <ImportConnectionsDialog v-if="importing" :initial-source="importSource" @close="importing = false; importSource = null" />
+    <SampleDatabases />
     <ImportSuggestion @import="(s) => { importSource = s; importing = true; }" />
     <SupportReminder />
     <TelemetryConsent />

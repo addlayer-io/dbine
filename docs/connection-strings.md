@@ -118,6 +118,8 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Actian Ingres | ODBC |
 | Actian Zen (Pervasive PSQL) | ODBC; JDBC |
 | AlloyDB para PostgreSQL | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
+| Ahnlich | URL (gRPC); CLI (ahnlich-cli, without authentication); Python (ahnlich-client-py, grpclib); Node.js (@deven96/ahnlich-client-node) |
+| Ahnlich AI | URL (gRPC); CLI (ahnlich-cli --agent ai, without authentication); Python (ahnlich-client-py, grpclib); Node.js (@deven96/ahnlich-client-node, createAiClient) |
 | Altibase | ODBC; JDBC |
 | Amazon Athena | JDBC (Athena JDBC 3); ODBC; Python (SQLAlchemy) |
 | Amazon Aurora DSQL | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
@@ -148,6 +150,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Azure Databricks | JDBC (Databricks); ODBC; Python (SQLAlchemy); Go (databricks-sql-go); Node.js (@databricks/sql) · JSON |
 | Azure SQL Database | ADO.NET (Microsoft.Data.SqlClient); JDBC (Microsoft JDBC Driver); ODBC; Python (SQLAlchemy); Node.js (mssql, tedious) · JSON; Go (go-mssqldb) |
 | Babelfish for PostgreSQL | ADO.NET (Microsoft.Data.SqlClient); JDBC (Microsoft JDBC Driver); ODBC; Python (SQLAlchemy); Node.js (mssql, tedious) · JSON; Go (go-mssqldb) |
+| Chroma | URL; Python (chromadb); Node.js (chromadb) · JSON |
 | ClickHouse | URL (HTTP); ADO.NET (ClickHouse.Client); JDBC (clickhouse-jdbc); Python (SQLAlchemy, clickhouse-connect); Node.js (@clickhouse/client) · JSON |
 | Cloud SQL para MySQL | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
 | Cloud SQL para PostgreSQL | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
@@ -168,6 +171,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Elasticsearch | URL; Node.js (@elastic/elasticsearch) · JSON; JDBC |
 | etcd | URL (endpoint) |
 | Exasol | ODBC; JDBC; Python (SQLAlchemy) |
+| Faiss | Path (a folder of indexes or one index file); Python (faiss) |
 | FerretDB | URI (mongodb://) |
 | Firebird | JDBC (Jaybird); ADO.NET (FirebirdSql.Data.FirebirdClient); Python (SQLAlchemy); ODBC |
 | Fujitsu Enterprise Postgres | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
@@ -179,6 +183,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | GreptimeDB | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
 | H2 (servidor PostgreSQL) | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | HeavyDB (OmniSciDB) | ODBC; JDBC |
+| HelixDB | URL; Python (helix-db); Node.js (@helix-db/helix-db) |
 | IBM Db2 (LUW) | ODBC; JDBC; ADO.NET (IBM.Data.Db2); Python (SQLAlchemy) |
 | IBM Db2 for i (AS/400) | ODBC; JDBC; ADO.NET (IBM.Data.Db2); Python (SQLAlchemy) |
 | IBM Db2 for z/OS | ODBC; JDBC; ADO.NET (IBM.Data.Db2); Python (SQLAlchemy) |
@@ -192,6 +197,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | KDB+ | q (hopen); Python (PyKX) |
 | KingbaseES | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | ksqlDB | URL |
+| LanceDB | URI (directory, s3://, gs://, az://, db://); Python (lancedb); Node.js (@lancedb/lancedb) · JSON |
 | libSQL / Turso | URI (libsql://); Python (SQLAlchemy); Node.js (@libsql/client) · JSON |
 | Machbase | ODBC; JDBC |
 | Manticore Search | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
@@ -200,6 +206,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Memgraph | URI (Bolt); Node.js (neo4j-driver) · JSON; JDBC (Neo4j JDBC) |
 | Microsoft Access | ODBC; JDBC; ADO.NET (OleDb, ACE) |
 | Microsoft Fabric Data Warehouse | ADO.NET (Microsoft.Data.SqlClient); JDBC (Microsoft JDBC Driver); ODBC; Node.js (mssql, tedious) · JSON; Go (go-mssqldb) |
+| Milvus | URI; Python (pymilvus); Node.js (@zilliz/milvus2-sdk-node) · JSON |
 | Mimer SQL | ODBC; JDBC |
 | MonetDB | ODBC; JDBC; Python (SQLAlchemy) |
 | MongoDB | URI (mongodb://) |
@@ -217,10 +224,12 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Oracle Autonomous Database | Easy Connect / TNS; ADO.NET (Oracle.ManagedDataAccess); JDBC (thin); Python (SQLAlchemy); Python (python-oracledb); Node.js (node-oracledb) · JSON; Go (go-ora) |
 | Oracle NetSuite (SuiteAnalytics Connect) | ODBC; JDBC |
 | OrientDB | URL (REST); JDBC (orientdb-jdbc) |
+| Pinecone | URL; Python (pinecone); Node.js (@pinecone-database/pinecone) · JSON |
 | PostgreSQL | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | Power BI | XMLA (Excel, Power BI Desktop, SSMS; when the model's workspace is known); REST (executeQueries); Python (azure-identity) |
 | Presto | JDBC; Python (SQLAlchemy) |
 | Progress OpenEdge | ODBC; JDBC |
+| Qdrant | URL; Python (qdrant-client); Node.js (@qdrant/js-client-rest) · JSON |
 | Redis | URI (redis://); ADO.NET (StackExchange.Redis) |
 | RisingWave | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | SAP ASE (Sybase) | ODBC; JDBC; ADO.NET (AdoNetCore.AseClient) |
@@ -246,6 +255,7 @@ node-odbc…). Where a format doesn't apply to an engine, the reason is in
 | Valkey | URI (redis://); ADO.NET (StackExchange.Redis) |
 | VeloDB | URI (mysql://); ADO.NET (MySqlConnector); JDBC (Connector/J); Python (SQLAlchemy); ODBC; Node.js (mysql2); Go (go-sql-driver/mysql) |
 | Vertica | ODBC; JDBC; ADO.NET (Vertica.Data); Python (SQLAlchemy) |
+| Weaviate | URL (the API key is never in it); Python (weaviate-client: `connect_to_weaviate_cloud` for Weaviate Cloud, `connect_to_custom` otherwise, with the connection's gRPC server and port (the **Servidor gRPC** and **Puerto gRPC** fields; 50051 when empty), the key in `Auth.api_key`) |
 | Yellowbrick | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 | YugabyteDB | URI (postgresql://); libpq (psql, psycopg); ADO.NET (Npgsql); JDBC; Python (SQLAlchemy); ODBC; Node.js (pg); Go (pgx) |
 

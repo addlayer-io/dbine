@@ -3,17 +3,21 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import { useTranslation } from 'i18next-vue';
 import type { JobOutcome, ServerJob } from '../api/jobs';
 import type { SchedulerItem, SchedulerKind } from '../api/scheduler';
+import { useNow } from '../composables/liveNow';
+import { runningAgainst } from '../composables/runEta';
 import { canCreate, schedulerItemMenu, schedulerKindMenu } from '../composables/schedulerActions';
 import { serverJobMenu } from '../composables/serverJobActions';
 import { vKeyActivate } from '../composables/keyActivate';
 import { locale } from '../i18n';
 import { tb } from '../i18n/backend';
 import { useConnectionsStore } from '../stores/connections';
-import { useServerJobsStore } from '../stores/serverJobs';
+import { jobKey, useServerJobsStore, type JobEta } from '../stores/serverJobs';
 import { readJson, writeJson } from '../stores/storage';
 import { useTabsStore } from '../stores/tabs';
+import { formatElapsed, formatEtaValue } from '../stores/tasks';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import EngineIcon from './EngineIcon.vue';
+import EtaBar from './EtaBar.vue';
 import SchedulerDialogs from './SchedulerDialogs.vue';
 
 // "Programadas › En los servidores" (docs/server-jobs.md): one group per
@@ -90,12 +94,24 @@ function failed(connectionId: string): number {
 
 const when = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });
 
+// A job's usual duration (#231), known once its tab read its runs (the list
+// never reads them for that), and a running job's elapsed time against it.
+const now = useNow(() => Object.values(store.etas).some((e) => !!e.since));
+function live(job: ServerJob, eta: JobEta | undefined) {
+  const at = job.running && eta?.since ? Date.parse(eta.since) : NaN;
+  if (Number.isNaN(at)) return null;
+  return runningAgainst(Math.max(0, now.value - at), eta?.estimate, (k, o) => t(k, o), formatElapsed, formatEtaValue);
+}
+function etaTip(eta: JobEta | undefined): string {
+  return eta?.estimate ? `${t('scheduled:eta.label')}\n${t('scheduled:eta.basis', { count: eta.estimate.runs })}` : '';
+}
+
 /** One line of a group: notes and errors, kind nodes, jobs, objects, the log. */
 type Row =
   | { type: 'note' | 'empty'; key: string; text: string; nested: boolean }
   | { type: 'error'; key: string; text: string; nested: boolean; retry: () => void }
   | { type: 'kind'; key: string; kind: SchedulerKind; open: boolean; count: number | null; loading: boolean }
-  | { type: 'job'; key: string; job: ServerJob; nested: boolean }
+  | { type: 'job'; key: string; job: ServerJob; nested: boolean; eta: JobEta | undefined; live: ReturnType<typeof live> }
   | { type: 'item'; key: string; kind: SchedulerKind; item: SchedulerItem }
   | { type: 'log'; key: string };
 
@@ -108,7 +124,10 @@ function rows(connectionId: string): Row[] {
   const jobRows = (nested: boolean) => {
     (e?.list?.notes ?? []).forEach((n, i) => out.push({ type: 'note', key: `jn${i}`, text: tb(n), nested }));
     if (e?.list && !e.list.jobs.length && !e.list.notes?.length) out.push({ type: 'empty', key: 'jnone', text: t('scheduled:server.none'), nested });
-    for (const job of shown(connectionId)) out.push({ type: 'job', key: `j:${job.id}`, job, nested });
+    for (const job of shown(connectionId)) {
+      const eta = store.etas[jobKey(connectionId, job.id)];
+      out.push({ type: 'job', key: `j:${job.id}`, job, nested, eta, live: live(job, eta) });
+    }
   };
   if (s?.error) out.push({ type: 'error', key: 'serr', text: s.error, nested: false, retry: () => void store.load(connectionId) });
   const info = s?.info;
@@ -253,9 +272,14 @@ function create(connectionId: string, kind: SchedulerKind) {
             <div class="ss-meta">
               <span class="sj-sched" :title="r.job.schedule ? tb(r.job.schedule) : ''">{{ r.job.group ? `${r.job.group} · ` : '' }}{{ r.job.schedule ? tb(r.job.schedule) : $t('scheduled:server.onDemand') }}</span>
               <span class="ss-sp" />
-              <span v-if="!r.job.enabled">{{ $t('scheduled:server.disabled') }}</span>
-              <span v-else-if="r.job.next_run" :title="$t('scheduled:nextRun')">→ {{ when(r.job.next_run) }}</span>
+              <span v-if="r.live" class="sj-eta" :class="{ over: r.live.over }" :title="etaTip(r.eta)">{{ r.live.text }}</span>
+              <template v-else>
+                <span v-if="r.eta?.estimate" class="sj-eta" :title="etaTip(r.eta)">{{ formatEtaValue(r.eta.estimate.ms) }}</span>
+                <span v-if="!r.job.enabled">{{ $t('scheduled:server.disabled') }}</span>
+                <span v-else-if="r.job.next_run" :title="$t('scheduled:nextRun')">→ {{ when(r.job.next_run) }}</span>
+              </template>
             </div>
+            <EtaBar v-if="r.live && r.live.fraction != null" class="ss-bar" :fraction="r.live.fraction" :over="r.live.over" />
           </div>
           <div
             v-else-if="r.type === 'item'"
@@ -305,6 +329,9 @@ function create(connectionId: string, kind: SchedulerKind) {
 .sj-system:hover { text-decoration: underline; }
 .sj-kind { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; padding: 0 4px; border-radius: 3px; color: var(--nm-text-dim); background: var(--ide-hover); }
 .sj-sched { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sj-eta { flex: none; white-space: nowrap; }
+.sj-eta.over { color: var(--nm-warning); }
+.ss-bar { margin: 4px 0 0 15px; }
 
 /* The scheduler's tree: kind nodes, their objects, the log. */
 .sj-node { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 24px; cursor: pointer; font-size: 12.5px; color: var(--nm-text); }

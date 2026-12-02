@@ -10,6 +10,8 @@
 
 import type { ChartKind } from './chartSettings';
 import type { Shaped } from './chartShape';
+// Tooltip HTML: names come from the data.
+import { escapeHtml as esc } from './escapeHtml';
 
 export const PALETTE = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'];
 export const INKS = {
@@ -249,9 +251,4 @@ export function chartOption(o: OptionInput): Record<string, unknown> {
       emphasis: { focus: 'series' },
     })),
   };
-}
-
-/** Tooltip HTML: names come from the data. */
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

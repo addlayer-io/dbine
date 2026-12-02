@@ -448,6 +448,19 @@ pub fn literal(
             }
         },
         Language::Dax => dax_literal(v)?,
+        // GraphQL's scalars are JSON's, so the same literal fits a GraphQL
+        // argument and a REST request's JSON body; a date is RFC 3339 with
+        // its zone, as Weaviate's valueDate takes it.
+        Language::Graphql => match v {
+            ParamValue::Null => "null".into(),
+            ParamValue::Bool(b) => b.to_string(),
+            ParamValue::Number(n) => n.clone(),
+            ParamValue::Text(s) => serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into()),
+            ParamValue::Date(_) | ParamValue::DateTime(_) => {
+                let (d, t) = v.date_time();
+                format!("\"{d}T{}Z\"", t.unwrap_or("00:00:00"))
+            }
+        },
         Language::Unknown => {
             return Err(Error::Unsupported(
                 "esta versión de DBine no conoce el lenguaje de este motor: actualizala para usar parámetros".into(),
@@ -604,6 +617,7 @@ mod tests {
                 Language::Flux,
                 Language::Cypher,
                 Language::Dax,
+                Language::Graphql,
                 Language::Unknown,
             ] {
                 let _ = literal(lang, "postgres", "x", &v);
@@ -702,6 +716,32 @@ mod tests {
                 "{s:?} -> {lit}"
             );
         }
+    }
+
+    #[test]
+    fn graphql_literals_are_json_and_dates_rfc3339() {
+        let g = |v: &ParamValue| literal(Language::Graphql, "", "weaviate", v).unwrap();
+        assert_eq!(g(&ParamValue::Null), "null");
+        assert_eq!(g(&ParamValue::Bool(true)), "true");
+        assert_eq!(g(&ParamValue::Number("-2.5".into())), "-2.5");
+        // A quote, a backslash and a line break can't end the string or
+        // add an argument.
+        let evil = "a\"}) { x } } {\\\n";
+        let lit = g(&text(evil));
+        assert_eq!(serde_json::from_str::<String>(&lit).unwrap(), evil);
+        assert!(lit.starts_with('"') && lit.ends_with('"') && !lit.contains('\n'));
+        // Weaviate's valueDate takes RFC 3339 with a zone.
+        assert_eq!(
+            g(&ParamValue::Date("2026-10-18".into())),
+            "\"2026-10-18T00:00:00Z\""
+        );
+        assert_eq!(
+            g(&ParamValue::DateTime("2026-10-18 13:45:00".into())),
+            "\"2026-10-18T13:45:00Z\""
+        );
+        let l: Language = serde_json::from_value(serde_json::json!("graphql")).unwrap();
+        assert_eq!(l, Language::Graphql);
+        assert_eq!(serde_json::to_value(Language::Graphql).unwrap(), "graphql");
     }
 
     #[test]

@@ -219,11 +219,15 @@ pub(crate) fn literal(v: Variant, value: &serde_json::Value) -> Option<String> {
     })
 }
 
-/// A dense vector, or Oracle's sparse text (`[5,[0,3],[1.5,-2]]`: the
-/// dimensions, then the positions from 0 and their values), as pgvector's
-/// `sparsevec` text (`{1:1.5,4:-2}/5`, positions from 1); `text` already in
-/// pgvector's notation, or not a vector, comes back as it is.
-pub(crate) fn sparse_text(text: &str) -> std::borrow::Cow<'_, str> {
+/// A dense vector, Oracle's sparse text (`[5,[0,3],[1.5,-2]]`: the
+/// dimensions, then the positions from 0 and their values) or Qdrant's
+/// sparse vector (`{"indices":[0,3],"values":[1.5,-2]}`, positions from 0
+/// too) or Milvus's (`{"0": 1.5, "3": -2}`, the same), as pgvector's `sparsevec` text (`{1:1.5,4:-2}/5`, positions from
+/// 1), for a column of `dims` dimensions (`None`: it declares none).
+/// Qdrant's and Milvus's carry no dimensions: they take the column's, or the fewest
+/// that hold it (1 for an empty one); the others keep their own. `text`
+/// already in pgvector's notation, or not a vector, comes back as it is.
+pub(crate) fn sparse_text(text: &str, dims: Option<u32>) -> std::borrow::Cow<'_, str> {
     let pairs = |dims: usize, nz: &mut dyn Iterator<Item = (usize, f64)>| {
         let nz: Vec<String> = nz
             .filter(|(_, x)| *x != 0.0)
@@ -240,10 +244,76 @@ pub(crate) fn sparse_text(text: &str) -> std::borrow::Cow<'_, str> {
     if let Some(values) = dbine_driver::vector::parse(text) {
         return pairs(values.len(), &mut values.iter().copied().enumerate());
     }
-    match oracle_sparse(text) {
-        Some((dims, nz)) => pairs(dims, &mut nz.into_iter()),
+    if let Some((dims, nz)) = oracle_sparse(text) {
+        return pairs(dims, &mut nz.into_iter());
+    }
+    match qdrant_sparse(text).or_else(|| milvus_sparse(text)) {
+        Some(nz) => {
+            let needed = nz.last().map_or(1, |(i, _)| i + 1);
+            pairs(dims.map_or(needed, |d| d as usize), &mut nz.into_iter())
+        }
         None => std::borrow::Cow::Borrowed(text),
     }
+}
+
+/// Qdrant's sparse vector (`{"indices":[0,3],"values":[1.5,-2]}`) as its
+/// `(position from 0, value)` pairs, by position; `None` when it isn't one
+/// (lists of different lengths, a position that isn't a whole number or
+/// comes twice, a value that isn't a finite number).
+fn qdrant_sparse(text: &str) -> Option<Vec<(usize, f64)>> {
+    use serde_json::Value as V;
+    let text = text.trim();
+    if !text.starts_with('{') {
+        return None;
+    }
+    let V::Object(o) = serde_json::from_str::<V>(text).ok()? else {
+        return None;
+    };
+    let (V::Array(at), V::Array(values)) = (o.get("indices")?, o.get("values")?) else {
+        return None;
+    };
+    if at.len() != values.len() {
+        return None;
+    }
+    let mut nz = at
+        .iter()
+        .zip(values)
+        .map(|(i, x)| {
+            let i = usize::try_from(i.as_u64()?).ok()?;
+            Some((i, x.as_f64().filter(|x| x.is_finite())?))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    nz.sort_by_key(|(i, _)| *i);
+    if nz.windows(2).any(|w| w[0].0 == w[1].0) {
+        return None;
+    }
+    Some(nz)
+}
+
+/// Milvus's sparse vector (`{"0": 1.5, "3": 2}`, positions from 0 as its
+/// keys) as its `(position, value)` pairs, by position; `None` when it
+/// isn't one (a key that isn't a whole number, a value that isn't a finite
+/// number).
+fn milvus_sparse(text: &str) -> Option<Vec<(usize, f64)>> {
+    use serde_json::Value as V;
+    let text = text.trim();
+    if !text.starts_with('{') {
+        return None;
+    }
+    let V::Object(o) = serde_json::from_str::<V>(text).ok()? else {
+        return None;
+    };
+    let mut nz = o
+        .iter()
+        .map(|(k, x)| {
+            Some((
+                k.trim().parse::<usize>().ok()?,
+                x.as_f64().filter(|x| x.is_finite())?,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    nz.sort_by_key(|(i, _)| *i);
+    Some(nz)
 }
 
 /// Oracle's text of a SPARSE vector (`[5,[0,3],[1.5,-2]]`) as its
@@ -355,7 +425,7 @@ fn slot(v: Variant, col: &ResultColumn) -> Slot {
 
 /// A JSON array as a PostgreSQL array literal's text (`{1,2.5,NULL}`,
 /// `{"a","b \"c\""}`, `{{1,2},{3,4}}`), each number as it came.
-fn pg_array_text(items: &[serde_json::Value]) -> String {
+pub(crate) fn pg_array_text(items: &[serde_json::Value]) -> String {
     use serde_json::Value as V;
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let parts: Vec<String> = items
@@ -374,7 +444,7 @@ fn pg_array_text(items: &[serde_json::Value]) -> String {
 
 /// A string holding a JSON array (`"[1,2.5]"`, a vector sent as text) as
 /// that array, its numbers as written.
-fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
+pub(crate) fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
     let s = s.trim();
     if !s.starts_with('[') {
         return None;
@@ -386,12 +456,12 @@ fn json_array(s: &str) -> Option<Vec<serde_json::Value>> {
 }
 
 /// `value` as `col` takes it on this variant, when that differs from its
-/// own literal: a dense vector (or Oracle's sparse text) into a `sparsevec`
-/// column as `{i:v}/n`, a vector of zeros and ones into a `bit(n)` column
-/// as `1011`, a vector (or any JSON array) sent as text into a CrateDB
-/// `FLOAT_VECTOR` or array as the array, a JSON array into a PostgreSQL
-/// array as `{…}`, and a JSON array into CrateDB text as its text. `None`:
-/// as it is.
+/// own literal: a dense vector (or Oracle's or Qdrant's sparse vector) into
+/// a `sparsevec` column as `{i:v}/n`, a vector of zeros and ones into a
+/// `bit(n)` column as `1011`, a vector (or any JSON array) sent as text
+/// into a CrateDB `FLOAT_VECTOR` or array as the array, a JSON array into a
+/// PostgreSQL array as `{…}`, and a JSON array into CrateDB text as its
+/// text. `None`: as it is.
 pub(crate) fn typed_value(
     v: Variant,
     col: &ResultColumn,
@@ -399,14 +469,19 @@ pub(crate) fn typed_value(
 ) -> Option<serde_json::Value> {
     use serde_json::Value as V;
     let text = |value: &V| match value {
-        V::Array(_) => Some(value.to_string()),
+        V::Array(_) | V::Object(_) => Some(value.to_string()),
         V::String(s) => Some(s.clone()),
         _ => None,
     };
     match slot(v, col) {
         Slot::Sparse => {
             let t = text(value)?;
-            match sparse_text(&t) {
+            let dims = col
+                .vector
+                .as_ref()
+                .and_then(|m| m.dims)
+                .or_else(|| meta_of_type(v, &col.type_name).and_then(|m| m.dims));
+            match sparse_text(&t, dims) {
                 std::borrow::Cow::Owned(sparse) => Some(V::String(sparse)),
                 std::borrow::Cow::Borrowed(_) => None,
             }
@@ -1517,6 +1592,180 @@ pub(crate) fn designer_spec(v: Variant) -> Option<VectorIndexSpec> {
     })
 }
 
+// -- vector search ------------------------------------------------------------------
+
+/// The vector search of the variant: pgvector's distance operators (also
+/// CockroachDB's and RisingWave's, which are the same ones), CrateDB's
+/// `KNN_MATCH`.
+pub(crate) fn search_spec(v: Variant) -> Option<dbine_driver::VectorSearchSpec> {
+    let metrics: &[&str] = if pgvector(v) {
+        &[
+            metric::COSINE,
+            metric::L2,
+            metric::IP,
+            metric::L1,
+            metric::HAMMING,
+            metric::JACCARD,
+        ]
+    } else {
+        match v {
+            Variant::Cockroach => &[metric::COSINE, metric::L2, metric::IP],
+            Variant::RisingWave => &[metric::COSINE, metric::L2, metric::IP, metric::L1],
+            // The column's HNSW decides (Euclidean).
+            Variant::CrateDb => &[],
+            _ => return None,
+        }
+    };
+    Some(dbine_driver::VectorSearchSpec {
+        sparse: pgvector(v),
+        metrics: metrics.iter().map(|m| m.to_string()).collect(),
+        threshold: true,
+        filters: true,
+        ..Default::default()
+    })
+}
+
+/// pgvector's distance operator for a metric (lower is closer; `<#>` is
+/// the negative inner product).
+fn operator(m: &str) -> Option<&'static str> {
+    Some(match m {
+        metric::COSINE => "<=>",
+        metric::L2 => "<->",
+        metric::IP => "<#>",
+        metric::L1 => "<+>",
+        metric::HAMMING => "<~>",
+        metric::JACCARD => "<%>",
+        _ => return None,
+    })
+}
+
+/// The query vector as the text pgvector reads: `[1,2]`, a sparse
+/// `{1:0.5,3:2}/5` (one-based), or a bit string for the bit distances.
+fn pg_literal(req: &dbine_driver::VectorSearch, m: &str) -> dbine_driver::Result<String> {
+    use dbine_driver::VectorQuery;
+    let text = match &req.query {
+        VectorQuery::Dense { values } if matches!(m, metric::HAMMING | metric::JACCARD) => values
+            .iter()
+            .map(|v| if *v != 0.0 { '1' } else { '0' })
+            .collect(),
+        VectorQuery::Dense { .. } => req.dense_literal().unwrap_or_default(),
+        VectorQuery::Sparse {
+            indices,
+            values,
+            dims,
+        } => {
+            let dims = dims
+                .or_else(|| indices.iter().max().map(|i| i + 1))
+                .unwrap_or(0);
+            let pairs: Vec<String> = indices
+                .iter()
+                .zip(values)
+                .map(|(i, v)| format!("{}:{v}", i + 1))
+                .collect();
+            format!("{{{}}}/{dims}", pairs.join(","))
+        }
+        VectorQuery::Text { .. } => {
+            return Err(dbine_driver::Error::Unsupported(
+                "este motor no convierte texto en vector: generalo con un modelo de IA".into(),
+            ))
+        }
+    };
+    Ok(format!("'{}'", text.replace('\'', "''")))
+}
+
+/// The search as SQL. `filtered` adds the grid's filters to a
+/// `SELECT … FROM t` (the driver's `filtered_browse`).
+pub(crate) fn search(
+    v: Variant,
+    target: &dbine_driver::ObjectRef,
+    req: &dbine_driver::VectorSearch,
+    filtered: &dyn Fn(&str) -> dbine_driver::Result<String>,
+) -> dbine_driver::Result<dbine_driver::VectorSearchScript> {
+    use dbine_driver::sql::{qualified_name, quote_ident, Quote};
+    let spec = search_spec(v).ok_or_else(|| {
+        dbine_driver::Error::Unsupported("este motor no ofrece búsqueda vectorial".into())
+    })?;
+    req.check(&spec)?;
+    let table = qualified_name(Quote::Double, target.schema(), &target.name);
+    let col = quote_ident(Quote::Double, &req.column);
+    // The filters' WHERE, with the search's own condition (CrateDB) first:
+    // the filters are what follows `base` in the filtered browse, never a
+    // piece of it (a quoted name can hold a line break), or it's refused.
+    let with_filters = |base: &str, own: Option<&str>| -> dbine_driver::Result<String> {
+        let q = if req.filters.is_empty() {
+            base.to_string()
+        } else {
+            filtered(base)?
+        };
+        let Some(own) = own else {
+            return Ok(q);
+        };
+        match q.strip_prefix(base) {
+            Some("") => Ok(format!("{base}\nWHERE {own}")),
+            Some(rest) => match rest.strip_prefix("\nWHERE ") {
+                Some(cond) => Ok(format!("{base}\nWHERE {own}\n  AND ({cond})")),
+                None => Err(dbine_driver::Error::Unsupported(
+                    "no se pudo agregar el filtro a la búsqueda vectorial".into(),
+                )),
+            },
+            None => Err(dbine_driver::Error::Unsupported(
+                "no se pudo agregar el filtro a la búsqueda vectorial".into(),
+            )),
+        }
+    };
+    if v == Variant::CrateDb {
+        let values = match &req.query {
+            dbine_driver::VectorQuery::Dense { values } => values,
+            _ => {
+                return Err(dbine_driver::Error::Unsupported(
+                    "CrateDB busca solo con vectores de números".into(),
+                ))
+            }
+        };
+        let array = dbine_driver::vector::text(values.iter().copied());
+        let knn = format!("KNN_MATCH({col}, {array}, {})", req.k);
+        // Aliased: an outer `SELECT *` leaves CrateDB's system column out.
+        let inner = with_filters(
+            &format!("SELECT *, _score AS score FROM {table}"),
+            Some(&knn),
+        )?;
+        let inner = format!("{inner}\nORDER BY _score DESC\nLIMIT {}", req.k);
+        let text = match req.threshold {
+            Some(t) => format!(
+                "SELECT * FROM (\n{inner}\n) AS nearest\nWHERE score >= {t}\nORDER BY score DESC"
+            ),
+            None => inner,
+        };
+        return Ok(dbine_driver::VectorSearchScript {
+            text,
+            score_column: "score".into(),
+            higher_is_closer: true,
+        });
+    }
+    let m = req.metric.as_deref().unwrap_or(metric::COSINE);
+    let op = operator(m).ok_or_else(|| {
+        dbine_driver::Error::Unsupported(format!("este motor no busca con la métrica {m}"))
+    })?;
+    let distance = format!("{col} {op} {}", pg_literal(req, m)?);
+    let inner = with_filters(
+        &format!("SELECT *, ({distance}) AS distance FROM {table}"),
+        None,
+    )?;
+    // Ordered by the expression itself, so the vector index serves it.
+    let inner = format!("{inner}\nORDER BY {distance}\nLIMIT {}", req.k);
+    let text = match req.threshold {
+        Some(t) => format!(
+            "SELECT * FROM (\n{inner}\n) AS nearest\nWHERE distance <= {t}\nORDER BY distance"
+        ),
+        None => inner,
+    };
+    Ok(dbine_driver::VectorSearchScript {
+        text,
+        score_column: "distance".into(),
+        higher_is_closer: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1715,14 +1964,53 @@ mod tests {
 
     #[test]
     fn dense_text_into_sparsevec_and_bits() {
-        assert_eq!(sparse_text("[0,1.5,0,2,0]"), "{2:1.5,4:2}/5");
-        assert_eq!(sparse_text("[0,0]"), "{}/2");
-        assert_eq!(sparse_text("{1:1}/3"), "{1:1}/3");
+        assert_eq!(sparse_text("[0,1.5,0,2,0]", None), "{2:1.5,4:2}/5");
+        assert_eq!(sparse_text("[0,0]", None), "{}/2");
+        assert_eq!(sparse_text("{1:1}/3", None), "{1:1}/3");
         // Oracle's sparse text: positions from 0, pgvector's from 1.
-        assert_eq!(sparse_text("[5,[0,3],[1.5,-2]]"), "{1:1.5,4:-2}/5");
-        assert_eq!(sparse_text(" [5, [], []] "), "{}/5");
-        assert_eq!(sparse_text("[3,[2],[1e-7]]"), "{3:0.0000001}/3");
-        assert_eq!(sparse_text("[3,[1],[0]]"), "{}/3");
+        assert_eq!(sparse_text("[5,[0,3],[1.5,-2]]", None), "{1:1.5,4:-2}/5");
+        assert_eq!(sparse_text(" [5, [], []] ", None), "{}/5");
+        assert_eq!(sparse_text("[3,[2],[1e-7]]", None), "{3:0.0000001}/3");
+        assert_eq!(sparse_text("[3,[1],[0]]", None), "{}/3");
+        // Qdrant's: positions from 0 and no dimensions, so the column's
+        // when it declares them, else the fewest that hold the vector.
+        let qd = r#"{"indices":[0,2],"values":[0.5,0.25]}"#;
+        assert_eq!(sparse_text(qd, None), "{1:0.5,3:0.25}/3");
+        assert_eq!(sparse_text(qd, Some(10)), "{1:0.5,3:0.25}/10");
+        assert_eq!(
+            sparse_text(r#" {"values": [0.25, 0.5], "indices": [2, 0]} "#, None),
+            "{1:0.5,3:0.25}/3"
+        );
+        assert_eq!(sparse_text(r#"{"indices":[],"values":[]}"#, None), "{}/1");
+        assert_eq!(
+            sparse_text(r#"{"indices":[],"values":[]}"#, Some(10)),
+            "{}/10"
+        );
+        // A declared dimension doesn't change the others' own.
+        assert_eq!(
+            sparse_text("[5,[0,3],[1.5,-2]]", Some(10)),
+            "{1:1.5,4:-2}/5"
+        );
+        assert_eq!(sparse_text("[0,1.5]", Some(10)), "{2:1.5}/2");
+        // Milvus's: `{"position": value}`, positions from 0 and no
+        // dimensions, as Qdrant's.
+        let mv = r#"{"2": 0.25, "0": 0.5}"#;
+        assert_eq!(sparse_text(mv, None), "{1:0.5,3:0.25}/3");
+        assert_eq!(sparse_text(mv, Some(10)), "{1:0.5,3:0.25}/10");
+        assert_eq!(sparse_text("{}", Some(10)), "{}/10");
+        for bad in [r#"{"a":1}"#, r#"{"-1":1}"#, r#"{"1":"x"}"#] {
+            assert_eq!(sparse_text(bad, None), bad);
+        }
+        // Not Qdrant's: as it is.
+        for bad in [
+            r#"{"indices":[0,1],"values":[1]}"#,
+            r#"{"indices":[-1],"values":[1]}"#,
+            r#"{"indices":[1,1],"values":[1,2]}"#,
+            r#"{"indices":[0],"values":["a"]}"#,
+            r#"{"indices":[0]}"#,
+        ] {
+            assert_eq!(sparse_text(bad, None), bad);
+        }
         // Not Oracle's: as it is.
         for bad in [
             "[5,[5],[1]]",
@@ -1732,7 +2020,7 @@ mod tests {
             "[5,[0]]",
             "[[0],[1],5]",
         ] {
-            assert_eq!(sparse_text(bad), bad);
+            assert_eq!(sparse_text(bad, None), bad);
         }
         assert_eq!(bit_text("[1,0,1,1]"), "1011");
         assert_eq!(bit_text("1011"), "1011");
@@ -2380,6 +2668,18 @@ mod tests {
             some(pg, &typed("s", "sparsevec"), json!([1, 0])),
             Some(json!("{1:1}/2"))
         );
+        // Qdrant's sparse vector (as JSON or as its text), with the
+        // column's dimensions.
+        let qd = json!({"indices": [1, 3], "values": [1.5, 2]});
+        assert_eq!(some(pg, &s, qd.clone()), Some(json!("{2:1.5,4:2}/5")));
+        assert_eq!(
+            some(pg, &s, json!(qd.to_string())),
+            Some(json!("{2:1.5,4:2}/5"))
+        );
+        assert_eq!(
+            some(pg, &typed("s", "sparsevec"), qd),
+            Some(json!("{2:1.5,4:2}/4"))
+        );
         // Zeros and ones into bit(n), as a result (`bit`) or a describe
         // (`bit(4)`) names it; CockroachDB's BIT too.
         for ty in ["bit(4)", "bit", "bit varying(8)", "varbit"] {
@@ -2572,5 +2872,178 @@ mod tests {
             e.to_string().contains("Materialize no tiene vectores"),
             "{e}"
         );
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    use dbine_driver::{ColumnFilter, FilterOp, ObjectRef, VectorQuery, VectorSearch};
+
+    fn target() -> ObjectRef {
+        ObjectRef {
+            kind: "table".into(),
+            schema: Some("public".into()),
+            name: "items".into(),
+        }
+    }
+
+    fn req(query: VectorQuery) -> VectorSearch {
+        VectorSearch {
+            column: "embedding".into(),
+            query,
+            k: 5,
+            metric: None,
+            threshold: None,
+            filters: vec![],
+            keywords: None,
+            fusion: None,
+            alpha: None,
+            column_type: None,
+            index: None,
+            columns: vec![],
+            column_types: vec![],
+            keywords_column: None,
+            server_version: None,
+        }
+    }
+
+    fn dense(v: &[f64]) -> VectorQuery {
+        VectorQuery::Dense { values: v.to_vec() }
+    }
+
+    fn where_is_null(base: &str) -> dbine_driver::Result<String> {
+        Ok(format!("{base}\nWHERE \"cat\" IS NULL"))
+    }
+
+    #[test]
+    fn pgvector_orders_by_the_operator_of_the_metric() {
+        let mut r = req(dense(&[1.0, 2.5, -3.0]));
+        let s = search(Variant::Postgres, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, (\"embedding\" <=> '[1,2.5,-3]') AS distance FROM \"public\".\"items\"\nORDER BY \"embedding\" <=> '[1,2.5,-3]'\nLIMIT 5"
+        );
+        assert_eq!(s.score_column, "distance");
+        assert!(!s.higher_is_closer);
+        for (m, op) in [("l2", "<->"), ("ip", "<#>"), ("l1", "<+>")] {
+            r.metric = Some(m.into());
+            let s = search(Variant::Postgres, &target(), &r, &where_is_null).unwrap();
+            assert!(
+                s.text
+                    .contains(&format!("ORDER BY \"embedding\" {op} '[1,2.5,-3]'")),
+                "{m}"
+            );
+        }
+    }
+
+    #[test]
+    fn filters_and_threshold_wrap_the_nearest() {
+        let mut r = req(dense(&[1.0]));
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        r.threshold = Some(0.25);
+        let s = search(Variant::Postgres, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT * FROM (\nSELECT *, (\"embedding\" <=> '[1]') AS distance FROM \"public\".\"items\"\nWHERE \"cat\" IS NULL\nORDER BY \"embedding\" <=> '[1]'\nLIMIT 5\n) AS nearest\nWHERE distance <= 0.25\nORDER BY distance"
+        );
+    }
+
+    #[test]
+    fn sparse_and_bit_queries_use_their_own_text() {
+        let mut r = req(VectorQuery::Sparse {
+            indices: vec![0, 3],
+            values: vec![0.5, 2.0],
+            dims: Some(5),
+        });
+        let s = search(Variant::Postgres, &target(), &r, &where_is_null).unwrap();
+        assert!(s.text.contains("<=> '{1:0.5,4:2}/5'"), "{}", s.text);
+        r.query = dense(&[1.0, 0.0, 1.0]);
+        r.metric = Some("hamming".into());
+        let s = search(Variant::Postgres, &target(), &r, &where_is_null).unwrap();
+        assert!(s.text.contains("<~> '101'"), "{}", s.text);
+    }
+
+    #[test]
+    fn cockroach_and_risingwave_take_their_metrics_only() {
+        let mut r = req(dense(&[1.0]));
+        r.metric = Some("l1".into());
+        assert!(search(Variant::Cockroach, &target(), &r, &where_is_null).is_err());
+        search(Variant::RisingWave, &target(), &r, &where_is_null).unwrap();
+        r.query = VectorQuery::Sparse {
+            indices: vec![0],
+            values: vec![1.0],
+            dims: None,
+        };
+        r.metric = None;
+        assert!(search(Variant::Cockroach, &target(), &r, &where_is_null).is_err());
+    }
+
+    #[test]
+    fn cratedb_matches_with_knn_and_scores_higher_closer() {
+        let mut r = req(dense(&[1.0, 2.5]));
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        let s = search(Variant::CrateDb, &target(), &r, &where_is_null).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, _score AS score FROM \"public\".\"items\"\nWHERE KNN_MATCH(\"embedding\", [1,2.5], 5)\n  AND (\"cat\" IS NULL)\nORDER BY _score DESC\nLIMIT 5"
+        );
+        assert!(s.higher_is_closer);
+        r.metric = Some("cosine".into());
+        assert!(search(Variant::CrateDb, &target(), &r, &where_is_null).is_err());
+    }
+
+    /// CrateDB's own condition goes before the grid's, which comes from
+    /// the browse only when it starts with the search's own query: a
+    /// table name with a line break stays in its quotes, and a browse
+    /// that doesn't start with it is refused.
+    #[test]
+    fn cratedb_takes_the_grids_condition_only_after_its_query() {
+        let mut r = req(dense(&[1.0, 2.5]));
+        r.filters = vec![ColumnFilter {
+            column: "cat".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        }];
+        let odd = ObjectRef {
+            kind: "table".into(),
+            schema: Some("doc".into()),
+            name: "t\nx".into(),
+        };
+        let filtered = |q: &str| {
+            dbine_driver::filter::insert_where(q, "\"cat\" IS NULL")
+                .ok_or_else(|| dbine_driver::Error::Unsupported("x".into()))
+        };
+        let s = search(Variant::CrateDb, &odd, &r, &filtered).unwrap();
+        assert_eq!(
+            s.text,
+            "SELECT *, _score AS score FROM \"doc\".\"t\nx\"\nWHERE KNN_MATCH(\"embedding\", [1,2.5], 5)\n  AND (\"cat\" IS NULL)\nORDER BY _score DESC\nLIMIT 5"
+        );
+        let elsewhere = |_: &str| Ok("SELECT * FROM \"x\"\nWHERE \"cat\" IS NULL".to_string());
+        assert!(search(Variant::CrateDb, &target(), &r, &elsewhere).is_err());
+    }
+
+    #[test]
+    fn engines_without_vectors_have_no_search() {
+        assert!(search_spec(Variant::Redshift).is_none());
+        assert!(search(
+            Variant::Materialize,
+            &target(),
+            &req(dense(&[1.0])),
+            &where_is_null
+        )
+        .is_err());
+        assert!(search_spec(Variant::Postgres).unwrap().sparse);
     }
 }

@@ -38,7 +38,8 @@
     "seconds": "{{n}} s",
     "minutes": "{{n}} min {{s}} s",
     "hours": "{{n}} h {{m}} min",
-    "days": "{{n}} g {{h}} h"
+    "days": "{{n}} g {{h}} h",
+    "ms": "{{n}} ms"
   },
   "eta": {
     "calculating": "calcolo…",

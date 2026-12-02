@@ -8,9 +8,9 @@
 //! Answers are compact text; no tool ever shows hosts, users or secrets.
 
 use super::activity::ActivityEntry;
-use super::approvals::{ApprovalKind, Outcome, APPROVAL_TIMEOUT};
-use super::reads::{self, Attempt, How, Refused};
-use super::{effective_level, load_config, Inner, McpClient, McpLevel};
+use super::approvals::{ApprovalKind, ApprovalRequest, Outcome, APPROVAL_TIMEOUT};
+use super::reads::{self, Attempt, How, Refused, NO_USER, REFUSED};
+use super::{cap_of, effective_level, load_config, Inner, McpClient, McpLevel};
 use crate::commands::explorer::{META_LIMIT, SCHEMA_LIMIT};
 use crate::error::CommandError;
 use crate::state::SessionEntry;
@@ -27,7 +27,8 @@ structure are refused. run_query and explain run at once where the database serv
 read-only and the query calls only built-in, side-effect-free functions; otherwise (other functions, or engines that \
 can't enforce reads) the user approves each query in DBine first (it waits up to 2 minutes for the answer). \
 To change data or structure use execute, on connections at the 'write' level: the user must \
-approve each call in DBine (it waits up to 2 minutes for the answer). Pass database \"\" for engines without databases.";
+approve each call in DBine (it waits up to 2 minutes for the answer), unless they turned approvals off in DBine's \
+settings. Pass database \"\" for engines without databases.";
 
 const SAMPLE_MAX: u64 = 100;
 const QUERY_MAX: u64 = 500;
@@ -52,10 +53,10 @@ const NAMES: &[&str] = &[
     super::write::TOOL,
 ];
 
-/// What DBine's own assistant may call (on the tab's connection; a remote
+/// What DBine's own assistant may read (on the tab's connection; a remote
 /// model only the catalog ones, commands/ai.rs REMOTE_TOOLS): no
-/// list_connections (it stays on its connection) and no execute (it never
-/// writes).
+/// list_connections (it stays on its connection). Its writes go through
+/// `execute` ([`assistant_call`]), as an MCP client's.
 pub const ASSISTANT_TOOLS: &[&str] = &[
     "list_databases",
     "list_objects",
@@ -142,6 +143,57 @@ pub(super) struct Done {
     pub rows: Option<u64>,
 }
 
+/// What a call of DBine's assistant returns.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    /// What the model gets.
+    pub text: String,
+    pub failed: bool,
+    /// What a model that may not see data didn't get, for the user only:
+    /// the engine's error, or what a change did.
+    pub withheld: Option<String>,
+}
+
+#[cfg(test)]
+impl Reply {
+    /// `(text, failed)`, as most tests read a call.
+    pub fn parts(self) -> (String, bool) {
+        (self.text, self.failed)
+    }
+}
+
+/// What a model that may not see data gets instead of an engine's error:
+/// an error can quote the rows it was about.
+pub(super) const ERROR_WITHHELD: &str =
+    "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.";
+
+tokio::task_local! {
+    /// While a tool runs for a model that may not see data: the engine's
+    /// error text [`failure`] kept for the user (it returns
+    /// [`ERROR_WITHHELD`] in its place).
+    static WITHHELD: std::cell::RefCell<Option<String>>;
+}
+
+/// Run `f`; when the model may not see data (`!details`), the engine's
+/// errors [`failure`] meets are kept out of what it returns, and come back
+/// apart, for the user.
+pub(super) async fn withholding<T>(
+    details: bool,
+    f: impl std::future::Future<Output = T>,
+) -> (T, Option<String>) {
+    // A tool's future is large: on the heap, not twice on the stack.
+    let f = Box::pin(f);
+    if details {
+        return (f.await, None);
+    }
+    WITHHELD
+        .scope(std::cell::RefCell::new(None), async {
+            let out = f.await;
+            (out, WITHHELD.with(|w| w.borrow_mut().take()))
+        })
+        .await
+}
+
 /// Run a tool and record it in the activity log. `(text, is_error)`.
 pub async fn call(inner: &Inner, client: &McpClient, tool: &str, args: &Value) -> (String, bool) {
     crate::commands::telemetry::track_backend_feature(&inner.state, "mcp_tool");
@@ -173,16 +225,27 @@ pub async fn call(inner: &Inner, client: &McpClient, tool: &str, args: &Value) -
 
 /// DBine's own assistant: the same tools, on the tab's
 /// connection only, at the level the user gave it in the chat (structure, or
-/// also data with "datos"), whatever MCP's settings say. Never writes.
+/// also data with "datos"), whatever MCP's settings say. `execute` writes as
+/// an MCP client's does, unless the connection is read-only or `prod`.
+/// `approved`: the user approved this call in the chat (`false` only when
+/// the approval setting is off and nobody was asked).
 pub async fn assistant_call(
     inner: &Inner,
     conn: &SavedConnection,
     tool: &str,
     args: &Value,
     allow_data: bool,
-) -> (String, bool) {
+    approved: bool,
+) -> Reply {
+    if tool == super::write::TOOL {
+        return super::write::assistant_execute(inner, conn, args, allow_data, approved).await;
+    }
     if !ASSISTANT_TOOLS.contains(&tool) {
-        return (format!("herramienta desconocida: {tool}"), true);
+        return Reply {
+            text: format!("herramienta desconocida: {tool}"),
+            failed: true,
+            withheld: None,
+        };
     }
     let level = if allow_data {
         McpLevel::Read
@@ -191,36 +254,164 @@ pub async fn assistant_call(
     };
     let mut connection = String::new();
     let mut phase = None;
-    let result = run(
-        inner,
-        tool,
-        args,
-        &mut connection,
-        &mut phase,
-        Some((conn.clone(), level)),
-        Who::Chat,
+    let (result, withheld) = withholding(
+        allow_data,
+        run(
+            inner,
+            tool,
+            args,
+            &mut connection,
+            &mut phase,
+            Some((conn.clone(), level)),
+            Who::Chat { approved },
+        ),
     )
     .await;
-    logged(
+    let (text, failed) = logged_withheld(
         inner,
-        "Asistente de DBine",
+        ASSISTANT_CLIENT,
         tool,
         phase,
         args,
         connection,
         result,
+        withheld.as_deref(),
+    );
+    Reply {
+        text,
+        failed,
+        withheld,
+    }
+}
+
+/// What the log calls DBine's own assistant.
+pub(super) const ASSISTANT_CLIENT: &str = "Asistente de DBine";
+
+/// What a scheduled task's agent step may call: the read tools, plus
+/// `execute` when the step allows changes.
+pub const TASK_TOOLS: &[&str] = &[
+    "list_connections",
+    "list_databases",
+    "list_objects",
+    "describe_object",
+    "index_usage",
+    "sample_rows",
+    "run_query",
+    "explain",
+    super::write::TOOL,
+];
+
+/// A connection an agent step may use, and the databases (none: all).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskScope {
+    pub connection_id: String,
+    pub databases: Vec<String>,
+}
+
+/// Called when a request of an agent step waits for the user (the OS
+/// notification).
+pub type OnRequest = Arc<dyn Fn(&ApprovalRequest) + Send + Sync>;
+
+/// A scheduled task's agent step (tasks/agent.rs) as a caller of the tools:
+/// its own client in the log and the approval dialog, only the step's
+/// connections and databases, at the step's level.
+pub struct TaskCaller {
+    /// The task's name, for the approval dialog.
+    pub task: String,
+    /// The log's and the dialog's client: "Tarea «name»", and the id
+    /// "approve all" is kept under (`task:<id>`).
+    pub client: McpClient,
+    pub connections: Vec<TaskScope>,
+    /// `Read`, or `Write` when the step allows changes; a read-only or
+    /// `prod` connection stays at `Read`.
+    pub level: McpLevel,
+    /// Data tools may return rows: a local model, or the step's opt-in to
+    /// send data to a remote one.
+    pub rows: bool,
+    /// The run is in the app, which asks the user itself. Otherwise (the
+    /// OS scheduler's `dbine --run-task`) the open DBine is asked through
+    /// the state store (`relay`), and with DBine closed what needs approval
+    /// is refused at once.
+    pub interactive: bool,
+    /// How long an approval waits for the answer.
+    pub wait: Duration,
+    pub on_request: Option<OnRequest>,
+}
+
+/// What an agent step's call did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskOutcome {
+    /// What the model gets.
+    pub text: String,
+    pub failed: bool,
+    /// It didn't run for want of the user's approval: rejected, unanswered,
+    /// or nobody to ask (DBine closed).
+    pub refused: bool,
+}
+
+/// A scheduled task's agent step: the same tools, on its connections only,
+/// logged under the task's name.
+pub async fn task_call(
+    inner: &Inner,
+    caller: &TaskCaller,
+    tool: &str,
+    args: &Value,
+) -> TaskOutcome {
+    if tool == super::write::TOOL {
+        return super::write::task_execute(inner, caller, args).await;
+    }
+    if !TASK_TOOLS.contains(&tool) {
+        return TaskOutcome {
+            text: format!("herramienta desconocida: {tool}"),
+            failed: true,
+            refused: false,
+        };
+    }
+    let mut connection = String::new();
+    let mut phase = None;
+    let (result, withheld) = withholding(
+        caller.rows,
+        run(
+            inner,
+            tool,
+            args,
+            &mut connection,
+            &mut phase,
+            None,
+            Who::Task(caller),
+        ),
     )
+    .await;
+    let refused = matches!(phase, Some("rejected" | "timeout" | NO_USER));
+    let (text, failed) = logged_withheld(
+        inner,
+        &caller.client.name,
+        tool,
+        phase,
+        args,
+        connection,
+        result,
+        withheld.as_deref(),
+    );
+    TaskOutcome {
+        text,
+        failed,
+        refused,
+    }
 }
 
 /// Who approves a read the engine can't enforce on the server.
 #[derive(Clone, Copy)]
-pub(super) enum Who<'a> {
+pub(crate) enum Who<'a> {
     /// An MCP client: DBine's approval dialog, as for `execute`.
     Mcp(&'a McpClient),
     /// DBine's assistant: the chat already showed the exact query and the
     /// user approved it (or approved the conversation's reads), before
-    /// `assistant_call`.
-    Chat,
+    /// `assistant_call`; `approved: false` when the approval setting is
+    /// off and nobody was asked.
+    Chat { approved: bool },
+    /// A scheduled task's agent step.
+    Task(&'a TaskCaller),
 }
 
 /// The exact query a read of rows will run, for the user to approve first:
@@ -261,20 +452,45 @@ fn logged(
     connection: String,
     result: Result<Done, String>,
 ) -> (String, bool) {
+    logged_withheld(inner, client, tool, phase, args, connection, result, None)
+}
+
+/// [`logged`], with the engine's error the model didn't get (`withheld`)
+/// in the log in place of [`ERROR_WITHHELD`].
+#[allow(clippy::too_many_arguments)]
+fn logged_withheld(
+    inner: &Inner,
+    client: &str,
+    tool: &str,
+    phase: Option<&str>,
+    args: &Value,
+    connection: String,
+    result: Result<Done, String>,
+    withheld: Option<&str>,
+) -> (String, bool) {
     let (ok, rows, error) = match &result {
         Ok(d) => (true, d.rows, None),
-        Err(e) => (false, None, Some(e.clone())),
+        Err(e) => (
+            false,
+            None,
+            Some(match withheld {
+                Some(w) => e.replace(ERROR_WITHHELD, w),
+                None => e.clone(),
+            }),
+        ),
     };
     inner.activity.record(&ActivityEntry {
         id: 0,
         at: chrono::Utc::now().to_rfc3339(),
         client: client.to_string(),
         connection,
+        database: database_of(args),
         tool: match phase {
             Some(p) => format!("{tool}:{p}"),
             None => tool.to_string(),
         },
         summary: summary(tool, args),
+        code: code_of(tool, args),
         ok,
         rows,
         error,
@@ -319,6 +535,25 @@ pub(super) fn summary(tool: &str, args: &Value) -> String {
     }
 }
 
+/// The query or code a call ran or asked to run, whole, for the log (and a
+/// session's notebook); `None` for the other tools.
+pub(super) fn code_of(tool: &str, args: &Value) -> Option<String> {
+    let key = match tool {
+        "run_query" | "explain" => "query",
+        super::write::TOOL => "code",
+        _ => return None,
+    };
+    args.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+/// The database a call named ("" when none).
+pub(super) fn database_of(args: &Value) -> String {
+    args.get("database")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
 pub(super) fn cut(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
@@ -351,17 +586,37 @@ async fn run(
 ) -> Result<Done, String> {
     let default = load_config(&inner.state).default_level;
     if tool == "list_connections" {
-        return list_connections(inner, default);
+        return match who {
+            Who::Task(caller) => task_connections(inner, caller),
+            _ => list_connections(inner, default),
+        };
     }
-    let (conn, level) = match on {
-        Some(c) => c,
-        None => find_connection(inner, arg(args, "connection")?, default)?,
+    let (conn, level) = match (on, who) {
+        (Some(c), _) => c,
+        (None, Who::Task(caller)) => find_task_connection(inner, caller, arg(args, "connection")?)?,
+        (None, _) => find_connection(inner, arg(args, "connection")?, default)?,
     };
     *connection = conn.name.clone();
+    // An agent step's code DBine can't place within its databases: the user
+    // approves it first, whatever the approval setting (scope.rs).
+    let mut unsure = false;
     let needs = match tool {
         "sample_rows" | "run_query" | "explain" => McpLevel::Read,
         _ => McpLevel::Schema,
     };
+    if let Who::Task(caller) = who {
+        if needs == McpLevel::Read && !caller.rows {
+            return Err(format!(
+                "{tool} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura."
+            ));
+        }
+        if tool != "list_databases" {
+            check_task_database(caller, &conn, arg(args, "database")?)?;
+        }
+        if matches!(tool, "run_query" | "explain") {
+            unsure = check_task_code(caller, &conn, arg(args, "query")?)?;
+        }
+    }
     if level < needs {
         return Err(format!(
             "la conexión «{}» tiene el nivel «{}» por MCP y {tool} necesita «{}». El usuario lo puede cambiar en DBine, en la conexión o en Configuración › MCP.",
@@ -377,11 +632,17 @@ async fn run(
     };
     match tool {
         "list_databases" => {
-            let dbs = inner
+            let mut dbs = inner
                 .state
                 .meta_read(&conn.id, "", META_LIMIT, |s| Box::pin(s.list_databases()))
                 .await
                 .map_err(|e| failure(&conn, e))?;
+            if let Who::Task(caller) = who {
+                let allowed = task_databases(caller, &conn);
+                if !allowed.is_empty() {
+                    dbs.retain(|d| allowed.iter().any(|a| a == d));
+                }
+            }
             let n = dbs.len() as u64;
             let text = if dbs.is_empty() {
                 "(this engine has no databases: use database \"\")".to_string()
@@ -451,7 +712,7 @@ async fn run(
         }
         "run_query" => {
             let query = arg(args, "query")?;
-            refuse_writes(&conn, query)?;
+            refuse_writes(&conn, query, phase)?;
             let max = arg_num(args, "max_rows", QUERY_DEFAULT, QUERY_MAX);
             let limit = Duration::from_secs(arg_num(
                 args,
@@ -459,16 +720,24 @@ async fn run(
                 TIMEOUT_DEFAULT,
                 TIMEOUT_MAX,
             ));
-            let (key, entry) = read_only_session(inner, &conn, db).await?;
+            // Nothing connects before the user approves what DBine can't
+            // place.
+            let session = match unsure {
+                true => None,
+                false => Some(read_only_session(inner, &conn, db).await?),
+            };
             let routed = reads::route(
-                approval_free(&conn, query),
+                !unsure && approval_free(&conn, query),
                 async {
-                    if !extension_calls_ok(inner, &key, &entry, &conn, query, limit).await {
+                    let Some((key, entry)) = &session else {
+                        return Ok(Attempt::NotEnforced);
+                    };
+                    if !extension_calls_ok(inner, key, entry, &conn, query, limit).await {
                         return Ok(Attempt::NotEnforced);
                     }
                     match run_op(
                         inner,
-                        &key,
+                        key,
                         entry.clone(),
                         Op::ReadOnly(query.to_string(), max as usize),
                         limit,
@@ -480,7 +749,7 @@ async fn run(
                         Err(RunFail::Failed(e)) => Err(e),
                     }
                 },
-                approve_read(inner, who, tool, args, &conn, db, query),
+                approve_read(inner, who, tool, args, &conn, db, query, unsure),
                 run_read_only(
                     inner,
                     &conn,
@@ -504,9 +773,12 @@ async fn run(
                     driver.info().name
                 ));
             }
-            refuse_writes(&conn, query)?;
+            refuse_writes(&conn, query, phase)?;
             let limit = Duration::from_secs(TIMEOUT_DEFAULT);
-            let (key, entry) = read_only_session(inner, &conn, db).await?;
+            let session = match unsure {
+                true => None,
+                false => Some(read_only_session(inner, &conn, db).await?),
+            };
             // An estimated plan runs nothing where the engine enforces reads
             // (asked with a trivial read, `Op::Probe`: only `Unsupported`
             // says it can't). Elsewhere (SQL Server runs the batch under SHOWPLAN)
@@ -514,16 +786,19 @@ async fn run(
             // A function outside the allowlist asks too: the planner may
             // run one (a user's function declared IMMUTABLE).
             let routed = reads::route(
-                approval_free(&conn, query),
+                !unsure && approval_free(&conn, query),
                 async {
-                    if !extension_calls_ok(inner, &key, &entry, &conn, query, limit).await {
+                    let Some((key, entry)) = &session else {
+                        return Ok(Attempt::NotEnforced);
+                    };
+                    if !extension_calls_ok(inner, key, entry, &conn, query, limit).await {
                         return Ok(Attempt::NotEnforced);
                     }
-                    match run_op(inner, &key, entry.clone(), Op::Probe, limit).await {
+                    match run_op(inner, key, entry.clone(), Op::Probe, limit).await {
                         Err(RunFail::Unsupported) => Ok(Attempt::NotEnforced),
                         _ => run_on(
                             inner,
-                            &key,
+                            key,
                             entry.clone(),
                             Op::Explain(query.to_string()),
                             limit,
@@ -532,7 +807,7 @@ async fn run(
                         .map(Attempt::Done),
                     }
                 },
-                approve_read(inner, who, tool, args, &conn, db, query),
+                approve_read(inner, who, tool, args, &conn, db, query, unsure),
                 run_read_only(inner, &conn, db, Op::Explain(query.to_string()), limit),
             )
             .await;
@@ -631,7 +906,14 @@ pub(super) fn failure(conn: &SavedConnection, e: CommandError) -> String {
             "el túnel SSH de «{}» ejecuta un ProxyCommand sin confirmar: el usuario tiene que conectarse una vez desde DBine",
             conn.name
         ),
-        e => e.to_string(),
+        e => {
+            let text = e.to_string();
+            let kept = WITHHELD.try_with(|w| *w.borrow_mut() = Some(text.clone()));
+            match kept {
+                Ok(()) => ERROR_WITHHELD.to_string(),
+                Err(_) => text,
+            }
+        }
     }
 }
 
@@ -1058,8 +1340,10 @@ pub(super) fn refuse_writes_in(language: Language, query: &str) -> Result<(), St
 }
 
 /// Whether `query` may skip the approval where the engine enforces reads:
-/// it calls only side-effect-free built-ins (`reads::approval_free`), or,
-/// in DAX, it's a single query as the driver's own splitter cuts it
+/// it calls only side-effect-free built-ins (`reads::approval_free`; for
+/// Weaviate's GraphQL, one query that calls no model module; for HelixDB,
+/// one native read batch), or, in DAX,
+/// it's a single query as the driver's own splitter cuts it
 /// (`reads::dax_approval_free`).
 fn approval_free(conn: &SavedConnection, query: &str) -> bool {
     dbine_drivers::find(&conn.config.driver).is_some_and(|d| {
@@ -1128,19 +1412,33 @@ fn only_zero(out: &QueryOutcome) -> bool {
     }
 }
 
-fn refuse_writes(conn: &SavedConnection, query: &str) -> Result<(), String> {
+/// `refuse_writes_in` for the connection's engine. A write it refuses is
+/// logged under its own step (`run_query:refused`), apart from a read that
+/// failed.
+fn refuse_writes(
+    conn: &SavedConnection,
+    query: &str,
+    phase: &mut Option<&'static str>,
+) -> Result<(), String> {
     let driver = dbine_drivers::find(&conn.config.driver)
         .ok_or_else(|| format!("esta versión no incluye el driver '{}'", conn.config.driver))?;
+    let language = driver.info().language;
     // DAX: only queries; the driver's own commands (permissions, renames)
     // change the model.
-    if driver.info().language == Language::Dax {
-        if let Some(kw) = dbine_driver::read_only::dax_first_write(&driver.split_script(query)) {
-            return Err(format!(
-                "DBine solo permite lecturas por MCP: la consulta tiene un comando {kw}"
-            ));
+    let write = if language == Language::Dax {
+        dbine_driver::read_only::dax_first_write(&driver.split_script(query)).map(|kw| {
+            format!("DBine solo permite lecturas por MCP: la consulta tiene un comando {kw}")
+        })
+    } else {
+        refuse_writes_in(language, query).err()
+    };
+    match write {
+        Some(e) => {
+            *phase = Some(REFUSED);
+            Err(e)
         }
+        None => Ok(()),
     }
-    refuse_writes_in(driver.info().language, query)
 }
 
 pub(super) enum Op {
@@ -1192,9 +1490,14 @@ fn approved_head(how: How, mut done: Done) -> Done {
 }
 
 /// The user's approval of a read the engine can't enforce: DBine's dialog
-/// for an MCP client (the log gets the request first, as for `execute`);
-/// DBine's assistant was already approved in the chat.
-pub(super) async fn approve_read(
+/// for an MCP client or an agent step (the log gets the request first, as
+/// for `execute`); DBine's assistant was already approved in the chat.
+/// With the approval setting off nobody is asked; an agent step running
+/// with DBine closed is refused at once while it's on. An agent step's
+/// read DBine can't place within its databases (`unsure`) asks whatever the
+/// setting.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn approve_read(
     inner: &Inner,
     who: Who<'_>,
     tool: &str,
@@ -1202,41 +1505,263 @@ pub(super) async fn approve_read(
     conn: &SavedConnection,
     db: &str,
     code: &str,
+    unsure: bool,
 ) -> Result<How, Refused> {
-    let client = match who {
-        Who::Chat => return Ok(How::ApprovedInChat),
-        Who::Mcp(client) => client,
+    let required = super::policy::required(&inner.state) || unsure;
+    let no_user = if unsure {
+        UNSURE_NO_USER
+    } else {
+        NO_USER_MESSAGE
     };
-    let request = super::write::approval_request(ApprovalKind::Read, client, conn, db, code)
-        .map_err(|message| Refused {
-            message,
-            phase: "request",
-        })?;
+    let (client, wait, task) = match who {
+        Who::Chat { approved: true } => return Ok(How::ApprovedInChat),
+        Who::Chat { approved: false } if required => {
+            return Err(Refused {
+                message: NEEDS_APPROVAL.into(),
+                phase: "rejected",
+            })
+        }
+        _ if !required => return Ok(How::Unasked),
+        Who::Chat { .. } => return Ok(How::Unasked),
+        Who::Mcp(client) => (client, APPROVAL_TIMEOUT, None),
+        Who::Task(caller) if !can_ask(inner, caller) => {
+            return Err(Refused {
+                message: no_user.into(),
+                phase: NO_USER,
+            })
+        }
+        Who::Task(caller) => (&caller.client, caller.wait, Some(caller.task.as_str())),
+    };
+    let request =
+        super::write::approval_request(ApprovalKind::Read, client, conn, db, code, wait, task)
+            .map_err(|message| Refused {
+                message,
+                phase: "request",
+            })?;
     inner.activity.record(&ActivityEntry {
         id: 0,
         at: chrono::Utc::now().to_rfc3339(),
         client: client.name.clone(),
         connection: conn.name.clone(),
+        database: database_of(args),
         tool: format!("{tool}:request"),
         summary: summary(tool, args),
+        code: code_of(tool, args),
         ok: true,
         rows: None,
         error: None,
     });
-    match inner.approvals.ask(request, APPROVAL_TIMEOUT).await {
+    let outcome = match who {
+        Who::Task(caller) => ask_task(inner, caller, request).await,
+        _ => inner.approvals.ask(request, wait).await,
+    };
+    match outcome {
         Outcome::Approved => Ok(How::Approved),
         Outcome::AutoApproved => Ok(How::AutoApproved),
+        Outcome::NotAsked => Ok(How::Unasked),
         Outcome::Rejected => Err(Refused {
             message: "Rechazado por el usuario en DBine: no se ejecutó nada.".into(),
             phase: "rejected",
         }),
+        Outcome::NoUser => Err(Refused {
+            message: no_user.into(),
+            phase: NO_USER,
+        }),
         Outcome::TimedOut => Err(Refused {
             message: format!(
                 "Sin respuesta del usuario en {} segundos: rechazado, no se ejecutó nada.",
-                APPROVAL_TIMEOUT.as_secs()
+                wait.as_secs()
             ),
             phase: "timeout",
         }),
+    }
+}
+
+/// Whether someone can answer an agent step's request: the run is in the
+/// app, or the OS scheduler runs it while DBine is open (its heartbeat).
+pub(super) fn can_ask(inner: &Inner, caller: &TaskCaller) -> bool {
+    caller.interactive || super::relay::gui_alive(&inner.state.store)
+}
+
+/// Ask the user about an agent step's call, with the system notification:
+/// in DBine's dialog when the run is in the app; through the state store
+/// when the OS scheduler runs it and DBine is open (`relay`), which refuses
+/// it if DBine closes meanwhile.
+pub(super) async fn ask_task(
+    inner: &Inner,
+    caller: &TaskCaller,
+    request: ApprovalRequest,
+) -> Outcome {
+    if !can_ask(inner, caller) {
+        return Outcome::NoUser;
+    }
+    if let Some(tell) = &caller.on_request {
+        tell(&request);
+    }
+    if caller.interactive {
+        inner.approvals.ask(request, caller.wait).await
+    } else {
+        super::relay::ask(inner, request, caller.wait).await
+    }
+}
+
+/// What the AI is told when a call needs the user's approval and nobody
+/// can give it: an agent step run by the OS scheduler, with DBine closed.
+pub(super) const NO_USER_MESSAGE: &str = "Hace falta la aprobación del usuario y DBine está cerrado: no se ejecutó nada. Para que estos pasos corran sin aprobación, el usuario la puede desactivar en Configuración › IA.";
+
+/// A call of DBine's assistant that reached the tools unapproved while the
+/// approval setting is on (it never should: the chat asks first).
+const NEEDS_APPROVAL: &str = "Hace falta la aprobación del usuario: no se ejecutó nada.";
+/// What an agent step's call DBine can't place within its databases gets
+/// with DBine closed: turning approvals off doesn't let it run.
+pub(super) const UNSURE_NO_USER: &str = "DBine no puede confirmar que este código use solo las bases de datos de este paso, así que hace falta la aprobación del usuario, y DBine está cerrado: no se ejecutó nada. Nombrá solo esas bases, sin código dinámico.";
+
+/// The connections an agent step may use, as list_connections shows them.
+fn task_connections(inner: &Inner, caller: &TaskCaller) -> Result<Done, String> {
+    let mut lines = Vec::new();
+    for scope in &caller.connections {
+        let Some(c) = inner
+            .state
+            .store
+            .get_connection(&scope.connection_id)
+            .map_err(|e| e.to_string())?
+        else {
+            continue;
+        };
+        let engine = dbine_drivers::find(&c.config.driver)
+            .map(|d| d.info().name)
+            .unwrap_or(c.config.driver.as_str());
+        let dbs = if scope.databases.is_empty() {
+            "all".to_string()
+        } else {
+            scope.databases.join(", ")
+        };
+        lines.push(format!(
+            "{} | {} | {} | databases: {} | id {}",
+            c.name,
+            engine,
+            task_level(&c, caller.level).as_str(),
+            dbs,
+            c.id
+        ));
+    }
+    let n = lines.len() as u64;
+    let text = if lines.is_empty() {
+        // Only the model reads it (a raw string: not a UI message).
+        r"(this step has no connections)".to_string()
+    } else {
+        format!(
+            "name | engine | level | databases | id\n{}",
+            lines.join("\n")
+        )
+    };
+    Ok(Done {
+        text,
+        rows: Some(n),
+    })
+}
+
+/// The step's level on a connection: a read-only or `prod` one never goes
+/// above `read`.
+pub(super) fn task_level(conn: &SavedConnection, level: McpLevel) -> McpLevel {
+    if level > McpLevel::Read && cap_of(conn).is_some() {
+        McpLevel::Read
+    } else {
+        level
+    }
+}
+
+/// The connection an agent step named, if it's one of the step's. Another
+/// one answers as if it didn't exist.
+pub(super) fn find_task_connection(
+    inner: &Inner,
+    caller: &TaskCaller,
+    wanted: &str,
+) -> Result<(SavedConnection, McpLevel), String> {
+    let wanted = wanted.trim();
+    let mut named = Vec::new();
+    for scope in &caller.connections {
+        let Some(c) = inner
+            .state
+            .store
+            .get_connection(&scope.connection_id)
+            .map_err(|e| e.to_string())?
+        else {
+            continue;
+        };
+        if c.id == wanted {
+            let level = task_level(&c, caller.level);
+            return Ok((c, level));
+        }
+        if c.name.trim().eq_ignore_ascii_case(wanted) {
+            named.push(c);
+        }
+    }
+    match named.len() {
+        1 => {
+            let c = named.remove(0);
+            let level = task_level(&c, caller.level);
+            Ok((c, level))
+        }
+        0 => Err(format!(
+            "la conexión «{wanted}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)"
+        )),
+        _ => Err(format!(
+            "hay varias conexiones llamadas «{wanted}»: indicá su id (list_connections)"
+        )),
+    }
+}
+
+/// The databases the step allows on `conn` (none: all).
+pub(super) fn task_databases<'a>(caller: &'a TaskCaller, conn: &SavedConnection) -> &'a [String] {
+    caller
+        .connections
+        .iter()
+        .find(|s| s.connection_id == conn.id)
+        .map(|s| s.databases.as_slice())
+        .unwrap_or(&[])
+}
+
+/// A database outside the step's list is refused.
+pub(super) fn check_task_database(
+    caller: &TaskCaller,
+    conn: &SavedConnection,
+    db: &str,
+) -> Result<(), String> {
+    let allowed = task_databases(caller, conn);
+    if allowed.is_empty() || allowed.iter().any(|a| a == db) {
+        return Ok(());
+    }
+    Err(format!(
+        "la base «{db}» de «{}» no es una de las de este paso: el agente solo usa {}",
+        conn.name,
+        allowed.join(", ")
+    ))
+}
+
+/// What an agent step's `code` names, when the step lists databases on
+/// `conn` (scope.rs): a database outside the list is refused; `Ok(true)`
+/// when DBine can't tell, and the user approves the call first whatever the
+/// approval setting.
+pub(super) fn check_task_code(
+    caller: &TaskCaller,
+    conn: &SavedConnection,
+    code: &str,
+) -> Result<bool, String> {
+    let allowed = task_databases(caller, conn);
+    if allowed.is_empty() {
+        return Ok(false);
+    }
+    let Some(driver) = dbine_drivers::find(&conn.config.driver) else {
+        return Ok(true);
+    };
+    match super::scope::check(driver.info(), &driver.script_dialect(), allowed, code) {
+        super::scope::Scope::Inside => Ok(false),
+        super::scope::Scope::Unsure => Ok(true),
+        super::scope::Scope::Outside(db) => Err(format!(
+            "el código nombra la base «{db}», que no es una de las de este paso: el agente solo usa {}",
+            allowed.join(", ")
+        )),
     }
 }
 

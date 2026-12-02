@@ -87,6 +87,10 @@ pub struct Host {
     alive: AtomicBool,
     /// The host's process; None for a dialed host (its stream ends with it).
     child: Mutex<Option<Child>>,
+    /// The thread that reads the host's frames, where its runs' row sinks
+    /// run: a synchronous call made there would wait for a reply that only
+    /// this thread can read.
+    reader: std::sync::OnceLock<std::thread::ThreadId>,
 }
 
 impl Drop for Host {
@@ -121,6 +125,32 @@ fn dead(package: &str) -> Error {
 
 /// How long a host may take to say it's ready.
 const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a spawn waits for a busy executable (see [`spawn_when_free`]).
+const BUSY_FOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `cmd.spawn()`, tried again for a moment while the executable is busy
+/// (ETXTBSY, on Linux). A file can't be executed while a process has it
+/// open for writing, and a child that another thread of this process forks
+/// inherits every descriptor open at that moment until it execs: a host
+/// just written (the updater's download, a test's script) is busy for the
+/// few milliseconds any other spawn takes. That's not a broken host.
+fn spawn_when_free(cmd: &mut Command) -> std::io::Result<Child> {
+    let until = std::time::Instant::now() + BUSY_FOR;
+    let mut pause = std::time::Duration::from_millis(5);
+    loop {
+        match cmd.spawn() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && std::time::Instant::now() + pause < until =>
+            {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(std::time::Duration::from_millis(200));
+            }
+            r => return r,
+        }
+    }
+}
 
 /// Why a host didn't start.
 enum SpawnError {
@@ -173,7 +203,7 @@ impl Host {
             // CREATE_NO_WINDOW: no console window per driver.
             cmd.creation_flags(0x0800_0000);
         }
-        let mut child = cmd.spawn().map_err(|e| {
+        let mut child = spawn_when_free(&mut cmd).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 SpawnError::Other(Error::Connect(format!(
                     "no se pudo iniciar el driver «{package}»: el sistema o el antivirus lo bloqueó ({e}). Permití {} y volvé a conectar.",
@@ -337,9 +367,10 @@ impl Host {
             next: AtomicU64::new(1),
             alive: AtomicBool::new(true),
             child: Mutex::new(child),
+            reader: std::sync::OnceLock::new(),
         });
         let weak = Arc::downgrade(&host);
-        std::thread::spawn(move || loop {
+        let thread = std::thread::spawn(move || loop {
             let msg: Option<FromHost> = read_frame(&mut reader).ok().flatten();
             let Some(host) = weak.upgrade() else { return };
             match msg {
@@ -350,12 +381,22 @@ impl Host {
                 }
             }
         });
+        // Set before any call can be made: nothing reaches the reader
+        // thread until then.
+        let _ = host.reader.set(thread.thread().id());
         host
     }
 
     /// What the host said it is: its driver id.
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// Whether the calling thread is the one reading this host's frames (a
+    /// row sink of one of its runs): a call made from it would wait for a
+    /// reply that this very thread should read.
+    fn on_reader_thread(&self) -> bool {
+        self.reader.get() == Some(&std::thread::current().id())
     }
 
     pub fn is_alive(&self) -> bool {
@@ -715,7 +756,17 @@ pub struct Launcher {
     dialer: Option<Arc<dyn Dialer>>,
     host: tokio::sync::Mutex<Option<Arc<Host>>>,
     current: Mutex<Option<Arc<Host>>>,
+    /// A second host for the synchronous calls made on the first one's
+    /// reader thread ([`Launcher::get_for_sync_call`]), started the first
+    /// time one is, and when it was last handed out. It closes once idle
+    /// for `side_idle` ms.
+    side: Mutex<Option<(Arc<Host>, std::time::Instant)>>,
+    side_idle: AtomicU64,
 }
+
+/// How long the second host ([`Launcher::get_for_sync_call`]) stays up
+/// with no call.
+const SIDE_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Launcher {
     pub fn new(
@@ -750,6 +801,8 @@ impl Launcher {
             dialer: None,
             host: tokio::sync::Mutex::new(None),
             current: Mutex::new(None),
+            side: Mutex::new(None),
+            side_idle: AtomicU64::new(SIDE_IDLE.as_millis() as u64),
         })
     }
 
@@ -764,6 +817,8 @@ impl Launcher {
             dialer: Some(dialer),
             host: tokio::sync::Mutex::new(None),
             current: Mutex::new(None),
+            side: Mutex::new(None),
+            side_idle: AtomicU64::new(SIDE_IDLE.as_millis() as u64),
         })
     }
 
@@ -883,6 +938,99 @@ impl Launcher {
         .join()
         .map_err(|_| Error::State("no se pudo iniciar el driver".into()))?
     }
+
+    /// The host for a synchronous call (`insert_script`, `table_ddl`…):
+    /// the running one, unless the call is made on its reader thread. That
+    /// is where a run's row sink runs, and a sink may call its driver (a
+    /// database script with data writes each batch of rows as the driver's
+    /// INSERTs, issue #240): the call's reply would come in on the very
+    /// thread waiting for it, and both the run and the host would hang for
+    /// good. Such calls go to a second host of the same driver instead, so
+    /// the reader thread still holds the first one back (a slow sink slows
+    /// the run down rather than piling up its rows).
+    fn get_for_sync_call(self: &Arc<Self>) -> Result<Arc<Host>> {
+        let host = self.get_blocking()?;
+        if !host.on_reader_thread() {
+            return Ok(host);
+        }
+        let mut side = self.side.lock().unwrap();
+        if let Some((h, used)) = side
+            .as_mut()
+            .filter(|(h, _)| h.is_alive() && h.version() == host.version())
+        {
+            *used = std::time::Instant::now();
+            return Ok(h.clone());
+        }
+        let me = self.clone();
+        let started = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| Error::State(e.to_string()))?;
+            rt.block_on(me.start_side())
+        })
+        .join()
+        .map_err(|_| Error::State("no se pudo iniciar el driver".into()))??;
+        *side = Some((started.clone(), std::time::Instant::now()));
+        drop(side);
+        // Closes it once idle; a call that has it keeps it until it ends.
+        let me = Arc::downgrade(self);
+        std::thread::spawn(move || loop {
+            let idle = match me.upgrade() {
+                Some(l) => std::time::Duration::from_millis(l.side_idle.load(Ordering::Relaxed)),
+                None => return,
+            };
+            std::thread::sleep((idle / 4).clamp(
+                std::time::Duration::from_millis(50),
+                std::time::Duration::from_secs(15),
+            ));
+            let Some(l) = me.upgrade() else { return };
+            let mut side = l.side.lock().unwrap();
+            let done = match side.as_ref() {
+                None => true,
+                Some((h, used)) => {
+                    !h.is_alive()
+                        || (used.elapsed() >= idle && h.pending.lock().unwrap().is_empty())
+                }
+            };
+            if done {
+                *side = None;
+                return;
+            }
+        });
+        Ok(started)
+    }
+
+    /// The second host's process id, while it's up
+    /// ([`Launcher::get_for_sync_call`]).
+    pub fn side_pid(&self) -> Option<u32> {
+        self.side
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(h, _)| h.is_alive())
+            .map(|(h, _)| h.pid())
+    }
+
+    /// How long the second host stays up with no call (tests).
+    #[doc(hidden)]
+    pub fn set_side_idle(&self, idle: std::time::Duration) {
+        self.side_idle
+            .store(idle.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Start another host the way [`Launcher::get`] starts the first one.
+    async fn start_side(&self) -> Result<Arc<Host>> {
+        if let Some(d) = &self.dialer {
+            let (w, r) = d.dial(&self.package).await?;
+            let pkg = self.package.clone();
+            return tokio::task::spawn_blocking(move || Host::greet(&pkg, w, r))
+                .await
+                .map_err(|e| Error::State(e.to_string()))?;
+        }
+        let target = self.source.resolve().await?;
+        self.start(&target).await.map_err(SpawnError::into_error)
+    }
 }
 
 /// A driver served by a host process.
@@ -927,7 +1075,7 @@ impl RemoteDriver {
     }
 
     fn blocking(&self, call: Call) -> Result<Reply> {
-        self.launcher.get_blocking()?.call_blocking(call)
+        self.launcher.get_for_sync_call()?.call_blocking(call)
     }
 
     fn id(&self) -> String {
@@ -960,6 +1108,23 @@ impl Driver for RemoteDriver {
     }
     fn supports_map_login(&self) -> bool {
         self.meta.supports_map_login
+    }
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        self.meta.vector_search.clone()
+    }
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        match self.blocking(Call::VectorSearch {
+            driver: self.id(),
+            target: target.clone(),
+            request: req.clone(),
+        })? {
+            Reply::VectorSearch(s) => Ok(s),
+            _ => Err(unexpected()),
+        }
     }
     fn map_login_script(
         &self,
@@ -2246,6 +2411,54 @@ impl Session for RemoteSession {
             .await
             .map(|_| ())
     }
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        match self
+            .host
+            .call(Call::OwnProcessId { session: self.id })
+            .await
+        {
+            Ok(Reply::OwnProcessId(v)) => Ok(v),
+            // A host built before the call: no engine progress.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        match self
+            .host
+            .call(Call::StatementProgress {
+                session: self.id,
+                id: id.to_string(),
+            })
+            .await
+        {
+            Ok(Reply::StatementProgress(v)) => Ok(v),
+            // A host built before the call: nothing reported.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        match self
+            .host
+            .call(Call::StatementStats {
+                session: self.id,
+                sql: sql.to_string(),
+            })
+            .await
+        {
+            Ok(Reply::StatementStats(v)) => Ok(v),
+            // A host built before the call: the engine has nothing on it.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
     async fn profiler_start(&mut self, opts: &ProfilerOptions) -> Result<ProfilerStarted> {
         match self
             .host
@@ -2855,6 +3068,11 @@ mod tests {
         assert!(out.results.is_empty());
         // The channel is still up.
         assert_eq!(s.server_version().await.unwrap(), "1");
+        // The estimate's calls read the older host's refusal as "nothing
+        // reported", the contract's default.
+        assert_eq!(s.own_process_id().await.unwrap(), None);
+        assert_eq!(s.statement_progress("53").await.unwrap(), None);
+        assert_eq!(s.statement_stats("SELECT 1").await.unwrap(), None);
     }
 
     /// A sink that holds its first batch until the test lets it go, the way
@@ -3137,11 +3355,14 @@ mod tests {
             Box<dyn std::io::Read + Send>,
         )> {
             *self.1.lock().unwrap() += 1;
-            let mut child = Command::new(&self.0)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
+            // The fake host was just written: busy while a child another
+            // test forked meanwhile still holds it open.
+            let mut child = spawn_when_free(
+                Command::new(&self.0)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped()),
+            )
+            .unwrap();
             let w = child.stdin.take().unwrap();
             let r = child.stdout.take().unwrap();
             // The process lives as long as its stream.
@@ -3201,6 +3422,35 @@ mod tests {
             "{}",
             bad[0].1
         );
+    }
+
+    /// A host still open for writing (here by the test; in the app, by a
+    /// child another thread forked while the file was being written, until
+    /// that child execs) can't be executed for a moment, ETXTBSY on Linux:
+    /// it starts once it's free and isn't taken for a broken host.
+    #[tokio::test]
+    async fn a_host_busy_for_a_moment_starts_and_is_not_bad() {
+        let dir = tempfile::tempdir().unwrap();
+        let busy = fake_host(dir.path(), "busy", "1.0.1+p1.e3", &[]);
+        let prev = fake_host(dir.path(), "prev", "1.0.0+p1.e3", &[]);
+        let writer = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&busy)
+            .unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(writer);
+        });
+        let source = src(
+            target(&busy, "1.0.1+p1.e3"),
+            Some(target(&prev, "1.0.0+p1.e3")),
+        );
+        let launcher = Launcher::new("fake", None, source.clone());
+        let h = launcher.get().await.unwrap();
+        free.join().unwrap();
+        let bad = source.bad.lock().unwrap().clone();
+        assert_eq!(h.version(), "1.0.1+p1.e3", "{bad:?}");
+        assert!(bad.is_empty(), "{bad:?}");
     }
 
     #[tokio::test]

@@ -85,7 +85,7 @@ fn user_and_used(r: &SimpleQueryRow) -> Option<(ObjectRef, Dependent)> {
 }
 
 /// What a table's `pg_attrdef` row says, as the object lineage reads it.
-fn default_text(c: Catalog) -> String {
+pub(crate) fn default_text(c: Catalog) -> String {
     let expr = "pg_get_expr(d.adbin, d.adrelid)";
     if c.generated() {
         format!(
@@ -581,7 +581,7 @@ impl PgSession {
             }
             _ => {
                 let rows = self
-                    .text(&uses_sql(c, v != Variant::Redshift, |col| self.filter(col)))
+                    .catalog_text(&uses_sql(c, v != Variant::Redshift, |col| self.filter(col)))
                     .await?;
                 let mut f = Found {
                     edges: rows.iter().filter_map(user_and_used).collect(),
@@ -589,7 +589,10 @@ impl PgSession {
                 };
                 self.add_foreign_keys(&mut f).await?;
                 if c.foreign_tables() {
-                    match self.text(&foreign_tables_sql(|col| self.filter(col))).await {
+                    match self
+                        .catalog_text(&foreign_tables_sql(|col| self.filter(col)))
+                        .await
+                    {
                         Ok(rows) => {
                             for r in &rows {
                                 let source = pr::foreign_source(
@@ -613,7 +616,9 @@ impl PgSession {
     }
 
     async fn add_foreign_keys(&self, f: &mut Found) -> Result<()> {
-        let rows = self.text(&foreign_keys_sql(|col| self.filter(col))).await?;
+        let rows = self
+            .catalog_text(&foreign_keys_sql(|col| self.filter(col)))
+            .await?;
         f.edges.extend(rows.iter().filter_map(user_and_used));
         Ok(())
     }
@@ -638,7 +643,7 @@ impl PgSession {
         let mut one_by_one = !batch;
         if batch {
             let sql = bodies_sql(self.pg_catalog(), |col| self.filter(col), GRAPH_DEFINITIONS);
-            match self.text(&sql).await {
+            match self.catalog_text(&sql).await {
                 Ok(rows) => {
                     let mut grouped: Vec<(ObjectRef, bool, Vec<String>)> = Vec::new();
                     for r in &rows {
@@ -792,6 +797,7 @@ impl PgSession {
         };
         g.job_notes.extend(list.notes);
         let total = list.jobs.len();
+        let scan = &dbine_driver::dependencies::with_databases(self, scan).await;
         for job in list.jobs.into_iter().take(JOBS_READ) {
             let r = match Session::job_references(self, database, &job.id, scan).await {
                 Ok(r) => r,
@@ -933,6 +939,7 @@ mod tests {
             foreign_keys: true,
             written_kinds: vec!["view".into(), "function".into()],
             has_schemas: true,
+            databases: None,
         };
         let objects = [
             object("table", "ventas", "pedidos"),

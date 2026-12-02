@@ -14,7 +14,7 @@ path = "src/main.rs"
 # in dbine-driver / dbine-plugin they should all get. Part of each
 # published file's id (docs/on-demand-drivers.md).
 [package.metadata.dbine]
-drivers-epoch = 4
+drivers-epoch = 5
 
 [dependencies]
 # One process-wide TLS crypto provider, installed at start: with several
@@ -37,9 +37,11 @@ sha2 = "0.10"
 # Every driver crate, for tests and for writing the manifest; a release
 # host enables exactly one.
 default = [
+    "ahnlich",
     "athena",
     "bigquery",
     "cassandra",
+    "chroma",
     "clickhouse",
     "cosmosdb",
     "couchdb",
@@ -48,17 +50,23 @@ default = [
     "duckdb",
     "dynamodb",
     "elasticsearch",
+    "faiss",
     "firebird",
     "hana",
+    "helixdb",
     "influxdb",
     "iotdb",
     "ksqldb",
+    "lancedb",
+    "milvus",
     "mongodb",
     "mysql",
     "odbc",
     "oracle",
     "phoenix",
+    "pinecone",
     "postgres",
+    "qdrant",
     "redis",
     "snowflake",
     "solr",
@@ -67,6 +75,7 @@ default = [
     "sqlserver",
     "sqlserver_legacy",
     "trino",
+    "weaviate",
     "libsql",
     "neo4j",
     "orientdb",
@@ -79,9 +88,11 @@ default = [
     "kdb",
     "powerbi",
 ]
+ahnlich = ["dbine-drivers/ahnlich"]
 athena = ["dbine-drivers/athena"]
 bigquery = ["dbine-drivers/bigquery"]
 cassandra = ["dbine-drivers/cassandra"]
+chroma = ["dbine-drivers/chroma"]
 clickhouse = ["dbine-drivers/clickhouse"]
 cosmosdb = ["dbine-drivers/cosmosdb"]
 couchdb = ["dbine-drivers/couchdb"]
@@ -90,17 +101,23 @@ dsql = ["dbine-drivers/dsql"]
 duckdb = ["dbine-drivers/duckdb"]
 dynamodb = ["dbine-drivers/dynamodb"]
 elasticsearch = ["dbine-drivers/elasticsearch"]
+faiss = ["dbine-drivers/faiss"]
 firebird = ["dbine-drivers/firebird"]
 hana = ["dbine-drivers/hana"]
+helixdb = ["dbine-drivers/helixdb"]
 influxdb = ["dbine-drivers/influxdb"]
 iotdb = ["dbine-drivers/iotdb"]
 ksqldb = ["dbine-drivers/ksqldb"]
+lancedb = ["dbine-drivers/lancedb"]
+milvus = ["dbine-drivers/milvus"]
 mongodb = ["dbine-drivers/mongodb"]
 mysql = ["dbine-drivers/mysql"]
 odbc = ["dbine-drivers/odbc"]
 oracle = ["dbine-drivers/oracle"]
 phoenix = ["dbine-drivers/phoenix"]
+pinecone = ["dbine-drivers/pinecone"]
 postgres = ["dbine-drivers/postgres"]
+qdrant = ["dbine-drivers/qdrant"]
 redis = ["dbine-drivers/redis"]
 snowflake = ["dbine-drivers/snowflake"]
 solr = ["dbine-drivers/solr"]
@@ -109,6 +126,7 @@ sqlite = ["dbine-drivers/sqlite"]
 sqlserver = ["dbine-drivers/sqlserver"]
 sqlserver_legacy = ["dbine-drivers/sqlserver_legacy"]
 trino = ["dbine-drivers/trino"]
+weaviate = ["dbine-drivers/weaviate"]
 libsql = ["dbine-drivers/libsql"]
 neo4j = ["dbine-drivers/neo4j"]
 orientdb = ["dbine-drivers/orientdb"]

@@ -72,8 +72,37 @@ pub const CATALOG: &[CatalogModel] = &[
     },
 ];
 
+/// Embedding models, for the vector search's text → vector: the weights
+/// Ollama serves under the same names (f16 nomic from Nomic's own
+/// repository; bge-m3 in Q8_0 from ggml-org, llama.cpp's own), so vectors
+/// made there are found here. Run by a second `llama-server`, so a search
+/// doesn't unload the chat's model.
+pub const EMBED_CATALOG: &[CatalogModel] = &[
+    CatalogModel {
+        id: "nomic-embed-text-v1.5",
+        label: "nomic-embed-text v1.5",
+        detail: "768 dimensiones · el más usado · 274 MB",
+        file: "nomic-embed-text-v1.5.f16.gguf",
+        url: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.f16.gguf",
+        size: 274_290_560,
+        sha256: "f7af6f66802f4df86eda10fe9bbcfc75c39562bed48ef6ace719a251cf1c2fdb",
+        min_ram_gb: 4,
+    },
+    CatalogModel {
+        id: "bge-m3",
+        label: "bge-m3",
+        detail: "1024 dimensiones · multilingüe · 635 MB",
+        file: "bge-m3-q8_0.gguf",
+        url: "https://huggingface.co/ggml-org/bge-m3-Q8_0-GGUF/resolve/main/bge-m3-q8_0.gguf",
+        size: 634_553_760,
+        sha256: "aa473d51f451a22f0fcf39ba3330c14bed38a385712b1113440f69df4047a173",
+        min_ram_gb: 4,
+    },
+];
+
+/// A chat or embedding model of the catalogs.
 pub fn catalog_model(id: &str) -> Option<&'static CatalogModel> {
-    CATALOG.iter().find(|m| m.id == id)
+    CATALOG.iter().chain(EMBED_CATALOG).find(|m| m.id == id)
 }
 
 // -- engine (llama.cpp) -------------------------------------------------------------
@@ -302,10 +331,18 @@ pub fn model_path(dir: &Path, m: &CatalogModel) -> PathBuf {
     dir.join(m.file)
 }
 
-/// Downloaded models (complete files only).
+/// Downloaded chat models (complete files only).
 pub fn installed(dir: &Path) -> Vec<&'static CatalogModel> {
-    CATALOG
-        .iter()
+    complete(dir, CATALOG)
+}
+
+/// Downloaded embedding models (complete files only).
+pub fn installed_embed(dir: &Path) -> Vec<&'static CatalogModel> {
+    complete(dir, EMBED_CATALOG)
+}
+
+fn complete(dir: &Path, list: &'static [CatalogModel]) -> Vec<&'static CatalogModel> {
+    list.iter()
         .filter(|m| {
             std::fs::metadata(model_path(dir, m))
                 .map(|md| md.len() == m.size)
@@ -487,7 +524,13 @@ pub async fn chat(
             "falta el motor de IA: volvé a intentar para descargarlo".into(),
         ));
     }
-    let (base, key) = server::ready(&engine_dir(dir), &model_path(dir, m), cancel).await?;
+    let (base, key) = server::ready(
+        server::Slot::Chat,
+        &engine_dir(dir),
+        &model_path(dir, m),
+        cancel,
+    )
+    .await?;
     // Low temperature: SQL wants the likely answer, not a creative one.
     let body = serde_json::json!({
         "messages": crate::openai::messages(req),
@@ -510,9 +553,69 @@ pub async fn chat(
     }
 }
 
-/// The running `llama-server`: one at a time, with the model of the last
+// -- embeddings ---------------------------------------------------------------------
+
+/// The vector of `text` with a downloaded embedding model (the engine must be
+/// installed: `ensure_engine`). llama.cpp's OpenAI endpoint gives it
+/// normalized, as Ollama does.
+pub async fn embed(dir: &Path, model: &str, text: &str, cancel: &Cancel) -> Result<Vec<f64>> {
+    let m = EMBED_CATALOG
+        .iter()
+        .find(|m| m.id == model)
+        .ok_or_else(|| AiError::NotAvailable("elegí un modelo de embeddings integrado".into()))?;
+    if !installed_embed(dir).iter().any(|x| x.id == m.id) {
+        return Err(AiError::NotAvailable(format!(
+            "el modelo {} no está descargado",
+            m.label
+        )));
+    }
+    if !engine_installed(dir) {
+        return Err(AiError::NotAvailable(
+            "falta el motor de IA: volvé a intentar para descargarlo".into(),
+        ));
+    }
+    let (base, key) = server::ready(
+        server::Slot::Embed,
+        &engine_dir(dir),
+        &model_path(dir, m),
+        cancel,
+    )
+    .await?;
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/v1/embeddings"))
+        .bearer_auth(key)
+        .json(&serde_json::json!({ "model": m.id, "input": text }))
+        .send()
+        .await
+        .map_err(|e| AiError::Provider(format!("el modelo integrado no responde ({e})")))?;
+    let status = resp.status().as_u16();
+    let body: serde_json::Value = resp.json().await.unwrap_or_default();
+    if !(200..300).contains(&status) {
+        let msg = body
+            .pointer("/error/message")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        return Err(AiError::Provider(format!(
+            "el modelo integrado: {msg} (HTTP {status})"
+        )));
+    }
+    body.pointer("/data/0/embedding")
+        .and_then(serde_json::Value::as_array)
+        .filter(|a| !a.is_empty())
+        .and_then(|a| {
+            a.iter()
+                .map(|x| x.as_f64().filter(|f| f.is_finite()))
+                .collect::<Option<Vec<f64>>>()
+        })
+        .ok_or_else(|| {
+            AiError::Provider("el modelo integrado: la respuesta no trae un vector".into())
+        })
+}
+
+/// The running `llama-server`s: one for chats, with the model of the last
 /// chat loaded (loading takes a few seconds, so it stays up between
-/// answers).
+/// answers), and one for embeddings, so a search doesn't unload the chat's
+/// model.
 mod server {
     use super::SERVER_EXE;
     use crate::{AiError, Cancel, Result};
@@ -527,6 +630,59 @@ mod server {
     /// fits with room for the answer.
     const CONTEXT: &str = "16384";
 
+    /// Embedding models read their whole input in one batch: the longest
+    /// input any catalog model takes (bge-m3: 8192 tokens).
+    const EMBED_CONTEXT: &str = "8192";
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Slot {
+        Chat,
+        Embed,
+    }
+
+    impl Slot {
+        fn index(self) -> usize {
+            self as usize
+        }
+        fn pid_file(self) -> &'static str {
+            match self {
+                Slot::Chat => "server.pid",
+                Slot::Embed => "embed-server.pid",
+            }
+        }
+        fn args(self) -> &'static [&'static str] {
+            match self {
+                // Every layer on the GPU (Metal) when there is one; one chat at a time.
+                Slot::Chat => &[
+                    "--n-gpu-layers",
+                    "999",
+                    "--ctx-size",
+                    CONTEXT,
+                    "--parallel",
+                    "1",
+                    "--no-webui",
+                    "--offline",
+                ],
+                // One request at a time, the whole input in one batch.
+                Slot::Embed => &[
+                    "--embeddings",
+                    "--n-gpu-layers",
+                    "999",
+                    "--ctx-size",
+                    EMBED_CONTEXT,
+                    "--batch-size",
+                    EMBED_CONTEXT,
+                    "--ubatch-size",
+                    EMBED_CONTEXT,
+                    "--parallel",
+                    "1",
+                    "--no-webui",
+                    "--offline",
+                ],
+            }
+        }
+    }
+
     struct Running {
         child: Child,
         engine: PathBuf,
@@ -537,41 +693,58 @@ mod server {
         log: Arc<Mutex<VecDeque<String>>>,
     }
 
-    static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
-    static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    static RUNNING: [Mutex<Option<Running>>; 2] = [Mutex::new(None), Mutex::new(None)];
+    static STARTING: [tokio::sync::Mutex<()>; 2] = [
+        tokio::sync::Mutex::const_new(()),
+        tokio::sync::Mutex::const_new(()),
+    ];
 
+    /// Stop both servers.
     pub fn stop() {
-        let taken = RUNNING.lock().ok().and_then(|mut r| r.take());
+        stop_slot(Slot::Chat);
+        stop_slot(Slot::Embed);
+    }
+
+    fn stop_slot(slot: Slot) {
+        let taken = RUNNING[slot.index()].lock().ok().and_then(|mut r| r.take());
         if let Some(mut s) = taken {
             let _ = s.child.kill();
             let _ = s.child.wait();
-            let _ = std::fs::remove_file(s.engine.join("server.pid"));
+            let _ = std::fs::remove_file(s.engine.join(slot.pid_file()));
         }
     }
 
+    /// Stop the server that has `model` loaded, if one has.
     pub fn stop_if(model: &Path) {
-        let running = RUNNING
-            .lock()
-            .ok()
-            .is_some_and(|r| r.as_ref().is_some_and(|s| s.model == model));
-        if running {
-            stop();
+        for slot in [Slot::Chat, Slot::Embed] {
+            let running = RUNNING[slot.index()]
+                .lock()
+                .ok()
+                .is_some_and(|r| r.as_ref().is_some_and(|s| s.model == model));
+            if running {
+                stop_slot(slot);
+            }
         }
     }
 
     /// The server's address and key, with `model` loaded; starts it (or
     /// restarts it with another model) when needed.
-    pub async fn ready(engine: &Path, model: &Path, cancel: &Cancel) -> Result<(String, String)> {
-        let _guard = STARTING.lock().await;
-        if let Ok(mut r) = RUNNING.lock() {
+    pub async fn ready(
+        slot: Slot,
+        engine: &Path,
+        model: &Path,
+        cancel: &Cancel,
+    ) -> Result<(String, String)> {
+        let _guard = STARTING[slot.index()].lock().await;
+        if let Ok(mut r) = RUNNING[slot.index()].lock() {
             if let Some(s) = r.as_mut() {
                 if s.model == model && matches!(s.child.try_wait(), Ok(None)) {
                     return Ok((s.base.clone(), s.key.clone()));
                 }
             }
         }
-        stop();
-        kill_stale(engine);
+        stop_slot(slot);
+        kill_stale(engine, slot);
         let fail = |e: std::io::Error| {
             AiError::Provider(format!("no se pudo iniciar el motor de IA: {e}"))
         };
@@ -592,17 +765,7 @@ mod server {
                 "--api-key",
                 &key,
             ])
-            // Every layer on the GPU (Metal) when there is one; one chat at a time.
-            .args([
-                "--n-gpu-layers",
-                "999",
-                "--ctx-size",
-                CONTEXT,
-                "--parallel",
-                "1",
-                "--no-webui",
-                "--offline",
-            ])
+            .args(slot.args())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
@@ -613,7 +776,7 @@ mod server {
             cmd.creation_flags(0x0800_0000);
         }
         let mut child = cmd.spawn().map_err(fail)?;
-        let _ = std::fs::write(engine.join("server.pid"), child.id().to_string());
+        let _ = std::fs::write(engine.join(slot.pid_file()), child.id().to_string());
         let log = Arc::new(Mutex::new(VecDeque::new()));
         if let Some(err) = child.stderr.take() {
             let log = log.clone();
@@ -633,7 +796,7 @@ mod server {
             });
         }
         let base = format!("http://127.0.0.1:{port}");
-        if let Ok(mut r) = RUNNING.lock() {
+        if let Ok(mut r) = RUNNING[slot.index()].lock() {
             *r = Some(Running {
                 child,
                 engine: engine.to_path_buf(),
@@ -643,22 +806,22 @@ mod server {
                 log,
             });
         }
-        if let Err(e) = wait_ready(&base, cancel).await {
-            stop();
+        if let Err(e) = wait_ready(slot, &base, cancel).await {
+            stop_slot(slot);
             return Err(e);
         }
         Ok((base, key))
     }
 
     /// Wait for `/health` (the model loads first); fails if the server exits.
-    async fn wait_ready(base: &str, cancel: &Cancel) -> Result<()> {
+    async fn wait_ready(slot: Slot, base: &str, cancel: &Cancel) -> Result<()> {
         let client = reqwest::Client::new();
         let deadline = Instant::now() + Duration::from_secs(180);
         loop {
             if cancel.is_cancelled() {
                 return Err(AiError::Cancelled);
             }
-            if let Some(e) = exited() {
+            if let Some(e) = exited(slot) {
                 return Err(e);
             }
             if let Ok(r) = client
@@ -681,8 +844,8 @@ mod server {
     }
 
     /// Why the server stopped, if it did.
-    fn exited() -> Option<AiError> {
-        let mut r = RUNNING.lock().ok()?;
+    fn exited(slot: Slot) -> Option<AiError> {
+        let mut r = RUNNING[slot.index()].lock().ok()?;
         let s = r.as_mut()?;
         let status = s.child.try_wait().ok()??;
         // STATUS_DLL_NOT_FOUND: the Visual C++ runtime is missing.
@@ -703,8 +866,8 @@ mod server {
     }
 
     /// A server left behind by a previous run that didn't close cleanly.
-    fn kill_stale(engine: &Path) {
-        let file = engine.join("server.pid");
+    fn kill_stale(engine: &Path, slot: Slot) {
+        let file = engine.join(slot.pid_file());
         let Ok(pid) = std::fs::read_to_string(&file) else {
             return;
         };
@@ -765,6 +928,12 @@ mod tests {
             assert_eq!(m.sha256.len(), 64);
         }
         assert!(catalog_model("qwen2.5-coder-3b").is_some());
+        for m in EMBED_CATALOG {
+            assert!(m.url.ends_with(m.file));
+            assert_eq!(m.sha256.len(), 64);
+            assert!(catalog_model(m.id).is_some(), "downloadable by id");
+            assert!(!CATALOG.iter().any(|c| c.id == m.id || c.file == m.file));
+        }
         if let Some(e) = ENGINE {
             assert!(e.url.ends_with(e.file));
             assert!(e.url.contains(&format!("/download/{ENGINE_TAG}/")));
@@ -1277,13 +1446,100 @@ mod tests {
         });
         let r = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            server::ready(&engine_dir(d.path()), &model_path(d.path(), m), &cancel),
+            server::ready(
+                server::Slot::Chat,
+                &engine_dir(d.path()),
+                &model_path(d.path(), m),
+                &cancel,
+            ),
         )
         .await
         .expect("the cancel ends the wait");
         assert!(matches!(r, Err(AiError::Cancelled)), "{r:?}");
+
+        // Embeddings run in their own server, in embedding mode, with the
+        // whole input in one batch; its failure says why, like the chat's.
+        let cancel = Cancel::new();
+        let e_model = &EMBED_CATALOG[0];
+        std::fs::File::create(model_path(d.path(), e_model))
+            .unwrap()
+            .set_len(e_model.size)
+            .unwrap();
+        fake_engine(
+            d.path(),
+            "echo \"$@\" > args.txt\necho 'error loading model: bad magic' >&2\nsleep 0.5\nexit 1",
+        );
+        let e = embed(d.path(), e_model.id, "zapatillas", &cancel)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("se cerró al cargar el modelo"), "{e}");
+        let args = std::fs::read_to_string(engine_dir(d.path()).join("args.txt")).unwrap();
+        assert!(args.contains("--embeddings"), "{args}");
+        assert!(args.contains("--ubatch-size 8192"), "{args}");
+        assert!(args.contains(e_model.file), "{args}");
+        assert!(!engine_dir(d.path()).join("embed-server.pid").exists());
+        // A model that isn't downloaded, or isn't an embedding model, is refused.
+        let e = embed(d.path(), "bge-m3", "x", &cancel).await.unwrap_err();
+        assert!(e.to_string().contains("no está descargado"), "{e}");
+        let e = embed(d.path(), m.id, "x", &cancel).await.unwrap_err();
+        assert!(matches!(e, AiError::NotAvailable(_)), "{e}");
+
         // Deleting the model stops an engine that has it loaded; nothing runs now.
         delete(d.path(), m).unwrap();
+        shutdown();
+    }
+
+    /// End to end with the real engine and the embedding catalog: downloads
+    /// llama.cpp and the models (checking their SHA-256) into the folder,
+    /// embeds, and checks the meaning comes through. With
+    /// `DBINE_TEST_OLLAMA_COMPARE=1` and `nomic-embed-text` pulled in Ollama,
+    /// also that Ollama's vector is the built-in one.
+    /// `DBINE_TEST_MODELS=<folder> cargo test -p dbine-ai --lib real_engine_embeddings -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn real_engine_embeddings() {
+        let dir = PathBuf::from(std::env::var("DBINE_TEST_MODELS").expect("DBINE_TEST_MODELS"));
+        let cancel = Cancel::new();
+        ensure_engine(&dir, &|_, _| {}, &cancel).await.unwrap();
+        let cos = |a: &[f64], b: &[f64]| {
+            let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+            let n = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            dot / (n(a) * n(b))
+        };
+        for (m, dims) in EMBED_CATALOG.iter().zip([768, 1024]) {
+            if !installed_embed(&dir).iter().any(|x| x.id == m.id) {
+                download(&dir, m, &|_, _| {}, &cancel).await.unwrap();
+            }
+            let e = |t: &'static str| embed(&dir, m.id, t, &cancel);
+            let shoes = e("zapatillas rojas para correr").await.unwrap();
+            let sport = e("calzado deportivo de color rojo").await.unwrap();
+            let bill = e("la factura de la luz vence el lunes").await.unwrap();
+            assert_eq!(shoes.len(), dims, "{}", m.id);
+            let norm: f64 = shoes.iter().map(|x| x * x).sum::<f64>().sqrt();
+            assert!((norm - 1.0).abs() < 1e-3, "{} normalized: {norm}", m.id);
+            let (near, far) = (cos(&shoes, &sport), cos(&shoes, &bill));
+            println!("{}: near {near:.3} far {far:.3}", m.id);
+            assert!(near > far, "{}: {near} vs {far}", m.id);
+        }
+        if std::env::var("DBINE_TEST_OLLAMA_COMPARE").is_ok() {
+            let text = "zapatillas rojas para correr";
+            let ours = embed(&dir, "nomic-embed-text-v1.5", text, &cancel)
+                .await
+                .unwrap();
+            let req = crate::embed::EmbedRequest {
+                kind: crate::ProviderKind::Ollama,
+                model: "nomic-embed-text".into(),
+                text: text.into(),
+                dims: Some(768),
+            };
+            let theirs = crate::embed::embed(&req, &crate::Endpoints::default(), &cancel)
+                .await
+                .unwrap();
+            let same = cos(&ours, &theirs);
+            println!("built-in vs Ollama nomic-embed-text: cosine {same:.6}");
+            assert!(same > 0.999, "{same}");
+        }
         shutdown();
     }
 

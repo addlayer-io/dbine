@@ -73,5 +73,107 @@
   "index": {
     "summary": "Vector: {{text}}",
     "column": "Vector index"
+  },
+  "search": {
+    "menu": "Vector search…",
+    "title": "Vector search in {{table}}",
+    "noColumn": "This table has no vector column this engine can search.",
+    "column": "Vector column",
+    "source": {
+      "vector": "Vector",
+      "text": "Text with an AI model",
+      "server": "Text (the engine vectorizes it)"
+    },
+    "vector": {
+      "label": "Search vector (JSON)",
+      "sparseLabel": "Sparse vector",
+      "bad": "The vector must be a JSON array of numbers, like [0.1, -2, 3].",
+      "badSparse": "The sparse vector must look like {1:0.5,4:2}/5 or {\"indices\":[0,3],\"values\":[0.5,2]}.",
+      "dims": "The vector has {{got}} dimensions and the column {{want}}."
+    },
+    "text": {
+      "label": "Text to search",
+      "provider": "Provider",
+      "model": "Embedding model",
+      "prefix": "Prefix (optional)",
+      "sameModel": "Use the same model the column's vectors were generated with: with another model the search finds nothing useful.",
+      "remote": "The text is sent to {{vendor}} to turn it into a vector.",
+      "download": "Download the model",
+      "downloading": "Downloading… {{pct}} %",
+      "make": "Generate the vector"
+    },
+    "k": "Results",
+    "metric": "Metric",
+    "threshold": "Threshold",
+    "none": "None",
+    "keywords": "Keywords (hybrid search)",
+    "keywordsHint": "Optional: combined with the vector search",
+    "keywordsColumn": "Keywords field",
+    "keywordsColumnDefault": "The engine's default",
+    "fusion": "How they are combined",
+    "fusions": {
+      "rrf": "By rank (RRF)",
+      "weighted": "By score, weighted"
+    },
+    "alpha": "Vector weight",
+    "preview": "View the query",
+    "openInQuery": "Open in a query",
+    "run": "Search",
+    "label": {
+      "similar": "Similar to row {{row}}",
+      "vector": "Pasted vector",
+      "text": "Text: {{text}}"
+    },
+    "stats": {
+      "title": "Vector search",
+      "returned": "{{returned}} of {{k}} results",
+      "similarity": "Similarity",
+      "distance": "Distance",
+      "fused": "Hybrid search score (vector and keywords combined)",
+      "spread": "min {{min}} · max {{max}} · mean {{avg}} · median {{median}}",
+      "gap": "Gap 1st–2nd: {{gap}}",
+      "gapHint": "How far the first result is from the second: the larger, the clearer the first one is.",
+      "query": "Search vector: {{dims}} dimensions, norm {{norm}}",
+      "normalized": "normalized",
+      "notNormalized": "not normalized",
+      "time": "{{ms}} ms"
+    },
+    "compare": {
+      "show": "Compare with “{{label}}”",
+      "hide": "Hide the comparison",
+      "overlap": "{{n}} results in common ({{pct}} % of this search); the previous one had {{a}} and this one {{b}}.",
+      "row": "Row",
+      "onlyPrevious": "Only in the previous ({{n}}): {{rows}}",
+      "onlyThis": "Only in this one ({{n}}): {{rows}}"
+    },
+    "gridFilters": "With the grid filters ({{n}}): {{filters}}"
+  },
+  "map": {
+    "menu": "Embeddings map…",
+    "title": "Embeddings map of {{table}}",
+    "noColumn": "This table has no dense vector column to plot.",
+    "sample": "Rows",
+    "projection": "Projection",
+    "view": "View",
+    "clusters": "Clusters",
+    "epsHint": "The maximum distance between neighbors (cosine distance with normalized vectors).",
+    "minPoints": "Minimum points",
+    "colorBy": "Color by",
+    "byCluster": "Cluster",
+    "labelBy": "Name of each point",
+    "draw": "Draw",
+    "sampleNote": "Sample: the first {{n}} rows of the table ({{shown}} points), not the whole table",
+    "skipped": "{{n}} without a vector or with other dimensions",
+    "pickHint": "Click a point to see its nearest neighbors in the sample",
+    "rotateHint": "Drag to rotate the map and use the wheel to zoom",
+    "spin": "Spin",
+    "stopSpin": "Stop spinning",
+    "nearest": "nearest in the sample",
+    "cluster": "Cluster {{n}}",
+    "others": "Others",
+    "noise": "Noise (no cluster)",
+    "all": "Points",
+    "picked": "Selected",
+    "neighbors": "Nearest neighbors"
   }
 }

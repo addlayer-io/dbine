@@ -15,6 +15,11 @@ Each driver includes, besides what it already reported:
 - `create_templates`: `[{ kind, label, template }]`. In the text, `{schema}` and
   `{name}` are replaced by the UI.
 - `script_separator`: text that goes between objects in a script (`GO`, `/` or `""`).
+- `vector_is_key`: `boolean`. `true` when the engine keys each row by its vector
+  (Ahnlich): the grid then edits and deletes by a vector `key` column, sent as
+  its numbers and matched on their exact `float32` values, and data compare
+  takes it as the default key. It is `false` for every other engine, where a
+  vector in a primary key can't identify the row.
 
 ## Structure and DDL
 
@@ -34,6 +39,8 @@ Each driver includes, besides what it already reported:
 - `key` identifies the row: its primary key or, if the table has none, all the
   columns with their original value.
 - `set` carries the new values.
+- In an engine with `vector_is_key` (see `list_drivers`), a `key` value can be
+  a list of numbers: the vector that identifies the entry.
 - DBine only generates the code: it appends it to the query or opens it in a
   new one, and the user decides whether to run it.
 - An engine that can't update rows returns `bad_request` with the reason.
@@ -297,6 +304,44 @@ running query; if the connection drops, the next call reconnects.
 - `info`: `[label, value]` pairs (version, role, parameters).
 - `notes`: what the engine can't report and why.
 
+## Estimated time of a query ([`query-editor.md`](query-editor.md#estimated-time))
+
+| Command | args | Returns |
+|---|---|---|
+| `query_estimate` | `{ connectionId, database, sql }` | `QueryEstimate` |
+
+`query_estimate` splits `sql` the way a run does for the connection's driver
+and answers each statement's estimate from what DBine recorded. It is local:
+it never contacts the server, and it has no events or cancellation.
+
+`QueryEstimate` = `{ statements, total_ms, unknown }`:
+
+- `statements`: one `StatementEta` per unit of the script, in order (the
+  indices of `query-progress`'s `statement`): `{ start, end, line, ms,
+  source, runs, engine_source }`. `start` and `end` are UTF-16 offsets in the
+  `sql` sent. `ms` is `null` without an estimate and `0` for a client command
+  (`DELIMITER //`). `source` is `history`, `similar` or `engine`; `runs` is how
+  many runs it rests on (`0` when `engine` gives the plan's estimate), and
+  `engine_source` names the view the engine's figure comes from.
+- `total_ms`: the sum of the known statements, `null` when none is known.
+- `unknown`: how many statements that run have no estimate.
+
+Events, emitted by `execute_query` while an editor run goes on:
+
+- `query-estimate` `{ session_id, estimate }`: at the run's start, and again
+  when the engine's statistics filled some statements. The statistics are
+  asked on the connection's Monitor session with a limit of 1.5 s, and never
+  delay the run.
+- `query-engine-progress` `{ session_id, statement, progress }`: while a
+  statement runs, once it has run 3 s and then every 2 s.
+  `progress` is `{ percent, remaining_ms, phase, source }` (any can be
+  `null`), or `null` when the engine reports nothing for it. It is only
+  emitted for drivers with `capabilities.statement_progress`.
+
+Both stop when the run ends.
+The statements' durations are recorded when each one ends (the
+`statement_times` table: hashes, never SQL).
+
 ## Database script (generator and export)
 
 `generate_script`:
@@ -488,7 +533,9 @@ Events:
 - `severity` is `error`, `warning` or `info`.
 - `Rule`: `{ id, severity, groups }`. `groups` are the engine groups it applies
   to (`sql`, `tsql`, `postgres`, `mysql`, `oracle`, `influxql`, `cql`,
-  `mongodb`, `couchdb`, `search`, `redis`, `etcd`, `cypher`).
+  `mongodb`, `couchdb`, `search`, `redis`, `etcd`, `cypher`, `dax`, `qdrant`,
+  `chroma`, `milvus`, `pinecone`, `weaviate`, `ahnlich`, `lancedb`,
+  `helixdb`).
 - It is text analysis only: it doesn't query the database. Each rule's texts
   are in the interface.
 
@@ -781,3 +828,20 @@ Event: `datagen-progress`, with `{ id, rows, total }`. Cancel:
 - **Cancel:** `data_compare_cancel { run }` stops both reads and the work on
   disk of `data_compare_query`, and the read of `data_compare_query_columns`.
   `run` is the UI's id (empty: the command makes one).
+
+## Vector search ([`vectors.md`](vectors.md#vector-search))
+
+| Command | args | Returns |
+|---|---|---|
+| `vector_search_query` | `{ connectionId, object: ObjectRef, request: VectorSearch }` | `VectorSearchScript` |
+| `vector_map` | `{ connectionId, database, object: ObjectRef, column, sample, request: MapRequest, labelColumn?, colorColumn?, mapId }` | `VectorMap` |
+| `ai_embed` | `{ provider, model, text, dims? }` | `number[]` |
+| `ai_embed_models` | `{ provider }` | `[{ id, detail }]` |
+
+These four take camelCase fields (`connectionId`, `labelColumn`), unlike most of the file; the fields inside `request` and `object` keep their snake_case names.
+
+- `vector_search_query` asks the connection's driver (`Driver::vector_search`) for the native query of a search and runs nothing. The UI then runs the script like any other read, so the connection's read-only mode and approvals apply. `VectorSearch` is `{ column, query, k, metric?, threshold?, filters?, keywords?, fusion?, alpha?, column_type?, index?, columns?, column_types?, keywords_column?, server_version? }`, with `query` one of `{ kind: "dense", values }`, `{ kind: "sparse", indices, values, dims? }` or `{ kind: "text", text }`, and `fusion` `"rrf"` or `"weighted"`. The answer is `{ text, score_column, higher_is_closer }`: the query in the engine's language, the result column that holds each row's score or distance, and whether a higher score is closer. A request the engine's spec doesn't offer (a metric, threshold, filters, keywords, sparse or text query it lacks, a `k` over its limit) returns `bad_request` with the reason; an invalid vector or weight returns `sql`. What each engine offers is in [engine-support.md](engine-support.md#vector-search).
+- `vector_map` reads the first `sample` rows of the table (clamped to 3 to 5,000) with `browse_query`, on a read-only session of its own, and projects and clusters their vectors in the `dbine-vecmap` crate. `request` is `{ projection: "pca" | "tsne" | "umap", dims: 2 | 3, clustering?: { method: "k_means", k } | { method: "dbscan", eps, min_points }, neighbors?, normalize? }` (`normalize` defaults to true: cosine distances). `labelColumn` names each point (absent: the first column that isn't a vector) and `colorColumn` carries the values the points are coloured by. The answer is `{ points: [x, y, z][], clusters?, neighbors, labels, colors, read, skipped }`: each point's coordinates scaled to -1 to 1 (`z` is 0 in 2D), its cluster (`-1` is DBSCAN noise; absent without clustering), its nearest points in the sample (indexes into `points`, closest first), its label and colour value, how many rows were read and how many were left out (NULL vectors and vectors of other dimensions). Every number is about that sample, not the table. A table that returns no rows, or lacks `column`, returns `bad_request`.
+- **Cancel (`vector_map`):** `cancel_query` with `session_id` `vmap:<mapId>` stops the read and the projection (`cancelled`). The session is removed when the command ends.
+- `ai_embed` turns `text` into a vector with an embeddings model of a provider set up for the assistant: `provider` is `embedded`, `ollama`, `lm_studio`, `openai`, `azure_openai`, `gemini`, `xai` or `openai_compatible`; `anthropic`, `claude_code` and `codex` can't embed and return `bad_request`. A built-in model (`nomic-embed-text-v1.5`, `bge-m3`) must be downloaded first (`ai_download_model`, event `ai-download`). When `dims` (the column's dimensions) is given, the answer's length is checked against it: a longer answer is asked again once for `dims` (the `dimensions` parameter), and a mismatch returns `bad_request`; a vector is never cut. The built-in models give their own length only. A provider that fails returns `connect`. It has no event and no cancel; each request to the provider times out after 60 s.
+- `ai_embed_models` lists the provider's embedding models, `id` being what goes in `ai_embed`'s `model`: the built-in catalog with `detail` saying whether each is downloaded, and, for Ollama, LM Studio and the API-key providers, the models whose name looks like an embedding model (an API-key provider that isn't configured returns `bad_request`). Any other model can be typed by hand.
