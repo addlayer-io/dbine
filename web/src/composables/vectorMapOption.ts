@@ -6,7 +6,10 @@
 // opaque, inside a faint wireframe cube), so it needs neither WebGL nor
 // another library. A
 // picked point and its nearest neighbours in the sample are drawn on top.
-// No runtime imports: tested by vectorMapOption.test.mjs.
+// Labels and group names come from the data: the tooltip (HTML) escapes
+// them. Tested by vectorMapOption.test.mjs.
+
+import { escapeHtml } from './escapeHtml';
 
 export const MAP_PALETTE = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'];
 
@@ -122,7 +125,9 @@ export function mapOption(
   }
   const tooltip = {
     backgroundColor: ink.tip, borderColor: ink.tipBorder, textStyle: { color: ink.primary, fontFamily },
-    formatter: (p: { data?: { name?: string }; seriesName?: string }) => `${p.data?.name ?? ''}<br/><span style="opacity:.7">${p.seriesName ?? ''}</span>`,
+    // ECharts sets this as HTML: the label and the group's name go in as text.
+    formatter: (p: { data?: { name?: string }; seriesName?: string }) =>
+      `${escapeHtml(String(p.data?.name ?? ''))}<br/><span style="opacity:.7">${escapeHtml(String(p.seriesName ?? ''))}</span>`,
   };
   const groupNames = series.map((x) => x.name as string);
   const legend = { type: 'scroll', bottom: 0, data: groupNames, textStyle: { color: ink.secondary, fontFamily } };
