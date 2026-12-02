@@ -351,7 +351,9 @@ by the server`, `run_query · approved`, `run_query · approved (approve all)`,
 `run_query · approved in the chat` (DBine's assistant), `execute · without
 asking for approval (turned off)`, and the request, rejection or lack of
 response of the ones that asked. An agent step's call refused because the task
-ran with DBine closed says `rejected: DBine was closed`.
+ran with DBine closed says `rejected: DBine was closed`, and a write sent to
+`run_query` or `explain`, refused before it reaches the server, says
+`run_query · refused: the query writes and this tool only reads`.
 
 Besides MCP clients, the log has DBine's own AIs: "DBine assistant" (the chat)
 and each scheduled task's agent step, as "Task “name”".
@@ -372,13 +374,14 @@ work from:
 - What it only looked at (connections, databases, objects, their structure,
   sample rows) in one text cell, as a list, without repeats.
 - Each query it read with (`run_query`, `explain`) as a SQL cell on the
-  connection and database it used, in order. A failed one keeps its cell, after
-  the error. A rejected one is text. No results come from the agent: you run
-  the cells.
+  connection and database it used, in order. Only the ones that ran: a query
+  that was rejected, refused because it writes, or failed is text with its code
+  (after the error, when it failed), so "Run all" doesn't run it. No results
+  come from the agent: you run the cells.
 - Each write as text with its code, approved or not ("the agent ran this
   write, approved at 14:32"): never a SQL cell, so "Run all" doesn't run it
   again.
-- New cells go to the connection and database of its first query.
+- New cells go to the connection and database of its first query that ran.
 
 The notebook is like any other: it can be edited, run, charted and saved.
 Calls recorded before DBine kept whole queries show their summary instead.

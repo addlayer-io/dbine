@@ -3,7 +3,14 @@
 // Run: `node --test src/composables/vectorMapOption.test.mjs` from web/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_VIEW, groupOrder, mapOption, MAP_PALETTE, project } from './vectorMapOption.ts';
+import { register } from 'node:module';
+
+// The module imports its sibling without an extension (as Vite does): add it for Node.
+register('data:text/javascript,' + encodeURIComponent(
+  "export async function resolve(s, c, n) { return n(/^\\.\\.?\\//.test(s) && !/\\.[a-z]+$/.test(s) ? s + '.ts' : s, c); }",
+));
+
+const { DEFAULT_VIEW, groupOrder, mapOption, MAP_PALETTE, project } = await import('./vectorMapOption.ts');
 
 const ink = { primary: '#111', secondary: '#666', grid: '#eee', axis: '#ddd', tip: '#fff', tipBorder: '#ccc', other: '#bbb' };
 const texts = { group: (k) => `G${k}`, others: 'Otros', noise: 'Ruido', all: 'Todos', picked: 'Elegido', neighbors: 'Vecinos' };
@@ -65,4 +72,39 @@ test('the view turns and zooms the points', () => {
   // Zoom scales what's shown.
   assert.ok(Math.abs(project(p, { yaw: 0, pitch: 0, zoom: 2 }).x - 2) < 1e-9);
   assert.ok(DEFAULT_VIEW.zoom === 1);
+});
+
+test('labels and group names from the data are text, never HTML', () => {
+  const bad = '<img src=x onerror=alert(1)>';
+  const shown = '&lt;img src=x onerror=alert(1)&gt;';
+  const d = { points: pts(4), labels: [bad, 'a & b', '"q\'', 'ok'], groups: [bad, bad, 'g', null], neighbors: [[1], [0], [0], [0]] };
+  for (const dims of [2, 3]) {
+    for (const picked of [null, 0]) {
+      const o = mapOption(d, dims, picked, ink, texts, 'f');
+      const where = `${dims}D, picked ${picked}`;
+      // Every point's tooltip, in every series (groups, "Otros", the picked one and its neighbours).
+      const tips = o.series.filter((s) => s.type === 'scatter').flatMap((s) => s.data.map((p) => o.tooltip.formatter({ data: p, seriesName: s.name })));
+      assert.ok(tips.length >= d.points.length, where);
+      for (const tip of tips) assert.ok(!tip.includes('<img'), `${where}: ${tip}`);
+      assert.ok(tips.some((tip) => tip.startsWith(`${shown}<br/>`)), `${where}: the label, escaped`);
+      assert.ok(tips.some((tip) => tip.includes(`>G${shown}</span>`)), `${where}: the group's name, escaped`);
+      assert.ok(tips.some((tip) => tip.startsWith('a &amp; b<br/>')), where);
+      assert.ok(tips.some((tip) => tip.startsWith('&quot;q&#39;<br/>')), where);
+      // Nothing else turns data into HTML: no other formatter, no rich text, no
+      // legend tooltip (the legend draws its names as plain text).
+      const formatters = [];
+      const walk = (v, path) => {
+        if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
+        else if (v && typeof v === 'object') {
+          for (const [k, x] of Object.entries(v)) {
+            if (k === 'formatter' || k === 'rich' || k === 'renderMode') formatters.push(`${path}.${k}`);
+            walk(x, `${path}.${k}`);
+          }
+        }
+      };
+      walk(o, 'option');
+      assert.deepEqual(formatters, ['option.tooltip.formatter'], where);
+      assert.ok(!o.legend.tooltip?.show, where);
+    }
+  }
 });

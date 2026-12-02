@@ -73,6 +73,7 @@
     "approved_in_chat": "im Chat genehmigt",
     "no_approval": "ohne Genehmigung (deaktiviert)",
     "no_user": "abgelehnt: DBine war geschlossen",
+    "refused": "abgelehnt: Die Abfrage schreibt, dieses Werkzeug liest nur",
     "agentStart": "der Agent der Aufgabe startet"
   },
   "approveAllOn": "Alles wird bis zum Schließen von DBine genehmigt",
@@ -156,6 +157,7 @@
     "nbWroteRows_other": "Der Agent hat diesen Schreibvorgang ausgeführt, genehmigt um {{at}} ({{count}} Zeilen betroffen):",
     "nbRejected": "In DBine abgelehnt: nicht ausgeführt.",
     "nbTimeout": "Keine Antwort in DBine: nicht ausgeführt.",
+    "nbRefused": "DBine hat sie abgelehnt, weil sie schreibt und dieses Werkzeug nur liest: nicht ausgeführt.",
     "nbFailed": "Fehlgeschlagen: {{error}}",
     "nbNotKept": "Eine zu lange Abfrage, um sie vollständig zu speichern: {{summary}}"
   }

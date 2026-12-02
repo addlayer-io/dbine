@@ -73,6 +73,7 @@
     "approved_in_chat": "disetujui di obrolan",
     "no_approval": "tanpa meminta persetujuan (dinonaktifkan)",
     "no_user": "ditolak: DBine sedang tertutup",
+    "refused": "ditolak: kueri menulis data, sedangkan alat ini hanya membaca",
     "agentStart": "agen tugas dimulai"
   },
   "approveAllOn": "Menyetujui semua sampai DBine ditutup",
@@ -149,6 +150,7 @@
     "nbWroteRows_other": "Agen menjalankan penulisan ini, disetujui pukul {{at}} ({{count}} baris terpengaruh):",
     "nbRejected": "Ditolak di DBine: tidak dijalankan.",
     "nbTimeout": "Tidak ada respons di DBine: tidak dijalankan.",
+    "nbRefused": "DBine menolaknya karena kueri ini menulis data, sedangkan alat ini hanya membaca: tidak dijalankan.",
     "nbFailed": "Gagal: {{error}}",
     "nbNotKept": "Kueri yang terlalu panjang untuk disimpan utuh: {{summary}}"
   }

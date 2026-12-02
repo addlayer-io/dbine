@@ -73,6 +73,7 @@
     "approved_in_chat": "approvato nella chat",
     "no_approval": "senza chiedere approvazione (disattivata)",
     "no_user": "rifiutato: DBine era chiuso",
+    "refused": "rifiutato: la query scrive e questo strumento si limita a leggere",
     "agentStart": "l'agente dell'attività si avvia"
   },
   "approveAllOn": "Approva tutto fino alla chiusura di DBine",
@@ -162,6 +163,7 @@
     "nbWroteRows_other": "L'agente ha eseguito questa scrittura, approvata alle {{at}} ({{count}} righe interessate):",
     "nbRejected": "Rifiutata in DBine: non è stata eseguita.",
     "nbTimeout": "Nessuna risposta in DBine: non è stata eseguita.",
+    "nbRefused": "DBine l'ha rifiutata perché scrive, e questo strumento si limita a leggere: non è stata eseguita.",
     "nbFailed": "Non riuscita: {{error}}",
     "nbNotKept": "Una query troppo lunga per essere salvata per intero: {{summary}}"
   }

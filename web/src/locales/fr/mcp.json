@@ -73,6 +73,7 @@
     "approved_in_chat": "approuvé dans le chat",
     "no_approval": "sans demander d'approbation (désactivée)",
     "no_user": "refusé : DBine était fermé",
+    "refused": "refusé : la requête écrit et cet outil ne fait que lire",
     "agentStart": "l'agent de la tâche démarre"
   },
   "approveAllOn": "Approuve tout jusqu'à la fermeture de DBine",
@@ -162,6 +163,7 @@
     "nbWroteRows_other": "L'agent a exécuté cette écriture, approuvée à {{at}} ({{count}} lignes affectées) :",
     "nbRejected": "Rejetée dans DBine : non exécutée.",
     "nbTimeout": "Sans réponse dans DBine : non exécutée.",
+    "nbRefused": "DBine l'a refusée parce qu'elle écrit, et cet outil ne fait que lire : non exécutée.",
     "nbFailed": "Échec : {{error}}",
     "nbNotKept": "Une requête trop longue pour être conservée en entier : {{summary}}"
   }
