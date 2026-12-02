@@ -1785,6 +1785,7 @@ mod tests {
             foreign_keys: true,
             written_kinds: code,
             has_schemas: false,
+            databases: None,
         }
     }
 
