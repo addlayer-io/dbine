@@ -3744,7 +3744,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-bigquery"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3848,7 +3848,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-databricks"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3862,7 +3862,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dremio"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4340,7 +4340,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-snowflake"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
