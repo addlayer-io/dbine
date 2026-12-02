@@ -88,6 +88,263 @@ fn scope_mysql() {
     );
 }
 
+/// MySQL's and MariaDB's versioned comments run on the server: their text
+/// is read as code. One that can't be opened cleanly, or TiDB's own kind,
+/// goes to the user.
+#[test]
+fn scope_versioned_comments() {
+    for id in ["mysql", "mariadb", "tidb"] {
+        all(
+            id,
+            &["ventas"],
+            outside("rrhh"),
+            &[
+                "SELECT /*! * FROM rrhh.empleados */",
+                "/*!DELETE FROM rrhh.empleados*/",
+                "SELECT 1 /*!50000 , (SELECT 1 FROM rrhh.t) */",
+                "SELECT * FROM t /*!50000 , rrhh.t */ WHERE t.a = 1",
+                "SELECT * FROM t /*M!100101 , rrhh.t */",
+                "/*!50000 USE rrhh */",
+            ],
+        );
+        all(
+            id,
+            &["ventas"],
+            Scope::Inside,
+            &[
+                "SELECT /*+ MAX_EXECUTION_TIME(1000) */ * FROM t",
+                "SELECT '/*! rrhh.t */' FROM ventas.t",
+            ],
+        );
+        all(
+            id,
+            &["ventas"],
+            Scope::Unsure,
+            &[
+                // Whether the server runs a block depends on its version
+                // and kind, so nothing opened reads as surely inside.
+                "/*!40101 SET NAMES utf8 */",
+                "SELECT /*! STRAIGHT_JOIN */ * FROM ventas.t",
+                "SELECT 1 /*!50000 , 2 */, '/*! rrhh.t */'",
+                // Words in a block the server skips must not hide a name
+                // it runs.
+                "/*M!999999 (TABLE */ SELECT * FROM rrhh.empleados",
+                "SELECT * FROM /*M! where */ rrhh.empleados",
+                "SELECT * FROM /*!99999 where */ rrhh.empleados",
+                "SELECT * FROM t, /*!99999 where */ rrhh.empleados",
+                "/*!99999 (TABLE */ SELECT * FROM /*! rrhh.t */",
+                // TiDB runs its own kind.
+                "SELECT /*T! * FROM rrhh.empleados */ 1",
+                "SELECT /*T![clustered_index] * FROM rrhh.empleados */ 1",
+                // A comment inside: the server ends the block elsewhere.
+                "SELECT 1 /*! , 2 /* x */ , (SELECT 1 FROM rrhh.t) */",
+                // The server's version digits stop sooner than DBine's.
+                "SELECT * FROM /*!5000012ventas.t */ x",
+                // No end.
+                "SELECT 1 /*! , 2",
+            ],
+        );
+    }
+}
+
+/// Other engines read `/*! … */` as a plain comment: what it holds must
+/// not change how the reader places the code the server runs.
+#[test]
+fn scope_versioned_comments_elsewhere() {
+    for (id, code) in [
+        ("sqlserver", "/*! (x */ SELECT * FROM rrhh.dbo.empleados"),
+        ("sqlserver", "SELECT * FROM /*! where */ rrhh.dbo.empleados"),
+        ("sqlserver", "/*! (x */ DELETE FROM rrhh.dbo.t"),
+        ("clickhouse", "SELECT * FROM /*! where */ rrhh.empleados"),
+        ("postgres", "/*! (x */ SELECT * FROM rrhh.public.t"),
+    ] {
+        assert_ne!(on(id, code), Scope::Inside, "{id}: {code}");
+    }
+}
+
+/// InfluxQL runs a `USE db` line as its own unit, with no `;`: a SHOW on
+/// the next line still starts a statement.
+#[test]
+fn scope_influxql_show_after_use_line() {
+    for code in [
+        "USE ventas\nSHOW MEASUREMENTS ON rrhh",
+        "USE ventas\nSHOW TAG VALUES ON rrhh WITH KEY = host",
+        "USE ventas\nSHOW SERIES ON rrhh",
+    ] {
+        assert_ne!(on("influxdb1", code), Scope::Inside, "{code}");
+    }
+    assert_eq!(on("influxdb1", "SHOW MEASUREMENTS ON rrhh"), Scope::Unsure);
+    assert_eq!(
+        on("influxdb1", "SHOW MEASUREMENTS ON ventas"),
+        Scope::Inside
+    );
+}
+
+/// A FROM clause's tables, after a join's condition or inside parentheses.
+#[test]
+fn scope_from_lists() {
+    all(
+        "mysql",
+        &["ventas"],
+        outside("rrhh"),
+        &[
+            "SELECT * FROM a JOIN b ON a.id=b.id, rrhh.t",
+            "SELECT * FROM a JOIN b ON a.id = b.id AND a.x IN (1, 2), rrhh.t",
+            "SELECT * FROM (t, rrhh.t)",
+            "SELECT * FROM ((t, rrhh.t))",
+            "SELECT * FROM a, (b, rrhh.t)",
+            "SELECT * FROM a JOIN b USING (x), rrhh.t",
+            "SELECT * FROM a STRAIGHT_JOIN b ON a.id = b.id, rrhh.t",
+            "SELECT * FROM t USE INDEX (i), rrhh.t",
+            "SELECT * FROM a JOIN b ON a.id = b.id, rrhh.t WHERE a.x = 1",
+            "SELECT * FROM a JOIN b ON a.id = b.id AND EXISTS (SELECT 1 FROM c), rrhh.t",
+            "SELECT * FROM a JOIN b ON CASE WHEN a.x = 1 THEN 1 END = 1, rrhh.t",
+            "SELECT * FROM a FORCE INDEX (i), rrhh.t",
+            "SELECT * FROM a, (SELECT 1) AS y, rrhh.t",
+            "SELECT * FROM a JOIN b ON a.id = b.id\nWHERE a.x IN (SELECT c.x FROM c JOIN d ON c.id = d.id, rrhh.t)",
+            "UPDATE a JOIN b ON a.id = b.id, rrhh.t SET a.x = 1",
+            "DELETE a FROM a JOIN b ON a.id = b.id, rrhh.t",
+            "DROP TABLE IF EXISTS a, rrhh.t",
+            "CREATE TABLE IF NOT EXISTS rrhh.t (a int)",
+            "DROP VIEW a, rrhh.v",
+        ],
+    );
+    all(
+        "sqlserver",
+        &["ventas"],
+        outside("rrhh"),
+        &[
+            "SELECT * FROM a JOIN b ON a.id=b.id, rrhh.dbo.t",
+            "SELECT * FROM (t, rrhh.dbo.t)",
+            "SELECT * FROM a JOIN b USING (x), rrhh.dbo.t",
+            "SELECT * FROM dbo.t WITH (NOLOCK), rrhh.dbo.t",
+            "SELECT * FROM a JOIN b ON a.id = b.id\nSELECT * FROM c JOIN d ON c.id = d.id, rrhh.dbo.t",
+        ],
+    );
+    all(
+        "mysql",
+        &["ventas"],
+        Scope::Inside,
+        &[
+            "SELECT * FROM a JOIN b ON a.id = b.id WHERE a.x = 1 AND b.y = 2",
+            "SELECT a.x, b.y FROM a JOIN b ON a.id = b.id, c WHERE c.z = a.z ORDER BY a.x, b.y",
+            "SELECT * FROM a JOIN b ON a.id = b.id GROUP BY a.x, b.y HAVING count(a.z) > 1",
+            "SELECT x.a, x.b FROM (SELECT t.a, t.b FROM t) x",
+            "SELECT * FROM t WHERE (t.a, t.b) IN ((1, 2), (3, 4))",
+            "SELECT * FROM a JOIN b ON a.id = b.id LIMIT 1, 2",
+            "SELECT * FROM a JOIN b ON a.id = b.id UNION SELECT c.x, c.y FROM c",
+        ],
+    );
+    all(
+        "sqlserver",
+        &["ventas"],
+        Scope::Inside,
+        &[
+            "SELECT a.x, b.y FROM dbo.a a JOIN dbo.b b ON a.id = b.id WHERE a.x = 1",
+            "SELECT * FROM dbo.t WITH (NOLOCK) WHERE t.a = 1",
+            "SELECT * FROM ventas.dbo.a a JOIN b ON a.id = b.id, ventas.dbo.c",
+        ],
+    );
+    // ClickHouse's ARRAY JOIN lists arrays, not tables.
+    assert_eq!(
+        on(
+            "clickhouse",
+            "SELECT a, b FROM ventas.t ARRAY JOIN n.a AS a, n.b AS b"
+        ),
+        Scope::Inside
+    );
+    // Where the reader can't tell a table's place from a column's, a name
+    // that may hold a database waits for the user.
+    assert_eq!(on("mysql", "(rrhh.t)"), Scope::Unsure);
+    assert_eq!(on("sqlserver", "(rrhh.dbo.t)"), Scope::Unsure);
+}
+
+/// Redis: each line read as the driver reads it, quotes and escapes off.
+#[test]
+fn scope_redis_quoted_commands() {
+    let redis = |code: &str| on_list("redis", &["db0"], code);
+    for code in [
+        "\"SELECT\" 3\nGET k",
+        "'select' 3\nGET k",
+        "SEL\"ECT\" 3",
+        "\"\\x53ELECT\" 3",
+        "SELECT \"3\"",
+        "  select   '3'  # a comment",
+    ] {
+        assert_eq!(redis(code), outside("db3"), "{code}");
+    }
+    assert_eq!(redis("\"MOVE\" k 2"), outside("db2"));
+    assert_eq!(redis("'SWAPDB' 0 1"), outside("db1"));
+    assert_eq!(redis("COPY a b \"db\" 5"), outside("db5"));
+    assert_eq!(redis("copy db b DB 5"), outside("db5"));
+    // RESET is SELECT 0.
+    assert_eq!(on_list("redis", &["db3"], "RESET\nGET k"), outside("db0"));
+    for code in [
+        "\"EVAL\" \"return 1\" 0",
+        "'evalsha' abc 0",
+        "\"FCALL\" f 0",
+        "FLUSHALL",
+        // Lines the driver doesn't parse.
+        "SELECT \"3",
+        "\"SELECT\"3",
+    ] {
+        assert_eq!(redis(code), Scope::Unsure, "{code}");
+    }
+    for code in [
+        "GET \"SELECT 3\"",
+        "SET k 'MOVE k 2'",
+        "# SELECT 3",
+        "GET k # SELECT 3",
+        "SELECT 0",
+        "\"select\" \"0\"",
+    ] {
+        assert_eq!(redis(code), Scope::Inside, "{code}");
+    }
+}
+
+/// MongoDB: `use` wherever the shell parser starts a unit.
+#[test]
+fn scope_mongo_use_anywhere() {
+    for code in [
+        "db.t.find({}); use rrhh\ndb.empleados.find({})",
+        "db.t.find({}) use rrhh",
+        "/**/use rrhh",
+        "/* x */ use rrhh\ndb.empleados.find({})",
+        "db.t.find({}).limit(1); use 'rrhh'",
+        "db.t.find().pretty use rrhh",
+        "use rrhh;",
+        "  use\t\"rrhh\"  ;  ",
+        "db.t.find({ show : \"\n\" }) ; use rrhh",
+        "db.t.find({ a: 'x;' }); use rrhh",
+    ] {
+        assert_eq!(on("mongodb", code), outside("rrhh"), "{code:?}");
+    }
+    for code in [
+        "db.t.find({ use: 1 })",
+        "db.t.find({ a: \"use rrhh\" })",
+        "db.t.find({ a: /use rrhh/i })",
+        "// use rrhh\ndb.t.find({})",
+        "/* use rrhh */ db.t.find({})",
+        "db.use.find({})",
+        "use ventas\ndb.t.find({})",
+        "db.t.find({}); use ventas",
+    ] {
+        assert_eq!(on("mongodb", code), Scope::Inside, "{code:?}");
+    }
+    for code in [
+        // A string or regex that doesn't end, a `use` with more than a name.
+        "db.t.find({ a: \"x })\nuse rrhh",
+        "db.t.find({ a: /x })",
+        "use ventas; db.t.find({})",
+        // A `db` field written any way the parser reads it.
+        "db.t.aggregate([{ $out: { db : \"rrhh\", coll: \"x\" } }])",
+        "db.t.aggregate([{ $out: { \"d\\u0062\": \"rrhh\", coll: \"x\" } }])",
+        "db.t.aggregate([{ $merge: { into: { db/**/: 'rrhh', coll: 'x' } } }])",
+    ] {
+        assert_eq!(on("mongodb", code), Scope::Unsure, "{code:?}");
+    }
+}
+
 #[test]
 fn scope_sql_server() {
     all(
@@ -310,4 +567,180 @@ fn scope_other_languages() {
     assert_eq!(on("powerbi", "EVALUATE 'rrhh'"), Scope::Inside);
     assert_eq!(on("couchbase", "SELECT * FROM t"), Scope::Unsure);
     assert_eq!(on("couchdb", "{\"selector\": {}}"), Scope::Unsure);
+}
+
+/// The driver crates aren't in the release app, so `redis_args` and
+/// `mongo_read` mirror their parsers. These are the functions mirrored, as
+/// they were when the mirrors were checked against them: when one changes,
+/// make the mirror read the same way, then update its fingerprint here.
+#[test]
+fn scope_mirrors_match_the_drivers_parsers() {
+    const REDIS: &str = include_str!("../../../crates/drivers/redis/src/command.rs");
+    const MONGO: &str = include_str!("../../../crates/drivers/mongodb/src/shell.rs");
+    let mirrored: &[(&str, &str, &str, u64)] = &[
+        ("redis", REDIS, "fn placed(", 0xeae3_cc09_8da2_2014),
+        ("redis", REDIS, "fn parse_args(", 0xc5ac_9a26_b795_41ee),
+        ("mongodb", MONGO, "fn pieces(", 0x405f_0fb7_84a1_1cd8),
+        ("mongodb", MONGO, "fn ws(", 0x140c_0b81_6521_0d9e),
+        ("mongodb", MONGO, "fn ident(", 0x4364_3f80_9afb_4591),
+        ("mongodb", MONGO, "fn helper(", 0x30e6_8a1c_a54d_e616),
+        ("mongodb", MONGO, "fn key(", 0x48f2_2489_aa01_ae8e),
+        ("mongodb", MONGO, "fn string(", 0x3131_796e_3155_7678),
+        ("mongodb", MONGO, "fn regex(", 0xf511_2550_2186_834a),
+    ];
+    let mut changed = Vec::new();
+    for (driver, file, signature, want) in mirrored {
+        let got = fingerprint(&source_of(file, signature));
+        if got != *want {
+            changed.push(format!("{driver} `{signature}…`: {got:#x}"));
+        }
+    }
+    assert!(
+        changed.is_empty(),
+        "the drivers' parsers changed since scope.rs mirrored them: {changed:#?}"
+    );
+}
+
+/// A function's text, from its signature to its closing brace at the
+/// signature's indentation, blank space collapsed.
+fn source_of(file: &str, signature: &str) -> String {
+    let start = file
+        .find(signature)
+        .unwrap_or_else(|| panic!("no `{signature}`"));
+    let line = file[..start].rfind('\n').map_or(0, |n| n + 1);
+    let close = format!("\n{}}}\n", &file[line..start]);
+    let end = start + file[start..].find(&close).expect("its end") + close.len();
+    file[start..end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// FNV-1a: the same on every machine and Rust version.
+fn fingerprint(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Lines the Redis driver reads with quotes, escapes and comments: the
+/// mirror places each command where the driver's own units do (its
+/// `split_script`), and takes the same words.
+#[test]
+fn scope_redis_reads_lines_as_the_driver() {
+    let driver = dbine_drivers::find("redis").expect("the redis driver");
+    let lines = [
+        "GET k",
+        "  SET k v  ",
+        "SELECT 3 # comment",
+        "\"SELECT\" 3",
+        "'select' '3'",
+        "SEL\"ECT\" 3",
+        "\"\\x53ELECT\" 3",
+        "SET k \"a \\\"b\\\" c\"",
+        "SET k 'it\\'s'",
+        "SET k \"\\xZZ\"",
+        "SET k \"tab\\there\"   # x",
+        "#SELECT 3",
+        "   # only a comment",
+        "",
+        "SET k \"open",
+        "SET k 'open",
+        "\"SELECT\"3",
+        "SET 'a'b",
+        "SET k \"a\"\t# tab",
+        "ECHO \"\\\\\"",
+        "SET k \"ends with backslash\\",
+    ];
+    for line in lines {
+        let units = driver.split_script(line);
+        match redis_args(line) {
+            Some((args, _)) if args.is_empty() => assert!(units.is_empty(), "{line:?}"),
+            Some((_, span)) => {
+                assert_eq!(units.len(), 1, "{line:?}");
+                assert_eq!(
+                    (units[0].start, units[0].end),
+                    (span.start, span.end),
+                    "{line:?}"
+                );
+            }
+            None => {
+                let t = line.trim_end();
+                let start = t.len() - t.trim_start().len();
+                assert_eq!(units.len(), 1, "{line:?}");
+                assert_eq!((units[0].start, units[0].end), (start, t.len()), "{line:?}");
+            }
+        }
+    }
+    let words = |line: &str| {
+        redis_args(line).map(|(a, _)| {
+            a.iter()
+                .map(|w| String::from_utf8_lossy(w).into_owned())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        words("\"\\x53ELECT\" 3"),
+        Some(vec!["SELECT".into(), "3".into()])
+    );
+    assert_eq!(
+        words("SEL\"ECT\" 3"),
+        Some(vec!["SELECT".into(), "3".into()])
+    );
+    assert_eq!(
+        words("SET k 'it\\'s'"),
+        Some(vec!["SET".into(), "k".into(), "it's".into()])
+    );
+    assert_eq!(
+        words("GET k # SELECT 3"),
+        Some(vec!["GET".into(), "k".into()])
+    );
+    assert_eq!(words("SET k \"open"), None);
+    assert_eq!(words("\"SELECT\"3"), None);
+}
+
+/// MongoDB scripts the shell parser accepts: `mongo_read` finds the `use`
+/// units the driver's own parser finds (its editor units, `split_script`,
+/// the ones `execute` runs).
+#[test]
+fn scope_mongo_reads_use_as_the_driver() {
+    let driver = dbine_drivers::find("mongodb").expect("the mongodb driver");
+    let scripts = [
+        "use rrhh",
+        "use rrhh;\ndb.t.find({})",
+        "db.t.find({}); use rrhh\ndb.e.find({})",
+        "db.t.find({}) use rrhh",
+        "/**/use rrhh",
+        "// c\nuse 'rrhh'",
+        "/* use x */ use \"rrhh\" ;",
+        "db.t.find().pretty use rrhh",
+        "db.t.find({}).sort({ a: 1 }).limit(2) ; use rrhh ; ",
+        "db.t.find({ show : \"\n\" }) ; use rrhh",
+        "db.t.find({ a: 'x;\\'use b' }); use rrhh",
+        "db.t.find({ a: /use [/] x/i }) use rrhh",
+        "db.t.find({ use: 1, show: 2 })",
+        "db.use.find({ a: \"use x\" })",
+        "{ find: \"t\", filter: { use: \"x\" } }\nuse rrhh",
+        "show collections\nuse rrhh\nshow dbs",
+        "use ventas\ndb.t.insertOne({ a: 1 })\nuse rrhh\ndb.t.find({})",
+        "db.t.find(\n  { a: 1 }\n)\n.limit(1)\nuse rrhh",
+        "db.getCollection('use x').find({})\nuse rrhh",
+    ];
+    for code in scripts {
+        let want: Vec<String> = driver
+            .split_script(code)
+            .iter()
+            .filter_map(|u| {
+                let rest = u.text.strip_prefix("use")?;
+                rest.starts_with(char::is_whitespace).then(|| {
+                    rest.trim()
+                        .trim_end_matches(';')
+                        .trim()
+                        .trim_matches(|c| c == '"' || c == '\'')
+                        .to_string()
+                })
+            })
+            .collect();
+        assert_eq!(mongo_read(code).map(|r| r.uses), Some(want), "{code:?}");
+    }
 }
