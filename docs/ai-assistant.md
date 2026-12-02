@@ -25,9 +25,12 @@ your yes ([Approvals](#approvals)).
   "Approve reads in this conversation" never covers a change. If you reject
   it, nothing runs and the model is told so. Never on a read-only connection
   or one tagged `prod`: there the assistant only reads.
-- **What it gets back from a change:** the rows affected. A local model also
-  sees the rows a statement returns (up to 100); a remote model gets only
-  how many there were, never their values.
+- **What it gets back from a change:** a local model gets the rows affected
+  and the rows a statement returns (up to 100), or the engine's error. A
+  remote model only learns whether the change worked: not how many rows it
+  changed, not what it returned and not the engine's error, since an error
+  can quote the rows it was about. Those show under the call in the chat
+  (the list of tools it used) and in the MCP activity, for you only.
 - **Logged:** every change, approved, rejected or run without asking, is in
   the MCP activity as "DBine assistant" (Settings › MCP › Activity).
 - If you ask it "write the query to drop table X", it writes the
@@ -145,7 +148,9 @@ front (it would not fit in the context): it asks for it as it needs it.
   server wrote (a comment, an object's name), with Codex after reading files
   on this computer. "Approve reads in this conversation" covers these too,
   and with approvals off they don't ask. They may also run a change with
-  `execute` (above); what it returns comes back as counts, never rows.
+  `execute` (above): they only learn whether it worked. An engine error from
+  any tool reaches them as a plain failure; its text shows under the call in
+  the chat.
   Each call is a new process (`--no-session-persistence`), so the follow-up
   carries the conversation so far, with each tool call and its result.
 - **Another database:** a tool that names a database other than the tab's is

@@ -143,6 +143,57 @@ pub(super) struct Done {
     pub rows: Option<u64>,
 }
 
+/// What a call of DBine's assistant returns.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    /// What the model gets.
+    pub text: String,
+    pub failed: bool,
+    /// What a model that may not see data didn't get, for the user only:
+    /// the engine's error, or what a change did.
+    pub withheld: Option<String>,
+}
+
+#[cfg(test)]
+impl Reply {
+    /// `(text, failed)`, as most tests read a call.
+    pub fn parts(self) -> (String, bool) {
+        (self.text, self.failed)
+    }
+}
+
+/// What a model that may not see data gets instead of an engine's error:
+/// an error can quote the rows it was about.
+pub(super) const ERROR_WITHHELD: &str =
+    "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.";
+
+tokio::task_local! {
+    /// While a tool runs for a model that may not see data: the engine's
+    /// error text [`failure`] kept for the user (it returns
+    /// [`ERROR_WITHHELD`] in its place).
+    static WITHHELD: std::cell::RefCell<Option<String>>;
+}
+
+/// Run `f`; when the model may not see data (`!details`), the engine's
+/// errors [`failure`] meets are kept out of what it returns, and come back
+/// apart, for the user.
+pub(super) async fn withholding<T>(
+    details: bool,
+    f: impl std::future::Future<Output = T>,
+) -> (T, Option<String>) {
+    // A tool's future is large: on the heap, not twice on the stack.
+    let f = Box::pin(f);
+    if details {
+        return (f.await, None);
+    }
+    WITHHELD
+        .scope(std::cell::RefCell::new(None), async {
+            let out = f.await;
+            (out, WITHHELD.with(|w| w.borrow_mut().take()))
+        })
+        .await
+}
+
 /// Run a tool and record it in the activity log. `(text, is_error)`.
 pub async fn call(inner: &Inner, client: &McpClient, tool: &str, args: &Value) -> (String, bool) {
     crate::commands::telemetry::track_backend_feature(&inner.state, "mcp_tool");
@@ -185,12 +236,16 @@ pub async fn assistant_call(
     args: &Value,
     allow_data: bool,
     approved: bool,
-) -> (String, bool) {
+) -> Reply {
     if tool == super::write::TOOL {
         return super::write::assistant_execute(inner, conn, args, allow_data, approved).await;
     }
     if !ASSISTANT_TOOLS.contains(&tool) {
-        return (format!("herramienta desconocida: {tool}"), true);
+        return Reply {
+            text: format!("herramienta desconocida: {tool}"),
+            failed: true,
+            withheld: None,
+        };
     }
     let level = if allow_data {
         McpLevel::Read
@@ -199,17 +254,20 @@ pub async fn assistant_call(
     };
     let mut connection = String::new();
     let mut phase = None;
-    let result = run(
-        inner,
-        tool,
-        args,
-        &mut connection,
-        &mut phase,
-        Some((conn.clone(), level)),
-        Who::Chat { approved },
+    let (result, withheld) = withholding(
+        allow_data,
+        run(
+            inner,
+            tool,
+            args,
+            &mut connection,
+            &mut phase,
+            Some((conn.clone(), level)),
+            Who::Chat { approved },
+        ),
     )
     .await;
-    logged(
+    let (text, failed) = logged_withheld(
         inner,
         ASSISTANT_CLIENT,
         tool,
@@ -217,7 +275,13 @@ pub async fn assistant_call(
         args,
         connection,
         result,
-    )
+        withheld.as_deref(),
+    );
+    Reply {
+        text,
+        failed,
+        withheld,
+    }
 }
 
 /// What the log calls DBine's own assistant.
@@ -305,18 +369,21 @@ pub async fn task_call(
     }
     let mut connection = String::new();
     let mut phase = None;
-    let result = run(
-        inner,
-        tool,
-        args,
-        &mut connection,
-        &mut phase,
-        None,
-        Who::Task(caller),
+    let (result, withheld) = withholding(
+        caller.rows,
+        run(
+            inner,
+            tool,
+            args,
+            &mut connection,
+            &mut phase,
+            None,
+            Who::Task(caller),
+        ),
     )
     .await;
     let refused = matches!(phase, Some("rejected" | "timeout" | NO_USER));
-    let (text, failed) = logged(
+    let (text, failed) = logged_withheld(
         inner,
         &caller.client.name,
         tool,
@@ -324,6 +391,7 @@ pub async fn task_call(
         args,
         connection,
         result,
+        withheld.as_deref(),
     );
     TaskOutcome {
         text,
@@ -384,9 +452,32 @@ fn logged(
     connection: String,
     result: Result<Done, String>,
 ) -> (String, bool) {
+    logged_withheld(inner, client, tool, phase, args, connection, result, None)
+}
+
+/// [`logged`], with the engine's error the model didn't get (`withheld`)
+/// in the log in place of [`ERROR_WITHHELD`].
+#[allow(clippy::too_many_arguments)]
+fn logged_withheld(
+    inner: &Inner,
+    client: &str,
+    tool: &str,
+    phase: Option<&str>,
+    args: &Value,
+    connection: String,
+    result: Result<Done, String>,
+    withheld: Option<&str>,
+) -> (String, bool) {
     let (ok, rows, error) = match &result {
         Ok(d) => (true, d.rows, None),
-        Err(e) => (false, None, Some(e.clone())),
+        Err(e) => (
+            false,
+            None,
+            Some(match withheld {
+                Some(w) => e.replace(ERROR_WITHHELD, w),
+                None => e.clone(),
+            }),
+        ),
     };
     inner.activity.record(&ActivityEntry {
         id: 0,
@@ -815,7 +906,14 @@ pub(super) fn failure(conn: &SavedConnection, e: CommandError) -> String {
             "el túnel SSH de «{}» ejecuta un ProxyCommand sin confirmar: el usuario tiene que conectarse una vez desde DBine",
             conn.name
         ),
-        e => e.to_string(),
+        e => {
+            let text = e.to_string();
+            let kept = WITHHELD.try_with(|w| *w.borrow_mut() = Some(text.clone()));
+            match kept {
+                Ok(()) => ERROR_WITHHELD.to_string(),
+                Err(_) => text,
+            }
+        }
     }
 }
 

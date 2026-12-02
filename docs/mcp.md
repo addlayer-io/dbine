@@ -347,7 +347,11 @@ created, and the port is the one listed in Settings → MCP server.
 Every call is recorded on this machine with the time, the client, the
 connection, the database, the tool, a summary (the query, trimmed), the
 whole query or code of `run_query`, `explain` and `execute` (up to 64 KB),
-and the result with the number of rows. Never the rows themselves. The last
+and the result with the number of rows, or the engine's error. Never the rows
+themselves. When DBine's assistant or an agent step uses a remote model that
+may not receive data, the model only learns whether a call worked: the
+engine's error and what a change did stay here (and, in the chat, under the
+call). The last
 10,000 are kept and shown in Settings › MCP, filterable by client or by
 connection.
 

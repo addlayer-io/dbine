@@ -640,7 +640,8 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         false,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(!err && desc.contains("name"), "{desc}");
     let (usage, err) = super::tools::assistant_call(
         inner,
@@ -650,7 +651,8 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         false,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(!err && usage.contains("indexes of people"), "{usage}");
     let (msg, err) = super::tools::assistant_call(
         inner,
@@ -660,7 +662,8 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         false,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(
         err && msg.contains("lectura"),
         "no rows without «datos»: {msg}"
@@ -673,7 +676,8 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         true,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(!err && rows.contains("ana"), "{rows}");
     let (msg, err) = super::tools::assistant_call(
         inner,
@@ -683,7 +687,8 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         true,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(err && msg.contains("DELETE"), "{msg}");
     // A read-only connection never takes the assistant's write.
     let mut read_only = hidden.clone();
@@ -696,7 +701,8 @@ async fn assistant_reads_its_connection_at_the_chats_level() {
         true,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(err && msg.contains("solo lectura"), "{msg}");
     let log = inner
         .activity
@@ -726,7 +732,8 @@ async fn index_usage_overview_of_a_database() {
         true,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(
         !err && text.contains("tables read") && text.contains("UNUSED"),
         "{text}"
@@ -941,7 +948,8 @@ async fn assistant_writes_follow_the_approval_setting() {
             true,
             true,
         )
-        .await;
+        .await
+        .parts();
         rows
     };
 
@@ -954,7 +962,8 @@ async fn assistant_writes_follow_the_approval_setting() {
         true,
         true,
     )
-    .await;
+    .await
+    .parts();
     assert!(!err && r.contains("1 rows affected"), "{r}");
     assert!(count().await.contains("\n3\n"));
     // On, but not approved (never happens: the chat asks first): nothing runs.
@@ -966,7 +975,8 @@ async fn assistant_writes_follow_the_approval_setting() {
         true,
         false,
     )
-    .await;
+    .await
+    .parts();
     assert!(err && r.contains("Rechazado"), "{r}");
     assert!(count().await.contains("\n3\n"));
     // The user rejected it in the chat: logged, not run.
@@ -982,7 +992,8 @@ async fn assistant_writes_follow_the_approval_setting() {
         false,
         false,
     )
-    .await;
+    .await
+    .parts();
     assert!(
         !err && r.contains("sin pedir aprobación") && !r.contains("zed"),
         "{r}"
@@ -999,7 +1010,8 @@ async fn assistant_writes_follow_the_approval_setting() {
         true,
         false,
     )
-    .await;
+    .await
+    .parts();
     assert!(err && r.contains("prod"), "{r}");
     assert!(count().await.contains("\n4\n"));
 
@@ -1270,4 +1282,57 @@ async fn agent_step_sql_keeps_to_its_databases() {
             "{tool} {args}: {out:?}"
         );
     }
+}
+
+/// A remote model's `execute` (approvals off, so it runs) gets only
+/// whether it worked: the counts and an engine error that quotes a row's
+/// value stay for the user, in the chat's tool line and the activity log.
+/// A local model gets them.
+#[tokio::test]
+async fn remote_model_gets_only_whether_a_write_worked() {
+    use super::tools::assistant_call;
+    let s = server().await;
+    let inner = &s.rt.inner;
+    let conn = load_connection(&s, "schema-conn");
+    policy::set(&inner.state.store, false, false).unwrap();
+    // SQLite's error names the file it couldn't open: a row's value here.
+    let leak = json!({ "database": "", "code": "attach database '/dbine-no-such-dir/' || (select name from people where id = 1) as z" });
+    let r = assistant_call(inner, &conn, "execute", &leak, false, false).await;
+    assert!(
+        r.failed && !r.text.contains("ana") && r.text.contains("Falló"),
+        "{r:?}"
+    );
+    assert!(
+        r.withheld.as_deref().is_some_and(|w| w.contains("ana")),
+        "{r:?}"
+    );
+    let log = inner
+        .activity
+        .list(Some("Asistente de DBine"), None, 100)
+        .unwrap();
+    assert!(
+        log.iter().any(|e| e.tool == "execute:no_approval"
+            && e.error.as_deref().is_some_and(|x| x.contains("ana"))),
+        "{log:?}"
+    );
+    let insert = json!({ "database": "", "code": "insert into people (name) values ('eva')" });
+    let r = assistant_call(inner, &conn, "execute", &insert, false, false).await;
+    assert!(
+        !r.failed && !r.text.contains("rows affected") && !r.text.contains("statement"),
+        "{r:?}"
+    );
+    assert!(
+        r.withheld
+            .as_deref()
+            .is_some_and(|w| w.contains("1 rows affected")),
+        "{r:?}"
+    );
+    // A local model gets the error and the counts.
+    let r = assistant_call(inner, &conn, "execute", &leak, true, false).await;
+    assert!(
+        r.failed && r.text.contains("ana") && r.withheld.is_none(),
+        "{r:?}"
+    );
+    let r = assistant_call(inner, &conn, "execute", &insert, true, false).await;
+    assert!(!r.failed && r.text.contains("1 rows affected"), "{r:?}");
 }
