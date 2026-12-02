@@ -3744,7 +3744,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-bigquery"
-version = "0.1.17"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4340,7 +4340,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-snowflake"
-version = "0.1.19"
+version = "0.1.18"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
