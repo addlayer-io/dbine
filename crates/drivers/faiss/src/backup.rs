@@ -4,7 +4,7 @@
 //! `restore` copies one back over the index; `delete_backup` removes it.
 
 use crate::console::quote;
-use crate::format::io::{replace_file, write_err};
+use crate::format::io::{clone_over, replace_file, write_err};
 use crate::FaissSession;
 use dbine_driver::{
     BackupAction, BackupEntry, BackupSpec, Error, Field, FieldKind, QueryOutcome, Result,
@@ -104,9 +104,13 @@ fn parse_name(file: &str) -> Option<(String, String, String)> {
 
 /// A file copied whole beside its target, then renamed over it (see
 /// [`replace_file`]), with the source's permissions, as `std::fs::copy`
-/// gives them.
+/// gives them. On APFS the copy is a clone (see [`clone_over`]): instant,
+/// and without taking the space twice.
 pub fn copy(from: &Path, to: &Path) -> Result<()> {
     let mut src = std::fs::File::open(from).map_err(write_err)?;
+    if clone_over(&src, to)? {
+        return Ok(());
+    }
     let perms = src.metadata().map_err(write_err)?.permissions();
     replace_file(to, |f| {
         std::io::copy(&mut src, f).map_err(write_err)?;

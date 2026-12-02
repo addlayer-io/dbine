@@ -40,16 +40,7 @@ pub fn replace_file(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> Result<()>,
 ) -> Result<()> {
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        _ => Path::new("."),
-    };
-    let prefix = format!(
-        ".{}.",
-        path.file_name()
-            .map(|n| n.to_string_lossy())
-            .unwrap_or_default()
-    );
+    let (dir, prefix) = beside(path);
     let mut new = tempfile::Builder::new();
     new.prefix(&prefix).suffix(".dbine.tmp");
     #[cfg(unix)]
@@ -61,6 +52,78 @@ pub fn replace_file(
     write(tmp.as_file_mut())?;
     tmp.persist(path).map_err(|e| write_err(e.error))?;
     Ok(())
+}
+
+/// The folder of `path` and the start of a temporary name beside it.
+fn beside(path: &Path) -> (&Path, String) {
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let prefix = format!(
+        ".{}.",
+        path.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default()
+    );
+    (dir, prefix)
+}
+
+/// `dst`, created as a clone of `src` (APFS): instant, and it shares the
+/// blocks until either file changes. Like `std::fs::copy`, it keeps the
+/// source's permissions. It's created only where nothing exists yet: a
+/// link at `dst` is an `AlreadyExists` error, never followed. That takes
+/// `CLONE_NOFOLLOW`: without it, a link to a file that doesn't exist is
+/// followed and the clone is created where it points.
+#[cfg(target_os = "macos")]
+pub fn clone_new(src: &std::fs::File, dst: &Path) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    /// `<sys/clonefile.h>`; the libc crate doesn't define it.
+    const CLONE_NOFOLLOW: u32 = 0x0001;
+    let dst = std::ffi::CString::new(dst.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    // SAFETY: `src` is an open descriptor and `dst` a NUL-terminated path,
+    // both alive for the call.
+    match unsafe {
+        libc::fclonefileat(
+            src.as_raw_fd(),
+            libc::AT_FDCWD,
+            dst.as_ptr(),
+            CLONE_NOFOLLOW,
+        )
+    } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// `path` replaced with a clone of `src` (see [`clone_new`]), made under a
+/// random name beside it and renamed over it, as [`replace_file`] does.
+/// `false` where the folder can't hold a clone of it (not APFS, another
+/// volume, not macOS): then nothing was written, and the bytes are copied.
+pub fn clone_over(src: &std::fs::File, path: &Path) -> Result<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        let (dir, prefix) = beside(path);
+        let made = tempfile::Builder::new()
+            .prefix(&prefix)
+            .suffix(".dbine.tmp")
+            .make_in(dir, |p| clone_new(src, p));
+        match made {
+            Ok(tmp) => {
+                tmp.persist(path).map_err(|e| write_err(e.error))?;
+                Ok(true)
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EXDEV)) => Ok(false),
+            Err(e) => Err(write_err(e)),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (src, path);
+        Ok(false)
+    }
 }
 
 /// Reads a Faiss file. With `peek`, the bulk vectors (codes, ids, graph
@@ -332,4 +395,74 @@ pub fn fourcc_text(f: &[u8; 4]) -> String {
     f.iter()
         .map(|&c| if c.is_ascii_graphic() { c as char } else { '?' })
         .collect()
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod clone_tests {
+    use super::*;
+
+    /// The file system that holds `p` (`apfs`, `hfs`, `msdos`…).
+    fn fs_type(p: &Path) -> String {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path and a zeroed struct statfs fills.
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { libc::statfs(c.as_ptr(), &mut st) }, 0);
+        // SAFETY: statfs ends the name with a NUL inside the array.
+        unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// On APFS a copy is a clone, made beside the target and renamed over
+    /// it: a link at the target is replaced, and a link where the clone
+    /// would go is refused, never followed.
+    #[test]
+    fn copies_are_clones_that_never_follow_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let canary = outside.path().join("canary");
+        std::fs::write(&canary, "canary").unwrap();
+        let from = dir.path().join("a.faiss");
+        let bytes: Vec<u8> = (0..1_000_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&from, &bytes).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let src = std::fs::File::open(&from).unwrap();
+
+        // Where the clone would go is taken by a link: refused.
+        for target in [&canary, &outside.path().join("missing")] {
+            let link = dir.path().join(".taken");
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(target, &link).unwrap();
+            let err = clone_new(&src, &link).unwrap_err();
+            if fs_type(dir.path()) == "apfs" {
+                assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists, "{err}");
+            }
+        }
+        assert!(!outside.path().join("missing").exists());
+
+        // The target itself is a link: it's replaced, not followed.
+        let to = dir.path().join("b.faiss");
+        std::os::unix::fs::symlink(&canary, &to).unwrap();
+        let cloned = clone_over(&src, &to).unwrap();
+        if fs_type(dir.path()) == "apfs" {
+            assert!(cloned, "APFS clones");
+            assert!(std::fs::symlink_metadata(&to)
+                .unwrap()
+                .file_type()
+                .is_file());
+            assert_eq!(std::fs::read(&to).unwrap(), bytes);
+            let mode = std::fs::metadata(&to).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o640, "the source's permissions");
+        }
+        assert_eq!(std::fs::read_to_string(&canary).unwrap(), "canary");
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".dbine.tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
 }

@@ -16,6 +16,10 @@ tracing.workspace = true
 # Temporary files beside the ones they replace, with names nobody can guess.
 tempfile = "3"
 
+# Copies of index files as APFS clones (fclonefileat).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 # "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
