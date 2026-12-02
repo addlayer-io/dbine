@@ -16949,12 +16949,18 @@
  "El puerto acepta conexiones sin contraseña": [
   "crates/drivers/kdb/src/health.rs"
  ],
+ "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": [
+  "crates/drivers/milvus/src/health.rs"
+ ],
  "El puerto de administración de Milvus (9091 en una instalación estándar) o su URL: de ahí salen el Monitor, los procesos, el profiler y las tareas de índices. Vacío, esas partes lo piden. Zilliz Cloud no lo expone.": [
   "crates/drivers/milvus/src/lib.rs",
   "driver milvus"
  ],
  "El puerto de administración de Milvus ({0}{1}) respondió HTTP {2}: {3}": [
   "crates/drivers/milvus/src/admin.rs"
+ ],
+ "El puerto de administración no está cifrado": [
+  "crates/drivers/milvus/src/health.rs"
  ],
  "El puerto de administración no respondió como Milvus en /api/v1/{0}: {1}": [
   "crates/drivers/milvus/src/admin.rs"
@@ -26732,6 +26738,9 @@
  "La carpeta con los archivos (podés elegir cualquier archivo de adentro). Cada .csv, .tsv, .parquet, .json, .jsonl o .ndjson (también comprimidos con .gz) queda como una vista.": [
   "crates/drivers/duckdb/src/files.rs",
   "driver duckdb_files"
+ ],
+ "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": [
+  "crates/drivers/faiss/src/backup.rs"
  ],
  "La categoría de alertas «{0}» no existe.": [
   "crates/drivers/sqlserver/src/agent/alert.rs"

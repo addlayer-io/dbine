@@ -22047,5 +22047,8 @@
   "{0} (no se ejecutó)": "{0} (tidak dijalankan)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} membaca data dari tabel, dan langkah ini tidak mengizinkan pengiriman data ke penyedia AI: hanya membaca struktur.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Alat | Koneksi | Basis data | Hasil | Durasi |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Di Faiss, pencarian dilakukan pada kolom «vector», yaitu vektor indeks: «{0}» bukan kolom itu."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Di Faiss, pencarian dilakukan pada kolom «vector», yaitu vektor indeks: «{0}» bukan kolom itu.",
+  "El puerto de administración no está cifrado": "Port administrasi tidak terenkripsi",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "Port administrasi (metrik) menggunakan http. DBine tidak mengirim pengguna dan kata sandi ke sana, karena Milvus tidak memintanya di situ, tetapi metrik, klien yang terhubung, dan kueri lambat dikirim melalui jaringan dalam bentuk terbaca, dan siapa pun yang dapat mencapai port tersebut dapat membacanya. Batasi siapa yang dapat mengaksesnya, atau letakkan di belakang proxy dengan TLS dan masukkan URL https-nya pada koneksi.",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "Folder salinan «{0}» adalah tautan ke lokasi lain: DBine tidak menulis salinan melalui tautan. Ganti dengan folder biasa."
 }

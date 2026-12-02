@@ -22047,5 +22047,8 @@
   "{0} (no se ejecutó)": "{0} (non eseguito)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0} legge dati dalle tabelle, e questo passaggio non consente di inviare dati al provider IA: legge solo la struttura.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | Strumento | Connessione | Database | Risultato | Durata |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "In Faiss si cerca nella colonna «vector», il vettore dell'indice: «{0}» non lo è."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "In Faiss si cerca nella colonna «vector», il vettore dell'indice: «{0}» non lo è.",
+  "El puerto de administración no está cifrado": "La porta di amministrazione non è cifrata",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "La porta di amministrazione (metriche) usa http. DBine non le invia l'utente né la password, perché Milvus non li richiede lì, ma le metriche, i client connessi e le query lente viaggiano in chiaro sulla rete, e chiunque raggiunga la porta può leggerli. Limita chi può raggiungerla oppure mettila dietro un proxy con TLS e inserisci il suo URL https nella connessione.",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "La cartella delle copie «{0}» è un collegamento a un'altra posizione: DBine non scrive copie attraverso i collegamenti. Sostituiscila con una cartella."
 }

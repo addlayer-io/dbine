@@ -22047,5 +22047,8 @@
   "{0} (no se ejecutó)": "{0}(실행하지 않음)",
   "{0} lee datos de las tablas, y este paso no permite enviar datos al proveedor de IA: solo lee la estructura.": "{0}은(는) 테이블의 데이터를 읽는데, 이 단계에서는 AI 제공자에게 데이터를 보낼 수 없습니다. 구조만 읽습니다.",
   "| # | Herramienta | Conexión | Base de datos | Resultado | Duración |": "| # | 도구 | 연결 | 데이터베이스 | 결과 | 소요 시간 |",
-  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss에서는 인덱스의 벡터인 «vector» 열에서 검색합니다. «{0}»은(는) 해당하지 않습니다."
+  "En Faiss se busca en la columna «vector», el vector del índice: «{0}» no lo es.": "Faiss에서는 인덱스의 벡터인 «vector» 열에서 검색합니다. «{0}»은(는) 해당하지 않습니다.",
+  "El puerto de administración no está cifrado": "관리 포트가 암호화되어 있지 않습니다",
+  "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "관리 포트(메트릭)는 http를 사용합니다. Milvus는 해당 포트에서 사용자와 비밀번호를 요구하지 않으므로 DBine은 이를 보내지 않지만, 메트릭, 연결된 클라이언트, 느린 쿼리가 네트워크에서 평문으로 전송되며 포트에 접근할 수 있는 사람은 누구나 읽을 수 있습니다. 접근할 수 있는 대상을 제한하거나 TLS가 적용된 프록시 뒤에 두고 연결에 해당 https URL을 입력하세요.",
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "백업 폴더 «{0}»은(는) 다른 위치로 연결되는 링크입니다. DBine은 링크를 통해 백업을 쓰지 않습니다. 폴더로 교체하세요."
 }
