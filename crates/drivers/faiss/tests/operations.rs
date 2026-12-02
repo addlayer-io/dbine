@@ -272,3 +272,77 @@ async fn what_faiss_lacks_says_why() {
     let p = s.permissions(None).await.unwrap();
     assert_eq!(p.backup, dbine_driver::Access::Allowed);
 }
+
+/// A link left in the folder under the name a temporary file once had
+/// (`.<file>.dbine-<pid>.tmp`, `.dbine-copy-<pid>.tmp`) is never written
+/// through: saving an index and its fields, a backup and a restore leave
+/// the file it points to as it was, and still do their work.
+#[cfg(unix)]
+#[tokio::test]
+async fn writes_never_follow_a_link_left_in_the_folder() {
+    use dbine_driver_faiss::format::read::read_file;
+    let dir = folder();
+    let outside = tempfile::tempdir().unwrap();
+    let canary = outside.path().join("canary");
+    std::fs::write(&canary, "canary").unwrap();
+    let pid = std::process::id();
+    let backups = dir.path().join(".faiss-backups");
+    std::fs::create_dir(&backups).unwrap();
+    for link in [
+        dir.path().join(format!(".conids.faiss.dbine-{pid}.tmp")),
+        dir.path().join(format!(".conids.jsonl.dbine-{pid}.tmp")),
+        dir.path().join(format!(".dbine-copy-{pid}.tmp")),
+        backups.join(format!(".dbine-copy-{pid}.tmp")),
+    ] {
+        std::os::unix::fs::symlink(&canary, link).unwrap();
+    }
+    let untouched = || assert_eq!(std::fs::read_to_string(&canary).unwrap(), "canary");
+    let index = dir.path().join("conids.faiss");
+    let sidecar = dir.path().join("conids.jsonl");
+    let before = read_file(&index, false).unwrap().ntotal();
+
+    let mut s = driver().connect(&cfg(dir.path()), None).await.unwrap();
+    run(&mut s, "remove_ids conids {\"ids\": [1000]}").await;
+    untouched();
+    assert_eq!(read_file(&index, false).unwrap().ntotal(), before - 1);
+    let fields = std::fs::read_to_string(&sidecar).unwrap();
+    assert!(
+        !fields.contains("1000") && fields.contains("huérfano"),
+        "{fields}"
+    );
+    let saved = std::fs::read(&index).unwrap();
+
+    run(&mut s, "backup conids").await;
+    untouched();
+    let list = s.backups(None).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(std::fs::read(backups.join(&list[0].id)).unwrap(), saved);
+
+    run(&mut s, "remove_ids conids {\"ids\": [5]}").await;
+    let restore = format!("restore {{\"backup\": \"{}\"}}", list[0].id);
+    run(&mut s, &restore).await;
+    untouched();
+    assert_eq!(std::fs::read(&index).unwrap(), saved);
+    assert_eq!(std::fs::read_to_string(&sidecar).unwrap(), fields);
+    for f in [&index, &sidecar] {
+        assert!(std::fs::symlink_metadata(f).unwrap().file_type().is_file());
+    }
+}
+
+/// A backups folder that is a link to somewhere else is refused: the
+/// copies would land wherever it points.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_backups_folder_that_is_a_link_is_refused() {
+    let dir = folder();
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), dir.path().join(".faiss-backups")).unwrap();
+    let mut s = driver().connect(&cfg(dir.path()), None).await.unwrap();
+    let mut out = QueryOutcome::default();
+    let err = s
+        .execute("backup conids", 10_000, &mut out)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains(".faiss-backups"), "{err}");
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+}

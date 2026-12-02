@@ -26739,6 +26739,9 @@
   "crates/drivers/duckdb/src/files.rs",
   "driver duckdb_files"
  ],
+ "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": [
+  "crates/drivers/faiss/src/backup.rs"
+ ],
  "La categoría de alertas «{0}» no existe.": [
   "crates/drivers/sqlserver/src/agent/alert.rs"
  ],

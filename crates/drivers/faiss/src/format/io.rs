@@ -5,6 +5,7 @@
 
 use dbine_driver::{Error, Result};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 pub const TRUNCATED: &str =
     "El archivo termina antes de tiempo: no es un índice de Faiss completo.";
@@ -26,6 +27,40 @@ fn io_err(e: std::io::Error) -> Error {
 
 pub fn write_err(e: std::io::Error) -> Error {
     Error::Query(format!("No se pudo escribir el archivo del índice: {e}"))
+}
+
+/// Writes `path` whole: `write` fills a new file beside it, which is then
+/// renamed over it, so a reader never sees half a file. The new file's
+/// name is random and it's created only where nothing exists yet, so
+/// nothing already in the folder (a link to another file) is written
+/// through; the rename replaces a link at `path` itself, never what it
+/// points to. It gets the permissions `File::create` gives a new file;
+/// `write` may change them. On failure the new file is removed.
+pub fn replace_file(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> Result<()>,
+) -> Result<()> {
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let prefix = format!(
+        ".{}.",
+        path.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default()
+    );
+    let mut new = tempfile::Builder::new();
+    new.prefix(&prefix).suffix(".dbine.tmp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        new.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    let mut tmp = new.tempfile_in(dir).map_err(write_err)?;
+    write(tmp.as_file_mut())?;
+    tmp.persist(path).map_err(|e| write_err(e.error))?;
+    Ok(())
 }
 
 /// Reads a Faiss file. With `peek`, the bulk vectors (codes, ids, graph
