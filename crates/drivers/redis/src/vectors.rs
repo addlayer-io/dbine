@@ -678,6 +678,26 @@ impl FtIndex {
     pub fn create_command(&self) -> String {
         crate::ddl::line_of(&self.create_args())
     }
+
+    /// The index's definition: the `FT.CREATE` that makes it, and a `#`
+    /// line naming the vector fields whose settings `FT.INFO` doesn't
+    /// report (each as the console writes it: a line break in a name
+    /// stays in the comment).
+    pub fn definition(&self) -> String {
+        let mut s = self.create_command();
+        let unknown: Vec<String> = self
+            .unreported_vectors()
+            .into_iter()
+            .map(crate::command::quote_arg)
+            .collect();
+        if !unknown.is_empty() {
+            s.push_str(&format!(
+                "\n# FT.INFO de este servidor no informa la configuración de {}: completá su algoritmo, TYPE, DIM y DISTANCE_METRIC antes de ejecutarlo.",
+                unknown.join(", ")
+            ));
+        }
+        s
+    }
 }
 
 /// One attribute of `FT.INFO`.
@@ -2491,6 +2511,15 @@ mod tests {
             index_columns(&ix)[1],
             ("emb".to_string(), "VECTOR".to_string())
         );
+        assert!(ix.definition().ends_with("\n# FT.INFO de este servidor no informa la configuración de emb: completá su algoritmo, TYPE, DIM y DISTANCE_METRIC antes de ejecutarlo."), "{}", ix.definition());
+        // An attribute named with a line break (whoever made the index
+        // chose it) stays in the comment: the definition is one command.
+        let mut odd = ix.clone();
+        odd.fields[0].attribute = "emb\nPING\n#".into();
+        let d = odd.definition();
+        let placed = crate::command::parse_placed(&d).unwrap();
+        assert_eq!(placed.len(), 1, "{d}");
+        assert_eq!(d.lines().count(), 2, "{d}");
     }
 
     #[test]

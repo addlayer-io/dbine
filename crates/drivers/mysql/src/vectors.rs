@@ -2365,12 +2365,18 @@ pub(crate) fn search(
         .ok_or_else(|| Error::Unsupported("este motor no ofrece búsqueda vectorial".into()))?;
     req.check(&spec)?;
     let table = qualified_name(Quote::Backtick, target.schema(), &target.name);
-    // The grid's filters as the condition the driver writes for a browse.
+    // The grid's filters as the condition the driver writes for a browse:
+    // what follows this query's own text, never a piece of it (a quoted
+    // name can hold a line break), or the search is refused.
     let grid = if req.filters.is_empty() {
         None
     } else {
-        let browse = filtered(&format!("SELECT * FROM {table}"))?;
-        let cond = browse.split_once("\nWHERE ").map(|(_, c)| c.to_string());
+        let base = format!("SELECT * FROM {table}");
+        let browse = filtered(&base)?;
+        let cond = browse
+            .strip_prefix(&base)
+            .and_then(|r| r.strip_prefix("\nWHERE "))
+            .map(str::to_string);
         Some(cond.ok_or_else(|| {
             Error::Unsupported("no se pudo agregar el filtro a la búsqueda vectorial".into())
         })?)
@@ -3925,6 +3931,53 @@ mod search_tests {
     /// The grid's filters would filter the rows MariaDB's index found (a
     /// hard cap): the search then takes the nearest of every matching row,
     /// without the index for the order.
+    /// The grid's filters go into the search as the driver writes them,
+    /// never with a piece of the table's name: a name with a line break
+    /// (a quoted identifier can hold one) stays inside its quotes, and the
+    /// search is one statement.
+    #[test]
+    fn a_table_name_stays_in_its_quotes_with_a_filter() {
+        let odd = ObjectRef {
+            kind: "table".into(),
+            schema: Some("db".into()),
+            name: "t\n)) AS scored; SELECT 2; -- ".into(),
+        };
+        let mut r = req(&[1.0, 2.0]);
+        r.filters = cat_is_null();
+        let mut searched = Vec::new();
+        for v in [
+            Variant::MySql,
+            Variant::MariaDb,
+            Variant::TiDb,
+            Variant::OceanBase,
+            Variant::SingleStore,
+            Variant::StarRocks,
+            Variant::Doris,
+            Variant::Databend,
+            Variant::Manticore,
+            Variant::GreptimeDb,
+        ] {
+            let filtered = |q: &str| crate::design::filtered_browse(v, q, &r.filters);
+            let Ok(s) = search(v, &odd, &r, &filtered) else {
+                continue;
+            };
+            let units: Vec<_> = dbine_driver::sql::split_script(&s.text, &crate::script_dialect(v))
+                .into_iter()
+                .filter(|u| u.kind != dbine_driver::StatementKind::ClientCommand)
+                .collect();
+            assert_eq!(units.len(), 1, "{v:?}: {}", s.text);
+            searched.push(v);
+        }
+        assert!(
+            searched.contains(&Variant::MySql) && searched.contains(&Variant::MariaDb),
+            "{searched:?}"
+        );
+        // A browse that doesn't start with the search's own query is
+        // refused, not taken apart.
+        let elsewhere = |_: &str| Ok("SELECT * FROM `x`\nWHERE `cat` IS NULL".to_string());
+        assert!(search(Variant::MySql, &target(), &r, &elsewhere).is_err());
+    }
+
     #[test]
     fn mariadb_filtered_searches_skip_the_index_for_the_order() {
         let mut r = req(&[1.0]);

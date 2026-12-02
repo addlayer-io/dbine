@@ -245,10 +245,14 @@ fn index_search(
         }
         None => (req.column.clone(), VType::F32),
     };
+    // The attribute is the server's (whoever made the index named it):
+    // as an argument and in the comment it goes as the console writes it,
+    // so a line break in it can't start a command.
     let field = escape(&attribute);
     let blob = quote_bytes(&ty.encode(values));
     let comment = format!(
-        " # {attribute}: {} {}{}",
+        " # {}: {} {}{}",
+        quote_arg(&attribute),
         ty.name(),
         req.dense_literal().unwrap_or_default(),
         if ix.is_none() {
@@ -288,8 +292,9 @@ fn index_search(
         };
         return Ok(VectorSearchScript {
             text: format!(
-                "FT.HYBRID {index} SEARCH {} VSIM @{field} $vec KNN 2 K {k} {combine} LIMIT 0 {k}{load} PARAMS 2 vec {blob}{comment}",
-                quote_arg(&words.join(" | "))
+                "FT.HYBRID {index} SEARCH {} VSIM {} $vec KNN 2 K {k} {combine} LIMIT 0 {k}{load} PARAMS 2 vec {blob}{comment}",
+                quote_arg(&words.join(" | ")),
+                quote_arg(&format!("@{field}"))
             ),
             score_column: "__score".into(),
             higher_is_closer: true,
@@ -475,6 +480,63 @@ mod tests {
             s.text,
             r#"FT.SEARCH items "@v:[VECTOR_RANGE 0.25 $vec]=>{$YIELD_DISTANCE_AS: __distance}" PARAMS 2 vec "\x00\x00\x80?\x00\x00\x00?" SORTBY __distance RETURN 3 cat v __distance LIMIT 0 5 DIALECT 2 # v: FLOAT32 [1,0.5]"#
         );
+    }
+
+    /// The index's attribute name is the server's (whoever created the
+    /// index chose it): with a line break or a quote in it, the search is
+    /// still one command, the comment included.
+    #[test]
+    fn an_attribute_name_stays_in_its_command() {
+        let mut k = Known::default();
+        k.attach("h:6379");
+        let odd = "v\nPING\n#\" x";
+        let mut v = field(
+            "v",
+            "VECTOR",
+            Some(FtVector {
+                algorithm: "HNSW".into(),
+                ty: VType::F32,
+                dims: 2,
+                metric: "COSINE".into(),
+                params: vec![],
+            }),
+        );
+        v.attribute = odd.into();
+        k.put_index(
+            "h:6379",
+            0,
+            &FtIndex {
+                name: "items".into(),
+                on_json: false,
+                prefixes: vec!["item:".into()],
+                fields: vec![field("cat", "TAG", None), v],
+                ..Default::default()
+            },
+        );
+        let mut r = req(&[1.0, 0.5]);
+        let mut texts = vec![
+            search(Server::Redis, &k, &target("index", "items"), &r)
+                .unwrap()
+                .text,
+        ];
+        r.threshold = Some(0.5);
+        texts.push(
+            search(Server::Redis, &k, &target("index", "items"), &r)
+                .unwrap()
+                .text,
+        );
+        r.threshold = None;
+        r.keywords = Some("shoes".into());
+        texts.push(
+            search(Server::Redis, &k, &target("index", "items"), &r)
+                .unwrap()
+                .text,
+        );
+        for text in texts {
+            let placed = crate::command::parse_placed(&text).unwrap();
+            assert_eq!(placed.len(), 1, "{text}");
+            assert!(!text.contains('\n'), "{text}");
+        }
     }
 
     #[test]

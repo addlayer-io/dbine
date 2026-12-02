@@ -145,7 +145,8 @@ pub fn sql_condition(filters: &[ColumnFilter], st: &SqlFilterStyle) -> Result<St
 
 /// Add `WHERE cond` to a browse query (`SELECT … FROM t [LIMIT n]`,
 /// `SELECT TOP (n) * FROM t`, `… FETCH FIRST n ROWS ONLY`): right after the
-/// table, before the LIMIT / FETCH / `;`. `None` when there's no FROM or the
+/// table, before the LIMIT / FETCH / `;` (a line break or `;` inside the
+/// table's quoted name is the name's). `None` when there's no FROM or the
 /// query already filters.
 pub fn insert_where(query: &str, cond: &str) -> Option<String> {
     let lower = query.to_ascii_lowercase();
@@ -154,15 +155,7 @@ pub fn insert_where(query: &str, cond: &str) -> Option<String> {
         return None;
     }
     let after_from = from + 5;
-    // Where the table reference ends.
-    let rest = &lower[after_from..];
-    let mut end = rest.len();
-    for stop in ["\n", " limit ", " fetch ", " order by ", ";"] {
-        if let Some(i) = rest.find(stop) {
-            end = end.min(i);
-        }
-    }
-    let at = after_from + end;
+    let at = after_from + reference_end(&lower[after_from..]);
     let (head, tail) = query.split_at(at);
     Some(format!(
         "{}\nWHERE {cond}{}{}",
@@ -174,6 +167,38 @@ pub fn insert_where(query: &str, cond: &str) -> Option<String> {
         },
         tail.trim_start_matches(' ')
     ))
+}
+
+/// Where the table reference at the start of `rest` ends: at its first line
+/// end, ` limit `, ` fetch `, ` order by ` or `;` outside a quoted name or
+/// text (`"…"`, `` `…` ``, `[…]`, `'…'`), whose line breaks and the rest
+/// are the name's own.
+fn reference_end(rest: &str) -> usize {
+    const STOPS: [&[u8]; 5] = [b"\n", b" limit ", b" fetch ", b" order by ", b";"];
+    let b = rest.as_bytes();
+    let mut closing: Option<u8> = None;
+    for i in 0..b.len() {
+        match closing {
+            Some(q) => {
+                if b[i] == q {
+                    closing = None;
+                }
+            }
+            None => {
+                if STOPS.iter().any(|s| b[i..].starts_with(s)) {
+                    return i;
+                }
+                closing = match b[i] {
+                    b'"' => Some(b'"'),
+                    b'`' => Some(b'`'),
+                    b'[' => Some(b']'),
+                    b'\'' => Some(b'\''),
+                    _ => None,
+                };
+            }
+        }
+    }
+    b.len()
 }
 
 #[cfg(test)]
@@ -252,5 +277,24 @@ mod tests {
             "SELECT *\nFROM \"S\".\"T\"\nWHERE a = 1\nFETCH FIRST 10 ROWS ONLY"
         );
         assert!(insert_where("SHOW TABLES", "a = 1").is_none());
+    }
+
+    /// A line break, `;` or ` limit ` inside a quoted name is the name's:
+    /// the table reference goes on to its closing quote.
+    #[test]
+    fn where_goes_after_a_quoted_name_whole() {
+        for (q, table) in [
+            ("SELECT * FROM `db`.`t\nx`", "SELECT * FROM `db`.`t\nx`"),
+            ("SELECT *\nFROM \"a;b\"\nLIMIT 5", "SELECT *\nFROM \"a;b\""),
+            (
+                "SELECT * FROM [t limit 1] ORDER BY 1",
+                "SELECT * FROM [t limit 1]",
+            ),
+            ("SELECT * FROM `a``\n`", "SELECT * FROM `a``\n`"),
+            ("SELECT * FROM 'f\n.csv' LIMIT 2", "SELECT * FROM 'f\n.csv'"),
+        ] {
+            let w = insert_where(q, "c = 1").unwrap();
+            assert!(w.starts_with(&format!("{table}\nWHERE c = 1")), "{w}");
+        }
     }
 }
