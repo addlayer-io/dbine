@@ -9,7 +9,11 @@ import { tb } from '../i18n/backend';
 import { confirmNative } from '../native';
 import { useScheduledStore } from '../stores/scheduled';
 import { useTabsStore, type ScheduledTaskTab } from '../stores/tabs';
+import { formatDuration, formatElapsed } from '../stores/tasks';
+import EtaBar from '../components/EtaBar.vue';
 import ScheduledStepEditor from '../components/ScheduledStepEditor.vue';
+import { useNow } from '../composables/liveNow';
+import { localTime, runningAgainst, taskEstimate } from '../composables/runEta';
 
 // A scheduled task (docs/scheduled-tasks.md): when it runs, its steps,
 // when to notify, and its runs. The OS scheduler runs it with DBine closed.
@@ -19,7 +23,7 @@ const { t } = useTranslation();
 const store = useScheduledStore();
 const tabs = useTabsStore();
 
-const KINDS: StepKind[] = ['run_script', 'export', 'compare_schemas', 'backup', 'document', 'run_notebook', 'send_mail', 'send_message'];
+const KINDS: StepKind[] = ['run_script', 'export', 'compare_schemas', 'backup', 'document', 'run_notebook', 'ai_agent', 'send_mail', 'send_message'];
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 const task = ref<ScheduledTask>(newTask());
@@ -43,8 +47,21 @@ function load() {
 
 async function loadRuns() {
   if (!props.tab.taskId) return;
-  try { runs.value = await scheduledApi.runs(props.tab.taskId, 50); } catch { /* the list shows what it has */ }
+  try {
+    runs.value = await scheduledApi.runs(props.tab.taskId, 50);
+    store.noteRuns(props.tab.taskId, runs.value);
+  } catch { /* the list shows what it has */ }
 }
+
+// Its usual duration (#231), and a running run's elapsed time against it.
+const estimate = computed(() => taskEstimate(runs.value));
+const approx = (ms: number) => t('scheduled:eta.approx', { duration: formatDuration(ms) });
+const runningRun = computed(() => runs.value.find((r) => r.status === 'running') ?? null);
+const now = useNow(() => !!runningRun.value);
+const live = computed(() => {
+  const at = runningRun.value ? localTime(runningRun.value.started_at) : null;
+  return at == null ? null : runningAgainst(Math.max(0, now.value - at), estimate.value, (k, o) => t(k, o), formatElapsed, approx);
+});
 
 let unlisten: UnlistenFn | undefined;
 onMounted(async () => {
@@ -116,6 +133,9 @@ async function save() {
     load();
     loadRuns();
     if (r.schedule_error) ElMessage.warning({ message: t('scheduled:notScheduled', { error: tb(r.schedule_error) }), duration: 8000 });
+    // An agent step that may change things: the saved approval doesn't
+    // cover it (its SQL isn't known before it runs); Settings › AI does.
+    else if (task.value.steps.some((s) => s.kind === 'ai_agent' && s.config.allow_writes)) ElMessage.warning({ message: t('scheduled:agent.savedWrites'), duration: 10000 });
     else ElMessage.success(t('scheduled:saved'));
   } catch (e) {
     ElMessage.error(errorMessage(e));
@@ -164,6 +184,7 @@ const stepLabel = (id: string) => {
       <el-input v-model="task.name" class="st-name" :placeholder="$t('scheduled:namePlaceholder')" />
       <el-switch v-model="task.enabled" :active-text="$t('scheduled:enabled')" />
       <span class="st-sp" />
+      <span v-if="live" class="st-live" :class="{ over: live.over }">{{ live.text }}<EtaBar v-if="live.fraction != null" :fraction="live.fraction" :over="live.over" /></span>
       <el-tag v-if="item?.needs_approval" type="warning" size="small">{{ $t('scheduled:needsApproval') }}</el-tag>
       <el-tag v-else-if="item && item.enabled && !item.registered" type="warning" size="small">{{ $t('scheduled:notRegistered') }}</el-tag>
       <el-button size="small" :disabled="!tab.taskId || dirty" :title="dirty ? $t('scheduled:saveFirst') : ''" @click="runNow">{{ $t('scheduled:runNow') }}</el-button>
@@ -239,6 +260,7 @@ const stepLabel = (id: string) => {
       <section v-if="tab.taskId" class="st-sec">
         <h3 class="nm-section-title">{{ $t('scheduled:history') }}</h3>
         <p v-if="!runs.length" class="st-hint">{{ $t('scheduled:noRuns') }}</p>
+        <p v-if="estimate" class="st-hint st-eta">{{ $t('scheduled:eta.summary', { count: estimate.runs, estimate: approx(estimate.ms) }) }}</p>
         <div v-for="r in runs" :key="r.id" class="st-run" :class="r.status">
           <button class="st-run-row" @click="openRun = openRun === r.id ? null : r.id">
             <span class="st-dot" />
@@ -295,6 +317,9 @@ const stepLabel = (id: string) => {
 .st-num { width: 110px; }
 .st-hint { margin: 8px 0 0; font-size: 11.5px; color: var(--nm-text-dim); line-height: 1.5; }
 .st-var { margin: 0 3px; padding: 0 4px; border-radius: 3px; background: var(--ide-hover); font-family: var(--nm-mono); font-size: 11px; }
+.st-live { display: inline-flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--nm-text-dim); font-variant-numeric: tabular-nums; }
+.st-live.over { color: var(--nm-warning); }
+.st-eta { margin: 0 0 8px; }
 .st-run { border: 1px solid var(--nm-border-soft); border-left-width: 3px; border-radius: 4px; margin-bottom: 6px; }
 .st-run.ok { border-left-color: var(--nm-success); }
 .st-run.partial { border-left-color: var(--nm-warning); }

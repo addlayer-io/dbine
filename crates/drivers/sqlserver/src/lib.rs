@@ -8,6 +8,7 @@ mod create_db;
 mod delta;
 mod dependencies;
 mod entra;
+mod eta;
 mod functions;
 mod health;
 mod index_usage;
@@ -32,6 +33,7 @@ mod structure;
 mod transfer;
 mod variant;
 mod vector;
+mod vector_search;
 
 use dbine_driver::sql::{qualified_name, select_top, Limit, Quote};
 use dbine_driver::{
@@ -336,8 +338,32 @@ impl Driver for SqlServerDriver {
             // `vector(n)` (SQL Server 2025, Azure SQL): results, describes,
             // scripts, transfers and DiskANN vector indexes.
             vectors: vectors(self.variant),
+            // sys.dm_exec_requests and sys.dm_exec_query_stats (see `eta`).
+            statement_progress: eta::supported(self.variant),
+            statement_stats: eta::supported(self.variant),
             billed_metadata: false,
         }
+    }
+
+    /// `VECTOR_DISTANCE` (SQL Server 2025, Azure SQL); Fabric and Babelfish
+    /// have no vectors.
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        vectors(self.variant).then(vector_search::spec)
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        if !vectors(self.variant) {
+            return Err(Error::Unsupported(
+                "este motor no ofrece búsqueda vectorial".into(),
+            ));
+        }
+        vector_search::script(self.variant, target, req, &|q| {
+            self.filtered_browse(q, &req.filters)
+        })
     }
 
     fn designer(&self) -> Option<DesignerSpec> {
@@ -1984,6 +2010,21 @@ impl Session for SqlServerSession {
         processes::cancel(self)
     }
 
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        eta::own_id(self).await
+    }
+
+    async fn statement_progress(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<dbine_driver::StatementProgress>> {
+        eta::progress(self, id).await
+    }
+
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
+        eta::stats(self, sql).await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
         jobs::list(self).await
     }
@@ -2910,5 +2951,22 @@ mod tests {
         assert_eq!(s.info().default_port, 1433);
         let q = select_top(Quote::Bracket, Limit::Top, Some("dbo"), "t", 5);
         assert_eq!(q, "SELECT TOP (5) *\nFROM [dbo].[t]");
+    }
+}
+
+/// Issue #240: what a row sink takes (a database script, an export) is
+/// whole; the grid's cells stay cut.
+#[cfg(test)]
+mod whole_value_tests {
+    use super::*;
+
+    #[test]
+    fn binaries_are_whole_for_a_sink() {
+        let bytes = vec![0xABu8; 2000];
+        let data = || ColumnData::Binary(Some(std::borrow::Cow::Owned(bytes.clone())));
+        let shown = cell(data());
+        assert!(shown.as_str().unwrap().ends_with('…'));
+        let _whole = dbine_driver::WholeValues::set(true);
+        assert_eq!(cell(data()).as_str().unwrap().len(), 2 + 4000);
     }
 }

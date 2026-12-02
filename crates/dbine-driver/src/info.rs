@@ -38,6 +38,10 @@ pub enum Language {
     /// DAX queries (Power BI and Fabric semantic models, Analysis Services
     /// Tabular): `EVALUATE`, `DEFINE`, `'Table'[Column]`, `[Measure]`.
     Dax,
+    /// GraphQL queries next to REST requests (`METHOD /path` and a JSON
+    /// body) in one console: Weaviate. An app older than this variant reads
+    /// it as [`Language::Unknown`].
+    Graphql,
     /// A language a newer driver declares that this app doesn't know: its
     /// manifest still reads, and the app treats the language as plain text
     /// (no parameters as literals, every script a possible write).
@@ -246,6 +250,13 @@ pub struct Field {
     /// old ones have no value).
     #[serde(default, deserialize_with = "crate::serde_static::lenient")]
     pub legacy: Option<Legacy>,
+    /// A `File` field whose picker chooses a folder (a LanceDB database is
+    /// a directory). The kind stays `File`, so an older app (which ignores
+    /// the flag) shows its file picker and the path can be typed, and what
+    /// tells local-file engines apart by the kind still does. Sent only when
+    /// set: other fields go over the wire as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub directory: bool,
 }
 
 /// Tabs of the connection form (besides the SSH tunnel's, which the app adds
@@ -304,6 +315,7 @@ impl Field {
             group: "",
             tls: None,
             legacy: None,
+            directory: false,
         }
     }
     pub fn required(mut self) -> Self {
@@ -565,6 +577,12 @@ impl Field {
     }
     pub fn file(label: &'static str) -> Self {
         Self::new("host", label, FieldKind::File).required()
+    }
+
+    /// A `File` field's picker chooses a folder ([`Field::directory`]).
+    pub fn directory(mut self) -> Self {
+        self.directory = true;
+        self
     }
 
     /// host, port, database, user, password, TLS, trust, read-only.
@@ -1016,6 +1034,35 @@ mod tests {
         assert_eq!(old(host), Some(OldRole::SkipHostname));
         // An unknown role: a plain select, no TLS part.
         assert_eq!(old(ssl_verification()), None);
+    }
+
+    #[test]
+    fn a_file_field_can_pick_a_folder() {
+        // The kind stays `file`: whatever tells local-file engines apart by
+        // it (Bastion, the console's engine list) still does.
+        let f = Field::file("Carpeta").directory();
+        assert!(f.directory && matches!(f.kind, FieldKind::File));
+        let v = serde_json::to_value(&f).unwrap();
+        assert_eq!(v["kind"], serde_json::json!({ "type": "file" }));
+        assert_eq!(v["directory"], serde_json::json!(true));
+        // Without it nothing changes on the wire: older peers send and read
+        // exactly what they did.
+        let plain = serde_json::to_value(Field::file("Archivo")).unwrap();
+        assert!(plain.get("directory").is_none(), "{plain}");
+        // A field from an older driver host: no folder picker.
+        let mut old = plain.clone();
+        old.as_object_mut().unwrap().remove("directory");
+        assert!(!read::<Field>(old).directory);
+        // An older app reads a new field (it ignores the flag) and keeps
+        // its file picker.
+        #[derive(Deserialize)]
+        struct OldField {
+            #[allow(dead_code)]
+            key: String,
+            kind: FieldKind,
+        }
+        let o: OldField = read(v);
+        assert!(matches!(o.kind, FieldKind::File));
     }
 
     #[test]

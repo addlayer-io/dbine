@@ -58,6 +58,7 @@ const time = (d: Date) => d.toLocaleTimeString(locale(), { hour12: false });
 .op-line.warn .op-text { color: var(--nm-warning); }
 .op-time { color: var(--nm-text-muted); flex-shrink: 0; }
 .op-where { color: var(--nm-syn-type); flex-shrink: 0; }
-.op-text { flex: 1; min-width: 0; }
+/* A long error with no space wraps, as in the results' messages (#281). */
+.op-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .op-ms { color: var(--nm-text-muted); flex-shrink: 0; }
 </style>

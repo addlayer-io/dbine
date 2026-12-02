@@ -6,6 +6,7 @@
 //! Firebird connection is one database file, so there's a single namespace.
 
 mod create_db;
+mod dependents;
 mod functions;
 mod health;
 mod index_usage;
@@ -998,7 +999,10 @@ impl Session for FirebirdSession {
         // The app didn't number the statements (`Whole`): this driver does,
         // and on editor runs goes on after errors and reports each one live.
         let own = out.current_statement.is_none();
+        // A sink's run converts its cells whole on this thread too.
+        let whole = dbine_driver::values_whole();
         let (local, result) = tokio::task::spawn_blocking(move || {
+            let _whole = dbine_driver::WholeValues::set(whole);
             let mut local = fork;
             let result = match conn.lock() {
                 Ok(mut c) => script::pieces(&script)
@@ -1214,6 +1218,15 @@ impl Session for FirebirdSession {
         Ok(Some(index_usage::report(
             tables.iter().find(|t| t.name == table.name),
         )))
+    }
+
+    /// From `RDB$DEPENDENCIES` filtered by the target (see `dependents`).
+    async fn dependents(
+        &mut self,
+        target: &dbine_driver::DependencyTarget,
+        scan: &dbine_driver::DependencyScan,
+    ) -> Result<dbine_driver::DependencyReport> {
+        dependents::dependents(self, target, scan).await
     }
 
     /// From `RDB$DEPENDENCIES` and the foreign keys (see `references`).

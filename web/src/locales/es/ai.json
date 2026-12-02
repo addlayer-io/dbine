@@ -78,7 +78,8 @@
   },
   "privacy": {
     "local": "Local: nada sale de esta máquina.",
-    "remote": "Va a {{vendor}} con tu cuenta: la pregunta, la estructura y el editor, nunca los datos."
+    "remote": "Va a {{vendor}} con tu cuenta: la pregunta, la estructura y el editor, nunca los datos.",
+    "remoteOwn": "Va a tu servidor: la pregunta, la estructura y el editor, nunca los datos."
   },
   "empty": {
     "lead": "Pedile queries, que te explique o corrija la del editor, o preguntale por la estructura de la base.",
@@ -117,7 +118,9 @@
     "approveAll": "Aprobar lecturas en esta conversación",
     "note": "Solo lectura: DBine la corre en una sesión que rechaza cualquier cambio. Si la rechazás, el modelo sigue sin esos datos.",
     "titleStructure": "El modelo ({{model}}) quiere leer la estructura de {{connection}} › {{database}}:",
-    "noteStructure": "Solo la estructura, nunca filas. Con un modelo externo, DBine pregunta antes de cada lectura que el modelo elige: así un servidor no puede usar esas lecturas para sacar datos de la conversación o de tu computadora. Si la rechazás, el modelo sigue sin esa estructura."
+    "noteStructure": "Solo la estructura, nunca filas. Con un modelo externo, DBine pregunta antes de cada lectura que el modelo elige: así un servidor no puede usar esas lecturas para sacar datos de la conversación o de tu computadora. Si la rechazás, el modelo sigue sin esa estructura.",
+    "titleWrite": "El modelo ({{model}}) quiere cambiar {{connection}} › {{database}} con este código:",
+    "noteWrite": "No se ejecuta nada hasta que lo apruebes. Si lo rechazás, el modelo sigue sin ese cambio."
   },
   "link": {
     "title": "Abrir enlace",
@@ -168,5 +171,41 @@
     "cancelled": "Se canceló: no se cambió nada.",
     "again": "Analizar de nuevo",
     "failed": "No se pudo analizar: {{error}}"
+  },
+  "api": {
+    "heading": "Con tu clave de API",
+    "lead": "Usá tu cuenta de OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok o un servidor compatible con OpenAI. Lo cobra el proveedor en tu cuenta; DBine no cobra nada.",
+    "configure": "Configurar",
+    "edit": "Editar",
+    "title": "{{provider}} con tu clave de API",
+    "key": "Clave de API",
+    "keyOptional": "Clave de API (si el servidor la pide)",
+    "keyPlaceholder": "Pegá tu clave",
+    "keySaved": "Guardada en este equipo: dejala vacía para no cambiarla",
+    "keyWhere": "La sacás en {{site}}.",
+    "azureUrl": "Endpoint del recurso",
+    "baseUrl": "URL base",
+    "model": "Modelo",
+    "modelPlaceholder": "Elegí uno de la lista o escribilo",
+    "deployment": "Implementación",
+    "deploymentPlaceholder": "El nombre de la implementación en Azure",
+    "privacy": "Con cada pregunta van a {{vendor}} la pregunta, la estructura de la base, el texto del editor y el último error, bajo sus términos. Nunca filas de datos.",
+    "privacyOwn": "Con cada pregunta van a ese servidor la pregunta, la estructura de la base, el texto del editor y el último error. Nunca filas de datos.",
+    "cost": "Lo cobra {{vendor}} en tu cuenta, según cuánto lo uses. DBine no cobra nada.",
+    "local": "La clave queda cifrada en este equipo: no viaja con la copia en la nube.",
+    "test": "Probar",
+    "remove": "Quitar",
+    "removeConfirm": "¿Quitar la clave y la configuración de {{provider}} de este equipo?",
+    "urlRequired": "Escribí la URL.",
+    "keyRequired": "Pegá la clave de API."
+  },
+  "approvalSetting": {
+    "label": "Pedir aprobación antes de que la IA cambie datos o estructura",
+    "help": "Vale para el asistente, los clientes MCP y el agente de las tareas programadas, y también para las lecturas que el servidor no puede asegurar como de solo lectura. Las conexiones de solo lectura o con la etiqueta prod nunca se cambian.",
+    "locked": "Tu empresa exige esta aprobación, así que no se puede desactivar.",
+    "offNote": "Desactivada: la IA ejecuta sus cambios sin preguntar. Todo queda registrado en Configuración › MCP › Actividad.",
+    "offTitle": "Desactivar la aprobación",
+    "offConfirm": "Sin aprobación, el asistente, los clientes MCP y el agente de las tareas programadas van a ejecutar cambios en tus bases (INSERT, UPDATE, DELETE, DDL) sin preguntarte. Un pedido mal entendido, o un texto de la base que el modelo siga, puede borrar o modificar datos. ¿La desactivás igual?",
+    "offOk": "Desactivar"
   }
 }

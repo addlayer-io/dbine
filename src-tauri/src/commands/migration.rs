@@ -10,6 +10,7 @@
 //! engine: the driver's `CloneScript` leaves the target identical) and sync (same driver: only
 //! the rows that changed, `TransferMode::Delta`, no DDL).
 
+use crate::commands::vectors::{DataDims, SparseDims};
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dbine_driver::sql::{qualified_name, Quote};
@@ -17,7 +18,7 @@ use dbine_driver::{
     async_trait, kinds, CloneScript, ColumnDef, DdlParts, DeltaDepth, Driver, Language, LoadSpec,
     ObjectRef, QueryOutcome, ReadSpec, Session, TableSchema, TransferColumn,
 };
-use dbine_schema::{ColumnMapping, Conversion, Issue, IssueCode, Options, Severity};
+use dbine_schema::{ColumnMapping, Conversion, Issue, IssueCode, LogicalType, Options, Severity};
 use dbine_transfer::{
     Control, CopyOrder, CopyStats, Endpoints, Engine, Event, LogLevel, RunOptions, RunStatus,
     Store, TableState, TableStatus, TransferJob, TransferMode,
@@ -362,6 +363,97 @@ struct Picked {
     available: Vec<SourceTable>,
 }
 
+/// The kinds a graph driver keeps its elements in, which a migration copies as tables: HelixDB's
+/// node and edge labels, and the node labels and relationship types of the Cypher engines the
+/// neo4j driver serves (Neo4j, Memgraph, Neptune). Each driver's `database_schema` describes them
+/// and its `read_batches` reads them by that kind. Other drivers' kinds of the same name (an
+/// OrientDB edge class, a Power BI model relationship) aren't read this way.
+fn graph_kinds(driver: &str) -> &'static [&'static str] {
+    match driver {
+        "helixdb" => &["label", "edge"],
+        "neo4j" | "memgraph" | "neptune" => &["label", "relationship"],
+        _ => &[],
+    }
+}
+
+/// A source object a migration copies: a table, the collection a document or vector store keeps
+/// its rows in (MongoDB, Cosmos DB, CouchDB, Couchbase, Qdrant…), or a graph's node or edge label
+/// ([`graph_kinds`]). Views and the rest aren't.
+fn migratable(driver: &str, t: &TableSchema) -> bool {
+    t.kind.is_empty()
+        || t.kind == kinds::TABLE
+        || t.kind == kinds::COLLECTION
+        || graph_kinds(driver).contains(&t.kind.as_str())
+}
+
+/// Whether a source object is a graph's label (a migratable kind other than a table or a
+/// collection).
+fn graph_label(t: &TableSchema) -> bool {
+    !(t.kind.is_empty() || t.kind == kinds::TABLE || t.kind == kinds::COLLECTION)
+}
+
+/// How the source's driver is asked for a source object's rows (and columns): a graph label by
+/// its own kind (HelixDB reads an edge label apart from a node label of the same name, Neo4j a
+/// relationship type apart from a label), anything else as a table.
+fn source_ref(t: &TableSchema) -> ObjectRef {
+    ObjectRef {
+        kind: if graph_label(t) {
+            t.kind.clone()
+        } else {
+            kinds::TABLE.into()
+        },
+        schema: t.schema.clone(),
+        name: t.name.clone(),
+    }
+}
+
+/// What the conversion gets: a graph label as a table, which becomes a table on the target (a
+/// node label on HelixDB, a label on Neo4j); an edge's ends are columns there. The graph numbers
+/// its elements itself, but copied, their ids are data the ends join by: not numbered again on
+/// the target (an identity there would also take another type than the ends that refer to it).
+fn as_table(t: &TableSchema) -> TableSchema {
+    let mut t = t.clone();
+    if graph_label(&t) {
+        t.kind = kinds::TABLE.into();
+        for c in &mut t.columns {
+            c.auto_increment = false;
+        }
+    }
+    t
+}
+
+/// Neo4j, Memgraph and Neptune don't list an element's id, or a relationship's ends, among its
+/// properties: a label migrates with them as columns, by the names HelixDB gives its own (`$id`,
+/// `$from`, `$to`), as text (the neo4j driver's `read_batches` reads them: `elementId`, or `id` as
+/// text where there's none), and `$id` as its key. A property of one of those names stays the
+/// property.
+fn with_graph_ids(driver: &str, t: &mut TableSchema) {
+    if !matches!(driver, "neo4j" | "memgraph" | "neptune") || !graph_label(t) {
+        return;
+    }
+    let mut ids = vec!["$id"];
+    if t.kind == "relationship" {
+        ids.extend(["$from", "$to"]);
+    }
+    let added: Vec<ColumnDef> = ids
+        .into_iter()
+        .filter(|n| !t.columns.iter().any(|c| c.name == *n))
+        .map(|n| ColumnDef {
+            name: n.into(),
+            data_type: "STRING".into(),
+            nullable: false,
+            ..ColumnDef::default()
+        })
+        .collect();
+    if added.iter().any(|c| c.name == "$id") && t.primary_key.is_none() {
+        t.primary_key = Some(dbine_driver::KeyDef {
+            name: None,
+            columns: vec!["$id".into()],
+        });
+    }
+    t.columns.splice(0..0, added);
+}
+
 async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
     let source = crate::commands::schema::driver_of(state, &args.connection_id)?;
     let target = dbine_drivers::find(&args.target_driver).ok_or_else(|| {
@@ -379,9 +471,14 @@ async fn pick(state: &AppState, args: &PlanArgs) -> CommandResult<Picked> {
             |s| Box::pin(s.database_schema()),
         )
         .await?;
+    let id = source.info().id;
     let tables_only: Vec<TableSchema> = all
         .into_iter()
-        .filter(|t| t.kind.is_empty() || t.kind == kinds::TABLE)
+        .filter(|t| migratable(id, t))
+        .map(|mut t| {
+            with_graph_ids(id, &mut t);
+            t
+        })
         .collect();
     let available = tables_only
         .iter()
@@ -433,7 +530,8 @@ async fn prepare(state: &AppState, args: &PlanArgs) -> CommandResult<Prepared> {
         ..Options::default()
     }
     .for_target(&**target);
-    let conv = dbine_schema::convert(&chosen, source.info().id, &args.target_driver, &opts)
+    let as_tables: Vec<TableSchema> = chosen.iter().map(as_table).collect();
+    let conv = dbine_schema::convert(&as_tables, source.info().id, &args.target_driver, &opts)
         .map_err(|e| CommandError::BadRequest(e.to_string()))?;
     let o = &args.options;
     let mut ddl = Ddl {
@@ -472,24 +570,9 @@ async fn prepare(state: &AppState, args: &PlanArgs) -> CommandResult<Prepared> {
         }
     }
     for (i, t) in conv.tables.iter().enumerate() {
-        let parts = DdlParts {
-            create: true,
-            if_exists: o.if_exists && !o.drop,
-            ..Default::default()
-        };
-        ddl.creates.push((i, target.table_ddl(t, parts)?));
-        if o.indexes && !t.indexes.is_empty() {
-            let ix = target.table_ddl(
-                t,
-                DdlParts {
-                    indexes: true,
-                    if_exists: o.if_exists && !o.drop,
-                    ..Default::default()
-                },
-            )?;
-            if !ix.trim().is_empty() {
-                ddl.indexes.push((i, ix));
-            }
+        ddl.creates.push((i, target.table_ddl(t, create_parts(o))?));
+        if let Some(ix) = index_ddl(target.as_ref(), t, o)? {
+            ddl.indexes.push((i, ix));
         }
     }
     if o.foreign_keys {
@@ -522,6 +605,35 @@ async fn prepare(state: &AppState, args: &PlanArgs) -> CommandResult<Prepared> {
         available,
         ddl,
     })
+}
+
+/// What a table's CREATE has, by the plan's options.
+fn create_parts(o: &PlanOptions) -> DdlParts {
+    DdlParts {
+        create: true,
+        if_exists: o.if_exists && !o.drop,
+        ..Default::default()
+    }
+}
+
+/// A table's index statements, when the plan keeps indexes and it has any.
+fn index_ddl(
+    target: &dyn Driver,
+    t: &TableSchema,
+    o: &PlanOptions,
+) -> CommandResult<Option<String>> {
+    if !o.indexes || t.indexes.is_empty() {
+        return Ok(None);
+    }
+    let ix = target.table_ddl(
+        t,
+        DdlParts {
+            indexes: true,
+            if_exists: o.if_exists && !o.drop,
+            ..Default::default()
+        },
+    )?;
+    Ok(Some(ix).filter(|s| !s.trim().is_empty()))
 }
 
 /// `CREATE SCHEMA` if missing, in the target's dialect (`None` for engines
@@ -654,14 +766,7 @@ fn clone_script_text(p: &Picked, args: &PlanArgs, c: &CloneScript) -> String {
 
 /// The tables the driver's clone script is asked for.
 fn table_refs(tables: &[TableSchema]) -> Vec<ObjectRef> {
-    tables
-        .iter()
-        .map(|t| ObjectRef {
-            kind: kinds::TABLE.into(),
-            schema: t.schema.clone(),
-            name: t.name.clone(),
-        })
-        .collect()
+    tables.iter().map(source_ref).collect()
 }
 
 /// The driver's clone script: the source is only read (a read-only connection); `target` is only
@@ -766,10 +871,12 @@ async fn plan(state: &AppState, args: &PlanArgs) -> CommandResult<MigrationPlan>
                     columns: t.columns.len(),
                 })
                 .collect();
+            let mut issues = p.conv.issues;
+            issues.extend(data_dims_issues(p.target.info().id, &p.conv.columns));
             Ok(MigrationPlan {
                 tables: planned,
                 columns: p.conv.columns,
-                issues: p.conv.issues,
+                issues,
                 script,
                 available: p.available,
                 sync_tables: Vec::new(),
@@ -1694,6 +1801,27 @@ fn converted_vector_columns(
     out
 }
 
+/// The columns a copy's check holds a table to (`described`: as the target describes it right
+/// after its CREATE; `loads`: the target columns the copy writes; `existed`: it was there
+/// before). An engine without a schema for its fields (Qdrant's payload, DynamoDB's attributes
+/// past the key) describes a collection it just created without them, though it takes them:
+/// there's no structure to hold the copy to, and no check (MongoDB describes no field at all,
+/// which is the same). A table that was already there is held to what it has.
+fn checked_columns(
+    described: Vec<TransferColumn>,
+    loads: &[String],
+    existed: bool,
+) -> Vec<TransferColumn> {
+    let described_all = loads
+        .iter()
+        .all(|l| described.iter().any(|c| c.name.eq_ignore_ascii_case(l)));
+    if existed || described_all {
+        described
+    } else {
+        Vec::new()
+    }
+}
+
 /// A statement's first line, short (for the list of those that failed).
 fn short_sql(sql: &str) -> String {
     let line = sql.trim().lines().next().unwrap_or("");
@@ -1767,6 +1895,180 @@ fn before_cause(error: &str, table: &str, failed: &[(String, String)]) -> Option
                 .find(|(sql, _)| mentions(sql, &n))
                 .map(|(_, e)| format!("no se pudo crear {n}: {e}"))
         })
+}
+
+// -- sparse vectors: their dimension from the data --------------------------------------------------
+
+/// The columns whose sparse vectors take their dimension from the data: the source keeps none
+/// for them (Qdrant's) and the target's type declares one (pgvector's `sparsevec(n)`, Oracle's
+/// `VECTOR(n, …, SPARSE)`). Left without one, each row would get its own, and the target's
+/// distances refuse vectors of different dimensions.
+fn dims_from_data<'a>(target_id: &str, mappings: &'a [ColumnMapping]) -> Vec<&'a ColumnMapping> {
+    mappings
+        .iter()
+        .filter(|m| {
+            !m.column.is_empty()
+                && matches!(
+                    m.logical,
+                    LogicalType::Vector {
+                        dims: None,
+                        sparse: true,
+                        ..
+                    }
+                )
+                && dbine_schema::dialect::sparse_with_dims(target_id, &m.target_type, 1).is_some()
+        })
+        .collect()
+}
+
+/// What the plan says of [`dims_from_data`]'s columns (a plan reads no data).
+fn data_dims_issues(target_id: &str, mappings: &[ColumnMapping]) -> Vec<Issue> {
+    dims_from_data(target_id, mappings)
+        .into_iter()
+        .map(|m| Issue {
+            severity: Severity::Info,
+            code: IssueCode::TypeChanged,
+            table: m.table.clone(),
+            object: Some(m.column.clone()),
+            message: "El origen no fija la dimensión de este vector disperso: al migrar se toma la del índice más alto que haya en los datos, así todas las filas tienen la misma y se pueden comparar por distancia. Si el origen está vacío, queda sin dimensión.".into(),
+        })
+        .collect()
+}
+
+/// Target column `c` (of table `label`) with the dimension found in its data (`found`, or why
+/// it couldn't be read), where its type takes that many; whether its type changed, and the
+/// run's note.
+fn declare_found_dims(
+    target_id: &str,
+    c: &mut ColumnDef,
+    label: &str,
+    found: Result<DataDims, String>,
+) -> (bool, String) {
+    let (name, ty) = (c.name.clone(), c.data_type.clone());
+    let n = match found {
+        Ok(DataDims::Dims(n)) => n,
+        Ok(DataDims::Empty) => return (false, format!("{label}.{name}: el origen no tiene datos de los que tomar la dimensión del vector disperso: queda {ty}, sin dimensión")),
+        Ok(DataDims::Mixed) => return (false, format!("{label}.{name}: los vectores dispersos del origen tienen dimensiones distintas: queda {ty}, sin dimensión, y cada fila con la suya")),
+        Err(e) => return (false, format!("{label}.{name}: no se pudo leer el origen para tomar la dimensión del vector disperso ({e}): queda {ty}, sin dimensión")),
+    };
+    let typed = u32::try_from(n)
+        .ok()
+        .and_then(|n| dbine_schema::dialect::sparse_with_dims(target_id, &ty, n));
+    match typed {
+        Some(typed) => {
+            c.data_type = typed.clone();
+            (
+                true,
+                format!(
+                    "{label}.{name}: {typed}, con la dimensión del índice más alto en los datos"
+                ),
+            )
+        }
+        None => (
+            false,
+            format!("{label}.{name}: la dimensión que piden los datos ({n}) no entra en {ty}: queda sin dimensión"),
+        ),
+    }
+}
+
+/// Takes what each column of a read says about its sparse vectors' dimension.
+struct DimsSink(Vec<SparseDims>);
+
+impl dbine_driver::transfer::BatchSink for DimsSink {
+    fn begin(&mut self, _: &[TransferColumn]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn batch(&mut self, b: dbine_driver::transfer::RowBatch) -> std::io::Result<()> {
+        for row in &b.rows {
+            for (d, cell) in self.0.iter_mut().zip(row) {
+                d.add(cell);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What the values of `columns` of source table `t` say about their dimension. A read-only
+/// connection reads those columns only, the driver's own way (Qdrant scrolls just those
+/// vectors, without the payload); a cancelled run stops it.
+async fn source_data_dims(
+    state: &AppState,
+    id: &str,
+    plan: &PlanArgs,
+    t: &TableSchema,
+    columns: &[String],
+    live: &LiveRun,
+) -> CommandResult<Vec<DataDims>> {
+    let skey = format!("migrate:{id}:dims");
+    let r = async {
+        let src = state
+            .dedicated_session(&skey, &plan.connection_id, &plan.database, true)
+            .await?;
+        let sink = Arc::new(Mutex::new(DimsSink(vec![
+            SparseDims::default();
+            columns.len()
+        ])));
+        let spec = ReadSpec {
+            table: source_ref(t),
+            columns: Some(columns.to_vec()),
+            filter: None,
+        };
+        let mut s = src.session.lock().await;
+        let cancelled = async {
+            while !live.is_cancelled() {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        };
+        tokio::select! {
+            r = s.read_batches(&spec, sink.clone()) => { r?; }
+            () = cancelled => return Err(CommandError::Cancelled),
+        }
+        let dims = sink.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(dims.0.iter().map(SparseDims::result).collect())
+    }
+    .await;
+    state.sessions.remove(&skey);
+    r
+}
+
+/// Table `t` (`label` on the target, `source_t` on the source) with the dimension of each of
+/// its sparse vectors that takes it from the data ([`dims_from_data`]), read from the source;
+/// `None` when no type changed. What it found goes to the run's notes.
+#[allow(clippy::too_many_arguments)]
+async fn with_data_dims(
+    state: &AppState,
+    args: &RunArgs,
+    meta: &mut RunMeta,
+    live: &LiveRun,
+    target_id: &str,
+    mappings: &[ColumnMapping],
+    source_t: &TableSchema,
+    t: &TableSchema,
+    label: &str,
+) -> CommandResult<Option<TableSchema>> {
+    let from_data = dims_from_data(target_id, mappings);
+    if from_data.is_empty() {
+        return Ok(None);
+    }
+    let columns: Vec<String> = from_data.iter().map(|m| m.column.clone()).collect();
+    let found = match source_data_dims(state, &meta.id, &args.plan, source_t, &columns, live).await
+    {
+        Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+        r => r.map_err(|e| e.to_string()),
+    };
+    let mut typed = t.clone();
+    let mut changed = false;
+    for (k, m) in from_data.iter().enumerate() {
+        let Some(c) = typed.columns.iter_mut().find(|c| c.name == m.target_column) else {
+            continue;
+        };
+        let f = found.as_ref().map(|d| d[k]).map_err(String::clone);
+        let (c_changed, note) = declare_found_dims(target_id, c, label, f);
+        changed |= c_changed;
+        meta.notes.push(note);
+    }
+    Ok(changed.then_some(typed))
 }
 
 // -- stage 1: structure ---------------------------------------------------------------------------
@@ -1885,21 +2187,45 @@ async fn structure(
             step(emit, &id, "create", &names[*i].1, k, p.ddl.creates.len());
             let target_ref = ObjectRef { kind: kinds::TABLE.into(), schema: target_t.schema.clone(), name: target_t.name.clone() };
             let existed = !o.drop && s.columns(&target_ref).await.map(|c| !c.is_empty()).unwrap_or(false);
-            if let Err(e) = exec(&mut s, sql).await {
+            // A sparse vector the source keeps no dimension for takes the data's, before the
+            // CREATE (a table that was already there keeps its own).
+            let typed = if existed {
+                None
+            } else {
+                with_data_dims(state, args, meta, live, tinfo.id, &mappings, source_t, target_t, &names[*i].1).await?
+            };
+            let (target_t, sql) = match &typed {
+                Some(t) => match p.target.table_ddl(t, create_parts(o)) {
+                    Ok(sql) => (t, sql),
+                    Err(e) => {
+                        meta.tables[*i].error = Some(format!("al crear la tabla: {e}"));
+                        continue;
+                    }
+                },
+                None => (target_t, sql.clone()),
+            };
+            if let Err(e) = exec(&mut s, &sql).await {
                 meta.tables[*i].error = Some(format!("al crear la tabla: {e}"));
                 continue;
             }
             meta.tables[*i].created = true;
             if !o.data {
-                if let Some((_, ix)) = p.ddl.indexes.iter().find(|(j, _)| j == i) {
-                    if let Err(e) = exec(&mut s, ix).await {
+                let ix = match &typed {
+                    Some(t) => index_ddl(p.target.as_ref(), t, o).unwrap_or_else(|e| {
+                        meta.tables[*i].error = Some(format!("índices: {e}"));
+                        None
+                    }),
+                    None => p.ddl.indexes.iter().find(|(j, _)| j == i).map(|(_, ix)| ix.clone()),
+                };
+                if let Some(ix) = ix {
+                    if let Err(e) = exec(&mut s, &ix).await {
                         meta.tables[*i].error = Some(format!("índices: {e}"));
                     }
                 }
                 continue;
             }
             // The structure just created (or found): checked again before each copy.
-            let expected: Vec<TransferColumn> = s
+            let described: Vec<TransferColumn> = s
                 .columns(&target_ref)
                 .await
                 .unwrap_or_default()
@@ -1907,6 +2233,7 @@ async fn structure(
                 .map(|c| TransferColumn { name: c.name, type_name: c.data_type, nullable: c.nullable })
                 .collect();
             let (src_cols, tgt_cols) = column_pairs(&mappings, source_t, target_t, tinfo.dialect);
+            let expected = checked_columns(described, &tgt_cols, existed);
             if src_cols.len() < source_t.columns.len() {
                 let left: Vec<&str> =
                     source_t.columns.iter().map(|c| c.name.as_str()).filter(|c| !src_cols.iter().any(|x| x == c)).collect();
@@ -1931,7 +2258,7 @@ async fn structure(
             jobs.push(TransferJob {
                 name: names[*i].0.clone(),
                 source: ReadSpec {
-                    table: ObjectRef { kind: kinds::TABLE.into(), schema: source_t.schema.clone(), name: source_t.name.clone() },
+                    table: source_ref(source_t),
                     columns: Some(src_cols),
                     filter: None,
                 },
@@ -2223,11 +2550,8 @@ async fn sync_structure(
                     continue;
                 }
             };
-            let table = ObjectRef {
-                kind: kinds::TABLE.into(),
-                schema: t.schema.clone(),
-                name: t.name.clone(),
-            };
+            // The same driver on both ends: a graph label by its kind on both.
+            let table = source_ref(t);
             let target_cols = tgt.columns(&table).await.unwrap_or_default();
             if target_cols.is_empty() {
                 meta.tables[i].error =
@@ -2927,6 +3251,308 @@ mod tests {
             ["EMB"]
         );
         assert!(converted_vector_columns("postgres", &[], &made("bit(16)")).is_empty());
+    }
+
+    /// A Qdrant collection with a dense and a sparse vector, converted for `target`.
+    fn qdrant_into(target: &str) -> Conversion {
+        let col = |n: &str, ty: &str| ColumnDef {
+            name: n.into(),
+            data_type: ty.into(),
+            ..Default::default()
+        };
+        let t = TableSchema {
+            kind: kinds::COLLECTION.into(),
+            name: "docs".into(),
+            columns: vec![
+                col("id", "integer"),
+                col("emb", "vector(4)"),
+                col("terms", "sparse_vector"),
+            ],
+            ..Default::default()
+        };
+        dbine_schema::convert(&[t], "qdrant", target, &Options::default()).unwrap()
+    }
+
+    /// The columns whose dimension comes from the data: a sparse vector the source keeps no
+    /// dimension for (Qdrant's), into a type that declares one (pgvector's `sparsevec`,
+    /// Oracle's `SPARSE`). Not a dense vector, not a target that keeps no dimension either
+    /// (text in DuckDB), not a source that declares it (`sparsevec(10)`).
+    #[test]
+    fn a_sparse_vector_without_a_dimension_takes_it_from_the_data() {
+        let from_data = |target: &str| -> Vec<String> {
+            dims_from_data(target, &qdrant_into(target).columns)
+                .iter()
+                .map(|m| m.column.clone())
+                .collect()
+        };
+        assert_eq!(from_data("postgres"), ["terms"]);
+        assert_eq!(from_data("oracle"), ["terms"]);
+        assert!(from_data("duckdb").is_empty());
+        // The plan says so, on the column.
+        let issues = data_dims_issues("postgres", &qdrant_into("postgres").columns);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(
+            (issues[0].table.as_str(), issues[0].object.as_deref()),
+            ("docs", Some("terms"))
+        );
+        assert!(
+            issues[0].message.contains("índice más alto") && issues[0].message.contains("vacío"),
+            "{}",
+            issues[0].message
+        );
+        let declared = TableSchema {
+            name: "docs".into(),
+            columns: vec![ColumnDef {
+                name: "terms".into(),
+                data_type: "sparsevec(10)".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let c =
+            dbine_schema::convert(&[declared], "postgres", "oracle", &Options::default()).unwrap();
+        assert!(dims_from_data("oracle", &c.columns).is_empty());
+    }
+
+    /// The dimension found in the data goes into the target's type, and so into its CREATE
+    /// (`sparsevec(10)`, `VECTOR(10, FLOAT32, SPARSE)`); the run says what it took. Without
+    /// one (no data, vectors of different dimensions, more than the type takes, a read that
+    /// failed) the type is left without a dimension, as before, and the run says why.
+    #[test]
+    fn the_dimension_found_goes_into_the_targets_create() {
+        use crate::commands::vectors::DataDims;
+        let pg = dbine_drivers::find("postgres").unwrap();
+        let mut t = qdrant_into("postgres").tables.remove(0);
+        assert_eq!(t.columns[2].name, "terms");
+        let (changed, note) = declare_found_dims(
+            "postgres",
+            &mut t.columns[2],
+            "docs",
+            Ok(DataDims::Dims(10)),
+        );
+        assert!(changed);
+        assert_eq!(
+            note,
+            "docs.terms: sparsevec(10), con la dimensión del índice más alto en los datos"
+        );
+        let create = pg
+            .table_ddl(
+                &t,
+                DdlParts {
+                    create: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(create.contains("sparsevec(10)"), "{create}");
+        assert!(create.contains("vector(4)"), "{create}");
+
+        let mut t = qdrant_into("oracle").tables.remove(0);
+        let (changed, _) =
+            declare_found_dims("oracle", &mut t.columns[2], "DOCS", Ok(DataDims::Dims(10)));
+        assert!(changed);
+        assert_eq!(t.columns[2].data_type, "VECTOR(10, FLOAT32, SPARSE)");
+
+        let untouched = |target: &str, found: Result<DataDims, String>| {
+            let mut t = qdrant_into(target).tables.remove(0);
+            let before = t.columns[2].data_type.clone();
+            let (changed, note) = declare_found_dims(target, &mut t.columns[2], "docs", found);
+            assert!(!changed, "{note}");
+            assert_eq!(t.columns[2].data_type, before, "{note}");
+            note
+        };
+        let note = untouched("postgres", Ok(DataDims::Empty));
+        assert!(
+            note.contains("no tiene datos") && note.contains("sparsevec"),
+            "{note}"
+        );
+        let note = untouched("postgres", Ok(DataDims::Mixed));
+        assert!(note.contains("dimensiones distintas"), "{note}");
+        let note = untouched("oracle", Ok(DataDims::Dims(70_000)));
+        assert!(note.contains("70000"), "{note}");
+        let note = untouched("postgres", Ok(DataDims::Dims(u64::from(u32::MAX) + 1)));
+        assert!(note.contains("4294967296"), "{note}");
+        let note = untouched("postgres", Err("sin conexión".into()));
+        assert!(note.contains("sin conexión"), "{note}");
+    }
+
+    /// A migration's source tables are the tables and the collections document and vector
+    /// stores keep their rows in (Qdrant, MongoDB…), never views.
+    #[test]
+    fn collections_are_migrated_like_tables() {
+        let of = |kind: &str| TableSchema {
+            kind: kind.into(),
+            name: "t".into(),
+            ..Default::default()
+        };
+        for driver in ["postgres", "qdrant", "helixdb", "neo4j"] {
+            for kind in ["", kinds::TABLE, kinds::COLLECTION] {
+                assert!(migratable(driver, &of(kind)), "{driver} {kind}");
+            }
+            for kind in [kinds::VIEW, kinds::MATERIALIZED_VIEW, kinds::SEQUENCE] {
+                assert!(!migratable(driver, &of(kind)), "{driver} {kind}");
+            }
+        }
+    }
+
+    /// A graph's labels are tables to a migration: HelixDB's node and edge labels, and the node
+    /// labels and relationship types of Neo4j, Memgraph and Neptune. The same kinds elsewhere
+    /// (OrientDB's edge classes, Power BI's model relationships) aren't read that way.
+    #[test]
+    fn graph_labels_are_migrated_like_tables() {
+        let of = |kind: &str| TableSchema {
+            kind: kind.into(),
+            name: "t".into(),
+            ..Default::default()
+        };
+        for (driver, kind) in [
+            ("helixdb", "label"),
+            ("helixdb", "edge"),
+            ("neo4j", "label"),
+            ("neo4j", "relationship"),
+            ("memgraph", "label"),
+            ("memgraph", "relationship"),
+            ("neptune", "label"),
+            ("neptune", "relationship"),
+        ] {
+            assert!(migratable(driver, &of(kind)), "{driver} {kind}");
+        }
+        for (driver, kind) in [
+            ("helixdb", "relationship"),
+            ("helixdb", kinds::INDEX),
+            ("neo4j", "edge"),
+            ("neo4j", kinds::INDEX),
+            ("neo4j", kinds::PROCEDURE),
+            ("orientdb", "edge"),
+            ("orientdb", "vertex"),
+            ("powerbi", "relationship"),
+            ("postgres", "label"),
+        ] {
+            assert!(!migratable(driver, &of(kind)), "{driver} {kind}");
+        }
+    }
+
+    /// The source is read by its own kind where the driver tells them apart (a HelixDB edge
+    /// label from a node label of the same name, a Neo4j relationship type from a label); a
+    /// table or a collection, as a table, as always. The conversion sees every one as a table.
+    #[test]
+    fn graph_labels_are_read_by_their_kind_and_converted_as_tables() {
+        let of = |kind: &str| TableSchema {
+            kind: kind.into(),
+            schema: None,
+            name: "T".into(),
+            ..Default::default()
+        };
+        for (kind, read) in [
+            ("", kinds::TABLE),
+            (kinds::TABLE, kinds::TABLE),
+            (kinds::COLLECTION, kinds::TABLE),
+            ("label", "label"),
+            ("edge", "edge"),
+            ("relationship", "relationship"),
+        ] {
+            let r = source_ref(&of(kind));
+            assert_eq!((r.kind.as_str(), r.name.as_str()), (read, "T"), "{kind}");
+        }
+        let numbered = |kind: &str| TableSchema {
+            columns: vec![ColumnDef {
+                name: "$id".into(),
+                data_type: "id".into(),
+                auto_increment: true,
+                ..Default::default()
+            }],
+            ..of(kind)
+        };
+        for kind in ["label", "edge", "relationship"] {
+            let t = as_table(&numbered(kind));
+            assert_eq!(t.kind, kinds::TABLE, "{kind}");
+            // The graph's ids are copied, not numbered again.
+            assert!(!t.columns[0].auto_increment, "{kind}");
+        }
+        for kind in [kinds::TABLE, kinds::COLLECTION] {
+            let t = as_table(&numbered(kind));
+            assert_eq!(t.kind, kind);
+            assert!(t.columns[0].auto_increment, "{kind}");
+        }
+    }
+
+    /// Neo4j, Memgraph and Neptune don't list an element's id or a relationship's ends among its
+    /// properties: the migration adds them as HelixDB names its own (`$id`, `$from`, `$to`),
+    /// text the driver reads, with `$id` as the key. HelixDB lists them already.
+    #[test]
+    fn cypher_labels_migrate_with_their_ids() {
+        let col = |name: &str, ty: &str| ColumnDef {
+            name: name.into(),
+            data_type: ty.into(),
+            nullable: true,
+            ..Default::default()
+        };
+        let of = |kind: &str, cols: Vec<ColumnDef>| TableSchema {
+            kind: kind.into(),
+            name: "T".into(),
+            columns: cols,
+            ..Default::default()
+        };
+        let names =
+            |t: &TableSchema| -> Vec<String> { t.columns.iter().map(|c| c.name.clone()).collect() };
+        for driver in ["neo4j", "memgraph", "neptune"] {
+            let mut t = of("label", vec![col("name", "STRING")]);
+            with_graph_ids(driver, &mut t);
+            assert_eq!(names(&t), ["$id", "name"], "{driver}");
+            assert_eq!(t.columns[0].data_type, "STRING");
+            assert!(!t.columns[0].nullable);
+            assert_eq!(
+                t.primary_key.as_ref().map(|k| k.columns.clone()),
+                Some(vec!["$id".to_string()])
+            );
+            let mut r = of("relationship", vec![col("since", "DATE")]);
+            with_graph_ids(driver, &mut r);
+            assert_eq!(names(&r), ["$id", "$from", "$to", "since"], "{driver}");
+            assert!(r.columns[..3]
+                .iter()
+                .all(|c| c.data_type == "STRING" && !c.nullable));
+        }
+        // A property of that name stays the property (and no key comes from it).
+        let mut t = of("label", vec![col("$id", "INTEGER"), col("name", "STRING")]);
+        with_graph_ids("neo4j", &mut t);
+        assert_eq!(names(&t), ["$id", "name"]);
+        assert_eq!(t.columns[0].data_type, "INTEGER");
+        assert!(t.primary_key.is_none());
+        // HelixDB's and other engines' tables stay as they are.
+        for (driver, kind) in [
+            ("helixdb", "label"),
+            ("helixdb", "edge"),
+            ("postgres", "table"),
+        ] {
+            let mut t = of(kind, vec![col("name", "string")]);
+            with_graph_ids(driver, &mut t);
+            assert_eq!(names(&t), ["name"], "{driver} {kind}");
+        }
+    }
+
+    /// The copy's check holds a table to its structure as the target describes it. An engine
+    /// without a schema for its fields (Qdrant's payload, DynamoDB's attributes past the key)
+    /// describes a collection it just created without them, though it takes them: no check
+    /// there, or every copy into one would fail on columns "missing" from it.
+    #[test]
+    fn a_new_collection_without_its_fields_is_not_checked() {
+        let col = |n: &str| TransferColumn {
+            name: n.into(),
+            type_name: String::new(),
+            nullable: true,
+        };
+        let loads: Vec<String> = ["id", "name", "emb"].map(String::from).to_vec();
+        // Qdrant, right after creating the collection: the id and the vectors only.
+        let described = vec![col("id"), col("emb")];
+        assert!(checked_columns(described.clone(), &loads, false).is_empty());
+        // A table with every column the copy writes (names ignoring case) keeps its check.
+        let full = vec![col("ID"), col("name"), col("emb"), col("extra")];
+        assert_eq!(checked_columns(full.clone(), &loads, false), full);
+        // One that was already there is held to what it has: a column it lacks is a
+        // difference the copy must stop at.
+        assert_eq!(checked_columns(described.clone(), &loads, true), described);
+        // MongoDB's empty collection describes nothing: no check either way.
+        assert!(checked_columns(Vec::new(), &loads, false).is_empty());
     }
 
     /// A migration's insert-script path is typed by the target: each

@@ -26,6 +26,7 @@ export interface RunLens {
 export function commentMarkers(language: string | undefined, dialect: string | undefined): string[] {
   if (dialect === 'q') return ['/'];
   if (language === 'dax') return ['//', '--'];
+  if (language === 'graphql') return ['#'];
   const out: string[] = [];
   if (language === 'json' || language === 'cypher' || language === 'flux' || language === 'cql'
     || dialect === 'snowflake' || dialect === 'dremio' || dialect === 'drill') out.push('//');

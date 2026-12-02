@@ -399,7 +399,14 @@ pub mod scripts {
         columns: &[String],
         rows: &[Vec<Value>],
     ) -> String {
-        insert_with(engine, target, columns, &vec![None; columns.len()], rows)
+        insert_with(
+            engine,
+            target,
+            columns,
+            &vec![None; columns.len()],
+            &[],
+            rows,
+        )
     }
 
     /// [`insert`] knowing the target columns' types, in the rows' order.
@@ -411,7 +418,14 @@ pub mod scripts {
     ) -> String {
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
         let kinds: Vec<Option<Kind>> = columns.iter().map(kind_of).collect();
-        insert_with(engine, target, &names, &kinds, rows)
+        // A BLOB column's `0x…` (as the results give its bytes) goes as a
+        // blob literal, not as that text (issue #240).
+        let blobs: Vec<bool> = columns
+            .iter()
+            .zip(&kinds)
+            .map(|(c, k)| k.is_none() && c.type_name.to_ascii_uppercase().contains("BLOB"))
+            .collect();
+        insert_with(engine, target, &names, &kinds, &blobs, rows)
     }
 
     fn insert_with(
@@ -419,6 +433,7 @@ pub mod scripts {
         target: &ObjectRef,
         columns: &[String],
         kinds: &[Option<Kind>],
+        blobs: &[bool],
         rows: &[Vec<Value>],
     ) -> String {
         let name = qualified_name(
@@ -440,6 +455,12 @@ pub mod scripts {
                             .iter()
                             .enumerate()
                             .map(|(i, v)| match columns.get(i) {
+                                Some(_) if blobs.get(i).copied().unwrap_or(false) => {
+                                    match dbine_driver::json_bytes_hex(v) {
+                                        Some(hex) => format!("X'{hex}'"),
+                                        None => ddl::sql_literal(&FLAVOR, v),
+                                    }
+                                }
                                 Some(c) => {
                                     lit(engine, target, c, kinds.get(i).copied().flatten(), v)
                                 }
@@ -524,6 +545,28 @@ pub mod scripts {
 
 #[cfg(test)]
 mod tests {
+    /// Issue #240: a BLOB's bytes went to a data script as '0x…' text.
+    #[test]
+    fn blobs_go_to_a_data_script_as_blob_literals() {
+        let t = dbine_driver::ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let cols = [
+            dbine_driver::ResultColumn::new("b", "BLOB"),
+            dbine_driver::ResultColumn::new("s", "TEXT"),
+            dbine_driver::ResultColumn::new("cut", "blob"),
+        ];
+        let rows = vec![vec![
+            serde_json::json!("0x00FF27"),
+            serde_json::json!("0x41"),
+            serde_json::json!("0xAB…"),
+        ]];
+        let ins = super::scripts::insert_typed(super::Engine::Sqlite, &t, &cols, &rows);
+        assert!(ins.contains("(X'00FF27', '0x41', '0xAB…')"), "{ins}");
+    }
+
     use super::*;
 
     fn unhex(s: &str) -> Vec<u8> {

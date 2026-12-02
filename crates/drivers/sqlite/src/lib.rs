@@ -361,9 +361,14 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| Error::State(e.to_string()))?
+    // A sink's run converts its cells whole on that thread too.
+    let whole = dbine_driver::values_whole();
+    tokio::task::spawn_blocking(move || {
+        let _whole = dbine_driver::WholeValues::set(whole);
+        f()
+    })
+    .await
+    .map_err(|e| Error::State(e.to_string()))?
 }
 
 impl SqliteSession {
@@ -1407,6 +1412,27 @@ mod tests {
                 kinds::VIEW,
                 kinds::TRIGGER
             ]
+        );
+    }
+}
+
+/// Issue #240: what a row sink takes (a database script, an export) is
+/// whole; the grid's cells stay cut.
+#[cfg(test)]
+mod whole_value_tests {
+    use super::*;
+
+    #[test]
+    fn blobs_are_whole_for_a_sink() {
+        let bytes = vec![0xABu8; 2000];
+        assert!(cell(ValueRef::Blob(&bytes))
+            .as_str()
+            .unwrap()
+            .ends_with('…'));
+        let _whole = dbine_driver::WholeValues::set(true);
+        assert_eq!(
+            cell(ValueRef::Blob(&bytes)).as_str().unwrap().len(),
+            2 + 4000
         );
     }
 }

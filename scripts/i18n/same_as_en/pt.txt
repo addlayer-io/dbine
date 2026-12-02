@@ -170,6 +170,7 @@ backend:Códec
 backend:Delta (en línea)
 backend:Delta (fuera de línea)
 backend:Diseño
+backend:Ejecutor
 backend:En línea
 backend:En línea (ONLINE)
 backend:Encrypt
@@ -256,6 +257,11 @@ backend:{0}: pg_proc listed no functions
 snippets.json:families.dax
 backend:Área de trabajo
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 lint.json:rules.hasonevalue-values.message
 vectors.json:metric.l1
@@ -287,3 +293,14 @@ backend:Timeplus
 dependencies.json:kind.job
 dependencies.json:kind.notebook
 dependencies.json:kind.pipeline
+backend:no more {0} sessions for {1}/{2}: {3}
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+backend:Almacenes
+backend:almacén
+vectors.json:search.stats.time
+vectors.json:map.clusters
+vectors.json:map.byCluster
+vectors.json:map.cluster
+tasks.json:elapsed.ms
+lint.json:groups.helixdb

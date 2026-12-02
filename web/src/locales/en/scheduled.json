@@ -70,7 +70,8 @@
     "document": "Document the database",
     "run_notebook": "Run notebook",
     "send_mail": "Send an email",
-    "send_message": "Send a message"
+    "send_message": "Send a message",
+    "ai_agent": "AI agent"
   },
   "step": {
     "namePlaceholder": "Name (optional)",
@@ -384,5 +385,44 @@
   "log": {
     "tab": "Scheduler log",
     "empty": "The server has no scheduler logs."
+  },
+  "agent": {
+    "provider": "AI provider",
+    "providerPlaceholder": "Choose a provider",
+    "model": "Model",
+    "modelPlaceholder": "The provider's default model",
+    "providerUnavailable": "This provider isn't available on this computer right now: the step will fail until it is.",
+    "prompt": "What it has to do",
+    "promptPlaceholder": "For example: compare the row counts of the sales tables between the source and the target, and raise an alert if any differs.",
+    "promptHint": "You can use the task's variables ({date}, {task}, {steps.1.file}…). {results}, {alerts} and another agent's answer aren't filled in here, because they're text that comes from the database.",
+    "connections": "Connections it may use",
+    "connectionsPlaceholder": "Choose one or more connections",
+    "allDatabases": "All databases",
+    "readOnlyConnection": "Read-only: the AI never changes it.",
+    "connectionsHint": "The agent only sees these connections and, if you choose databases, only those databases. Everything it does is logged in Settings › MCP › Activity, as one of the task's sessions.",
+    "allowData": "Allow sending data to the provider",
+    "allowDataOff": "Off, the model gets only the structure (names, columns, indexes) and never rows, as in the chat.",
+    "allowDataOn": "The rows the agent reads (queries, sample rows) are sent to the AI provider.",
+    "localData": "It's a local model: what the agent reads doesn't leave this computer.",
+    "allowWrites": "Allow changes (writes and DDL)",
+    "allowWritesWarning": "The agent will be able to change data or structure on these connections. With AI approval on, each change waits for your approval in DBine if it's open, and is rejected if the task runs with DBine closed. If you turned it off, it runs without asking. Read-only connections and those tagged prod are never changed.",
+    "openAiSettings": "Open Settings › AI",
+    "maxCalls": "Maximum tool calls",
+    "maxMinutes": "Maximum time (minutes)",
+    "approvalMinutes": "Wait for each approval (minutes)",
+    "limitsHint": "If the agent asks for more calls or doesn't finish in time, the step fails. The wait for an approval only applies with DBine open.",
+    "outputsHint": "It leaves a Markdown report with the answer and every tool it used. Later steps can use {steps.N.file} and, in a mail or a message, {steps.N.answer}. If the agent raises an alert, the later steps that wait for one run.",
+    "savedWrites": "Task saved. This task's agent can make changes, and the approval asked when saving doesn't cover it because its SQL isn't known in advance. Settings › AI decides: with approval on, each change waits for it in DBine, and with DBine closed it's rejected."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Estimated duration",
+    "basis_one": "Based on its last successful run.",
+    "basis_other": "Median of its last {{count}} successful runs.",
+    "summary_one": "Estimated duration: {{estimate}}, based on its last successful run.",
+    "summary_other": "Estimated duration: {{estimate}}, median of its last {{count}} successful runs.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, more than estimated",
+    "elapsedOnly": "Running for {{elapsed}}"
   }
 }

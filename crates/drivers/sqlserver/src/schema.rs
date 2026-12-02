@@ -608,6 +608,21 @@ pub fn typed_literal(column: Option<&dbine_driver::ResultColumn>, v: &Value) -> 
             other => literal(other),
         };
     }
+    // A sql_variant takes each value as one, whatever its base type: rows
+    // of a multi-row VALUES with an int in one and a string in another
+    // would otherwise be converted to one type and fail (issue #240).
+    if base == "sql_variant" {
+        return match v {
+            Value::Null => "NULL".into(),
+            other => format!("CAST({} AS sql_variant)", literal(other)),
+        };
+    }
+    // Binaries, an empty one too (`0x`).
+    if matches!(base.as_str(), "binary" | "varbinary" | "image") {
+        if let Some(hex) = dbine_driver::json_bytes_hex(v) {
+            return format!("0x{hex}");
+        }
+    }
     // `nvarchar(50)` from a describe, `NVarchar` / `BigVarChar` from a result.
     let textual = base.contains("char")
         || base.contains("text")
@@ -639,10 +654,30 @@ pub fn insert_script_typed(
     columns: &[dbine_driver::ResultColumn],
     rows: &[Vec<Value>],
 ) -> String {
-    let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-    insert_rows(schema, table, &names, rows, &|i, v| {
-        typed_literal(columns.get(i), v)
+    // The server makes computed and rowversion columns' values itself and
+    // refuses one given: they stay out.
+    let keep: Vec<usize> = (0..columns.len())
+        .filter(|&i| !is_server_made(&columns[i].type_name))
+        .collect();
+    let names: Vec<String> = keep.iter().map(|&i| columns[i].name.clone()).collect();
+    let rows: Vec<Vec<Value>> = rows
+        .iter()
+        .map(|r| {
+            keep.iter()
+                .map(|&i| r.get(i).cloned().unwrap_or(Value::Null))
+                .collect()
+        })
+        .collect();
+    insert_rows(schema, table, &names, &rows, &|i, v| {
+        typed_literal(keep.get(i).and_then(|&k| columns.get(k)), v)
     })
+}
+
+/// A column type whose values the server makes: a computed column (`AS
+/// (…)`, as the catalog describes it) or a `rowversion` (`timestamp`).
+fn is_server_made(type_name: &str) -> bool {
+    let t = type_name.trim().to_ascii_lowercase();
+    t.starts_with("as ") || t.starts_with("as(") || matches!(t.as_str(), "timestamp" | "rowversion")
 }
 
 /// [`update_script`] with each value written for its column's type.
@@ -927,6 +962,53 @@ pub fn strip_parens(s: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+
+    /// Issue #240: a sql_variant column's values in one multi-row VALUES
+    /// were converted to one type (an int and a string failed), an empty
+    /// binary went as text, and computed and rowversion columns were given
+    /// values the server refuses.
+    #[test]
+    fn data_scripts_cast_variants_and_skip_server_made_columns() {
+        let cols = [
+            dbine_driver::ResultColumn::new("id", "int"),
+            dbine_driver::ResultColumn::new("sv", "sql_variant"),
+            dbine_driver::ResultColumn::new("b", "varbinary(10)"),
+            dbine_driver::ResultColumn::new("total", "AS ([id]*(2)) PERSISTED"),
+            dbine_driver::ResultColumn::new("rv", "timestamp"),
+        ];
+        let rows = vec![
+            vec![
+                json!(1),
+                json!(5),
+                json!("0x"),
+                json!(2),
+                json!("0x00000000000007D1"),
+            ],
+            vec![
+                json!(2),
+                json!("txt"),
+                json!("0x0A"),
+                json!(4),
+                json!("0x00000000000007D2"),
+            ],
+            vec![
+                json!(3),
+                Value::Null,
+                Value::Null,
+                json!(6),
+                json!("0x00000000000007D3"),
+            ],
+        ];
+        let s = insert_script_typed(Some("dbo"), "t", &cols, &rows);
+        assert!(
+            s.starts_with("INSERT INTO [dbo].[t] ([id], [sv], [b]) VALUES"),
+            "{s}"
+        );
+        assert!(s.contains("(1, CAST(5 AS sql_variant), 0x)"), "{s}");
+        assert!(s.contains("(2, CAST(N'txt' AS sql_variant), 0x0A)"), "{s}");
+        assert!(s.contains("(3, NULL, NULL)"), "{s}");
+    }
+
     use super::*;
     use serde_json::json;
 

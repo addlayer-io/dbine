@@ -77,7 +77,7 @@ pub struct ColumnMapping {
 
 /// Marks each target column with the source column it came from while the
 /// target's `finalize` runs, which may add, move or rename columns.
-const ORIGIN: &str = "__dbine_source_column";
+pub(crate) const ORIGIN: &str = "__dbine_source_column";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Conversion {
@@ -204,6 +204,21 @@ pub fn convert(
             columns: k.columns.iter().map(|c| names.column(&tk(t), c)).collect(),
         });
         for fk in &t.foreign_keys {
+            // A source's reference that isn't a key (Weaviate's): on another
+            // engine its column says what it held; on its own, the column's
+            // type carries the reference.
+            if let Some(note) = src.source_foreign_key_note(fk) {
+                if !same_family {
+                    report.push(
+                        Severity::Info,
+                        IssueCode::ForeignKeyDropped,
+                        &t.name,
+                        Some(fk.name.as_deref().unwrap_or(&fk.ref_table)),
+                        note,
+                    );
+                }
+                continue;
+            }
             if let Some(fk) = foreign_key(t, fk, &caps, &names, same_family, keep, &mut report) {
                 target.foreign_keys.push(fk);
             }
@@ -288,7 +303,11 @@ pub fn convert(
                 }
             }
         }
-        dst.finalize(&mut target, &mut report);
+        if same_family {
+            dst.finalize_same_family(&mut target, &mut report);
+        } else {
+            dst.finalize(&mut target, &mut report);
+        }
         // Pair target columns with their source by the mark, not by position:
         // finalize may have added (a time index), moved or renamed columns.
         for c in &mut target.columns {

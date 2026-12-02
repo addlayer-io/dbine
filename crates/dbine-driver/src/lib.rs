@@ -46,6 +46,7 @@ pub mod sql;
 pub mod stats;
 pub mod transfer;
 pub mod vector;
+pub mod vector_search;
 pub mod write;
 
 pub use aggregate::{
@@ -70,10 +71,11 @@ pub use info::{
 pub use jobs::{JobDetail, JobList, JobOutcome, JobRun, JobStep, JobStepRun, ServerJob};
 pub use keys::{KeyEntry, KeyPage, KeyScan, KeySearch, KeySyntax};
 pub use model::{
-    is_spatial_blob, is_spatial_type, json_bytes, json_f64, json_i64, json_spatial_bytes, json_u64,
-    ColumnInfo, DbObject, Message, MessageLevel, MessageSinkRef, ObjectRef, Plan, PlanNode,
-    ProgressSinkRef, QueryOutcome, ResultColumn, RowChange, RowSink, RowSinkRef, SchemaInfo,
-    ScriptError, StatementEnd, StatementResult, TxState,
+    is_spatial_blob, is_spatial_type, json_bytes, json_bytes_hex, json_f64, json_i64,
+    json_spatial_bytes, json_u64, values_whole, whole_values, ColumnInfo, DbObject, Message,
+    MessageLevel, MessageSinkRef, ObjectRef, Plan, PlanNode, ProgressSinkRef, QueryOutcome,
+    ResultColumn, RowChange, RowSink, RowSinkRef, SchemaInfo, ScriptError, StatementEnd,
+    StatementResult, TxState, WholeValues,
 };
 pub use objects::{ObjectPage, ObjectQuery};
 pub use rename::{Fold, ReferenceStyle, RenameRequest, RenameSpec, RenameTarget, ReplaceStyle};
@@ -85,6 +87,7 @@ pub use sort::SortKey;
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,
+    StatementProgress, StatementStats,
 };
 pub use params::{BoundPart, BoundStatement, ParamValue};
 pub use permissions::{Access, Permissions};
@@ -98,6 +101,10 @@ pub use security::{
     SecuritySpec,
 };
 pub use vector::{VectorElement, VectorIndex, VectorMeta};
+pub use vector_search::{
+    similarity_metric, Fusion, SearchIndex, VectorQuery, VectorSearch, VectorSearchScript,
+    VectorSearchSpec,
+};
 
 pub use sql::{ScriptDefaults, ScriptDialect, ScriptMode, ScriptStatement, StatementKind};
 
@@ -457,6 +464,27 @@ pub trait Driver: Send + Sync {
             shape.derived_with,
         )?;
         aggregate::grouped_sql(&shape, &one, spec)
+    }
+
+    /// What its vector search can do ("Buscar similares" and the search
+    /// panel, [`Driver::vector_search`]); `None`: the engine has no vector search
+    /// DBine can write, and the UI doesn't offer it.
+    fn vector_search_spec(&self) -> Option<VectorSearchSpec> {
+        None
+    }
+
+    /// The native query of a vector search over `target` (a table,
+    /// collection or index), in the driver's language. The app runs it like
+    /// any other read. Drivers check the request against their spec
+    /// ([`VectorSearch::check`]).
+    fn vector_search(
+        &self,
+        _target: &ObjectRef,
+        _req: &VectorSearch,
+    ) -> Result<VectorSearchScript> {
+        Err(Error::Unsupported(
+            "este motor no ofrece búsqueda vectorial".into(),
+        ))
     }
 
     /// Rows edited in the results grid as code in the driver's language
@@ -1269,6 +1297,38 @@ pub trait Session: Send {
         Err(Error::Unsupported(
             "este motor no permite cancelar consultas de otras sesiones".into(),
         ))
+    }
+
+    /// This session's id as [`Session::processes`] reports it (the
+    /// server's process, session or connection id), so another session can
+    /// read the progress of what this one runs ([`Session::statement_progress`]).
+    /// Read once, before a run, while the session is free. `None` when the
+    /// engine has no such id. Drivers that implement it set
+    /// `Capabilities::statement_progress`.
+    async fn own_process_id(&mut self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// The progress the engine reports for the statement session `id` (as
+    /// [`Session::own_process_id`] gave it) is running: `None` when it
+    /// reports nothing for it (most statements). Runs on a separate session
+    /// (the Monitor's), polled while a statement runs, so it must be cheap
+    /// and read-only. Drivers that implement it set
+    /// `Capabilities::statement_progress`.
+    async fn statement_progress(&mut self, id: &str) -> Result<Option<StatementProgress>> {
+        let _ = id;
+        Ok(None)
+    }
+
+    /// What the engine records about past runs of `sql` (its statistics
+    /// views, matched by the statement's text or hash), or its plan's own
+    /// time estimate when it gives one in time units: `None` when it has
+    /// nothing. Runs on a separate session with a short timeout and never
+    /// runs `sql` itself. Drivers that implement it set
+    /// `Capabilities::statement_stats`.
+    async fn statement_stats(&mut self, sql: &str) -> Result<Option<StatementStats>> {
+        let _ = sql;
+        Ok(None)
     }
 
     /// The server's jobs (see [`jobs`]): what it runs on its own schedule.

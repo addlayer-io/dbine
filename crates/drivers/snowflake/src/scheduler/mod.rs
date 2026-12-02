@@ -468,7 +468,9 @@ impl Plan {
     pub(crate) fn script(&self) -> String {
         let mut out = String::new();
         for h in &self.header {
-            for line in h.lines() {
+            // A name in the header can hold a carriage return, which the
+            // editor takes as a line end too: each piece gets its `--`.
+            for line in h.replace("\r\n", "\n").replace('\r', "\n").lines() {
                 out.push_str("-- ");
                 out.push_str(line.trim_end());
                 out.push('\n');

@@ -80,6 +80,7 @@ mod profiler;
 mod properties;
 mod references;
 mod rename;
+mod search;
 mod security;
 mod shell;
 mod stats;
@@ -574,6 +575,8 @@ impl Driver for MongoDriver {
             // Atlas Vector Search / mongot, DocumentDB and FerretDB vector
             // indexes, BinData vectors (see `vector`).
             vectors: true,
+            statement_progress: false,
+            statement_stats: false,
             billed_metadata: false,
         }
     }
@@ -589,6 +592,18 @@ impl Driver for MongoDriver {
 
     fn designer(&self) -> Option<DesignerSpec> {
         Some(ddl::designer(self.flavor))
+    }
+
+    fn vector_search_spec(&self) -> Option<dbine_driver::VectorSearchSpec> {
+        Some(search::spec(self.flavor))
+    }
+
+    fn vector_search(
+        &self,
+        target: &ObjectRef,
+        req: &dbine_driver::VectorSearch,
+    ) -> Result<dbine_driver::VectorSearchScript> {
+        search::search(self.flavor, target, req)
     }
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
@@ -1586,6 +1601,12 @@ impl Session for MongoSession {
                 &indexes,
                 search.as_deref().unwrap_or_default(),
             );
+            // The vector search names these indexes, and the hybrid search
+            // the text ones (see `search`).
+            if let (Ok(docs), false) = (&search, view) {
+                search::note(name, &t.indexes);
+                search::note_text(name, docs);
+            }
             // Not read now (no permission, mongot not up yet…): said, so a
             // copy or a compare doesn't leave them out without a word.
             if let Err(e) = search {

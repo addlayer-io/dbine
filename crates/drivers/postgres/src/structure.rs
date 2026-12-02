@@ -121,6 +121,10 @@ impl PgSession {
              WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND {filter}{hidden}
              ORDER BY 1, 2, a.attnum"
         );
+        // Columns taken for identities by their `nextval(…)` default:
+        // (table, column) → that default, put back below unless the column
+        // owns its sequence.
+        let mut serials: BTreeMap<(Key, String), String> = BTreeMap::new();
         for r in self.text(&columns).await? {
             let Some(t) = map.get_mut(&key(&r)) else {
                 continue;
@@ -134,12 +138,15 @@ impl PgSession {
                     data_type = format!("{data_type} GENERATED ALWAYS AS ({expr}) STORED");
                 }
             }
+            let name = cell(&r, "col").unwrap_or_default();
             if serial {
                 // Written back as an identity column.
-                default_value = None;
+                if let Some(d) = default_value.take().filter(|_| !ident) {
+                    serials.insert((key(&r), name.clone()), d);
+                }
             }
             t.columns.push(ColumnDef {
-                name: cell(&r, "col").unwrap_or_default(),
+                name,
                 data_type,
                 nullable: !flag(&r, "notnull"),
                 default_value,
@@ -170,6 +177,7 @@ impl PgSession {
                             continue;
                         };
                         let col = cell(&r, "col").unwrap_or_default();
+                        serials.remove(&(key(&r), col.clone()));
                         let Some(c) = t
                             .columns
                             .iter_mut()
@@ -197,6 +205,19 @@ impl PgSession {
                             c.options.insert(design::IDENTITY_OPTION.into(), o);
                         }
                     }
+                    // A `nextval(…)` default on a sequence the column doesn't
+                    // own (one standing on its own, or shared) stays that
+                    // default: as an identity it would get a counter of its
+                    // own, and a nullable column can't be one (issue #240).
+                    for ((k, col), d) in std::mem::take(&mut serials) {
+                        if let Some(c) = map
+                            .get_mut(&k)
+                            .and_then(|t| t.columns.iter_mut().find(|c| c.name == col))
+                        {
+                            c.auto_increment = false;
+                            c.default_value = Some(d);
+                        }
+                    }
                 }
                 Err(e) => tracing::debug!("{v:?}: identity options unavailable: {e}"),
             }
@@ -217,7 +238,7 @@ impl PgSession {
              WHERE con.contype IN ('p', 'f') AND c.relkind IN ('r', 'p') AND {filter}
              ORDER BY 1, 2, 3, k.ord"
         );
-        for r in self.text(&constraints).await? {
+        for r in self.catalog_text(&constraints).await? {
             let Some(t) = map.get_mut(&key(&r)) else {
                 continue;
             };

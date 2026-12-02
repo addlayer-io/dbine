@@ -93,7 +93,7 @@ pub struct ScriptDialect {
     /// `"…"` is an identifier that only escapes by doubling `""`, even when
     /// '…' takes backslash escapes (Snowflake).
     pub dquote_idents: bool,
-    /// `/* /* */ */` nests (PostgreSQL, SQL Server).
+    /// `/* /* */ */` nests (PostgreSQL, SQL Server, Db2).
     pub nested_comments: bool,
     /// `#` starts a line comment (MySQL).
     pub hash_comments: bool,
@@ -246,10 +246,12 @@ impl ScriptDialect {
         }
     }
 
-    /// DB2 CLP: `--#SET TERMINATOR`.
+    /// DB2 CLP: `--#SET TERMINATOR`, nested comments (as the LUW, IBM i
+    /// and z/OS servers read them).
     pub const fn db2() -> Self {
         Self {
             terminator_directive: true,
+            nested_comments: true,
             backtick_idents: false,
             ..Self::generic()
         }
@@ -1565,6 +1567,41 @@ mod tests {
         assert_eq!(
             texts(s, ScriptDialect::generic()),
             vec!["select 1 /* a /* b */", "*/", "select 2"]
+        );
+    }
+
+    /// Db2 nests `/* */` (LUW, for i and for z/OS servers): on Db2 12.1.5,
+    /// `SELECT 1 /* a /* b */ c */ FROM SYSIBM.SYSDUMMY1` returns 1 and
+    /// `SELECT 1 /* a /* b */ FROM SYSIBM.SYSDUMMY1` is an unclosed comment
+    /// (`tests/db2.rs` in the ODBC driver checks it live). Read flat, code
+    /// commented out inside a nested comment would run.
+    #[test]
+    fn db2_nests_comments() {
+        let d = ScriptDialect::db2();
+        assert!(ScriptDialect::for_hint("db2").nested_comments);
+        assert_eq!(
+            texts("values 1 /* off /* a */ ; drop table t; */; values 2", d),
+            vec!["values 1 /* off /* a */ ; drop table t; */", "values 2"]
+        );
+        assert_eq!(
+            strip_comments("SELECT 1 /* a /* b */ c */ FROM T", &d, false),
+            "SELECT 1   FROM T"
+        );
+        // Unclosed: it runs to the end, as on the server.
+        assert_eq!(
+            texts("values 1 /* a /* b */ ; values 2", d),
+            vec!["values 1 /* a /* b */ ; values 2"]
+        );
+        // `--#SET TERMINATOR` and SQL PL bodies still read as before.
+        assert_eq!(
+            texts(
+                "--#SET TERMINATOR @\nCREATE PROCEDURE p() BEGIN /* a /* b */ SET x = 2; */ SET x = 1; END@\nvalues 1@",
+                d
+            ),
+            vec![
+                "CREATE PROCEDURE p() BEGIN /* a /* b */ SET x = 2; */ SET x = 1; END",
+                "values 1"
+            ]
         );
     }
 

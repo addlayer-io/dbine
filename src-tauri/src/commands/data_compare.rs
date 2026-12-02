@@ -665,6 +665,26 @@ fn vector_metas(driver: Option<&str>, cols: &[ColumnInfo]) -> HashMap<String, Ve
         .collect()
 }
 
+/// The key when none is given: the left table's primary key, never a
+/// vector column (`vectors`, its dense ones), except on an engine whose
+/// vector is each row's identity (`Dialect::vector_is_key`: Ahnlich keys
+/// every entry by its vector, `key`): there the vector is the key.
+fn default_key(
+    driver: Option<&str>,
+    cols: &[ColumnInfo],
+    vectors: &HashMap<String, dbine_driver::VectorElement>,
+) -> Vec<String> {
+    let vector_is_key = driver
+        .and_then(dbine_schema::dialect::for_driver)
+        .is_some_and(|d| d.vector_is_key());
+    cols.iter()
+        .filter(|c| {
+            c.primary_key && (vector_is_key || !vectors.contains_key(&c.name.to_lowercase()))
+        })
+        .map(|c| c.name.clone())
+        .collect()
+}
+
 /// The dense ones of `metas` and their numbers' type: they compare by value.
 fn dense_elements(
     metas: &HashMap<String, VectorMeta>,
@@ -743,13 +763,8 @@ pub(crate) async fn compare_sides(
         vector_metas(driver_of(&args.right).as_deref(), &rcols),
     );
     let (lvec, rvec) = (dense_elements(&lmeta), dense_elements(&rmeta));
-    // No key given: the left table's primary key (never a vector column).
     let key: Vec<String> = if args.key.is_empty() {
-        lcols
-            .iter()
-            .filter(|c| c.primary_key && !lvec.contains_key(&c.name.to_lowercase()))
-            .map(|c| c.name.clone())
-            .collect()
+        default_key(driver_of(&args.left).as_deref(), &lcols, &lvec)
     } else {
         args.key.clone()
     };
@@ -1741,6 +1756,40 @@ mod tests {
     use dbine_driver::filter::{ColumnFilter, FilterOp};
     use dbine_driver::SortKey;
     use dbine_driver::{ObjectRef, RowChange, VectorElement, VectorMeta};
+
+    /// No key chosen: the primary key, never its vector columns, except on
+    /// an engine whose vector is each row's identity (Ahnlich's `key`).
+    #[test]
+    fn the_default_key_takes_a_vector_only_where_it_is_the_identity() {
+        use dbine_driver::ColumnInfo;
+        let col = |name: &str, ty: &str, pk: bool| ColumnInfo {
+            name: name.into(),
+            data_type: ty.into(),
+            nullable: !pk,
+            primary_key: pk,
+            auto_increment: false,
+            default_value: None,
+        };
+        let key_of = |driver: &str, cols: &[ColumnInfo]| {
+            let vectors = super::dense_elements(&super::vector_metas(Some(driver), cols));
+            super::default_key(Some(driver), cols, &vectors)
+        };
+        // Ahnlich: the vector is the key.
+        let store = [col("key", "vector(3)", true), col("title", "string", false)];
+        assert_eq!(key_of("ahnlich", &store), ["key"]);
+        // pgvector: a vector in the primary key is left out of it.
+        let pg = [
+            col("id", "integer", true),
+            col("emb", "vector(3)", true),
+            col("title", "text", false),
+        ];
+        assert_eq!(key_of("postgres", &pg), ["id"]);
+        let only_vector = [col("emb", "vector(3)", true)];
+        assert!(key_of("postgres", &only_vector).is_empty());
+        // Qdrant: the point id, never a vector.
+        let points = [col("id", "integer", true), col("emb", "vector(3)", false)];
+        assert_eq!(key_of("qdrant", &points), ["id"]);
+    }
 
     /// The statement count a sync run reports against: joining the parts
     /// neither merges nor adds statements, on every SQL engine.

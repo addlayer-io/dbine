@@ -9,8 +9,11 @@ use crate::logical::LogicalType;
 use crate::parse::TypeSpec;
 use dbine_driver::TableSchema;
 
+mod ahnlich;
+mod ahnlich_ai;
 mod bigquery;
 mod cassandra;
+mod chroma;
 mod clickhouse;
 mod cosmosdb;
 mod couchbase;
@@ -22,16 +25,20 @@ mod duckdb;
 mod dynamodb;
 mod elasticsearch;
 mod exasol;
+mod faiss;
 mod firebird;
 mod graph;
 mod greptimedb;
 mod hana;
+mod helixdb;
 mod influxdb;
 mod informix;
 mod iotdb;
 mod kdb;
 mod ksqldb;
+mod lancedb;
 mod manticore;
+mod milvus;
 mod mongodb;
 mod mssql;
 mod mysql;
@@ -39,8 +46,10 @@ mod netezza;
 mod odbc_engines;
 mod oracle;
 mod phoenix;
+mod pinecone;
 mod postgres;
 mod powerbi;
+mod qdrant;
 mod snowflake;
 mod solr;
 mod spanner;
@@ -52,6 +61,7 @@ mod tdengine;
 mod teradata;
 mod trino;
 mod vertica;
+mod weaviate;
 
 /// A native type chosen for a logical one, and what didn't carry over.
 #[derive(Debug, Clone, PartialEq)]
@@ -223,6 +233,33 @@ pub trait Dialect: Send + Sync {
         let _ = (t, report);
     }
 
+    /// [`Self::finalize`] for a table of this same family, which may need
+    /// less (LanceDB adds no index to a vector that had none). The default
+    /// is `finalize`.
+    fn finalize_same_family(&self, t: &mut TableSchema, report: &mut Report) {
+        self.finalize(t, report);
+    }
+
+    /// Whether a row's identity is its dense vector: the engine keys each
+    /// row by one vector (Ahnlich: an entry *is* its vector, the `key`
+    /// column), so that primary key finds the row by its exact float32
+    /// numbers. The results grid edits and deletes by it, and data compare
+    /// takes it as the default key. Everywhere else (`false`) a vector is
+    /// never a key: engines compare vectors approximately or not at all,
+    /// and their text isn't always the stored value.
+    fn vector_is_key(&self) -> bool {
+        false
+    }
+
+    /// Why a foreign key this family reports as a source doesn't become
+    /// one on another engine (Weaviate's cross-references: properties
+    /// holding the beacons of the objects they point at, not a key's value),
+    /// said as the conversion's note; `None` when it does.
+    fn source_foreign_key_note(&self, fk: &dbine_driver::ForeignKeyDef) -> Option<String> {
+        let _ = fk;
+        None
+    }
+
     /// A vector index of another family as this family's: its index kind
     /// (`None`: the default), its algorithm, metric and parameters in this
     /// family's names and what changed on the way ([`VectorIndexMapping`]),
@@ -386,12 +423,43 @@ pub fn for_driver(driver_id: &str) -> Option<&'static dyn Dialect> {
     LOOKUPS.iter().find_map(|f| f(driver_id))
 }
 
+/// A sparse vector type of `driver_id`'s engine that declares no dimension (pgvector's
+/// `sparsevec`, Oracle's `VECTOR(*, FLOAT32, SPARSE)`), declaring `dims` (`sparsevec(10)`,
+/// `VECTOR(10, FLOAT32, SPARSE)`): a migration finds it in the data when the source keeps
+/// none (Qdrant). `None` when `native` isn't one, or the engine keeps no dimension for sparse
+/// vectors (Qdrant's `sparse_vector`, a text column) or not this many.
+pub fn sparse_with_dims(driver_id: &str, native: &str, dims: u32) -> Option<String> {
+    let d = for_driver(driver_id)?;
+    let logical = |t: &str| crate::convert::logical_of(d, &crate::parse::parse(t));
+    let LogicalType::Vector {
+        dims: None,
+        element,
+        sparse: true,
+    } = logical(native)
+    else {
+        return None;
+    };
+    let typed = d
+        .render_type(&LogicalType::Vector {
+            dims: Some(dims),
+            element,
+            sparse: true,
+        })
+        .native;
+    // The engine keeps the dimension only when its type says it back.
+    matches!(logical(&typed), LogicalType::Vector { dims: Some(n), sparse: true, .. } if n == dims)
+        .then_some(typed)
+}
+
 type Lookup = fn(&str) -> Option<&'static dyn Dialect>;
 
 const LOOKUPS: &[Lookup] = &[
     core,
+    ahnlich::lookup,
+    ahnlich_ai::lookup,
     bigquery::lookup,
     cassandra::lookup,
+    chroma::lookup,
     clickhouse::lookup,
     cosmosdb::lookup,
     couchbase::lookup,
@@ -407,17 +475,23 @@ const LOOKUPS: &[Lookup] = &[
     graph::lookup,
     greptimedb::lookup,
     hana::lookup,
+    helixdb::lookup,
     influxdb::lookup,
     informix::lookup,
     iotdb::lookup,
     kdb::lookup,
     ksqldb::lookup,
+    faiss::lookup,
+    lancedb::lookup,
     manticore::lookup,
+    milvus::lookup,
     mongodb::lookup,
     netezza::lookup,
     odbc_engines::lookup,
     phoenix::lookup,
+    pinecone::lookup,
     powerbi::lookup,
+    qdrant::lookup,
     snowflake::lookup,
     solr::lookup,
     spanner::lookup,
@@ -428,6 +502,7 @@ const LOOKUPS: &[Lookup] = &[
     teradata::lookup,
     trino::lookup,
     vertica::lookup,
+    weaviate::lookup,
 ];
 
 /// The five families the conversion started with.
@@ -475,4 +550,51 @@ pub(crate) fn standard_default(
         DefaultValue::NewUuid => uuid?.into(),
         DefaultValue::NextVal(_) | DefaultValue::Expr(_) => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sparse vector type without a dimension gets the one found in the data where the
+    /// engine declares it (pgvector, Oracle); a type that has one, isn't a sparse vector or
+    /// is on an engine that keeps none (Qdrant, text) is left alone.
+    #[test]
+    fn a_sparse_vector_type_takes_a_dimension_where_the_engine_declares_one() {
+        let s = |driver: &str, native: &str, dims: u32| sparse_with_dims(driver, native, dims);
+        assert_eq!(
+            s("postgres", "sparsevec", 10).as_deref(),
+            Some("sparsevec(10)")
+        );
+        assert_eq!(
+            s("timescaledb", "sparsevec", 3).as_deref(),
+            Some("sparsevec(3)")
+        );
+        assert_eq!(
+            s("oracle", "VECTOR(*, FLOAT32, SPARSE)", 10).as_deref(),
+            Some("VECTOR(10, FLOAT32, SPARSE)")
+        );
+        assert_eq!(
+            s("oracle", "VECTOR(*, FLOAT64, SPARSE)", 7).as_deref(),
+            Some("VECTOR(7, FLOAT64, SPARSE)")
+        );
+        // Past Oracle's 65535 dimensions: it can't be declared.
+        assert_eq!(s("oracle", "VECTOR(*, FLOAT32, SPARSE)", 70_000), None);
+        for (driver, native) in [
+            // Already declared.
+            ("postgres", "sparsevec(5)"),
+            ("oracle", "VECTOR(5, FLOAT32, SPARSE)"),
+            // Dense, or not a vector.
+            ("postgres", "vector"),
+            ("postgres", "text"),
+            ("oracle", "VECTOR(*, FLOAT32)"),
+            // Engines that keep no dimension for sparse vectors.
+            ("qdrant", "sparse_vector"),
+            ("pinecone", "sparse_vector"),
+            ("duckdb", "VARCHAR"),
+            ("no-such-engine", "sparsevec"),
+        ] {
+            assert_eq!(s(driver, native, 10), None, "{driver} {native}");
+        }
+    }
 }

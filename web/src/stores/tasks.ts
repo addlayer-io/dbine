@@ -139,6 +139,14 @@ export function formatElapsed(ms: number): string {
   }
 }
 
+/** An expected duration, to the second past one ("250 ms", "45 s",
+ *  "2 min 10 s", "3 h 07 min"): the estimates of queries, jobs and
+ *  scheduled tasks (composables/runEta.ts). */
+export function formatDuration(ms: number): string {
+  if (ms < 999.5) return t('tasks:elapsed.ms', { n: Math.max(1, Math.round(ms)) });
+  return formatElapsed(Math.round(ms / 1000) * 1000);
+}
+
 /** A running task's remaining time: none (no total, or not running),
  *  still gathering samples, or an estimate. `scope: 'phase'` when the
  *  counter restarted during the task (the estimate covers this step only). */

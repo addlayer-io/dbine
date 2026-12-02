@@ -27,6 +27,14 @@ servers** section has one group per connection whose engine has jobs.
 - **Server jobs** on a connection's menu in the explorer, or in the command
   palette, opens the section on that connection.
 
+Milvus has no scheduler, so its jobs are the work the server does on each
+collection of the database: its load (disable releases it, enable loads it),
+its compaction, its flush and its index builds, and each bulk import as a job
+of its own. Run now loads or reloads, compacts or flushes; nothing can be
+stopped. The history of compactions and index builds comes from the
+connection's management port. Details in
+[engine support](engine-support.md#server-jobs).
+
 Right-click on a job: **Open**, **Run now**, **Stop** (while it runs),
 **Enable** / **Disable** and **View script**. Each item appears only where the
 engine offers it for that job.
@@ -47,6 +55,21 @@ engine offers it for that job.
 
 The tab reads the job again every 30 seconds while it's shown, and right after
 each action.
+
+## Estimated duration
+
+The job's tab and the jobs list show the **estimated duration**: the median of
+the duration of the last 20 successful runs (with fewer, of those there are).
+The tab's tooltip says how many runs it rests on.
+
+- The list shows it only for jobs whose runs were already read (the job's tab
+  reads them, and so does a job while it runs). DBine never reads a job's runs
+  just to fill the list.
+- While a job is running, the tab and the list show the time it has been
+  running against the estimate (`elapsed / estimate`, and "más de lo estimado"
+  once past it). Without an estimate, only the time it has been running.
+- It uses what the drivers already report for **History**; it adds nothing to
+  the contract.
 
 ## Changing a job
 

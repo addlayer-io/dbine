@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { PAUSE_AFTER_MS, onWakeAll, pauseRuns, wakeRun } from '../composables/pauseRuns';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { api, errorMessage } from '../api/client';
 import { locale, t } from '../i18n';
 import { tb } from '../i18n/backend';
-import type { QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, UnsafeDml } from '../api/types';
+import type { QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, UnsafeDml } from '../api/types';
 import CodeEditor from '../components/CodeEditor.vue';
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.vue';
 import ResultsPane from '../components/ResultsPane.vue';
@@ -21,16 +22,19 @@ import { baseName, busyTabs, closeGuards, disconnectGuards, runningStatements, r
 import { compareWithPicks } from '../composables/queryCompare';
 import { useProjectsStore } from '../stores/projects';
 import {
-  extFitsDriver, extOf, isScriptFile, languageForExt, useFileDocument, useQueryDocument, type TabDocument,
+  dialectForExt, extFitsDriver, extOf, isScriptFile, languageForExt, useFileDocument, useQueryDocument, type TabDocument,
 } from '../composables/tabDocument';
 import { useUiStore } from '../stores/ui';
 import { registerEditor } from '../stores/ai';
 import { useLibraryStore } from '../stores/library';
 import { readJson, writeJson } from '../stores/storage';
 import { formatCode, formatUnavailable } from '../composables/formatCode';
+import { formatErrorSummary } from '../composables/formatError';
 import MultiDbRunDialog from '../components/MultiDbRunDialog.vue';
 import { confirmMultiDb, multiDbOutcome, rememberSelection, runSummary, startMultiDbRun, type MultiDbLive } from '../composables/multiDb';
-import { useTasksStore } from '../stores/tasks';
+import { formatDuration, useTasksStore } from '../stores/tasks';
+import { estimateLabel, estimateTip, runningEta, runningLabel, runningTip, summarize, type EngineReport, type RunningEta } from '../composables/runEta';
+import EtaBar from '../components/EtaBar.vue';
 import { lintSourceFor, type LintProblem } from '../composables/lint';
 import { nameAt, unknownNames, type NameIndex } from '../composables/nameRefs';
 import { daxOtherNames } from '../composables/daxLanguage';
@@ -136,7 +140,7 @@ const runnable = computed(() => !fileTab || isScriptFile(fileTab.path));
 const extMismatch = computed(() => !!fileTab && runnable.value && !!driver.value && !extFitsDriver(ext.value, driver.value));
 const editorLanguage = computed(() => driver.value?.language ?? (fileTab ? languageForExt(ext.value) : undefined));
 /** A `.q` file with no engine yet is still q (KDB+'s dialect). */
-const editorDialect = computed(() => driver.value?.dialect ?? (fileTab && ext.value === 'q' ? 'q' : ''));
+const editorDialect = computed(() => driver.value?.dialect ?? (fileTab ? dialectForExt(ext.value) : ''));
 /** The tab picked its own database: back to the project's active base. */
 function followProject() {
   if (!fileTab) return;
@@ -494,7 +498,7 @@ async function formatQuery() {
   try {
     await editor.value?.format((t) => formatCode(t, driver.value?.language, driver.value?.dialect ?? ''));
   } catch (e) {
-    ElMessage.warning({ message: t('query:formatFailed', { error: errorMessage(e) }), duration: 4500 });
+    ElMessage.warning({ message: t('query:formatFailed', { error: formatErrorSummary(errorMessage(e)) }), duration: 8000, showClose: true });
   } finally {
     formatting.value = false;
   }
@@ -666,6 +670,7 @@ function onProgress(p: QueryProgress) {
   o.results.push(...p.results);
   (o.errors ??= []).push(...p.errors);
   if (!o.error && p.errors.length) o.error = p.errors[0].message;
+  if (engineReport.value && p.statement >= engineReport.value.statement) engineReport.value = null;
 }
 function onMessage(p: QueryMessage) {
   const o = liveRun?.outcome;
@@ -679,6 +684,8 @@ onMounted(async () => {
     const subs = await Promise.all([
       listen<QueryProgress>('query-progress', (e) => onProgress(e.payload)),
       listen<QueryMessage>('query-message', (e) => onMessage(e.payload)),
+      listen<QueryEstimateEvent>('query-estimate', (e) => onEstimate(e.payload)),
+      listen<QueryEngineProgress>('query-engine-progress', (e) => onEngineProgress(e.payload)),
     ]);
     if (unmounted) subs.forEach((u) => u());
     else unlisteners.push(...subs);
@@ -714,6 +721,47 @@ function stopClock() {
   clock = null;
 }
 onBeforeUnmount(stopClock);
+
+// -- estimated time (#231, composables/runEta.ts) ----------------------------------------------
+/** Before a run: what Run would run, estimated from this connection's history
+ *  (debounced, never while running). While it runs: the backend's estimate of
+ *  what runs (`query-estimate`) and the engine's progress, which wins. */
+const nextEstimate = ref<QueryEstimate | null>(null);
+const liveEstimate = ref<QueryEstimate | null>(null);
+const engineReport = ref<EngineReport | null>(null);
+/** Bumped when the selection changes what Run runs. */
+const runnableSeq = ref(0);
+let estimateSeq = 0;
+let estimateTimer: ReturnType<typeof setTimeout> | undefined;
+function askEstimate() {
+  clearTimeout(estimateTimer);
+  const seq = ++estimateSeq;
+  if (running.value || conns.live[props.tab.connectionId]?.status !== 'connected') {
+    nextEstimate.value = null;
+    return;
+  }
+  const { connectionId, database } = props.tab;
+  estimateTimer = setTimeout(async () => {
+    const sql = (editor.value?.runnable() ?? { text: text.value }).text.trim();
+    const e = sql ? await api.queryEstimate({ connectionId, database, sql }).catch(() => null) : null;
+    if (seq === estimateSeq) nextEstimate.value = e;
+  }, 400);
+}
+watch([text, runnableSeq, running, () => props.tab.connectionId, () => props.tab.database, () => conns.live[props.tab.connectionId]?.status], askEstimate, { immediate: true });
+onBeforeUnmount(() => clearTimeout(estimateTimer));
+// A new run starts from nothing: its estimate comes with its start.
+watch(running, () => { liveEstimate.value = null; engineReport.value = null; }, { flush: 'sync' });
+function onEstimate(p: QueryEstimateEvent) {
+  if (running.value && p.session_id === props.tab.id) liveEstimate.value = p.estimate;
+}
+function onEngineProgress(p: QueryEngineProgress) {
+  if (running.value && p.session_id === props.tab.id) engineReport.value = p.progress ? { statement: p.statement, progress: p.progress } : null;
+}
+const tr = (key: string, opts?: Record<string, unknown>) => t(key, opts);
+const nextSummary = computed(() => (running.value ? null : summarize(nextEstimate.value)));
+const nextLabel = computed(() => (nextSummary.value ? estimateLabel(nextSummary.value, tr, formatDuration) : ''));
+const nextTip = computed(() => (nextSummary.value ? estimateTip(nextSummary.value, tr).join('\n') : ''));
+const runEta = computed<RunningEta>(() => (running.value ? runningEta(now.value - startedAt.value, liveEstimate.value, engineReport.value) : { kind: 'none' }));
 
 /** Run `sqlText` (default: the selection, or everything). `from`: where it
  *  starts in the editor, so the lines of messages and errors map to it. */
@@ -987,7 +1035,10 @@ function splitRun(r: ResultRun, o: QueryOutcome, naming: RunNaming, clears: numb
       resultSql: places.has(p.unit) ? p.outcome.results.map((x) => ownSql(p.unit, x.offset == null ? null : x.offset + u.start)) : null,
     };
     let tab = runs.value.find((x) => x !== r && x.name === p.name);
-    if (tab) Object.assign(tab, fields, { at: Date.now(), restored: false });
+    if (tab) {
+      unpause(tab);
+      Object.assign(tab, fields, { at: Date.now(), restored: false });
+    }
     else {
       runs.value.splice(at, 0, { ...fields, name: p.name, id: nextRunId++, key: crypto.randomUUID(), at: Date.now(), pinned: false });
       tab = runs.value[at++];
@@ -1076,6 +1127,9 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
   const named = !into && naming?.whole ? naming.whole : null;
   const target = into ?? (named ? runs.value.find((x) => x.name === named) : undefined);
   const again = target && runs.value.includes(target) ? target : null;
+  // A paused one reads its rows back first: a run that doesn't happen puts
+  // them back as they were.
+  if (again?.paused) await ensureRows(again);
   const before = again ? { ...again } : null;
   const fields = {
     script, plan, connectionId: props.tab.connectionId, database: props.tab.database,
@@ -1084,6 +1138,7 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
   let r: ResultRun;
   if (again) {
     r = again;
+    unpause(r);
     r.restored = false;
     r.outcome = blank;
     r.at = Date.now();
@@ -1369,7 +1424,64 @@ async function restoreRuns() {
   if (activeRunId.value == null) activeRunId.value = back[back.length - 1].id;
 }
 // A restored tab's rows load when it's shown.
-watch(activeRun, (r) => { if (r?.restored) void loadRestored(r); });
+watch(activeRun, (r) => { if (r?.restored) void ensureRows(r); });
+
+// -- paused while not shown (composables/pauseRuns.ts) ---------------------------------------
+const panes = new Map<number, InstanceType<typeof ResultsPane>>();
+function setPane(id: number, el: unknown) {
+  if (el) panes.set(id, el as InstanceType<typeof ResultsPane>);
+  else panes.delete(id);
+}
+const shown = computed(() => tabs.isShown(props.tab));
+const releaseRuns = (keys: string[]) => { void api.resultsRelease(keys).catch(() => {}); };
+
+/** A restored or paused run's rows, in memory. False: they couldn't be read. */
+async function ensureRows(r: ResultRun): Promise<boolean> {
+  if (!r.paused) return loadRestored(r);
+  await wakeRun(r, { load: loadRestored, release: releaseRuns, lost: t('query:runs.pauseLost') });
+  return !r.restored;
+}
+
+/** A run that gets new rows is no longer a paused one. */
+function unpause(r: ResultRun) {
+  if (r.paused) releaseRuns([r.key]);
+  r.paused = false;
+  r.pane = null;
+}
+
+let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+function armPause() {
+  if (pauseTimer) clearTimeout(pauseTimer);
+  pauseTimer = null;
+  if (!shown.value && !unmounted) pauseTimer = setTimeout(() => void pauseNow(), PAUSE_AFTER_MS);
+}
+async function pauseNow() {
+  pauseTimer = null;
+  if (shown.value || unmounted || !storing.value) return;
+  const later = await pauseRuns(runs.value, {
+    live: () => liveRun,
+    hidden: () => !shown.value && !unmounted && storing.value,
+    busy: (r) => !!panes.get(r.id)?.busy(),
+    capture: (r) => panes.get(r.id)?.capture() ?? { pane: null, outcome: r.outcome! },
+    hold: (r, o) => api.resultsHold(storeArgs(r, props.tab.id, resultsSpace(settings.values[RESULTS_SPACE_SETTING])), o),
+    release: releaseRuns,
+  });
+  // Something stayed (a run going on, pending edits…): again later.
+  if (later && !pauseTimer) armPause();
+}
+watch(shown, (now) => {
+  armPause();
+  if (now && activeRun.value?.restored) void ensureRows(activeRun.value);
+}, { immediate: true });
+const offWake = onWakeAll(async () => {
+  await Promise.all(runs.value.filter((r) => r.paused).map(ensureRows));
+});
+onBeforeUnmount(() => {
+  offWake();
+  if (pauseTimer) clearTimeout(pauseTimer);
+  const held = runs.value.filter((r) => r.paused).map((r) => r.key);
+  if (held.length) releaseRuns(held);
+});
 
 /** Why "Volver a ejecutar" can't run a tab's script here, or null. */
 function rerunBlocked(r: ResultRun): string | null {
@@ -1445,7 +1557,7 @@ function cancelRename() {
  *  rows that can't be read leave the stored copy as it is, never empty). */
 async function storeName(r: ResultRun) {
   if (!storing.value || r === liveRun) return;
-  if (r.restored && !(await loadRestored(r))) return;
+  if (r.restored && !(await ensureRows(r))) return;
   persistRun(r);
 }
 const runMenu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -1511,6 +1623,9 @@ const clockText = computed(() => {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
 });
+/** The clock while it runs: against the estimate, or with the engine's progress. */
+const clockLabel = computed(() => runningLabel(runEta.value, clockText.value, tr, formatDuration));
+const clockTip = computed(() => [t('query:status.elapsed'), ...runningTip(runEta.value, tr, formatDuration)].join('\n'));
 const totalRows = computed(() => (outcome.value?.results ?? []).reduce((n, r) => n + (r.columns.length ? r.total_rows : 0), 0));
 
 function cancel() {
@@ -1817,6 +1932,7 @@ function runOverflow(i: number) {
           :placeholder="$t('query:editorPlaceholder')"
           :lint="lintSource"
           @run="(t: string, from: number) => run(t, 'none', from)"
+          @runnable-change="runnableSeq++"
           @run-statement="runStatement"
           @proposal-end="onProposalEnd"
           @plan="(t: string, actual: boolean, from: number) => run(t, actual ? 'actual' : 'estimated', from)"
@@ -1912,10 +2028,13 @@ function runOverflow(i: number) {
           </div>
           <div class="qv-panes">
             <!-- Kept mounted (v-show): each tab keeps its sort, view, chart and pending edits. -->
+            <!-- A paused run's pane mounts again once its rows are back. -->
+            <template v-for="r in runs" :key="r.id">
             <ResultsPane
-              v-for="r in runs"
+              v-if="!r.paused || r.outcome"
               v-show="r.id === activeRunId"
-              :key="r.id"
+              :ref="(el: unknown) => setPane(r.id, el)"
+              :restore="r.pane ?? null"
               :outcome="r.outcome"
               :running="r.id === liveRunId"
               :source="r.multi ? null : { connectionId: r.connectionId, database: r.database, sql: r.script }"
@@ -1953,6 +2072,7 @@ function runOverflow(i: number) {
                 </button>
               </template>
             </ResultsPane>
+            </template>
             <ResultsPane v-if="!runs.length" :outcome="null" :running="false" hide-status />
           </div>
           <ContextMenu v-if="runMenu" :x="runMenu.x" :y="runMenu.y" :items="runMenu.items" @close="runMenu = null" />
@@ -1970,7 +2090,11 @@ function runOverflow(i: number) {
       <span v-if="userName" class="qv-st" :title="$t('query:status.user')">{{ userName }}</span>
       <span v-if="tab.database" class="qv-st qv-st-trim" :title="$t('query:database')">{{ tab.database }}</span>
       <div class="nm-spacer" />
-      <span class="qv-st" :title="$t('query:status.elapsed')">{{ clockText }}</span>
+      <span v-if="nextLabel" class="qv-st" :title="nextTip">{{ nextLabel }}</span>
+      <span class="qv-st qv-clock" :class="{ over: runEta.kind === 'estimate' && runEta.over }" :title="clockTip">
+        {{ clockLabel }}
+        <EtaBar v-if="runEta.kind !== 'none'" class="qv-eta-bar" :fraction="runEta.fraction" :over="runEta.kind === 'estimate' && runEta.over" />
+      </span>
       <span class="qv-st" :title="$t('query:status.rowsTip')">{{ $t('results:messages.rows', { count: totalRows, rows: totalRows.toLocaleString(locale()) }) }}</span>
     </div>
 
@@ -2158,6 +2282,9 @@ function runOverflow(i: number) {
 .qv-st { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-right: 1px solid var(--nm-border-soft); }
 .qv-st:last-child { border-right: none; }
 .qv-st-trim { max-width: 240px; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+.qv-clock { position: relative; align-self: stretch; }
+.qv-clock.over { color: var(--nm-warning); }
+.qv-eta-bar { position: absolute; left: 8px; right: 8px; bottom: 1px; }
 .qv-st.ok .el-icon { color: var(--nm-success); }
 .qv-st.error { color: var(--nm-danger); }
 .qv-dialog-text { margin: 0 0 10px; color: var(--nm-text); }

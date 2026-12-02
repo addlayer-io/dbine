@@ -71,7 +71,8 @@
     "document": "Documenter la base",
     "run_notebook": "Exécuter un notebook",
     "send_mail": "Envoyer un e-mail",
-    "send_message": "Envoyer un message"
+    "send_message": "Envoyer un message",
+    "ai_agent": "Agent IA"
   },
   "step": {
     "namePlaceholder": "Nom (facultatif)",
@@ -386,5 +387,46 @@
   "log": {
     "tab": "Journal du planificateur",
     "empty": "Le serveur n'a pas de journaux du planificateur."
+  },
+  "agent": {
+    "provider": "Fournisseur d'IA",
+    "providerPlaceholder": "Choisir un fournisseur",
+    "model": "Modèle",
+    "modelPlaceholder": "Le modèle par défaut du fournisseur",
+    "providerUnavailable": "Ce fournisseur n'est pas disponible pour le moment sur cet ordinateur : l'étape échouera tant qu'il ne l'est pas.",
+    "prompt": "Ce qu'il doit faire",
+    "promptPlaceholder": "Par exemple : comparer le nombre de lignes des tables de ventes entre la source et la destination, et signaler toute différence.",
+    "promptHint": "Vous pouvez utiliser les variables de la tâche ({date}, {task}, {steps.1.file}…). {results}, {alerts} et la réponse d'un autre agent ne sont pas remplacés ici, car ce sont des textes issus de la base.",
+    "connections": "Connexions utilisables",
+    "connectionsPlaceholder": "Choisir une ou plusieurs connexions",
+    "allDatabases": "Toutes les bases",
+    "readOnlyConnection": "Lecture seule : l'IA ne la modifie jamais.",
+    "connectionsHint": "L'agent ne voit que ces connexions et, si vous choisissez des bases, que ces bases. Tout ce qu'il fait est consigné dans Paramètres › MCP › Activité, comme une session de la tâche.",
+    "allowData": "Autoriser l'envoi de données au fournisseur",
+    "allowDataOff": "Désactivé, le modèle reçoit uniquement la structure (noms, colonnes, index) et jamais de lignes, comme dans le chat.",
+    "allowDataOn": "Les lignes lues par l'agent (requêtes, lignes d'exemple) sont envoyées au fournisseur d'IA.",
+    "localData": "C'est un modèle local : ce que l'agent lit ne quitte pas cet ordinateur.",
+    "allowWrites": "Autoriser les modifications (écriture et DDL)",
+    "allowWritesWarning": "L'agent pourra modifier des données ou la structure de ces connexions. Avec l'approbation de l'IA activée, chaque modification attend votre approbation dans DBine s'il est ouvert, et est refusée si la tâche s'exécute avec DBine fermé. Si vous l'avez désactivée, elle s'exécute sans demander. Les connexions en lecture seule ou avec le tag prod ne sont jamais modifiées.",
+    "openAiSettings": "Ouvrir Paramètres › IA",
+    "maxCalls": "Nombre maximal d'appels d'outils",
+    "maxMinutes": "Durée maximale (minutes)",
+    "approvalMinutes": "Attente de chaque approbation (minutes)",
+    "limitsHint": "Si l'agent demande plus d'appels ou ne termine pas à temps, l'étape échoue. L'attente d'une approbation ne court que lorsque DBine est ouvert.",
+    "outputsHint": "Produit un rapport Markdown avec la réponse et chaque outil utilisé. Les étapes suivantes peuvent utiliser {steps.N.file} et, dans un e-mail ou un message, {steps.N.answer}. Si l'agent signale une alerte, les étapes suivantes qui attendent une alerte s'exécutent.",
+    "savedWrites": "Tâche enregistrée. L'agent de cette tâche peut faire des modifications, et l'approbation demandée à l'enregistrement ne les couvre pas, car son SQL n'est pas connu d'avance. C'est Paramètres › IA qui en décide : avec l'approbation activée, chaque modification l'attend dans DBine, et avec DBine fermé elle est refusée."
+  },
+  "eta": {
+    "approx": "≈ {{duration}}",
+    "label": "Durée estimée",
+    "basis_one": "D'après sa dernière exécution réussie.",
+    "basis_many": "Médiane de ses {{count}} dernières exécutions réussies.",
+    "basis_other": "Médiane de ses {{count}} dernières exécutions réussies.",
+    "summary_one": "Durée estimée : {{estimate}}, d'après sa dernière exécution réussie.",
+    "summary_many": "Durée estimée : {{estimate}}, médiane de ses {{count}} dernières exécutions réussies.",
+    "summary_other": "Durée estimée : {{estimate}}, médiane de ses {{count}} dernières exécutions réussies.",
+    "running": "{{elapsed}} / {{estimate}}",
+    "over": "{{elapsed}} / {{estimate}}, plus que prévu",
+    "elapsedOnly": "En cours depuis {{elapsed}}"
   }
 }

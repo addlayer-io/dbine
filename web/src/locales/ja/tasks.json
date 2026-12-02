@@ -37,7 +37,8 @@
     "seconds": "{{n}} 秒",
     "minutes": "{{n}} 分 {{s}} 秒",
     "hours": "{{n}} 時間 {{m}} 分",
-    "days": "{{n}} 日 {{h}} 時間"
+    "days": "{{n}} 日 {{h}} 時間",
+    "ms": "{{n}} ミリ秒"
   },
   "eta": {
     "calculating": "計算中…",

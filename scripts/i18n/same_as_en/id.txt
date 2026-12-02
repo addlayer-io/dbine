@@ -470,6 +470,11 @@ backend:Inquilino (tenant)
 backend:Modelo
 backend:compilación
 lint.json:groups.dax
+lint.json:groups.qdrant
+lint.json:groups.chroma
+lint.json:groups.milvus
+lint.json:groups.pinecone
+lint.json:groups.weaviate
 optimizer.json:rules.dax_selectedvalue.title
 editor.json:tableHover.kind.measure
 editor.json:tableHover.format
@@ -506,3 +511,21 @@ dependencies.json:database.tab
 dependencies.json:kind.notebook
 dependencies.json:kind.pipeline
 dependencies.json:kind.file
+backend:no more {0} sessions for {1}/{2}: {3}
+ai.json:api.model
+ai.json:api.deployment
+backend:Optimizador
+backend:Traslado
+backend:optimizador
+backend:Plano de control
+snippets.json:families.ahnlich
+snippets.json:families.ahnlich-ai
+backend:almacén
+backend:término
+backend:la multi-tenancy
+vectors.json:search.stats.time
+tasks.json:elapsed.ms
+backend:detalle
+backend:etiqueta
+lint.json:groups.helixdb
+scheduled.json:agent.model

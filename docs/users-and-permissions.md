@@ -91,6 +91,47 @@ After it runs, the list is refreshed and the new user is selected.
 - **Solr:** reads users, roles and permissions from `security.json`. The
   scripts are requests to `/admin/authentication`. Granting permissions or
   roles is done from the console, because Solr replaces the whole list.
+- **Ahnlich and Ahnlich AI:** the tab isn't offered. The users are in the
+  server's `--auth-config` file, read when it starts, and the protocol neither
+  lists nor changes them; it has no roles or permissions, so every user can do
+  everything.
+- **Qdrant:** the tab isn't offered. It has no users or roles on the server: access is
+  given by API keys in its configuration (`service.api_key`,
+  `service.read_only_api_key`) or by JWTs signed with the admin key, which the
+  server neither stores nor lists.
+- **HelixDB:** the tab isn't offered. It has no users or roles: a local server
+  asks for no authentication, and Helix Cloud gives API keys of read or of
+  read and write from its dashboard.
+- **Chroma:** the tab isn't offered. Chroma has no users or roles to
+  administer: its own server checks no credentials, and the API keys of
+  Chroma Cloud are created and revoked in its dashboard. What the
+  connection's key reaches (its tenant and databases, from `/auth/identity`)
+  is in the database's properties.
+- **Pinecone:** the tab isn't offered. Its indexes have no users or roles:
+  access is given by the API keys of each project. Keys and their roles are
+  managed with Pinecone's Admin API, which asks for the OAuth token of a service
+  account, not an API key.
+- **Milvus:** users, roles, privileges and privilege groups, granted over the
+  whole server, a database or one collection (`roles/grant_privilege_v2`).
+  Cluster privileges are granted only over "everything". Changing a password
+  needs the old one, so DBine can't do it; disabling a user and the grant
+  option don't exist in Milvus. The tab works with authorization off too (the
+  users and roles exist and are managed the same), but Milvus only checks them
+  with `common.security.authorizationEnabled`. What a connection may do comes
+  from its user's roles.
+- **Weaviate:** the tab shows the server's roles and users with their
+  permissions when its RBAC is on (`AUTHORIZATION_RBAC_ENABLED`); without it,
+  only what the connection's key may do. Weaviate gives permissions to roles,
+  never to users: a user's permissions are its roles', marked as held
+  through them. If a user and a role share a name, the permissions shown are
+  the user's. Roles are created and dropped, permissions granted and revoked
+  on a role (on the whole server or on one collection), and a user is added
+  to or removed from a role; the scripts are requests to `/v1/authz`. A user is
+  created with `POST /v1/users/db/<name>` (it needs
+  `AUTHENTICATION_DB_USERS_ENABLED`): Weaviate generates its API key and shows
+  it once, in the answer to that request, so there is no password field, and
+  changing it is `rotate-key`. The users of the configuration's API keys
+  only show through the roles they hold. Their logins aren't listed.
 - **Couchbase:** uses SQL++ user commands, which exist since version 8.0.
 - **Power BI:** the tab is the model's. It lists the workspace's users and
   groups with their role (Admin, Member, Contributor, Viewer), the model's

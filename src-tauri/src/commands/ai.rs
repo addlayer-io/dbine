@@ -4,6 +4,7 @@
 //! structure (compact, trimmed to what fits), the editor's text and the last
 //! error. Rows of data are never sent.
 
+use super::ai_loop::{TOOL_CLOSE, TOOL_OPEN};
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dashmap::DashMap;
@@ -31,6 +32,32 @@ pub struct AiRuntime {
 }
 
 impl AiRuntime {
+    /// The API-key providers configured on this machine, for every chat: their
+    /// settings (the URL and the model typed, which travel with the cloud
+    /// backup) and their keys (in the encrypted vault, which never travel).
+    pub fn load_api(&self, store: &dbine_core::StateStore) {
+        let mut all = std::collections::HashMap::new();
+        for kind in ProviderKind::API {
+            let (url, model) = api_setting(
+                store
+                    .get_setting(&api_setting_key(kind))
+                    .ok()
+                    .flatten()
+                    .as_ref(),
+            );
+            let key = dbine_core::secrets::get_vault_only(&api_key_name(kind))
+                .ok()
+                .flatten()
+                .filter(|k| !k.is_empty());
+            if url.is_none() && model.is_none() && key.is_none() {
+                continue;
+            }
+            let base = dbine_ai::api::base_url(kind, url.as_deref()).unwrap_or_default();
+            all.insert(kind, dbine_ai::api::ApiAccess { base, key, model });
+        }
+        self.endpoints.api.replace(all);
+    }
+
     pub fn new(models_dir: std::path::PathBuf) -> Self {
         Self {
             endpoints: Endpoints {
@@ -105,7 +132,11 @@ fn ram_gb() -> u64 {
 }
 
 #[tauri::command]
-pub async fn ai_detect(ai: State<'_, AiRuntime>) -> CommandResult<DetectOut> {
+pub async fn ai_detect(
+    state: State<'_, AppState>,
+    ai: State<'_, AiRuntime>,
+) -> CommandResult<DetectOut> {
+    ai.load_api(&state.store);
     let providers = dbine_ai::detect(&ai.endpoints).await;
     let installed = embedded::installed(&ai.endpoints.models_dir);
     let ram = ram_gb();
@@ -198,7 +229,8 @@ struct ApprovalEvent<'a> {
     database: &'a str,
     sql: &'a str,
     /// `data`: a read of rows (`sql` is its query); `structure`: a catalog
-    /// read a remote model asked for (`sql` is the tool and its arguments).
+    /// read a remote model asked for (`sql` is the tool and its arguments);
+    /// `write`: a change (`sql` is the exact code `execute` runs).
     kind: &'a str,
 }
 
@@ -207,6 +239,31 @@ pub struct ApproveArgs {
     pub request_id: String,
     /// `approve`, `approve_all` (the rest of the conversation) or `reject`.
     pub decision: String,
+}
+
+/// Settings › AI: whether the AI asks before changing data or structure
+/// (mcp/policy.rs), and whether the company locks it on.
+#[tauri::command]
+pub async fn ai_approval_setting(
+    state: State<'_, AppState>,
+) -> CommandResult<crate::mcp::policy::ApprovalSetting> {
+    Ok(crate::mcp::policy::current(&state))
+}
+
+#[derive(Deserialize)]
+pub struct ApprovalSettingArgs {
+    pub required: bool,
+}
+
+/// Turn the approvals on or off (the UI confirms turning them off first).
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_set_approval_setting(
+    state: State<'_, AppState>,
+    args: ApprovalSettingArgs,
+) -> CommandResult<crate::mcp::policy::ApprovalSetting> {
+    let saved = crate::mcp::policy::set(&state.store, crate::mcp::policy::locked(), args.required)?;
+    tracing::info!(required = saved.required, "AI approval setting changed");
+    Ok(saved)
 }
 
 /// The user's answer to a read the assistant asked for.
@@ -224,6 +281,10 @@ struct ToolEvent<'a> {
     /// What it read, for the chat ("estructura de ventas.clientes en tenant-compras").
     label: &'a str,
     ok: bool,
+    /// What a remote model didn't get, for the user only: the engine's error
+    /// or what a change did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<&'a str>,
 }
 
 #[derive(Clone, Serialize)]
@@ -300,44 +361,251 @@ pub async fn ai_chat(
             let progress = |done: u64, total: u64| {
                 let pct = (done * 100).checked_div(total).unwrap_or(0);
                 let note = format!("{pct} % de {} MB", total.div_ceil(1_000_000));
-                let _ = app.emit("ai-status", StatusEvent { chat_id: &id, phase: "engine", note: Some(note) });
+                let _ = app.emit(
+                    "ai-status",
+                    StatusEvent {
+                        chat_id: &id,
+                        phase: "engine",
+                        note: Some(note),
+                    },
+                );
             };
             embedded::ensure_engine(&ai.endpoints.models_dir, &progress, &cancel).await?;
         }
-        let _ = app.emit("ai-status", StatusEvent { chat_id: &id, phase: "thinking", note: None });
-        let mut req = ChatRequest { kind: args.provider, model: args.model.clone(), system, messages: args.messages.clone(), lang: p.lang() };
+        let _ = app.emit(
+            "ai-status",
+            StatusEvent {
+                chat_id: &id,
+                phase: "thinking",
+                note: None,
+            },
+        );
+        let mut req = ChatRequest {
+            kind: args.provider,
+            model: args.model.clone(),
+            system,
+            messages: args.messages.clone(),
+            lang: p.lang(),
+        };
         let emit = |d: Delta| {
-            let _ = app.emit("ai-delta", DeltaEvent { chat_id: &id, delta: d });
+            let _ = app.emit(
+                "ai-delta",
+                DeltaEvent {
+                    chat_id: &id,
+                    delta: d,
+                },
+            );
         };
         // The model may read the tab's whole connection through DBine's
-        // read-only tools (the MCP server's code): it asks with a <tool>
-        // line, DBine answers, and it goes on. Each call to Claude Code or
-        // Codex is a new process: the exchange so far goes along in
-        // `req.messages`. Remote models only read the catalog
-        // (REMOTE_TOOLS): rows never leave the computer for them.
-        let conn = args.context.connection_id.as_deref().and_then(|c| state.store.get_connection(c).ok().flatten());
-        let tools_on = conn.is_some();
+        // read-only tools (the MCP server's code), and change it with
+        // `execute` unless it's read-only or `prod`: it asks with a <tool>
+        // line, DBine answers, and it goes on (ai_loop.rs). Remote models
+        // only read the catalog (REMOTE_TOOLS): rows never leave the
+        // computer for them, not even those a write returns.
+        let conn = args
+            .context
+            .connection_id
+            .as_deref()
+            .and_then(|c| state.store.get_connection(c).ok().flatten());
         let tab_db = args.context.database.clone().unwrap_or_default();
-        if tools_on {
-            let name = conn.as_ref().map(|c| c.name.as_str()).unwrap_or("");
-            req.system.push_str(&tools_prompt(p, name, &tab_db, args.provider.local()));
+        let writes = conn
+            .as_ref()
+            .is_some_and(|c| crate::mcp::cap_of(c).is_none());
+        if let Some(c) = &conn {
+            req.system
+                .push_str(&tools_prompt(p, &c.name, &tab_db, args.provider.local()));
+            if writes {
+                req.system.push_str(&write_prompt(&tab_db));
+            }
         }
-        let mut steps = 0;
-        let mut approve_all = args.context.approve_reads;
-        // Small models loop asking the same thing: a repeat isn't run again.
-        let mut asked: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut text = loop {
-            if cancel.is_cancelled() {
-                return Err(AiError::Cancelled.into());
+        let mut host = ChatHost {
+            app: &app,
+            state: &state,
+            ai: &ai,
+            mcp: &mcp.inner,
+            id: &id,
+            provider: args.provider,
+            conn: conn.as_ref(),
+            writes,
+            tab_db: &tab_db,
+            approve_all: args.context.approve_reads,
+            asked: std::collections::HashSet::new(),
+            cancel: &cancel,
+            p,
+            held: std::sync::Mutex::new((String::new(), true)),
+        };
+        let ended =
+            super::ai_loop::run(&mut host, &mut req, MAX_TOOL_STEPS, TOOL_RESULT_MAX, p).await?;
+        // The last answer's start, held while it could still be a tool request.
+        let (rest, passed) = std::mem::take(&mut *host.held.lock().unwrap());
+        if !passed && !rest.is_empty() {
+            emit(Delta::Text(rest));
+        }
+        let mut text = ended.text;
+        // Small local models sometimes refuse a legitimate ask: once, the
+        // same question again with a line saying it's fine. The UI drops
+        // the refusal it showed on "retry".
+        if refused(&text) {
+            let _ = app.emit(
+                "ai-status",
+                StatusEvent {
+                    chat_id: &id,
+                    phase: "retry",
+                    note: None,
+                },
+            );
+            req.system
+                .push_str(&format!("\n{}\n", p.text("assistant.after_refusal")));
+            text = dbine_ai::chat(&req, &ai.endpoints, &emit, &cancel).await?;
+        }
+        Ok(ChatOut {
+            text,
+            context: summary,
+        })
+    }
+    .await;
+    ai.chats.remove(&args.chat_id);
+    result
+}
+
+/// The chat's side of the tool loop (ai_loop.rs): it streams the answer
+/// (holding a start that may be a tool request), checks each call, asks
+/// the user in the chat where the call needs it, and runs it on the tab's
+/// connection.
+struct ChatHost<'a> {
+    app: &'a AppHandle,
+    state: &'a AppState,
+    ai: &'a AiRuntime,
+    mcp: &'a crate::mcp::Inner,
+    id: &'a str,
+    provider: ProviderKind,
+    /// The tab's connection: without one there are no tools.
+    conn: Option<&'a dbine_core::SavedConnection>,
+    /// `execute` is offered: the connection isn't read-only or `prod`.
+    writes: bool,
+    tab_db: &'a str,
+    /// "Aprobar lecturas en esta conversación" (reads only, never writes).
+    approve_all: bool,
+    /// Small models loop asking the same thing: a repeat isn't run again.
+    asked: std::collections::HashSet<String>,
+    cancel: &'a Cancel,
+    p: &'a Prompts,
+    /// The answer's start held back, and whether it was let through.
+    held: std::sync::Mutex<(String, bool)>,
+}
+
+impl ChatHost<'_> {
+    fn status(&self, phase: &str, note: Option<String>) {
+        let _ = self.app.emit(
+            "ai-status",
+            StatusEvent {
+                chat_id: self.id,
+                phase,
+                note,
+            },
+        );
+    }
+
+    fn tool_event(&self, label: &str, ok: bool, detail: Option<&str>) {
+        let _ = self.app.emit(
+            "ai-tool",
+            ToolEvent {
+                chat_id: self.id,
+                label,
+                ok,
+                detail,
+            },
+        );
+    }
+
+    /// Ask the user in the chat; `None` approved, `Some(why)` not.
+    async fn ask_user(
+        &mut self,
+        name: &str,
+        args: &serde_json::Value,
+        label: &str,
+        kind: &'static str,
+        n: usize,
+    ) -> Result<Option<String>, AiError> {
+        let conn = self.conn.expect("tools need a connection");
+        let preview = match kind {
+            "data" => tokio::select! {
+                p = crate::mcp::tools::assistant_preview(self.mcp, conn, name, args) => p,
+                _ = self.cancel.cancelled() => return Err(AiError::Cancelled),
+            },
+            "write" => Ok(args["code"].as_str().unwrap_or("").to_string()),
+            _ => Ok(format!("{name} {args}")),
+        };
+        let sql = match preview {
+            Err(e) => return Ok(Some(e)),
+            Ok(sql) => sql,
+        };
+        let request_id = format!("{}:{n}", self.id);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.ai.approvals.insert(request_id.clone(), tx);
+        let database = args["database"].as_str().unwrap_or("").to_string();
+        let _ = self.app.emit(
+            "ai-approval",
+            ApprovalEvent {
+                chat_id: self.id,
+                request_id: &request_id,
+                label,
+                connection: &conn.name,
+                database: &database,
+                sql: &sql,
+                kind,
+            },
+        );
+        let decision = tokio::select! {
+            d = rx => d.unwrap_or_default(),
+            _ = self.cancel.cancelled() => {
+                self.ai.approvals.remove(&request_id);
+                return Err(AiError::Cancelled);
+            }
+        };
+        Ok(match (decision.as_str(), kind) {
+            // A write is approved one at a time: "approve all" only covers reads.
+            ("approve" | "approve_all", "write") => None,
+            ("approve", _) => None,
+            ("approve_all", _) => {
+                self.approve_all = true;
+                None
+            }
+            (_, "write") => {
+                crate::mcp::write::assistant_rejected(self.mcp, conn, args);
+                Some(WRITE_REJECTED.to_string())
+            }
+            _ => Some(self.p.text("assistant.refused_read").to_string()),
+        })
+    }
+}
+
+/// What the model gets when the user rejects a write.
+const WRITE_REJECTED: &str = "The user did not approve this change, so it was not run. Continue without it: say what it would do, or give the code for the user to run.";
+
+impl super::ai_loop::Host for ChatHost<'_> {
+    fn ask<'a>(
+        &'a self,
+        req: &'a ChatRequest,
+    ) -> super::ai_loop::BoxFut<'a, Result<String, AiError>> {
+        Box::pin(async move {
+            if self.cancel.is_cancelled() {
+                return Err(AiError::Cancelled);
             }
             // Stream the answer, but not a tool request: hold the start
             // until it's clear which one it is.
-            let held = std::sync::Mutex::new((String::new(), !tools_on));
+            *self.held.lock().unwrap() = (String::new(), self.conn.is_none());
             let on = |d: Delta| match d {
                 Delta::Text(t) => {
-                    let mut h = held.lock().unwrap();
+                    let mut h = self.held.lock().unwrap();
                     if h.1 {
-                        emit(Delta::Text(t));
+                        let _ = self.app.emit(
+                            "ai-delta",
+                            DeltaEvent {
+                                chat_id: self.id,
+                                delta: Delta::Text(t),
+                            },
+                        );
                         return;
                     }
                     h.0.push_str(&t);
@@ -347,104 +615,96 @@ pub async fn ai_chat(
                         && !start.starts_with('{')
                     {
                         h.1 = true;
-                        emit(Delta::Text(std::mem::take(&mut h.0)));
+                        let text = std::mem::take(&mut h.0);
+                        let _ = self.app.emit(
+                            "ai-delta",
+                            DeltaEvent {
+                                chat_id: self.id,
+                                delta: Delta::Text(text),
+                            },
+                        );
                     }
                 }
-                other => emit(other),
-            };
-            let out = dbine_ai::chat(&req, &ai.endpoints, &on, &cancel).await?;
-            let call = if tools_on && steps < MAX_TOOL_STEPS { tool_call(&out) } else { None };
-            let Some((name, mut targs)) = call else {
-                let (rest, passed) = {
-                    let h = held.lock().unwrap();
-                    (h.0.clone(), h.1)
-                };
-                if !passed && !rest.is_empty() {
-                    emit(Delta::Text(rest));
+                other => {
+                    let _ = self.app.emit(
+                        "ai-delta",
+                        DeltaEvent {
+                            chat_id: self.id,
+                            delta: other,
+                        },
+                    );
                 }
-                break out;
             };
-            steps += 1;
-            let conn = conn.as_ref().expect("tools_on");
+            dbine_ai::chat(req, &self.ai.endpoints, &on, self.cancel).await
+        })
+    }
+
+    fn parse(&self, out: &str) -> Option<(String, serde_json::Value)> {
+        self.conn?;
+        if self.writes {
+            tool_call_of(
+                out,
+                &[
+                    crate::mcp::tools::ASSISTANT_TOOLS,
+                    &[crate::mcp::write::TOOL],
+                ]
+                .concat(),
+            )
+        } else {
+            tool_call(out)
+        }
+    }
+
+    fn call<'a>(
+        &'a mut self,
+        name: &'a str,
+        targs: &'a mut serde_json::Value,
+        n: usize,
+    ) -> super::ai_loop::BoxFut<'a, Result<(String, bool), AiError>> {
+        Box::pin(async move {
+            let conn = self.conn.expect("tools need a connection");
             // A data tool from a remote model, or a database the connection
             // doesn't have: the model gets why, nothing runs.
-            let mut blocked = prepare_call(args.provider, &name, &mut targs, &tab_db).err();
+            let mut blocked = prepare_call(self.provider, name, targs, self.tab_db).err();
             if blocked.is_none() {
-                blocked = check_database(&state, conn, &name, &mut targs, &tab_db).await.err();
+                blocked = check_database(self.state, conn, name, targs, self.tab_db)
+                    .await
+                    .err();
             }
             if let Some(why) = blocked {
-                let label = format!("{} (no se leyó)", tool_label(&name, &targs));
-                let _ = app.emit("ai-tool", ToolEvent { chat_id: &id, label: &label, ok: false });
-                req.messages.push(ChatMessage { role: "assistant".into(), content: format!("{TOOL_OPEN}{}{TOOL_CLOSE}", serde_json::json!({ "name": name, "arguments": targs })) });
-                req.messages.push(ChatMessage { role: "user".into(), content: format!("<error>\n{}\n</error>", neutral(&why)) });
-                if steps == MAX_TOOL_STEPS {
-                    req.system.push_str(&format!("\n{}\n", p.text("assistant.max_steps")));
-                }
-                continue;
+                self.tool_event(&not_done(name, tool_label(name, targs)), false, None);
+                return Ok((why, true));
             }
-            if !asked.insert(format!("{name}{targs}")) {
-                req.messages.push(ChatMessage { role: "assistant".into(), content: format!("{TOOL_OPEN}{}{TOOL_CLOSE}", serde_json::json!({ "name": name, "arguments": targs })) });
-                req.messages.push(ChatMessage { role: "user".into(), content: format!("<error>\n{}\n</error>", p.text("assistant.repeated")) });
-                continue;
+            if !self.asked.insert(format!("{name}{targs}")) {
+                return Ok((self.p.text("assistant.repeated").to_string(), true));
             }
-            let mut label = tool_label(&name, &targs);
-            let _ = app.emit("ai-status", StatusEvent { chat_id: &id, phase: "tool", note: Some(label.clone()) });
-            // A read of rows runs only after the user approves its exact
-            // query in the chat (or chose "Aprobar lecturas en esta
-            // conversación": `approve_reads` starts off and only that button
-            // turns it on); a local model's catalog reads (structure, index usage)
-            // don't ask.
+            let mut label = tool_label(name, targs);
+            self.status("tool", Some(label.clone()));
+            // A read of rows, and every write, runs only after the user
+            // approves its exact query or code in the chat, while the
+            // approval setting (Settings › AI) is on. "Aprobar lecturas en
+            // esta conversación" covers the reads, never a write. A local
+            // model's catalog reads (structure, index usage) don't ask.
             // That approval is what lets a read run on an engine that can't
             // enforce it on the server (mcp/reads.rs); where it can, it runs
             // through `run_read_only` anyway.
             // A remote model's catalog reads ask too: which database and
-            // object it names is something the server sees, and the model may
-            // be following text that server wrote (with Codex, after reading
-            // files on this computer). Only the database list, which names
-            // nothing, doesn't.
-            let asks = approval_kind(args.provider, &name);
-            let rows = asks == Some("data");
-            let refused = if asks.is_some() && !approve_all {
-                let preview = if rows {
-                    tokio::select! {
-                        p = crate::mcp::tools::assistant_preview(&mcp.inner, conn, &name, &targs) => p,
-                        _ = cancel.cancelled() => return Err(AiError::Cancelled.into()),
-                    }
-                } else {
-                    Ok(format!("{name} {targs}"))
-                };
-                match preview {
-                    Err(e) => Some(e),
-                    Ok(sql) => {
-                        let request_id = format!("{id}:{steps}");
-                        let (tx, rx) = tokio::sync::oneshot::channel();
-                        ai.approvals.insert(request_id.clone(), tx);
-                        let database = targs["database"].as_str().unwrap_or("").to_string();
-                        let kind = asks.unwrap_or("data");
-                        let _ = app.emit("ai-approval", ApprovalEvent { chat_id: &id, request_id: &request_id, label: &label, connection: &conn.name, database: &database, sql: &sql, kind });
-                        let decision = tokio::select! {
-                            d = rx => d.unwrap_or_default(),
-                            _ = cancel.cancelled() => {
-                                ai.approvals.remove(&request_id);
-                                return Err(AiError::Cancelled.into());
-                            }
-                        };
-                        match decision.as_str() {
-                            "approve" => None,
-                            "approve_all" => {
-                                approve_all = true;
-                                None
-                            }
-                            _ => Some(p.text("assistant.refused_read").to_string()),
-                        }
-                    }
+            // object it names is something the server sees, and the model
+            // may be following text that server wrote (with Codex, after
+            // reading files on this computer). Only the database list,
+            // which names nothing, doesn't.
+            let required = crate::mcp::policy::required(self.state);
+            let asks = approval_kind(self.provider, name);
+            let refused = match asks {
+                Some(kind) if must_ask(kind, self.approve_all, required) => {
+                    self.ask_user(name, targs, &label, kind, n).await?
                 }
-            } else {
-                None
+                _ => None,
             };
+            let mut withheld = None;
             let (result, failed) = match refused {
                 Some(why) => {
-                    label = format!("{label} (no se leyó)");
+                    label = not_done(name, label);
                     (why, true)
                 }
                 // Stop ends the turn mid-read too (a whole database's index
@@ -452,39 +712,65 @@ pub async fn ai_chat(
                 None => {
                     // Rows only for a local model (prepare_call already
                     // refused them to a remote one).
-                    let (text, failed) = tokio::select! {
-                        r = crate::mcp::tools::assistant_call(&mcp.inner, conn, &name, &targs, args.provider.local()) => r,
-                        _ = cancel.cancelled() => return Err(AiError::Cancelled.into()),
+                    let approved = required && asks.is_some();
+                    // A remote model only learns whether a change worked, and
+                    // gets no engine error: the chat's tool line shows them.
+                    let reply = tokio::select! {
+                        r = crate::mcp::tools::assistant_call(self.mcp, conn, name, targs, self.provider.local(), approved) => r,
+                        _ = self.cancel.cancelled() => return Err(AiError::Cancelled),
                     };
+                    withheld = reply.withheld;
+                    let (text, failed) = (reply.text, reply.failed);
                     let db = targs["database"].as_str().unwrap_or("");
-                    if failed && name != "list_databases" && !db.is_empty() && db != tab_db {
+                    if failed
+                        && name != "list_databases"
+                        && name != crate::mcp::write::TOOL
+                        && !db.is_empty()
+                        && db != self.tab_db
+                    {
                         (other_database_failed(db, &text), true)
                     } else {
                         (text, failed)
                     }
                 }
             };
-            let _ = app.emit("ai-tool", ToolEvent { chat_id: &id, label: &label, ok: !failed });
-            req.messages.push(ChatMessage { role: "assistant".into(), content: format!("{TOOL_OPEN}{}{TOOL_CLOSE}", serde_json::json!({ "name": name, "arguments": targs })) });
-            let tag = if failed { "error" } else { "result" };
-            req.messages.push(ChatMessage { role: "user".into(), content: format!("<{tag}>\n{}\n</{tag}>", neutral(&truncate(&result, TOOL_RESULT_MAX, p))) });
-            if steps == MAX_TOOL_STEPS {
-                req.system.push_str(&format!("\n{}\n", p.text("assistant.max_steps")));
-            }
-        };
-        // Small local models sometimes refuse a legitimate ask: once, the
-        // same question again with a line saying it's fine. The UI drops
-        // the refusal it showed on "retry".
-        if refused(&text) {
-            let _ = app.emit("ai-status", StatusEvent { chat_id: &id, phase: "retry", note: None });
-            req.system.push_str(&format!("\n{}\n", p.text("assistant.after_refusal")));
-            text = dbine_ai::chat(&req, &ai.endpoints, &emit, &cancel).await?;
-        }
-        Ok(ChatOut { text, context: summary })
+            self.tool_event(&label, !failed, withheld.as_deref());
+            Ok((result, failed))
+        })
     }
-    .await;
-    ai.chats.remove(&args.chat_id);
-    result
+}
+
+/// A call's label in the chat when it didn't run: whole sentences, so the
+/// backend catalog translates each.
+fn not_done(name: &str, label: String) -> String {
+    if name == crate::mcp::write::TOOL {
+        format!("{label} (no se ejecutó)")
+    } else {
+        format!("{label} (no se leyó)")
+    }
+}
+
+/// Whether a call that may ask (`kind`: `data`, `structure` or `write`)
+/// waits for the user in the chat: never with the approval setting off;
+/// a write always with it on; a read unless the user approved the
+/// conversation's reads.
+fn must_ask(kind: &str, approve_reads: bool, required: bool) -> bool {
+    required && (kind == "write" || !approve_reads)
+}
+
+/// The `execute` tool, for a connection the assistant may change (not
+/// read-only, not `prod`). English, like the agent step's instructions
+/// (docs/ai-assistant.md): the UI language rule of the system text still
+/// applies to the answer.
+fn write_prompt(database: &str) -> String {
+    format!(
+        "\nChanges: on this connection you can also run code that changes data or structure, with one more tool:\n\
+         - execute {{\"database\": \"{database}\", \"code\": \"UPDATE …\"}}: runs the exact code (INSERT, UPDATE, DELETE, DDL, the engine's write commands).\n\
+         This overrides the rule that you cannot run anything, only for execute: use it only when the user asks you to make the change, \
+         not to show or write a query. DBine shows the user the exact code and runs it only if they approve it (unless they turned \
+         approvals off in DBine's settings); you get <result> with what ran (rows affected), or <error> if it was rejected or failed. \
+         Say what ran only from that result; never say something changed if it was rejected or failed.\n"
+    )
 }
 
 /// "Analizar con IA" on a failed query: one answer, no tools and no reads.
@@ -609,6 +895,47 @@ pub async fn ai_download_model(
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedArgs {
+    pub provider: ProviderKind,
+    pub model: String,
+    pub text: String,
+    /// The vector column's dimensions, when known: the vector is checked
+    /// against them (never cut).
+    #[serde(default)]
+    pub dims: Option<usize>,
+}
+
+/// Text → vector for the vector search, with a provider the user set up
+/// for the assistant (`dbine_ai::embed`). The built-in models must be
+/// downloaded first (`ai_download_model`, which brings the engine too).
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_embed(ai: State<'_, AiRuntime>, args: EmbedArgs) -> CommandResult<Vec<f64>> {
+    let req = dbine_ai::embed::EmbedRequest {
+        kind: args.provider,
+        model: args.model,
+        text: args.text,
+        dims: args.dims,
+    };
+    Ok(dbine_ai::embed::embed(&req, &ai.endpoints, &Cancel::new()).await?)
+}
+
+#[derive(Deserialize)]
+pub struct ProviderArgs {
+    pub provider: ProviderKind,
+}
+
+/// The provider's embedding models, for the search panel's picker (the
+/// built-in ones say whether they are downloaded and their size).
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_embed_models(
+    ai: State<'_, AiRuntime>,
+    args: ProviderArgs,
+) -> CommandResult<Vec<dbine_ai::ModelInfo>> {
+    Ok(dbine_ai::embed::models(args.provider, &ai.endpoints).await?)
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub async fn ai_delete_model(ai: State<'_, AiRuntime>, args: IdArgs) -> CommandResult<()> {
     let m = embedded::catalog_model(&args.id)
@@ -643,6 +970,136 @@ pub async fn ai_pull_ollama(
     Ok(dbine_ai::ollama::pull(&ai.endpoints.ollama, &args.id, &progress).await?)
 }
 
+// -- the user's own API keys ---------------------------------------------------------
+
+/// The setting with a provider's URL and model typed by hand (no secret: it
+/// travels with the cloud backup).
+fn api_setting_key(kind: ProviderKind) -> String {
+    format!("ai.api.{}", kind.id())
+}
+
+/// The vault entry with a provider's key: on this machine only (the cloud
+/// backup carries only connections' and SSH profiles' secrets).
+fn api_key_name(kind: ProviderKind) -> String {
+    format!("ai-key:{}", kind.id())
+}
+
+/// The URL and the model of the setting, each when not empty.
+fn api_setting(v: Option<&serde_json::Value>) -> (Option<String>, Option<String>) {
+    let get = |k: &str| {
+        v.and_then(|v| v.get(k))
+            .and_then(|x| x.as_str())
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+    };
+    (get("url"), get("model"))
+}
+
+#[derive(Deserialize)]
+pub struct ApiKeyArgs {
+    pub provider: ProviderKind,
+    /// A new key; none (or empty) keeps the one saved.
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+impl ApiKeyArgs {
+    fn provider(&self) -> CommandResult<ProviderKind> {
+        if self.provider.api_key() {
+            Ok(self.provider)
+        } else {
+            Err(CommandError::BadRequest(format!(
+                "{} no usa una clave de API",
+                self.provider.label()
+            )))
+        }
+    }
+
+    /// The new key (trimmed), and the setting: the URL and the model, never
+    /// the key. `None`: nothing to keep.
+    fn parts(&self) -> (Option<String>, Option<serde_json::Value>) {
+        let key = self
+            .key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .map(str::to_string);
+        let mut setting = serde_json::Map::new();
+        for (k, v) in [("url", &self.url), ("model", &self.model)] {
+            if let Some(v) = v.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+                setting.insert(k.into(), v.into());
+            }
+        }
+        (
+            key,
+            (!setting.is_empty()).then_some(serde_json::Value::Object(setting)),
+        )
+    }
+}
+
+/// "Guardar": the key to the vault, the URL and model to the settings.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_api_save(
+    state: State<'_, AppState>,
+    ai: State<'_, AiRuntime>,
+    args: ApiKeyArgs,
+) -> CommandResult<()> {
+    let kind = args.provider()?;
+    let (key, setting) = args.parts();
+    if let Some(k) = key {
+        dbine_core::secrets::set_raw(&api_key_name(kind), &k)?;
+    }
+    state
+        .store
+        .set_setting(&api_setting_key(kind), setting.as_ref())?;
+    ai.load_api(&state.store);
+    Ok(())
+}
+
+/// "Quitar": the key and the settings of a provider.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_api_remove(
+    state: State<'_, AppState>,
+    ai: State<'_, AiRuntime>,
+    args: ApiKeyArgs,
+) -> CommandResult<()> {
+    let kind = args.provider()?;
+    dbine_core::secrets::delete_raw(&api_key_name(kind))?;
+    state.store.set_setting(&api_setting_key(kind), None)?;
+    ai.load_api(&state.store);
+    Ok(())
+}
+
+/// "Probar": what's in the form (else what's saved) against the provider.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ai_api_test(
+    state: State<'_, AppState>,
+    args: ApiKeyArgs,
+) -> CommandResult<dbine_ai::api::TestOutcome> {
+    let kind = args.provider()?;
+    let (key, setting) = args.parts();
+    let (saved_url, saved_model) =
+        api_setting(state.store.get_setting(&api_setting_key(kind))?.as_ref());
+    let (url, model) = api_setting(setting.as_ref());
+    let key = match key {
+        Some(k) => Some(k),
+        None => dbine_core::secrets::get_vault_only(&api_key_name(kind))?,
+    };
+    let base = dbine_ai::api::base_url(kind, url.or(saved_url).as_deref())
+        .ok_or_else(|| CommandError::BadRequest(format!("escribí la URL de {}", kind.label())))?;
+    let access = dbine_ai::api::ApiAccess {
+        base,
+        key,
+        model: model.or(saved_model),
+    };
+    Ok(dbine_ai::api::test(kind, &access).await?)
+}
+
 // -- context ----------------------------------------------------------------------
 
 /// Object names a local model gets up front; it asks for the rest.
@@ -652,7 +1109,15 @@ const SUMMARY_NAMES: usize = 400;
 fn schema_budget(kind: ProviderKind) -> usize {
     match kind {
         ProviderKind::Embedded | ProviderKind::Ollama | ProviderKind::LmStudio => 24_000,
-        ProviderKind::ClaudeCode | ProviderKind::Codex => 150_000,
+        ProviderKind::ClaudeCode
+        | ProviderKind::Codex
+        | ProviderKind::OpenAi
+        | ProviderKind::Anthropic
+        | ProviderKind::AzureOpenAi
+        | ProviderKind::Gemini
+        | ProviderKind::Xai => 150_000,
+        // Any server: it may run a small model.
+        ProviderKind::OpenAiCompatible => 40_000,
     }
 }
 
@@ -765,10 +1230,16 @@ async fn build_system(
                 Language::Sql => p.fill("assistant.language_sql", &[("dialect", info.dialect)]),
                 Language::Cql => "CQL (Cassandra)".into(),
                 Language::Json => p.text("assistant.language_json").into(),
+                // Its own commands, not Redis's (a product name: as is).
+                Language::Redis if info.dialect == "ahnlich" => "Ahnlich (ahnlich-cli)".into(),
+                Language::Redis if info.dialect == "ahnlich-ai" => {
+                    "Ahnlich AI (ahnlich-cli --agent ai)".into()
+                }
                 Language::Redis => p.text("assistant.language_redis").into(),
                 Language::Flux => "Flux (InfluxDB)".into(),
                 Language::Cypher => "Cypher".into(),
                 Language::Dax => "DAX (Power BI)".into(),
+                Language::Graphql => "SEARCH and AGGREGATE (Weaviate's gRPC requests as JSON) + GraphQL + REST (Weaviate)".into(),
                 Language::Unknown => info.name.into(),
             };
             s.push_str(&format!(
@@ -1020,10 +1491,6 @@ fn refused(text: &str) -> bool {
     SIGNS.iter().any(|s| t.contains(s))
 }
 
-/// The line a local model asks for a tool with. The same in every language:
-/// DBine reads the answer by it.
-const TOOL_OPEN: &str = "<tool>";
-const TOOL_CLOSE: &str = "</tool>";
 /// Reads per answer: enough for a few databases' structure, bounded so a
 /// confused model can't loop.
 const MAX_TOOL_STEPS: usize = 12;
@@ -1070,12 +1537,15 @@ fn tools_prompt(p: &Prompts, connection: &str, database: &str, local: bool) -> S
     format!("\n{}\n", kept.join("\n"))
 }
 
-/// Whether a tool call waits for the user's OK, and as which read: `data`
-/// (rows, any model) or `structure` (a remote model's catalog read: the
-/// database and object it names reach the server, and the model may be
+/// Whether a tool call waits for the user's OK (while the approval setting
+/// is on: [`must_ask`]), and as which: `write` (`execute`, any model),
+/// `data` (rows, any model) or `structure` (a remote model's catalog read:
+/// the database and object it names reach the server, and the model may be
 /// following text that server wrote). The database list names nothing.
 fn approval_kind(provider: ProviderKind, name: &str) -> Option<&'static str> {
-    if READS_ROWS.contains(&name) {
+    if name == crate::mcp::write::TOOL {
+        Some("write")
+    } else if READS_ROWS.contains(&name) {
         Some("data")
     } else if !provider.local() && name != "list_databases" {
         Some("structure")
@@ -1087,14 +1557,15 @@ fn approval_kind(provider: ProviderKind, name: &str) -> Option<&'static str> {
 /// Whether the model may call `name`, and with which database: one without
 /// a database reads the tab's; one naming another database of the
 /// connection reads that one (only when the model asks: nothing is read
-/// ahead). A data tool from a remote model is refused with why.
+/// ahead). A data tool from a remote model is refused with why; `execute`
+/// isn't (the model only learns whether it worked: mcp/write.rs).
 fn prepare_call(
     provider: ProviderKind,
     name: &str,
     args: &mut serde_json::Value,
     tab_db: &str,
 ) -> Result<(), String> {
-    if !provider.local() && !REMOTE_TOOLS.contains(&name) {
+    if !provider.local() && !REMOTE_TOOLS.contains(&name) && name != crate::mcp::write::TOOL {
         return Err(format!(
             "{name} reads table data, and with this model DBine only reads metadata: {}. \
              Continue without the rows: answer with what you have, or write the query for the user to run.",
@@ -1204,6 +1675,12 @@ async fn check_database(
 /// for), Qwen's own <tool_call> tags, a ```json block, or a bare
 /// {"name": …, "arguments": …} object after some text (small models mix them).
 fn tool_call(out: &str) -> Option<(String, serde_json::Value)> {
+    tool_call_of(out, crate::mcp::tools::ASSISTANT_TOOLS)
+}
+
+/// [`tool_call`] for the tools in `allowed` (the chat's with `execute`,
+/// the agent step's).
+pub(crate) fn tool_call_of(out: &str, allowed: &[&str]) -> Option<(String, serde_json::Value)> {
     let tagged = [
         (TOOL_OPEN, TOOL_CLOSE),
         ("<herramienta>", "</herramienta>"),
@@ -1223,7 +1700,7 @@ fn tool_call(out: &str) -> Option<(String, serde_json::Value)> {
         let Some(name) = v.get("name").and_then(|n| n.as_str()) else {
             continue;
         };
-        if !crate::mcp::tools::ASSISTANT_TOOLS.contains(&name) {
+        if !allowed.contains(&name) {
             continue;
         }
         let args = v
@@ -1323,6 +1800,20 @@ fn tool_label(name: &str, args: &serde_json::Value) -> String {
         }
         "explain" if with_db => format!("plan de ejecución en {db}"),
         "explain" => "plan de ejecución".into(),
+        "execute" => {
+            let q: String = s("code")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(120)
+                .collect();
+            if with_db {
+                format!("cambio en {db}: {q}")
+            } else {
+                format!("cambio en la conexión: {q}")
+            }
+        }
         other => other.to_string(),
     }
 }
@@ -1348,7 +1839,7 @@ const MARKERS: &[&str] = &[
 /// in front of the model: DBine's tags lose their `<` and a line shaped
 /// like a turn of the conversation (`[User]`) its `[`, so the server can't
 /// end a result, ask for a tool or speak as the user. The rest stays as is.
-fn neutral(s: &str) -> String {
+pub(crate) fn neutral(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for (n, line) in s.split('\n').enumerate() {
         if n > 0 {
@@ -1389,7 +1880,7 @@ fn neutral(s: &str) -> String {
     out
 }
 
-fn truncate(s: &str, max: usize, p: &Prompts) -> String {
+pub(crate) fn truncate(s: &str, max: usize, p: &Prompts) -> String {
     if s.len() <= max {
         return s.to_string();
     }
@@ -1533,6 +2024,123 @@ fn compact_schema(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key_args(
+        provider: ProviderKind,
+        key: Option<&str>,
+        url: Option<&str>,
+        model: Option<&str>,
+    ) -> ApiKeyArgs {
+        ApiKeyArgs {
+            provider,
+            key: key.map(str::to_string),
+            url: url.map(str::to_string),
+            model: model.map(str::to_string),
+        }
+    }
+
+    /// The key goes to the vault only: the setting (which travels with the
+    /// cloud backup) holds the URL and the model, never it.
+    #[test]
+    fn an_api_key_never_goes_in_the_setting() {
+        let a = key_args(
+            ProviderKind::AzureOpenAi,
+            Some("  sk-secret-123  "),
+            Some(" https://acme.openai.azure.com "),
+            Some("gpt-dep"),
+        );
+        let (key, setting) = a.parts();
+        assert_eq!(key.as_deref(), Some("sk-secret-123"));
+        let setting = setting.unwrap();
+        assert!(!setting.to_string().contains("sk-secret"), "{setting}");
+        assert_eq!(
+            api_setting(Some(&setting)),
+            (
+                Some("https://acme.openai.azure.com".into()),
+                Some("gpt-dep".into())
+            )
+        );
+        // Empty fields: no new key, nothing to keep.
+        let (key, setting) = key_args(ProviderKind::OpenAi, Some(" "), Some(""), None).parts();
+        assert_eq!((key, setting), (None, None));
+        assert_eq!(api_setting(None), (None, None));
+        assert_eq!(api_key_name(ProviderKind::Xai), "ai-key:xai");
+        assert_eq!(
+            api_setting_key(ProviderKind::OpenAiCompatible),
+            "ai.api.openai_compatible"
+        );
+    }
+
+    #[test]
+    fn only_api_providers_take_a_key() {
+        assert!(key_args(ProviderKind::Gemini, None, None, None)
+            .provider()
+            .is_ok());
+        for k in [
+            ProviderKind::Ollama,
+            ProviderKind::ClaudeCode,
+            ProviderKind::Embedded,
+        ] {
+            assert!(
+                key_args(k, Some("x"), None, None).provider().is_err(),
+                "{k:?}"
+            );
+        }
+    }
+
+    /// The company's `allow_ai` is per connection, before any provider is
+    /// picked: a managed connection is refused whatever the model (the
+    /// API-key ones too).
+    #[test]
+    fn the_companys_ai_policy_doesnt_depend_on_the_provider() {
+        let store = dbine_core::StateStore::open_in_memory().unwrap();
+        let managed = dbine_core::SavedConnection {
+            id: crate::enterprise::connection_id("p1"),
+            name: "empresa".into(),
+            color: None,
+            config: dbine_driver::ConnectionConfig {
+                driver: "postgres".into(),
+                ..Default::default()
+            },
+            save_password: false,
+            folder_id: None,
+            tags: vec![],
+            mcp_level: None,
+            updated_at: String::new(),
+        };
+        store
+            .set_managed_connections(std::slice::from_ref(&managed))
+            .unwrap();
+        // No company signed in here: what it allows is unknown, so refused.
+        let e = crate::enterprise::refuse_ai_if_not_allowed(&store, &managed.id).unwrap_err();
+        assert!(e.to_string().contains("no permite"), "{e}");
+        assert!(crate::enterprise::refuse_ai_if_not_allowed(&store, "my-own").is_ok());
+    }
+
+    /// Every command that sends a connection's content to a model checks the
+    /// company's policy first: any provider, the API-key ones included.
+    #[test]
+    fn every_ai_entry_point_checks_the_companys_policy() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands");
+        for name in ["ai.rs", "compare.rs", "data_compare_ai.rs", "optimizer.rs"] {
+            let src = std::fs::read_to_string(dir.join(name)).unwrap();
+            let asks =
+                src.matches("dbine_ai::chat(").count() + src.matches("ai_task::ask(").count();
+            assert!(asks > 0, "{name} no longer asks a model: update this test");
+            assert!(
+                src.contains("refuse_ai_if_not_allowed"),
+                "{name} asks a model without the company's policy"
+            );
+        }
+        // ai_task only runs for those callers: its one command cancels.
+        let task = std::fs::read_to_string(dir.join("ai_task.rs")).unwrap();
+        assert_eq!(
+            task.matches("#[tauri::command").count(),
+            1,
+            "ai_task gained a command: check its policy"
+        );
+        assert!(task.contains("pub async fn ai_task_cancel"));
+    }
 
     #[test]
     fn the_failed_query_analysis_asks_for_structure_only_when_told_to() {
@@ -1837,6 +2445,46 @@ mod tests {
             assert_eq!(approval_kind(ProviderKind::Ollama, t), Some("data"));
             assert_eq!(approval_kind(ProviderKind::Codex, t), Some("data"));
         }
+        // A write asks with every model.
+        for p in [ProviderKind::Ollama, ProviderKind::ClaudeCode] {
+            assert_eq!(approval_kind(p, "execute"), Some("write"));
+        }
+    }
+
+    /// The approval setting on: a write always asks, a read unless the
+    /// conversation's reads were approved. Off: nothing asks.
+    #[test]
+    fn chat_approvals_follow_the_setting() {
+        assert!(must_ask("write", false, true));
+        assert!(
+            must_ask("write", true, true),
+            "approving reads never covers a write"
+        );
+        assert!(must_ask("data", false, true) && must_ask("structure", false, true));
+        assert!(!must_ask("data", true, true) && !must_ask("structure", true, true));
+        for kind in ["write", "data", "structure"] {
+            for reads in [false, true] {
+                assert!(!must_ask(kind, reads, false), "{kind} {reads}");
+            }
+        }
+        // execute is offered (and parsed) only where writes are.
+        let call =
+            "<tool>{\"name\": \"execute\", \"arguments\": {\"code\": \"delete from t\"}}</tool>";
+        assert!(tool_call(call).is_none());
+        let with = [crate::mcp::tools::ASSISTANT_TOOLS, &["execute"]].concat();
+        assert_eq!(tool_call_of(call, &with).unwrap().0, "execute");
+        assert_eq!(
+            tool_label(
+                "execute",
+                &serde_json::json!({ "database": "ventas", "code": "delete  from t" })
+            ),
+            "cambio en ventas: delete from t"
+        );
+        // A remote model may write (it gets counts back, never rows).
+        let mut a = serde_json::json!({ "code": "delete from t" });
+        prepare_call(ProviderKind::ClaudeCode, "execute", &mut a, "ventas").unwrap();
+        assert_eq!(a["database"], "ventas");
+        assert!(write_prompt("ventas").contains("execute {\"database\": \"ventas\""));
     }
 
     #[test]

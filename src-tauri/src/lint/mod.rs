@@ -5,14 +5,17 @@
 //! texts (i18n `lint:rules.<id>`): a finding carries its rule, its byte
 //! range and the values its message shows.
 
+mod ahnlich;
 mod console;
 mod cql;
 mod cypher;
 pub(crate) mod dax;
+mod helixdb;
 mod lex;
 mod mongo;
 mod shell;
 mod sql;
+mod vector;
 
 use dbine_driver::sql::ScriptDialect;
 use dbine_driver::{DriverInfo, Language};
@@ -49,6 +52,15 @@ pub enum Group {
     Cypher,
     /// Power BI semantic models.
     Dax,
+    Qdrant,
+    Chroma,
+    Milvus,
+    Pinecone,
+    Weaviate,
+    /// Ahnlich and its AI proxy.
+    Ahnlich,
+    Lancedb,
+    Helixdb,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -99,16 +111,40 @@ pub const RULES: &[Rule] = &[
     rule("allow-filtering", W, &[G::Cql]),
     rule("no-partition-key", W, &[G::Cql]),
     rule("batch-partitions", I, &[G::Cql]),
-    rule("write-all", E, &[G::Mongodb, G::Search, G::Etcd]),
+    rule(
+        "write-all",
+        E,
+        &[
+            G::Mongodb,
+            G::Search,
+            G::Etcd,
+            G::Qdrant,
+            G::Pinecone,
+            G::Weaviate,
+            G::Ahnlich,
+            G::Helixdb,
+        ],
+    ),
     rule("where-operator", W, &[G::Mongodb]),
     rule("unanchored-regex", W, &[G::Mongodb, G::Couchdb]),
-    rule("read-all", I, &[G::Mongodb, G::Couchdb, G::Etcd]),
+    rule(
+        "read-all",
+        I,
+        &[
+            G::Mongodb,
+            G::Couchdb,
+            G::Etcd,
+            G::Chroma,
+            G::Lancedb,
+            G::Helixdb,
+        ],
+    ),
     rule("keys-command", W, &[G::Redis]),
     rule("flush", E, &[G::Redis]),
     rule("big-read", I, &[G::Redis]),
-    rule("match-without-label", W, &[G::Cypher]),
-    rule("cartesian-product", W, &[G::Cypher]),
-    rule("detach-delete-all", E, &[G::Cypher]),
+    rule("match-without-label", W, &[G::Cypher, G::Helixdb]),
+    rule("cartesian-product", W, &[G::Cypher, G::Helixdb]),
+    rule("detach-delete-all", E, &[G::Cypher, G::Helixdb]),
     rule("filter-whole-table", W, &[G::Dax]),
     rule("error-functions", W, &[G::Dax]),
     rule("divide-operator", W, &[G::Dax]),
@@ -119,6 +155,23 @@ pub const RULES: &[Rule] = &[
     rule("unqualified-column", I, &[G::Dax]),
     rule("qualified-measure", I, &[G::Dax]),
     rule("earlier", I, &[G::Dax]),
+    rule(
+        "drop-collection",
+        W,
+        &[
+            G::Qdrant,
+            G::Chroma,
+            G::Milvus,
+            G::Pinecone,
+            G::Weaviate,
+            G::Ahnlich,
+            G::Lancedb,
+            G::Helixdb,
+        ],
+    ),
+    rule("model-call", I, &[G::Weaviate]),
+    rule("distance-without-limit", W, &[G::Lancedb]),
+    rule("drop-index", W, &[G::Helixdb]),
 ];
 
 pub fn severity(rule: &str) -> Severity {
@@ -163,6 +216,8 @@ pub enum Flavor {
     Mysql,
     Oracle,
     Influxql,
+    /// LanceDB's DataFusion SQL.
+    Lancedb,
 }
 
 /// Which tokenizer and rules a connection's editor gets.
@@ -177,6 +232,16 @@ pub enum Profile {
     Etcd,
     Cypher,
     Dax,
+    Qdrant,
+    Chroma,
+    Milvus,
+    Pinecone,
+    /// Weaviate's console: gRPC searches, GraphQL and REST.
+    Weaviate,
+    Ahnlich,
+    /// HelixDB's console: each unit (Cypher, SQL, native query, HTTP
+    /// request) with its own rules.
+    Helixdb,
     /// No rules (Flux).
     None,
 }
@@ -193,6 +258,7 @@ impl Profile {
                     "mysql" => Flavor::Mysql,
                     "oracle" => Flavor::Oracle,
                     "influxql" | "influxdb3" => Flavor::Influxql,
+                    _ if info.id == "lancedb" => Flavor::Lancedb,
                     _ => Flavor::Generic,
                 },
             ),
@@ -200,16 +266,27 @@ impl Profile {
             Language::Json => match info.id {
                 "mongodb" | "ferretdb" | "documentdb" => Profile::Mongodb,
                 "couchdb" => Profile::Couchdb,
+                "qdrant" => Profile::Qdrant,
+                "chroma" => Profile::Chroma,
+                "milvus" => Profile::Milvus,
+                "pinecone" => Profile::Pinecone,
                 _ => Profile::Search,
             },
             Language::Redis if info.dialect == "etcd" => Profile::Etcd,
             // KDB+'s q: no rules written for it yet (Redis's would read
             // `keys`, a q function, as the KEYS command).
             Language::Redis if info.dialect == "q" => Profile::None,
+            // Ahnlich's commands: their own rules (Redis's would read SET
+            // and GETKEY as its own).
+            Language::Redis if matches!(info.dialect, "ahnlich" | "ahnlich-ai") => Profile::Ahnlich,
             Language::Redis => Profile::Redis,
+            // Its console isn't Cypher only: SQL and native queries too.
+            Language::Cypher if info.id == "helixdb" => Profile::Helixdb,
             Language::Cypher => Profile::Cypher,
             Language::Dax => Profile::Dax,
-            Language::Flux | Language::Unknown => Profile::None,
+            Language::Graphql if info.id == "weaviate" => Profile::Weaviate,
+            // No rules written for other GraphQL engines yet.
+            Language::Flux | Language::Graphql | Language::Unknown => Profile::None,
         }
     }
 }
@@ -227,6 +304,13 @@ pub fn lint(script: &str, profile: Profile) -> Vec<Finding> {
         Profile::Etcd => shell::lint_etcd(script, &mut out),
         Profile::Cypher => cypher::lint(script, &mut out),
         Profile::Dax => dax::lint(script, &mut out),
+        Profile::Qdrant => vector::lint_qdrant(script, &mut out),
+        Profile::Chroma => vector::lint_chroma(script, &mut out),
+        Profile::Milvus => vector::lint_milvus(script, &mut out),
+        Profile::Pinecone => vector::lint_pinecone(script, &mut out),
+        Profile::Weaviate => vector::lint_weaviate(script, &mut out),
+        Profile::Ahnlich => ahnlich::lint(script, &mut out),
+        Profile::Helixdb => helixdb::lint(script, &mut out),
         Profile::None => {}
     }
     out.sort_by_key(|f| (f.start, f.end));

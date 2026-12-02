@@ -179,7 +179,7 @@ const STREETS: &[&str] = &[
     "Gran Vía",
     "Rua Augusta",
 ];
-const WORDS: &[&str] = &[
+pub(crate) const WORDS: &[&str] = &[
     "lorem",
     "ipsum",
     "dolor",
@@ -273,8 +273,9 @@ enum Gen {
         dims: usize,
         element: VectorElement,
     },
-    /// A random sparse vector of `dims` dimensions, in its engine's text
-    /// ([`vectors::SparseText`], [`random_sparse`]).
+    /// A random sparse vector in its engine's text ([`vectors::SparseText`],
+    /// [`random_sparse_text`]): of `dims` dimensions, the range its positions
+    /// come from where the engine keeps none (a token map has neither).
     Sparse {
         dims: usize,
         element: VectorElement,
@@ -284,6 +285,11 @@ enum Gen {
 
 /// Numbers in a generated vector when its column doesn't say.
 const VECTOR_DIMS: usize = 8;
+/// The dimensions a generated sparse vector's positions come from when its
+/// column declares none (Qdrant's, Milvus's, Pinecone's, Chroma's and
+/// OpenSearch's sparse vectors, a `sparsevec` without one) and the
+/// generator's setting is empty: positions 1 to 998 ([`random_sparse`]).
+pub(crate) const SPARSE_DIMS: usize = 1000;
 
 /// The generator ids the dialog offers (besides "auto").
 pub const GENERATORS: &[&str] = &[
@@ -333,15 +339,43 @@ struct Meta {
     unique: bool,
     /// The column holds vectors (its type, on its engine), dense or sparse.
     vector: Option<VectorMeta>,
+    /// Its engine (the driver's id).
+    driver: &'static str,
 }
 
 impl Meta {
+    /// Column `info` of a table on `driver`'s engine, with the vectors its
+    /// type holds there (Elasticsearch's and OpenSearch's sparse ones too).
+    fn on(driver: &'static str, info: ColumnInfo, pool: Option<Vec<Value>>, unique: bool) -> Meta {
+        let vector = vectors::of_type_with_tokens(driver, &info.data_type);
+        Meta {
+            info,
+            pool,
+            unique,
+            vector,
+            driver,
+        }
+    }
+
     /// A sparse vector column's text, when DBine writes that engine's.
     fn sparse_text(&self) -> Option<vectors::SparseText> {
         self.vector
             .as_ref()
             .filter(|v| v.sparse)
-            .and_then(|_| vectors::SparseText::of_type(&self.info.data_type))
+            .and_then(|_| vectors::SparseText::of(self.driver, &self.info.data_type))
+    }
+
+    /// Random sparse vectors of `dims` dimensions in the column's engine's
+    /// text (a token map has none); `None` when DBine doesn't write that
+    /// text, or `dims` hold no sparse vector (fewer than 3, see
+    /// [`random_sparse`]).
+    fn sparse_gen(&self, dims: usize, element: VectorElement) -> Option<Gen> {
+        let text = self.sparse_text()?;
+        (dims >= 3 || text == vectors::SparseText::Tokens).then_some(Gen::Sparse {
+            dims,
+            element,
+            text,
+        })
     }
 }
 
@@ -386,23 +420,19 @@ fn auto(m: &Meta, rng: &mut Rng) -> Gen {
         return Gen::Pool(pool.clone());
     }
     if let Some(v) = &m.vector {
-        let dims = v.dims.map_or(VECTOR_DIMS, |d| d as usize);
         if !v.sparse {
             return Gen::Vector {
-                dims,
+                dims: v.dims.map_or(VECTOR_DIMS, |d| d as usize),
                 element: v.element,
             };
         }
         // A sparse vector in its engine's text; one whose text DBine
         // doesn't write is left to the engine (NULL, or its default).
-        return match m.sparse_text() {
-            Some(text) if dims >= 3 => Gen::Sparse {
-                dims,
-                element: v.element,
-                text,
-            },
-            _ if m.info.nullable => Gen::Null,
-            _ => Gen::Skip,
+        let dims = v.dims.map_or(SPARSE_DIMS, |d| d as usize);
+        return match m.sparse_gen(dims, v.element) {
+            Some(g) => g,
+            None if m.info.nullable => Gen::Null,
+            None => Gen::Skip,
         };
     }
     let n = m.info.name.to_lowercase();
@@ -575,19 +605,18 @@ fn chosen(g: &ColumnGen, m: &Meta, rng: &mut Rng) -> CommandResult<Gen> {
             Gen::List(values)
         }
         "vector" => {
-            let dims = param(g, "dims")
-                .or(m.vector.as_ref().and_then(|v| v.dims.map(|d| d as usize)))
-                .unwrap_or(VECTOR_DIMS)
-                .clamp(1, 65_536);
+            let dims = |default: usize| {
+                param(g, "dims")
+                    .or(m.vector.as_ref().and_then(|v| v.dims.map(|d| d as usize)))
+                    .unwrap_or(default)
+                    .clamp(1, 65_536)
+            };
             let element = m.vector.as_ref().map_or(VectorElement::F32, |v| v.element);
-            match m.sparse_text() {
-                Some(text) if dims >= 3 => Gen::Sparse {
-                    dims,
+            m.sparse_gen(dims(SPARSE_DIMS), element)
+                .unwrap_or(Gen::Vector {
+                    dims: dims(VECTOR_DIMS),
                     element,
-                    text,
-                },
-                _ => Gen::Vector { dims, element },
-            }
+                })
         }
         "foreign_key" => match &m.pool {
             Some(p) if !p.is_empty() => Gen::Pool(p.clone()),
@@ -717,15 +746,35 @@ fn value(g: &mut Gen, rng: &mut Rng, row: u64, len: Option<usize>) -> Value {
             dims,
             element,
             text,
-        } => Value::String(random_sparse(rng, *dims, *element).text(*text)),
+        } => Value::String(random_sparse_text(rng, *dims, *element, *text)),
+    }
+}
+
+/// A random sparse vector as the engine's text `text`: [`random_sparse`]'s,
+/// its values positive where they are term weights
+/// ([`vectors::SparseText::positive`]), or, for a token map, [`random_tokens`]'s.
+pub(crate) fn random_sparse_text(
+    rng: &mut Rng,
+    dims: usize,
+    element: VectorElement,
+    text: vectors::SparseText,
+) -> String {
+    match text {
+        vectors::SparseText::Tokens => random_tokens(rng).text(),
+        _ => random_sparse(rng, dims, element, text.positive()).text(text),
     }
 }
 
 /// A random sparse vector of `dims` dimensions (at least 3): one to eight
 /// non-zero positions between 1 and `dims - 2`, valid whether the engine
-/// counts positions from 0 or from 1, each a float32 in -1..1 (or a byte,
-/// for an INT8 one).
-pub(crate) fn random_sparse(rng: &mut Rng, dims: usize, element: VectorElement) -> vectors::Sparse {
+/// counts positions from 0 or from 1, each a float32 in -1..1 (in 0..1, never
+/// 0, when `positive`), or a whole number for an INT8 (UINT8) one.
+pub(crate) fn random_sparse(
+    rng: &mut Rng,
+    dims: usize,
+    element: VectorElement,
+    positive: bool,
+) -> vectors::Sparse {
     let last = dims.saturating_sub(2).max(1) as i64;
     let k = rng.range(1, last.min(8));
     let mut at: Vec<u64> = Vec::new();
@@ -742,12 +791,14 @@ pub(crate) fn random_sparse(rng: &mut Rng, dims: usize, element: VectorElement) 
             let x = match element {
                 VectorElement::I8 => {
                     let b = rng.range(1, 127) as f64;
-                    if rng.next().is_multiple_of(2) {
+                    if positive || rng.next().is_multiple_of(2) {
                         b
                     } else {
                         -b
                     }
                 }
+                VectorElement::U8 => rng.range(1, 255) as f64,
+                _ if positive => weight(rng),
                 _ => {
                     let x = (rng.float() * 2.0 - 1.0) as f32;
                     let x = if x == 0.0 { 0.5 } else { x };
@@ -761,6 +812,32 @@ pub(crate) fn random_sparse(rng: &mut Rng, dims: usize, element: VectorElement) 
         dims: dims as u64,
         entries,
     }
+}
+
+/// A random float32 weight above 0, up to 1, written the shortest way.
+fn weight(rng: &mut Rng) -> f64 {
+    let x = (1.0 - rng.float()) as f32;
+    format!("{x}").parse().unwrap_or(0.5)
+}
+
+/// A random token map, Elasticsearch's sparse vector: one to eight words of
+/// [`WORDS`], by word, each with a [`weight`].
+pub(crate) fn random_tokens(rng: &mut Rng) -> vectors::TokenWeights {
+    let k = rng.range(1, 8) as usize;
+    let mut words: Vec<&str> = Vec::new();
+    while words.len() < k {
+        let w = *rng.pick(WORDS);
+        if !words.contains(&w) {
+            words.push(w);
+        }
+    }
+    words.sort_unstable();
+    vectors::TokenWeights(
+        words
+            .into_iter()
+            .map(|w| (w.to_string(), weight(rng)))
+            .collect(),
+    )
 }
 
 /// A random vector as a JSON array: floats on the unit sphere (rounded to
@@ -1075,13 +1152,7 @@ async fn metas(
             None => None,
         };
         let is_unique = unique.contains(&c.name);
-        let vector = vectors::of_type(driver.info().id, &c.data_type);
-        out.push(Meta {
-            info: c,
-            pool,
-            unique: is_unique,
-            vector,
-        });
+        out.push(Meta::on(driver.info().id, c, pool, is_unique));
     }
     Ok((out, labels))
 }
@@ -1361,7 +1432,13 @@ mod tests {
             pool: None,
             unique: pk,
             vector: None,
+            driver: "",
         }
+    }
+
+    /// A column of type `ty` on `driver`'s engine, as [`metas`] reads it ([`Meta::on`]).
+    fn meta_on(driver: &'static str, name: &str, ty: &str) -> Meta {
+        Meta::on(driver, meta(name, ty, false).info, None, false)
     }
 
     #[test]
@@ -1643,7 +1720,8 @@ mod tests {
                 }
             }
         }
-        // A sparse type whose text DBine doesn't write: NULL, or left out.
+        // A sparse type whose text DBine doesn't know (`sparse_vector` of no engine it
+        // knows): NULL, or left out.
         let mut m = meta("terms", "sparse_vector", false);
         m.vector = Some(VectorMeta {
             dims: None,
@@ -1653,6 +1731,241 @@ mod tests {
         assert!(matches!(auto(&m, &mut rng), Gen::Null));
         m.info.nullable = false;
         assert!(matches!(auto(&m, &mut rng), Gen::Skip));
+    }
+
+    /// The sparse vectors of the engines that keep no dimension, or no positions, get sparse
+    /// vectors in each one's own text, with positive weights up to 1: Qdrant's, Pinecone's and
+    /// Chroma's `{"indices":[…],"values":[…]}`, Milvus's `{"3": 0.5}` and OpenSearch's token ids,
+    /// as Milvus's (positions from 0, drawn from the dimensions setting, else [`SPARSE_DIMS`]),
+    /// and Elasticsearch's token map, words of a small vocabulary ([`WORDS`]). Each engine's
+    /// insert script takes them.
+    #[test]
+    fn sparse_vectors_of_every_engine_in_its_own_text() {
+        use vectors::{Sparse, SparseText, TokenWeights};
+        let mut rng = Rng::new(Some(9));
+        let table = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "dbine_it_sparse".into(),
+        };
+        let vector = |dims: Option<&str>| ColumnGen {
+            name: "terms".into(),
+            generator: "vector".into(),
+            params: dims
+                .map(|d| [("dims".to_string(), d.to_string())].into())
+                .unwrap_or_default(),
+            ..Default::default()
+        };
+        // Each engine with how its insert script writes one (as JSON, not as text).
+        for (driver, ty, text, written) in [
+            (
+                "qdrant",
+                "sparse_vector",
+                SparseText::Indices,
+                r#""terms":{"indices":["#,
+            ),
+            (
+                "pinecone",
+                "sparse_vector",
+                SparseText::Indices,
+                r#""sparseValues":{"indices":["#,
+            ),
+            (
+                "chroma",
+                "sparse_vector",
+                SparseText::Indices,
+                r##""terms":{"#type":"sparse_vector","indices":["##,
+            ),
+            (
+                "milvus",
+                "SparseFloatVector",
+                SparseText::Keys,
+                r#""terms":{""#,
+            ),
+            (
+                "elasticsearch",
+                "sparse_vector",
+                SparseText::Tokens,
+                r#""terms":{""#,
+            ),
+            (
+                "opensearch",
+                "sparse_vector",
+                SparseText::Keys,
+                r#""terms":{""#,
+            ),
+        ] {
+            let m = meta_on(driver, "terms", ty);
+            assert!(
+                m.vector
+                    .as_ref()
+                    .is_some_and(|v| v.sparse && v.dims.is_none()),
+                "{driver}"
+            );
+            let most = SPARSE_DIMS as u64 - 2;
+            for (mut g, most) in [
+                (auto(&m, &mut rng), most),
+                (chosen(&vector(None), &m, &mut rng).unwrap(), most),
+                (chosen(&vector(Some("50")), &m, &mut rng).unwrap(), 48),
+            ] {
+                assert_eq!(id_of(&g), "vector", "{driver}");
+                for row in 0..50 {
+                    let v = value(&mut g, &mut rng, row, None);
+                    let t = v.as_str().expect("text");
+                    let weights: Vec<f64> = if text == SparseText::Tokens {
+                        let w = TokenWeights::parse(t).expect(driver);
+                        assert!(
+                            w.0.iter().all(|(tok, _)| WORDS.contains(&tok.as_str())),
+                            "{driver} {t}"
+                        );
+                        assert!(w.0.windows(2).all(|p| p[0].0 < p[1].0), "{t}");
+                        w.0.iter().map(|e| e.1).collect()
+                    } else {
+                        let s = Sparse::parse(t, text).expect(driver);
+                        assert!(s.entries.windows(2).all(|w| w[0].0 < w[1].0), "{t}");
+                        assert!(
+                            s.entries.iter().all(|(i, _)| (1..=most).contains(i)),
+                            "{driver} {t}"
+                        );
+                        s.entries.iter().map(|e| e.1).collect()
+                    };
+                    assert!(!weights.is_empty() && weights.len() <= 8, "{driver} {t}");
+                    assert!(
+                        weights.iter().all(|x| *x > 0.0 && *x <= 1.0),
+                        "{driver} {t}"
+                    );
+                }
+            }
+            // The engine's insert script takes them (Chroma's, with each record's embedding).
+            let mut metas = vec![meta("id", "varchar(36)", true), m];
+            if driver == "chroma" {
+                metas.push(meta_on(driver, "embedding", "vector(4)"));
+            }
+            let mut p = plan(&metas, &[], &mut rng).unwrap();
+            assert_eq!(p.columns[..2], ["id", "terms"], "{driver}");
+            let mut seen = vec![HashSet::new(); p.columns.len()];
+            let rs = rows(&mut p, &mut rng, 1, 5, &mut seen);
+            let d = dbine_drivers::find(driver).unwrap();
+            let script = p
+                .script(d.as_ref(), &table, &rs)
+                .unwrap_or_else(|e| panic!("{driver}: {e}"));
+            assert!(
+                script.replace([' ', '\n'], "").contains(written),
+                "{driver}: {script}"
+            );
+        }
+        // A Qdrant sparse vector of bytes (`uint8`) gets whole numbers in range.
+        let mut m = meta_on("qdrant", "terms", "sparse_vector");
+        m.vector = Some(VectorMeta::sparse(None, VectorElement::U8));
+        let mut g = auto(&m, &mut rng);
+        for row in 0..20 {
+            let v = value(&mut g, &mut rng, row, None);
+            let s = Sparse::parse(v.as_str().unwrap(), SparseText::Indices).unwrap();
+            assert!(
+                s.entries
+                    .iter()
+                    .all(|(_, x)| x.fract() == 0.0 && (1.0..=255.0).contains(x)),
+                "{v}"
+            );
+        }
+    }
+
+    /// Against a real Qdrant (`DBINE_TEST_QDRANT_URL`, `http://127.0.0.1:25061`): a collection
+    /// with a dense and a sparse vector gets 20 points through the same metas → plan → rows →
+    /// typed insert script path the command runs, each with its sparse vector in Qdrant's
+    /// form. The collection is dropped before and after, also when a check fails.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn qdrant_sparse_vectors_end_to_end() {
+        use vectors::{Sparse, SparseText};
+        let Ok(url) = std::env::var("DBINE_TEST_QDRANT_URL") else {
+            eprintln!("DBINE_TEST_QDRANT_URL not set; skipping");
+            return;
+        };
+        let cfg = dbine_driver::ConnectionConfig {
+            driver: "qdrant".into(),
+            host: url,
+            ..Default::default()
+        };
+        let driver = dbine_drivers::find("qdrant").unwrap();
+        let name = format!("dbine_it_datagen_sparse_{}", std::process::id());
+        let run = |text: String| {
+            let cfg = cfg.clone();
+            async move {
+                let mut s = dbine_drivers::open_session(&cfg, None).await.unwrap();
+                let mut out = QueryOutcome::default();
+                s.execute(&text, 10_000, &mut out).await.map(|_| out)
+            }
+        };
+        let drop = || run(format!("DELETE /collections/{name}"));
+        let _ = drop().await;
+        let res = AssertUnwindSafe(async {
+            let out = run(format!(
+                "PUT /collections/{name}\n{{\"vectors\":{{\"text\":{{\"size\":4,\"distance\":\"Cosine\"}}}},\"sparse_vectors\":{{\"bm25\":{{}}}}}}"
+            ))
+            .await
+            .unwrap();
+            assert!(out.error.is_none(), "{:?}", out.error);
+            let table = ObjectRef {
+                kind: "collection".into(),
+                schema: None,
+                name: name.clone(),
+            };
+            let mut s = dbine_drivers::open_session(&cfg, None).await.unwrap();
+            let (metas, _) = metas(&mut s, driver.as_ref(), &table).await.unwrap();
+            let bm25 = metas.iter().find(|m| m.info.name == "bm25").expect("bm25");
+            assert_eq!(bm25.sparse_text(), Some(SparseText::Indices));
+            let mut rng = Rng::new(Some(3));
+            let mut p = plan(&metas, &[], &mut rng).unwrap();
+            assert_eq!(p.auto["bm25"], "vector");
+            let at = p.columns.iter().position(|c| c == "bm25").expect("bm25 filled");
+            let mut seen = vec![HashSet::new(); p.columns.len()];
+            let rs = rows(&mut p, &mut rng, 1, 20, &mut seen);
+            let script = p.script(driver.as_ref(), &table, &rs).unwrap();
+            let mut out = QueryOutcome::default();
+            s.execute(&script, 1, &mut out).await.unwrap();
+            assert!(out.error.is_none(), "{:?}", out.error);
+            // Read back: each point's sparse vector is the one generated for it.
+            let key = |v: &Value| match v {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            let id_at = p.columns.iter().position(|c| c == "id").expect("id");
+            let want: BTreeMap<String, &str> = rs
+                .iter()
+                .map(|row| (key(&row[id_at]), row[at].as_str().unwrap()))
+                .collect();
+            let out = run(format!(
+                "POST /collections/{name}/points/scroll\n{{\"limit\":100,\"with_payload\":true,\"with_vector\":true}}"
+            ))
+            .await
+            .unwrap();
+            let r = &out.results[0];
+            let col = |n: &str| r.columns.iter().position(|c| c.name == n).expect(n);
+            let (id_col, bm25_col) = (col("id"), col("bm25"));
+            assert_eq!(r.rows.len(), 20);
+            for row in &r.rows {
+                let g = row[bm25_col].as_str().expect("a sparse vector");
+                let w = want[&key(&row[id_col])];
+                let (g, w) = (
+                    Sparse::parse(g, SparseText::Indices).expect(g),
+                    Sparse::parse(w, SparseText::Indices).unwrap(),
+                );
+                assert!(!g.entries.is_empty());
+                assert_eq!(g.entries.len(), w.entries.len());
+                for ((gi, gx), (wi, wx)) in g.entries.iter().zip(&w.entries) {
+                    assert_eq!(gi, wi);
+                    assert!((gx - wx).abs() < 1e-6, "{gx} {wx}");
+                }
+            }
+        })
+        .catch_unwind()
+        .await;
+        let cleaned = drop().await;
+        if let Err(panic) = res {
+            std::panic::resume_unwind(panic);
+        }
+        cleaned.expect("dropped at the end");
     }
 
     #[test]

@@ -74,5 +74,107 @@
   "index": {
     "summary": "Vectoriel : {{text}}",
     "column": "Index vectoriel"
+  },
+  "search": {
+    "menu": "Recherche vectorielle…",
+    "title": "Recherche vectorielle dans {{table}}",
+    "noColumn": "Cette table n’a pas de colonne de vecteurs dans laquelle ce moteur puisse chercher.",
+    "column": "Colonne de vecteurs",
+    "source": {
+      "vector": "Vecteur",
+      "text": "Texte avec un modèle d’IA",
+      "server": "Texte (vectorisé par le moteur)"
+    },
+    "vector": {
+      "label": "Vecteur de recherche (JSON)",
+      "sparseLabel": "Vecteur creux",
+      "bad": "Le vecteur doit être un tableau JSON de nombres, comme [0.1, -2, 3].",
+      "badSparse": "Le vecteur creux doit ressembler à {1:0.5,4:2}/5 ou {\"indices\":[0,3],\"values\":[0.5,2]}.",
+      "dims": "Le vecteur a {{got}} dimensions et la colonne {{want}}."
+    },
+    "text": {
+      "label": "Texte à rechercher",
+      "provider": "Fournisseur",
+      "model": "Modèle d’embeddings",
+      "prefix": "Préfixe (facultatif)",
+      "sameModel": "Utilisez le même modèle que celui qui a généré les vecteurs de la colonne : avec un autre modèle, la recherche ne trouve rien d’utile.",
+      "remote": "Le texte est envoyé à {{vendor}} pour être converti en vecteur.",
+      "download": "Télécharger le modèle",
+      "downloading": "Téléchargement… {{pct}} %",
+      "make": "Générer le vecteur"
+    },
+    "k": "Résultats",
+    "metric": "Métrique",
+    "threshold": "Seuil",
+    "none": "Aucun",
+    "keywords": "Mots-clés (recherche hybride)",
+    "keywordsHint": "Facultatif : combinés avec la recherche par vecteur",
+    "keywordsColumn": "Champ des mots-clés",
+    "keywordsColumnDefault": "Celui du moteur",
+    "fusion": "Comment les combiner",
+    "fusions": {
+      "rrf": "Par rang (RRF)",
+      "weighted": "Par score, pondéré"
+    },
+    "alpha": "Poids du vecteur",
+    "preview": "Voir la requête",
+    "openInQuery": "Ouvrir dans une requête",
+    "run": "Rechercher",
+    "label": {
+      "similar": "Similaires à la ligne {{row}}",
+      "vector": "Vecteur collé",
+      "text": "Texte : {{text}}"
+    },
+    "stats": {
+      "title": "Recherche vectorielle",
+      "returned": "{{returned}} résultats sur {{k}}",
+      "similarity": "Similarité",
+      "distance": "Distance",
+      "fused": "Score de la recherche hybride (vecteur et mots-clés combinés)",
+      "spread": "min {{min}} · max {{max}} · moyenne {{avg}} · médiane {{median}}",
+      "gap": "Écart 1er–2e : {{gap}}",
+      "gapHint": "Écart entre le premier résultat et le deuxième : plus il est grand, plus le premier est net.",
+      "query": "Vecteur de recherche : {{dims}} dimensions, norme {{norm}}",
+      "normalized": "normalisé",
+      "notNormalized": "non normalisé",
+      "time": "{{ms}} ms"
+    },
+    "compare": {
+      "show": "Comparer avec « {{label}} »",
+      "hide": "Masquer la comparaison",
+      "overlap": "{{n}} résultats en commun ({{pct}} % de cette recherche) ; la précédente en avait {{a}} et celle-ci {{b}}.",
+      "row": "Ligne",
+      "onlyPrevious": "Uniquement dans la précédente ({{n}}) : {{rows}}",
+      "onlyThis": "Uniquement dans celle-ci ({{n}}) : {{rows}}"
+    },
+    "gridFilters": "Avec les filtres de la grille ({{n}}) : {{filters}}"
+  },
+  "map": {
+    "menu": "Carte des embeddings…",
+    "title": "Carte des embeddings de {{table}}",
+    "noColumn": "Cette table n’a pas de colonne de vecteurs denses à représenter.",
+    "sample": "Lignes",
+    "projection": "Projection",
+    "view": "Vue",
+    "clusters": "Clusters",
+    "epsHint": "La distance maximale entre voisins (distance cosinus avec les vecteurs normalisés).",
+    "minPoints": "Minimum de points",
+    "colorBy": "Couleur selon",
+    "byCluster": "Cluster",
+    "labelBy": "Nom de chaque point",
+    "draw": "Dessiner",
+    "sampleNote": "Échantillon : les {{n}} premières lignes de la table ({{shown}} points), pas la table entière",
+    "skipped": "{{n}} sans vecteur ou avec d’autres dimensions",
+    "pickHint": "Cliquez sur un point pour voir ses voisins les plus proches dans l’échantillon",
+    "rotateHint": "Faites glisser pour faire tourner la carte et utilisez la molette pour zoomer",
+    "spin": "Faire tourner",
+    "stopSpin": "Arrêter la rotation",
+    "nearest": "les plus proches dans l’échantillon",
+    "cluster": "Cluster {{n}}",
+    "others": "Autres",
+    "noise": "Bruit (sans cluster)",
+    "all": "Points",
+    "picked": "Sélectionné",
+    "neighbors": "Voisins les plus proches"
   }
 }

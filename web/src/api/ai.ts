@@ -2,9 +2,35 @@ import { invoke } from '@tauri-apps/api/core';
 
 // AI assistant (src-tauri/src/commands/ai.rs, docs/ai-assistant.md).
 
-export type AiProviderKind = 'embedded' | 'ollama' | 'claude_code' | 'codex' | 'lm_studio';
+export type AiProviderKind = 'embedded' | 'ollama' | 'claude_code' | 'codex' | 'lm_studio'
+  | 'openai' | 'anthropic' | 'azure_openai' | 'gemini' | 'xai' | 'openai_compatible';
+
+/** The providers used with the user's own API key (src-tauri commands/ai.rs, dbine_ai::api). */
+export const API_PROVIDERS: AiProviderKind[] = ['openai', 'anthropic', 'azure_openai', 'gemini', 'xai', 'openai_compatible'];
+export const isApiProvider = (k: AiProviderKind) => API_PROVIDERS.includes(k);
+
+/** Who gets the question and bills the user; null: the user's own server. */
+export function vendorOf(k: AiProviderKind): string | null {
+  const v: Partial<Record<AiProviderKind, string>> = {
+    claude_code: 'Anthropic', codex: 'OpenAI', openai: 'OpenAI', anthropic: 'Anthropic',
+    azure_openai: 'Microsoft Azure', gemini: 'Google', xai: 'xAI',
+  };
+  return v[k] ?? null;
+}
+
+/** What a provider's API-key form keeps in the settings (never the key, which goes to the vault). */
+export interface ApiSetting { url?: string; model?: string }
+export const apiSettingKey = (k: AiProviderKind) => `ai.api.${k}`;
 
 export interface AiModel { id: string; detail: string | null }
+
+/** Settings › AI: the AI waits for the user's approval before it changes
+ *  data or structure (and before a read the server can't enforce). `locked`:
+ *  the company (DBine Enterprise) requires it. */
+export interface AiApprovalSetting { required: boolean; locked: boolean }
+
+/** Whether a provider runs on this machine (nothing leaves it). */
+export const isLocalProvider = (k: AiProviderKind | '') => k === 'embedded' || k === 'ollama' || k === 'lm_studio';
 
 export interface AiProvider {
   kind: AiProviderKind;
@@ -15,8 +41,14 @@ export interface AiProvider {
   local: boolean;
   status: string;
   models: AiModel[];
-  action: 'start_ollama' | 'pull_model' | 'download_model' | null;
+  action: 'start_ollama' | 'pull_model' | 'download_model' | 'configure_key' | null;
   path: string | null;
+  /** API-key providers: a key is saved on this machine. */
+  key_saved: boolean;
+  /** API-key providers: the base URL in use. */
+  base_url: string | null;
+  /** API-key providers: the model typed by hand. */
+  model: string | null;
 }
 
 export interface CatalogModel {
@@ -67,8 +99,18 @@ export const aiApi = {
   /** The user's answer to a read the assistant asked for. */
   approve: (requestId: string, decision: 'approve' | 'approve_all' | 'reject') =>
     invoke<void>('ai_approve', { args: { request_id: requestId, decision } }),
+  /** Settings › AI: whether the AI asks before changing data or structure. */
+  approvalSetting: () => invoke<AiApprovalSetting>('ai_approval_setting'),
+  setApprovalSetting: (required: boolean) => invoke<AiApprovalSetting>('ai_set_approval_setting', { args: { required } }),
   downloadModel: (id: string) => invoke<void>('ai_download_model', { args: { id } }),
   deleteModel: (id: string) => invoke<void>('ai_delete_model', { args: { id } }),
   startOllama: () => invoke<void>('ai_start_ollama'),
   pullOllama: (model: string) => invoke<void>('ai_pull_ollama', { args: { id: model } }),
+  /** The key goes to the vault (never with the cloud backup); `key` null or empty keeps the saved one. */
+  apiSave: (provider: AiProviderKind, key: string | null, url: string | null, model: string | null) =>
+    invoke<void>('ai_api_save', { args: { provider, key, url, model } }),
+  apiRemove: (provider: AiProviderKind) => invoke<void>('ai_api_remove', { args: { provider } }),
+  /** "Probar": what's in the form, else what's saved. */
+  apiTest: (provider: AiProviderKind, key: string | null, url: string | null, model: string | null) =>
+    invoke<{ message: string; models: string[] }>('ai_api_test', { args: { provider, key, url, model } }),
 };

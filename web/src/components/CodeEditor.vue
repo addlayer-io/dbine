@@ -32,6 +32,7 @@ import {
 import { json } from '@codemirror/lang-json';
 import { qCompletion, qLanguage, qPath } from '../composables/qLanguage';
 import { daxCompletion, daxInName, daxLanguage, type DaxOther } from '../composables/daxLanguage';
+import { graphqlCompletion, graphqlLanguage } from '../composables/graphqlLanguage';
 import { editorTheme } from '../composables/editorTheme';
 import { editorFontSize, resolvedTheme } from '../composables/appearance';
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint';
@@ -128,6 +129,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string];
   /** ⌘↵: the selection (or everything); `from`: where it starts in the text. */
   run: [text: string, from: number];
+  /** The selection changed what ⌘↵ runs (a range picked, changed or cleared). */
+  runnableChange: [];
   /** ⌘⇧↵: the statement at the cursor (`cursor`, an index into `doc`). */
   runStatement: [doc: string, cursor: number];
   /** ⌘L: estimated plan. ⌘⇧L: run with the actual plan. */
@@ -208,7 +211,7 @@ function nameSource(dialect: SQLDialect) {
   const quote = (label: string) => open + label + close;
 
   return (ctx: CompletionContext): CompletionResult | null => {
-    const { result, needNames, needColumns, columnsIn, needDatabase } = nameCompletion(ctx, names().tree, quote);
+    const { result, needNames, needColumns, columnsIn, needDatabase } = nameCompletion(ctx, names().tree, quote, props.dialect);
     const n = names();
     if (needNames && !n.namesAsked) {
       // No names yet (the tab's connection isn't open): ask once; the list
@@ -326,7 +329,7 @@ let functionsReopenAt: number | null = null;
 /** The catalog isn't loaded: ask the host for it (it loads it once). */
 function askFunctions() {
   if (props.functions !== null || props.readOnly) return;
-  if (!functionFlavor(props.language, props.dialect) && props.dialect !== 'q') return;
+  if (!functionFlavor(props.language, props.dialect) && props.dialect !== 'q' && props.language !== 'graphql') return;
   emit('needFunctions');
 }
 /** What the functions offer at a position, once per state: the keywords
@@ -345,7 +348,7 @@ function functionsAt(ctx: CompletionContext): CompletionResult | null {
   if (!offersAny(index, flavor)) return null;
   const memo = functionsMemo.get(ctx.state);
   if (memo && memo.pos === ctx.pos && memo.explicit === ctx.explicit) return memo.result;
-  const result = functionCompletion(ctx, index, flavor);
+  const result = functionCompletion(ctx, index, flavor, props.dialect);
   functionsMemo.set(ctx.state, { pos: ctx.pos, explicit: ctx.explicit, result });
   return result;
 }
@@ -426,10 +429,38 @@ function daxExtension(): Extension {
   return [daxLanguage, daxLanguage.data.of({ autocomplete: source })];
 }
 
+/** GraphQL with REST requests (Weaviate): its tokenizer, and completion of
+ *  the collections, their properties and Weaviate's arguments, keys and
+ *  operators, filtered by the function catalog (composables/graphqlLanguage.ts). */
+function graphqlExtension(): Extension {
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    const n = names();
+    const { result, needColumns } = graphqlCompletion(ctx, { tables: props.schema, functions: props.functions });
+    if (props.functions === null) {
+      if (result) functionsReopenAt = ctx.pos;
+      askFunctions();
+    }
+    if ((result || ctx.explicit) && !Object.keys(props.schema).length && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    for (const table of needColumns) {
+      if (n.asked.has(table)) continue;
+      n.asked.add(table);
+      reopenAt = ctx.pos;
+      emit('needColumns', [table]);
+    }
+    return result;
+  };
+  return [graphqlLanguage, graphqlLanguage.data.of({ autocomplete: source })];
+}
+
 function languageExt(): Extension {
   if (props.dialect === 'q') return qExtension();
   switch (props.language) {
     case 'dax': return daxExtension();
+    case 'graphql': return graphqlExtension();
     case 'json': return json();
     case 'cql': return sqlLanguage(Cassandra);
     case 'sql': return sqlLanguage(DIALECTS[props.dialect] ?? StandardSQL);
@@ -840,6 +871,9 @@ function runnableText(v: EditorView): string {
   return runnable(v).text;
 }
 
+/** The selected range ('' when empty), to tell when what ⌘↵ runs changed. */
+let runRange = '';
+
 /** The selection (or the whole text) and where it starts in the document. */
 function runnable(v: EditorView): { text: string; from: number } {
   const sel = v.state.selection.main;
@@ -870,6 +904,14 @@ onMounted(() => {
         lintC.of(lintExt()),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) emit('update:modelValue', u.state.doc.toString());
+          if (u.selectionSet) {
+            const sel = u.state.selection.main;
+            const range = sel.empty ? '' : `${sel.from}:${sel.to}`;
+            if (range !== runRange) {
+              runRange = range;
+              emit('runnableChange');
+            }
+          }
         }),
         openTableList,
         EditorState.languageData.of(() => [{ autocomplete: snippetSource }, { autocomplete: paramSource }, { autocomplete: functionsAt }]),

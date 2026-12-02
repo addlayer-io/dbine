@@ -11,7 +11,10 @@
 //! date-time, `datetime` with an offset → date-time with zone, a zone id
 //! → its UTC instant), byte arrays whole, lists and maps as JSON. Neptune
 //! answers over HTTP JSON, so its values are what JSON can say, paged by
-//! id. A filter is a Cypher condition on `n`; it may not write.
+//! id. A filter is a Cypher condition on `n`; it may not write. Asked for by name, a column that
+//! isn't a property is an id, as HelixDB names its own: `$id` the element's and, of a
+//! relationship, `$from` / `$to` its start / end node's, as text (`elementId` on Neo4j 5 and
+//! later, `id` as text elsewhere); a migration copies a label with them.
 //!
 //! Loading (labels only; relationships need their end nodes):
 //! `UNWIND $rows AS r CREATE (n:Label) SET n += r`, one statement per
@@ -58,6 +61,34 @@ pub(crate) const WINDOW_BYTES: u64 = 4 * 1024 * 1024;
 /// Rows per page of a Neptune read.
 const NEPTUNE_PAGE: usize = 10_000;
 
+/// The element whose id a column reads, by the names HelixDB gives its own: `$id` an element's,
+/// and of a relationship `$from` its start node's and `$to` its end node's. A migration copies a
+/// label with them (they aren't properties, so `columns` and a read of every column leave them
+/// out).
+fn id_element(name: &str, rel: bool) -> Option<&'static str> {
+    match name {
+        "$id" => Some("n"),
+        "$from" if rel => Some("startNode(n)"),
+        "$to" if rel => Some("endNode(n)"),
+        _ => None,
+    }
+}
+
+/// What reads column `name` of `n`: the label's property of that name, or else one of the ids
+/// [`id_element`] names, as text: `elementId` where the server has it (`element_id`: Neo4j 5 and
+/// later), `id` as text elsewhere (Neo4j 4, Memgraph, Neptune). `None`: neither.
+fn column_expr(name: &str, rel: bool, known: &[String], element_id: bool) -> Option<String> {
+    if known.iter().any(|k| k == name) {
+        return Some(format!("n.{}", cypher::ident(name)));
+    }
+    let e = id_element(name, rel)?;
+    Some(if element_id {
+        format!("elementId({e})")
+    } else {
+        format!("toString(id({e}))")
+    })
+}
+
 fn pattern(obj: &ObjectRef) -> Result<String> {
     let n = cypher::ident(&obj.name);
     match obj.kind.as_str() {
@@ -95,6 +126,15 @@ impl GraphSession {
         r.map(|_| ())
     }
 
+    /// Whether the server has `elementId`: Neo4j 5 and later (Bolt 5). Memgraph and Neptune read
+    /// `id` as text, as Neo4j 4 does.
+    fn element_ids(&self) -> bool {
+        match (&self.flavor, &self.transport) {
+            (Flavor::Neo4j, Transport::Bolt(c)) => c.version.0 >= 5,
+            _ => false,
+        }
+    }
+
     /// Property name → its most frequent type in a sample.
     async fn property_types(&mut self, obj: &ObjectRef) -> Result<HashMap<String, String>> {
         let s = self.sample(obj).await?;
@@ -121,26 +161,37 @@ impl GraphSession {
             )));
         }
         let where_ = filter.map(|f| format!(" WHERE {f}")).unwrap_or_default();
-        let names: Vec<String> = match &spec.columns {
+        let rel = spec.table.kind == RELATIONSHIP;
+        let (names, exprs): (Vec<String>, Vec<String>) = match &spec.columns {
             Some(c) => {
                 // A name the label doesn't have would read as nulls.
                 let known = self.property_keys(&pat, "").await?;
-                if let Some(bad) = c.iter().find(|n| !known.contains(n)) {
-                    return Err(Error::Query(format!(
-                        "«{}» no tiene la propiedad «{bad}»",
-                        spec.table.name
-                    )));
+                let element_id = self.element_ids();
+                let mut exprs = Vec::with_capacity(c.len());
+                for n in c {
+                    match column_expr(n, rel, &known, element_id) {
+                        Some(e) => exprs.push(e),
+                        None => {
+                            return Err(Error::Query(format!(
+                                "«{}» no tiene la propiedad «{n}»",
+                                spec.table.name
+                            )))
+                        }
+                    }
                 }
-                c.clone()
+                (c.clone(), exprs)
             }
-            None => self.property_keys(&pat, &where_).await?,
+            None => {
+                let names = self.property_keys(&pat, &where_).await?;
+                let exprs = names
+                    .iter()
+                    .map(|n| format!("n.{}", cypher::ident(n)))
+                    .collect();
+                (names, exprs)
+            }
         };
-        let list = names
-            .iter()
-            .map(|n| format!("n.{}", cypher::ident(n)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let types = if self.flavor == Flavor::Neptune {
+        let list = exprs.join(", ");
+        let mut types = if self.flavor == Flavor::Neptune {
             self.property_types(&spec.table).await.unwrap_or_default()
         } else if names.is_empty() {
             HashMap::new()
@@ -166,6 +217,13 @@ impl GraphSession {
                 .filter_map(|(n, t)| Some((n, t?)))
                 .collect()
         };
+        // An id is text, whatever the sample (Neptune's is of properties only; an empty label's
+        // has no rows).
+        for (n, e) in names.iter().zip(&exprs) {
+            if !e.starts_with("n.") {
+                types.entry(n.clone()).or_insert_with(|| "STRING".into());
+            }
+        }
         let cols: Vec<TransferColumn> = names
             .iter()
             .map(|n| TransferColumn {
@@ -390,7 +448,7 @@ impl GraphSession {
     /// sorted.
     async fn property_keys(&mut self, pat: &str, where_: &str) -> Result<Vec<String>> {
         let (_, rows) = self
-            .query(&format!(
+            .read(&format!(
                 "MATCH {pat}{where_} UNWIND keys(n) AS k RETURN DISTINCT k"
             ))
             .await?;
@@ -822,6 +880,46 @@ fn hex(b: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A column a read asks for is the label's property of that name; else an element's id
+    /// (`$id`) or, of a relationship, its start and end nodes' (`$from`, `$to`), as text:
+    /// `elementId` where the server has it, `id` as text where it doesn't.
+    #[test]
+    fn reads_ids_and_ends_by_helixdb_names() {
+        let known = vec!["name".to_string(), "two words".to_string()];
+        let e = |n: &str, rel: bool, element_id: bool| column_expr(n, rel, &known, element_id);
+        assert_eq!(e("name", false, true).as_deref(), Some("n.name"));
+        assert_eq!(e("two words", true, true).as_deref(), Some("n.`two words`"));
+        assert_eq!(e("$id", false, true).as_deref(), Some("elementId(n)"));
+        assert_eq!(e("$id", false, false).as_deref(), Some("toString(id(n))"));
+        assert_eq!(
+            e("$from", true, true).as_deref(),
+            Some("elementId(startNode(n))")
+        );
+        assert_eq!(
+            e("$to", true, true).as_deref(),
+            Some("elementId(endNode(n))")
+        );
+        assert_eq!(
+            e("$from", true, false).as_deref(),
+            Some("toString(id(startNode(n)))")
+        );
+        assert_eq!(
+            e("$to", true, false).as_deref(),
+            Some("toString(id(endNode(n)))")
+        );
+        // A node has no ends; a name that's neither isn't read.
+        assert_eq!(e("$from", false, true), None);
+        assert_eq!(e("$to", false, true), None);
+        assert_eq!(e("missing", false, true), None);
+        assert_eq!(e("$label", false, true), None);
+        // A property of that name is the property.
+        let known = vec!["$id".to_string()];
+        assert_eq!(
+            column_expr("$id", false, &known, true).as_deref(),
+            Some("n.`$id`")
+        );
+    }
 
     /// Cell → Bolt → cell.
     fn round(c: Cell) -> Cell {

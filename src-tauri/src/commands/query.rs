@@ -293,6 +293,28 @@ pub async fn execute_query(
         }
     }
     let shared_units = units.map(Arc::new);
+    // The estimated time (#231) of what the editor runs: the estimate now,
+    // the engine's progress while it runs, each statement's time at its
+    // end. Not for a notebook cell's parameters (`sql` has their values).
+    let eta = match driver {
+        Some(d) if args.record && args.plan == PlanMode::None && prepared.is_none() => {
+            Some(crate::commands::estimate::RunEta::start(
+                &app,
+                &state,
+                &args.session_id,
+                &args.connection_id,
+                &args.database,
+                d,
+                sql,
+                shared_units.clone(),
+            ))
+        }
+        _ => None,
+    };
+    if let Some(eta) = &eta {
+        eta.watch_progress(&entry, &mut **session).await;
+    }
+    let watch = eta.as_ref().map(|e| e.watch());
     if let Some(units) = &shared_units {
         // Messages reach the UI as they arrive, with lines of the script.
         let (app, id, units) = (app.clone(), args.session_id.clone(), units.clone());
@@ -328,12 +350,16 @@ pub async fn execute_query(
                 },
             );
         })));
-        let (app2, id, sql) = (
+        let (app2, id, sql, watch) = (
             app.clone(),
             args.session_id.clone(),
             Arc::new(sql.to_string()),
+            watch.clone(),
         );
         out.progress_sink = Some(ProgressSinkRef(Arc::new(move |p: &StatementEnd| {
+            if let Some(w) = &watch {
+                w.driver_statement_ended(p);
+            }
             let pos = Utf16::new(&sql);
             let at = pos.at(p.offset);
             let _ = app2.emit(
@@ -372,6 +398,7 @@ pub async fn execute_query(
         })));
     }
     let progress = |p: Progress<'_>| {
+        watch_unit(watch.as_deref(), &p);
         let _ = app.emit(
             "query-progress",
             QueryProgress {
@@ -439,7 +466,13 @@ pub async fn execute_query(
             .get(&args.session_id)
             .is_some_and(|e| Arc::ptr_eq(&e, &entry))
     };
+    let run_started = std::time::Instant::now();
     let finished = run_cancellable(run, &entry, CANCEL_GRACE, registered).await;
+    let run_ms = run_started.elapsed().as_millis() as u64;
+    let ended_alone = matches!(finished, Run::Finished(_));
+    if let Some(eta) = &eta {
+        eta.stop();
+    }
     let usable = matches!(
         finished,
         Run::Finished(_) | Run::Cancelled { keep: true, .. }
@@ -546,6 +579,10 @@ pub async fn execute_query(
             &out,
             origin,
         );
+    }
+    if let Some(eta) = eta {
+        let ok = out.errors.is_empty() && out.error.is_none();
+        eta.finish(sql, ended_alone.then_some((run_ms, ok))).await;
     }
     if let Some(store) = &args.store {
         let mut run = store.run.clone();
@@ -699,6 +736,20 @@ fn unit_error(e: &Error, unit: &ScriptStatement) -> ScriptError {
         se.line = Some(se.offset.map_or(1, |o| line_of(&unit.text, o)));
     }
     se
+}
+
+/// What a unit's end tells the run's estimated time (its duration, and
+/// which statement runs next).
+fn watch_unit(watch: Option<&crate::commands::estimate::RunWatch>, p: &Progress<'_>) {
+    if let Some(w) = watch {
+        w.unit_ended(
+            p.statement,
+            p.iteration,
+            p.unit.repeat.max(1),
+            p.elapsed_ms,
+            p.errors.is_empty(),
+        );
+    }
 }
 
 /// An editor script run unit by unit.
@@ -1344,6 +1395,7 @@ mod tests {
             interrupter,
             autocommit: AtomicBool::new(true),
             switched_to: Default::default(),
+            process_id: Default::default(),
         })
     }
 
@@ -1692,6 +1744,43 @@ mod tests {
         assert!(matches!(r.result, Err(Error::Connect(_))));
         assert_eq!(r.ran, vec!["select 1", "select lost"]);
         assert!(r.out.errors[0].fatal);
+    }
+
+    #[tokio::test]
+    async fn each_statement_of_a_script_reaches_the_estimated_time() {
+        use crate::commands::estimate::RunWatch;
+        let sql = "select 1;\nselect boom;\nselect 3";
+        let units = sql::split_script(sql, &sql::ScriptDialect::generic());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut s = Scripted {
+            ran: Vec::new(),
+            cancel: cancel.clone(),
+        };
+        let mut out = QueryOutcome::default();
+        let watch = RunWatch::new();
+        // What `execute_query`'s progress does first.
+        let progress = |p: Progress<'_>| watch_unit(Some(&watch), &p);
+        let run = ScriptRun {
+            units: &units,
+            continue_on_error: true,
+            max_rows: 10,
+            cancelled: &cancel,
+            progress: &progress,
+            bound: None,
+        };
+        run_script(&mut s, run, &mut out).await.unwrap();
+        let times = watch.times(&units, sql, Some((0, false)));
+        assert_eq!(
+            times
+                .iter()
+                .map(|t| (t.sql.as_str(), t.ok))
+                .collect::<Vec<_>>(),
+            vec![
+                ("select 1", true),
+                ("select boom", false),
+                ("select 3", true)
+            ]
+        );
     }
 
     #[tokio::test]

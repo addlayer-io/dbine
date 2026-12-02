@@ -70,7 +70,8 @@
   },
   "privacy": {
     "local": "本地：没有任何内容离开这台电脑。",
-    "remote": "将通过你的账号发送给 {{vendor}}：问题、结构和编辑器内容，绝不包含数据。"
+    "remote": "将通过你的账号发送给 {{vendor}}：问题、结构和编辑器内容，绝不包含数据。",
+    "remoteOwn": "发送到你的服务器：问题、结构和编辑器内容，绝不包含数据。"
   },
   "empty": {
     "lead": "可以让它写查询、解释或修复编辑器中的查询，也可以询问数据库结构。",
@@ -105,7 +106,9 @@
     "approveAll": "批准此对话中的读取",
     "note": "只读：DBine 在会拒绝任何更改的会话中运行它。如果你拒绝，模型将在没有这些数据的情况下继续。",
     "titleStructure": "模型（{{model}}）想读取 {{connection}} › {{database}} 的结构：",
-    "noteStructure": "仅读取结构，绝不读取行。使用外部模型时，DBine 会在模型选择的每次读取之前询问：这样服务器就无法借这些读取从对话或你的计算机中带出数据。如果你拒绝，模型将在没有该结构的情况下继续。"
+    "noteStructure": "仅读取结构，绝不读取行。使用外部模型时，DBine 会在模型选择的每次读取之前询问：这样服务器就无法借这些读取从对话或你的计算机中带出数据。如果你拒绝，模型将在没有该结构的情况下继续。",
+    "titleWrite": "模型（{{model}}）想用以下代码更改 {{connection}} › {{database}}：",
+    "noteWrite": "在你批准之前不会运行任何内容。如果你拒绝，模型将在没有此更改的情况下继续。"
   },
   "link": {
     "title": "打开链接",
@@ -154,5 +157,41 @@
     "cancelled": "已取消：未更改任何内容。",
     "again": "重新分析",
     "failed": "无法分析：{{error}}"
+  },
+  "api": {
+    "heading": "使用你的 API 密钥",
+    "lead": "使用你的 OpenAI、Anthropic、Azure OpenAI、Google Gemini 或 xAI Grok 账号，或兼容 OpenAI 的服务器。由提供商向你的账号计费；DBine 不收取任何费用。",
+    "configure": "配置",
+    "edit": "编辑",
+    "title": "使用你的 API 密钥的 {{provider}}",
+    "key": "API 密钥",
+    "keyOptional": "API 密钥（如果服务器需要）",
+    "keyPlaceholder": "粘贴你的密钥",
+    "keySaved": "已保存在这台电脑上：留空则保持不变",
+    "keyWhere": "可在 {{site}} 获取。",
+    "azureUrl": "资源终结点",
+    "baseUrl": "基础 URL",
+    "model": "模型",
+    "modelPlaceholder": "从列表中选择或直接输入",
+    "deployment": "部署",
+    "deploymentPlaceholder": "Azure 中的部署名称",
+    "privacy": "每次提问时，{{vendor}} 会按其条款收到问题、数据库结构、编辑器文本和最近的错误。绝不包含数据行。",
+    "privacyOwn": "每次提问时，该服务器会收到问题、数据库结构、编辑器文本和最近的错误。绝不包含数据行。",
+    "cost": "{{vendor}} 按使用量向你的账号计费。DBine 不收取任何费用。",
+    "local": "密钥加密保存在这台电脑上，不会随云备份同步。",
+    "test": "测试",
+    "remove": "移除",
+    "removeConfirm": "要从这台电脑移除 {{provider}} 的密钥和配置吗？",
+    "urlRequired": "请输入 URL。",
+    "keyRequired": "请粘贴 API 密钥。"
+  },
+  "approvalSetting": {
+    "label": "AI 更改数据或结构前先请求批准",
+    "help": "适用于助手、MCP 客户端和计划任务的智能体，也适用于服务器无法保证为只读的读取操作。只读连接或带有 prod 标签的连接永远不会被更改。",
+    "locked": "你的组织要求此批准，因此无法关闭。",
+    "offNote": "已关闭：AI 将不经询问直接执行更改。所有操作都会记录在 设置 › MCP › 活动 中。",
+    "offTitle": "关闭批准",
+    "offConfirm": "没有批准时，助手、MCP 客户端和计划任务的智能体将不经询问直接对你的数据库执行更改（INSERT、UPDATE、DELETE、DDL）。被误解的请求，或模型所遵循的数据库中的文本，可能会删除或修改数据。仍要关闭吗？",
+    "offOk": "关闭"
   }
 }
