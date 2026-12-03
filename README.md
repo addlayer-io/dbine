@@ -10,9 +10,9 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15765/badge)](https://www.bestpractices.dev/projects/15765)
 
 **DBine** is a desktop multi-engine database manager from AddLayer. One app
-works with **130+ databases and cloud services**: relational, analytical,
-document, key-value, graph, time-series and search databases. It runs on
-Windows, macOS and Linux.
+works with **140+ databases and cloud services**: relational, analytical,
+document, key-value, graph, time-series, search and vector databases. It runs
+on Windows, macOS and Linux.
 
 ![DBine overview: an explorer with connections to many engines, a password taken from Azure Key Vault, the query editor with autocompletion and results, a notebook joining two databases into a chart, and a schema compare](docs/media/dbine-overview.gif)
 
