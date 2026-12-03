@@ -1,5 +1,6 @@
 import type { SqlLanguage } from 'sql-formatter';
 import type { Language } from '../api/types';
+import { DEFAULT_PROFILE, toFormatOptions, type FormatProfile } from './formatProfiles';
 import { rt } from './i18nLabels';
 
 // "Formatear" in the query editor, per language. The formatters load on first
@@ -54,15 +55,20 @@ const SQL_LANGUAGES: Record<string, SqlLanguage> = {
 /** `{{parámetro}}` of Library scripts stays as one token. */
 const PARAM = String.raw`\{\{[^{}]+\}\}`;
 
-async function formatSql(text: string, dialect: string): Promise<string> {
+/** Whether the editor's formatter takes profiles: sql-formatter's languages
+ *  (SQL and CQL). JSON/MongoDB keep their own formatter. */
+export function profilesApply(language: Language | undefined, dialect: string): boolean {
+  const lang = language ?? 'sql';
+  return dialect !== 'q' && (lang === 'sql' || lang === 'cql');
+}
+
+async function formatSql(text: string, dialect: string, profile: FormatProfile): Promise<string> {
   const { format } = await import('sql-formatter');
   const language: SqlLanguage = SQL_LANGUAGES[dialect] ?? 'sql';
   const one = (sql: string) =>
     format(sql, {
       language,
-      tabWidth: 2,
-      keywordCase: 'preserve',
-      linesBetweenQueries: 1,
+      ...toFormatOptions(profile),
       paramTypes: { custom: [{ regex: PARAM }] },
     });
   // T-SQL batches: `GO` is a client separator, not SQL; each batch alone.
@@ -88,11 +94,17 @@ async function formatJs(text: string): Promise<string> {
   }
 }
 
-/** The text formatted for its language; throws with the reason when it can't. */
-export async function formatCode(text: string, language: Language | undefined, dialect: string): Promise<string> {
+/** The text formatted for its language, SQL and CQL with `profile`; throws
+ *  with the reason when it can't. */
+export async function formatCode(
+  text: string,
+  language: Language | undefined,
+  dialect: string,
+  profile: FormatProfile = DEFAULT_PROFILE,
+): Promise<string> {
   const lang = language ?? 'sql';
   const why = formatUnavailable(lang, dialect);
   if (why) throw new Error(why);
   if (!text.trim()) return text;
-  return lang === 'json' ? formatJs(text) : formatSql(text, lang === 'cql' ? '' : dialect);
+  return lang === 'json' ? formatJs(text) : formatSql(text, lang === 'cql' ? '' : dialect, profile);
 }
