@@ -85,6 +85,7 @@
     "closeOthers": "Cerrar las demás",
     "closeConnection": "Cerrar las de esta conexión",
     "closeAll": "Cerrar todas",
+    "reopenClosed": "Reabrir la pestaña cerrada",
     "pin": "Fijar pestaña",
     "keep": "Mantener abierta",
     "unpin": "Desfijar pestaña",

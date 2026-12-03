@@ -29,6 +29,7 @@ import { VIM_SETTING, commandForEvent, recordingKeys, registerCommand, runComman
 import { useCrossWindow } from './composables/crossWindow';
 import { useWorkbenchCommands } from './composables/workbenchCommands';
 import { useProjectWatch } from './composables/projectWatch';
+import { reopenClosedTab } from './composables/reopenTab';
 import { fileDocs } from './composables/tabDocument';
 import { useProjectsStore } from './stores/projects';
 import { useServerJobsStore } from './stores/serverJobs';
@@ -178,6 +179,7 @@ const unregister = [
   registerCommand('view.explorer', () => { sidebarOpen.value = !sidebarOpen.value; }),
   registerCommand('view.output', () => { panelOpen.value = !panelOpen.value; }),
   registerCommand('file.closeTab', () => { if (tabs.activeId) tabs.close(tabs.activeId); }, () => !!tabs.activeId),
+  registerCommand('file.reopenClosedTab', () => { void reopenClosedTab(); }, () => tabs.recentlyClosed.length > 0),
   registerCommand('file.newQuery', newQueryHere),
   registerCommand('app.settings', () => ui.openSettings()),
   registerCommand('view.ai', () => { ui.aiOpen = !ui.aiOpen; }),

@@ -11,6 +11,8 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import EngineIcon from './EngineIcon.vue';
 import { MAX_GROUPS } from '../stores/editorGroups';
 import { isMac } from '../composables/shortcuts';
+import { bindingLabel } from '../composables/commands';
+import { reopenClosedTab } from '../composables/reopenTab';
 
 // Editor tab strip, like open files in VS Code. Preview tabs show their
 // title in italics until kept (double-click or edit). Pinned tabs come first,
@@ -177,10 +179,23 @@ function onContext(e: MouseEvent, t: Tab) {
         ? [{ label: tr('workbench:tabs.closeConnection'), action: () => tabs.closeGroup(t.connectionId, gid.value) }]
         : []),
       { label: tr('workbench:tabs.closeAll'), action: () => tabs.closeAll(false, gid.value) },
+      reopenItem(),
       { label: tr(t.pinned ? 'workbench:tabs.unpin' : 'workbench:tabs.pin'), action: () => tabs.togglePinned(t.id), divided: true },
       ...(t.preview ? [{ label: tr('workbench:tabs.keep'), action: () => tabs.keep(t.id) }] : []),
     ],
   };
+}
+/** "Reabrir la pestaña cerrada" (⌘⇧T). */
+function reopenItem(): MenuItem {
+  return {
+    label: tr('workbench:tabs.reopenClosed'), shortcut: bindingLabel('file.reopenClosedTab'),
+    disabled: !tabs.recentlyClosed.length, action: () => { void reopenClosedTab(); },
+  };
+}
+/** The strip's empty part: reopening works with no tab open too. */
+function onFillContext(e: MouseEvent) {
+  e.preventDefault();
+  menu.value = { x: e.clientX, y: e.clientY, items: [reopenItem()] };
 }
 function onGroupContext(e: MouseEvent, g: Extract<Row, { type: 'group' }>) {
   e.preventDefault();
@@ -326,7 +341,7 @@ function onDrop(e: DragEvent) {
         </button>
       </div>
     </template>
-    <div class="et-fill" />
+    <div class="et-fill" @contextmenu="onFillContext" />
     <div class="et-actions">
       <button
         v-if="canSplit && mine.length"

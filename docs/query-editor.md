@@ -898,6 +898,28 @@ command palette for the active tab, pins it; **Unpin tab** undoes it.
 **Keep open**, in a preview tab's menu (its title in italics), keeps it as a
 regular tab, as a double click or an edit does.
 
+### Reopen a closed tab
+
+**Cmd+Shift+T** on macOS (**Ctrl+Shift+T** on Windows and Linux), **Reopen
+closed tab** in a tab's menu or in the menu of the strip's empty part, or the
+same command in the palette, brings back the last tab you closed. Pressing it
+again brings back the one before, and so on.
+
+- Each window remembers its last 20 closed tabs. The main window keeps them
+  across restarts, with its other tabs.
+- Query, project file, saved notebook and object tabs come back: a query tab
+  is its saved query, with the text it has now. The tab opens in the focused
+  editor group, pinned if it was.
+- An untitled notebook doesn't come back, nor do changes you discarded when
+  closing.
+- A tab whose connection, project or saved query is gone, or that is open
+  again, is skipped: the next one comes back instead.
+- **Close others**, **Close all** and closing a connection's tabs remember
+  every tab they close. Tabs closed because their connection, project or
+  query went away aren't remembered.
+
+The keys can be changed in **Settings › Keyboard shortcuts**.
+
 ## Keyboard shortcuts
 
 The keys of every action, the editor's included (**Run the selection or

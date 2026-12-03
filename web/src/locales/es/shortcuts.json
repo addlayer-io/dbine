@@ -26,6 +26,7 @@
       "newQuery": "Nueva consulta",
       "newWindow": "Nueva ventana",
       "closeTab": "Cerrar la pestaña",
+      "reopenClosedTab": "Reabrir la pestaña cerrada",
       "save": "Guardar",
       "open": "Abrir archivo…"
     },
