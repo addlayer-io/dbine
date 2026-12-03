@@ -2,7 +2,7 @@
 //! `V$SQL_PLAN_STATISTICS_ALL` (the cursor that just ran) as
 //! [`PlanNode`] trees: rows linked by `ID` / `PARENT_ID`, root `ID = 0`.
 
-use dbine_driver::{Plan, PlanNode};
+use dbine_driver::{Plan, PlanNode, SyncScript};
 
 /// A full table scan reading at least this many rows gets a warning.
 const BIG_SCAN: f64 = 100_000.0;
@@ -196,6 +196,55 @@ pub(crate) fn has_stats(rows: &[PlanRow]) -> bool {
         .any(|r| get(r, "last_starts").is_some() || get(r, "last_output_rows").is_some())
 }
 
+/// One PL/SQL block that gathers the optimizer statistics of the tables
+/// behind the plan's objects (`OWNER.NAME`, as [`node`] names them; `NAME`
+/// alone in the current schema). NAME is a table, or an index for `INDEX`
+/// operations: the dictionary says which when the block runs, so an index
+/// stands for its table, a table read through its index comes out once
+/// (`UNION`), and what is neither (a view, an internal `VW_…` or
+/// `SYS_TEMP_…` name, a cluster's index) gathers nothing. DBMS_STATS gets
+/// the names quoted as the dictionary spells them, so mixed-case ones are
+/// found. Ends in `/`, as SQL*Plus runs a block.
+pub(crate) fn refresh_statistics_script(objects: &[String]) -> SyncScript {
+    let lit = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let mut pairs: Vec<String> = Vec::new();
+    for o in objects {
+        let (owner, name) = match o.split_once('.') {
+            Some((owner, name)) => (lit(owner), name),
+            None => (
+                "SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')".to_string(),
+                o.as_str(),
+            ),
+        };
+        if name.trim().is_empty() {
+            continue;
+        }
+        let pair = format!("({owner}, {})", lit(name));
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
+    }
+    if pairs.is_empty() {
+        return SyncScript::default();
+    }
+    let list = pairs.join(", ");
+    SyncScript {
+        statements: vec![format!(
+            "BEGIN
+  FOR t IN (SELECT table_owner o, table_name n FROM all_indexes
+             WHERE (owner, index_name) IN ({list}) AND table_type = 'TABLE'
+            UNION
+            SELECT owner, table_name FROM all_tables
+             WHERE (owner, table_name) IN ({list})) LOOP
+    DBMS_STATS.GATHER_TABLE_STATS(ownname => '\"' || t.o || '\"', tabname => '\"' || t.n || '\"');
+  END LOOP;
+END;
+/"
+        )],
+        warnings: Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,5 +352,50 @@ mod tests {
         assert_eq!(p.root.actual_rows, None);
         assert!(select_list(&["last_starts"]).ends_with("TO_CHAR(last_starts) AS last_starts"));
         assert!(explainable("MERGE") && !explainable("CREATE"));
+    }
+
+    #[test]
+    fn statistics_refresh_reads_tables_and_indexes_from_the_dictionary() {
+        let objects: Vec<String> = [
+            "DBINE.A",
+            "DBINE.IX_B",
+            "DBINE.A",
+            "O'Brien.Mixed Case",
+            "LOCAL_T",
+            "DBINE.",
+        ]
+        .map(String::from)
+        .to_vec();
+        let s = refresh_statistics_script(&objects);
+        assert!(s.warnings.is_empty());
+        assert_eq!(s.statements.len(), 1, "one block, each table once");
+        let block = &s.statements[0];
+        let list = "('DBINE', 'A'), ('DBINE', 'IX_B'), ('O''Brien', 'Mixed Case'), \
+                    (SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'), 'LOCAL_T')";
+        assert_eq!(
+            block,
+            &format!(
+                "BEGIN
+  FOR t IN (SELECT table_owner o, table_name n FROM all_indexes
+             WHERE (owner, index_name) IN ({list}) AND table_type = 'TABLE'
+            UNION
+            SELECT owner, table_name FROM all_tables
+             WHERE (owner, table_name) IN ({list})) LOOP
+    DBMS_STATS.GATHER_TABLE_STATS(ownname => '\"' || t.o || '\"', tabname => '\"' || t.n || '\"');
+  END LOOP;
+END;
+/"
+            )
+        );
+        // The plan's own object names feed it.
+        let p = tree("q", &rows(), true, "");
+        let mut names = Vec::new();
+        fn walk(n: &PlanNode, out: &mut Vec<String>) {
+            out.extend(n.object.clone());
+            n.children.iter().for_each(|c| walk(c, out));
+        }
+        walk(&p.root, &mut names);
+        assert!(refresh_statistics_script(&names).statements[0].contains("('DBINE', 'A')"));
+        assert!(refresh_statistics_script(&[]).statements.is_empty());
     }
 }

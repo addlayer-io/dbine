@@ -628,6 +628,17 @@ impl Driver for OracleDriver {
         rename::script(req)
     }
 
+    /// `DBMS_STATS.GATHER_TABLE_STATS` for the tables behind the plan's
+    /// tables and indexes (see `plan::refresh_statistics_script`), in
+    /// Autonomous Database too.
+    fn supports_refresh_statistics(&self) -> bool {
+        true
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        Ok(plan::refresh_statistics_script(objects))
+    }
+
     fn supports_profiler(&self) -> bool {
         true
     }
@@ -3738,6 +3749,19 @@ fn format_type(
 
 #[cfg(test)]
 mod tests {
+    /// Both flavors gather the plan's tables with DBMS_STATS.
+    #[test]
+    fn statistics_refresh_on_both_flavors() {
+        for d in super::drivers() {
+            assert!(d.supports_refresh_statistics(), "{}", d.info().id);
+            let s = d
+                .refresh_statistics_script(&["VENTAS.CLIENTES".to_string()])
+                .unwrap();
+            assert!(s.statements[0].contains("IN (('VENTAS', 'CLIENTES'))"));
+            assert!(s.statements[0].ends_with("END;\n/"));
+        }
+    }
+
     /// Issue #240: a sink's run takes long text whole, and a BLOB past a
     /// SQL literal goes in through PL/SQL.
     #[test]

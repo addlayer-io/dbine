@@ -326,6 +326,21 @@ impl Driver for OdbcDriver {
         explain::preset_supports_explain(self.preset.id)
     }
 
+    /// The generic preset on SQL Server: `UPDATE STATISTICS` per table (see
+    /// [`explain::preset_refreshes_statistics`]).
+    fn supports_refresh_statistics(&self) -> bool {
+        explain::preset_refreshes_statistics(self.preset.id)
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        if !self.supports_refresh_statistics() {
+            return Err(Error::Unsupported(
+                "este motor no actualiza estadísticas desde el plan".into(),
+            ));
+        }
+        Ok(plan::sqlserver_refresh_statistics(objects))
+    }
+
     fn script_dialect(&self) -> ScriptDialect {
         script_dialect(self.preset)
     }

@@ -1,8 +1,9 @@
 //! Execution plans of the engines behind ODBC, one reader per plan format.
 //! What each engine answers (and how it's asked) is in `explain.rs`.
 
-use dbine_driver::plan::tree_from_indented_text;
-use dbine_driver::PlanNode;
+use dbine_driver::plan::{own_times_to_inclusive, tree_from_indented_text};
+use dbine_driver::sql::{quote_ident, Quote};
+use dbine_driver::{PlanNode, SyncScript};
 use std::collections::HashMap;
 
 /// Build a tree from `(depth, node)` in document order.
@@ -56,6 +57,9 @@ pub fn render(root: &PlanNode) -> String {
         }
         if let Some(ms) = n.actual_ms {
             out.push_str(&format!(" ms={ms}"));
+        }
+        if let Some(ms) = n.self_ms {
+            out.push_str(&format!(" self_ms={ms}"));
         }
         out.push('\n');
         for c in &n.children {
@@ -137,7 +141,12 @@ pub fn sqlserver_trees(rows: &[HashMap<String, String>]) -> Vec<(String, PlanNod
             };
             if let Some(o) = argument.find("OBJECT:(").map(|i| &argument[i + 8..]) {
                 let obj = o.split(')').next().unwrap_or_default();
-                n.object = Some(obj.split(", ").next().unwrap_or(obj).to_string());
+                let mut name = obj.split(", ").next().unwrap_or(obj).to_string();
+                // A table-valued function reads no table: `[db].[dbo].[fn]()`.
+                if n.op == "Table-valued function" {
+                    name.push_str("()");
+                }
+                n.object = Some(name);
             }
             for (k, label) in [
                 ("Argument", "Argumento"),
@@ -221,6 +230,79 @@ pub fn sqlserver_trees(rows: &[HashMap<String, String>]) -> Vec<(String, PlanNod
         out.push((text, root));
     }
     out
+}
+
+/// `[db].[dbo].[t].[ix] AS [a]` → `db`, `dbo`, `t`, `ix`: dots outside
+/// brackets separate the parts, `]]` inside them is a `]`, and a space
+/// outside them ends the name (the alias). `None` for a call (`fn()`).
+fn sqlserver_name_parts(s: &str) -> Option<Vec<String>> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut chars = s.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '[' => {
+                while let Some(c) = chars.next() {
+                    match c {
+                        ']' if chars.peek() == Some(&']') => {
+                            chars.next();
+                            cur.push(']');
+                        }
+                        ']' => break,
+                        c => cur.push(c),
+                    }
+                }
+            }
+            '.' => parts.push(std::mem::take(&mut cur)),
+            '(' => return None,
+            c if c.is_whitespace() => break,
+            c => cur.push(c),
+        }
+    }
+    parts.push(cur);
+    Some(parts)
+}
+
+/// `UPDATE STATISTICS [db].[schema].[table];` for the tables behind the
+/// objects of SQL Server's `STATISTICS PROFILE` plans (`[db].[dbo].[t]`,
+/// with the index as a fourth part and maybe ` AS [alias]`): index and
+/// alias dropped, each table once. Skipped, as they have no statistics to
+/// refresh from another session or aren't tables: temporary tables (`#t`),
+/// table variables (`@t`), table-valued functions (`fn()`) and the system
+/// tables under `sys` and `INFORMATION_SCHEMA`.
+pub fn sqlserver_refresh_statistics(objects: &[String]) -> SyncScript {
+    let mut statements: Vec<String> = Vec::new();
+    for o in objects {
+        let Some(mut parts) = sqlserver_name_parts(o) else {
+            continue;
+        };
+        if parts.len() == 4 {
+            parts.pop();
+        }
+        if parts.is_empty() || parts.len() > 3 {
+            continue;
+        }
+        let table = &parts[parts.len() - 1];
+        let schema = (parts.len() > 1).then(|| parts[parts.len() - 2].as_str());
+        let system = schema.is_some_and(|s| {
+            s.eq_ignore_ascii_case("sys") || s.eq_ignore_ascii_case("INFORMATION_SCHEMA")
+        });
+        if table.is_empty() || parts.iter().any(|p| p.starts_with(['#', '@'])) || system {
+            continue;
+        }
+        let name: Vec<String> = parts
+            .iter()
+            .map(|p| quote_ident(Quote::Bracket, p))
+            .collect();
+        let sql = format!("UPDATE STATISTICS {};", name.join("."));
+        if !statements.contains(&sql) {
+            statements.push(sql);
+        }
+    }
+    SyncScript {
+        statements,
+        warnings: Vec::new(),
+    }
 }
 
 // ----------------------------------------------------------------- Db2
@@ -969,7 +1051,9 @@ pub struct ExaPart {
 }
 
 /// Exasol's profile parts run one after the other, each on the output of
-/// the one before: a chain whose last part is the root.
+/// the one before: a chain whose last part is the root. A part's
+/// `DURATION` is its own time (`self_ms`); its `actual_ms` adds the parts
+/// before it.
 pub fn exasol_tree(parts: &[ExaPart]) -> PlanNode {
     let mut chain: Option<PlanNode> = None;
     let mut total = 0.0;
@@ -979,7 +1063,7 @@ pub fn exasol_tree(parts: &[ExaPart]) -> PlanNode {
             detail: p.info.clone(),
             object: Some(p.object.clone()).filter(|o| !o.is_empty()),
             actual_rows: p.out_rows,
-            actual_ms: p.duration_s.map(|s| s * 1000.0),
+            self_ms: p.duration_s.map(|s| s * 1000.0),
             ..Default::default()
         };
         total += p.duration_s.unwrap_or_default();
@@ -1015,6 +1099,7 @@ pub fn exasol_tree(parts: &[ExaPart]) -> PlanNode {
     });
     root.props
         .push(("Duración total (s)".into(), format!("{total:.3}")));
+    own_times_to_inclusive(&mut root);
     root
 }
 
@@ -1426,8 +1511,95 @@ Aggregate  (cost=0.0..2.5 rows=1 width=8 conf=0)
             p("GROUP BY", 2.0, 0.005),
         ]);
         assert_eq!(root.op, "GROUP BY");
-        assert_eq!(root.actual_ms, Some(5.0));
-        assert_eq!(root.children[0].children[0].op, "SCAN");
+        let scan = &root.children[0].children[0];
+        assert_eq!(scan.op, "SCAN");
+        // Each part's DURATION is its own; the chain adds up below it.
+        let ms = |n: &PlanNode| (n.self_ms.unwrap(), n.actual_ms.unwrap());
+        let close = |(a, b): (f64, f64), (x, y): (f64, f64)| {
+            assert!((a - x).abs() < 1e-9 && (b - y).abs() < 1e-9, "{a} {b}");
+        };
+        close(ms(scan), (10.0, 10.0));
+        close(ms(&root.children[0]), (20.0, 30.0));
+        close(ms(&root), (5.0, 35.0));
+    }
+
+    #[test]
+    fn sql_server_statistics_refresh() {
+        let objects: Vec<String> = [
+            "[db].[dbo].[t].[PK_t]",
+            "[db].[dbo].[t]",
+            "[db].[dbo].[t].[ix] AS [a]",
+            "[db].[my schema].[odd]]name.x].[ix]",
+            "ventas.clientes",
+            // Nothing to refresh from another session, or not a table.
+            "[tempdb].[dbo].[#tmp_____0001]",
+            "@tv",
+            "[db].[sys].[sysschobjs].[clst]",
+            "[db].[dbo].[fn_rows]()",
+            "",
+        ]
+        .map(String::from)
+        .to_vec();
+        let s = sqlserver_refresh_statistics(&objects);
+        assert_eq!(
+            s.statements,
+            [
+                "UPDATE STATISTICS [db].[dbo].[t];",
+                "UPDATE STATISTICS [db].[my schema].[odd]]name.x];",
+                "UPDATE STATISTICS [ventas].[clientes];",
+            ]
+        );
+        assert!(s.warnings.is_empty());
+    }
+
+    #[test]
+    fn table_valued_functions_are_not_tables() {
+        let rows = vec![
+            row(&[
+                ("StmtId", "1"),
+                ("NodeId", "1"),
+                ("Parent", "0"),
+                ("PhysicalOp", ""),
+                ("Type", "SELECT"),
+            ]),
+            row(&[
+                ("StmtId", "1"),
+                ("NodeId", "2"),
+                ("Parent", "1"),
+                ("PhysicalOp", "Table-valued function"),
+                ("LogicalOp", "Table-valued function"),
+                ("Argument", "OBJECT:([db].[dbo].[fn_rows])"),
+                ("EstimateRows", "1"),
+                ("Rows", "5000"),
+                ("Executes", "1"),
+            ]),
+        ];
+        let (_, root) = &sqlserver_trees(&rows)[0];
+        let tvf = &root.children[0];
+        assert_eq!(tvf.object.as_deref(), Some("[db].[dbo].[fn_rows]()"));
+        assert!(sqlserver_refresh_statistics(&[tvf.object.clone().unwrap()])
+            .statements
+            .is_empty());
+    }
+
+    /// Only the generic preset reaches SQL Server's plans, the only ones
+    /// over ODBC with estimated and actual rows side by side.
+    #[test]
+    fn statistics_refresh_per_engine() {
+        for d in crate::drivers() {
+            let id = d.info().id;
+            let yes = id == "odbc";
+            assert_eq!(d.supports_refresh_statistics(), yes, "{id}");
+            let s = d.refresh_statistics_script(&["[db].[dbo].[t].[ix]".to_string()]);
+            if yes {
+                assert_eq!(s.unwrap().statements, ["UPDATE STATISTICS [db].[dbo].[t];"]);
+            } else {
+                assert!(
+                    matches!(s, Err(dbine_driver::Error::Unsupported(_))),
+                    "{id}"
+                );
+            }
+        }
     }
 
     #[test]
