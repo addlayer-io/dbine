@@ -22203,5 +22203,10 @@
   "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "已由用户批准，但执行失败。此模型不会收到该错误：DBine 会将其显示给用户。",
   "El puerto de administración no está cifrado": "管理端口未加密",
   "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "管理端口（指标）使用 http。DBine 不会向其发送用户名和密码,因为 Milvus 在该端口不要求这些信息,但指标、已连接的客户端和慢查询会以明文在网络中传输,任何能访问该端口的人都可以读取。请限制可访问该端口的来源,或将其置于带 TLS 的代理之后,并在连接中填写代理的 https URL。",
-  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "备份文件夹「{0}」是指向其他位置的链接：DBine 不会通过链接写入备份。请将其替换为普通文件夹。"
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "备份文件夹「{0}」是指向其他位置的链接：DBine 不会通过链接写入备份。请将其替换为普通文件夹。",
+  "este motor no actualiza estadísticas desde el plan": "此引擎不从执行计划更新统计信息",
+  "Batch": "Batch",
+  "Parallelism": "Parallelism",
+  "Relationship": "Relationship",
+  "Seek": "Seek"
 }

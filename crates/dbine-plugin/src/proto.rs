@@ -531,6 +531,14 @@ pub enum Call {
         new_name: String,
         objects: Vec<dbine_driver::rename::DatabaseObject>,
     },
+    /// The plan's "Actualizar estadísticas…": the statements that refresh
+    /// the statistics of the tables behind some plan objects. A host
+    /// published before it answers `Unsupported` (and its manifest doesn't
+    /// offer it).
+    RefreshStatisticsScript {
+        driver: String,
+        objects: Vec<String>,
+    },
     /// "Asignar login…": the server's logins with no user in the session's
     /// database. A host published before it answers `Unsupported`, and the
     /// dialog lets the user type the login.
@@ -926,6 +934,11 @@ pub struct DriverMeta {
     /// absent in older manifests: not offered).
     #[serde(default)]
     pub supports_index_toggle: bool,
+    /// The plan's "Actualizar estadísticas…"
+    /// (`Driver::refresh_statistics_script`; absent in older manifests: not
+    /// offered).
+    #[serde(default)]
+    pub supports_refresh_statistics: bool,
     /// "Renombrar…" (`Driver::rename_spec`; absent in older manifests: not
     /// offered).
     #[serde(default)]
@@ -998,6 +1011,7 @@ impl DriverMeta {
             supports_index_usage: d.supports_index_usage(),
             cross_database: d.cross_database(),
             supports_index_toggle: d.supports_index_toggle(),
+            supports_refresh_statistics: d.supports_refresh_statistics(),
             rename: d.rename_spec(),
             create_database_fields: d.create_database_fields(),
             supports_map_login: d.supports_map_login(),
@@ -1877,6 +1891,14 @@ mod tests {
                     sql: "SELECT 1".into(),
                 },
                 "StatementStats",
+            ),
+            (
+                60,
+                Call::RefreshStatisticsScript {
+                    driver: "postgres".into(),
+                    objects: vec!["public.orders".into()],
+                },
+                "RefreshStatisticsScript",
             ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();

@@ -160,6 +160,23 @@ impl Driver for TrinoDriver {
         true
     }
 
+    /// `ANALYZE` of the tables a plan read ([`plan::refresh_statistics`]).
+    /// Presto's plans name a table by the connector's internal handle
+    /// (`tpch:tpch:orders:sf1.0`, `HiveTableHandle{…}`), which doesn't
+    /// map back to `catalog.schema.table`.
+    fn supports_refresh_statistics(&self) -> bool {
+        self.flavor != Flavor::Presto
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        if self.flavor == Flavor::Presto {
+            return Err(Error::Unsupported(
+                "este motor no actualiza estadísticas desde el plan".into(),
+            ));
+        }
+        Ok(plan::refresh_statistics(objects))
+    }
+
     fn script_dialect(&self) -> dbine_driver::ScriptDialect {
         script_dialect()
     }
@@ -1348,6 +1365,24 @@ fn info_name(f: Flavor) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_refresh_on_trino_and_starburst() {
+        for d in crate::drivers() {
+            let id = d.info().id;
+            let objects = ["tpch:tiny:customer".to_string()];
+            if id == "presto" {
+                assert!(!d.supports_refresh_statistics());
+                assert!(d.refresh_statistics_script(&objects).is_err());
+            } else {
+                assert!(d.supports_refresh_statistics(), "{id}");
+                assert_eq!(
+                    d.refresh_statistics_script(&objects).unwrap().statements,
+                    [r#"ANALYZE "tpch"."tiny"."customer";"#]
+                );
+            }
+        }
+    }
 
     /// "Con opción de otorgar" is offered on the new schema's grants
     /// exactly where the engine writes them (`SchemaSpec::grant_option`).

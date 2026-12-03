@@ -305,6 +305,22 @@ impl Driver for DuckDbDriver {
         !self.files
     }
 
+    /// `ANALYZE` of the tables a plan read ([`plan::refresh_statistics`]).
+    /// The files preset's tables are views over the files, with no
+    /// statistics of their own.
+    fn supports_refresh_statistics(&self) -> bool {
+        !self.files
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        if self.files {
+            return Err(Error::Unsupported(
+                "este motor no actualiza estadísticas desde el plan".into(),
+            ));
+        }
+        Ok(plan::refresh_statistics(objects))
+    }
+
     /// The files preset has nothing of its own to back up: its tables are
     /// views over the folder's files.
     fn backup(&self) -> Option<dbine_driver::BackupSpec> {
@@ -1841,6 +1857,20 @@ mod tests {
     pub(crate) fn memory() -> Connection {
         loader::ensure_blocking();
         Connection::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn statistics_refresh_only_for_databases() {
+        let all = drivers();
+        let db = all.iter().find(|d| d.info().id == "duckdb").unwrap();
+        assert!(db.supports_refresh_statistics());
+        let s = db
+            .refresh_statistics_script(&["memory.ventas.clientes".into()])
+            .unwrap();
+        assert_eq!(s.statements, [r#"ANALYZE "memory"."ventas"."clientes";"#]);
+        let files = all.iter().find(|d| d.info().id == "duckdb_files").unwrap();
+        assert!(!files.supports_refresh_statistics());
+        assert!(files.refresh_statistics_script(&["a.b".into()]).is_err());
     }
 
     #[test]

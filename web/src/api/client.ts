@@ -153,6 +153,10 @@ export const api = {
   /** A table's indexes and their usage; null: the driver doesn't report it. */
   getIndexUsage: (connectionId: string, database: string, object: ObjectRef, tree = false) =>
     invoke<IndexUsageReport | null>('get_index_usage', { args: { connection_id: connectionId, database, object, tree } }),
+  /** The plan's "Actualizar estadísticas…": the engine's script for the tables
+   *  behind these plan objects, to open in a query tab (never run here). */
+  refreshStatisticsScript: (connectionId: string, objects: string[]) =>
+    invoke<{ statements: string[]; warnings: string[] }>('refresh_statistics_script', { args: { connection_id: connectionId, objects } }),
   /** What depends on a table, column, view or routine ("Ver dependencias…"). */
   getDependents: (connectionId: string, database: string, target: DependencyTarget) =>
     invoke<DependencyReport>('get_dependents', { args: { connection_id: connectionId, database, target } }),

@@ -284,3 +284,5 @@ vectors.json:search.stats.time
 tasks.json:elapsed.ms
 lint.json:groups.helixdb
 scheduled.json:agent.model
+plan.json:ops.operator
+plan.json:export.operators_one

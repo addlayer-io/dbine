@@ -637,6 +637,9 @@ impl State {
                 self.driver(&driver)?
                     .rename_database_script(&database, &new_name, &objects)?,
             ),
+            Call::RefreshStatisticsScript { driver, objects } => {
+                Reply::Sync(self.driver(&driver)?.refresh_statistics_script(&objects)?)
+            }
             Call::TableDdl {
                 driver,
                 table,
@@ -1862,6 +1865,12 @@ mod tests {
                 warnings: vec![],
             })
         }
+        fn refresh_statistics_script(&self, objects: &[String]) -> Result<SyncScript, Error> {
+            Ok(SyncScript {
+                statements: vec![format!("analyze {}", objects.join(", "))],
+                warnings: vec![],
+            })
+        }
         fn param_literal(&self, value: &dbine_driver::ParamValue) -> Result<String, Error> {
             Ok(format!("lit {value:?}"))
         }
@@ -2090,6 +2099,10 @@ mod tests {
             (
                 json!({"RenameDatabaseScript": {"driver": d, "database": "a", "new_name": "b", "objects": [{"kind": "table", "name": "x"}]}}),
                 "a b 1",
+            ),
+            (
+                json!({"RefreshStatisticsScript": {"driver": d, "objects": ["a", "b"]}}),
+                "analyze a, b",
             ),
             (
                 json!({"ParamLiteral": {"driver": d, "value": {"type": "bool", "value": true}}}),

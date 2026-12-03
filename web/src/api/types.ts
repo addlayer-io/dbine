@@ -179,6 +179,8 @@ export interface DriverInfo {
   supports_dependencies?: boolean;
   /** "Deshabilitar / Habilitar índice" (`Driver::index_toggle_script`). */
   supports_index_toggle?: boolean;
+  /** The plan's "Actualizar estadísticas…" (`Driver::refresh_statistics_script`). */
+  supports_refresh_statistics?: boolean;
   /** "Renombrar…" (`Driver::rename_spec`); absent or null: not offered. */
   rename?: RenameSpec | null;
   /** "Asignar login…" in Users and permissions (`Driver::supports_map_login`). */
@@ -854,7 +856,10 @@ export interface PlanNode {
   est_rows: number | null;
   actual_rows: number | null;
   executions: number | null;
+  /** This operator and everything below it, in total over all executions. */
   actual_ms: number | null;
+  /** This operator alone, where the engine reports it per operator. */
+  self_ms?: number | null;
   warnings: string[];
   props: [string, string][];
   children: PlanNode[];

@@ -3,9 +3,10 @@
 //! an option is refused. Adapted from the postgres driver's parser (this
 //! crate can't depend on it), plus DSQL's own scan nodes (`Custom Scan
 //! (btree-table)`, `Storage Scan`, `B-Tree Scan`…), whose full scans get a
-//! warning.
+//! warning. And the `ANALYZE` script for the tables behind them.
 
-use dbine_driver::{Plan, PlanNode};
+use dbine_driver::sql::{quote_ident, Quote};
+use dbine_driver::{Plan, PlanNode, SyncScript};
 use serde_json::Value;
 
 /// A sequential scan reading at least this many rows gets a warning.
@@ -127,6 +128,7 @@ pub(crate) fn pg_json(statement: &str, raw: &str, actual: bool) -> Result<Plan, 
     let top = v.get(0).unwrap_or(&v);
     let plan = top.get("Plan").ok_or("el plan JSON no tiene \"Plan\"")?;
     let mut root = pg_node(plan);
+    bitmap_tables(&mut root);
     if let Value::Object(m) = top {
         for (k, v) in m {
             if k != "Plan" && !matches!(v, Value::Array(a) if a.is_empty()) {
@@ -189,6 +191,10 @@ fn pg_node(p: &Value) -> PlanNode {
         detail.push("Backward".into());
     }
 
+    // As the text format names them: `public.a x`, `"Odd T"`; a CTE as
+    // `CTE name` (its subplan's name) and a function with `()`, so neither
+    // passes for a table. A Bitmap Index Scan gets its table from the heap
+    // scan above it (`bitmap_tables`).
     let object = [
         "Relation Name",
         "CTE Name",
@@ -198,12 +204,17 @@ fn pg_node(p: &Value) -> PlanNode {
     .iter()
     .find(|k| !s(k).is_empty())
     .map(|k| {
-        let mut o = s(k).to_string();
+        let mut o = ident(s(k));
         if !s("Schema").is_empty() {
-            o = format!("{}.{o}", s("Schema"));
+            o = format!("{}.{o}", ident(s("Schema")));
+        }
+        match *k {
+            "CTE Name" => o = format!("CTE {o}"),
+            "Function Name" | "Table Function Name" => o.push_str("()"),
+            _ => {}
         }
         if !s("Alias").is_empty() && s("Alias") != s(k) {
-            o = format!("{o} {}", s("Alias"));
+            o = format!("{o} {}", ident(s("Alias")));
         }
         o
     })
@@ -285,9 +296,133 @@ fn pg_node(p: &Value) -> PlanNode {
         actual_rows,
         executions: loops,
         actual_ms,
+        self_ms: None,
         warnings,
         props,
         children,
+    }
+}
+
+/// A name as PostgreSQL's text plans write it: bare when it's lower-case
+/// letters, digits and `_`, otherwise in double quotes.
+fn ident(name: &str) -> String {
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if plain {
+        name.to_string()
+    } else {
+        quote_ident(Quote::Double, name)
+    }
+}
+
+/// The dotted name an object starts with, its parts unquoted (`public.a x`
+/// → `public`, `a`; `"Odd T" o` → `Odd T`), and what follows it.
+fn leading_name(s: &str) -> (Vec<String>, &str) {
+    let mut parts = Vec::new();
+    let mut rest = s.trim_start();
+    loop {
+        let (part, after) = if let Some(q) = rest.strip_prefix('"') {
+            let mut part = String::new();
+            let mut end = None;
+            let mut it = q.char_indices().peekable();
+            while let Some((i, c)) = it.next() {
+                if c != '"' {
+                    part.push(c);
+                } else if it.peek().is_some_and(|(_, n)| *n == '"') {
+                    part.push('"');
+                    it.next();
+                } else {
+                    end = Some(i + 1);
+                    break;
+                }
+            }
+            match end {
+                Some(e) => (part, &q[e..]),
+                None => return (parts, rest),
+            }
+        } else {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '.' | '(' | ')' | ','))
+                .unwrap_or(rest.len());
+            (rest[..end].to_string(), &rest[end..])
+        };
+        if part.is_empty() {
+            return (parts, rest);
+        }
+        parts.push(part);
+        match after.strip_prefix('.') {
+            Some(next) => rest = next,
+            None => return (parts, after),
+        }
+    }
+}
+
+/// A Bitmap Index Scan names the index it reads; its table is the one of
+/// the Bitmap Heap Scan above it (through BitmapAnd / BitmapOr). Like every
+/// other index scan, it gets the table as its object and the index as its
+/// detail.
+fn bitmap_tables(n: &mut PlanNode) {
+    fn give(n: &mut PlanNode, table: &str) {
+        for c in &mut n.children {
+            if c.op.ends_with("Bitmap Index Scan") {
+                let index = c.object.replace(table.to_string()).unwrap_or_default();
+                if c.detail.is_empty() {
+                    c.detail = index;
+                }
+            } else if c.op.starts_with("Bitmap") {
+                give(c, table);
+            }
+        }
+    }
+    if n.op.ends_with("Bitmap Heap Scan") {
+        if let Some(table) = n.object.clone() {
+            give(n, &table);
+        }
+    }
+    for c in &mut n.children {
+        bitmap_tables(c);
+    }
+}
+
+/// The table a plan's object names, as its name's parts: `public.a x` →
+/// `public`, `a`. `None` for a CTE (`CTE x`) or a function
+/// (`generate_series() g`).
+fn object_table(object: &str) -> Option<Vec<String>> {
+    if object.starts_with("CTE ") {
+        return None;
+    }
+    let (parts, rest) = leading_name(object);
+    (!parts.is_empty() && !rest.starts_with('(')).then_some(parts)
+}
+
+/// The plan's "Actualizar estadísticas…": `ANALYZE <table>` (DSQL takes it
+/// with a relation name only, outside an explicit transaction; it also
+/// runs it on its own in the background) of each table behind `objects`
+/// (the plan's own object names), once each, in the order given.
+pub(crate) fn refresh_statistics_script(objects: &[String]) -> SyncScript {
+    let mut seen: Vec<Vec<String>> = Vec::new();
+    for parts in objects.iter().filter_map(|o| object_table(o)) {
+        if !seen.contains(&parts) {
+            seen.push(parts);
+        }
+    }
+    SyncScript {
+        statements: seen
+            .iter()
+            .map(|parts| {
+                let name: Vec<String> = parts
+                    .iter()
+                    .map(|p| quote_ident(Quote::Double, p))
+                    .collect();
+                format!("ANALYZE {};", name.join("."))
+            })
+            .collect(),
+        warnings: Vec::new(),
     }
 }
 
@@ -354,6 +489,7 @@ pub(crate) fn pg_text(statement: &str, raw: &str, actual: bool) -> Plan {
         op: "Plan".into(),
         ..Default::default()
     });
+    bitmap_tables(&mut root);
     root.props.extend(trailer);
     Plan {
         statement: statement.into(),
@@ -390,8 +526,26 @@ fn pg_text_node(header: &str) -> PlanNode {
         None => (head, None),
     };
     node.op = op.trim().to_string();
-    node.object = object;
     node.detail = index.unwrap_or_default();
+    // Named as the JSON plans are (`pg_node`): what isn't a table doesn't
+    // pass for one.
+    node.object = object.and_then(|o| {
+        let op = node.op.as_str();
+        if op.ends_with("CTE Scan") || op.ends_with("WorkTable Scan") {
+            Some(format!("CTE {o}"))
+        } else if op.ends_with("Function Scan") {
+            let cut = o.len() - leading_name(&o).1.len();
+            Some(format!("{}(){}", &o[..cut], &o[cut..]))
+        } else if op.ends_with("Subquery Scan")
+            || op.ends_with("Values Scan")
+            || op.ends_with("Tuplestore Scan")
+        {
+            node.props.push(("Alias".into(), o));
+            None
+        } else {
+            Some(o)
+        }
+    });
 
     let field = |group: &str, key: &str| -> Option<String> {
         let i = group.find(key)?;
@@ -652,5 +806,92 @@ Execution Time: 1.3 ms";
         assert!(estimate_warning(10.0, 50.0).is_none());
         assert!(estimate_warning(10.0, 500.0).is_some());
         assert!(estimate_warning(10_000.0, 12.0).is_some());
+    }
+
+    #[test]
+    fn objects_name_tables_not_ctes_or_functions() {
+        let raw = r#"[{"Plan": {"Node Type": "Nested Loop", "Plans": [
+            {"Node Type": "CTE Scan", "CTE Name": "totals", "Alias": "t"},
+            {"Node Type": "Function Scan", "Function Name": "generate_series", "Alias": "g"},
+            {"Node Type": "Custom Scan", "Custom Plan Provider": "btree-table", "Relation Name": "Odd Table",
+             "Schema": "Sales", "Alias": "o"},
+            {"Node Type": "Bitmap Heap Scan", "Relation Name": "orders", "Plans": [
+              {"Node Type": "Bitmap Index Scan", "Index Name": "orders_day_idx"}]}]}}]"#;
+        let p = pg_json("q", raw, false).unwrap();
+        let objects: Vec<Option<&str>> = p
+            .root
+            .children
+            .iter()
+            .map(|c| c.object.as_deref())
+            .collect();
+        assert_eq!(
+            objects,
+            [
+                Some("CTE totals t"),
+                Some("generate_series() g"),
+                Some(r#""Sales"."Odd Table" o"#),
+                Some("orders")
+            ]
+        );
+        let idx = &p.root.children[3].children[0];
+        assert_eq!(
+            (idx.object.as_deref(), idx.detail.as_str()),
+            (Some("orders"), "orders_day_idx")
+        );
+
+        let raw = "\
+Nested Loop  (cost=0.00..1.00 rows=1 width=8)
+  ->  CTE Scan on totals t  (cost=0.00..0.02 rows=1 width=8)
+  ->  Function Scan on generate_series g  (cost=0.00..0.01 rows=1 width=4)
+  ->  Subquery Scan on sub  (cost=0.00..0.01 rows=1 width=4)
+  ->  Bitmap Heap Scan on \"Odd Table\" o  (cost=4.18..12.64 rows=4 width=8)
+        ->  Bitmap Index Scan on odd_idx  (cost=0.00..4.18 rows=4 width=0)";
+        let p = pg_text("q", raw, false);
+        let objects: Vec<Option<&str>> = p
+            .root
+            .children
+            .iter()
+            .map(|c| c.object.as_deref())
+            .collect();
+        assert_eq!(
+            objects,
+            [
+                Some("CTE totals t"),
+                Some("generate_series() g"),
+                None,
+                Some("\"Odd Table\" o")
+            ]
+        );
+        let idx = &p.root.children[3].children[0];
+        assert_eq!(
+            (idx.object.as_deref(), idx.detail.as_str()),
+            (Some("\"Odd Table\" o"), "odd_idx")
+        );
+    }
+
+    #[test]
+    fn analyze_script() {
+        let objects: Vec<String> = [
+            "public.a x",
+            "b",
+            "public.a",
+            r#""Sales"."Odd ""T""" o"#,
+            "CTE totals t",
+            "generate_series() g",
+            "b",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let s = refresh_statistics_script(&objects);
+        assert_eq!(
+            s.statements,
+            [
+                r#"ANALYZE "public"."a";"#,
+                r#"ANALYZE "b";"#,
+                r#"ANALYZE "Sales"."Odd ""T""";"#
+            ]
+        );
+        assert!(s.warnings.is_empty());
     }
 }

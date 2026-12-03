@@ -4,6 +4,8 @@
   "estimatedPlan": "Piano stimato",
   "diagram": "Diagramma",
   "rawPlan": "Piano originale",
+  "time": "Tempo",
+  "operators": "Operatori",
   "fullScreen": "Schermo intero",
   "fullScreenTip": "Mostra il piano in tutta la finestra (Esc per tornare)",
   "exitFullScreen": "Esci",
@@ -32,8 +34,10 @@
     "estimatedShort": "{{rows}} stim.",
     "expand_one": "Espandi ({{count}} operatore)",
     "expand_other": "Espandi ({{count}} operatori)",
+    "expand_many": "Espandi ({{count}} operatori)",
     "collapse": "Comprimi",
-    "expand_many": "Espandi ({{count}} operatori)"
+    "selfTime": "Tempo proprio: {{ms}} ms ({{pct}}% del totale)",
+    "selfTimeShort": "Tempo proprio. Con gli operatori sottostanti: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Riduci (−)",
@@ -55,11 +59,82 @@
     "executions": "Esecuzioni",
     "actualTime": "Tempo effettivo",
     "object": "Oggetto",
-    "properties": "Proprietà"
+    "properties": "Proprietà",
+    "selfTime": "Tempo proprio",
+    "showInDiagram": "Mostra nel diagramma"
   },
   "raw": {
     "save": "Salva…",
     "sqlServerPlan": "Piano di SQL Server",
     "ssmsHint": "Si apre in SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Errori di stima",
+    "tip": "Operatori in cui le righe reali si sono discostate di 10 volte o più da quelle stimate",
+    "previous": "Errore di stima precedente",
+    "next": "Errore di stima successivo",
+    "under": "Ha stimato {{est}} righe e ne sono uscite {{actual}}: {{ratio}} volte di più.",
+    "over": "Ha stimato {{est}} righe e ne sono uscite {{actual}}: {{ratio}} volte di meno."
+  },
+  "findings": {
+    "title": "Guarda prima qui",
+    "go": "Vai",
+    "hotspotTime": "{{op}}: {{pct}}% del tempo ({{ms}} ms)",
+    "hotspotCost": "{{op}}: {{pct}}% del costo",
+    "misestimateUnder": "Errore di stima in {{op}}: stimate {{est}} righe, ne sono uscite {{actual}} ({{ratio}} volte di più)",
+    "misestimateOver": "Errore di stima in {{op}}: stimate {{est}} righe, ne sono uscite {{actual}} ({{ratio}} volte di meno)",
+    "moreMisestimates_one": "C'è ancora {{count}} errore di stima.",
+    "moreMisestimates_other": "Ci sono ancora {{count}} errori di stima.",
+    "moreMisestimates_many": "Ci sono ancora {{count}} errori di stima.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (in {{count}} operatori)",
+    "bigScan": "{{op}} legge l'intera tabella: {{rows}} righe"
+  },
+  "stats": {
+    "button": "Aggiorna statistiche…",
+    "tip": "Apre in una nuova query lo script del motore che aggiorna le statistiche di quelle tabelle. DBine non lo esegue.",
+    "queryName": "Aggiorna statistiche",
+    "noTables": "Questo operatore non legge una tabella: non ci sono statistiche da aggiornare."
+  },
+  "flame": {
+    "tip": "Flame graph: ogni operatore è largo quanto il suo tempo insieme a quello degli operatori che lo alimentano",
+    "unavailable": "Questo piano non riporta né tempo né costo",
+    "byTime": "La larghezza è il tempo di ogni operatore insieme a quelli che lo alimentano; il colore, il suo tempo proprio.",
+    "byCost": "La larghezza è il costo stimato di ogni operatore insieme a quelli che lo alimentano; il colore, il suo costo proprio.",
+    "hint": "Clic per vedere le proprietà · doppio clic per andare al diagramma",
+    "withBelow": "Con quelli sottostanti: {{value}}",
+    "own": "Proprio: {{value}} ({{pct}}%)"
+  },
+  "ops": {
+    "tip": "Gli operatori su una tabella, uno per uno o sommati per tabella o per tipo",
+    "byOperator": "Per operatore",
+    "byObject": "Per tabella",
+    "byKind": "Per tipo",
+    "hint": "Clic per vedere le proprietà · doppio clic per andare al diagramma",
+    "operator": "Operatore",
+    "count": "Quantità",
+    "selfTime": "Tempo proprio",
+    "share": "% del piano",
+    "selfCost": "Costo proprio",
+    "actualRows": "Righe reali",
+    "estRows": "Righe stimate",
+    "misestimate": "Errore di stima"
+  },
+  "export": {
+    "button": "Esporta",
+    "tip": "Salva il piano come immagine o come pagina HTML",
+    "png": "Immagine PNG…",
+    "svg": "Immagine SVG…",
+    "html": "Pagina HTML…",
+    "mask": "Nascondi valori",
+    "maskHint": "Sostituisce con ? i valori letterali della query e i valori delle condizioni. I nomi di tabelle e colonne restano.",
+    "title": "Piano di esecuzione",
+    "statement": "Query",
+    "operators_one": "{{count}} operatore",
+    "operators_other": "{{count}} operatori",
+    "operators_many": "{{count}} operatori",
+    "footer": "Esportato da DBine il {{date}}",
+    "warning": "Avviso",
+    "imageFailed": "Impossibile disegnare l'immagine del piano"
   }
 }

@@ -468,7 +468,7 @@ const sourceLabel = (s: string) => t(`optimizer:source.${s}`);
     </div>
 
     <el-dialog :model-value="!!planShown" :title="$t('optimizer:planTitle', { name: planShown?.name ?? '' })" width="85%" top="5vh" append-to-body @close="planShown = null">
-      <div class="ov-plan"><PlanView v-if="planShown" :plans="planShown.plans" /></div>
+      <div class="ov-plan"><PlanView v-if="planShown" :plans="planShown.plans" :context="{ connectionId: tab.connectionId, database: tab.database }" /></div>
     </el-dialog>
 
     <el-dialog v-model="ownOpen" :title="$t('optimizer:ownTitle')" width="760px" append-to-body>

@@ -1,7 +1,9 @@
 //! SQL++ plans: the JSON of `EXPLAIN` (`plan`) and, when the server
 //! returns it (profiling is an Enterprise feature), the
 //! `profile.executionTimings` of a run, the same operator tree with
-//! `#stats` (items in / out, times).
+//! `#stats` (items in / out, times). An operator's `execTime` +
+//! `servTime` is its own time (`self_ms`); `actual_ms` adds up the
+//! operators that feed it.
 //!
 //! Operators are objects with `#operator`. A `Sequence` runs its
 //! `~children` as a pipeline (each feeds the next), so it becomes a chain
@@ -9,7 +11,7 @@
 //! and nests take the pipeline so far plus their `~child` (the inner side);
 //! unions list their branches in `~children`.
 
-use dbine_driver::{Plan, PlanNode};
+use dbine_driver::{Plan, PlanNode, SyncScript};
 use serde_json::Value;
 
 /// Go duration text (`1.2ms`, `83.833µs`, `1m20.3s`, `2h1m`) in ms.
@@ -94,7 +96,7 @@ fn node_of(op: &Value) -> PlanNode {
     if let Some(st) = op.get("#stats") {
         n.actual_rows = st.get("#itemsOut").and_then(Value::as_f64);
         let t = |k: &str| st.get(k).and_then(Value::as_str).and_then(duration_ms);
-        n.actual_ms = match (t("execTime"), t("servTime")) {
+        n.self_ms = match (t("execTime"), t("servTime")) {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
         };
@@ -153,13 +155,47 @@ fn convert(op: &Value, input: Option<PlanNode>) -> Option<PlanNode> {
 }
 
 pub fn from_json(stmt: &str, plan: &Value, actual: bool) -> Plan {
-    let root = convert(plan, None).unwrap_or_default();
+    let mut root = convert(plan, None).unwrap_or_default();
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     Plan {
         statement: stmt.to_string(),
         root,
         actual,
         raw_format: "json".into(),
         raw: serde_json::to_string_pretty(plan).unwrap_or_default(),
+    }
+}
+
+/// `UPDATE STATISTICS FOR … INDEX ALL` (Couchbase 7.1 on: the
+/// cost-based optimizer's statistics for every index key of the keyspace)
+/// for the keyspaces behind plan objects. A plan names one
+/// `bucket.scope.collection` (the bucket may have dots: the last two
+/// parts are the scope and the collection), or just the keyspace.
+pub(crate) fn refresh_statistics(objects: &[String]) -> SyncScript {
+    use crate::ddl::q;
+    let mut statements: Vec<String> = Vec::new();
+    for o in objects {
+        let o = o.trim();
+        let parts: Vec<&str> = o.split('.').collect();
+        let keyspace = match parts.as_slice() {
+            [.., s, c] if parts.len() >= 3 => {
+                let bucket = parts[..parts.len() - 2].join(".");
+                if bucket.is_empty() || s.is_empty() || c.is_empty() {
+                    continue;
+                }
+                format!("{}.{}.{}", q(&bucket), q(s), q(c))
+            }
+            _ if !o.is_empty() => q(o),
+            _ => continue,
+        };
+        let s = format!("UPDATE STATISTICS FOR {keyspace} INDEX ALL;");
+        if !statements.contains(&s) {
+            statements.push(s);
+        }
+    }
+    SyncScript {
+        statements,
+        warnings: vec![],
     }
 }
 
@@ -203,5 +239,45 @@ mod tests {
         let scan = &filter.children[0].children[0];
         assert_eq!(scan.object.as_deref(), Some("b._default.c1"));
         assert_eq!((scan.actual_rows, scan.actual_ms), (Some(2.0), Some(1.5)));
+        assert_eq!(scan.self_ms, Some(1.5));
+    }
+
+    #[test]
+    fn own_times_add_up_the_chain() {
+        let plan = json!({"#operator":"Sequence","~children":[
+            {"#operator":"PrimaryScan3","keyspace":"c1","#stats":{"#itemsOut":2,"execTime":"1ms","servTime":"0.5ms"}},
+            {"#operator":"Fetch","keyspace":"c1","#stats":{"#itemsOut":2,"execTime":"2ms","servTime":"3ms"}},
+            {"#operator":"InitialProject","#stats":{"#itemsOut":2,"execTime":"0.25ms"}}
+        ]});
+        let p = from_json("q", &plan, true);
+        let project = &p.root;
+        assert_eq!(project.op, "InitialProject");
+        assert_eq!(project.self_ms, Some(0.25));
+        assert_eq!(project.actual_ms, Some(6.75));
+        assert_eq!(project.children[0].actual_ms, Some(6.5));
+    }
+
+    #[test]
+    fn statistics_refresh_per_keyspace() {
+        let s = refresh_statistics(&[
+            "b._default.c1".into(),
+            "my.bucket.inv.hotel".into(),
+            "b._default.c1".into(),
+            "travel-sample".into(),
+            "ventas.clientes".into(),
+            "a`b.s.c".into(),
+            "".into(),
+        ]);
+        assert_eq!(
+            s.statements,
+            [
+                "UPDATE STATISTICS FOR `b`.`_default`.`c1` INDEX ALL;",
+                "UPDATE STATISTICS FOR `my.bucket`.`inv`.`hotel` INDEX ALL;",
+                "UPDATE STATISTICS FOR `travel-sample` INDEX ALL;",
+                "UPDATE STATISTICS FOR `ventas.clientes` INDEX ALL;",
+                "UPDATE STATISTICS FOR `a``b`.`s`.`c` INDEX ALL;",
+            ]
+        );
+        assert!(s.warnings.is_empty());
     }
 }

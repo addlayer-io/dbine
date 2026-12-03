@@ -4,6 +4,8 @@
   "estimatedPlan": "Plan estimado",
   "diagram": "Diagrama",
   "rawPlan": "Plan original",
+  "time": "Tiempo",
+  "operators": "Operadores",
   "fullScreen": "Pantalla completa",
   "fullScreenTip": "Ver el plan en toda la ventana (Esc para volver)",
   "exitFullScreen": "Salir",
@@ -33,7 +35,9 @@
     "expand_one": "Expandir ({{count}} operador)",
     "expand_other": "Expandir ({{count}} operadores)",
     "collapse": "Colapsar",
-    "expand_many": "Expandir ({{count}} operadores)"
+    "expand_many": "Expandir ({{count}} operadores)",
+    "selfTime": "Tiempo propio: {{ms}} ms ({{pct}} % del total)",
+    "selfTimeShort": "Tiempo propio. Con los operadores de abajo: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Alejar (−)",
@@ -55,11 +59,82 @@
     "executions": "Ejecuciones",
     "actualTime": "Tiempo real",
     "object": "Objeto",
-    "properties": "Propiedades"
+    "properties": "Propiedades",
+    "selfTime": "Tiempo propio",
+    "showInDiagram": "Ver en el diagrama"
   },
   "raw": {
     "save": "Guardar…",
     "sqlServerPlan": "Plan de SQL Server",
     "ssmsHint": "Se abre en SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Desvíos",
+    "tip": "Operadores donde las filas reales se alejaron 10 veces o más de las estimadas",
+    "previous": "Desvío anterior",
+    "next": "Desvío siguiente",
+    "under": "Estimó {{est}} filas y salieron {{actual}}: {{ratio}} veces más.",
+    "over": "Estimó {{est}} filas y salieron {{actual}}: {{ratio}} veces menos."
+  },
+  "findings": {
+    "title": "Mirá esto primero",
+    "go": "Ir",
+    "hotspotTime": "{{op}}: {{pct}} % del tiempo ({{ms}} ms)",
+    "hotspotCost": "{{op}}: {{pct}} % del costo",
+    "misestimateUnder": "Desvío en {{op}}: estimó {{est}} filas y salieron {{actual}} ({{ratio}} veces más)",
+    "misestimateOver": "Desvío en {{op}}: estimó {{est}} filas y salieron {{actual}} ({{ratio}} veces menos)",
+    "moreMisestimates_one": "Hay {{count}} desvío más.",
+    "moreMisestimates_other": "Hay {{count}} desvíos más.",
+    "moreMisestimates_many": "Hay {{count}} desvíos más.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (en {{count}} operadores)",
+    "bigScan": "{{op}} lee la tabla completa: {{rows}} filas"
+  },
+  "stats": {
+    "button": "Actualizar estadísticas…",
+    "tip": "Abre en una consulta nueva el script del motor que actualiza las estadísticas de esas tablas. DBine no lo ejecuta.",
+    "queryName": "Actualizar estadísticas",
+    "noTables": "Ese operador no lee una tabla: no hay estadísticas que actualizar."
+  },
+  "flame": {
+    "tip": "Gráfico de llamas: cada operador es tan ancho como su tiempo junto con los que lo alimentan",
+    "unavailable": "Este plan no informa tiempo ni costo",
+    "byTime": "El ancho es el tiempo de cada operador junto con los que lo alimentan; el color, su tiempo propio.",
+    "byCost": "El ancho es el costo estimado de cada operador junto con los que lo alimentan; el color, su costo propio.",
+    "hint": "Clic para ver sus propiedades · doble clic para ir al diagrama",
+    "withBelow": "Con los de abajo: {{value}}",
+    "own": "Propio: {{value}} ({{pct}} %)"
+  },
+  "ops": {
+    "tip": "Los operadores en una tabla, uno por uno o sumados por tabla o por tipo",
+    "byOperator": "Por operador",
+    "byObject": "Por tabla",
+    "byKind": "Por tipo",
+    "hint": "Clic para ver sus propiedades · doble clic para ir al diagrama",
+    "operator": "Operador",
+    "count": "Cantidad",
+    "selfTime": "Tiempo propio",
+    "share": "% del plan",
+    "selfCost": "Costo propio",
+    "actualRows": "Filas reales",
+    "estRows": "Filas estimadas",
+    "misestimate": "Desvío"
+  },
+  "export": {
+    "button": "Exportar",
+    "tip": "Guardar el plan como imagen o como página HTML",
+    "png": "Imagen PNG…",
+    "svg": "Imagen SVG…",
+    "html": "Página HTML…",
+    "mask": "Ocultar valores",
+    "maskHint": "Cambia por ? los literales de la consulta y los valores de las condiciones. Los nombres de tablas y columnas quedan.",
+    "title": "Plan de ejecución",
+    "statement": "Consulta",
+    "operators_one": "{{count}} operador",
+    "operators_other": "{{count}} operadores",
+    "operators_many": "{{count}} operadores",
+    "footer": "Exportado desde DBine el {{date}}",
+    "warning": "Advertencia",
+    "imageFailed": "No se pudo dibujar la imagen del plan"
   }
 }

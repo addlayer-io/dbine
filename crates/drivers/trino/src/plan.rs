@@ -4,9 +4,12 @@
 //! fragments drawn with `└─`, with measured CPU time and output rows).
 //!
 //! Trino's cost estimates are per operator, not cumulative: they go to
-//! `self_cost` and `total_cost` is summed up the tree.
+//! `self_cost` and `total_cost` is summed up the tree. So are its measured
+//! times: each operator's own goes to `self_ms` and `actual_ms` adds up
+//! the subtree.
 
-use dbine_driver::{Plan, PlanNode};
+use dbine_driver::sql::{quote_ident, Quote};
+use dbine_driver::{Plan, PlanNode, SyncScript};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -324,6 +327,7 @@ pub(crate) fn analyze_text(statement: &str, raw: &str) -> Plan {
     };
     root.props.splice(0..0, preamble);
     cumulate(&mut root);
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     Plan {
         statement: statement.into(),
         root,
@@ -452,14 +456,21 @@ fn text_prop(n: &mut PlanNode, t: &str) {
         return;
     }
     if t.starts_with("CPU: ") {
+        let (mut cpu, mut wall) = (None, None);
         for (k, v) in t.split(", ").filter_map(|p| p.split_once(": ")) {
+            let first = v.split_whitespace().next();
             match k {
-                "CPU" => n.actual_ms = v.split_whitespace().next().and_then(duration_ms),
-                "Output" => n.actual_rows = v.split_whitespace().next().and_then(count),
+                "CPU" => cpu = first.and_then(duration_ms),
+                "Scheduled" => wall = first.and_then(duration_ms),
+                "Output" => n.actual_rows = first.and_then(count),
                 _ => {}
             }
             n.props.push((k.to_string(), v.to_string()));
         }
+        // The operator's own time: the wall time it was scheduled on a
+        // thread (`Scheduled`, which leaves out the time blocked), else its
+        // CPU time (servers that don't give the first).
+        n.self_ms = wall.or(cpu);
         if let (Some(e), Some(a)) = (n.est_rows, n.actual_rows) {
             n.warnings.extend(estimate_warning(e, a));
         }
@@ -470,6 +481,60 @@ fn text_prop(n: &mut PlanNode, t: &str) {
         None => split_prop(t),
     };
     n.props.push((k, v));
+}
+
+// ---- ANALYZE ------------------------------------------------------------
+
+/// The `catalog`, `schema` and `table` behind a plan's `table = …`, or the
+/// parts of a plain SQL name. Trino writes `catalog:` and the connector's
+/// handle: `schema:table` (Hive, TPC-H), `schema.table$data@snapshot`
+/// (Iceberg), `schema.table` (Delta Lake), maybe followed by a space and
+/// more (`constraint on […]`). `None` for what isn't a table that can be
+/// analyzed: a handle that names none (the memory connector's id), the
+/// `system` catalog, `information_schema`.
+fn table_of(object: &str) -> Option<Vec<String>> {
+    let o = object.trim();
+    let parts: Vec<String> = match o.split_once(':') {
+        Some((catalog, handle)) => {
+            let handle = handle.split_whitespace().next()?;
+            let handle = handle.split(['$', '@', '[', '{', '(']).next()?;
+            let (schema, table) = handle.split_once(':').or_else(|| handle.split_once('.'))?;
+            vec![catalog.into(), schema.into(), table.into()]
+        }
+        None => o.split('.').map(str::to_string).collect(),
+    };
+    if parts.len() > 3 || parts.iter().any(|p| p.trim().is_empty()) {
+        return None;
+    }
+    let system = match parts.as_slice() {
+        [c, s, _] => {
+            c.eq_ignore_ascii_case("system") || s.eq_ignore_ascii_case("information_schema")
+        }
+        [s, _] => s.eq_ignore_ascii_case("information_schema"),
+        _ => false,
+    };
+    (!system).then_some(parts)
+}
+
+/// `ANALYZE catalog.schema.table` for the tables behind plan objects: the
+/// connector collects the statistics the cost-based optimizer reads (Hive,
+/// Iceberg, Delta Lake…; the others answer that they don't support it).
+pub(crate) fn refresh_statistics(objects: &[String]) -> SyncScript {
+    let mut statements: Vec<String> = Vec::new();
+    for parts in objects.iter().filter_map(|o| table_of(o)) {
+        let name: Vec<String> = parts
+            .iter()
+            .map(|p| quote_ident(Quote::Double, p))
+            .collect();
+        let s = format!("ANALYZE {};", name.join("."));
+        if !statements.contains(&s) {
+            statements.push(s);
+        }
+    }
+    SyncScript {
+        statements,
+        warnings: vec![],
+    }
 }
 
 fn build_tree(items: Vec<(usize, PlanNode)>) -> Option<PlanNode> {
@@ -605,7 +670,12 @@ Fragment 3 [SOURCE]
         assert_eq!(join.est_rows, Some(1364.0));
         assert_eq!(join.self_cost, Some(52_580.0));
         assert!(join.warnings.iter().any(|w| w.starts_with("Estimación")));
-        assert_eq!(join.actual_ms, Some(12.0));
+        // Its own time is the wall time it was scheduled (19 ms, CPU 12);
+        // with the two scans below (14 + 2 ms) its subtree took 35.
+        assert_eq!(join.self_ms, Some(19.0));
+        assert_eq!(join.actual_ms, Some(35.0));
+        assert_eq!(root.self_ms, Some(0.0));
+        assert_eq!(root.actual_ms, Some(35.0));
         let [scan, nation] = &join.children[..] else {
             panic!("{join:#?}")
         };
@@ -619,7 +689,41 @@ Fragment 3 [SOURCE]
             .iter()
             .any(|(k, v)| k == "acctbal" && v == "tpch:acctbal"));
         assert_eq!(nation.actual_rows, Some(25.0));
+        assert_eq!((nation.self_ms, nation.actual_ms), (Some(2.0), Some(2.0)));
         assert!(root.total_cost.is_some());
+    }
+
+    #[test]
+    fn cpu_time_without_scheduled() {
+        let mut n = PlanNode::default();
+        text_prop(&mut n, "CPU: 3.00ms (1.00%), Output: 5 rows (107B)");
+        assert_eq!(n.self_ms, Some(3.0));
+    }
+
+    #[test]
+    fn statistics_refresh_per_table() {
+        let s = refresh_statistics(&[
+            "tpch:tiny:customer".into(),
+            "hive:sales:orders constraint on [ds]".into(),
+            "iceberg:sales.items$data@8476253 constraint on [id]".into(),
+            "tpch:tiny:customer".into(),
+            "memory:MemoryTableHandle[id=1, limit=OptionalLong.empty]".into(),
+            "system:runtime:queries".into(),
+            "hive:information_schema:tables".into(),
+            "ventas.clientes".into(),
+            "a\"b".into(),
+        ]);
+        assert_eq!(
+            s.statements,
+            [
+                r#"ANALYZE "tpch"."tiny"."customer";"#,
+                r#"ANALYZE "hive"."sales"."orders";"#,
+                r#"ANALYZE "iceberg"."sales"."items";"#,
+                r#"ANALYZE "ventas"."clientes";"#,
+                r#"ANALYZE "a""b";"#,
+            ]
+        );
+        assert!(s.warnings.is_empty());
     }
 
     #[test]

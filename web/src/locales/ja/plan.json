@@ -4,6 +4,8 @@
   "estimatedPlan": "推定プラン",
   "diagram": "ダイアグラム",
   "rawPlan": "元のプラン",
+  "time": "時間",
+  "operators": "演算子",
   "fullScreen": "全画面表示",
   "fullScreenTip": "プランをウィンドウ全体に表示します(Escで戻る)",
   "exitFullScreen": "終了",
@@ -29,7 +31,9 @@
     "estimatedRows": "推定行数",
     "estimatedShort": "推定 {{rows}}",
     "expand_other": "展開({{count}} 個の演算子)",
-    "collapse": "折りたたむ"
+    "collapse": "折りたたむ",
+    "selfTime": "自身の時間: {{ms}} ms(全体の {{pct}}%)",
+    "selfTimeShort": "自身の時間。下の演算子を含む: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "縮小(−)",
@@ -51,11 +55,78 @@
     "executions": "実行回数",
     "actualTime": "実際の時間",
     "object": "オブジェクト",
-    "properties": "プロパティ"
+    "properties": "プロパティ",
+    "selfTime": "自身の時間",
+    "showInDiagram": "ダイアグラムで表示"
   },
   "raw": {
     "save": "保存…",
     "sqlServerPlan": "SQL Server のプラン",
     "ssmsHint": "SQL Server Management Studio(.sqlplan)で開きます"
+  },
+  "misestimates": {
+    "label": "見積もりのずれ",
+    "tip": "実際の行数が見積もりの 10 倍以上ずれた演算子",
+    "previous": "前の見積もりのずれ",
+    "next": "次の見積もりのずれ",
+    "under": "見積もり {{est}} 行に対して実際は {{actual}} 行でした({{ratio}} 倍多い)。",
+    "over": "見積もり {{est}} 行に対して実際は {{actual}} 行でした({{ratio}} 倍少ない)。"
+  },
+  "findings": {
+    "title": "まずここを確認",
+    "go": "移動",
+    "hotspotTime": "{{op}}: 時間の {{pct}}%({{ms}} ms)",
+    "hotspotCost": "{{op}}: コストの {{pct}}%",
+    "misestimateUnder": "{{op}} で見積もりのずれ: 見積もり {{est}} 行に対して実際は {{actual}} 行({{ratio}} 倍多い)",
+    "misestimateOver": "{{op}} で見積もりのずれ: 見積もり {{est}} 行に対して実際は {{actual}} 行({{ratio}} 倍少ない)",
+    "moreMisestimates_other": "ほかに {{count}} 件の見積もりのずれがあります。",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}}({{count}} 個の演算子)",
+    "bigScan": "{{op}} がテーブル全体を読み取ります: {{rows}} 行"
+  },
+  "stats": {
+    "button": "統計情報を更新…",
+    "tip": "これらのテーブルの統計情報を更新するエンジンのスクリプトを、新しいクエリで開きます。DBine は実行しません。",
+    "queryName": "統計情報を更新",
+    "noTables": "この演算子はテーブルを読み取らないため、更新する統計情報はありません。"
+  },
+  "flame": {
+    "tip": "フレームグラフ: 各演算子の幅は、その演算子と入力元の演算子を合わせた時間に比例します",
+    "unavailable": "このプランには時間もコストも含まれていません",
+    "byTime": "幅は各演算子と入力元の演算子を合わせた時間、色は自身の時間を表します。",
+    "byCost": "幅は各演算子と入力元の演算子を合わせた見積もりコスト、色は自身のコストを表します。",
+    "hint": "クリックでプロパティを表示 · ダブルクリックでダイアグラムへ移動",
+    "withBelow": "下を含む: {{value}}",
+    "own": "自身: {{value}}({{pct}}%)"
+  },
+  "ops": {
+    "tip": "テーブル上の演算子を、1 つずつ、またはテーブル別・種類別に合計して表示します",
+    "byOperator": "演算子別",
+    "byObject": "テーブル別",
+    "byKind": "種類別",
+    "hint": "クリックでプロパティを表示 · ダブルクリックでダイアグラムへ移動",
+    "operator": "演算子",
+    "count": "件数",
+    "selfTime": "自身の時間",
+    "share": "プランに占める割合",
+    "selfCost": "自身のコスト",
+    "actualRows": "実際の行数",
+    "estRows": "見積もり行数",
+    "misestimate": "見積もりのずれ"
+  },
+  "export": {
+    "button": "エクスポート",
+    "tip": "プランを画像または HTML ページとして保存します",
+    "png": "PNG 画像…",
+    "svg": "SVG 画像…",
+    "html": "HTML ページ…",
+    "mask": "値を隠す",
+    "maskHint": "クエリのリテラルと条件の値を ? に置き換えます。テーブル名と列名はそのまま残ります。",
+    "title": "実行プラン",
+    "statement": "クエリ",
+    "operators_other": "{{count}} 個の演算子",
+    "footer": "DBine から {{date}} にエクスポート",
+    "warning": "警告",
+    "imageFailed": "プランの画像を描画できませんでした"
   }
 }

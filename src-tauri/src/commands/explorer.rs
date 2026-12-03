@@ -388,6 +388,25 @@ pub async fn get_index_usage(
 }
 
 #[derive(Deserialize)]
+pub struct RefreshStatisticsArgs {
+    pub connection_id: String,
+    /// `PlanNode::object`s of the operators whose row estimates were off.
+    pub objects: Vec<String>,
+}
+
+/// The plan's "Actualizar estadísticas…": the engine's statements that
+/// refresh the statistics of the tables behind `objects`. The UI opens them
+/// in a query tab; nothing runs here.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn refresh_statistics_script(
+    state: State<'_, AppState>,
+    args: RefreshStatisticsArgs,
+) -> CommandResult<dbine_driver::SyncScript> {
+    let driver = crate::commands::schema::driver_of(&state, &args.connection_id)?;
+    Ok(driver.refresh_statistics_script(&args.objects)?)
+}
+
+#[derive(Deserialize)]
 pub struct IndexToggleArgs {
     pub connection_id: String,
     pub table: ObjectRef,

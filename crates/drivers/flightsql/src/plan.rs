@@ -1,7 +1,8 @@
 //! JSON plans as DuckDB gives them (`EXPLAIN (FORMAT JSON)` and
 //! `EXPLAIN (ANALYZE, FORMAT JSON)`): operators with `name` /
 //! `operator_name`, `children`, `extra_info` and, when analyzed,
-//! `operator_cardinality` and `operator_timing` (seconds).
+//! `operator_cardinality` and `operator_timing` (seconds), each operator's
+//! own time: it goes to `self_ms` and `actual_ms` adds up the subtree.
 
 use dbine_driver::{Plan, PlanNode};
 use serde_json::Value;
@@ -73,7 +74,7 @@ fn node(v: &Value) -> PlanNode {
         n.actual_rows = Some(c);
     }
     if let Some(t) = v.get("operator_timing").and_then(number) {
-        n.actual_ms = Some(t * 1000.0);
+        n.self_ms = Some(t * 1000.0);
     }
     n.children = v
         .get("children")
@@ -93,7 +94,7 @@ pub fn from_json(stmt: &str, v: &Value, actual: bool) -> Plan {
         let mut r = roots.remove(0);
         roots.push(r.children.remove(0));
     }
-    let root = if roots.len() == 1 {
+    let mut root = if roots.len() == 1 {
         roots.remove(0)
     } else {
         PlanNode {
@@ -102,6 +103,7 @@ pub fn from_json(stmt: &str, v: &Value, actual: bool) -> Plan {
             ..Default::default()
         }
     };
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     Plan {
         statement: stmt.to_string(),
         root,
@@ -132,5 +134,19 @@ mod tests {
             (p.root.op.as_str(), p.root.actual_rows, p.root.actual_ms),
             ("PROJECTION", Some(3.0), Some(2.0))
         );
+    }
+
+    #[test]
+    fn own_times_add_up_the_tree() {
+        let act = json!({"children": [{"operator_name": "HASH_JOIN", "operator_cardinality": 3, "operator_timing": 0.002, "children": [
+            {"operator_name": "SEQ_SCAN", "operator_cardinality": 9, "operator_timing": 0.004, "children": []},
+            {"operator_name": "SEQ_SCAN", "operator_cardinality": 2, "operator_timing": 0.001, "children": []}
+        ]}]});
+        let p = from_json("q", &act, true);
+        let join = &p.root;
+        assert_eq!(join.op, "HASH_JOIN");
+        assert_eq!(join.self_ms, Some(2.0));
+        assert!((join.actual_ms.unwrap() - 7.0).abs() < 1e-9);
+        assert_eq!(join.children[0].actual_ms, Some(4.0));
     }
 }

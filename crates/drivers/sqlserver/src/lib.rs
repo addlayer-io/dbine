@@ -197,6 +197,24 @@ impl Driver for SqlServerDriver {
         rename::database_script(self.variant, database, new_name)
     }
 
+    /// `UPDATE STATISTICS` per table: SQL Server and Azure SQL. Not Fabric
+    /// (it keeps its statistics itself, and its `UPDATE STATISTICS` only
+    /// takes one named single-column statistic) nor Babelfish (it refuses
+    /// `UPDATE STATISTICS`, and the query tab speaks T-SQL, not
+    /// PostgreSQL's `ANALYZE`).
+    fn supports_refresh_statistics(&self) -> bool {
+        matches!(self.variant, Variant::SqlServer | Variant::AzureSql)
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        if !self.supports_refresh_statistics() {
+            return Err(Error::Unsupported(
+                "este motor no actualiza estadísticas desde el plan".into(),
+            ));
+        }
+        Ok(plan::refresh_statistics_script(objects))
+    }
+
     fn supports_profiler(&self) -> bool {
         true
     }
@@ -2393,6 +2411,22 @@ mod tests {
         }
         for v in [Variant::Fabric, Variant::Babelfish] {
             assert_eq!(catalog_sql(v, q), q);
+        }
+    }
+
+    /// `UPDATE STATISTICS` from the plan: SQL Server and Azure SQL only.
+    #[test]
+    fn statistics_refresh_per_engine() {
+        for d in crate::drivers() {
+            let id = d.info().id;
+            let yes = matches!(id, "sqlserver" | "azuresql");
+            assert_eq!(d.supports_refresh_statistics(), yes, "{id}");
+            let s = d.refresh_statistics_script(&["dbo.t.ix".to_string()]);
+            if yes {
+                assert_eq!(s.unwrap().statements, ["UPDATE STATISTICS [dbo].[t];"]);
+            } else {
+                assert!(matches!(s, Err(Error::Unsupported(_))), "{id}");
+            }
         }
     }
 

@@ -732,6 +732,16 @@ impl Driver for PgDriver {
         rename::database_script(self.variant, database, new_name)
     }
 
+    /// The variants with measured plans and `ANALYZE` (see
+    /// `plan::refreshes_statistics`).
+    fn supports_refresh_statistics(&self) -> bool {
+        plan::refreshes_statistics(self.variant)
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        plan::refresh_statistics_script(self.variant, objects)
+    }
+
     fn capabilities(&self) -> Capabilities {
         design::capabilities(self.variant)
     }

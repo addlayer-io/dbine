@@ -30,6 +30,9 @@ pub struct DriverDescriptor {
     supports_dependencies: bool,
     /// "Deshabilitar / Habilitar índice" (`Driver::index_toggle_script`).
     supports_index_toggle: bool,
+    /// The plan's "Actualizar estadísticas…"
+    /// (`Driver::refresh_statistics_script`).
+    supports_refresh_statistics: bool,
     /// "Renombrar…" (`Driver::rename_spec`); `None`: not offered.
     rename: Option<dbine_driver::RenameSpec>,
     /// "Asignar login…" in Users and permissions (`Driver::supports_map_login`).
@@ -78,6 +81,7 @@ pub async fn list_drivers() -> CommandResult<Vec<DriverDescriptor>> {
             cross_database: d.cross_database(),
             supports_dependencies: d.supports_dependencies(),
             supports_index_toggle: d.supports_index_toggle(),
+            supports_refresh_statistics: d.supports_refresh_statistics(),
             rename: d.rename_spec(),
             supports_map_login: d.supports_map_login(),
             key_search: d.key_search(),

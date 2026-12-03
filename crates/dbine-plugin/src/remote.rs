@@ -1106,6 +1106,9 @@ impl Driver for RemoteDriver {
     fn supports_index_toggle(&self) -> bool {
         self.meta.supports_index_toggle
     }
+    fn supports_refresh_statistics(&self) -> bool {
+        self.meta.supports_refresh_statistics
+    }
     fn supports_map_login(&self) -> bool {
         self.meta.supports_map_login
     }
@@ -1390,6 +1393,15 @@ impl Driver for RemoteDriver {
             objects: objects.to_vec(),
         };
         match self.blocking(call)? {
+            Reply::Sync(s) => Ok(s),
+            _ => Err(unexpected()),
+        }
+    }
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<SyncScript> {
+        match self.blocking(Call::RefreshStatisticsScript {
+            driver: self.id(),
+            objects: objects.to_vec(),
+        })? {
             Reply::Sync(s) => Ok(s),
             _ => Err(unexpected()),
         }

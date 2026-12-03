@@ -188,7 +188,10 @@ and queries are organized inside each database.
   on every engine: it unfolds nested fields and JSON columns, with search in
   keys and values, types per field and large arrays grouped.
 - **Graphical execution plans**, in the style of Management Studio: estimated,
-  actual or both, with zoom, panning and full screen.
+  actual or both, with what to look at first, each operator's own time, row
+  misestimates, a flame graph, totals per table and export to PNG, SVG or
+  HTML with the values hidden. Details:
+  [`docs/execution-plans.md`](docs/execution-plans.md).
 - **Search the database:** a text in object names, column names and the code
   of views, routines and triggers, with results as it progresses. Details:
   [`docs/search.md`](docs/search.md).

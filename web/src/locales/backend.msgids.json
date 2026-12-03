@@ -4452,6 +4452,9 @@
   "crates/drivers/elasticsearch/src/http.rs",
   "src-tauri/src/secret_sources/zoho.rs"
  ],
+ "Batch": [
+  "crates/drivers/sqlserver/src/plan.rs"
+ ],
  "Bearer": [
   "crates/drivers/helixdb/src/lib.rs",
   "crates/drivers/milvus/src/lib.rs",
@@ -23025,6 +23028,8 @@
   "crates/drivers/trino/src/plan.rs"
  ],
  "Fragmentos": [
+  "crates/drivers/dremio/src/plan.rs",
+  "crates/drivers/drill/src/plan.rs",
   "crates/drivers/lancedb/src/backup.rs",
   "crates/drivers/lancedb/src/jobs.rs",
   "crates/drivers/lancedb/src/monitor.rs",
@@ -38166,6 +38171,9 @@
   "crates/drivers/dsql/src/plan.rs",
   "crates/drivers/postgres/src/plan.rs"
  ],
+ "Parallelism": [
+  "crates/drivers/sqlserver/src/plan.rs"
+ ],
  "Parameter": [
   "src-tauri/src/secret_sources/ssm.rs"
  ],
@@ -42202,6 +42210,9 @@
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/sqlserver/src/babelfish.rs"
  ],
+ "Relationship": [
+  "crates/drivers/neo4j/src/plan.rs"
+ ],
  "Relativa a la carpeta de copias del servidor, o una URL s3://.": [
   "crates/drivers/mysql/src/backup.rs"
  ],
@@ -43685,6 +43696,7 @@
   "crates/drivers/databricks/src/plan.rs",
   "crates/drivers/drill/src/plan.rs",
   "crates/drivers/dynamodb/src/plan.rs",
+  "crates/drivers/neo4j/src/plan.rs",
   "crates/drivers/snowflake/src/plan.rs"
  ],
  "Scan count": [
@@ -43701,7 +43713,8 @@
  "Scheduled": [
   "crates/drivers/clickhouse/src/jobs.rs",
   "crates/drivers/pinecone/src/jobs.rs",
-  "crates/drivers/powerbi/src/refresh/mod.rs"
+  "crates/drivers/powerbi/src/refresh/mod.rs",
+  "crates/drivers/trino/src/plan.rs"
  ],
  "Scheduled event": [
   "crates/drivers/orientdb/src/jobs.rs"
@@ -44551,6 +44564,9 @@
  ],
  "Security must be explicitly enabled": [
   "crates/drivers/elasticsearch/src/permissions.rs"
+ ],
+ "Seek": [
+  "crates/drivers/neo4j/src/plan.rs"
  ],
  "Segmento": [
   "crates/drivers/oracle/src/monitor.rs"
@@ -60503,6 +60519,16 @@
  ],
  "este motor hace sus backups con herramientas de línea de comandos (pg_dump, pg_basebackup…), no con SQL": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "este motor no actualiza estadísticas desde el plan": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/duckdb/src/lib.rs",
+  "crates/drivers/mysql/src/plan.rs",
+  "crates/drivers/neo4j/src/lib.rs",
+  "crates/drivers/odbc/src/lib.rs",
+  "crates/drivers/postgres/src/plan.rs",
+  "crates/drivers/sqlserver/src/lib.rs",
+  "crates/drivers/trino/src/lib.rs"
  ],
  "este motor no administra su planificador desde DBine": [
   "crates/dbine-driver/src/lib.rs",

@@ -201,6 +201,23 @@ fn driver_calls(local: &dyn Driver, remote: &dyn Driver) {
         remote.map_login_script("ana_login", "ana", Some("ventas")),
     );
 
+    // The plan's "Actualizar estadísticas…".
+    same(
+        &what("supports_refresh_statistics"),
+        local.supports_refresh_statistics(),
+        remote.supports_refresh_statistics(),
+    );
+    let objects = [
+        "ventas.clientes".to_string(),
+        "[ventas].[dbo].[clientes].[ix_clientes_nombre]".to_string(),
+        "\"ventas\".\"Clientes\" c".to_string(),
+    ];
+    same(
+        &what("refresh_statistics_script"),
+        local.refresh_statistics_script(&objects),
+        remote.refresh_statistics_script(&objects),
+    );
+
     // Backups.
     for action in [
         json!({"action": "backup", "database": "ventas", "options": {"compression": "true", "copy_only": "true"}}),

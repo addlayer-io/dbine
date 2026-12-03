@@ -4,6 +4,8 @@
   "estimatedPlan": "Rencana perkiraan",
   "diagram": "Diagram",
   "rawPlan": "Rencana asli",
+  "time": "Waktu",
+  "operators": "Operator",
   "fullScreen": "Layar penuh",
   "fullScreenTip": "Lihat rencana di seluruh jendela (Esc untuk kembali)",
   "exitFullScreen": "Keluar",
@@ -29,7 +31,9 @@
     "estimatedRows": "Baris perkiraan",
     "estimatedShort": "{{rows}} perk.",
     "expand_other": "Perluas ({{count}} operator)",
-    "collapse": "Ciutkan"
+    "collapse": "Ciutkan",
+    "selfTime": "Waktu sendiri: {{ms}} ms ({{pct}}% dari total)",
+    "selfTimeShort": "Waktu sendiri. Beserta operator di bawahnya: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Perkecil (−)",
@@ -51,11 +55,78 @@
     "executions": "Eksekusi",
     "actualTime": "Waktu aktual",
     "object": "Objek",
-    "properties": "Properti"
+    "properties": "Properti",
+    "selfTime": "Waktu sendiri",
+    "showInDiagram": "Lihat di diagram"
   },
   "raw": {
     "save": "Simpan…",
     "sqlServerPlan": "Rencana SQL Server",
     "ssmsHint": "Dibuka di SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Salah estimasi",
+    "tip": "Operator yang jumlah baris sebenarnya menyimpang 10 kali lipat atau lebih dari estimasi",
+    "previous": "Salah estimasi sebelumnya",
+    "next": "Salah estimasi berikutnya",
+    "under": "Diperkirakan {{est}} baris dan hasilnya {{actual}}: {{ratio}} kali lebih banyak.",
+    "over": "Diperkirakan {{est}} baris dan hasilnya {{actual}}: {{ratio}} kali lebih sedikit."
+  },
+  "findings": {
+    "title": "Lihat ini dulu",
+    "go": "Buka",
+    "hotspotTime": "{{op}}: {{pct}}% dari waktu ({{ms}} ms)",
+    "hotspotCost": "{{op}}: {{pct}}% dari biaya",
+    "misestimateUnder": "Salah estimasi pada {{op}}: diperkirakan {{est}} baris, hasilnya {{actual}} ({{ratio}} kali lebih banyak)",
+    "misestimateOver": "Salah estimasi pada {{op}}: diperkirakan {{est}} baris, hasilnya {{actual}} ({{ratio}} kali lebih sedikit)",
+    "moreMisestimates_other": "Ada {{count}} salah estimasi lagi.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (di {{count}} operator)",
+    "bigScan": "{{op}} membaca seluruh tabel: {{rows}} baris"
+  },
+  "stats": {
+    "button": "Perbarui statistik…",
+    "tip": "Membuka skrip mesin yang memperbarui statistik tabel tersebut di kueri baru. DBine tidak menjalankannya.",
+    "queryName": "Perbarui statistik",
+    "noTables": "Operator ini tidak membaca tabel: tidak ada statistik yang perlu diperbarui."
+  },
+  "flame": {
+    "tip": "Flame graph: lebar tiap operator sama dengan waktunya beserta operator yang memasoknya",
+    "unavailable": "Rencana ini tidak melaporkan waktu maupun biaya",
+    "byTime": "Lebar adalah waktu tiap operator beserta operator yang memasoknya; warna menunjukkan waktu sendirinya.",
+    "byCost": "Lebar adalah estimasi biaya tiap operator beserta operator yang memasoknya; warna menunjukkan biaya sendirinya.",
+    "hint": "Klik untuk melihat propertinya · klik dua kali untuk ke diagram",
+    "withBelow": "Beserta yang di bawah: {{value}}",
+    "own": "Sendiri: {{value}} ({{pct}}%)"
+  },
+  "ops": {
+    "tip": "Operator pada tabel, satu per satu atau dijumlahkan per tabel atau per tipe",
+    "byOperator": "Per operator",
+    "byObject": "Per tabel",
+    "byKind": "Per tipe",
+    "hint": "Klik untuk melihat propertinya · klik dua kali untuk ke diagram",
+    "operator": "Operator",
+    "count": "Jumlah",
+    "selfTime": "Waktu sendiri",
+    "share": "% dari rencana",
+    "selfCost": "Biaya sendiri",
+    "actualRows": "Baris sebenarnya",
+    "estRows": "Baris estimasi",
+    "misestimate": "Salah estimasi"
+  },
+  "export": {
+    "button": "Ekspor",
+    "tip": "Simpan rencana sebagai gambar atau halaman HTML",
+    "png": "Gambar PNG…",
+    "svg": "Gambar SVG…",
+    "html": "Halaman HTML…",
+    "mask": "Sembunyikan nilai",
+    "maskHint": "Mengganti literal kueri dan nilai kondisi dengan ?. Nama tabel dan kolom tetap.",
+    "title": "Rencana eksekusi",
+    "statement": "Kueri",
+    "operators_other": "{{count}} operator",
+    "footer": "Diekspor dari DBine pada {{date}}",
+    "warning": "Peringatan",
+    "imageFailed": "Tidak dapat menggambar gambar rencana"
   }
 }

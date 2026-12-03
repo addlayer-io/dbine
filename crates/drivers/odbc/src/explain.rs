@@ -161,6 +161,16 @@ pub fn preset_supports_explain(preset: &str) -> bool {
     !matches!(dialect(preset, ""), Dialect::Unsupported(_))
 }
 
+/// Presets whose plans can carry estimated and actual rows side by side,
+/// the only ones where the plan finds misestimates and offers to refresh
+/// statistics: the generic one, whose plan reader follows the DBMS, when
+/// it reaches SQL Server (`STATISTICS PROFILE`). No other preset's plan
+/// over ODBC has both (Exasol, CUBRID and OpenEdge give actual figures
+/// only, the rest estimates only).
+pub fn preset_refreshes_statistics(preset: &str) -> bool {
+    by_preset(preset).is_none()
+}
+
 /// Statements with a plan: queries and DML.
 fn plannable(stmt: &str) -> bool {
     let mut s = stmt.trim_start();

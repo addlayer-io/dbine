@@ -51,6 +51,27 @@ export const samplePlans: Plan[] = [
     ]),
     actual: false, raw_format: 'showplan_xml', raw: '',
   },
+  // Shaped like PostgreSQL's EXPLAIN ANALYZE: times include the children,
+  // a bad estimate on customers that the join above inherits, a sort that
+  // spilled to disk and a big full read.
+  {
+    statement: "select c.city, sum(o.total) from orders o join customers c on c.id = o.customer_id\nwhere c.segment = 'retail' and o.created_at >= '2026-01-01' group by c.city order by 2 desc;",
+    root: n('Sort', { total_cost: 98_400, est_rows: 120, actual_rows: 118, actual_ms: 1240, detail: 'Sort Key: sum(o.total) DESC',
+      warnings: ['Sort derramó a disco (external merge)'], props: [['Sort Method', 'external merge  Disk: 4120kB']] }, [
+      n('HashAggregate', { total_cost: 97_900, est_rows: 120, actual_rows: 118, actual_ms: 1180, props: [['Group Key', 'c.city']] }, [
+        n('Hash Join', { detail: 'Inner', total_cost: 91_200, est_rows: 950, actual_rows: 412_000, actual_ms: 1010, props: [['Hash Cond', '(o.customer_id = c.id)']] }, [
+          n('Seq Scan', { object: 'public.orders o', total_cost: 61_000, est_rows: 1_900_000, actual_rows: 1_870_000, actual_ms: 690,
+            props: [['Filter', "(created_at >= '2026-01-01'::date)"], ['Rows Removed by Filter', '130000']] }),
+          n('Hash', { total_cost: 2_300, est_rows: 12, actual_rows: 48_000, actual_ms: 160 }, [
+            n('Index Scan', { object: 'public.customers c', detail: 'customers_segment_idx', total_cost: 2_290, est_rows: 12, actual_rows: 48_000, actual_ms: 150,
+              warnings: ['Estimación de filas errada: 12 estimadas, 48000 reales'], props: [['Index Cond', "(segment = 'retail'::text)"]] }),
+          ]),
+        ]),
+      ]),
+    ]),
+    actual: true, raw_format: 'text',
+    raw: "Sort  (cost=98400.00..98400.30 rows=120 width=40) (actual time=1239.10..1240.02 rows=118 loops=1)\n  Sort Key: (sum(o.total)) DESC\n  ->  HashAggregate ...\n        ->  Index Scan using customers_segment_idx on customers c  (actual rows=48000 loops=1)\n              Index Cond: (segment = 'retail'::text)",
+  },
 ];
 
 const cities = ['Buenos Aires', 'Córdoba', 'Rosario', 'Mendoza', 'La Plata', 'Tucumán'];

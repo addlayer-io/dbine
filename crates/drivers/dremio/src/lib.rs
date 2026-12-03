@@ -154,6 +154,16 @@ impl Driver for DremioDriver {
         true
     }
 
+    /// `ANALYZE TABLE … FOR ALL COLUMNS COMPUTE STATISTICS` of the tables a
+    /// plan read ([`plan::refresh_statistics`]).
+    fn supports_refresh_statistics(&self) -> bool {
+        true
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        Ok(plan::refresh_statistics(objects))
+    }
+
     fn supports_profiler(&self) -> bool {
         true
     }
@@ -1744,6 +1754,18 @@ fn encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_refresh_is_offered() {
+        let d = &drivers()[0];
+        assert!(d.supports_refresh_statistics());
+        assert_eq!(
+            d.refresh_statistics_script(&["\"$scratch\".t".into()])
+                .unwrap()
+                .statements,
+            [r#"ANALYZE TABLE "$scratch"."t" FOR ALL COLUMNS COMPUTE STATISTICS;"#]
+        );
+    }
 
     fn rows(v: serde_json::Value) -> Vec<Row> {
         v.as_array()

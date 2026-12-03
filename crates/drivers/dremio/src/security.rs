@@ -428,7 +428,7 @@ fn dotted(p: &str) -> String {
 /// A folder path's parts: split at the dots, except inside a part written
 /// between double quotes (`nessie."a.b"`, `""` for a quote in it), so a
 /// folder whose name has a dot can be written.
-fn path(p: &str) -> Result<Vec<String>> {
+pub(crate) fn path(p: &str) -> Result<Vec<String>> {
     let bad = || {
         Error::Query(format!(
             "la ruta «{p}» tiene comillas sin cerrar o texto después de una parte entre comillas"
