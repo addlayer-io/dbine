@@ -444,6 +444,7 @@ impl Call {
             | ClearJobHistory { session, .. }
             | SchedulerLogs { session }
             | FunctionCatalog { session }
+            | RoutineParameters { session, .. }
             | ListObjectsPage { session, .. }
             | ExecuteBound { session, .. } => Some(*session),
             CloneScript { from, .. } => Some(*from),
@@ -1618,6 +1619,14 @@ impl State {
                     .function_catalog()
                     .await?,
             ),
+            Call::RoutineParameters { session, routine } => Reply::Routines(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .routine_parameters(&routine)
+                    .await?,
+            ),
             Call::VectorSearch {
                 driver,
                 target,
@@ -1993,6 +2002,15 @@ mod tests {
         async fn rollback(&mut self) -> Result<(), Error> {
             Ok(())
         }
+        async fn routine_parameters(
+            &mut self,
+            routine: &ObjectRef,
+        ) -> Result<Vec<dbine_driver::RoutineSignature>, Error> {
+            Ok(vec![dbine_driver::RoutineSignature {
+                params: vec![],
+                returns: format!("{} {}", routine.kind, routine.name),
+            }])
+        }
     }
 
     fn state() -> (Arc<State>, std::sync::mpsc::Receiver<FromHost>) {
@@ -2262,6 +2280,10 @@ mod tests {
             (
                 json!({"CreateDatabaseWith": {"session": s, "name": "x", "options": {}}}),
                 "Ok(Unit)",
+            ),
+            (
+                json!({"RoutineParameters": {"session": s, "routine": obj()}}),
+                "Routines([RoutineSignature { params: [], returns: \"table clientes\" }])",
             ),
         ] {
             let got = answer(&st, c.clone()).await;

@@ -716,6 +716,13 @@ pub enum Call {
     FunctionCatalog {
         session: u64,
     },
+    /// The parameters of a user's routine, one signature per overload
+    /// (`Session::routine_parameters`). A host published before it answers
+    /// `Unsupported`, which the app reads as no parameters.
+    RoutineParameters {
+        session: u64,
+        routine: ObjectRef,
+    },
     /// One page of the database's objects (`Session::list_objects_page`). A
     /// host published before it, or a driver without it, answers
     /// `Unsupported`: the app then pages `list_objects` itself.
@@ -856,6 +863,7 @@ pub enum Reply {
     ObjectForm(dbine_driver::ObjectForm),
     SchedulerLogs(Vec<dbine_driver::MonitorTable>),
     Functions(Vec<dbine_driver::FunctionInfo>),
+    Routines(Vec<dbine_driver::RoutineSignature>),
     ObjectPage(dbine_driver::ObjectPage),
     VectorSearch(dbine_driver::VectorSearchScript),
 }
@@ -1919,6 +1927,18 @@ mod tests {
                 },
                 "ScriptChanges",
             ),
+            (
+                62,
+                Call::RoutineParameters {
+                    session: 3,
+                    routine: ObjectRef {
+                        kind: "procedure".into(),
+                        schema: Some("dbo".into()),
+                        name: "p".into(),
+                    },
+                },
+                "RoutineParameters",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -2098,6 +2118,55 @@ mod tests {
                 id: 7,
                 call: Call::FunctionCatalog { session: 2 },
             } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn routine_signatures_round_trip() {
+        use dbine_driver::{ParamMode, RoutineParameter, RoutineSignature};
+        let sig = vec![
+            RoutineSignature {
+                params: vec![RoutineParameter {
+                    name: "@a".into(),
+                    data_type: "int".into(),
+                    mode: ParamMode::InOut,
+                    has_default: true,
+                }],
+                returns: "int".into(),
+            },
+            RoutineSignature::default(),
+        ];
+        let body = rmp_serde::to_vec_named(&Reply::Routines(sig.clone())).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::Routines(back) => assert_eq!(back, sig),
+            other => panic!("{other:?}"),
+        }
+        let routine = ObjectRef {
+            kind: "function".into(),
+            schema: Some("ventas".into()),
+            name: "total".into(),
+        };
+        let call = rmp_serde::to_vec_named(&ToHost::Call {
+            id: 7,
+            call: Call::RoutineParameters {
+                session: 2,
+                routine: routine.clone(),
+            },
+        })
+        .unwrap();
+        match rmp_serde::from_slice::<ToHost>(&call).unwrap() {
+            ToHost::Call {
+                id: 7,
+                call:
+                    Call::RoutineParameters {
+                        session: 2,
+                        routine: back,
+                    },
+            } => assert_eq!(
+                (back.kind, back.schema, back.name),
+                (routine.kind, routine.schema, routine.name)
+            ),
             other => panic!("{other:?}"),
         }
     }
