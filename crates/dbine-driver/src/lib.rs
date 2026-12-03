@@ -207,6 +207,27 @@ pub trait Driver: Send + Sync {
         ))
     }
 
+    /// The plan's "Actualizar estadísticas…" is offered
+    /// ([`Driver::refresh_statistics_script`]).
+    fn supports_refresh_statistics(&self) -> bool {
+        false
+    }
+
+    /// The statements that refresh the optimizer's statistics of the tables
+    /// behind `objects`, in the driver's language: what the plan offers
+    /// where the estimated rows were far from the actual ones. `objects` are
+    /// [`PlanNode::object`]s as this driver's own plans name them; the
+    /// driver turns each into its table (dropping index names and aliases)
+    /// and skips what isn't one. The app opens the script in a query tab
+    /// and never runs it. Warnings: the time it takes on big tables, locks,
+    /// plans it invalidates.
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<SyncScript> {
+        let _ = objects;
+        Err(Error::Unsupported(
+            "este motor no actualiza estadísticas desde el plan".into(),
+        ))
+    }
+
     /// "Asignar login…" in the Users and permissions tab: a user of the
     /// current database for a login that already exists on the server
     /// ([`Driver::map_login_script`], [`Session::unmapped_logins`]). Only

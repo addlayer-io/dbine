@@ -94,6 +94,22 @@ pub fn plan_from_text(statement: &str, text: &str, actual: bool) -> Plan {
     }
 }
 
+/// For engines that time each operator on its own (DuckDB, Trino, SQL
+/// Server's batch mode, MariaDB, Drill…): every node whose `self_ms` the
+/// driver set gets `actual_ms` = its own time plus its children's
+/// `actual_ms`, as [`PlanNode::actual_ms`] means. Nodes without `self_ms`
+/// keep the `actual_ms` the engine gave (already inclusive), so a tree that
+/// mixes both (row-mode operators above batch-mode ones) adds up right.
+pub fn own_times_to_inclusive(node: &mut PlanNode) {
+    for c in &mut node.children {
+        own_times_to_inclusive(c);
+    }
+    if let Some(own) = node.self_ms {
+        let below: f64 = node.children.iter().filter_map(|c| c.actual_ms).sum();
+        node.actual_ms = Some(own + below);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +142,28 @@ Sort
             ["Seq Scan on a", "Hash"]
         );
         assert_eq!(join.children[1].children[0].op, "Seq Scan on b");
+    }
+
+    #[test]
+    fn own_times_add_up_and_inclusive_ones_stay() {
+        let own = |ms: f64, children: Vec<PlanNode>| PlanNode {
+            self_ms: Some(ms),
+            children,
+            ..Default::default()
+        };
+        // A row-mode parent (inclusive, as the engine gave it) above
+        // batch-mode operators (their own time).
+        let mut root = PlanNode {
+            actual_ms: Some(50.0),
+            children: vec![own(10.0, vec![own(5.0, vec![]), own(2.5, vec![])])],
+            ..Default::default()
+        };
+        own_times_to_inclusive(&mut root);
+        assert_eq!(root.actual_ms, Some(50.0));
+        assert_eq!(root.self_ms, None);
+        let join = &root.children[0];
+        assert_eq!((join.self_ms, join.actual_ms), (Some(10.0), Some(17.5)));
+        assert_eq!(join.children[1].actual_ms, Some(2.5));
     }
 
     #[test]

@@ -1270,7 +1270,7 @@ defineExpose({ busy, capture });
     <div v-if="!outcome && !running" class="rp-empty nm-muted">
       <i18next :translation="$t('results:empty')"><template #key><kbd>{{ bindingLabel('editor.run') }}</kbd></template></i18next>
     </div>
-    <PlanView v-else-if="active === 'plan' && outcome?.plans.length" :plans="outcome.plans" />
+    <PlanView v-else-if="active === 'plan' && outcome?.plans.length" :plans="outcome.plans" :context="source && !source.notebookTab ? { connectionId: source.connectionId, database: source.database } : null" />
     <template v-else-if="current">
       <div v-if="current.truncated" class="rp-trunc">
         {{ $t(sortedLoaded ? 'results:truncatedSorted' : 'results:truncated', { shown: current.rows.length.toLocaleString(locale()), total: totalText(current) }) }}

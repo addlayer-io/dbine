@@ -397,8 +397,18 @@ pub struct PlanNode {
     /// How many times it ran (loops / executions).
     #[serde(default)]
     pub executions: Option<f64>,
+    /// Time spent in this operator **and everything below it**, in total
+    /// over all executions (not per loop), in milliseconds. Engines that
+    /// report each operator's own time give the sum of its subtree here and
+    /// their own figure in `self_ms`.
     #[serde(default)]
     pub actual_ms: Option<f64>,
+    /// Time spent in this operator alone, in total, in milliseconds, for
+    /// engines that report it per operator (SQL Server batch mode, DuckDB,
+    /// Trino, Snowflake…). When `None` the UI derives it from `actual_ms`
+    /// minus the children's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_ms: Option<f64>,
     /// Things worth a warning icon (missing index, spill, implicit
     /// conversion, no join predicate…).
     #[serde(default)]
