@@ -157,3 +157,22 @@ test('a no-format region is kept as written; without its end it runs to the end'
     'select\n  a\nfrom\n  t;\n\n/* sql-formatter-disable */\nselect   x,y   from  keep_me',
   );
 });
+
+test('{{params}} format whole on T-SQL and every other dialect', async () => {
+  const text = "select a from t where b = {{min}} and c = '{{not a param}}'";
+  for (const dialect of ['mssql', 'sybase', 'postgres', 'mysql', 'oracle', 'sqlite']) {
+    const out = await formatCode(text, 'sql', dialect, DEFAULT_PROFILE);
+    assert.equal(out.split('{{min}}').length, 2, `${dialect}: ${out}`);
+    assert.match(out, /= \{\{min\}\}\n/, dialect);
+    assert.ok(out.includes("'{{not a param}}'"), `${dialect}: ${out}`);
+  }
+  // A parameter weighs its own length: near expressionWidth, the layout is
+  // the one it had before (a longer stand-in would break the list).
+  const near = 'select a from t where x in (' + 'b'.repeat(36) + ', {{min}})';
+  assert.equal(await formatCode(near, 'sql', 'postgres'), today(near, 'postgresql'));
+  // The case options don't touch it; a name that looks like a stand-in stays itself.
+  assert.equal(
+    await formatCode('select _0___ from t where b = {{min}}', 'sql', 'mssql', { ...DEFAULT_PROFILE, keywordCase: 'upper', identifierCase: 'upper' }),
+    'SELECT\n  _0___\nFROM\n  T\nWHERE\n  B = {{min}}',
+  );
+});

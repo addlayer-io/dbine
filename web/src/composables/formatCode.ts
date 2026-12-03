@@ -2,6 +2,7 @@ import type { SqlLanguage } from 'sql-formatter';
 import type { Language } from '../api/types';
 import { DEFAULT_PROFILE, toFormatOptions, type FormatProfile } from './formatProfiles';
 import { rt } from './i18nLabels';
+import { lexRegions, lexSyntax } from './sqlLexer';
 
 // "Formatear" in the query editor, per language. The formatters load on first
 // use (dynamic import), so they don't weigh on the app's start.
@@ -62,6 +63,36 @@ export function profilesApply(language: Language | undefined, dialect: string): 
   return dialect !== 'q' && (lang === 'sql' || lang === 'cql');
 }
 
+/** The text with each `{{parameter}}` in its code (not in a string, a
+ *  comment or a quoted name) swapped for a placeholder sql-formatter reads as
+ *  a plain name on every dialect (T-SQL's ignores `paramTypes`), and the way
+ *  back. A placeholder has its parameter's length, so the layout (which
+ *  measures `expressionWidth` in characters) is the same as with the
+ *  parameter; only digits and `_`, so no case option changes it. */
+function hideParams(text: string, dialect: string): { text: string; restore: (formatted: string) => string } {
+  const found: { start: number; end: number }[] = [];
+  for (const r of lexRegions(text, lexSyntax('sql', dialect))) {
+    if (r.kind !== 'code') continue;
+    for (const m of text.slice(r.start, r.end).matchAll(new RegExp(PARAM, 'g'))) {
+      found.push({ start: r.start + m.index, end: r.start + m.index + m[0].length });
+    }
+  }
+  if (!found.length) return { text, restore: (s) => s };
+  const swaps: [placeholder: string, param: string][] = [];
+  let hidden = '';
+  let from = 0;
+  found.forEach(({ start, end }, i) => {
+    let placeholder = `_${i}`.padEnd(end - start, '_');
+    // Never one the text already has (it would come back as a parameter).
+    while (text.includes(placeholder)) placeholder += '_';
+    swaps.push([placeholder, text.slice(start, end)]);
+    hidden += text.slice(from, start) + placeholder;
+    from = end;
+  });
+  hidden += text.slice(from);
+  return { text: hidden, restore: (s) => swaps.reduce((out, [placeholder, param]) => out.split(placeholder).join(param), s) };
+}
+
 async function formatSql(text: string, dialect: string, profile: FormatProfile): Promise<string> {
   const { format } = await import('sql-formatter');
   const language: SqlLanguage = SQL_LANGUAGES[dialect] ?? 'sql';
@@ -71,17 +102,20 @@ async function formatSql(text: string, dialect: string, profile: FormatProfile):
       ...toFormatOptions(profile),
       paramTypes: { custom: [{ regex: PARAM }] },
     });
+  const params = hideParams(text, dialect);
   // T-SQL batches: `GO` is a client separator, not SQL; each batch alone.
-  const batches = language === 'transactsql' ? splitBatches(text) : null;
+  const batches = language === 'transactsql' ? splitBatches(params.text) : null;
   if (batches) {
-    return batches
-      .map((b) => b.trim())
-      .filter(Boolean)
-      .map(one)
-      .join('\nGO\n\n')
-      .concat('\nGO\n');
+    return params.restore(
+      batches
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .map(one)
+        .join('\nGO\n\n')
+        .concat('\nGO\n'),
+    );
   }
-  return one(text);
+  return params.restore(one(params.text));
 }
 
 /** sql-formatter's no-format comments (its own `DISABLE_COMMENT` token). */
