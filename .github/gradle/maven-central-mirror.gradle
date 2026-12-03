@@ -1,0 +1,45 @@
+// Gradle init script for CI: Maven Central through Google's mirror of it.
+//
+// Maven Central rate-limits the addresses GitHub's runners share, so a build with a cold Gradle
+// cache got "Received status code 429 from server: Too Many Requests" before compiling anything
+// (platform-check's `android` job never passed on a pull request). Google's mirror has the same
+// files at the same paths.
+//
+// The jobs copy it into ~/.gradle/init.d/, which Gradle applies to every build it runs, buildSrc
+// included, so the Tauri-generated project under mobile/src-tauri/gen/android stays untouched:
+//
+//   - mavenCentral() and any other repository pointing at Maven Central read from the mirror;
+//   - plugins ask the mirror first, then the Gradle Plugin Portal. The portal redirects what Maven
+//     Central also has (kotlin-dsl's Kotlin dependencies) to Maven Central, which is where the
+//     429s came from.
+
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def centralHosts = ['repo.maven.apache.org', 'repo1.maven.org']
+
+def readCentralFromMirror = { repositories ->
+    repositories.withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url.host in centralHosts) {
+            repository.url = mirror
+        }
+    }
+}
+
+beforeSettings { settings ->
+    println "Maven Central through Google's mirror: ${settings.rootDir.name}"
+    settings.pluginManagement.repositories {
+        maven {
+            name = 'MavenCentralMirror'
+            url = mirror
+        }
+        // A settings file without repositories of its own gets the portal only while the list is
+        // empty; the mirror above would leave it out, so it's added back.
+        gradlePluginPortal()
+    }
+    readCentralFromMirror(settings.pluginManagement.repositories)
+    readCentralFromMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+beforeProject { project ->
+    readCentralFromMirror(project.buildscript.repositories)
+    readCentralFromMirror(project.repositories)
+}

@@ -65,6 +65,12 @@ class PlatformCheck(unittest.TestCase):
             self.assertTrue(r["android"], f)
             self.assertFalse(r["hosts"], f)
 
+    def test_init_scripts_the_android_job_installs_trigger_android_only(self):
+        # The job copies them into ~/.gradle/init.d (Maven Central through Google's mirror).
+        r = run(".github/gradle/maven-central-mirror.gradle")
+        self.assertTrue(r["android"])
+        self.assertFalse(r["hosts"])
+
     def test_groups_are_chunked(self):
         r = pc.decide(None, every=True)[0]
         self.assertEqual(drivers_of(r), AVAILABLE)
