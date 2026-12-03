@@ -489,6 +489,66 @@ They are implemented but still have to be tested against a real server:
 - **Flight SQL** against Dremio and InfluxDB 3; **TLS** in Couchbase, TDengine,
   Drill, Dremio, etcd and Flight SQL.
 
+### Refresh statistics from the plan
+
+Where an operator's actual rows were 10 times or more off the estimate, the
+plan offers **Update statistics…**
+(`Driver::supports_refresh_statistics` and
+`Driver::refresh_statistics_script`). It opens the engine's own statement
+for the tables behind those operators in a new query tab; DBine never runs
+it. Index names, aliases, CTEs, functions and temporary tables are left out,
+and each table appears once.
+
+| Engine | Statement |
+|---|---|
+| PostgreSQL, TimescaleDB, YugabyteDB, Greenplum, KingbaseES, AlloyDB, Cloud SQL, Aurora PostgreSQL, EDB, Fujitsu, openGauss, Cloudberry, Greengage, Yellowbrick, Aurora DSQL | `ANALYZE "schema"."table";` (the schema when the plan names it; otherwise the connection's `search_path` finds the table, as it did for the query) |
+| CockroachDB | `ANALYZE "table";` (CockroachDB's alias of `CREATE STATISTICS`) |
+| MySQL, MariaDB, TiDB | ``ANALYZE TABLE `db`.`table`;``, with the tables behind the statement's aliases |
+| SQL Server, Azure SQL | `UPDATE STATISTICS [schema].[table];` |
+| SQL Server over ODBC (`STATISTICS PROFILE` plans) | `UPDATE STATISTICS [db].[schema].[table];` |
+| Oracle, Oracle Autonomous Database | one PL/SQL block with `DBMS_STATS.GATHER_TABLE_STATS` for each table, also when the plan names its index |
+| DuckDB | `ANALYZE "catalog"."schema"."table";` |
+| Trino, Starburst | `ANALYZE "catalog"."schema"."table";` (the connector must support it: Hive, Iceberg, Delta Lake…) |
+| Apache Drill | ``ANALYZE TABLE `workspace`.`table` COMPUTE STATISTICS;`` |
+| Dremio | `ANALYZE TABLE "source"."table" FOR ALL COLUMNS COMPUTE STATISTICS;` |
+| Couchbase | ``UPDATE STATISTICS FOR `bucket`.`scope`.`collection` INDEX ALL;`` |
+| Neo4j | `CALL db.prepareForReplanning();` (the whole database) |
+
+### Engines without refreshing statistics from the plan
+
+The option does not appear (`supports_refresh_statistics` is false) where:
+
+- **The plan has estimates only:** without actual rows there is no
+  misestimate to fix. Amazon Redshift, RisingWave, Materialize, CrateDB,
+  H2 (servidor PostgreSQL), OceanBase (MySQL), SingleStore, StarRocks,
+  Apache Doris, VeloDB, Databend, GreptimeDB, SQLite, libSQL / Turso,
+  Firebird, SAP HANA, ClickHouse, Timeplus Proton, ksqlDB, Apache Phoenix,
+  Apache Calcite Avatica, and the ODBC presets IBM Db2 (LUW),
+  IBM Db2 for z/OS, SAP ASE (Sybase), SAP SQL Anywhere, Apache Hive,
+  Apache Impala, Teradata, Vertica, IBM Netezza, Dameng (DM), Ocient,
+  Cloudera CDP (Hive por HTTP), Spark Thrift Server, Apache Kyuubi, MonetDB,
+  InterSystems IRIS, SAP MaxDB, NuoDB, Machbase, Apache Ignite 2,
+  Apache Ignite 3, HeavyDB (OmniSciDB), OpenLink Virtuoso and SQream DB.
+- **The plan has actual figures but no row estimates** to compare them with:
+  Exasol, CUBRID, Progress OpenEdge, Snowflake, Google BigQuery,
+  Databricks SQL, Azure Databricks, Amazon Athena, Azure Cosmos DB, OrientDB,
+  InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), InfluxDB 3 (SQL), Memgraph,
+  Amazon Neptune, MongoDB, Amazon DocumentDB, FerretDB, CouchDB,
+  Elasticsearch, OpenSearch, Open Distro for Elasticsearch, Apache Solr,
+  Apache Cassandra, ScyllaDB, Amazon Keyspaces, LanceDB, HelixDB and
+  TDengine.
+- **The engine has no statement for it:** Amazon DynamoDB (no optimizer
+  statistics), Google Cloud Spanner (its optimizer statistics packages are
+  built automatically), Microsoft Fabric Data Warehouse (it keeps its
+  statistics itself, and its `UPDATE STATISTICS` takes one named
+  single-column statistic, not a table), Babelfish for PostgreSQL (it
+  refuses `UPDATE STATISTICS`, and the query tab speaks T-SQL, not
+  `ANALYZE`).
+- **The plan doesn't say which table:** Presto names tables by the
+  connector's internal handle; Arrow Flight SQL's statement depends on the
+  server behind it; Archivos CSV / Parquet / JSON reads views over files,
+  which have no statistics of their own.
+
 ## Server monitor
 
 Right click on the connection → **Monitor**. It opens a tab that queries the
