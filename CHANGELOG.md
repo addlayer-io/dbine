@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- **Execution plans that tell you where to look:** above the plan, **Look here first** lists the operator that takes most of the time, the worst row misestimate, the engine's own warnings (spills, implicit conversions, missing indexes…) and big full reads, each with **Go** to show it in the diagram. **Misestimates** steps through every operator whose actual rows were 10 times or more off the estimate, and **Update statistics…** opens the engine's statement for those tables in a new query tab; DBine never runs it. Every operator shows its self time, whether the engine times operators with what's below them or on their own. Two new views: **Time**, a flame graph, and **Operators**, a sortable table of the operators one by one or added up per table or per type. **Export** saves the plan as PNG, SVG or a self-contained HTML page, and **Hide values** takes the statement's literals and the conditions' values out first, so it can be shared without data.
+
 ### Fixes
 
 - **The console's syntax help in your language:** the help next to the query editor was partly in Spanish in the other languages for Power BI, Cosmos DB, DynamoDB, CouchDB, Neo4j, Memgraph, Amazon Neptune, OrientDB, KDB+, Solr, MongoDB and the vector engines (Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, Faiss, HelixDB and Ahnlich). It's now translated, as are the native lineage messages of BigQuery, Snowflake and Dremio, and the "(none)", "(all)" and "(any)" placeholders of several connection forms.

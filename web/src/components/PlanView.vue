@@ -247,6 +247,9 @@ async function goTo(key: string) {
   if (shut) for (const a of ancestors(key)) shut.delete(a);
   mode.value = 'graph';
   selected.value = key;
+  // The misestimates' counter follows, when it's one of them.
+  const i = off.value.findIndex((m) => m.key === key);
+  if (i >= 0) offAt.value = i;
   await nextTick();
   const n = layout.value.nodes.find((x) => x.key === key);
   if (!n) return;
