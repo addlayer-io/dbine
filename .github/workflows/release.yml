@@ -469,6 +469,11 @@ jobs:
             mobile/src-tauri/gen/android/buildSrc/*.gradle*
             mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
 
+      # Maven Central answers GitHub's runners with HTTP 429 on a cold cache; the init script
+      # (.github/gradle/maven-central-mirror.gradle) reads it from Google's mirror instead.
+      - name: Maven Central through Google's mirror
+        run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
+
       # The runner image has the SDK and its sdkmanager; this adds the exact
       # platform, build-tools and NDK the app is built with.
       - name: Android SDK and NDK

@@ -44,11 +44,12 @@ SHARED = (
 )
 
 # What the phone app's Android build reads (release.yml's `android` job): the app, its crate and
-# the channel's crate, the manifests that pin tauri and @tauri-apps/*, the locales its build reads.
+# the channel's crate, the manifests that pin tauri and @tauri-apps/*, the locales its build reads,
+# and the Gradle init scripts the job installs (.github/gradle/).
 ANDROID = (
     "mobile/", "crates/dbine-link/", "Cargo.toml", "Cargo.lock", "src-tauri/tauri.conf.json",
     "web/package.json", "web/package-lock.json", "web/src/locales/", "scripts/catalog.py",
-    ".github/workflows/platform-check.yml", "scripts/ci/platform_check.py",
+    ".github/gradle/", ".github/workflows/platform-check.yml", "scripts/ci/platform_check.py",
 )
 
 # Platforms. Windows really builds (a debug build links the host: C runtime mismatches between

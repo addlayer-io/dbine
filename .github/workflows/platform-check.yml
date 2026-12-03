@@ -35,6 +35,7 @@ on:
       - "web/package-lock.json"
       - "mobile/**"
       - ".github/actions/driver-hosts/**"
+      - ".github/gradle/**"
       - "scripts/build-driver-hosts.py"
       - "scripts/ci/platform_check.py"
       - "scripts/ci/test_platform_check.py"
@@ -154,6 +155,11 @@ jobs:
             mobile/src-tauri/gen/android/app/*.gradle*
             mobile/src-tauri/gen/android/buildSrc/*.gradle*
             mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
+
+      # Maven Central answers GitHub's runners with HTTP 429 on a cold cache; the init script
+      # (.github/gradle/maven-central-mirror.gradle) reads it from Google's mirror instead.
+      - name: Maven Central through Google's mirror
+        run: install -D -m 644 .github/gradle/maven-central-mirror.gradle ~/.gradle/init.d/maven-central-mirror.gradle
 
       - name: Android SDK and NDK
         shell: bash
