@@ -26,7 +26,8 @@
   than 500 statements or 1 MB. **Settings › General › Show "▶ Run" above
   each statement** turns it off.
 - **Estimated plan** (Cmd+L or Ctrl+L) and **Run with actual plan**
-  (Cmd+Shift+L or Ctrl+Shift+L) take the selection or the whole script.
+  (Cmd+Shift+L or Ctrl+Shift+L) take the selection or the whole script. What
+  the plan shows: [execution-plans.md](execution-plans.md).
 
 ### Statements on other engines
 

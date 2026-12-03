@@ -4,6 +4,8 @@
   "estimatedPlan": "Plan estimé",
   "diagram": "Diagramme",
   "rawPlan": "Plan d'origine",
+  "time": "Durée",
+  "operators": "Opérateurs",
   "fullScreen": "Plein écran",
   "fullScreenTip": "Afficher le plan dans toute la fenêtre (Échap pour revenir)",
   "exitFullScreen": "Quitter",
@@ -32,8 +34,10 @@
     "estimatedShort": "{{rows}} est.",
     "expand_one": "Développer ({{count}} opérateur)",
     "expand_other": "Développer ({{count}} opérateurs)",
+    "expand_many": "Développer ({{count}} opérateurs)",
     "collapse": "Réduire",
-    "expand_many": "Développer ({{count}} opérateurs)"
+    "selfTime": "Temps propre : {{ms}} ms ({{pct}} % du total)",
+    "selfTimeShort": "Temps propre. Avec les opérateurs en dessous : {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Zoom arrière (−)",
@@ -55,11 +59,82 @@
     "executions": "Exécutions",
     "actualTime": "Temps réel",
     "object": "Objet",
-    "properties": "Propriétés"
+    "properties": "Propriétés",
+    "selfTime": "Temps propre",
+    "showInDiagram": "Afficher dans le diagramme"
   },
   "raw": {
     "save": "Enregistrer…",
     "sqlServerPlan": "Plan SQL Server",
     "ssmsHint": "S'ouvre dans SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Erreurs d'estimation",
+    "tip": "Opérateurs dont les lignes réelles s'écartent d'un facteur 10 ou plus des lignes estimées",
+    "previous": "Erreur d'estimation précédente",
+    "next": "Erreur d'estimation suivante",
+    "under": "A estimé {{est}} lignes et en a obtenu {{actual}} : {{ratio}} fois plus.",
+    "over": "A estimé {{est}} lignes et en a obtenu {{actual}} : {{ratio}} fois moins."
+  },
+  "findings": {
+    "title": "À examiner en premier",
+    "go": "Aller",
+    "hotspotTime": "{{op}} : {{pct}} % du temps ({{ms}} ms)",
+    "hotspotCost": "{{op}} : {{pct}} % du coût",
+    "misestimateUnder": "Erreur d'estimation dans {{op}} : {{est}} lignes estimées, {{actual}} obtenues ({{ratio}} fois plus)",
+    "misestimateOver": "Erreur d'estimation dans {{op}} : {{est}} lignes estimées, {{actual}} obtenues ({{ratio}} fois moins)",
+    "moreMisestimates_one": "Il y a encore {{count}} erreur d'estimation.",
+    "moreMisestimates_other": "Il y a encore {{count}} erreurs d'estimation.",
+    "moreMisestimates_many": "Il y a encore {{count}} erreurs d'estimation.",
+    "warningOne": "{{op}} : {{text}}",
+    "warningMany": "{{text}} (dans {{count}} opérateurs)",
+    "bigScan": "{{op}} lit la table entière : {{rows}} lignes"
+  },
+  "stats": {
+    "button": "Mettre à jour les statistiques…",
+    "tip": "Ouvre dans une nouvelle requête le script du moteur qui met à jour les statistiques de ces tables. DBine ne l'exécute pas.",
+    "queryName": "Mettre à jour les statistiques",
+    "noTables": "Cet opérateur ne lit aucune table : il n'y a pas de statistiques à mettre à jour."
+  },
+  "flame": {
+    "tip": "Flamegraph : chaque opérateur est aussi large que son temps, avec celui des opérateurs qui l'alimentent",
+    "unavailable": "Ce plan n'indique ni temps ni coût",
+    "byTime": "La largeur est le temps de chaque opérateur avec ceux qui l'alimentent ; la couleur, son temps propre.",
+    "byCost": "La largeur est le coût estimé de chaque opérateur avec ceux qui l'alimentent ; la couleur, son coût propre.",
+    "hint": "Clic pour voir ses propriétés · double-clic pour aller au diagramme",
+    "withBelow": "Avec ceux du dessous : {{value}}",
+    "own": "Propre : {{value}} ({{pct}} %)"
+  },
+  "ops": {
+    "tip": "Les opérateurs sur une table, un par un ou cumulés par table ou par type",
+    "byOperator": "Par opérateur",
+    "byObject": "Par table",
+    "byKind": "Par type",
+    "hint": "Clic pour voir ses propriétés · double-clic pour aller au diagramme",
+    "operator": "Opérateur",
+    "count": "Nombre",
+    "selfTime": "Temps propre",
+    "share": "% du plan",
+    "selfCost": "Coût propre",
+    "actualRows": "Lignes réelles",
+    "estRows": "Lignes estimées",
+    "misestimate": "Erreur d'estimation"
+  },
+  "export": {
+    "button": "Exporter",
+    "tip": "Enregistrer le plan comme image ou comme page HTML",
+    "png": "Image PNG…",
+    "svg": "Image SVG…",
+    "html": "Page HTML…",
+    "mask": "Masquer les valeurs",
+    "maskHint": "Remplace par ? les littéraux de la requête et les valeurs des conditions. Les noms de tables et de colonnes sont conservés.",
+    "title": "Plan d'exécution",
+    "statement": "Requête",
+    "operators_one": "{{count}} opérateur",
+    "operators_other": "{{count}} opérateurs",
+    "operators_many": "{{count}} opérateurs",
+    "footer": "Exporté depuis DBine le {{date}}",
+    "warning": "Avertissement",
+    "imageFailed": "Impossible de dessiner l'image du plan"
   }
 }

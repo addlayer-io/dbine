@@ -4,6 +4,8 @@
   "estimatedPlan": "Geschätzter Plan",
   "diagram": "Diagramm",
   "rawPlan": "Originalplan",
+  "time": "Zeit",
+  "operators": "Operatoren",
   "fullScreen": "Vollbild",
   "fullScreenTip": "Plan im gesamten Fenster anzeigen (Esc zum Zurückkehren)",
   "exitFullScreen": "Beenden",
@@ -31,7 +33,9 @@
     "estimatedShort": "{{rows}} gesch.",
     "expand_one": "Aufklappen ({{count}} Operator)",
     "expand_other": "Aufklappen ({{count}} Operatoren)",
-    "collapse": "Zuklappen"
+    "collapse": "Zuklappen",
+    "selfTime": "Eigene Zeit: {{ms}} ms ({{pct}} % der Gesamtzeit)",
+    "selfTimeShort": "Eigene Zeit. Mit den Operatoren darunter: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Verkleinern (−)",
@@ -53,11 +57,80 @@
     "executions": "Ausführungen",
     "actualTime": "Tatsächliche Zeit",
     "object": "Objekt",
-    "properties": "Eigenschaften"
+    "properties": "Eigenschaften",
+    "selfTime": "Eigene Zeit",
+    "showInDiagram": "Im Diagramm anzeigen"
   },
   "raw": {
     "save": "Speichern…",
     "sqlServerPlan": "SQL-Server-Plan",
     "ssmsHint": "Öffnet sich in SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Fehlschätzungen",
+    "tip": "Operatoren, bei denen die tatsächlichen Zeilen um das 10-Fache oder mehr von den geschätzten abwichen",
+    "previous": "Vorherige Fehlschätzung",
+    "next": "Nächste Fehlschätzung",
+    "under": "Geschätzt: {{est}} Zeilen, tatsächlich {{actual}}: {{ratio}}-mal mehr.",
+    "over": "Geschätzt: {{est}} Zeilen, tatsächlich {{actual}}: {{ratio}}-mal weniger."
+  },
+  "findings": {
+    "title": "Zuerst hier schauen",
+    "go": "Los",
+    "hotspotTime": "{{op}}: {{pct}} % der Zeit ({{ms}} ms)",
+    "hotspotCost": "{{op}}: {{pct}} % der Kosten",
+    "misestimateUnder": "Fehlschätzung bei {{op}}: {{est}} Zeilen geschätzt, {{actual}} tatsächlich ({{ratio}}-mal mehr)",
+    "misestimateOver": "Fehlschätzung bei {{op}}: {{est}} Zeilen geschätzt, {{actual}} tatsächlich ({{ratio}}-mal weniger)",
+    "moreMisestimates_one": "Es gibt {{count}} weitere Fehlschätzung.",
+    "moreMisestimates_other": "Es gibt {{count}} weitere Fehlschätzungen.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (in {{count}} Operatoren)",
+    "bigScan": "{{op}} liest die gesamte Tabelle: {{rows}} Zeilen"
+  },
+  "stats": {
+    "button": "Statistiken aktualisieren…",
+    "tip": "Öffnet in einer neuen Abfrage das Skript der Engine, das die Statistiken dieser Tabellen aktualisiert. DBine führt es nicht aus.",
+    "queryName": "Statistiken aktualisieren",
+    "noTables": "Dieser Operator liest keine Tabelle: Es gibt keine Statistiken zu aktualisieren."
+  },
+  "flame": {
+    "tip": "Flame Graph: Jeder Operator ist so breit wie seine Zeit samt der Operatoren, die ihn speisen",
+    "unavailable": "Dieser Plan enthält weder Zeit noch Kosten",
+    "byTime": "Die Breite ist die Zeit jedes Operators samt der Operatoren, die ihn speisen; die Farbe zeigt seine eigene Zeit.",
+    "byCost": "Die Breite sind die geschätzten Kosten jedes Operators samt der Operatoren, die ihn speisen; die Farbe zeigt seine eigenen Kosten.",
+    "hint": "Klicken für Eigenschaften · Doppelklick zum Diagramm",
+    "withBelow": "Mit den darunterliegenden: {{value}}",
+    "own": "Eigen: {{value}} ({{pct}} %)"
+  },
+  "ops": {
+    "tip": "Die Operatoren auf einer Tabelle, einzeln oder summiert nach Tabelle oder Typ",
+    "byOperator": "Nach Operator",
+    "byObject": "Nach Tabelle",
+    "byKind": "Nach Typ",
+    "hint": "Klicken für Eigenschaften · Doppelklick zum Diagramm",
+    "operator": "Operator",
+    "count": "Anzahl",
+    "selfTime": "Eigene Zeit",
+    "share": "% des Plans",
+    "selfCost": "Eigene Kosten",
+    "actualRows": "Tatsächliche Zeilen",
+    "estRows": "Geschätzte Zeilen",
+    "misestimate": "Fehlschätzung"
+  },
+  "export": {
+    "button": "Exportieren",
+    "tip": "Plan als Bild oder als HTML-Seite speichern",
+    "png": "PNG-Bild…",
+    "svg": "SVG-Bild…",
+    "html": "HTML-Seite…",
+    "mask": "Werte ausblenden",
+    "maskHint": "Ersetzt die Literale der Abfrage und die Werte der Bedingungen durch ?. Tabellen- und Spaltennamen bleiben erhalten.",
+    "title": "Ausführungsplan",
+    "statement": "Abfrage",
+    "operators_one": "{{count}} Operator",
+    "operators_other": "{{count}} Operatoren",
+    "footer": "Exportiert aus DBine am {{date}}",
+    "warning": "Warnung",
+    "imageFailed": "Das Bild des Plans konnte nicht gezeichnet werden"
   }
 }

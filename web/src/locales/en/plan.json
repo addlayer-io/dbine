@@ -4,6 +4,8 @@
   "estimatedPlan": "Estimated plan",
   "diagram": "Diagram",
   "rawPlan": "Original plan",
+  "time": "Time",
+  "operators": "Operators",
   "fullScreen": "Full screen",
   "fullScreenTip": "View the plan in the whole window (Esc to go back)",
   "exitFullScreen": "Exit",
@@ -32,8 +34,10 @@
     "estimatedShort": "{{rows}} est.",
     "expand_one": "Expand ({{count}} operator)",
     "expand_other": "Expand ({{count}} operators)",
+    "expand_many": "Expand ({{count}} operators)",
     "collapse": "Collapse",
-    "expand_many": "Expand ({{count}} operators)"
+    "selfTime": "Self time: {{ms}} ms ({{pct}}% of total)",
+    "selfTimeShort": "Self time. With the operators below: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Zoom out (−)",
@@ -55,11 +59,82 @@
     "executions": "Executions",
     "actualTime": "Actual time",
     "object": "Object",
-    "properties": "Properties"
+    "properties": "Properties",
+    "selfTime": "Self time",
+    "showInDiagram": "Show in diagram"
   },
   "raw": {
     "save": "Save…",
     "sqlServerPlan": "SQL Server plan",
     "ssmsHint": "Opens in SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Misestimates",
+    "tip": "Operators where the actual rows were off the estimate by 10 times or more",
+    "previous": "Previous misestimate",
+    "next": "Next misestimate",
+    "under": "Estimated {{est}} rows and got {{actual}}: {{ratio}} times more.",
+    "over": "Estimated {{est}} rows and got {{actual}}: {{ratio}} times fewer."
+  },
+  "findings": {
+    "title": "Look here first",
+    "go": "Go",
+    "hotspotTime": "{{op}}: {{pct}}% of the time ({{ms}} ms)",
+    "hotspotCost": "{{op}}: {{pct}}% of the cost",
+    "misestimateUnder": "Misestimate in {{op}}: estimated {{est}} rows, got {{actual}} ({{ratio}} times more)",
+    "misestimateOver": "Misestimate in {{op}}: estimated {{est}} rows, got {{actual}} ({{ratio}} times fewer)",
+    "moreMisestimates_one": "There is {{count}} more misestimate.",
+    "moreMisestimates_other": "There are {{count}} more misestimates.",
+    "moreMisestimates_many": "There are {{count}} more misestimates.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (in {{count}} operators)",
+    "bigScan": "{{op}} reads the whole table: {{rows}} rows"
+  },
+  "stats": {
+    "button": "Update statistics…",
+    "tip": "Opens, in a new query tab, the engine's script that updates the statistics of those tables. DBine does not run it.",
+    "queryName": "Update statistics",
+    "noTables": "That operator doesn't read a table: there are no statistics to update."
+  },
+  "flame": {
+    "tip": "Flame graph: each operator is as wide as its time together with the operators that feed it",
+    "unavailable": "This plan reports neither time nor cost",
+    "byTime": "Width is each operator's time together with the operators that feed it; color is its self time.",
+    "byCost": "Width is each operator's estimated cost together with the operators that feed it; color is its self cost.",
+    "hint": "Click to see its properties · double-click to go to the diagram",
+    "withBelow": "With those below: {{value}}",
+    "own": "Self: {{value}} ({{pct}}%)"
+  },
+  "ops": {
+    "tip": "The operators in a table, one by one or added up per table or per type",
+    "byOperator": "By operator",
+    "byObject": "By table",
+    "byKind": "By type",
+    "hint": "Click to see its properties · double-click to go to the diagram",
+    "operator": "Operator",
+    "count": "Count",
+    "selfTime": "Self time",
+    "share": "% of plan",
+    "selfCost": "Self cost",
+    "actualRows": "Actual rows",
+    "estRows": "Estimated rows",
+    "misestimate": "Misestimate"
+  },
+  "export": {
+    "button": "Export",
+    "tip": "Save the plan as an image or as an HTML page",
+    "png": "PNG image…",
+    "svg": "SVG image…",
+    "html": "HTML page…",
+    "mask": "Hide values",
+    "maskHint": "Replaces the query's literals and the condition values with ?. Table and column names are kept.",
+    "title": "Execution plan",
+    "statement": "Query",
+    "operators_one": "{{count}} operator",
+    "operators_other": "{{count}} operators",
+    "operators_many": "{{count}} operators",
+    "footer": "Exported from DBine on {{date}}",
+    "warning": "Warning",
+    "imageFailed": "Couldn't draw the plan image"
   }
 }

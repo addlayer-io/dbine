@@ -4,6 +4,8 @@
   "estimatedPlan": "예상 실행 계획",
   "diagram": "다이어그램",
   "rawPlan": "원본 실행 계획",
+  "time": "시간",
+  "operators": "연산자",
   "fullScreen": "전체 화면",
   "fullScreenTip": "계획을 창 전체에 표시 (Esc로 돌아가기)",
   "exitFullScreen": "나가기",
@@ -29,7 +31,9 @@
     "estimatedRows": "예상 행",
     "estimatedShort": "예상 {{rows}}",
     "expand_other": "펼치기(연산자 {{count}}개)",
-    "collapse": "접기"
+    "collapse": "접기",
+    "selfTime": "자체 시간: {{ms}} ms (전체의 {{pct}}%)",
+    "selfTimeShort": "자체 시간. 아래 연산자 포함: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "축소(−)",
@@ -51,11 +55,78 @@
     "executions": "실행 횟수",
     "actualTime": "실제 시간",
     "object": "개체",
-    "properties": "속성"
+    "properties": "속성",
+    "selfTime": "자체 시간",
+    "showInDiagram": "다이어그램에서 보기"
   },
   "raw": {
     "save": "저장…",
     "sqlServerPlan": "SQL Server 실행 계획",
     "ssmsHint": "SQL Server Management Studio(.sqlplan)에서 열립니다"
+  },
+  "misestimates": {
+    "label": "추정 오차",
+    "tip": "실제 행 수가 추정치와 10배 이상 차이 난 연산자",
+    "previous": "이전 추정 오차",
+    "next": "다음 추정 오차",
+    "under": "{{est}}행으로 추정했으나 실제로는 {{actual}}행이 나왔습니다: {{ratio}}배 많습니다.",
+    "over": "{{est}}행으로 추정했으나 실제로는 {{actual}}행이 나왔습니다: {{ratio}}배 적습니다."
+  },
+  "findings": {
+    "title": "먼저 확인할 항목",
+    "go": "이동",
+    "hotspotTime": "{{op}}: 시간의 {{pct}}% ({{ms}} ms)",
+    "hotspotCost": "{{op}}: 비용의 {{pct}}%",
+    "misestimateUnder": "{{op}}의 추정 오차: {{est}}행으로 추정, 실제 {{actual}}행 ({{ratio}}배 많음)",
+    "misestimateOver": "{{op}}의 추정 오차: {{est}}행으로 추정, 실제 {{actual}}행 ({{ratio}}배 적음)",
+    "moreMisestimates_other": "추정 오차가 {{count}}건 더 있습니다.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (연산자 {{count}}개)",
+    "bigScan": "{{op}}이(가) 테이블 전체를 읽습니다: {{rows}}행"
+  },
+  "stats": {
+    "button": "통계 업데이트…",
+    "tip": "해당 테이블의 통계를 업데이트하는 엔진 스크립트를 새 쿼리에서 엽니다. DBine은 이를 실행하지 않습니다.",
+    "queryName": "통계 업데이트",
+    "noTables": "이 연산자는 테이블을 읽지 않으므로 업데이트할 통계가 없습니다."
+  },
+  "flame": {
+    "tip": "플레임 그래프: 각 연산자의 너비는 해당 연산자와 입력 연산자를 합친 시간에 비례합니다",
+    "unavailable": "이 계획에는 시간이나 비용 정보가 없습니다",
+    "byTime": "너비는 각 연산자와 입력 연산자를 합친 시간이고, 색상은 자체 시간입니다.",
+    "byCost": "너비는 각 연산자와 입력 연산자를 합친 추정 비용이고, 색상은 자체 비용입니다.",
+    "hint": "클릭하면 속성 보기 · 두 번 클릭하면 다이어그램으로 이동",
+    "withBelow": "아래 항목 포함: {{value}}",
+    "own": "자체: {{value}} ({{pct}}%)"
+  },
+  "ops": {
+    "tip": "테이블의 연산자를 하나씩 또는 테이블별·유형별 합계로 봅니다",
+    "byOperator": "연산자별",
+    "byObject": "테이블별",
+    "byKind": "유형별",
+    "hint": "클릭하면 속성 보기 · 두 번 클릭하면 다이어그램으로 이동",
+    "operator": "연산자",
+    "count": "개수",
+    "selfTime": "자체 시간",
+    "share": "계획 대비 비율",
+    "selfCost": "자체 비용",
+    "actualRows": "실제 행 수",
+    "estRows": "추정 행 수",
+    "misestimate": "추정 오차"
+  },
+  "export": {
+    "button": "내보내기",
+    "tip": "계획을 이미지 또는 HTML 페이지로 저장",
+    "png": "PNG 이미지…",
+    "svg": "SVG 이미지…",
+    "html": "HTML 페이지…",
+    "mask": "값 숨기기",
+    "maskHint": "쿼리의 리터럴과 조건 값을 ?로 바꿉니다. 테이블 및 열 이름은 그대로 유지됩니다.",
+    "title": "실행 계획",
+    "statement": "쿼리",
+    "operators_other": "연산자 {{count}}개",
+    "footer": "{{date}}에 DBine에서 내보냄",
+    "warning": "경고",
+    "imageFailed": "계획 이미지를 그릴 수 없습니다"
   }
 }

@@ -4,6 +4,8 @@
   "estimatedPlan": "预估计划",
   "diagram": "关系图",
   "rawPlan": "原始计划",
+  "time": "时间",
+  "operators": "运算符",
   "fullScreen": "全屏",
   "fullScreenTip": "在整个窗口中查看计划（按 Esc 返回）",
   "exitFullScreen": "退出",
@@ -29,7 +31,9 @@
     "estimatedRows": "预估行数",
     "estimatedShort": "预估 {{rows}}",
     "expand_other": "展开（{{count}} 个运算符）",
-    "collapse": "折叠"
+    "collapse": "折叠",
+    "selfTime": "自身时间：{{ms}} ms（占总计的 {{pct}}%）",
+    "selfTimeShort": "自身时间。含下方运算符：{{ms}} ms"
   },
   "zoom": {
     "zoomOut": "缩小（−）",
@@ -51,11 +55,78 @@
     "executions": "执行次数",
     "actualTime": "实际耗时",
     "object": "对象",
-    "properties": "属性"
+    "properties": "属性",
+    "selfTime": "自身时间",
+    "showInDiagram": "在图中查看"
   },
   "raw": {
     "save": "保存…",
     "sqlServerPlan": "SQL Server 计划",
     "ssmsHint": "在 SQL Server Management Studio 中打开（.sqlplan）"
+  },
+  "misestimates": {
+    "label": "估算偏差",
+    "tip": "实际行数与估计行数相差 10 倍或以上的运算符",
+    "previous": "上一个估算偏差",
+    "next": "下一个估算偏差",
+    "under": "估计 {{est}} 行，实际返回 {{actual}} 行：多了 {{ratio}} 倍。",
+    "over": "估计 {{est}} 行，实际返回 {{actual}} 行：少了 {{ratio}} 倍。"
+  },
+  "findings": {
+    "title": "请先看这里",
+    "go": "前往",
+    "hotspotTime": "{{op}}：占用 {{pct}}% 的时间（{{ms}} ms）",
+    "hotspotCost": "{{op}}：占 {{pct}}% 的成本",
+    "misestimateUnder": "{{op}} 存在估算偏差：估计 {{est}} 行，实际 {{actual}} 行（多 {{ratio}} 倍）",
+    "misestimateOver": "{{op}} 存在估算偏差：估计 {{est}} 行，实际 {{actual}} 行（少 {{ratio}} 倍）",
+    "moreMisestimates_other": "还有 {{count}} 处估算偏差。",
+    "warningOne": "{{op}}：{{text}}",
+    "warningMany": "{{text}}（涉及 {{count}} 个运算符）",
+    "bigScan": "{{op}} 读取整张表：{{rows}} 行"
+  },
+  "stats": {
+    "button": "更新统计信息…",
+    "tip": "在新查询中打开引擎用于更新这些表统计信息的脚本。DBine 不会执行它。",
+    "queryName": "更新统计信息",
+    "noTables": "该运算符不读取表：没有可更新的统计信息。"
+  },
+  "flame": {
+    "tip": "火焰图：每个运算符的宽度等于其自身及其输入运算符的时间总和",
+    "unavailable": "此计划未提供时间或成本",
+    "byTime": "宽度为每个运算符连同其输入运算符的时间；颜色表示其自身时间。",
+    "byCost": "宽度为每个运算符连同其输入运算符的估计成本；颜色表示其自身成本。",
+    "hint": "单击查看属性 · 双击跳转到关系图",
+    "withBelow": "含下方运算符：{{value}}",
+    "own": "自身：{{value}}（{{pct}}%）"
+  },
+  "ops": {
+    "tip": "表上的运算符，可逐个查看，也可按表或按类型汇总",
+    "byOperator": "按运算符",
+    "byObject": "按表",
+    "byKind": "按类型",
+    "hint": "单击查看属性 · 双击跳转到关系图",
+    "operator": "运算符",
+    "count": "数量",
+    "selfTime": "自身时间",
+    "share": "占计划比例",
+    "selfCost": "自身成本",
+    "actualRows": "实际行数",
+    "estRows": "估计行数",
+    "misestimate": "估算偏差"
+  },
+  "export": {
+    "button": "导出",
+    "tip": "将计划保存为图片或 HTML 页面",
+    "png": "PNG 图片…",
+    "svg": "SVG 图片…",
+    "html": "HTML 页面…",
+    "mask": "隐藏值",
+    "maskHint": "将查询中的字面量和条件值替换为 ?。表名和列名会保留。",
+    "title": "执行计划",
+    "statement": "查询",
+    "operators_other": "{{count}} 个运算符",
+    "footer": "由 DBine 导出于 {{date}}",
+    "warning": "警告",
+    "imageFailed": "无法绘制计划图片"
   }
 }

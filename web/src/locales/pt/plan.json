@@ -4,6 +4,8 @@
   "estimatedPlan": "Plano estimado",
   "diagram": "Diagrama",
   "rawPlan": "Plano original",
+  "time": "Tempo",
+  "operators": "Operadores",
   "fullScreen": "Tela cheia",
   "fullScreenTip": "Ver o plano na janela inteira (Esc para voltar)",
   "exitFullScreen": "Sair",
@@ -32,8 +34,10 @@
     "estimatedShort": "{{rows}} est.",
     "expand_one": "Expandir ({{count}} operador)",
     "expand_other": "Expandir ({{count}} operadores)",
+    "expand_many": "Expandir ({{count}} operadores)",
     "collapse": "Recolher",
-    "expand_many": "Expandir ({{count}} operadores)"
+    "selfTime": "Tempo próprio: {{ms}} ms ({{pct}}% do total)",
+    "selfTimeShort": "Tempo próprio. Com os operadores abaixo: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Afastar (−)",
@@ -55,11 +59,82 @@
     "executions": "Execuções",
     "actualTime": "Tempo real",
     "object": "Objeto",
-    "properties": "Propriedades"
+    "properties": "Propriedades",
+    "selfTime": "Tempo próprio",
+    "showInDiagram": "Ver no diagrama"
   },
   "raw": {
     "save": "Salvar…",
     "sqlServerPlan": "Plano do SQL Server",
     "ssmsHint": "Abre no SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Erros de estimativa",
+    "tip": "Operadores em que as linhas reais ficaram 10 vezes ou mais distantes das estimadas",
+    "previous": "Erro de estimativa anterior",
+    "next": "Próximo erro de estimativa",
+    "under": "Estimou {{est}} linhas e retornaram {{actual}}: {{ratio}} vezes mais.",
+    "over": "Estimou {{est}} linhas e retornaram {{actual}}: {{ratio}} vezes menos."
+  },
+  "findings": {
+    "title": "Veja isto primeiro",
+    "go": "Ir",
+    "hotspotTime": "{{op}}: {{pct}}% do tempo ({{ms}} ms)",
+    "hotspotCost": "{{op}}: {{pct}}% do custo",
+    "misestimateUnder": "Erro de estimativa em {{op}}: estimou {{est}} linhas e retornaram {{actual}} ({{ratio}} vezes mais)",
+    "misestimateOver": "Erro de estimativa em {{op}}: estimou {{est}} linhas e retornaram {{actual}} ({{ratio}} vezes menos)",
+    "moreMisestimates_one": "Há mais {{count}} erro de estimativa.",
+    "moreMisestimates_other": "Há mais {{count}} erros de estimativa.",
+    "moreMisestimates_many": "Há mais {{count}} erros de estimativa.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (em {{count}} operadores)",
+    "bigScan": "{{op}} lê a tabela inteira: {{rows}} linhas"
+  },
+  "stats": {
+    "button": "Atualizar estatísticas…",
+    "tip": "Abre em uma nova consulta o script do mecanismo que atualiza as estatísticas dessas tabelas. O DBine não o executa.",
+    "queryName": "Atualizar estatísticas",
+    "noTables": "Esse operador não lê uma tabela: não há estatísticas para atualizar."
+  },
+  "flame": {
+    "tip": "Gráfico de chamas: cada operador tem a largura do seu tempo somado ao dos operadores que o alimentam",
+    "unavailable": "Este plano não informa tempo nem custo",
+    "byTime": "A largura é o tempo de cada operador junto com os que o alimentam; a cor, o tempo próprio dele.",
+    "byCost": "A largura é o custo estimado de cada operador junto com os que o alimentam; a cor, o custo próprio dele.",
+    "hint": "Clique para ver as propriedades · clique duas vezes para ir ao diagrama",
+    "withBelow": "Com os de baixo: {{value}}",
+    "own": "Próprio: {{value}} ({{pct}}%)"
+  },
+  "ops": {
+    "tip": "Os operadores em uma tabela, um a um ou somados por tabela ou por tipo",
+    "byOperator": "Por operador",
+    "byObject": "Por tabela",
+    "byKind": "Por tipo",
+    "hint": "Clique para ver as propriedades · clique duas vezes para ir ao diagrama",
+    "operator": "Operador",
+    "count": "Quantidade",
+    "selfTime": "Tempo próprio",
+    "share": "% do plano",
+    "selfCost": "Custo próprio",
+    "actualRows": "Linhas reais",
+    "estRows": "Linhas estimadas",
+    "misestimate": "Erro de estimativa"
+  },
+  "export": {
+    "button": "Exportar",
+    "tip": "Salvar o plano como imagem ou como página HTML",
+    "png": "Imagem PNG…",
+    "svg": "Imagem SVG…",
+    "html": "Página HTML…",
+    "mask": "Ocultar valores",
+    "maskHint": "Troca por ? os literais da consulta e os valores das condições. Os nomes de tabelas e colunas permanecem.",
+    "title": "Plano de execução",
+    "statement": "Consulta",
+    "operators_one": "{{count}} operador",
+    "operators_other": "{{count}} operadores",
+    "operators_many": "{{count}} operadores",
+    "footer": "Exportado do DBine em {{date}}",
+    "warning": "Aviso",
+    "imageFailed": "Não foi possível desenhar a imagem do plano"
   }
 }

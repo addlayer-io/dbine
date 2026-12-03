@@ -4,6 +4,8 @@
   "estimatedPlan": "Plan szacunkowy",
   "diagram": "Diagram",
   "rawPlan": "Plan oryginalny",
+  "time": "Czas",
+  "operators": "Operatory",
   "fullScreen": "Pełny ekran",
   "fullScreenTip": "Pokaż plan w całym oknie (Esc, aby wrócić)",
   "exitFullScreen": "Wyjdź",
@@ -35,7 +37,9 @@
     "expand_few": "Rozwiń ({{count}} operatory)",
     "expand_many": "Rozwiń ({{count}} operatorów)",
     "expand_other": "Rozwiń ({{count}} operatora)",
-    "collapse": "Zwiń"
+    "collapse": "Zwiń",
+    "selfTime": "Czas własny: {{ms}} ms ({{pct}}% całości)",
+    "selfTimeShort": "Czas własny. Razem z operatorami poniżej: {{ms}} ms"
   },
   "zoom": {
     "zoomOut": "Pomniejsz (−)",
@@ -57,11 +61,84 @@
     "executions": "Wykonania",
     "actualTime": "Czas rzeczywisty",
     "object": "Obiekt",
-    "properties": "Właściwości"
+    "properties": "Właściwości",
+    "selfTime": "Czas własny",
+    "showInDiagram": "Pokaż na diagramie"
   },
   "raw": {
     "save": "Zapisz…",
     "sqlServerPlan": "Plan SQL Server",
     "ssmsHint": "Otwiera się w SQL Server Management Studio (.sqlplan)"
+  },
+  "misestimates": {
+    "label": "Błędy oszacowania",
+    "tip": "Operatory, w których rzeczywista liczba wierszy odbiegła od szacowanej 10 razy lub więcej",
+    "previous": "Poprzedni błąd oszacowania",
+    "next": "Następny błąd oszacowania",
+    "under": "Oszacowano {{est}} wierszy, a zwrócono {{actual}}: {{ratio}} razy więcej.",
+    "over": "Oszacowano {{est}} wierszy, a zwrócono {{actual}}: {{ratio}} razy mniej."
+  },
+  "findings": {
+    "title": "Zacznij od tego",
+    "go": "Przejdź",
+    "hotspotTime": "{{op}}: {{pct}}% czasu ({{ms}} ms)",
+    "hotspotCost": "{{op}}: {{pct}}% kosztu",
+    "misestimateUnder": "Błąd oszacowania w {{op}}: oszacowano {{est}} wierszy, zwrócono {{actual}} ({{ratio}} razy więcej)",
+    "misestimateOver": "Błąd oszacowania w {{op}}: oszacowano {{est}} wierszy, zwrócono {{actual}} ({{ratio}} razy mniej)",
+    "moreMisestimates_one": "Jest jeszcze {{count}} błąd oszacowania.",
+    "moreMisestimates_few": "Są jeszcze {{count}} błędy oszacowania.",
+    "moreMisestimates_many": "Jest jeszcze {{count}} błędów oszacowania.",
+    "moreMisestimates_other": "Jest jeszcze {{count}} błędu oszacowania.",
+    "warningOne": "{{op}}: {{text}}",
+    "warningMany": "{{text}} (w operatorach: {{count}})",
+    "bigScan": "{{op}} czyta całą tabelę: {{rows}} wierszy"
+  },
+  "stats": {
+    "button": "Aktualizuj statystyki…",
+    "tip": "Otwiera w nowym zapytaniu skrypt silnika aktualizujący statystyki tych tabel. DBine go nie uruchamia.",
+    "queryName": "Aktualizacja statystyk",
+    "noTables": "Ten operator nie czyta tabeli: nie ma statystyk do aktualizacji."
+  },
+  "flame": {
+    "tip": "Flame graph: szerokość każdego operatora odpowiada jego czasowi razem z operatorami, które go zasilają",
+    "unavailable": "Ten plan nie zawiera informacji o czasie ani koszcie",
+    "byTime": "Szerokość to czas każdego operatora razem z operatorami, które go zasilają; kolor to jego czas własny.",
+    "byCost": "Szerokość to szacowany koszt każdego operatora razem z operatorami, które go zasilają; kolor to jego koszt własny.",
+    "hint": "Kliknij, aby zobaczyć właściwości · dwukrotne kliknięcie przechodzi do diagramu",
+    "withBelow": "Razem z niższymi: {{value}}",
+    "own": "Własny: {{value}} ({{pct}}%)"
+  },
+  "ops": {
+    "tip": "Operatory na tabeli: pojedynczo albo zsumowane według tabeli lub typu",
+    "byOperator": "Według operatora",
+    "byObject": "Według tabeli",
+    "byKind": "Według typu",
+    "hint": "Kliknij, aby zobaczyć właściwości · dwukrotne kliknięcie przechodzi do diagramu",
+    "operator": "Operator",
+    "count": "Liczba",
+    "selfTime": "Czas własny",
+    "share": "% planu",
+    "selfCost": "Koszt własny",
+    "actualRows": "Rzeczywiste wiersze",
+    "estRows": "Szacowane wiersze",
+    "misestimate": "Błąd oszacowania"
+  },
+  "export": {
+    "button": "Eksportuj",
+    "tip": "Zapisz plan jako obraz lub stronę HTML",
+    "png": "Obraz PNG…",
+    "svg": "Obraz SVG…",
+    "html": "Strona HTML…",
+    "mask": "Ukryj wartości",
+    "maskHint": "Zastępuje znakiem ? literały zapytania i wartości warunków. Nazwy tabel i kolumn zostają.",
+    "title": "Plan wykonania",
+    "statement": "Zapytanie",
+    "operators_one": "{{count}} operator",
+    "operators_few": "{{count}} operatory",
+    "operators_many": "{{count}} operatorów",
+    "operators_other": "{{count}} operatora",
+    "footer": "Wyeksportowano z DBine dnia {{date}}",
+    "warning": "Ostrzeżenie",
+    "imageFailed": "Nie udało się narysować obrazu planu"
   }
 }
