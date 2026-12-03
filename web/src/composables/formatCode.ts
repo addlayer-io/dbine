@@ -72,9 +72,9 @@ async function formatSql(text: string, dialect: string, profile: FormatProfile):
       paramTypes: { custom: [{ regex: PARAM }] },
     });
   // T-SQL batches: `GO` is a client separator, not SQL; each batch alone.
-  if (language === 'transactsql' && /^\s*GO\s*$/im.test(text)) {
-    return text
-      .split(/^\s*GO\s*$/im)
+  const batches = language === 'transactsql' ? splitBatches(text) : null;
+  if (batches) {
+    return batches
       .map((b) => b.trim())
       .filter(Boolean)
       .map(one)
@@ -82,6 +82,35 @@ async function formatSql(text: string, dialect: string, profile: FormatProfile):
       .concat('\nGO\n');
   }
   return one(text);
+}
+
+/** sql-formatter's no-format comments (its own `DISABLE_COMMENT` token). */
+const NO_FORMAT_COMMENT = /\/\* *sql-formatter-(disable|enable) *\*\//g;
+const GO_LINE = /^\s*GO\s*$/i;
+
+/** A T-SQL script's batches, raw and in order, split at its `GO` lines; null
+ *  when no `GO` line lies outside a no-format region (a `GO` inside one is
+ *  text the user keeps as written, not a separator). */
+export function splitBatches(text: string): string[] | null {
+  const batches: string[] = [];
+  let current: string[] = [];
+  let inside = false;
+  for (const line of text.split('\n')) {
+    if (!inside && GO_LINE.test(line)) {
+      batches.push(current.join('\n'));
+      current = [];
+      continue;
+    }
+    current.push(line);
+    // The last no-format comment on the line decides what follows it.
+    let last: string | undefined;
+    for (const m of line.matchAll(NO_FORMAT_COMMENT)) last = m[1];
+    if (last) inside = last === 'disable';
+  }
+  if (!batches.length) return null;
+  const rest = current.join('\n');
+  if (rest.trim()) batches.push(rest);
+  return batches;
 }
 
 async function formatJs(text: string): Promise<string> {

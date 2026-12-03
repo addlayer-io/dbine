@@ -39,7 +39,7 @@ import { linter, lintGutter, type Diagnostic } from '@codemirror/lint';
 import type { FunctionInfo, Language } from '../api/types';
 import { useTranslation } from 'i18next-vue';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
-import type { Snippet } from '../composables/snippets';
+import { wrapSelection, type Snippet } from '../composables/snippets';
 import { insertColumnAt } from '../composables/insertColumns';
 import {
   fileCompletion, isTableSlot, nameCompletion, nameTree, quotePath, readerPathAt, readerSnippet, tableSlotAt,
@@ -518,9 +518,25 @@ function expandSnippet(v: EditorView): boolean {
   return true;
 }
 
+/** A wrapping snippet (`nofmt`) around the selection, as one undoable
+ *  change; the selected text stays byte for byte. */
+function wrapWith(v: EditorView, s: Snippet): void {
+  const r = v.state.selection.main;
+  const insert = wrapSelection(s.body, v.state.sliceDoc(r.from, r.to));
+  v.dispatch({ changes: { from: r.from, to: r.to, insert }, selection: { anchor: r.from + insert.length }, userEvent: 'input.complete', scrollIntoView: true });
+}
+
 /** The snippets as completion entries too (any language: not tied to one). */
 const snippetSource = (ctx: CompletionContext): CompletionResult | null => {
-  if (!props.snippets.length || props.readOnly || noSnippetAt(ctx.state, ctx.pos)) return null;
+  if (!props.snippets.length || props.readOnly) return null;
+  // With a selection, ⌃Space offers the snippets that wrap it.
+  if (!ctx.state.selection.main.empty) {
+    if (!ctx.explicit) return null;
+    const wraps = props.snippets.filter((s) => s.wrap);
+    if (!wraps.length) return null;
+    return { from: ctx.pos, options: wraps.map((s) => ({ label: s.abbr, detail: s.detail, type: 'snippet', boost: 50, apply: (v: EditorView) => wrapWith(v, s) })) };
+  }
+  if (noSnippetAt(ctx.state, ctx.pos)) return null;
   const word = abbreviationBefore(ctx.state, ctx.pos);
   // Not after a dot (`sales.`, `sales.or`): a name goes there, not a snippet,
   // even when the list was opened explicitly.
@@ -1097,6 +1113,8 @@ function openMenu(e: MouseEvent) {
   if (rw) {
     items.push({ label: t('editor:menu.comment'), shortcut: keyOf('editor.comment'), divided: true, action: act(toggleComment) });
     if (props.runActions) items.push({ label: t('editor:menu.format'), shortcut: keyOf('editor.format'), action: () => emit('format') });
+    const wrap = empty ? undefined : props.snippets.find((s) => s.wrap);
+    if (wrap) items.push({ label: t('editor:menu.noFormat'), action: act((v) => wrapWith(v, wrap)) });
   }
   items.push({ label: t('editor:menu.find'), shortcut: keyOf('editor.find'), divided: !rw, action: act(openSearchPanel) });
   items.push({ label: t('editor:menu.gotoLine'), shortcut: keyOf('editor.gotoLine'), action: act(gotoLine) });

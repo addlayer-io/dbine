@@ -23,6 +23,21 @@ export interface Snippet {
   /** What it inserts (the completion list's detail). */
   detail: string;
   user?: boolean;
+  /** It wraps the selection: its `${}` takes the selected text. */
+  wrap?: boolean;
+}
+
+/** Code left as written by the formatter (sql-formatter's own comments). */
+export const NOFMT_BODY = '/* sql-formatter-disable */\n${}\n/* sql-formatter-enable */';
+const nofmt = (): Snippet => ({ abbr: 'nofmt', body: NOFMT_BODY, detail: '/* sql-formatter-disable */ … enable', wrap: true });
+
+/** A wrapping snippet's body (no fields but its `${}`) with `selected` in its
+ *  `${}`, byte for byte. It isn't expanded as a template: that would re-indent
+ *  the selected lines and read a `${a}` in them as a field. */
+export function wrapSelection(body: string, selected: string): string {
+  const i = body.indexOf('${}');
+  if (i < 0) return body;
+  return body.slice(0, i) + selected + body.slice(i + 3);
 }
 
 /** The families with their own built-in set. */
@@ -141,6 +156,7 @@ function sqlSet(family: string, dialect: string): Snippet[] {
   } else if (family === 'sqlite') {
     out.push(s('tran', 'BEGIN;\n\n${}\n\nCOMMIT;', 'BEGIN … COMMIT'));
   }
+  out.push(nofmt());
   return out;
 }
 
@@ -157,6 +173,7 @@ function builtIn(family: SnippetFamily, dialect: string): Snippet[] {
       s('del', 'DELETE FROM ${1:table}\nWHERE ${2:key} = ${3:value};', 'DELETE FROM … WHERE …'),
       s('crt', 'CREATE TABLE ${1:table} (\n\t${2:id} uuid,\n\t${3:name} text,\n\tPRIMARY KEY (${2:id})\n);', 'CREATE TABLE … PRIMARY KEY'),
       s('bat', 'BEGIN BATCH\n\t${}\nAPPLY BATCH;', 'BEGIN BATCH … APPLY BATCH'),
+      nofmt(),
     ];
     case 'mongodb': return [
       s('find', 'db.${1:collection}.find({ ${2:field}: ${3:value} }).limit(${4:20})', 'db.….find({…})'),

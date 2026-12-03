@@ -601,6 +601,31 @@ engine's own syntax. It runs the text unchanged and stops looking for
 parameters in that tab; **Ask for parameters when running** in the editor
 menu turns it back on.
 
+## Formatting
+
+**Format** (⇧⌥F, or right-click › **Format**) formats the selection, or the
+whole text when nothing is selected, as one change that ⌘Z undoes.
+
+### Code left as written
+
+Code between these two comments is left exactly as written:
+
+```sql
+/* sql-formatter-disable */
+SELECT id,   name
+  FROM   t;      -- aligned by hand
+/* sql-formatter-enable */
+```
+
+- Only block comments (`/* … */`) work, with or without spaces inside them;
+  a `--` line comment doesn't.
+- A `disable` without its `enable` runs to the end of the text.
+- In SQL Server and Sybase scripts, a `GO` line inside the region stays in
+  it as written; it doesn't split the script into batches there.
+- To add the comments: type `nofmt` and press **Tab**. With a selection,
+  press ⌃Space and pick `nofmt`, or right-click › **Exclude from
+  formatting**: the selection is wrapped in them, unchanged.
+
 ## Snippets
 
 Type an abbreviation and press **Tab**: it expands and the cursor lands in
@@ -617,6 +642,7 @@ Each engine has its built-in set in its syntax:
 | `cte`, `ij`, `lj`, `exi` | `WITH`, `INNER JOIN`, `LEFT JOIN`, `WHERE EXISTS` |
 | `crt` | `CREATE TABLE` with the engine's identity column |
 | `tran`, `try`, `proc`, `func`, `ups`, `blk` | Depending on the engine: transaction, `TRY/CATCH`, procedure, plpgsql function, upsert, PL/SQL block |
+| `nofmt` | A region **Format** leaves as written (every SQL engine and Cassandra); with a selection, it wraps it (see [Formatting](#formatting)) |
 
 MongoDB (`find`, `agg`, `ins`, `upd`, `del`, `idx`…), Redis, etcd, Cypher,
 Flux, Elasticsearch/OpenSearch/Solr, CouchDB, Cassandra and KDB+'s q

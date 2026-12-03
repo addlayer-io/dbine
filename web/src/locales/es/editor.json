@@ -13,6 +13,7 @@
     "planActual": "Ejecutar con plan real",
     "comment": "Comentar o descomentar",
     "format": "Formatear",
+    "noFormat": "Excluir del formato",
     "find": "Buscar y reemplazar",
     "gotoLine": "Ir a la línea…",
     "optimize": "Optimizar consulta",

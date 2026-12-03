@@ -122,3 +122,38 @@ test('profiles apply to SQL and CQL editors only', () => {
   assert.equal(profilesApply('sql', 'q'), false);
   assert.equal(profilesApply('dax', ''), false);
 });
+
+const { splitBatches } = await import('./formatCode.ts');
+
+test('T-SQL: a GO inside a no-format region stays in it, untouched', async () => {
+  const text =
+    'select a from t\nGO\n/* sql-formatter-disable */\nselect   1\nGO\nselect   2\n/* sql-formatter-enable */\nselect b from u\nGO';
+  assert.equal(
+    await formatCode(text, 'sql', 'mssql'),
+    'select\n  a\nfrom\n  t\nGO\n\n/* sql-formatter-disable */\nselect   1\nGO\nselect   2\n/* sql-formatter-enable */\nselect\n  b\nfrom\n  u\nGO\n',
+  );
+  // A GO only inside a region: no batch separator is added.
+  const inner = '/* sql-formatter-disable */\nselect   1\nGO\nselect   2\n/* sql-formatter-enable */\nselect b from u';
+  assert.equal(splitBatches(inner), null);
+  assert.equal(
+    await formatCode(inner, 'sql', 'mssql'),
+    '/* sql-formatter-disable */\nselect   1\nGO\nselect   2\n/* sql-formatter-enable */\nselect\n  b\nfrom\n  u',
+  );
+  assert.deepEqual(splitBatches('a\nGO\nb'), ['a', 'b']);
+  assert.equal(splitBatches('select 1'), null);
+});
+
+test('a no-format region is kept as written; without its end it runs to the end', async () => {
+  assert.equal(
+    await formatCode(
+      'select a from t;\n/* sql-formatter-disable */\nselect   x,y   from  keep_me;\n/* sql-formatter-enable */\nselect b from u',
+      'sql',
+      'postgres',
+    ),
+    'select\n  a\nfrom\n  t;\n\n/* sql-formatter-disable */\nselect   x,y   from  keep_me;\n/* sql-formatter-enable */\nselect\n  b\nfrom\n  u',
+  );
+  assert.equal(
+    await formatCode('select a from t;\n/* sql-formatter-disable */\nselect   x,y   from  keep_me', 'sql', 'postgres'),
+    'select\n  a\nfrom\n  t;\n\n/* sql-formatter-disable */\nselect   x,y   from  keep_me',
+  );
+});
