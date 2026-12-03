@@ -41,6 +41,12 @@
   "preview": "Vista previa",
   "exportButton": "Exportar…",
   "importButton": "Importar…",
+  "connection": {
+    "label": "Formato",
+    "useActive": "El perfil por defecto ({{name}})",
+    "help": "El perfil con el que se formatea el SQL de esta conexión, para seguir el estilo de su equipo.",
+    "menu": "Perfil de formato"
+  },
   "import": {
     "done": "Perfiles importados: {{added}} nuevos, {{replaced}} reemplazados.",
     "invalid": "El archivo no es una exportación de perfiles de formato de DBine.",

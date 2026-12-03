@@ -254,3 +254,29 @@ export function freeName(base: string, profiles: FormatProfile[]): string {
   for (let n = 2; taken.has(nameKey(name)); n++) name = `${base.trim()} (${n})`;
   return name;
 }
+
+// -- per connection -------------------------------------------------------------------------------------
+
+/** A copy of the per-connection map with `connectionId` set to `profileId`;
+ *  null or '' removes it (the connection follows the profile in use). */
+export function withConnectionProfile(map: Record<string, string>, connectionId: string, profileId: string | null): Record<string, string> {
+  const next = { ...map };
+  if (profileId) next[connectionId] = profileId;
+  else delete next[connectionId];
+  return next;
+}
+
+/** The profile chosen for a connection: '' when none, or when its profile
+ *  was deleted (either way it formats with the one in use). */
+export function connectionProfileId(connectionId: string): string {
+  const id = useSettingsStore().get<Record<string, string>>(FORMAT_BY_CONNECTION_SETTING, {})[connectionId] ?? '';
+  return id === DEFAULT_PROFILE_ID || storedProfiles().some((p) => p.id === id) ? id : '';
+}
+
+/** Choose a connection's profile (null: the one in use); written only when it changes. */
+export async function setConnectionProfile(connectionId: string, profileId: string | null): Promise<void> {
+  const settings = useSettingsStore();
+  const map = settings.get<Record<string, string>>(FORMAT_BY_CONNECTION_SETTING, {});
+  if ((map[connectionId] ?? '') === (profileId ?? '')) return;
+  await settings.set(FORMAT_BY_CONNECTION_SETTING, withConnectionProfile(map, connectionId, profileId));
+}

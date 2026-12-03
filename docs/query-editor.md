@@ -636,6 +636,20 @@ every SQL engine and on Cassandra). Each profile sets:
 - `{{parameters}}` of library scripts stay whole with any profile, on every
   dialect.
 
+### A profile per connection
+
+A connection can format with its own profile, to follow the style of the
+team that owns that database:
+
+- In the connection's form, **Format** offers the profile in use, the
+  built-in **Default** or any of your profiles. It shows on every engine the
+  profiles apply to (SQL and CQL).
+- On DBine Enterprise connections, whose form belongs to the company, choose
+  it with right-click › **Format profile**. The choice is yours, on this
+  computer and the ones you sync with.
+- Every query tab on the connection formats with it. If its profile is
+  deleted, the connection goes back to the profile in use.
+
 ### Code left as written
 
 Code between these two comments is left exactly as written:

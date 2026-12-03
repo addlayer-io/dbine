@@ -62,6 +62,8 @@ import EnterpriseAccessDialog from './EnterpriseAccessDialog.vue';
 import { ENTERPRISE_ENABLED, useEnterpriseStore } from '../stores/enterprise';
 import { CONNECTION_OPTION, PROFILE_OPTION, type EnterpriseConnection, type EnterpriseProfile } from '../api/enterprise';
 import { closeOpenedFile, pickAndOpen, saveOpenedFile } from '../composables/openFiles';
+import { profilesApply } from '../composables/formatCode';
+import { DEFAULT_PROFILE_ID, connectionProfileId, profileFor, setConnectionProfile, storedProfiles } from '../composables/formatProfiles';
 import { codeObjects, foundFor, objectId, type CodeHit } from '../composables/explorerFilter';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -1065,6 +1067,20 @@ async function onContext(e: MouseEvent, n: TNode) {
           items.push({ label: t('enterprise:menu.requestOutsideHours'), divided: !e.profile.access?.until, action: () => ent.openRequest(e.connection, e.profile, true) });
         }
         items.push({ label: t('explorer:menu.copyConnectionName'), divided: !e?.profile.access?.until, action: () => copy(c.name) });
+        // Its formatter profile: a client-side choice, so here instead of the (company's) form.
+        if (d && profilesApply(d.language, d.dialect)) {
+          const chosen = connectionProfileId(cid!);
+          const active = profileFor(null);
+          const choice = (label: string, id: string): MenuItem => ({ label, checked: chosen === id, action: () => { void setConnectionProfile(cid!, id || null); } });
+          items.push({
+            label: t('format:connection.menu'),
+            children: [
+              choice(t('format:connection.useActive', { name: active.id === DEFAULT_PROFILE_ID ? t('format:defaultName') : active.name }), ''),
+              choice(t('format:defaultName'), DEFAULT_PROFILE_ID),
+              ...storedProfiles().map((p) => choice(p.name, p.id)),
+            ],
+          });
+        }
         break;
       }
       items.push({ label: t('explorer:menu.copyServer'), divided: true, action: () => copy(serverText(c)) });

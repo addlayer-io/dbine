@@ -1,5 +1,6 @@
 // Tests for the formatter's profiles (formatProfiles.ts): cleaning what is
-// stored or imported, JSON export and import, which profile applies. Run:
+// stored or imported, JSON export and import, which profile applies, names
+// and the per-connection choice. Run:
 // `node --test src/composables/formatProfiles.test.mjs` from web/ (Node 23.6+
 // strips the TypeScript types itself). Not part of the app's build.
 import { test } from 'node:test';
@@ -31,6 +32,7 @@ const {
   parseProfiles,
   profileNameError,
   resolveProfile,
+  withConnectionProfile,
 } = await import('./formatProfiles.ts');
 
 test('a stored or imported profile is cleaned: bad values take the default, numbers are clamped', () => {
@@ -133,4 +135,14 @@ test('profile names: required, unique ignoring case, and copies get a free name'
   assert.equal(profileNameError(list, 'Equipo', 'a'), null); // itself
   assert.equal(freeName('Equipo', list), 'Equipo (3)');
   assert.equal(freeName('Nuevo', list), 'Nuevo');
+});
+
+test('the per-connection choice: set, change, back to the general one, without touching the old map', () => {
+  const m1 = withConnectionProfile({}, 'c1', 'b');
+  assert.deepEqual(m1, { c1: 'b' });
+  const m2 = withConnectionProfile(m1, 'c2', 'default');
+  assert.deepEqual(m2, { c1: 'b', c2: 'default' });
+  assert.deepEqual(withConnectionProfile(m2, 'c1', null), { c2: 'default' });
+  assert.deepEqual(withConnectionProfile(m2, 'c1', ''), { c2: 'default' });
+  assert.deepEqual(m1, { c1: 'b' });
 });

@@ -26,6 +26,8 @@ import { mcpApi, type McpLevel } from '../api/mcp';
 import { inCodeEditor, isSaveShortcut, modalOpen } from '../composables/shortcuts';
 import { inFocusedEditor } from '../stores/editorGroups';
 import { openConnString } from '../composables/connString';
+import { profilesApply } from '../composables/formatCode';
+import { DEFAULT_PROFILE_ID, connectionProfileId, profileFor, setConnectionProfile, storedProfiles } from '../composables/formatProfiles';
 import { fieldRequired, formValue, LEGACY_TLS_OPTIONS, legacyTlsValues, newConnectionPort, portForLevel, tlsLevel, tlsOn, tlsWarning, writeTls, type TlsOriginal } from '../composables/tlsFields';
 
 // New / edit connection, as an editor tab. Step 1 picks the engine; step 2 is
@@ -58,6 +60,13 @@ const mcpLevel = ref<McpLevel | ''>('');
 const mcpDefault = ref<McpLevel>('schema');
 const mcpOn = ref(true);
 mcpApi.status().then((s) => { mcpDefault.value = s.default_level; mcpOn.value = s.enabled; }).catch(() => {});
+/** Its formatter profile: '' = the one in use (Configuración › Formato). */
+const formatProfile = ref('');
+const formatProfiles = computed(() => storedProfiles());
+const activeFormatName = computed(() => {
+  const p = profileFor(null);
+  return p.id === DEFAULT_PROFILE_ID ? t('format:defaultName') : p.name;
+});
 /** Why MCP can't go above read here (a `prod` tag, a read-only connection). */
 const mcpCap = computed(() => {
   if (tags.value.some((t) => t.trim().toLowerCase() === 'prod')) return 'capProd';
@@ -265,12 +274,14 @@ function pick(d: DriverInfo, existing: SavedConnection | null = null) {
     color.value = existing.color ?? '';
     tags.value = [...(existing.tags ?? [])];
     mcpLevel.value = existing.mcp_level ?? '';
+    formatProfile.value = connectionProfileId(existing.id);
     savePassword.value = existing.save_password;
   } else {
     name.value = '';
     color.value = '';
     tags.value = [];
     mcpLevel.value = '';
+    formatProfile.value = '';
     savePassword.value = true;
   }
   testResult.value = null;
@@ -484,6 +495,8 @@ async function save() {
       mcp_level: mcpLevel.value || null,
       updated_at: '',
     }, duplicateOf.value, tlsPinForgotten.value && !tlsPin.value.trim());
+    const d = driver.value;
+    await setConnectionProfile(saved.id, d && profilesApply(d.language, d.dialect) ? formatProfile.value || null : null);
     close();
     conns.connect(saved.id);
   } catch (e) {
@@ -641,6 +654,14 @@ function selectOptions(f: Field): [string, string][] {
               <template v-if="mcpCap"><br>{{ $t(`mcp:connection.${mcpCap}`) }}</template>
               <template v-if="!mcpOn"><br>{{ $t('mcp:connection.serverOff') }}</template>
             </div>
+          </el-form-item>
+          <el-form-item v-if="driver && profilesApply(driver.language, driver.dialect)" :label="$t('format:connection.label')">
+            <el-select v-model="formatProfile" style="width: 100%" :empty-values="[null, undefined]">
+              <el-option :label="$t('format:connection.useActive', { name: activeFormatName })" value="" />
+              <el-option :label="$t('format:defaultName')" :value="DEFAULT_PROFILE_ID" />
+              <el-option v-for="p in formatProfiles" :key="p.id" :label="p.name" :value="p.id" />
+            </el-select>
+            <div style="font-size: 12px; line-height: 1.5; color: var(--nm-text-dim); margin-top: 4px">{{ $t('format:connection.help') }}</div>
           </el-form-item>
         </template>
         <SshTunnelSection v-if="section === 'ssh'" v-model="ssh" :editing="!!editing" :drafts="drafts" :connection-id="editing?.id ?? null" :duplicate-of="duplicateOf" :driver="driver?.id ?? ''" />
