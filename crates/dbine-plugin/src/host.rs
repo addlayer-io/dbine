@@ -637,10 +637,9 @@ impl State {
                 self.driver(&driver)?
                     .rename_database_script(&database, &new_name, &objects)?,
             ),
-            Call::RefreshStatisticsScript { driver, objects } => Reply::Sync(
-                self.driver(&driver)?
-                    .refresh_statistics_script(&objects)?,
-            ),
+            Call::RefreshStatisticsScript { driver, objects } => {
+                Reply::Sync(self.driver(&driver)?.refresh_statistics_script(&objects)?)
+            }
             Call::TableDdl {
                 driver,
                 table,
