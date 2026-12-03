@@ -105,9 +105,18 @@ pub fn own_times_to_inclusive(node: &mut PlanNode) {
         own_times_to_inclusive(c);
     }
     if let Some(own) = node.self_ms {
-        let below: f64 = node.children.iter().filter_map(|c| c.actual_ms).sum();
+        let below: f64 = node.children.iter().filter_map(timed).sum();
         node.actual_ms = Some(own + below);
     }
+}
+
+/// A node's time with what's below it: its own `actual_ms`, else (an
+/// operator the engine doesn't time) its children's added up.
+fn timed(n: &PlanNode) -> Option<f64> {
+    n.actual_ms.or_else(|| {
+        let below: Vec<f64> = n.children.iter().filter_map(timed).collect();
+        (!below.is_empty()).then(|| below.iter().sum())
+    })
 }
 
 #[cfg(test)]
@@ -164,6 +173,17 @@ Sort
         let join = &root.children[0];
         assert_eq!((join.self_ms, join.actual_ms), (Some(10.0), Some(17.5)));
         assert_eq!(join.children[1].actual_ms, Some(2.5));
+
+        // An operator without a time passes its children's up.
+        let mut root = own(
+            1.0,
+            vec![PlanNode {
+                children: vec![own(4.0, vec![])],
+                ..Default::default()
+            }],
+        );
+        own_times_to_inclusive(&mut root);
+        assert_eq!(root.actual_ms, Some(5.0));
     }
 
     #[test]

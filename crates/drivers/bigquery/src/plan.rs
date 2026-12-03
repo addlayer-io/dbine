@@ -8,7 +8,10 @@
 //! - Actual: the job's `statistics.query.queryPlan`: its stages, each fed
 //!   by `inputStages`; the final stage (the one nobody reads) is the root.
 //!   Slot time goes to `self_cost`, so the UI's cost shares are shares of
-//!   slot time.
+//!   slot time. A stage's duration is its own work (`self_ms`) and
+//!   `actual_ms` adds up the stages that feed it (stages overlap in wall
+//!   time: the job's own duration is in the root's props, and is the
+//!   `actual_ms` of a synthetic root over several final stages).
 
 use dbine_driver::{Plan, PlanNode};
 use serde_json::Value;
@@ -215,6 +218,7 @@ pub(crate) fn job_plan(statement: &str, job: &Value) -> Plan {
     } else {
         stage_tree(&stages)
     };
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     let mut top = Vec::new();
     if let Some(id) = job.pointer("/jobReference/jobId").and_then(Value::as_str) {
         top.push(("Trabajo".to_string(), id.to_string()));
@@ -349,7 +353,7 @@ fn stage_node(s: &Value) -> PlanNode {
     n.actual_rows = f("recordsWritten");
     n.self_cost = f("slotMs");
     n.executions = f("completedParallelInputs").or_else(|| f("parallelInputs"));
-    n.actual_ms = match (f("startMs"), f("endMs")) {
+    n.self_ms = match (f("startMs"), f("endMs")) {
         (Some(a), Some(b)) if b >= a => Some(b - a),
         _ => f("computeMsMax"),
     };
@@ -485,11 +489,34 @@ mod tests {
             (orders.object.as_deref(), orders.actual_rows),
             (Some("p.ds.orders"), Some(5_000_000.0))
         );
-        assert_eq!(orders.actual_ms, Some(1000.0));
+        assert_eq!(
+            (orders.self_ms, orders.actual_ms),
+            (Some(1000.0), Some(1000.0))
+        );
+        assert_eq!(cust.actual_ms, Some(6.0));
+        // The join's own 350 ms plus the two inputs below it; the root
+        // (Output, 2 ms of its own) adds them all up.
+        assert_eq!((join.self_ms, join.actual_ms), (Some(350.0), Some(1356.0)));
+        assert_eq!((root.self_ms, root.actual_ms), (Some(2.0), Some(1358.0)));
         assert_eq!(orders.executions, Some(40.0));
         assert!(orders.warnings.iter().any(|w| w.starts_with("Desbalance")));
         assert!(cust.warnings.is_empty());
         assert_eq!(cust.self_cost, Some(200.0));
+    }
+
+    /// Two final stages: the synthetic root keeps the job's wall time.
+    #[test]
+    fn synthetic_root_keeps_the_wall_time() {
+        let job: Value = serde_json::from_str(
+            r#"{"statistics": {"startTime": "1000", "endTime": "1900", "query": {"queryPlan": [
+                {"name": "S00: Input", "id": "0", "startMs": "1000", "endMs": "1500"},
+                {"name": "S01: Output", "id": "1", "startMs": "1100", "endMs": "1800"}]}}}"#,
+        )
+        .unwrap();
+        let p = job_plan("q", &job);
+        assert_eq!(p.root.op, "QUERY");
+        assert_eq!((p.root.self_ms, p.root.actual_ms), (None, Some(900.0)));
+        assert_eq!(p.root.children[0].actual_ms, Some(700.0));
     }
 
     #[test]

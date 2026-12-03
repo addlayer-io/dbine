@@ -247,13 +247,26 @@ pub fn from_metrics(
             .find(|(n, _)| n.eq_ignore_ascii_case(k))
             .map(|(_, v)| *v)
     };
-    let node = |op: &str, ms: &str| PlanNode {
+    // Each phase's own time. The runtime's (`VMExecutionTimeInMs`)
+    // includes the index lookup, the document load and the output writing
+    // (as the SDKs' query metrics read it): its own is the rest.
+    let node = |op: &str, own: Option<f64>| PlanNode {
         op: op.into(),
-        actual_ms: get(ms),
+        self_ms: own,
         ..Default::default()
     };
+    let (lookup_ms, load_ms, write_ms) = (
+        get("indexLookupTimeInMs"),
+        get("documentLoadTimeInMs"),
+        get("writeOutputTimeInMs"),
+    );
+    let inner = [lookup_ms, load_ms, write_ms];
+    let vm_own = match get("VMExecutionTimeInMs") {
+        Some(vm) => Some((vm - inner.iter().flatten().sum::<f64>()).max(0.0)),
+        None => inner.iter().any(Option::is_some).then_some(0.0),
+    };
 
-    let mut lookup = node("Index Lookup", "indexLookupTimeInMs");
+    let mut lookup = node("Index Lookup", lookup_ms);
     lookup.object = Some(container.to_string());
     let mut used = Vec::new();
     let mut suggested = Vec::new();
@@ -285,7 +298,7 @@ pub fn from_metrics(
     }
     lookup.actual_rows = get("indexHitDocumentCount");
 
-    let mut load = node("Document Load", "documentLoadTimeInMs");
+    let mut load = node("Document Load", load_ms);
     load.actual_rows = get("retrievedDocumentCount");
     if let Some(v) = get("retrievedDocumentSize") {
         load.props
@@ -293,7 +306,7 @@ pub fn from_metrics(
     }
     load.children.push(lookup);
 
-    let mut vm = node("Runtime Execution", "VMExecutionTimeInMs");
+    let mut vm = node("Runtime Execution", vm_own);
     vm.actual_rows = get("outputDocumentCount");
     for k in [
         "instructionCount",
@@ -306,7 +319,7 @@ pub fn from_metrics(
     }
     vm.children.push(load);
 
-    let mut output = node("Write Output", "writeOutputTimeInMs");
+    let mut output = node("Write Output", write_ms.or(vm_own.map(|_| 0.0)));
     output.actual_rows = get("outputDocumentCount");
     if let Some(v) = get("outputDocumentSize") {
         output
@@ -355,6 +368,8 @@ pub fn from_metrics(
         ));
     }
     root.children.push(output);
+    // The root keeps the server's total (compilation and planning too).
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     let raw =
         json!({ "queryMetrics": metrics, "indexMetrics": index_json, "requestCharge": charge });
     Plan {
@@ -436,13 +451,20 @@ indexUtilizationRatio=0.00"
         assert!(r.warnings.iter().any(|w| w.contains("/age/?")));
         let out = &r.children[0];
         assert_eq!(out.op, "Write Output");
+        // VMExecutionTime (1.2) holds the lookup (0.3), the load (0.8) and
+        // the output writing (0.01): the runtime's own is 0.09, and the
+        // output's subtree adds back up to 1.2.
+        assert!((out.actual_ms.unwrap() - 1.2).abs() < 1e-9);
         let vm = &out.children[0];
         assert_eq!(vm.op, "Runtime Execution");
-        assert_eq!(vm.actual_ms, Some(1.2));
+        assert!((vm.self_ms.unwrap() - 0.09).abs() < 1e-9);
+        assert!((vm.actual_ms.unwrap() - 1.19).abs() < 1e-9);
         let load = &vm.children[0];
         assert_eq!(load.actual_rows, Some(1500.0));
+        assert!((load.actual_ms.unwrap() - 1.1).abs() < 1e-9);
         let lookup = &load.children[0];
         assert_eq!(lookup.op, "Index Lookup");
+        assert_eq!((lookup.self_ms, lookup.actual_ms), (Some(0.3), Some(0.3)));
         assert_eq!(lookup.warnings, ["Índice sugerido: /age/?"]);
         assert!(lookup
             .props

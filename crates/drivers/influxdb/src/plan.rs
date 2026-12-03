@@ -6,6 +6,10 @@
 //!   `EXPLAIN ANALYZE` draws a tree (`└── select`, `├── key: value`);
 //! - Flux (2.x): no estimated plan; the `profiler` package adds the query
 //!   plan (a DOT digraph) and per-operator durations to the run.
+//!
+//! DataFusion's `elapsed_compute` and Flux's per-operator durations are
+//! each operator's own time: they go to `self_ms` and `actual_ms` adds up
+//! the subtree. InfluxQL's are the whole statement's (inclusive).
 
 use dbine_driver::PlanNode;
 use serde_json::Value as J;
@@ -37,6 +41,28 @@ fn nest(items: Vec<(usize, PlanNode)>) -> Option<PlanNode> {
             ..Default::default()
         }),
     }
+}
+
+/// Operators the engine didn't time (DataFusion's without
+/// `elapsed_compute`, Flux operators without a profiler row) that have
+/// timed ones below get 0 ms of their own, so the time below adds up
+/// through them. Returns whether `n` or anything below it has a time.
+fn bridge_untimed(n: &mut PlanNode) -> bool {
+    let mut below = false;
+    for c in &mut n.children {
+        below |= bridge_untimed(c);
+    }
+    let timed = n.self_ms.is_some() || n.actual_ms.is_some();
+    if !timed && below {
+        n.self_ms = Some(0.0);
+    }
+    timed || below
+}
+
+/// Own times into subtree times, through untimed operators.
+fn add_up(root: &mut PlanNode) {
+    bridge_untimed(root);
+    dbine_driver::plan::own_times_to_inclusive(root);
 }
 
 /// `a=1, b=[x, y], c` split on the commas outside brackets.
@@ -100,7 +126,9 @@ pub fn datafusion_tree(text: &str) -> Option<PlanNode> {
             (depth, datafusion_node(l.trim()))
         })
         .collect();
-    nest(items)
+    let mut root = nest(items)?;
+    add_up(&mut root);
+    Some(root)
 }
 
 fn datafusion_node(line: &str) -> PlanNode {
@@ -127,7 +155,7 @@ fn datafusion_node(line: &str) -> PlanNode {
                 };
                 match k {
                     "output_rows" => n.actual_rows = v.parse().ok(),
-                    "elapsed_compute" => n.actual_ms = duration_ms(v),
+                    "elapsed_compute" => n.self_ms = duration_ms(v),
                     "spill_count" if v != "0" => {
                         n.warnings.push("Volcó datos a disco (spill)".into())
                     }
@@ -392,7 +420,7 @@ pub fn flux_profile_tree(query: Option<&Row>, operators: &[Row]) -> PlanNode {
             .iter()
             .find(|o| get(o, "Label").and_then(J::as_str) == Some(label.as_str()))
         {
-            n.actual_ms = ns_ms(get(o, "DurationSum"));
+            n.self_ms = ns_ms(get(o, "DurationSum"));
             n.executions = get(o, "Count").and_then(J::as_f64);
             if let Some(t) = get(o, "Type").and_then(J::as_str) {
                 n.detail = t.trim_start_matches('*').to_string();
@@ -412,6 +440,7 @@ pub fn flux_profile_tree(query: Option<&Row>, operators: &[Row]) -> PlanNode {
         }
     }
     apply(&mut tree, operators);
+    add_up(&mut tree);
     let Some(q) = query else { return tree };
     let mut root = PlanNode {
         op: "Consulta Flux".into(),
@@ -472,7 +501,9 @@ AggregateExec: mode=FinalPartitioned, gby=[host@0 as host], aggr=[avg(cpu.v)], m
         let root = datafusion_tree(t).unwrap();
         assert_eq!(root.op, "AggregateExec");
         assert_eq!(root.actual_rows, Some(2.0));
-        assert!((root.actual_ms.unwrap() - 1.243841).abs() < 1e-9);
+        // Its own 1.243841 ms plus the coalesce's 13.256 µs below it.
+        assert!((root.self_ms.unwrap() - 1.243841).abs() < 1e-9);
+        assert!((root.actual_ms.unwrap() - 1.257097).abs() < 1e-9);
         assert!(root
             .props
             .contains(&("gby".to_string(), "[host@0 as host]".to_string())));
@@ -486,12 +517,33 @@ AggregateExec: mode=FinalPartitioned, gby=[host@0 as host], aggr=[avg(cpu.v)], m
             ["DeduplicateExec", "FilterExec"]
         );
         assert_eq!(coalesce.children[0].detail, "[host@0 ASC,time@2 ASC]");
+        // Nothing timed below the dedup: it stays without time.
+        assert_eq!(coalesce.children[0].actual_ms, None);
         assert_eq!(coalesce.children[1].detail, "host@0 = a");
         let logical = datafusion_tree("Sort: cpu.host ASC NULLS LAST\n  TableScan: cpu projection=[host, v], partial_filters=[x]").unwrap();
         assert_eq!(logical.children[0].object.as_deref(), Some("cpu"));
         assert!(logical.children[0]
             .props
             .contains(&("projection".to_string(), "[host, v]".to_string())));
+    }
+
+    #[test]
+    fn datafusion_times_add_up_through_untimed_operators() {
+        let t = "\
+ProjectionExec: expr=[a], metrics=[output_rows=2, elapsed_compute=1ms]
+  RepartitionExec: partitioning=RoundRobinBatch(4), metrics=[output_rows=2, fetch_time=3ms]
+    SortExec: expr=[a@0 ASC], metrics=[output_rows=2, elapsed_compute=2ms]
+      ParquetExec: file_groups={1 group}, metrics=[output_rows=2]
+";
+        let root = datafusion_tree(t).unwrap();
+        assert_eq!((root.self_ms, root.actual_ms), (Some(1.0), Some(3.0)));
+        let repartition = &root.children[0];
+        assert_eq!(
+            (repartition.self_ms, repartition.actual_ms),
+            (Some(0.0), Some(2.0))
+        );
+        let parquet = &repartition.children[0].children[0];
+        assert_eq!((parquet.self_ms, parquet.actual_ms), (None, None));
     }
 
     #[test]
@@ -574,10 +626,14 @@ AggregateExec: mode=FinalPartitioned, gby=[host@0 as host], aggr=[avg(cpu.v)], m
         assert!((root.actual_ms.unwrap() - 8.59243).abs() < 1e-9);
         let mean = &root.children[0];
         assert_eq!(mean.op, "mean");
+        // No profiler row for `mean`: 0 of its own, the filter's below.
+        assert_eq!(mean.self_ms, Some(0.0));
+        assert!((mean.actual_ms.unwrap() - 1.434294).abs() < 1e-9);
         let filter = &mean.children[0];
         assert_eq!(filter.op, "filter");
         assert_eq!(filter.detail, "universe.filterTransformation");
         assert!((filter.actual_ms.unwrap() - 1.434294).abs() < 1e-9);
+        assert_eq!(filter.self_ms, filter.actual_ms);
         let read = &filter.children[0];
         assert_eq!(read.op, "ReadRange");
         assert!(read.props.contains(&("start".to_string(), "0".to_string())));

@@ -2,9 +2,11 @@
 //! as [`PlanNode`] trees. DuckDB reports no costs; estimates come as
 //! `Estimated Cardinality`. A measured plan (DuckDB 2.0) is a profile
 //! object whose `operator` tree carries `intermediate_rows` and `timing`
-//! (seconds).
+//! (seconds): each operator's own time, so it goes to `self_ms` and
+//! `actual_ms` adds up the subtree.
 
-use dbine_driver::{Plan, PlanNode};
+use dbine_driver::sql::{quote_ident, Quote};
+use dbine_driver::{Plan, PlanNode, SyncScript};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +114,7 @@ fn num(v: Option<&Value>) -> Option<f64> {
 /// `EXPLAIN_ANALYZE`, and `query.total_time` is the whole query.
 pub(crate) fn duck_json(statement: &str, raw: &str, actual: bool) -> Result<Plan, String> {
     let v: Value = serde_json::from_str(raw).map_err(|e| format!("plan JSON ilegible: {e}"))?;
-    let root = match &v {
+    let mut root = match &v {
         Value::Array(items) => match items.as_slice() {
             [one] => node(one),
             many => PlanNode {
@@ -124,6 +126,7 @@ pub(crate) fn duck_json(statement: &str, raw: &str, actual: bool) -> Result<Plan
         Value::Object(m) => profile(m)?,
         _ => return Err("plan JSON inesperado".into()),
     };
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     Ok(Plan {
         statement: statement.into(),
         root,
@@ -218,7 +221,7 @@ fn node(v: &Value) -> PlanNode {
         object: e("Table").or_else(|| e("Function")),
         est_rows,
         actual_rows,
-        actual_ms: num(v.get("operator_timing"))
+        self_ms: num(v.get("operator_timing"))
             .or_else(|| num(v.get("timing")))
             .map(|s| s * 1000.0),
         ..Default::default()
@@ -246,6 +249,37 @@ fn node(v: &Value) -> PlanNode {
         .map(|c| c.iter().map(node).collect())
         .unwrap_or_default();
     n
+}
+
+/// `ANALYZE` for the tables behind plan objects (the plan's "Actualizar
+/// estadísticas…"). DuckDB names a scanned table `catalog.schema.table`
+/// (1.1 on); an unqualified name is a table function (`RANGE`,
+/// `READ_PARQUET`), which has no statistics, so it's skipped.
+pub(crate) fn refresh_statistics(objects: &[String]) -> SyncScript {
+    let mut statements: Vec<String> = Vec::new();
+    for o in objects {
+        let parts: Vec<&str> = o.trim().split('.').collect();
+        let name: Vec<String> = match parts.as_slice() {
+            [_] => continue,
+            [schema, table] => vec![schema.to_string(), table.to_string()],
+            [catalog, schema, table @ ..] => {
+                vec![catalog.to_string(), schema.to_string(), table.join(".")]
+            }
+            [] => continue,
+        };
+        if name.iter().any(|p| p.is_empty()) {
+            continue;
+        }
+        let q: Vec<String> = name.iter().map(|p| quote_ident(Quote::Double, p)).collect();
+        let s = format!("ANALYZE {};", q.join("."));
+        if !statements.contains(&s) {
+            statements.push(s);
+        }
+    }
+    SyncScript {
+        statements,
+        warnings: vec![],
+    }
 }
 
 #[cfg(test)]
@@ -322,7 +356,10 @@ mod tests {
         let root = &p.root;
         assert_eq!(root.op, "HASH_JOIN");
         assert_eq!(root.actual_rows, Some(2500.0));
-        assert!((root.actual_ms.unwrap() - 0.999377).abs() < 1e-9);
+        // `operator_timing` is the operator's own time; `actual_ms` adds
+        // the scan below it.
+        assert!((root.self_ms.unwrap() - 0.999377).abs() < 1e-9);
+        assert!((root.actual_ms.unwrap() - (0.999377 + 1.368875)).abs() < 1e-9);
         assert!(root.warnings.iter().any(|w| w.starts_with("Estimación")));
         assert!(root
             .props
@@ -330,11 +367,59 @@ mod tests {
             .any(|(k, v)| k == "Tiempo total (ms)" && v == "5.20"));
         let scan = &root.children[0];
         assert_eq!(scan.actual_rows, Some(500.0));
+        assert!((scan.actual_ms.unwrap() - 1.368875).abs() < 1e-9);
         assert!(scan
             .props
             .iter()
             .any(|(k, v)| k == "operator_rows_scanned" && v == "96256"));
         assert!(scan.warnings.iter().any(|w| w.starts_with("Estimación")));
+    }
+
+    /// DuckDB 2.0's profile: `timing` per operator, wrappers skipped.
+    #[test]
+    fn own_times_add_up_the_tree() {
+        let raw = r#"{"operator": [{"type": "RESULT_COLLECTOR", "timing": 0.0, "children": [
+            {"type": "EXPLAIN_ANALYZE", "timing": 1.25e-7, "children": [
+              {"type": "HASH_JOIN", "timing": 0.002, "intermediate_rows": 10, "extra_info": {"Estimated Cardinality": "10"}, "children": [
+                {"type": "TABLE_SCAN", "timing": 0.001, "intermediate_rows": 10, "extra_info": {"Table": "memory.ventas.clientes"}, "children": []},
+                {"type": "TABLE_SCAN", "timing": 0.0005, "intermediate_rows": 10, "extra_info": {"Function": "RANGE"}, "children": []}
+              ]}]}]}], "query": {"total_time": 0.004}}"#;
+        let p = duck_json("q", raw, true).unwrap();
+        let join = &p.root;
+        assert_eq!(join.op, "HASH_JOIN");
+        assert!((join.self_ms.unwrap() - 2.0).abs() < 1e-9);
+        assert!((join.actual_ms.unwrap() - 3.5).abs() < 1e-9);
+        let range = &join.children[1];
+        assert!((range.self_ms.unwrap() - 0.5).abs() < 1e-9);
+        assert_eq!(range.actual_ms, range.self_ms);
+        // An estimated plan has no times.
+        let e = duck_json("q", ESTIMATED, false).unwrap();
+        assert_eq!((e.root.actual_ms, e.root.self_ms), (None, None));
+    }
+
+    #[test]
+    fn statistics_refresh_per_table() {
+        let s = refresh_statistics(&[
+            "memory.ventas.clientes".into(),
+            "RANGE".into(),
+            "memory.ventas.clientes".into(),
+            "ventas.pedidos".into(),
+            "memory.main.T.x".into(),
+            "a\"b.c".into(),
+        ]);
+        assert_eq!(
+            s.statements,
+            [
+                r#"ANALYZE "memory"."ventas"."clientes";"#,
+                r#"ANALYZE "ventas"."pedidos";"#,
+                r#"ANALYZE "memory"."main"."T.x";"#,
+                r#"ANALYZE "a""b"."c";"#,
+            ]
+        );
+        assert!(s.warnings.is_empty());
+        assert!(refresh_statistics(&["READ_PARQUET".into()])
+            .statements
+            .is_empty());
     }
 
     #[test]

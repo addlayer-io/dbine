@@ -5,7 +5,10 @@
 //!   parser is the trino driver's, copied (this crate can't depend on it).
 //! - Actual: the statement runs once and `GetQueryRuntimeStatistics` gives
 //!   its stages (rows, bytes, time) with each stage's operator tree; no
-//!   second run, so nothing is scanned or billed twice.
+//!   second run, so nothing is scanned or billed twice. A stage's time is
+//!   its own work (`self_ms` of its top operator); `actual_ms` adds up the
+//!   stages below, so the root's is the total of all of them (stages
+//!   overlap in wall time: the query's own is in the root's props).
 //!
 //! Trino's cost estimates are per operator, not cumulative: they go to
 //! `self_cost` and `total_cost` is summed up the tree.
@@ -279,6 +282,8 @@ pub(crate) fn runtime_plan(
         .get("OutputStage")
         .filter(|s| s.get("QueryStagePlan").is_some_and(|p| !p.is_null()))?;
     let mut root = stage_tree(stage);
+    bridge_untimed(&mut root);
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     let mut top = props;
     for (label, group, key) in [
         ("Filas leídas", "Rows", "InputRows"),
@@ -345,7 +350,7 @@ fn stage_tree(stage: &Value) -> PlanNode {
     stitch(&mut n, &mut subs, &remote_ids);
     n.children.extend(subs.into_values());
     n.actual_rows = num(stage.get("OutputRows"));
-    n.actual_ms = num(stage.get("ExecutionTime"));
+    n.self_ms = num(stage.get("ExecutionTime"));
     let mut props = Vec::new();
     if let Some(id) = num(stage.get("StageId")) {
         props.push(("Etapa".to_string(), fmt_num(id)));
@@ -364,6 +369,22 @@ fn stage_tree(stage: &Value) -> PlanNode {
     }
     n.props.splice(0..0, props);
     n
+}
+
+/// The operators inside a stage have no time of their own (the stage's is
+/// on its top operator): those with a timed stage below them get 0 ms, so
+/// that stage's time adds up through them. Returns whether `n` or
+/// anything below it has a time.
+fn bridge_untimed(n: &mut PlanNode) -> bool {
+    let mut below = false;
+    for c in &mut n.children {
+        below |= bridge_untimed(c);
+    }
+    let timed = n.self_ms.is_some() || n.actual_ms.is_some();
+    if !timed && below {
+        n.self_ms = Some(0.0);
+    }
+    timed || below
 }
 
 /// A `QueryStagePlan` node: `Name`, `Identifier`, `Children`,
@@ -499,15 +520,25 @@ mod tests {
             .props
             .iter()
             .any(|(k, v)| k == "Tiempo total (ms)" && v == "1594"));
-        assert_eq!((root.actual_rows, root.actual_ms), (Some(5.0), Some(12.0)));
+        // Stage 0's own 12 ms plus stage 1's 1320 below it.
+        assert_eq!(root.actual_rows, Some(5.0));
+        assert_eq!((root.self_ms, root.actual_ms), (Some(12.0), Some(1332.0)));
+        let top_n = &root.children[0];
+        assert_eq!((top_n.self_ms, top_n.actual_ms), (Some(0.0), Some(1320.0)));
         let remote = &root.children[0].children[0];
         assert_eq!(remote.op, "RemoteSource");
+        assert_eq!(remote.actual_ms, Some(1320.0));
         let agg = &remote.children[0];
         assert_eq!(
             (agg.op.as_str(), agg.detail.as_str()),
             ("Aggregate", "name")
         );
-        assert_eq!(agg.actual_ms, Some(1320.0));
+        assert_eq!((agg.self_ms, agg.actual_ms), (Some(1320.0), Some(1320.0)));
+        // The scan inside stage 1 has no time of its own.
+        assert_eq!(
+            (agg.children[0].self_ms, agg.children[0].actual_ms),
+            (None, None)
+        );
         assert!(agg.props.iter().any(|(k, v)| k == "Etapa" && v == "1"));
         assert_eq!(
             agg.children[0].object.as_deref(),

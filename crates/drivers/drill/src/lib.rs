@@ -160,6 +160,16 @@ impl Driver for DrillDriver {
         true
     }
 
+    /// `ANALYZE TABLE … COMPUTE STATISTICS` of the tables a plan read
+    /// ([`plan::refresh_statistics`]).
+    fn supports_refresh_statistics(&self) -> bool {
+        true
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        Ok(plan::refresh_statistics(objects))
+    }
+
     fn supports_profiler(&self) -> bool {
         true
     }
@@ -1554,6 +1564,18 @@ impl Session for DrillSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_refresh_is_offered() {
+        let d = &drivers()[0];
+        assert!(d.supports_refresh_statistics());
+        assert_eq!(
+            d.refresh_statistics_script(&["dfs.tmp.t".into()])
+                .unwrap()
+                .statements,
+            ["ANALYZE TABLE `dfs`.`tmp`.`t` COMPUTE STATISTICS;"]
+        );
+    }
 
     #[test]
     fn every_monitor_metric_says_what_it_is() {

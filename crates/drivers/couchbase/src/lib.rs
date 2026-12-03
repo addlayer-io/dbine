@@ -172,6 +172,17 @@ impl Driver for CouchbaseDriver {
         true
     }
 
+    /// `UPDATE STATISTICS … INDEX ALL` of the keyspaces a plan read
+    /// ([`plan::refresh_statistics`]): the statistics of the cost-based
+    /// optimizer, whose estimates the plan shows.
+    fn supports_refresh_statistics(&self) -> bool {
+        true
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        Ok(plan::refresh_statistics(objects))
+    }
+
     /// `system:indexes` + the index service's statistics (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
@@ -2653,6 +2664,18 @@ fn text_of(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_refresh_is_offered() {
+        let d = &drivers()[0];
+        assert!(d.supports_refresh_statistics());
+        assert_eq!(
+            d.refresh_statistics_script(&["b.s.c".into()])
+                .unwrap()
+                .statements,
+            ["UPDATE STATISTICS FOR `b`.`s`.`c` INDEX ALL;"]
+        );
+    }
 
     #[test]
     fn base64_vector_results_are_marked_and_typed_scripts_write_base64() {

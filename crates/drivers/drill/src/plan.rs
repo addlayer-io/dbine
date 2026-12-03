@@ -7,9 +7,13 @@
 //! and the indentation gives the nesting. A profile (`/profiles/{id}.json`)
 //! reports, per fragment and operator, the records each input received and
 //! the processing time: an operator's actual rows are what its parent
-//! received from it.
+//! received from it. The time is the operator's own (`self_ms`), summed
+//! over the minor fragments that ran it in parallel; `actual_ms` adds up
+//! the subtree. The estimate is for the whole operator, so the parallel
+//! copies are a property ("Fragmentos"), not `executions`.
 
-use dbine_driver::{Plan, PlanNode};
+use dbine_driver::sql::{quote_ident, Quote};
+use dbine_driver::{Plan, PlanNode, SyncScript};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -59,7 +63,7 @@ fn node_of(text: &str) -> PlanNode {
             .strip_prefix("table=[[")
             .and_then(|r| r.split("]]").next())
         {
-            n.object = Some(t.split(", ").collect::<Vec<_>>().join("."));
+            n.object = Some(sql_path(t.split(", ")));
         }
     }
     if let Some(i) = attrs.find("rowcount = ") {
@@ -236,8 +240,8 @@ pub fn actual(stmt: &str, text: &str, profile: &Value) -> Plan {
         let s = me.and_then(|id| stats.get(&id));
         n.actual_rows = rows_in.or_else(|| s.and_then(|s| s.inputs.first().copied()));
         if let Some(s) = s {
-            n.actual_ms = Some(s.nanos / 1e6);
-            n.executions = Some(s.minors as f64);
+            n.self_ms = Some(s.nanos / 1e6);
+            n.props.push(("Fragmentos".into(), s.minors.to_string()));
             n.props
                 .push(("memoria pico".into(), format!("{:.0} bytes", s.peak)));
             if !s.kind.is_empty() {
@@ -251,12 +255,86 @@ pub fn actual(stmt: &str, text: &str, profile: &Value) -> Plan {
     }
     let mut at = 0;
     fill(&mut root, &ids, &mut at, &stats, None);
+    dbine_driver::plan::own_times_to_inclusive(&mut root);
     Plan {
         statement: stmt.to_string(),
         root,
         actual: true,
         raw_format: "text".into(),
         raw: text.to_string(),
+    }
+}
+
+/// A table's path as Drill SQL: `dfs.tmp.`a.parquet``, each part between
+/// backticks only when it isn't a plain identifier (file names, `/`).
+fn sql_path<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+    parts
+        .map(|p| {
+            let plain = p
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if plain {
+                p.to_string()
+            } else {
+                quote_ident(Quote::Backtick, p)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// The parts of a dotted path, a part between backticks kept whole
+/// (``` `` ``` for a backtick in it). `None` if a backtick isn't closed.
+fn path_parts(s: &str) -> Option<Vec<String>> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut chars = s.trim().chars().peekable();
+    let mut quoted = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '`' if quoted && chars.peek() == Some(&'`') => {
+                chars.next();
+                cur.push('`');
+            }
+            '`' => quoted = !quoted,
+            '.' if !quoted => parts.push(std::mem::take(&mut cur)),
+            c => cur.push(c),
+        }
+    }
+    if quoted {
+        return None;
+    }
+    parts.push(cur);
+    Some(parts)
+}
+
+/// `ANALYZE TABLE … COMPUTE STATISTICS` for the tables behind plan objects
+/// (Drill 1.16 on: it writes the statistics next to the table, so the
+/// workspace must be writable). `sys` and `INFORMATION_SCHEMA` are skipped.
+pub(crate) fn refresh_statistics(objects: &[String]) -> SyncScript {
+    let mut statements: Vec<String> = Vec::new();
+    for parts in objects.iter().filter_map(|o| path_parts(o)) {
+        let system = parts.len() > 1
+            && ["sys", "information_schema"]
+                .iter()
+                .any(|s| parts[0].eq_ignore_ascii_case(s));
+        if system || parts.iter().any(|p| p.is_empty()) {
+            continue;
+        }
+        let name: Vec<String> = parts
+            .iter()
+            .map(|p| quote_ident(Quote::Backtick, p))
+            .collect();
+        let s = format!("ANALYZE TABLE {} COMPUTE STATISTICS;", name.join("."));
+        if !statements.contains(&s) {
+            statements.push(s);
+        }
+    }
+    SyncScript {
+        statements,
+        warnings: vec![],
     }
 }
 
@@ -282,7 +360,7 @@ mod tests {
         assert!(join.detail.starts_with("condition="));
         assert_eq!(
             join.children[0].object.as_deref(),
-            Some("cp.tpch/nation.parquet")
+            Some("cp.`tpch/nation.parquet`")
         );
         let plain = estimated("q", "00-00    Screen\n00-01      Project(a=[$0])\n");
         assert_eq!(plain.root.children[0].op, "Project");
@@ -301,7 +379,57 @@ mod tests {
         assert_eq!(p.root.actual_rows, Some(5.0));
         let join = &p.root.children[0];
         assert_eq!((join.actual_rows, join.actual_ms), (Some(5.0), Some(3.0)));
+        assert_eq!(join.self_ms, Some(3.0));
         assert_eq!(join.children[0].actual_rows, Some(25.0));
         assert_eq!(join.children[1].actual_rows, Some(5.0));
+        // The screen's own 1 ms plus the join's 3 below it.
+        assert_eq!((p.root.self_ms, p.root.actual_ms), (Some(1.0), Some(4.0)));
+    }
+
+    /// Two minor fragments ran the join: their times add up, the count is a
+    /// property, and `executions` stays empty (the estimate is for both).
+    #[test]
+    fn parallel_fragments_are_not_executions() {
+        let op = |ns: f64| json!({"operatorId": 1, "inputProfile": [{"records": 10}, {"records": 1}], "processNanos": ns});
+        let profile = json!({"fragmentProfile": [{"majorFragmentId": 0, "minorFragmentProfile": [
+            {"operatorProfile": [op(1_000_000.0)]}, {"operatorProfile": [op(2_000_000.0)]}
+        ]}]});
+        let p = actual("q", TEXT, &profile);
+        let join = &p.root.children[0];
+        assert_eq!(join.executions, None);
+        assert!(join
+            .props
+            .iter()
+            .any(|(k, v)| k == "Fragmentos" && v == "2"));
+        assert_eq!(join.self_ms, Some(3.0));
+        assert_eq!(join.children[0].actual_rows, Some(20.0));
+    }
+
+    #[test]
+    fn statistics_refresh_per_table() {
+        let s = refresh_statistics(&[
+            "dfs.tmp.`region.parquet`".into(),
+            "`dfs.tmp`.t".into(),
+            "dfs.tmp.`region.parquet`".into(),
+            "sys.options".into(),
+            "INFORMATION_SCHEMA.`TABLES`".into(),
+            "ventas.clientes".into(),
+            "a.`b``c`".into(),
+            "a.`open".into(),
+        ]);
+        assert_eq!(
+            s.statements,
+            [
+                "ANALYZE TABLE `dfs`.`tmp`.`region.parquet` COMPUTE STATISTICS;",
+                "ANALYZE TABLE `dfs.tmp`.`t` COMPUTE STATISTICS;",
+                "ANALYZE TABLE `ventas`.`clientes` COMPUTE STATISTICS;",
+                "ANALYZE TABLE `a`.`b``c` COMPUTE STATISTICS;",
+            ]
+        );
+        assert!(s.warnings.is_empty());
+        assert_eq!(
+            sql_path(["dfs", "tmp", "a b.csv"].into_iter()),
+            "dfs.tmp.`a b.csv`"
+        );
     }
 }

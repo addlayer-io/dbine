@@ -184,7 +184,7 @@ async fn drill() {
     let mut acc = Vec::new();
     scans(&p.root, &mut acc);
     assert!(
-        acc.contains(&(Some("cp.tpch/nation.parquet".into()), Some(25.0))),
+        acc.contains(&(Some("cp.`tpch/nation.parquet`".into()), Some(25.0))),
         "{acc:?}"
     );
 

@@ -267,6 +267,22 @@ impl Driver for GraphDriver {
         true
     }
 
+    /// Neo4j's plans estimate rows: `db.prepareForReplanning` refreshes
+    /// what those estimates come from ([`plan::refresh_statistics`]).
+    /// Memgraph's and Neptune's plans carry no estimates.
+    fn supports_refresh_statistics(&self) -> bool {
+        self.flavor == Flavor::Neo4j
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        if self.flavor != Flavor::Neo4j {
+            return Err(Error::Unsupported(
+                "este motor no actualiza estadísticas desde el plan".into(),
+            ));
+        }
+        Ok(plan::refresh_statistics(objects))
+    }
+
     /// Cypher strings take backslash escapes, and there are no `BEGIN …
     /// END` bodies (for the checks that read Cypher with the generic
     /// lexer). Statements are cut by [`Driver::split_script`], with the
@@ -2908,6 +2924,16 @@ impl GraphSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statistics_refresh_only_on_neo4j() {
+        for d in drivers() {
+            let neo4j = d.info().id == "neo4j";
+            assert_eq!(d.supports_refresh_statistics(), neo4j, "{}", d.info().id);
+            let s = d.refresh_statistics_script(&[":Person".into()]);
+            assert_eq!(s.is_ok(), neo4j);
+        }
+    }
     use serde_json::json;
 
     #[test]

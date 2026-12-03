@@ -3,7 +3,8 @@
 //! `subSteps`). Steps run top to bottom, each feeding the next, so the
 //! tree's root is the last step and each step's child is the one before it;
 //! `subSteps` (clusters of a class scan, UNION branches…) hang under their
-//! step. `PROFILE` costs are nanoseconds.
+//! step. `PROFILE` costs are nanoseconds, each step's own: they go to
+//! `self_ms` and `actual_ms` adds up the steps below.
 
 use dbine_driver::{Plan, PlanNode};
 use serde_json::Value;
@@ -40,7 +41,7 @@ fn step(v: &Value, actual: bool) -> PlanNode {
     let cost = v.get("cost").and_then(Value::as_f64).filter(|c| *c >= 0.0);
     if actual {
         n.self_cost = cost;
-        n.actual_ms = cost.map(|ns| ns / 1e6);
+        n.self_ms = cost.map(|ns| ns / 1e6);
     }
     if desc.lines().count() > 1 {
         n.props
@@ -102,6 +103,7 @@ pub fn from_execution_plan(statement: &str, plan: &Value, actual: bool) -> Plan 
         });
     if actual {
         totals(&mut root);
+        dbine_driver::plan::own_times_to_inclusive(&mut root);
     }
     let raw = text(plan.get("prettyPrint"));
     Plan {
@@ -131,15 +133,20 @@ mod tests {
         });
         let plan = from_execution_plan("SELECT FROM P WHERE a = 1", &p, true);
         assert_eq!(plan.root.op, "Filter");
-        assert_eq!(plan.root.actual_ms, Some(2.0));
+        // The filter's own 2 ms plus the fetch's 10 ns and its clusters'
+        // 4 + 5 ns below it.
+        assert_eq!(plan.root.self_ms, Some(2.0));
+        assert!((plan.root.actual_ms.unwrap() - 2.000019).abs() < 1e-12);
         let fetch = &plan.root.children[0];
         assert_eq!(
             (fetch.op.as_str(), fetch.detail.as_str()),
             ("FetchFromClass", "FETCH FROM CLASS P")
         );
         assert_eq!(fetch.children.len(), 2);
+        assert!((fetch.actual_ms.unwrap() - 0.000019).abs() < 1e-12);
         assert_eq!(plan.root.total_cost, Some(2_000_019.0));
         let est = from_execution_plan("q", &p, false);
         assert!(est.root.total_cost.is_none() && !est.actual);
+        assert_eq!((est.root.self_ms, est.root.actual_ms), (None, None));
     }
 }
