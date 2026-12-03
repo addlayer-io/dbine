@@ -557,3 +557,38 @@ vectors.json:map.cluster
 vectors.json:map.all
 tasks.json:elapsed.ms
 lint.json:groups.helixdb
+backend:AGGREGATE {"collection": "<Colección>", "objectsCount": true}
+backend:ALTER TABLE docs ADD COLUMN c INT | ADD COLUMN c AS <expresión> | DROP COLUMN c | RENAME COLUMN a TO b | ALTER COLUMN c TYPE BIGINT | ALTER COLUMN c DROP NOT NULL | SET UNENFORCED PRIMARY KEY (id)
+backend:CREATESTORE <almacén> DIMENSION 3 PREDICATES (autor) NONLINEARALGORITHMINDEX (kdtree)
+backend:CREATESTORE <almacén> QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (autor) STOREORIGINAL
+backend:GET /collections/<colección>
+backend:GET /collections/<colección>/count
+backend:GET /indexes/<índice>
+backend:GET /indexes/<índice>/vectors/fetch?ids=a&ids=b
+backend:GET /solr/<colección>/select?q=*:*&rows=10
+backend:GET /v1/objects?class=<Colección>&limit=10&include=vector
+backend:GETKEY ([0.1, 0.2, 0.3]) IN <almacén>      GETPRED (autor IN (ana, luis)) IN <almacén>
+backend:GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN <almacén> WHERE (autor = ana)
+backend:LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([0.1, 0.2, 0.3]) IN <almacén>
+backend:POST /collections/<colección>/get     + {"limit": 10, "include": ["documents", "metadatas", "embeddings"]}
+backend:POST /collections/<colección>/points/count    + {"exact": true}
+backend:POST /collections/<colección>/points/query    + {"query": [0.1, 0.2, …], "using": "<vector>", "limit": 5, "with_payload": true}
+backend:POST /collections/<colección>/points/scroll   + {"limit": 10, "with_payload": true, "with_vector": true}
+backend:POST /collections/<colección>/upsert  + {"ids": ["a"], "embeddings": [[…]], "documents": ["…"], "metadatas": [{…}]}
+backend:POST /indexes/<índice>/describe_index_stats
+backend:POST /indexes/<índice>/documents/search   + {"score_by": [{"type": "dense_vector", "field": "embedding", "values": [0.1, 0.2, …]}], "top_k": 5, "include_fields": ["*"]}
+backend:POST /indexes/<índice>/query   + {"vector": [0.1, 0.2, …], "topK": 5, "includeMetadata": true, "filter": {"genre": {"$eq": "drama"}}}
+backend:POST /indexes/<índice>/vectors/upsert   + {"vectors": [{"id": "a", "values": […], "metadata": {…}}]}
+backend:POST /solr/<colección>/schema               + {"add-field": {"name": "x", "type": "string"}}
+backend:POST /solr/<colección>/update?commit=true   + [ {"id": "1", …} ]
+backend:POST /v1/objects   + {"class": "<Colección>", "properties": {…}, "vector": […]}
+backend:POST /v2/vectordb/collections/describe   + {"collectionName": "<colección>"}
+backend:POST /v2/vectordb/collections/load       + {"collectionName": "<colección>"}
+backend:POST /v2/vectordb/entities/insert        + {"collectionName": "<colección>", "data": [{"id": 1, "vector": […]}]}
+backend:POST /v2/vectordb/entities/query         + {"collectionName": "<colección>", "filter": "id > 0", "outputFields": ["*"], "limit": 10}
+backend:POST /v2/vectordb/entities/search        + {"collectionName": "<colección>", "data": [[0.1, 0.2, …]], "annsField": "<vector>", "limit": 5, "outputFields": ["*"]}
+backend:PUT /collections/<colección>/points?wait=true  + {"points": [{"id": 1, "vector": […], "payload": {…}}]}
+backend:SEARCH {"collection": "<Colección>", "limit": 10, "metadata": {"vector": true}}
+backend:SEARCH {"collection": "<Colección>", "limit": 5, "hybridSearch": {"query": "texto", "alphaParam": 0.5, "useAlphaParam": true}}
+backend:SEARCH {"collection": "<Colección>", "limit": 5, "nearVector": {"vector": [0.1, 0.2, …]}, "metadata": {"distance": true}}
+backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>

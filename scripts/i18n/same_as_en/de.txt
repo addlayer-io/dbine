@@ -472,3 +472,10 @@ vectors.json:map.byCluster
 vectors.json:map.cluster
 tasks.json:elapsed.ms
 lint.json:groups.helixdb
+backend:AGGREGATE {"collection": "<Colección>", "objectsCount": true}
+backend:GET /v1/objects?class=<Colección>&limit=10&include=vector
+backend:POST /v1/objects   + {"class": "<Colección>", "properties": {…}, "vector": […]}
+backend:SEARCH {"collection": "<Colección>", "limit": 10, "metadata": {"vector": true}}
+backend:SEARCH {"collection": "<Colección>", "limit": 5, "hybridSearch": {"query": "texto", "alphaParam": 0.5, "useAlphaParam": true}}
+backend:SEARCH {"collection": "<Colección>", "limit": 5, "nearVector": {"vector": [0.1, 0.2, …]}, "metadata": {"distance": true}}
+backend:member list | endpoint status | alarm list | compaction <revisión>

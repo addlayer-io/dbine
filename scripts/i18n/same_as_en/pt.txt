@@ -304,3 +304,9 @@ vectors.json:map.byCluster
 vectors.json:map.cluster
 tasks.json:elapsed.ms
 lint.json:groups.helixdb
+backend:CREATESTORE <almacén> DIMENSION 3 PREDICATES (autor) NONLINEARALGORITHMINDEX (kdtree)
+backend:CREATESTORE <almacén> QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (autor) STOREORIGINAL
+backend:GETKEY ([0.1, 0.2, 0.3]) IN <almacén>      GETPRED (autor IN (ana, luis)) IN <almacén>
+backend:GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN <almacén> WHERE (autor = ana)
+backend:LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([0.1, 0.2, 0.3]) IN <almacén>
+backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
