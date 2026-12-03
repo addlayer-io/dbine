@@ -22203,5 +22203,10 @@
   "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Одобрено пользователем, но выполнить не удалось. Эта модель не получает ошибку: DBine показывает её пользователю.",
   "El puerto de administración no está cifrado": "Порт администрирования не зашифрован",
   "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "Порт администрирования (метрики) использует http. DBine не передаёт ему имя пользователя и пароль, потому что Milvus не запрашивает их там, но метрики, подключённые клиенты и медленные запросы передаются по сети в открытом виде, и любой, кто достигает порта, может их прочитать. Ограничьте доступ к порту или поместите его за прокси с TLS и укажите его https-URL в подключении.",
-  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "Папка копий «{0}» — это ссылка на другое место: DBine не записывает копии через ссылки. Замените её обычной папкой."
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "Папка копий «{0}» — это ссылка на другое место: DBine не записывает копии через ссылки. Замените её обычной папкой.",
+  "este motor no actualiza estadísticas desde el plan": "этот движок не обновляет статистику из плана",
+  "Batch": "Batch",
+  "Parallelism": "Parallelism",
+  "Relationship": "Relationship",
+  "Seek": "Seek"
 }

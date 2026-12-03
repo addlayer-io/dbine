@@ -22203,5 +22203,10 @@
   "Aprobado por el usuario, pero falló al ejecutarse. Este modelo no recibe el error: DBine se lo muestra al usuario.": "Approved by the user, but it failed to run. This model doesn't receive the error: DBine shows it to the user.",
   "El puerto de administración no está cifrado": "The admin port is not encrypted",
   "El puerto de administración (métricas) usa http. DBine no le manda el usuario ni la contraseña, porque Milvus no los pide ahí, pero las métricas, los clientes conectados y las consultas lentas van legibles por la red, y cualquiera que llegue al puerto los lee. Limitá quién llega a él o ponelo detrás de un proxy con TLS y escribí su URL https en la conexión.": "The admin port (metrics) uses http. DBine does not send it the user or the password, because Milvus does not ask for them there, but the metrics, the connected clients and the slow queries travel readable over the network, and anyone who can reach the port can read them. Limit who can reach it, or put it behind a proxy with TLS and enter its https URL in the connection.",
-  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "The backups folder «{0}» is a link to another location: DBine does not write backups through links. Replace it with a folder."
+  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": "The backups folder «{0}» is a link to another location: DBine does not write backups through links. Replace it with a folder.",
+  "este motor no actualiza estadísticas desde el plan": "this engine does not update statistics from the plan",
+  "Batch": "Batch",
+  "Parallelism": "Parallelism",
+  "Relationship": "Relationship",
+  "Seek": "Seek"
 }
