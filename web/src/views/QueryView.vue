@@ -29,6 +29,7 @@ import { registerEditor } from '../stores/ai';
 import { useLibraryStore } from '../stores/library';
 import { readJson, writeJson } from '../stores/storage';
 import { formatCode, formatUnavailable } from '../composables/formatCode';
+import { profileFor } from '../composables/formatProfiles';
 import { formatErrorSummary } from '../composables/formatError';
 import MultiDbRunDialog from '../components/MultiDbRunDialog.vue';
 import { confirmMultiDb, multiDbOutcome, rememberSelection, runSummary, startMultiDbRun, type MultiDbLive } from '../composables/multiDb';
@@ -496,7 +497,7 @@ async function formatQuery() {
   }
   formatting.value = true;
   try {
-    await editor.value?.format((t) => formatCode(t, driver.value?.language, driver.value?.dialect ?? ''));
+    await editor.value?.format((t) => formatCode(t, driver.value?.language, driver.value?.dialect ?? '', profileFor(props.tab.connectionId)));
   } catch (e) {
     ElMessage.warning({ message: t('query:formatFailed', { error: formatErrorSummary(errorMessage(e)) }), duration: 8000, showClose: true });
   } finally {

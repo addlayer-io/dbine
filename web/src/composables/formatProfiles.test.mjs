@@ -1,7 +1,7 @@
 // Tests for the formatter's profiles (formatProfiles.ts): cleaning what is
-// stored or imported. Run: `node --test src/composables/formatProfiles.test.mjs`
-// from web/ (Node 23.6+ strips the TypeScript types itself). Not part of the
-// app's build.
+// stored or imported, JSON export and import, which profile applies. Run:
+// `node --test src/composables/formatProfiles.test.mjs` from web/ (Node 23.6+
+// strips the TypeScript types itself). Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -18,7 +18,18 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { DEFAULT_PROFILE, normalizeProfile } = await import('./formatProfiles.ts');
+const {
+  DEFAULT_PROFILE,
+  FORMAT_ACTIVE_SETTING,
+  FORMAT_BY_CONNECTION_SETTING,
+  FORMAT_ON_PASTE_SETTING,
+  FORMAT_PROFILES_SETTING,
+  exportProfiles,
+  mergeProfiles,
+  normalizeProfile,
+  parseProfiles,
+  resolveProfile,
+} = await import('./formatProfiles.ts');
 
 test('a stored or imported profile is cleaned: bad values take the default, numbers are clamped', () => {
   const p = normalizeProfile(
@@ -51,4 +62,64 @@ test('a stored or imported profile is cleaned: bad values take the default, numb
   assert.equal(normalizeProfile({ name: '   ' }, 'x2'), null);
   assert.equal(normalizeProfile('nope', 'x3'), null);
   assert.equal(normalizeProfile({ name: 'x'.repeat(80) }, 'x4').name.length, 60);
+});
+
+const omitId = ({ id: _id, ...rest }) => rest;
+
+test('the settings keys travel with sync', () => {
+  for (const k of [FORMAT_PROFILES_SETTING, FORMAT_ACTIVE_SETTING, FORMAT_BY_CONNECTION_SETTING, FORMAT_ON_PASTE_SETTING]) {
+    assert.ok(!k.startsWith('local.'), k);
+  }
+});
+
+test('export then import gives the same profiles; a name already used is replaced in place and keeps its id', () => {
+  const team = { ...DEFAULT_PROFILE, id: 'p1', name: 'Equipo', keywordCase: 'upper', tabWidth: 4 };
+  const json = exportProfiles([team]);
+  assert.deepEqual(JSON.parse(json), { dbine: 'format-profiles', version: 1, profiles: [omitId(team)] });
+  const back = parseProfiles(json);
+  assert.deepEqual(back, [omitId(team)]);
+  const mine = { ...DEFAULT_PROFILE, id: 'm1', name: 'equipo ', tabWidth: 2 };
+  const other = { ...DEFAULT_PROFILE, id: 'm2', name: 'Otro' };
+  const r = mergeProfiles([mine, other], [...back, { ...back[0], name: 'Nuevo' }], () => 'n1');
+  assert.equal(r.added, 1);
+  assert.equal(r.replaced, 1);
+  assert.deepEqual(
+    r.profiles.map((p) => [p.id, p.name, p.tabWidth]),
+    [['m1', 'Equipo', 4], ['m2', 'Otro', 2], ['n1', 'Nuevo', 4]],
+  );
+});
+
+test('import rejects what is not a profiles file and cleans what it reads', () => {
+  for (const bad of [
+    '',
+    'nope',
+    '[]',
+    '{"profiles": 3}',
+    '{"dbine":"x","profiles":[]}',
+    JSON.stringify({ dbine: 'format-profiles', profiles: Array(101).fill({ name: 'a' }) }),
+  ]) {
+    assert.throws(() => parseProfiles(bad), /format:import\.invalid/, bad.slice(0, 30));
+  }
+  const got = parseProfiles(
+    JSON.stringify({
+      dbine: 'format-profiles',
+      version: 1,
+      profiles: [{ name: 'A', expressionWidth: 0, keywordCase: 'shout' }, { keywordCase: 'upper' }, 'x', { name: 'B' }, { name: 'b', tabWidth: 3 }],
+    }),
+  );
+  assert.deepEqual(got, [
+    { ...omitId(DEFAULT_PROFILE), name: 'A', expressionWidth: 20 },
+    { ...omitId(DEFAULT_PROFILE), name: 'b', tabWidth: 3 },
+  ]);
+});
+
+test("a connection's profile, else the active one, else the built-in default", () => {
+  const a = { ...DEFAULT_PROFILE, id: 'a', name: 'A' };
+  const b = { ...DEFAULT_PROFILE, id: 'b', name: 'B' };
+  assert.equal(resolveProfile([a, b], 'a', { c1: 'b' }, 'c1').id, 'b');
+  assert.equal(resolveProfile([a, b], 'a', { c1: 'gone' }, 'c1').id, 'a'); // its profile was deleted
+  assert.equal(resolveProfile([a, b], 'gone', {}, 'c1').id, 'default'); // the active one was deleted
+  assert.equal(resolveProfile([a], 'a', { c1: 'default' }, 'c1').id, 'default'); // the built-in, chosen explicitly
+  assert.equal(resolveProfile([a], 'a', {}, null).id, 'a');
+  assert.equal(resolveProfile([], 'default', {}, 'c1'), DEFAULT_PROFILE);
 });

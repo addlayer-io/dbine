@@ -1,4 +1,6 @@
 import type { FormatOptions } from 'sql-formatter';
+import { useSettingsStore } from '../stores/settings';
+import { rt } from './i18nLabels';
 
 // The formatter's profiles: named sets of sql-formatter options. The built-in
 // one (`DEFAULT_PROFILE`) gives exactly the output DBine had before profiles
@@ -128,3 +130,109 @@ where o.status = 'paid' and (o.total > {{min_total}} or c.vip = true) and o.crea
 order by total desc;
 update customers set vip = true where id in (select customer_id from orders group by customer_id having sum(total) > 1000);
 `;
+
+// -- in the settings ---------------------------------------------------------------------------------
+// All synced (none under `local.`): a team's style follows the user.
+
+/** The user's profiles (`FormatProfile[]`); the built-in one is never stored. */
+export const FORMAT_PROFILES_SETTING = 'editor.format.profiles';
+/** The profile in use by default (an id; absent means the built-in one). */
+export const FORMAT_ACTIVE_SETTING = 'editor.format.active';
+/** A connection's own profile: `Record<connectionId, profileId>`. */
+export const FORMAT_BY_CONNECTION_SETTING = 'editor.format.byConnection';
+/** Format multi-line SQL as it is pasted (off by default). */
+export const FORMAT_ON_PASTE_SETTING = 'editor.format.onPaste';
+
+function byId(profiles: FormatProfile[], id: string | undefined): FormatProfile | null {
+  if (!id) return null;
+  if (id === DEFAULT_PROFILE_ID) return DEFAULT_PROFILE;
+  return profiles.find((p) => p.id === id) ?? null;
+}
+
+/** The profile that formats: the connection's, else the active one, else the
+ *  built-in. An id whose profile was deleted is skipped. */
+export function resolveProfile(
+  profiles: FormatProfile[],
+  active: string,
+  byConnection: Record<string, string>,
+  connectionId?: string | null,
+): FormatProfile {
+  return (connectionId ? byId(profiles, byConnection[connectionId]) : null) ?? byId(profiles, active) ?? DEFAULT_PROFILE;
+}
+
+/** The user's profiles as stored, cleaned. */
+export function storedProfiles(): FormatProfile[] {
+  const raw = useSettingsStore().get<unknown>(FORMAT_PROFILES_SETTING, []);
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is { id: string } => !!x && typeof x === 'object' && typeof x.id === 'string' && x.id !== DEFAULT_PROFILE_ID)
+    .map((x) => normalizeProfile(x, x.id))
+    .filter((p): p is FormatProfile => !!p);
+}
+
+/** The profile a tab on `connectionId` formats with (none: the active one). */
+export function profileFor(connectionId?: string | null): FormatProfile {
+  const settings = useSettingsStore();
+  return resolveProfile(
+    storedProfiles(),
+    settings.get<string>(FORMAT_ACTIVE_SETTING, DEFAULT_PROFILE_ID),
+    settings.get<Record<string, string>>(FORMAT_BY_CONNECTION_SETTING, {}),
+    connectionId,
+  );
+}
+
+// -- JSON export and import -----------------------------------------------------------------------------
+
+const FILE_KIND = 'format-profiles';
+const FILE_MAX_PROFILES = 100;
+
+const withoutId = ({ id: _id, ...rest }: FormatProfile): Omit<FormatProfile, 'id'> => rest;
+const nameKey = (name: string) => name.trim().toLowerCase();
+
+/** The profiles as a file to share (ids stay out: they are this install's). */
+export function exportProfiles(profiles: FormatProfile[]): string {
+  return JSON.stringify({ dbine: FILE_KIND, version: 1, profiles: profiles.map(withoutId) }, null, 2) + '\n';
+}
+
+/** A profiles file read and cleaned: entries without a name are dropped, and
+ *  of two with the same name (ignoring case) the last one stays, where it was.
+ *  Throws `format:import.invalid` for anything that isn't such a file. */
+export function parseProfiles(text: string): Omit<FormatProfile, 'id'>[] {
+  const invalid = () => new Error(rt('format:import.invalid'));
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw invalid();
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw invalid();
+  const file = data as { dbine?: unknown; profiles?: unknown };
+  if (file.dbine !== FILE_KIND || !Array.isArray(file.profiles) || file.profiles.length > FILE_MAX_PROFILES) throw invalid();
+  const read = file.profiles.map((x) => normalizeProfile(x, '')).filter((p): p is FormatProfile => !!p);
+  const last = new Map(read.map((p, i) => [nameKey(p.name), i]));
+  return read.filter((p, i) => last.get(nameKey(p.name)) === i).map(withoutId);
+}
+
+/** Imported profiles merged into the user's: one with a name already used
+ *  (ignoring case and spaces) replaces it in place and keeps its id, so the
+ *  connections that use it still do; the rest are added with a new id. */
+export function mergeProfiles(
+  current: FormatProfile[],
+  incoming: Omit<FormatProfile, 'id'>[],
+  newId: () => string,
+): { profiles: FormatProfile[]; added: number; replaced: number } {
+  const profiles = [...current];
+  let added = 0;
+  let replaced = 0;
+  for (const p of incoming) {
+    const i = profiles.findIndex((x) => nameKey(x.name) === nameKey(p.name));
+    if (i >= 0) {
+      profiles[i] = { ...p, id: profiles[i].id };
+      replaced++;
+    } else {
+      profiles.push({ ...p, id: newId() });
+      added++;
+    }
+  }
+  return { profiles, added, replaced };
+}
