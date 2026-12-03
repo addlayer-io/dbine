@@ -423,6 +423,9 @@
  "(UTC+07:00) SE Asia Standard Time": [
   "crates/drivers/powerbi/src/refresh/timezones.rs"
  ],
+ "(agrega un índice secundario global; sin Projection, se proyecta ALL)": [
+  "driver dynamodb"
+ ],
  "(automática)": [
   "crates/drivers/postgres/src/design.rs"
  ],
@@ -642,6 +645,9 @@
  ],
  "(todo el snapshot)": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "(una tabla, SUMMARIZECOLUMNS, FILTER, TOPN…; un valor va entre llaves: EVALUATE { [Ventas] }).": [
+  "driver powerbi"
  ],
  "(¿falta az login?)": [
   "src-tauri/src/secret_sources/azure.rs"
@@ -1217,8 +1223,23 @@
  ": esta versión combina por posición (RRF)": [
   "crates/drivers/mongodb/src/search.rs"
  ],
+ ":begin · :commit · :rollback   transacción explícita, que sigue abierta entre ejecuciones.": [
+  "driver memgraph",
+  "driver neo4j",
+  "driver neptune"
+ ],
+ ":param nombre => valor   define $nombre para las consultas siguientes (:params los lista).": [
+  "driver memgraph",
+  "driver neo4j",
+  "driver neptune"
+ ],
  ":param {0} necesita un mapa.": [
   "crates/drivers/neo4j/src/lib.rs"
+ ],
+ ":use base   cambia la base de datos de la sesión (Neo4j, Memgraph Enterprise).": [
+  "driver memgraph",
+  "driver neo4j",
+  "driver neptune"
  ],
  "; archivo de salida: {0}": [
   "crates/drivers/sqlserver/src/jobs.rs"
@@ -1306,6 +1327,9 @@
  "ADMINISTRACIÓN (máscara {0})": [
   "crates/drivers/odbc/src/security/netezza.rs"
  ],
+ "AGGREGATE {\"collection\": \"<Colección>\", \"objectsCount\": true}": [
+  "driver weaviate"
+ ],
  "ALL (dueño)": [
   "crates/drivers/odbc/src/security/sqlstd.rs"
  ],
@@ -1314,6 +1338,12 @@
  ],
  "ALLOW FILTERING: recorre todas las particiones": [
   "crates/drivers/cassandra/src/plan.rs"
+ ],
+ "ALTER TABLE docs ADD COLUMN c INT | ADD COLUMN c AS <expresión> | DROP COLUMN c | RENAME COLUMN a TO b | ALTER COLUMN c TYPE BIGINT | ALTER COLUMN c DROP NOT NULL | SET UNENFORCED PRIMARY KEY (id)": [
+  "driver lancedb"
+ ],
+ "ALTER TABLE docs SET CONFIG ('lance.auto_cleanup.interval' = '20') | UNSET CONFIG ('clave') | REPLACE CONFIG (…); lo mismo con METADATA (los metadatos del esquema)": [
+  "driver lancedb"
  ],
  "API NoSQL. Para la API de MongoDB de Cosmos DB usá el driver MongoDB con la cadena de conexión de la cuenta.": [
   "crates/drivers/cosmosdb/src/lib.rs",
@@ -1901,11 +1931,17 @@
   "crates/drivers/sqlserver/src/entra.rs",
   "src-tauri/src/secret_sources/cyberark.rs"
  ],
+ "Además de PartiQL, DBine entiende estas sentencias de administración:": [
+  "driver dynamodb"
+ ],
  "Además de al terminar cada paso, cada cuánto se evalúan sus reglas (para condiciones sobre datos o la hora). Vacío: solo al terminar un paso.": [
   "crates/drivers/oracle/src/scheduler/chain.rs"
  ],
  "Además, DBA_INDEX_USAGE se llena por muestreo (salvo con _iut_stat_collection_type = ALL): un índice que se usa poco puede verse sin uso.": [
   "crates/drivers/oracle/src/index_usage.rs"
+ ],
+ "Además, DBine entiende estas sentencias (el JSON va tal cual lo toma la API REST):": [
+  "driver cosmosdb"
  ],
  "Además, la tabla se recorrió completa {0} {1} sin usar ningún índice (lecturas secuenciales).": [
   "crates/drivers/postgres/src/index_usage.rs"
@@ -4582,6 +4618,7 @@
   "crates/dbine-schema/src/dialect/bigquery.rs"
  ],
  "Bigtable": [
+  "crates/drivers/bigquery/src/lineage.rs",
   "crates/drivers/bigquery/src/references.rs"
  ],
  "Binaria": [
@@ -5706,6 +5743,9 @@
  "Búsqueda por palabras": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
+ "Búsqueda vectorial (la de LanceDB, con su índice): ORDER BY distance(<columna>, [vector], 'opciones') LIMIT k": [
+  "driver lancedb"
+ ],
  "Búsqueda {0}: {1}": [
   "crates/drivers/elasticsearch/src/lib.rs"
  ],
@@ -6038,6 +6078,18 @@
  "CQL: un filtro fuera de la clave primaria necesita ALLOW FILTERING, que recorre la tabla": [
   "src-tauri/src/commands/query_builder.rs"
  ],
+ "CREATE TABLE [IF NOT EXISTS] \"Pedidos\" { …entrada de CreateTable en JSON… }": [
+  "driver dynamodb"
+ ],
+ "CREATE USER \"ana\" · DROP USER \"ana\"   (usuarios de la base, con tokens de recurso)": [
+  "driver cosmosdb"
+ ],
+ "CREATESTORE <almacén> DIMENSION 3 PREDICATES (autor) NONLINEARALGORITHMINDEX (kdtree)": [
+  "driver ahnlich"
+ ],
+ "CREATESTORE <almacén> QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (autor) STOREORIGINAL": [
+  "driver ahnlich-ai"
+ ],
  "CUBRID muestra el plan estimado solo en csql (;plan): usá «Ejecutar con plan» para ver la traza real (SET TRACE ON).": [
   "crates/drivers/odbc/src/explain.rs"
  ],
@@ -6342,6 +6394,9 @@
   "crates/drivers/oracle/src/scheduler/timing.rs",
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
  ],
+ "Cada nodo o arista es una fila: $id, $from y $to en las aristas, $distance en una búsqueda, sus propiedades y los vectores al final.": [
+  "driver helixdb"
+ ],
  "Cada objeto de Weaviate tiene un UUID: al copiar, cada fila recibe uno nuevo (copiar de nuevo duplica los objetos).": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
@@ -6360,6 +6415,9 @@
  "Cada punto de Qdrant tiene un id: al copiar, cada fila recibe un UUID nuevo (copiar de nuevo duplica los puntos).": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
+ "Cada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": [
+  "driver qdrant"
+ ],
  "Cada página se escribe a disco al confirmar: una caída del sistema no deja la base inconsistente.": [
   "crates/drivers/firebird/src/health.rs"
  ],
@@ -6368,6 +6426,15 @@
  ],
  "Cada registro de Pinecone tiene un id: al copiar, cada fila recibe un UUID nuevo (copiar de nuevo duplica los registros).": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
+ ],
+ "Cada registro es una fila: id, la distancia (distance) o el puntaje (score) si la búsqueda los da, el vector y los campos del archivo .jsonl o .json con el nombre del índice.": [
+  "driver faiss"
+ ],
+ "Cada registro es una fila: su id, el puntaje si la búsqueda lo da, los campos de la metadata, values (el vector denso) y sparse_values.": [
+  "driver pinecone"
+ ],
+ "Cada registro es una fila: su id, la distancia si la consulta la da, el documento, las claves de los metadatos y el embedding.": [
+  "driver chroma"
  ],
  "Cada regla necesita una condición (TRUE, «PASO1 COMPLETED»…) y una acción («START PASO2», «END»…).": [
   "crates/drivers/oracle/src/scheduler/chain.rs"
@@ -7984,6 +8051,11 @@
  "Claves que existen ahora en el almacén, sin contar sus revisiones anteriores.": [
   "crates/drivers/etcd/src/lib.rs"
  ],
+ "Claves sin comillas, comillas simples, ObjectId(\"…\"), ISODate(\"…\"), NumberLong(…) y /regex/i.": [
+  "driver documentdb",
+  "driver ferretdb",
+  "driver mongodb"
+ ],
  "Claves vencidas": [
   "crates/drivers/redis/src/monitor.rs"
  ],
@@ -8647,6 +8719,9 @@
  "Comandos de dbt": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
+ "Comandos de etcdctl, uno por línea:": [
+  "driver etcd"
+ ],
  "Comandos de etcdctl, uno por línea:\nget <clave> [--prefix] [--limit=N] [--rev=N] [--keys-only] [--count-only]\nput <clave> <valor> [--lease=<id>] [--ttl=<segundos>]\ndel <clave> [--prefix]\nlease grant <ttl> | lease revoke <id> | lease timetolive <id> [--keys] | lease list\nmember list | endpoint status | alarm list | compaction <revisión>\nuser list | user add <usuario> <contraseña> | user passwd <usuario> <contraseña> | user delete <usuario> | user get <usuario>\nuser grant-role <usuario> <rol> | user revoke-role <usuario> <rol>\nrole list | role add <rol> | role delete <rol> | role get <rol>\nrole grant-permission <rol> read|write|readwrite <clave> [--prefix] | role revoke-permission <rol> <clave> [--prefix]\nauth status | auth enable | auth disable\nsnapshot save <archivo en esta computadora>\nLos argumentos con espacios van entre comillas; # empieza un comentario.": [
   "crates/drivers/etcd/src/lib.rs"
  ],
@@ -8704,6 +8779,9 @@
   "crates/drivers/snowflake/src/scheduler/graph.rs",
   "crates/drivers/snowflake/src/scheduler/task.rs",
   "crates/drivers/snowflake/src/security.rs"
+ ],
+ "Comentarios: //, -- y /* */. Las tablas van entre comillas simples ('Ventas') y las columnas": [
+  "driver powerbi"
  ],
  "Command": [
   "crates/drivers/dsql/src/plan.rs",
@@ -10162,6 +10240,15 @@
  "Consistente (a un mismo instante)": [
   "crates/drivers/oracle/src/backup.rs"
  ],
+ "Consola de Faiss: un comando por bloque, con los métodos de Faiss: el comando, el índice y un cuerpo JSON; los bloques se separan con una línea en blanco.": [
+  "driver faiss"
+ ],
+ "Consola de HelixDB: Cypher, SQL, consultas nativas y peticiones HTTP, una tras otra.": [
+  "driver helixdb"
+ ],
+ "Consola de Weaviate: búsquedas por su API gRPC (SEARCH y AGGREGATE), consultas GraphQL y peticiones REST, separadas por una línea en blanco. SEARCH y AGGREGATE llevan el pedido de gRPC de Weaviate (SearchRequest o AggregateRequest) en JSON, en la misma línea o en las de abajo, y funcionan aunque el servidor no tenga GraphQL, que Weaviate dejó en desuso y Weaviate Cloud apaga. Una consulta GraphQL empieza en una línea con { o con query; una petición REST es `MÉTODO /v1/ruta` con un cuerpo JSON opcional en las líneas de abajo.": [
+  "driver weaviate"
+ ],
  "Consola de Weaviate: búsquedas por su API gRPC (SEARCH y AGGREGATE), consultas GraphQL y peticiones REST, separadas por una línea en blanco. SEARCH y AGGREGATE llevan el pedido de gRPC de Weaviate (SearchRequest o AggregateRequest) en JSON, en la misma línea o en las de abajo, y funcionan aunque el servidor no tenga GraphQL, que Weaviate dejó en desuso y Weaviate Cloud apaga. Una consulta GraphQL empieza en una línea con { o con query; una petición REST es `MÉTODO /v1/ruta` con un cuerpo JSON opcional en las líneas de abajo.\nSEARCH {\"collection\": \"<Colección>\", \"limit\": 10, \"metadata\": {0}}\nSEARCH {\"collection\": \"<Colección>\", \"limit\": 5, \"nearVector\": {1}, \"metadata\": {2}}\nSEARCH {\"collection\": \"<Colección>\", \"filters\": {\"operator\": \"OPERATOR_EQUAL\", \"target\": {3}, \"valueText\": \"x\"}, \"sortBy\": [{4}], \"limit\": 10}\nSEARCH {\"collection\": \"<Colección>\", \"limit\": 5, \"hybridSearch\": {5}}\nAGGREGATE {6}\nPOST /v1/search/<Colección>/near-vector   + {7}   (API REST de búsqueda, Weaviate 1.39.8 o posterior)\n{ Get { <Colección>(limit: 10) { <propiedad> _additional {8} } } }\nGET /v1/schema\nGET /v1/objects?class=<Colección>&limit=10&include=vector\nPOST /v1/objects   + {\"class\": \"<Colección>\", \"properties\": {9}, \"vector\": […]}\nEn una colección con tenants, la búsqueda lleva \"tenant\": \"<nombre>\" (tenant: \"<nombre>\" en GraphQL, &tenant=<nombre> en REST). Cada objeto es una fila: su id, distance, certainty o score si la búsqueda los da, sus propiedades y una columna por vector.": [
   "crates/drivers/weaviate/src/lib.rs"
  ],
@@ -10272,6 +10359,9 @@
   "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/spanner/src/monitor.rs"
  ],
+ "Consultas DAX de solo lectura. Cada consulta empieza con EVALUATE <expresión de tabla>": [
+  "driver powerbi"
+ ],
  "Consultas DAX de solo lectura. Cada consulta empieza con EVALUATE <expresión de tabla>\n(una tabla, SUMMARIZECOLUMNS, FILTER, TOPN…; un valor va entre llaves: EVALUATE {0}).\nDEFINE antes del primer EVALUATE declara MEASURE, VAR, TABLE, COLUMN o FUNCTION que valen\npara todos los EVALUATE que siguen. ORDER BY y START AT ordenan y paginan el resultado.\nComentarios: //, -- y /* */. Las tablas van entre comillas simples ('Ventas') y las columnas\ny medidas entre corchetes ('Ventas'[Importe], [Total ventas]).": [
   "crates/drivers/powerbi/src/lib.rs"
  ],
@@ -10289,6 +10379,9 @@
  ],
  "Consultas INSERT que recibió el servidor. Muchas inserciones chicas generan muchas partes y más trabajo de merges: conviene agruparlas.": [
   "crates/drivers/clickhouse/src/monitor.rs"
+ ],
+ "Consultas Mango en JSON (se envían a POST /base/_find):": [
+  "driver couchdb"
  ],
  "Consultas Mango en JSON (se envían a POST /base/_find):\n{ \"selector\": { \"edad\": {0} }, \"fields\": [\"nombre\"], \"limit\": 20 }\nO líneas de consola HTTP, con el cuerpo JSON en la misma línea o en las siguientes:\nGET /base/_all_docs?include_docs=true&limit=10\nPOST /base/_find { \"selector\": {1} }\nGET _design/app/_view/por_nombre?limit=5   (sin «/» inicial, relativo a la base actual)\nPUT _design/app { \"views\": {2} } · POST _index { \"index\": {3} } · POST _bulk_docs {4}\nPUT /nueva_base · DELETE /base (crear y borrar bases)": [
   "crates/drivers/couchdb/src/lib.rs"
@@ -10443,6 +10536,9 @@
  ],
  "Consultas en la última hora (hasta 50)": [
   "crates/drivers/sqlserver/src/monitor.rs"
+ ],
+ "Consultas en q, una por línea (una línea que empieza con espacio sigue la anterior):": [
+  "driver kdb"
  ],
  "Consultas esperando lugar en una cola de WLM. Si se acumulan, las colas no tienen slots o memoria suficientes para la carga. Sin ser superusuario solo cuenta las tuyas.": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -11727,6 +11823,9 @@
  "Cuerpo JSON inválido en {0}": [
   "crates/drivers/milvus/src/properties.rs"
  ],
+ "Cuidado con DELETE /collections/<colección> en el servidor propio de Chroma (visto en la 1.4.4): deja en su SQLite las listas de los metadatos de la colección, y los registros nuevos de otras colecciones las muestran como suyas; para evitarlo, borrá antes sus registros (POST /collections/<colección>/delete con sus ids). Los borrados de DBine lo hacen solos: su DELETE lleva ?dbine_records_first=true y borra antes los registros que tienen listas.": [
+  "driver chroma"
+ ],
  "Culture": [
   "crates/drivers/powerbi/src/meta/info.rs"
  ],
@@ -11948,6 +12047,11 @@
  ],
  "Cypher no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/neo4j/src/ddl.rs"
+ ],
+ "Cypher, con las sentencias separadas por «;»:": [
+  "driver memgraph",
+  "driver neo4j",
+  "driver neptune"
  ],
  "Códec": [
   "crates/drivers/clickhouse/src/schema.rs"
@@ -12378,6 +12482,9 @@
  "DECIMAL de {0} dígitos supera los {1} de {2}: se usa DECFLOAT(34), que los guarda exactos.": [
   "crates/dbine-schema/src/dialect/db2.rs"
  ],
+ "DEFINE antes del primer EVALUATE declara MEASURE, VAR, TABLE, COLUMN o FUNCTION que valen": [
+  "driver powerbi"
+ ],
  "DIFF o FULL activan la captura de cambios (CDC).": [
   "crates/drivers/neo4j/src/properties.rs"
  ],
@@ -12467,6 +12574,9 @@
  ],
  "Data Guard": [
   "crates/drivers/oracle/src/monitor.rs"
+ ],
+ "Data Lineage no respondió para algunas tablas: les faltan sus líneas confirmadas.": [
+  "crates/drivers/bigquery/src/lineage.rs"
  ],
  "Data Pump (DBMS_DATAPUMP) exporta el esquema a un archivo .dmp en un directorio del servidor (DATA_PUMP_DIR si no se indica otro) y lo importa desde ahí. Hace falta READ y WRITE sobre el directorio; para exportar o importar otro esquema, DATAPUMP_EXP_FULL_DATABASE / DATAPUMP_IMP_FULL_DATABASE, y borrar un archivo usa UTL_FILE. Un backup se indica como DIRECTORIO/archivo.dmp. El historial muestra los trabajos de Data Pump que conserva el servidor y, en Autonomous Database, los .dmp de DATA_PUMP_DIR: un directorio común no se puede listar por SQL. RMAN no se usa: no es SQL.": [
   "crates/drivers/oracle/src/backup.rs"
@@ -14149,6 +14259,9 @@
  "Distancia entre la transacción interesante más antigua y la siguiente. {0}": [
   "crates/drivers/firebird/src/health.rs"
  ],
+ "Distancias: l2 (al cuadrado, como Faiss), ip (producto interno; para coseno, vectores normalizados), l1, linf, lp, canberra, braycurtis, jensenshannon, jaccard, naneuclidean; los índices binarios, hamming. Un vector binario es una lista de 0 y 1.": [
+  "driver faiss"
+ ],
  "Distinct": [
   "crates/drivers/cosmosdb/src/plan.rs"
  ],
@@ -14441,7 +14554,8 @@
  ],
  "Dremio": [
   "crates/dbine-schema/src/dialect/dremio.rs",
-  "crates/drivers/dremio/src/lib.rs"
+  "crates/drivers/dremio/src/lib.rs",
+  "crates/drivers/dremio/src/lineage.rs"
  ],
  "Dremio OSS (Community) no tiene roles ni permisos por objeto: todos sus usuarios son administradores. Los permisos son de Dremio Enterprise.": [
   "crates/drivers/dremio/src/security.rs"
@@ -15034,6 +15148,14 @@
  ],
  "EF de construcción del vector set": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "EXPLAIN / PROFILE delante de una consulta muestran su plan (o usá los botones de plan).": [
+  "driver memgraph",
+  "driver neo4j",
+  "driver neptune"
+ ],
+ "EXPLAIN / PROFILE delante de una consulta muestran su plan.": [
+  "driver orientdb"
  ],
  "EXPORT DATABASE escribe en una carpeta de esta computadora el esquema, un script de carga y un archivo por tabla. IMPORT DATABASE la carga en la base elegida, que tiene que estar vacía (o al menos sin esas tablas). Para restaurar, indicá la carpeta del backup.": [
   "crates/drivers/duckdb/src/backup.rs"
@@ -16143,6 +16265,9 @@
  "El historial de los jobs de LanceDB son las versiones de la tabla: se borra con la limpieza de versiones viejas (OPTIMIZE … PRUNE), no aparte.": [
   "crates/drivers/lancedb/src/unsupported.rs"
  ],
+ "El historial de trabajos pesa demasiado para leerlo sin costo (más de 1 GiB): no se usó, y las líneas salen de las definiciones, sin confirmar.": [
+  "crates/drivers/bigquery/src/lineage.rs"
+ ],
  "El historial de un programa de backup son los backups que hizo: se borran desde los backups de la base, no desde el programa.": [
   "crates/drivers/spanner/src/scheduler.rs"
  ],
@@ -16313,11 +16438,17 @@
  "El job {0} no se está ejecutando.": [
   "crates/drivers/oracle/src/scheduler/action.rs"
  ],
+ "El linaje de Dremio no está disponible para este objeto (la API de linaje es de Dremio Enterprise y Cloud, y hace falta acceso al dataset): lo que sale es de las definiciones, sin confirmar.": [
+  "crates/drivers/dremio/src/lineage.rs"
+ ],
  "El linaje de Unity Catalog (system.access.table_lineage) no está disponible para este usuario o catálogo (hace falta SELECT sobre esa tabla del sistema y un catálogo de Unity Catalog): las líneas salen de las definiciones, sin confirmar.": [
   "crates/drivers/databricks/src/lineage.rs"
  ],
  "El linaje de Unity Catalog no está disponible para este objeto (hace falta BROWSE o SELECT sobre la tabla y un catálogo de Unity Catalog): lo que usa sale de su definición, sin confirmar.": [
   "crates/drivers/databricks/src/references.rs"
+ ],
+ "El linaje de datos de Snowflake (SNOWFLAKE.CORE.GET_LINEAGE) no está disponible para este objeto: hace falta Enterprise Edition o superior y el privilegio VIEW LINEAGE. Se muestran las dependencias estructurales y las definiciones, sin el movimiento de datos (CREATE TABLE AS SELECT, INSERT, MERGE…).": [
+  "crates/drivers/snowflake/src/object_lineage.rs"
  ],
  "El log comparte espacio con los datos": [
   "crates/drivers/odbc/src/health.rs"
@@ -18751,6 +18882,9 @@
  "En una carpeta o un bucket, LanceDB clona tablas solo en la raíz («default»), no dentro de un namespace. Una copia aquí: CREATE TABLE <nueva> AS SELECT * FROM <tabla>.": [
   "crates/drivers/lancedb/src/exec.rs"
  ],
+ "En una colección con tenants, la búsqueda lleva \"tenant\": \"<nombre>\" (tenant: \"<nombre>\" en GraphQL, &tenant=<nombre> en REST). Cada objeto es una fila: su id, distance, certainty o score si la búsqueda los da, sus propiedades y una columna por vector.": [
+  "driver weaviate"
+ ],
  "En una cuenta regresiva, la espera entre una ejecución y la siguiente.": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
  ],
@@ -20748,6 +20882,9 @@
  "Este usuario no puede crear, cambiar ni borrar pipes ni plugins de pipe (hace falta el privilegio USE_PIPE).": [
   "crates/drivers/iotdb/src/scheduler/mod.rs"
  ],
+ "Este usuario no puede leer Data Lineage (hace falta el rol roles/datalineage.viewer y la API habilitada en el proyecto).": [
+  "crates/drivers/bigquery/src/lineage.rs"
+ ],
  "Este usuario no puede leer el planificador de tareas de Db2.": [
   "crates/drivers/odbc/src/jobs/db2.rs"
  ],
@@ -21218,8 +21355,16 @@
  "Extensiones cargadas": [
   "crates/drivers/duckdb/src/monitor.rs"
  ],
+ "Extensiones de DBine (funcionan igual en standalone y en SolrCloud):": [
+  "driver solr"
+ ],
  "Extensión DocumentDB": [
   "crates/drivers/mongodb/src/monitor.rs"
+ ],
+ "Extensión de DBine: db.createCollection(\"c\", {…}, { ifNotExists: true }) no falla si la colección ya existe.": [
+  "driver documentdb",
+  "driver ferretdb",
+  "driver mongodb"
  ],
  "Extensión máxima de retención (MAX_DATA_EXTENSION_TIME_IN_DAYS)": [
   "crates/drivers/snowflake/src/create_db.rs",
@@ -23090,6 +23235,22 @@
  "GET /api/v2/heartbeat: tiempo de ida y vuelta": [
   "crates/drivers/chroma/src/monitor.rs"
  ],
+ "GET /collections/<colección>": [
+  "driver chroma",
+  "driver qdrant"
+ ],
+ "GET /collections/<colección>/count": [
+  "driver chroma"
+ ],
+ "GET /indexes/<índice>": [
+  "driver pinecone"
+ ],
+ "GET /indexes/<índice>/vectors/fetch?ids=a&ids=b": [
+  "driver pinecone"
+ ],
+ "GET /indexes/<índice>/vectors/list?limit=100&fetch=true   (fetch=true es de DBine: trae también los registros listados)": [
+  "driver pinecone"
+ ],
  "GET /metrics: milvus_datacoord_segment_num (sin los Dropped)": [
   "crates/drivers/milvus/src/monitor.rs"
  ],
@@ -23101,6 +23262,9 @@
  ],
  "GET /metrics: Σ object_store_transfer_bytes_total{0} with result=\"success\" or no result label": [
   "crates/drivers/influxdb/src/monitor.rs"
+ ],
+ "GET /solr/<colección>/select?q=*:*&rows=10": [
+  "driver solr"
  ],
  "GET /v1/.well-known/live no respondió. El proceso no atiende bien: revisá su log y reinicialo si no vuelve.": [
   "crates/drivers/weaviate/src/health.rs"
@@ -23117,11 +23281,32 @@
  "GET /v1/cluster/statistics: synchronized es false. Algún nodo no aplicó todavía los últimos cambios del esquema; si dura, revisá la red entre los nodos y su log de Raft.": [
   "crates/drivers/weaviate/src/health.rs"
  ],
+ "GET /v1/objects?class=<Colección>&limit=10&include=vector": [
+  "driver weaviate"
+ ],
+ "GET _design/app/_view/por_nombre?limit=5   (sin «/» inicial, relativo a la base actual)": [
+  "driver couchdb"
+ ],
  "GET de documentos": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
  "GET …/collections/<id>/count de cada colección": [
   "crates/drivers/chroma/src/monitor.rs"
+ ],
+ "GETKEY ([0.1, 0.2, 0.3]) IN <almacén>      GETPRED (autor IN (ana, luis)) IN <almacén>": [
+  "driver ahnlich"
+ ],
+ "GETKEY ([el perro ladra]) IN <almacén>      GETPRED (autor = ana) IN <almacén>": [
+  "driver ahnlich-ai"
+ ],
+ "GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN <almacén> WHERE (autor = ana)": [
+  "driver ahnlich"
+ ],
+ "GETSIMN 5 WITH [un animal] USING cosinesimilarity IN <almacén> WHERE (autor = ana)": [
+  "driver ahnlich-ai"
+ ],
+ "GETSTORE <almacén>": [
+  "driver ahnlich"
  ],
  "GO: número de repeticiones inválido": [
   "crates/dbine-driver/src/sql/script.rs"
@@ -26302,6 +26487,15 @@
  "LEASE            (sin lease)": [
   "crates/drivers/etcd/src/lib.rs"
  ],
+ "LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([0.1, 0.2, 0.3]) IN <almacén>": [
+  "driver ahnlich"
+ ],
+ "LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([el perro ladra]) IN <almacén>": [
+  "driver ahnlich-ai"
+ ],
+ "LISTSTORES      GETSTORE <almacén>": [
+  "driver ahnlich-ai"
+ ],
  "LM Studio no responde en {0}": [
   "crates/dbine-ai/src/openai.rs"
  ],
@@ -26332,6 +26526,9 @@
  ],
  "La API de Chroma no tiene esa ruta (HTTP 404)": [
   "crates/drivers/chroma/src/lib.rs"
+ ],
+ "La API de Data Lineage no está habilitada en el proyecto (solo registra los trabajos que corran después de habilitarla).": [
+  "crates/drivers/bigquery/src/lineage.rs"
  ],
  "La API de Fabric aceptó el pedido sin decir dónde seguirlo.": [
   "crates/drivers/powerbi/src/definition/mod.rs"
@@ -28291,6 +28488,9 @@
   "crates/drivers/lancedb/src/config.rs",
   "driver lancedb"
  ],
+ "LanceDB SQL (DataFusion), el de LanceDB Enterprise; en una base local DBine lo planifica con DataFusion sobre las tablas Lance.": [
+  "driver lancedb"
+ ],
  "LanceDB actualiza una sola tabla, sin FROM ni JOIN.": [
   "crates/drivers/lancedb/src/stmt.rs"
  ],
@@ -28660,6 +28860,9 @@
  ],
  "Las llamadas corren una por una: si la creación falla, el job programado queda borrado.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
+ ],
+ "Las líneas confirmadas salen del historial de trabajos de los últimos 14 días (INFORMATION_SCHEMA.JOBS_BY_PROJECT).": [
+  "crates/drivers/bigquery/src/lineage.rs"
  ],
  "Las métricas de CPU, memoria, red y disco son del nodo al que está conectada esta sesión.": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -29119,6 +29322,12 @@
  "Leer los eventos del servicio de backup requiere Couchbase Server 7.1 o posterior y el permiso de ver los eventos del cluster (Read-Only Admin, Backup Full Admin o Full Admin).": [
   "crates/drivers/couchbase/src/backup/logs.rs"
  ],
+ "Lenguaje de comandos de Ahnlich (el de ahnlich-cli): un comando por línea o separados por «;»; uno que abre paréntesis sigue hasta cerrarlos.": [
+  "driver ahnlich"
+ ],
+ "Lenguaje del proxy de IA de Ahnlich (el de ahnlich-cli con --agent ai): un comando por línea o separados por «;». Cada entrada se guarda por lo que su modelo convierte en vector: un texto, o una imagen (/x seguido de sus bytes en hexadecimal).": [
+  "driver ahnlich-ai"
+ ],
  "Letras minúsculas, dígitos, _ y -; empieza con una letra y termina con letra o dígito; de 2 a 60 caracteres. No se puede cambiar después.": [
   "crates/drivers/spanner/src/scheduler.rs"
  ],
@@ -29381,6 +29590,9 @@
  "Lo que tarda Chroma en contestar el heartbeat, ida y vuelta desde DBine: la red más el servidor. Si sube y se queda alto, el servidor está ocupado o la red, lenta.": [
   "crates/drivers/chroma/src/monitor.rs"
  ],
+ "Lo que usa este objeto sale de las definiciones, sin confirmar: confirmarlo necesita acceso a SNOWFLAKE.ACCOUNT_USAGE (IMPORTED PRIVILEGES sobre la base SNOWFLAKE) o al linaje de datos de Snowflake (Enterprise Edition y el privilegio VIEW LINEAGE).": [
+  "crates/drivers/snowflake/src/object_lineage.rs"
+ ],
  "Lo que usa sale de su definición, sin confirmar: confirmarlo con OBJECT_DEPENDENCIES necesita acceso a SNOWFLAKE.ACCOUNT_USAGE (IMPORTED PRIVILEGES sobre la base SNOWFLAKE).": [
   "crates/drivers/snowflake/src/references.rs"
  ],
@@ -29504,6 +29716,9 @@
  "Los ajustes y los permisos van en dos solicitudes: si la segunda falla, los ajustes quedan guardados sin los permisos nuevos.": [
   "crates/drivers/databricks/src/scheduler/plan.rs"
  ],
+ "Los algoritmos: cosinesimilarity, euclideandistance, dotproductsimilarity, kdtree y hnsw (con su índice). Un almacén de otro esquema lleva SCHEMA <esquema> al final. Un valor con comas, paréntesis o espacios en los extremos va entre comillas dobles. Cada entrada es una fila: su vector (la clave), la similitud si el comando la da y los campos de su valor.": [
+  "driver ahnlich"
+ ],
  "Los alias de «{0}» ({1}) pasan a «{2}» en el mismo paso que borra el original.": [
   "crates/drivers/elasticsearch/src/rename.rs"
  ],
@@ -29515,6 +29730,9 @@
  ],
  "Los archivos se llaman <prefijo><n>.bp.": [
   "crates/drivers/odbc/src/backup.rs"
+ ],
+ "Los argumentos con espacios van entre comillas; # empieza un comentario.": [
+  "driver etcd"
  ],
  "Los argumentos son de los jobs de DBMS_SCHEDULER: quitalos o elegí DBMS_SCHEDULER como planificador.": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
@@ -29800,6 +30018,9 @@
  "Los modelos de «Mi área de trabajo» no se renombran ni se describen desde DBine: la API de Fabric pide el área de trabajo.": [
   "crates/drivers/powerbi/src/admin/mod.rs"
  ],
+ "Los modelos: all-minilm-l6-v2, all-minilm-l12-v2, bge-base-en-v1.5, bge-large-en-v1.5, clip-vit-b32-text, jina-embeddings-v2-base-code, clap-text (texto); resnet-50, clip-vit-b32-image, buffalo-l, sface-yunet (imágenes); clap-audio (audio). Sin STOREORIGINAL el almacén no guarda la entrada original: no se puede ver, buscar por ella ni borrarla con DELKEY.": [
+  "driver ahnlich-ai"
+ ],
  "Los namespaces distintos entre todos los índices.": [
   "crates/drivers/pinecone/src/monitor.rs"
  ],
@@ -29814,6 +30035,11 @@
  ],
  "Los nodos que el líder no alcanza: sin ellos, el cluster tiene menos copias de los datos.": [
   "crates/drivers/ahnlich/src/monitor.rs"
+ ],
+ "Los nodos y relaciones se muestran como JSON (~id, ~labels, ~properties).": [
+  "driver memgraph",
+  "driver neo4j",
+  "driver neptune"
  ],
  "Los nombres de las columnas del resultado, en orden (opcional).": [
   "crates/drivers/tdengine/src/scheduler/mod.rs"
@@ -30270,6 +30496,9 @@
  "M del vector set": [
   "crates/drivers/redis/src/ddl.rs"
  ],
+ "MATCH (d:Doc)-[:CITA]->(e:Doc) RETURN d, e LIMIT 25;   Cypher (POST /v2/cypher), hasta el «;» o una línea en blanco": [
+  "driver helixdb"
+ ],
  "MAX_DELAY necesita su demora máxima.": [
   "crates/drivers/tdengine/src/scheduler/stream.rs"
  ],
@@ -30372,6 +30601,9 @@
   "crates/drivers/firebird/src/properties.rs",
   "crates/drivers/odbc/src/health.rs",
   "crates/drivers/postgres/src/health.rs"
+ ],
+ "Mantenimiento: OPTIMIZE docs [COMPACT | PRUNE [OLDER THAN 7 DAYS] | INDEX [<índice>] [RETRAIN]]": [
+  "driver lancedb"
  ],
  "Manticore": [
   "crates/dbine-schema/src/dialect/manticore.rs",
@@ -31741,6 +31973,9 @@
  ],
  "Milvus compara los vectores binarios por hamming o jaccard, no por «{0}»": [
   "crates/dbine-schema/src/dialect/milvus.rs"
+ ],
+ "Milvus consulta y busca solo en colecciones cargadas en memoria. Cada entidad es una fila: su clave primaria, la distancia si la búsqueda la da, sus campos, las claves del campo dinámico y una columna por vector.": [
+  "driver milvus"
  ],
  "Milvus consulta y busca solo en colecciones cargadas en memoria: estas responden con error hasta cargarlas. Si no se usan, está bien así (cargar ocupa memoria hasta collections/release).": [
   "crates/drivers/milvus/src/health.rs"
@@ -33825,6 +34060,9 @@
   "crates/drivers/pinecone/src/deps.rs",
   "crates/drivers/pinecone/src/jobs.rs"
  ],
+ "No se pudieron leer las definiciones del dataset de una sola vez (INFORMATION_SCHEMA): se leyeron una por una.": [
+  "crates/drivers/bigquery/src/lineage.rs"
+ ],
  "No se pudieron leer las esperas de Performance Schema ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
@@ -34159,6 +34397,9 @@
  "No se pudo leer CLUSTER_LOAD ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "No se pudo leer Data Lineage.": [
+  "crates/drivers/bigquery/src/lineage.rs"
+ ],
  "No se pudo leer GV$OB_SERVERS ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
@@ -34265,6 +34506,9 @@
  ],
  "No se pudo leer el historial de consultas: {0}": [
   "crates/drivers/databricks/src/monitor.rs"
+ ],
+ "No se pudo leer el historial de trabajos (hace falta bigquery.jobs.listAll): las líneas salen de las definiciones, sin confirmar.": [
+  "crates/drivers/bigquery/src/lineage.rs"
  ],
  "No se pudo leer el historial de trabajos (sys.jobs_recent / sys.jobs): {0}": [
   "crates/drivers/dremio/src/profiler.rs"
@@ -36549,6 +36793,9 @@
  "Números del 1 al 31 separados por comas; los negativos cuentan desde el final del mes.": [
   "crates/drivers/oracle/src/scheduler/timing.rs"
  ],
+ "O líneas de consola HTTP, con el cuerpo JSON en la misma línea o en las siguientes:": [
+  "driver couchdb"
+ ],
  "O todas las filas nuevas traen su id, o ninguna (el índice les da los suyos).": [
   "crates/drivers/faiss/src/edit.rs"
  ],
@@ -37537,6 +37784,66 @@
  "PLUS ARCHIVELOG: el backup se puede restaurar sin el archivo de logs.": [
   "crates/drivers/mysql/src/backup.rs"
  ],
+ "POST /collections/<colección>/get     + {\"limit\": 10, \"include\": [\"documents\", \"metadatas\", \"embeddings\"]}": [
+  "driver chroma"
+ ],
+ "POST /collections/<colección>/points/count    + {\"exact\": true}": [
+  "driver qdrant"
+ ],
+ "POST /collections/<colección>/points/query    + {\"query\": [0.1, 0.2, …], \"using\": \"<vector>\", \"limit\": 5, \"with_payload\": true}": [
+  "driver qdrant"
+ ],
+ "POST /collections/<colección>/points/scroll   + {\"limit\": 10, \"with_payload\": true, \"with_vector\": true}": [
+  "driver qdrant"
+ ],
+ "POST /collections/<colección>/query   + {\"query_embeddings\": [[0.1, 0.2, …]], \"n_results\": 5, \"where\": {\"genero\": \"ensayo\"}}": [
+  "driver chroma"
+ ],
+ "POST /collections/<colección>/upsert  + {\"ids\": [\"a\"], \"embeddings\": [[…]], \"documents\": [\"…\"], \"metadatas\": [{…}]}": [
+  "driver chroma"
+ ],
+ "POST /indexes/<índice>/describe_index_stats": [
+  "driver pinecone"
+ ],
+ "POST /indexes/<índice>/documents/search   + {\"score_by\": [{\"type\": \"dense_vector\", \"field\": \"embedding\", \"values\": [0.1, 0.2, …]}], \"top_k\": 5, \"include_fields\": [\"*\"]}": [
+  "driver pinecone"
+ ],
+ "POST /indexes/<índice>/query   + {\"vector\": [0.1, 0.2, …], \"topK\": 5, \"includeMetadata\": true, \"filter\": {\"genre\": {\"$eq\": \"drama\"}}}": [
+  "driver pinecone"
+ ],
+ "POST /indexes/<índice>/vectors/upsert   + {\"vectors\": [{\"id\": \"a\", \"values\": […], \"metadata\": {…}}]}": [
+  "driver pinecone"
+ ],
+ "POST /solr/<colección>/schema               + {\"add-field\": {\"name\": \"x\", \"type\": \"string\"}}": [
+  "driver solr"
+ ],
+ "POST /solr/<colección>/update?commit=true   + [ {\"id\": \"1\", …} ]": [
+  "driver solr"
+ ],
+ "POST /v1/objects   + {\"class\": \"<Colección>\", \"properties\": {…}, \"vector\": […]}": [
+  "driver weaviate"
+ ],
+ "POST /v1/search/<Colección>/near-vector   + {\"vector\": [0.1, 0.2, …], \"limit\": 5}   (API REST de búsqueda, Weaviate 1.39.8 o posterior)": [
+  "driver weaviate"
+ ],
+ "POST /v2/query   + un cuerpo JSON: la consulta nativa, la única con búsqueda vectorial (vector_search_nodes) e índices (create_index)": [
+  "driver helixdb"
+ ],
+ "POST /v2/vectordb/collections/describe   + {\"collectionName\": \"<colección>\"}": [
+  "driver milvus"
+ ],
+ "POST /v2/vectordb/collections/load       + {\"collectionName\": \"<colección>\"}": [
+  "driver milvus"
+ ],
+ "POST /v2/vectordb/entities/insert        + {\"collectionName\": \"<colección>\", \"data\": [{\"id\": 1, \"vector\": […]}]}": [
+  "driver milvus"
+ ],
+ "POST /v2/vectordb/entities/query         + {\"collectionName\": \"<colección>\", \"filter\": \"id > 0\", \"outputFields\": [\"*\"], \"limit\": 10}": [
+  "driver milvus"
+ ],
+ "POST /v2/vectordb/entities/search        + {\"collectionName\": \"<colección>\", \"data\": [[0.1, 0.2, …]], \"annsField\": \"<vector>\", \"limit\": 5, \"outputFields\": [\"*\"]}": [
+  "driver milvus"
+ ],
  "PQ y SQ guardan un código del vector: lo que se lee de vuelta (reconstruct) es una aproximación, y la exportación lleva esa aproximación.": [
   "crates/drivers/faiss/src/ops.rs"
  ],
@@ -37565,6 +37872,9 @@
  ],
  "PUT /api/v3/catalog/{id de «{0}»} (el origen como está, con estos cambios)\n{1}": [
   "crates/drivers/dremio/src/properties.rs"
+ ],
+ "PUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {…}}]}": [
+  "driver qdrant"
  ],
  "PUT /offers/{oferta de dbs/{0}}": [
   "crates/drivers/cosmosdb/src/properties.rs"
@@ -37905,6 +38215,9 @@
  ],
  "PartiQL de DynamoDB no filtra por «termina con»": [
   "crates/drivers/dynamodb/src/ddl.rs"
+ ],
+ "PartiQL de DynamoDB, una sentencia por «;»:": [
+  "driver dynamodb"
  ],
  "Partial": [
   "crates/drivers/dsql/src/plan.rs",
@@ -40985,6 +41298,9 @@
   "driver tidb",
   "driver velodb"
  ],
+ "RESTORE TABLE \"Pedidos_restaurada\" FROM BACKUP \"arn:aws:dynamodb:…\"   (en una tabla nueva)": [
+  "driver dynamodb"
+ ],
  "RESTRICTED deja las réplicas de las tablas regionales solo en su región.": [
   "crates/drivers/postgres/src/properties.rs"
  ],
@@ -42900,8 +43216,35 @@
  "SE Asia Standard Time": [
   "crates/drivers/powerbi/src/refresh/timezones.rs"
  ],
+ "SEARCH {\"collection\": \"<Colección>\", \"filters\": {\"operator\": \"OPERATOR_EQUAL\", \"target\": {\"property\": \"<propiedad>\"}, \"valueText\": \"x\"}, \"sortBy\": [{\"path\": [\"<propiedad>\"], \"ascending\": true}], \"limit\": 10}": [
+  "driver weaviate"
+ ],
+ "SEARCH {\"collection\": \"<Colección>\", \"limit\": 10, \"metadata\": {\"vector\": true}}": [
+  "driver weaviate"
+ ],
+ "SEARCH {\"collection\": \"<Colección>\", \"limit\": 5, \"hybridSearch\": {\"query\": \"texto\", \"alphaParam\": 0.5, \"useAlphaParam\": true}}": [
+  "driver weaviate"
+ ],
+ "SEARCH {\"collection\": \"<Colección>\", \"limit\": 5, \"nearVector\": {\"vector\": [0.1, 0.2, …]}, \"metadata\": {\"distance\": true}}": [
+  "driver weaviate"
+ ],
+ "SELECT * FROM \"Pedidos\".\"porEstado\" WHERE estado = 'abierto'   (consulta sobre un índice)": [
+  "driver dynamodb"
+ ],
+ "SELECT title FROM Doc WHERE year > 2020;   SQL, que HelixDB traduce a Cypher (POST /v2/sql)": [
+  "driver helixdb"
+ ],
+ "SELECT … FROM <colección>                   (Solr SQL, solo SolrCloud)": [
+  "driver solr"
+ ],
  "SELECT … INTO … GROUP BY time(…)": [
   "crates/drivers/influxdb/src/scheduler/cq.rs"
+ ],
+ "SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>": [
+  "driver ahnlich"
+ ],
+ "SET (([el perro ladra], {autor: ana})) IN <almacén>": [
+  "driver ahnlich-ai"
  ],
  "SET CLUSTER SETTING no va en una transacción: cada sentencia se ejecuta sola.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
@@ -43076,6 +43419,12 @@
  "SQL Server recibe los parámetros de un lote por vez": [
   "crates/drivers/sqlserver/src/script.rs"
  ],
+ "SQL de Cosmos DB sobre un contenedor. Indicá el contenedor con una directiva:": [
+  "driver cosmosdb"
+ ],
+ "SQL de OrientDB, con las sentencias separadas por «;»:": [
+  "driver orientdb"
+ ],
  "SQL en otro servidor (cadena de conexión)": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
  ],
@@ -43097,7 +43446,8 @@
   "crates/drivers/oracle/src/lib.rs"
  ],
  "SQL++ (N1QL). Las colecciones se nombran `bucket`.`scope`.`coleccion`; sin prefijo se buscan en el scope _default del bucket de la sesión. META(d).id es la clave del documento.": [
-  "crates/drivers/couchbase/src/lib.rs"
+  "crates/drivers/couchbase/src/lib.rs",
+  "driver couchbase"
  ],
  "SQL++ no bloquea usuarios: cambiale la contraseña o borralo": [
   "crates/drivers/couchbase/src/security.rs"
@@ -44460,6 +44810,9 @@
  ],
  "Sentencias que terminaron con error, en todos los nodos.": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "Sentencias separadas con «;». Las consultas son entre particiones.": [
+  "driver cosmosdb"
  ],
  "Sentencias terminadas en todos los nodos, de cualquier tipo, incluidas las del monitor.": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -46061,11 +46414,31 @@
   "driver materialize",
   "driver risingwave"
  ],
+ "Sintaxis de consola de Chroma (API v2): una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco. Las rutas /collections… van a la base y el tenant de la conexión, /databases… a su tenant, y las demás a /api/v2 (también se aceptan las rutas completas /api/v2/…). Una colección se nombra por su nombre o por su id.": [
+  "driver chroma"
+ ],
+ "Sintaxis de consola de Milvus: los pedidos de su API REST v2, uno por bloque, `POST /v2/vectordb/<categoría>/<acción>` y un cuerpo JSON; los bloques se separan con una línea en blanco. La base de datos es la de la pestaña (o la que diga \"dbName\").": [
+  "driver milvus"
+ ],
  "Sintaxis de consola de Milvus: los pedidos de su API REST v2, uno por bloque, `POST /v2/vectordb/<categoría>/<acción>` y un cuerpo JSON; los bloques se separan con una línea en blanco. La base de datos es la de la pestaña (o la que diga \"dbName\").\nPOST /v2/vectordb/collections/list\nPOST /v2/vectordb/collections/describe   + {0}\nPOST /v2/vectordb/entities/query         + {1}\nPOST /v2/vectordb/entities/search        + {2}\nPOST /v2/vectordb/entities/insert        + {\"collectionName\": \"<colección>\", \"data\": [{3}]}\nPOST /v2/vectordb/collections/load       + {4}\nMilvus consulta y busca solo en colecciones cargadas en memoria. Cada entidad es una fila: su clave primaria, la distancia si la búsqueda la da, sus campos, las claves del campo dinámico y una columna por vector.": [
   "crates/drivers/milvus/src/lib.rs"
  ],
+ "Sintaxis de consola de Pinecone (API 2026-04): una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco. /indexes, /collections, /backups y /restore-jobs van al plano de control. Las peticiones de registros van bajo su índice, /indexes/<índice>/<operación> (query, vectors/…, describe_index_stats, namespaces, bulk/imports, records/…), y DBine las manda al host de ese índice. Sin \"namespace\", van al namespace de la pestaña.": [
+  "driver pinecone"
+ ],
+ "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.": [
+  "driver qdrant"
+ ],
  "Sintaxis de consola de Qdrant: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco.\nGET /collections\nGET /collections/<colección>\nPOST /collections/<colección>/points/scroll   + {0}\nPOST /collections/<colección>/points/query    + {1}\nPOST /collections/<colección>/points/count    + {2}\nPUT /collections/<colección>/points?wait=true  + {\"points\": [{\"id\": 1, \"vector\": […], \"payload\": {3}}]}\nCada punto es una fila: su id, el puntaje si la búsqueda lo da, los campos del payload y una columna por vector.": [
   "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Sintaxis de consola: una petición por bloque, `MÉTODO /ruta` y un cuerpo JSON opcional; los bloques se separan con una línea en blanco. El prefijo /solr se puede omitir.": [
+  "driver solr"
+ ],
+ "Sintaxis tipo mongosh, una sentencia por línea o separadas con `;`:": [
+  "driver documentdb",
+  "driver ferretdb",
+  "driver mongodb"
  ],
  "Sinónimos": [
   "crates/dbine-driver/src/info.rs",
@@ -46209,6 +46582,7 @@
   "crates/drivers/powerbi/src/scanner.rs",
   "crates/drivers/snowflake/src/lib.rs",
   "crates/drivers/snowflake/src/lineage.rs",
+  "crates/drivers/snowflake/src/object_lineage.rs",
   "crates/drivers/snowflake/src/references.rs"
  ],
  "Snowflake admite hasta 38 dígitos; el origen tiene {0}.": [
@@ -47119,6 +47493,7 @@
  ],
  "Spanner": [
   "crates/dbine-core/src/conn_import/mod.rs",
+  "crates/drivers/bigquery/src/lineage.rs",
   "crates/drivers/spanner/src/rename.rs"
  ],
  "Spanner busca solo con vectores de números": [
@@ -48326,6 +48701,9 @@
  "Tablas y tamaños": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "Tablas: CREATE TABLE docs (id BIGINT NOT NULL, texto VARCHAR, vector FLOAT[3], PRIMARY KEY (id)); CREATE TABLE b AS SELECT …; CREATE TABLE b CLONE docs [AT <versión> | AT TAG '<tag>']; DROP TABLE docs": [
+  "driver lancedb"
+ ],
  "Table": [
   "crates/drivers/duckdb/src/plan.rs",
   "crates/drivers/flightsql/src/plan.rs",
@@ -48737,6 +49115,11 @@
  ],
  "También las que se creen después.": [
   "crates/drivers/firebird/src/properties.rs"
+ ],
+ "También se acepta un comando crudo en JSON: { \"find\": \"coleccion\", \"filter\": {} }.": [
+  "driver documentdb",
+  "driver ferretdb",
+  "driver mongodb"
  ],
  "También se borra el estado de sus ejecuciones.": [
   "crates/drivers/odbc/src/scheduler/db2zos.rs"
@@ -49616,6 +49999,9 @@
  ],
  "Time travel de {0} horas con facturación física ({1} hoy)": [
   "crates/drivers/bigquery/src/health.rs"
+ ],
+ "TimeToLiveSpecification, que se aplica al quedar activa la tabla). Espera a que quede ACTIVE.": [
+  "driver dynamodb"
  ],
  "Timeline": [
   "crates/drivers/athena/src/lib.rs",
@@ -50757,6 +51143,12 @@
   "crates/drivers/postgres/src/create_db.rs",
   "crates/drivers/postgres/src/properties.rs"
  ],
+ "UPDATE \"productos\" SET { \"precio\": 12 } WHERE { \"id\": \"1\" }   (cambia esos campos del documento)": [
+  "driver cosmosdb"
+ ],
+ "UPSERT INTO \"productos\" { … }   (inserta o reemplaza por id y clave de partición)": [
+  "driver cosmosdb"
+ ],
  "UPSERT cambia el vector, los valores o ambos: no los dos NONE": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
@@ -51024,6 +51416,9 @@
  ],
  "Un clúster no tiene bases de datos que renombrar.": [
   "crates/drivers/elasticsearch/src/rename.rs"
+ ],
+ "Un comentario empieza con / al principio de la línea o después de un espacio.": [
+  "driver kdb"
  ],
  "Un data stream no se renombra: hay que crear uno nuevo y reindexar sus documentos.": [
   "crates/drivers/elasticsearch/src/rename.rs"
@@ -51962,6 +52357,9 @@
  ],
  "Una sentencia por vez.": [
   "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Una sentencia que empieza con g. es Gremlin (solo en servidores con TinkerPop).": [
+  "driver orientdb"
  ],
  "Una sesión bloqueada espera a que otra libere lo que necesita. Abrí Monitor › Procesos para ver la cadena.": [
   "src-tauri/src/commands/db_health.rs"
@@ -55299,6 +55697,9 @@
  "actualizá git a 2.27 o confirmá tus cambios antes del Pull": [
   "src-tauri/src/commands/projects_git.rs"
  ],
+ "add docs {\"ids\": [7], \"vectors\": [[0.1, 0.2, 0.3]], \"fields\": [{\"titulo\": \"a\"}]}   (sin \"ids\", Faiss da las posiciones; los ids propios piden un IDMap o un IVF)": [
+  "driver faiss"
+ ],
  "admin/metrics de los cores ({0})": [
   "crates/drivers/solr/src/lib.rs"
  ],
@@ -55548,6 +55949,9 @@
   "crates/drivers/neo4j/src/bolt.rs",
   "driver memgraph",
   "driver neo4j"
+ ],
+ "borra el core con sus datos (UNLOAD) o la colección (DELETE). Con ?if_exists=true no falla si no existe.": [
+  "driver solr"
  ],
  "borrados": [
   "crates/drivers/couchdb/src/monitor.rs",
@@ -56226,6 +56630,9 @@
  "costo": [
   "crates/drivers/drill/src/lib.rs"
  ],
+ "crea un core (standalone, CoreAdmin CREATE) o una colección (SolrCloud, Collections API CREATE).": [
+  "driver solr"
+ ],
  "creación de ítems interrumpida: {0}": [
   "crates/drivers/cosmosdb/src/transfer.rs"
  ],
@@ -56408,6 +56815,9 @@
  ],
  "deja de saltearlo (SKIP = FALSE)": [
   "crates/drivers/oracle/src/scheduler/action.rs"
+ ],
+ "del <clave> [--prefix]": [
+  "driver etcd"
  ],
  "del servidor": [
   "crates/drivers/sqlserver/src/profiler.rs"
@@ -64538,6 +64948,9 @@
  "mejores respuestas en SQL · 4,7 GB": [
   "crates/dbine-ai/src/embedded.rs"
  ],
+ "member list | endpoint status | alarm list | compaction <revisión>": [
+  "driver etcd"
+ ],
  "membresía": [
   "crates/drivers/couchbase/src/lib.rs"
  ],
@@ -65319,7 +65732,8 @@
   "crates/dbine-link/src/lib.rs"
  ],
  "no hay un dataset seleccionado": [
-  "crates/drivers/bigquery/src/lib.rs"
+  "crates/drivers/bigquery/src/lib.rs",
+  "crates/drivers/bigquery/src/lineage.rs"
  ],
  "no hay un driver descargable '{0}'": [
   "src-tauri/src/commands/drivers.rs"
@@ -65593,6 +66007,7 @@
  ],
  "no se pudieron leer los jobs del servidor: {0}": [
   "crates/dbine-driver/src/dependencies/graph.rs",
+  "crates/drivers/bigquery/src/lineage.rs",
   "crates/drivers/hana/src/lineage.rs",
   "crates/drivers/odbc/src/lineage.rs",
   "crates/drivers/oracle/src/lineage.rs",
@@ -66953,6 +67368,9 @@
  "número inválido `{0}`": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "o con USE productos; o nombrándolo en el FROM: SELECT p.nombre FROM productos p.": [
+  "driver cosmosdb"
+ ],
  "objetivo de estadísticas": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
@@ -67012,6 +67430,9 @@
  ],
  "opciones de la tabla: {0} / {1}": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
+ ],
+ "opciones: metric=l2|cosine|dot|hamming, nprobes, refine_factor, ef, use_index=false (recorrido completo); el WHERE filtra antes de buscar.": [
+  "driver lancedb"
  ],
  "opción CREATEDB (o rol admin)": [
   "crates/drivers/postgres/src/permissions.rs"
@@ -67243,6 +67664,9 @@
  ],
  "para sincronizar registros hace falta la columna «{0}»": [
   "crates/drivers/pinecone/src/delta.rs"
+ ],
+ "para todos los EVALUATE que siguen. ORDER BY y START AT ordenan y paginan el resultado.": [
+  "driver powerbi"
  ],
  "para un archivo local usá la conexión SQLite (libSQL local es un archivo SQLite)": [
   "crates/drivers/libsql/src/hrana.rs"
@@ -67719,6 +68143,9 @@
  ],
  "rack": [
   "crates/drivers/cassandra/src/monitor.rs"
+ ],
+ "range_search docs {\"vector\": [0.1, 0.2, 0.3], \"radius\": 0.5}   (lo que queda dentro del radio: una distancia menor o, con ip y jaccard, un puntaje mayor; con \"k\", solo los k más cercanos)": [
+  "driver faiss"
  ],
  "rango": [
   "crates/drivers/cosmosdb/src/monitor.rs"
@@ -68433,6 +68860,9 @@
  "se interrumpió": [
   "crates/dbine-transfer/src/engine.rs"
  ],
+ "se le preguntó a Data Lineage por las primeras {0} tablas, de {1}": [
+  "crates/drivers/bigquery/src/lineage.rs"
+ ],
  "se leyeron las primeras {0} definiciones; del resto solo se muestran las dependencias que registra el catálogo": [
   "crates/drivers/sqlserver/src/lineage.rs"
  ],
@@ -68443,6 +68873,7 @@
  "se leyeron los primeros {0} jobs del servidor, de {1}": [
   "crates/dbine-driver/src/dependencies/graph.rs",
   "crates/dbine-driver/src/dependencies/job_scan.rs",
+  "crates/drivers/bigquery/src/lineage.rs",
   "crates/drivers/hana/src/lineage.rs",
   "crates/drivers/odbc/src/lineage.rs",
   "crates/drivers/oracle/src/lineage.rs",
@@ -68536,6 +68967,9 @@
  ],
  "se ven solo los jobs que este usuario puede ver": [
   "crates/drivers/databricks/src/jobs.rs"
+ ],
+ "search docs {\"vector\": [0.1, 0.2, 0.3], \"k\": 5}   (o \"vectors\": [[…], […]], o \"id\": 7 para buscar como un vector guardado; \"nprobe\", \"efSearch\", \"exact\": true)": [
+  "driver faiss"
  ],
  "search, http, simple, chain o none: lo que el watch lee en cada ejecución.": [
   "crates/drivers/elasticsearch/src/scheduler/watch.rs"
@@ -69437,6 +69871,9 @@
  "train <índice> {0}": [
   "crates/drivers/faiss/src/ops.rs"
  ],
+ "train docs {\"vectors\": [[…], …]}   (IVF, PQ y SQ8 se entrenan antes de recibir vectores)": [
+  "driver faiss"
+ ],
  "transacción abierta": [
   "src-tauri/src/commands/db_health.rs"
  ],
@@ -69958,6 +70395,9 @@
  "user add {0} --no-password": [
   "crates/drivers/etcd/src/security.rs"
  ],
+ "user list | user add <usuario> <contraseña> | user passwd <usuario> <contraseña> | user delete <usuario> | user get <usuario>": [
+  "driver etcd"
+ ],
  "user passwd necesita la contraseña nueva (user passwd <usuario> <contraseña>)": [
   "crates/drivers/etcd/src/security.rs"
  ],
@@ -70299,6 +70739,9 @@
  "vértices": [
   "crates/drivers/orientdb/src/monitor.rs"
  ],
+ "y medidas entre corchetes ('Ventas'[Importe], [Total ventas]).": [
+  "driver powerbi"
+ ],
  "y un alias se llama igual que la base": [
   "crates/drivers/mysql/src/rename_db.rs"
  ],
@@ -70371,6 +70814,12 @@
  ],
  "ya tenés {0} sesiones abiertas con este perfil: cerrá alguna para abrir otra": [
   "src-tauri/src/enterprise/mod.rs"
+ ],
+ "{ Get { <Colección>(limit: 10) { <propiedad> _additional { id vector } } } }": [
+  "driver weaviate"
+ ],
+ "{\"request_type\": \"read\", \"query\": {\"read\": {\"entries\": […], \"returns\": [\"hits\"]}}}   un objeto JSON solo es una consulta nativa (POST /v2/query)": [
+  "driver helixdb"
  ],
  "{0}\n\n# Con la API: POST https://spanner.googleapis.com/v1/projects/{1}/instances/{2}/databases/{3}/backupSchedules?backup_schedule_id={4}\n": [
   "crates/drivers/spanner/src/jobs.rs"
@@ -72063,6 +72512,9 @@
  ],
  "{0}.{1} es parte de la clave: no se puede borrar sin recrear {2}; se deja.": [
   "crates/drivers/clickhouse/src/sync.rs"
+ ],
+ "{0}.{1} no tiene id en el catálogo de Dremio": [
+  "crates/drivers/dremio/src/lineage.rs"
  ],
  "{0}.{1} pasa a NOT NULL: falla si hay filas con NULL.": [
   "crates/dbine-driver/src/alter.rs"
@@ -76608,6 +77060,9 @@
   "driver redis",
   "driver valkey"
  ],
+ "Índices de documentos (API 2026-07): POST /indexes/<índice>/namespaces/<namespace>/documents/search (o fetch, list, upsert, update, delete); sin /namespaces/<namespace> van al namespace de la pestaña. Cada documento es una fila: _id, _score si la búsqueda lo da y sus campos. DBine manda esos pedidos, y los alias de namespace (/indexes/<índice>/namespace-aliases), con la versión 2026-07.": [
+  "driver pinecone"
+ ],
  "Índices de origen": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
@@ -76696,6 +77151,9 @@
  ],
  "Índices, data streams y plantillas que usan la política.": [
   "crates/drivers/elasticsearch/src/scheduler/lifecycle.rs"
+ ],
+ "Índices: CREATE INDEX vidx ON docs (vector) USING IVF_HNSW_SQ WITH (metric = 'cosine', m = 16, ef_construction = 150); USING IVF_PQ, IVF_FLAT, BTREE, BITMAP, LABEL_LIST, FTS…; DROP INDEX vidx ON docs": [
+  "driver lancedb"
  ],
  "Ítems": [
   "crates/drivers/dynamodb/src/monitor.rs"

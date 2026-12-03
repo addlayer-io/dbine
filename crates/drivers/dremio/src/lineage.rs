@@ -99,7 +99,11 @@ pub(crate) async fn read(conn: &Conn, schema: &str, name: &str) -> Result<Graph>
         .get("id")
         .and_then(Value::as_str)
         .filter(|i| !i.is_empty())
-        .ok_or_else(|| Error::Query(format!("{schema}.{name} has no id in the catalog")))?;
+        .ok_or_else(|| {
+            Error::Query(format!(
+                "{schema}.{name} no tiene id en el catálogo de Dremio"
+            ))
+        })?;
     let resp = conn
         .send(reqwest::Method::GET, &graph_path(id), None)
         .await?;

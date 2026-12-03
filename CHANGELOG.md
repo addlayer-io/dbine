@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixes
+
+- **The console's syntax help in your language:** the help next to the query editor was partly in Spanish in the other languages for Power BI, Cosmos DB, DynamoDB, CouchDB, Neo4j, Memgraph, Amazon Neptune, OrientDB, KDB+, Solr, MongoDB and the vector engines (Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, Faiss, HelixDB and Ahnlich). It's now translated, as are the native lineage messages of BigQuery, Snowflake and Dremio.
+
 ## [1.8.0] - 2026-12-02
 
 ### New

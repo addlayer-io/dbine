@@ -364,12 +364,14 @@ mod tests {
 
     /// Every text a driver puts on screen (the connection form's labels,
     /// help, placeholders and options, the explorer's folders, the create
-    /// menu and the designer) is in every UI language's catalog, which the UI
+    /// menu, the designer, and each line of the console help with Spanish
+    /// words in it) is in every UI language's catalog, which the UI
     /// translates them with (tb()). Otherwise it shows in Spanish: Power BI's
     /// "DBine (predeterminada)" or SQL Server's "Microsoft Entra ID:
-    /// interactivo (MFA)" did in 1.6.3, because extract_backend.py's Spanish
-    /// heuristic can't find texts like these (short, built with concat!(), or
-    /// without a Spanish-looking word).
+    /// interactivo (MFA)" did in 1.6.3, and the console help of 21 engines
+    /// in 1.8.0, because extract_backend.py's Spanish heuristic can't find
+    /// texts like these (short, built with concat!(), without a
+    /// Spanish-looking word, or one line of a long help).
     ///
     /// The texts are read from the drivers' real manifests into
     /// web/src/locales/driver.msgids.json, which extract_backend.py merges
@@ -399,6 +401,18 @@ mod tests {
             let snippet = (s.starts_with("-----") && s.ends_with("-----")) || s.starts_with('{');
             snippet || (!s.contains(char::is_whitespace) && !spanish && !label)
         };
+        // A line of the console help with Spanish words or marks in it
+        // ("Cypher, con las sentencias separadas por «;»:"), not a line of
+        // code ("SELECT * FROM t;"), which stays as written.
+        const SPANISH: &[&str] = &[
+            "de", "del", "la", "las", "el", "los", "una", "unos", "por", "con", "para", "que",
+            "sin", "sobre", "cada", "hasta", "entre", "desde", "sus", "como", "solo", "también",
+        ];
+        let spanish_words = |s: &str| {
+            s.chars().any(|c| "áéíóúñÁÉÍÓÚÑ¿¡«»".contains(c))
+                || s.split(|c: char| !c.is_alphabetic())
+                    .any(|w| SPANISH.contains(&w))
+        };
         let mut texts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for d in dbine_drivers::all() {
             let info = d.info();
@@ -423,6 +437,19 @@ mod tests {
                         .or_default()
                         .insert(info.id.to_string());
                 }
+            }
+            // The console help (the editor's Syntax panel): without an entry
+            // for the whole text, the app translates it line by line. A line
+            // with Spanish words is a text even when it starts as code
+            // (`{ Get { <Colección>(limit: 10) … } }`).
+            for line in Driver::query_help(d.as_ref())
+                .split('\n')
+                .filter(|l| spanish_words(l))
+            {
+                texts
+                    .entry(line.to_string())
+                    .or_default()
+                    .insert(info.id.to_string());
             }
         }
         assert!(

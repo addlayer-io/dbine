@@ -80,13 +80,14 @@ jobs:
         run: python3 scripts/ci/changes.py --event "$EVENT" --base "$BASE_SHA" --head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   # The required check ("Protect main" requires `test`): it always reports, and it passes only when
-  # every part the pull request needs passed: `web` (frontend build, lint, unit tests), `clippy`
-  # (format and Clippy) and `rust tests` (the Rust tests, in three parts). Those run side by side, so
+  # every part the pull request needs passed: `i18n` (the translations, on every change), `web`
+  # (frontend build, lint, unit tests), `clippy` (format and Clippy) and `rust tests` (the Rust
+  # tests, in three parts). Those run side by side, so
   # a Clippy warning fails `test` like a failing test does, and nothing waits for anything else. A
   # part `changes` found nothing to do for is skipped, and passes; with no part, `test` passes in
   # seconds. If `changes` didn't succeed, it fails rather than pass without testing.
   test:
-    needs: [changes, web, clippy, rust-tests]
+    needs: [changes, i18n, web, clippy, rust-tests]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
     steps:
@@ -95,6 +96,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           RUST: ${{ needs.changes.outputs.rust }}
           WEB: ${{ needs.changes.outputs.web }}
+          I18N_RESULT: ${{ needs.i18n.result }}
           WEB_RESULT: ${{ needs.web.result }}
           CLIPPY_RESULT: ${{ needs.clippy.result }}
           TESTS_RESULT: ${{ needs.rust-tests.result }}
@@ -115,10 +117,31 @@ jobs:
               status=1
             fi
           }
+          part "Translations (i18n)" true "$I18N_RESULT"
           part "Frontend (web)" "$WEB" "$WEB_RESULT"
           part "Format and Clippy (clippy)" "$RUST" "$CLIPPY_RESULT"
           part "Rust tests (rust tests)" "$RUST" "$TESTS_RESULT"
           exit "$status"
+
+  # The translations (AGENTS.md: every text in all thirteen languages before a merge to main):
+  # backend.msgids.json lists every backend message the code has (extract_backend.py rewrites it),
+  # and check.py finds each one, and every UI and phone-app text, translated in every language.
+  # Python only, a few seconds, so it runs for every change.
+  i18n:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The backend's messages are listed
+        run: |
+          python3 scripts/i18n/extract_backend.py
+          if ! git diff --exit-code web/src/locales/backend.msgids.json; then
+            echo "::error::web/src/locales/backend.msgids.json is out of date: run python3 scripts/i18n/extract_backend.py, have the translator agent translate what's new, and commit both."
+            exit 1
+          fi
+
+      - name: Every text in every language
+        run: python3 scripts/i18n/check.py
 
   # The frontend: type-check and build, lint, unit tests. When `web` is true.
   web:
