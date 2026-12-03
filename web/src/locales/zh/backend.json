@@ -20423,7 +20423,7 @@
   "lo da por terminado bien (SUCCEEDED)": "将其标记为成功完成（SUCCEEDED）",
   "lo saltea cuando le toque (SKIP)": "轮到它时跳过（SKIP）",
   "lo vuelve a «sin empezar» (NOT_STARTED)": "将其恢复为“未开始”（NOT_STARTED）",
-  "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443": "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443",
+  "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443": "localhost 或 https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443",
   "localhost o https://api.trychroma.com": "localhost 或 https://api.trychroma.com",
   "localhost o https://mi-cluster:9200": "localhost 或 https://my-cluster:9200",
   "localhost o https://mi-solr:8983": "localhost 或 https://my-solr:8983",

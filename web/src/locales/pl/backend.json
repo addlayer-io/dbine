@@ -21659,7 +21659,7 @@
   "lo da por terminado bien (SUCCEEDED)": "oznacza jako zakończony pomyślnie (SUCCEEDED)",
   "lo saltea cuando le toque (SKIP)": "pomija, gdy przyjdzie jego kolej (SKIP)",
   "lo vuelve a «sin empezar» (NOT_STARTED)": "przywraca do „nie rozpoczęty” (NOT_STARTED)",
-  "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443": "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443",
+  "localhost o https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443": "localhost lub https://in03-xxxx.serverless.gcp-us-west1.cloud.zilliz.com:443",
   "localhost o https://api.trychroma.com": "localhost lub https://api.trychroma.com",
   "localhost o https://mi-cluster:9200": "localhost lub https://moj-cluster:9200",
   "localhost o https://mi-solr:8983": "localhost lub https://moj-solr:8983",
