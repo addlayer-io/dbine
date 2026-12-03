@@ -32,23 +32,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-02",
-      "revision": "4b2fcf77c2da",
+      "date": "2026-12-03",
+      "revision": "6d327c03c967",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 3
+      "found": 5
     },
     {
       "source": "trivy",
-      "date": "2026-12-02",
-      "revision": "4b2fcf77c2da",
+      "date": "2026-12-03",
+      "revision": "6d327c03c967",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-02",
+      "date": "2026-12-03",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -4961,6 +4961,30 @@
       "advisory": "RUSTSEC-2026-0620",
       "fixed_version": "5.1.0",
       "found": "2026-11-29",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0628-calamine-13ee4b",
+      "source": "osv",
+      "severity": "HIGH",
+      "kind": "Vulnerable dependency",
+      "title": "calamine 0.38.0: calamine: crafted .xls / .xlsb / .ods files cause panics and unbounded allocations (DoS)",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0628",
+      "fixed_version": "0.39.0",
+      "found": "2026-12-03",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0628-calamine-c4afe4",
+      "source": "osv",
+      "severity": "HIGH",
+      "kind": "Vulnerable dependency",
+      "title": "calamine 0.38.0: calamine: crafted .xls / .xlsb / .ods files cause panics and unbounded allocations (DoS)",
+      "component": "fuzz/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0628",
+      "fixed_version": "0.39.0",
+      "found": "2026-12-03",
       "status": "open"
     },
     {

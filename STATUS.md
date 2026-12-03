@@ -2,14 +2,14 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-02._
+_Updated 2026-12-03._
 
 ## Open findings
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 7 | 21 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 3 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 2 | 3 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -17,6 +17,8 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
+| OSV-RUSTSEC-2026-0628-calamine-13ee4b | HIGH | osv | calamine 0.38.0: calamine: crafted .xls / .xlsb / .ods files cause panics and unbounded allocations (DoS) | `Cargo.lock` | upgrade to 0.39.0 |
+| OSV-RUSTSEC-2026-0628-calamine-c4afe4 | HIGH | osv | calamine 0.38.0: calamine: crafted .xls / .xlsb / .ods files cause panics and unbounded allocations (DoS) | `fuzz/Cargo.lock` | upgrade to 0.39.0 |
 | CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
 | CS-558ce1fe26 | MEDIUM | claude-security | Improper Privilege Management | `crates/drivers/sqlserver` | pending |
 | CS-74fb77b700 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/drivers/postgres` | pending |
@@ -54,10 +56,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
-| codeql | 2026-12-02 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-02 | every lockfile (Cargo, npm) at [`4b2fcf77c`](https://github.com/addlayer-io/dbine/commit/4b2fcf77c2da) | 3 open | — |
+| codeql | 2026-12-03 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-03 | every lockfile (Cargo, npm) at [`6d327c03c`](https://github.com/addlayer-io/dbine/commit/6d327c03c967) | 5 open | — |
 | scorecard | 2026-12-02 | repository settings and workflows at [`0a461b21c`](https://github.com/addlayer-io/dbine/commit/0a461b21c448) | score 7.3/10 | — |
-| trivy | 2026-12-02 | whole repository at [`4b2fcf77c`](https://github.com/addlayer-io/dbine/commit/4b2fcf77c2da) | 0 open | — |
+| trivy | 2026-12-03 | whole repository at [`6d327c03c`](https://github.com/addlayer-io/dbine/commit/6d327c03c967) | 0 open | — |
 
 ## Not counted, and why
 

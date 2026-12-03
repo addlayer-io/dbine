@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "security",
-  "message": "10 medium · 21 low open",
-  "color": "yellow"
+  "message": "2 high · 10 medium · 21 low open",
+  "color": "red"
 }
