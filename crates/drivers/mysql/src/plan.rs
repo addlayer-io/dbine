@@ -2,11 +2,15 @@
 //! MySQL 8's `EXPLAIN FORMAT=TREE` / `EXPLAIN ANALYZE`, MariaDB's
 //! `EXPLAIN|ANALYZE FORMAT=JSON`, TiDB's `EXPLAIN` rows drawn with `└─`,
 //! and, for everything else, the classic tabular `EXPLAIN` or a
-//! one-column text plan read by indentation.
+//! one-column text plan read by indentation. Plans name tables by their
+//! aliases; the statement says which table each one is (`name_tables`),
+//! which is what `ANALYZE TABLE` needs (`refresh_statistics_script`).
 
 use crate::Variant;
-use dbine_driver::{Plan, PlanNode};
+use dbine_driver::sql::{name_tokens, quote_ident, NameToken, Quote, ScriptDialect, TokenKind};
+use dbine_driver::{Error, Plan, PlanNode, SyncScript};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// A full scan reading at least this many rows gets a warning.
 const BIG_SCAN: f64 = 100_000.0;
@@ -231,10 +235,11 @@ pub(crate) fn mysql_tree(statement: &str, raw: &str, actual: bool) -> Plan {
             }
         }
     }
-    let root = build_tree(items).unwrap_or_else(|| PlanNode {
+    let mut root = build_tree(items).unwrap_or_else(|| PlanNode {
         op: raw.trim().into(),
         ..Default::default()
     });
+    name_tables(&mut root, statement);
     plan(statement, root, actual, "text", raw)
 }
 
@@ -351,7 +356,32 @@ pub(crate) fn maria_json(statement: &str, raw: &str, actual: bool) -> Result<Pla
             ));
         }
     }
+    if actual {
+        own_times_inclusive(&mut root);
+    }
+    name_tables(&mut root, statement);
     Ok(plan(statement, root, actual, "json", raw))
+}
+
+/// MariaDB times each table on its own (`maria_node`): the operators it
+/// doesn't time (the joins this parser draws, a temporary table) count as
+/// 0 ms of their own, so the ones above them add up their inputs; then
+/// every `actual_ms` becomes the subtree's, as [`PlanNode::actual_ms`]
+/// means.
+fn own_times_inclusive(root: &mut PlanNode) {
+    fn timed(n: &PlanNode) -> bool {
+        n.self_ms.is_some() || n.children.iter().any(timed)
+    }
+    fn zero(n: &mut PlanNode) {
+        if n.self_ms.is_none() && n.actual_ms.is_none() {
+            n.self_ms = Some(0.0);
+        }
+        n.children.iter_mut().for_each(zero);
+    }
+    if timed(root) {
+        zero(root);
+        dbine_driver::plan::own_times_to_inclusive(root);
+    }
 }
 
 fn text(v: &Value) -> String {
@@ -429,11 +459,20 @@ fn maria_node(key: &str, v: &Value) -> PlanNode {
             r
         }
     });
-    n.actual_ms = num(v.get("r_total_time_ms")).or_else(|| {
-        let t = num(v.get("r_table_time_ms"));
-        let o = num(v.get("r_other_time_ms"));
-        (t.is_some() || o.is_some()).then(|| t.unwrap_or(0.0) + o.unwrap_or(0.0))
-    });
+    // A table's times are its own: reading it (`r_table_time_ms`, before
+    // 10.9 `r_total_time_ms`) and checking its conditions
+    // (`r_other_time_ms`); the tables of a join are siblings. A query
+    // block's (and a sort's) `r_total_time_ms` already holds what runs
+    // inside it.
+    let t = num(v.get("r_table_time_ms"));
+    let o = num(v.get("r_other_time_ms"));
+    if t.is_some() || o.is_some() {
+        n.self_ms = Some(t.unwrap_or(0.0) + o.unwrap_or(0.0));
+    } else if key == "table" {
+        n.self_ms = num(v.get("r_total_time_ms"));
+    } else {
+        n.actual_ms = num(v.get("r_total_time_ms"));
+    }
     if let (Some(e), Some(a)) = (n.est_rows, num(v.get("r_rows"))) {
         n.warnings.extend(estimate_warning(e, a));
     }
@@ -541,11 +580,12 @@ pub(crate) fn tabular(statement: &str, header: &[String], rows: &[Vec<String>]) 
             n
         })
         .collect();
-    let root = PlanNode {
+    let mut root = PlanNode {
         op: "Query".into(),
         children,
         ..Default::default()
     };
+    name_tables(&mut root, statement);
     plan(statement, root, false, "text", &tsv(header, rows))
 }
 
@@ -622,10 +662,11 @@ pub(crate) fn tidb(statement: &str, header: &[String], rows: &[Vec<String>], act
         }
         items.push((depth, n));
     }
-    let root = build_tree(items).unwrap_or_else(|| PlanNode {
+    let mut root = build_tree(items).unwrap_or_else(|| PlanNode {
         op: "Query".into(),
         ..Default::default()
     });
+    name_tables(&mut root, statement);
     plan(statement, root, actual, "text", &tsv(header, rows))
 }
 
@@ -679,6 +720,433 @@ pub(crate) fn text_lines(statement: &str, raw: &str) -> Plan {
     }
     let root = build_tree(items).unwrap_or_default();
     plan(statement, root, false, "text", raw)
+}
+
+// ---- The tables behind the aliases --------------------------------------
+
+/// What a name a plan shows (an alias, or a table's own name) stands for
+/// in the statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Source {
+    /// A table: its database, when the statement names one, and its name.
+    Table(Option<String>, String),
+    /// A derived table, a CTE or a table function: nothing with statistics
+    /// of its own.
+    Derived,
+}
+
+/// Words that end a table reference instead of naming or aliasing it.
+const NOT_ALIAS: &[&str] = &[
+    "where",
+    "join",
+    "inner",
+    "left",
+    "right",
+    "cross",
+    "natural",
+    "straight_join",
+    "outer",
+    "on",
+    "using",
+    "set",
+    "group",
+    "order",
+    "having",
+    "limit",
+    "union",
+    "except",
+    "intersect",
+    "window",
+    "for",
+    "lock",
+    "into",
+    "values",
+    "select",
+    "partition",
+    "use",
+    "ignore",
+    "force",
+    "as",
+    "from",
+    "with",
+    "returning",
+    "of",
+    "nowait",
+    "skip",
+    "procedure",
+];
+
+/// A statement's names, strings and punctuation (`name_tokens`).
+struct Toks<'a> {
+    src: &'a str,
+    t: Vec<NameToken<'a>>,
+}
+
+impl<'a> Toks<'a> {
+    fn new(src: &'a str) -> Self {
+        Toks {
+            src,
+            t: name_tokens(src, &ScriptDialect::mysql()),
+        }
+    }
+
+    fn quoted(&self, i: usize) -> bool {
+        self.src.as_bytes().get(self.t[i].start) == Some(&b'`')
+    }
+
+    /// One of `words`, unquoted.
+    fn any(&self, i: usize, words: &[&str]) -> bool {
+        self.t.get(i).is_some_and(|t| {
+            t.kind == TokenKind::Name
+                && !self.quoted(i)
+                && words.iter().any(|w| t.text.eq_ignore_ascii_case(w))
+        })
+    }
+
+    fn word(&self, i: usize, word: &str) -> bool {
+        self.any(i, &[word])
+    }
+
+    fn punct(&self, i: usize, p: &str) -> bool {
+        self.t
+            .get(i)
+            .is_some_and(|t| t.kind == TokenKind::Punct && t.text == p)
+    }
+
+    /// An identifier (not a keyword that ends a reference, nor a number).
+    fn name(&self, i: usize) -> Option<String> {
+        let t = self.t.get(i).filter(|t| t.kind == TokenKind::Name)?;
+        if self.quoted(i) {
+            return Some(t.text.replace("``", "`"));
+        }
+        let keyword = NOT_ALIAS.iter().any(|w| t.text.eq_ignore_ascii_case(w));
+        (!keyword && !t.text.chars().all(|c| c.is_ascii_digit())).then(|| t.text.to_string())
+    }
+
+    /// The `)` that closes the `(` at `open` (or the end).
+    fn close(&self, open: usize) -> usize {
+        let mut depth = 0usize;
+        for i in open..self.t.len() {
+            if self.punct(i, "(") {
+                depth += 1;
+            } else if self.punct(i, ")") {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return i;
+                }
+            }
+        }
+        self.t.len()
+    }
+
+    /// A FROM that lists tables: at the top, or in a subquery's
+    /// parentheses (not `EXTRACT(YEAR FROM d)`).
+    fn lists_tables(&self, k: usize) -> bool {
+        let mut depth = 0usize;
+        for i in (0..k).rev() {
+            if self.punct(i, ")") {
+                depth += 1;
+            } else if self.punct(i, "(") {
+                if depth == 0 {
+                    return self.any(i + 1, &["select", "with"]);
+                }
+                depth -= 1;
+            }
+        }
+        true
+    }
+
+    /// The table reference at `j`: the name the plan shows for it, what it
+    /// is, and where it ends (after its alias and index hints). After
+    /// `INTO`, a `(` opens the column list, not a table function's.
+    fn table_ref(&self, j: usize, ctes: &[String], into: bool) -> Option<(String, Source, usize)> {
+        let (src, mut x, own) = if self.punct(j, "(") {
+            // `(SELECT …) d`; a parenthesized join isn't followed.
+            if !self.any(j + 1, &["select", "with", "values", "table"]) {
+                return None;
+            }
+            (Source::Derived, self.close(j) + 1, None)
+        } else {
+            let mut parts = vec![self.name(j)?];
+            let mut x = j + 1;
+            while self.punct(x, ".") {
+                parts.push(self.name(x + 1)?);
+                x += 2;
+            }
+            if self.punct(x, "(") && !into {
+                // A table function: `JSON_TABLE(…) AS jt`.
+                (Source::Derived, self.close(x) + 1, None)
+            } else {
+                let name = parts.pop()?;
+                let db = parts.pop();
+                let cte = db.is_none() && ctes.iter().any(|c| c.eq_ignore_ascii_case(&name));
+                let src = if cte {
+                    Source::Derived
+                } else {
+                    Source::Table(db, name.clone())
+                };
+                (src, x, Some(name))
+            }
+        };
+        if self.word(x, "partition") && self.punct(x + 1, "(") {
+            x = self.close(x + 1) + 1;
+        }
+        if self.word(x, "as") {
+            x += 1;
+        }
+        let alias = self.name(x);
+        if alias.is_some() {
+            x += 1;
+        }
+        // USE|IGNORE|FORCE INDEX|KEY [FOR JOIN|ORDER BY|GROUP BY] (…), a
+        // comma between hints.
+        loop {
+            let at = if self.punct(x, ",") && self.any(x + 1, &["use", "ignore", "force"]) {
+                x + 1
+            } else {
+                x
+            };
+            if !(self.any(at, &["use", "ignore", "force"]) && self.any(at + 1, &["index", "key"])) {
+                break;
+            }
+            x = at + 2;
+            if self.word(x, "for") {
+                x += if self.word(x + 1, "join") { 2 } else { 3 };
+            }
+            if self.punct(x, "(") {
+                x = self.close(x) + 1;
+            }
+        }
+        Some((alias.or(own)?, src, x))
+    }
+}
+
+/// The names a statement's plan shows for what it reads or writes (each
+/// alias, and a table's own name where it has none) with what each stands
+/// for. A name that stands for two things (the same alias in two
+/// subqueries) is left out.
+fn sources(statement: &str) -> HashMap<String, Source> {
+    let toks = Toks::new(statement);
+    let n = toks.t.len();
+    // WITH [RECURSIVE] name [(cols)] AS (…) [, …]
+    let mut ctes = Vec::new();
+    for k in 0..n {
+        if !toks.word(k, "with") {
+            continue;
+        }
+        let mut j = k + 1 + usize::from(toks.word(k + 1, "recursive"));
+        while let Some(name) = toks.name(j) {
+            j += 1;
+            if toks.punct(j, "(") {
+                j = toks.close(j) + 1;
+            }
+            if !(toks.word(j, "as") && toks.punct(j + 1, "(")) {
+                break;
+            }
+            ctes.push(name);
+            j = toks.close(j + 1) + 1;
+            if !toks.punct(j, ",") {
+                break;
+            }
+            j += 1;
+        }
+    }
+    let mut found: HashMap<String, Option<Source>> = HashMap::new();
+    for k in 0..n {
+        let after = |words: &[&str]| k > 0 && toks.any(k - 1, words);
+        // FROM a x, b y; UPDATE a x, b y; one table after JOIN or INTO.
+        let list = (toks.word(k, "from") && toks.lists_tables(k))
+            || (toks.word(k, "update") && !after(&["key", "for"]));
+        let into = toks.word(k, "into")
+            && (k.saturating_sub(4)..k).any(|p| toks.any(p, &["insert", "replace"]));
+        let join = toks.any(k, &["join", "straight_join"]) && !after(&["select"]);
+        if !(list || join || into) {
+            continue;
+        }
+        let mut j = k + 1;
+        while let Some((shown, src, next)) = toks.table_ref(j, &ctes, into) {
+            found
+                .entry(shown)
+                .and_modify(|s| {
+                    if s.as_ref() != Some(&src) {
+                        *s = None;
+                    }
+                })
+                .or_insert(Some(src));
+            if !(list && toks.punct(next, ",")) {
+                break;
+            }
+            j = next + 1;
+        }
+    }
+    found
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, v?)))
+        .collect()
+}
+
+/// A name as these plans show it: bare when it's letters, digits, `_` and
+/// `$` (not only digits), otherwise in backticks.
+fn ident(name: &str) -> String {
+    let plain = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        && !name.chars().all(|c| c.is_ascii_digit());
+    if plain {
+        name.to_string()
+    } else {
+        quote_ident(Quote::Backtick, name)
+    }
+}
+
+/// MySQL, MariaDB and TiDB name each table in a plan by its alias
+/// (`Table scan on o`); the statement says which table that is. Each such
+/// object becomes `table alias` (`shop.orders o`; `orders` alone when it
+/// has no alias), and a derived table or a CTE `<d>`, the way the engines
+/// name their own temporary ones (`<temporary>`, `<derived2>`). TiDB's
+/// `o, idx(a)` keeps its partition and index after the table. Names the
+/// statement doesn't explain (the aliases inside a view) stay as they are.
+pub(crate) fn name_tables(root: &mut PlanNode, statement: &str) {
+    fn walk(n: &mut PlanNode, map: &HashMap<String, Source>) {
+        if let Some(o) = n.object.take() {
+            n.object = Some(resolve(o, map));
+        }
+        for c in &mut n.children {
+            walk(c, map);
+        }
+    }
+    let map = sources(statement);
+    if !map.is_empty() {
+        walk(root, &map);
+    }
+}
+
+fn resolve(object: String, map: &HashMap<String, Source>) -> String {
+    let (head, tail) = match object.split_once(", ") {
+        Some((h, t)) => (h, Some(t)),
+        None => (object.as_str(), None),
+    };
+    if head.starts_with('<') {
+        return object;
+    }
+    let src = map.get(head).or_else(|| {
+        let mut same = map.iter().filter(|(k, _)| k.eq_ignore_ascii_case(head));
+        match (same.next(), same.next()) {
+            (Some((_, s)), None) => Some(s),
+            _ => None,
+        }
+    });
+    let named = match src {
+        Some(Source::Table(db, name)) => {
+            let table = match db {
+                Some(db) => format!("{}.{}", ident(db), ident(name)),
+                None => ident(name),
+            };
+            if head == name {
+                table
+            } else {
+                format!("{table} {}", ident(head))
+            }
+        }
+        Some(Source::Derived) => format!("<{head}>"),
+        None => return object,
+    };
+    match tail {
+        Some(t) => format!("{named}, {t}"),
+        None => named,
+    }
+}
+
+/// The plan's "Actualizar estadísticas…": the engines whose plans are
+/// measured, so a misestimate shows (MySQL 8.0.18+'s `EXPLAIN ANALYZE`,
+/// MariaDB's `ANALYZE`, TiDB's `EXPLAIN ANALYZE`), and that refresh the
+/// optimizer's statistics with `ANALYZE TABLE`. The others only give
+/// estimated plans here.
+pub(crate) fn refreshes_statistics(v: Variant) -> bool {
+    matches!(v, Variant::MySql | Variant::MariaDb | Variant::TiDb)
+}
+
+/// The table a plan's object names (`shop.orders o` → `shop`, `orders`;
+/// TiDB's `orders o, idx(a)` → `orders`); `None` for `<temporary>`,
+/// `<derived2>`, a derived table or CTE (`<d>`).
+fn object_table(object: &str) -> Option<(Option<String>, String)> {
+    let head = object.split(", ").next()?.trim();
+    if head.is_empty() || head.starts_with('<') {
+        return None;
+    }
+    let mut parts = Vec::new();
+    let mut rest = head;
+    loop {
+        let (part, after) = if let Some(q) = rest.strip_prefix('`') {
+            let mut part = String::new();
+            let mut end = None;
+            let mut it = q.char_indices().peekable();
+            while let Some((i, c)) = it.next() {
+                if c != '`' {
+                    part.push(c);
+                } else if it.peek().is_some_and(|(_, n)| *n == '`') {
+                    part.push('`');
+                    it.next();
+                } else {
+                    end = Some(i + 1);
+                    break;
+                }
+            }
+            (part, &q[end?..])
+        } else {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '.' | '(' | ')' | ','))
+                .unwrap_or(rest.len());
+            (rest[..end].to_string(), &rest[end..])
+        };
+        if part.is_empty() {
+            return None;
+        }
+        parts.push(part);
+        match after.strip_prefix('.') {
+            Some(next) => rest = next,
+            None => {
+                rest = after;
+                break;
+            }
+        }
+    }
+    if parts.len() > 2 || rest.starts_with('(') {
+        return None;
+    }
+    let name = parts.pop()?;
+    Some((parts.pop(), name))
+}
+
+/// `ANALYZE TABLE` of each table behind `objects` (the plan's own object
+/// names), once each, in the order given.
+pub(crate) fn refresh_statistics_script(
+    v: Variant,
+    objects: &[String],
+) -> dbine_driver::Result<SyncScript> {
+    if !refreshes_statistics(v) {
+        return Err(Error::Unsupported(
+            "este motor no actualiza estadísticas desde el plan".into(),
+        ));
+    }
+    let mut seen = Vec::new();
+    for t in objects.iter().filter_map(|o| object_table(o)) {
+        if !seen.contains(&t) {
+            seen.push(t);
+        }
+    }
+    let q = |s: &str| quote_ident(Quote::Backtick, s);
+    Ok(SyncScript {
+        statements: seen
+            .iter()
+            .map(|(db, name)| match db {
+                Some(db) => format!("ANALYZE TABLE {}.{};", q(db), q(name)),
+                None => format!("ANALYZE TABLE {};", q(name)),
+            })
+            .collect(),
+        warnings: Vec::new(),
+    })
 }
 
 #[cfg(test)]
@@ -1022,5 +1490,169 @@ mod tests {
             classify("select * from t into outfile '/tmp/x'"),
             StmtKind::Write
         );
+    }
+
+    fn objects(n: &PlanNode, out: &mut Vec<String>) {
+        out.extend(n.object.clone());
+        for c in &n.children {
+            objects(c, out);
+        }
+    }
+
+    #[test]
+    fn aliases_become_tables() {
+        let stmt = "select a.g, count(*) from orders b join shop.customers as a on a.id = b.a_id \
+                    where a.s like 'a%' group by a.g order by 2 desc";
+        let p = mysql_tree(stmt, TREE_ANALYZE, true);
+        let mut o = Vec::new();
+        objects(&p.root, &mut o);
+        assert_eq!(o, ["<temporary>", "orders b", "shop.customers a"]);
+
+        // A derived table and a CTE aren't tables; odd names in backticks;
+        // a table without an alias keeps its name.
+        let stmt = "WITH c AS (SELECT 1 AS x) SELECT * FROM (SELECT * FROM t1) d \
+                    JOIN c ON TRUE JOIN `shop`.`order items` oi USE INDEX (ix) ON oi.id = d.id, plain";
+        let raw = "-> Nested loop inner join\n    -> Table scan on d\n        -> Materialize\n            -> Table scan on t1\n    -> Table scan on c\n    -> Index lookup on oi using ix (id=d.id)\n    -> Table scan on plain";
+        let p = mysql_tree(stmt, raw, false);
+        let mut o = Vec::new();
+        objects(&p.root, &mut o);
+        assert_eq!(o, ["<d>", "t1", "<c>", "shop.`order items` oi", "plain"]);
+    }
+
+    #[test]
+    fn statement_sources() {
+        let t = |db: Option<&str>, n: &str| Source::Table(db.map(str::to_string), n.to_string());
+        let s = sources(
+            "SELECT EXTRACT(YEAR FROM d.day) FROM a x FORCE INDEX FOR JOIN (i1), IGNORE KEY (i2), \
+             b PARTITION (p0) AS y, (SELECT * FROM t z) AS dd \
+             LEFT JOIN db1.c ON 1 STRAIGHT_JOIN e ee WHERE x.id IN (SELECT id FROM f AS z)",
+        );
+        assert_eq!(s.get("x"), Some(&t(None, "a")));
+        assert_eq!(s.get("y"), Some(&t(None, "b")));
+        assert_eq!(s.get("dd"), Some(&Source::Derived));
+        assert_eq!(s.get("c"), Some(&t(Some("db1"), "c")));
+        assert_eq!(s.get("ee"), Some(&t(None, "e")));
+        // `z` stands for two tables: left alone.
+        assert_eq!(s.get("z"), None);
+        // EXTRACT(YEAR FROM d.day) names no table.
+        assert_eq!(s.get("d"), None);
+        assert_eq!(s.get("i2"), None);
+
+        let s = sources("INSERT INTO t1 (a) SELECT b FROM t2 ON DUPLICATE KEY UPDATE a = 1");
+        assert_eq!(s.get("t1"), Some(&t(None, "t1")));
+        assert_eq!(s.get("t2"), Some(&t(None, "t2")));
+        assert_eq!(s.get("a"), None);
+        let s = sources("UPDATE t1 x, t2 y SET x.a = y.a");
+        assert_eq!(s.get("y"), Some(&t(None, "t2")));
+        let s = sources("DELETE x FROM t1 x JOIN t2 USING (id)");
+        assert_eq!(s.get("x"), Some(&t(None, "t1")));
+        assert_eq!(s.get("t2"), Some(&t(None, "t2")));
+    }
+
+    #[test]
+    fn mariadb_own_times_and_aliases() {
+        let stmt = "select g, count(*) from big b join a on a.id = b.a_id join c group by g \
+                    order by 2 desc";
+        let p = maria_json(stmt, MARIA_ANALYZE, true).unwrap();
+        let root = &p.root;
+        // A query block's time already holds what runs inside it.
+        assert_eq!((root.self_ms, root.actual_ms), (None, Some(0.595825907)));
+        let sort = &root.children[0];
+        assert_eq!(sort.actual_ms, Some(0.280373941));
+        let outer = &sort.children[0].children[0];
+        let inner = &outer.children[0];
+        let b = &inner.children[0];
+        assert_eq!(b.object.as_deref(), Some("big b"));
+        // Reading b and checking its condition: its own time.
+        assert!((b.self_ms.unwrap() - 0.038).abs() < 1e-9);
+        let a = &inner.children[1];
+        assert_eq!(a.object.as_deref(), Some("a"));
+        assert_eq!(a.self_ms, Some(0.0));
+        // The joins add up the tables below them.
+        assert_eq!(inner.self_ms, Some(0.0));
+        assert!((inner.actual_ms.unwrap() - 0.038).abs() < 1e-9);
+        assert!((outer.actual_ms.unwrap() - 0.038).abs() < 1e-9);
+
+        // Before 10.9 a table's own time was its r_total_time_ms.
+        let raw = r#"{"query_block": {"select_id": 1, "r_loops": 1, "r_total_time_ms": 2.5,
+            "table": {"table_name": "t", "access_type": "ALL", "r_loops": 1, "rows": 10, "r_rows": 10,
+                      "r_total_time_ms": 1.5}}}"#;
+        let p = maria_json("select * from t", raw, true).unwrap();
+        let t = &p.root.children[0];
+        assert_eq!((t.self_ms, t.actual_ms), (Some(1.5), Some(1.5)));
+        assert_eq!(p.root.actual_ms, Some(2.5));
+        // Estimated plans have no times.
+        let p = maria_json("select * from t", raw, false).unwrap();
+        assert_eq!(p.root.children[0].actual_ms, None);
+    }
+
+    #[test]
+    fn tidb_alias_keeps_its_index() {
+        let header = strings(&["id", "estRows", "task", "access object", "operator info"]);
+        let rows = vec![
+            strings(&["IndexLookUp_10", "10.00", "root", "", ""]),
+            strings(&[
+                "├─IndexRangeScan_8(Build)",
+                "10.00",
+                "cop[tikv]",
+                "table:o, index:idx_cust(customer_id)",
+                "range:[1,1]",
+            ]),
+            strings(&[
+                "└─TableRowIDScan_9(Probe)",
+                "10.00",
+                "cop[tikv]",
+                "table:o",
+                "keep order:false",
+            ]),
+        ];
+        let p = tidb(
+            "select * from sales.orders o where customer_id = 1",
+            &header,
+            &rows,
+            false,
+        );
+        assert_eq!(
+            p.root.children[0].object.as_deref(),
+            Some("sales.orders o, idx_cust(customer_id)")
+        );
+        assert_eq!(p.root.children[1].object.as_deref(), Some("sales.orders o"));
+    }
+
+    #[test]
+    fn analyze_table_script() {
+        let objects: Vec<String> = [
+            "orders o",
+            "shop.`order items` oi",
+            "<temporary>",
+            "<derived2>",
+            "<d>",
+            "orders",
+            "orders o2, idx(a)",
+            "t, p0, idx_x(a)",
+            "`we``ird`",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        for v in [Variant::MySql, Variant::MariaDb, Variant::TiDb] {
+            let s = refresh_statistics_script(v, &objects).unwrap();
+            assert_eq!(
+                s.statements,
+                [
+                    "ANALYZE TABLE `orders`;",
+                    "ANALYZE TABLE `shop`.`order items`;",
+                    "ANALYZE TABLE `t`;",
+                    "ANALYZE TABLE `we``ird`;"
+                ],
+                "{v:?}"
+            );
+            assert!(s.warnings.is_empty());
+        }
+        for v in Variant::ALL {
+            let on = matches!(v, Variant::MySql | Variant::MariaDb | Variant::TiDb);
+            assert_eq!(refreshes_statistics(v), on, "{v:?}");
+            assert_eq!(refresh_statistics_script(v, &objects).is_ok(), on, "{v:?}");
+        }
     }
 }

@@ -538,6 +538,16 @@ impl Driver for MySqlDriver {
         rename_db::script(self.variant, database, new_name, objects)
     }
 
+    /// MySQL, MariaDB and TiDB: measured plans and `ANALYZE TABLE` (see
+    /// `plan::refreshes_statistics`).
+    fn supports_refresh_statistics(&self) -> bool {
+        plan::refreshes_statistics(self.variant)
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        plan::refresh_statistics_script(self.variant, objects)
+    }
+
     fn script_dialect(&self) -> ScriptDialect {
         script_dialect(self.variant)
     }

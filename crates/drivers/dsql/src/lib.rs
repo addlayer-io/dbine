@@ -303,6 +303,15 @@ impl Driver for DsqlDriver {
         rename::script(req)
     }
 
+    /// `ANALYZE <table>` (see `plan::refresh_statistics_script`).
+    fn supports_refresh_statistics(&self) -> bool {
+        true
+    }
+
+    fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
+        Ok(plan::refresh_statistics_script(objects))
+    }
+
     fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
         sync::no_vectors(table)?;
         Ok(table_ddl(table, parts))
@@ -1647,6 +1656,16 @@ mod tests {
             .map(|t| t.kind)
             .collect();
         assert_eq!(templates, kinds_declared);
+    }
+
+    #[test]
+    fn refreshes_statistics_with_analyze() {
+        let d = DsqlDriver { info: info() };
+        assert!(d.supports_refresh_statistics());
+        let s = d
+            .refresh_statistics_script(&["public.orders o".to_string()])
+            .unwrap();
+        assert_eq!(s.statements, [r#"ANALYZE "public"."orders";"#]);
     }
 
     #[test]
