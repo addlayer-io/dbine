@@ -133,6 +133,7 @@ function actions(layout: WorkbenchLayout): Action[] {
     { id: 'file.newNotebook', group: 'general', run: () => tabs.newNotebook() },
     { id: 'file.closeOtherTabs', group: 'general', run: () => { if (tabs.activeId) tabs.closeOthers(tabs.activeId); }, when: () => tabs.tabs.length > 1 && !!tabs.activeId },
     { id: 'file.closeAllTabs', group: 'general', run: () => tabs.closeAll(), when: () => tabs.tabs.length > 0 },
+    { id: 'file.togglePinTab', group: 'general', run: () => { if (tabs.activeId) tabs.togglePinned(tabs.activeId); }, when: () => !!tabs.activeId },
 
     // -- Vista
     { id: 'palette.open', group: 'view', key: 'Mod-Shift-p', run: () => { void openCommandPalette(); } },

@@ -6,7 +6,8 @@
       "newScheduledTask": "Nueva tarea programada",
       "newNotebook": "Nuevo notebook",
       "closeOtherTabs": "Cerrar las otras pestañas",
-      "closeAllTabs": "Cerrar todas las pestañas"
+      "closeAllTabs": "Cerrar todas las pestañas",
+      "togglePinTab": "Fijar o desfijar la pestaña"
     },
     "palette": {
       "open": "Mostrar todos los comandos"

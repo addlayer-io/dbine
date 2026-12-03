@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   MAX_GROUPS, activeOf, focusGroup, groupOf, isShown, moveTab, removeGroup, resizeGroups,
   restoreLayout, savedGroups, slotFor, splitInto, splitTab, tabsOf, afterLeaving,
+  setPinned, unpinnedOf, closeAllPlan,
 } from './editorGroups.ts';
 
 const tab = (id, connectionId = 'c1', extra = {}) => ({ id, connectionId, preview: false, ...extra });
@@ -204,4 +205,48 @@ test('the divider keeps each group at 10% at least', () => {
   resizeGroups(s, 1, 2);
   assert.equal(Math.round(s.groups[0].size * 100), 90);
   assert.equal(Math.round((s.groups[0].size + s.groups[1].size) * 100), 100);
+});
+
+test('pinned tabs come first in their group when restored, and are never previews', () => {
+  const s = restoreLayout({ tabs: [tab('a'), tab('b', 'c1', { pinned: true, preview: true }), tab('c', 'c2'), tab('d', 'c2', { pinned: true })] }, 'g');
+  assert.deepEqual(s.tabs.map((t) => t.id), ['b', 'd', 'a', 'c']);
+  assert.equal(s.tabs[0].preview, false);
+});
+
+test('a new tab never lands inside the pinned block', () => {
+  const s = restoreLayout({ tabs: [tab('p1', 'c1', { pinned: true }), tab('p2', 'c1', { pinned: true }), tab('a')], activeId: 'p1' }, 'g');
+  assert.equal(slotFor(s, 'c1'), 2);
+  assert.equal(slotFor(s, 'c9'), 3);
+  assert.equal(slotFor(s, 'c1', 'g', true), 2);
+});
+
+test('pinning moves a tab to the end of the pinned block; unpinning right after it', () => {
+  const s = restoreLayout({ tabs: [tab('p1', 'c1', { pinned: true }), tab('a'), tab('b', 'c1', { preview: true })] }, 'g');
+  assert.equal(setPinned(s, 'b', true), true);
+  assert.deepEqual(ids(s, 'g'), ['p1', 'b', 'a']);
+  assert.equal(s.tabs.find((t) => t.id === 'b').preview, false);
+  assert.equal(setPinned(s, 'p1', false), true);
+  assert.deepEqual(ids(s, 'g'), ['b', 'p1', 'a']);
+  assert.equal(setPinned(s, 'a', false), false);
+});
+
+test('a dragged tab stays in its own section', () => {
+  const s = restoreLayout({ tabs: [tab('p1', 'c1', { pinned: true }), tab('p2', 'c1', { pinned: true }), tab('a'), tab('b')] }, 'g');
+  moveTab(s, 'b', 'g', 'p1');
+  assert.deepEqual(ids(s, 'g'), ['p1', 'p2', 'b', 'a']);
+  moveTab(s, 'p1', 'g', null);
+  assert.deepEqual(ids(s, 'g'), ['p2', 'p1', 'b', 'a']);
+});
+
+test('close others and close all leave the pinned tabs', () => {
+  const s = restoreLayout({ tabs: [tab('p1', 'c1', { pinned: true }), tab('a'), tab('b')] }, 'g');
+  assert.deepEqual(unpinnedOf(s, 'g', 'a'), ['b']);
+  assert.deepEqual(closeAllPlan(s, 'g'), { ids: ['a', 'b'], dropGroup: false });
+  const t = restoreLayout({
+    tabs: [tab('p', 'c1', { group: 'g1', pinned: true }), tab('x', 'c1', { group: 'g1' }), tab('y', 'c1', { group: 'g2' })],
+    groups: [{ id: 'g1', activeId: 'p', size: 0.5 }, { id: 'g2', activeId: 'y', size: 0.5 }],
+  }, 'g1');
+  assert.deepEqual(closeAllPlan(t, 'g1'), { ids: ['x'], dropGroup: false });
+  assert.deepEqual(closeAllPlan(t, 'g2'), { ids: ['y'], dropGroup: true });
+  assert.deepEqual(closeAllPlan(t), { ids: ['x', 'y'], dropGroup: false });
 });

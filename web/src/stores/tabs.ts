@@ -17,7 +17,9 @@ import type { EditorGroup, SplitDir } from './editorGroups';
 // state store, not here), so reopening a query focuses its tab instead of
 // opening another. Object tabs show a table's data / structure / source.
 // A single-click in the explorer opens a *preview* tab that the next
-// single-click replaces (as in VS Code); editing or double-clicking pins it.
+// single-click replaces (as in VS Code); editing or double-clicking keeps it.
+// A pinned tab goes first in its editor group, shows only its icon, and stays
+// when the others or all of them close.
 // Tabs stay together by connection (Chrome-style groups): a new tab opens
 // in its connection's group, and a group can be collapsed.
 // Split editor: the tabs are spread over editor groups (./editorGroups.ts);
@@ -32,6 +34,8 @@ interface TabBase {
   preview: boolean;
   /** Its editor group (split editor); absent in tabs saved before them: the first group. */
   group?: string;
+  /** First in its group, icon-only; kept by "close others" and "close all". */
+  pinned?: boolean;
 }
 
 export interface QueryTab extends TabBase {
@@ -504,9 +508,10 @@ export const useTabsStore = defineStore('tabs', {
 
     /** Where a new tab goes in editor group `gid` (the focused one): next to
      *  the active tab of its connection, else at the end of its connection's
-     *  group, else at the end. */
-    slotFor(connectionId: string, gid?: string): number {
-      return eg.slotFor(this, connectionId, gid ?? this.focused);
+     *  group, else at the end; after the pinned tabs (a `pinned` one, at
+     *  their end). */
+    slotFor(connectionId: string, gid?: string, pinned = false): number {
+      return eg.slotFor(this, connectionId, gid ?? this.focused, pinned);
     },
 
     /** Collapse or expand a connection's group. Collapsing the group of the
@@ -532,13 +537,14 @@ export const useTabsStore = defineStore('tabs', {
       this.persist();
     },
 
-    /** Close a connection's tabs (in editor group `gid` only, when given). */
+    /** Close a connection's tabs (in editor group `gid` only, when given).
+     *  Pinned tabs aren't under a connection's chip: they stay. */
     closeGroup(connectionId: string, gid?: string) {
-      this.closeAsking((t) => t.connectionId === connectionId && (!gid || eg.groupOf(this, t) === gid));
+      this.closeAsking((t) => !t.pinned && t.connectionId === connectionId && (!gid || eg.groupOf(this, t) === gid));
     },
 
     closeOtherGroups(connectionId: string, gid?: string) {
-      this.closeAsking((t) => t.connectionId !== connectionId && (!gid || eg.groupOf(this, t) === gid));
+      this.closeAsking((t) => !t.pinned && t.connectionId !== connectionId && (!gid || eg.groupOf(this, t) === gid));
     },
 
     /** Close the tabs that match, after the guarded ones agree. */
@@ -725,7 +731,7 @@ export const useTabsStore = defineStore('tabs', {
           forgetResults(this.tabs[previewIdx]);
           this.tabs.splice(previewIdx, 1);
         }
-        this.tabs.splice(this.slotFor(tab.connectionId), 0, tab);
+        this.tabs.splice(this.slotFor(tab.connectionId, undefined, !!tab.pinned), 0, tab);
       }
       this.activate(tab.id);
     },
@@ -932,9 +938,16 @@ export const useTabsStore = defineStore('tabs', {
       this.place({ id, kind: 'profiler', connectionId, database, preview: false });
     },
 
-    pin(id: string) {
+    /** A preview tab becomes a regular one ("Mantener abierta"). */
+    keep(id: string) {
       const t = this.tabs.find((x) => x.id === id);
       if (t?.preview) { t.preview = false; this.persist(); }
+    },
+
+    /** Pin or unpin a tab: pinned, it goes first in its group, icon-only. */
+    togglePinned(id: string) {
+      const t = this.tabs.find((x) => x.id === id);
+      if (t && eg.setPinned(this, id, !t.pinned)) this.persist();
     },
 
     /** A compare tab's picks, so reopening the app keeps them. */
@@ -966,7 +979,7 @@ export const useTabsStore = defineStore('tabs', {
       t.connectionId = connectionId;
       t.database = database;
       // Another connection: into that connection's group.
-      this.tabs.splice(moved ? this.slotFor(connectionId, eg.groupOf(this, t)) : i, 0, t);
+      this.tabs.splice(moved ? this.slotFor(connectionId, eg.groupOf(this, t), !!t.pinned) : i, 0, t);
       this.persist();
     },
 
@@ -990,12 +1003,12 @@ export const useTabsStore = defineStore('tabs', {
       this.persist();
     },
 
-    /** Close the other tabs of `id`'s editor group. */
+    /** Close the other tabs of `id`'s editor group (pinned ones stay). */
     closeOthers(id: string, force = false) {
       const tab = this.tabs.find((x) => x.id === id);
       if (!tab) return;
       const gid = eg.groupOf(this, tab);
-      const others = eg.tabsOf(this, gid).filter((x) => x.id !== id).map((t) => t.id);
+      const others = eg.unpinnedOf(this, gid, id);
       if (!force && others.some((x) => closeGuards.has(x))) {
         confirmClose(others).then((ok) => { if (ok) this.closeOthers(id, true); });
         return;
@@ -1006,14 +1019,17 @@ export const useTabsStore = defineStore('tabs', {
       this.activate(id);
     },
 
-    /** Close every tab (of editor group `gid` only, when given). */
+    /** Close every tab (of editor group `gid` only, when given) but the
+     *  pinned ones; a split group with none pinned goes as a whole. */
     closeAll(force = false, gid?: string) {
-      if (gid && this.groups.length > 1) return this.closeEditorGroup(gid);
-      const ids = this.tabs.map((t) => t.id);
+      const { ids, dropGroup } = eg.closeAllPlan(this, gid);
+      if (dropGroup) return this.closeEditorGroup(gid!);
       if (!force && ids.some((x) => closeGuards.has(x))) {
-        confirmClose(ids).then((ok) => { if (ok) this.closeAll(true); });
+        confirmClose(ids).then((ok) => { if (ok) this.closeAll(true, gid); });
         return;
       }
+      // Pinned tabs stay: the rest close one by one.
+      if (ids.length < (gid ? eg.tabsOf(this, gid) : this.tabs).length) return this.closeWhere((t) => ids.includes(t.id));
       for (const t of this.tabs) this.release(t, true);
       this.tabs = [];
       this.activeId = null;

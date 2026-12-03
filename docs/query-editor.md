@@ -878,6 +878,26 @@ notebook cell's result.
 **Esc** in the box, or its ×, closes the search and the grid shows
 everything again.
 
+## Editor tabs
+
+### Pinned tabs
+
+**Pin tab** in a tab's menu (right-click), or **Pin or unpin the tab** in the
+command palette for the active tab, pins it; **Unpin tab** undoes it.
+
+- A pinned tab moves to the left of its editor group, after the tabs pinned
+  before it, and shows only its icon and a small pin; its tooltip says what
+  it is. It stands apart from the connection groups.
+- New tabs, and tabs dragged along the strip, always land after the pinned
+  ones; a pinned tab dragged stays among them.
+- **Close others**, **Close all** and closing a connection's tabs leave the
+  pinned tabs open. A pinned tab closes with its own **Close** (its menu,
+  ⌘W, a middle click) or when its split group closes.
+- Pins are saved with the tabs and come back when DBine opens again.
+
+**Keep open**, in a preview tab's menu (its title in italics), keeps it as a
+regular tab, as a double click or an edit does.
+
 ## Keyboard shortcuts
 
 The keys of every action, the editor's included (**Run the selection or

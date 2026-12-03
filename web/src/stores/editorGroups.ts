@@ -31,6 +31,8 @@ export interface GroupedTab {
   preview: boolean;
   /** The editor group; absent (saved before split editors) or unknown: the first one. */
   group?: string;
+  /** First in its group, icon-only; kept by "close others" and "close all". */
+  pinned?: boolean;
 }
 
 export interface Layout<T extends GroupedTab = GroupedTab> {
@@ -90,13 +92,32 @@ export function savedGroups(s: Layout): EditorGroup[] {
   return s.groups.map((g) => ({ ...g, activeId: activeOf(s, g.id) }));
 }
 
+/** The flat-list index right after group `gid`'s pinned tabs: where its
+ *  unpinned section starts (its first tab's index when none is pinned; the
+ *  list's end when the group has no tabs). */
+function pinnedEnd(s: Layout, gid: string): number {
+  let first = -1;
+  let last = -1;
+  s.tabs.forEach((t, i) => {
+    if (groupOf(s, t) !== gid) return;
+    if (first < 0) first = i;
+    if (t.pinned) last = i;
+  });
+  if (last >= 0) return last + 1;
+  return first >= 0 ? first : s.tabs.length;
+}
+
 /** Where a new tab of `connectionId` goes in the flat list, inside group
  *  `gid`: next to the group's active tab when it's of that connection, else
- *  at the end of that connection's tabs in the group, else at the group's end. */
-export function slotFor(s: Layout, connectionId: string, gid: string = s.focused): number {
+ *  at the end of that connection's tabs in the group, else at the group's end;
+ *  never before or among the group's pinned tabs. A `pinned` tab goes right
+ *  after the group's pinned tabs. */
+export function slotFor(s: Layout, connectionId: string, gid: string = s.focused, pinned = false): number {
+  const end = pinnedEnd(s, gid);
+  if (pinned) return end;
   const active = activeOf(s, gid);
   const at = s.tabs.findIndex((t) => t.id === active);
-  if (at >= 0 && s.tabs[at].connectionId === connectionId) return at + 1;
+  if (at >= 0 && s.tabs[at].connectionId === connectionId) return Math.max(end, at + 1);
   let sameConn = -1;
   let inGroup = -1;
   s.tabs.forEach((t, i) => {
@@ -104,8 +125,37 @@ export function slotFor(s: Layout, connectionId: string, gid: string = s.focused
     inGroup = i;
     if (t.connectionId === connectionId) sameConn = i;
   });
-  if (sameConn >= 0) return sameConn + 1;
+  if (sameConn >= 0) return Math.max(end, sameConn + 1);
   return inGroup >= 0 ? inGroup + 1 : s.tabs.length;
+}
+
+/** Pin or unpin tab `id`: false when it already was so. A pinned tab is no
+ *  preview and goes to the end of its group's pinned tabs; an unpinned one
+ *  right after the pinned tabs left. */
+export function setPinned(s: Layout, id: string, on: boolean): boolean {
+  const i = s.tabs.findIndex((t) => t.id === id);
+  if (i < 0 || !!s.tabs[i].pinned === on) return false;
+  const [t] = s.tabs.splice(i, 1);
+  if (on) {
+    t.pinned = true;
+    t.preview = false;
+  } else delete t.pinned;
+  s.tabs.splice(pinnedEnd(s, groupOf(s, t)), 0, t);
+  return true;
+}
+
+/** The ids of group `gid`'s unpinned tabs (every group's when null), but
+ *  `except`, in order. */
+export function unpinnedOf(s: Layout, gid: string | null, except: string | null = null): string[] {
+  return s.tabs.filter((t) => !t.pinned && t.id !== except && (gid === null || groupOf(s, t) === gid)).map((t) => t.id);
+}
+
+/** "Cerrar todas" (of group `gid` only, when given): the tabs to close, and
+ *  whether the group goes as a whole (a split group with no pinned tab). */
+export function closeAllPlan(s: Layout, gid?: string): { ids: string[]; dropGroup: boolean } {
+  const ids = unpinnedOf(s, gid ?? null);
+  const dropGroup = !!gid && s.groups.length > 1 && !tabsOf(s, gid).some((t) => t.pinned);
+  return { ids, dropGroup };
 }
 
 /** The tab to show in place of `gone` (just taken out of the list, from
@@ -157,7 +207,8 @@ function addGroup(s: Layout, afterGid: string, newId: string): EditorGroup | nul
 
 /** Move tab `id` into group `gid`, before tab `beforeId` (null: at the
  *  group's end), and show it there (the group gets the focus). A preview
- *  tab moved is pinned: a group holds at most one preview tab. */
+ *  tab moved is kept: a group holds at most one preview tab. A tab stays in
+ *  its own section: pinned tabs among the pinned ones, the rest after them. */
 export function moveTab(s: Layout, id: string, gid: string, beforeId: string | null = null) {
   const from = s.tabs.findIndex((t) => t.id === id);
   if (from < 0 || !s.groups.some((g) => g.id === gid) || beforeId === id) return;
@@ -180,6 +231,8 @@ export function moveTab(s: Layout, id: string, gid: string, beforeId: string | n
     s.tabs.forEach((x, i) => { if (groupOf(s, x) === target) last = i; });
     at = last >= 0 ? last + 1 : s.tabs.length;
   }
+  const end = pinnedEnd(s, target);
+  at = t.pinned ? Math.min(at, end) : Math.max(at, end);
   s.tabs.splice(at, 0, t);
   focusGroup(s, target);
   s.activeId = t.id;
@@ -232,10 +285,14 @@ const fresh = (id: string): EditorGroup => ({ id, activeId: null, size: 1 });
 /** The layout from what was saved, whatever version saved it: without
  *  groups (before split editors) every tab is in one group. Groups left
  *  without tabs go, shares are made to add up to 1, the active tabs are
- *  ones of their group, and the collapsed connections still have tabs and
- *  aren't the focused tab's. `firstId` names the group when there's none. */
+ *  ones of their group, the collapsed connections still have tabs and
+ *  aren't the focused tab's, and each group's pinned tabs come first.
+ *  `firstId` names the group when there's none. */
 export function restoreLayout<T extends GroupedTab>(saved: SavedLayout<T>, firstId: string): Layout<T> {
-  const tabs = Array.isArray(saved.tabs) ? saved.tabs : [];
+  const all = Array.isArray(saved.tabs) ? saved.tabs : [];
+  // Pinned tabs first (in each group too), and never previews.
+  for (const t of all) if (t.pinned) t.preview = false;
+  const tabs = [...all.filter((t) => t.pinned), ...all.filter((t) => !t.pinned)];
   let groups = (Array.isArray(saved.groups) ? saved.groups : [])
     .filter((g) => g && typeof g.id === 'string')
     .slice(0, MAX_GROUPS)
