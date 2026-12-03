@@ -395,11 +395,16 @@ mod tests {
             let label = chars.next().is_some_and(char::is_uppercase)
                 && s.chars().count() >= 3
                 && chars.all(char::is_lowercase);
+            // A word in parentheses ("(ninguno)", a placeholder) is a text.
+            let aside = s
+                .strip_prefix('(')
+                .and_then(|w| w.strip_suffix(')'))
+                .is_some_and(|w| w.chars().count() >= 2 && w.chars().all(char::is_alphabetic));
             // A PEM header or a JSON example (BigQuery's key file) is code
             // too: not listed as is, where secret scanners take them for a
             // real key.
             let snippet = (s.starts_with("-----") && s.ends_with("-----")) || s.starts_with('{');
-            snippet || (!s.contains(char::is_whitespace) && !spanish && !label)
+            snippet || (!s.contains(char::is_whitespace) && !spanish && !label && !aside)
         };
         // A line of the console help with Spanish words or marks in it
         // ("Cypher, con las sentencias separadas por «;»:"), not a line of

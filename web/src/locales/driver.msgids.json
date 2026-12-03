@@ -8,6 +8,10 @@
   "(agrega un índice secundario global; sin Projection, se proyecta ALL)": [
     "dynamodb"
   ],
+  "(cualquiera)": [
+    "cassandra",
+    "scylladb"
+  ],
   "(description=(retry_count=20)(address=(protocol=tcps)(port=1522)(host=…))…) o mibase_high": [
     "oracle_adb"
   ],
@@ -88,6 +92,23 @@
     "yellowbrick",
     "yugabytedb"
   ],
+  "(ninguna)": [
+    "hana",
+    "influxdb3"
+  ],
+  "(ninguno)": [
+    "bigquery",
+    "cassandra",
+    "couchbase",
+    "dremio",
+    "firebird",
+    "influxdb",
+    "keyspaces",
+    "presto",
+    "scylladb",
+    "starburst",
+    "trino"
+  ],
   "(opcional) nombre o ID": [
     "powerbi"
   ],
@@ -131,6 +152,10 @@
     "vertica",
     "virtuoso",
     "zen"
+  ],
+  "(todas)": [
+    "etcd",
+    "powerbi"
   ],
   "(una tabla, SUMMARIZECOLUMNS, FILTER, TOPN…; un valor va entre llaves: EVALUATE { [Ventas] }).": [
     "powerbi"

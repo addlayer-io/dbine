@@ -432,6 +432,10 @@
  "(automático)": [
   "crates/drivers/neo4j/src/monitor.rs"
  ],
+ "(cualquiera)": [
+  "driver cassandra",
+  "driver scylladb"
+ ],
  "(dbine_ y la fecha)": [
   "crates/drivers/postgres/src/backup.rs"
  ],
@@ -558,6 +562,23 @@
  "(largo de las propiedades)": [
   "crates/drivers/weaviate/src/index_usage.rs"
  ],
+ "(ninguna)": [
+  "driver hana",
+  "driver influxdb3"
+ ],
+ "(ninguno)": [
+  "driver bigquery",
+  "driver cassandra",
+  "driver couchbase",
+  "driver dremio",
+  "driver firebird",
+  "driver influxdb",
+  "driver keyspaces",
+  "driver presto",
+  "driver scylladb",
+  "driver starburst",
+  "driver trino"
+ ],
  "(no connections are available to MCP: the user can enable them in DBine, Settings › MCP)": [
   "src-tauri/src/mcp/tools.rs"
  ],
@@ -642,6 +663,10 @@
  ],
  "(todas las bases de datos)": [
   "crates/drivers/sqlserver/src/agent/choices.rs"
+ ],
+ "(todas)": [
+  "driver etcd",
+  "driver powerbi"
  ],
  "(todo el snapshot)": [
   "crates/drivers/postgres/src/backup.rs"
