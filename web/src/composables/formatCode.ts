@@ -171,3 +171,14 @@ export async function formatCode(
   if (!text.trim()) return text;
   return lang === 'json' ? formatJs(text) : formatSql(text, lang === 'cql' ? '' : dialect, profile);
 }
+
+/** `formatted` ending with the line breaks `original` ended with (sql-formatter
+ *  drops them; a T-SQL script already ends in one): none added, none doubled. */
+export function keepTrailingNewlines(original: string, formatted: string): string {
+  return formatted.replace(/(\r?\n)+$/, '') + (/(\r?\n)+$/.exec(original)?.[0] ?? '');
+}
+
+/** Load sql-formatter ahead of a paste that formats (it loads on first use). */
+export function preloadFormatter(): void {
+  void import('sql-formatter');
+}

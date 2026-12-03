@@ -28,8 +28,8 @@ import { useUiStore } from '../stores/ui';
 import { registerEditor } from '../stores/ai';
 import { useLibraryStore } from '../stores/library';
 import { readJson, writeJson } from '../stores/storage';
-import { formatCode, formatUnavailable } from '../composables/formatCode';
-import { profileFor } from '../composables/formatProfiles';
+import { formatCode, formatUnavailable, keepTrailingNewlines, preloadFormatter, profilesApply } from '../composables/formatCode';
+import { FORMAT_ON_PASTE_SETTING, profileFor } from '../composables/formatProfiles';
 import { formatErrorSummary } from '../composables/formatError';
 import MultiDbRunDialog from '../components/MultiDbRunDialog.vue';
 import { confirmMultiDb, multiDbOutcome, rememberSelection, runSummary, startMultiDbRun, type MultiDbLive } from '../composables/multiDb';
@@ -490,6 +490,14 @@ const worstProblem = computed(() => (['error', 'warning', 'info'] as const).find
 // -- Formatear (⇧⌥F): the selection, or everything --------------------------------------
 const formatting = ref(false);
 const formatOff = computed(() => formatUnavailable(driver.value?.language, driver.value?.dialect));
+/** Format on paste (Configuración › Formato), with the tab's profile. */
+const pasteFormat = computed(() => {
+  const d = driver.value;
+  if (!settings.get<boolean>(FORMAT_ON_PASTE_SETTING, false) || !profilesApply(d?.language, d?.dialect ?? '')) return null;
+  return (text: string) => formatCode(text, d?.language, d?.dialect ?? '', profileFor(props.tab.connectionId)).then((out) => keepTrailingNewlines(text, out));
+});
+watch(pasteFormat, (f) => { if (f) preloadFormatter(); }, { immediate: true });
+
 async function formatQuery() {
   if (formatOff.value) {
     ElMessage.info({ message: formatOff.value, duration: 3000 });
@@ -1947,6 +1955,7 @@ function runOverflow(i: number) {
           run-actions
           :menu-items="editorMenu"
           :snippets="snippets"
+          :paste-format="pasteFormat"
           :link-at="linkAt"
           :table-hover="tableHover"
           :lenses="lenses"

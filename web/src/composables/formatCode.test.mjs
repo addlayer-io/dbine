@@ -176,3 +176,12 @@ test('{{params}} format whole on T-SQL and every other dialect', async () => {
     'SELECT\n  _0___\nFROM\n  T\nWHERE\n  B = {{min}}',
   );
 });
+
+const { keepTrailingNewlines } = await import('./formatCode.ts');
+
+test('the formatted text keeps the line breaks the original ended with, never doubled', () => {
+  assert.equal(keepTrailingNewlines('select 1\nfrom t\n', 'select\n  1\nfrom\n  t'), 'select\n  1\nfrom\n  t\n');
+  assert.equal(keepTrailingNewlines('select 1\nfrom t', 'select\n  1\nfrom\n  t'), 'select\n  1\nfrom\n  t');
+  assert.equal(keepTrailingNewlines('select a from t\nGO\n', 'select\n  a\nfrom\n  t\nGO\n'), 'select\n  a\nfrom\n  t\nGO\n');
+  assert.equal(keepTrailingNewlines('x\r\n\r\n', 'y'), 'y\r\n\r\n');
+});

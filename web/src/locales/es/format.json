@@ -1,6 +1,8 @@
 {
   "nav": "Formato",
   "help": "Cómo queda el SQL al formatear (⇧⌥F). Los perfiles viajan con la sincronización y se comparten como JSON.",
+  "onPaste": "Formatear al pegar",
+  "onPasteHelp": "El SQL de más de una línea se formatea al pegarlo, con el perfil de la conexión. ⌘Z deshace el pegado entero. No formatea dentro de textos ni comentarios.",
   "defaultName": "Predeterminado",
   "newName": "Nuevo perfil",
   "profile": "Perfil",

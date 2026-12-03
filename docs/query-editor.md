@@ -650,6 +650,19 @@ team that owns that database:
 - Every query tab on the connection formats with it. If its profile is
   deleted, the connection goes back to the profile in use.
 
+### Format on paste
+
+Off by default. Turn on **Format on paste** in **Settings › Format** and SQL
+you paste into a query tab is formatted as it lands:
+
+- Only text of more than one line, up to 100,000 characters; a single line
+  is pasted as copied.
+- Never inside a string or a comment, nor with several cursors: there it is
+  a plain paste.
+- With the profile of the tab's connection (see above).
+- The paste and its formatting are one step: one ⌘Z takes the whole paste
+  back. Text the formatter can't read is pasted as copied.
+
 ### Code left as written
 
 Code between these two comments is left exactly as written:

@@ -24,7 +24,6 @@ import {
 import { indentWithTab, redo, selectAll, toggleComment, undo } from '@codemirror/commands';
 import { vim } from '@replit/codemirror-vim';
 import { gotoLine, openSearchPanel } from '@codemirror/search';
-import { syntaxTree } from '@codemirror/language';
 import {
   PostgreSQL, MySQL, MariaSQL, MSSQL, SQLite, StandardSQL, PLSQL, Cassandra, type SQLDialect,
   keywordCompletionSource,
@@ -40,6 +39,7 @@ import type { FunctionInfo, Language } from '../api/types';
 import { useTranslation } from 'i18next-vue';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import { wrapSelection, type Snippet } from '../composables/snippets';
+import { inStringOrComment, pasteRange, shouldFormatPaste } from '../composables/pasteFormat';
 import { insertColumnAt } from '../composables/insertColumns';
 import {
   fileCompletion, isTableSlot, nameCompletion, nameTree, quotePath, readerPathAt, readerSnippet, tableSlotAt,
@@ -119,10 +119,13 @@ const props = withDefaults(defineProps<{
   lensPlan?: boolean;
   /** A run is going on: the lenses show dimmed and do nothing. */
   lensBusy?: boolean;
+  /** Format on paste: turns pasted multi-line text into formatted text
+   *  (composables/pasteFormat.ts says which pastes). Null: plain pastes. */
+  pasteFormat?: ((text: string) => Promise<string>) | null;
 }>(), {
   language: 'sql', dialect: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
-  lenses: null, lensPlan: false, lensBusy: false, functions: undefined,
+  lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null,
 });
 
 const emit = defineEmits<{
@@ -490,12 +493,6 @@ function abbreviationBefore(state: EditorState, pos: number): { from: number; te
   const from = pos - m[0].length;
   if (from > line.from && /[.\w$#@:]/.test(state.sliceDoc(from - 1, from))) return null;
   return { from, text: m[0] };
-}
-
-function inStringOrComment(state: EditorState, pos: number): boolean {
-  // Lezer grammars name them `String`, `LineComment`; stream languages
-  // (q, DAX) by their highlighting tag, `string`, `comment`.
-  return /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name);
 }
 
 /** Where no snippet or parameter goes: a string, a comment, and DAX's
@@ -931,6 +928,7 @@ onMounted(() => {
         }),
         openTableList,
         EditorState.languageData.of(() => [{ autocomplete: snippetSource }, { autocomplete: paramSource }, { autocomplete: functionsAt }]),
+        EditorView.domEventHandlers({ paste: onPasteEvent }),
         links,
         insertHints,
         insertTheme,
@@ -1080,8 +1078,34 @@ async function paste() {
   if (!view || props.readOnly) return;
   let text = '';
   try { text = await navigator.clipboard.readText(); } catch { return; }
-  if (text) view.dispatch(view.state.replaceSelection(text));
+  if (text) await pasteText(view, text);
   view.focus();
+}
+
+/** A paste, formatted when `pasteFormat` takes it; one transaction either
+ *  way, so ⌘Z takes the whole paste back. */
+async function pasteText(v: EditorView, text: string): Promise<void> {
+  const plain = () => v.dispatch(v.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });
+  const fmt = props.pasteFormat;
+  const range = fmt && shouldFormatPaste(text) ? pasteRange(v.state) : null;
+  if (!fmt || !range) return plain();
+  const before = v.state.doc;
+  let out = text;
+  try { out = await fmt(text); } catch { /* a paste never fails: the text as copied */ }
+  if (!v.dom.isConnected) return;
+  // Edited while it was formatting: the text as copied, where the cursor is now.
+  if (v.state.doc !== before) return plain();
+  v.dispatch({ changes: { from: range.from, to: range.to, insert: out }, selection: { anchor: range.from + out.length }, userEvent: 'input.paste', scrollIntoView: true });
+}
+
+/** ⌘V: CodeMirror's own paste, unless this one is to be formatted. */
+function onPasteEvent(e: ClipboardEvent, v: EditorView): boolean {
+  if (!props.pasteFormat || props.readOnly) return false;
+  const text = e.clipboardData?.getData('text/plain') ?? '';
+  if (!shouldFormatPaste(text) || !pasteRange(v.state)) return false;
+  e.preventDefault();
+  void pasteText(v, text);
+  return true;
 }
 function act(fn: (v: EditorView) => boolean | void) {
   return () => { if (view) { fn(view); view.focus(); } };

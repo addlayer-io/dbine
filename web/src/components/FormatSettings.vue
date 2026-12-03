@@ -8,7 +8,8 @@ import { saveTextFile } from '../composables/files';
 import { formatCode } from '../composables/formatCode';
 import { formatErrorSummary } from '../composables/formatError';
 import {
-  DEFAULT_PROFILE, DEFAULT_PROFILE_ID, FORMAT_ACTIVE_SETTING, FORMAT_BY_CONNECTION_SETTING, FORMAT_PROFILES_SETTING, PREVIEW_SQL, PROFILE_LIMITS,
+  DEFAULT_PROFILE, DEFAULT_PROFILE_ID, FORMAT_ACTIVE_SETTING, FORMAT_BY_CONNECTION_SETTING, FORMAT_ON_PASTE_SETTING, FORMAT_PROFILES_SETTING,
+  PREVIEW_SQL, PROFILE_LIMITS,
   exportProfiles, freeName, mergeProfiles, parseProfiles, profileNameError, storedProfiles,
   type FormatProfile,
 } from '../composables/formatProfiles';
@@ -20,6 +21,10 @@ import { useSettingsStore } from '../stores/settings';
 
 const { t } = useTranslation();
 const settings = useSettingsStore();
+const onPaste = computed({
+  get: () => settings.get<boolean>(FORMAT_ON_PASTE_SETTING, false),
+  set: (v: boolean) => { void settings.set(FORMAT_ON_PASTE_SETTING, v); },
+});
 const list = ref<FormatProfile[]>(storedProfiles());
 
 /** The profile in use by default; a deleted one counts as the built-in. */
@@ -141,6 +146,14 @@ const logical = ['before', 'after'] as const;
     <h3>{{ $t('format:nav') }}</h3>
     <p class="fs-muted">{{ $t('format:help') }}</p>
 
+    <div class="fs-paste">
+      <el-switch v-model="onPaste" size="small" :aria-label="$t('format:onPaste')" />
+      <div>
+        <div>{{ $t('format:onPaste') }}</div>
+        <div class="fs-muted">{{ $t('format:onPasteHelp') }}</div>
+      </div>
+    </div>
+
     <div class="fs-head">
       <el-select v-model="shown" size="small" class="fs-pick" :aria-label="$t('format:profile')">
         <el-option :value="DEFAULT_PROFILE_ID" :label="$t('format:defaultName')" />
@@ -222,6 +235,8 @@ const logical = ['before', 'after'] as const;
 <style scoped>
 .fs h3 { margin: 0 0 4px; font-size: 16px; color: var(--nm-text-strong); }
 .fs-muted { color: var(--nm-text-dim); font-size: 12.5px; line-height: 1.5; margin: 0 0 10px; }
+.fs-paste { display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; }
+.fs-paste .fs-muted { margin: 2px 0 0; }
 .fs-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0 8px; }
 .fs-head .el-button + .el-button { margin-left: 0; }
 .fs-pick { width: 200px; flex: none; }
