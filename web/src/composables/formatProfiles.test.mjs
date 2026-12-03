@@ -25,9 +25,11 @@ const {
   FORMAT_ON_PASTE_SETTING,
   FORMAT_PROFILES_SETTING,
   exportProfiles,
+  freeName,
   mergeProfiles,
   normalizeProfile,
   parseProfiles,
+  profileNameError,
   resolveProfile,
 } = await import('./formatProfiles.ts');
 
@@ -122,4 +124,13 @@ test("a connection's profile, else the active one, else the built-in default", (
   assert.equal(resolveProfile([a], 'a', { c1: 'default' }, 'c1').id, 'default'); // the built-in, chosen explicitly
   assert.equal(resolveProfile([a], 'a', {}, null).id, 'a');
   assert.equal(resolveProfile([], 'default', {}, 'c1'), DEFAULT_PROFILE);
+});
+
+test('profile names: required, unique ignoring case, and copies get a free name', () => {
+  const list = [{ ...DEFAULT_PROFILE, id: 'a', name: 'Equipo' }, { ...DEFAULT_PROFILE, id: 'b', name: 'Equipo (2)' }];
+  assert.equal(profileNameError(list, '  ', 'c'), 'empty');
+  assert.equal(profileNameError(list, ' equipo ', 'c'), 'taken');
+  assert.equal(profileNameError(list, 'Equipo', 'a'), null); // itself
+  assert.equal(freeName('Equipo', list), 'Equipo (3)');
+  assert.equal(freeName('Nuevo', list), 'Nuevo');
 });

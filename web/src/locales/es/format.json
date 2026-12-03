@@ -1,0 +1,49 @@
+{
+  "nav": "Formato",
+  "help": "Cómo queda el SQL al formatear (⇧⌥F). Los perfiles viajan con la sincronización y se comparten como JSON.",
+  "defaultName": "Predeterminado",
+  "newName": "Nuevo perfil",
+  "profile": "Perfil",
+  "inUse": "En uso",
+  "useAsDefault": "Usar por defecto",
+  "remove": "Eliminar",
+  "removeAsk": "¿Eliminar el perfil «{{name}}»? Las conexiones que lo usan pasan al perfil por defecto.",
+  "builtInNote": "El perfil predeterminado formatea como siempre y no se edita: creá uno nuevo para cambiar algo.",
+  "name": "Nombre",
+  "nameEmpty": "Ponele un nombre.",
+  "nameTaken": "Ya hay un perfil con ese nombre.",
+  "keywordCase": "Palabras clave",
+  "dataTypeCase": "Tipos de datos",
+  "functionCase": "Funciones",
+  "identifierCase": "Nombres de tablas y columnas",
+  "case": {
+    "preserve": "Como están",
+    "upper": "MAYÚSCULAS",
+    "lower": "minúsculas"
+  },
+  "tabWidth": "Espacios de sangría",
+  "useTabs": "Sangría con tabulaciones",
+  "indentStyle": "Estilo de sangría",
+  "indent": {
+    "standard": "Estándar",
+    "tabularLeft": "En columnas, a la izquierda",
+    "tabularRight": "En columnas, a la derecha"
+  },
+  "logicalOperatorNewline": "AND y OR",
+  "logical": {
+    "before": "Al principio de la línea",
+    "after": "Al final de la línea"
+  },
+  "expressionWidth": "Ancho máximo de una expresión entre paréntesis",
+  "linesBetweenQueries": "Líneas en blanco entre sentencias",
+  "denseOperators": "Operadores sin espacios (a=b)",
+  "newlineBeforeSemicolon": "Punto y coma en su propia línea",
+  "preview": "Vista previa",
+  "exportButton": "Exportar…",
+  "importButton": "Importar…",
+  "import": {
+    "done": "Perfiles importados: {{added}} nuevos, {{replaced}} reemplazados.",
+    "invalid": "El archivo no es una exportación de perfiles de formato de DBine.",
+    "tooLarge": "El archivo es demasiado grande para ser una exportación de perfiles."
+  }
+}

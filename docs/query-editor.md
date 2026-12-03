@@ -606,6 +606,36 @@ menu turns it back on.
 **Format** (⇧⌥F, or right-click › **Format**) formats the selection, or the
 whole text when nothing is selected, as one change that ⌘Z undoes.
 
+### Profiles
+
+**Settings › Format** holds named formatter profiles for SQL and CQL (on
+every SQL engine and on Cassandra). Each profile sets:
+
+| Option | What it does |
+|---|---|
+| Keywords, Data types, Functions, Table and column names | Their case: as written, UPPERCASE or lowercase |
+| Indentation style | Standard, or in columns aligned left or right (the column layouts indent by 10 characters, so the next two options don't apply to them) |
+| Indent spaces | 1 to 8 spaces per level |
+| Indent with tabs | Tabs instead of spaces |
+| AND and OR | At the start or at the end of the line |
+| Maximum width of an expression in parentheses | 20 to 200 characters: a shorter one stays on one line |
+| Blank lines between statements | 0 to 5 |
+| Operators without spaces | `a=b` instead of `a = b` |
+| Semicolon on its own line | The `;` goes on the line after the statement |
+
+- The built-in **Default** profile formats as DBine always did and can't be
+  edited. **New profile** copies the profile shown, with a free name.
+- **Use as default** makes the profile shown the one **Format** uses. A
+  live preview shows a sample query formatted with it as you change it.
+- **Export…** saves your profiles as a JSON file and **Import…** reads one,
+  to share a team's style. An imported profile whose name you already have
+  (ignoring case) replaces yours and keeps its place, so the connections
+  that use it still do; the rest are added.
+- Profiles are stored in the settings (`editor.format.*`), which travel with
+  sync.
+- `{{parameters}}` of library scripts stay whole with any profile, on every
+  dialect.
+
 ### Code left as written
 
 Code between these two comments is left exactly as written:

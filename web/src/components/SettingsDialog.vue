@@ -32,6 +32,7 @@ import { useUiStore } from '../stores/ui';
 import { runTask, type TaskHandle } from '../stores/tasks';
 import DriversSettings from './DriversSettings.vue';
 import LintSettings from './LintSettings.vue';
+import FormatSettings from './FormatSettings.vue';
 import SnippetSettings from './SnippetSettings.vue';
 import ShortcutSettings from './ShortcutSettings.vue';
 import { VIM_SETTING } from '../composables/commands';
@@ -529,6 +530,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <button :class="{ on: section === 'sshProfiles' }" @click="section = 'sshProfiles'"><el-icon><ei-connection /></el-icon>{{ $t('tunnel:profiles.nav') }}</button>
         <button :class="{ on: section === 'lineageSources' }" @click="section = 'lineageSources'"><el-icon><ei-share /></el-icon>{{ $t('dependencies:sources.nav') }}</button>
         <button :class="{ on: section === 'lint' }" @click="section = 'lint'"><el-icon><ei-circle-check /></el-icon>{{ $t('lint:nav') }}</button>
+        <button :class="{ on: section === 'format' }" @click="section = 'format'"><el-icon><ei-brush /></el-icon>{{ $t('format:nav') }}</button>
         <button :class="{ on: section === 'snippets' }" @click="section = 'snippets'"><el-icon><ei-document-copy /></el-icon>{{ $t('snippets:nav') }}</button>
         <button :class="{ on: section === 'shortcuts' }" @click="section = 'shortcuts'">
           <el-icon><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg></el-icon>{{ $t('shortcuts:nav') }}
@@ -734,6 +736,11 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
       <!-- The query editor's linter -->
       <section v-else-if="section === 'lint'" class="st-body">
         <LintSettings />
+      </section>
+
+      <!-- The query editor's formatter profiles -->
+      <section v-else-if="section === 'format'" class="st-body">
+        <FormatSettings />
       </section>
 
       <!-- Keyboard shortcuts (composables/commands.ts) -->

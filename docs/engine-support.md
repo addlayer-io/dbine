@@ -1709,13 +1709,22 @@ loaded the first time they are used (`web/src/composables/formatCode.ts`).
 
 | Language | Engines | How |
 |---|---|---|
-| SQL | all SQL engines | `sql-formatter` with the engine's dialect: T-SQL (SQL Server, Sybase; `GO` batches are formatted one by one), PostgreSQL, MySQL, MariaDB, SQLite, PL/SQL (Oracle), Db2, Hive, Spark (Databricks), Trino, Snowflake, BigQuery, Redshift, N1QL (Couchbase), DuckDB, TiDB, SingleStore, ClickHouse; generic SQL for the rest. The library's `{{parameters}}` are left alone |
+| SQL | all SQL engines | `sql-formatter` with the engine's dialect: T-SQL (SQL Server, Sybase; `GO` batches are formatted one by one), PostgreSQL, MySQL, MariaDB, SQLite, PL/SQL (Oracle), Db2, Hive, Spark (Databricks), Trino, Snowflake, BigQuery, Redshift, N1QL (Couchbase), DuckDB, TiDB, SingleStore, ClickHouse; generic SQL for the rest. The library's `{{parameters}}` stay whole on every dialect |
 | CQL | Cassandra, ScyllaDB, Keyspaces | generic `sql-formatter` |
 | JSON / MongoDB | MongoDB and compatibles, Elasticsearch, Cosmos DB and engines with JSON queries | indented JSON if it is JSON; otherwise `js-beautify` (the MongoDB shell is JavaScript) |
 
-**No formatter** (the button is disabled and explains why): Redis (one command
-per line, nothing to format), Flux (InfluxDB 2) and Cypher (Neo4j, Memgraph,
-Neptune), and DAX (Power BI): there is no reliable formatter for the browser, and the online DAX ones would receive the code.
+The formatter **profiles** (Settings › Format: case, indentation, line breaks,
+widths) apply to the SQL and CQL rows, on every engine in them. The JSON /
+MongoDB formatter has no options: it keeps its 2-space indentation.
+
+**No formatter** (the button is disabled and explains why):
+
+- Redis and its compatibles, etcd and Ahnlich: their consoles take one
+  command per line, so there is nothing to format.
+- Flux (InfluxDB 2), Cypher (Neo4j, Memgraph, Neptune), KDB+'s q and
+  Weaviate's GraphQL: there is no formatter for them that runs inside the app.
+- DAX (Power BI): there is no reliable formatter for the browser, and the
+  online DAX ones would receive the code.
 
 ## Profiler
 

@@ -236,3 +236,21 @@ export function mergeProfiles(
   }
   return { profiles, added, replaced };
 }
+
+// -- names ----------------------------------------------------------------------------------------------
+
+/** What's wrong with a profile's name: none, or one another profile (not
+ *  `id` itself) already has, ignoring case and spaces. */
+export function profileNameError(profiles: FormatProfile[], name: string, id: string): 'empty' | 'taken' | null {
+  const key = nameKey(name);
+  if (!key) return 'empty';
+  return profiles.some((p) => p.id !== id && nameKey(p.name) === key) ? 'taken' : null;
+}
+
+/** `base`, or `base (2)`, `base (3)`… : the first name no profile has. */
+export function freeName(base: string, profiles: FormatProfile[]): string {
+  const taken = new Set(profiles.map((p) => nameKey(p.name)));
+  let name = base.trim();
+  for (let n = 2; taken.has(nameKey(name)); n++) name = `${base.trim()} (${n})`;
+  return name;
+}
