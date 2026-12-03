@@ -4,14 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue: before a pull request merges, `test` runs again on main as it will be with
+  # the pull request and every one queued ahead of it, so two that each pass alone can't break
+  # main together.
+  merge_group:
   # Run by hand (Actions → CI → Run workflow), e.g. to check a fix to this file.
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run for the one before. Pushes to main and runs by hand
-# each get a group of their own (the run's id), so nothing cancels them.
+# A new push to a pull request cancels the run for the one before. Pushes to main, the merge
+# queue's groups and runs by hand each get a group of their own (the run's id), so nothing cancels
+# them.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -69,8 +74,9 @@ jobs:
         id: changes
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # A merge queue group: main as the queue found it, and the group's merge commit.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: python3 scripts/ci/changes.py --event "$EVENT" --base "$BASE_SHA" --head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   # The required check ("Protect main" requires `test`): it always reports, and it passes only when

@@ -4,7 +4,9 @@
     scripts/ci/changes.py --event pull_request --base <sha> --head <sha> >> "$GITHUB_OUTPUT"
 
 The files are `git diff <base>...<head>`: what the pull request changes since it left its base
-branch. Prints one GitHub Actions output per line:
+branch. A merge queue group (--event merge_group) is read the same way: its base is main as the
+queue found it, its head the group's merge commit, so the files are those of the pull request and
+of every one queued ahead of it. Prints one GitHub Actions output per line:
 
     rust=true|false   the Rust parts of `test`: the `clippy` job (format, Clippy) and `rust tests`
     web=true|false    its frontend part, the `web` job: build, lint, unit tests
@@ -13,7 +15,7 @@ branch. Prints one GitHub Actions output per line:
     codeql=[...]      the languages CodeQL analyzes, as JSON
 
 Any other event (a push to main, a schedule, a run by hand) gets everything, and so does a pull
-request whose files can't be listed. Why each one runs goes to stderr, for the job's log.
+request or group whose files can't be listed. Why each one runs goes to stderr, for the job's log.
 Tests: python3 scripts/ci/test_changes.py
 """
 
@@ -28,6 +30,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# The events that run only what their files need: a pull request, and a merge queue group.
+BY_FILES = ("pull_request", "merge_group")
 
 # The `live-engines` matrix, in its order: scripts/ci/live-engine.sh's engines. Each one tests the
 # driver crate of its name (crates/drivers/<engine>, package dbine-driver-<engine>).
@@ -230,8 +235,8 @@ def decide(event, files, inputs=None, shared=None):
     """({output: value}, {output: why}). `files` is None when they couldn't be listed; `inputs` is
     driver_inputs(), worked out here when a driver crate changed and it's not given; `shared` is
     live_crates(), worked out here when it's not given."""
-    if event != "pull_request" or files is None:
-        why = "not a pull request" if event != "pull_request" else "the changed files are unknown"
+    if event not in BY_FILES or files is None:
+        why = "not a pull request" if event not in BY_FILES else "the changed files are unknown"
         return everything(), {key: f"everything: {why}" for key in everything()}
 
     def first(patterns):
@@ -293,12 +298,12 @@ def changed_files(base, head):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--event", required=True, help="github.event_name")
-    parser.add_argument("--base", default="", help="the pull request's base commit")
-    parser.add_argument("--head", default="", help="the pull request's head commit")
+    parser.add_argument("--base", default="", help="the pull request's or group's base commit")
+    parser.add_argument("--head", default="", help="the pull request's or group's head commit")
     args = parser.parse_args(argv)
 
     files = None
-    if args.event == "pull_request" and args.base and args.head:
+    if args.event in BY_FILES and args.base and args.head:
         files = changed_files(args.base, args.head)
     result, why = decide(args.event, files)
 

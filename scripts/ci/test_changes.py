@@ -242,6 +242,15 @@ class OtherEvents(unittest.TestCase):
     def test_a_pull_request_whose_files_are_unknown_runs_everything(self):
         self.assertEqual(changes.decide(PR, None)[0], changes.everything())
 
+    def test_a_merge_queue_group_runs_what_its_files_need(self):
+        # The queue's group holds the pull request and every one ahead of it: the files of all of
+        # them decide, exactly as one pull request with those files would.
+        for files in [["docs/vectors.md"], ["web/src/App.vue"], ["crates/drivers/qdrant/src/lib.rs"],
+                      ["web/src/App.vue", "crates/drivers/mysql/src/lib.rs"], []]:
+            with self.subTest(files=files):
+                self.assertEqual(changes.decide("merge_group", files, INPUTS)[0], pr(*files))
+        self.assertEqual(changes.decide("merge_group", None)[0], changes.everything())
+
 
 class Command(unittest.TestCase):
     def run_script(self, *args):
@@ -264,6 +273,16 @@ class Command(unittest.TestCase):
 
     def test_a_push_runs_everything(self):
         self.assertEqual(self.run_script("--event", "push"), list(changes.output_lines(changes.everything())))
+
+    def test_a_merge_queue_group_reads_its_range(self):
+        # What ci.yml passes for a group: main as the queue found it, and the group's merge commit.
+        self.assertEqual(self.run_script("--event", "merge_group", "--base", "HEAD", "--head", "HEAD"),
+                         list(changes.output_lines(NOTHING)))
+        out = self.run_script("--event", "merge_group", "--base", "0" * 40, "--head", "HEAD")
+        self.assertEqual(out, list(changes.output_lines(changes.everything())))
+        # Without its range (an older ci.yml), a group runs everything.
+        self.assertEqual(self.run_script("--event", "merge_group"),
+                         list(changes.output_lines(changes.everything())))
 
 
 class InStep(unittest.TestCase):
