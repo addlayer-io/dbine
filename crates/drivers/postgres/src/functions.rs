@@ -14,13 +14,21 @@
 //!   8.0's) plus the user's functions from `rw_catalog.rw_functions`,
 //!   `INFORMATION_SCHEMA.ROUTINES` and `pg_proc_info`.
 //! - Denodo: a static catalog of VQL's functions.
+//!
+//! A routine's parameters ([`routines`]): `pg_proc` wherever the catalog is
+//! PostgreSQL's ([`pg_routines`]), `pg_proc_info` on Redshift and
+//! `INFORMATION_SCHEMA.PARAMETERS` on H2. Materialize has no user functions,
+//! CrateDB's catalog keeps argument types only, and RisingWave's and
+//! Denodo's aren't read yet: `Unsupported`.
 
 use crate::catalog::user_schema;
 use crate::pg_functions;
-use crate::session::PgSession;
+use crate::pg_routines::{self, PgParamRow};
+use crate::references::trusts_catalog;
+use crate::session::{inline, PgSession};
 use crate::Variant;
-use dbine_driver::functions::parse_catalog;
-use dbine_driver::{FunctionInfo, FunctionKind, Result};
+use dbine_driver::functions::{parse_catalog, signatures_from_rows, ParamMode, ParamRow};
+use dbine_driver::{Error, FunctionInfo, FunctionKind, ObjectRef, Result, RoutineSignature};
 use std::collections::HashMap;
 use tokio_postgres::SimpleQueryRow;
 
@@ -84,6 +92,252 @@ pub(crate) async fn catalog(s: &PgSession) -> Result<Vec<FunctionInfo>> {
         Variant::Denodo => Ok(parse_catalog(DENODO, None)),
         _ => Ok(pg(s).await),
     }
+}
+
+/// The parameters of `routine`, one signature per overload, by variant
+/// (see the module's notes).
+pub(crate) async fn routines(s: &PgSession, routine: &ObjectRef) -> Result<Vec<RoutineSignature>> {
+    match s.variant {
+        Variant::Materialize | Variant::CrateDb | Variant::RisingWave | Variant::Denodo => Err(
+            Error::Unsupported("este motor no informa los parámetros de sus rutinas".into()),
+        ),
+        Variant::H2 => {
+            let sql = inline(
+                s.variant,
+                pg_routines::H2_PARAMETERS,
+                &[routine.schema().unwrap_or(""), &routine.name],
+            );
+            let rows = s.text(&sql).await?;
+            Ok(h2_signatures(
+                &rows
+                    .iter()
+                    .map(|r| std::array::from_fn(|i| r.get(i)))
+                    .collect::<Vec<_>>(),
+            ))
+        }
+        Variant::Redshift => redshift_routines(s, routine).await,
+        _ => {
+            let sql = pg_routines::routine_query(pg_functions::modern(s.version));
+            // Where the catalog is PostgreSQL's, read with only the server's
+            // own functions and operators: the schema the session's path
+            // finds is resolved first.
+            let rows = if trusts_catalog(s.variant) {
+                let schema = s
+                    .visible_schema(&routine.kind, routine.schema(), &routine.name)
+                    .await?;
+                if schema.is_empty() {
+                    return Ok(Vec::new());
+                }
+                s.catalog_text(&inline(s.variant, sql, &[&schema, &routine.name]))
+                    .await?
+            } else {
+                let params = [routine.schema().unwrap_or(""), routine.name.as_str()];
+                s.text(&inline(s.variant, sql, &params)).await?
+            };
+            let rows: Vec<PgParamRow> = rows
+                .iter()
+                .map(|r| PgParamRow::from_cells(std::array::from_fn(|i| r.get(i))))
+                .collect();
+            Ok(pg_routines::pg_signatures(&rows))
+        }
+    }
+}
+
+/// H2's [`pg_routines::H2_PARAMETERS`] rows as signatures: one per
+/// specific name, the routine's `DATA_TYPE` as the result of a function.
+fn h2_signatures(rows: &[[Option<&str>; 8]]) -> Vec<RoutineSignature> {
+    let mut out: Vec<ParamRow> = Vec::new();
+    for r in rows {
+        let overload = r[0].unwrap_or_default();
+        if !out.iter().any(|p| p.overload == overload) && r[1] != Some("PROCEDURE") {
+            out.push(ParamRow {
+                overload,
+                position: Some(0),
+                name: "",
+                data_type: r[7].unwrap_or_default(),
+                mode: ParamMode::In,
+                has_default: false,
+            });
+        }
+        out.push(ParamRow {
+            overload,
+            // An ordinal of 0 would read as the result.
+            position: r[2].and_then(|p| p.trim().parse().ok()).filter(|p| *p > 0),
+            name: r[3].unwrap_or_default(),
+            data_type: r[4].unwrap_or_default(),
+            mode: ParamMode::from_sql(r[5].unwrap_or_default()),
+            has_default: r[6].is_some(),
+        });
+    }
+    signatures_from_rows(out)
+}
+
+/// Redshift's routines named `$2` in schema `$1` (empty: the one the path
+/// finds): oid, kind, argument names, modes, every argument's type
+/// (`proallargtypes`, with the out ones) and the inputs' (`proargtypes`),
+/// and the result. From `pg_proc_info`, which tells procedures and out
+/// arguments apart; from `pg_proc` (functions with inputs only) if that
+/// view can't be read.
+fn redshift_routine_queries() -> [String; 2] {
+    let query = |from: &str, kind: &str, modes: &str, all_types: &str| {
+        format!(
+            "SELECT p.oid, {kind}, {modes}, p.proargnames, {all_types}, p.proargtypes,
+                    format_type(p.prorettype, NULL)
+             FROM {from} p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.proname = $2
+               AND (n.nspname = $1 OR ($1 = '' AND pg_function_is_visible(p.oid)))
+             ORDER BY p.oid"
+        )
+    };
+    [
+        query(
+            "pg_proc_info",
+            "p.prokind",
+            "p.proargmodes",
+            "p.proallargtypes",
+        ),
+        query("pg_proc", "'f'", "NULL", "NULL"),
+    ]
+}
+
+async fn redshift_routines(s: &PgSession, routine: &ObjectRef) -> Result<Vec<RoutineSignature>> {
+    let params = [routine.schema().unwrap_or(""), routine.name.as_str()];
+    let [info, plain] = redshift_routine_queries();
+    let found = match s.text(&inline(s.variant, &info, &params)).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::debug!("redshift: pg_proc_info unavailable: {e}");
+            s.text(&inline(s.variant, &plain, &params)).await?
+        }
+    };
+    let routines: Vec<[Option<String>; 7]> = found
+        .iter()
+        .map(|r| std::array::from_fn(|i| r.get(i).map(str::to_string)))
+        .collect();
+    let oids: Vec<u32> = routines.iter().flat_map(redshift_type_oids).collect();
+    let mut types: HashMap<u32, String> = HashMap::new();
+    if !oids.is_empty() {
+        let list: Vec<String> = oids.iter().map(u32::to_string).collect();
+        let sql = format!(
+            "SELECT oid, format_type(oid, NULL) FROM pg_type WHERE oid IN ({})",
+            list.join(", ")
+        );
+        for r in s.text(&sql).await? {
+            if let (Some(oid), Some(name)) = (r.get(0).and_then(|o| o.parse().ok()), r.get(1)) {
+                types.insert(oid, name.to_string());
+            }
+        }
+    }
+    let rows: Vec<PgParamRow> = routines
+        .iter()
+        .flat_map(|r| redshift_rows(r, &types))
+        .collect();
+    Ok(pg_routines::pg_signatures(&rows))
+}
+
+/// The argument types of a Redshift routine row: `proallargtypes`
+/// (`{23,1043}`) when it has out arguments, else `proargtypes` (`23 1043`).
+fn redshift_type_oids(r: &[Option<String>; 7]) -> Vec<u32> {
+    match r[4].as_deref() {
+        Some(all) if !all.is_empty() => pg_array(all)
+            .into_iter()
+            .filter_map(|o| o?.parse().ok())
+            .collect(),
+        _ => r[5]
+            .as_deref()
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter_map(|o| o.parse().ok())
+            .collect(),
+    }
+}
+
+/// A Redshift routine row as [`routine_query`](pg_routines::routine_query)'s
+/// rows, one per argument, with the type names from `types`.
+fn redshift_rows(r: &[Option<String>; 7], types: &HashMap<u32, String>) -> Vec<PgParamRow> {
+    let oid = r[0].clone().unwrap_or_default();
+    let kind = r[1]
+        .as_deref()
+        .and_then(|k| k.chars().next())
+        .unwrap_or('f');
+    let modes = pg_array(r[2].as_deref().unwrap_or_default());
+    let names = pg_array(r[3].as_deref().unwrap_or_default());
+    let returns = r[6].clone().unwrap_or_default();
+    let row = |ord: Option<i32>, name: String, type_name: String, mode: char| PgParamRow {
+        oid: oid.clone(),
+        kind,
+        ord,
+        name,
+        type_name,
+        mode,
+        nargdefaults: 0,
+        returns: returns.clone(),
+    };
+    let oids = redshift_type_oids(r);
+    if oids.is_empty() {
+        return vec![row(None, String::new(), String::new(), 'i')];
+    }
+    oids.iter()
+        .enumerate()
+        .map(|(i, t)| {
+            row(
+                Some(i as i32 + 1),
+                names.get(i).cloned().flatten().unwrap_or_default(),
+                types.get(t).cloned().unwrap_or_default(),
+                modes
+                    .get(i)
+                    .cloned()
+                    .flatten()
+                    .and_then(|m| m.chars().next())
+                    .unwrap_or('i'),
+            )
+        })
+        .collect()
+}
+
+/// A one-dimensional array as PostgreSQL prints it (`{a,"b c",NULL}`).
+fn pg_array(text: &str) -> Vec<Option<String>> {
+    let Some(body) = text
+        .trim()
+        .strip_prefix('{')
+        .and_then(|t| t.strip_suffix('}'))
+    else {
+        return Vec::new();
+    };
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut chars = body.chars().peekable();
+    loop {
+        let mut item = String::new();
+        let quoted = chars.peek() == Some(&'"');
+        if quoted {
+            chars.next();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => item.extend(chars.next()),
+                    '"' => break,
+                    c => item.push(c),
+                }
+            }
+        }
+        for c in chars.by_ref() {
+            if c == ',' {
+                break;
+            }
+            item.push(c);
+        }
+        out.push(if !quoted && item.eq_ignore_ascii_case("NULL") {
+            None
+        } else {
+            Some(item)
+        });
+        if chars.peek().is_none() {
+            break;
+        }
+    }
+    out
 }
 
 /// What a variant whose own catalog can't be read gets: the SQL standard's
@@ -522,6 +776,141 @@ fn crate_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn params(s: &RoutineSignature) -> Vec<(&str, &str, ParamMode, bool)> {
+        s.params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str(), p.mode, p.has_default))
+            .collect()
+    }
+
+    #[test]
+    fn h2_parameters_map_to_signatures() {
+        let rows = [
+            [
+                Some("F_1"),
+                Some("FUNCTION"),
+                Some("1"),
+                Some("A"),
+                Some("INTEGER"),
+                Some("IN"),
+                None,
+                Some("INTEGER"),
+            ],
+            [
+                Some("F_1"),
+                Some("FUNCTION"),
+                Some("2"),
+                Some("B"),
+                Some("CHARACTER VARYING"),
+                Some("IN"),
+                Some("'x'"),
+                Some("INTEGER"),
+            ],
+            [
+                Some("P_2"),
+                Some("PROCEDURE"),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+        ];
+        let s = h2_signatures(&rows);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].returns, "INTEGER");
+        assert_eq!(
+            params(&s[0]),
+            [
+                ("A", "INTEGER", ParamMode::In, false),
+                ("B", "CHARACTER VARYING", ParamMode::In, true)
+            ]
+        );
+        assert_eq!(s[1], RoutineSignature::default());
+    }
+
+    #[test]
+    fn redshift_rows_read_the_catalog_arrays() {
+        assert_eq!(
+            pg_array("{a,\"b c\",NULL,\"q\\\"x\"}"),
+            [
+                Some("a".to_string()),
+                Some("b c".to_string()),
+                None,
+                Some("q\"x".to_string())
+            ]
+        );
+        assert!(pg_array("").is_empty() && pg_array("{}").is_empty());
+
+        let types: HashMap<u32, String> =
+            HashMap::from([(23, "integer".into()), (1043, "character varying".into())]);
+        let text = |c: [Option<&str>; 7]| c.map(|c| c.map(str::to_string));
+        let procedure = text([
+            Some("10"),
+            Some("p"),
+            Some("{i,o}"),
+            Some("{a,b}"),
+            Some("{23,1043}"),
+            Some("23"),
+            Some("void"),
+        ]);
+        assert_eq!(redshift_type_oids(&procedure), [23, 1043]);
+        let s = pg_routines::pg_signatures(&redshift_rows(&procedure, &types));
+        assert_eq!(
+            params(&s[0]),
+            [
+                ("a", "integer", ParamMode::In, false),
+                ("b", "character varying", ParamMode::Out, false)
+            ]
+        );
+        assert_eq!(s[0].returns, "");
+
+        // pg_proc's form: inputs only, as `proargtypes` prints them.
+        let function = text([
+            Some("11"),
+            Some("f"),
+            None,
+            Some("{x}"),
+            None,
+            Some("23 1043"),
+            Some("integer"),
+        ]);
+        let s = pg_routines::pg_signatures(&redshift_rows(&function, &types));
+        assert_eq!(
+            params(&s[0]),
+            [
+                ("x", "integer", ParamMode::In, false),
+                ("", "character varying", ParamMode::In, false)
+            ]
+        );
+        assert_eq!(s[0].returns, "integer");
+
+        let none = text([
+            Some("12"),
+            Some("f"),
+            None,
+            None,
+            None,
+            Some(""),
+            Some("integer"),
+        ]);
+        assert_eq!(
+            pg_routines::pg_signatures(&redshift_rows(&none, &types)),
+            [RoutineSignature {
+                params: vec![],
+                returns: "integer".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn redshift_reads_routines_from_pg_proc_info_first() {
+        let [info, plain] = redshift_routine_queries();
+        assert!(info.contains("FROM pg_proc_info p") && info.contains("p.proallargtypes"));
+        assert!(plain.contains("FROM pg_proc p") && !plain.contains("prokind"));
+    }
 
     #[test]
     fn the_variant_catalogs_parse_line_by_line() {

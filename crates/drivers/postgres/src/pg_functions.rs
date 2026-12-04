@@ -34,27 +34,21 @@ const SUPPORT: &[(&str, &str, i32)] = &[
     ("pg_range", "rngsubdiff", 90200),
 ];
 
-/// Every function a user can call, one row per overload: schema, name,
-/// kind (`a` aggregate, `w` window, `t` set-returning, `s` scalar), the
-/// arguments and result as `\df` prints them, the comment, and whether it
-/// implements an operator. Left out: procedures, trigger and event-trigger
+/// Every routine a user can call, one row per overload: schema, name,
+/// kind (`p` procedure, `a` aggregate, `w` window, `t` set-returning, `s`
+/// scalar), the arguments and result as `\df` prints them, the comment, and
+/// whether it implements an operator. Left out: trigger and event-trigger
 /// functions, handlers, and what only the server calls (functions taking or
 /// returning `internal` or `cstring`, and the [`SUPPORT`] functions whose
 /// column `version` has; 0 for only the ones every version has).
 ///
 /// `modern`: `prokind` (PostgreSQL 11+); before it, `proisagg` and
-/// `proiswindow`.
+/// `proiswindow`, and no procedures.
 pub fn pg_proc_query(modern: bool, version: i32) -> String {
-    let (kind, routines) = if modern {
-        (
-            "CASE WHEN p.prokind = 'a' THEN 'a' WHEN p.prokind = 'w' THEN 'w' WHEN p.proretset THEN 't' ELSE 's' END",
-            "p.prokind <> 'p'",
-        )
+    let kind = if modern {
+        "CASE WHEN p.prokind = 'p' THEN 'p' WHEN p.prokind = 'a' THEN 'a' WHEN p.prokind = 'w' THEN 'w' WHEN p.proretset THEN 't' ELSE 's' END"
     } else {
-        (
-            "CASE WHEN p.proisagg THEN 'a' WHEN p.proiswindow THEN 'w' WHEN p.proretset THEN 't' ELSE 's' END",
-            "true",
-        )
+        "CASE WHEN p.proisagg THEN 'a' WHEN p.proiswindow THEN 'w' WHEN p.proretset THEN 't' ELSE 's' END"
     };
     // A NULL in the list would make `NOT IN` NULL for every row, on a
     // variant that leaves the column empty instead of 0.
@@ -72,8 +66,7 @@ pub fn pg_proc_query(modern: bool, version: i32) -> String {
          FROM pg_proc p
          JOIN pg_namespace n ON n.oid = p.pronamespace
          JOIN pg_type rt ON rt.oid = p.prorettype
-         WHERE {routines}
-           AND n.nspname <> 'information_schema'
+         WHERE n.nspname <> 'information_schema'
            AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%'
            AND rt.typname NOT IN ('trigger', 'event_trigger', 'internal', 'cstring')
            AND rt.typname NOT LIKE '%\\_handler'
@@ -266,6 +259,7 @@ pub fn pg_entry(
         return None;
     }
     let kind = match kind {
+        "p" => FunctionKind::Procedure,
         "a" => FunctionKind::Aggregate,
         "w" => FunctionKind::Window,
         "t" => FunctionKind::Table,
@@ -443,6 +437,16 @@ mod tests {
         // the names that only look like support functions.
         assert!(pg_entry("public", "_helper", "s", "", "", "", false).is_some());
         assert!(pg_entry("sales", "order_combine", "s", "", "", "", false).is_some());
+    }
+
+    #[test]
+    fn procedures_are_listed_as_procedure() {
+        let f = pg_entry("public", "cerrar_mes", "p", "p_mes date", "", "", false).unwrap();
+        assert_eq!(f.kind, FunctionKind::Procedure);
+        assert_eq!(f.schema, "public");
+        assert_eq!(f.args, "(p_mes date)");
+        assert!(pg_proc_query(true, 160000).contains("WHEN p.prokind = 'p' THEN 'p'"));
+        assert!(!pg_proc_query(true, 160000).contains("p.prokind <> 'p'"));
     }
 
     #[test]

@@ -25,6 +25,10 @@ mod pg_functions;
 #[allow(dead_code)]
 #[path = "../../postgres/src/pg_references.rs"]
 mod pg_references;
+// A routine's parameters from pg_proc, shared with the PostgreSQL driver.
+#[allow(dead_code)]
+#[path = "../../postgres/src/pg_routines.rs"]
+mod pg_routines;
 mod plan;
 mod processes;
 mod references;
@@ -926,6 +930,29 @@ impl Session for DsqlSession {
             }
         }
         Ok(pg_functions::fallback(DSQL_PG_VERSION))
+    }
+
+    /// A user's SQL function's parameters from `pg_proc`, one signature per
+    /// overload (DSQL has no procedures).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        let sql = pg_routines::routine_query(pg_functions::modern(DSQL_PG_VERSION));
+        let rows = self
+            .client
+            .query(sql, &[&routine.schema().unwrap_or(""), &routine.name])
+            .await
+            .map_err(err)?;
+        let rows: Vec<pg_routines::PgParamRow> = rows
+            .iter()
+            .map(|r| {
+                let cells: [Option<String>; 8] =
+                    std::array::from_fn(|i| r.try_get::<_, Option<String>>(i).ok().flatten());
+                pg_routines::PgParamRow::from_cells(std::array::from_fn(|i| cells[i].as_deref()))
+            })
+            .collect();
+        Ok(pg_routines::pg_signatures(&rows))
     }
 
     async fn list_objects(&mut self) -> Result<Vec<DbObject>> {

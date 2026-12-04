@@ -1492,6 +1492,20 @@ impl Session for PgSession {
         result
     }
 
+    /// A user's routine's parameters, one signature per overload: `pg_proc`
+    /// where the variant keeps PostgreSQL's catalog, its own catalog on
+    /// Redshift and H2 (see [`crate::functions::routines`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result = crate::functions::routines(self, routine).await;
+        self.leave_read(entered).await;
+        result
+    }
+
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
         select_top(Quote::Double, Limit::Limit, obj.schema(), &obj.name, limit)
     }
@@ -2638,7 +2652,7 @@ impl Session for PgSession {
 /// Every first column of `rows`, one after the other; `None` when empty.
 /// `$1`, `$2`… in `sql` replaced by `params` as string literals (the
 /// simple protocol has no bound parameters). `$10` isn't taken for `$1`.
-fn inline(v: Variant, sql: &str, params: &[&str]) -> String {
+pub(crate) fn inline(v: Variant, sql: &str, params: &[&str]) -> String {
     let mut out = String::with_capacity(sql.len() + 32);
     let mut chars = sql.char_indices().peekable();
     while let Some((i, c)) = chars.next() {

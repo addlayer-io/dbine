@@ -2,16 +2,16 @@
 //! `pg_proc` through the password test hook against a plain PostgreSQL 16.
 //!   docker run -d --name dbine-test-dsqlpg -e POSTGRES_PASSWORD=dbine -p 25301:5432 postgres:16
 //!   DBINE_TEST_DSQL_URL=localhost:25301 cargo test -p dbine-driver-dsql --test functions -- --ignored
-//! (user postgres, password dbine).
+//! (user postgres, password dbine; `DBINE_TEST_DSQL_PASSWORD` for another).
 
-use dbine_driver::{ConnectionConfig, FunctionKind, QueryOutcome};
+use dbine_driver::{
+    ConnectionConfig, FunctionKind, ObjectRef, ParamMode, QueryOutcome, RoutineParameter,
+    RoutineSignature,
+};
 
-#[tokio::test]
-#[ignore]
-async fn the_catalog_is_pg_proc() {
-    let Ok(url) = std::env::var("DBINE_TEST_DSQL_URL") else {
-        return;
-    };
+async fn connect() -> Option<Box<dyn dbine_driver::Session>> {
+    let url = std::env::var("DBINE_TEST_DSQL_URL").ok()?;
+    let password = std::env::var("DBINE_TEST_DSQL_PASSWORD").unwrap_or_else(|_| "dbine".into());
     let (host, port) = url.split_once(':').unwrap();
     let cfg = ConnectionConfig {
         driver: "dsql".into(),
@@ -20,9 +20,69 @@ async fn the_catalog_is_pg_proc() {
         username: Some("postgres".into()),
         ..Default::default()
     };
-    let mut s = dbine_driver_dsql::connect_with_password(&cfg, "dbine")
-        .await
-        .unwrap();
+    Some(
+        dbine_driver_dsql::connect_with_password(&cfg, &password)
+            .await
+            .unwrap(),
+    )
+}
+
+#[tokio::test]
+#[ignore]
+async fn routine_parameters_of_functions() {
+    let Some(mut s) = connect().await else {
+        return;
+    };
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "DROP FUNCTION IF EXISTS public.dbine_rp_f(integer, text)",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    s.execute(
+        "CREATE FUNCTION public.dbine_rp_f(a integer, b text DEFAULT 'x') RETURNS integer LANGUAGE sql AS 'SELECT a'",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let routine = ObjectRef {
+        kind: "function".into(),
+        schema: Some("public".into()),
+        name: "dbine_rp_f".into(),
+    };
+    // Dropped before anything can fail.
+    let f = s.routine_parameters(&routine).await;
+    s.execute(
+        "DROP FUNCTION public.dbine_rp_f(integer, text)",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let p = |name: &str, data_type: &str, has_default| RoutineParameter {
+        name: name.into(),
+        data_type: data_type.into(),
+        mode: ParamMode::In,
+        has_default,
+    };
+    assert_eq!(
+        f.unwrap(),
+        vec![RoutineSignature {
+            params: vec![p("a", "integer", false), p("b", "text", true)],
+            returns: "integer".into()
+        }]
+    );
+}
+
+#[tokio::test]
+#[ignore]
+async fn the_catalog_is_pg_proc() {
+    let Some(mut s) = connect().await else {
+        return;
+    };
     let mut out = QueryOutcome::default();
     s.execute(
         "DROP SCHEMA IF EXISTS dbine_fn CASCADE;
