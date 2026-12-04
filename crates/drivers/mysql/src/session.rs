@@ -1344,6 +1344,8 @@ impl MySqlSession {
                 .filter(|t| !t.is_empty())
                 .or_else(|| named(&r, &["DATA_TYPE"]))
                 .unwrap_or_default();
+            // `enum('a','b')` / `set('r','w')`, before a suffix is added.
+            let enum_values = dbine_driver::enum_values_of_type(&ty);
             if v == Variant::MySql && !maria {
                 // A spatial column's SRID (MySQL 8), which its spatial index needs.
                 if let Some(srid) = named(&r, &["SRS_ID"]).filter(|s| !s.is_empty()) {
@@ -1383,6 +1385,7 @@ impl MySqlSession {
                 default_value,
                 auto_increment: extra_l.contains("auto_increment"),
                 comment: named(&r, &["COLUMN_COMMENT"]).filter(|c| !c.is_empty()),
+                enum_values,
                 ..Default::default()
             };
             cols.push((table, ord, def, key));
@@ -2849,6 +2852,29 @@ impl Session for MySqlSession {
 
     async fn backups(&mut self, database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
         crate::backup::history(self, database).await
+    }
+
+    /// The cell editor's foreign-key list: `LOWER(…) LIKE LOWER(?)`, the
+    /// search bound (a string literal with its backslashes escaped where the
+    /// engine doesn't bind).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "mysql",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
     }
 
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
