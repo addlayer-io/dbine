@@ -109,3 +109,24 @@ async fn backslash_strings_are_read_as_the_server_reads_them() {
     res.unwrap();
     assert_eq!(first_cell(&left.unwrap()), "1", "the DELETE ran");
 }
+
+/// A ROLLBACK undoes a SET made inside its transaction: the session reads
+/// the mode again after it, so it doesn't go on splitting with backslash
+/// escapes the server no longer reads.
+#[tokio::test]
+#[ignore]
+async fn a_rollback_brings_the_string_mode_back() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let mut s = driver().connect(&c, None).await.unwrap();
+    let backslash = |d: Option<dbine_driver::ScriptDialect>| d.unwrap().backslash_escapes;
+    run(&mut s, "BEGIN").await.unwrap();
+    run(&mut s, "SET standard_conforming_strings = off")
+        .await
+        .unwrap();
+    assert!(backslash(s.effective_script_dialect().await.unwrap()));
+    run(&mut s, "ROLLBACK").await.unwrap();
+    assert!(!backslash(s.effective_script_dialect().await.unwrap()));
+}
