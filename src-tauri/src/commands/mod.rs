@@ -3,6 +3,7 @@ pub mod ai_loop;
 pub mod ai_task;
 pub mod azure_firewall;
 pub mod backup;
+pub mod cells;
 pub mod chart;
 pub mod clone_table;
 pub mod compare;

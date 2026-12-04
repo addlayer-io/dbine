@@ -20,6 +20,11 @@ Each driver includes, besides what it already reported:
   its numbers and matched on their exact `float32` values, and data compare
   takes it as the default key. It is `false` for every other engine, where a
   vector in a primary key can't identify the row.
+- `supports_cell_value`: `boolean`. The value viewer reads a value the grid
+  cut whole by its row's key (`cell_value`, below).
+- `writes_binary_hex`: `boolean`. `update_script` / `insert_script` write a
+  whole `0x…` value into a binary column as those bytes ("Cargar desde
+  archivo…" on a binary column).
 
 ## Structure and DDL
 
@@ -61,6 +66,33 @@ Each driver includes, besides what it already reported:
 - It runs on a read-only session of its own, `chart:<chart_id>`;
   `cancel_query` with that `session_id` stops it (`cancelled`). Which engines
   group on the server: [engine-support.md](engine-support.md#chart-aggregation-over-the-whole-result).
+
+## Value viewer (`cell_value`, `read_value_file`)
+
+| Command | args | Returns |
+|---|---|---|
+| `cell_value` | `{ request_id, connection_id, database, table: ObjectRef, key: [[col, value]], column, types: ResultColumn[], max_bytes }` | `CellValue` |
+| `read_value_file` | `{ path, as_bytes }` | `{ value, size }` |
+
+- `cell_value` reads one cell whole by its row's key (`Session::cell_value`),
+  for drivers whose `supports_cell_value` is set (see `list_drivers`). `key`
+  is the row's primary key, `_id` or a unique key, with the values as the
+  grid has them; `types` (optional) are the result's columns, for typed key
+  literals.
+- The answer: `{ value, found, truncated }`. `value` is as the grid gives it
+  (binary as `0x…`), whole up to `max_bytes`; past it, `truncated` is true
+  and a binary's hex ends in `…`. `found: false`: no row has that key any
+  more. A key that matches more than one row is an `sql` error.
+- `max_bytes` is clamped to 1–128 MiB (the setting's default is 64 MiB); a
+  missing key or column is `bad_request`.
+- It runs on a read-only session of its own, `cell:<request_id>`, closed
+  afterwards; `cancel_query` with that `session_id` stops it (`cancelled`).
+- `read_value_file` reads a file to load into a cell ("Cargar desde
+  archivo…"): `as_bytes` gives `0x` plus uppercase hex (the grid's form for
+  binary, which change scripts write as bytes where the driver's
+  `writes_binary_hex` is set), otherwise its UTF-8 text (`bad_request` when
+  it isn't UTF-8). Files up to 16 MiB; a larger one, or a path that isn't a
+  file, is `bad_request`.
 
 ## Table data with filters (`filtered_browse_query`)
 
