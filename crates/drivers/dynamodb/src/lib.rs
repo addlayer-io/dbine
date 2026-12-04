@@ -151,6 +151,13 @@ impl Driver for DynamoDriver {
         units(text)
     }
 
+    /// What `split_script` reads, for the read-only check: PartiQL's '…'
+    /// without escapes, "…" where `\"` escapes a quote, no backtick names,
+    /// `--` and `/* */` comments.
+    fn script_dialect(&self) -> dbine_driver::ScriptDialect {
+        ddl::dialect()
+    }
+
     fn supports_explain(&self) -> bool {
         true
     }

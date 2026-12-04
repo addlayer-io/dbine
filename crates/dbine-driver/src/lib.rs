@@ -1083,6 +1083,20 @@ pub trait Session: Send {
     /// position is returned as [`Error::Statement`].
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()>;
 
+    /// How this session's server reads a script right now, when that isn't
+    /// the driver's [`Driver::script_dialect`]: a runtime mode that changes
+    /// quotes or escapes (PostgreSQL with `standard_conforming_strings` off
+    /// and Redshift read backslash escapes in '…'; MySQL with
+    /// `NO_BACKSLASH_ESCAPES` doesn't, and with `ANSI_QUOTES` "…" is a
+    /// name). The read-only check reads the text with it
+    /// ([`read_only::first_write_for`]), and the driver splits with it, so
+    /// the two can't drift. `None`: the driver's dialect. Must be cheap (the
+    /// session keeps the mode it read at connect and after a statement that
+    /// may change it).
+    async fn effective_script_dialect(&mut self) -> Option<sql::ScriptDialect> {
+        None
+    }
+
     /// Whether a transaction is open. `None`: the driver doesn't track it
     /// (the UI shows nothing). Asked after every editor run, so it must be
     /// cheap.

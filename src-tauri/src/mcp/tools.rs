@@ -1326,11 +1326,16 @@ async fn describe(
 }
 
 /// For SQL engines, refuse a write before it reaches the server (the
-/// read-only session would refuse it too; this says why up front). Other
-/// engines refuse writes in their read-only mode.
-pub(super) fn refuse_writes_in(language: Language, query: &str) -> Result<(), String> {
-    if language == Language::Sql {
-        if let Some(kw) = dbine_driver::read_only::first_write(query) {
+/// read-only session would refuse it too, with the session's own reading;
+/// this says why up front), read as the driver reads it. Other engines
+/// refuse writes in their read-only mode.
+pub(super) fn refuse_writes_in(
+    driver: &dyn dbine_driver::Driver,
+    query: &str,
+) -> Result<(), String> {
+    if driver.info().language == Language::Sql {
+        if let Some(kw) = dbine_driver::read_only::first_write_for(query, &driver.script_dialect())
+        {
             return Err(format!(
                 "DBine solo permite lecturas por MCP: la consulta tiene una sentencia {kw}"
             ));
@@ -1430,7 +1435,7 @@ fn refuse_writes(
             format!("DBine solo permite lecturas por MCP: la consulta tiene un comando {kw}")
         })
     } else {
-        refuse_writes_in(language, query).err()
+        refuse_writes_in(driver.as_ref(), query).err()
     };
     match write {
         Some(e) => {
@@ -2050,16 +2055,20 @@ mod tests {
 
     #[test]
     fn mcp_run_query_refuses_writes() {
-        assert!(refuse_writes_in(Language::Sql, "select 1").is_ok());
-        assert!(refuse_writes_in(
-            Language::Sql,
-            "-- note\nWITH x AS (SELECT 1) SELECT * FROM x"
-        )
-        .is_ok());
-        let e = refuse_writes_in(Language::Sql, "select 1; delete from t").unwrap_err();
+        let pg = dbine_drivers::find("postgres").unwrap().as_ref();
+        assert!(refuse_writes_in(pg, "select 1").is_ok());
+        assert!(refuse_writes_in(pg, "-- note\nWITH x AS (SELECT 1) SELECT * FROM x").is_ok());
+        let e = refuse_writes_in(pg, "select 1; delete from t").unwrap_err();
         assert!(e.contains("DELETE"), "{e}");
-        assert!(refuse_writes_in(Language::Sql, "DROP TABLE t").is_err());
-        assert!(refuse_writes_in(Language::Sql, "update t set a = 1").is_err());
+        assert!(refuse_writes_in(pg, "DROP TABLE t").is_err());
+        assert!(refuse_writes_in(pg, "update t set a = 1").is_err());
+        // Read as the driver reads it: a backslash in a PostgreSQL string is
+        // a character, a write word in it is text; on MySQL, `\'` escapes.
+        assert!(
+            refuse_writes_in(pg, r"SELECT * FROM f WHERE dir = 'C:\' AND a = 'delete'").is_ok()
+        );
+        let my = dbine_drivers::find("mysql").unwrap().as_ref();
+        assert!(refuse_writes_in(my, r"SELECT 'a\''; DELETE FROM t; -- '").is_err());
     }
 
     #[test]

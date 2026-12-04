@@ -627,6 +627,16 @@ pub(crate) struct Piece {
     pub end: usize,
 }
 
+/// How [`split_located`] reads a script, for the read-only check: '…'
+/// without escapes, "…" where `\"` escapes a quote, no backtick names.
+pub(crate) fn dialect() -> dbine_driver::ScriptDialect {
+    dbine_driver::ScriptDialect {
+        dquote_backslash: true,
+        backtick_idents: false,
+        ..dbine_driver::ScriptDialect::generic()
+    }
+}
+
 /// The script's statements, in order, with their places: split on `;`
 /// outside quotes, comments and the JSON bodies of the extensions (where
 /// `\"` escapes a quote). `execute` runs these and the editor's units are
@@ -655,7 +665,10 @@ pub(crate) fn split_located(text: &str) -> Vec<Piece> {
     while let Some((i, c)) = chars.next() {
         if let Some(qc) = quote {
             keep(&mut cur, &mut span, i, c);
-            if c == '\\' && qc == '"' && depth > 0 {
+            // `\"` escapes a quote in "…" (the JSON bodies' strings, and so,
+            // at any depth, as `dialect` reads it: a name split no finer
+            // than the check reads it).
+            if c == '\\' && qc == '"' {
                 if let Some((j, n)) = chars.next() {
                     keep(&mut cur, &mut span, j, n);
                 }

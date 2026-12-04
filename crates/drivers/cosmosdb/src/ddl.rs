@@ -876,6 +876,16 @@ pub fn parse_admin(stmt: &str) -> Result<Option<Admin>> {
     }))
 }
 
+/// How [`split_located`] reads a script, for the read-only check: backslash
+/// escapes in '…' and "…", no backtick names.
+pub fn dialect() -> dbine_driver::ScriptDialect {
+    dbine_driver::ScriptDialect {
+        backslash_escapes: true,
+        backtick_idents: false,
+        ..dbine_driver::ScriptDialect::generic()
+    }
+}
+
 /// Splits a script on `;` outside quotes (where a backslash escapes, as in
 /// Cosmos DB's strings and JSON), comments and JSON bodies; see
 /// [`split_located`].

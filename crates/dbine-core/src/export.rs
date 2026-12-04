@@ -680,6 +680,11 @@ impl SourceStrings {
     /// From the driver id, its dialect hint and whether its scripts read
     /// backslash escapes.
     pub fn from_parts(id: &str, dialect: &str, backslash_escapes: bool) -> Self {
+        // Cosmos DB has no INSERT … VALUES: the script never runs on it and
+        // the target decides, whatever its own strings read.
+        if dialect == "cosmos" {
+            return Self::Unknown;
+        }
         // Redshift shares PostgreSQL's lexer but its strings read `\'` as an
         // escaped quote.
         if backslash_escapes || id == "redshift" {

@@ -771,6 +771,14 @@ pub enum Call {
         session: u64,
         sql: String,
     },
+    /// How the session's server reads a script now
+    /// (`Session::effective_script_dialect`: runtime modes such as
+    /// PostgreSQL's `standard_conforming_strings` or MySQL's `sql_mode`).
+    /// A host published before it answers `Unsupported`, which the app
+    /// reads as the driver's dialect.
+    EffectiveScriptDialect {
+        session: u64,
+    },
 }
 
 /// Host → app.
@@ -905,6 +913,8 @@ pub enum Reply {
     LookupRows(Vec<dbine_driver::LookupRow>),
     /// `check_syntax`: the issues and the statements the server parsed.
     SyntaxIssues(dbine_driver::SyntaxReport),
+    /// `effective_script_dialect`: `None` for the driver's own.
+    Dialect(Option<dbine_driver::ScriptDialect>),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -2149,6 +2159,11 @@ mod tests {
                     sql: "SELECT 1".into(),
                 },
                 "CheckSyntax",
+            ),
+            (
+                71,
+                Call::EffectiveScriptDialect { session: 3 },
+                "EffectiveScriptDialect",
             ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();

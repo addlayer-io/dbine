@@ -49,6 +49,7 @@ pub fn dialect() -> dbine_driver::ScriptDialect {
     dbine_driver::ScriptDialect {
         backslash_escapes: true,
         backtick_backslash: true,
+        triple_quotes: true,
         hash_comments: true,
         ..dbine_driver::ScriptDialect::generic()
     }

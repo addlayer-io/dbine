@@ -2520,6 +2520,18 @@ impl Session for RemoteSession {
             Ok(_) => Err(unexpected()),
         }
     }
+    /// A host built before the call answers `Unsupported`: the driver's
+    /// dialect (`None`), as before.
+    async fn effective_script_dialect(&mut self) -> Option<dbine_driver::ScriptDialect> {
+        match self
+            .host
+            .call(Call::EffectiveScriptDialect { session: self.id })
+            .await
+        {
+            Ok(Reply::Dialect(d)) => d,
+            _ => None,
+        }
+    }
     /// A host built before the call answers `Unsupported`, passed on: the
     /// app reads it as "not available".
     async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
