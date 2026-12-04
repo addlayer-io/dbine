@@ -261,6 +261,60 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
+    /// The file keeps its permissions, a link at --out stays a link (its
+    /// target gets the rows), and a new file gets the mode any new file
+    /// gets here.
+    #[cfg(unix)]
+    #[test]
+    fn cli_export_keeps_the_files_permissions_and_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let w = v("export-perms");
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let export = |out: &std::path::Path| {
+            cli(
+                &w.state,
+                &[
+                    "export",
+                    "--connection",
+                    "v",
+                    "--query",
+                    "SELECT a FROM t",
+                    "--out",
+                    out.to_str().unwrap(),
+                ],
+            )
+            .0
+        };
+        let path = w.dir.join("t.csv");
+        std::fs::write(&path, "viejo").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(export(&path), 0);
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n1\n2\n3\n");
+        let target = w.dir.join("real.csv");
+        std::fs::write(&target, "viejo").unwrap();
+        let link = w.dir.join("link.csv");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(export(&link), 0);
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "a\n1\n2\n3\n");
+        let probe = w.dir.join("probe");
+        std::fs::File::create(&probe).unwrap();
+        let fresh = w.dir.join("nuevo.csv");
+        assert_eq!(export(&fresh), 0);
+        assert_eq!(mode(&fresh), mode(&probe));
+        // No temporary file left behind.
+        let left: Vec<String> = std::fs::read_dir(&w.dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp-"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
     #[test]
     fn cli_export_format_from_extension_or_flag() {
         let w = v("export-format");

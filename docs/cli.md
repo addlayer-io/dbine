@@ -105,6 +105,7 @@ exit $p.ExitCode
 | 0 | It worked. |
 | 1 | Differences found: only `compare` with `--fail-on-diff`. |
 | 2 | Any error: a usage error, a refusal (a production connection without `--yes-production`), a connection that failed, a script that ended with errors, or an internal error. |
+| 130 | An export to a file stopped with Ctrl+C (its temporary file removed). |
 
 ## Connections
 
@@ -148,9 +149,13 @@ export step does.
   `sql`, `xlsx` or `xml`, the formats of the app's export. Without it, the
   extension of `--out` decides (`.ndjson` is `jsonl`), and `csv` for stdout.
   Excel needs a file: `--format xlsx --out -` is refused.
-- The file is written next to its place under another name and moved
-  into place when the export works: one that fails leaves what was there
-  untouched.
+- The file is written next to its place under another name, readable only
+  by you, synced to disk and moved into place when the export works: one
+  that fails, or that you stop with Ctrl+C, leaves what was there untouched
+  and no temporary file. It keeps the permissions (and, where it can, the
+  owner) of the file it replaces; a new file gets the usual ones. A
+  symbolic link at `--out` stays a link: the file it points to gets the
+  rows.
 - JSON fields: `rows` and `path` (`-` for stdout).
 
 ## docs

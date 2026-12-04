@@ -427,6 +427,117 @@ const COLUMNS_CHANGED: &str = "el resultado no tiene las mismas columnas que en 
 const CANCELLED: &str = "Exportación cancelada.";
 const NO_RESULT: &str = "la consulta no devolvió ese resultado";
 
+/// The temporary files unattended exports are writing: what a Ctrl+C on
+/// the command line removes ([`remove_temporary_files`]).
+static TEMPORARY: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Remove the temporary files of the exports still running (the command
+/// line's Ctrl+C, before it exits).
+pub(crate) fn remove_temporary_files() {
+    if let Ok(mut files) = TEMPORARY.lock() {
+        for f in files.drain(..) {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+/// A file an export writes before it takes its place: created private
+/// (0600), so a leftover never shows the rows, and removed when dropped
+/// unless it took its place.
+struct Temporary {
+    path: PathBuf,
+    placed: bool,
+}
+
+impl Temporary {
+    fn create(path: PathBuf) -> std::io::Result<Self> {
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        o.open(&path)?;
+        if let Ok(mut files) = TEMPORARY.lock() {
+            files.push(path.clone());
+        }
+        Ok(Self {
+            path,
+            placed: false,
+        })
+    }
+
+    /// Synced to disk, given the permissions of the file it replaces (the
+    /// mode any new file gets there when there's none), and moved into
+    /// `place`.
+    fn place(mut self, place: &std::path::Path) -> std::io::Result<()> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&self.path)?
+            .sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let mode = match std::fs::metadata(place) {
+                Ok(m) => {
+                    // Its owner where this user may (chown before chmod,
+                    // which it would clear).
+                    let _ = std::os::unix::fs::chown(&self.path, Some(m.uid()), Some(m.gid()));
+                    m.mode() & 0o7777
+                }
+                Err(_) => new_file_mode(&self.path)?,
+            };
+            std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(mode))?;
+        }
+        std::fs::rename(&self.path, place)?;
+        self.placed = true;
+        Ok(())
+    }
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        if let Ok(mut files) = TEMPORARY.lock() {
+            files.retain(|f| f != &self.path);
+        }
+        if !self.placed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// The mode a new file gets next to `beside` (the umask, a default ACL):
+/// an empty file created there and removed says it.
+#[cfg(unix)]
+fn new_file_mode(beside: &std::path::Path) -> std::io::Result<u32> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut probe = beside.as_os_str().to_owned();
+    probe.push("-mode");
+    let probe = PathBuf::from(probe);
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .and_then(|f| f.metadata());
+    let _ = std::fs::remove_file(&probe);
+    Ok(made?.permissions().mode() & 0o777)
+}
+
+/// Where `path` really is: a symbolic link's target, so the export writes
+/// there and the link stays a link.
+fn real_place(path: &std::path::Path) -> PathBuf {
+    let mut place = path.to_path_buf();
+    for _ in 0..40 {
+        let is_link = std::fs::symlink_metadata(&place).is_ok_and(|m| m.file_type().is_symlink());
+        let Some(to) = is_link.then(|| std::fs::read_link(&place).ok()).flatten() else {
+            break;
+        };
+        place = match place.parent() {
+            Some(dir) if to.is_relative() => dir.join(to),
+            _ => to,
+        };
+    }
+    place
+}
+
 /// Where an unattended export writes.
 pub(crate) enum ExportDest {
     File(PathBuf),
@@ -437,8 +548,9 @@ pub(crate) enum ExportDest {
 /// The scheduled step's export, also the command line's: a read-only
 /// session of its own under `key`, every row of result `result_index`
 /// streamed to `dest`. A file is written next to its place under another
-/// name and moved into place only when the export worked: `Err` leaves
-/// what was there untouched. Returns the rows written.
+/// name (private until then, next to a link's target) and moved into place
+/// only when the export worked: `Err` leaves what was there untouched.
+/// Returns the rows written.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn export_unattended(
     state: &AppState,
@@ -453,10 +565,16 @@ pub(crate) async fn export_unattended(
     // (the file's place, the temporary file written)
     let (exporter, path) = match dest {
         ExportDest::File(p) => {
-            let mut tmp = p.as_os_str().to_owned();
+            let place = real_place(&p);
+            let mut tmp = place.as_os_str().to_owned();
             tmp.push(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
-            let tmp = PathBuf::from(tmp);
-            (Exporter::new(&tmp, result_index, options), Some((p, tmp)))
+            let tmp = Temporary::create(PathBuf::from(tmp)).map_err(|e| {
+                CommandError::Internal(format!("no se pudo escribir {}: {e}", place.display()))
+            })?;
+            (
+                Exporter::new(&tmp.path, result_index, options),
+                Some((place, tmp)),
+            )
         }
         ExportDest::Stream(w) => (Exporter::to_writer(w, result_index, options), None),
     };
@@ -500,23 +618,21 @@ pub(crate) async fn export_unattended(
         .lock()
         .map_err(|_| CommandError::Internal("exportador".into()))?;
     if let Some(msg) = failure {
-        // The temporary file is closed and removed; a stream gets nothing
-        // more (not even the empty export `finish` would write).
-        if let Some((_, tmp)) = &path {
+        // The temporary file is closed, then removed (dropped); a stream
+        // gets nothing more (not even the empty export `finish` would
+        // write).
+        if let Some((_, tmp)) = path {
             let _ = exporter.finish();
-            let _ = std::fs::remove_file(tmp);
+            drop(tmp);
         }
         return Err(CommandError::Sql(msg));
     }
-    let rows = exporter.finish().map_err(|e| {
-        if let Some((_, tmp)) = &path {
-            let _ = std::fs::remove_file(tmp);
-        }
-        CommandError::Internal(format!("no se pudo cerrar el archivo: {e}"))
-    })?;
-    if let Some((place, tmp)) = &path {
-        std::fs::rename(tmp, place).map_err(|e| {
-            let _ = std::fs::remove_file(tmp);
+    // A failure drops the temporary file, which removes it.
+    let rows = exporter
+        .finish()
+        .map_err(|e| CommandError::Internal(format!("no se pudo cerrar el archivo: {e}")))?;
+    if let Some((place, tmp)) = path {
+        tmp.place(&place).map_err(|e| {
             CommandError::Internal(format!("no se pudo escribir {}: {e}", place.display()))
         })?;
     }
@@ -770,6 +886,29 @@ async fn export_databases(
 mod tests {
     use super::*;
     use dbine_driver::ConnectionConfig;
+
+    /// The temporary file is private from the start, and what a Ctrl+C
+    /// removes; one dropped before taking its place is removed too.
+    #[test]
+    fn temporary_files_are_private_and_removed() {
+        let dir = std::env::temp_dir().join(format!("dbine-export-tmp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = Temporary::create(dir.join("a.tmp")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&a.path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        remove_temporary_files();
+        assert!(!a.path.exists());
+        drop(a);
+        let b = Temporary::create(dir.join("b.tmp")).unwrap();
+        let b_path = b.path.clone();
+        drop(b);
+        assert!(!b_path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn cfg(driver: &str, env: &str) -> Option<ConnectionConfig> {
         let url = std::env::var(env).ok()?;

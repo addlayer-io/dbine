@@ -32,6 +32,8 @@ use std::time::Duration;
 pub(crate) const OK: i32 = 0;
 pub(crate) const DIFFERENCES: i32 = 1;
 pub(crate) const ERROR: i32 = 2;
+/// Ctrl+C during an export to a file (the shell's 128 + SIGINT).
+pub(crate) const INTERRUPTED: i32 = 130;
 
 /// Where `export --out -` writes its rows (stdout; a buffer in tests).
 pub(crate) type DataOut = Box<dyn Write + Send>;
@@ -87,39 +89,70 @@ pub(crate) fn cli_args(
     cli.then_some(args)
 }
 
-/// A panic ends the command with the error code (2) and its message, never
-/// the runtime's 101 and a backtrace hint.
-fn exit_2_on_panic() {
+thread_local! {
+    /// The last panic on this thread, with where it happened, for `guarded`.
+    static LAST_PANIC: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The panic hook only records (and logs): a driver that catches its own
+/// panic (`catch_unwind`, as Oracle's and Power BI's do) goes on as in the
+/// app, and nothing reaches the terminal for it. `guarded` reports the ones
+/// nobody caught.
+fn record_panics() {
     std::panic::set_hook(Box::new(|info| {
-        let what = info
-            .payload()
-            .downcast_ref::<&str>()
-            .map(|s| s.to_string())
-            .or_else(|| info.payload().downcast_ref::<String>().cloned())
-            .unwrap_or_default();
+        let what = panic_text(info.payload());
         let at = info
             .location()
             .map(|l| format!(" ({}:{})", l.file(), l.line()))
             .unwrap_or_default();
-        tracing::error!("command line: internal error: {what}{at}");
-        let _ = writeln!(
-            std::io::stderr(),
-            "dbine: {}",
-            safe_text(&format!("error interno de DBine: {what}{at}"))
-        );
-        std::process::exit(ERROR);
+        tracing::warn!("command line: panic: {what}{at}");
+        LAST_PANIC.with(|p| *p.borrow_mut() = Some((what, at)));
     }));
 }
 
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_default()
+}
+
+/// Run the command; a panic nobody caught ends it with the error code (2)
+/// and its message, never the runtime's 101 and a backtrace hint.
+fn guarded(command: impl FnOnce() -> i32) -> i32 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(command)) {
+        Ok(code) => code,
+        Err(payload) => {
+            // Where it happened, when the hook saw this one (not an older
+            // panic a driver caught).
+            let what = panic_text(payload.as_ref());
+            let at = LAST_PANIC
+                .with(|p| p.borrow_mut().take())
+                .filter(|(w, _)| *w == what)
+                .map(|(_, at)| at)
+                .unwrap_or_default();
+            tracing::error!("command line: internal error: {what}{at}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "dbine: {}",
+                safe_text(&format!("error interno de DBine: {what}{at}"))
+            );
+            ERROR
+        }
+    }
+}
+
 /// Text for a terminal: control characters (escape sequences, carriage
-/// returns…) shown escaped, line breaks kept.
+/// returns…) shown escaped, line breaks and tabs kept.
 pub(crate) fn safe_text(s: &str) -> String {
-    if !s.chars().any(|c| c.is_control() && c != '\n') {
+    let escaped = |c: char| c.is_control() && c != '\n' && c != '\t';
+    if !s.chars().any(escaped) {
         return s.to_string();
     }
     s.chars()
         .map(|c| {
-            if c.is_control() && c != '\n' {
+            if escaped(c) {
                 c.escape_default().to_string()
             } else {
                 c.to_string()
@@ -165,7 +198,11 @@ fn stdout_is_data(args: &[String]) -> bool {
 pub fn main(args: Vec<String>, identifier: &str, migrate: bool) -> i32 {
     #[cfg(windows)]
     console_windows::attach();
-    exit_2_on_panic();
+    record_panics();
+    guarded(|| command_main(args, identifier, migrate))
+}
+
+fn command_main(args: Vec<String>, identifier: &str, migrate: bool) -> i32 {
     let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
     let quiet = stdout_is_data(&args);
     let json = args.iter().skip(1).any(|a| a == "--json");
@@ -262,6 +299,7 @@ pub(crate) fn run(
 ) -> i32 {
     let name = parsed.command.name();
     let quiet = matches!(&parsed.command, Command::Export(e) if e.out == "-");
+    let to_file = matches!(&parsed.command, Command::Export(e) if e.out != "-");
     let lang = ui_language(state);
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -273,6 +311,17 @@ pub(crate) fn run(
             return render_to(name, Err(e), parsed.json, &lang, quiet, out, err);
         }
     };
+    if to_file {
+        // Ctrl+C: the export's temporary file goes with it.
+        let cancelled = translate(&lang, "Exportación cancelada.");
+        rt.spawn(async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                crate::commands::export::remove_temporary_files();
+                let _ = writeln!(std::io::stderr(), "dbine: {cancelled}");
+                std::process::exit(INTERRUPTED);
+            }
+        });
+    }
     let result = rt.block_on(execute(state, parsed.command, data_out));
     let code = render_to(name, result, parsed.json, &lang, quiet, out, err);
     // What the command opened closes with it, on its runtime: the sessions
@@ -712,6 +761,35 @@ mod tests {
         );
         assert_eq!(err, "dbine: mal\\u{7}\n");
         assert_eq!(one_line("a\nb\tc"), "a\\nb\\tc");
+        // A server's tabs and line breaks stay as they are.
+        assert_eq!(safe_text("col\tcol\nfin\r"), "col\tcol\nfin\\r");
+    }
+
+    /// A panic a driver catches (`catch_unwind`, as Oracle's and Power BI's
+    /// do) never ends the command (run in a child test process).
+    #[test]
+    fn a_panic_caught_inside_doesnt_end_the_command() {
+        if std::env::var("DBINE_CLI_CAUGHT_CHILD").is_ok() {
+            record_panics();
+            let code = guarded(|| {
+                let caught = std::panic::catch_unwind(|| panic!("de un driver"));
+                assert!(caught.is_err());
+                0
+            });
+            std::process::exit(code);
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cli::tests::a_panic_caught_inside_doesnt_end_the_command",
+                "--nocapture",
+            ])
+            .env("DBINE_CLI_CAUGHT_CHILD", "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{said}");
+        assert!(!said.contains("error interno"), "{said}");
     }
 
     /// A panic ends the command with 2 and its message (run in a child
@@ -719,8 +797,8 @@ mod tests {
     #[test]
     fn a_panic_exits_with_2() {
         if std::env::var("DBINE_CLI_PANIC_CHILD").is_ok() {
-            exit_2_on_panic();
-            panic!("algo salió mal");
+            record_panics();
+            std::process::exit(guarded(|| panic!("algo salió mal")));
         }
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "cli::tests::a_panic_exits_with_2", "--nocapture"])
