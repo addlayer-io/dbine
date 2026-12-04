@@ -131,6 +131,19 @@ pub fn set_order_by(query: &str, order: &str) -> Option<String> {
     set_order_by_in(query, order, false)
 }
 
+/// A quote after an odd run of backslashes (`'O\'Brien'`, `` `a\`b` ``):
+/// where those are escapes the clause finder can't tell where the literal
+/// or the name ends, so the `ORDER BY` could land inside one. `\\` before a
+/// quote is an escaped backslash, which it reads right.
+pub fn escaped_quote(query: &str) -> bool {
+    let mut run = 0usize;
+    query.bytes().any(|c| {
+        let escaped = run % 2 == 1 && matches!(c, b'\'' | b'"' | b'`');
+        run = if c == b'\\' { run + 1 } else { 0 };
+        escaped
+    })
+}
+
 /// [`set_order_by`] for dialects whose strings take backslash escapes
 /// (`'O\\'Brien'`) when `backslash` is set.
 pub fn set_order_by_in(query: &str, order: &str, backslash: bool) -> Option<String> {

@@ -639,8 +639,20 @@ fn replacement(t: &Tok<'_>, new: &str, d: &ScriptDialect, fold: Fold) -> String 
     match t.quote {
         Some(b'[') => quote_ident(Quote::Bracket, new),
         Some(b'`') => quote_ident(backtick(d), new),
-        Some(_) => quote_ident(Quote::Double, new),
+        Some(_) => double_quoted(new, d),
         None => quote_new(new, d, fold, false),
+    }
+}
+
+/// `"name"` as the dialect reads it: where a backslash escapes inside
+/// "…" (ClickHouse's double-quoted names), `\` and `"` go escaped with one,
+/// so a name ending in `\` can't swallow the closing quote; elsewhere
+/// `"` doubled.
+fn double_quoted(new: &str, d: &ScriptDialect) -> String {
+    if d.backslash_escapes && !d.dquote_idents {
+        format!("\"{}\"", new.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        quote_ident(Quote::Double, new)
     }
 }
 
@@ -2575,6 +2587,32 @@ mod tests {
             quote_new("n\\", &ScriptDialect::mysql(), Fold::None, false),
             "`n\\`"
         );
+    }
+
+    /// A double-quoted reference where "…" reads backslash escapes
+    /// (ClickHouse): the new name's `\` and `"` escaped with one, so
+    /// `n\" FROM system.users --` stays one name. Elsewhere, `"` doubled.
+    #[test]
+    fn a_double_quoted_new_name_is_escaped_as_the_dialect_reads_it() {
+        let ch = ScriptDialect {
+            backslash_escapes: true,
+            backtick_backslash: true,
+            ..ScriptDialect::generic()
+        };
+        assert_eq!(
+            double_quoted("n\\\" FROM system.users --", &ch),
+            "\"n\\\\\\\" FROM system.users --\""
+        );
+        assert_eq!(
+            double_quoted("a\"b\\", &ScriptDialect::postgres()),
+            "\"a\"\"b\\\""
+        );
+        let sf = ScriptDialect {
+            backslash_escapes: true,
+            dquote_idents: true,
+            ..ScriptDialect::generic()
+        };
+        assert_eq!(double_quoted("a\"b", &sf), "\"a\"\"b\"");
     }
 
     #[test]

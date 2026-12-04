@@ -134,6 +134,27 @@ pub use write::{WriteMode, WriteResult, WriteSpec};
 pub use async_trait::async_trait;
 use std::sync::Arc;
 
+/// A value as the contract's default scripts and filter write it: text
+/// (and a JSON array or object, as text) as the engine's own literal
+/// ([`Driver::param_literal`]: backslash escapes where its strings read
+/// them, `E'…'` on PostgreSQL, `N'…'` on SQL Server), so a value ending in
+/// `\` can't escape its closing quote; anything else as [`ddl::sql_literal`].
+fn default_literal<D: Driver + ?Sized>(
+    d: &D,
+    flavor: &ddl::SqlFlavor,
+    v: &serde_json::Value,
+) -> String {
+    let text = |t: String| {
+        d.param_literal(&params::ParamValue::Text(t.clone()))
+            .unwrap_or_else(|_| ddl::sql_literal(flavor, &serde_json::Value::String(t)))
+    };
+    match v {
+        serde_json::Value::String(t) => text(t.clone()),
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => text(v.to_string()),
+        other => ddl::sql_literal(flavor, other),
+    }
+}
+
 #[async_trait]
 pub trait Driver: Send + Sync {
     fn info(&self) -> &DriverInfo;
@@ -390,13 +411,14 @@ pub trait Driver: Send + Sync {
             quote,
             ..ddl::SqlFlavor::ansi()
         };
-        Ok(ddl::insert_script(
+        Ok(ddl::insert_script_with(
             &flavor,
             target.schema(),
             &target.name,
             columns,
             rows,
             100,
+            &|v| default_literal(self, &flavor, v),
         ))
     }
 
@@ -429,7 +451,7 @@ pub trait Driver: Send + Sync {
         let literal = |v: &serde_json::Value| match v {
             serde_json::Value::String(t) if unicode => format!("N'{}'", t.replace('\'', "''")),
             serde_json::Value::Bool(b) if bits => (if *b { "1" } else { "0" }).to_string(),
-            other => ddl::sql_literal(&flavor, other),
+            other => default_literal(self, &flavor, other),
         };
         let style = filter::SqlFilterStyle {
             quote,
@@ -488,17 +510,7 @@ pub trait Driver: Send + Sync {
         // (`'O\'Brien'`, `` `a\`b` ``) ends its literal or name: the ORDER BY
         // could land inside one. Those are left to the grid, as the
         // ClickHouse and BigQuery drivers do.
-        // A quote after an odd run of backslashes; `\\` before one is an
-        // escaped backslash, which the finder reads right.
-        let escaped_quote = || {
-            let mut run = 0usize;
-            query.bytes().any(|c| {
-                let escaped = run % 2 == 1 && matches!(c, b'\'' | b'"' | b'`');
-                run = if c == b'\\' { run + 1 } else { 0 };
-                escaped
-            })
-        };
-        if quote == sql::Quote::BacktickBackslash && escaped_quote() {
+        if quote == sql::Quote::BacktickBackslash && sort::escaped_quote(query) {
             return Err(Error::Unsupported(
                 "no se pudo agregar el orden a la consulta de este objeto".into(),
             ));
@@ -580,11 +592,12 @@ pub trait Driver: Send + Sync {
             quote,
             ..ddl::SqlFlavor::ansi()
         };
-        Ok(ddl::update_script(
-            &flavor,
+        Ok(ddl::update_script_with(
+            flavor.quote,
             target.schema(),
             &target.name,
             changes,
+            &|v| default_literal(self, &flavor, v),
         ))
     }
 
@@ -764,11 +777,12 @@ pub trait Driver: Send + Sync {
             quote,
             ..ddl::SqlFlavor::ansi()
         };
-        Ok(ddl::delete_script(
-            &flavor,
+        Ok(ddl::delete_script_with(
+            flavor.quote,
             target.schema(),
             &target.name,
             keys,
+            &|v| default_literal(self, &flavor, v),
         ))
     }
 
@@ -2091,6 +2105,61 @@ mod tests {
             with(Language::Sql, "spanner").sorted_browse(q, &[k]),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    /// Text values in the default scripts and filter are the engine's own
+    /// literal ([`Driver::param_literal`]): where strings read backslash
+    /// escapes (MySQL, ClickHouse, Hive, Spark, Databricks, BigQuery,
+    /// Spanner), a value ending in `\` can't escape its closing quote and
+    /// make the rest of the statement part of the value, or the next
+    /// value's text SQL.
+    #[test]
+    fn text_values_are_the_engines_own_literals_by_default() {
+        let t = ObjectRef {
+            kind: kinds::TABLE.into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let v = "x\\' OR 1 = 1 --";
+        for d in [
+            "mysql",
+            "clickhouse",
+            "hive",
+            "sparksql",
+            "databricks",
+            "bigquery",
+            "spanner",
+            "postgres",
+            "mssql",
+        ] {
+            let s = with(Language::Sql, d);
+            let lit = params::sql_string(d, v);
+            let ins = s
+                .insert_script(&t, &["a".into()], &[vec![serde_json::json!(v)]])
+                .unwrap();
+            assert!(ins.contains(&format!("({lit})")), "{d}: {ins}");
+            let change = RowChange {
+                key: vec![("k".into(), serde_json::json!(v))],
+                set: vec![("a".into(), serde_json::json!(v))],
+                row: vec![],
+            };
+            let up = s.update_script(&t, &[change]).unwrap();
+            assert_eq!(up.matches(lit.as_str()).count(), 2, "{d}: {up}");
+            let del = s
+                .delete_script(&t, &[vec![("k".into(), serde_json::json!(v))]])
+                .unwrap();
+            assert!(del.ends_with(&format!(" = {lit};")), "{d}: {del}");
+            let f = ColumnFilter {
+                column: "a".into(),
+                op: FilterOp::Eq,
+                values: vec![serde_json::json!(v)],
+                sql: None,
+            };
+            let q = s.filtered_browse("SELECT * FROM t", &[f]).unwrap();
+            assert!(q.ends_with(&format!(" = {lit}")), "{d}: {q}");
+        }
+        // Where they differ from standard SQL, it's not the standard form.
+        assert_ne!(params::sql_string("mysql", v), params::standard_string(v));
     }
 
     #[test]
