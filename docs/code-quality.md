@@ -70,6 +70,16 @@ the engine does:
   - On DuckDB, `TIMESTAMP_NS`, `TIMESTAMP_MS` and `TIMESTAMP_S` literals.
   - A statement over 256 KB, and the rest of a script once the statements
     parsed add up to 4 MB.
+  - Anything at or after a construct the parser doesn't follow, although
+    it's valid SQL of the engine: time travel (`AS OF`, `FOR SYSTEM_TIME`),
+    `FOR NO KEY UPDATE`, `IS JSON`, `GROUP BY DISTINCT`, `WITH ROLLUP`,
+    `INTO OUTFILE`, `NEXT VALUE FOR`, T-SQL's `TOP` in `DELETE`, `UPDATE`
+    and `INSERT` and its join hints, MySQL's multi-table `UPDATE`,
+    ClickHouse's `GLOBAL` and `WITH 1 AS x`, `ASOF` joins, DuckDB's and
+    ClickHouse's sampling, PostgreSQL's XML functions and `ORDER BY …
+    USING`, Oracle's `(+)`, and the like.
+  - The engines that add a grammar of their own to PostgreSQL's or MySQL's
+    (CockroachDB, MariaDB, TiDB…) get no parser at all.
 - `{{parameters}}` are read as names of the same length, and an error on
   one, or on a parameter marker (`?`, `:name`, `@name`, `$1`), isn't
   reported. Neither is a nesting deeper than the parser's limit or a
@@ -108,8 +118,16 @@ menu (right-click › **Check syntax**), the command palette and ⌘⇧K
   and then DBine counts as not verified the blocks, `CREATE` and `ALTER` of
   tables and indexes, and, except in SQL Server batches, every statement
   that isn't a query or DML, unless the server marked an error in it.
-- It waits at most 30 seconds, and a text with more than 1,000 statements
-  is refused: select a part.
+- It sends statements for 30 seconds at most, one round trip each; the
+  ones left come back as not verified (time), with what was checked. A
+  server that doesn't answer within 60 seconds fails the check. A text with
+  more than 1,000 statements is refused: select a part.
+- A statement the check leaves out on purpose gets a mark saying why, and
+  the message counts it: on SQL Server, a batch that could switch
+  `PARSEONLY` off (it names `PARSEONLY`, `NOEXEC`, `FMTONLY` or `SHOWPLAN`
+  anywhere, or holds a carriage return without a line feed or a space-like
+  Unicode character); on every engine, the statements left when the time
+  runs out.
 - On an engine without it (or an older driver host or Bastion), it says the
   check isn't available for that engine.
 
