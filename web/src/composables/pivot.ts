@@ -281,6 +281,28 @@ export function pivotSheet(t: PivotTable, s: PivotSettings, L: SheetLabels): { c
   return { columns, rows };
 }
 
+/** The header rows over the rendered columns (each column key's values,
+ *  then the totals): one per column field, then the value names when there
+ *  are several values or no column fields. A label equal to its left
+ *  neighbour's under the same parents is ''. */
+export function columnHeads(t: PivotTable, s: PivotSettings, L: SheetLabels): string[][] {
+  const nv = s.values.length;
+  const levels = s.columns.length;
+  const names = nv > 1 || !levels;
+  const raw: string[][] = Array.from({ length: levels + (names ? 1 : 0) }, () => []);
+  const push = (key: string[], v: number) => {
+    for (let i = 0; i < levels; i++) raw[i].push(key[i] ?? '');
+    if (names) raw[levels].push(L.value(s.values[v]));
+  };
+  for (const key of t.colKeys) for (let v = 0; v < nv; v++) push(key, v);
+  if (levels) for (let v = 0; v < nv; v++) push([L.total], v);
+  return raw.map((row, i) => row.map((label, j) => {
+    if (!j || label !== row[j - 1]) return label;
+    for (let k = 0; k < i; k++) if (raw[k][j] !== raw[k][j - 1]) return label;
+    return '';
+  }));
+}
+
 /** The items to render of `count` items of `size` px, scrolled to `offset`
  *  in a `viewport` px tall (or wide) box: `[from, to)`, with `overscan`
  *  more on each side. */

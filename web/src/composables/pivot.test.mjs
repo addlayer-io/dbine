@@ -16,7 +16,7 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const {
-  groupLoaded, pivotAutoRuns, pivotMode, pivotRequest, pivotSheet, scaleShade, shapePivot, windowRange,
+  columnHeads, groupLoaded, pivotAutoRuns, pivotMode, pivotRequest, pivotSheet, scaleShade, shapePivot, windowRange,
 } = await import('./pivot.ts');
 
 const L = { nul: '(nulo)', others: 'Otros' };
@@ -111,3 +111,13 @@ test('the colour scale, the sheet and the window', () => {
   assert.deepEqual([windowRange(0, 100, 20, 1000), windowRange(500, 100, 20, 1000), windowRange(0, 100, 20, 3)], [{ from: 0, to: 9 }, { from: 21, to: 34 }, { from: 0, to: 3 }]);
 });
 
+test('column heads blank a label repeated under the same parent', () => {
+  const value = (v) => `${v.func}(${v.column})`;
+  const s = { rows: ['r'], columns: ['y', 'z'], values: [{ column: 'v', func: 'sum' }], scale: false };
+  const g = (y, z) => ({ keys: ['a', y, z], n: 1, values: [1] });
+  const t = shapePivot(s, pivotRequest(s), data([g('2024', 'n'), g('2024', 's'), g('2025', 'n')]), L);
+  assert.deepEqual(columnHeads(t, s, { total: 'Total', value }), [['2024', '', '2025', 'Total'], ['n', 's', 'n', '']]);
+  const one = { rows: ['r'], columns: [], values: [{ column: 'v', func: 'sum' }, { column: null, func: 'count' }], scale: false };
+  const t1 = shapePivot(one, pivotRequest(one), data([{ keys: ['a'], n: 1, values: [1, 1] }]), L);
+  assert.deepEqual(columnHeads(t1, one, { total: 'Total', value }), [['sum(v)', 'count(null)']]);
+});
