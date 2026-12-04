@@ -15,8 +15,8 @@ use crate::commands::schema::driver_of;
 use crate::error::CommandResult;
 use crate::state::{AppState, SessionEntry};
 use dbine_driver::value_search::{
-    by_filter, candidates, sql, unsearchable_char, ValueColumn, ValueHit, ValueKind, ValueMatch,
-    ValueSearch, ValueSearchReport,
+    by_filter, candidates_for, sql, unsearchable_char, ValueColumn, ValueHit, ValueKind,
+    ValueMatch, ValueSearch, ValueSearchReport,
 };
 use dbine_driver::{Driver, Language, ObjectRef, Session, TableSchema};
 use futures_util::future::BoxFuture;
@@ -210,7 +210,7 @@ async fn run(
         let mut s = entry.session.lock().await;
         read_tables(&mut **s, driver).await?
     };
-    let targets = plan_targets(&tables, args);
+    let targets = plan_targets(&tables, args, driver.info().dialect);
     emit(Step {
         total: targets.len(),
         ..Default::default()
@@ -376,9 +376,13 @@ async fn read_tables(s: &mut dyn Session, driver: &dyn Driver) -> CommandResult<
 }
 
 /// The tables in scope (no views; `schemas` exactly, `table_filter` in the
-/// name ignoring case), each with the columns the value can be in; a table
-/// without any is left out.
-pub(crate) fn plan_targets(tables: &[TableSchema], args: &ValueSearchArgs) -> Vec<Target> {
+/// name ignoring case), each with the columns the value can be in (as the
+/// engine of `dialect` names their types); a table without any is left out.
+pub(crate) fn plan_targets(
+    tables: &[TableSchema],
+    args: &ValueSearchArgs,
+    dialect: &str,
+) -> Vec<Target> {
     let filter = args.table_filter.trim().to_lowercase();
     tables
         .iter()
@@ -388,7 +392,8 @@ pub(crate) fn plan_targets(tables: &[TableSchema], args: &ValueSearchArgs) -> Ve
         })
         .filter(|t| filter.is_empty() || t.name.to_lowercase().contains(&filter))
         .filter_map(|t| {
-            let columns = candidates(
+            let columns = candidates_for(
+                dialect,
                 t.columns
                     .iter()
                     .map(|c| (c.name.as_str(), c.data_type.as_str())),
@@ -663,14 +668,14 @@ mod tests {
             table_filter: "CLI".into(),
             ..args("ana")
         };
-        let t = plan_targets(&tables, &a);
+        let t = plan_targets(&tables, &a, "postgres");
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].table.name, "clients");
         assert_eq!(t[0].table.schema.as_deref(), Some("public"));
         let cols: Vec<&str> = t[0].columns.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(cols, ["name"]);
         assert_eq!(t[0].key, ["id"]);
-        let names: Vec<String> = plan_targets(&tables, &args("ana"))
+        let names: Vec<String> = plan_targets(&tables, &args("ana"), "postgres")
             .iter()
             .map(|t| format!("{}.{}", t.table.schema.as_deref().unwrap(), t.table.name))
             .collect();

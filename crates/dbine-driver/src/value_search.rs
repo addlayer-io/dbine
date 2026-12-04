@@ -198,16 +198,27 @@ pub fn kind_of(data_type: &str) -> Option<ValueKind> {
         return matches!(rest.split_whitespace().next(), Some("text" | "1"))
             .then_some(ValueKind::Text);
     }
+    // Arrow's dictionary-encoded columns (InfluxDB 3's tags): their values' type.
+    if let Some(inner) = t.strip_prefix("dictionary(") {
+        return inner.contains("utf8").then_some(ValueKind::Text);
+    }
     if t.contains("[]")
         || t.starts_with('_')
         || t.starts_with("array")
         || t.ends_with("for bit data")
+        // kdb+'s list columns (`long list`).
+        || t == "list"
+        || t.ends_with(" list")
     {
         return None;
     }
     let base = t.split('(').next().unwrap_or("").trim();
     if let Some(kind) = named_kind(base) {
         return Some(kind);
+    }
+    // Solr's analyzed text types (`text_general`, `text_en`…).
+    if base.starts_with("text_") {
+        return Some(ValueKind::Text);
     }
     if base.split_whitespace().any(|w| BINARY.contains(&w)) {
         return None;
@@ -278,6 +289,17 @@ const TEXT: &[&str] = &[
     "search_as_you_type",
     "ascii",
     "symbol",
+    // DynamoDB's string, Solr's multi-valued string, InfluxDB's tags.
+    "s",
+    "strings",
+    "tag",
+    // Arrow (InfluxDB 3, Flight SQL).
+    "utf8",
+    "largeutf8",
+    "utf8view",
+    // Access and dBase.
+    "longchar",
+    "memo",
 ];
 const NUMBER: &[&str] = &[
     "int",
@@ -339,6 +361,26 @@ const NUMBER: &[&str] = &[
     "unsigned_long",
     "varint",
     "counter",
+    // DynamoDB's number.
+    "n",
+    // Solr's point and trie types.
+    "pint",
+    "plong",
+    "pfloat",
+    "pdouble",
+    "pints",
+    "plongs",
+    "pfloats",
+    "pdoubles",
+    "tint",
+    "tlong",
+    "tfloat",
+    "tdouble",
+    // InfluxDB's unsigned fields, Manticore's uint.
+    "unsigned",
+    "uint",
+    // Access.
+    "currency",
 ];
 const DATE: &[&str] = &[
     "date",
@@ -355,8 +397,15 @@ const DATE: &[&str] = &[
     "timestamp_tz",
     "date_nanos",
     "seconddate",
+    // Solr.
+    "pdate",
+    "pdates",
+    "tdate",
+    // HelixDB.
+    "date_time",
 ];
-const UUID: &[&str] = &["uuid", "uniqueidentifier", "timeuuid"];
+/// `guid`: kdb+ and Access.
+const UUID: &[&str] = &["uuid", "uniqueidentifier", "timeuuid", "guid"];
 const JSON: &[&str] = &["json", "jsonb", "variant", "object", "super", "flattened"];
 
 fn named_kind(name: &str) -> Option<ValueKind> {
@@ -372,11 +421,36 @@ fn named_kind(name: &str) -> Option<ValueKind> {
     .map(|(_, kind)| kind)
 }
 
+/// [`kind_of`] on an engine of `dialect`, for the type names an engine
+/// uses its own way: TDengine's `BINARY(n)` is an older name of `VARCHAR(n)`.
+pub fn kind_on(dialect: &str, data_type: &str) -> Option<ValueKind> {
+    let binary_text = dialect == "tdengine"
+        && data_type
+            .trim()
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("binary("));
+    if binary_text {
+        return Some(ValueKind::Text);
+    }
+    kind_of(data_type)
+}
+
 /// The columns (`(name, data_type)`, in order) where `value` can be: text
 /// and JSON always; numbers when it is a number; dates when it is a date
 /// or date-time; UUIDs when it is one (exact) or can be part of one.
 /// `kinds` limits them; empty: all five. Binary columns never are.
 pub fn candidates<'a>(
+    columns: impl IntoIterator<Item = (&'a str, &'a str)>,
+    value: &str,
+    mode: ValueMatch,
+    kinds: &[ValueKind],
+) -> Vec<ValueColumn> {
+    candidates_for("", columns, value, mode, kinds)
+}
+
+/// [`candidates`] on an engine of `dialect` (see [`kind_on`]).
+pub fn candidates_for<'a>(
+    dialect: &str,
     columns: impl IntoIterator<Item = (&'a str, &'a str)>,
     value: &str,
     mode: ValueMatch,
@@ -388,7 +462,7 @@ pub fn candidates<'a>(
     columns
         .into_iter()
         .filter_map(|(name, data_type)| {
-            let kind = kind_of(data_type)?;
+            let kind = kind_on(dialect, data_type)?;
             let fits = match kind {
                 ValueKind::Text | ValueKind::Json => true,
                 ValueKind::Number => number,
@@ -886,6 +960,253 @@ mod tests {
         ] {
             assert_eq!(kind_of(t), None, "{t}");
         }
+    }
+
+    /// The type names each engine off the generic SQL path reports (its
+    /// `columns` / `database_schema`), as the driver writes them: each one
+    /// that holds a searchable value has a kind, so the engine's tables have
+    /// candidates; lists, maps, booleans, binary and geometry have none.
+    #[test]
+    fn every_engines_type_names_have_their_kind() {
+        use ValueKind::*;
+        let cases: &[(&str, &[(&str, Option<ValueKind>)])] = &[
+            // dynamodb/src/lib.rs `type_code`, joined with " | ".
+            (
+                "DynamoDB",
+                &[
+                    ("S", Some(Text)),
+                    ("N", Some(Number)),
+                    ("S | N", Some(Text)),
+                    ("NULL | N", Some(Number)),
+                    ("B", None),
+                    ("BOOL", None),
+                    ("L", None),
+                    ("M", None),
+                    ("SS", None),
+                ],
+            ),
+            // solr/src/lib.rs: the default schema's field type names.
+            (
+                "Solr",
+                &[
+                    ("string", Some(Text)),
+                    ("strings", Some(Text)),
+                    ("text_general", Some(Text)),
+                    ("text_en", Some(Text)),
+                    ("pint", Some(Number)),
+                    ("plong", Some(Number)),
+                    ("pfloat", Some(Number)),
+                    ("pdouble", Some(Number)),
+                    ("pdate", Some(Date)),
+                    ("pint[]", None),
+                    ("boolean", None),
+                    ("location", None),
+                ],
+            ),
+            // influxdb/src/v1.rs and v3.rs.
+            (
+                "InfluxDB",
+                &[
+                    ("tag", Some(Text)),
+                    ("string", Some(Text)),
+                    ("float", Some(Number)),
+                    ("integer", Some(Number)),
+                    ("unsigned", Some(Number)),
+                    ("Utf8", Some(Text)),
+                    ("Dictionary(Int32, Utf8)", Some(Text)),
+                    ("Timestamp(Nanosecond, None)", Some(Date)),
+                    ("boolean", None),
+                ],
+            ),
+            (
+                "Cassandra",
+                &[
+                    ("text", Some(Text)),
+                    ("ascii", Some(Text)),
+                    ("varint", Some(Number)),
+                    ("counter", Some(Number)),
+                    ("timeuuid", Some(Uuid)),
+                    ("list<text>", None),
+                    ("set<text>", None),
+                    ("map<text, int>", None),
+                    ("frozen<list<int>>", None),
+                    ("inet", None),
+                ],
+            ),
+            (
+                "CouchDB, Cosmos DB, Couchbase",
+                &[
+                    ("string|integer", Some(Text)),
+                    ("null | string", Some(Text)),
+                    ("number", Some(Number)),
+                    ("object", Some(Json)),
+                    ("array", None),
+                ],
+            ),
+            (
+                "Neo4j, Memgraph, Neptune",
+                &[
+                    ("STRING", Some(Text)),
+                    ("INTEGER|FLOAT", Some(Number)),
+                    ("LIST<FLOAT>", None),
+                    ("MAP", None),
+                    ("POINT", None),
+                ],
+            ),
+            (
+                "OrientDB",
+                &[
+                    ("STRING", Some(Text)),
+                    ("LONG|DOUBLE", Some(Number)),
+                    ("DATETIME", Some(Date)),
+                    ("EMBEDDEDLIST", None),
+                    ("LINK", None),
+                ],
+            ),
+            (
+                "IoTDB, TimechoDB",
+                &[
+                    ("TEXT", Some(Text)),
+                    ("INT32", Some(Number)),
+                    ("TIMESTAMP", Some(Date)),
+                    ("BLOB", None),
+                ],
+            ),
+            (
+                "TDengine",
+                &[
+                    ("NCHAR(20)", Some(Text)),
+                    ("NCHAR(20) TAG", Some(Text)),
+                    ("INT UNSIGNED", Some(Number)),
+                    ("TIMESTAMP", Some(Date)),
+                    ("VARBINARY(16)", None),
+                ],
+            ),
+            (
+                "KDB+",
+                &[
+                    ("symbol", Some(Text)),
+                    ("char", Some(Text)),
+                    ("long", Some(Number)),
+                    ("real", Some(Number)),
+                    ("guid", Some(Uuid)),
+                    ("timestamp", Some(Date)),
+                    ("long list", None),
+                    ("symbol list", None),
+                    ("list", None),
+                ],
+            ),
+            (
+                "Power BI",
+                &[
+                    ("String", Some(Text)),
+                    ("Int64", Some(Number)),
+                    ("Double (calculada)", Some(Number)),
+                    ("DateTime", Some(Date)),
+                    ("Boolean", None),
+                    ("Binary", None),
+                ],
+            ),
+            (
+                "HelixDB",
+                &[
+                    ("string", Some(Text)),
+                    ("integer", Some(Number)),
+                    ("date_time", Some(Date)),
+                    ("object", Some(Json)),
+                ],
+            ),
+            (
+                "Manticore",
+                &[
+                    ("text", Some(Text)),
+                    ("uint", Some(Number)),
+                    ("bigint", Some(Number)),
+                    ("timestamp", Some(Date)),
+                    ("json", Some(Json)),
+                    ("mva", None),
+                    ("bool", None),
+                ],
+            ),
+            (
+                "Access, dBase",
+                &[
+                    ("VARCHAR(50)", Some(Text)),
+                    ("LONGCHAR", Some(Text)),
+                    ("MEMO", Some(Text)),
+                    ("COUNTER", Some(Number)),
+                    ("CURRENCY", Some(Number)),
+                    ("DATETIME", Some(Date)),
+                    ("GUID", Some(Uuid)),
+                    ("LONGBINARY", None),
+                    ("LOGICAL", None),
+                ],
+            ),
+            (
+                "Ahnlich",
+                &[("string", Some(Text)), ("image", None), ("vector(3)", None)],
+            ),
+            (
+                "Elasticsearch, OpenSearch",
+                &[
+                    ("text", Some(Text)),
+                    ("keyword", Some(Text)),
+                    ("date_nanos", Some(Date)),
+                    ("unsigned_long", Some(Number)),
+                    ("nested", None),
+                    ("ip", None),
+                ],
+            ),
+            (
+                "MongoDB",
+                &[
+                    ("string|int", Some(Text)),
+                    ("int|string", Some(Number)),
+                    ("decimal", Some(Number)),
+                    ("objectId", None),
+                ],
+            ),
+            (
+                "Qdrant, Milvus, Weaviate, Chroma, Pinecone",
+                &[
+                    ("VarChar(200)", Some(Text)),
+                    ("Int64", Some(Number)),
+                    ("datetime", Some(Date)),
+                    ("number", Some(Number)),
+                    ("text[]", None),
+                    ("geoCoordinates", None),
+                ],
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (engine, types) in cases {
+            for (t, want) in *types {
+                if kind_of(t) != *want {
+                    wrong.push(format!("{engine} {t}: {:?}, want {want:?}", kind_of(t)));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn tdengine_binary_is_text() {
+        // TDengine's BINARY(n) is an older name of VARCHAR(n).
+        let cols = [("b", "BINARY(16)"), ("v", "VARBINARY(16)")];
+        let on = |dialect: &str| {
+            names(&candidates_for(
+                dialect,
+                cols.iter().copied(),
+                "ana",
+                ValueMatch::Contains,
+                &[],
+            ))
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(on("tdengine"), ["b"]);
+        assert!(on("mysql").is_empty());
     }
 
     fn sample_columns() -> Vec<(&'static str, &'static str)> {
