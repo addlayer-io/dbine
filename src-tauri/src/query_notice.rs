@@ -47,16 +47,22 @@ pub fn prefs(store: &StateStore) -> LongQuery {
     prefs_from(get(NOTICE_SETTING).as_ref(), get(SECS_SETTING).as_ref())
 }
 
-/// Spanish text (the sender translates it), or None: notices off, under the threshold, or the window that ran it has the focus.
+/// No notice for this run: the user cancelled it, or the window that ran it
+/// has the focus (or its focus can't be read).
+pub fn quiet(cancelled: bool, focused: Option<bool>) -> bool {
+    cancelled || focused.unwrap_or(true)
+}
+
+/// Spanish text (the sender translates it), or None: notices off, under the threshold, or `quiet`.
 /// Failed = `out.error` set or `out.errors` not empty. Never the SQL, an error message or data.
 pub fn notice(
     p: &LongQuery,
     elapsed: Duration,
-    focused: bool,
+    quiet: bool,
     connection: &str,
     out: &dbine_driver::QueryOutcome,
 ) -> Option<String> {
-    if !p.notify || focused || elapsed < p.threshold {
+    if !p.notify || quiet || elapsed < p.threshold {
         return None;
     }
     let failed = out.error.is_some() || !out.errors.is_empty();
@@ -109,6 +115,16 @@ mod tests {
             Duration::from_secs(86_400)
         );
         assert!(p(Some(json!("no")), None).notify);
+    }
+
+    /// The user stopped it, or is looking at it: no notice.
+    #[test]
+    fn a_cancelled_run_or_its_window_in_front_is_quiet() {
+        assert!(!quiet(false, Some(false)));
+        assert!(quiet(true, Some(false)));
+        assert!(quiet(false, Some(true)));
+        // The focus unknown: no notice rather than a stray one.
+        assert!(quiet(false, None));
     }
 
     #[test]

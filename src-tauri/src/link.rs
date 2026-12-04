@@ -204,10 +204,11 @@ pub struct QueryGuard {
 }
 
 impl QueryGuard {
-    /// `focused`: the window that ran it is in front (no desktop notice).
-    /// A run at least as long as Settings › General's threshold
-    /// (query_notice.rs) gets the desktop notice and goes to the phones.
-    pub fn finish(self, out: &dbine_driver::QueryOutcome, focused: bool) {
+    /// `quiet`: no desktop notice (the run was cancelled, or the window that
+    /// ran it is in front: `query_notice::quiet`). A run at least as long as
+    /// Settings › General's threshold (query_notice.rs) gets the desktop
+    /// notice and goes to the phones.
+    pub fn finish(self, out: &dbine_driver::QueryOutcome, quiet: bool) {
         let Some(r) = self.inner.running.lock().unwrap().remove(&self.id) else {
             return;
         };
@@ -217,8 +218,7 @@ impl QueryGuard {
         if elapsed < prefs.threshold {
             return;
         }
-        if let Some(text) =
-            crate::query_notice::notice(&prefs, elapsed, focused, &r.connection, out)
+        if let Some(text) = crate::query_notice::notice(&prefs, elapsed, quiet, &r.connection, out)
         {
             crate::query_notice::send(&self.inner.state, &text);
         }
@@ -1954,7 +1954,7 @@ mod tests {
     }
 
     /// The phones' "Actividad" lists the runs at least as long as the
-    /// threshold in Settings › General (no OS notice: `focused`).
+    /// threshold in Settings › General (no OS notice: `quiet`).
     #[test]
     fn long_query_threshold_follows_the_setting() {
         let rt = LinkRuntime::new(AppState::new(StateStore::open_in_memory().unwrap()));

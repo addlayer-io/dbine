@@ -935,8 +935,8 @@ desktop):
 - **The query failed on «Sales prod»**.
 
 It says only where the query ran and how long it took: never the query's
-text, the server's error message or any data. Plans, notebooks, tasks and
-other runs don't notify.
+text, the server's error message or any data. A run you cancel doesn't
+notify, nor do plans, notebooks, tasks and other runs.
 
 **Settings › General › Notify when a long query finishes** turns it on or off
 (on by default) and sets the threshold in seconds (10 by default, from 1 to
