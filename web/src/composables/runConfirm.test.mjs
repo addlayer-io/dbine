@@ -3,7 +3,7 @@
 // Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksChanges, confirmRows, forgetQuiet, joinStatements, keepsQuiet, quietKey, syncConfirmItems } from './runConfirm.ts';
+import { asksChanges, confirmRows, forgetQuiet, joinStatements, keepsQuiet, quietKey, syncConfirmItems, syncRunOutcome } from './runConfirm.ts';
 
 test('rows quote the first line of each statement and say why a destructive one is', () => {
   const script = '-- café\ninsert into t values (1);\ndrop table u\n  cascade';
@@ -55,4 +55,12 @@ test('sync confirmation rows follow the joined script', () => {
   assert.equal(joinStatements(statements, ''), 'CREATE TABLE a (x int)\n\nDROP TABLE b\n-- más\n\nALTER TABLE c ADD d int');
   // An index the script doesn't have is left out.
   assert.equal(syncConfirmItems(statements, '', [{ index: 7, keyword: 'DROP', destructive: true }]).length, 0);
+});
+
+test('a sync that asked about production ran nothing: it is never done', () => {
+  const ask = [{ index: 0, keyword: 'DROP', destructive: true }];
+  assert.equal(syncRunOutcome({ done: 0, failed: null, needs_confirmation: ask }), 'confirm');
+  assert.equal(syncRunOutcome({ done: 0, failed: null, needs_confirmation: [] }), 'done');
+  assert.equal(syncRunOutcome({ done: 1, failed: [1, 'x'] }), 'failed');
+  assert.equal(syncRunOutcome({ done: 2, failed: null }), 'done');
 });

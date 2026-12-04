@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { api, errorMessage } from '../api/client';
-import type { CodeObject, SyncScript } from '../api/compare';
+import type { CodeObject, SyncConfirmItem, SyncScript } from '../api/compare';
+import RunConfirmDialog from './RunConfirmDialog.vue';
+import { confirmRows, joinStatements, syncConfirmItems, type ConfirmRow } from '../composables/runConfirm';
 import type { RenameImpact, RenameImpactItem } from '../api/types';
 import type { ServerProcess } from '../api/locks';
 import { tb } from '../i18n/backend';
@@ -159,8 +161,26 @@ function cancel() {
   if (running.value && taskId.value) tasks.cancel(taskId.value);
   else emit('close');
 }
+// -- production: the run confirmation (docs/script-execution.md) ---------------------------
+const confirmAsk = ref<{ where: string; rows: ConfirmRow[]; resolve: (ok: boolean) => void } | null>(null);
+const confirmOpen = ref(false);
+function confirmProduction(statements: string[], items: SyncConfirmItem[]): Promise<boolean> {
+  if (!alive) return Promise.resolve(false);
+  const sep = conns.driverOf(props.target.connectionId)?.script_separator ?? '';
+  const rows = confirmRows(joinStatements(statements, sep), syncConfirmItems(statements, sep, items), null);
+  return new Promise<boolean>((resolve) => {
+    confirmAsk.value = { where: where.value, rows, resolve };
+    confirmOpen.value = true;
+  });
+}
+function answerConfirm(ok: boolean) {
+  confirmAsk.value?.resolve(ok);
+  confirmAsk.value = null;
+}
+
 let alive = true;
 onBeforeUnmount(() => {
+  confirmAsk.value?.resolve(false);
   alive = false;
   if (timer) clearTimeout(timer);
   if (running.value) task?.background();
@@ -216,7 +236,18 @@ async function run() {
     });
   } catch { /* no live progress: the run still goes */ }
   // On production the typed name was the confirmation (`confirmed` gates the button).
-  const r = await runRename(target, to, statements, atomic, runId, runOn, prod.value);
+  const opts = { production: prod.value, confirmProduction: prod.value };
+  let r = await runRename(target, to, statements, atomic, runId, runOn, opts);
+  // The server says production where the UI didn't (its tags changed): ask, run again.
+  if (r.needsConfirmation) {
+    if (current.isCancelling || !(await confirmProduction(statements, r.needsConfirmation))) {
+      settled = true;
+      running.value = false;
+      current.cancelled();
+      return;
+    }
+    r = await runRename(target, to, statements, atomic, runId, runOn, { ...opts, confirmProduction: true });
+  }
   settled = true;
   running.value = false;
   if (r.error) {
@@ -362,6 +393,14 @@ defineExpose({ name, loadImpact });
         <el-button v-else type="danger" :loading="running" :disabled="!canRun" @click="run">{{ $t('rename:run') }}</el-button>
       </div>
     </template>
+    <RunConfirmDialog
+      v-if="confirmAsk"
+      v-model:open="confirmOpen"
+      mode="production"
+      :where="confirmAsk.where"
+      :rows="confirmAsk.rows"
+      @answer="answerConfirm"
+    />
   </el-dialog>
 </template>
 

@@ -115,10 +115,11 @@ export const compareApi = {
   report: (args: ReportArgs) => invoke<ReportWritten>('schema_compare_report', { args }),
   /** Renames the structure can't tell, asked of the AI: names and types only.
    *  `connections`: the two sides' connections (the company's AI policy is checked on them).
-   *  `companySnapshot`: a side is a file taken from one of the company's connections. */
-  aiRenames: (left: DbModel, right: DbModel, options: CompareOptions, asker: Asker, connections: string[], companySnapshot = false) =>
+   *  `companySnapshot`: a side is a file taken from one of the company's connections;
+   *  `fileSide`: a side is a file at all (while a signed-in profile forbids the AI, it counts as the company's). */
+  aiRenames: (left: DbModel, right: DbModel, options: CompareOptions, asker: Asker, connections: string[], companySnapshot = false, fileSide = false) =>
     invoke<RenameHint[]>('schema_compare_ai_renames', {
-      args: { left, right, options, asker, connections, company_snapshot: companySnapshot },
+      args: { left, right, options, asker, connections, company_snapshot: companySnapshot, file_side: fileSide },
     }),
   convert: (fromDriver: string, toDriver: string, tables: TableSchema[], targetSchema: string | null) =>
     invoke<{ tables: TableSchema[]; warnings: string[] }>('schema_compare_convert', {

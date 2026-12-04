@@ -14,7 +14,7 @@ import SideSourcePicker from '../components/SideSourcePicker.vue';
 import { canSync, reportFormat, sideReady, sideScope, sideSpec, writable, type SideSource } from '../composables/compareSides';
 import { saveModelSnapshot } from '../composables/schemaSnapshot';
 import RunConfirmDialog from '../components/RunConfirmDialog.vue';
-import { confirmRows, joinStatements, keepsQuiet, quietKey, syncConfirmItems, type ConfirmRow } from '../composables/runConfirm';
+import { confirmRows, joinStatements, keepsQuiet, quietKey, syncConfirmItems, syncRunOutcome, type ConfirmRow } from '../composables/runConfirm';
 import { isProdConnection } from '../composables/tags';
 import { aiTaskApi } from '../api/aiTask';
 import { asker, providerLabel } from '../composables/aiTask';
@@ -1792,6 +1792,8 @@ async function runSync() {
             syncRunId = crypto.randomUUID();
             liveRun = syncRunId;
             r = await compareApi.run(side.connectionId, side.database, statements, syncRunId, { ...prodOpts, confirmProduction: true });
+            // Still asking: nothing ran, so it's no success.
+            if (syncRunOutcome(r) === 'confirm') declined = true;
           }
         }
       } catch (e) {
@@ -1914,7 +1916,8 @@ async function findRenames() {
     // The company's AI policy: on each live side's connection, and on a file taken from one of its connections.
     const connections = SIDES.filter(live).map((s) => sides[s].connectionId);
     const companySnapshot = SIDES.some((s) => !live(s) && !!sides[s].origin?.managed);
-    const found = await compareApi.aiRenames(views.left, views.right, { ...opts, ignore_schema: ignoreSchema.value }, a, connections, companySnapshot);
+    const fileSide = SIDES.some((s) => !live(s));
+    const found = await compareApi.aiRenames(views.left, views.right, { ...opts, ignore_schema: ignoreSchema.value }, a, connections, companySnapshot, fileSide);
     aiHints.value = found;
     aiNote.value = found.length ? t('compare:ai.renamesFound', { count: found.length }) : t('compare:ai.renamesNone');
   } catch (e) {

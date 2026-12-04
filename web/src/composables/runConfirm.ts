@@ -117,3 +117,11 @@ export function syncConfirmItems(statements: string[], sep: string, items: SyncC
       destructive: i.destructive,
     }));
 }
+
+/** How a schema sync's answer reads: production asked first and nothing ran
+ *  (`confirm`), a statement failed (`failed`), or it went through (`done`).
+ *  Never `done` while there's something to confirm. */
+export function syncRunOutcome(r: { failed: [number, string] | null; needs_confirmation?: SyncConfirmItem[] }): 'confirm' | 'failed' | 'done' {
+  if (r.needs_confirmation?.length) return 'confirm';
+  return r.failed ? 'failed' : 'done';
+}

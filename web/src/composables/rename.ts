@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api/client';
-import type { CodeObject, SyncScript } from '../api/compare';
+import type { CodeObject, SyncConfirmItem, SyncRunResult, SyncScript } from '../api/compare';
 import type { ObjectRef, RenameImpact, RenameSpec, RenameTarget } from '../api/types';
 import type { MenuItem } from '../components/ContextMenu.vue';
 import { t } from '../i18n';
@@ -120,26 +120,37 @@ export interface RenameRun {
   error: string | null;
   /** An atomic run that failed was rolled back: nothing changed. */
   rolledBack: boolean;
+  /** Production asked first and nothing ran: confirm these, then run again
+   *  with `confirmProduction`. */
+  needsConfirmation: SyncConfirmItem[] | null;
 }
 
 /** Run the script (`cancel_query` on `sync:<runId>` stops it), then refresh
- *  the tree and retarget the tabs of what was renamed. `prod`: the database
- *  is production and the dialog's typed name confirmed it (the sync's
- *  production confirmation, `confirm_production`). */
-export async function runRename(d: RenameDialogTarget, newName: string, statements: string[], atomic: boolean, runId: string, runOn?: string | null, prod = false): Promise<RenameRun> {
+ *  the tree and retarget the tabs of what was renamed. `production`: the UI
+ *  sees a production database; `confirmProduction`: the user confirmed the
+ *  run (the dialog's typed name, or the run confirmation). */
+export async function runRename(
+  d: RenameDialogTarget, newName: string, statements: string[], atomic: boolean, runId: string, runOn?: string | null,
+  opts: { production?: boolean; confirmProduction?: boolean } = {},
+): Promise<RenameRun> {
   // A database rename runs elsewhere, with DBine's own sessions on it closed first.
   const db = d.target.what === 'database' ? (runOn ?? '') : d.database;
   const closeDatabase = d.target.what === 'database' ? d.target.database : null;
   try {
-    const r = await invoke<{ done: number; failed: [number, string] | null; rolled_back?: boolean }>('schema_sync_run', {
-      args: { connection_id: d.connectionId, database: db, statements, run_id: runId, atomic, close_database: closeDatabase, confirm_production: prod, production: prod },
+    const r = await invoke<SyncRunResult>('schema_sync_run', {
+      args: {
+        connection_id: d.connectionId, database: db, statements, run_id: runId, atomic, close_database: closeDatabase,
+        confirm_production: opts.confirmProduction ?? false, production: opts.production ?? false,
+      },
     });
-    if (r.failed) return { error: tb(r.failed[1]), rolledBack: !!r.rolled_back };
+    // Nothing ran: never a success.
+    if (r.needs_confirmation?.length) return { error: null, rolledBack: false, needsConfirmation: r.needs_confirmation };
+    if (r.failed) return { error: tb(r.failed[1]), rolledBack: !!r.rolled_back, needsConfirmation: null };
   } catch (e) {
-    return { error: errorMessage(e), rolledBack: false };
+    return { error: errorMessage(e), rolledBack: false, needsConfirmation: null };
   }
   await afterRename(d, newName);
-  return { error: null, rolledBack: false };
+  return { error: null, rolledBack: false, needsConfirmation: null };
 }
 
 async function afterRename(d: RenameDialogTarget, newName: string) {

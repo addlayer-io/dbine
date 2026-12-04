@@ -163,6 +163,13 @@ async function run() {
       return;
     }
     r = await runDropIndex(target, statements, runId, { ...prodOpts, confirmProduction: true });
+    // Still asking: nothing ran, so it's no success.
+    if (r.needsConfirmation) {
+      settled = true;
+      running.value = false;
+      current.cancelled();
+      return;
+    }
   }
   const error = r.error;
   settled = true;
