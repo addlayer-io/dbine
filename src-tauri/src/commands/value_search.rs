@@ -22,7 +22,6 @@ use dbine_driver::{Driver, Language, ObjectRef, Session, TableSchema};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
@@ -619,7 +618,7 @@ mod tests {
         KeyDef, QueryOutcome, ResultColumn, StatementResult,
     };
     use serde_json::json;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex as StdMutex;
     use tokio::sync::{Mutex, Notify};
 

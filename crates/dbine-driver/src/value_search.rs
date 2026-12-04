@@ -994,7 +994,9 @@ mod tests {
     #[test]
     fn every_engines_type_names_have_their_kind() {
         use ValueKind::*;
-        let cases: &[(&str, &[(&str, Option<ValueKind>)])] = &[
+        /// An engine and the kinds of its type names.
+        type Case<'a> = (&'a str, &'a [(&'a str, Option<ValueKind>)]);
+        let cases: &[Case] = &[
             // dynamodb/src/lib.rs `type_code`, joined with " | ".
             (
                 "DynamoDB",
