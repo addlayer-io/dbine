@@ -1252,6 +1252,14 @@ impl Session for SpannerSession {
         self.function_list().await
     }
 
+    /// `INFORMATION_SCHEMA.PARAMETERS` (see [`functions`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let emulated = !self.api.base.starts_with(API);
         Ok(format!(

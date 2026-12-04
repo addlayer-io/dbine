@@ -5,10 +5,17 @@
 //! `INFORMATION_SCHEMA.ROUTINES` with their `PARAMETERS`, in one query.
 //! The emulator has no `ROUTINES`: there they come from
 //! `INFORMATION_SCHEMA.CHANGE_STREAMS`, with the documented signature.
+//!
+//! A routine's parameters come from the same `ROUTINES` and `PARAMETERS`;
+//! where they can't be read (the emulator), nothing, and the editor keeps
+//! the catalog's documented signature.
 
 use crate::SpannerSession;
-use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
-use dbine_driver::Result;
+use dbine_driver::functions::{
+    parse_catalog, signatures_from_rows, FunctionInfo, FunctionKind, ParamMode, ParamRow,
+    RoutineSignature,
+};
+use dbine_driver::{ObjectRef, Result};
 
 /// Spanner's GoogleSQL built-ins, from Google's documentation (the "All
 /// functions" list and each function's syntax).
@@ -19,6 +26,15 @@ const ROUTINES_SQL: &str = "SELECT r.ROUTINE_NAME, r.DATA_TYPE, \
        FROM INFORMATION_SCHEMA.PARAMETERS AS p WHERE p.SPECIFIC_NAME = r.SPECIFIC_NAME \
        ORDER BY p.ORDINAL_POSITION), ', ') \
      FROM INFORMATION_SCHEMA.ROUTINES AS r";
+
+/// One routine's parameters (`@p0` its name): the specific name, each
+/// parameter's ordinal, name, type and default, and the routine's type.
+const PARAMETERS_SQL: &str = "SELECT r.SPECIFIC_NAME, p.ORDINAL_POSITION, p.PARAMETER_NAME, \
+     p.DATA_TYPE, p.PARAMETER_DEFAULT, r.DATA_TYPE \
+     FROM INFORMATION_SCHEMA.ROUTINES AS r \
+     LEFT JOIN INFORMATION_SCHEMA.PARAMETERS AS p ON p.SPECIFIC_NAME = r.SPECIFIC_NAME \
+     WHERE r.ROUTINE_NAME = @p0 \
+     ORDER BY r.SPECIFIC_NAME, p.ORDINAL_POSITION";
 
 const CHANGE_STREAMS_SQL: &str = "SELECT CHANGE_STREAM_NAME FROM INFORMATION_SCHEMA.CHANGE_STREAMS";
 
@@ -42,6 +58,52 @@ impl SpannerSession {
         }
         Ok(list)
     }
+
+    /// The parameters of `routine` (a change stream's read function, named
+    /// without a schema); nothing where the views can't be read.
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        match self.text_rows(PARAMETERS_SQL, &[&routine.name]).await {
+            Ok(rows) => Ok(parameters_from_rows(&rows)),
+            Err(e) => {
+                tracing::debug!("spanner: routine parameters unreadable: {e}");
+                Ok(Vec::new())
+            }
+        }
+    }
+}
+
+/// [`PARAMETERS_SQL`]'s rows as one signature per routine: parameters by
+/// ordinal, a default makes one optional, the routine's type is the result.
+pub(crate) fn parameters_from_rows(rows: &[Vec<Option<String>>]) -> Vec<RoutineSignature> {
+    let texts: Vec<[String; 5]> = rows
+        .iter()
+        .map(|r| [0, 2, 3, 5, 1].map(|i| r.get(i).cloned().flatten().unwrap_or_default()))
+        .collect();
+    let mut out: Vec<ParamRow> = Vec::new();
+    for (r, t) in rows.iter().zip(&texts) {
+        if !out.iter().any(|p| p.overload == t[0]) {
+            out.push(ParamRow {
+                overload: &t[0],
+                position: Some(0),
+                name: "",
+                data_type: &t[3],
+                mode: ParamMode::In,
+                has_default: false,
+            });
+        }
+        out.push(ParamRow {
+            overload: &t[0],
+            position: t[4].parse().ok().filter(|p| *p > 0),
+            name: &t[1],
+            data_type: &t[2],
+            mode: ParamMode::In,
+            has_default: r.get(4).cloned().flatten().is_some(),
+        });
+    }
+    signatures_from_rows(out)
 }
 
 /// `READ_<stream>` for a row of `INFORMATION_SCHEMA.CHANGE_STREAMS`.
@@ -174,5 +236,39 @@ mod tests {
             .args
             .starts_with("(start_timestamp TIMESTAMP, end_timestamp"));
         assert!(read_function(&[None]).is_none());
+    }
+
+    #[test]
+    fn spanner_parameters_map() {
+        let row = |cells: [Option<&str>; 6]| cells.map(|c| c.map(str::to_string)).to_vec();
+        let rows = vec![
+            row([
+                Some("READ_s"),
+                Some("1"),
+                Some("start_timestamp"),
+                Some("TIMESTAMP"),
+                None,
+                Some("ARRAY<STRUCT<x STRING>>"),
+            ]),
+            row([
+                Some("READ_s"),
+                Some("5"),
+                Some("read_options"),
+                Some("ARRAY<STRING>"),
+                Some("NULL"),
+                Some("ARRAY<STRUCT<x STRING>>"),
+            ]),
+        ];
+        let s = parameters_from_rows(&rows);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].returns, "ARRAY<STRUCT<x STRING>>");
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| (p.name.as_str(), p.has_default))
+                .collect::<Vec<_>>(),
+            [("start_timestamp", false), ("read_options", true)]
+        );
+        assert!(PARAMETERS_SQL.contains("ROUTINE_NAME = @p0"));
     }
 }
