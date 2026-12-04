@@ -143,6 +143,7 @@ function actions(layout: WorkbenchLayout): Action[] {
     view('view.showLibrary', 'library'),
     view('view.showHistory', 'history'),
     view('view.showScheduled', 'scheduled'),
+    { ...view('view.findInFiles', 'search'), key: 'Mod-Shift-f' },
     {
       id: 'view.revealActive', group: 'view',
       when: () => !!activeTarget() || tabs.active?.kind === 'file' || tabs.active?.kind === 'fileDiff' || (tabs.active?.kind === 'notebook' && !!tabs.active.projectId),

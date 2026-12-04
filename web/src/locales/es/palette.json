@@ -21,6 +21,7 @@
       "showLibrary": "Mostrar la biblioteca de scripts",
       "showHistory": "Mostrar el historial",
       "showScheduled": "Mostrar las tareas programadas",
+      "findInFiles": "Buscar en archivos",
       "revealActive": "Mostrar la pestaña en el explorador"
     },
     "editor": {

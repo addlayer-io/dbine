@@ -13,6 +13,7 @@ import EditorArea from './components/EditorArea.vue';
 import ExplorerSidebar from './components/ExplorerSidebar.vue';
 import LibrarySidebar from './components/LibrarySidebar.vue';
 import HistorySidebar from './components/HistorySidebar.vue';
+import FindInFilesSidebar from './components/FindInFilesSidebar.vue';
 import ScheduledSidebar from './components/ScheduledSidebar.vue';
 import ProjectsSidebar from './components/ProjectsSidebar.vue';
 import ProjectDialogs from './components/ProjectDialogs.vue';
@@ -230,6 +231,9 @@ watch(
         <button class="ide-activity-item" :class="{ active: sidebarOpen && ui.sidebarView === 'library' }" :title="$t('workbench:app.library')" :aria-label="$t('workbench:app.library')" @click="toggleView('library')">
           <el-icon :size="21"><ei-star /></el-icon>
         </button>
+        <button class="ide-activity-item" :class="{ active: sidebarOpen && ui.sidebarView === 'search' }" :title="$t('workbench:app.findInFiles')" :aria-label="$t('workbench:app.findInFiles')" @click="toggleView('search')">
+          <el-icon :size="21"><ei-search /></el-icon>
+        </button>
         <button class="ide-activity-item" :class="{ active: sidebarOpen && ui.sidebarView === 'history' }" :title="$t('history:title')" :aria-label="$t('history:title')" @click="toggleView('history')">
           <el-icon :size="21"><ei-clock /></el-icon>
         </button>
@@ -261,6 +265,7 @@ watch(
         <LibrarySidebar v-if="ui.sidebarView === 'library'" />
         <HistorySidebar v-if="ui.sidebarView === 'history'" />
         <ScheduledSidebar v-if="ui.sidebarView === 'scheduled'" />
+        <FindInFilesSidebar v-if="ui.sidebarView === 'search'" />
         <div class="ide-sash-x" @pointerdown.prevent="drag($event, 'x')" />
       </div>
 

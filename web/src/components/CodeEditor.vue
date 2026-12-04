@@ -51,6 +51,7 @@ import { useSettingsStore } from '../stores/settings';
 import type { HoverItem, TableHoverState, TableHoverTarget } from '../composables/tableHover';
 import type { RunLens } from '../composables/resultNames';
 import { acceptAll as acceptProposal, cancelProposal, proposalExtension, propose, type ProposalEnd } from '../composables/editorProposal';
+import { spotRange } from '../composables/findPreview';
 
 // CodeMirror 6 wrapped for DBine: the language comes from the driver
 // (`language` + `dialect`), `schema` feeds table/column completion and
@@ -1201,10 +1202,18 @@ defineExpose({
   cursor: () => view?.state.selection.main.head ?? 0,
   /** 1-based line of a position of the text. */
   lineAt: (pos: number) => (view ? view.state.doc.lineAt(Math.min(Math.max(0, pos), view.state.doc.length)).number : 1),
-  /** Put the cursor at `pos` (or at the start of 1-based `line`) and show it. */
-  goTo: (o: { pos?: number | null; line?: number | null }) => {
+  /** Put the cursor at `pos` (or at the start of 1-based `line`) and show it.
+   *  With `line` and 1-based `column`, select `length` from there (a find in
+   *  files hit), kept inside the line. */
+  goTo: (o: { pos?: number | null; line?: number | null; column?: number | null; length?: number }) => {
     if (!view) return;
     const doc = view.state.doc;
+    if (o.pos == null && o.line != null && o.column != null) {
+      const l = doc.line(Math.min(Math.max(1, o.line), doc.lines));
+      view.dispatch({ selection: spotRange(l.from, l.length, o.column, o.length ?? 0), scrollIntoView: true });
+      view.focus();
+      return;
+    }
     const at = o.pos != null ? Math.min(Math.max(0, o.pos), doc.length)
       : o.line != null ? doc.line(Math.min(Math.max(1, o.line), doc.lines)).from : null;
     if (at === null) return;

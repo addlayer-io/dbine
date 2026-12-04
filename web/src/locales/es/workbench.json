@@ -10,6 +10,7 @@
     "loadFailed": "No se pudieron cargar las conexiones: {{error}}",
     "pickDatabase": "Elegí una base en el explorador: clic derecho › Nueva query.",
     "projects": "Proyectos",
+    "findInFiles": "Buscar en archivos",
     "projectChanges_one": "{{count}} cambio sin confirmar en tus proyectos",
     "projectChanges_other": "{{count}} cambios sin confirmar en tus proyectos",
     "projectChanges_many": "{{count}} cambios sin confirmar en tus proyectos"

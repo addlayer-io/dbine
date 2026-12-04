@@ -48,6 +48,7 @@ import { SNIPPETS_SETTING, snippetsFor, type UserSnippet } from '../composables/
 import QueryParamsDialog from '../components/QueryParamsDialog.vue';
 import { queryControls, type QueryControls } from '../composables/queryControls';
 import { runWhenOpened } from '../composables/openFiles';
+import { pendingReveal } from '../composables/findInFiles';
 import { useToolbarOverflow } from '../composables/toolbarOverflow';
 import { bindingLabel } from '../composables/commands';
 import {
@@ -715,6 +716,12 @@ if (props.tab.kind === 'query' && runWhenOpened.has(props.tab.queryId)) {
     void run(v);
   }, { immediate: true });
 }
+// Find in files: a hit opened here selects its match once the text is in.
+watch(() => [pendingReveal.get(props.tab.id), text.value, editor.value] as const, ([spot, v, ed]) => {
+  if (!spot || !v || !ed) return;
+  pendingReveal.delete(props.tab.id);
+  void nextTick(() => ed.goTo(spot));
+}, { immediate: true });
 
 // -- elapsed time while running ----------------------------------------------------------------
 const startedAt = ref(0);
