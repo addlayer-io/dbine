@@ -124,5 +124,9 @@
     "applied_other": "{{count}} comandos aplicados",
     "lost": "Serão excluídas, com seus dados:",
     "lostConfirm": "Estas alterações excluem tabelas e colunas com seus dados:"
+  },
+  "snapshot": {
+    "save": "Salvar como snapshot…",
+    "title": "Salva as tabelas do diagrama, com as alterações não aplicadas, como um snapshot do esquema para comparar depois"
   }
 }

@@ -114,5 +114,9 @@
     "applied_other": "{{count}} pernyataan diterapkan",
     "lost": "Akan dihapus beserta datanya:",
     "lostConfirm": "Perubahan ini menghapus tabel dan kolom beserta datanya:"
+  },
+  "snapshot": {
+    "save": "Simpan sebagai snapshot…",
+    "title": "Menyimpan tabel diagram, termasuk perubahan yang belum diterapkan, sebagai snapshot skema untuk dibandingkan nanti"
   }
 }

@@ -120,5 +120,9 @@
     "applied_other": "{{count}} statements applied",
     "lost": "They are dropped, with their data:",
     "lostConfirm": "These changes delete tables and columns with their data:"
+  },
+  "snapshot": {
+    "save": "Save as snapshot…",
+    "title": "Saves the diagram's tables, including unapplied changes, as a schema snapshot to compare later"
   }
 }

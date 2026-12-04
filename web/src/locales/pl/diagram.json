@@ -129,5 +129,9 @@
     "applied_other": "Zastosowano {{count}} instrukcji",
     "lost": "Zostaną usunięte wraz z danymi:",
     "lostConfirm": "Te zmiany usuwają tabele i kolumny wraz z danymi:"
+  },
+  "snapshot": {
+    "save": "Zapisz jako snapshot…",
+    "title": "Zapisuje tabele diagramu, wraz z niezastosowanymi zmianami, jako snapshot schematu do późniejszego porównania"
   }
 }

@@ -119,5 +119,9 @@
     "applied_other": "{{count}} Anweisungen angewendet",
     "lost": "Sie werden samt Daten gelöscht:",
     "lostConfirm": "Diese Änderungen löschen Tabellen und Spalten samt Daten:"
+  },
+  "snapshot": {
+    "save": "Als Snapshot speichern…",
+    "title": "Speichert die Tabellen des Diagramms samt nicht angewendeter Änderungen als Schema-Snapshot zum späteren Vergleich"
   }
 }
