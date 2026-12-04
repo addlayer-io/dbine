@@ -67,7 +67,7 @@
   "done": "{{name}} 现在名为 {{to}}",
   "rolledBack": "没有任何更改：整个脚本已回滚。",
   "queryTabs_other": "有 {{count}} 个打开的查询标签页提到“{{name}}”：它们未被修改。",
-  "followed_other": "DBine 已更新自身对该数据库的 {{count}} 处引用（连接、已保存的查询、迁移、项目或任务）：它们现在指向“{{name}}”。",
+  "followed_other": "DBine 已更新自身对该数据库的 {{count}} 处引用（连接、已保存的查询、迁移、关系图、项目或任务）：它们现在指向“{{name}}”。",
   "tasksToApprove_other": "有 {{count}} 个计划任务会更改该数据库中的数据：在你再次批准之前它们不会运行。",
   "dbSessions_other": "该数据库上有 {{count}} 个打开的会话：重命名会结束它们。",
   "dbNoSessions": "该数据库上没有其他打开的会话。",

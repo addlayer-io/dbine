@@ -183,6 +183,35 @@ pub struct SavedMigration {
     pub updated_at: String,
 }
 
+/// A saved ER diagram ("Diagramas" under its database, docs/er-diagram.md): the tables it shows,
+/// where, the zoom and notes. `layout` is the UI's own document (opaque here, like a migration's
+/// config); pending edits are never in it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SavedDiagram {
+    pub id: String,
+    pub connection_id: String,
+    pub database: String,
+    pub name: String,
+    #[serde(default)]
+    pub layout: serde_json::Value,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+/// What a layout save found ([`StateStore::update_diagram_layout`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LayoutWrite {
+    /// Written; the diagram as it is now.
+    Saved(SavedDiagram),
+    /// Not written: it was saved elsewhere (another window or device) since the date the
+    /// caller had; the diagram as it is now.
+    Stale(SavedDiagram),
+    /// Not written: the diagram no longer exists (deleted, or purged with a company's data).
+    Gone,
+}
+
 /// A reusable script of the Library: not tied to a database but to the
 /// engines it's written for (a DBA's "reindex a table", "blocking
 /// sessions"…). Opening it copies it into a query of the active database.
@@ -265,11 +294,14 @@ pub struct StateSnapshot {
     /// The AI assistant's contexts.
     #[serde(default)]
     pub contexts: Vec<SavedContext>,
+    /// Saved ER diagrams.
+    #[serde(default)]
+    pub diagrams: Vec<SavedDiagram>,
 }
 
 /// What a successful write changed, for whoever listens (the app relays it
 /// to every window). `kind` is one of `connection`, `ssh_profile`, `folder`, `explorer`
-/// (an order or folder move), `query`, `migration`, `context`, `setting`, `library`,
+/// (an order or folder move), `query`, `migration`, `context`, `diagram`, `setting`, `library`,
 /// `history`, `backup`, `project` (a linked git folder; local only) or
 /// `restore` (the whole state replaced).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,6 +406,16 @@ impl StateStore {
                  updated_at    TEXT NOT NULL
              );
              CREATE INDEX IF NOT EXISTS contexts_by_connection ON contexts(connection_id);
+             CREATE TABLE IF NOT EXISTS diagrams (
+                 id            TEXT PRIMARY KEY,
+                 connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+                 database      TEXT NOT NULL,
+                 name          TEXT NOT NULL,
+                 layout_json   TEXT NOT NULL DEFAULT '{}',
+                 created_at    TEXT NOT NULL,
+                 updated_at    TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS diagrams_by_db ON diagrams(connection_id, database);
              CREATE TABLE IF NOT EXISTS folders (
                  id        TEXT PRIMARY KEY,
                  name      TEXT NOT NULL,
@@ -1612,6 +1654,164 @@ impl StateStore {
         rows.collect::<rusqlite::Result<_>>().map_err(db_err)
     }
 
+    // -- saved diagrams -----------------------------------------------------
+
+    /// A database's diagrams, by name (ignoring case), then id.
+    pub fn list_diagrams(&self, connection_id: &str, database: &str) -> Result<Vec<SavedDiagram>> {
+        let c = self.lock()?;
+        let mut stmt = c
+            .prepare(
+                "SELECT id, connection_id, database, name, layout_json, created_at, updated_at
+                   FROM diagrams WHERE connection_id = ?1 AND database = ?2
+                  ORDER BY name COLLATE NOCASE, id",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([connection_id, database], row_to_diagram)
+            .map_err(db_err)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(db_err)
+    }
+
+    pub fn get_diagram(&self, id: &str) -> Result<Option<SavedDiagram>> {
+        self.lock()?
+            .query_row(
+                "SELECT id, connection_id, database, name, layout_json, created_at, updated_at FROM diagrams WHERE id = ?1",
+                [id],
+                row_to_diagram,
+            )
+            .optional()
+            .map_err(db_err)
+    }
+
+    /// Create or update one (its creation date stays).
+    pub fn save_diagram(&self, d: &SavedDiagram) -> Result<SavedDiagram> {
+        let ts = now();
+        let layout = serde_json::to_string(&d.layout)?;
+        self.lock()?
+            .execute(
+                "INSERT INTO diagrams (id, connection_id, database, name, layout_json, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+                 ON CONFLICT(id) DO UPDATE SET connection_id = ?2, database = ?3, name = ?4, layout_json = ?5,
+                     updated_at = ?6",
+                params![d.id, d.connection_id, d.database, d.name, layout, ts],
+            )
+            .map_err(db_err)?;
+        self.touch()?;
+        let saved = self
+            .get_diagram(&d.id)?
+            .ok_or_else(|| Error::State("saved diagram vanished".into()))?;
+        self.notify(
+            StateChange::new("diagram", Some(&d.id)).scoped(&d.connection_id, Some(&d.database)),
+        );
+        Ok(saved)
+    }
+
+    /// An existing diagram's name, database and layout; `None` when it no longer exists. Never
+    /// inserts: a save that lands after a delete or a purge doesn't bring it back.
+    pub fn update_diagram(&self, d: &SavedDiagram) -> Result<Option<SavedDiagram>> {
+        let layout = serde_json::to_string(&d.layout)?;
+        let n = self
+            .lock()?
+            .execute(
+                "UPDATE diagrams SET database = ?2, name = ?3, layout_json = ?4, updated_at = ?5 WHERE id = ?1",
+                params![d.id, d.database, d.name, layout, now()],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Ok(None);
+        }
+        self.touch()?;
+        let saved = self.get_diagram(&d.id)?;
+        if let Some(s) = &saved {
+            self.notify(
+                StateChange::new("diagram", Some(&s.id))
+                    .scoped(&s.connection_id, Some(&s.database)),
+            );
+        }
+        Ok(saved)
+    }
+
+    /// A tab's autosave: only the layout of a diagram that still exists, and only when it is
+    /// still the version the caller read (`expected_updated_at`; `None`: whatever is stored).
+    /// Never inserts.
+    pub fn update_diagram_layout(
+        &self,
+        id: &str,
+        layout: &serde_json::Value,
+        expected_updated_at: Option<&str>,
+    ) -> Result<LayoutWrite> {
+        let text = serde_json::to_string(layout)?;
+        let n = self
+            .lock()?
+            .execute(
+                "UPDATE diagrams SET layout_json = ?2, updated_at = ?3
+                  WHERE id = ?1 AND (?4 IS NULL OR updated_at = ?4)",
+                params![id, text, now(), expected_updated_at],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Ok(match self.get_diagram(id)? {
+                Some(d) => LayoutWrite::Stale(d),
+                None => LayoutWrite::Gone,
+            });
+        }
+        self.touch()?;
+        let Some(saved) = self.get_diagram(id)? else {
+            return Ok(LayoutWrite::Gone);
+        };
+        self.notify(
+            StateChange::new("diagram", Some(id))
+                .scoped(&saved.connection_id, Some(&saved.database)),
+        );
+        Ok(LayoutWrite::Saved(saved))
+    }
+
+    pub fn rename_diagram(&self, id: &str, name: &str) -> Result<SavedDiagram> {
+        let n = self
+            .lock()?
+            .execute(
+                "UPDATE diagrams SET name = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, name, now()],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Err(Error::State("el diagrama ya no existe".into()));
+        }
+        self.touch()?;
+        let saved = self
+            .get_diagram(id)?
+            .ok_or_else(|| Error::State("el diagrama ya no existe".into()))?;
+        self.notify(
+            StateChange::new("diagram", Some(id))
+                .scoped(&saved.connection_id, Some(&saved.database)),
+        );
+        Ok(saved)
+    }
+
+    /// Only the diagram: the database it draws is not touched.
+    pub fn delete_diagram(&self, id: &str) -> Result<()> {
+        self.lock()?
+            .execute("DELETE FROM diagrams WHERE id = ?1", [id])
+            .map_err(db_err)?;
+        self.touch()?;
+        self.notify(StateChange::new("diagram", Some(id)));
+        Ok(())
+    }
+
+    /// For the snapshot: not the ones of temporary connections (opened files, company
+    /// connections), as with saved queries.
+    fn all_diagrams(&self) -> Result<Vec<SavedDiagram>> {
+        let c = self.lock()?;
+        let mut stmt = c
+            .prepare(
+                "SELECT id, connection_id, database, name, layout_json, created_at, updated_at FROM diagrams
+                  WHERE connection_id NOT IN (SELECT id FROM connections WHERE temporary <> 0) ORDER BY id",
+            )
+            .map_err(db_err)?;
+        let rows = stmt.query_map([], row_to_diagram).map_err(db_err)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(db_err)
+    }
+
     // -- history --------------------------------------------------------
     // Not a change to sync: no `touch()`.
 
@@ -2372,6 +2572,7 @@ impl StateStore {
             library: self.list_library()?,
             migrations: self.all_migrations()?,
             ssh_profiles: self.list_ssh_profiles()?,
+            diagrams: self.all_diagrams()?,
         })
     }
 
@@ -2382,7 +2583,7 @@ impl StateStore {
         let mut c = self.lock()?;
         let tx = c.transaction().map_err(db_err)?;
         tx.execute_batch(
-            "DELETE FROM queries; DELETE FROM migrations; DELETE FROM contexts; DELETE FROM connections; DELETE FROM folders;
+            "DELETE FROM queries; DELETE FROM migrations; DELETE FROM contexts; DELETE FROM diagrams; DELETE FROM connections; DELETE FROM folders;
              DELETE FROM settings WHERE key NOT LIKE 'local.%'; DELETE FROM library;
              DELETE FROM ssh_profiles;",
         )
@@ -2485,6 +2686,36 @@ impl StateStore {
                     m.name,
                     serde_json::to_string(&m.config)?,
                     serde_json::to_string(&m.run_ids)?,
+                    created,
+                    ts
+                ],
+            )
+            .map_err(db_err)?;
+        }
+        for x in snap
+            .diagrams
+            .iter()
+            .filter(|x| known.contains(x.connection_id.as_str()))
+        {
+            let ts = if x.updated_at.is_empty() {
+                now()
+            } else {
+                x.updated_at.clone()
+            };
+            let created = if x.created_at.is_empty() {
+                ts.clone()
+            } else {
+                x.created_at.clone()
+            };
+            tx.execute(
+                "INSERT INTO diagrams (id, connection_id, database, name, layout_json, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    x.id,
+                    x.connection_id,
+                    x.database,
+                    x.name,
+                    serde_json::to_string(&x.layout)?,
                     created,
                     ts
                 ],
@@ -2708,6 +2939,20 @@ fn row_to_migration(r: &rusqlite::Row<'_>) -> rusqlite::Result<SavedMigration> {
         run_ids: serde_json::from_str(&runs).unwrap_or_default(),
         created_at: r.get(6)?,
         updated_at: r.get(7)?,
+    })
+}
+
+fn row_to_diagram(r: &rusqlite::Row<'_>) -> rusqlite::Result<SavedDiagram> {
+    let layout: String = r.get(4)?;
+    Ok(SavedDiagram {
+        id: r.get(0)?,
+        connection_id: r.get(1)?,
+        database: r.get(2)?,
+        name: r.get(3)?,
+        // A damaged document reads as null (the whole database) rather than hiding the entry.
+        layout: serde_json::from_str(&layout).unwrap_or(serde_json::Value::Null),
+        created_at: r.get(5)?,
+        updated_at: r.get(6)?,
     })
 }
 
@@ -3722,6 +3967,180 @@ mod tests {
         assert!(s.list_queries("c1", "other").unwrap().is_empty());
         s.delete_connection("c1").unwrap();
         assert!(s.get_query("q1").unwrap().is_none());
+    }
+
+    fn diagram(id: &str, connection_id: &str, database: &str, name: &str) -> SavedDiagram {
+        SavedDiagram {
+            id: id.into(),
+            connection_id: connection_id.into(),
+            database: database.into(),
+            name: name.into(),
+            layout: serde_json::json!({
+                "version": 1,
+                "tables": null,
+                "positions": [{"schema": "public", "name": "a", "x": 10, "y": 20}],
+                "view": null,
+                "notes": []
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn saved_diagrams_round_trip() {
+        let d = |id: &str, db: &str, name: &str| diagram(id, "c1", db, name);
+        let s = StateStore::open_in_memory().unwrap();
+        s.save_connection(&conn("c1")).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            s.set_change_hook(Box::new(move |c| seen.lock().unwrap().push(c)));
+        }
+        let first = s.save_diagram(&d("d1", "app", "Ventas")).unwrap();
+        assert!(!first.created_at.is_empty() && first.created_at == first.updated_at);
+        s.save_diagram(&d("d2", "app", "auditoría")).unwrap();
+        s.save_diagram(&d("d3", "otra", "x")).unwrap();
+        let names = |v: Vec<SavedDiagram>| v.into_iter().map(|x| x.name).collect::<Vec<_>>();
+        assert_eq!(
+            names(s.list_diagrams("c1", "app").unwrap()),
+            ["auditoría", "Ventas"]
+        );
+        let again = s
+            .save_diagram(&SavedDiagram {
+                name: "Ventas 2".into(),
+                ..first.clone()
+            })
+            .unwrap();
+        assert_eq!(
+            again.created_at, first.created_at,
+            "its creation date stays"
+        );
+        assert_eq!(again.layout, first.layout);
+        assert_eq!(s.rename_diagram("d1", "Pagos").unwrap().name, "Pagos");
+        assert!(s.rename_diagram("nope", "x").is_err());
+        assert!(seen.lock().unwrap().iter().any(|c| c.kind == "diagram"
+            && c.id.as_deref() == Some("d1")
+            && c.connection_id.as_deref() == Some("c1")
+            && c.database.as_deref() == Some("app")));
+        // A damaged document reads as null; the entry never hides.
+        s.lock()
+            .unwrap()
+            .execute("UPDATE diagrams SET layout_json = '{' WHERE id = 'd2'", [])
+            .unwrap();
+        assert_eq!(
+            s.get_diagram("d2").unwrap().unwrap().layout,
+            serde_json::Value::Null
+        );
+        // Backups carry them; one from before diagrams restores with none.
+        let snap = s.snapshot().unwrap();
+        assert_eq!(snap.diagrams.len(), 3);
+        let mut old = serde_json::to_value(&snap).unwrap();
+        old.as_object_mut().unwrap().remove("diagrams");
+        assert!(serde_json::from_value::<StateSnapshot>(old)
+            .unwrap()
+            .diagrams
+            .is_empty());
+        let other = StateStore::open_in_memory().unwrap();
+        other.replace_all(&snap).unwrap();
+        assert_eq!(
+            other.list_diagrams("c1", "app").unwrap(),
+            s.list_diagrams("c1", "app").unwrap()
+        );
+        s.delete_diagram("d3").unwrap();
+        assert!(s.get_diagram("d3").unwrap().is_none());
+        s.delete_connection("c1").unwrap();
+        assert!(
+            s.get_diagram("d1").unwrap().is_none(),
+            "they go with their connection"
+        );
+    }
+
+    #[test]
+    fn a_layout_save_updates_only_a_diagram_that_still_exists_and_is_current() {
+        let s = StateStore::open_in_memory().unwrap();
+        s.save_connection(&conn("c1")).unwrap();
+        let d = s
+            .save_diagram(&diagram("d1", "c1", "app", "Ventas"))
+            .unwrap();
+        let moved = serde_json::json!({"version": 1, "positions": [{"schema": null, "name": "a", "x": 1, "y": 2}]});
+        // Current: written, with a new date; the name stays (a rename is its own call).
+        let LayoutWrite::Saved(after) = s
+            .update_diagram_layout("d1", &moved, Some(&d.updated_at))
+            .unwrap()
+        else {
+            panic!("not saved");
+        };
+        assert_eq!(
+            (after.layout.clone(), after.name.as_str()),
+            (moved.clone(), "Ventas")
+        );
+        // Stale: another window or device saved since; nothing is written, the stored one comes back.
+        let older = serde_json::json!({"version": 1});
+        match s
+            .update_diagram_layout("d1", &older, Some(&d.updated_at))
+            .unwrap()
+        {
+            LayoutWrite::Stale(now) => assert_eq!(now.layout, moved),
+            _ => panic!("a stale write went through"),
+        }
+        // Deleted: never inserted again.
+        s.delete_diagram("d1").unwrap();
+        assert!(matches!(
+            s.update_diagram_layout("d1", &moved, None).unwrap(),
+            LayoutWrite::Gone
+        ));
+        assert!(
+            s.update_diagram(&d).unwrap().is_none(),
+            "an update never inserts"
+        );
+        assert!(s.get_diagram("d1").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_save_after_a_company_purge_does_not_bring_the_diagram_back() {
+        let s = StateStore::open_in_memory().unwrap();
+        s.set_managed_connections(&[conn("ent-a")]).unwrap();
+        let d = s
+            .save_diagram(&diagram("d-ent", "ent-a", "db", "Pagos"))
+            .unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            s.set_change_hook(Box::new(move |c| seen.lock().unwrap().push(c.kind)));
+        }
+        s.purge_database_data("ent-a", crate::purge::Databases::Named(&["db".to_string()]))
+            .unwrap();
+        assert!(
+            seen.lock().unwrap().iter().any(|k| k == "diagram"),
+            "open tabs hear that their diagram went"
+        );
+        assert!(matches!(
+            s.update_diagram_layout("d-ent", &d.layout, Some(&d.updated_at))
+                .unwrap(),
+            LayoutWrite::Gone
+        ));
+        assert!(s.update_diagram(&d).unwrap().is_none());
+        assert!(s.get_diagram("d-ent").unwrap().is_none());
+    }
+
+    #[test]
+    fn diagrams_of_temporary_and_company_connections_stay_out_of_backups() {
+        let s = StateStore::open_in_memory().unwrap();
+        s.save_connection(&conn("c1")).unwrap();
+        // An opened file's connection (temporary = 1) and a managed one (temporary = 2).
+        s.add_temporary_connection(&conn("file")).unwrap();
+        s.set_managed_connections(&[conn("ent-a")]).unwrap();
+        for (id, cid) in [("d-c1", "c1"), ("d-file", "file"), ("d-ent", "ent-a")] {
+            s.save_diagram(&diagram(id, cid, "db", id)).unwrap();
+        }
+        let snap = s.snapshot().unwrap();
+        assert_eq!(
+            snap.diagrams
+                .iter()
+                .map(|x| x.connection_id.as_str())
+                .collect::<Vec<_>>(),
+            ["c1"]
+        );
     }
 
     #[test]

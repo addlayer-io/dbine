@@ -20,6 +20,8 @@ pub mod data_compare_query;
 pub mod datagen;
 pub mod db_health;
 pub mod dbdocs;
+#[cfg(test)]
+mod diagram_tests;
 pub mod drivers;
 pub mod estimate;
 pub mod explorer;
@@ -55,6 +57,7 @@ pub mod query;
 pub mod query_builder;
 pub mod rename;
 pub mod results;
+pub mod saved_diagrams;
 pub mod saved_migrations;
 pub mod scheduled;
 pub mod schema;

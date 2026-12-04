@@ -67,7 +67,10 @@ export function tabTitle(t: Tab, tr: Translate = i18nT): string {
     const saved = t.migrationId ? conns.migrationById(t.migrationId) : undefined;
     return `${tr('workbench:tabs.migrate')} · ${saved?.name || t.database || conns.byId(t.connectionId)?.name || ''}`;
   }
-  if (t.kind === 'diagram') return `${tr('workbench:tabs.diagram')} · ${t.database || conns.byId(t.connectionId)?.name || ''}`;
+  if (t.kind === 'diagram') {
+    const saved = t.diagramId ? conns.diagramById(t.diagramId) : undefined;
+    return `${tr('workbench:tabs.diagram')} · ${saved?.name || t.database || conns.byId(t.connectionId)?.name || ''}`;
+  }
   if (t.kind === 'queryBuilder') return `${tr('queryBuilder:tab')} · ${t.database || conns.byId(t.connectionId)?.name || ''}`;
   if (t.kind !== 'query') return '';
   const q = conns.queries[dbKey(t.connectionId, t.database)]?.items.find((x) => x.id === t.queryId);

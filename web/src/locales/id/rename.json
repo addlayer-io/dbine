@@ -67,7 +67,7 @@
   "done": "{{name}} sekarang bernama {{to}}",
   "rolledBack": "Tidak ada yang berubah: seluruh skrip dibatalkan.",
   "queryTabs_other": "Ada {{count}} tab kueri terbuka yang menyebut «{{name}}»: tidak diubah.",
-  "followed_other": "DBine memperbarui {{count}} referensinya sendiri ke basis data (koneksi, kueri tersimpan, migrasi, proyek, atau tugas): sekarang mengarah ke «{{name}}».",
+  "followed_other": "DBine memperbarui {{count}} referensinya sendiri ke basis data (koneksi, kueri tersimpan, migrasi, diagram, proyek, atau tugas): sekarang mengarah ke «{{name}}».",
   "tasksToApprove_other": "{{count}} tugas terjadwal mengubah data di basis data itu: tidak berjalan sampai Anda menyetujuinya lagi.",
   "dbSessions_other": "Ada {{count}} sesi terbuka di basis data: penggantian nama memutusnya.",
   "dbNoSessions": "Tidak ada sesi lain yang terbuka di basis data.",

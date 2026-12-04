@@ -115,7 +115,7 @@ export function installExplorerFilterPreview() {
         }
         case 'cancel_query': return null;
         case 'get_permissions': return {};
-        case 'list_folders': case 'list_saved_migrations': case 'list_queries': case 'list_projects': case 'list_contexts': case 'list_library': case 'list_history': return [];
+        case 'list_folders': case 'list_saved_migrations': case 'list_saved_diagrams': case 'list_queries': case 'list_projects': case 'list_contexts': case 'list_library': case 'list_history': return [];
         case 'list_settings': case 'get_settings': return { 'telemetry.noticeSeen': true, 'telemetry.consent': false, 'import.suggested': true, 'support.next': '2099-01-01T00:00:00Z' };
         case 'set_setting': case 'window_role': case 'results_keep_tabs': case 'sealed_prune': return null;
         default: throw { kind: 'preview', message: `"${cmd}" no está disponible en la vista previa` };

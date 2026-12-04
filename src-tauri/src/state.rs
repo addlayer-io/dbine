@@ -493,6 +493,35 @@ impl AppState {
         Ok(())
     }
 
+    /// The keychain items a connect of this saved connection reads, as
+    /// [`Self::stored_config`] and [`Self::with_profile`] decide: its own
+    /// (`true`: the connect fails without it, it saves its password) and
+    /// its tunnel's SSH profile's (always needed). What runs without a
+    /// window reads them first, each with a time limit, into the run's
+    /// cache.
+    pub fn keychain_items(&self, connection_id: &str) -> CommandResult<Vec<(String, bool)>> {
+        let Some(saved) = self.store.get_connection(connection_id)? else {
+            return Ok(Vec::new());
+        };
+        let mut cfg = saved.config.clone();
+        let profile = self.store.resolve_ssh_profile(&mut cfg)?;
+        let sources = dbine_core::secret_sources::take(&mut cfg)
+            .map_err(|e| CommandError::BadRequest(e.to_string()))?;
+        let mut items = Vec::new();
+        if saved.save_password
+            || profile.is_some()
+            || crate::tunnels::enabled(&cfg)
+            || !sources.is_empty()
+            || other_secret_fields(&cfg, &sources)
+        {
+            items.push((connection_id.to_string(), saved.save_password));
+        }
+        if let Some(p) = profile {
+            items.push((p.id, true));
+        }
+        Ok(items)
+    }
+
     fn stored_config(&self, connection_id: &str) -> CommandResult<StoredConfig> {
         let saved = self.store.get_connection(connection_id)?.ok_or_else(|| {
             CommandError::NotFound(format!("no existe la conexión '{connection_id}'"))

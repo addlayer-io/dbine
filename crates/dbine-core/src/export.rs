@@ -184,17 +184,26 @@ fn as_number(v: &Value, numeric_col: bool) -> Option<f64> {
     }
 }
 
+/// Where an export goes.
+type Output = Box<dyn Write + Send>;
+
 // One per export, held for its whole run: the size difference doesn't matter.
 #[allow(clippy::large_enum_variant)]
 enum Writer {
-    Text(BufWriter<File>),
-    Csv(csv::Writer<BufWriter<File>>),
+    Text(BufWriter<Output>),
+    Csv(csv::Writer<BufWriter<Output>>),
     Xlsx(Box<rust_xlsxwriter::Workbook>),
+}
+
+/// A file, made when the result starts; or a stream given whole (stdout).
+enum Out {
+    Path(PathBuf),
+    Stream(Option<Output>),
 }
 
 pub struct Exporter {
     opts: ExportOptions,
-    path: PathBuf,
+    out: Out,
     target: usize,
     writer: Option<Writer>,
     names: Vec<String>,
@@ -213,9 +222,19 @@ const XLSX_MAX_ROWS: u64 = 1_048_575;
 impl Exporter {
     /// Export result set `target` of a run to `path`.
     pub fn new(path: &Path, target: usize, opts: ExportOptions) -> Self {
+        Self::to(Out::Path(path.to_path_buf()), target, opts)
+    }
+
+    /// Export result set `target` of a run to `out` (stdout): every format
+    /// but Excel, which needs a file (`begin` fails with `Unsupported`).
+    pub fn to_writer(out: Box<dyn Write + Send>, target: usize, opts: ExportOptions) -> Self {
+        Self::to(Out::Stream(Some(out)), target, opts)
+    }
+
+    fn to(out: Out, target: usize, opts: ExportOptions) -> Self {
         Self {
             opts,
-            path: path.to_path_buf(),
+            out,
             target,
             writer: None,
             names: Vec::new(),
@@ -244,7 +263,18 @@ impl Exporter {
         }
     }
 
-    fn text_out(&mut self) -> &mut BufWriter<File> {
+    /// The output, opened (a file) or taken (a stream) once.
+    fn open(&mut self) -> io::Result<BufWriter<Output>> {
+        let out: Output = match &mut self.out {
+            Out::Path(p) => Box::new(File::create(p)?),
+            Out::Stream(s) => s
+                .take()
+                .ok_or_else(|| io::Error::other("the export's output was already used"))?,
+        };
+        Ok(BufWriter::new(out))
+    }
+
+    fn text_out(&mut self) -> &mut BufWriter<Output> {
         match self.writer.as_mut() {
             Some(Writer::Text(w)) => w,
             _ => unreachable!("text writer"),
@@ -263,10 +293,11 @@ impl Exporter {
             .zip(&self.vectors)
             .map(|(c, v)| !v && numeric_type(&c.type_name))
             .collect();
-        let o = &self.opts;
+        // Its own copy: the output is opened below (`self.open`).
+        let o = &self.opts.clone();
         match o.format {
             Format::Csv | Format::CsvSemicolon | Format::CsvExcel | Format::Tsv => {
-                let mut f = BufWriter::new(File::create(&self.path)?);
+                let mut f = self.open()?;
                 if o.bom || o.format == Format::CsvExcel {
                     f.write_all(b"\xEF\xBB\xBF")?;
                 }
@@ -301,7 +332,7 @@ impl Exporter {
                 self.writer = Some(Writer::Csv(w));
             }
             Format::Json | Format::JsonLines | Format::Sql | Format::Xml => {
-                let mut f = BufWriter::new(File::create(&self.path)?);
+                let mut f = self.open()?;
                 if o.bom {
                     f.write_all(b"\xEF\xBB\xBF")?;
                 }
@@ -317,6 +348,12 @@ impl Exporter {
                 self.writer = Some(Writer::Text(f));
             }
             Format::Xlsx => {
+                if let Out::Stream(_) = self.out {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "Excel necesita un archivo",
+                    ));
+                }
                 let mut wb = rust_xlsxwriter::Workbook::new();
                 let bold = rust_xlsxwriter::Format::new().set_bold();
                 let ws = wb.add_worksheet_with_constant_memory().map_err(xlsx_err)?;
@@ -548,7 +585,15 @@ impl Exporter {
                         .autofilter(0, 0, last_row, last_col)
                         .map_err(xlsx_err)?;
                 }
-                wb.save(&self.path).map_err(xlsx_err)?;
+                match &self.out {
+                    Out::Path(p) => wb.save(p).map_err(xlsx_err)?,
+                    Out::Stream(_) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Unsupported,
+                            "Excel necesita un archivo",
+                        ))
+                    }
+                }
             }
             None => {}
         }
@@ -1646,6 +1691,82 @@ mod tests {
         .unwrap();
         let bytes = std::fs::read(&p).unwrap();
         assert_eq!(&bytes[..2], b"PK", "a zip (xlsx) file");
+    }
+
+    /// A writer whose bytes the test reads back.
+    #[derive(Clone, Default)]
+    struct Shared(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl Write for Shared {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The same rows to a file and to a stream give the same bytes.
+    #[test]
+    fn exporter_streams_to_a_writer() {
+        for format in [
+            Format::Csv,
+            Format::CsvExcel,
+            Format::Json,
+            Format::JsonLines,
+            Format::Sql,
+            Format::Xml,
+        ] {
+            let opts = || ExportOptions {
+                format,
+                ..Default::default()
+            };
+            let feed = |e: &mut Exporter| {
+                e.begin(0, &cols()).unwrap();
+                for r in rows() {
+                    e.row(0, &r).unwrap();
+                }
+                e.finish().unwrap()
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("out");
+            let n_file = feed(&mut Exporter::new(&p, 0, opts()));
+            let buf = Shared::default();
+            let n_stream = feed(&mut Exporter::to_writer(Box::new(buf.clone()), 0, opts()));
+            assert_eq!(n_file, n_stream, "{format:?}");
+            assert_eq!(
+                std::fs::read(&p).unwrap(),
+                *buf.0.lock().unwrap(),
+                "{format:?}"
+            );
+        }
+        // No result set: the stream still gets a valid (empty) export.
+        let buf = Shared::default();
+        let mut e = Exporter::to_writer(
+            Box::new(buf.clone()),
+            0,
+            ExportOptions {
+                format: Format::Json,
+                ..Default::default()
+            },
+        );
+        assert_eq!(e.finish().unwrap(), 0);
+        assert_eq!(buf.0.lock().unwrap().as_slice(), b"[]\n");
+    }
+
+    #[test]
+    fn xlsx_needs_a_file() {
+        let mut e = Exporter::to_writer(
+            Box::new(io::sink()),
+            0,
+            ExportOptions {
+                format: Format::Xlsx,
+                ..Default::default()
+            },
+        );
+        let err = e.begin(0, &cols()).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Unsupported);
     }
 
     #[test]

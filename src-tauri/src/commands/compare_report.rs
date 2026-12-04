@@ -34,7 +34,7 @@ fn spanish() -> &'static BTreeMap<String, String> {
     })
 }
 
-fn labels_of(given: &BTreeMap<String, String>) -> Labels {
+pub(crate) fn labels_of(given: &BTreeMap<String, String>) -> Labels {
     Labels::with_defaults(spanish(), given)
 }
 

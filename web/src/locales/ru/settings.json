@@ -71,7 +71,17 @@
     "autoAlias": "Добавлять псевдонимы автоматически",
     "autoAliasHelp": "При автодополнении таблицы после FROM или JOIN редактор добавляет псевдоним из первых букв её слов (order_items → oi), отличный от остальных в инструкции.",
     "viewerLimit": "Предел просмотрщика значений (МиБ)",
-    "viewerLimitHelp": "Максимум, который просмотрщик ячейки читает при получении полного значения (от 1 до 128 МиБ)."
+    "viewerLimitHelp": "Максимум, который просмотрщик ячейки читает при получении полного значения (от 1 до 128 МиБ).",
+    "cliCommand": "Команда dbine в терминале",
+    "cliCommandHelp": "Создаёт /usr/local/bin/dbine — ссылку на эту копию DBine, чтобы использовать dbine compare, export, docs, run и snapshot в терминале и в скриптах.",
+    "cliInstall": "Установить команду dbine",
+    "cliUpdate": "Обновить ссылку",
+    "cliRemove": "Удалить команду",
+    "cliCurrent": "Установлена в {{link}}.",
+    "cliOtherCopy": "{{link}} указывает на другую копию DBine.",
+    "cliForeign": "В {{link}} уже есть другая программа: DBine её не заменяет.",
+    "cliConfirmInstall": "DBine создаст {{link}}, указывающую на {{app}}. macOS может запросить пароль администратора.",
+    "cliConfirmRemove": "DBine удалит {{link}}."
   },
   "sync": {
     "folderDialogTitle": "Папка для резервной копии DBine",

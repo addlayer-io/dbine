@@ -7,7 +7,7 @@ import { useProjectsStore } from '../stores/projects';
 import { fileDocs } from './tabDocument';
 import { useSettingsStore } from '../stores/settings';
 import { reconcileConnections } from '../stores/sync';
-import { useTabsStore } from '../stores/tabs';
+import { useTabsStore, type DiagramTab } from '../stores/tabs';
 import { useUiStore } from '../stores/ui';
 
 // Several windows share one local state: a write in any of them (or by MCP)
@@ -92,6 +92,32 @@ const migrations: Handler = async (changes) => {
   if (loaded && gone.length) tabs.closeWhere((t) => t.kind === 'migration' && !!t.migrationId && gone.includes(t.migrationId));
 };
 
+/** Saved diagrams: the lists this window loaded or shows in a tab; a
+ *  deleted one's tab goes. A change that names no diagram (a company's data
+ *  purged) reloads them all. Open tabs read a diagram saved elsewhere again
+ *  from the reloaded list (DiagramTabView). */
+const diagrams: Handler = async (changes) => {
+  const conns = useConnectionsStore();
+  const tabs = useTabsStore();
+  const diagramTabs = () => tabs.tabs.filter((t): t is DiagramTab => t.kind === 'diagram' && !!t.diagramId);
+  const anything = changes.some((c) => !c.id && !c.connection_id);
+  const keys = anything
+    ? new Set([...Object.keys(conns.diagrams), ...diagramTabs().map((t) => dbKey(t.connectionId, t.database))])
+    : affectedKeys(changes, conns.diagrams, (id) =>
+      diagramTabs().filter((t) => t.diagramId === id).map((t) => dbKey(t.connectionId, t.database)));
+  const before = new Set<string>();
+  for (const k of keys) for (const d of conns.diagrams[k]?.items ?? []) before.add(d.id);
+  const shown = new Set(diagramTabs().map((t) => dbKey(t.connectionId, t.database)));
+  await Promise.all([...keys].filter((k) => conns.diagrams[k] || shown.has(k)).map((k) => conns.loadDiagrams(...splitKey(k), true)));
+  const after = new Set<string>();
+  for (const k of keys) for (const d of conns.diagrams[k]?.items ?? []) after.add(d.id);
+  const loaded = [...keys].every((k) => !conns.diagrams[k] || conns.diagrams[k].status === 'ready');
+  const gone = anything
+    ? diagramTabs().filter((t) => keys.has(dbKey(t.connectionId, t.database)) && !after.has(t.diagramId!)).map((t) => t.diagramId!)
+    : [...deletedIds(changes)].filter((id) => !after.has(id) && (before.has(id) || diagramTabs().some((t) => t.diagramId === id)));
+  if (loaded && gone.length) tabs.closeWhere((t) => t.kind === 'diagram' && !!t.diagramId && gone.includes(t.diagramId));
+};
+
 /** Contexts: the lists this window loaded; a deleted one's tab goes. */
 const contexts: Handler = async (changes) => {
   const conns = useConnectionsStore();
@@ -130,6 +156,7 @@ const GROUPS: Partial<Record<Change['kind'], [string, Handler]>> = {
   explorer: ['connections', connections],
   query: ['queries', queries],
   migration: ['migrations', migrations],
+  diagram: ['diagrams', diagrams],
   context: ['contexts', contexts],
   setting: ['settings', settings],
   library: ['library', library],

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The `dbine` command line on the PATH for the MSI install (docs/cli.md):
+     INSTALLDIR\bin holds dbine.cmd (bundle.resources in
+     tauri.windows.conf.json). Tauri's MSI installs per machine, into
+     Program Files, so the folder goes on the system PATH (at its end) and
+     comes off it when DBine is uninstalled. The NSIS setup does the same on
+     the user's PATH (installer-hooks.nsh). -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="DbineCliPath" Guid="3b15df13-3556-4474-a341-48a59a77cc27">
+        <RegistryValue Root="HKLM" Key="Software\AddLayer\DBine\cli" Name="PathEntry" Type="integer" Value="1" KeyPath="yes" />
+        <Environment Id="DbineCliPathEnvironment" Name="PATH" Value="[INSTALLDIR]bin" Part="last" Action="set" System="yes" Permanent="no" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

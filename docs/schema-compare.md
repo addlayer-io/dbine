@@ -164,9 +164,10 @@ database: pick it in the side's first selector.
 - **Snapshot:** a `*.dbine-schema.json` file. **Save snapshot…** in a side's
   `⋯` menu saves that side's schema as it was loaded (filtered by its schema,
   if one is chosen), **Save schema snapshot…** in a database's menu in the
-  explorer saves a whole database, and a scheduled task's **Save schema
+  explorer saves a whole database, a scheduled task's **Save schema
   snapshot** step saves one on a schedule
-  ([scheduled-tasks.md](scheduled-tasks.md)).
+  ([scheduled-tasks.md](scheduled-tasks.md)), and **Save as snapshot…** on an
+  ER diagram saves the diagram's tables ([er-diagram.md](er-diagram.md#snapshot)).
 - **Scripts folder:** a folder the script generator wrote with **One file per
   object**. DBine recognizes it by its `model.dbine-schema.json`; a folder of
   hand-written DDL is refused.
@@ -186,6 +187,11 @@ or objects it covers. What lies outside a side's scope isn't reported as
 added or removed, and a sync never drops it; the report states each side's
 scope. A snapshot can be up to 256 MiB, and one from a newer format version
 asks you to update DBine.
+
+An ER diagram's snapshot covers only its tables (the ones it shows, with the
+changes not applied yet), so the database's other tables and its code
+objects are outside its scope: compared against the live database, they're
+ignored, never reported as added or removed.
 
 ### Scripts folders
 

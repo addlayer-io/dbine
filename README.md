@@ -231,7 +231,9 @@ and queries are organized inside each database.
 - **ER diagram** of the database:
   - with relationships, search and filtering by one or several schemas;
   - with a "keys only" mode, minimap and export to SVG or PNG;
-  - with automatic layout that handles hundreds of tables.
+  - with automatic layout that handles hundreds of tables;
+  - saved per database with the tables you pick, positions, zoom and notes;
+  - editable: tables, columns and relations, applied through a reviewed script.
 - **Script generator** for the database, choosing what to include: DROP,
   CREATE, indexes, foreign keys, views and routines, data and triggers. It
   comes out in the right order for restoring, with each engine's adjustments
@@ -287,6 +289,9 @@ and queries are organized inside each database.
     the script, measuring its risks with reads you approve, or summarize it.
 
   Details: [`docs/schema-compare.md`](docs/schema-compare.md).
+- **Command line:** `dbine compare`, `snapshot`, `export`, `docs` and `run`
+  from a terminal or CI, with the saved connections, JSON output and exit
+  codes. Details: [`docs/cli.md`](docs/cli.md).
 - **Compare data:** compares the rows of two tables or collections, on the same
   connection, on different connections or on different engines. It pairs them
   by the primary key, or by the columns you choose, and compares values by what

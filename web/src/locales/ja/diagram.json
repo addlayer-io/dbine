@@ -56,5 +56,71 @@
     "references": "参照先",
     "referencedBy": "参照元",
     "outside": "ダイアグラム外"
+  },
+  "saved": {
+    "defaultName": "ダイアグラム",
+    "renamePrompt": "ダイアグラム名",
+    "renameTitle": "ダイアグラムの名前を変更",
+    "delete": "ダイアグラムを削除",
+    "deleteTitle": "ダイアグラムを削除",
+    "deleteConfirm": "ダイアグラム「{{name}}」を削除しますか？データベースは変更されません。",
+    "gone": "ダイアグラムは既に存在しません",
+    "save": "ダイアグラムを保存…",
+    "saved": "ダイアグラム「{{name}}」を保存しました",
+    "tables": "テーブル",
+    "allTables": "すべてのテーブル",
+    "notes": "メモ",
+    "notesPlaceholder": "このテーブルのダイアグラム上のメモ"
+  },
+  "edit": {
+    "toggle": "編集",
+    "done": "編集を終了",
+    "readOnly": "接続は読み取り専用です。ダイアグラムではデータベースは変更されません",
+    "newTable": "新しいテーブル",
+    "markNew": "新規",
+    "markChanged": "変更あり",
+    "hint": "ダブルクリックでテーブルを編集 · キャンバスをダブルクリックで追加 · ● から別の列へドラッグしてリレーションを作成",
+    "handle": "別の列へドラッグしてリレーションを作成",
+    "deleteTable": "テーブルを削除",
+    "deleteColumn": "列を削除",
+    "deleteRelation": "リレーションを削除",
+    "deleteTableConfirm": "テーブル「{{name}}」を削除しますか？",
+    "deleteColumnConfirm": "「{{table}}」の列「{{column}}」を削除しますか？その列のインデックスも一緒に削除されます。",
+    "deleteRelationConfirm": "リレーション {{relation}} を削除しますか？",
+    "dependents": "次のリレーションも削除されます：",
+    "changes_other": "{{count}} 件の変更",
+    "discard": "破棄",
+    "discardConfirm_other": "未適用の変更 {{count}} 件を破棄しますか？",
+    "nameTaken": "データベースには既にテーブル「{{name}}」があります",
+    "renameBlocked": "ダイアグラムでは既存の列の名前は変更できません。エクスプローラーの「名前を変更…」を使ってください",
+    "relationsDropped_other": "存在しない列を使っていたリレーションを {{count}} 件削除しました",
+    "viewScript": "スクリプトを表示",
+    "checksDependents": "次の CHECK 制約も削除されます："
+  },
+  "relation": {
+    "title": "新しいリレーション",
+    "name": "名前",
+    "onDelete": "削除時",
+    "onUpdate": "更新時",
+    "engineDefault": "エンジンの判断に任せる",
+    "sameColumn": "列を自分自身に関連付けることはできません",
+    "exists": "そのリレーションは既に存在します",
+    "typeMismatch": "型が一致しません：{{from}} と {{to}}",
+    "targetNotUnique": "{{column}} は主キーでも一意でもありません。エンジンがリレーションを拒否する場合があります",
+    "tooLongBytes": "名前が {{max}} バイトを超えています。エンジンが許容する最大長です",
+    "tooLongChars": "名前が {{max}} 文字を超えています。エンジンが許容する最大長です"
+  },
+  "review": {
+    "title": "変更のスクリプト",
+    "intro": "{{where}} で実行されます。",
+    "openAsQuery": "クエリとして開く",
+    "applied_other": "{{count}} 件の文を適用しました",
+    "lost": "データごと削除されます：",
+    "lostConfirm": "これらの変更により、テーブルと列がデータごと削除されます：",
+    "notRun": "これらのステートメントは実行されませんでした。データベースを再読み込みしました。変更をやり直す必要があります。"
+  },
+  "snapshot": {
+    "save": "スナップショットとして保存…",
+    "title": "ダイアグラムのテーブルを、未適用の変更を含めてスキーマのスナップショットとして保存し、後で比較できます"
   }
 }

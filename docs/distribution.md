@@ -72,6 +72,14 @@ installer is per-user by default (`tauri.conf.json` doesn't set
 `%LocalAppData%\DBine`. winget can then upgrade it, and so can DBine's own
 updater: both run the same setup, which replaces the installed version.
 
+The installer also adds `%LocalAppData%\DBine\bin` (holding `dbine.cmd`, the
+[command line](cli.md)) to the user PATH, once however many times it runs
+(duplicates written any way are merged), and the uninstaller removes every
+entry of it. A PATH too long for the installer to read whole is left alone
+(`src-tauri/windows/installer-hooks.nsh`). The `.msi`, a per-machine
+install, puts `<Program Files>\DBine\bin` on the system PATH instead and
+takes it off on uninstall (`src-tauri/windows/cli-path.wxs`).
+
 ### What the workflow does
 
 - **Tool:** [Komac](https://github.com/russellbanks/Komac) 2.16.0, the
@@ -135,7 +143,7 @@ The package is `dbine-bin` (x86_64; provides and conflicts with `dbine`).
 It repackages the release's `.deb`: makepkg downloads it, the PKGBUILD
 extracts `data.tar.*` and installs
 
-- `/usr/bin/dbine`;
+- `/usr/bin/dbine`, which is also the [command line](cli.md);
 - `/usr/share/applications/dbine.desktop`;
 - the icons under `/usr/share/icons/hicolor/<size>/apps/dbine.png` (32,
   128, 256 and 512; the bundler names the 256 folder `256x256@2`, the

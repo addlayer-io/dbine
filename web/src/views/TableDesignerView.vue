@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
 import { errorMessage } from '../api/client';
@@ -11,12 +11,13 @@ import { confirmRows, joinStatements, syncConfirmItems, syncRunOutcome, type Con
 import CodeEditor from '../components/CodeEditor.vue';
 import { useTranslation } from 'i18next-vue';
 import { tb } from '../i18n/backend';
-import { lineComment } from '../composables/scriptComment';
+import { syncScriptText } from '../composables/syncScriptText';
 import { isProdConnection } from '../composables/tags';
 import { useConnectionsStore } from '../stores/connections';
 import { vKeyActivate } from '../composables/keyActivate';
 import { indexableVectorType, sameVectorIndex } from '../composables/vector';
 import { metricLabel, paramLabel, vectorIndexLine } from '../composables/vectorLabels';
+import { FK_ACTIONS, checksUsing, origOf } from '../composables/designerDraft';
 
 // Designer for a new table / collection / index / key… in any engine. What
 // it offers comes entirely from the driver's DesignerSpec; it builds a
@@ -28,6 +29,11 @@ import { metricLabel, paramLabel, vectorIndexLine } from '../composables/vectorL
 // designed (`schema_sync_script`, as "Comparar esquemas"), reviewed before
 // it runs. A column renamed in the grid goes through `resolveRename` (the
 // "Renombrar" impact and script); those scripts run first, then the ALTER.
+//
+// With `draft`, it edits the ER diagram's in-memory copy of a table
+// (docs/er-diagram.md): "Aplicar al diagrama" hands the table back (`apply`)
+// and nothing runs. In edit mode `base` is the table as the database has it:
+// the ALTER starts from it, and only its columns and indexes are "existing".
 
 export type DesignerSection = 'columns' | 'indexes' | 'foreign_keys' | 'options' | 'script';
 
@@ -56,10 +62,15 @@ const props = withDefaults(defineProps<{
   /** Edit mode: the database's code objects (views over the table are made
    *  again around the ALTER, and the triggers of a rebuilt table). */
   codeObjects?: CodeObject[];
+  /** The ER diagram's panel: "Aplicar al diagrama" emits `apply`; nothing runs. */
+  draft?: boolean;
+  /** Draft edit mode: the table as the database has it (`initial` is the diagram's copy). */
+  base?: TableSchema;
 }>(), {
   schemas: () => [], existingTables: () => [], initial: undefined,
   language: 'sql', dialect: '', initialSection: 'columns',
   alter: false, resolveRename: null, renameBlocked: null, atomic: false, codeObjects: () => [],
+  draft: false, base: undefined,
 });
 
 const emit = defineEmits<{
@@ -67,6 +78,8 @@ const emit = defineEmits<{
   altered: [table: TableSchema];
   close: [];
   'open-script': [ddl: string];
+  /** Draft mode: the table as designed, and (edit mode) the designer's reading of `base`. */
+  apply: [table: TableSchema, baseline: TableSchema | null];
 }>();
 
 const { t } = useTranslation();
@@ -154,8 +167,16 @@ function newCol(o: Partial<ColRow> = {}): ColRow {
   };
 }
 
-function load() {
-  const t = props.initial;
+/** Edit mode: the table whose hidden parts (CHECKs, index settings, options it
+ *  doesn't offer) are kept; set by `load`. */
+const source = shallowRef<TableSchema | undefined>(undefined);
+/** Draft edit mode: the columns and indexes the database has. */
+const baseColumns = computed(() => (props.draft && props.base ? new Set(props.base.columns.map((c) => c.name)) : null));
+const baseIndexes = computed(() => (props.draft && props.base ? new Set(props.base.indexes.map((i) => i.name)) : null));
+
+function load(from: TableSchema | undefined = props.initial) {
+  const t = from;
+  source.value = props.alter ? from : undefined;
   const spec = props.spec;
   name.value = t?.name ?? '';
   schema.value = t?.schema
@@ -167,7 +188,7 @@ function load() {
       name: c.name, data_type: c.data_type, nullable: c.nullable, default_value: c.default_value ?? '',
       pk: pkCols.has(c.name), auto_increment: c.auto_increment, comment: c.comment ?? '',
       options: optsIn(spec.column_options, c.options),
-      orig: props.alter ? c.name : null, confirmed: c.name,
+      orig: origOf(c.name, props.alter, baseColumns.value), confirmed: c.name,
     }));
   } else if (spec.primary_key) {
     cols.value = [newCol({ name: 'id', data_type: defaultIdType(), nullable: false, pk: true, auto_increment: spec.auto_increment })];
@@ -176,7 +197,7 @@ function load() {
   }
   idxs.value = (t?.indexes ?? []).map((i) => ({
     key: nextKey(), name: i.name, columns: [...i.columns], unique: i.unique, kind: i.kind ?? '', filter: i.filter ?? '',
-    orig: props.alter ? i.name : null,
+    orig: origOf(i.name, props.alter, baseIndexes.value),
     vector: !!i.vector, algorithm: i.vector?.algorithm ?? '', metric: i.vector?.metric ?? '', params: { ...i.vector?.params },
   }));
   fks.value = (t?.foreign_keys ?? []).map((f) => ({
@@ -218,7 +239,7 @@ const table = computed<TableSchema>(() => {
   // Edit mode: what the designer doesn't show is kept as the table has it
   // (CHECKs, index INCLUDE and settings, options it doesn't offer, the key's
   // column order), so a rebuilt table or a recreated index doesn't lose it.
-  const src = props.alter ? props.initial : undefined;
+  const src = source.value;
   const now = new Map(cols.value.filter((c) => c.orig).map((c) => [c.orig!, c.name.trim()]));
   const cur = (n: string) => (now.has(n) ? now.get(n)! : n);
   const alive = (n: string) => !!n && colNames.value.includes(n);
@@ -270,13 +291,19 @@ const table = computed<TableSchema>(() => {
         };
       })
       : [],
-    ...(src?.checks?.length ? { checks: JSON.parse(JSON.stringify(src.checks)) } : {}),
+    // A CHECK that names a column that goes can't stay: the engine refuses the DROP COLUMN
+    // (or the rebuilt table) while it's there.
+    ...(src?.checks?.length ? { checks: JSON.parse(JSON.stringify(src.checks.filter((k) => !droppedChecks.value.includes(k)))) } : {}),
     comment: spec.comments && tableComment.value.trim() ? tableComment.value.trim() : null,
     options: { ...src?.options, ...optsOut(spec.table_options, tableOpts) },
   };
 });
 
 const colNames = computed(() => cols.value.map((c) => c.name.trim()).filter(Boolean));
+/** Edit mode: the columns the table has that the design removes. */
+const removedColumns = computed(() => (source.value?.columns ?? []).map((c) => c.name).filter((n) => !cols.value.some((r) => r.orig === n)));
+/** Edit mode: the CHECK constraints that go with them. */
+const droppedChecks = computed(() => checksUsing(source.value?.checks, removedColumns.value));
 
 // -- validation ------------------------------------------------------------------------------
 interface Issue { level: 'error' | 'warning'; section: DesignerSection; text: string }
@@ -302,6 +329,10 @@ const issues = computed(() => {
     }
   }
   for (const d of dupNames.value) err('columns', t('designer:issues.duplicateName', { name: d }));
+  for (const k of droppedChecks.value) {
+    const columns = removedColumns.value.filter((c) => checksUsing([k], [c]).length).join(', ');
+    warn('columns', t('designer:issues.checkDropped', { check: k.name ?? k.expression, columns }));
+  }
   if (props.alter) {
     for (const c of cols.value) {
       if (c.orig && c.name.trim() && c.name.trim() !== c.confirmed) err('columns', t('designer:alter.confirmName', { name: c.confirmed }));
@@ -538,7 +569,7 @@ const vspec = computed(() => props.spec.vector_indexes ?? null);
  *  `ARRAY<FLOAT64>`) or pgvector's binary `bit(n)`. */
 const vectorColumns = computed(() => cols.value.filter((c) => c.name.trim() && indexableVectorType(c.data_type)).map((c) => c.name.trim()));
 /** Edit mode: the index as the table has it. */
-const srcIndexOf = (x: IdxRow) => (props.alter && x.orig ? props.initial?.indexes.find((i) => i.name === x.orig) : undefined);
+const srcIndexOf = (x: IdxRow) => (props.alter && x.orig ? source.value?.indexes.find((i) => i.name === x.orig) : undefined);
 /** Edit mode: an index whose vector side changed (turned vector or
  *  ordinary, another algorithm, distance, parameter or vector column). The
  *  engine drops and creates it: a vector index isn't altered in place. */
@@ -620,7 +651,7 @@ function vectorOf(x: IdxRow): VectorIndex {
  *  index's own, shown (and kept as it is). */
 function keptVector(x: IdxRow): string {
   if (vspec.value || !x.orig) return '';
-  return vectorIndexLine(props.initial?.indexes.find((i) => i.name === x.orig)?.vector);
+  return vectorIndexLine(source.value?.indexes.find((i) => i.name === x.orig)?.vector);
 }
 
 // -- foreign keys --------------------------------------------------------------------------
@@ -644,8 +675,6 @@ const targetMap = computed(() => {
 const targetOptions = computed(() =>
   [...targetMap.value.entries()].map(([value, t]) => ({ value, label: t.label })).sort((a, b) =>
     (a.value === SELF ? -1 : b.value === SELF ? 1 : a.label.localeCompare(b.label))));
-
-const FK_ACTIONS = ['CASCADE', 'SET NULL', 'SET DEFAULT', 'RESTRICT', 'NO ACTION'];
 
 function addFk() {
   const base = `fk_${name.value.trim() || t('designer:defaultTableName')}`;
@@ -720,10 +749,7 @@ async function alterScript(): Promise<SyncScript> {
 
 function scriptText(sc: SyncScript): string {
   const c = props.language === 'sql' ? '--' : '//';
-  // Warnings carry server text (names, CHECK expressions): one line each.
-  const warn = sc.warnings.map((w) => lineComment(c, `⚠ ${tb(w)}`)).join('\n');
-  if (!sc.statements.length) return `${warn ? `${warn}\n\n` : ''}${c} ${t(sc.warnings.length ? 'designer:alter.nothingRuns' : 'designer:alter.noChanges')}`;
-  return `${warn ? `${warn}\n\n` : ''}${sc.statements.join('\n\n')}`;
+  return syncScriptText(sc.statements, sc.warnings.map((w) => tb(w)), c, t(sc.warnings.length ? 'designer:alter.nothingRuns' : 'designer:alter.noChanges'));
 }
 
 async function refreshDdl() {
@@ -881,6 +907,17 @@ async function applyReviewed() {
   }
 }
 
+/** Draft mode: the table goes back to the diagram; nothing runs. */
+function applyDraft() {
+  if (errors.value.length) {
+    ElMessage.warning(errors.value[0].text);
+    section.value = errors.value[0].section;
+    return;
+  }
+  const copy = (x: TableSchema) => JSON.parse(JSON.stringify(x)) as TableSchema;
+  emit('apply', copy(table.value), props.alter && baseline ? copy(baseline) : null);
+}
+
 async function openScript() {
   if (!table.value.name) { ElMessage.warning(t('designer:issues.nameMissing')); return; }
   const text = await freshDdl();
@@ -915,8 +952,15 @@ const nameInput = ref<{ focus: () => void } | null>(null);
 nextTick(() => nameInput.value?.focus());
 
 /** The table as loaded, through the same normalization as the edited one:
- *  what the designer doesn't show never turns into a change. */
+ *  what the designer doesn't show never turns into a change. In a diagram's
+ *  draft, the table as the database has it (`base`), read the same way. */
 function takeBaseline() {
+  if (props.alter && props.draft && props.base) {
+    load(props.base);
+    baseline = JSON.parse(JSON.stringify(table.value)) as TableSchema;
+    load(props.initial);
+    return;
+  }
   baseline = props.alter ? JSON.parse(JSON.stringify(table.value)) as TableSchema : null;
 }
 takeBaseline();
@@ -974,7 +1018,10 @@ defineExpose({ table });
         <el-icon><ei-document-add /></el-icon>&nbsp;{{ $t('designer:toolbar.openAsQuery') }}
       </el-button>
       <el-button @click="emit('close')">{{ $t('common:cancel') }}</el-button>
-      <el-button v-if="alter" type="primary" :disabled="!!errors.length || renaming" @click="startReview">
+      <el-button v-if="draft" type="primary" :disabled="!!errors.length || renaming" @click="applyDraft">
+        <el-icon><ei-check /></el-icon>&nbsp;{{ $t('designer:draft.apply') }}
+      </el-button>
+      <el-button v-else-if="alter" type="primary" :disabled="!!errors.length || renaming" @click="startReview">
         <el-icon><ei-view /></el-icon>&nbsp;{{ $t('designer:alter.review') }}
       </el-button>
       <el-button v-else type="primary" :loading="creating" :disabled="!!errors.length" @click="create">

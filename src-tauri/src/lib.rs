@@ -1,4 +1,5 @@
 mod awake;
+mod cli;
 mod commands;
 mod connstring;
 mod dbdocs;
@@ -136,7 +137,12 @@ pub fn run() {
         if migrate {
             identifier::run(std::time::Duration::ZERO, false);
         }
-        std::process::exit(tasks::headless::run(&id));
+        std::process::exit(tasks::headless::run(&id, &context.config().identifier));
+    }
+    // `dbine <command>` from a terminal or a CI job: answered the same way,
+    // with nothing of the app started (cli/mod.rs).
+    if let Some(args) = cli::requested() {
+        std::process::exit(cli::main(args, &context.config().identifier, migrate));
     }
     if migrate {
         // Waits for the old version to close after an update's relaunch.
@@ -638,9 +644,19 @@ pub fn run() {
             commands::saved_migrations::link_saved_migration_run,
             commands::saved_migrations::duplicate_saved_migration,
             commands::saved_migrations::delete_saved_migration,
+            commands::saved_diagrams::list_saved_diagrams,
+            commands::saved_diagrams::get_saved_diagram,
+            commands::saved_diagrams::save_saved_diagram,
+            commands::saved_diagrams::save_saved_diagram_layout,
+            commands::saved_diagrams::rename_saved_diagram,
+            commands::saved_diagrams::duplicate_saved_diagram,
+            commands::saved_diagrams::delete_saved_diagram,
             commands::settings::list_settings,
             commands::settings::set_setting,
             commands::settings::open_support_page,
+            cli::install::cli_command_status,
+            cli::install::cli_command_install,
+            cli::install::cli_command_uninstall,
             link::commands::link_status,
             link::commands::link_configure,
             link::commands::link_invite,

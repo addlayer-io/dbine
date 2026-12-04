@@ -71,7 +71,17 @@
     "autoAlias": "自动添加别名",
     "autoAliasHelp": "在 FROM 或 JOIN 之后补全表名时，编辑器会添加由其各单词首字母组成的别名（order_items → oi），且与语句中的其他别名不同。",
     "viewerLimit": "值查看器上限（MiB）",
-    "viewerLimitHelp": "单元格查看器在获取完整值时最多读取的大小（1 到 128 MiB）。"
+    "viewerLimitHelp": "单元格查看器在获取完整值时最多读取的大小（1 到 128 MiB）。",
+    "cliCommand": "终端中的 dbine 命令",
+    "cliCommandHelp": "创建 /usr/local/bin/dbine（指向此 DBine 副本的链接），以便在终端和脚本中使用 dbine compare、export、docs、run 和 snapshot。",
+    "cliInstall": "安装 dbine 命令",
+    "cliUpdate": "更新链接",
+    "cliRemove": "移除命令",
+    "cliCurrent": "已安装在 {{link}}。",
+    "cliOtherCopy": "{{link}} 指向另一个 DBine 副本。",
+    "cliForeign": "{{link}} 处已有其他程序：DBine 不会替换它。",
+    "cliConfirmInstall": "DBine 将创建指向 {{app}} 的 {{link}}。macOS 可能会要求输入管理员密码。",
+    "cliConfirmRemove": "DBine 将删除 {{link}}。"
   },
   "sync": {
     "folderDialogTitle": "DBine 备份文件夹",

@@ -71,7 +71,17 @@
     "autoAlias": "エイリアスを自動で追加",
     "autoAliasHelp": "FROM または JOIN の後でテーブルを補完すると、単語の頭文字からなるエイリアス（order_items → oi）を追加します。ステートメント内の他のエイリアスとは重複しません。",
     "viewerLimit": "値ビューアーの上限（MiB）",
-    "viewerLimitHelp": "セルのビューアーが完全な値を取得するときに読み取る最大サイズです（1～128 MiB）。"
+    "viewerLimitHelp": "セルのビューアーが完全な値を取得するときに読み取る最大サイズです（1～128 MiB）。",
+    "cliCommand": "ターミナルの dbine コマンド",
+    "cliCommandHelp": "この DBine のコピーへのリンクとして /usr/local/bin/dbine を作成し、ターミナルやスクリプトから dbine compare、export、docs、run、snapshot を使えるようにします。",
+    "cliInstall": "dbine コマンドをインストール",
+    "cliUpdate": "リンクを更新",
+    "cliRemove": "コマンドを削除",
+    "cliCurrent": "{{link}} にインストール済みです。",
+    "cliOtherCopy": "{{link}} は別の DBine のコピーを指しています。",
+    "cliForeign": "{{link}} には別のプログラムがすでにあります。DBine は置き換えません。",
+    "cliConfirmInstall": "DBine は {{app}} を指す {{link}} を作成します。macOS が管理者のパスワードを求める場合があります。",
+    "cliConfirmRemove": "DBine は {{link}} を削除します。"
   },
   "sync": {
     "folderDialogTitle": "DBine のバックアップ用フォルダー",

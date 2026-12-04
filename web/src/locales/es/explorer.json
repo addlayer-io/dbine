@@ -65,7 +65,9 @@
     "file": "Archivo",
     "fileTitle": "Abierto desde {{path}}. No queda guardado al cerrar DBine, salvo que escribas una consulta en él o elijas clic derecho › Guardar conexión.",
     "contexts": "Contextos",
-    "noContexts": "Sin contextos: clic derecho › Nuevo contexto"
+    "noContexts": "Sin contextos: clic derecho › Nuevo contexto",
+    "diagrams": "Diagramas",
+    "noDiagrams": "Sin diagramas"
   },
   "confirm": {
     "deleteConnection": "¿Eliminar la conexión \"{{name}}\"?\n\nTambién se eliminan sus queries guardadas y su contraseña del llavero.",
@@ -122,7 +124,8 @@
     "openInProjects": "Abrir en Proyectos",
     "useThisDatabase": "Usar esta base",
     "saveConnection": "Guardar conexión",
-    "closeFile": "Cerrar archivo"
+    "closeFile": "Cerrar archivo",
+    "newDiagram": "Nuevo diagrama"
   },
   "keySearch": {
     "placeholderPrefix": "Prefijo, por ejemplo /config/",
