@@ -421,7 +421,11 @@ impl Session for SqliteSession {
             .collect();
         self.with(move |c| {
             let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
             for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
                 let issue = match c.prepare(text) {
                     Ok(_) => None,
                     Err(e) => issue_from(*i, text, 0, stmt_err(e, text), is_syntax)?,

@@ -1258,7 +1258,11 @@ impl Session for SpannerSession {
         let d = script::dialect();
         let units = dbine_driver::sql::split_script(sql, &d);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &d, &["select", "with"]) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             self.api
                 .last_status
                 .lock()

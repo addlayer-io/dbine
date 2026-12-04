@@ -129,7 +129,7 @@ installEditorSample.invoke = (cmd: string, args?: Record<string, unknown>): unkn
     return name === 'cerrar_mes' ? [{ params: [{ name: 'p_mes', data_type: 'date', mode: 'in', has_default: false }], returns: '' }] : [];
   }
   if (cmd === 'check_syntax') {
-    if (new URLSearchParams(location.search).get('syntax') === 'unsupported') return { supported: false, findings: [], checked: [] };
+    if (new URLSearchParams(location.search).get('syntax') === 'unsupported') return { supported: false, findings: [], checked: [], skipped: [] };
     const sql = String(args?.sql ?? '');
     const at = sql.indexOf('pedidoz');
     return {
@@ -137,6 +137,7 @@ installEditorSample.invoke = (cmd: string, args?: Record<string, unknown>): unkn
       findings: at < 0 ? [] : [syntaxFinding('syntax-server', sql, at, 'pedidoz', 'syntax error at or near "pedidoz"')],
       // PostgreSQL's check prepares queries and DML; DDL isn't sent.
       checked: splitUnits(sql).filter((u) => PREPARED.test(u.text)).map(({ start, end, line }) => ({ start, end, line })),
+      skipped: [],
     };
   }
   if (cmd === 'split_script' && !args?.statements) return splitUnits(String(args?.sql ?? ''));

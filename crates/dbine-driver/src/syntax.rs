@@ -8,6 +8,7 @@ use crate::error::{Error, Result};
 use crate::model::ScriptError;
 use crate::sql::{leading_keyword, ScriptDialect, ScriptStatement, StatementKind};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 /// A statement the server's parser rejected (`Session::check_syntax`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +34,20 @@ pub struct SyntaxReport {
     /// host older than this field: unknown, so none reads as verified.
     #[serde(default)]
     pub checked: Vec<usize>,
+    /// Units the check left out on purpose, each with why: the app shows
+    /// them as not verified with that reason. Empty from a host older than
+    /// this field.
+    #[serde(default)]
+    pub skipped: Vec<SkippedUnit>,
+}
+
+/// A unit the check didn't send, and why ("no se verificó: …").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkippedUnit {
+    /// The unit's position in `Driver::split_script(sql)`.
+    pub statement_index: usize,
+    /// Why, in Spanish like every backend message (the app translates it).
+    pub reason: String,
 }
 
 impl SyntaxReport {
@@ -41,6 +56,51 @@ impl SyntaxReport {
     pub fn parsed(&mut self, index: usize, issue: Option<SyntaxIssue>) {
         self.checked.push(index);
         self.issues.extend(issue);
+    }
+
+    /// Unit `index` isn't sent, for `reason`.
+    pub fn skip(&mut self, index: usize, reason: impl Into<String>) {
+        self.skipped.push(SkippedUnit {
+            statement_index: index,
+            reason: reason.into(),
+        });
+    }
+
+    /// Whether unit `index` may still be sent; past `deadline` it's skipped
+    /// for time instead (and so is every later one).
+    pub fn in_time(&mut self, deadline: Deadline, index: usize) -> bool {
+        if deadline.passed() {
+            self.skip(index, OUT_OF_TIME);
+            return false;
+        }
+        true
+    }
+}
+
+/// How long a check keeps sending statements, one round trip each. The
+/// ones left when it runs out come back skipped for time, so a slow link
+/// gives the statements checked so far instead of a failed check.
+pub const TIME_BUDGET: Duration = Duration::from_secs(30);
+
+/// The reason of a statement left out because [`TIME_BUDGET`] ran out.
+pub const OUT_OF_TIME: &str = "se acabó el tiempo de la verificación";
+
+/// When a check stops sending statements ([`SyntaxReport::in_time`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Deadline(Instant);
+
+impl Deadline {
+    /// [`TIME_BUDGET`] from now: where every driver's check starts.
+    pub fn start() -> Self {
+        Self::after(TIME_BUDGET)
+    }
+
+    pub fn after(budget: Duration) -> Self {
+        Self(Instant::now() + budget)
+    }
+
+    pub fn passed(self) -> bool {
+        Instant::now() >= self.0
     }
 }
 
@@ -210,6 +270,37 @@ mod tests {
         assert_eq!((r.checked, r.issues), (vec![0, 2], vec![issue]));
     }
 
+    #[test]
+    fn a_report_lists_what_was_skipped_and_why() {
+        let mut r = SyntaxReport::default();
+        r.skip(2, "motivo");
+        assert_eq!(
+            r.skipped,
+            [SkippedUnit {
+                statement_index: 2,
+                reason: "motivo".into()
+            }]
+        );
+        assert!(r.checked.is_empty());
+    }
+
+    /// Past the deadline nothing more is sent: the rest reads as not
+    /// verified (time), the statements already checked stay.
+    #[test]
+    fn past_the_deadline_the_rest_is_skipped_for_time() {
+        let mut r = SyntaxReport::default();
+        assert!(r.in_time(Deadline::after(Duration::from_secs(60)), 0));
+        assert!(!r.in_time(Deadline::after(Duration::ZERO), 1));
+        assert_eq!(
+            r.skipped,
+            [SkippedUnit {
+                statement_index: 1,
+                reason: OUT_OF_TIME.into()
+            }]
+        );
+        assert!(Deadline::start().0 > std::time::Instant::now());
+    }
+
     /// A host older than `checked` answers without it: nothing reads as
     /// verified. An older app reads a newer report too.
     #[test]
@@ -217,9 +308,14 @@ mod tests {
         let old: SyntaxReport =
             serde_json::from_str(r#"{"issues":[{"statement_index":1,"message":"m"}]}"#).unwrap();
         assert_eq!((old.issues.len(), old.checked), (1, vec![]));
+        assert!(old.skipped.is_empty());
         let new = SyntaxReport {
             issues: vec![],
             checked: vec![0, 1],
+            skipped: vec![SkippedUnit {
+                statement_index: 2,
+                reason: "r".into(),
+            }],
         };
         #[derive(Deserialize)]
         struct Older {

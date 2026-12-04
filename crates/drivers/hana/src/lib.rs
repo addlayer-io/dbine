@@ -1076,7 +1076,11 @@ impl Session for HanaSession {
         let d = dialect();
         let units = dbine_driver::sql::split_script(sql, &d);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &d, READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let issue = match self.conn.prepare(&u.text).await {
                 Ok(stmt) => {
                     drop(stmt);

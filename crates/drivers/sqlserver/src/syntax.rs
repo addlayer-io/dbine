@@ -2,14 +2,16 @@
 //! of the text as its own batch. The server only parses it, compiling and
 //! running nothing (DDL included), so every error it answers is the
 //! parser's. A probe first checks the server honours the switch, and a
-//! batch that names a parse-mode switch (it could turn PARSEONLY off and
-//! run what follows) is never sent.
+//! batch that could turn PARSEONLY off and run what follows (it names a
+//! parse-mode switch anywhere, or holds a character the server could read
+//! differently from DBine: `read_only::parse_mode_switch`) is never sent:
+//! it comes back skipped, with why.
 
 use crate::script::script_error;
 use crate::{err, is_desync, SqlServerSession};
-use dbine_driver::read_only::plan_mode_word;
+use dbine_driver::read_only::parse_mode_switch;
 use dbine_driver::sql::{split_script, ScriptDialect, ScriptStatement};
-use dbine_driver::syntax::{issue_from, units_to_check};
+use dbine_driver::syntax::{issue_from, units_to_check, Deadline};
 use dbine_driver::{Error, Result, SyntaxReport};
 use futures::TryStreamExt;
 use tiberius::{MessageItem, ServerMessage};
@@ -20,16 +22,20 @@ pub(crate) const PROBE: &str = "SELECT 1 AS dbine_parse_only_probe";
 const NOT_HONOURED: &str =
     "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor";
 
-/// The units sent: every batch but those naming a parse-mode switch
-/// (`SET PARSEONLY OFF`, NOEXEC, FMTONLY, SHOWPLAN_*).
-pub(crate) fn to_check<'a>(
-    units: &'a [ScriptStatement],
-    d: &ScriptDialect,
-) -> Vec<(usize, &'a ScriptStatement)> {
-    units_to_check(units, d, &[])
-        .into_iter()
-        .filter(|(_, u)| plan_mode_word(&u.text, d).is_none())
-        .collect()
+/// The batches sent, and those left out with why: every batch that could
+/// switch PARSEONLY off ([`parse_mode_switch`]) is left out.
+pub(crate) type Split<'a> = (Vec<(usize, &'a ScriptStatement)>, Vec<(usize, String)>);
+
+pub(crate) fn to_check<'a>(units: &'a [ScriptStatement], d: &ScriptDialect) -> Split<'a> {
+    let mut sent = Vec::new();
+    let mut skipped = Vec::new();
+    for (i, u) in units_to_check(units, d, &[]) {
+        match parse_mode_switch(&u.text, d) {
+            Some(why) => skipped.push((i, why)),
+            None => sent.push((i, u)),
+        }
+    }
+    (sent, skipped)
 }
 
 /// Byte offset in `batch` of the error at 1-based `line`: the token the
@@ -92,14 +98,18 @@ impl SqlServerSession {
         }
         let d = ScriptDialect::tsql();
         let units = split_script(sql, &d);
-        let todo = to_check(&units, &d);
+        let (todo, skipped) = to_check(&units, &d);
+        let mut report = SyntaxReport::default();
+        for (i, why) in skipped {
+            report.skip(i, why);
+        }
         if todo.is_empty() {
-            return Ok(SyntaxReport::default());
+            return Ok(report);
         }
         // Each SET alone in its batch; one the server refuses: unsupported.
         let on = self.answer("SET PARSEONLY ON").await?;
         let res = if on.errors.is_empty() && !on.ran {
-            self.parse_batches(&todo).await
+            self.parse_batches(&todo, report).await
         } else {
             Err(Error::Unsupported(NOT_HONOURED.into()))
         };
@@ -110,12 +120,19 @@ impl SqlServerSession {
         res
     }
 
-    async fn parse_batches(&mut self, todo: &[(usize, &ScriptStatement)]) -> Result<SyntaxReport> {
+    async fn parse_batches(
+        &mut self,
+        todo: &[(usize, &ScriptStatement)],
+        mut report: SyntaxReport,
+    ) -> Result<SyntaxReport> {
+        let deadline = Deadline::start();
         if self.answer(PROBE).await?.ran {
             return Err(Error::Unsupported(NOT_HONOURED.into()));
         }
-        let mut report = SyntaxReport::default();
         for &(i, u) in todo {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let a = self.answer(&u.text).await?;
             if a.ran {
                 return Err(Error::Unsupported(NOT_HONOURED.into()));
@@ -135,6 +152,7 @@ impl SqlServerSession {
             }
         }
         report.checked.dedup();
+        report.skipped.sort_by_key(|u| u.statement_index);
         Ok(report)
     }
 
@@ -197,17 +215,25 @@ mod tests {
         );
     }
 
-    /// A batch naming a parse-mode switch could turn PARSEONLY off and run
-    /// what follows: never sent. DDL is: PARSEONLY never runs it.
+    /// A batch that could turn PARSEONLY off and run what follows is never
+    /// sent: one naming a parse-mode switch anywhere (a string or a comment
+    /// too: the server could end them elsewhere), or holding a lone CR or a
+    /// space-like Unicode character. It comes back skipped, with why. DDL
+    /// is sent: PARSEONLY never runs it.
     #[test]
     fn parse_mode_switches_are_never_sent() {
         let d = ScriptDialect::tsql();
         let units = split_script(
             "SELECT 1\nGO\nSET PARSEONLY OFF\nSELECT 2\nGO\nset noexec off\nGO\n\
-             CREATE TABLE t (x int)\nGO\nSELECT 'parseonly' -- fmtonly\nGO\nset showplan_xml on",
+             CREATE TABLE t (x int)\nGO\nSELECT 'parseonly' -- fmtonly\nGO\nset showplan_xml on\nGO\n\
+             SELECT 1 --x\rSET PARSEONLY OFF\rDROP TABLE dbo.t\nGO\n\
+             SET\u{a0}PARSE\u{a0}ONLY OFF\nGO\nSELECT 2",
             &d,
         );
-        let sent: Vec<usize> = to_check(&units, &d).iter().map(|(i, _)| *i).collect();
-        assert_eq!(sent, [0, 3, 4]);
+        let (sent, skipped) = to_check(&units, &d);
+        let sent: Vec<usize> = sent.iter().map(|(i, _)| *i).collect();
+        assert_eq!(sent, [0, 3, 8]);
+        let skipped: Vec<usize> = skipped.iter().map(|(i, _)| *i).collect();
+        assert_eq!(skipped, [1, 2, 4, 5, 6, 7]);
     }
 }

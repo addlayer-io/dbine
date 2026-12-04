@@ -102,6 +102,46 @@ async fn parse_only_checks_without_running() {
     assert_eq!(after, "7");
 }
 
+/// A batch that could switch PARSEONLY off is never sent, also when the
+/// server would read it differently from DBine: a `--` comment ended by a
+/// lone CR (the server ends it there, DBine's scanner at LF) or NBSPs
+/// between the words. On a read-write session, as a driver host or a
+/// gateway session checks: the table those batches would drop is still
+/// there, and each comes back skipped with why.
+#[tokio::test]
+#[ignore]
+async fn hidden_parse_mode_switches_never_run() {
+    let Some(cfg) = cfg() else {
+        eprintln!("DBINE_TEST_SQLSERVER_URL not set; skipping");
+        return;
+    };
+    let d = driver();
+    let mut admin = d.connect(&cfg, Some("tempdb")).await.unwrap();
+    let drop = "DROP TABLE IF EXISTS dbo.dbine_chk_guard";
+    run(&mut admin, drop).await;
+    run(&mut admin, "CREATE TABLE dbo.dbine_chk_guard (x int)").await;
+
+    let mut s = d.connect(&cfg, Some("tempdb")).await.unwrap();
+    let text = "SELECT 1 --x\rSET PARSEONLY OFF\rDROP TABLE dbo.dbine_chk_guard\nGO\n\
+        SELECT 1\nSET PARSEONLY OFF\nDROP TABLE dbo.dbine_chk_guard\nGO\n\
+        SET\u{a0}PARSEONLY\u{a0}OFF\nDROP TABLE dbo.dbine_chk_guard\nGO\n\
+        SELECT 2";
+    let report = s.check_syntax(text).await;
+    let left = scalar(
+        &mut admin,
+        "SELECT COUNT(*) FROM sys.tables WHERE name = 'dbine_chk_guard'",
+    )
+    .await;
+    run(&mut admin, drop).await;
+
+    assert_eq!(left, "1", "a batch ran: {report:?}");
+    let report = report.unwrap();
+    assert_eq!(report.checked, [3]);
+    let skipped: Vec<usize> = report.skipped.iter().map(|u| u.statement_index).collect();
+    assert_eq!(skipped, [0, 1, 2]);
+    assert!(report.skipped.iter().all(|u| !u.reason.is_empty()));
+}
+
 /// What the check relies on: under `SET PARSEONLY ON` (alone in its batch)
 /// the probe gives no result, so nothing runs.
 #[tokio::test]

@@ -579,7 +579,11 @@ impl Session for LibsqlSession {
         };
         let units = dbine_driver::sql::split_script(sql, &d);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &d, CHECKED) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let issue = match self.client.describe(&u.text).await? {
                 Some(Ok(_)) => None,
                 Some(Err(e)) => issue_from(i, &u.text, 0, step_error(e, true), is_syntax)?,

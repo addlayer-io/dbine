@@ -90,7 +90,7 @@ pub use scheduler::{
     SchedulerInfo, SchedulerItem, SchedulerKind, SchedulerList, SECRET_MASK,
 };
 pub use sort::SortKey;
-pub use syntax::{SyntaxIssue, SyntaxReport};
+pub use syntax::{SkippedUnit, SyntaxIssue, SyntaxReport};
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,

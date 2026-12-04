@@ -1233,7 +1233,11 @@ impl Session for PgSession {
         let _ = self.unshield().await;
         let units = script::split(sql);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &script::DIALECT, script::CHECKED) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let issue = match self.client.prepare(&u.text).await {
                 Ok(_) => None,
                 Err(e) => issue_from(

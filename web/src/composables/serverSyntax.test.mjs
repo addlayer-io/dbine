@@ -3,7 +3,7 @@
 // app's build: nothing imports this file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findingDetail, serverFindings, shiftFindings, uncheckedStatements } from './serverSyntax.ts';
+import { findingDetail, serverFindings, shiftFindings, skippedFindings, skipReasons, stillCurrent, uncheckedStatements } from './serverSyntax.ts';
 
 const f = (start, end, line = 1) => ({ rule: 'syntax-server', severity: 'error', start, end, line, params: { near: 'from', detail: 'x' } });
 
@@ -89,4 +89,28 @@ test('a T-SQL batch is parsed whole, except CREATE or ALTER of a table or an ind
     unit('/* x */ alter table t add b int', 130, 'batch'),
   ];
   assert.deepEqual(uncheckedStatements(units, []).map((u) => u.start), [80, 130]);
+});
+
+test('a statement the check left out gets an info mark on its first line, with why', () => {
+  const text = 'select 1;\nset noexec on\nselect 2';
+  const skipped = [{ start: 10, end: text.length, line: 2, reason: 'menciona NOEXEC' }];
+  const out = skippedFindings(skipped, text, (r) => `[${r}]`);
+  assert.equal(out.length, 1);
+  assert.deepEqual([out[0].rule, out[0].severity, out[0].line], ['syntax-skipped', 'info', 2]);
+  assert.equal(text.slice(out[0].start, out[0].end), 'set noexec on');
+  assert.deepEqual(out[0].params, { reason: '[menciona NOEXEC]' });
+});
+
+test('the reasons a check left statements out, each with how many', () => {
+  const r = (reason) => ({ reason });
+  assert.deepEqual(skipReasons([r('a'), r('b'), r('a')]), [{ reason: 'a', count: 2 }, { reason: 'b', count: 1 }]);
+  assert.deepEqual(skipReasons([]), []);
+});
+
+test("a late answer belongs to the tab only with the same text, connection and database", () => {
+  const asked = { doc: 'select 1', connectionId: 'c1', database: 'db' };
+  assert.equal(stillCurrent(asked, { ...asked }), true);
+  assert.equal(stillCurrent(asked, { ...asked, doc: 'select 12' }), false);
+  assert.equal(stillCurrent(asked, { ...asked, connectionId: 'c2' }), false);
+  assert.equal(stillCurrent(asked, { ...asked, database: 'other' }), false);
 });

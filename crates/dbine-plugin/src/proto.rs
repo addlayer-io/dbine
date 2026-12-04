@@ -2021,6 +2021,10 @@ mod tests {
         let report = dbine_driver::SyntaxReport {
             issues: v,
             checked: vec![0, 1, 3],
+            skipped: vec![dbine_driver::SkippedUnit {
+                statement_index: 2,
+                reason: "r".into(),
+            }],
         };
         let body = rmp_serde::to_vec_named(&Reply::SyntaxIssues(report.clone())).unwrap();
         match rmp_serde::from_slice::<Reply>(&body).unwrap() {

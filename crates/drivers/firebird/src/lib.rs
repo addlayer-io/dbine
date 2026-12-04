@@ -909,7 +909,11 @@ impl Session for FirebirdSession {
             .collect();
         self.run(move |c| {
             let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
             for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
                 let issue = match c.prepare(text) {
                     Ok((_, mut stmt)) => {
                         c.free(&mut stmt);

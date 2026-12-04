@@ -997,7 +997,11 @@ impl Session for DatabricksSession {
         const PREFIX: &str = "EXPLAIN ";
         let units = script::units(sql);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &script::dialect(), READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let sent = format!("{PREFIX}{}", u.text);
             // An analysis error comes back as the plan's text: parsed.
             let issue = match self.run(&sent, 10_000, None).await {

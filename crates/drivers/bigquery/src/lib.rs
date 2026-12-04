@@ -689,7 +689,11 @@ impl BigQuerySession {
         use dbine_driver::syntax::{issue_from, units_to_check};
         let units = script::units(sql);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &script::dialect(), &[]) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let issue = match self.dry_run(&u.text).await {
                 Ok(_) => None,
                 Err(Error::Query(m)) => issue_from(

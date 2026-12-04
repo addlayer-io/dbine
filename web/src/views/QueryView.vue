@@ -41,7 +41,7 @@ import { estimateLabel, estimateTip, runningEta, runningLabel, runningTip, summa
 import EtaBar from '../components/EtaBar.vue';
 import { lintSourceFor, type LintProblem } from '../composables/lint';
 import { lintApi } from '../api/lint';
-import { shiftFindings, uncheckedStatements, type ServerSyntax } from '../composables/serverSyntax';
+import { shiftFindings, skippedFindings, skipReasons, stillCurrent, uncheckedStatements, type ServerSyntax } from '../composables/serverSyntax';
 import { nameAt, unknownNames, type NameIndex } from '../composables/nameRefs';
 import { daxOtherNames } from '../composables/daxLanguage';
 import { useTableHover } from '../composables/tableHoverData';
@@ -509,6 +509,7 @@ function dropServerSyntax() {
   if (!serverSyntax.value) return;
   serverSyntax.value = null;
   editor.value?.dropDiagnostics('syntax-server');
+  editor.value?.dropDiagnostics('syntax-skipped');
 }
 // The marks leave on the next edit (at once, not when the linter runs
 // again), and with another connection or database.
@@ -521,31 +522,39 @@ async function checkSyntax(part?: string, from = 0) {
   if (!syntaxCheckable.value || checkingSyntax.value) return;
   const r = part === undefined ? editor.value?.runnable() ?? { text: text.value, from: 0 } : { text: part, from };
   if (!r.text.trim()) return;
-  const doc = text.value;
-  const { connectionId, database } = props.tab;
+  const asked = { doc: text.value, connectionId: props.tab.connectionId, database: props.tab.database };
+  const now = () => ({ doc: text.value, connectionId: props.tab.connectionId, database: props.tab.database });
+  const { doc, connectionId, database } = asked;
   checkingSyntax.value = true;
   try {
     // Every statement of the text, as the check numbered them: what the server didn't parse is said so, not passed as clean.
     const [res, units] = await Promise.all([lintApi.checkSyntax(connectionId, database, r.text), api.splitScript({ connectionId, sql: r.text })]);
+    // A late answer for another connection or database says nothing.
+    if (props.tab.connectionId !== connectionId || props.tab.database !== database) return;
     if (!res.supported) {
       ElMessage.info({ message: t('query:syntaxCheck.unavailable', { engine: driver.value?.name ?? '' }), duration: 4000 });
       return;
     }
-    if (text.value === doc) {
-      serverSyntax.value = { doc, findings: shiftFindings(res.findings, r.from, doc) };
+    const skipped = res.skipped;
+    // The marks only on the text that was checked.
+    if (stillCurrent(asked, now())) {
+      serverSyntax.value = { doc, findings: shiftFindings([...res.findings, ...skippedFindings(skipped, r.text, tb)], r.from, doc) };
       await nextTick();
       editor.value?.relint();
     }
     const found = res.findings.length;
-    const unchecked = uncheckedStatements(units, res.findings, res.checked).length;
+    const left = new Set(skipped.map((u) => u.start));
+    const unchecked = uncheckedStatements(units, res.findings, res.checked).filter((u) => !left.has(u.start)).length;
+    const notVerified = unchecked + skipped.length;
     const all = units.filter((u) => u.kind !== 'client_command').length;
     // Nothing read at all: only "no se verificó", never "no encontró errores".
     const message = [
-      found ? t('query:syntaxCheck.found', { count: found }) : unchecked && unchecked === all ? '' : t('query:syntaxCheck.clean'),
+      found ? t('query:syntaxCheck.found', { count: found }) : notVerified && notVerified >= all ? '' : t('query:syntaxCheck.clean'),
       unchecked ? t('query:syntaxCheck.unchecked', { count: unchecked }) : '',
+      ...skipReasons(skipped).map((s) => t('query:syntaxCheck.skipped', { count: s.count, reason: tb(s.reason) })),
     ].filter(Boolean).join('. ');
-    const type = found ? 'warning' : unchecked ? 'info' : 'success';
-    ElMessage({ type, message, duration: unchecked ? 6000 : 3000, showClose: !!unchecked });
+    const type = found ? 'warning' : notVerified ? 'info' : 'success';
+    ElMessage({ type, message, duration: notVerified ? 6000 : 3000, showClose: !!notVerified });
   } catch (e) {
     ElMessage.warning({ message: t('query:syntaxCheck.failed', { error: errorMessage(e) }), duration: 8000, showClose: true });
   } finally {

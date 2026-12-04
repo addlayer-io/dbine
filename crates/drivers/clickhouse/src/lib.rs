@@ -1363,7 +1363,11 @@ impl Session for ClickHouseSession {
         let d = dialect();
         let units = dbine_driver::sql::split_script(sql, &d);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &d, &[]) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let sent = format!("{PARSE_ONLY}{}", u.text);
             let r = match self.send(&sent, &[], false).await {
                 Ok(Body::Rows(resp)) => read_rows(resp, &mut QueryOutcome::default(), 1, false)

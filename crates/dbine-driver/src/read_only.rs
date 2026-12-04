@@ -600,6 +600,41 @@ pub fn plan_mode_word(sql: &str, dialect: &ScriptDialect) -> Option<String> {
     plan_word(&name_tokens(&expose_versioned(sql, dialect), dialect))
 }
 
+/// The words that switch SQL Server's parse mode, as a server that folds
+/// case reads them (`SHOWPLAN` covers every `SHOWPLAN_*`).
+const PARSE_MODE_WORDS: &[&str] = &["PARSEONLY", "NOEXEC", "FMTONLY", "SHOWPLAN"];
+
+/// Why `sql` must not reach a check that parses under a session mode (SQL
+/// Server's `SET PARSEONLY`), as "no se verificó" says it; `None`: it may.
+/// The server must never be able to switch the mode off and run what
+/// follows, and it would if it read the text differently from DBine. So the
+/// text is left out when:
+/// - a parse-mode word appears anywhere in it, strings and comments
+///   included, in any letter case, Unicode case folding too (`ſ` is an `S`
+///   to a server that ignores case);
+/// - a carriage return without a line feed, or a space-like Unicode
+///   character, could make the server end a comment or a word where DBine
+///   doesn't.
+pub fn parse_mode_switch(sql: &str, dialect: &ScriptDialect) -> Option<String> {
+    if has_lone_cr(sql) {
+        return Some("tiene un retorno de carro sin salto de línea".into());
+    }
+    if let Some(c) = ambiguous_space(sql) {
+        let code = format!("U+{:04X}", c as u32);
+        return Some(format!("tiene un espacio Unicode ambiguo ({code})"));
+    }
+    let word = plan_mode_word(sql, dialect).or_else(|| {
+        let folded: String = sql.chars().flat_map(char::to_uppercase).collect();
+        PARSE_MODE_WORDS
+            .iter()
+            .find(|w| folded.contains(*w))
+            .map(|w| w.to_string())
+    })?;
+    Some(format!(
+        "menciona {word}, que cambiaría el modo de análisis del servidor"
+    ))
+}
+
 fn plan_word(toks: &[crate::sql::NameToken]) -> Option<String> {
     toks.iter()
         .find(|t| {
@@ -1043,22 +1078,13 @@ impl Session for ReadOnlySession {
     async fn index_usage(&mut self, table: &ObjectRef) -> Result<Option<crate::IndexUsageReport>> {
         self.inner.index_usage(table).await
     }
-    /// The server only parses, but a batch that switches the parse mode
-    /// off would run what follows it: such text is never passed on, nor
-    /// text whose comments could end where the guard doesn't see it.
+    /// The check only parses: prepare- and plan-based engines have no mode
+    /// to switch back, and the one that parses under a session mode (SQL
+    /// Server's `SET PARSEONLY`) leaves out, with its reason, every batch
+    /// that trips [`parse_mode_switch`], with its own split of the text
+    /// (which only the driver knows), and checks the rest. So the whole
+    /// text goes through, rather than refusing it for one statement.
     async fn check_syntax(&mut self, sql: &str) -> Result<crate::syntax::SyntaxReport> {
-        let refused = if has_lone_cr(sql) {
-            Some("CR".to_string())
-        } else if let Some(c) = ambiguous_space(sql) {
-            Some(format!("U+{:04X}", c as u32))
-        } else {
-            plan_mode_word(sql, &self.dialect)
-        };
-        if let Some(kw) = refused {
-            return Err(Error::Query(format!(
-                "Conexión de solo lectura: la verificación de sintaxis no admite {kw}."
-            )));
-        }
         self.inner.check_syntax(sql).await
     }
     async fn dependents(
@@ -1546,6 +1572,7 @@ mod tests {
                     message: "m".into(),
                 }],
                 checked: vec![0],
+                skipped: vec![],
             })
         }
     }
@@ -1592,20 +1619,46 @@ mod tests {
         assert_eq!(*log.lock().unwrap(), ["syntax SELECT 1"]);
     }
 
+    /// The wrapper doesn't refuse a whole text for one statement: the
+    /// driver whose check runs under a session mode (SQL Server) leaves out,
+    /// with its reason, each batch that trips [`super::parse_mode_switch`],
+    /// and checks the rest. Prepare- and plan-based checks have no mode.
     #[test]
-    fn parse_mode_switches_never_reach_check_syntax() {
+    fn check_syntax_leaves_parse_mode_switches_to_the_driver() {
         use crate::Session;
         let (mut ro, log) = syntax_recorder();
-        assert!(matches!(
-            ready(ro.check_syntax("SET PARSEONLY OFF\nCREATE TABLE t (x int)")),
-            Err(crate::error::Error::Query(_))
-        ));
-        // Where a comment ends would depend on the server: refused too.
-        assert!(matches!(
-            ready(ro.check_syntax("SELECT 1 -- x\rSET NOEXEC OFF")),
-            Err(crate::error::Error::Query(_))
-        ));
-        assert!(log.lock().unwrap().is_empty());
+        let text = "SELECT 1\nGO\nSET NOEXEC ON\nGO\nSELECT\u{a0}2 -- x\rSELECT 3";
+        assert!(ready(ro.check_syntax(text)).is_ok());
+        assert_eq!(*log.lock().unwrap(), [format!("syntax {text}")]);
+    }
+
+    /// What could make a server checking under `SET PARSEONLY` switch it
+    /// off and run the rest: a parse-mode word anywhere (strings, comments
+    /// and any letter case included), or a character that could make the
+    /// server end a comment or a word where DBine doesn't.
+    #[test]
+    fn parse_mode_switch_finds_what_could_switch_the_server_back() {
+        use crate::sql::ScriptDialect;
+        let t = ScriptDialect::tsql();
+        for s in [
+            "SELECT 1 --x\rSET PARSEONLY OFF\rDROP TABLE dbo.t",
+            "SELECT 1\nSET PARSEONLY OFF\nDROP TABLE dbo.t",
+            "SET\u{a0}PARSEONLY\u{a0}OFF\nDROP TABLE dbo.t",
+            "SELECT 'x' AS [set parseonly off]",
+            "-- fmtonly\nSELECT 1",
+            "SET PAR\u{17f}EONLY OFF",
+            "set showplan_text on",
+            "SET NOEXEC OFF",
+        ] {
+            assert!(super::parse_mode_switch(s, &t).is_some(), "{s:?}");
+        }
+        assert_eq!(
+            super::parse_mode_switch("SELECT 1\r\nFROM t\nWHERE a = 'b'", &t),
+            None
+        );
+        assert!(super::parse_mode_switch("SET PARSEONLY OFF", &t)
+            .unwrap()
+            .contains("PARSEONLY"));
     }
 
     #[test]

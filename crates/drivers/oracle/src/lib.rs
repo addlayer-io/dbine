@@ -1200,7 +1200,11 @@ impl Session for OracleSession {
         let autocommit = self.autocommit;
         self.run(move |c| {
             let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
             for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
                 let id = statement_id();
                 let sent = explain_into_plan_table(c, &id, text);
                 forget_plan(c, &id, autocommit)?;

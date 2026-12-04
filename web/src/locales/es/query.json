@@ -24,6 +24,9 @@
     "unchecked_one": "1 sentencia no se verificó (CREATE o ALTER de tablas e índices, bloques y lo que el servidor no analiza sin ejecutarlo)",
     "unchecked_many": "{{count}} sentencias no se verificaron (CREATE o ALTER de tablas e índices, bloques y lo que el servidor no analiza sin ejecutarlo)",
     "unchecked_other": "{{count}} sentencias no se verificaron (CREATE o ALTER de tablas e índices, bloques y lo que el servidor no analiza sin ejecutarlo)",
+    "skipped_one": "1 sentencia no se verificó: {{reason}}",
+    "skipped_many": "{{count}} sentencias no se verificaron: {{reason}}",
+    "skipped_other": "{{count}} sentencias no se verificaron: {{reason}}",
     "unavailable": "La verificación en el servidor no está disponible para {{engine}}",
     "failed": "No se pudo verificar la sintaxis: {{error}}"
   },

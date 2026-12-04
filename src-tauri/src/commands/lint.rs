@@ -92,8 +92,10 @@ fn findings(sql: &str, profile: Profile, grammar: Option<Grammar>) -> Vec<LintFi
         .collect()
 }
 
-/// "Verificar sintaxis" waits this long for the server.
-const CHECK_LIMIT: Duration = Duration::from_secs(30);
+/// "Verificar sintaxis" waits this long for the server. The drivers stop
+/// sending statements earlier (`syntax::TIME_BUDGET`) and say which were
+/// left, so this only stops a server that doesn't answer at all.
+const CHECK_LIMIT: Duration = Duration::from_secs(60);
 /// A text with more statements than this isn't sent.
 const MAX_UNITS: usize = 1000;
 
@@ -117,6 +119,19 @@ pub struct SyntaxCheck {
     /// where parsing could run it, a parse-mode switch, a block). Empty
     /// from an older driver host or Bastion: unknown, none verified.
     pub checked: Vec<CheckedUnit>,
+    /// The statements the check left out on purpose, with why (a batch that
+    /// could switch SQL Server's parse mode, the time running out).
+    pub skipped: Vec<SkippedOut>,
+}
+
+/// A statement the check left out, at the text's UTF-16 offsets, and why
+/// (a backend message, in Spanish).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SkippedOut {
+    pub start: usize,
+    pub end: usize,
+    pub line: u32,
+    pub reason: String,
 }
 
 /// A statement the server parsed, at the text's UTF-16 offsets.
@@ -176,11 +191,13 @@ pub async fn check_syntax(
             supported: true,
             findings: server_findings(&args.sql, &units, &report.issues),
             checked: checked_units(&args.sql, &units, &report.checked),
+            skipped: skipped_units(&args.sql, &units, &report.skipped),
         },
         None => SyntaxCheck {
             supported: false,
             findings: Vec::new(),
             checked: Vec::new(),
+            skipped: Vec::new(),
         },
     })
 }
@@ -259,6 +276,26 @@ fn checked_units(sql: &str, units: &[ScriptStatement], checked: &[usize]) -> Vec
             start: pos.at(u.start),
             end: pos.at(u.end),
             line: u.line,
+        })
+        .collect()
+}
+
+/// The units the check left out (unknown ones dropped), at the UTF-16
+/// offsets of `sql`, with why.
+fn skipped_units(
+    sql: &str,
+    units: &[ScriptStatement],
+    skipped: &[dbine_driver::SkippedUnit],
+) -> Vec<SkippedOut> {
+    let pos = Utf16::new(sql);
+    skipped
+        .iter()
+        .filter_map(|s| Some((units.get(s.statement_index)?, s)))
+        .map(|(u, s)| SkippedOut {
+            start: pos.at(u.start),
+            end: pos.at(u.end),
+            line: u.line,
+            reason: s.reason.clone(),
         })
         .collect()
 }
@@ -380,6 +417,41 @@ mod tests {
                 }
             ]
         );
+    }
+
+    /// A statement the check left out comes with where it is and why.
+    #[test]
+    fn skipped_units_say_where_and_why() {
+        let sql = "select 'ñ';\nset noexec on;\nselect 2";
+        let u = units(sql);
+        let at = |s: &str| sql[..sql.find(s).unwrap()].encode_utf16().count();
+        let skipped = [
+            dbine_driver::SkippedUnit {
+                statement_index: 1,
+                reason: "r".into(),
+            },
+            dbine_driver::SkippedUnit {
+                statement_index: 7,
+                reason: "x".into(),
+            },
+        ];
+        assert_eq!(
+            skipped_units(sql, &u, &skipped),
+            [SkippedOut {
+                start: at("set noexec"),
+                end: at("set noexec") + "set noexec on".len(),
+                line: 2,
+                reason: "r".into(),
+            }]
+        );
+    }
+
+    /// The drivers stop sending statements when their budget runs out and
+    /// say which were left; the command's own limit only stops a server
+    /// that doesn't answer at all, so it comes later.
+    #[test]
+    fn the_hard_limit_outlasts_the_drivers_budget() {
+        assert!(CHECK_LIMIT >= dbine_driver::syntax::TIME_BUDGET * 2);
     }
 
     #[test]

@@ -45,6 +45,17 @@ export interface SyntaxCheck {
    *  (DDL where parsing could run it, a parse-mode switch, a block). Empty
    *  from an older driver host or Bastion: unknown. */
   checked: CheckedUnit[];
+  /** The statements the check left out on purpose, with why. */
+  skipped: SkippedUnit[];
+}
+
+/** A statement the check left out, at the checked text's positions
+ *  (UTF-16), and why: a backend message, in Spanish (`tb()` translates it). */
+export interface SkippedUnit {
+  start: number;
+  end: number;
+  line: number;
+  reason: string;
 }
 
 export const lintApi = {

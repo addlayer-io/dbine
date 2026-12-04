@@ -2220,7 +2220,11 @@ impl Session for MySqlSession {
         let d = crate::script_dialect(self.variant);
         let units = dbine_driver::sql::split_script(sql, &d);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &d, crate::CHECKED) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let issue = match self.conn.prep(u.text.as_str()).await {
                 Ok(stmt) => {
                     if let Err(e) = self.conn.close(stmt).await {

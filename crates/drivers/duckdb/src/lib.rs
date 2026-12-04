@@ -913,7 +913,11 @@ impl Session for DuckDbSession {
             .collect();
         self.with(move |c| {
             let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
             for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
                 let issue = match c.prepare_single(text) {
                     Ok(Some(_)) => None,
                     Ok(None) => continue,

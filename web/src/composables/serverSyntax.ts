@@ -1,4 +1,4 @@
-import type { CheckedUnit, LintFinding } from '../api/lint';
+import type { CheckedUnit, LintFinding, SkippedUnit } from '../api/lint';
 import type { ScriptUnit } from '../api/types';
 
 // "Verificar sintaxis" (⌘⇧K): what the server's parser rejected, as editor
@@ -103,4 +103,36 @@ export function uncheckedStatements<U extends Pick<ScriptUnit, 'text' | 'start' 
     if (tableOrIndexDdl(words)) return true;
     return u.kind !== 'batch' && !CHECKED_WORDS.has(words[0] ?? '');
   });
+}
+
+/** Marks for the statements the check left out (`SyntaxCheck.skipped`): an
+ *  info on the first line of each, with why (`translate`: the backend's
+ *  Spanish in the UI's language). At the checked text's positions. */
+export function skippedFindings(skipped: SkippedUnit[], text: string, translate: (reason: string) => string): LintFinding[] {
+  return skipped.map((u) => {
+    const nl = text.indexOf('\n', u.start);
+    const end = nl >= 0 && nl < u.end ? nl : u.end;
+    return { rule: 'syntax-skipped', severity: 'info', start: u.start, end, line: u.line, params: { reason: translate(u.reason) } };
+  });
+}
+
+/** The reasons a check left statements out, each with how many, in the
+ *  order they first came. */
+export function skipReasons(skipped: Pick<SkippedUnit, 'reason'>[]): { reason: string; count: number }[] {
+  const out: { reason: string; count: number }[] = [];
+  for (const { reason } of skipped) {
+    const seen = out.find((r) => r.reason === reason);
+    if (seen) seen.count++;
+    else out.push({ reason, count: 1 });
+  }
+  return out;
+}
+
+/** What a check was asked about: its text, connection and database. */
+export interface CheckTarget { doc: string; connectionId: string; database: string }
+
+/** Whether a check's (late) answer still belongs to the tab: the same text,
+ *  on the same connection and database, as when it was asked. */
+export function stillCurrent(asked: CheckTarget, now: CheckTarget): boolean {
+  return asked.doc === now.doc && asked.connectionId === now.connectionId && asked.database === now.database;
 }

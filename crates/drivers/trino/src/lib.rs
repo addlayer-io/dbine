@@ -941,7 +941,11 @@ impl Session for TrinoSession {
         let d = script_dialect();
         let units = dbine_driver::sql::split_script(sql, &d);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &d, READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let sent = format!("{VALIDATE}{}", u.text);
             self.last_error = None;
             let issue = match self.run(&sent, 1, &mut QueryOutcome::default()).await {
