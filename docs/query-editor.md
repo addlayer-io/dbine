@@ -519,7 +519,8 @@ The list opens by itself after the blank and the item is first. Identity and
 auto-increment columns (those the engine reports as auto-increment, and
 `GENERATED … AS IDENTITY`) and computed ones (`GENERATED ALWAYS AS (…)`,
 SQL Server's `AS (…) [PERSISTED]`, `rowversion`, and `timestamp` on SQL Server
-and SAP ASE, where the server writes it) are left out. The flags come from the
+and SAP ASE, where the server writes it; on SAP SQL Anywhere `timestamp` is a
+date and stays) are left out. The flags come from the
 database's structure where it was read for foreign keys, else from the
 columns the explorer loaded for that table (loaded on demand, as for `*`).
 Read-only editors don't offer it.

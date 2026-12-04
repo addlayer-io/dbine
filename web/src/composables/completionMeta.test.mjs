@@ -48,6 +48,21 @@ test('identity and computed columns by engine spelling', () => {
   assert.equal(isIdentity('int', false), false);
 });
 
+test('timestamp is a row version on SAP ASE, a date on SAP SQL Anywhere (both the sybase dialect)', () => {
+  // SAP ASE (driver `sybase`): written by the server, out of the lists.
+  assert.equal(isGenerated('timestamp', 'sybase', 'sybase'), true);
+  const ase = metaFromColumns('dbo', 'pedidos', [info('alta', 'timestamp'), info('nombre', 'varchar(40)')], 'sybase', 'sybase');
+  assert.deepEqual(ase.columns.map((c) => [c.name, c.generated]), [['alta', true], ['nombre', false]]);
+  // SAP SQL Anywhere (driver `sqlanywhere`): a regular date column.
+  assert.equal(isGenerated('timestamp', 'sybase', 'sqlanywhere'), false);
+  const sa = metaFromColumns('DBA', 'pedidos', [info('alta', 'timestamp')], 'sybase', 'sqlanywhere');
+  assert.equal(sa.columns[0].generated, false);
+  const fromSchema = metaFromSchema(table('DBA', 'pedidos', [col('alta', 'timestamp')], null), 'sybase', 'sqlanywhere');
+  assert.equal(fromSchema.columns[0].generated, false);
+  // SQL Server's dialect needs no driver: every variant's timestamp is a row version.
+  assert.equal(isGenerated('timestamp', 'mssql', 'azuresql'), true);
+});
+
 test('keys, identity and FKs come from database_schema; the columns store fills the rest', () => {
   const merged = mergeMeta(
     [metaFromSchema(ORDERS_SCHEMA, 'postgres')],

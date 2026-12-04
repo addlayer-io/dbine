@@ -42,9 +42,12 @@ const NO_TABLES: TableMeta[] = [];
 export function completionTables(connectionId: string | null | undefined, database: string): TableMeta[] {
   if (!connectionId) return [];
   const conns = useConnectionsStore();
-  const dialect = conns.driverOf(connectionId)?.dialect ?? '';
+  const driver = conns.driverOf(connectionId);
+  const dialect = driver?.dialect ?? '';
+  // The driver tells SAP ASE from SAP SQL Anywhere (completionMeta.isGenerated).
+  const driverId = driver?.id ?? '';
   const e = entries.get(dbKey(connectionId, database));
-  const schema = e?.tables && e.live === liveOf(connectionId) ? metasFromSchema(e.tables, dialect) : NO_TABLES;
+  const schema = e?.tables && e.live === liveOf(connectionId) ? metasFromSchema(e.tables, dialect, driverId) : NO_TABLES;
   const loaded: TableMeta[] = [];
   for (const o of conns.knownObjects(connectionId, database)) {
     const items = conns.columns[objKey(connectionId, database, o.schema, o.name)]?.items;
@@ -52,7 +55,7 @@ export function completionTables(connectionId: string | null | undefined, databa
     const raw = toRaw(items);
     let meta = fromColumns.get(raw);
     if (!meta) {
-      meta = metaFromColumns(o.schema, o.name, raw, dialect);
+      meta = metaFromColumns(o.schema, o.name, raw, dialect, driverId);
       fromColumns.set(raw, meta);
     }
     loaded.push(meta);

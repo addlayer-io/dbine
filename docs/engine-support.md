@@ -6995,13 +6995,12 @@ these two items don't appear; the rest of the completion works as everywhere.
 The `INSERT` and `UPDATE` column lists leave out identity and computed
 columns, told by the engine's auto-increment flag and the column's type text
 (`GENERATED … AS IDENTITY`, `GENERATED ALWAYS AS (…)`, SQL Server's
-`AS (…) PERSISTED`, `rowversion`). `timestamp` counts as server-made only on
-the engines with the `mssql` dialect (SQL Server, Azure SQL, Synapse, Fabric,
-Babelfish) and the `sybase` one (SAP ASE (Sybase) and SAP SQL Anywhere), where
-it is a row version; elsewhere it is a date type. SAP SQL Anywhere shares the
-`sybase` dialect although its `timestamp` is a date type, so its `timestamp`
-columns are left out of the lists too: **explicit pending item** (telling it
-from SAP ASE by the driver, not the dialect).
+`AS (…) PERSISTED`, `rowversion`). `timestamp` counts as server-made only
+where it is a row version: on the engines with the `mssql` dialect (SQL
+Server, Azure SQL, Synapse, Fabric, Babelfish) and on SAP ASE (Sybase). SAP
+SQL Anywhere shares ASE's `sybase` dialect, but its `timestamp` is a date, so
+the driver decides, not the dialect, and its `timestamp` columns stay in the
+lists. Elsewhere `timestamp` is a date type.
 
 ### Procedures after `EXEC` and `CALL`
 

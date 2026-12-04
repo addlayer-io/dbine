@@ -55,20 +55,27 @@ export function isIdentity(type: string, autoIncrement: boolean): boolean {
   return autoIncrement || /\bas\s+identity\b/i.test(type);
 }
 
+/** `timestamp` is a row version, written by the server: on SQL Server's
+ *  dialect and on SAP ASE (driver `sybase`). SAP SQL Anywhere shares ASE's
+ *  `sybase` dialect, but its `timestamp` is a date, so the driver decides. */
+function rowversionTimestamp(dialect: string, driverId: string): boolean {
+  return dialect === 'mssql' || (dialect === 'sybase' && driverId === 'sybase');
+}
+
 /** The server computes the column, so it is never written: SQL Server's
  *  `AS (…) [PERSISTED]`, `GENERATED ALWAYS AS (…)`, a system-versioned
  *  period (`GENERATED ALWAYS AS ROW START`) and `rowversion`, plus
- *  `timestamp` where it means rowversion (SQL Server, Sybase). An identity
- *  (`GENERATED ALWAYS AS IDENTITY`) isn't computed: isIdentity. */
-export function isGenerated(type: string, dialect: string): boolean {
+ *  `timestamp` where it means rowversion (rowversionTimestamp). An
+ *  identity (`GENERATED ALWAYS AS IDENTITY`) isn't computed: isIdentity. */
+export function isGenerated(type: string, dialect: string, driverId = ''): boolean {
   if (/^\s*as\b/i.test(type)) return true;
   if (/\bgenerated\s+always\s+as\s*\(/i.test(type) || /\bgenerated\s+always\s+as\s+row\b/i.test(type)) return true;
   if (/^\s*rowversion\b/i.test(type)) return true;
-  return (dialect === 'mssql' || dialect === 'sybase') && /^\s*timestamp\s*$/i.test(type);
+  return rowversionTimestamp(dialect, driverId) && /^\s*timestamp\s*$/i.test(type);
 }
 
-/** A table of `database_schema`. */
-export function metaFromSchema(t: TableSchema, dialect: string): TableMeta {
+/** A table of `database_schema` (`driverId`: see rowversionTimestamp). */
+export function metaFromSchema(t: TableSchema, dialect: string, driverId = ''): TableMeta {
   const key = new Set((t.primary_key?.columns ?? []).map((c) => c.toLowerCase()));
   return {
     schema: t.schema,
@@ -78,25 +85,25 @@ export function metaFromSchema(t: TableSchema, dialect: string): TableMeta {
       type: c.data_type,
       key: key.has(c.name.toLowerCase()),
       identity: isIdentity(c.data_type, c.auto_increment),
-      generated: isGenerated(c.data_type, dialect),
+      generated: isGenerated(c.data_type, dialect, driverId),
     })),
     foreignKeys: t.foreign_keys,
   };
 }
 
-const fromSchemaMemo = new WeakMap<readonly TableSchema[], { dialect: string; metas: TableMeta[] }>();
+const fromSchemaMemo = new WeakMap<readonly TableSchema[], { dialect: string; driverId: string; metas: TableMeta[] }>();
 
 /** Every table of a `database_schema` answer, memoized per answer. */
-export function metasFromSchema(tables: readonly TableSchema[], dialect: string): TableMeta[] {
+export function metasFromSchema(tables: readonly TableSchema[], dialect: string, driverId = ''): TableMeta[] {
   const hit = fromSchemaMemo.get(tables);
-  if (hit && hit.dialect === dialect) return hit.metas;
-  const metas = tables.map((t) => metaFromSchema(t, dialect));
-  fromSchemaMemo.set(tables, { dialect, metas });
+  if (hit && hit.dialect === dialect && hit.driverId === driverId) return hit.metas;
+  const metas = tables.map((t) => metaFromSchema(t, dialect, driverId));
+  fromSchemaMemo.set(tables, { dialect, driverId, metas });
   return metas;
 }
 
 /** A table whose columns the explorer loaded (no foreign keys there). */
-export function metaFromColumns(schema: string | null, name: string, cols: readonly ColumnInfo[], dialect: string): TableMeta {
+export function metaFromColumns(schema: string | null, name: string, cols: readonly ColumnInfo[], dialect: string, driverId = ''): TableMeta {
   return {
     schema,
     name,
@@ -105,7 +112,7 @@ export function metaFromColumns(schema: string | null, name: string, cols: reado
       type: c.data_type,
       key: c.primary_key,
       identity: isIdentity(c.data_type, c.auto_increment),
-      generated: isGenerated(c.data_type, dialect),
+      generated: isGenerated(c.data_type, dialect, driverId),
     })),
     foreignKeys: [],
   };
