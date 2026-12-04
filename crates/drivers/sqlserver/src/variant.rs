@@ -52,6 +52,12 @@ impl Variant {
         self == Variant::SqlServer
     }
 
+    /// "Verificar sintaxis" with `SET PARSEONLY` (`Session::check_syntax`).
+    /// Babelfish's PARSEONLY depends on its escape-hatch settings.
+    pub fn checks_syntax(self) -> bool {
+        !matches!(self, Variant::Babelfish)
+    }
+
     /// The login used when the form doesn't say.
     pub fn default_auth(self) -> &'static str {
         match self {
@@ -544,6 +550,16 @@ mod tests {
             &json!({"error": "invalid_grant", "error_description": "AADSTS50126: bad password\r\nTrace ID: x"}),
         );
         assert!(matches!(e, Err(Error::AuthFailed(m)) if m.ends_with("AADSTS50126: bad password")));
+    }
+
+    #[test]
+    fn babelfish_has_no_server_check() {
+        assert!(!Variant::Babelfish.checks_syntax());
+        assert!(
+            Variant::SqlServer.checks_syntax()
+                && Variant::AzureSql.checks_syntax()
+                && Variant::Fabric.checks_syntax()
+        );
     }
 
     #[test]
