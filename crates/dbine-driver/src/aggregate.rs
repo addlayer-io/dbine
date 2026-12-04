@@ -406,8 +406,10 @@ pub struct SqlShape {
     pub limit: RowLimit,
     /// `FROM (…) AS q`; Oracle takes no `AS` before a table alias.
     pub alias_as: bool,
-    /// `AVG` of an integer column is an integer (SQL Server, Sybase, DB2,
-    /// Firebird): the column goes through `* 1.0E0` first.
+    /// `AVG` and `SUM` of an integer column are integers (SQL Server,
+    /// Sybase, DB2, Teradata, Firebird): a truncated average, and a sum
+    /// that overflows past 2^31 (T-SQL's error 8115). The column goes
+    /// through `* 1.0E0` first for both.
     pub float_avg: bool,
     /// A derived table may have an `ORDER BY` (T-SQL refuses it without
     /// `TOP` / `OFFSET`: it is dropped there, it doesn't change the groups).
@@ -455,6 +457,7 @@ impl SqlShape {
             },
             "teradata" => Self {
                 limit: RowLimit::Top,
+                float_avg: true,
                 derived_order_by: false,
                 derived_with: false,
                 ..base
@@ -568,7 +571,9 @@ pub fn grouped_sql(shape: &SqlShape, query: &str, spec: &AggregateSpec) -> Resul
     for (i, m) in spec.measures.iter().enumerate() {
         let e = match (&m.column, m.func) {
             (None, _) => "COUNT(*)".to_string(),
-            (Some(c), AggFn::Avg) if shape.float_avg => format!("AVG({} * 1.0E0)", q(c)),
+            (Some(c), f @ (AggFn::Avg | AggFn::Sum)) if shape.float_avg => {
+                format!("{}({} * 1.0E0)", f.sql(), q(c))
+            }
             (Some(c), f) => format!("{}({})", f.sql(), q(c)),
         };
         cols.push(format!("{e} AS {}", q(&format!("dbine_m{i}"))));
@@ -1432,6 +1437,32 @@ mod tests {
         ] {
             assert!(SqlShape::for_dialect(d).is_none(), "{d}");
         }
+    }
+
+    #[test]
+    fn integer_sums_go_through_a_float_where_they_overflow() {
+        let s = spec(
+            "r",
+            None,
+            vec![m(Some("v"), AggFn::Sum), m(Some("v"), AggFn::Avg)],
+            10,
+        );
+        let sql = |d: &str| {
+            grouped_sql(&SqlShape::for_dialect(d).unwrap(), "SELECT * FROM t", &s).unwrap()
+        };
+        // T-SQL (SQL Server, Sybase), DB2 and Teradata sum an INT as an INT.
+        assert!(
+            sql("mssql").contains("SUM([v] * 1.0E0) AS [dbine_m0], AVG([v] * 1.0E0) AS [dbine_m1]")
+        );
+        assert!(sql("sybase").contains("SUM([v] * 1.0E0) AS [dbine_m0]"));
+        for d in ["db2", "teradata"] {
+            assert!(
+                sql(d).contains("SUM(\"v\" * 1.0E0) AS \"dbine_m0\", AVG(\"v\" * 1.0E0)"),
+                "{d}"
+            );
+        }
+        // PostgreSQL's SUM of an INT is a BIGINT: left as it is.
+        assert!(sql("postgres").contains("SUM(\"v\") AS \"dbine_m0\", AVG(\"v\") AS"));
     }
 
     #[test]

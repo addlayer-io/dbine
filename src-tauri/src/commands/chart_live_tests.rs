@@ -1279,6 +1279,36 @@ async fn pivot_live_sqlserver() {
         "v",
     )
     .await;
+    // An INT column whose sum passes 2^31: T-SQL's SUM of an INT is an INT
+    // (error 8115), so the sum (an average's too) goes through a float.
+    exec(setup.as_mut(), "DELETE FROM dbo.dbine_pivot").await;
+    exec(
+        setup.as_mut(),
+        "INSERT INTO dbo.dbine_pivot (id, region, cat, v) VALUES (1, 'a', 'x', 2147483647), (2, 'a', 'x', 1)",
+    )
+    .await;
+    let big = pivot_run_with(
+        d,
+        s.as_mut(),
+        "SELECT region, v FROM dbo.dbine_pivot",
+        &["region"],
+        vec![
+            Measure {
+                column: Some("v".into()),
+                func: AggFn::Sum,
+            },
+            Measure {
+                column: Some("v".into()),
+                func: AggFn::Avg,
+            },
+        ],
+    )
+    .await;
+    assert_eq!(big.method, AggregateMethod::Server, "{big:?}");
+    assert_eq!(
+        big.groups[0].values,
+        vec![Some(2_147_483_648.0), Some(1_073_741_824.0)]
+    );
     exec(setup.as_mut(), "DROP TABLE dbo.dbine_pivot").await;
 }
 
