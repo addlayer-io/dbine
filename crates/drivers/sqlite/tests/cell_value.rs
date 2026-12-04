@@ -230,7 +230,7 @@ fn bytes_go_as_blob_literals_unless_the_column_is_text() {
     assert_eq!(
         d.update_script_typed(&table("w"), &[change], &types)
             .unwrap(),
-        "UPDATE \"w\" SET \"u\" = X'89504E47', \"t\" = '0x41', \"vc\" = '0x42', \"n\" = X'' \
+        "UPDATE \"w\" SET \"u\" = X'89504E47', \"t\" = '0x41', \"vc\" = '0x42', \"n\" = '0x' \
          WHERE \"k\" = X'00112233445566778899AABBCCDDEEFF';"
     );
     let ins = d
@@ -247,9 +247,117 @@ fn bytes_go_as_blob_literals_unless_the_column_is_text() {
         )
         .unwrap();
     assert!(
-        ins.contains("(X'00112233445566778899AABBCCDDEEFF', X'89504E47', '0x41', '0x42', X'')"),
+        ins.contains("(X'00112233445566778899AABBCCDDEEFF', X'89504E47', '0x41', '0x42', '0x')"),
         "{ins}"
     );
+}
+
+/// Review of #310, second round: a column whose type doesn't say it holds
+/// bytes (untyped, NUMERIC) took any `0x…` as bytes, so an Ethereum address
+/// stored as text (`0x5aaeb605…`) was written back as a blob when edited
+/// and, as a key, matched nothing. There only the grid's own form for bytes
+/// counts, as the web writes it (`0x` and uppercase hex pairs, at least
+/// one); a BLOB or BINARY column takes any case.
+#[test]
+fn hex_looking_text_stays_text_outside_binary_columns() {
+    let d = dbine_driver_sqlite::drivers().remove(0);
+    let types = [
+        ResultColumn::new("a", ""),
+        ResultColumn::new("m", ""),
+        ResultColumn::new("n", "NUMERIC"),
+        ResultColumn::new("b", "BLOB"),
+        ResultColumn::new("k", "BINARY(16)"),
+        ResultColumn::new("f", ""),
+    ];
+    let address = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed";
+    let change = RowChange {
+        key: vec![("a".into(), json!(address))],
+        set: vec![
+            (
+                "m".into(),
+                json!("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"),
+            ),
+            ("n".into(), json!("0xab")),
+            ("b".into(), json!("0xab")),
+            ("k".into(), json!("0x00ff")),
+            ("f".into(), json!("0x89504E47")),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(
+        d.update_script_typed(&table("e"), &[change], &types)
+            .unwrap(),
+        "UPDATE \"e\" SET \"m\" = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', \"n\" = '0xab', \
+         \"b\" = X'ab', \"k\" = X'00ff', \"f\" = X'89504E47' \
+         WHERE \"a\" = '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed';"
+    );
+}
+
+/// The same on a real file: the address in an untyped column stays text,
+/// edited and as the key the viewer and the UPDATE find the row by, while
+/// a file loaded into an untyped column (the grid's form) is still bytes.
+#[tokio::test]
+async fn an_ethereum_address_in_an_untyped_column_stays_text() {
+    let path = std::env::temp_dir().join(format!("dbine-cv-eth-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let d = dbine_driver_sqlite::drivers().remove(0);
+    let cfg = ConnectionConfig {
+        driver: "sqlite".into(),
+        host: path.to_string_lossy().into(),
+        ..Default::default()
+    };
+    let mut s = d.connect(&cfg, None).await.unwrap();
+    let address = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed";
+    run(
+        &mut s,
+        &format!(
+            "CREATE TABLE e (a PRIMARY KEY, v, w); INSERT INTO e VALUES ('{address}', 'x', NULL);"
+        ),
+    )
+    .await;
+    let mut out = QueryOutcome::default();
+    s.execute("SELECT * FROM e", 10, &mut out).await.unwrap();
+    let types = out.results[0].columns.clone();
+    let key = vec![("a".to_string(), json!(address))];
+    let read = |column: &str| CellRequest {
+        table: table("e"),
+        key: key.clone(),
+        column: column.into(),
+        types: types.clone(),
+        max_bytes: 1 << 20,
+    };
+    let v = s.cell_value(&read("v")).await.unwrap();
+    assert_eq!((v.value, v.found), (json!("x"), true));
+    let checksummed = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+    let change = RowChange {
+        key: key.clone(),
+        set: vec![
+            ("v".into(), json!("0x89504E47")),
+            ("w".into(), json!(checksummed)),
+        ],
+        ..Default::default()
+    };
+    let up = d
+        .update_script_typed(&table("e"), &[change], &types)
+        .unwrap();
+    run(&mut s, &up).await;
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "SELECT typeof(a), typeof(v), typeof(w) FROM e",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out.results[0].rows,
+        vec![vec![json!("text"), json!("blob"), json!("text")]],
+        "{up}"
+    );
+    let v = s.cell_value(&read("w")).await.unwrap();
+    assert_eq!((v.value, v.found), (json!(checksummed), true));
+    drop(s);
+    let _ = std::fs::remove_file(&path);
 }
 
 /// The same on a real file, with the result's own types: the bytes are

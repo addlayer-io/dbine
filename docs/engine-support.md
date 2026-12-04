@@ -1656,7 +1656,7 @@ column and key names and escapes the key's values.
 
 | Engine | How the bytes are written |
 |---|---|
-| SQLite, libSQL / Turso | `X'…'` into any column but a text one (TEXT affinity: a declared type with CHAR, CLOB or TEXT): an untyped, BLOB or `BINARY(16)` column, in the `SET`, the INSERT and the key. |
+| SQLite, libSQL / Turso | `X'…'` into a column whose type says bytes (BLOB, BINARY), and into an untyped or NUMERIC one only in the grid's form for bytes (`0x` and uppercase hex pairs), so hex-looking text such as an Ethereum address stays text; never into a text column (TEXT affinity). In the `SET`, the INSERT and the key. |
 | MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend | `X'…'`, in the `SET` and in the `WHERE`. |
 | SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL's `0x…` (an empty file too, `0x`), into a `binary`, `varbinary` or `image` column, which a result types `BigBinary`, `BigVarBin` and `Image`; a binary key the same way. |
 | Oracle, Oracle Autonomous Database | `TO_BLOB(HEXTORAW('…'))` into a BLOB and `HEXTORAW('…')` into a `RAW` (a result types a BLOB `LONG RAW`, as the client fetches it); past a SQL literal's 2,000 bytes, a PL/SQL block that builds a temporary LOB 16,000 bytes at a time, as the INSERT does. |
