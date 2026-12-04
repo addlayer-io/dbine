@@ -26,6 +26,7 @@
 - **The console's syntax help in your language:** the help next to the query editor was partly in Spanish in the other languages for Power BI, Cosmos DB, DynamoDB, CouchDB, Neo4j, Memgraph, Amazon Neptune, OrientDB, KDB+, Solr, MongoDB and the vector engines (Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, Faiss, HelixDB and Ahnlich). It's now translated, as are the native lineage messages of BigQuery, Snowflake and Dremio, and the "(none)", "(all)" and "(any)" placeholders of several connection forms.
 - **Formatting SQL Server and Sybase scripts with parameters:** formatting a SQL Server or Sybase script that uses `{{parameters}}` no longer fails.
 - **Editing rows of a SAP SQL Anywhere table with a `timestamp` column:** the update and delete code no longer leaves that column out when it finds the row by every column. It's a date there, not the row version it is on SAP ASE.
+- **Column filters with special characters:** in the data grid, Solr finds a negative number by equality and keeps a tab in a value; on Access and dBase a filter whose value has `%`, `_` or `[` no longer fails; CouchDB filters a field whose name has a dot as that field; InfluxDB 1 filters a value ending in a backslash; and on TDengine a value like `0x1F2E` matches a text column too.
 
 ## [1.8.0] - 2026-12-02
 
