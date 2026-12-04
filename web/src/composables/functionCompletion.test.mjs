@@ -21,7 +21,7 @@ const { json } = await import('@codemirror/lang-json');
 const { ensureSyntaxTree } = await import('@codemirror/language');
 const {
   functionCompletion, functionFlavor, functionIndex, matchShown, scanCode, withoutFunctionNames, exprSlot, tableSlotKind, offersAny, LOOK_BACK,
-  consoleSqlFrom, execStyle, procedureCompletion, procedureSlot, procedureSnippet,
+  consoleSqlFrom, execStyle, procedureCompletion, procedureKeyword, procedureSlot, procedureSnippet,
 } = await import('./functionCompletion.ts');
 const { qCompletion } = await import('./qLanguage.ts');
 
@@ -685,12 +685,47 @@ test('nothing typed, a number, or a catalog without what the language takes: not
   assert.equal(functionCompletion(ctxOf('SELECT co‸'), REDIS, 'sql'), null);
 });
 
+/** Pick `label` at the cursor, snippets included: the document after it. */
+function pickDoc(r, label, text) {
+  const pos = text.indexOf('‸');
+  let state = EditorState.create({ doc: text.slice(0, pos) + text.slice(pos + 1), selection: { anchor: pos } });
+  const view = { get state() { return state; }, dispatch(spec) { state = (spec.state ?? state.update(spec).state); } };
+  const o = r.options.find((x) => x.label === label);
+  o.apply(view, o, r.from, pos);
+  return state.doc.toString();
+}
+
+test('the keyword typed picks how a procedure is called, whatever the dialect', () => {
+  assert.equal(procedureKeyword('EXEC '), 'exec');
+  assert.equal(procedureKeyword('select 1;\nExecute  Procedure '), 'execute procedure');
+  assert.equal(procedureKeyword('CALL '), 'call');
+  assert.equal(procedureKeyword('SELECT '), null);
+  // SQL Server through the generic ODBC preset has the `standard` dialect.
+  assert.equal(execStyle('exec', 'standard'), 'tsql');
+  assert.equal(execStyle('execute', 'standard'), 'tsql');
+  assert.equal(execStyle('call', 'standard'), 'call');
+  assert.equal(execStyle('call', 'mssql'), 'call');
+  // EXECUTE PROCEDURE (Firebird, Informix) and Oracle's EXEC p(…) take parentheses.
+  assert.equal(execStyle('execute procedure', 'standard'), 'call');
+  assert.equal(execStyle('exec', 'oracle'), 'call');
+  const idx = functionIndex([F('cerrar', 'procedure', { schema: 'dbo' })], overloads);
+  const ps = [{ name: '@mes', type: 'date', mode: 'in', optional: false }, { name: '@total', type: 'int', mode: 'out', optional: false }];
+  const at = (text, dialect, params) => pickDoc(procedureCompletion(ctxOf(text), idx, dialect, () => params), 'cerrar', text);
+  assert.equal(at('EXEC cer‸', 'standard', ps), 'EXEC dbo.cerrar @mes = , @total =  OUTPUT');
+  assert.equal(at('EXECUTE cer‸', 'standard', ps), 'EXECUTE dbo.cerrar @mes = , @total =  OUTPUT');
+  assert.equal(at('CALL cer‸', 'standard', ps), 'CALL dbo.cerrar(mes, total)');
+  assert.equal(at('CALL cer‸', 'mssql', ps), 'CALL dbo.cerrar(mes, total)');
+  // Without known parameters: the name and a blank after EXEC, `name()` after CALL.
+  assert.equal(at('EXEC cer‸', 'standard', null), 'EXEC dbo.cerrar ');
+  assert.equal(at('CALL cer‸', 'mssql', null), 'CALL dbo.cerrar()');
+});
+
 test('procedures after EXEC and CALL, with their parameters', () => {
   for (const b of ['EXEC ', 'exec ', 'EXECUTE ', 'EXECUTE PROCEDURE ', 'CALL ', 'SELECT 1;\nCALL ']) assert.equal(procedureSlot(b), true, b);
   for (const b of ['SELECT ', 'RECALL ', 'CALL p(']) assert.equal(procedureSlot(b), false, b);
-  assert.equal(execStyle('mssql'), 'tsql');
-  assert.equal(execStyle('sybase'), 'tsql');
-  assert.equal(execStyle('postgres'), 'call');
+  assert.equal(execStyle('exec', 'mssql'), 'tsql');
+  assert.equal(execStyle('exec', 'sybase'), 'tsql');
+  assert.equal(execStyle('call', 'postgres'), 'call');
   const ps = [{ name: '@mes', type: 'date', mode: 'in', optional: false }, { name: '@total', type: 'int', mode: 'out', optional: false }];
   assert.equal(procedureSnippet('dbo.cerrar', ps, 'tsql'), 'dbo.cerrar @mes = ${}, @total = ${} OUTPUT');
   assert.equal(procedureSnippet('cerrar', [{ name: 'p_mes', type: 'date', mode: 'in', optional: false }], 'call'), 'cerrar(${p_mes})');

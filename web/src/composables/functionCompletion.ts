@@ -794,17 +794,30 @@ export function withoutFunctionNames(keywords: CompletionResult, functions: Comp
 }
 
 // -- procedures after EXEC and CALL ------------------------------------------------------------------
-/** How a dialect calls a procedure: T-SQL's `EXEC p @a = 1`, or `CALL p(1)`. */
+/** How a procedure is called: T-SQL's `EXEC p @a = 1`, or `CALL p(1)`. */
 export type ExecStyle = 'tsql' | 'call';
 
-export function execStyle(dialect: string): ExecStyle {
-  return dialect === 'mssql' || dialect === 'sybase' ? 'tsql' : 'call';
+/** The form follows the keyword typed, not the dialect, so SQL Server
+ *  behind a generic driver (dialect `standard`) gets T-SQL after EXEC:
+ *  EXEC and EXECUTE take T-SQL's named arguments, except on Oracle's
+ *  dialect, where `EXEC p(…)` is SQL*Plus's call; CALL and EXECUTE
+ *  PROCEDURE (Firebird, Informix) take parentheses. */
+export function execStyle(keyword: string, dialect: string): ExecStyle {
+  return (keyword === 'exec' || keyword === 'execute') && dialect !== 'oracle' ? 'tsql' : 'call';
+}
+
+/** The keyword a procedure's name goes after, at the end of `before`, in
+ *  lower case with single blanks (`exec`, `execute`, `execute procedure`,
+ *  `call`); null when there is none. */
+export function procedureKeyword(before: string): string | null {
+  const m = /\b(exec|execute(?:\s+procedure)?|call)\s+$/i.exec(before);
+  return m ? m[1].toLowerCase().replace(/\s+/g, ' ') : null;
 }
 
 /** A procedure's name goes after `before`: EXEC, EXECUTE, EXECUTE
  *  PROCEDURE or CALL. */
 export function procedureSlot(before: string): boolean {
-  return /\b(?:exec|execute(?:\s+procedure)?|call)\s+$/i.test(before);
+  return procedureKeyword(before) !== null;
 }
 
 /** Braces are a snippet's own syntax: escaped. */
@@ -837,10 +850,11 @@ export function procedureCompletion(
   const word = ctx.matchBefore(WORD.sql) ?? { from: ctx.pos, text: '' };
   const head = ctx.state.sliceDoc(Math.max(0, word.from - 300), word.from);
   const q = QUALIFIER_BEFORE.exec(head);
-  if (!procedureSlot(q ? head.slice(0, q.index) : head)) return null;
+  const keyword = procedureKeyword(q ? head.slice(0, q.index) : head);
+  if (keyword === null) return null;
   if (!q && !word.text && !ctx.explicit) return null;
   if (inStringOrComment(ctx)) return null;
-  const style = execStyle(dialect);
+  const style = execStyle(keyword, dialect);
   const apply = (text: string, g: Group) => (view: EditorView, completion: Completion, from: number, to: number) => {
     const template = procedureSnippet(text, paramsFor(g.entries[0]), style);
     if (template !== null) snippet(template)(view, completion, from, to);

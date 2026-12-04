@@ -7004,10 +7004,13 @@ lists. Elsewhere `timestamp` is a date type.
 
 ### Procedures after `EXEC` and `CALL`
 
-The procedure item is written as T-SQL (`EXEC p @a = …, @b = … OUTPUT`) on
-the `mssql` and `sybase` dialects, and as `CALL p(a, b)` everywhere else.
-SQL Server through the generic ODBC preset has the `standard` dialect and gets
-the `CALL` form, which SQL Server doesn't take: **explicit pending item**.
+The procedure item follows the keyword typed, not the engine's dialect:
+after `EXEC` or `EXECUTE` it is written with T-SQL's named arguments
+(`EXEC p @a = …, @b = … OUTPUT`), so SQL Server behind the generic ODBC
+preset (dialect `standard`) gets the form it takes; after `CALL`
+or `EXECUTE PROCEDURE` (Firebird, Informix), with parentheses (`CALL p(a,
+b)`). Oracle's dialect is the exception: its `EXEC p(…)` is SQL*Plus's call,
+so `EXEC` takes parentheses there too.
 
 ### Routine parameters
 
@@ -7072,9 +7075,10 @@ help shows the catalog's signature, read as parameters when it is written
   `system.user_functions` (the function catalog already shows them), but
   `routine_parameters` doesn't read them yet. **Explicit pending item.**
 - **OpenLink Virtuoso, Actian Ingres, Progress OpenEdge, Actian Zen
-  (Pervasive PSQL), SAP MaxDB**: their ODBC presets list no user routines in
-  the function catalog, so the editor has no procedure to ask about (the
-  driver would read them through `SQLProcedureColumns`). **Explicit pending
+  (Pervasive PSQL), SAP MaxDB**: their ODBC presets have never listed user
+  routines in the function catalog (`functions: false`, a gap older than this
+  completion), so the editor has no procedure to ask about; the driver would
+  read their parameters through `SQLProcedureColumns`. **Explicit pending
   item**: listing their procedures.
 - **OrientDB**: the function catalog already carries its database functions'
   parameter names (`OFunction.parameters`, untyped), which signature help

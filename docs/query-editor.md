@@ -550,16 +550,18 @@ the first that has enough parameters for the argument under the caret).
 
 After `EXEC`, `EXECUTE`, `EXECUTE PROCEDURE` or `CALL` the editor offers the
 database's procedures (`Procedure` entries of the function catalog), with
-their schema. Picking one inserts it with its parameters as fields to fill:
+their schema. Picking one inserts it with its parameters as fields to fill,
+in the form of the keyword typed, whatever the engine:
 
-- the T-SQL dialects (SQL Server, Azure SQL, Synapse, Fabric, Babelfish, SAP
-  ASE and SAP SQL Anywhere):
+- after `EXEC` or `EXECUTE`, T-SQL's named arguments:
   `dbo.close_month @month = …, @total = … OUTPUT` (`OUTPUT` on the out and
-  in/out parameters);
-- everywhere else: `close_month(p_month)`, each name a field.
+  in/out parameters). On Oracle, `EXEC` is SQL*Plus's call and takes
+  parentheses instead;
+- after `CALL` or `EXECUTE PROCEDURE`: `close_month(p_month)`, each name a
+  field.
 
-Without known parameters it inserts the name and a blank (T-SQL) or `name()`
-with the caret inside.
+Without known parameters it inserts the name and a blank (T-SQL form) or
+`name()` with the caret inside.
 
 ### When routine parameters are read
 
