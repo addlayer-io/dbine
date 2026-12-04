@@ -144,3 +144,55 @@ async fn structure_reads_dont_wait_for_another_sessions_open_ddl() {
     drop((s, etl));
     run(&mut admin, &drop_db).await.unwrap();
 }
+
+/// The editor's routine reads (a call's parameters, the function catalog
+/// with the user's procedures) don't wait for another session's open DDL
+/// either. In tempdb, so it needs no database of its own (creating one
+/// takes `model`, which any session there holds up).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn routine_reads_dont_wait_for_another_sessions_open_ddl() {
+    let Some(cfg) = cfg() else { return };
+    let d = dbine_driver_sqlserver::drivers()
+        .into_iter()
+        .find(|d| d.info().id == "sqlserver")
+        .unwrap();
+    let drop_all = "IF OBJECT_ID('dbo.dbine_rb_p1') IS NOT NULL DROP PROCEDURE dbo.dbine_rb_p1; \
+                    IF OBJECT_ID('dbo.dbine_rb_p2') IS NOT NULL DROP PROCEDURE dbo.dbine_rb_p2;";
+    let mut setup = d.connect(&cfg, Some("tempdb")).await.unwrap();
+    run(&mut setup, drop_all).await.unwrap();
+    run(
+        &mut setup,
+        "CREATE PROCEDURE dbo.dbine_rb_p1 @a int, @b int OUTPUT AS SET @b = @a",
+    )
+    .await
+    .unwrap();
+
+    // Another session creates a procedure and leaves its transaction open.
+    let mut etl = d.connect(&cfg, Some("tempdb")).await.unwrap();
+    run(
+        &mut etl,
+        "BEGIN TRAN; EXEC('CREATE PROCEDURE dbo.dbine_rb_p2 AS SELECT 2');",
+    )
+    .await
+    .unwrap();
+
+    let mut s = d.connect(&cfg, Some("tempdb")).await.unwrap();
+    let limit = Duration::from_secs(15);
+    let params = tokio::time::timeout(
+        limit,
+        s.routine_parameters(&obj(kinds::PROCEDURE, "dbine_rb_p1")),
+    )
+    .await;
+    let catalog = tokio::time::timeout(limit, s.function_catalog()).await;
+
+    run(&mut etl, "ROLLBACK").await.unwrap();
+    drop((s, etl));
+    run(&mut setup, drop_all).await.unwrap();
+
+    let params = params.expect("routine_parameters waited").unwrap();
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].params.len(), 2);
+    let catalog = catalog.expect("function_catalog waited").unwrap();
+    assert!(catalog.iter().any(|f| f.name == "dbine_rb_p1"));
+}

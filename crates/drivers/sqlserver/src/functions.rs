@@ -73,13 +73,14 @@ const ROUTINE_PARAMS_SQL: &str = "SELECT CAST(o.object_id AS nvarchar(20)), RTRI
    AND o.type IN ('FN', 'FS', 'IF', 'TF', 'FT', 'AF', 'P', 'PC')
  ORDER BY o.object_id, p.parameter_id";
 
-/// The parameters of `routine`, as its catalog entry names it.
+/// The parameters of `routine`, as its catalog entry names it. A catalog
+/// read: another session's open DDL doesn't hold it (issue #123).
 pub(crate) async fn routines(
     s: &mut SqlServerSession,
     routine: &ObjectRef,
 ) -> Result<Vec<RoutineSignature>> {
     let rows = s
-        .rows(
+        .catalog_rows(
             ROUTINE_PARAMS_SQL,
             &[routine.schema().unwrap_or(""), &routine.name],
         )
@@ -179,7 +180,8 @@ pub(crate) async fn catalog(s: &mut SqlServerSession) -> Result<Vec<FunctionInfo
             edition_builtins(version.as_deref(), edition, update.as_deref())
         }
     };
-    match s.rows(USER_SQL, &[]).await {
+    // A catalog read, like the explorer's (issue #123).
+    match s.catalog_rows(USER_SQL, &[]).await {
         Ok(rows) => out.extend(user_functions(rows.iter().map(user_row))),
         Err(e) => tracing::debug!("function catalog: user functions: {e}"),
     }
