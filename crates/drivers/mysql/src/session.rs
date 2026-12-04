@@ -57,9 +57,11 @@ pub struct MySqlSession {
     /// Manticore's SHOW META between the user's statements.
     lookups: Option<Conn>,
     /// What the session's `sql_mode` changes in how a script reads:
-    /// (`NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`). `None`: to read again (at
-    /// connect, after a new connection or a statement that may change it;
-    /// see [`MySqlSession::dialect`]).
+    /// (`NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`), read when the connection
+    /// opens and then followed from the user's statements' text
+    /// ([`crate::sql_mode::change`]), never asked of the server between
+    /// them. `None`: a statement set it in a way the text can't tell; read
+    /// again when next needed ([`MySqlSession::dialect`]).
     string_modes: Option<(bool, bool)>,
 }
 
@@ -141,26 +143,51 @@ impl MySqlSession {
     /// How the server reads this session's scripts now: the mysql CLI's
     /// reading with the session's `sql_mode` (no backslash escapes with
     /// `NO_BACKSLASH_ESCAPES`, "…" names with `ANSI_QUOTES`). The split
-    /// and the read-only check both use it.
+    /// and the read-only check both use it. From what the session knows,
+    /// with no round trip; only after a statement that set the mode in a
+    /// way its text can't tell (`SET sql_mode = @saved`, `= DEFAULT`, a
+    /// prepared statement) is it read again here, which resets what the
+    /// user's next statement could read (`FOUND_ROWS()`, `ROW_COUNT()`, the
+    /// warnings): the server offers no way to read a session variable
+    /// without that.
     pub(crate) async fn dialect(&mut self) -> dbine_driver::ScriptDialect {
         let (no_backslash, ansi_quotes) = match self.string_modes {
             Some(m) => m,
-            None => {
-                let mode = self
-                    .conn
-                    .query_first::<String, _>("SELECT @@SESSION.sql_mode")
-                    .await
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default()
-                    .to_ascii_uppercase();
-                let has = |m: &str| mode.split(',').any(|x| x.trim() == m);
-                let m = (has("NO_BACKSLASH_ESCAPES"), has("ANSI_QUOTES"));
-                self.string_modes = Some(m);
-                m
-            }
+            None => self.read_string_modes().await,
         };
         crate::script_dialect_with(self.variant, no_backslash, ansi_quotes)
+    }
+
+    /// The session's string modes, asked of the server: when the
+    /// connection opens (before any statement of the user's), and when a
+    /// statement left them unknown. A server that can't say: neither.
+    pub(crate) async fn read_string_modes(&mut self) -> (bool, bool) {
+        let mode = self
+            .conn
+            .query_first::<String, _>("SELECT @@SESSION.sql_mode")
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let m = crate::sql_mode::string_modes(&mode);
+        self.string_modes = Some(m);
+        m
+    }
+
+    /// Follow what `sql` did to the session's `sql_mode`, from its text
+    /// (read as the session read it before). A literal value counts only
+    /// when the run went through: a statement that failed may have left
+    /// the mode as it was.
+    fn follow_sql_mode(&mut self, sql: &str, ran: bool) {
+        let Some((nbe, ansi)) = self.string_modes else {
+            return;
+        };
+        let before = crate::script_dialect_with(self.variant, nbe, ansi);
+        self.string_modes = match crate::sql_mode::change(sql, &before) {
+            crate::sql_mode::ModeChange::Keeps => Some((nbe, ansi)),
+            crate::sql_mode::ModeChange::To(n, a) if ran => Some((n, a)),
+            _ => None,
+        };
     }
 
     pub(crate) async fn rows(&mut self, sql: &str) -> Result<Vec<Row>> {
@@ -670,8 +697,6 @@ impl MySqlSession {
         .map_err(err)?;
         // Dropping the old one closes it.
         drop(std::mem::replace(&mut self.conn, conn));
-        // A new connection starts with the server's sql_mode.
-        self.string_modes = None;
         self.conn_id.store(self.conn.id(), Ordering::SeqCst);
         let mut setup = vec!["SET NAMES utf8mb4".to_string()];
         if let Some(db) = self
@@ -690,6 +715,8 @@ impl MySqlSession {
         for s in setup {
             self.conn.query_drop(s).await.map_err(err)?;
         }
+        // A new connection starts with the server's sql_mode.
+        self.read_string_modes().await;
         Ok(())
     }
 
@@ -2469,6 +2496,8 @@ impl Session for MySqlSession {
         )
     }
 
+    /// From what the session knows: no statement on the user's connection
+    /// (see [`MySqlSession::dialect`]).
     async fn effective_script_dialect(&mut self) -> Result<Option<dbine_driver::ScriptDialect>> {
         Ok(Some(self.dialect().await))
     }
@@ -2477,6 +2506,7 @@ impl Session for MySqlSession {
         // A protected read dropped half-way left the session read-only.
         self.settle_dropped_read().await?;
         self.cancelled.store(false, Ordering::SeqCst);
+        let errors_before = out.errors.len();
         if crate::vectors::may_change_columns(sql) {
             self.vector_columns.clear();
         }
@@ -2525,21 +2555,22 @@ impl Session for MySqlSession {
         } else {
             self.run(sql, max_rows, out).await
         };
-        // A statement that may change the sql_mode: read it again.
-        if sql.to_ascii_lowercase().contains("sql_mode") {
-            self.string_modes = None;
-        }
+        // What the statements did to the sql_mode, from their text.
+        let ran = res.is_ok() && out.errors.len() == errors_before;
+        self.follow_sql_mode(sql, ran);
         if self.cancelled.swap(false, Ordering::SeqCst) {
             return Err(Error::Cancelled);
         }
         // `USE other`: the tab follows the session's new database.
-        let d = self.dialect().await;
-        let uses = !self.variant.single_namespace()
-            && self
-                .statements_of(sql)
-                .await
-                .iter()
-                .any(|s| leading_keyword(s, &d).as_deref() == Some("use"));
+        let uses = !self.variant.single_namespace() && {
+            let stmts = self.statements_of(sql).await;
+            !stmts.is_empty() && {
+                let d = self.dialect().await;
+                stmts
+                    .iter()
+                    .any(|s| leading_keyword(s, &d).as_deref() == Some("use"))
+            }
+        };
         if uses {
             let before = self.database.clone();
             if let Ok(rows) = self.rows("SELECT DATABASE()").await {
@@ -2609,6 +2640,8 @@ impl Session for MySqlSession {
             Ok(())
         }
         .await;
+        // `SET sql_mode = ?`: a value the text can't tell.
+        self.follow_sql_mode(&sql, false);
         if self.cancelled.swap(false, Ordering::SeqCst) {
             return Err(Error::Cancelled);
         }

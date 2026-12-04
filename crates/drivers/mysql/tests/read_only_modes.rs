@@ -4,8 +4,10 @@
 //! after a `;` deletes); with `ANSI_QUOTES`, "…" is a name where `\` never
 //! escapes. The session reads its `sql_mode` (at connect and after a
 //! statement that names it) and the check reads with it, so both are
-//! refused and the row stays. The database is dropped at the end. Skipped
-//! without the variable:
+//! refused and the row stays. The session never asks the server for its
+//! mode between the user's statements: FOUND_ROWS(), ROW_COUNT() and
+//! LAST_INSERT_ID() stay the user's. The databases are dropped at the end.
+//! Skipped without the variable:
 //!
 //! ```sh
 //! DBINE_TEST_MYSQL_URL=mysql://root:pw@localhost:25011 \
@@ -121,4 +123,98 @@ async fn the_sql_mode_is_read_as_the_server_reads_it() {
     let _ = run(&mut admin, &format!("DROP DATABASE IF EXISTS {DB}")).await;
     res.unwrap();
     assert_eq!(first_cell(&left.unwrap()), "1", "the DELETE ran");
+}
+
+const COUNTERS: &str = "dbine_ro_counters";
+
+/// Reading the mode never runs a statement between the user's: a read-only
+/// session's `SELECT FOUND_ROWS()` gives the full count of the
+/// `SQL_CALC_FOUND_ROWS` before it, and a write session's ROW_COUNT() and
+/// LAST_INSERT_ID() after an INSERT are the INSERT's, also when the app
+/// asks the session how it reads in between (a production check) and
+/// after a `SET sql_mode` the session follows from its text. One it can't
+/// tell (`= @saved`) is read again, so the check still reads as the server.
+#[tokio::test]
+#[ignore]
+async fn reading_the_mode_leaves_the_users_counters_alone() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_MYSQL_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_mysql::drivers()
+        .into_iter()
+        .find(|d| d.info().id == "mysql")
+        .unwrap();
+    let mut admin = d.connect(&c, None).await.unwrap();
+    run(&mut admin, &format!("DROP DATABASE IF EXISTS {COUNTERS}"))
+        .await
+        .unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {COUNTERS}"))
+        .await
+        .unwrap();
+    run(
+        &mut admin,
+        &format!(
+            "CREATE TABLE {COUNTERS}.t (id int AUTO_INCREMENT PRIMARY KEY, a int); \
+             INSERT INTO {COUNTERS}.t (a) VALUES (1), (2), (3)"
+        ),
+    )
+    .await
+    .unwrap();
+    let fail = |what: String| Err(dbine_driver::Error::Query(what));
+    let res = async {
+        let found = format!("SELECT SQL_CALC_FOUND_ROWS a FROM {COUNTERS}.t ORDER BY a LIMIT 1");
+        // A read-only connection, its reads through the check.
+        let mut ro_cfg = c.clone();
+        ro_cfg.read_only = true;
+        let s = d.connect(&ro_cfg, None).await?;
+        let mut ro: Box<dyn Session> =
+            Box::new(ReadOnlySession::with_dialect(s, d.script_dialect()));
+        run(&mut ro, &found).await?;
+        let n = first_cell(&run(&mut ro, "SELECT FOUND_ROWS()").await?);
+        if n != "3" {
+            return fail(format!("read-only FOUND_ROWS(): {n}"));
+        }
+        // A write session: the INSERT's counters, with the app asking how
+        // the session reads in between.
+        let mut w = d.connect(&c, None).await?;
+        run(&mut w, &format!("INSERT INTO {COUNTERS}.t (a) VALUES (4)")).await?;
+        w.effective_script_dialect().await?;
+        let out = run(&mut w, "SELECT ROW_COUNT(), LAST_INSERT_ID()").await?;
+        let row = &out.results[0].rows[0];
+        let (rows, id) = (row[0].to_string(), row[1].to_string());
+        if rows.trim_matches('"') != "1" || id.trim_matches('"') != "4" {
+            return fail(format!("ROW_COUNT(), LAST_INSERT_ID(): {rows}, {id}"));
+        }
+        // A literal mode, followed from the text: still no statement.
+        run(&mut w, "SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES'").await?;
+        if w.effective_script_dialect()
+            .await?
+            .is_none_or(|d| d.backslash_escapes)
+        {
+            return fail("NO_BACKSLASH_ESCAPES not followed".into());
+        }
+        run(&mut w, &found).await?;
+        w.effective_script_dialect().await?;
+        // Four rows now, one of them read.
+        let n = first_cell(&run(&mut w, "SELECT FOUND_ROWS()").await?);
+        if n != "4" {
+            return fail(format!("FOUND_ROWS() after SET sql_mode: {n}"));
+        }
+        // A value the text can't tell: read again, and the check reads
+        // "…" as a name.
+        run(&mut w, "SET @m = 'ANSI_QUOTES'; SET SESSION sql_mode = @m").await?;
+        let mut ro: Box<dyn Session> =
+            Box::new(ReadOnlySession::with_dialect(w, d.script_dialect()));
+        let hostile = format!(r#"SELECT "a\"; DELETE FROM {COUNTERS}.t; -- ""#);
+        if run(&mut ro, &hostile).await.is_ok() {
+            return fail("ANSI_QUOTES set from a variable: not refused".into());
+        }
+        Ok::<(), dbine_driver::Error>(())
+    }
+    .await;
+    let left = run(&mut admin, &format!("SELECT count(*) FROM {COUNTERS}.t")).await;
+    let _ = run(&mut admin, &format!("DROP DATABASE IF EXISTS {COUNTERS}")).await;
+    res.unwrap();
+    assert_eq!(first_cell(&left.unwrap()), "4", "the DELETE ran");
 }

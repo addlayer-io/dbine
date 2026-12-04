@@ -35,6 +35,7 @@ mod rename_db;
 mod scheduler;
 mod security;
 mod session;
+mod sql_mode;
 mod stats;
 mod structure;
 mod transfer;
@@ -906,6 +907,9 @@ impl Driver for MySqlDriver {
             }
         }
         let mut session = MySqlSession::new(conn, opts, self.product, db);
+        // Before any statement of the user's: read later, it would reset
+        // their FOUND_ROWS(), ROW_COUNT() and warnings.
+        session.read_string_modes().await;
         if let Some(login) = cloud {
             session.identity = login.identity;
             let mut again = cfg.clone();
