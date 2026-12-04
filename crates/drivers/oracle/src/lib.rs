@@ -1558,7 +1558,7 @@ impl Session for OracleSession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
-        let text = bound.numbered(":");
+        let (text, values) = numbered_each(bound);
         let statements = script::split(&text);
         let ddl = |s: &script::Statement| {
             matches!(
@@ -1585,7 +1585,6 @@ impl Session for OracleSession {
         let autocommit = self.autocommit;
         let last_compiled = self.last_compiled.clone();
         let shared = self.shared.clone();
-        let values = bound.values.clone();
         let fork = out.fork();
         let (local, result, last_compiled) = self
             .run(move |c| {
@@ -2234,8 +2233,23 @@ struct Ctx<'a> {
     /// The interrupter killed the session: the script stops there.
     killed: &'a AtomicBool,
     last_compiled: Option<script::Object>,
-    /// `execute_bound`: the values of the statement's `:1`, `:2`…
+    /// `execute_bound`: the values of the statement's `:1`, `:2`… (one per
+    /// occurrence, see [`numbered_each`]).
     binds: &'a [ParamValue],
+}
+
+/// The statement with `:1`, `:2`… one per occurrence, and the values in
+/// that order: Oracle binds a SQL statement's placeholders by position, so
+/// a value used twice is bound twice.
+fn numbered_each(bound: &BoundStatement) -> (String, Vec<ParamValue>) {
+    let mut values = Vec::new();
+    let text = bound.render(|i| {
+        if let Some(v) = bound.values.get(i) {
+            values.push(v.clone());
+        }
+        format!(":{}", values.len())
+    });
+    (text, values)
 }
 
 const SERVEROUTPUT_ON: &str = "BEGIN DBMS_OUTPUT.ENABLE(NULL); END;";
@@ -3758,6 +3772,36 @@ fn format_type(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_value_used_twice_is_bound_twice() {
+        use dbine_driver::params::BoundPart;
+        let b = BoundStatement {
+            parts: vec![
+                BoundPart::Text("SELECT 1 FROM dual WHERE a LIKE ".into()),
+                BoundPart::Param(0),
+                BoundPart::Text(" OR b LIKE ".into()),
+                BoundPart::Param(0),
+                BoundPart::Text(" OR c = ".into()),
+                BoundPart::Param(1),
+            ],
+            values: vec![
+                ParamValue::Text("%x%".into()),
+                ParamValue::Number("42".into()),
+            ],
+        };
+        assert_eq!(
+            numbered_each(&b),
+            (
+                "SELECT 1 FROM dual WHERE a LIKE :1 OR b LIKE :2 OR c = :3".to_string(),
+                vec![
+                    ParamValue::Text("%x%".into()),
+                    ParamValue::Text("%x%".into()),
+                    ParamValue::Number("42".into())
+                ]
+            )
+        );
+    }
     /// Both flavors gather the plan's tables with DBMS_STATS.
     #[test]
     fn statistics_refresh_on_both_flavors() {
