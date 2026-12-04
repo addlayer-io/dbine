@@ -6265,8 +6265,8 @@ It serves PostgreSQL and its family; MySQL and MariaDB and their family (Mantico
 **Tested against real servers** (each driver's `tests/value_search.rs`, ignored by default; each test deletes what it made):
 - The generic SQL statement (`finds_values_literally`: case both ways, `%`, `_`, quotes and `\` in the value, a hostile column name, numbers, dates, binary columns left out): PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, SQLite and DuckDB. On PostgreSQL, MySQL and SQL Server an interrupted search leaves the session usable for the next table.
 - The grid-filter path: PostgreSQL (forced through it) and Cassandra 5.
-- Own searches: Elasticsearch, OpenSearch and Open Distro; MongoDB; Couchbase; the Cosmos DB emulator; Redis and Valkey; etcd; Qdrant, Milvus, Weaviate, Chroma and Pinecone Local.
-- **Pending verification with a server:** Dragonfly (the Redis suite runs against it with `DBINE_TEST_DRAGONFLY_URL`) and the Pinecone service. FerretDB, DocumentDB and Cosmos DB for MongoDB run MongoDB's request, and the grid-filter engines other than Cassandra their tested grid filters, but their value search hasn't been run against them. The other SQL dialects are covered by the statement's unit tests per dialect.
+- Own searches: Elasticsearch 8.15.3, OpenSearch 2.17.1 and Open Distro 1.13.3; MongoDB 7; Couchbase Server Community; the Cosmos DB emulator (vnext-preview); Redis 7, Valkey and Dragonfly; etcd 3.5.17; Qdrant, Milvus 2.6.27, Weaviate, Chroma and Pinecone Local.
+- **Pending verification with a server:** the Pinecone service. FerretDB, DocumentDB and Cosmos DB for MongoDB run MongoDB's request, and the grid-filter engines other than Cassandra their tested grid filters, but their value search hasn't been run against them. The other SQL dialects are covered by the statement's unit tests per dialect.
 
 ## Health check
 
