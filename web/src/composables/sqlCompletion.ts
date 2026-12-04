@@ -112,15 +112,21 @@ function unquote(id: string): string {
 }
 const splitPath = (path: string) => path.split(/\s*\.\s*/).map(unquote);
 
-/** The `a.b.` at the end of `text`, as `['a', 'b']`. */
-export function parentsBefore(text: string): string[] {
+/** The `a.b.` at the end of `text`, as `['a', 'b']`, and where it starts
+ *  (`text.length` when there is none). */
+export function parentsAt(text: string): { parents: string[]; from: number } {
   const parents: string[] = [];
   for (let rest = text; ;) {
     const m = PARENT_BEFORE.exec(rest);
-    if (!m) return parents;
+    if (!m) return { parents, from: rest.length };
     parents.unshift(unquote(m[1]));
     rest = rest.slice(0, m.index);
   }
+}
+
+/** The `a.b.` at the end of `text`, as `['a', 'b']`. */
+export function parentsBefore(text: string): string[] {
+  return parentsAt(text).parents;
 }
 
 /** Where a table name goes, from the text before the word being typed:
@@ -454,6 +460,32 @@ class StatementScope {
     }
     return { query, chain };
   }
+}
+
+/** A name a query reads, for the completion features that work on whole
+ *  tables: `*` expansion, JOIN conditions, aliases. */
+export interface QuerySource {
+  /** The alias, else the table's own name. */
+  name: string;
+  aliased: boolean;
+  /** A table's path as written (`['sales', 'orders']`); null for a CTE or
+   *  a derived table. */
+  path: string[] | null;
+  /** Its columns as completion knows them (none: not loaded yet). */
+  columns: string[];
+}
+
+/** The sources of the innermost query at `pos` of `masked` (maskSql). */
+export function sourcesInMasked(masked: string, pos: number, tree: NameNode): QuerySource[] {
+  const stmt = statementAt(masked, pos);
+  const scope = new StatementScope(masked.slice(stmt.from, stmt.to), tree);
+  const { query } = scope.at(pos - stmt.from);
+  return scope.sources(query).map((s) => ({ name: s.name, aliased: s.aliased, path: s.path ?? null, columns: s.columns.map((c) => c.label) }));
+}
+
+/** The tables, CTEs and derived tables the innermost query at `pos` reads. */
+export function sourcesAt(doc: string, pos: number, tree: NameNode, dialect = ''): QuerySource[] {
+  return sourcesInMasked(maskSql(doc, dialect), pos, tree);
 }
 
 /** What the name completion found: options, or a request (the names, or a
