@@ -49,6 +49,7 @@ pub fn table_schema(c: &Collection, indexes: &[Index]) -> TableSchema {
                 auto_increment: f.primary && (f.auto_id || c.auto_id),
                 comment: (!f.description.is_empty()).then(|| f.description.clone()),
                 options,
+                enum_values: None,
             }
         })
         .collect();

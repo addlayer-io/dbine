@@ -2630,4 +2630,39 @@ mod tests {
         assert_eq!(o.messages, vec!["PRINT"]);
         assert!(o.log.is_empty() && o.errors.is_empty());
     }
+
+    #[test]
+    fn enum_values_cross_older_peers() {
+        #[derive(Serialize, Deserialize)]
+        struct OldColumnDef {
+            name: String,
+            data_type: String,
+            nullable: bool,
+            default_value: Option<String>,
+            auto_increment: bool,
+            comment: Option<String>,
+            options: std::collections::BTreeMap<String, String>,
+        }
+        let new = dbine_driver::ColumnDef {
+            name: "estado".into(),
+            data_type: "enum('a','b')".into(),
+            enum_values: Some(vec!["a".into(), "b".into()]),
+            ..Default::default()
+        };
+        // An app older than enum_values reads a new host's column (Reply::Schema carries these).
+        let old: OldColumnDef =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&new).unwrap()).unwrap();
+        assert_eq!(old.data_type, "enum('a','b')");
+        // A host older than it: no values.
+        let back: dbine_driver::ColumnDef =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&old).unwrap()).unwrap();
+        assert_eq!(back.enum_values, None);
+        // Nothing extra on the wire for a column without values.
+        let plain = rmp_serde::to_vec_named(&dbine_driver::ColumnDef {
+            name: "x".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("enum_values"));
+    }
 }

@@ -139,10 +139,81 @@ pub struct ColumnDef {
     /// `column_options` fields (Cassandra partition/clustering key…).
     #[serde(default)]
     pub options: BTreeMap<String, String>,
+    /// The values an enumerated column takes, in the engine's order (enum types, MySQL `ENUM`/`SET`,
+    /// ClickHouse `Enum8`/`Enum16`, DuckDB/H2 `ENUM`, a MongoDB validator's `enum` of strings); `None`
+    /// for any other column. The cell editor offers them; a column whose `data_type` starts with
+    /// `set(` takes several, comma-joined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enum_values: Option<Vec<String>>,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// The values of a type spelled with its list: `enum('a','b')`, `set('x')`, `Enum8('a' = 1, …)`,
+/// `Enum16(…)`, `ENUM('a', 'b')`, also inside `Nullable(…)` / `LowCardinality(…)`. Items are
+/// single-quoted; `''`, `\'` and `\\` read as one character, any other `\c` stays as written, and
+/// a ClickHouse ` = n` after an item is dropped. `None` for any other type, an empty list, or text
+/// that doesn't parse whole.
+pub fn enum_values_of_type(data_type: &str) -> Option<Vec<String>> {
+    fn after_prefix(t: &str, prefixes: &[&str]) -> Option<usize> {
+        let lower = t.to_ascii_lowercase();
+        prefixes
+            .iter()
+            .find(|p| lower.starts_with(*p))
+            .map(|p| p.len())
+    }
+    let mut t = data_type.trim();
+    while let Some(n) = after_prefix(t, &["nullable(", "lowcardinality("]) {
+        if !t.ends_with(')') {
+            return None;
+        }
+        t = t[n..t.len() - 1].trim();
+    }
+    let n = after_prefix(t, &["enum(", "set(", "enum8(", "enum16("])?;
+    let mut chars = t[n..].chars().peekable();
+    let skip_spaces = |chars: &mut std::iter::Peekable<std::str::Chars>| {
+        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+    };
+    let mut values = Vec::new();
+    loop {
+        skip_spaces(&mut chars);
+        if chars.next() != Some('\'') {
+            return None;
+        }
+        let mut value = String::new();
+        loop {
+            match chars.next()? {
+                '\'' if chars.next_if_eq(&'\'').is_some() => value.push('\''),
+                '\'' => break,
+                '\\' => match chars.next()? {
+                    c @ ('\'' | '\\') => value.push(c),
+                    c => {
+                        value.push('\\');
+                        value.push(c);
+                    }
+                },
+                c => value.push(c),
+            }
+        }
+        values.push(value);
+        skip_spaces(&mut chars);
+        if chars.next_if_eq(&'=').is_some() {
+            skip_spaces(&mut chars);
+            let _ = chars.next_if(|c| *c == '-' || *c == '+');
+            chars.next_if(|c| c.is_ascii_digit())?;
+            while chars.next_if(|c| c.is_ascii_digit()).is_some() {}
+            skip_spaces(&mut chars);
+        }
+        match chars.next()? {
+            ',' => continue,
+            ')' => break,
+            _ => return None,
+        }
+    }
+    skip_spaces(&mut chars);
+    chars.next().is_none().then_some(values)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -445,5 +516,45 @@ mod tests {
         assert!(v.get("warnings").is_none());
         let back: TableSchema = serde_json::from_value(v).unwrap();
         assert!(back.warnings.is_empty());
+    }
+
+    #[test]
+    fn enum_values_read_from_the_type_text() {
+        let v = |xs: &[&str]| Some(xs.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            enum_values_of_type("enum('a','it''s','x,y')"),
+            v(&["a", "it's", "x,y"])
+        );
+        assert_eq!(enum_values_of_type("set('r','w')"), v(&["r", "w"]));
+        assert_eq!(
+            enum_values_of_type("Enum8('a' = 1, 'b\\'c' = 2, 'd = e' = -3)"),
+            v(&["a", "b'c", "d = e"])
+        );
+        assert_eq!(
+            enum_values_of_type("Nullable(Enum16('x' = 1000))"),
+            v(&["x"])
+        );
+        assert_eq!(
+            enum_values_of_type("LowCardinality(Nullable(Enum8('q' = 1)))"),
+            v(&["q"])
+        );
+        assert_eq!(enum_values_of_type("ENUM('sad', 'ok')"), v(&["sad", "ok"]));
+        assert_eq!(
+            enum_values_of_type("enum('a\\\\b','c;d','\"e\"')"),
+            v(&["a\\b", "c;d", "\"e\""])
+        );
+        for t in [
+            "varchar(10)",
+            "enum",
+            "enum()",
+            "enum('a'",
+            "enum('a') x",
+            "Array(Enum8('a' = 1))",
+            "mood",
+            "set",
+            "Enum8(1)",
+        ] {
+            assert_eq!(enum_values_of_type(t), None, "{t}");
+        }
     }
 }

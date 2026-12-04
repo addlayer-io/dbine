@@ -98,8 +98,8 @@ pub use params::{BoundPart, BoundStatement, ParamValue};
 pub use permissions::{Access, Permissions};
 pub use profiler::{ProfiledStatement, ProfilerMode, ProfilerOptions, ProfilerStarted};
 pub use schema::{
-    Capabilities, CheckDef, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, ForeignKeyDef,
-    IndexDef, KeyDef, TableSchema, VectorIndexSpec, VectorParamSpec,
+    enum_values_of_type, Capabilities, CheckDef, ColumnDef, CreateTemplate, DdlParts, DesignerSpec,
+    ForeignKeyDef, IndexDef, KeyDef, TableSchema, VectorIndexSpec, VectorParamSpec,
 };
 pub use security::{
     Grant, Principal, PrincipalKind, Privilege, SchemaOwnerKinds, SchemaSpec, SecurityAction,
