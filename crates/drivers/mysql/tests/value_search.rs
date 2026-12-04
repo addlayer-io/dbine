@@ -57,11 +57,15 @@ async fn exec(s: &mut Box<dyn Session>, sql: &str) -> Result<QueryOutcome, Strin
 }
 
 fn unique(prefix: &str) -> String {
+    // The tests run in parallel, and two can read the same instant (the
+    // clock has microseconds on macOS): the counter keeps their names apart.
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .subsec_nanos();
-    format!("{prefix}_{}_{nanos}", std::process::id())
+    format!("{prefix}_{}_{nanos}_{n}", std::process::id())
 }
 
 fn table(db: &str, name: &str) -> ObjectRef {
