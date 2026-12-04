@@ -310,6 +310,43 @@ pub fn len_probe_sql(p: &Preset, dbms: &str) -> Option<&'static str> {
     }
 }
 
+/// The dialect whose string literal and case-insensitive contains the
+/// cell editor's foreign-key list uses: the preset's own.
+pub fn lookup_dialect(p: &Preset) -> &'static str {
+    p.dialect
+}
+
+/// The foreign-key list's SQL shape on a connection: its own quoting and
+/// row limit (those the browse uses, which a generic connection reads from
+/// its driver), the dialect's case-insensitive contains (`ILIKE` on
+/// Vertica, bracketed wildcards on Access, `LOWER … LIKE` elsewhere). The
+/// T-SQL dialects quote with brackets here: `[` is a LIKE wildcard there,
+/// and only then does the search escape it.
+pub fn lookup_style(
+    p: &Preset,
+    quote: Quote,
+    limit: LimitStyle,
+) -> dbine_driver::lookup::LookupStyle {
+    use dbine_driver::lookup::{Contains, LookupStyle};
+    let dialect = lookup_dialect(p);
+    let contains = LookupStyle::for_dialect(dialect).map_or(Contains::LowerLike, |s| s.contains);
+    let quote = if matches!(dialect, "sybase" | "mssql") {
+        Quote::Bracket
+    } else {
+        quote
+    };
+    LookupStyle {
+        quote,
+        limit: match limit {
+            LimitStyle::Limit => RowLimit::Limit,
+            LimitStyle::Top => RowLimit::Top,
+            LimitStyle::FetchFirst => RowLimit::FetchFirst,
+            LimitStyle::First => RowLimit::First,
+        },
+        contains,
+    }
+}
+
 /// Foreign keys exist in the engine (enforced or informational) and the
 /// ODBC catalog reports them.
 pub fn reports_foreign_keys(p: &Preset) -> bool {
@@ -2094,6 +2131,80 @@ mod tests {
 
     fn preset(id: &str) -> &'static Preset {
         PRESETS.iter().find(|p| p.id == id).unwrap()
+    }
+
+    #[test]
+    fn the_lookup_uses_each_presets_dialect() {
+        use dbine_driver::lookup::{lookup_statement, Contains};
+        for (id, dialect) in [
+            ("db2", "db2"),
+            ("informix", "informix"),
+            ("teradata", "teradata"),
+            ("access", "access"),
+            ("vertica", "vertica"),
+            ("sybase", "sybase"),
+        ] {
+            assert_eq!(lookup_dialect(preset(id)), dialect, "{id}");
+        }
+        // The session's own quoting and row limit, the dialect's contains.
+        let st = |id: &str, q: Quote, l: LimitStyle| lookup_style(preset(id), q, l);
+        let db2 = st("db2", Quote::Double, LimitStyle::FetchFirst);
+        assert_eq!(
+            (db2.quote, db2.limit, db2.contains),
+            (Quote::Double, RowLimit::FetchFirst, Contains::LowerLike)
+        );
+        assert_eq!(
+            st("informix", Quote::Double, LimitStyle::First).limit,
+            RowLimit::First
+        );
+        assert_eq!(
+            st("teradata", Quote::Double, LimitStyle::Top).limit,
+            RowLimit::Top
+        );
+        assert_eq!(
+            st("vertica", Quote::Double, LimitStyle::Limit).contains,
+            Contains::Ilike
+        );
+        assert_eq!(
+            st("access", Quote::Bracket, LimitStyle::Top).contains,
+            Contains::AccessLike
+        );
+        // A generic connection whose driver guessed `TOP` (not the
+        // "standard" dialect's `LIMIT`).
+        assert_eq!(
+            st("odbc", Quote::Double, LimitStyle::Top).limit,
+            RowLimit::Top
+        );
+        // SQL Anywhere quotes with `"`, but `[` is a LIKE wildcard there:
+        // brackets, so the search escapes it.
+        let sqla = st("sqlanywhere", Quote::Double, LimitStyle::Top);
+        assert_eq!(sqla.quote, Quote::Bracket);
+        let nasty = "a'b\"c\\d;e%f_g!h[i";
+        let s = lookup_statement(&sqla, "[t]", &["id".into()], Some("n"), nasty, 50).unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                dbine_driver::ParamValue::Text(t) => Ok(dbine_driver::params::sql_string(
+                    lookup_dialect(preset("sqlanywhere")),
+                    t,
+                )),
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT TOP 50 [id], [n] FROM [t] WHERE LOWER([n]) LIKE LOWER(N'%a''b\"c\\d;e!%f!_g!!h![i%') ESCAPE '!' ORDER BY [id]"
+        );
+        // Access: wildcards in brackets, its LIKE compares without case.
+        let acc = st("access", Quote::Bracket, LimitStyle::Top);
+        let s = lookup_statement(&acc, "[t]", &["id".into()], Some("n"), "5%_[", 50).unwrap();
+        assert_eq!(
+            s.render(|_| "?".into()),
+            "SELECT TOP 50 [id], [n] FROM [t] WHERE [n] LIKE ? ORDER BY [id]"
+        );
+        assert_eq!(
+            s.values,
+            vec![dbine_driver::ParamValue::Text("%5[%][_][[]%".into())]
+        );
     }
 
     #[test]
