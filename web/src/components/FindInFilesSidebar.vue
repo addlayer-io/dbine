@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import type { FindGroup } from '../api/find';
-import { findState, openHit, runFind } from '../composables/findInFiles';
+import { cancelFind, findState, openHit, runFind } from '../composables/findInFiles';
 import { previewParts } from '../composables/findPreview';
 import { useConnectionsStore } from '../stores/connections';
 import { useProjectsStore } from '../stores/projects';
@@ -15,6 +15,8 @@ const conns = useConnectionsStore();
 const projects = useProjectsStore();
 const input = ref<HTMLInputElement | null>(null);
 onMounted(() => input.value?.focus());
+// Another view replaces the panel: its running search stops.
+onBeforeUnmount(cancelFind);
 
 type Option = 'caseSensitive' | 'wholeWord' | 'regex';
 /** An option toggled searches again when there's something to search. */
@@ -78,7 +80,9 @@ function toggleGroup(g: FindGroup) {
         <span v-else>{{ $t('search:files.hits', { count: findState.result.hits }) }} {{ $t('search:files.inFiles', { count: findState.result.groups.length }) }}</span>
       </template>
     </div>
-    <div v-if="findState.result?.truncated && !findState.running" class="ff-note">{{ $t('search:files.truncated') }}</div>
+    <div v-if="findState.result?.truncated && !findState.running" class="ff-note">
+      {{ $t(findState.result.timed_out ? 'search:files.timedOut' : 'search:files.truncated') }}
+    </div>
     <div class="ff-list">
       <section v-for="s in sections" :key="s.source">
         <div class="ff-section">{{ $t(s.title) }}</div>

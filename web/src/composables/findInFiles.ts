@@ -24,7 +24,7 @@ export const findState = reactive({
 let seq = 0;
 
 /** Search for `findState.text` with its options; an answer to an older
- *  search that comes in late is dropped. */
+ *  search that comes in late is dropped (the backend stops that search). */
 export async function runFind(): Promise<void> {
   const mine = ++seq;
   const text = findState.text;
@@ -45,6 +45,14 @@ export async function runFind(): Promise<void> {
   } finally {
     if (mine === seq) findState.running = false;
   }
+}
+
+/** Stop the running search, here and in the backend (the panel closed). */
+export function cancelFind() {
+  if (!findState.running) return;
+  seq++;
+  findState.running = false;
+  findApi.cancel().catch(() => {});
 }
 
 /** Editor tabs to select a hit in once their text is in (QueryView applies

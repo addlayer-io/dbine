@@ -32,10 +32,15 @@ export interface FindOut {
   groups: FindGroup[];
   /** Every hit returned. */
   hits: number;
-  /** The 5,000-hit cap was reached: there may be more. */
+  /** It stopped early (5,000 hits, or the time limit): there may be more. */
   truncated: boolean;
+  /** It stopped at its time limit. */
+  timed_out: boolean;
 }
 
 export const findApi = {
+  /** A new search from this window stops the one it had running. */
   find: (args: FindArgs) => invoke<FindOut>('find_in_files', { args }),
+  /** Stop this window's running search. */
+  cancel: () => invoke<void>('find_in_files_cancel'),
 };

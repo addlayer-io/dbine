@@ -41,6 +41,7 @@
     "inFiles_many": "en {{count}} archivos",
     "inFiles_other": "en {{count}} archivos",
     "truncated": "Se muestran los primeros 5.000 resultados: afiná la búsqueda.",
+    "timedOut": "La búsqueda tardaba demasiado y se cortó a los 20 segundos: se muestran los resultados encontrados hasta ahí. Afiná la búsqueda.",
     "projects": "Proyectos",
     "library": "Biblioteca",
     "queries": "Consultas guardadas"
