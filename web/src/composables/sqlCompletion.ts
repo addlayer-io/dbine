@@ -107,10 +107,15 @@ const ITEM_ALIAS = new RegExp(String.raw`[\w)\]"'\x60]\s+(${ID})$`);
 /** Words that end a select-list expression without being its name. */
 const NOT_COLUMN_NAME = new Set('end null true false else then and or not is in like between asc desc'.split(' '));
 
-function unquote(id: string): string {
+export function unquote(id: string): string {
   return /^[["`]/.test(id) ? id.slice(1, -1) : id;
 }
-const splitPath = (path: string) => path.split(/\s*\.\s*/).map(unquote);
+/** `sales . "Order Items"` as `['sales', 'Order Items']`. */
+export const splitPath = (path: string) => path.split(/\s*\.\s*/).map(unquote);
+/** For the other completion modules' patterns: an identifier, bare or
+ *  quoted, and a dotted path of them (regex sources). */
+export const ID_SOURCE = ID;
+export const PATH_SOURCE = PATH;
 
 /** The `a.b.` at the end of `text`, as `['a', 'b']`, and where it starts
  *  (`text.length` when there is none). */
@@ -595,16 +600,31 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
   const wordEnd = ctx.pos + (/^[\w$#]*/.exec(ctx.state.sliceDoc(ctx.pos, ctx.state.doc.lineAt(ctx.pos).to))?.[0].length ?? 0);
   const after = ctx.state.sliceDoc(wordEnd, ctx.state.doc.lineAt(ctx.pos).to);
   const aliasBefore = masked.slice(Math.max(0, pathFrom - LOOK_BACK), pathFrom);
+  // The statement as if the name being typed weren't there yet.
+  let typedOut: string | undefined;
+  const withoutTyped = () => (typedOut ??= masked.slice(0, pathFrom) + masked.slice(pathFrom, wordEnd).replace(/[^\n]/g, ' ') + masked.slice(wordEnd));
   let taken: QuerySource[] | undefined;
   /** The statement's names, without the one being typed. */
-  const takenNames = () =>
-    (taken ??= statementSources(masked.slice(0, pathFrom) + masked.slice(pathFrom, wordEnd).replace(/[^\n]/g, ' ') + masked.slice(wordEnd), pathFrom, tree));
+  const takenNames = () => (taken ??= statementSources(withoutTyped(), pathFrom, tree));
   const withAlias = (o: Completion, label: string): Completion => {
     const alias = extra?.alias?.(label, takenNames(), after, aliasBefore);
     return alias ? { ...o, apply: `${bare(label) ? label : quote(label)} ${alias}` } : o;
   };
   const aliasing = !!extra?.alias && isTableSlot(aliasBefore);
-  const options = level.flatMap((n) => n.children).map((c) => (aliasing && c.type === 'class' ? withAlias(option(c), c.label) : option(c)));
+  let options = level.flatMap((n) => n.children).map((c) => (aliasing && c.type === 'class' ? withAlias(option(c), c.label) : option(c)));
+  if (!parents.length && slot && extra?.joinTables && /\bjoin\s+$/i.test(aliasBefore)) {
+    // After JOIN: the tables related by foreign key to the query's, first
+    // (in place of the same table's own option).
+    const related = extra.joinTables(sourcesInMasked(withoutTyped(), pathFrom, tree));
+    if (related.length) {
+      const names = new Set(related.map((r) => r.label));
+      options = options.filter((o) => !(o.type === 'class' && names.has(o.label)));
+      options.unshift(...related.map((r) => {
+        const o: Completion = { label: r.label, type: 'class', boost: 10, detail: r.detail, ...(bare(r.label) ? {} : { apply: quote(r.label) }) };
+        return aliasing ? withAlias(o, r.label) : o;
+      }));
+    }
+  }
   if (!parents.length && slot) {
     // The statement's CTEs are tables too.
     for (const c of ctes) options.push({ label: c.name!, type: 'class', ...(bare(c.name!) ? {} : { apply: quote(c.name!) }) });
