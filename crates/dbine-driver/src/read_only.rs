@@ -684,12 +684,26 @@ impl Session for ReadOnlySession {
     /// The values travel bound, never as text, so the statement is checked
     /// with each one as `NULL`; it runs as [`Self::execute`] runs a text
     /// (T-SQL: in a transaction that is always rolled back).
+    ///
+    /// The check reads `NULL` where the driver writes its own placeholder.
+    /// That is the same for `?`, `?N`, `@PN` and `:N`, but not where `$`
+    /// opens and closes dollar-quoted strings (PostgreSQL, DuckDB and the
+    /// like, whose placeholders are `$N`): `$a$ … $a` followed by `$1`
+    /// closes the quote on the server (`$a$1`) and not for the check, so
+    /// what follows would hide inside it. Those dialects are refused here
+    /// (`Unsupported`), and the caller sends the values as literals, which
+    /// the check reads whole.
     async fn execute_bound(
         &mut self,
         statement: &crate::params::BoundStatement,
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
+        if self.dialect.dollar_quotes {
+            return Err(Error::Unsupported(
+                "en solo lectura este motor recibe los valores como literales".into(),
+            ));
+        }
         if let Some(kw) = self.first_write(&statement.render(|_| "NULL".into())) {
             return Err(Error::Query(format!(
                 "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…)."
@@ -1697,6 +1711,33 @@ mod tests {
                 "autocommit true"
             ]
         );
+    }
+
+    #[test]
+    fn dollar_quote_dialects_never_bind_through_the_guard() {
+        // `$a$ … $a` then a `$1` placeholder closes the dollar quote on the
+        // server (`$a$1`) but not for the guard, which sees each value as
+        // `NULL`: the DELETE after it would hide inside the quote.
+        use crate::params::{BoundPart, BoundStatement, ParamValue};
+        use crate::sql::ScriptDialect;
+        use crate::Session;
+        let payload = BoundStatement {
+            parts: vec![
+                BoundPart::Text("SELECT $a$ x $a".into()),
+                BoundPart::Param(0),
+                BoundPart::Text("; DELETE FROM t; SELECT $a$ y $a$".into()),
+            ],
+            values: vec![ParamValue::Text("1".into())],
+        };
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            ScriptDialect::postgres(),
+        );
+        // Unsupported: the caller sends literals, which the guard reads whole.
+        let e = ready(ro.execute_bound(&payload, 10, &mut Default::default())).unwrap_err();
+        assert!(matches!(e, crate::error::Error::Unsupported(_)), "{e:?}");
+        assert!(log.lock().unwrap().is_empty());
     }
 
     /// Every bypass the security scans found, round after round: none may
