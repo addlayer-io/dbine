@@ -31,7 +31,8 @@
     "rows": "行",
     "bytes": "バイト",
     "tables": "個のテーブル",
-    "objects": "個のオブジェクト"
+    "objects": "個のオブジェクト",
+    "files": "個のファイル"
   },
   "elapsed": {
     "seconds": "{{n}} 秒",

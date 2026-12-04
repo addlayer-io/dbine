@@ -21,7 +21,8 @@
     "revealInExplorer": "Im Explorer anzeigen",
     "detectParams": "Beim Ausführen nach Parametern fragen",
     "editParams": "Parameter bearbeiten…",
-    "click": "klicken"
+    "click": "klicken",
+    "noFormat": "Vom Formatieren ausschließen"
   },
   "nav": {
     "notFound": "Es gibt keine Tabelle, Sicht oder Routine mit diesem Namen in der Datenbank des Tabs.",

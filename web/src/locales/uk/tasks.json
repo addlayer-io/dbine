@@ -34,7 +34,8 @@
     "rows": "рядків",
     "bytes": "байтів",
     "tables": "таблиць",
-    "objects": "об'єктів"
+    "objects": "об'єктів",
+    "files": "файлів"
   },
   "elapsed": {
     "seconds": "{{n}} с",

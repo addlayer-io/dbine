@@ -480,3 +480,7 @@ backend:SEARCH {"collection": "<Colección>", "limit": 5, "hybridSearch": {"quer
 backend:SEARCH {"collection": "<Colección>", "limit": 5, "nearVector": {"vector": [0.1, 0.2, …]}, "metadata": {"distance": true}}
 backend:member list | endpoint status | alarm list | compaction <revisión>
 plan.json:ops.operator
+format.json:nav
+format.json:name
+format.json:indent.standard
+format.json:connection.label

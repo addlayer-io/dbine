@@ -1,0 +1,77 @@
+{
+  "nav": "Format",
+  "help": "Jak wygląda SQL po sformatowaniu (⇧⌥F). Profile są przenoszone wraz z synchronizacją i udostępniane jako JSON.",
+  "onPaste": "Formatuj przy wklejaniu",
+  "onPasteHelp": "SQL z więcej niż jednej linii jest formatowany przy wklejaniu, według profilu połączenia. ⌘Z cofa całe wklejenie. Nie formatuje wewnątrz ciągów znaków ani komentarzy.",
+  "defaultName": "Domyślny",
+  "newName": "Nowy profil",
+  "profile": "Profil",
+  "inUse": "W użyciu",
+  "useAsDefault": "Użyj jako domyślnego",
+  "remove": "Usuń",
+  "removeAsk": "Usunąć profil „{{name}}”? Połączenia, które go używają, przejdą na profil domyślny.",
+  "builtInNote": "Profil domyślny formatuje jak dotąd i nie można go edytować: utwórz nowy, aby coś zmienić.",
+  "name": "Nazwa",
+  "nameEmpty": "Podaj nazwę.",
+  "nameTaken": "Profil o tej nazwie już istnieje.",
+  "keywordCase": "Słowa kluczowe",
+  "dataTypeCase": "Typy danych",
+  "functionCase": "Funkcje",
+  "identifierCase": "Nazwy tabel i kolumn",
+  "case": {
+    "preserve": "Bez zmian",
+    "upper": "WIELKIE LITERY",
+    "lower": "małe litery"
+  },
+  "tabWidth": "Spacje wcięcia",
+  "useTabs": "Wcięcia tabulatorami",
+  "indentStyle": "Styl wcięć",
+  "indent": {
+    "standard": "Standardowy",
+    "tabularLeft": "Tabelaryczny, do lewej",
+    "tabularRight": "Tabelaryczny, do prawej"
+  },
+  "logicalOperatorNewline": "AND i OR",
+  "logical": {
+    "before": "Na początku linii",
+    "after": "Na końcu linii"
+  },
+  "expressionWidth": "Maksymalna szerokość wyrażenia w nawiasach",
+  "linesBetweenQueries": "Puste linie między instrukcjami",
+  "denseOperators": "Operatory bez spacji (a=b)",
+  "newlineBeforeSemicolon": "Średnik w osobnej linii",
+  "preview": "Podgląd",
+  "exportButton": "Eksportuj…",
+  "importButton": "Importuj…",
+  "connection": {
+    "label": "Format",
+    "useActive": "Profil domyślny ({{name}})",
+    "help": "Profil, według którego formatowany jest SQL tego połączenia, aby zachować styl zespołu.",
+    "menu": "Profil formatowania"
+  },
+  "bulk": {
+    "menu": "Formatuj",
+    "none": "Nie ma tu skryptów SQL ani CQL do sformatowania.",
+    "ask_one": "Sformatować 1 plik? Zmiany można cofnąć w git.",
+    "ask_few": "Sformatować {{count}} pliki? Zmiany można cofnąć w git.",
+    "ask_many": "Sformatować {{count}} plików? Zmiany można cofnąć w git.",
+    "ask_other": "Sformatować {{count}} pliku? Zmiany można cofnąć w git.",
+    "askNoGit_one": "Sformatować 1 plik? Ten folder nie jest repozytorium git: zmian nie będzie można cofnąć.",
+    "askNoGit_few": "Sformatować {{count}} pliki? Ten folder nie jest repozytorium git: zmian nie będzie można cofnąć.",
+    "askNoGit_many": "Sformatować {{count}} plików? Ten folder nie jest repozytorium git: zmian nie będzie można cofnąć.",
+    "askNoGit_other": "Sformatować {{count}} pliku? Ten folder nie jest repozytorium git: zmian nie będzie można cofnąć.",
+    "task_one": "Formatowanie 1 pliku",
+    "task_few": "Formatowanie {{count}} plików",
+    "task_many": "Formatowanie {{count}} plików",
+    "task_other": "Formatowanie {{count}} pliku",
+    "summary": "Sformatowano: {{changed}}, bez zmian: {{unchanged}}, pominięto: {{skipped}}",
+    "unsaved": "{{path}}: ma niezapisane zmiany w karcie",
+    "conflict": "{{path}}: zmieniony na dysku podczas formatowania",
+    "failed": "{{path}}: {{detail}}"
+  },
+  "import": {
+    "done": "Zaimportowano profile: nowych {{added}}, zastąpionych {{replaced}}.",
+    "invalid": "Plik nie jest eksportem profili formatowania DBine.",
+    "tooLarge": "Plik jest zbyt duży, aby być eksportem profili."
+  }
+}

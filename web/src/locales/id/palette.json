@@ -72,7 +72,8 @@
       "mail": "Surel",
       "lint": "Aturan penganalisis kode",
       "snippets": "Cuplikan kode",
-      "shortcuts": "Pintasan keyboard"
+      "shortcuts": "Pintasan keyboard",
+      "format": "Format kode"
     },
     "help": {
       "checkUpdates": "Periksa pembaruan…",

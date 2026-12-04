@@ -1,0 +1,74 @@
+{
+  "nav": "Formato",
+  "help": "Como o SQL fica ao ser formatado (⇧⌥F). Os perfis viajam com a sincronização e são compartilhados como JSON.",
+  "onPaste": "Formatar ao colar",
+  "onPasteHelp": "O SQL de mais de uma linha é formatado ao colar, com o perfil da conexão. ⌘Z desfaz a colagem inteira. Não formata dentro de textos nem comentários.",
+  "defaultName": "Padrão",
+  "newName": "Novo perfil",
+  "profile": "Perfil",
+  "inUse": "Em uso",
+  "useAsDefault": "Usar como padrão",
+  "remove": "Excluir",
+  "removeAsk": "Excluir o perfil “{{name}}”? As conexões que o usam passam para o perfil padrão.",
+  "builtInNote": "O perfil padrão formata como sempre e não é editável: crie um novo para mudar algo.",
+  "name": "Nome",
+  "nameEmpty": "Dê um nome.",
+  "nameTaken": "Já existe um perfil com esse nome.",
+  "keywordCase": "Palavras-chave",
+  "dataTypeCase": "Tipos de dados",
+  "functionCase": "Funções",
+  "identifierCase": "Nomes de tabelas e colunas",
+  "case": {
+    "preserve": "Como estão",
+    "upper": "MAIÚSCULAS",
+    "lower": "minúsculas"
+  },
+  "tabWidth": "Espaços de recuo",
+  "useTabs": "Recuo com tabulações",
+  "indentStyle": "Estilo de recuo",
+  "indent": {
+    "standard": "Padrão",
+    "tabularLeft": "Em colunas, à esquerda",
+    "tabularRight": "Em colunas, à direita"
+  },
+  "logicalOperatorNewline": "AND e OR",
+  "logical": {
+    "before": "No início da linha",
+    "after": "No fim da linha"
+  },
+  "expressionWidth": "Largura máxima de uma expressão entre parênteses",
+  "linesBetweenQueries": "Linhas em branco entre instruções",
+  "denseOperators": "Operadores sem espaços (a=b)",
+  "newlineBeforeSemicolon": "Ponto e vírgula em sua própria linha",
+  "preview": "Pré-visualização",
+  "exportButton": "Exportar…",
+  "importButton": "Importar…",
+  "connection": {
+    "label": "Formato",
+    "useActive": "O perfil padrão ({{name}})",
+    "help": "O perfil com o qual o SQL desta conexão é formatado, para seguir o estilo da sua equipe.",
+    "menu": "Perfil de formato"
+  },
+  "bulk": {
+    "menu": "Formatar",
+    "none": "Não há scripts SQL nem CQL para formatar aqui.",
+    "ask_one": "Formatar 1 arquivo? As alterações podem ser desfeitas com o git.",
+    "ask_many": "Formatar {{count}} arquivos? As alterações podem ser desfeitas com o git.",
+    "ask_other": "Formatar {{count}} arquivos? As alterações podem ser desfeitas com o git.",
+    "askNoGit_one": "Formatar 1 arquivo? Esta pasta não é um repositório git: as alterações não poderão ser desfeitas.",
+    "askNoGit_many": "Formatar {{count}} arquivos? Esta pasta não é um repositório git: as alterações não poderão ser desfeitas.",
+    "askNoGit_other": "Formatar {{count}} arquivos? Esta pasta não é um repositório git: as alterações não poderão ser desfeitas.",
+    "task_one": "Formatar 1 arquivo",
+    "task_many": "Formatar {{count}} arquivos",
+    "task_other": "Formatar {{count}} arquivos",
+    "summary": "{{changed}} formatados, {{unchanged}} sem alterações, {{skipped}} ignorados",
+    "unsaved": "{{path}}: tem alterações não salvas em uma aba",
+    "conflict": "{{path}}: mudou no disco durante a formatação",
+    "failed": "{{path}}: {{detail}}"
+  },
+  "import": {
+    "done": "Perfis importados: {{added}} novos, {{replaced}} substituídos.",
+    "invalid": "O arquivo não é uma exportação de perfis de formato do DBine.",
+    "tooLarge": "O arquivo é grande demais para ser uma exportação de perfis."
+  }
+}

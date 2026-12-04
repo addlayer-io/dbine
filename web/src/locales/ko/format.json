@@ -1,0 +1,68 @@
+{
+  "nav": "서식",
+  "help": "서식을 적용했을 때 SQL의 모양입니다(⇧⌥F). 프로필은 동기화와 함께 전달되며 JSON으로 공유됩니다.",
+  "onPaste": "붙여넣을 때 서식 적용",
+  "onPasteHelp": "여러 줄 SQL은 붙여넣을 때 연결의 프로필로 서식이 적용됩니다. ⌘Z로 붙여넣기 전체를 실행 취소할 수 있습니다. 문자열과 주석 안에는 서식을 적용하지 않습니다.",
+  "defaultName": "기본값",
+  "newName": "새 프로필",
+  "profile": "프로필",
+  "inUse": "사용 중",
+  "useAsDefault": "기본값으로 사용",
+  "remove": "삭제",
+  "removeAsk": "프로필 「{{name}}」을(를) 삭제하시겠습니까? 이 프로필을 사용하는 연결은 기본 프로필로 전환됩니다.",
+  "builtInNote": "기본 프로필은 기존 방식대로 서식을 적용하며 편집할 수 없습니다. 변경하려면 새 프로필을 만드세요.",
+  "name": "이름",
+  "nameEmpty": "이름을 입력하세요.",
+  "nameTaken": "같은 이름의 프로필이 이미 있습니다.",
+  "keywordCase": "키워드",
+  "dataTypeCase": "데이터 형식",
+  "functionCase": "함수",
+  "identifierCase": "테이블 및 열 이름",
+  "case": {
+    "preserve": "그대로",
+    "upper": "대문자",
+    "lower": "소문자"
+  },
+  "tabWidth": "들여쓰기 공백 수",
+  "useTabs": "탭으로 들여쓰기",
+  "indentStyle": "들여쓰기 스타일",
+  "indent": {
+    "standard": "표준",
+    "tabularLeft": "열 맞춤, 왼쪽",
+    "tabularRight": "열 맞춤, 오른쪽"
+  },
+  "logicalOperatorNewline": "AND 및 OR",
+  "logical": {
+    "before": "줄 시작",
+    "after": "줄 끝"
+  },
+  "expressionWidth": "괄호 안 식의 최대 너비",
+  "linesBetweenQueries": "문 사이의 빈 줄",
+  "denseOperators": "공백 없는 연산자(a=b)",
+  "newlineBeforeSemicolon": "세미콜론을 별도 줄에",
+  "preview": "미리보기",
+  "exportButton": "내보내기…",
+  "importButton": "가져오기…",
+  "connection": {
+    "label": "서식",
+    "useActive": "기본 프로필({{name}})",
+    "help": "이 연결의 SQL에 서식을 적용하는 프로필로, 팀의 스타일을 따를 수 있습니다.",
+    "menu": "서식 프로필"
+  },
+  "bulk": {
+    "menu": "서식 적용",
+    "none": "여기에는 서식을 적용할 SQL 또는 CQL 스크립트가 없습니다.",
+    "ask_other": "파일 {{count}}개에 서식을 적용하시겠습니까? 변경 사항은 git으로 되돌릴 수 있습니다.",
+    "askNoGit_other": "파일 {{count}}개에 서식을 적용하시겠습니까? 이 폴더는 git 저장소가 아니므로 변경 사항을 되돌릴 수 없습니다.",
+    "task_other": "파일 {{count}}개 서식 적용",
+    "summary": "{{changed}}개 적용, {{unchanged}}개 변경 없음, {{skipped}}개 건너뜀",
+    "unsaved": "{{path}}: 탭에 저장하지 않은 변경 사항이 있습니다",
+    "conflict": "{{path}}: 서식 적용 중 디스크에서 변경되었습니다",
+    "failed": "{{path}}: {{detail}}"
+  },
+  "import": {
+    "done": "프로필을 가져왔습니다: 새 항목 {{added}}개, 교체 {{replaced}}개.",
+    "invalid": "이 파일은 DBine 서식 프로필 내보내기 파일이 아닙니다.",
+    "tooLarge": "파일이 너무 커서 프로필 내보내기 파일일 수 없습니다."
+  }
+}

@@ -72,7 +72,8 @@
       "mail": "邮件",
       "lint": "代码分析器规则",
       "snippets": "代码片段",
-      "shortcuts": "键盘快捷键"
+      "shortcuts": "键盘快捷键",
+      "format": "代码格式"
     },
     "help": {
       "checkUpdates": "检查更新…",

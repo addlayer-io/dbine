@@ -31,7 +31,8 @@
     "rows": "行",
     "bytes": "字节",
     "tables": "张表",
-    "objects": "个对象"
+    "objects": "个对象",
+    "files": "个文件"
   },
   "elapsed": {
     "seconds": "{{n}} 秒",

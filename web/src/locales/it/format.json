@@ -1,0 +1,74 @@
+{
+  "nav": "Formato",
+  "help": "Come appare l’SQL una volta formattato (⇧⌥F). I profili viaggiano con la sincronizzazione e si condividono come JSON.",
+  "onPaste": "Formatta all’incolla",
+  "onPasteHelp": "L’SQL su più righe viene formattato all’incolla, con il profilo della connessione. ⌘Z annulla l’intero incolla. Non formatta all’interno di stringhe o commenti.",
+  "defaultName": "Predefinito",
+  "newName": "Nuovo profilo",
+  "profile": "Profilo",
+  "inUse": "In uso",
+  "useAsDefault": "Usa come predefinito",
+  "remove": "Elimina",
+  "removeAsk": "Eliminare il profilo «{{name}}»? Le connessioni che lo usano passano al profilo predefinito.",
+  "builtInNote": "Il profilo predefinito formatta come sempre e non è modificabile: creane uno nuovo per cambiare qualcosa.",
+  "name": "Nome",
+  "nameEmpty": "Inserisci un nome.",
+  "nameTaken": "Esiste già un profilo con questo nome.",
+  "keywordCase": "Parole chiave",
+  "dataTypeCase": "Tipi di dati",
+  "functionCase": "Funzioni",
+  "identifierCase": "Nomi di tabelle e colonne",
+  "case": {
+    "preserve": "Come sono",
+    "upper": "MAIUSCOLO",
+    "lower": "minuscolo"
+  },
+  "tabWidth": "Spazi di rientro",
+  "useTabs": "Rientro con tabulazioni",
+  "indentStyle": "Stile di rientro",
+  "indent": {
+    "standard": "Standard",
+    "tabularLeft": "Tabulare, a sinistra",
+    "tabularRight": "Tabulare, a destra"
+  },
+  "logicalOperatorNewline": "AND e OR",
+  "logical": {
+    "before": "All’inizio della riga",
+    "after": "Alla fine della riga"
+  },
+  "expressionWidth": "Larghezza massima di un’espressione tra parentesi",
+  "linesBetweenQueries": "Righe vuote tra le istruzioni",
+  "denseOperators": "Operatori senza spazi (a=b)",
+  "newlineBeforeSemicolon": "Punto e virgola su una riga a sé",
+  "preview": "Anteprima",
+  "exportButton": "Esporta…",
+  "importButton": "Importa…",
+  "connection": {
+    "label": "Formato",
+    "useActive": "Il profilo predefinito ({{name}})",
+    "help": "Il profilo con cui si formatta l’SQL di questa connessione, per seguire lo stile del tuo team.",
+    "menu": "Profilo di formato"
+  },
+  "bulk": {
+    "menu": "Formatta",
+    "none": "Qui non ci sono script SQL o CQL da formattare.",
+    "ask_one": "Formattare 1 file? Le modifiche si annullano con git.",
+    "ask_many": "Formattare {{count}} file? Le modifiche si annullano con git.",
+    "ask_other": "Formattare {{count}} file? Le modifiche si annullano con git.",
+    "askNoGit_one": "Formattare 1 file? Questa cartella non è un repository git: le modifiche non potranno essere annullate.",
+    "askNoGit_many": "Formattare {{count}} file? Questa cartella non è un repository git: le modifiche non potranno essere annullate.",
+    "askNoGit_other": "Formattare {{count}} file? Questa cartella non è un repository git: le modifiche non potranno essere annullate.",
+    "task_one": "Formatta 1 file",
+    "task_many": "Formatta {{count}} file",
+    "task_other": "Formatta {{count}} file",
+    "summary": "{{changed}} formattati, {{unchanged}} senza modifiche, {{skipped}} saltati",
+    "unsaved": "{{path}}: ha modifiche non salvate in una scheda",
+    "conflict": "{{path}}: modificato su disco durante la formattazione",
+    "failed": "{{path}}: {{detail}}"
+  },
+  "import": {
+    "done": "Profili importati: {{added}} nuovi, {{replaced}} sostituiti.",
+    "invalid": "Il file non è un’esportazione di profili di formato di DBine.",
+    "tooLarge": "Il file è troppo grande per essere un’esportazione di profili."
+  }
+}

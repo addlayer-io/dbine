@@ -34,7 +34,8 @@
     "rows": "строк",
     "bytes": "байт",
     "tables": "таблиц",
-    "objects": "объектов"
+    "objects": "объектов",
+    "files": "файлов"
   },
   "elapsed": {
     "seconds": "{{n}} с",

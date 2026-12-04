@@ -1,0 +1,71 @@
+{
+  "nav": "Format",
+  "help": "Wie das SQL beim Formatieren aussieht (⇧⌥F). Profile werden mit der Synchronisierung übertragen und als JSON geteilt.",
+  "onPaste": "Beim Einfügen formatieren",
+  "onPasteHelp": "Mehrzeiliges SQL wird beim Einfügen mit dem Profil der Verbindung formatiert. ⌘Z macht das gesamte Einfügen rückgängig. In Zeichenketten und Kommentaren wird nicht formatiert.",
+  "defaultName": "Standard",
+  "newName": "Neues Profil",
+  "profile": "Profil",
+  "inUse": "In Verwendung",
+  "useAsDefault": "Als Standard verwenden",
+  "remove": "Löschen",
+  "removeAsk": "Profil „{{name}}“ löschen? Verbindungen, die es verwenden, wechseln zum Standardprofil.",
+  "builtInNote": "Das Standardprofil formatiert wie bisher und lässt sich nicht bearbeiten: Erstellen Sie ein neues, um etwas zu ändern.",
+  "name": "Name",
+  "nameEmpty": "Geben Sie einen Namen ein.",
+  "nameTaken": "Ein Profil mit diesem Namen existiert bereits.",
+  "keywordCase": "Schlüsselwörter",
+  "dataTypeCase": "Datentypen",
+  "functionCase": "Funktionen",
+  "identifierCase": "Namen von Tabellen und Spalten",
+  "case": {
+    "preserve": "Unverändert",
+    "upper": "GROSSBUCHSTABEN",
+    "lower": "Kleinbuchstaben"
+  },
+  "tabWidth": "Einrückungsleerzeichen",
+  "useTabs": "Einrückung mit Tabulatoren",
+  "indentStyle": "Einrückungsstil",
+  "indent": {
+    "standard": "Standard",
+    "tabularLeft": "Tabellarisch, links",
+    "tabularRight": "Tabellarisch, rechts"
+  },
+  "logicalOperatorNewline": "AND und OR",
+  "logical": {
+    "before": "Am Zeilenanfang",
+    "after": "Am Zeilenende"
+  },
+  "expressionWidth": "Maximale Breite eines Ausdrucks in Klammern",
+  "linesBetweenQueries": "Leerzeilen zwischen Anweisungen",
+  "denseOperators": "Operatoren ohne Leerzeichen (a=b)",
+  "newlineBeforeSemicolon": "Semikolon in eigener Zeile",
+  "preview": "Vorschau",
+  "exportButton": "Exportieren…",
+  "importButton": "Importieren…",
+  "connection": {
+    "label": "Format",
+    "useActive": "Das Standardprofil ({{name}})",
+    "help": "Das Profil, mit dem das SQL dieser Verbindung formatiert wird, passend zum Stil Ihres Teams.",
+    "menu": "Formatprofil"
+  },
+  "bulk": {
+    "menu": "Formatieren",
+    "none": "Hier gibt es keine SQL- oder CQL-Skripte zum Formatieren.",
+    "ask_one": "1 Datei formatieren? Änderungen lassen sich mit git rückgängig machen.",
+    "ask_other": "{{count}} Dateien formatieren? Änderungen lassen sich mit git rückgängig machen.",
+    "askNoGit_one": "1 Datei formatieren? Dieser Ordner ist kein git-Repository: Die Änderungen können nicht rückgängig gemacht werden.",
+    "askNoGit_other": "{{count}} Dateien formatieren? Dieser Ordner ist kein git-Repository: Die Änderungen können nicht rückgängig gemacht werden.",
+    "task_one": "1 Datei formatieren",
+    "task_other": "{{count}} Dateien formatieren",
+    "summary": "{{changed}} formatiert, {{unchanged}} unverändert, {{skipped}} übersprungen",
+    "unsaved": "{{path}}: hat ungespeicherte Änderungen in einem Tab",
+    "conflict": "{{path}}: wurde während des Formatierens auf dem Datenträger geändert",
+    "failed": "{{path}}: {{detail}}"
+  },
+  "import": {
+    "done": "Importierte Profile: {{added}} neu, {{replaced}} ersetzt.",
+    "invalid": "Die Datei ist kein Export von DBine-Formatprofilen.",
+    "tooLarge": "Die Datei ist zu groß für einen Profilexport."
+  }
+}

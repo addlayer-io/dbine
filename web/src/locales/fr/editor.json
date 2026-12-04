@@ -21,7 +21,8 @@
     "revealInExplorer": "Afficher dans l'explorateur",
     "detectParams": "Demander les paramètres à l'exécution",
     "editParams": "Modifier les paramètres…",
-    "click": "clic"
+    "click": "clic",
+    "noFormat": "Exclure du formatage"
   },
   "nav": {
     "notFound": "Il n'y a aucune table, vue ou routine de ce nom dans la base de l'onglet.",

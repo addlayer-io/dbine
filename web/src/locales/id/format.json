@@ -1,0 +1,68 @@
+{
+  "nav": "Format",
+  "help": "Tampilan SQL setelah diformat (⇧⌥F). Profil ikut tersinkronisasi dan dibagikan sebagai JSON.",
+  "onPaste": "Format saat menempel",
+  "onPasteHelp": "SQL lebih dari satu baris diformat saat ditempel, dengan profil koneksi. ⌘Z membatalkan seluruh penempelan. Tidak memformat di dalam string atau komentar.",
+  "defaultName": "Default",
+  "newName": "Profil baru",
+  "profile": "Profil",
+  "inUse": "Sedang dipakai",
+  "useAsDefault": "Jadikan default",
+  "remove": "Hapus",
+  "removeAsk": "Hapus profil “{{name}}”? Koneksi yang memakainya beralih ke profil default.",
+  "builtInNote": "Profil default memformat seperti biasa dan tidak dapat diedit: buat profil baru untuk mengubah sesuatu.",
+  "name": "Nama",
+  "nameEmpty": "Masukkan nama.",
+  "nameTaken": "Profil dengan nama itu sudah ada.",
+  "keywordCase": "Kata kunci",
+  "dataTypeCase": "Tipe data",
+  "functionCase": "Fungsi",
+  "identifierCase": "Nama tabel dan kolom",
+  "case": {
+    "preserve": "Apa adanya",
+    "upper": "HURUF BESAR",
+    "lower": "huruf kecil"
+  },
+  "tabWidth": "Spasi indentasi",
+  "useTabs": "Indentasi dengan tab",
+  "indentStyle": "Gaya indentasi",
+  "indent": {
+    "standard": "Standar",
+    "tabularLeft": "Tabular, rata kiri",
+    "tabularRight": "Tabular, rata kanan"
+  },
+  "logicalOperatorNewline": "AND dan OR",
+  "logical": {
+    "before": "Di awal baris",
+    "after": "Di akhir baris"
+  },
+  "expressionWidth": "Lebar maksimum ekspresi dalam tanda kurung",
+  "linesBetweenQueries": "Baris kosong antar pernyataan",
+  "denseOperators": "Operator tanpa spasi (a=b)",
+  "newlineBeforeSemicolon": "Titik koma di barisnya sendiri",
+  "preview": "Pratinjau",
+  "exportButton": "Ekspor…",
+  "importButton": "Impor…",
+  "connection": {
+    "label": "Format",
+    "useActive": "Profil default ({{name}})",
+    "help": "Profil yang dipakai untuk memformat SQL koneksi ini, agar sesuai gaya tim Anda.",
+    "menu": "Profil format"
+  },
+  "bulk": {
+    "menu": "Format",
+    "none": "Tidak ada skrip SQL atau CQL untuk diformat di sini.",
+    "ask_other": "Format {{count}} file? Perubahan dapat dibatalkan dengan git.",
+    "askNoGit_other": "Format {{count}} file? Folder ini bukan repositori git: perubahan tidak dapat dibatalkan.",
+    "task_other": "Format {{count}} file",
+    "summary": "{{changed}} diformat, {{unchanged}} tanpa perubahan, {{skipped}} dilewati",
+    "unsaved": "{{path}}: memiliki perubahan yang belum disimpan di sebuah tab",
+    "conflict": "{{path}}: berubah di disk saat pemformatan",
+    "failed": "{{path}}: {{detail}}"
+  },
+  "import": {
+    "done": "Profil diimpor: {{added}} baru, {{replaced}} diganti.",
+    "invalid": "File ini bukan hasil ekspor profil format DBine.",
+    "tooLarge": "File terlalu besar untuk menjadi hasil ekspor profil."
+  }
+}

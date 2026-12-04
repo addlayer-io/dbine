@@ -1,0 +1,68 @@
+{
+  "nav": "格式",
+  "help": "SQL 格式化后的样子（⇧⌥F）。配置文件会随同步传递，并以 JSON 形式共享。",
+  "onPaste": "粘贴时格式化",
+  "onPasteHelp": "多行 SQL 会在粘贴时按连接的配置文件格式化。⌘Z 会撤销整次粘贴。字符串和注释内不会格式化。",
+  "defaultName": "默认",
+  "newName": "新建配置文件",
+  "profile": "配置文件",
+  "inUse": "使用中",
+  "useAsDefault": "设为默认",
+  "remove": "删除",
+  "removeAsk": "删除配置文件“{{name}}”？使用它的连接将切换为默认配置文件。",
+  "builtInNote": "默认配置文件保持原有的格式化方式，不可编辑：如需更改，请新建一个。",
+  "name": "名称",
+  "nameEmpty": "请输入名称。",
+  "nameTaken": "已存在同名配置文件。",
+  "keywordCase": "关键字",
+  "dataTypeCase": "数据类型",
+  "functionCase": "函数",
+  "identifierCase": "表名和列名",
+  "case": {
+    "preserve": "保持原样",
+    "upper": "大写",
+    "lower": "小写"
+  },
+  "tabWidth": "缩进空格数",
+  "useTabs": "使用制表符缩进",
+  "indentStyle": "缩进样式",
+  "indent": {
+    "standard": "标准",
+    "tabularLeft": "列对齐，左对齐",
+    "tabularRight": "列对齐，右对齐"
+  },
+  "logicalOperatorNewline": "AND 和 OR",
+  "logical": {
+    "before": "位于行首",
+    "after": "位于行尾"
+  },
+  "expressionWidth": "括号内表达式的最大宽度",
+  "linesBetweenQueries": "语句之间的空行数",
+  "denseOperators": "运算符不加空格（a=b）",
+  "newlineBeforeSemicolon": "分号单独一行",
+  "preview": "预览",
+  "exportButton": "导出…",
+  "importButton": "导入…",
+  "connection": {
+    "label": "格式",
+    "useActive": "默认配置文件（{{name}}）",
+    "help": "用于格式化此连接中 SQL 的配置文件，以遵循团队的风格。",
+    "menu": "格式配置文件"
+  },
+  "bulk": {
+    "menu": "格式化",
+    "none": "此处没有可格式化的 SQL 或 CQL 脚本。",
+    "ask_other": "格式化 {{count}} 个文件？可以通过 git 撤销更改。",
+    "askNoGit_other": "格式化 {{count}} 个文件？此文件夹不是 git 仓库：更改将无法撤销。",
+    "task_other": "格式化 {{count}} 个文件",
+    "summary": "已格式化 {{changed}} 个，未更改 {{unchanged}} 个，已跳过 {{skipped}} 个",
+    "unsaved": "{{path}}：标签页中有未保存的更改",
+    "conflict": "{{path}}：格式化期间磁盘上的文件已更改",
+    "failed": "{{path}}：{{detail}}"
+  },
+  "import": {
+    "done": "已导入配置文件：新增 {{added}} 个，替换 {{replaced}} 个。",
+    "invalid": "该文件不是 DBine 格式配置文件的导出。",
+    "tooLarge": "该文件过大，不可能是配置文件导出。"
+  }
+}

@@ -32,7 +32,8 @@
     "rows": "lignes",
     "bytes": "octets",
     "tables": "tables",
-    "objects": "objets"
+    "objects": "objets",
+    "files": "fichiers"
   },
   "elapsed": {
     "seconds": "{{n}} s",

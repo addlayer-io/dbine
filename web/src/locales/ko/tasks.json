@@ -31,7 +31,8 @@
     "rows": "행",
     "bytes": "바이트",
     "tables": "테이블",
-    "objects": "개체"
+    "objects": "개체",
+    "files": "파일"
   },
   "elapsed": {
     "seconds": "{{n}}초",
