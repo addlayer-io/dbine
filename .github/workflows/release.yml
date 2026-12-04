@@ -5,11 +5,12 @@ name: release
 # publish them as a GitHub release. The app
 # version is taken from the tag. A manual run (Actions → release → Run
 # workflow) builds everything and keeps the installers as workflow
-# artifacts, without publishing a release: the dry run before a tag. Its app
-# jobs run even if a driver shard failed, and their "Build new driver
-# versions" summary says where the new drivers' manifests came from (the
-# shards' files, or a host built there per driver): wait for them before
-# tagging.
+# artifacts, without publishing a release: the dry run before a tag. Wait
+# for its app jobs before tagging: their "Build new driver versions" summary
+# says where the new drivers' manifests came from (the shards' files, or a
+# host built there per driver). They run even if a driver shard failed, which
+# only gets a dry run past a passing failure (a lost runner): a driver that
+# doesn't compile or runs out of memory fails again there, before the app.
 # If the release already exists (created locally with `gh release create`,
 # which pushes the tag too), the tag run builds without publishing.
 
@@ -149,8 +150,10 @@ jobs:
       contents: write
     needs: [route, driver-shards]
     # A run that publishes needs every shard. One that doesn't (the dry run)
-    # goes on to the app builds anyway: the drivers a failed shard didn't
-    # leave are built here, and the rest of the pipeline still gets tested.
+    # goes on anyway and builds here the drivers a failed shard didn't leave.
+    # That only gets it past a passing failure (a lost runner): a driver that
+    # doesn't compile or runs out of memory fails again in "Build new driver
+    # versions", before the app build.
     if: ${{ !cancelled() && needs.route.result == 'success' && (needs.driver-shards.result == 'success' || needs.route.outputs.publish != 'true') }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
