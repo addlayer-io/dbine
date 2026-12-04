@@ -91,8 +91,9 @@ pub fn plain(b: &Bson) -> Value {
 /// `Bson::into_relaxed_extjson` writes them (`{"$oid": …}`, `{"$date": …}`,
 /// `{"$numberDecimal": …}`…), and a long past 2^53 as `{"$numberLong": …}`
 /// (JavaScript would round it). The grid finds a row by a compound `_id`
-/// in this form ([`id_cell`]); the shell reads the wrappers back as the
-/// values, in the document's field order.
+/// in this form (a result's `row_keys`), while its cell shows [`plain`];
+/// the shell reads the wrappers back as the values, in the document's
+/// field order.
 pub fn exact(b: &Bson) -> Value {
     match b {
         Bson::Document(d) => Value::Object(
@@ -106,15 +107,6 @@ pub fn exact(b: &Bson) -> Value {
         Bson::Int64(v) => serde_json::json!({ "$numberLong": v.to_string() }),
         Bson::Double(v) if v.is_finite() => Value::from(*v),
         other => other.clone().into_relaxed_extjson(),
-    }
-}
-
-/// An `_id` cell: a document or array as its [`exact`] JSON text (the key
-/// the grid finds the document by), anything else as [`cell`].
-pub fn id_cell(b: &Bson) -> Value {
-    match b {
-        Bson::Document(_) | Bson::Array(_) => Value::String(exact(b).to_string()),
-        other => cell(other),
     }
 }
 

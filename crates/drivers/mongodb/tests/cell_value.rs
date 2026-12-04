@@ -210,27 +210,29 @@ async fn cell_value_reads_whole_and_cut() {
     let _ = run(&mut s, &format!("db.getCollection({quoted}).drop()")).await;
 }
 
-/// The grid's own key for a row: its `_id` cell, as the web sends it (the
-/// document, parsed from the cell's text, where the result types the
-/// column `object`; the text otherwise).
+/// The grid's own key for a row, as the web builds it: the driver's exact
+/// `_id` for the row (`row_keys`) when it gave one, else the `_id` cell.
 fn grid_key(r: &dbine_driver::StatementResult, row: usize) -> Value {
-    let at = r.columns.iter().position(|c| c.name == "_id").unwrap();
-    let cell = r.rows[row][at].clone();
-    let types: Vec<&str> = r.columns[at].type_name.split('|').collect();
-    match cell.as_str() {
-        Some(t) if t.starts_with('{') && types == ["object"] => serde_json::from_str(t).unwrap(),
-        _ => cell,
+    if let Some(id) = r
+        .row_keys
+        .as_ref()
+        .and_then(|k| k.get(row))
+        .and_then(|k| k.get("_id"))
+    {
+        return id.clone();
     }
+    let at = r.columns.iter().position(|c| c.name == "_id").unwrap();
+    r.rows[row][at].clone()
 }
 
-/// A compound `_id` against a real server: the browse types the column
-/// and writes each `_id` exactly (an ObjectId, a date and a long past 2^53
-/// in Extended JSON); the grid's key, the document, reads a cut value
-/// whole, edits a field and deletes the row, each touching only that
-/// document: not the one whose `_id` has the same fields in another order,
-/// nor the one whose `_id` is a string that reads like a document. And a
-/// file loaded as bytes into a field typed as text is a BinData, an empty
-/// one too.
+/// A compound `_id` against a real server: the browse shows each `_id` as
+/// relaxed JSON, as before, and gives the rows' exact keys apart (an
+/// ObjectId, a date and a long past 2^53 in Extended JSON); the grid's key
+/// reads a cut value whole, edits a field and deletes the row, each
+/// touching only that document: not the one whose `_id` has the same
+/// fields in another order, nor the one whose `_id` is a string that reads
+/// like a document. A file loaded as bytes into a field typed as text is a
+/// BinData, an empty one too.
 #[tokio::test]
 #[ignore]
 async fn compound_id_reads_edits_and_deletes() {
@@ -257,14 +259,16 @@ async fn compound_id_reads_edits_and_deletes() {
     )
     .await;
 
-    // Only the documents: the column is `object`, each `_id` exact.
-    let out = run(
-        &mut s,
-        &format!("db.getCollection(\"{name}\").find({{ _id: {{ $type: \"object\" }} }})"),
-    )
-    .await;
+    let out = run(&mut s, &format!("db.getCollection(\"{name}\").find({{}})")).await;
     let r = &out.results[0];
-    assert_eq!(r.columns[0].type_name, "object");
+    // The cells and the column as before: relaxed JSON, no type.
+    assert_eq!(r.columns[0].type_name, "");
+    assert_eq!(
+        r.rows[2][0],
+        json!(
+            r#"{"u":"65a1b2c3d4e5f60718293a4b","d":"2024-01-31 13:45:00","l":"9007199254740993"}"#
+        )
+    );
     let ids: Vec<Value> = (0..r.rows.len()).map(|i| grid_key(r, i)).collect();
     assert_eq!(ids[0], json!({"a": 1, "b": "x"}));
     assert_eq!(
@@ -276,9 +280,10 @@ async fn compound_id_reads_edits_and_deletes() {
         ids[2],
         json!({"u": {"$oid": "65a1b2c3d4e5f60718293a4b"}, "d": {"$date": "2024-01-31T13:45:00Z"}, "l": {"$numberLong": "9007199254740993"}})
     );
-    // All of them: the column also holds a string, which may read the same.
-    let out = run(&mut s, &format!("db.getCollection(\"{name}\").find({{}})")).await;
-    assert_eq!(out.results[0].columns[0].type_name, "object|string");
+    // The string `_id`: no exact key, its cell is the key.
+    assert_eq!(r.row_keys.as_ref().unwrap()[3], Value::Null);
+    let text_id = json!("{\"a\":1}");
+    assert_eq!(ids[3], text_id);
 
     let req = |id: &Value, field: &str, max_bytes: u64| CellRequest {
         table: target.clone(),
@@ -287,7 +292,6 @@ async fn compound_id_reads_edits_and_deletes() {
         types: vec![],
         max_bytes,
     };
-    let text_id = json!("{\"a\":1}");
     // The cut value, read whole by the document; each key its own row.
     let v = s.cell_value(&req(&ids[0], "t", 1 << 20)).await.unwrap();
     assert_eq!(
@@ -308,7 +312,7 @@ async fn compound_id_reads_edits_and_deletes() {
     };
     let all_n = format!("db.getCollection(\"{name}\").find({{}}).sort({{ n: 1 }})");
     // An edit by each document's key, then by the string's.
-    let types = out.results[0].columns.clone();
+    let types = r.columns.clone();
     for (id, n) in [(&ids[0], 10), (&ids[2], 30), (&text_id, 20)] {
         let up = d
             .update_script_typed(
@@ -379,6 +383,113 @@ async fn compound_id_reads_edits_and_deletes() {
     let as_js = json!({"l": 5, "f": 2});
     let v = s.cell_value(&req(&as_js, "t", 1 << 20)).await.unwrap();
     assert_eq!((v.value, v.found), (json!("numeros"), true));
+
+    let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
+}
+
+/// Review of #320: a projection that trims `_id` showed `{a: 1}` for the
+/// document `{a: 1, b: 2}`, and the grid's key then deleted the other
+/// document, whose `_id` is `{a: 1}`. Only a `find` that keeps `_id` as
+/// stored gives exact keys: with `"_id.a": 1`, a computed `_id`, `_id: 0`
+/// or an `aggregate`, the grid's key is the cell's text, which finds no
+/// document, and the other one stays.
+#[tokio::test]
+#[ignore]
+async fn a_trimmed_or_computed_id_gives_no_key() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_MONGODB_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_mongodb::drivers().remove(0);
+    let mut s = d.connect(&c, Some("dbine_cv")).await.unwrap();
+    let name = "dbine_cv_trimmed";
+    let target = coll(name);
+    let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
+    run(
+        &mut s,
+        &format!(
+            r#"db.getCollection("{name}").insertMany([
+  {{ _id: {{ a: 1, b: 2 }}, n: 1, c: ObjectId("65a1b2c3d4e5f60718293a4b"), t: "x" }},
+  {{ _id: {{ a: 1 }}, n: 9, c: ObjectId("65a1b2c3d4e5f60718293a4b"), t: "y" }}
+])"#
+        ),
+    )
+    .await;
+    let count = |n: i64| format!("db.getCollection(\"{name}\").countDocuments({{ n: {n} }})");
+    for query in [
+        format!(
+            r#"db.getCollection("{name}").find({{ _id: {{ a: 1, b: 2 }} }}, {{ "_id.a": 1, n: 1 }})"#
+        ),
+        format!(
+            r#"db.getCollection("{name}").find({{ _id: {{ a: 1, b: 2 }} }}, {{ _id: {{ a: 1 }}, n: 1 }})"#
+        ),
+        format!(
+            r#"db.getCollection("{name}").find({{ n: 1 }}, {{ _id: {{ $concat: ["$t", ""] }}, n: 1 }})"#
+        ),
+        format!(r#"db.getCollection("{name}").find({{ n: 1 }}, {{ _id: 0, n: 1 }})"#),
+        format!(
+            r#"db.getCollection("{name}").aggregate([{{ $match: {{ n: 1 }} }}, {{ $project: {{ _id: {{ a: "$_id.a" }}, n: 1 }} }}])"#
+        ),
+    ] {
+        let out = run(&mut s, &query).await;
+        let r = &out.results[0];
+        assert!(r.row_keys.is_none(), "{query}");
+        let Some(at) = r.columns.iter().position(|c| c.name == "_id") else {
+            continue; // `_id: 0`: no key for the grid at all
+        };
+        let key = vec![("_id".to_string(), grid_key(r, 0))];
+        assert!(key[0].1.is_string(), "{query}: {:?}", r.rows[0][at]);
+        let v = s
+            .cell_value(&CellRequest {
+                table: target.clone(),
+                key: key.clone(),
+                column: "t".into(),
+                types: vec![],
+                max_bytes: 1 << 20,
+            })
+            .await
+            .unwrap();
+        assert!(!v.found, "{query}");
+        let up = d
+            .update_script(
+                &target,
+                &[RowChange {
+                    key: key.clone(),
+                    set: vec![("t".into(), json!("cambiado"))],
+                    ..Default::default()
+                }],
+            )
+            .unwrap();
+        run(&mut s, &up).await;
+        let del = d.delete_script(&target, &[key]).unwrap();
+        run(&mut s, &del).await;
+        for n in [1, 9] {
+            assert_eq!(
+                run(&mut s, &count(n)).await.results[0].rows[0][0],
+                json!(1),
+                "{query}"
+            );
+        }
+    }
+    // An `aggregate` that groups by a compound key shows it as relaxed
+    // JSON, as every other nested value.
+    let out = run(
+        &mut s,
+        &format!(r#"db.getCollection("{name}").aggregate([{{ $group: {{ _id: {{ c: "$c", a: "$_id.a" }}, k: {{ $sum: 1 }} }} }}])"#),
+    )
+    .await;
+    let r = &out.results[0];
+    assert!(r.row_keys.is_none());
+    assert_eq!(
+        r.rows[0][0],
+        json!(r#"{"c":"65a1b2c3d4e5f60718293a4b","a":1}"#)
+    );
+    let untouched = run(
+        &mut s,
+        &format!("db.getCollection(\"{name}\").countDocuments({{ t: \"cambiado\" }})"),
+    )
+    .await;
+    assert_eq!(untouched.results[0].rows[0][0], json!(0));
 
     let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
 }

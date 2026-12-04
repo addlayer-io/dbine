@@ -781,6 +781,12 @@ fn ext_json_inner(m: &Map<String, Value>) -> Option<Vec<&Value>> {
 /// literal ([`literal_key_value`]), so the filter only ever matches that
 /// document's key exactly.
 fn check_key(key: &[(String, Value)]) -> Result<()> {
+    // `{ }` would take any document.
+    if key.is_empty() {
+        return Err(Error::Unsupported(
+            "no se puede modificar un documento sin clave: el filtro quedaría vacío".into(),
+        ));
+    }
     for (k, v) in key {
         if k.contains('.') || k.starts_with('$') {
             return Err(Error::Unsupported(format!(
@@ -2682,5 +2688,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// An edit without a key would update whichever document comes first:
+    /// refused, as a delete without one is.
+    #[test]
+    fn an_edit_without_a_key_is_refused() {
+        let up = RowChange {
+            key: vec![],
+            set: vec![("n".into(), json!(1))],
+            ..Default::default()
+        };
+        let r = update_script(&users(), &[up], false, &Default::default());
+        assert!(matches!(r, Err(Error::Unsupported(_))), "{r:?}");
+        assert!(matches!(
+            delete_script(&users(), &[vec![]]),
+            Err(Error::Unsupported(_))
+        ));
     }
 }

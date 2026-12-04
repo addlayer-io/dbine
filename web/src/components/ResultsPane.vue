@@ -11,7 +11,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
 import type { Cell, Message, MessageLevel, ObjectRef, QueryOutcome, ResultColumn, SortKey, StatementResult } from '../api/types';
 import { sortRows } from '../composables/gridSort';
-import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ScriptValue } from '../composables/gridEdit';
+import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ExactKeys, type ScriptValue } from '../composables/gridEdit';
 import ResultGrid from './ResultGrid.vue';
 import GridSearchBar from './GridSearchBar.vue';
 import { useGridSearch } from '../composables/useGridSearch';
@@ -204,6 +204,26 @@ const docs = ref<Record<string, unknown>[]>([]);
  *  (`binary`) so the driver writes bytes, an empty file too, and doesn't
  *  guess from the text. */
 const bytesCells = new WeakMap<object, Set<number>>();
+/** Each row's exact key values the driver gave (`row_keys`: MongoDB's
+ *  compound `_id`, which its cell shows as relaxed JSON), by the row
+ *  itself, taken in the rows' order when the outcome arrives: they follow
+ *  their row through a local sort, and a row without them (a new one, a
+ *  result read back from the results store, which never keeps them) has
+ *  none, so its key is its cells. */
+const exactByRow = new WeakMap<object, Record<string, unknown>>();
+watch(
+  () => props.outcome,
+  (o) => {
+    for (const r of o?.results ?? []) {
+      r.row_keys?.forEach((k, i) => {
+        const row = r.rows[i];
+        if (row && k && typeof k === 'object' && !Array.isArray(k)) exactByRow.set(toRaw(row), k);
+      });
+    }
+  },
+  { immediate: true },
+);
+const exactKeys: ExactKeys = (row) => exactByRow.get(toRaw(row));
 const bytesOf: BytesOf = (cells) => bytesCells.get(toRaw(cells));
 function markBytes(cells: Record<number, Cell>, c: number, bytes: boolean) {
   const raw = toRaw(cells);
@@ -511,7 +531,7 @@ watch(
     const driver = conns.driverOf(src.connectionId);
     const engine = driver?.name ?? '';
     const engineNo = driver?.supports_cell_value ? null : t('results:viewer.reasons.engine', { engine });
-    const base = { connectionId: src.connectionId, database: src.database, dialect: props.dialect ?? '', engine, binaryEdits: !!driver?.writes_binary_hex };
+    const base = { connectionId: src.connectionId, database: src.database, dialect: props.dialect ?? '', engine, binaryEdits: !!driver?.writes_binary_hex, exactKeys };
     if (typeof st === 'string') {
       cellSource.value = { ...base, table: null, columnOf: (n) => n, keyColumns: null, noRead: engineNo ?? st };
       return;
@@ -665,7 +685,7 @@ async function copyScript(format: 'sql_insert' | 'sql_update', columns: ResultCo
   const metas = columns.map(vectorMeta);
   // SET every column the WHERE leaves out (as the generic copy does).
   const changes = rows.map((row) => {
-    const key = rowKey(columns, row, s, props.dialect ?? '', editDriverId.value);
+    const key = rowKey(columns, row, s, props.dialect ?? '', editDriverId.value, exactKeys);
     const inKey = new Set(key.map(([n]) => n));
     return { key, set: names.flatMap((n, i) => (inKey.has(n) ? [] : [[n, scriptValue(metas[i], row[i] ?? null)] as [string, ScriptValue]])), row: [] };
   }).filter((ch) => ch.set.length);
@@ -860,10 +880,10 @@ async function generate() {
   const dialect = props.dialect ?? '';
   try {
     const editable = !!s && typeof s === 'object' && !!r;
-    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value, editDriverId.value, bytesOf) : [])
+    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value, editDriverId.value, bytesOf, exactKeys) : [])
       .map((ch) => ({ ...ch, set: asDocPairs(r!.columns, ch.set), row: asDocPairs(r!.columns, ch.row) }));
     // In row order, so the script reads like the grid.
-    const keys = editable ? [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, dialect, editDriverId.value)) : [];
+    const keys = editable ? [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, dialect, editDriverId.value, exactKeys)) : [];
     const inserts = [...(r ? buildInserts(r.columns, currentAdded.value).map((row) => asDocPairs(r.columns, row)) : []), ...docs.value.map((d) => Object.entries(d))];
     // The new rows' bytes, row by row (the typed documents have none).
     const insertBytes = r ? buildInsertBytes(r.columns, currentAdded.value, bytesOf) : [];

@@ -61,6 +61,21 @@ function hexSpan(v: Cell, typeName: string): { from: number; to: number; cut: bo
   return { from: 2, to, cut };
 }
 
+/**
+ * How "Cargar desde archivo…" sets a cell: as bytes (`0x…` hex, which the
+ * change marks as bytes) where the cell holds or may hold them, if the
+ * driver writes bytes (`binaryEdits`); `noBytes` where it would have to and
+ * the driver doesn't; as text elsewhere. A cell holds bytes in a binary
+ * column or when the grid shows its value as bytes; a new row's cell, which
+ * has no value yet, may hold them in a column without a type (SQLite's
+ * untyped columns), so an empty file there is an empty blob, not text.
+ */
+export function loadKind(typeName: string, value: Cell, cell: { added: boolean; binaryEdits: boolean }): 'text' | 'bytes' | 'noBytes' {
+  if (isBinaryType(typeName) || looksBinary(value, typeName)) return cell.binaryEdits ? 'bytes' : 'noBytes';
+  if (cell.added && !typeName.trim() && cell.binaryEdits) return 'bytes';
+  return 'text';
+}
+
 /** `v` is a binary value as the grid writes it: `0x` + uppercase hex pairs
  *  (and `…` when cut) unless the column holds text; any case, or `\x…`, in a
  *  binary column. Reads the string without allocating. */

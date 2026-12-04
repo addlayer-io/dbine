@@ -442,7 +442,6 @@
       "keyMissing": "la colonne {{column}} de la clé n'est pas dans le résultat",
       "keyNull": "la clé a NULL dans {{column}}",
       "keyNotComparable": "la clé {{column}} ne se compare pas par égalité",
-      "keyAmbiguous": "la clé {{column}} contient des documents et aussi des textes : celui de cette ligne est lu comme un document et pourrait être l'un ou l'autre",
       "keyFieldOrder": "la clé {{column}} est un document dont les champs ont un nom numérique, et leur ordre n'est pas conservé",
       "edited": "la cellule a une modification non enregistrée",
       "newRow": "la ligne n'est pas encore dans la table",

@@ -18,8 +18,9 @@ export type Edits = Record<number, Record<number, Cell>>;
 /** A value as the driver's scripts take it: a cell, or a vector's numbers. */
 export type ScriptValue = Cell | number[];
 
-/** A key value as the driver finds a row by it: a script value, or a
- *  document or array (MongoDB's compound `_id`, see `keyCell`). */
+/** A key value as the driver finds a row by it: a script value, or the
+ *  driver's exact value of the row's key (a document: MongoDB's compound
+ *  `_id`, see `keyCell`). */
 export type KeyValue = ScriptValue | Record<string, unknown> | unknown[];
 
 export interface RowChange {
@@ -317,9 +318,6 @@ function identityVector(col: ResultColumn | undefined, v: Cell, setup: EditSetup
   return nums?.length && nums.every(float32Exact) ? nums : null;
 }
 
-/** MongoDB types whose values come as free text: a cell of one may read
- *  like a document. */
-const FREE_TEXT = /^(string|symbol|javascript|javascriptwithscope)$/;
 /** A field name JavaScript puts before the others in an object. */
 const INDEX_NAME = /^(0|[1-9]\d*)$/;
 
@@ -339,57 +337,55 @@ function reordered(v: unknown): boolean {
   return false;
 }
 
-/** A key cell's value for the driver, or why the grid's text can't find
- *  its row. */
-export type KeyCell = { value: KeyValue } | { reason: 'keyAmbiguous' | 'keyFieldOrder' };
+/** The exact key values the driver gave for a result's row
+ *  (`StatementResult.row_keys`, by the row: see ResultsPane), column →
+ *  value; none for most rows and results. */
+export type ExactKeys = (row: Cell[]) => Record<string, unknown> | null | undefined;
+
+/** A key column's value for the driver, or why the row can't be found by it. */
+export type KeyCell = { value: KeyValue } | { reason: 'keyFieldOrder' };
 
 /**
- * A key cell as the driver finds its row by it. A document engine's result
- * types a key column that holds documents or arrays (MongoDB's compound
- * `_id`) with `object` / `array` among the `|`-joined types of its values;
- * such a cell is the document's JSON text (exact: values JSON doesn't have
- * come in MongoDB Extended JSON, `{"$oid": …}`), and it goes as that
- * document or array, not as the text. Never from the text alone: a column
- * without that type keeps every value as it is, a string `{"a":1}`
- * included. And never a guess: where the column also holds text values
- * (`string`…), a cell that reads like a document could be either
- * (`keyAmbiguous`); and a document with numeric field names would reach the
- * driver with them moved first (JavaScript orders them so), while MongoDB
- * matches a document's fields in order (`keyFieldOrder`).
+ * The value of key column `k` that finds the row: the driver's exact value
+ * where it gave one (MongoDB's compound `_id`, which the cell shows as
+ * relaxed JSON: an ObjectId as its hex), else the cell as it is. The text
+ * alone never makes a document, so a string `_id` that reads like one stays
+ * a string, and only the drivers that give exact keys are concerned. A
+ * document with numeric field names can't be sent: JavaScript moved them
+ * first when it read the key, and MongoDB matches a document's fields in
+ * order (`keyFieldOrder`).
  */
-export function keyCell(col: ResultColumn | undefined, v: Cell): KeyCell {
-  if (typeof v !== 'string' || vectorMeta(col)) return { value: v };
-  const kind = v.startsWith('{') ? 'object' : v.startsWith('[') ? 'array' : null;
-  const types = (col?.type_name ?? '').toLowerCase().split('|').map((p) => p.trim());
-  if (!kind || !types.includes(kind)) return { value: v };
-  if (types.some((p) => FREE_TEXT.test(p))) return { reason: 'keyAmbiguous' };
-  let doc: unknown;
-  try { doc = JSON.parse(v); } catch { return { value: v }; }
-  if ((kind === 'array') !== Array.isArray(doc) || !doc || typeof doc !== 'object') return { value: v };
-  if (reordered(doc)) return { reason: 'keyFieldOrder' };
-  return { value: doc as Record<string, unknown> | unknown[] };
+export function keyCell(k: string, v: Cell, exact: Record<string, unknown> | null | undefined): KeyCell {
+  if (!exact || !Object.hasOwn(exact, k)) return { value: v };
+  const x = exact[k];
+  if (reordered(x)) return { reason: 'keyFieldOrder' };
+  return { value: x as KeyValue };
 }
 
 /**
  * How the WHERE finds a row: its key values (NULLs stay NULL: the driver
- * writes `IS NULL`; a document as itself, see `keyCell`). With every column
- * as the key, binary and large values are left out; a primary key with one
- * of them can't identify the row (throws, with the reason), except a vector
- * where the driver keys each row by it (Ahnlich): it goes as its numbers. A
- * key cell whose text can't say what it holds throws too.
+ * writes `IS NULL`; the driver's exact value where it gave one, see
+ * `keyCell`). With every column as the key, binary and large values are
+ * left out; a primary key with one of them can't identify the row (throws,
+ * with the reason), except a vector where the driver keys each row by it
+ * (Ahnlich): it goes as its numbers.
  */
-export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = '', driverId = ''): [string, KeyValue][] {
+export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = '', driverId = '', exactKeys?: ExactKeys): [string, KeyValue][] {
   const names = columns.map((c) => c.name);
+  const exact = exactKeys?.(row);
   const key: [string, KeyValue][] = [];
   for (const k of setup.keyColumns) {
     const i = names.indexOf(k);
     const v = row[i] ?? null;
-    const vector = identityVector(columns[i], v, setup);
-    if (comparableType(columns[i], dialect, driverId)) {
-      const cell = keyCell(columns[i], v);
+    if (exact && Object.hasOwn(exact, k)) {
+      const cell = keyCell(k, v, exact);
       if ('reason' in cell) throw new Error(t(`core:gridEdit.${cell.reason}`, { column: k }));
       key.push([k, cell.value]);
-    } else if (vector) key.push([k, vector]);
+      continue;
+    }
+    const vector = identityVector(columns[i], v, setup);
+    if (comparableType(columns[i], dialect, driverId)) key.push([k, v]);
+    else if (vector) key.push([k, vector]);
     else if (!setup.all) throw new Error(t('core:gridEdit.keyNotComparable', { column: k }));
   }
   if (!key.length) throw new Error(t('core:gridEdit.noComparableColumns'));
@@ -406,11 +402,12 @@ function bytesNames(columns: ResultColumn[], cells: Record<number, Cell>, bytesO
     .map((c) => columns[c].name);
 }
 
-/** The edits as changes: key = original key values, set = new values (a
- *  vector's as its numbers, in `row` too), binary = the set columns holding
- *  bytes the user gave as such (`bytesOf`). Rows in `skip` (marked for
- *  deletion) are left out. */
-export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set(), driverId = '', bytesOf: BytesOf = () => undefined): RowChange[] {
+/** The edits as changes: key = original key values (the driver's exact
+ *  ones where it gave them, `exactKeys`), set = new values (a vector's as
+ *  its numbers, in `row` too), binary = the set columns holding bytes the
+ *  user gave as such (`bytesOf`). Rows in `skip` (marked for deletion) are
+ *  left out. */
+export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set(), driverId = '', bytesOf: BytesOf = () => undefined, exactKeys?: ExactKeys): RowChange[] {
   const names = columns.map((c) => c.name);
   const metas = columns.map(vectorMeta);
   return Object.entries(edits)
@@ -420,7 +417,7 @@ export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edi
       const set = Object.entries(cells).map(([c, v]) => [names[Number(c)], scriptValue(metas[Number(c)], v)] as [string, ScriptValue]);
       const binary = bytesNames(columns, cells, bytesOf);
       return {
-        key: rowKey(columns, row, setup, dialect, driverId),
+        key: rowKey(columns, row, setup, dialect, driverId, exactKeys),
         set,
         row: names.map((c, i) => [c, scriptValue(metas[i], row[i] ?? null)] as [string, ScriptValue]),
         ...(binary.length ? { binary } : {}),

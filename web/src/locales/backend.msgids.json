@@ -67823,6 +67823,9 @@
  "no se puede leer «{0}»: {1}": [
   "src-tauri/src/notebook/files.rs"
  ],
+ "no se puede modificar un documento sin clave: el filtro quedaría vacío": [
+  "crates/drivers/mongodb/src/ddl.rs"
+ ],
  "no se puede mover una carpeta adentro de sí misma": [
   "src-tauri/src/commands/projects.rs"
  ],

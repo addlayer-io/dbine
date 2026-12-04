@@ -1687,24 +1687,28 @@ Manticore with a NULL key; TDengine needs the timestamp as the only key (and
 and DynamoDB need the key or the full document id (in Qdrant and Chroma, the record's `id`; in Weaviate, the object's; in Milvus, the primary key; in Ahnlich, the vector; Pinecone needs the record's id, `_id` in a document index).
 
 **A compound `_id`** (a document, on MongoDB, Amazon DocumentDB, FerretDB and
-Cosmos DB for MongoDB): the results type the `_id` column with the types its
-values have (`object`, `object|objectId`…, as the schema names a field's
-types) and show each such `_id` exactly: values JSON doesn't have (an
-ObjectId, a date, a decimal, a long past 2^53, binary…) in MongoDB Extended
-JSON (`{"$oid": "…"}`, `{"$date": "…"}`), in the document's field order. The
-edit, the delete and the value viewer then find the document by that
-document, not by its text, so a string `_id` that only reads like one
-(`'{"a":1}'`) stays a string. Two cases are refused, with the reason, since
-the text alone can't find the row: an `_id` column that also holds text
-values (one may read like a document), and a document with numeric field
-names (JavaScript would move them first, and MongoDB compares a document's
-fields in order). The other document engines key rows by a string id
-(CouchDB's and Elasticsearch's `_id`, Couchbase's document key, Cosmos DB's
-`id`) or by scalar key attributes (DynamoDB), so a key there is never a
-document. Whatever the client sends, the edit and delete code take only
-field names and literal values in the key: a `$` or dotted name (an
-operator, `$where`) is refused at any depth, except the Extended JSON
-wrappers above, of their exact shapes and only inside a document.
+Cosmos DB for MongoDB): its cell shows it as every nested value, relaxed
+JSON (an ObjectId as its hex, a date as text), which can't find the
+document back. So a `find` also gives each row's exact `_id` apart from
+the cells (`row_keys`), in MongoDB Extended JSON (`{"$oid": "…"}`,
+`{"$date": "…"}`) and in the document's field order, and the edit, the
+delete and the value viewer find the document by that, never by the
+cell's text: a string `_id` that only reads like one (`'{"a":1}'`) stays a
+string. Only a `find` whose projection keeps `_id` as stored gives them (no
+projection, `_id: 1`, or only other fields): one that trims it
+(`"_id.a": 1`), computes it or leaves it out, and an `aggregate`, give
+none, and their rows' keys are the cells' text, which finds no document
+rather than another one. They're never shown, exported or stored: a result
+read back from the results store has none. A document with numeric field
+names is refused, with the reason (JavaScript moves them first, and
+MongoDB compares a document's fields in order). The other document engines
+key rows by a string id (CouchDB's and Elasticsearch's `_id`, Couchbase's
+document key, Cosmos DB's `id`) or by scalar key attributes (DynamoDB), so
+a key there is never a document. Whatever the client sends, the edit and
+delete code take only field names and literal values in the key, and a key
+at all: a `$` or dotted name (an operator, `$where`) is refused at any
+depth, except Extended JSON wrappers of the exact shapes above, and only
+inside a document.
 
 ### Adding rows and documents
 
@@ -1832,7 +1836,7 @@ and a value past it comes back cut there and says so.
 | LanceDB | The update script's typed literals. | Yes |
 | Amazon DynamoDB | A PartiQL `SELECT` of the attribute by the item's key; no item, or an item without the attribute, is not found. | DynamoDB Local |
 | Apache Cassandra, ScyllaDB, Amazon Keyspaces | By the primary key, with the typed update script's `fromJson(…)` literals (a `uuid` or `blob` key by its type); a key part that is null reads nothing, since CQL has no `IS NULL` on a key. | Cassandra, ScyllaDB |
-| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone, and a key with such a name at any depth (an operator, `$where`) is refused, while a compound `_id` without one matches as that document (see [Deleting rows](#deleting-rows), its Extended JSON values included). Only first-level fields: a value inside another field shows as the grid has it. | MongoDB, FerretDB |
+| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone, and a key with such a name at any depth (an operator, `$where`) is refused, while a compound `_id` matches as the document the `find` gave as the row's exact key (see [Deleting rows](#deleting-rows)). Only first-level fields: a value inside another field shows as the grid has it. | MongoDB, FerretDB |
 | Redis, Valkey, Dragonfly | `HGET` for a hash's field and `XRANGE <id> <id>` for a stream's entry. A string's, list's, set's, sorted set's or vector set's rows have no key of their own, and a search index's results are read by opening the document's key: those show the grid's value. | Redis |
 | etcd | `get <key>`. | Yes |
 | Ahnlich, Ahnlich AI | `GETKEY`, with the key as `DELKEY` writes it (DB and AI stores). | Ahnlich |
@@ -1909,8 +1913,10 @@ bytes the driver doesn't guess from the text: SQLite and libSQL (an untyped
 or NUMERIC column), SQL Server (a `sql_variant`, or a type not known),
 Trino, Athena and TDengine (which otherwise take `0x` and hex for bytes,
 and an empty `0x` for text) and MongoDB (a field whose values aren't all
-BinData) write the loaded file as bytes, an empty one too. A value typed
-in the cell keeps each engine's rule above. The engines that decide by the
+BinData) write the loaded file as bytes, an empty one too. A new row's
+cell in a column without a type (SQLite's untyped columns) loads a file
+as bytes too, since it has no value yet to tell. A value typed in the cell
+keeps each engine's rule above. The engines that decide by the
 column's type alone need no mark. An older driver host ignores the mark.
 
 Each driver has a unit test of the statement it writes. Checked live: the

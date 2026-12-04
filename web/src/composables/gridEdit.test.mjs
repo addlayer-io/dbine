@@ -207,53 +207,47 @@ test('a nested block comment is one comment where the dialect nests them, as the
   }
 });
 
-// MongoDB's compound `_id`: the result types the column (`object`, with
-// the other types its values have), and its cells are the documents' JSON
-// text, which the key sends as the document itself.
+// MongoDB's compound `_id`: the cell shows relaxed JSON (an ObjectId as its
+// hex), so the driver gives each row's exact key apart (`row_keys`), and the
+// key takes that, never the cell's text.
 const byId = { target: { kind: 'collection', schema: null, name: 'c' }, keyColumns: ['_id'], all: false, note: null, identity: [] };
+const idCols = [{ name: '_id', type_name: '' }, { name: 'n', type_name: '' }];
 
-test('a compound _id goes to the driver as the document, not as its text', () => {
-  const cols = [{ name: '_id', type_name: 'object|objectId' }, { name: 'n', type_name: '' }];
-  assert.deepEqual(rowKey(cols, ['{"a":1,"b":"x"}', 5], byId), [['_id', { a: 1, b: 'x' }]]);
-  // Values JSON doesn't have come in Extended JSON and go as such.
-  assert.deepEqual(rowKey(cols, ['{"u":{"$oid":"65a1b2c3d4e5f60718293a4b"},"d":{"$date":"2024-01-31T13:45:00Z"}}', 5], byId),
-    [['_id', { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, d: { $date: '2024-01-31T13:45:00Z' } }]]);
-  // An ObjectId of the same column stays its hex text (the driver makes it an ObjectId).
-  assert.deepEqual(rowKey(cols, ['65a1b2c3d4e5f60718293a4b', 5], byId), [['_id', '65a1b2c3d4e5f60718293a4b']]);
-  // The field order is kept: MongoDB compares a document's fields in order.
-  assert.deepEqual(Object.keys(rowKey(cols, ['{"b":"x","a":1}', 5], byId)[0][1]), ['b', 'a']);
-  // Edits and deletes take the same key.
-  const [ch] = buildChanges(cols, [['{"a":1,"b":"x"}', 5]], { 0: { 1: 6 } }, byId, '');
-  assert.deepEqual(ch.key, [['_id', { a: 1, b: 'x' }]]);
+test("a compound _id goes to the driver as the driver's exact key, not as the cell's text", () => {
+  const doc = ['{"u":"65a1b2c3d4e5f60718293a4b","b":"x"}', 5];
+  const exact = new Map([[doc, { _id: { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, b: 'x' } }]]);
+  const exactKeys = (row) => exact.get(row);
+  assert.deepEqual(rowKey(idCols, doc, byId, '', '', exactKeys), [['_id', { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, b: 'x' }]]);
+  // Edits and deletes take the same key; a row without one, its cell.
+  const plain = ['65a1b2c3d4e5f60718293a4b', 6];
+  const changes = buildChanges(idCols, [doc, plain], { 0: { 1: 7 }, 1: { 1: 8 } }, byId, '', new Set(), '', undefined, exactKeys);
+  assert.deepEqual(changes.map((c) => c.key), [[['_id', { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, b: 'x' }]], [['_id', '65a1b2c3d4e5f60718293a4b']]]);
 });
 
-test('a string _id that reads like JSON stays a string', () => {
-  // No type, or a type without documents: as it is, never parsed from the text.
-  for (const type_name of ['', 'string', 'objectId|string']) {
+test('without exact keys the cell is the key: a string that reads like JSON stays a string', () => {
+  for (const type_name of ['', 'string', 'object', 'object|string']) {
     assert.deepEqual(rowKey([{ name: '_id', type_name }], ['{"a":1}'], byId), [['_id', '{"a":1}']], type_name);
   }
-  // Documents and strings in one column: a cell that reads like a document could be either.
-  const mixed = [{ name: '_id', type_name: 'object|string' }];
-  assert.deepEqual(keyCell(mixed[0], '{"a":1}'), { reason: 'keyAmbiguous' });
-  assert.throws(() => rowKey(mixed, ['{"a":1}'], byId), /core:gridEdit\.keyAmbiguous/);
-  // A plain string of that column can't be a document.
-  assert.deepEqual(rowKey(mixed, ['abc'], byId), [['_id', 'abc']]);
+  // A null entry, or one without the column: the cell.
+  assert.deepEqual(rowKey(idCols, ['{"a":1}', 1], byId, '', '', () => null), [['_id', '{"a":1}']]);
+  assert.deepEqual(rowKey(idCols, ['{"a":1}', 1], byId, '', '', () => ({ other: 1 })), [['_id', '{"a":1}']]);
 });
 
-test('a document with numeric field names is refused: JavaScript would reorder them', () => {
-  const cols = [{ name: '_id', type_name: 'object' }];
-  assert.deepEqual(keyCell(cols[0], '{"b":1,"2":3}'), { reason: 'keyFieldOrder' });
-  assert.deepEqual(keyCell(cols[0], '{"a":[{"10":1}]}'), { reason: 'keyFieldOrder' });
-  assert.throws(() => rowKey(cols, ['{"b":1,"2":3}'], byId), /core:gridEdit\.keyFieldOrder/);
+test('an exact key with numeric field names is refused: JavaScript reordered them', () => {
+  assert.deepEqual(keyCell('_id', 'x', { _id: { b: 1, 2: 3 } }), { reason: 'keyFieldOrder' });
+  assert.deepEqual(keyCell('_id', 'x', { _id: { a: [{ 10: 1 }] } }), { reason: 'keyFieldOrder' });
+  assert.throws(() => rowKey(idCols, ['x', 1], byId, '', '', () => ({ _id: { b: 1, 2: 3 } })), /core:gridEdit\.keyFieldOrder/);
   // A name that only starts with a digit keeps its place.
-  assert.deepEqual(keyCell(cols[0], '{"b":1,"2a":3}'), { value: { b: 1, '2a': 3 } });
+  assert.deepEqual(keyCell('_id', 'x', { _id: { b: 1, '2a': 3 } }), { value: { b: 1, '2a': 3 } });
 });
 
-test('an array key goes as the array where the column has arrays', () => {
-  assert.deepEqual(keyCell({ name: 'k', type_name: 'array' }, '[1,"x"]'), { value: [1, 'x'] });
-  // A document's text in an array-only column, or the other way round, stays text.
-  assert.deepEqual(keyCell({ name: 'k', type_name: 'array' }, '{"a":1}'), { value: '{"a":1}' });
-  assert.deepEqual(keyCell({ name: 'k', type_name: 'object' }, '[1]'), { value: '[1]' });
+test('ARRAY and OBJECT columns of other engines key by their text, as before', () => {
+  // Snowflake: a table without a primary key keys by every column.
+  const cols = [{ name: 'ID', type_name: 'NUMBER' }, { name: 'TAGS', type_name: 'ARRAY' }, { name: 'META', type_name: 'OBJECT' }, { name: 'A', type_name: 'array' }, { name: 'O', type_name: 'object' }];
+  const row = [1, '[1,2,3]', '{"2":"x","b":1}', '[1]', '{"a":1}'];
+  const all = { target: { kind: 'table', schema: 'PUBLIC', name: 'T' }, keyColumns: cols.map((c) => c.name), all: true, note: null, identity: [] };
+  assert.deepEqual(rowKey(cols, row, all, 'snowflake'), [['ID', 1], ['TAGS', '[1,2,3]'], ['META', '{"2":"x","b":1}'], ['A', '[1]'], ['O', '{"a":1}']]);
+  assert.equal(buildChanges(cols, [row], { 0: { 0: 2 } }, all, 'snowflake').length, 1);
 });
 
 // "Cargar desde archivo…" into a cell as bytes: the change says which

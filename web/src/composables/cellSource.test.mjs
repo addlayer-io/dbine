@@ -90,18 +90,20 @@ test('why there is no address, in words', () => {
   assert.equal(isAddress({ reason: 'noKey' }), false);
 });
 
-// MongoDB's compound `_id`: the viewer reads the cell by the document, never
-// by its text; a string `_id` that reads like JSON stays a string.
-test("a compound _id is the document the viewer reads by", () => {
-  const mongo = src({ dialect: 'mongodb', engine: 'MongoDB', table: { kind: 'collection', schema: null, name: 'c' }, keyColumns: ['_id'] });
-  const docs = [{ name: '_id', type_name: 'object' }, { name: 'txt', type_name: '' }];
-  const a = cellAddress(mongo, docs, ['{"a":1,"b":"x"}', 'largo…'], 1);
-  assert.deepEqual(a.key, [['_id', { a: 1, b: 'x' }]]);
-  const strings = [{ name: '_id', type_name: '' }, { name: 'txt', type_name: '' }];
-  assert.deepEqual(cellAddress(mongo, strings, ['{"a":1}', 'largo…'], 1).key, [['_id', '{"a":1}']]);
-  const mixed = [{ name: '_id', type_name: 'string|object' }, { name: 'txt', type_name: '' }];
-  const no = cellAddress(mongo, mixed, ['{"a":1}', 'largo…'], 1);
-  assert.deepEqual(no, { reason: 'keyAmbiguous', column: '_id' });
-  assert.equal(noAddressText(no, mongo), 'results:viewer.reasons.keyAmbiguous {"column":"_id"}');
-  assert.deepEqual(cellAddress(mongo, docs, ['{"z":1,"1":2}', 'largo…'], 1), { reason: 'keyFieldOrder', column: '_id' });
+// MongoDB's compound `_id`: the viewer reads the cell by the driver's exact
+// key for the row, never by the cell's text; without one, the cell as before.
+test("a compound _id is the driver's exact key the viewer reads by", () => {
+  const exact = new Map();
+  const mongo = src({ dialect: 'mongodb', engine: 'MongoDB', table: { kind: 'collection', schema: null, name: 'c' }, keyColumns: ['_id'], exactKeys: (row) => exact.get(row) });
+  const cols = [{ name: '_id', type_name: '' }, { name: 'txt', type_name: '' }];
+  const doc = ['{"u":"65a1b2c3d4e5f60718293a4b"}', 'largo…'];
+  exact.set(doc, { _id: { u: { $oid: '65a1b2c3d4e5f60718293a4b' } } });
+  assert.deepEqual(cellAddress(mongo, cols, doc, 1).key, [['_id', { u: { $oid: '65a1b2c3d4e5f60718293a4b' } }]]);
+  const text = ['{"a":1}', 'largo…'];
+  assert.deepEqual(cellAddress(mongo, cols, text, 1).key, [['_id', '{"a":1}']]);
+  const reordered = ['x', 'largo…'];
+  exact.set(reordered, { _id: { z: 1, 1: 2 } });
+  const no = cellAddress(mongo, cols, reordered, 1);
+  assert.deepEqual(no, { reason: 'keyFieldOrder', column: '_id' });
+  assert.equal(noAddressText(no, mongo), 'results:viewer.reasons.keyFieldOrder {"column":"_id"}');
 });

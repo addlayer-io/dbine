@@ -442,7 +442,6 @@
       "keyMissing": "a coluna {{column}} da chave não está no resultado",
       "keyNull": "a chave tem NULL em {{column}}",
       "keyNotComparable": "a chave {{column}} não é comparada por igualdade",
-      "keyAmbiguous": "a chave {{column}} guarda documentos e também textos: o desta linha é lido como um documento e poderia ser qualquer um dos dois",
       "keyFieldOrder": "a chave {{column}} é um documento com campos de nome numérico, cuja ordem não é preservada",
       "edited": "a célula tem uma alteração não salva",
       "newRow": "a linha ainda não está na tabela",

@@ -115,6 +115,18 @@ pub struct StatementResult {
     /// statement by statement, unless the driver set it.
     #[serde(default)]
     pub elapsed_ms: Option<u64>,
+    /// Per row of `rows`, in their order, the exact values of key columns
+    /// whose cells can't give them back: an object of column → value as
+    /// the driver's scripts take it, or null where the cells do. MongoDB's
+    /// compound `_id`, which a cell shows as relaxed JSON (an ObjectId as
+    /// its hex), goes here in Extended JSON. The grid finds a row by these
+    /// (edits, deletes, the value viewer), never by the cell's text. Only
+    /// a driver's own read of a result sets it, and only where the values
+    /// are the rows' real keys; whatever moves, adds or drops rows leaves
+    /// it out. Never shown, exported or stored. `None`: no such column (and
+    /// an older driver).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_keys: Option<Vec<serde_json::Value>>,
 }
 
 /// How serious a [`Message`] is.

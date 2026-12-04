@@ -589,10 +589,16 @@ impl Store {
         }
         // Run again in place: the earlier rows go.
         self.remove(std::slice::from_ref(&meta.id)).await?;
+        // A result's exact row keys (a MongoDB compound `_id`) are its
+        // documents' keys: never stored. Read back, the grid finds its rows
+        // by the cells, never another document.
         let rows: Vec<Vec<Vec<Value>>> = out
             .results
             .iter_mut()
-            .map(|r| std::mem::take(&mut r.rows))
+            .map(|r| {
+                r.row_keys = None;
+                std::mem::take(&mut r.rows)
+            })
             .collect();
         let outcome =
             serde_json::to_string(&out).map_err(|e| CommandError::Internal(e.to_string()))?;

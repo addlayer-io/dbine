@@ -392,7 +392,6 @@
       "keyMissing": "kolom kunci {{column}} tidak ada dalam hasil",
       "keyNull": "kunci bernilai NULL pada {{column}}",
       "keyNotComparable": "kunci {{column}} tidak dibandingkan dengan kesamaan",
-      "keyAmbiguous": "kunci {{column}} menyimpan dokumen dan juga teks: nilai di baris ini dibaca sebagai dokumen dan bisa jadi salah satunya",
       "keyFieldOrder": "kunci {{column}} adalah dokumen dengan nama bidang berupa angka, yang urutannya tidak dipertahankan",
       "edited": "sel memiliki perubahan yang belum disimpan",
       "newRow": "baris belum ada di tabel",

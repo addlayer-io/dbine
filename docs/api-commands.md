@@ -46,9 +46,10 @@ Each driver includes, besides what it already reported:
 - `set` carries the new values.
 - In an engine with `vector_is_key` (see `list_drivers`), a `key` value can be
   a list of numbers: the vector that identifies the entry.
-- A MongoDB compound `_id` goes as the document itself (its values JSON
-  doesn't have in Extended JSON, as the results show them), never as its
-  text; a `$` or dotted name in a key is refused.
+- A MongoDB compound `_id` goes as the document itself, the row's exact key
+  the `find` gave in `StatementResult.row_keys` (Extended JSON), never as
+  the cell's text; a `$` or dotted name in a key, and an empty key, are
+  refused.
 - `binary` lists the columns of `set` whose value is a file loaded as bytes
   (a whole `0x…`, maybe empty), and `insert_binary[i]` those of
   `inserts[i]`: the driver writes them as bytes whatever the column's type

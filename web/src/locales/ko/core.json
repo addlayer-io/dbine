@@ -101,7 +101,6 @@
     "missingKey": "결과에 기본 키({{columns}})가 포함되어 있지 않습니다. 편집하려면 SELECT에 추가하세요",
     "noPrimaryKey": "테이블에 기본 키가 없어 WHERE가 모든 열을 사용합니다(중복이 있으면 둘 이상의 행에 영향을 줄 수 있음).",
     "keyNotComparable": "행의 키에 「{{column}}」이(가) 포함되어 있으며, 이진 또는 긴 값이라 WHERE에서 비교할 수 없습니다",
-    "keyAmbiguous": "행의 키에 「{{column}}」이(가) 포함되어 있으며, 문서와 텍스트가 함께 저장되어 있습니다. 이 행의 값은 문서로 읽히지만 텍스트일 수도 있습니다",
     "keyFieldOrder": "행의 키에 「{{column}}」이(가) 포함되어 있으며, 필드 이름이 숫자인 문서입니다. 순서가 유지되지 않아 문서를 찾지 못합니다",
     "noComparableColumns": "행의 어떤 열도 WHERE에서 비교할 수 없습니다. 모두 이진 또는 긴 값입니다",
     "skippedColumns": "이진 또는 긴 열({{columns}})은 WHERE에서 제외됩니다."

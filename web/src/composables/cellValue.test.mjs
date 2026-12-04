@@ -16,7 +16,7 @@ export async function resolve(spec, ctx, next) {
 }`));
 const {
   bytesText, canSave, cellBytes, editsInline, fileName, hasCutValue, hexPages, hexRows, imageMime, isBinaryType, isCut, isSvgText,
-  looksBinary, maybeCutText, sniff, toBase64, viewerLimitBytes, viewsFor,
+  loadKind, looksBinary, maybeCutText, sniff, toBase64, viewerLimitBytes, viewsFor,
 } = await import('./cellValue.ts');
 
 const enc = (s) => new TextEncoder().encode(s);
@@ -175,4 +175,24 @@ test('file names, base64 and lossy text', () => {
   assert.equal(toBase64(big), Buffer.from(big).toString('base64'));
   assert.equal(bytesText(enc('ñ')), 'ñ');
   assert.equal(bytesText(Uint8Array.from([0x61, 0xFF])), 'a�');
+});
+
+// "Cargar desde archivo…": bytes where the cell holds or may hold them.
+test("a new row's untyped cell loads a file as bytes, where the driver writes them", () => {
+  const added = { added: true, binaryEdits: true };
+  const saved = { added: false, binaryEdits: true };
+  // SQLite with no declared type: a new row's cell has no value to tell.
+  assert.equal(loadKind('', null, added), 'bytes');
+  assert.equal(loadKind('  ', null, added), 'bytes');
+  // A saved row's untyped cell: by its value, as before.
+  assert.equal(loadKind('', null, saved), 'text');
+  assert.equal(loadKind('', '0xAB', saved), 'bytes');
+  // Binary columns, new or not; text and other typed columns stay text.
+  assert.equal(loadKind('BLOB', null, added), 'bytes');
+  assert.equal(loadKind('varbinary', null, saved), 'bytes');
+  assert.equal(loadKind('TEXT', null, added), 'text');
+  assert.equal(loadKind('INTEGER', null, added), 'text');
+  // A driver that doesn't write bytes: text where it can, why not where it can't.
+  assert.equal(loadKind('', null, { added: true, binaryEdits: false }), 'text');
+  assert.equal(loadKind('BLOB', null, { added: true, binaryEdits: false }), 'noBytes');
 });

@@ -392,7 +392,6 @@
       "keyMissing": "キーの列 {{column}} が結果にありません",
       "keyNull": "キーの {{column}} が NULL です",
       "keyNotComparable": "キー {{column}} は等価比較できません",
-      "keyAmbiguous": "キー {{column}} にはドキュメントとテキストが混在しています。この行の値はドキュメントとして読み取られますが、テキストの可能性もあります",
       "keyFieldOrder": "キー {{column}} はフィールド名が数値のドキュメントで、順序が保持されません",
       "edited": "セルに未保存の変更があります",
       "newRow": "行がまだテーブルにありません",
