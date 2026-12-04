@@ -21,6 +21,7 @@
     "key_value": "Ключ-значение",
     "wide_column": "Столбцовые (wide-column)",
     "search": "Поисковые",
+    "vector": "Векторные",
     "time_series": "Временные ряды",
     "streaming": "Потоковые",
     "graph": "Графовые"

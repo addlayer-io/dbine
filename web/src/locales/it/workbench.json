@@ -38,6 +38,7 @@
       "key_value": "Chiave-valore",
       "wide_column": "A colonne larghe",
       "search": "Ricerca",
+      "vector": "Vettoriali",
       "time_series": "Serie temporali",
       "streaming": "Streaming",
       "graph": "A grafo"

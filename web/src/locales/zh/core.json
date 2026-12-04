@@ -126,6 +126,7 @@
     "keyValue": "键值型",
     "wideColumn": "宽列型",
     "search": "搜索",
+    "vector": "向量",
     "timeSeries": "时序",
     "streaming": "流处理",
     "graph": "图"

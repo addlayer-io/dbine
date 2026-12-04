@@ -21,6 +21,7 @@
     "key_value": "키-값",
     "wide_column": "와이드 컬럼",
     "search": "검색",
+    "vector": "벡터",
     "time_series": "시계열",
     "streaming": "스트리밍",
     "graph": "그래프"

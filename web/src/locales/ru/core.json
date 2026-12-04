@@ -126,6 +126,7 @@
     "keyValue": "Ключ-значение",
     "wideColumn": "Столбцовые (wide-column)",
     "search": "Поисковые",
+    "vector": "Векторные",
     "timeSeries": "Временные ряды",
     "streaming": "Потоковые",
     "graph": "Графовые"

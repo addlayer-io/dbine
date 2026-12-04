@@ -38,6 +38,7 @@
       "key_value": "Key-value",
       "wide_column": "Wide-column",
       "search": "Search",
+      "vector": "Vector",
       "time_series": "Time series",
       "streaming": "Streaming",
       "graph": "Graph"

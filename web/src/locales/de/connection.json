@@ -21,6 +21,7 @@
     "key_value": "Key-Value",
     "wide_column": "Wide-Column",
     "search": "Suche",
+    "vector": "Vektor",
     "time_series": "Zeitreihen",
     "streaming": "Streaming",
     "graph": "Graph"

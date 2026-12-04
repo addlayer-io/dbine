@@ -21,6 +21,7 @@
     "key_value": "Clé-valeur",
     "wide_column": "Orientées colonnes",
     "search": "Recherche",
+    "vector": "Vectorielles",
     "time_series": "Séries temporelles",
     "streaming": "Streaming",
     "graph": "Graphes"

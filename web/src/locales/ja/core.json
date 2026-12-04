@@ -126,6 +126,7 @@
     "keyValue": "キーバリュー",
     "wideColumn": "ワイドカラム",
     "search": "検索",
+    "vector": "ベクトル",
     "timeSeries": "時系列",
     "streaming": "ストリーミング",
     "graph": "グラフ"

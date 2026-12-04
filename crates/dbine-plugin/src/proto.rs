@@ -1289,6 +1289,47 @@ mod tests {
     }
 
     #[test]
+    fn a_vector_engine_reaches_older_and_newer_apps() {
+        let info = dbine_driver::DriverInfo {
+            id: "qdrant",
+            name: "Qdrant",
+            family: dbine_driver::Family::Vector,
+            language: dbine_driver::Language::Json,
+            dialect: "",
+            default_port: 6334,
+            fields: vec![],
+            databases_label: "",
+            has_schemas: false,
+            object_kinds: vec![],
+            tls: Default::default(),
+            tls_port: None,
+        };
+        // The manifest as the host writes it (named maps, the flattened
+        // family among the other fields).
+        let body: &'static [u8] = rmp_serde::to_vec_named(&info).unwrap().leak();
+        let back: dbine_driver::DriverInfo = rmp_serde::from_slice(body).unwrap();
+        assert_eq!(
+            (back.id, back.family, back.default_port),
+            ("qdrant", dbine_driver::Family::Vector, 6334)
+        );
+        // An app from before Family::Vector: a search engine, not a failed
+        // manifest (its catalog, Enterprise's gateway).
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum OldFamily {
+            Search,
+            Relational,
+        }
+        #[derive(Deserialize)]
+        struct OldInfo {
+            id: String,
+            family: OldFamily,
+        }
+        let old: OldInfo = rmp_serde::from_slice(body).unwrap();
+        assert_eq!((old.id.as_str(), old.family), ("qdrant", OldFamily::Search));
+    }
+
+    #[test]
     fn a_folder_field_reaches_older_and_newer_apps() {
         let f = dbine_driver::Field::file("Carpeta").directory();
         // Fields read as `'static` (their texts are leaked), as the manifest is.

@@ -109,7 +109,7 @@ fn info() -> &'static DriverInfo {
         tls_port: None,
         id: "weaviate",
         name: "Weaviate",
-        family: Family::Search,
+        family: Family::Vector,
         language: Language::Graphql,
         dialect: "",
         default_port: DEFAULT_PORT,

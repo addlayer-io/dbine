@@ -51,7 +51,7 @@ fn info() -> &'static DriverInfo {
         tls_port: None,
         id: "faiss",
         name: "Faiss",
-        family: Family::Search,
+        family: Family::Vector,
         language: Language::Json,
         dialect: "",
         default_port: 0,

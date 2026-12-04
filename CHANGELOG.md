@@ -30,6 +30,8 @@
 
 - **Pivot tables of results:** a new **Pivot table** view next to Table, JSON, Chart and Map. Pick row fields, column fields and values with count, sum, average, minimum or maximum. It shows totals per row and column and an optional colour scale, and exports to CSV or Excel. It covers the whole result, not just the rows shown. Where the engine can group, only the groups come back from the server; elsewhere DBine reads up to 1,000,000 rows; a notebook's DataFrame SQL cell is grouped by DuckDB on your computer. On a connection, the query runs again only when you press **Calculate**. Up to 2,000 column values are shown, and the rest go together in **Others**.
 
+- **Vector databases in a family of their own:** the new connection dialog and the welcome page group Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, FAISS and Ahnlich under **Vector**, apart from the search engines (Elasticsearch, OpenSearch, Solr, Manticore).
+
 ### Fixes
 
 - **Settings › General:** in rows with two controls, such as the lineage one, the button and the switch stay side by side and the button's text no longer overflows it; that button now reads **Clear cache**.

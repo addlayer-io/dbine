@@ -41,7 +41,7 @@ pub(crate) fn info() -> &'static DriverInfo {
         tls_port: None,
         id: "ahnlich-ai",
         name: "Ahnlich AI",
-        family: Family::Search,
+        family: Family::Vector,
         language: Language::Redis,
         dialect: "ahnlich-ai",
         default_port: DEFAULT_PORT,

@@ -21,6 +21,7 @@
     "key_value": "Klucz-wartość",
     "wide_column": "Szerokokolumnowe",
     "search": "Wyszukiwanie",
+    "vector": "Wektorowe",
     "time_series": "Szeregi czasowe",
     "streaming": "Strumieniowe",
     "graph": "Grafowe"
