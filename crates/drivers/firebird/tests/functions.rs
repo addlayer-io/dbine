@@ -1,15 +1,15 @@
 //! The function catalog against a real Firebird (`DBINE_TEST_FIREBIRD_URL`),
 //! skipped without it: the built-ins of the engine version, the database's
-//! own functions (standalone and in a package, with their `COMMENT ON`) and
-//! the system packages' functions, but no procedures and no package's
-//! private function (declared only in its body).
+//! own functions (standalone and in a package, with their `COMMENT ON`), its
+//! procedures and the system packages' functions, but no package's private
+//! function (declared only in its body); and the routines' parameters.
 //!
 //! ```sh
 //! DBINE_TEST_FIREBIRD_URL=firebird://dbine:dbine@localhost:25602//var/lib/firebird/data/test.fdb \
 //!   cargo test -p dbine-driver-firebird --test functions -- --ignored --nocapture
 //! ```
 
-use dbine_driver::{ConnectionConfig, FunctionKind, QueryOutcome, Session};
+use dbine_driver::{ConnectionConfig, FunctionKind, ObjectRef, ParamMode, QueryOutcome, Session};
 
 fn config() -> Option<ConnectionConfig> {
     let url = std::env::var("DBINE_TEST_FIREBIRD_URL").ok()?;
@@ -96,11 +96,12 @@ async fn builtins_and_the_databases_functions() {
         "APPROX_DISTINCT",
         "JSON_VALUE",
         "GROUP_CONCAT",
-        "CLEANUP",
         "PREFIX",
     ] {
         assert!(!has(n), "{n} offered");
     }
+    let cleanup = c.iter().find(|f| f.name == "CLEANUP").expect("procedure");
+    assert_eq!(cleanup.kind, FunctionKind::Procedure);
     if version.contains(" 5.") {
         assert!(has("BLOB_APPEND") && has("UNICODE_CHAR"));
         let blob = c
@@ -132,4 +133,94 @@ async fn builtins_and_the_databases_functions() {
 
     drop(s);
     m.drop_database(&file).await.unwrap();
+}
+
+/// A function with a default, a selectable and an executable procedure in a
+/// database of their own, read through the catalog's own names; the
+/// database is dropped before anything is asserted.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn routine_parameters_of_functions_and_procedures() {
+    let Some(base) = config() else {
+        eprintln!("DBINE_TEST_FIREBIRD_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_firebird::drivers().remove(0);
+    let mut m = d.connect(&base, None).await.unwrap();
+    let folder = base
+        .database
+        .rsplit_once('/')
+        .map(|(dir, _)| dir.to_string())
+        .unwrap();
+    let file = format!("{folder}/dbine_rp.fdb");
+    let _ = m.drop_database(&file).await;
+    m.create_database(&file).await.unwrap();
+    let mut cfg = base.clone();
+    cfg.database = file.clone();
+    let mut s = d.connect(&cfg, None).await.unwrap();
+    for sql in [
+        "CREATE FUNCTION DBINE_RP_F (A INTEGER, B VARCHAR(10) DEFAULT 'x') RETURNS INTEGER AS BEGIN RETURN A; END",
+        "CREATE PROCEDURE DBINE_RP_S (A INTEGER) RETURNS (B INTEGER) AS BEGIN B = A; SUSPEND; END",
+        "CREATE PROCEDURE DBINE_RP_E (A INTEGER) AS BEGIN END",
+    ] {
+        run(&mut s, sql).await;
+    }
+    let c = s.function_catalog().await;
+    let mut read = Vec::new();
+    for name in ["DBINE_RP_F", "DBINE_RP_S", "DBINE_RP_E"] {
+        let entry = c
+            .as_ref()
+            .ok()
+            .and_then(|c| c.iter().find(|f| f.name == name).cloned());
+        let params = match &entry {
+            Some(e) => Some(
+                s.routine_parameters(&ObjectRef {
+                    kind: if e.kind == FunctionKind::Procedure {
+                        "procedure"
+                    } else {
+                        "function"
+                    }
+                    .into(),
+                    schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                    name: e.name.clone(),
+                })
+                .await,
+            ),
+            None => None,
+        };
+        read.push((entry, params));
+    }
+    drop(s);
+    m.drop_database(&file).await.unwrap();
+
+    c.unwrap();
+    let sig = |i: usize| {
+        let (entry, params) = &read[i];
+        let entry = entry.clone().expect("listed");
+        (entry, params.as_ref().unwrap().as_ref().unwrap().clone())
+    };
+    let (_, f) = sig(0);
+    assert_eq!(
+        f[0].params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str(), p.mode, p.has_default))
+            .collect::<Vec<_>>(),
+        [
+            ("A", "INTEGER", ParamMode::In, false),
+            ("B", "VARCHAR(10)", ParamMode::In, true)
+        ]
+    );
+    assert_eq!(f[0].returns, "INTEGER");
+    let (s_entry, sel) = sig(1);
+    assert_eq!(s_entry.kind, FunctionKind::Table);
+    assert_eq!(
+        sel[0]
+            .params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str()))
+            .collect::<Vec<_>>(),
+        [("A", "INTEGER")]
+    );
+    let (e_entry, _) = sig(2);
+    assert_eq!(e_entry.kind, FunctionKind::Procedure);
 }
