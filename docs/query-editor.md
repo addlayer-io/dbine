@@ -601,6 +601,99 @@ engine's own syntax. It runs the text unchanged and stops looking for
 parameters in that tab; **Ask for parameters when running** in the editor
 menu turns it back on.
 
+## Formatting
+
+**Format** (⇧⌥F, or right-click › **Format**) formats the selection, or the
+whole text when nothing is selected, as one change that ⌘Z undoes.
+
+### Profiles
+
+**Settings › Format** holds named formatter profiles for SQL and CQL (on
+every SQL engine and on Cassandra). Each profile sets:
+
+| Option | What it does |
+|---|---|
+| Keywords, Data types, Functions, Table and column names | Their case: as written, UPPERCASE or lowercase |
+| Indentation style | Standard, or in columns aligned left or right (the column layouts indent by 10 characters, so the next two options don't apply to them) |
+| Indent spaces | 1 to 8 spaces per level |
+| Indent with tabs | Tabs instead of spaces |
+| AND and OR | At the start or at the end of the line |
+| Maximum width of an expression in parentheses | 20 to 200 characters: a shorter one stays on one line |
+| Blank lines between statements | 0 to 5 |
+| Operators without spaces | `a=b` instead of `a = b` |
+| Semicolon on its own line | The `;` goes on the line after the statement |
+
+- The built-in **Default** profile formats as DBine always did and can't be
+  edited. **New profile** copies the profile shown, with a free name.
+- **Use as default** makes the profile shown the one **Format** uses. A
+  live preview shows a sample query formatted with it as you change it.
+- **Export…** saves your profiles as a JSON file and **Import…** reads one,
+  to share a team's style. An imported profile whose name you already have
+  (ignoring case) replaces yours and keeps its place, so the connections
+  that use it still do; the rest are added. One without a name gets the
+  default name, and one whose name came earlier in the file a free one
+  (`Team (2)`).
+- A blank or repeated name is shown as an error and saved as the default
+  name or a free one, so no profile is ever lost.
+- Profiles are stored in the settings (`editor.format.*`), which travel with
+  sync.
+- `{{parameters}}` of library scripts stay whole with any profile, on every
+  dialect.
+
+### A profile per connection
+
+A connection can format with its own profile, to follow the style of the
+team that owns that database:
+
+- In the connection's form, **Format** offers the profile in use, the
+  built-in **Default** or any of your profiles. It shows on every engine the
+  profiles apply to (SQL and CQL).
+- On DBine Enterprise connections, whose form belongs to the company, choose
+  it with right-click › **Format profile**. The choice is yours, on this
+  computer and the ones you sync with.
+- Every query tab on the connection formats with it. If its profile is
+  deleted, the connection goes back to the profile in use.
+
+### Format on paste
+
+Off by default. Turn on **Format on paste** in **Settings › Format** and SQL
+you paste into a query tab is formatted as it lands:
+
+- Only SQL statements: text that starts, after any comments, with a
+  statement of the engine (`SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`,
+  `MERGE`, `CREATE`, `ALTER`, `DROP`, `CALL`, `EXEC`, `DECLARE`, `BEGIN`,
+  `GRANT`, `VALUES`…). A column of IDs, rows copied from a grid or an error
+  message are pasted as copied.
+- Only text of more than one line, up to 100,000 characters; a single line
+  is pasted as copied.
+- Never inside a string or a comment, nor with several cursors: there it is
+  a plain paste.
+- With the profile of the tab's connection (see above).
+- The paste and its formatting are one step: one ⌘Z takes the whole paste
+  back. Text the formatter can't read is pasted as copied.
+- **Paste without formatting** (⇧⌘V, Ctrl+Shift+V on Windows and Linux, or
+  right-click) pastes the clipboard as copied.
+
+### Code left as written
+
+Code between these two comments is left exactly as written:
+
+```sql
+/* sql-formatter-disable */
+SELECT id,   name
+  FROM   t;      -- aligned by hand
+/* sql-formatter-enable */
+```
+
+- Only block comments (`/* … */`) work, with or without spaces inside them;
+  a `--` line comment doesn't.
+- A `disable` without its `enable` runs to the end of the text.
+- In SQL Server and Sybase scripts, a `GO` line inside the region stays in
+  it as written; it doesn't split the script into batches there.
+- To add the comments: type `nofmt` and press **Tab**. With a selection,
+  press ⌃Space and pick `nofmt`, or right-click › **Exclude from
+  formatting**: the selection is wrapped in them, unchanged.
+
 ## Snippets
 
 Type an abbreviation and press **Tab**: it expands and the cursor lands in
@@ -617,6 +710,7 @@ Each engine has its built-in set in its syntax:
 | `cte`, `ij`, `lj`, `exi` | `WITH`, `INNER JOIN`, `LEFT JOIN`, `WHERE EXISTS` |
 | `crt` | `CREATE TABLE` with the engine's identity column |
 | `tran`, `try`, `proc`, `func`, `ups`, `blk` | Depending on the engine: transaction, `TRY/CATCH`, procedure, plpgsql function, upsert, PL/SQL block |
+| `nofmt` | A region **Format** leaves as written (every SQL engine and Cassandra); with a selection, it wraps it (see [Formatting](#formatting)) |
 
 MongoDB (`find`, `agg`, `ins`, `upd`, `del`, `idx`…), Redis, etcd, Cypher,
 Flux, Elasticsearch/OpenSearch/Solr, CouchDB, Cassandra and KDB+'s q
@@ -788,7 +882,7 @@ everything again.
 
 The keys of every action, the editor's included (**Run the selection or
 everything**, **Run the statement at the cursor**, **Estimated plan**, **Run
-with actual plan**, **Format**, **Comment or uncomment**, **Find and
+with actual plan**, **Format**, **Paste without formatting**, **Comment or uncomment**, **Find and
 replace**, **Go to line…**, **Autocomplete suggestions**), are changed in
 **Settings › Keyboard shortcuts**:
 

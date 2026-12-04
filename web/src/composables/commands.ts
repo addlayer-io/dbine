@@ -58,6 +58,7 @@ export const COMMANDS: CommandDef[] = reactive([
   { id: 'editor.planEstimated', label: 'shortcuts:cmd.editor.planEstimated', group: 'editor', scope: 'editor', key: 'Mod-l' },
   { id: 'editor.planActual', label: 'shortcuts:cmd.editor.planActual', group: 'editor', scope: 'editor', key: 'Mod-Shift-l' },
   { id: 'editor.format', label: 'shortcuts:cmd.editor.format', group: 'editor', scope: 'editor', key: 'Alt-Shift-f' },
+  { id: 'editor.pastePlain', label: 'shortcuts:cmd.editor.pastePlain', group: 'editor', scope: 'editor', key: 'Mod-Shift-v' },
   { id: 'editor.comment', label: 'shortcuts:cmd.editor.comment', group: 'editor', scope: 'editor', key: 'Mod-/' },
   { id: 'editor.find', label: 'shortcuts:cmd.editor.find', group: 'editor', scope: 'editor', key: 'Mod-f' },
   { id: 'editor.gotoLine', label: 'shortcuts:cmd.editor.gotoLine', group: 'editor', scope: 'editor', key: 'Mod-Alt-g' },

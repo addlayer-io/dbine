@@ -44,6 +44,7 @@
       "planEstimated": "Plan estimado",
       "planActual": "Ejecutar con plan real",
       "format": "Formatear",
+      "pastePlain": "Pegar sin formato",
       "comment": "Comentar o descomentar",
       "find": "Buscar y reemplazar",
       "gotoLine": "Ir a la línea…",

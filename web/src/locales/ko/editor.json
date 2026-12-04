@@ -5,6 +5,7 @@
     "cut": "잘라내기",
     "copy": "복사",
     "paste": "붙여넣기",
+    "pastePlain": "서식 없이 붙여넣기",
     "selectAll": "모두 선택",
     "runSelection": "선택 영역 실행",
     "runAll": "모두 실행",
@@ -21,7 +22,8 @@
     "revealInExplorer": "탐색기에서 보기",
     "detectParams": "실행할 때 매개변수 묻기",
     "editParams": "매개변수 편집…",
-    "click": "클릭"
+    "click": "클릭",
+    "noFormat": "서식에서 제외"
   },
   "nav": {
     "notFound": "탭의 데이터베이스에 해당 이름의 테이블, 뷰 또는 루틴이 없습니다.",

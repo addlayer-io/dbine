@@ -72,7 +72,8 @@
       "mail": "Mail",
       "lint": "Code analyzer rules",
       "snippets": "Snippets",
-      "shortcuts": "Keyboard shortcuts"
+      "shortcuts": "Keyboard shortcuts",
+      "format": "Code format"
     },
     "help": {
       "checkUpdates": "Check for updates…",

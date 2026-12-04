@@ -5,6 +5,7 @@
     "cut": "剪切",
     "copy": "复制",
     "paste": "粘贴",
+    "pastePlain": "无格式粘贴",
     "selectAll": "全选",
     "runSelection": "运行所选内容",
     "runAll": "全部运行",
@@ -21,7 +22,8 @@
     "revealInExplorer": "在资源管理器中显示",
     "detectParams": "运行时询问参数",
     "editParams": "编辑参数…",
-    "click": "点击"
+    "click": "点击",
+    "noFormat": "从格式化中排除"
   },
   "nav": {
     "notFound": "该标签页的数据库中没有此名称的表、视图或例程。",

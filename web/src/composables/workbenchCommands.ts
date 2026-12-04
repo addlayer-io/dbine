@@ -219,6 +219,7 @@ function actions(layout: WorkbenchLayout): Action[] {
     settings('settings.devices', 'devices'),
     settings('settings.mail', 'mail'),
     settings('settings.lint', 'lint'),
+    settings('settings.format', 'format'),
     settings('settings.snippets', 'snippets'),
     settings('settings.shortcuts', 'shortcuts'),
 

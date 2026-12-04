@@ -5,6 +5,7 @@
     "cut": "Wytnij",
     "copy": "Kopiuj",
     "paste": "Wklej",
+    "pastePlain": "Wklej bez formatowania",
     "selectAll": "Zaznacz wszystko",
     "runSelection": "Uruchom zaznaczenie",
     "runAll": "Uruchom wszystko",
@@ -21,7 +22,8 @@
     "revealInExplorer": "Pokaż w eksploratorze",
     "detectParams": "Pytaj o parametry przy uruchamianiu",
     "editParams": "Edytuj parametry…",
-    "click": "kliknięcie"
+    "click": "kliknięcie",
+    "noFormat": "Wyklucz z formatowania"
   },
   "nav": {
     "notFound": "W bazie karty nie ma tabeli, widoku ani procedury o tej nazwie.",

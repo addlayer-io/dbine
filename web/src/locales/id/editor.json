@@ -5,6 +5,7 @@
     "cut": "Potong",
     "copy": "Salin",
     "paste": "Tempel",
+    "pastePlain": "Tempel tanpa format",
     "selectAll": "Pilih semua",
     "runSelection": "Jalankan pilihan",
     "runAll": "Jalankan semua",
@@ -21,7 +22,8 @@
     "revealInExplorer": "Tampilkan di penjelajah",
     "detectParams": "Minta parameter saat menjalankan",
     "editParams": "Edit parameter…",
-    "click": "klik"
+    "click": "klik",
+    "noFormat": "Kecualikan dari pemformatan"
   },
   "nav": {
     "notFound": "Tidak ada tabel, view, atau rutin dengan nama itu di basis data tab ini.",

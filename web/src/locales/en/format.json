@@ -1,0 +1,81 @@
+{
+  "nav": "Format",
+  "help": "How SQL looks when formatted (⇧⌥F). Profiles travel with sync and are shared as JSON.",
+  "onPaste": "Format on paste",
+  "onPasteHelp": "Multi-line SQL statements are formatted when pasted, using the connection's profile. ⌘Z undoes the whole paste. Only statements are formatted: nothing inside strings or comments, and nothing that doesn't start as a statement; ⇧⌘V pastes without formatting.",
+  "defaultName": "Default",
+  "newName": "New profile",
+  "profile": "Profile",
+  "inUse": "In use",
+  "useAsDefault": "Use as default",
+  "remove": "Delete",
+  "removeAsk": "Delete the profile “{{name}}”? Connections that use it switch to the default profile.",
+  "builtInNote": "The default profile formats as it always has and can't be edited: create a new one to change something.",
+  "name": "Name",
+  "nameEmpty": "Enter a name.",
+  "nameTaken": "A profile with that name already exists.",
+  "keywordCase": "Keywords",
+  "dataTypeCase": "Data types",
+  "functionCase": "Functions",
+  "identifierCase": "Table and column names",
+  "case": {
+    "preserve": "As is",
+    "upper": "UPPERCASE",
+    "lower": "lowercase"
+  },
+  "tabWidth": "Indent spaces",
+  "useTabs": "Indent with tabs",
+  "indentStyle": "Indent style",
+  "indent": {
+    "standard": "Standard",
+    "tabularLeft": "Tabular, left",
+    "tabularRight": "Tabular, right"
+  },
+  "logicalOperatorNewline": "AND and OR",
+  "logical": {
+    "before": "At the start of the line",
+    "after": "At the end of the line"
+  },
+  "expressionWidth": "Maximum width of a parenthesized expression",
+  "linesBetweenQueries": "Blank lines between statements",
+  "denseOperators": "Operators without spaces (a=b)",
+  "newlineBeforeSemicolon": "Semicolon on its own line",
+  "preview": "Preview",
+  "exportButton": "Export…",
+  "importButton": "Import…",
+  "connection": {
+    "label": "Format",
+    "useActive": "The default profile ({{name}})",
+    "help": "The profile used to format this connection's SQL, to follow your team's style.",
+    "menu": "Format profile"
+  },
+  "bulk": {
+    "menu": "Format",
+    "none": "There are no SQL or CQL scripts to format here.",
+    "ask_one": "Format 1 file? Changes can be undone with git.",
+    "ask_other": "Format {{count}} files? Changes can be undone with git.",
+    "askNoGit_one": "Format 1 file? This folder isn't a git repository: the changes can't be undone.",
+    "askNoGit_other": "Format {{count}} files? This folder isn't a git repository: the changes can't be undone.",
+    "task_one": "Format 1 file",
+    "task_other": "Format {{count}} files",
+    "setApart_one": "1 file is skipped: it has no git or has uncommitted changes, so its formatting couldn't be undone with git.",
+    "setApart_other": "{{count}} files are skipped: they have no git or have uncommitted changes, so their formatting couldn't be undone with git.",
+    "includeAll": "Include them too…",
+    "includeWarn_one": "Also format 1 file with no git or with uncommitted changes? That change can't be undone with git: there's no committed version to go back to, or it gets mixed with what you haven't committed yet.",
+    "includeWarn_other": "Also format {{count}} files with no git or with uncommitted changes? Those changes can't be undone with git: there's no committed version to go back to, or they get mixed with what you haven't committed yet.",
+    "onlyRisky_one": "The file has no git or has uncommitted changes: its formatting couldn't be undone with git. Format it anyway?",
+    "onlyRisky_other": "All {{count}} files have no git or have uncommitted changes: their formatting couldn't be undone with git. Format them anyway?",
+    "formatAnyway": "Format anyway",
+    "summary": "{{changed}} formatted, {{unchanged}} unchanged, {{skipped}} skipped",
+    "unsaved": "{{path}}: has unsaved changes in a tab",
+    "conflict": "{{path}}: changed on disk while formatting",
+    "failed": "{{path}}: {{detail}}",
+    "uncommitted": "{{path}}: skipped, no git or has uncommitted changes",
+    "directives": "{{path}}: skipped, it has client commands (DELIMITER, \\set, SQL*Plus /…) that formatting would lose"
+  },
+  "import": {
+    "done": "Profiles imported: {{added}} new, {{replaced}} replaced.",
+    "invalid": "The file isn't a DBine format profiles export.",
+    "tooLarge": "The file is too large to be a profiles export."
+  }
+}

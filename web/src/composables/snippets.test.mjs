@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { SNIPPET_FAMILIES, builtInSnippets, snippetFamily, snippetsFor } = await import('./snippets.ts');
+const { NOFMT_BODY, SNIPPET_FAMILIES, builtInSnippets, snippetFamily, snippetsFor, wrapSelection } = await import('./snippets.ts');
 
 // Ahnlich's editor speaks the command language of ahnlich-cli, shown with
 // the Redis highlighting (`language: 'redis'`): its snippets are its own.
@@ -50,4 +50,30 @@ test('the Ahnlich AI proxy gets its own snippets', () => {
   for (const s of set) assert.ok(!/\$\{\d+:[^}]*\$\{/.test(s.body), s.abbr);
   // The DB's snippets stay the DB's.
   assert.ok(snippetsFor({ id: 'ahnlich', language: 'redis', dialect: 'ahnlich' }, []).some((s) => s.body.includes('[${3:0.1, 0.2, 0.3}]')));
+});
+
+test('nofmt: every SQL engine and CQL get it, others do not; it wraps a selection', () => {
+  for (const d of [
+    { id: 'postgres', language: 'sql', dialect: 'postgres' },
+    { id: 'sqlserver', language: 'sql', dialect: 'mssql' },
+    { id: 'sqlite', language: 'sql', dialect: 'sqlite' },
+    { id: 'cassandra', language: 'cql', dialect: '' },
+  ]) {
+    const s = snippetsFor(d, []).find((x) => x.abbr === 'nofmt');
+    assert.equal(s?.body, '/* sql-formatter-disable */\n${}\n/* sql-formatter-enable */', d.id);
+    assert.equal(s?.wrap, true, d.id);
+  }
+  for (const d of [{ id: 'mongodb', language: 'json', dialect: '' }, { id: 'redis', language: 'redis', dialect: 'redis' }]) {
+    assert.ok(!snippetsFor(d, []).some((x) => x.abbr === 'nofmt'), d.id);
+  }
+  // The selection is kept byte for byte: a `${a}` in it is text, not a field,
+  // and its lines keep their indentation (tabs too).
+  assert.equal(
+    wrapSelection(NOFMT_BODY, "select '${a}' from t"),
+    "/* sql-formatter-disable */\nselect '${a}' from t\n/* sql-formatter-enable */",
+  );
+  assert.equal(
+    wrapSelection(NOFMT_BODY, '  select   1\n\tfrom  t'),
+    '/* sql-formatter-disable */\n  select   1\n\tfrom  t\n/* sql-formatter-enable */',
+  );
 });

@@ -48,7 +48,8 @@
       "find": "Localizar e substituir",
       "gotoLine": "Ir para a linha…",
       "autocomplete": "Sugestões de preenchimento",
-      "toggleVim": "Ativar ou desativar o modo Vim"
+      "toggleVim": "Ativar ou desativar o modo Vim",
+      "pastePlain": "Colar sem formatação"
     },
     "results": {
       "export": "Exportar os resultados…"

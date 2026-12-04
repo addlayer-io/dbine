@@ -5,6 +5,7 @@
     "cut": "切り取り",
     "copy": "コピー",
     "paste": "貼り付け",
+    "pastePlain": "書式なしで貼り付け",
     "selectAll": "すべて選択",
     "runSelection": "選択範囲を実行",
     "runAll": "すべて実行",
@@ -21,7 +22,8 @@
     "revealInExplorer": "エクスプローラーで表示",
     "detectParams": "実行時にパラメーターを確認",
     "editParams": "パラメーターを編集…",
-    "click": "クリック"
+    "click": "クリック",
+    "noFormat": "整形から除外"
   },
   "nav": {
     "notFound": "タブのデータベースに、その名前のテーブル、ビュー、ルーチンはありません。",

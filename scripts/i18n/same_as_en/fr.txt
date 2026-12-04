@@ -592,3 +592,6 @@ backend:SEARCH {"collection": "<Colección>", "limit": 10, "metadata": {"vector"
 backend:SEARCH {"collection": "<Colección>", "limit": 5, "hybridSearch": {"query": "texto", "alphaParam": 0.5, "useAlphaParam": true}}
 backend:SEARCH {"collection": "<Colección>", "limit": 5, "nearVector": {"vector": [0.1, 0.2, …]}, "metadata": {"distance": true}}
 backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
+format.json:nav
+format.json:indent.standard
+format.json:connection.label

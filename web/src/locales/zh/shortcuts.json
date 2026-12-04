@@ -48,7 +48,8 @@
       "find": "查找和替换",
       "gotoLine": "转到行…",
       "autocomplete": "自动补全建议",
-      "toggleVim": "开启或关闭 Vim 模式"
+      "toggleVim": "开启或关闭 Vim 模式",
+      "pastePlain": "无格式粘贴"
     },
     "results": {
       "export": "导出结果…"

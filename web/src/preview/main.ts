@@ -5,6 +5,7 @@
 // |datacompare[&pk=1] (Comparar datos in query mode, 40 paired columns after "Leer columnas": the column table scrolls, "Comparar" stays in view; the key from the table's primary key with pk=1, else none)
 // |docs (documents with nested fields: the JSON tree view)|docs-edit (the tree alone, editable)
 // |query[&sample=editor|q] (⌘-click, unknown names, parameters, snippets, a table's columns on hover: preview/editor-samples.ts)
+//   [&paste=1] (format on paste turned on)
 // |query&sample=named[&exec=1][&again=1][&rename=1][&show=<name>] (named results and the run lens: preview/named-samples.ts)
 // |projects[&sidebar=explorer] (the whole workbench over a fake backend: preview/projects-samples.ts)
 // |timeline[&tab=tq|tf|to] (the history sidebar's "Esta pestaña" next to a stand-in editor: preview/timeline-samples.ts)
@@ -708,6 +709,8 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
   if (view === 'datacompare') (window as unknown as Record<string, unknown>).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   // view=query&sample=editor: objects and columns for ⌘-click, unknown names, parameters and snippets.
   if (view === 'query' && params.get('sample') === 'editor') installEditorSample();
+  // view=query&paste=1: format on paste turned on.
+  if (view === 'query' && params.get('paste') === '1') useSettingsStore().values['editor.format.onPaste'] = true;
   // view=query&sample=q: a KDB+-like connection, for q's highlighting and completion.
   if (view === 'query' && params.get('sample') === 'q') installQSample();
   // view=query&sample=dax: a Power BI-like connection, for DAX's highlighting and completion.

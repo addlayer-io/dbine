@@ -72,7 +72,8 @@
       "mail": "메일",
       "lint": "코드 분석기 규칙",
       "snippets": "스니펫",
-      "shortcuts": "키보드 단축키"
+      "shortcuts": "키보드 단축키",
+      "format": "코드 서식"
     },
     "help": {
       "checkUpdates": "업데이트 확인…",

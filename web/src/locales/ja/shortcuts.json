@@ -48,7 +48,8 @@
       "find": "検索と置換",
       "gotoLine": "指定行へ移動…",
       "autocomplete": "オートコンプリートの候補",
-      "toggleVim": "Vim モードの切り替え"
+      "toggleVim": "Vim モードの切り替え",
+      "pastePlain": "書式なしで貼り付け"
     },
     "results": {
       "export": "結果をエクスポート…"

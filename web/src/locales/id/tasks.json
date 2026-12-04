@@ -31,7 +31,8 @@
     "rows": "baris",
     "bytes": "byte",
     "tables": "tabel",
-    "objects": "objek"
+    "objects": "objek",
+    "files": "file"
   },
   "elapsed": {
     "seconds": "{{n}} dtk",

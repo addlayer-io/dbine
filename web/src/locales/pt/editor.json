@@ -5,6 +5,7 @@
     "cut": "Recortar",
     "copy": "Copiar",
     "paste": "Colar",
+    "pastePlain": "Colar sem formatação",
     "selectAll": "Selecionar tudo",
     "runSelection": "Executar a seleção",
     "runAll": "Executar tudo",
@@ -21,7 +22,8 @@
     "revealInExplorer": "Mostrar no explorador",
     "detectParams": "Pedir os parâmetros ao executar",
     "editParams": "Editar parâmetros…",
-    "click": "clique"
+    "click": "clique",
+    "noFormat": "Excluir da formatação"
   },
   "nav": {
     "notFound": "Não há tabela, view ou rotina com esse nome no banco da aba.",

@@ -286,3 +286,5 @@ lint.json:groups.helixdb
 scheduled.json:agent.model
 plan.json:ops.operator
 plan.json:export.operators_one
+format.json:nav
+format.json:connection.label

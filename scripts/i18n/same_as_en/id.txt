@@ -536,3 +536,7 @@ backend:GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN <almacén> WHER
 backend:LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([0.1, 0.2, 0.3]) IN <almacén>
 backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
 plan.json:ops.operator
+format.json:nav
+format.json:defaultName
+format.json:connection.label
+format.json:bulk.menu

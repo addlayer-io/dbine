@@ -72,7 +72,8 @@
       "mail": "メール",
       "lint": "コードアナライザーのルール",
       "snippets": "コードスニペット",
-      "shortcuts": "キーボードショートカット"
+      "shortcuts": "キーボードショートカット",
+      "format": "コードの書式"
     },
     "help": {
       "checkUpdates": "更新を確認…",

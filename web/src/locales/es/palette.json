@@ -71,6 +71,7 @@
       "devices": "Teléfonos vinculados",
       "mail": "Correo",
       "lint": "Reglas del analizador de código",
+      "format": "Formato del código",
       "snippets": "Fragmentos de código",
       "shortcuts": "Atajos de teclado"
     },

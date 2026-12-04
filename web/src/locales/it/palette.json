@@ -72,7 +72,8 @@
       "mail": "Posta",
       "lint": "Regole dell’analizzatore di codice",
       "snippets": "Frammenti di codice",
-      "shortcuts": "Scorciatoie da tastiera"
+      "shortcuts": "Scorciatoie da tastiera",
+      "format": "Formato del codice"
     },
     "help": {
       "checkUpdates": "Verifica aggiornamenti…",

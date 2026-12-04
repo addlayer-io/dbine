@@ -48,7 +48,8 @@
       "find": "Znajdź i zamień",
       "gotoLine": "Przejdź do wiersza…",
       "autocomplete": "Podpowiedzi autouzupełniania",
-      "toggleVim": "Włącz lub wyłącz tryb Vim"
+      "toggleVim": "Włącz lub wyłącz tryb Vim",
+      "pastePlain": "Wklej bez formatowania"
     },
     "results": {
       "export": "Eksportuj wyniki…"

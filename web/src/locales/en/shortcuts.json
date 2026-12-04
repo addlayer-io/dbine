@@ -48,7 +48,8 @@
       "find": "Find and replace",
       "gotoLine": "Go to line…",
       "autocomplete": "Autocomplete suggestions",
-      "toggleVim": "Turn Vim mode on or off"
+      "toggleVim": "Turn Vim mode on or off",
+      "pastePlain": "Paste without formatting"
     },
     "results": {
       "export": "Export the results…"

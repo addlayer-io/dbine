@@ -32,7 +32,8 @@
     "rows": "Zeilen",
     "bytes": "Bytes",
     "tables": "Tabellen",
-    "objects": "Objekte"
+    "objects": "Objekte",
+    "files": "Dateien"
   },
   "elapsed": {
     "seconds": "{{n}} s",

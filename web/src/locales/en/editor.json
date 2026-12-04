@@ -5,6 +5,7 @@
     "cut": "Cut",
     "copy": "Copy",
     "paste": "Paste",
+    "pastePlain": "Paste without formatting",
     "selectAll": "Select all",
     "runSelection": "Run selection",
     "runAll": "Run all",
@@ -21,7 +22,8 @@
     "revealInExplorer": "Show in explorer",
     "detectParams": "Ask for parameters when running",
     "editParams": "Edit parameters…",
-    "click": "click"
+    "click": "click",
+    "noFormat": "Exclude from formatting"
   },
   "nav": {
     "notFound": "There is no table, view or routine with that name in the tab's database.",

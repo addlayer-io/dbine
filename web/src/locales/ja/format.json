@@ -1,0 +1,75 @@
+{
+  "nav": "書式",
+  "help": "整形後の SQL の見た目です（⇧⌥F）。プロファイルは同期で引き継がれ、JSON として共有できます。",
+  "onPaste": "貼り付け時に整形",
+  "onPasteHelp": "複数行の SQL 文は、貼り付け時に接続のプロファイルで整形されます。⌘Z で貼り付け全体を元に戻せます。整形されるのは文だけで、文字列やコメントの中、文として始まらない部分は整形しません。⇧⌘V で整形せずに貼り付けます。",
+  "defaultName": "既定",
+  "newName": "新規プロファイル",
+  "profile": "プロファイル",
+  "inUse": "使用中",
+  "useAsDefault": "既定として使用",
+  "remove": "削除",
+  "removeAsk": "プロファイル「{{name}}」を削除しますか？このプロファイルを使用している接続は既定のプロファイルに切り替わります。",
+  "builtInNote": "既定のプロファイルは従来どおりに整形し、編集できません。変更するには新しいプロファイルを作成してください。",
+  "name": "名前",
+  "nameEmpty": "名前を入力してください。",
+  "nameTaken": "同じ名前のプロファイルがすでにあります。",
+  "keywordCase": "キーワード",
+  "dataTypeCase": "データ型",
+  "functionCase": "関数",
+  "identifierCase": "テーブル名と列名",
+  "case": {
+    "preserve": "そのまま",
+    "upper": "大文字",
+    "lower": "小文字"
+  },
+  "tabWidth": "インデントのスペース数",
+  "useTabs": "タブでインデント",
+  "indentStyle": "インデントのスタイル",
+  "indent": {
+    "standard": "標準",
+    "tabularLeft": "列揃え、左揃え",
+    "tabularRight": "列揃え、右揃え"
+  },
+  "logicalOperatorNewline": "AND と OR",
+  "logical": {
+    "before": "行頭",
+    "after": "行末"
+  },
+  "expressionWidth": "括弧内の式の最大幅",
+  "linesBetweenQueries": "文の間の空行",
+  "denseOperators": "演算子の前後にスペースなし（a=b）",
+  "newlineBeforeSemicolon": "セミコロンを独立した行に",
+  "preview": "プレビュー",
+  "exportButton": "エクスポート…",
+  "importButton": "インポート…",
+  "connection": {
+    "label": "書式",
+    "useActive": "既定のプロファイル（{{name}}）",
+    "help": "この接続の SQL を整形するプロファイルです。チームのスタイルに合わせられます。",
+    "menu": "書式プロファイル"
+  },
+  "bulk": {
+    "menu": "整形",
+    "none": "ここには整形できる SQL や CQL のスクリプトがありません。",
+    "ask_other": "{{count}} 個のファイルを整形しますか？変更は git で元に戻せます。",
+    "askNoGit_other": "{{count}} 個のファイルを整形しますか？このフォルダーは git リポジトリではないため、変更は元に戻せません。",
+    "task_other": "{{count}} 個のファイルを整形",
+    "setApart_other": "{{count}} 個のファイルをスキップしました。git がない、またはコミットされていない変更があるため、整形を git で元に戻せません。",
+    "includeAll": "これらも含める…",
+    "includeWarn_other": "git がない、またはコミットされていない変更がある {{count}} 個のファイルも整形しますか？この変更は git で元に戻せません。戻れるコミット済みのバージョンがないか、まだコミットしていない内容と混ざってしまいます。",
+    "onlyRisky_other": "{{count}} 個のファイルすべてで git がない、またはコミットされていない変更があります。整形を git で元に戻せません。それでも整形しますか？",
+    "formatAnyway": "それでも整形",
+    "summary": "整形 {{changed}} 件、変更なし {{unchanged}} 件、スキップ {{skipped}} 件",
+    "unsaved": "{{path}}：タブに未保存の変更があります",
+    "conflict": "{{path}}：整形中にディスク上で変更されました",
+    "failed": "{{path}}：{{detail}}",
+    "uncommitted": "{{path}}: スキップしました。git がない、またはコミットされていない変更があります",
+    "directives": "{{path}}: スキップしました。整形で失われるクライアントコマンド（DELIMITER、\\set、SQL*Plus の / など）が含まれています"
+  },
+  "import": {
+    "done": "プロファイルをインポートしました：新規 {{added}} 件、置換 {{replaced}} 件。",
+    "invalid": "このファイルは DBine の書式プロファイルのエクスポートではありません。",
+    "tooLarge": "ファイルが大きすぎるため、プロファイルのエクスポートではありません。"
+  }
+}

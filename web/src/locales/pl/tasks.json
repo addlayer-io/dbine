@@ -34,7 +34,8 @@
     "rows": "wierszy",
     "bytes": "bajtów",
     "tables": "tabel",
-    "objects": "obiektów"
+    "objects": "obiektów",
+    "files": "plików"
   },
   "elapsed": {
     "seconds": "{{n}} s",

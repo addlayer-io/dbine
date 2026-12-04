@@ -72,7 +72,8 @@
       "mail": "E-Mail",
       "lint": "Regeln des Code-Analysators",
       "snippets": "Snippets",
-      "shortcuts": "Tastenkürzel"
+      "shortcuts": "Tastenkürzel",
+      "format": "Codeformat"
     },
     "help": {
       "checkUpdates": "Nach Updates suchen…",

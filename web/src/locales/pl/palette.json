@@ -72,7 +72,8 @@
       "mail": "Poczta",
       "lint": "Reguły analizatora kodu",
       "snippets": "Fragmenty kodu",
-      "shortcuts": "Skróty klawiszowe"
+      "shortcuts": "Skróty klawiszowe",
+      "format": "Format kodu"
     },
     "help": {
       "checkUpdates": "Sprawdź aktualizacje…",
