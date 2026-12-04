@@ -6,7 +6,9 @@
 //! destructive statements with what became of each.
 
 use super::args::RunCmd;
+use super::atomic::{self, Undo, Undone};
 use super::{connections, read_text, Outcome, ERROR, OK};
+use crate::commands::projects::{production_of, Production};
 use crate::commands::query::{
     confirm_items, destructive, run_changes, run_unattended, run_unattended_atomic, script_units,
     RunMode, Utf16,
@@ -70,32 +72,18 @@ fn first_line(sql: &str, start: usize, end: usize) -> String {
     }
 }
 
-/// What an `--atomic` run that was rolled back undid.
-#[derive(Clone, Copy)]
-pub(crate) enum Undone<'a> {
-    /// Nothing: committed, or not atomic.
-    Nothing,
-    /// Everything that ran: the engine runs structure statements inside the
-    /// transaction too.
-    All,
-    /// The data changes after the last structure statement that ran: on
-    /// this engine each CREATE, ALTER, DROP… commits by itself (and what came
-    /// before it). `structure(text)` tells one.
-    Data(&'a dyn Fn(&str) -> bool),
-}
-
 /// Each destructive statement's fate. `units: None` (the driver got the
-/// whole script): Fate when nothing failed, else Unknown. Otherwise its unit
+/// whole script): Ran when nothing failed, else Unknown. Otherwise its unit
 /// is the one that holds its start; the run stopped at the first error's
 /// unit `s` (it doesn't go on after an error): before `s` it ran, `s`
-/// failed, after `s` it didn't run. What ran and `undone` rolled back is
-/// RolledBack.
+/// failed, after `s` it didn't run. In an `--atomic` run that was rolled
+/// back, `undo` says whether what ran was undone, committed, or not known.
 pub(crate) fn destructive_report(
     units: Option<&[ScriptStatement]>,
     found: &[UnsafeStatement],
     sql: &str,
     out: &QueryOutcome,
-    undone: Undone<'_>,
+    undo: Option<&Undo>,
 ) -> Vec<DestructiveItem> {
     let first_error = out.errors.iter().filter_map(|e| e.statement).min();
     found
@@ -116,29 +104,11 @@ pub(crate) fn destructive_report(
                     _ => Fate::Unknown,
                 }
             };
-            if status == Fate::Ran {
-                status = match undone {
-                    Undone::Nothing => Fate::Ran,
-                    Undone::All => Fate::RolledBack,
-                    Undone::Data(structure) => {
-                        let text = sql.get(d.start..d.end.min(sql.len())).unwrap_or_default();
-                        // Committed by itself, or by a structure statement
-                        // that ran after it.
-                        let committed = structure(text)
-                            || match (units, unit) {
-                                (Some(units), Some(u)) => units
-                                    .iter()
-                                    .take(first_error.unwrap_or(units.len()))
-                                    .skip(u + 1)
-                                    .any(|x| structure(&x.text)),
-                                _ => true,
-                            };
-                        if committed {
-                            Fate::Ran
-                        } else {
-                            Fate::RolledBack
-                        }
-                    }
+            if let (Fate::Ran, Some(undo)) = (status, undo) {
+                status = match unit.map(|u| undo.of(u)) {
+                    Some(Undone::Yes) => Fate::RolledBack,
+                    Some(Undone::No) => Fate::Ran,
+                    Some(Undone::Unsure) | None => Fate::Unknown,
                 };
             }
             DestructiveItem {
@@ -166,6 +136,10 @@ pub(crate) async fn run(state: &AppState, cmd: RunCmd) -> CommandResult<Outcome>
                 "{engine} no admite transacciones manuales: --atomic no está disponible para esta conexión"
             )));
         }
+        // What it can't keep in one transaction is refused before anything runs.
+        if let Some(why) = atomic::refusal(driver.as_ref(), &sql) {
+            return Err(CommandError::BadRequest(why));
+        }
         if !driver.rename_spec().is_some_and(|s| s.transactional) {
             warnings.push(format!(
                 "en {engine} cada sentencia de estructura (CREATE, ALTER, DROP…) confirma la transacción: con --atomic, lo anterior a ella no se deshace"
@@ -173,8 +147,10 @@ pub(crate) async fn run(state: &AppState, cmd: RunCmd) -> CommandResult<Outcome>
         }
     }
     connections::ready(state, std::slice::from_ref(&conn.id)).await?;
-    // Production: what the script changes, asked before anything runs.
-    if let Some(tag) = dbine_core::production::production_tag(&conn.tags) {
+    // Production (the connection's tags, or the database's project
+    // environment, as the app decides it): what the script changes, asked
+    // before anything runs.
+    if let Some(why) = production_of(&state.store, &conn, &cmd.database)? {
         if !cmd.yes_production {
             const KEY: &str = "cli:classify";
             let entry = state
@@ -191,10 +167,19 @@ pub(crate) async fn run(state: &AppState, cmd: RunCmd) -> CommandResult<Outcome>
                 &Utf16::new(&sql),
             );
             if !items.is_empty() {
-                let mut msg = format!(
-                    "«{}» es de producción (etiqueta «{tag}»): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.",
-                    conn.name
-                );
+                let mut msg = match &why {
+                    Production::Tag(tag) => format!(
+                        "«{}» es de producción (etiqueta «{tag}»): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.",
+                        conn.name
+                    ),
+                    Production::Environment {
+                        project,
+                        environment,
+                    } => format!(
+                        "«{}» es de producción para el proyecto «{project}» (su entorno «{environment}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.",
+                        conn.name
+                    ),
+                };
                 for i in &items {
                     msg.push('\n');
                     msg.push_str(&if i.destructive {
@@ -210,9 +195,21 @@ pub(crate) async fn run(state: &AppState, cmd: RunCmd) -> CommandResult<Outcome>
     let units = script_units(RunMode::Auto, driver.as_ref(), &sql);
     let found = destructive(driver.as_ref(), &sql);
     const KEY: &str = "cli:run";
+    let ddl_too = driver.rename_spec().is_some_and(|s| s.transactional);
+    let mut undo = None;
     let (out, committed) = if cmd.atomic {
         let r = run_unattended_atomic(state, KEY, &conn.id, &cmd.database, &sql, SCRIPT_MAX_ROWS)
             .await?;
+        if let (false, Some(units)) = (r.committed, &units) {
+            let failed_at = r.out.errors.iter().filter_map(|e| e.statement).min();
+            undo = Some(Undo::new(
+                units,
+                &driver.script_dialect(),
+                r.in_transaction,
+                failed_at,
+                ddl_too,
+            ));
+        }
         (r.out, Some(r.committed))
     } else {
         let out = run_unattended(
@@ -227,26 +224,16 @@ pub(crate) async fn run(state: &AppState, cmd: RunCmd) -> CommandResult<Outcome>
         .await?;
         (out, None)
     };
-    let ddl_too = driver.rename_spec().is_some_and(|s| s.transactional);
-    let dialect = driver.script_dialect();
-    let structure = |text: &str| {
-        dbine_driver::sql::leading_keyword(text, &dialect)
-            .is_some_and(|k| STRUCTURE.contains(&k.to_uppercase().as_str()))
+    let report = destructive_report(units.as_deref(), &found, &sql, &out, undo.as_ref());
+    // What the rollback undid: all, part (something committed), or not known.
+    let undone = match (committed, &undo) {
+        (Some(false), Some(u)) => Some(u.overall()),
+        (Some(false), None) if ddl_too => Some(Undone::Yes),
+        (Some(false), None) => Some(Undone::Unsure),
+        _ => None,
     };
-    let undone = match committed {
-        Some(false) if ddl_too => Undone::All,
-        Some(false) => Undone::Data(&structure),
-        _ => Undone::Nothing,
-    };
-    let report = destructive_report(units.as_deref(), &found, &sql, &out, undone);
-    Ok(outcome(&out, report, committed, ddl_too, warnings))
+    Ok(outcome(&out, report, committed, undone, warnings))
 }
-
-/// The statements that commit by themselves on an engine whose structure
-/// statements aren't transactional.
-const STRUCTURE: &[&str] = &[
-    "CREATE", "ALTER", "DROP", "TRUNCATE", "RENAME", "GRANT", "REVOKE", "COMMENT",
-];
 
 /// The summary: counts, the server's messages, the destructive statements
 /// and the errors. Never a row of a result.
@@ -254,7 +241,7 @@ fn outcome(
     out: &QueryOutcome,
     report: Vec<DestructiveItem>,
     committed: Option<bool>,
-    ddl_too: bool,
+    undone: Option<Undone>,
     warnings: Vec<String>,
 ) -> Outcome {
     let statements = out.results.len() as u64;
@@ -270,15 +257,20 @@ fn outcome(
         lines.push("Sentencias destructivas del script:".into());
         lines.extend(report.iter().map(DestructiveItem::line));
     }
-    match committed {
-        Some(true) => lines.push("Transacción confirmada: el script se aplicó entero.".into()),
-        Some(false) if ddl_too => {
+    match (committed, undone) {
+        (Some(true), _) => {
+            lines.push("Transacción confirmada: el script se aplicó entero.".into())
+        }
+        (Some(false), Some(Undone::Yes)) => {
             lines.push("Transacción deshecha: el script no se aplicó.".into())
         }
-        Some(false) => lines.push(
-            "Transacción deshecha: los cambios de datos no se aplicaron, pero las sentencias de estructura que corrieron quedaron aplicadas.".into(),
+        (Some(false), Some(Undone::No)) => lines.push(
+            "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.".into(),
         ),
-        None => {}
+        (Some(false), _) => lines.push(
+            "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.".into(),
+        ),
+        _ => {}
     }
     let errors: Vec<serde_json::Value> = out
         .errors
@@ -308,6 +300,14 @@ fn outcome(
     o.data.insert("atomic".into(), committed.is_some().into());
     if let Some(c) = committed {
         o.data.insert("committed".into(), c.into());
+    }
+    if let Some(u) = undone {
+        let what = match u {
+            Undone::Yes => "all",
+            Undone::No => "part",
+            Undone::Unsure => "unknown",
+        };
+        o.data.insert("undone".into(), what.into());
     }
     o
 }
@@ -405,6 +405,56 @@ mod tests {
         assert_eq!(w.value("p", "SELECT count(*) FROM t").unwrap(), 1);
     }
 
+    /// A database bound to a project environment that asks before running
+    /// is production too, as in the app.
+    #[test]
+    fn run_on_a_confirm_run_environment_needs_the_flag() {
+        let w = w("run-prod-env");
+        let repo = w.dir.join("proyecto");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(
+            repo.join(".dbine.json"),
+            r#"{"environments": [{"name": "prod", "confirm_run": true}]}"#,
+        )
+        .unwrap();
+        w.state
+            .store
+            .save_project(&dbine_core::Project {
+                id: "p".into(),
+                name: "tienda".into(),
+                path: repo.to_string_lossy().into_owned(),
+                binding: dbine_core::ProjectBinding {
+                    environments: [(
+                        "prod".to_string(),
+                        dbine_core::ProjectTarget {
+                            connection_id: "d".into(),
+                            database: String::new(),
+                        },
+                    )]
+                    .into_iter()
+                    .collect(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+        let (code, _, err) = run_script(&w, "d", "UPDATE t SET a = 2 WHERE a = 1", &[]);
+        assert_eq!(code, 2);
+        assert!(
+            err.contains("--yes-production") && err.contains("«tienda»"),
+            "{err}"
+        );
+        assert_eq!(w.value("d", "SELECT a FROM t").unwrap(), 1);
+        let (code, _, err) = run_script(
+            &w,
+            "d",
+            "UPDATE t SET a = 2 WHERE a = 1",
+            &["--yes-production"],
+        );
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(w.value("d", "SELECT a FROM t").unwrap(), 2);
+    }
+
     #[test]
     fn run_on_production_reads_run_without_the_flag() {
         let w = w("run-prod-read");
@@ -497,12 +547,12 @@ mod tests {
         ];
         let mut out = QueryOutcome::default();
         let all = |r: &[DestructiveItem], s: Fate| r.iter().all(|d| d.status == s);
-        let report = destructive_report(None, &found, sql, &out, Undone::Nothing);
+        let report = destructive_report(None, &found, sql, &out, None);
         assert!(all(&report, Fate::Ran));
         assert_eq!(report[1].statement, "DELETE FROM b");
         out.push_error(ScriptError::new("x"));
         assert!(all(
-            &destructive_report(None, &found, sql, &out, Undone::Nothing),
+            &destructive_report(None, &found, sql, &out, None),
             Fate::Unknown
         ));
         // A long statement is cut.
@@ -513,7 +563,7 @@ mod tests {
             end: long.len(),
             line: 1,
         }];
-        let r = destructive_report(None, &one, &long, &QueryOutcome::default(), Undone::Nothing);
+        let r = destructive_report(None, &one, &long, &QueryOutcome::default(), None);
         assert_eq!(r[0].statement.chars().count(), 120);
         assert!(r[0].statement.ends_with('…'));
     }
@@ -544,6 +594,7 @@ mod tests {
         let j = json_of(&out);
         assert_eq!(j["destructive"][0]["status"], "rolled_back", "{j}");
         assert_eq!(j["destructive"][0]["keyword"], "DROP");
+        assert_eq!(j["undone"], "all");
         assert!(has_table(&w, "d", "t"));
         let (code, out, err) = run_script(&w, "d", script, &["--atomic"]);
         assert_eq!((code, out.as_str()), (2, ""));
@@ -559,37 +610,64 @@ mod tests {
     }
 
     /// Where structure statements commit by themselves, only the data
-    /// changes after the last one that ran are rolled back.
+    /// changes after the last one that ran are rolled back; the session's
+    /// word, where it has one, decides first.
     #[test]
     fn rolled_back_data_only_after_the_last_structure_statement() {
-        let sqlite = dbine_drivers::find("sqlite").unwrap();
+        let mysql = dbine_drivers::find("mysql").unwrap();
         let sql = "CREATE TABLE z (x INTEGER);\nDELETE FROM a;\nDROP TABLE c;\nDELETE FROM b;\nINSERT INTO missing VALUES (1);";
-        let units = script_units(RunMode::Auto, sqlite.as_ref(), sql).unwrap();
+        let units = script_units(RunMode::Auto, mysql.as_ref(), sql).unwrap();
         assert_eq!(units.len(), 5);
-        let found = destructive(sqlite.as_ref(), sql);
+        let found = destructive(mysql.as_ref(), sql);
         let mut out = QueryOutcome::default();
         let mut e = ScriptError::new("no such table: missing");
         e.statement = Some(4);
         out.push_error(e);
-        let structure = |t: &str| {
-            let t = t.trim_start().to_uppercase();
-            ["CREATE", "DROP"].iter().any(|k| t.starts_with(k))
+        let fates = |undo: &Undo| -> Vec<(String, Fate)> {
+            destructive_report(Some(&units), &found, sql, &out, Some(undo))
+                .into_iter()
+                .map(|d| (d.keyword, d.status))
+                .collect()
         };
-        let report = destructive_report(Some(&units), &found, sql, &out, Undone::Data(&structure));
-        let got: Vec<(&str, Fate)> = report
-            .iter()
-            .map(|d| (d.keyword.as_str(), d.status))
-            .collect();
+        let d = mysql.script_dialect();
+        let undo = Undo::new(&units, &d, vec![None; 5], Some(4), false);
         assert_eq!(
-            got,
+            fates(&undo),
             [
-                ("DELETE", Fate::Ran),
-                ("DROP", Fate::Ran),
-                ("DELETE", Fate::RolledBack)
+                ("DELETE".to_string(), Fate::Ran),
+                ("DROP".into(), Fate::Ran),
+                ("DELETE".into(), Fate::RolledBack)
             ]
         );
-        let all = destructive_report(Some(&units), &found, sql, &out, Undone::All);
-        assert!(all.iter().all(|d| d.status == Fate::RolledBack));
+        // The session said the transaction was gone after the last DELETE.
+        let undo = Undo::new(
+            &units,
+            &d,
+            vec![None, None, None, Some(false), Some(false)],
+            Some(4),
+            false,
+        );
+        assert_eq!(fates(&undo)[2].1, Fate::Ran);
+        // Transactional structure: everything that ran is undone.
+        let undo = Undo::new(&units, &d, vec![Some(true); 5], Some(4), true);
+        assert!(fates(&undo).iter().all(|(_, f)| *f == Fate::RolledBack));
+    }
+
+    /// The scripts --atomic can't keep in one transaction are refused
+    /// before anything runs.
+    #[test]
+    fn run_atomic_refuses_what_it_cant_keep_in_a_transaction() {
+        let w = w("run-atomic-refused");
+        for script in [
+            "DROP TABLE t;\nCOMMIT;\nINSERT INTO missing VALUES (1);",
+            "VACUUM;",
+            "BEGIN;\nDROP TABLE t;",
+        ] {
+            let (code, _, err) = run_script(&w, "d", script, &["--atomic"]);
+            assert_eq!(code, 2, "{script}");
+            assert!(err.contains("--atomic no puede con este script"), "{err}");
+            assert!(has_table(&w, "d", "t"), "nothing ran: {script}");
+        }
     }
 
     #[test]
@@ -736,6 +814,40 @@ mod tests {
             script(state, "SELECT count(*) FROM cli_p09_a", extra).0 == 0
         }
 
+        /// The rows of `query` on database `db`, as CSV (`dbine export --out -`).
+        fn rows(state: &AppState, db: &str, query: &str) -> String {
+            let (code, _, err, data) = cli(
+                state,
+                &[
+                    "export",
+                    "--connection",
+                    "live",
+                    "--database",
+                    db,
+                    "--query",
+                    query,
+                    "--out",
+                    "-",
+                ],
+            );
+            assert_eq!(code, 0, "{query}: {err}");
+            data.text()
+        }
+
+        fn statuses(j: &serde_json::Value) -> Vec<(String, String)> {
+            j["destructive"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|d| {
+                    (
+                        d["keyword"].as_str().unwrap_or_default().to_string(),
+                        d["status"].as_str().unwrap_or_default().to_string(),
+                    )
+                })
+                .collect()
+        }
+
         #[test]
         #[ignore = "needs dbine-test-postgres"]
         fn cli_run_atomic_live_postgres() {
@@ -745,14 +857,98 @@ mod tests {
                 "postgres",
             );
             let (code, j) = script(&state, SCRIPT, &["--atomic"]);
+            // What PostgreSQL can't keep in the transaction is refused, and
+            // nothing of it runs.
+            let (drop_db, _) = script(
+                &state,
+                "DROP DATABASE IF EXISTS cli_p09_none;\nDELETE FROM cli_p09_b;",
+                &["--atomic"],
+            );
+            let (commit, jc) = script(
+                &state,
+                "CREATE TABLE cli_p09_b(a int);\nCOMMIT;\nINSERT INTO cli_p09_missing VALUES (1)",
+                &["--atomic"],
+            );
+            let b_left = script(&state, "SELECT count(*) FROM cli_p09_b", &[]).0 == 0;
+            // A DELETE that ran inside the transaction is reported undone.
+            let (undo_code, ju) = script(
+                &state,
+                "CREATE TABLE cli_p09_a(a int);\nDELETE FROM cli_p09_a;\nINSERT INTO cli_p09_missing VALUES (1)",
+                &["--atomic"],
+            );
             let left = exists(&state, &[]);
-            if left {
-                script(&state, "DROP TABLE cli_p09_a", &[]);
-            }
+            script(
+                &state,
+                "DROP TABLE IF EXISTS cli_p09_a; DROP TABLE IF EXISTS cli_p09_b",
+                &[],
+            );
             assert_eq!(code, 2, "{j}");
             assert_eq!(j["committed"], false);
             assert_eq!(j["warnings"], serde_json::json!([]));
+            assert_eq!(drop_db, 2);
+            assert_eq!((commit, b_left), (2, false), "{jc}");
+            assert!(
+                jc["error"].as_str().unwrap_or_default().contains("COMMIT"),
+                "{jc}"
+            );
+            assert_eq!(undo_code, 2, "{ju}");
+            assert_eq!(
+                statuses(&ju),
+                [("DELETE".to_string(), "rolled_back".to_string())]
+            );
+            assert_eq!(ju["undone"], "all");
             assert!(!left, "PostgreSQL's DDL is rolled back");
+        }
+
+        #[test]
+        #[ignore = "needs dbine-test-sqlserver"]
+        fn cli_run_atomic_live_sqlserver() {
+            let state = state_for(
+                "DBINE_TEST_SQLSERVER_URL",
+                "mssql://sa:Pw_12345!@localhost:25013",
+                "sqlserver",
+            );
+            // Its own table in tempdb (a database of its own needs the
+            // `model` database free, which other suites may hold).
+            let db = ["--database", "tempdb"];
+            script(&state, "DROP TABLE IF EXISTS cli_p09_a", &[db[0], db[1]]);
+            let (refused, jr) = script(
+                &state,
+                "CREATE DATABASE cli_p09_x\nGO\nSELECT 1\nGO\n",
+                &["--atomic", db[0], db[1]],
+            );
+            let (undo_code, ju) = script(
+                &state,
+                "CREATE TABLE cli_p09_a (a int)\nGO\nDELETE FROM cli_p09_a\nGO\nINSERT INTO cli_p09_missing VALUES (1)\nGO\n",
+                &["--atomic", db[0], db[1]],
+            );
+            let tables = rows(
+                &state,
+                "tempdb",
+                "SELECT count(*) AS n FROM sys.tables WHERE name = 'cli_p09_a'",
+            );
+            let x_db = rows(
+                &state,
+                "",
+                "SELECT count(*) AS n FROM sys.databases WHERE name = 'cli_p09_x'",
+            );
+            script(&state, "DROP TABLE IF EXISTS cli_p09_a", &[db[0], db[1]]);
+            assert_eq!(refused, 2, "{jr}");
+            assert!(
+                jr["error"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("CREATE DATABASE"),
+                "{jr}"
+            );
+            assert_eq!(x_db, "n\n0\n", "nothing ran");
+            assert_eq!(undo_code, 2, "{ju}");
+            assert_eq!(
+                statuses(&ju),
+                [("DELETE".to_string(), "rolled_back".to_string())]
+            );
+            assert_eq!(ju["undone"], "all");
+            assert_eq!(tables, "n\n0\n", "SQL Server's DDL is rolled back");
         }
 
         #[test]
@@ -769,12 +965,49 @@ mod tests {
             let db = ["--database", "cli_p09_db"];
             let (code, j) = script(&state, SCRIPT, &["--atomic", db[0], db[1]]);
             let left = exists(&state, &db);
+            script(
+                &state,
+                "CREATE TABLE t (x int); INSERT INTO t VALUES (1);",
+                &[db[0], db[1]],
+            );
+            // MySQL commits before a structure statement, even one that fails.
+            let (committed_code, jc) = script(
+                &state,
+                "UPDATE t SET x = 0;\nDROP TABLE cli_p09_missing;",
+                &["--atomic", db[0], db[1]],
+            );
+            let after_update = rows(&state, "cli_p09_db", "SELECT x FROM t");
+            // Only data until the failure: undone.
+            let (undone_code, ju) = script(
+                &state,
+                "DELETE FROM t;\nINSERT INTO cli_p09_missing VALUES (1);",
+                &["--atomic", db[0], db[1]],
+            );
+            let after_delete = rows(&state, "cli_p09_db", "SELECT x FROM t");
             script(&state, "DROP DATABASE cli_p09_db", &[]);
             assert_eq!(code, 2, "{j}");
             assert_eq!(j["committed"], false);
+            assert_eq!(j["undone"], "part", "{j}");
             let warning = j["warnings"][0].as_str().unwrap_or_default();
             assert!(warning.contains("--atomic"), "{j}");
             assert!(left, "MySQL commits the CREATE TABLE by itself");
+            assert_eq!(committed_code, 2, "{jc}");
+            assert_eq!(
+                statuses(&jc),
+                [
+                    ("UPDATE".to_string(), "ran".to_string()),
+                    ("DROP".to_string(), "failed".to_string())
+                ]
+            );
+            assert_eq!(jc["undone"], "part");
+            assert_eq!(after_update, "x\n0\n", "the UPDATE was committed");
+            assert_eq!(undone_code, 2, "{ju}");
+            assert_eq!(
+                statuses(&ju),
+                [("DELETE".to_string(), "rolled_back".to_string())]
+            );
+            assert_eq!(ju["undone"], "all");
+            assert_eq!(after_delete, "x\n0\n", "the DELETE was undone");
         }
     }
 }

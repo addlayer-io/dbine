@@ -17,6 +17,52 @@ pub(crate) fn is_cli(first: &str) -> bool {
     COMMANDS.contains(&first) || matches!(first, "help" | "--help" | "-h" | "--version" | "-V")
 }
 
+/// A word that reads as a command (`comapre`, `snap-shot`): letters and
+/// dashes, starting with a letter. A file DBine opens has a dot or a slash.
+pub(crate) fn looks_like_command(word: &str) -> bool {
+    let mut chars = word.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphabetic() || c == '-')
+}
+
+/// A lone flag meant for the command line, without a command: `--json`, or
+/// a mistyped `--help` / `--version` (`--hlep`). The app's own flags
+/// (`--new-window`) aren't.
+pub(crate) fn lone_cli_flag(arg: &str) -> bool {
+    let Some(body) = arg.strip_prefix("--") else {
+        return false;
+    };
+    body == "json"
+        || (looks_like_command(body) && ["help", "version"].iter().any(|w| distance(body, w) <= 2))
+}
+
+/// Edit distance (Levenshtein), for the closest command name.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != *cb);
+            cur.push((prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// The command closest to a mistyped one, when it's close enough.
+fn closest(word: &str) -> Option<&'static str> {
+    let w = word.to_ascii_lowercase();
+    COMMANDS[..5]
+        .iter()
+        .chain(&["help"])
+        .map(|c| (distance(&w, c), *c))
+        .filter(|(d, c)| *d <= 3.min(c.len() / 2 + 1))
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
 #[derive(Debug)]
 pub(crate) struct Parsed {
     pub command: Command,
@@ -331,7 +377,17 @@ pub(crate) fn parse(args: &[String]) -> CommandResult<Parsed> {
         _ => {}
     }
     if !COMMANDS.contains(&word.as_str()) {
-        return Err(bad("comando desconocido: mirá «dbine --help»"));
+        // Only a word that reads as one is repeated (never a path or a string).
+        if let Some(flag) = word.strip_prefix("--").filter(|_| lone_cli_flag(word)) {
+            return Err(bad(match flag {
+                "json" => "falta el comando: mirá «dbine --help»".to_string(),
+                _ => format!("opción desconocida «--{flag}»: mirá «dbine --help»"),
+            }));
+        }
+        return Err(bad(match closest(word).filter(|_| looks_like_command(word)) {
+            Some(c) => format!("comando desconocido «{word}»: ¿quisiste decir «dbine {c}»? Mirá «dbine --help»"),
+            None => "comando desconocido: mirá «dbine --help»".to_string(),
+        }));
     }
     if rest.iter().any(|a| a == "--help" || a == "-h") {
         return parsed(Command::Help {
@@ -452,7 +508,9 @@ pub(crate) fn parse_side(text: &str) -> CommandResult<SideArg> {
     }
     match prefix {
         "conn" => {
-            if rest.contains("://") || rest.contains('@') {
+            // A saved name may hold an `@` (`ana@prod`); a URL or a
+            // `key=value;…` string never is one.
+            if super::connections::looks_like_connection_string(rest) {
                 return Err(bad(
                     "un lado conn: es el nombre o el id de una conexión guardada, no una cadena de conexión",
                 ));
@@ -902,6 +960,12 @@ mod tests {
             conn("Prod / EU", "sales")
         );
         assert_eq!(parse_side("conn:Ventas").unwrap(), conn("Ventas", ""));
+        // A saved name may hold an `@`; a URL may not.
+        assert_eq!(parse_side("conn:ana@prod").unwrap(), conn("ana@prod", ""));
+        assert_eq!(
+            parse_side("conn:ana@prod/main").unwrap(),
+            conn("ana@prod", "main")
+        );
         assert_eq!(parse_side("conn:a/b/").unwrap(), conn("a/b", ""));
         assert_eq!(
             parse_side(r"snapshot:C:\x\y.dbine-schema.json").unwrap(),
@@ -999,7 +1063,14 @@ mod tests {
             &[
                 "compare",
                 "--source",
-                "conn:ana:hunter2@db",
+                "conn:Server=db;User Id=sa;Password=hunter2",
+                "--target",
+                "conn:b",
+            ],
+            &[
+                "compare",
+                "--source",
+                "conn:host=db password=hunter2",
                 "--target",
                 "conn:b",
             ],
@@ -1172,6 +1243,24 @@ mod tests {
         assert_eq!(format_of_path("A.XLSX"), Some(Format::Xlsx));
         assert_eq!(format_of_path("a.txt"), None);
         assert_eq!(format_of_path("-"), None);
+    }
+
+    #[test]
+    fn mistyped_commands_say_the_closest() {
+        let e = err(&["comapre", "--source", "conn:a"]);
+        assert!(e.contains("«dbine compare»"), "{e}");
+        assert!(err(&["exprot"]).contains("«dbine export»"));
+        assert!(err(&["--json"]).contains("falta el comando"));
+        assert!(err(&["--hlep"]).contains("«--hlep»"));
+        assert!(!err(&["zzzzzzzz"]).contains("quisiste"));
+        for w in ["comapre", "snap-shot", "Export"] {
+            assert!(looks_like_command(w), "{w}");
+        }
+        for w in ["a.sqlite", "/tmp/x", "-x", "", "1abc", r"C:\x"] {
+            assert!(!looks_like_command(w), "{w}");
+        }
+        assert!(lone_cli_flag("--json") && lone_cli_flag("--hlep") && lone_cli_flag("--verison"));
+        assert!(!lone_cli_flag("--new-window") && !lone_cli_flag("--run-task"));
     }
 
     #[test]

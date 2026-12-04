@@ -47,6 +47,7 @@ fn dirs(identifier: &str) -> Option<(PathBuf, PathBuf)> {
 
 /// Run the task and return the exit code. `identifier`: this build's.
 pub fn run(task_id: &str, identifier: &str) -> i32 {
+    crate::identifier::use_instance_keychain(identifier);
     let Some((dir, data_dir)) = dirs(identifier) else {
         eprintln!("dbine: no se encontró la carpeta del usuario");
         return 2;
@@ -108,6 +109,41 @@ pub(crate) async fn read_saved_secrets(
             Ok(Ok(Err(e))) => return Err(keychain_message(&e.to_string())),
             Ok(Err(e)) => return Err(e.to_string()),
             Err(_) => return Err(keychain_message("no respondió")),
+        }
+    }
+    Ok(())
+}
+
+/// Every keychain item a connect of these connections reads (theirs, and
+/// their tunnels' SSH profiles'), read now, each with the time limit, and
+/// kept for the run: a keychain prompt nobody answers fails the command
+/// instead of hanging it in the middle of a connect. An item the connect
+/// can do without (a connection that doesn't save its password) is left to
+/// the connect when it can't be read.
+pub(crate) async fn read_keychain_items(
+    state: &AppState,
+    connection_ids: &[String],
+) -> Result<(), String> {
+    for conn in connection_ids {
+        for (item, needed) in state.keychain_items(conn).map_err(|e| e.to_string())? {
+            if state.keychain_cache.contains_key(&item) {
+                continue;
+            }
+            let id = item.clone();
+            match tokio::time::timeout(
+                SECRETS_LIMIT,
+                tokio::task::spawn_blocking(move || dbine_core::secrets::get(&id)),
+            )
+            .await
+            {
+                Ok(Ok(Ok(s))) => {
+                    state.keychain_cache.insert(item, s);
+                }
+                Ok(Ok(Err(e))) if needed => return Err(keychain_message(&e.to_string())),
+                Ok(Ok(Err(e))) => tracing::warn!(%e, "keychain read refused"),
+                Ok(Err(e)) => return Err(e.to_string()),
+                Err(_) => return Err(keychain_message("no respondió")),
+            }
         }
     }
     Ok(())

@@ -30,7 +30,11 @@ administrator's password. The same row shows where the link points:
 
 It can't be installed from the disk image or from a copy macOS runs from a
 temporary place (move DBine to Applications first), nor from a development
-build. A DBine installed with Homebrew gets the same row.
+build or a test instance (its link would replace the app's). A DBine
+installed with Homebrew gets the same row. When an administrator has to
+make the change, the administrator's shell checks the path again first: it
+replaces or removes only a link to a DBine app, and never writes over
+something that appeared there meanwhile.
 
 ### Windows
 
@@ -39,8 +43,30 @@ The installer puts `%LocalAppData%\DBine\bin` on your user PATH; it holds
 installing, and type `dbine`, not `dbine.exe`: the app's executable is a
 windowed program, so the shell wouldn't wait for it or get its exit code.
 `dbine` works the same in Command Prompt and PowerShell (`$LASTEXITCODE`).
-Uninstalling removes the folder from the PATH. If your PATH is too long for
-the installer to read whole, it is left as it was: add the folder by hand.
+Updating or reinstalling keeps a single entry (written any way: another
+case, a trailing `\`, `%LOCALAPPDATA%\DBine\bin`), and uninstalling removes
+every one. If your PATH is too long for the installer to read whole, it is
+left as it was: add the folder by hand.
+
+The `.msi` installs DBine for every user, in Program Files: it puts
+`C:\Program Files\DBine\bin` on the system PATH and takes it off when
+DBine is uninstalled.
+
+**Untrusted arguments:** `dbine.cmd` hands its arguments to DBine through
+Command Prompt, which reads `%`, `^`, `&` and quotes in them. A CI job that
+passes arguments it didn't write itself (a branch name, a file name from a
+pull request) should start the executable directly, with each argument
+apart, and wait for it; for example, in PowerShell 7:
+
+```powershell
+$psi = [System.Diagnostics.ProcessStartInfo]::new("$env:LOCALAPPDATA\DBine\dbine.exe")
+foreach ($a in @('export', '--connection', 'ventas', '--query', $query, '--out', 'ventas.csv')) {
+  $psi.ArgumentList.Add($a)
+}
+$p = [System.Diagnostics.Process]::Start($psi)
+$p.WaitForExit()
+exit $p.ExitCode
+```
 
 ### Linux
 
@@ -56,6 +82,9 @@ the installer to read whole, it is left as it was: add the folder by hand.
 
 ## Output
 
+- A word that reads like a mistyped command (`dbine comapre`) gets an error
+  with the closest command, and a lone `--json` or a mistyped `--help`
+  too; a file name opens DBine, as always.
 - By default it prints a human summary. `--json` prints one JSON object
   instead, on a single line, for scripts and CI. Every object has `command`,
   `ok`, `exit` and `warnings`, plus the command's own fields; an error has
@@ -66,7 +95,8 @@ the installer to read whole, it is left as it was: add the folder by hand.
   them to stdout. Then everything else, the JSON object and errors included,
   goes to stderr, so stdout holds only the data.
 - The texts are in DBine's language (Settings › General › Language), else the
-  system's.
+  system's. Control characters in names and messages (from a server, a
+  snapshot or a repository) are shown escaped, never sent to the terminal.
 
 ## Exit codes
 
@@ -74,7 +104,7 @@ the installer to read whole, it is left as it was: add the folder by hand.
 |---|---|
 | 0 | It worked. |
 | 1 | Differences found: only `compare` with `--fail-on-diff`. |
-| 2 | Any error: a usage error, a refusal (a production connection without `--yes-production`), a connection that failed, or a script that ended with errors. |
+| 2 | Any error: a usage error, a refusal (a production connection without `--yes-production`), a connection that failed, a script that ended with errors, or an internal error. |
 
 ## Connections
 
@@ -84,17 +114,22 @@ the installer to read whole, it is left as it was: add the folder by hand.
   lists.
 - Passwords come from the system keychain, or from the connection's secret
   manager, the way scheduled tasks get them. There is no password option, and
-  a connection string is never accepted: a connection that doesn't save its
-  password can't be used from the command line.
+  a connection string (a URL, `Server=…;Password=…`, `host=… password=…`) is
+  never accepted nor repeated in an error: a connection that doesn't save
+  its password can't be used from the command line. A name with an `@`
+  (`ana@prod`) works.
 - An SSH server's host key and a secret source's definition are confirmed once
   in the app; the command line can't confirm them.
 - After an update, macOS may ask again for access to the keychain. The command
-  waits 45 seconds for an answer and then fails: open DBine once and allow
-  access ("Always Allow").
+  reads every keychain item the connection needs (its password and other
+  secrets, its SSH profile's) before connecting, waits 45 seconds for each
+  answer, and then fails: open DBine once and allow access ("Always Allow").
 - DBine Enterprise connections are refused, by name or by id: their sign-in
   needs the app window.
 - A build with its own identifier (a test instance) reads only its own state
-  folder, never the installed app's.
+  folder and, unless `DBINE_KEYCHAIN_SERVICE` says otherwise, keychain items
+  of its own (the identifier as the service), never the installed app's. Its
+  scheduled tasks do the same.
 
 ## export
 
@@ -113,7 +148,9 @@ export step does.
   `sql`, `xlsx` or `xml`, the formats of the app's export. Without it, the
   extension of `--out` decides (`.ndjson` is `jsonl`), and `csv` for stdout.
   Excel needs a file: `--format xlsx --out -` is refused.
-- An export that fails leaves no file behind.
+- The file is written next to its place under another name and moved
+  into place when the export works: one that fails leaves what was there
+  untouched.
 - JSON fields: `rows` and `path` (`-` for stdout).
 
 ## docs
@@ -220,28 +257,44 @@ and the errors.
 - **Destructive statements:** after the run it lists every DROP, TRUNCATE,
   and UPDATE or DELETE without WHERE in the script, each with what became of
   it: run, failed, not run (after the error), rolled back (`--atomic` undid
-  it), or unconfirmed (an engine that takes the whole script at once, when
-  something failed). Where structure statements commit by themselves, an
-  UPDATE or DELETE counts as rolled back only when no structure statement ran
-  after it.
+  it), or unconfirmed (it ran, and whether it was undone isn't known).
 - **`--atomic`:** all or nothing. The script runs in one transaction that is
   committed only when every statement worked, and rolled back otherwise.
-  Only engines with manual transactions take it
-  ([`engine-support.md`](engine-support.md#command-line-dbine)); on the
-  others it is refused before connecting. On many of them (MySQL, MariaDB
-  and Oracle among them) each structure statement (CREATE, ALTER, DROP…)
-  commits by itself, so what ran before one isn't undone: the command warns
-  about it, and engine-support lists where they are rolled back too.
+  - Only engines with manual transactions take it
+    ([`engine-support.md`](engine-support.md#command-line-dbine)); on the
+    others it is refused before connecting.
+  - A script that controls the transaction by itself (`BEGIN`, `START
+    TRANSACTION`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `SAVE TRAN`, MySQL's
+    `LOCK TABLES` and `SET autocommit`…), or that holds a statement that
+    can't run inside a transaction (`CREATE` or `DROP DATABASE`, `VACUUM`,
+    `ALTER SYSTEM`, `CREATE INDEX CONCURRENTLY`, SQLite's `ATTACH`…), is
+    refused before anything runs, with the line that stops it.
+  - A statement counts as rolled back only when nothing committed it: the
+    session says after each statement whether its transaction is still
+    open, where the engine tells. On many engines (MySQL, MariaDB and Oracle
+    among them) each structure statement commits by itself, and what ran
+    before it, even when it then fails: the command warns about it, and
+    there an UPDATE or DELETE counts as rolled back only when every
+    statement after it, up to the one that failed, was plain data (a `CALL`
+    or an `EXEC` makes it unconfirmed). engine-support lists where structure
+    statements are rolled back too.
+  - The summary says whether the whole script was undone, part of it stayed
+    applied, or it can't be told.
 - Any statement error exits with code 2, with the summary.
 - JSON fields: `statements`, `affected`, `errors` (`line`, `message`),
   `messages`, `destructive` (`keyword`, `line`, `statement`, `status`:
   `ran`, `failed`, `not_run`, `rolled_back` or `unknown`), `atomic` and,
-  with it, `committed`.
+  with it, `committed` and, after a rollback, `undone` (`all`, `part` or
+  `unknown`).
 
 ## Production
 
-A connection is production when it has one of the tags `prod`, `production`,
-`prd`, `produccion` or `producción`, in any case.
+A database is production as in the app: its connection has one of the tags
+`prod`, `production`, `prd`, `produccion` or `producción`, in any case, or a
+project binds one of its environments to that connection and database and
+the project's `.dbine.json` marks that environment `confirm_run`
+([`projects.md`](projects.md)). Without `--database`, that's the
+connection's own database.
 
 - `dbine run` on a production connection first asks the connection what the
   script changes, with the same classification as the editor's production

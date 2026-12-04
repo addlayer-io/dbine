@@ -8,6 +8,7 @@
 //! 2 any error, refusal or usage error.
 
 pub(crate) mod args;
+mod atomic;
 mod compare;
 pub(crate) mod connections;
 #[cfg(windows)]
@@ -66,14 +67,80 @@ pub fn requested() -> Option<Vec<String>> {
         std::env::args_os()
             .skip(1)
             .map(|a| a.to_string_lossy().into_owned()),
+        &|p| std::path::Path::new(p).exists(),
     )
 }
 
-pub(crate) fn cli_args(args: impl Iterator<Item = String>) -> Option<Vec<String>> {
+/// The command line's arguments: argv[1] is one of its words, a mistyped
+/// one (a word that reads as a command and isn't a file here, `exists`), or
+/// a lone `--json` or mistyped `--help`. Anything else is the app's: files
+/// to open, `--new-window`.
+pub(crate) fn cli_args(
+    args: impl Iterator<Item = String>,
+    exists: &dyn Fn(&str) -> bool,
+) -> Option<Vec<String>> {
     let args: Vec<String> = args.collect();
-    args.first()
-        .is_some_and(|a| args::is_cli(a))
-        .then_some(args)
+    let first = args.first()?;
+    let cli = args::is_cli(first)
+        || (args::looks_like_command(first) && !exists(first))
+        || args::lone_cli_flag(first);
+    cli.then_some(args)
+}
+
+/// A panic ends the command with the error code (2) and its message, never
+/// the runtime's 101 and a backtrace hint.
+fn exit_2_on_panic() {
+    std::panic::set_hook(Box::new(|info| {
+        let what = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        let at = info
+            .location()
+            .map(|l| format!(" ({}:{})", l.file(), l.line()))
+            .unwrap_or_default();
+        tracing::error!("command line: internal error: {what}{at}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "dbine: {}",
+            safe_text(&format!("error interno de DBine: {what}{at}"))
+        );
+        std::process::exit(ERROR);
+    }));
+}
+
+/// Text for a terminal: control characters (escape sequences, carriage
+/// returns…) shown escaped, line breaks kept.
+pub(crate) fn safe_text(s: &str) -> String {
+    if !s.chars().any(|c| c.is_control() && c != '\n') {
+        return s.to_string();
+    }
+    s.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
+/// One value of a line (an object's name, a side's label, a path that came
+/// from a snapshot or a repository): every control character escaped, line
+/// breaks too, so it can't start a line of its own.
+pub(crate) fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_control() {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 /// The command's name for the output, from argv[1] (help, version…).
@@ -98,6 +165,7 @@ fn stdout_is_data(args: &[String]) -> bool {
 pub fn main(args: Vec<String>, identifier: &str, migrate: bool) -> i32 {
     #[cfg(windows)]
     console_windows::attach();
+    exit_2_on_panic();
     let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
     let quiet = stdout_is_data(&args);
     let json = args.iter().skip(1).any(|a| a == "--json");
@@ -128,6 +196,8 @@ pub fn main(args: Vec<String>, identifier: &str, migrate: bool) -> i32 {
             &mut err,
         );
     }
+    // A test build keeps to its own keychain items, before any is read.
+    crate::identifier::use_instance_keychain(identifier);
     // The old identifier's folders are copied before anything here creates
     // the new ones, as the scheduled runs do.
     if migrate {
@@ -348,10 +418,10 @@ fn render_to(
                     &mut *out
                 };
                 for line in &o.lines {
-                    let _ = writeln!(to, "{}", tr(line));
+                    let _ = writeln!(to, "{}", safe_text(&tr(line)));
                 }
                 for w in &o.warnings {
-                    let _ = writeln!(err, "{}", tr(&format!("atención: {w}")));
+                    let _ = writeln!(err, "{}", tr(&format!("atención: {}", one_line(w))));
                 }
             }
             o.exit
@@ -368,7 +438,7 @@ fn render_to(
                 let to: &mut dyn Write = if quiet { &mut *err } else { &mut *out };
                 let _ = writeln!(to, "{obj}");
             } else {
-                let _ = writeln!(err, "dbine: {msg}");
+                let _ = writeln!(err, "dbine: {}", safe_text(&msg));
             }
             ERROR
         }
@@ -515,6 +585,8 @@ pub(crate) mod testing {
                     port: u.port().unwrap_or_default(),
                     username: Some(u.username().into()),
                     database: u.path().trim_start_matches('/').to_string(),
+                    // The test container's own certificate.
+                    trust_server_certificate: driver == "sqlserver",
                     ..Default::default()
                 },
                 save_password: false,
@@ -603,12 +675,64 @@ mod tests {
     #[test]
     fn requested_only_for_cli_words() {
         assert_eq!(
-            cli_args(strings(&["compare", "--source", "x"])),
+            cli_args(strings(&["compare", "--source", "x"]), &|_: &str| false),
             Some(vec!["compare".to_string(), "--source".into(), "x".into()])
         );
-        assert_eq!(cli_args(strings(&["/tmp/a.sqlite"])), None);
-        assert_eq!(cli_args(strings(&[])), None);
-        assert_eq!(cli_args(strings(&["--run-task", "t"])), None);
+        let none = |_: &str| false;
+        assert_eq!(cli_args(strings(&["/tmp/a.sqlite"]), &none), None);
+        assert_eq!(cli_args(strings(&[]), &none), None);
+        assert_eq!(cli_args(strings(&["--run-task", "t"]), &none), None);
+        assert_eq!(cli_args(strings(&["--new-window"]), &none), None);
+        // A mistyped command, or a lone --json: the command line answers.
+        assert!(cli_args(strings(&["comapre", "--source", "x"]), &none).is_some());
+        assert!(cli_args(strings(&["--json"]), &none).is_some());
+        // A file with that name here is the app's to open.
+        let file = |p: &str| p == "ventas";
+        assert_eq!(cli_args(strings(&["ventas"]), &file), None);
+        assert!(cli_args(strings(&["ventas"]), &none).is_some());
+    }
+
+    /// Control characters from a server or a snapshot never reach the
+    /// terminal as they are.
+    #[test]
+    fn control_characters_are_shown_escaped() {
+        let o = Outcome {
+            lines: vec!["tabla \u{1b}[31mroja\nsegunda línea\r".into()],
+            warnings: vec!["aviso\ncon salto".into()],
+            ..Default::default()
+        };
+        let (_, out, err) = rendered("compare", Ok(o), false, "es");
+        assert_eq!(out, "tabla \\u{1b}[31mroja\nsegunda línea\\r\n");
+        assert_eq!(err, "atención: aviso\\ncon salto\n");
+        let (_, _, err) = rendered(
+            "run",
+            Err(CommandError::Sql("mal\u{7}".into())),
+            false,
+            "es",
+        );
+        assert_eq!(err, "dbine: mal\\u{7}\n");
+        assert_eq!(one_line("a\nb\tc"), "a\\nb\\tc");
+    }
+
+    /// A panic ends the command with 2 and its message (run in a child
+    /// test process, which it ends).
+    #[test]
+    fn a_panic_exits_with_2() {
+        if std::env::var("DBINE_CLI_PANIC_CHILD").is_ok() {
+            exit_2_on_panic();
+            panic!("algo salió mal");
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "cli::tests::a_panic_exits_with_2", "--nocapture"])
+            .env("DBINE_CLI_PANIC_CHILD", "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{said}");
+        assert!(
+            said.contains("dbine: error interno de DBine: algo salió mal"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -830,6 +954,22 @@ mod tests {
         // The main config adds no resources the merge would replace.
         let main: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
         assert!(main["bundle"]["resources"].is_null());
+        // The MSI puts the shim's folder on the PATH too.
+        let wix = &conf["bundle"]["windows"]["wix"];
+        assert_eq!(
+            wix["fragmentPaths"],
+            serde_json::json!(["windows/cli-path.wxs"])
+        );
+        assert_eq!(wix["componentRefs"], serde_json::json!(["DbineCliPath"]));
+        let fragment = include_str!("../../windows/cli-path.wxs");
+        for needle in [
+            r#"<Component Id="DbineCliPath""#,
+            r#"<DirectoryRef Id="INSTALLDIR">"#,
+            r#"Name="PATH" Value="[INSTALLDIR]bin" Part="last" Action="set""#,
+            r#"Permanent="no""#,
+        ] {
+            assert!(fragment.contains(needle), "{needle}");
+        }
     }
 
     #[test]
@@ -857,6 +997,18 @@ mod tests {
             uninstall.contains("DBINE_NOT_OPEN_WITH \"csv\"")
                 && uninstall.contains("DBINE_REMOVE_CLI_PATH")
         );
+        // Removing checks only what removing needs (the PATH and two ";"),
+        // not the room an added folder would take.
+        let remove = hook("DBINE_REMOVE_CLI_PATH");
+        assert!(
+            remove.contains("IntOp $1 $1 + 2") && !remove.contains("StrLen $2"),
+            "{remove}"
+        );
+        let add = hook("DBINE_ADD_CLI_PATH");
+        assert!(add.contains(r#"StrLen $2 "$INSTDIR\bin""#), "{add}");
+        // Every way of writing the folder counts: variables, case, a trailing "\".
+        let filter = hook("DBINE_PATH_WITHOUT_CLI");
+        assert!(filter.contains("ExpandEnvStrings") && filter.contains(r#"${If} $7 != "\""#));
     }
 
     #[test]

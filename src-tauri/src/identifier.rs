@@ -550,6 +550,28 @@ pub fn state_dirs_now() -> Option<(PathBuf, PathBuf)> {
     state_dirs(NEW_ID)
 }
 
+/// The keychain service a build with identifier `id` must use when
+/// `DBINE_KEYCHAIN_SERVICE` doesn't say one (`set`): its own identifier
+/// for a test instance, as the e2e instances set it
+/// (`.claude/agents/e2e.md`), so it never reads, creates or sets aside the
+/// app's items; `None` for the app.
+pub fn instance_keychain_service(id: &str, set: Option<&str>) -> Option<String> {
+    if id == NEW_ID || set.is_some_and(|s| !s.is_empty()) {
+        return None;
+    }
+    Some(id.to_string())
+}
+
+/// What runs without a window (`--run-task`, the command line) of a test
+/// build keeps to its own keychain items. Call it before any secret is
+/// read: the service is fixed on the first read.
+pub fn use_instance_keychain(id: &str) {
+    let set = std::env::var("DBINE_KEYCHAIN_SERVICE").ok();
+    if let Some(service) = instance_keychain_service(id, set.as_deref()) {
+        std::env::set_var("DBINE_KEYCHAIN_SERVICE", service);
+    }
+}
+
 /// The state and data folders of the build whose identifier is `id`: the
 /// app's for this start ([`state_dirs_now`]), or a test instance's own, so
 /// a build with another identifier never touches the app's folders. What
@@ -590,6 +612,20 @@ pub fn log_report() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A test build's windowless runs keep to its own keychain items.
+    #[test]
+    fn a_test_instance_uses_its_own_keychain_service() {
+        let id = "io.addlayer.dbine.e2etest";
+        assert_eq!(instance_keychain_service(id, None), Some(id.to_string()));
+        assert_eq!(
+            instance_keychain_service(id, Some("")),
+            Some(id.to_string())
+        );
+        // The app's, or one already set, stays as it is.
+        assert_eq!(instance_keychain_service(NEW_ID, None), None);
+        assert_eq!(instance_keychain_service(id, Some("otro")), None);
+    }
 
     struct Tmp(PathBuf);
     impl Tmp {

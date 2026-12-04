@@ -1074,13 +1074,19 @@ pub(crate) async fn run_unattended(
 pub(crate) struct AtomicRun {
     pub out: QueryOutcome,
     pub committed: bool,
+    /// After each unit that ran, by its index: a transaction was still open,
+    /// as the session says (`None`: it can't tell, or the driver took the
+    /// whole script at once).
+    pub in_transaction: Vec<Option<bool>>,
 }
 
 /// [`run_unattended`] in one transaction: autocommit off on a session of
-/// its own, the script's units (Auto mode, else the whole text) stopping at
-/// the first error, then COMMIT when nothing failed, else ROLLBACK (a
-/// commit that fails is recorded and rolled back). The caller checked
-/// `driver.supports_manual_transactions()`.
+/// its own, the script's units (Auto mode, else the whole text) one by one,
+/// asking the session after each whether its transaction is still open,
+/// stopping at the first error, then COMMIT when nothing failed, else
+/// ROLLBACK (a commit that fails is recorded and rolled back). The caller
+/// checked `driver.supports_manual_transactions()` and that the script
+/// neither controls the transaction nor holds what can't run in one.
 pub(crate) async fn run_unattended_atomic(
     state: &AppState,
     key: &str,
@@ -1095,6 +1101,7 @@ pub(crate) async fn run_unattended_atomic(
         .await?;
     let units = script_units(RunMode::Auto, driver.as_ref(), sql);
     let mut out = QueryOutcome::default();
+    let mut in_transaction = Vec::new();
     let committed = {
         let mut session = entry.session.lock().await;
         let started = session.set_autocommit(false).await;
@@ -1103,7 +1110,9 @@ pub(crate) async fn run_unattended_atomic(
             Ok(()) => {
                 let run = async {
                     match &units {
-                        Some(units) => {
+                        // A client-side error (an invalid `GO` count):
+                        // nothing runs, as run_script decides.
+                        Some(units) if units.iter().any(|u| u.error.is_some()) => {
                             let script = ScriptRun {
                                 units,
                                 continue_on_error: false,
@@ -1113,6 +1122,35 @@ pub(crate) async fn run_unattended_atomic(
                                 bound: None,
                             };
                             run_script(&mut **session, script, &mut out).await
+                        }
+                        Some(units) => {
+                            for (i, unit) in units.iter().enumerate() {
+                                let (r0, e0) = (out.results.len(), out.errors.len());
+                                let script = ScriptRun {
+                                    units: std::slice::from_ref(unit),
+                                    continue_on_error: false,
+                                    max_rows,
+                                    cancelled: &entry.cancelled,
+                                    progress: &|_| {},
+                                    bound: None,
+                                };
+                                let r = run_script(&mut **session, script, &mut out).await;
+                                // Placed in the whole script, not in this one unit.
+                                for res in &mut out.results[r0..] {
+                                    res.statement = Some(i);
+                                }
+                                for e in &mut out.errors[e0..] {
+                                    e.statement = Some(i);
+                                }
+                                in_transaction.push(match session.transaction_state().await {
+                                    Ok(Some(t)) => Some(t != TxState::Idle),
+                                    _ => None,
+                                });
+                                if r.is_err() || out.errors.len() > e0 {
+                                    return r;
+                                }
+                            }
+                            Ok(())
                         }
                         None => {
                             out.continue_on_error = Some(false);
@@ -1156,7 +1194,11 @@ pub(crate) async fn run_unattended_atomic(
     };
     out.current_statement = None;
     state.sessions.remove(key);
-    Ok(AtomicRun { out, committed })
+    Ok(AtomicRun {
+        out,
+        committed,
+        in_transaction,
+    })
 }
 
 /// [`run_unattended`] on a session the caller keeps (a scheduled notebook

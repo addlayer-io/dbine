@@ -10,6 +10,12 @@ use dbine_core::StateStore;
 /// How many saved names a "not found" lists.
 const LISTED: usize = 20;
 
+/// Text that looks like a connection string (a URL, `Server=…;Password=…`,
+/// `host=… password=…`) rather than a saved connection's name or id.
+pub(crate) fn looks_like_connection_string(text: &str) -> bool {
+    text.contains("://") || text.contains('=') || text.contains(';')
+}
+
 pub(crate) fn enterprise_refused(name: &str) -> CommandError {
     CommandError::BadRequest(format!(
         "«{name}» es una conexión de DBine Enterprise: la línea de comandos todavía no las usa, porque su inicio de sesión necesita la ventana de DBine"
@@ -54,7 +60,7 @@ pub(crate) fn resolve(store: &StateStore, text: &str) -> CommandResult<SavedConn
         many => {
             let ids: Vec<&str> = many.iter().map(|c| c.id.as_str()).collect();
             return Err(CommandError::BadRequest(format!(
-                "hay {} conexiones con el nombre «{text}»: usá su id ({})",
+                "hay {} conexiones con ese nombre: usá su id ({})",
                 many.len(),
                 ids.join(", ")
             )));
@@ -68,31 +74,34 @@ pub(crate) fn resolve(store: &StateStore, text: &str) -> CommandResult<SavedConn
     {
         return Err(enterprise_refused(&m.name));
     }
-    // A connection string is never repeated (it may hold a password).
-    if text.contains("://") || text.contains('@') {
+    // What was typed is never repeated: it may be a connection string with
+    // its password.
+    if looks_like_connection_string(text) {
         return Err(CommandError::NotFound(
-            "no existe esa conexión: --connection es el nombre o el id de una conexión guardada, no una cadena de conexión".into(),
+            "no existe esa conexión: se usa el nombre o el id de una conexión guardada, no una cadena de conexión".into(),
         ));
     }
     if saved.is_empty() {
-        return Err(CommandError::NotFound(format!(
-            "no existe la conexión «{text}»: DBine no tiene conexiones guardadas"
-        )));
+        return Err(CommandError::NotFound(
+            "no existe esa conexión: DBine no tiene conexiones guardadas".into(),
+        ));
     }
     let mut names: Vec<&str> = saved.iter().take(LISTED).map(|c| c.name.as_str()).collect();
     if saved.len() > LISTED {
         names.push("…");
     }
     Err(CommandError::NotFound(format!(
-        "no existe la conexión «{text}». Conexiones guardadas: {}",
+        "no existe esa conexión. Conexiones guardadas: {}",
         names.join(", ")
     )))
 }
 
-/// The saved passwords of these connections, read now with a time limit (a
-/// keychain prompt nobody answers fails the command instead of hanging it).
+/// Every keychain item these connections' connects read (their saved
+/// passwords and other secrets, their SSH profiles'), read now with a time
+/// limit: a keychain prompt nobody answers fails the command instead of
+/// hanging it.
 pub(crate) async fn ready(state: &AppState, ids: &[String]) -> CommandResult<()> {
-    crate::tasks::headless::read_saved_secrets(state, ids)
+    crate::tasks::headless::read_keychain_items(state, ids)
         .await
         .map_err(CommandError::AuthFailed)
 }
@@ -170,12 +179,21 @@ mod tests {
             "{e}"
         );
         assert!(err(&store(&[]), "nada").contains("no tiene conexiones"));
-        // A connection string isn't repeated.
-        let e = err(&s, "postgres://ana:hunter2@db/x");
-        assert!(
-            !e.contains("hunter2") && e.contains("cadena de conexión"),
-            "{e}"
-        );
+        // A connection string isn't repeated, in any of its forms.
+        for text in [
+            "postgres://ana:hunter2@db/x",
+            "Server=db;User Id=sa;Password=hunter2",
+            "host=db password=hunter2",
+            "Data Source=db;Pwd=hunter2",
+        ] {
+            let e = err(&s, text);
+            assert!(
+                !e.contains("hunter2") && e.contains("cadena de conexión"),
+                "{text}: {e}"
+            );
+        }
+        // Nor anything else that was typed.
+        assert!(!err(&s, "nada").contains("nada"));
     }
 
     #[test]
@@ -196,6 +214,31 @@ mod tests {
         s.save_connection(&c).unwrap();
         assert!(err(&s, "Empresa").contains("DBine Enterprise"));
         assert!(err(&s, "c9").contains("DBine Enterprise"));
+    }
+
+    /// The keychain items the command line reads first, with its time
+    /// limit: the ones a connect would read.
+    #[test]
+    fn keychain_items_are_the_connects() {
+        let s = store(&[("c1", "Ventas")]);
+        let state = AppState::new(s);
+        assert!(state.keychain_items("c1").unwrap().is_empty(), "no secret");
+        let mut c = conn("c2", "Con contraseña");
+        c.save_password = true;
+        state.store.save_connection(&c).unwrap();
+        assert_eq!(
+            state.keychain_items("c2").unwrap(),
+            [("c2".to_string(), true)]
+        );
+        // A tunnel's secrets live there too, without the password.
+        let mut c = conn("c3", "Por SSH");
+        c.config.options.insert("ssh.enabled".into(), "true".into());
+        state.store.save_connection(&c).unwrap();
+        assert_eq!(
+            state.keychain_items("c3").unwrap(),
+            [("c3".to_string(), false)]
+        );
+        assert!(state.keychain_items("nada").unwrap().is_empty());
     }
 
     #[test]

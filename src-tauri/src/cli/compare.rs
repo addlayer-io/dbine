@@ -8,7 +8,7 @@
 
 use super::args::{CompareCmd, SideArg};
 use super::labels::{labels, Section};
-use super::{connections, Outcome, DIFFERENCES, ERROR, OK};
+use super::{connections, one_line, Outcome, DIFFERENCES, ERROR, OK};
 use crate::commands::compare::{
     production_gate, run_sync, script_file_text, sync_plan, sync_script_for, RunArgs,
 };
@@ -121,6 +121,8 @@ fn report_as(path: &str) -> Option<ReportAs> {
 /// An item's status for the JSON, and its line of the summary (one whole
 /// text per status, so each one is translated whole).
 fn status_line(s: Status, kind: &str, key: &str) -> (&'static str, String) {
+    // From a model, a snapshot or a repository: one line each, whatever it holds.
+    let (kind, key) = (one_line(kind), one_line(key));
     match s {
         Status::OnlyRight => ("added", format!("  agregado en el destino: {kind} {key}")),
         Status::OnlyLeft => ("removed", format!("  quitado del destino: {kind} {key}")),
@@ -196,11 +198,12 @@ pub(crate) async fn run(state: &AppState, cmd: CompareCmd) -> CommandResult<Outc
     let differences = report.items.len();
     let mut lines = vec![format!(
         "Se compara {} (origen) con {} (destino).",
-        src.origin.label, tgt.origin.label
+        one_line(&src.origin.label),
+        one_line(&tgt.origin.label)
     )];
     for origin in [&src.origin, &tgt.origin] {
         if let (SideKind::Git, Some(commit)) = (origin.kind, &origin.commit) {
-            lines.push(format!("Revisión: {commit}"));
+            lines.push(format!("Revisión: {}", one_line(commit)));
         }
     }
     lines.push(format!(
@@ -220,7 +223,7 @@ pub(crate) async fn run(state: &AppState, cmd: CompareCmd) -> CommandResult<Outc
             ReportAs::Markdown => render_markdown(&report, &texts),
         };
         write_atomic(Path::new(path), &text)?;
-        lines.push(format!("Reporte guardado en {path}"));
+        lines.push(format!("Reporte guardado en {}", one_line(path)));
         o.data.insert("report".into(), path.as_str().into());
     }
     let mut exit = if cmd.fail_on_diff && differences > 0 {
@@ -281,7 +284,13 @@ pub(crate) async fn run(state: &AppState, cmd: CompareCmd) -> CommandResult<Outc
                 atomic: cmd.atomic,
                 close_database: None,
                 confirm_production: cmd.yes_production,
-                production: false,
+                // The database's project environment too, as in the app.
+                production: crate::commands::projects::production_of(
+                    &state.store,
+                    conn,
+                    &database,
+                )?
+                .is_some(),
             };
             if let Some(items) = production_gate(driver.as_ref(), &conn.tags, &args) {
                 let mut msg = format!(
@@ -417,6 +426,21 @@ mod tests {
         );
         assert_eq!(code, 0, "{err}");
         p
+    }
+
+    /// An object's name can't start a line of its own in the summary.
+    #[test]
+    fn names_are_shown_on_one_line() {
+        let (_, line) = super::status_line(
+            dbine_schema::compare::Status::OnlyLeft,
+            "table",
+            "x\n  agregado en el destino: table falsa\u{1b}[2J",
+        );
+        assert!(
+            !line[1..].contains('\n') && !line.contains('\u{1b}'),
+            "{line}"
+        );
+        assert!(line.contains("x\\n  agregado"), "{line}");
     }
 
     #[test]
@@ -648,6 +672,50 @@ mod tests {
         );
         assert_eq!(code, 0);
         assert_eq!(json_of(&out)["differences"], 0, "{out}");
+    }
+
+    /// A target bound to a project environment that asks before running is
+    /// production, as in the app.
+    #[test]
+    fn apply_on_a_confirm_run_environment_needs_the_flag() {
+        let w = ab("compare-apply-env", &[]);
+        let repo = w.dir.join("proyecto");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(
+            repo.join(".dbine.json"),
+            r#"{"environments": [{"name": "prod", "confirm_run": true}]}"#,
+        )
+        .unwrap();
+        w.state
+            .store
+            .save_project(&dbine_core::Project {
+                id: "p".into(),
+                name: "tienda".into(),
+                path: repo.to_string_lossy().into_owned(),
+                binding: dbine_core::ProjectBinding {
+                    environments: [(
+                        "prod".to_string(),
+                        dbine_core::ProjectTarget {
+                            connection_id: "b".into(),
+                            database: String::new(),
+                        },
+                    )]
+                    .into_iter()
+                    .collect(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+        let (code, _, err, _) = cli(
+            &w.state,
+            &[
+                "compare", "--source", "conn:a", "--target", "conn:b", "--apply",
+            ],
+        );
+        assert_eq!(code, 2);
+        assert!(err.contains("--yes-production"), "{err}");
+        assert!(!has_table(&w, "b", "extra"), "nothing ran");
     }
 
     #[test]
