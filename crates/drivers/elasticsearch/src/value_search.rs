@@ -193,51 +193,16 @@ pub(crate) fn report(search: &ValueSearch, out: &QueryOutcome) -> ValueSearchRep
     r
 }
 
-/// Epoch milliseconds (a `date` field's `epoch_millis` format) as ISO
-/// 8601 UTC text, `YYYY-MM-DDTHH:MM:SS.mmmZ`; `None` past year 9999.
-pub(crate) fn epoch_millis_text(ms: i64) -> Option<String> {
-    let days = ms.div_euclid(86_400_000);
-    let rest = ms.rem_euclid(86_400_000);
-    // Civil date from days since 1970-01-01 (proleptic Gregorian).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    if !(0..=9999).contains(&y) {
-        return None;
-    }
-    let (h, mi, sec, milli) = (
-        rest / 3_600_000,
-        rest / 60_000 % 60,
-        rest / 1000 % 60,
-        rest % 1000,
-    );
-    Some(format!(
-        "{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{sec:02}.{milli:03}Z"
-    ))
-}
-
-/// A `date` field's cell holds the searched date: ISO text as the other
-/// engines check it; epoch milliseconds (a number, or its text) read as
-/// such; any other text is a custom `format` DBine can't read, so the
-/// server's `range`, which found the document, decides.
+/// A `date` field's cell holds the searched date. ISO text is checked as
+/// the other engines check it. Any other form (epoch milliseconds or
+/// seconds, `basic_date`, a pattern of the field's own `format`) can't be
+/// read without the mapping, so the server's `range`, which found the
+/// document, decides.
 fn date_matches(cell: &Value, search: &ValueSearch) -> bool {
-    let millis = match cell {
-        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
-        Value::String(t) => t.trim().parse::<i64>().ok(),
-        _ => None,
-    };
-    if let Some(text) = millis.and_then(epoch_millis_text) {
-        return value_matches(&Value::String(text), ValueKind::Date, search);
-    }
     match cell {
-        Value::String(t) if !iso_date(t) => true,
-        _ => value_matches(cell, ValueKind::Date, search),
+        Value::Null => false,
+        Value::String(t) if iso_date(t) => value_matches(cell, ValueKind::Date, search),
+        _ => true,
     }
 }
 
@@ -515,9 +480,11 @@ mod tests {
     }
 
     #[test]
-    fn dates_in_epoch_millis_or_a_custom_format_are_hits() {
-        // The server's `range` matched them; DBine can read epoch millis,
-        // and trusts the server for a format it can't read.
+    fn dates_the_server_matched_are_hits_in_any_format() {
+        // A date field's `format` may be ISO, epoch milliseconds or seconds,
+        // `basic_date` or a pattern of its own, and the mapping doesn't come
+        // with the hit: DBine checks ISO text, and for any other form the
+        // server's `range`, which found the document, decides.
         let s = search(
             "2024-01-05",
             ValueMatch::Contains,
@@ -533,8 +500,10 @@ mod tests {
                 vec![json!("1"), json!(1_704_448_800_000_i64)],
                 vec![json!("2"), json!("05/01/2024")],
                 vec![json!("3"), json!("1704499199999")],
-                vec![json!("4"), json!(1_704_499_200_000_i64)],
-                vec![json!("5"), json!("2024-01-06T00:00:00Z")],
+                vec![json!("4"), json!(1_704_448_800_i64)],
+                vec![json!("5"), json!("20240105")],
+                vec![json!("6"), json!("2024-01-06T00:00:00Z")],
+                vec![json!("7"), Value::Null],
             ],
             ..Default::default()
         });
@@ -543,14 +512,6 @@ mod tests {
             .iter()
             .map(|h| h.key[0].value.as_str().unwrap().to_string())
             .collect();
-        assert_eq!(ids, ["1", "2", "3"]);
-        assert_eq!(
-            epoch_millis_text(1_704_448_800_000).as_deref(),
-            Some("2024-01-05T10:00:00.000Z")
-        );
-        assert_eq!(
-            epoch_millis_text(-1).as_deref(),
-            Some("1969-12-31T23:59:59.999Z")
-        );
+        assert_eq!(ids, ["1", "2", "3", "4", "5"]);
     }
 }
