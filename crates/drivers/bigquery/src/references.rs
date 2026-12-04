@@ -235,8 +235,8 @@ pub(crate) fn table_meta(t: &Json, dataset: &str, name: &str) -> TableMeta {
     let s = |v: Option<&Json>| v.and_then(Json::as_str).map(str::to_string);
     let shown = format!(
         "{}.{}",
-        quote_ident(Quote::Backtick, dataset),
-        quote_ident(Quote::Backtick, name)
+        quote_ident(Quote::BacktickBackslash, dataset),
+        quote_ident(Quote::BacktickBackslash, name)
     );
     let body = if let Some(q) = s(t.pointer("/view/query")) {
         Some(format!("CREATE VIEW {shown} AS\n{q}"))
@@ -689,6 +689,16 @@ mod tests {
 
     fn n(p: &str, d: &str, t: &str, call: bool) -> (String, String, String, bool) {
         (p.into(), d.into(), t.into(), call)
+    }
+
+    #[test]
+    fn a_view_shown_with_hostile_names_keeps_them_whole() {
+        let t = serde_json::json!({ "view": { "query": "SELECT 1" } });
+        let m = table_meta(&t, "d\\", "v` AS SELECT 2; --");
+        assert_eq!(
+            m.body.as_deref(),
+            Some("CREATE VIEW `d\\\\`.`v\\` AS SELECT 2; --` AS\nSELECT 1")
+        );
     }
 
     #[test]

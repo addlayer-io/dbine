@@ -1009,8 +1009,8 @@ impl BigQuerySession {
     async fn ddl(&self, dataset: &str, view: &str, name_col: &str, name: &str) -> Option<String> {
         let sql = format!(
             "SELECT ddl FROM {}.{}.INFORMATION_SCHEMA.{view} WHERE {name_col} = @name",
-            quote_ident(Quote::Backtick, &self.api.project),
-            quote_ident(Quote::Backtick, dataset)
+            quote_ident(Quote::BacktickBackslash, &self.api.project),
+            quote_ident(Quote::BacktickBackslash, dataset)
         );
         let params = json!([{ "name": "name", "parameterType": { "type": "STRING" }, "parameterValue": { "value": name } }]);
         let r = self.query(&sql, 1, Some(params)).await.ok()?;
@@ -1244,8 +1244,8 @@ impl Session for BigQuerySession {
                     .await?;
                 let name = format!(
                     "{}.{}",
-                    quote_ident(Quote::Backtick, &ds),
-                    quote_ident(Quote::Backtick, &obj.name)
+                    quote_ident(Quote::BacktickBackslash, &ds),
+                    quote_ident(Quote::BacktickBackslash, &obj.name)
                 );
                 Ok(
                     if let Some(q) = t.pointer("/view/query").and_then(Json::as_str) {
@@ -1430,13 +1430,7 @@ impl Session for BigQuerySession {
             .schema()
             .map(str::to_string)
             .or_else(|| self.dataset.clone());
-        select_top(
-            Quote::Backtick,
-            Limit::Limit,
-            ds.as_deref(),
-            &obj.name,
-            limit,
-        )
+        browse_sql(ds.as_deref(), &obj.name, limit)
     }
 
     /// The whole script as one job (BigQuery scripting), as the console
@@ -1928,9 +1922,23 @@ fn timestamp(s: &str) -> Option<String> {
     Some(format!("{} UTC", t.format("%Y-%m-%d %H:%M:%S%.f")))
 }
 
+/// The first `limit` rows of `dataset.name`, the names quoted as GoogleSQL
+/// reads them (a backslash escapes inside backticks).
+fn browse_sql(dataset: Option<&str>, name: &str, limit: u32) -> String {
+    select_top(Quote::BacktickBackslash, Limit::Limit, dataset, name, limit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_browse_keeps_hostile_names_whole() {
+        assert_eq!(
+            browse_sql(Some("d\\"), "t` UNION ALL SELECT 1 --", 5),
+            "SELECT *\nFROM `d\\\\`.`t\\` UNION ALL SELECT 1 --`\nLIMIT 5"
+        );
+    }
 
     /// The foreign-key list's query (the emulator's LIKE has no escape:
     /// checked here): `%`, `_` and `\` escaped with `\`, the search one

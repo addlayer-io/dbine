@@ -26,11 +26,14 @@ const BIGQUERY: &str = include_str!("functions/bigquery.txt");
 impl BigQuerySession {
     pub(crate) async fn function_list(&mut self) -> Result<Vec<FunctionInfo>> {
         let mut list = built_ins();
-        let project = quote_ident(Quote::Backtick, &self.api.project);
+        let project = quote_ident(Quote::BacktickBackslash, &self.api.project);
         let region = monitor::region_qualifier(self.api.location.as_deref());
         let mut scopes = vec![format!("{project}.{region}")];
         if let Some(d) = &self.dataset {
-            scopes.push(format!("{project}.{}", quote_ident(Quote::Backtick, d)));
+            scopes.push(format!(
+                "{project}.{}",
+                quote_ident(Quote::BacktickBackslash, d)
+            ));
         }
         let explicit_region = self.api.location.is_some();
         for (i, scope) in scopes.iter().enumerate() {
@@ -67,8 +70,8 @@ impl BigQuerySession {
             return Ok(Vec::new());
         };
         let sql = parameters_query(
-            &quote_ident(Quote::Backtick, &self.api.project),
-            &quote_ident(Quote::Backtick, &dataset),
+            &quote_ident(Quote::BacktickBackslash, &self.api.project),
+            &quote_ident(Quote::BacktickBackslash, &dataset),
         );
         let params = json!([{ "name": "name", "parameterType": { "type": "STRING" }, "parameterValue": { "value": routine.name } }]);
         Ok(from_parameters(
