@@ -22215,7 +22215,6 @@
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces n’a pas de fonctions utilisateur",
   "este motor no informa los parámetros de sus rutinas": "ce moteur ne renseigne pas les paramètres de ses routines",
   "este motor no tiene rutinas almacenadas con parámetros": "ce moteur n’a pas de routines stockées avec paramètres",
-  "Conexión de solo lectura: la verificación de sintaxis no admite {0}.": "Connexion en lecture seule : la vérification de la syntaxe ne prend pas en charge {0}.",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Il y a plus de {0} instructions : sélectionnez une partie pour la vérifier.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "le serveur n'a pas répondu en {0} s lors de la vérification de la syntaxe ; réessayez.",
   "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "cette connexion n'utilise que le protocole simple : la syntaxe n'est pas vérifiée sur le serveur",

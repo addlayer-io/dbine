@@ -22215,7 +22215,6 @@
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces에는 사용자 정의 함수가 없습니다",
   "este motor no informa los parámetros de sus rutinas": "이 엔진은 루틴의 매개변수 정보를 제공하지 않습니다",
   "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다",
-  "Conexión de solo lectura: la verificación de sintaxis no admite {0}.": "읽기 전용 연결: 구문 검사는 {0}을(를) 지원하지 않습니다.",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "문이 {0}개를 넘습니다. 검사할 부분을 선택하세요.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "구문을 검사하는 동안 서버가 {0}초 안에 응답하지 않았습니다. 다시 시도하세요.",
   "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "이 연결은 단순 프로토콜만 사용합니다. 서버에서 구문을 검사하지 않습니다",

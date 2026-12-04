@@ -9696,9 +9696,6 @@
  "Conexión de solo lectura: la traza de sentencias costosas registra solo las que duran más de {0} ms.": [
   "crates/drivers/hana/src/profiler.rs"
  ],
- "Conexión de solo lectura: la verificación de sintaxis no admite {0}.": [
-  "crates/dbine-driver/src/read_only.rs"
- ],
  "Conexión de solo lectura: no se cambia la limpieza automática.": [
   "crates/drivers/lancedb/src/jobs.rs"
  ],
@@ -65091,6 +65088,9 @@
  "memoria usada": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "menciona {0}, que cambiaría el modo de análisis del servidor": [
+  "crates/dbine-driver/src/read_only.rs"
+ ],
  "menor o igual que": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
@@ -68637,6 +68637,9 @@
  "script en uso": [
   "src-tauri/src/commands/scripts.rs"
  ],
+ "se acabó el tiempo de la verificación": [
+  "crates/dbine-driver/src/syntax.rs"
+ ],
  "se agotó el tiempo esperando el inicio de sesión en el navegador": [
   "crates/dbine-sync/src/oauth.rs"
  ],
@@ -69844,6 +69847,12 @@
  ],
  "tiene que ser verdadero o falso": [
   "src-tauri/src/notebook/params.rs"
+ ],
+ "tiene un espacio Unicode ambiguo ({0})": [
+  "crates/dbine-driver/src/read_only.rs"
+ ],
+ "tiene un retorno de carro sin salto de línea": [
+  "crates/dbine-driver/src/read_only.rs"
  ],
  "tiene un valor semiestructurado con «{0}» ({1}), que JSON no puede representar; pasarlo como texto o como null cambiaría el dato, así que la tabla no se copia. Convertí esos valores en el origen (por ejemplo con un filtro) antes de copiarla": [
   "crates/drivers/snowflake/src/transfer.rs"
