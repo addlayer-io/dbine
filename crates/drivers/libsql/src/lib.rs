@@ -22,6 +22,7 @@ use dbine_driver::{
 };
 use dbine_driver_sqlite::properties::{self, Flavor};
 use dbine_driver_sqlite::schema::Rows;
+use dbine_driver_sqlite::syntax::{is_syntax, CHECKED};
 use dbine_driver_sqlite::{
     functions as sqlite_functions, index_usage, monitor as sqlite_monitor, objects_page, plan,
     schema, stats, vector,
@@ -567,6 +568,28 @@ const NO_PROCESSES: &str = "libSQL / Turso no expone las conexiones ni las consu
 
 #[async_trait]
 impl Session for LibsqlSession {
+    /// "Verificar sintaxis": each query and DML statement goes to the
+    /// server's `describe` (prepared, never stepped). DDL and PRAGMAs
+    /// aren't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = ScriptDialect {
+            bracket_idents: true,
+            ..ScriptDialect::generic()
+        };
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        for (i, u) in units_to_check(&units, &d, CHECKED) {
+            let issue = match self.client.describe(&u.text).await? {
+                Some(Ok(_)) => None,
+                Some(Err(e)) => issue_from(i, &u.text, 0, step_error(e, true), is_syntax)?,
+                None => return Err(Error::Query("el servidor no respondió".into())),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let sqlite = self.client.execute("SELECT sqlite_version()").await?;
         let sqlite = sqlite
@@ -1012,6 +1035,24 @@ fn static_catalog(version: &str) -> Vec<dbine_driver::FunctionInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sqlite_syntax_messages() {
+        assert!(
+            is_syntax(&ScriptError::new("near \"from\": syntax error"))
+                && is_syntax(&ScriptError::new("incomplete input"))
+                && is_syntax(&ScriptError::new("unrecognized token: \"'abc\""))
+        );
+        assert!(!is_syntax(&ScriptError::new("no such table: x")));
+    }
+
+    /// A PRAGMA can act while it's prepared, and DDL is never sent.
+    #[test]
+    fn only_queries_and_dml_are_described() {
+        for w in ["pragma", "create", "alter", "attach", "vacuum", "drop"] {
+            assert!(!CHECKED.contains(&w), "{w}");
+        }
+    }
 
     /// A sync refuses a vector index libSQL can't make only when it makes
     /// or changes it: one the table already has stays as the server has it.

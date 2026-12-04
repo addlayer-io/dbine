@@ -517,7 +517,7 @@ async fn session_calls(a: &mut Box<dyn Session>, b: &mut Box<dyn Session>) {
     both!("routine_parameters", routine_parameters(&r));
     both!(
         "check_syntax",
-        check_syntax("SELECT * FROM clientes; SELEC 1")
+        check_syntax("SELECT * FROM clientes; SELECT (1")
     );
     both!("key_range", key_range(&t, "id"));
     both!("profiler_poll", profiler_poll());
