@@ -22308,5 +22308,6 @@
   "no hay columnas donde buscar este valor": "이 값을 검색할 열이 없습니다",
   "superó el límite de {0} s": "{0}초 제한을 초과했습니다",
   "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
-  "«{0}» no es un nombre de índice": "「{0}」은(는) 인덱스 이름이 아닙니다"
+  "«{0}» no es un nombre de índice": "「{0}」은(는) 인덱스 이름이 아닙니다",
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine은 OrientDB에 “\\”가 포함된 이름을 쓰지 않습니다: “{0}”"
 }

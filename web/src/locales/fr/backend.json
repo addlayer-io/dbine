@@ -22308,5 +22308,6 @@
   "no hay columnas donde buscar este valor": "aucune colonne où rechercher cette valeur",
   "superó el límite de {0} s": "a dépassé la limite de {0} s",
   "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
-  "«{0}» no es un nombre de índice": "« {0} » n'est pas un nom d'index"
+  "«{0}» no es un nombre de índice": "« {0} » n'est pas un nom d'index",
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine n’écrit pas dans OrientDB un nom contenant « \\ » : « {0} »"
 }
