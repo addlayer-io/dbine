@@ -606,6 +606,49 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
     Ok(out)
 }
 
+/// The cell editor's foreign-key list in OrientDB SQL: the key fields
+/// (`@rid` as is) and the label, ordered by the key, at most
+/// [`dbine_driver::lookup::LOOKUP_MAX`] records. A search keeps the records
+/// whose label, lowercased, holds it lowercased, through `indexOf` (LIKE
+/// has no escape for its wildcards); the search is one JSON string.
+pub fn lookup_query(
+    class: &str,
+    key_columns: &[String],
+    label: Option<&str>,
+    search: &str,
+    limit: u32,
+) -> String {
+    let field = |c: &str| {
+        if c.starts_with('@') {
+            c.to_string()
+        } else {
+            ident(c)
+        }
+    };
+    let keys = key_columns
+        .iter()
+        .map(|c| field(c))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let cols = match label {
+        Some(l) => format!("{keys}, {}", field(l)),
+        None => keys.clone(),
+    };
+    let filter = match label {
+        Some(l) if !search.is_empty() => format!(
+            " WHERE {}.toLowerCase().indexOf({}) > -1",
+            field(l),
+            Value::String(search.to_lowercase())
+        ),
+        _ => String::new(),
+    };
+    format!(
+        "SELECT {cols} FROM {}{filter} ORDER BY {keys} LIMIT {}",
+        ident(class),
+        dbine_driver::lookup::clamp_limit(limit)
+    )
+}
+
 /// The browse query (`SELECT FROM Class LIMIT n`) restricted by the grid's
 /// column filters, in OrientDB SQL: JSON literals, `[…]` lists, and
 /// `left()` / `right()` / `indexOf()` for text matches (LIKE has no escape
@@ -688,6 +731,29 @@ mod tests {
     use super::*;
     use dbine_driver::{ForeignKeyDef, IndexDef, KeyDef};
     use serde_json::json;
+
+    #[test]
+    fn lookup_query_escapes_the_search() {
+        assert_eq!(
+            lookup_query(
+                "Person",
+                &["@rid".into()],
+                Some("na'me"),
+                "A'b\"c\\d;e*f?g[h",
+                500
+            ),
+            "SELECT @rid, `na'me` FROM Person WHERE `na'me`.toLowerCase().indexOf(\"a'b\\\"c\\\\d;e*f?g[h\") > -1 ORDER BY @rid LIMIT 50"
+        );
+        // Without a label the search is ignored; names are quoted.
+        assert_eq!(
+            lookup_query("my class", &["id".into(), "n`o".into()], None, "x", 0),
+            "SELECT id, `n\\`o` FROM `my class` ORDER BY id, `n\\`o` LIMIT 1"
+        );
+        assert_eq!(
+            lookup_query("C", &["id".into()], Some("n"), "", 50),
+            "SELECT id, n FROM C ORDER BY id LIMIT 50"
+        );
+    }
 
     #[test]
     fn filtered_browse_in_orientdb_sql() {

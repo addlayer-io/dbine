@@ -378,6 +378,49 @@ fn condition(f: &ColumnFilter) -> Result<String> {
     })
 }
 
+/// The cell editor's foreign-key list in q: the key columns and the label
+/// of `table` (a keyed table, what a link points at), sorted by the key and
+/// then cut to at most [`dbine_driver::lookup::LOOKUP_MAX`] rows. A search
+/// keeps the rows whose label, lowercased, is `like` `*search*`, the search
+/// lowercased (ASCII, as q's `lower`), its wildcards in brackets, one q
+/// string. Names q-sql can't take bare are refused.
+pub fn lookup_query(
+    table: &str,
+    key_columns: &[String],
+    label: Option<&str>,
+    search: &str,
+    limit: u32,
+) -> Result<String> {
+    if key_columns.is_empty() {
+        return Err(Error::Query(
+            "la búsqueda de filas necesita las columnas de la clave".into(),
+        ));
+    }
+    let keys = key_columns
+        .iter()
+        .map(|c| column(c))
+        .collect::<Result<Vec<_>>>()?;
+    let label = label.map(column).transpose()?;
+    let mut cols = keys.join(", ");
+    if let Some(l) = label {
+        cols.push_str(&format!(", {l}"));
+    }
+    let mut q = format!(
+        "{} sublist `{} xasc select {cols} from {}",
+        dbine_driver::lookup::clamp_limit(limit),
+        keys.join("`"),
+        qref(table)
+    );
+    if let (Some(l), false) = (label, search.is_empty()) {
+        let pattern = format!("*{}*", like_escape(&search.to_ascii_lowercase()));
+        q.push_str(&format!(
+            " where (lower {{$[0h=type x;x;string x]}}[{l}]) like {}",
+            qstr(&pattern)
+        ));
+    }
+    Ok(q)
+}
+
 /// A q general list of `items` (one item needs `enlist`).
 pub fn qlist(items: &[String]) -> String {
     match items {
@@ -651,6 +694,30 @@ mod tests {
     use super::*;
     use dbine_driver::{ColumnDef, KeyDef};
     use serde_json::json;
+
+    #[test]
+    fn lookup_query_escapes_the_search() {
+        assert_eq!(
+            lookup_query(
+                "dbine_lk_parent",
+                &["id".into()],
+                Some("name"),
+                "A'b\"c\\d;e*f?g[h",
+                500
+            )
+            .unwrap(),
+            "50 sublist `id xasc select id, name from dbine_lk_parent where (lower {$[0h=type x;x;string x]}[name]) like \"*a'b\\\"c\\\\d;e[*]f[?]g[[]h*\""
+        );
+        // Ordered by every key, the search ignored without a label; a name
+        // q can't take bare is read with `get`.
+        assert_eq!(
+            lookup_query("my t", &["region".into(), "num".into()], None, "x", 0).unwrap(),
+            "1 sublist `region`num xasc select region, num from (get `$ \"my t\")"
+        );
+        // A column q-sql can't name is refused, never pasted.
+        assert!(lookup_query("t", &["id".into()], Some("na me"), "x", 5).is_err());
+        assert!(lookup_query("t", &["i;d".into()], None, "", 5).is_err());
+    }
 
     #[test]
     fn names_strings_and_symbols() {

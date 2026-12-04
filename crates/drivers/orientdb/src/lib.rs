@@ -1334,6 +1334,38 @@ impl Session for OrientSession {
         }
     }
 
+    /// The cell editor's foreign-key list ([`ddl::lookup_query`]): a LINK
+    /// points at a record's `@rid`.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        if key_columns.is_empty() {
+            return Err(Error::Query(
+                "la búsqueda de filas necesita las columnas de la clave".into(),
+            ));
+        }
+        let q = ddl::lookup_query(&table.name, key_columns, label_column, search, limit);
+        let mut out = QueryOutcome::default();
+        self.statement(&q, dbine_driver::lookup::LOOKUP_MAX as usize, &mut out)
+            .await?;
+        if let Some(e) = out.error {
+            return Err(Error::Query(e));
+        }
+        // An answer without rows may not name every column (it can't
+        // know them): nothing to read.
+        match out.results.iter().find(|r| !r.columns.is_empty()) {
+            Some(r) if !r.rows.is_empty() => {
+                dbine_driver::lookup::rows_by_name(r, key_columns, label_column)
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
     /// Classes with their properties, indexes and links (LINK properties
     /// with a linked class become foreign keys for the ER diagram; edge
     /// classes with typed `out` / `in` too).

@@ -4072,7 +4072,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-kdb"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4221,7 +4221,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-orientdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
