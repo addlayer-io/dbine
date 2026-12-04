@@ -1,0 +1,66 @@
+// Tests for "Verificar sintaxis"'s marks. Run: `node --test src/composables/serverSyntax.test.mjs`
+// from web/ (Node 23.6+ strips the TypeScript types itself). Not part of the
+// app's build: nothing imports this file.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { findingDetail, serverFindings, shiftFindings, uncheckedStatements } from './serverSyntax.ts';
+
+const f = (start, end, line = 1) => ({ rule: 'syntax-server', severity: 'error', start, end, line, params: { near: 'from', detail: 'x' } });
+
+test('a check of a selection lands where the selection is', () => {
+  const doc = 'select 1;\nselect a, from t';
+  const out = shiftFindings([f(10, 14)], 10, doc);
+  assert.equal(doc.slice(out[0].start, out[0].end), 'from');
+  assert.equal(out[0].line, 2);
+});
+
+test('a mark past the end of the text stays inside it', () => {
+  const out = shiftFindings([f(5, 40)], 0, 'select 1');
+  assert.deepEqual([out[0].start, out[0].end], [5, 8]);
+});
+
+test('server marks leave on the next edit', () => {
+  const s = { doc: 'select 1', findings: [f(0, 6)] };
+  assert.equal(serverFindings(s, 'select 1').length, 1);
+  assert.deepEqual(serverFindings(s, 'select 12'), []);
+  assert.deepEqual(serverFindings(null, 'x'), []);
+});
+
+test("the detail is the engine's own text", () => {
+  assert.equal(findingDetail({ params: { detail: 'Expected an expression, found: from' } }), 'Expected an expression, found: from');
+  assert.equal(findingDetail({ params: {} }), '');
+});
+
+const unit = (text, start, kind = 'sql') => ({ text, start, end: start + text.length, kind });
+
+test('queries and DML count as checked; DDL, blocks and the rest do not', () => {
+  const units = [
+    unit('select 1', 0),
+    unit('WITH x AS (select 1) select * from x', 10),
+    unit('(select 1) union (select 2)', 50),
+    unit('insert into t values (1)', 80),
+    unit('create table t (a int)', 110),
+    unit('ALTER TABLE t ADD b int', 140),
+    unit('drop table t', 170),
+    unit('begin null; end;', 190, 'block'),
+    unit('delimiter //', 210, 'client_command'),
+  ];
+  const left = uncheckedStatements(units, []).map((u) => u.start);
+  assert.deepEqual(left, [110, 140, 170, 190]);
+});
+
+test('a statement the server marked was read, whatever it is', () => {
+  const units = [unit('drop tabel t', 0), unit('create table t (a int)', 20)];
+  assert.deepEqual(uncheckedStatements(units, [f(5, 10)]).map((u) => u.start), [20]);
+});
+
+test('a T-SQL batch is parsed whole, except CREATE or ALTER of a table or an index', () => {
+  const units = [
+    unit('DECLARE @n int = 1\nIF @n = 1 SELECT 1', 0, 'batch'),
+    unit('create procedure p as select 1', 40, 'batch'),
+    unit('create function f() returns table as return select 1 a', 300, 'batch'),
+    unit('CREATE UNIQUE NONCLUSTERED INDEX ix ON t (a)', 80, 'batch'),
+    unit('/* x */ alter table t add b int', 130, 'batch'),
+  ];
+  assert.deepEqual(uncheckedStatements(units, []).map((u) => u.start), [80, 130]);
+});
