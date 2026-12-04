@@ -15,7 +15,7 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const {
-  bytesText, canSave, cellBytes, editsInline, fileName, hexPages, hexRows, imageMime, isCut, isSvgText,
+  bytesText, canSave, cellBytes, editsInline, fileName, hexPages, hexRows, imageMime, isBinaryType, isCut, isSvgText,
   looksBinary, maybeCutText, sniff, toBase64, viewerLimitBytes, viewsFor,
 } = await import('./cellValue.ts');
 
@@ -70,6 +70,16 @@ test('hex forms of the grid', () => {
   assert.equal(looksBinary('0x00FF', ''), true); assert.equal(looksBinary('hola', 'blob'), false);
   assert.equal(looksBinary('0x', ''), false); assert.equal(looksBinary('0x00FG', ''), false);
   assert.equal(looksBinary('0x00', 'RAW(16)'), true); assert.equal(looksBinary('\\x00', 'BYTES'), true);
+});
+
+// A result's types as each driver names them decide "Cargar desde archivo…"
+// as bytes for an empty cell (review of #310: SQL Server's varbinary(max) is
+// `BigVarBin`; MySQL's TEXT is `text` and VARBINARY `varbinary`).
+test('binary column types, as results name them', () => {
+  for (const t of ['BigVarBin', 'BigBinary', 'Image', 'LONG RAW', 'varbinary', 'binary', 'blob', 'long_blob', 'BYTES(16)', 'bytea', 'RAW(16)'])
+    assert.equal(isBinaryType(t), true, t);
+  for (const t of ['text', 'longtext', 'var_string', 'string', 'BigVarChar', 'NVarchar', 'VARCHAR2(10)', 'LONG', ''])
+    assert.equal(isBinaryType(t), false, t);
 });
 
 test('a cut binary has no image view and can\'t be saved', () => {

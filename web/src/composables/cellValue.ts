@@ -23,7 +23,7 @@ export type ViewId = 'text' | 'json' | 'xml' | 'hex' | 'image';
 export type LoadMode = { as: 'text' | 'bytes' } | { as: null; reason: string };
 
 const CUT = '…';
-const BINARY_TYPE = /blob|binary|bytea|^bytes\b|^byte$|bindata|bytearray|octets|^image$|^raw\b|long raw/i;
+const BINARY_TYPE = /blob|binary|varbin|bytea|^bytes\b|^byte$|bindata|bytearray|octets|^image$|^raw\b|long raw/i;
 const TEXT_TYPE = /char|text|string|clob|json|xml|uuid|enum/i;
 
 /** A column type that holds bytes. */

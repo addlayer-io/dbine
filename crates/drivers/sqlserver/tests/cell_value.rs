@@ -196,3 +196,132 @@ async fn cell_value_reads_whole_and_cut() {
 
     run(&mut s, cleanup).await;
 }
+
+/// The result's types as the client names them (`BigVarBin`, `BigBinary`,
+/// `Image`, `BigVarChar`, `NVarchar`), which the app passes back.
+fn wire_types() -> [ResultColumn; 6] {
+    [
+        ResultColumn::new("id", "BigBinary"),
+        ResultColumn::new("vb", "BigVarBin"),
+        ResultColumn::new("img", "Image"),
+        ResultColumn::new("bb", "BigBinary"),
+        ResultColumn::new("vc", "BigVarChar"),
+        ResultColumn::new("nv", "NVarchar"),
+    ]
+}
+
+/// Review of #310: the scripts only knew a describe's spellings
+/// (`varbinary`, `binary`, `image`): with a result's `BigVarBin`, an empty
+/// file went as `N'0x'` and any file as its hex text, and a `binary(16)`
+/// key was looked for as text.
+#[test]
+fn the_results_binary_types_take_bytes() {
+    let d = dbine_driver_sqlserver::drivers().remove(0);
+    let key = "0x00112233445566778899AABBCCDDEEFF";
+    let change = RowChange {
+        key: vec![("id".into(), json!(key))],
+        set: vec![
+            ("vb".into(), json!("0x")),
+            ("img".into(), json!("0x89504E47")),
+            ("bb".into(), json!("0x0A0B")),
+            ("vc".into(), json!("0x41")),
+            ("nv".into(), json!("0x42")),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(
+        d.update_script_typed(&table("w"), &[change], &wire_types())
+            .unwrap(),
+        "UPDATE [dbo].[w] SET [vb] = 0x, [img] = 0x89504E47, [bb] = 0x0A0B, [vc] = N'0x41', \
+         [nv] = N'0x42' WHERE [id] = 0x00112233445566778899AABBCCDDEEFF;"
+    );
+    let ins = d
+        .insert_script_typed(
+            &table("w"),
+            &wire_types(),
+            &[vec![
+                json!(key),
+                json!("0x"),
+                json!("0x89504E47"),
+                json!("0x0A0B"),
+                json!("0x41"),
+                json!("0x42"),
+            ]],
+        )
+        .unwrap();
+    assert!(
+        ins.contains(
+            "(0x00112233445566778899AABBCCDDEEFF, 0x, 0x89504E47, 0x0A0B, N'0x41', N'0x42')"
+        ),
+        "{ins}"
+    );
+}
+
+/// The same against a real server, with the types its result gives: an
+/// empty file and a PNG's bytes go into `varbinary(max)` and `image`, hex
+/// text stays text, and a `binary(16)` key finds its row.
+#[tokio::test]
+#[ignore]
+async fn the_results_binary_types_round_trip() {
+    let Ok(url) = std::env::var("DBINE_TEST_SQLSERVER_URL") else {
+        eprintln!("DBINE_TEST_SQLSERVER_URL not set; skipping");
+        return;
+    };
+    let cfg = parse_url(&url);
+    let d = dbine_driver_sqlserver::drivers().remove(0);
+    let mut s = d.connect(&cfg, Some("tempdb")).await.expect("connect");
+    let cleanup = "DROP TABLE IF EXISTS dbo.dbine_cv_w";
+    run(&mut s, cleanup).await;
+    run(
+        &mut s,
+        "CREATE TABLE dbo.dbine_cv_w (id binary(16) PRIMARY KEY, vb varbinary(max),
+           img image, vc varchar(10), nv nvarchar(10));
+         INSERT INTO dbo.dbine_cv_w (id, vb) VALUES (0x00112233445566778899AABBCCDDEEFF, 0x01);",
+    )
+    .await;
+    let mut out = QueryOutcome::default();
+    s.execute("SELECT * FROM dbo.dbine_cv_w", 10, &mut out)
+        .await
+        .unwrap();
+    let types = out.results[0].columns.clone();
+    let key = vec![(
+        "id".to_string(),
+        json!("0x00112233445566778899AABBCCDDEEFF"),
+    )];
+    let png = "0x89504E470D0A1A0A";
+    let change = RowChange {
+        key: key.clone(),
+        set: vec![
+            ("vb".into(), json!("0x")),
+            ("img".into(), json!(png)),
+            ("vc".into(), json!("0x41")),
+            ("nv".into(), json!("0x42")),
+        ],
+        ..Default::default()
+    };
+    let up = d
+        .update_script_typed(&table("dbine_cv_w"), &[change], &types)
+        .unwrap();
+    run(&mut s, &up).await;
+    for (column, want) in [
+        ("vb", json!("0x")),
+        ("img", json!(png)),
+        ("vc", json!("0x41")),
+        ("nv", json!("0x42")),
+    ] {
+        let mut r = req("dbine_cv_w", key.clone(), column, 1 << 20);
+        r.types = types.clone();
+        let v = s.cell_value(&r).await.unwrap();
+        assert_eq!((v.value, v.found), (want, true), "{column}: {up}");
+    }
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "SELECT DATALENGTH(vb), DATALENGTH(img) FROM dbo.dbine_cv_w",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.results[0].rows, vec![vec![json!(0), json!(8)]]);
+    run(&mut s, cleanup).await;
+}

@@ -618,7 +618,7 @@ pub fn typed_literal(column: Option<&dbine_driver::ResultColumn>, v: &Value) -> 
         };
     }
     // Binaries, an empty one too (`0x`).
-    if matches!(base.as_str(), "binary" | "varbinary" | "image") {
+    if is_binary_base(&base) {
         if let Some(hex) = dbine_driver::json_bytes_hex(v) {
             return format!("0x{hex}");
         }
@@ -653,12 +653,20 @@ pub(crate) fn key_has_bytes(types: &[dbine_driver::ResultColumn], key: &[(String
                     .unwrap_or("")
                     .trim()
                     .to_ascii_lowercase();
-                matches!(
-                    base.as_str(),
-                    "binary" | "varbinary" | "image" | "timestamp" | "rowversion"
-                )
+                is_binary_base(&base) || matches!(base.as_str(), "timestamp" | "rowversion")
             })
     })
+}
+
+/// A binary type's base name (lowercase, without its size): a describe's
+/// `binary`, `varbinary` and `image`, and a result's, as the client names
+/// them: `BigBinary` (`binary(n)`, `rowversion` too), `BigVarBin`
+/// (`varbinary(n)` and `varbinary(max)`) and `Image`.
+fn is_binary_base(base: &str) -> bool {
+    matches!(
+        base,
+        "binary" | "varbinary" | "image" | "bigbinary" | "bigvarbin"
+    )
 }
 
 /// The column named `name` among `types` (the same spelling first, then
