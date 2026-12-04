@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-04",
-      "revision": "0f10f06e82bf",
+      "revision": "457bc6abd91a",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 5
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-04",
-      "revision": "0f10f06e82bf",
+      "revision": "457bc6abd91a",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,7 +57,7 @@
     {
       "source": "scorecard",
       "date": "2026-12-04",
-      "revision": "7da0c3a0933e",
+      "revision": "0f10f06e82bf",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 7.2
