@@ -30,7 +30,7 @@ pub struct SchemaInfo {
 }
 
 /// Which object a call is about.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ObjectRef {
     pub kind: String,
     pub schema: Option<String>,
@@ -53,7 +53,7 @@ pub struct ColumnInfo {
     pub default_value: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ResultColumn {
     pub name: String,
     /// Engine type name when the driver knows it ("" otherwise), with the

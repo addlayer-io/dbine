@@ -15,6 +15,7 @@
 pub mod aggregate;
 pub mod alter;
 pub mod backup;
+pub mod cell;
 pub mod changes;
 pub mod config;
 pub mod ddl;
@@ -56,6 +57,7 @@ pub use aggregate::{
 };
 pub use alter::{SyncScript, TableChange};
 pub use backup::{BackupAction, BackupEntry, BackupSpec};
+pub use cell::{CellRequest, CellValue};
 pub use changes::Change;
 pub use config::{ConnectionConfig, TLS_PIN, TUNNEL_ORIGIN_HOST, TUNNEL_ORIGIN_PORT};
 pub use dependencies::{
@@ -261,6 +263,21 @@ pub trait Driver: Send + Sync {
     /// Its sessions implement [`Session::index_usage`]: the explorer lists a
     /// table's indexes with their usage, and "Índices…" opens the details.
     fn supports_index_usage(&self) -> bool {
+        false
+    }
+
+    /// Its sessions implement [`Session::cell_value`]: the value viewer
+    /// reads a value the grid cut (binary past 1 KiB, a long text) whole, by
+    /// its row's key.
+    fn supports_cell_value(&self) -> bool {
+        false
+    }
+
+    /// Its `update_script_typed` / `insert_script_typed` write a whole `0x…`
+    /// value (as the grid gives binary) into a binary column as those bytes,
+    /// not as that text: "Cargar desde archivo…" loads a file into a binary
+    /// column only then.
+    fn writes_binary_hex(&self) -> bool {
         false
     }
 
@@ -1873,6 +1890,18 @@ pub trait Session: Send {
         let _ = table;
         Ok(None)
     }
+
+    /// One cell of a row, read by the row's key, whole up to
+    /// `req.max_bytes` (see [`cell`]): what the value viewer shows of a
+    /// value the grid cut. Drivers that implement it set
+    /// [`Driver::supports_cell_value`]; SQL and CQL engines use
+    /// [`cell::sql_cell_value`].
+    async fn cell_value(&mut self, req: &cell::CellRequest) -> Result<cell::CellValue> {
+        let _ = req;
+        Err(Error::Unsupported(
+            "este motor no lee un valor por su clave".into(),
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -2106,6 +2135,15 @@ mod tests {
             st.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(),
             vec!["select 1", "select 2"]
         );
+    }
+
+    #[test]
+    fn cell_value_is_unsupported_by_default() {
+        assert!(matches!(
+            ready(BareSession.cell_value(&cell::hostile_request())),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(!bare().supports_cell_value() && !bare().writes_binary_hex());
     }
 
     #[test]
