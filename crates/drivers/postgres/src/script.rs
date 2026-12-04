@@ -34,18 +34,25 @@ pub(crate) const fn dialect(backslash: bool) -> ScriptDialect {
 }
 
 /// `sql` may change whether strings read backslash escapes: it names
-/// `standard_conforming_strings`, or resets settings (`RESET ALL`,
-/// `DISCARD ALL`, `set_config`). The session reads the mode again after it.
+/// `standard_conforming_strings` or `set_config`, or one of its statements
+/// sets or resets settings (`SET`, `RESET ALL`, `DISCARD ALL`) or ends a
+/// transaction (`COMMIT`, `ROLLBACK`, `ABORT`, `END`: a rollback undoes a
+/// `SET` made inside the transaction). The session reads the mode again
+/// after it.
 pub(crate) fn may_change_string_mode(sql: &str) -> bool {
     let l = sql.to_ascii_lowercase();
-    [
-        "standard_conforming_strings",
-        "reset",
-        "discard",
-        "set_config",
-    ]
-    .iter()
-    .any(|w| l.contains(w))
+    if ["standard_conforming_strings", "set_config"]
+        .iter()
+        .any(|w| l.contains(w))
+    {
+        return true;
+    }
+    sql::split_script(sql, &DIALECT).iter().any(|u| {
+        matches!(
+            sql::leading_keyword(&u.text, &DIALECT).as_deref(),
+            Some("set" | "reset" | "discard" | "commit" | "rollback" | "abort" | "end")
+        )
+    })
 }
 
 /// In front of the describe that gets a query's column types (see
@@ -762,7 +769,14 @@ mod tests {
         ] {
             assert!(may_change_string_mode(s), "{s}");
         }
+        // A rollback undoes a SET of its transaction.
+        for s in ["ROLLBACK", "commit", "SELECT 1; ABORT", "END"] {
+            assert!(may_change_string_mode(s), "{s}");
+        }
         assert!(!may_change_string_mode("SELECT 1"));
+        assert!(!may_change_string_mode(
+            "SELECT CASE WHEN a THEN 1 END FROM t"
+        ));
     }
 
     fn h(s: &str) -> Vec<String> {
