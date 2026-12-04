@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-04",
-      "revision": "1248b4d3f494",
+      "revision": "7da0c3a0933e",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 5
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-04",
-      "revision": "1248b4d3f494",
+      "revision": "7da0c3a0933e",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,10 +57,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-04",
-      "revision": "4a0e59201dd6",
+      "revision": "1248b4d3f494",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.2
+      "score": 7.3
     }
   ],
   "findings": [
@@ -4985,17 +4985,6 @@
       "advisory": "RUSTSEC-2026-0628",
       "fixed_version": "0.39.0",
       "found": "2026-12-03",
-      "status": "open"
-    },
-    {
-      "id": "SC-Binary-Artifacts",
-      "source": "scorecard",
-      "severity": "HIGH",
-      "kind": "Repository practice",
-      "title": "Binary-Artifacts: 9/10 — binaries present in source code",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts",
-      "found": "2026-11-25",
       "status": "open"
     },
     {
