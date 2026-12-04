@@ -80,6 +80,14 @@ fn find_word(text: &str, word: &str) -> Option<usize> {
     })
 }
 
+/// Whether the connection runs statements again after a check: `SET
+/// PARSEONLY OFF` went through (`off`) and the probe after it gave its row
+/// back (`probe`: `Some(ran)` when it answered without errors). Under
+/// PARSEONLY the probe gives no row.
+pub(crate) fn reset_confirmed(off: bool, probe: Option<bool>) -> bool {
+    off && probe == Some(true)
+}
+
 /// What the server answered to one batch under PARSEONLY.
 #[derive(Default)]
 struct Answer {
@@ -106,6 +114,14 @@ impl SqlServerSession {
         if todo.is_empty() {
             return Ok(report);
         }
+        self.settle().await?;
+        // Until the reset is confirmed the connection may only parse: a call
+        // dropped half-way (the app's time limit, a closed tab) or a reset
+        // the server refuses leaves this set, and the next call sets the
+        // connection straight or replaces it before running anything
+        // ([`SqlServerSession::settle`]). Through DBine Enterprise the
+        // session outlives the call, so nothing else would.
+        self.parse_only_pending = true;
         // Each SET alone in its batch; one the server refuses: unsupported.
         let on = self.answer("SET PARSEONLY ON").await?;
         let res = if on.errors.is_empty() && !on.ran {
@@ -113,11 +129,49 @@ impl SqlServerSession {
         } else {
             Err(Error::Unsupported(NOT_HONOURED.into()))
         };
-        // Always switched off (the command drops the session anyway).
-        if let Err(e) = self.batch("SET PARSEONLY OFF").await {
-            tracing::debug!("could not reset PARSEONLY: {e}");
+        // Always switched off, and confirmed.
+        let settled = self.settle().await;
+        match (res, settled) {
+            (Err(e), _) | (Ok(_), Err(e)) => Err(e),
+            (Ok(r), Ok(())) => Ok(r),
         }
-        res
+    }
+
+    /// Before a call uses the connection: when a syntax check left
+    /// PARSEONLY possibly on (`parse_only_pending`),
+    /// `SET PARSEONLY OFF` and the probe, which gives its row back only
+    /// when statements run again; unless both confirm it, a new connection
+    /// (its defaults run statements). A session that can't get one keeps
+    /// the mark and fails, never running a statement on a connection that
+    /// only parses.
+    pub(crate) async fn settle(&mut self) -> Result<()> {
+        if !self.parse_only_pending {
+            return Ok(());
+        }
+        let off = async {
+            self.client
+                .simple_query("SET PARSEONLY OFF")
+                .await?
+                .into_results()
+                .await
+        }
+        .await;
+        let probe = match &off {
+            Ok(_) => match self.answer(PROBE).await {
+                Ok(a) if a.errors.is_empty() => Some(a.ran),
+                _ => None,
+            },
+            Err(e) => {
+                tracing::debug!("could not reset PARSEONLY: {e}");
+                None
+            }
+        };
+        if reset_confirmed(off.is_ok(), probe) {
+            self.parse_only_pending = false;
+            return Ok(());
+        }
+        tracing::warn!("PARSEONLY's reset wasn't confirmed: opening a new connection");
+        self.reconnect().await
     }
 
     async fn parse_batches(
@@ -235,5 +289,18 @@ mod tests {
         assert_eq!(sent, [0, 3, 8]);
         let skipped: Vec<usize> = skipped.iter().map(|(i, _)| *i).collect();
         assert_eq!(skipped, [1, 2, 4, 5, 6, 7]);
+    }
+
+    /// The session keeps its connection after a check only when `SET
+    /// PARSEONLY OFF` went through and the probe after it gave its row
+    /// back; anything else (the reset failed, the probe failed or came back
+    /// empty, as it does under PARSEONLY) replaces the connection.
+    #[test]
+    fn only_a_confirmed_reset_keeps_the_connection() {
+        assert!(reset_confirmed(true, Some(true)));
+        assert!(!reset_confirmed(true, Some(false)), "still parsing only");
+        assert!(!reset_confirmed(true, None), "the probe failed");
+        assert!(!reset_confirmed(false, Some(true)), "the reset failed");
+        assert!(!reset_confirmed(false, None));
     }
 }

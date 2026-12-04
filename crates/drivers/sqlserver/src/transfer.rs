@@ -260,6 +260,7 @@ pub(crate) async fn read_batches(
     spec: &ReadSpec,
     sink: BatchSinkRef,
 ) -> Result<u64> {
+    s.settle().await?;
     let cat = catalog(s, &spec.table).await?;
     let cols = pick(&cat, spec.columns.as_deref())?;
     let list = cols.iter().map(read_expr).collect::<Result<Vec<_>>>()?;

@@ -176,6 +176,7 @@ pub(crate) async fn sets(
     params: &[&str],
     runs_cap: Option<usize>,
 ) -> Result<Vec<ResultSet>> {
+    s.settle().await?;
     let mut r = try_sets(s, sql, params, runs_cap).await;
     if matches!(&r, Err(e) if is_desync(e)) {
         s.reconnect().await?;

@@ -111,6 +111,11 @@ pub struct SqlServerSession {
     /// The float16 vector columns (name, dimensions) of the table the
     /// running query browses ([`SqlServerSession::browsed_float16`]).
     browse_f16: Vec<(String, u32)>,
+    /// A syntax check sent `SET PARSEONLY ON` and its reset isn't confirmed
+    /// yet (it failed, or the call was dropped half-way): the connection
+    /// may only parse, so the next call sets it straight or replaces it
+    /// first ([`SqlServerSession::settle`]).
+    parse_only_pending: bool,
 }
 
 /// How to stop what runs on the session's current connection.
@@ -689,6 +694,7 @@ impl SqlServerDriver {
             autocommit: true,
             vector_catalog: None,
             browse_f16: Vec::new(),
+            parse_only_pending: false,
         };
         let rows = s.rows("SELECT CAST(@@SPID AS int)", &[]).await?;
         s.spid = rows.first().and_then(|r| r.get::<i32, _>(0)).unwrap_or(0);
@@ -1275,6 +1281,7 @@ impl SqlServerSession {
     /// Catalog reads depend on no session state, so a broken connection is
     /// replaced and the read retried.
     async fn rows(&mut self, sql: &str, params: &[&str]) -> Result<Vec<Row>> {
+        self.settle().await?;
         match self.try_rows(sql, params).await {
             Err(e) if is_desync(&e) => {
                 self.reconnect().await?;
@@ -1361,6 +1368,8 @@ impl SqlServerSession {
         self.client = connect_once(self.config.clone())
             .await
             .map_err(|e| pin_error(pin.as_ref(), connect_error(e)))?;
+        // A new connection runs statements: PARSEONLY is off there.
+        self.parse_only_pending = false;
         let rows = self
             .try_rows("SELECT CAST(@@SPID AS int)", &[])
             .await
@@ -1393,6 +1402,7 @@ impl SqlServerSession {
 
     /// A batch whose results don't matter (SET, COMMIT…).
     async fn batch(&mut self, sql: &str) -> Result<()> {
+        self.settle().await?;
         let sent = self.client.simple_query(sql).await;
         if matches!(&sent, Err(e) if is_desync(e)) {
             drop(sent);
@@ -1704,6 +1714,7 @@ impl Session for SqlServerSession {
             (false, true) => "STATISTICS XML",
             (false, false) => "SHOWPLAN_XML",
         };
+        self.settle().await?;
         // Each SET must be alone in its batch.
         let sent = self.client.simple_query(format!("SET {option} ON")).await;
         if matches!(&sent, Err(e) if is_desync(e)) {
@@ -1924,6 +1935,7 @@ impl Session for SqlServerSession {
             "CREATE DATABASE {}",
             qualified_name(Quote::Bracket, None, name)
         );
+        self.settle().await?;
         let sent = self.client.simple_query(sql).await;
         if matches!(&sent, Err(e) if is_desync(e)) {
             drop(sent);

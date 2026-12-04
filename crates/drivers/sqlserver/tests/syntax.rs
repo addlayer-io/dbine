@@ -165,3 +165,55 @@ async fn the_server_honours_parse_only() {
     );
     assert_eq!(scalar(&mut s, "SELECT 7").await, "7");
 }
+
+/// A check cut short (the app's time limit, a closed tab: the call is
+/// dropped after `SET PARSEONLY ON` and before the reset) or a reset that
+/// didn't go through leaves the connection only parsing: every statement
+/// "succeeds" without running. Through DBine Enterprise the session stays,
+/// so the next call has to replace the connection first: a SELECT then
+/// gives its row back.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_check_cut_short_never_leaves_the_session_parsing_only() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_SQLSERVER_URL not set; skipping");
+        return;
+    };
+    let mut s = driver().connect(&c, Some("master")).await.unwrap();
+    // Many batches, so the check is still going when it's cut.
+    let script = "SELECT 1\nGO\n".repeat(3000);
+    let mut cut = 0;
+    for wait in [1u64, 2, 5, 10, 20, 50, 100] {
+        let check = tokio::time::timeout(
+            std::time::Duration::from_millis(wait),
+            s.check_syntax(&script),
+        )
+        .await;
+        if check.is_err() {
+            cut += 1;
+        }
+        // A connection the cut left broken mid-answer is replaced by the
+        // first call, which says so; the one after it runs.
+        let mut out = QueryOutcome::default();
+        if s.execute("SELECT 7 AS v", 10, &mut out).await.is_err() || out.error.is_some() {
+            out = QueryOutcome::default();
+            s.execute("SELECT 7 AS v", 10, &mut out)
+                .await
+                .unwrap_or_else(|e| panic!("after {wait} ms: {e}"));
+        }
+        assert!(out.error.is_none(), "after {wait} ms: {:?}", out.error);
+        assert_eq!(
+            out.results
+                .first()
+                .and_then(|r| r.rows.first())
+                .map(|r| r[0].to_string()),
+            Some("7".to_string()),
+            "after {wait} ms the session only parses: {out:?}"
+        );
+    }
+    assert!(cut > 0, "no check was cut short; nothing was checked");
+    // A whole check still resets the session as before.
+    let r = s.check_syntax("SELECT 1").await.unwrap();
+    assert!(r.issues.is_empty(), "{r:?}");
+    assert_eq!(scalar(&mut s, "SELECT 8 AS v").await, "8");
+}

@@ -1196,6 +1196,7 @@ async fn create_staging(
     cols: &[&Col],
 ) -> Result<()> {
     let sql = staging_sql(table, staging, cols);
+    s.settle().await?;
     for attempt in 1..=STAGING_TRIES {
         let e = match s.client.simple_query(sql.as_str()).await {
             Ok(st) => match st.into_results().await {
