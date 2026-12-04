@@ -5,7 +5,11 @@ name: release
 # publish them as a GitHub release. The app
 # version is taken from the tag. A manual run (Actions → release → Run
 # workflow) builds everything and keeps the installers as workflow
-# artifacts, without publishing a release.
+# artifacts, without publishing a release: the dry run before a tag. Its app
+# jobs run even if a driver shard failed, and their "Build new driver
+# versions" summary says where the new drivers' manifests came from (the
+# shards' files, or a host built there per driver): wait for them before
+# tagging.
 # If the release already exists (created locally with `gh release create`,
 # which pushes the tag too), the tag run builds without publishing.
 
@@ -35,6 +39,10 @@ jobs:
       notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The driver build script's own tests, in seconds, before hours of
+      # building: how the app jobs get the new drivers' manifests.
+      - name: Tests of the driver build script
+        run: python3 scripts/test_build_driver_hosts.py
       # What's new, from CHANGELOG.md (English, the source): this version
       # and the four before it, each under "## Version x.y.z". It becomes
       # latest.json's notes, and the update dialog keeps the versions newer
@@ -125,10 +133,14 @@ jobs:
             "https://github.com/${{ github.repository }}/releases/download/drivers" \
             "driver-index/index-${{ matrix.target }}.json" --shard ${{ matrix.shard }}/4
 
+      # Each host with its manifest (what the host prints with --manifest):
+      # the app job reads them instead of building a host to ask.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: driver-shard-${{ matrix.target }}-${{ matrix.shard }}
-          path: driver-shard/*.gz
+          path: |
+            driver-shard/*.gz
+            driver-shard/*.manifest.json
           if-no-files-found: ignore
           retention-days: 3
 
@@ -136,6 +148,10 @@ jobs:
     permissions:
       contents: write
     needs: [route, driver-shards]
+    # A run that publishes needs every shard. One that doesn't (the dry run)
+    # goes on to the app builds anyway: the drivers a failed shard didn't
+    # leave are built here, and the rest of the pipeline still gets tested.
+    if: ${{ !cancelled() && needs.route.result == 'success' && (needs.driver-shards.result == 'success' || needs.route.outputs.publish != 'true') }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     environment: ${{ matrix.environment }}
@@ -200,8 +216,8 @@ jobs:
           ' "$VERSION"
           echo "version -> $VERSION"
 
-      # The hosts the shards built for this target (none when every driver
-      # version is already published).
+      # The hosts the shards built for this target and their manifests (none
+      # when every driver version is already published).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: driver-shard-${{ matrix.target }}-*
@@ -212,7 +228,9 @@ jobs:
       # the app downloads the first time it's used. Drivers have their own
       # versions and live in the permanent `drivers` release: only the ones
       # whose version isn't published yet are built (docs/on-demand-drivers.md),
-      # by the shards above; one a shard didn't leave is built here.
+      # by the shards above; one a shard didn't leave is built here. Their
+      # manifests come from the shards' files too, never from one host with
+      # every driver (in 1.8.0 that build ran out of memory or time).
       - name: Build new driver versions
         shell: bash
         env:

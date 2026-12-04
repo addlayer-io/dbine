@@ -156,5 +156,12 @@ class ShardManifests(unittest.TestCase):
         self.assertEqual(manifest, meta("etcd") + meta("redis"))
 
 
+class ReleaseWorkflow(unittest.TestCase):
+    def test_shards_hand_their_manifests_to_the_app_jobs(self):
+        yml = (HERE.parent / ".github/workflows/release.yml").read_text("utf-8")
+        self.assertTrue("driver-shard/*.manifest.json" in yml, "the shards' artifact leaves out the manifests")
+        self.assertTrue("--prebuilt driver-prebuilt" in yml, "the app jobs don't take the shards' files")
+
+
 if __name__ == "__main__":
     unittest.main()
