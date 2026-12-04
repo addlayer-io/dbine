@@ -168,7 +168,7 @@ impl PgSession {
                 enum_map(&pairs)
             }
             Err(e) => {
-                tracing::debug!("{v:?}: no enum labels: {e}");
+                tracing::debug!("{v:?}: no se pudieron leer las etiquetas de los enum: {e}");
                 BTreeMap::new()
             }
         };
@@ -599,7 +599,7 @@ impl PgSession {
                         }
                     }
                 }
-                Err(e) => tracing::debug!("H2: no enum values: {e}"),
+                Err(e) => tracing::debug!("H2: no se pudieron leer los valores del enum: {e}"),
             }
         }
         if v != Variant::Denodo {

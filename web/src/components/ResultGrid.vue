@@ -841,7 +841,7 @@ const pickHeader = computed(() => {
   if (st.loading) return t('results:picker.loading');
   if (st.error) return t('results:picker.error', { table, error: st.error });
   if (!pickItems.value.length) return t('results:picker.none');
-  return t(h.label ? 'results:picker.first' : 'results:picker.noSearch', { n: pickItems.value.length, table });
+  return t(h.label ? 'results:picker.first' : 'results:picker.noSearch', { count: pickItems.value.length, table });
 });
 /** Under the input, at least 260 px wide; above it when fewer than 8 rows fit below and more fit above. */
 const pickPlace = computed(() => {
