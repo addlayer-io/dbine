@@ -37,7 +37,9 @@ export interface RelationDraft { from: ColumnRef; to: ColumnRef; name: string; o
 
 export type RelationIssue = 'sameColumn' | 'exists' | 'typeMismatch' | 'targetNotUnique';
 
-const clone = <T>(v: T): T => structuredClone(v);
+/** A deep copy. JSON, not structuredClone: the tables may come wrapped in a
+ *  reactive list's proxies, which structuredClone refuses. */
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const refOfTable = (t: TableSchema): DiagramRef => ({ schema: t.schema, name: t.name });
 const qualifiedKey = (t: { schema: string | null; name: string }) => `${t.schema ?? ''}.${t.name}`;
 const byQualified = (a: { schema: string | null; name: string }, b: { schema: string | null; name: string }) => {

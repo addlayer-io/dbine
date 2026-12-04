@@ -185,3 +185,14 @@ test("a diagram's snapshot holds its tables as they will be, scoped to them", ()
   assert.deepEqual([all.model.tables.map((t) => t.name), all.scope], [['customers', 'orders', 'pay'], { schemas: 'all', kinds: ['table'], objects: 'all' }]);
   assert.deepEqual(diagramSnapshot([{ ...customers, kind: 'collection', schema: null }], null, 'mongodb').scope.kinds, ['collection']);
 });
+
+test('tables that come wrapped in proxies (a reactive list) are edited without cloning errors', () => {
+  const wrap = (o) => new Proxy(o, {});
+  let d = startDraft([wrap(customers), wrap(orders)]);
+  d = addRelation(d, { from: { ...ref('orders'), column: 'id' }, to: { ...ref('customers'), column: 'id' }, name: 'fk_x', on_delete: 'CASCADE', on_update: null });
+  d = dropColumn(d, entryOf(d, ref('orders')).id, 'note');
+  d = dropRelation(d, entryOf(d, ref('orders')).id, 0);
+  d = dropTable(d, entryOf(d, ref('customers')).id);
+  assert.deepEqual(named(draftChanges(d)), [['drop', 'customers'], ['alter', 'orders']]);
+  assert.equal(diagramSnapshot(currentTables(d), null, 'postgres').model.tables.length, 1);
+});

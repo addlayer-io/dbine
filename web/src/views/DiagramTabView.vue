@@ -52,8 +52,8 @@ const { blocked: connBlocked, ensure: ensureConnection } = useConnectionGate(() 
 const tabs = useTabsStore();
 const { t } = useTranslation();
 
-/** Every table of the database. */
-const schema = ref<TableSchema[] | null>(null);
+/** Every table of the database (not deeply reactive: the draft copies what it changes). */
+const schema = shallowRef<TableSchema[] | null>(null);
 const error = ref<string | null>(null);
 const loading = ref(false);
 /** The saved diagram this tab shows; null: the database's own diagram. */
