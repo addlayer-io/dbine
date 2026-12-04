@@ -27450,6 +27450,9 @@
  "La consulta falló durante la ejecución; Drill no informa el detalle por REST (mirá el perfil de la consulta).": [
   "crates/drivers/drill/src/lib.rs"
  ],
+ "La consulta falló en «{0}»": [
+  "src-tauri/src/query_notice.rs"
+ ],
  "La consulta falló: la función requiere permisos de administrador del modelo": [
   "crates/drivers/powerbi/src/meta/fake.rs"
  ],
@@ -27488,6 +27491,9 @@
  ],
  "La consulta push se detuvo a los {0} s.": [
   "crates/drivers/ksqldb/src/lib.rs"
+ ],
+ "La consulta terminó en «{0}» ({1})": [
+  "src-tauri/src/query_notice.rs"
  ],
  "La consulta tiene que empezar con SELECT (el CREATE o el INSERT INTO los escribe DBine).": [
   "crates/drivers/ksqldb/src/scheduler.rs"
@@ -63663,6 +63669,9 @@
  ],
  "la etiqueta «{0}»": [
   "crates/drivers/lancedb/src/exec.rs"
+ ],
+ "la expresión regular no es válida: {0}": [
+  "src-tauri/src/commands/find_in_files.rs"
  ],
  "la fecha hasta la que se pide el acceso ya pasó": [
   "src-tauri/src/enterprise/mod.rs"

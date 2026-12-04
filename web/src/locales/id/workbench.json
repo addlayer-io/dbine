@@ -10,7 +10,8 @@
     "loadFailed": "Koneksi tidak dapat dimuat: {{error}}",
     "pickDatabase": "Pilih basis data di penjelajah: klik kanan › Kueri baru.",
     "projects": "Proyek",
-    "projectChanges_other": "{{count}} perubahan belum dikomit di proyek Anda"
+    "projectChanges_other": "{{count}} perubahan belum dikomit di proyek Anda",
+    "findInFiles": "Cari di berkas"
   },
   "welcome": {
     "tagline": "Pengelola basis data multi-mesin",
@@ -93,7 +94,11 @@
     "unsaved": "Belum disimpan",
     "fileDiffSuffix": "(perubahan)",
     "noBase": "tanpa basis data",
-    "revealInProjects": "Tampilkan di Proyek"
+    "revealInProjects": "Tampilkan di Proyek",
+    "keep": "Biarkan terbuka",
+    "unpin": "Lepas sematan tab",
+    "pinned": "Disematkan",
+    "reopenClosed": "Buka kembali tab yang ditutup"
   },
   "quickPick": {
     "noResults": "Tidak ada hasil"

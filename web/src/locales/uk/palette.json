@@ -6,7 +6,8 @@
       "newScheduledTask": "Нове заплановане завдання",
       "newNotebook": "Новий блокнот",
       "closeOtherTabs": "Закрити інші вкладки",
-      "closeAllTabs": "Закрити всі вкладки"
+      "closeAllTabs": "Закрити всі вкладки",
+      "togglePinTab": "Закріпити або відкріпити вкладку"
     },
     "palette": {
       "open": "Показати всі команди"
@@ -20,7 +21,8 @@
       "showLibrary": "Показати бібліотеку скриптів",
       "showHistory": "Показати історію",
       "showScheduled": "Показати заплановані завдання",
-      "revealActive": "Показати вкладку в провіднику"
+      "revealActive": "Показати вкладку в провіднику",
+      "findInFiles": "Пошук у файлах"
     },
     "editor": {
       "runSelection": "Виконати виділене",

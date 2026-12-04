@@ -27,7 +27,8 @@
       "newWindow": "Jendela baru",
       "closeTab": "Tutup tab",
       "save": "Simpan",
-      "open": "Buka berkas…"
+      "open": "Buka berkas…",
+      "reopenClosedTab": "Buka kembali tab yang ditutup"
     },
     "app": {
       "settings": "Pengaturan",

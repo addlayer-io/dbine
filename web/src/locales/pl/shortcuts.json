@@ -27,7 +27,8 @@
       "newWindow": "Nowe okno",
       "closeTab": "Zamknij kartę",
       "save": "Zapisz",
-      "open": "Otwórz plik…"
+      "open": "Otwórz plik…",
+      "reopenClosedTab": "Otwórz ponownie zamkniętą kartę"
     },
     "app": {
       "settings": "Ustawienia",

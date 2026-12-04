@@ -27,5 +27,20 @@
   "lines_other": "{{count}} lines",
   "none": "No results.",
   "column": "Column",
-  "columns": "Columns"
+  "columns": "Columns",
+  "files": {
+    "title": "Find in files",
+    "placeholder": "Text in project files, the Library and saved queries",
+    "regex": "Regular expression",
+    "searching": "Searching…",
+    "none": "No results.",
+    "hits_one": "1 result",
+    "hits_other": "{{count}} results",
+    "inFiles_one": "in 1 file",
+    "inFiles_other": "in {{count}} files",
+    "truncated": "Showing the first 5,000 results: narrow your search.",
+    "projects": "Projects",
+    "library": "Library",
+    "queries": "Saved queries"
+  }
 }

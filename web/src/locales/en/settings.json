@@ -65,7 +65,9 @@
     "gridFontSize": "Grid font size",
     "gridFontSizeHelp": "The cells of the results grid; rows grow with the text.",
     "gridTypes": "Data type in headers",
-    "gridTypesHelp": "The type of each column, in small text under its name, in the results grids."
+    "gridTypesHelp": "The type of each column, in small text under its name, in the results grids.",
+    "longQueryNotice": "Notify when a long query finishes",
+    "longQueryNoticeHelp": "A system notification when an editor query takes at least this many seconds and its window isn't in front. It says which connection it finished or failed on and how long it took; never the query text or any data. Linked phones use the same time."
   },
   "sync": {
     "folderDialogTitle": "Folder for the DBine backup",

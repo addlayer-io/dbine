@@ -19,5 +19,18 @@
   "lines_other": "{{count}} baris",
   "none": "Tidak ada hasil.",
   "column": "Kolom",
-  "columns": "Kolom"
+  "columns": "Kolom",
+  "files": {
+    "title": "Cari di berkas",
+    "placeholder": "Teks di berkas proyek, Pustaka, dan kueri tersimpan",
+    "regex": "Ekspresi reguler",
+    "searching": "Mencari…",
+    "none": "Tidak ada hasil.",
+    "hits_other": "{{count}} hasil",
+    "inFiles_other": "di {{count}} berkas",
+    "truncated": "Menampilkan 5.000 hasil pertama: persempit pencarian.",
+    "projects": "Proyek",
+    "library": "Pustaka",
+    "queries": "Kueri tersimpan"
+  }
 }

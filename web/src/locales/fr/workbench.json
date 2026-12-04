@@ -12,7 +12,8 @@
     "projects": "Projets",
     "projectChanges_one": "{{count}} modification non validée dans vos projets",
     "projectChanges_other": "{{count}} modifications non validées dans vos projets",
-    "projectChanges_many": "{{count}} modifications non validées dans vos projets"
+    "projectChanges_many": "{{count}} modifications non validées dans vos projets",
+    "findInFiles": "Rechercher dans les fichiers"
   },
   "welcome": {
     "tagline": "Gestionnaire de bases de données multimoteur",
@@ -101,7 +102,11 @@
     "groupTitleCollapse_many": "{{name}} : {{count}} onglets · cliquez pour réduire",
     "fileDiffSuffix": "(modifications)",
     "noBase": "sans base",
-    "revealInProjects": "Afficher dans Projets"
+    "revealInProjects": "Afficher dans Projets",
+    "keep": "Garder ouvert",
+    "unpin": "Désépingler l'onglet",
+    "pinned": "Épinglé",
+    "reopenClosed": "Rouvrir l'onglet fermé"
   },
   "quickPick": {
     "noResults": "Aucun résultat"

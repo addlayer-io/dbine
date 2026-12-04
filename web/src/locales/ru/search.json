@@ -31,5 +31,24 @@
   "lines_other": "{{count}} строки",
   "none": "Результатов нет.",
   "column": "Столбец",
-  "columns": "Столбцы"
+  "columns": "Столбцы",
+  "files": {
+    "title": "Поиск в файлах",
+    "placeholder": "Текст в файлах проектов, Библиотеке и сохранённых запросах",
+    "regex": "Регулярное выражение",
+    "searching": "Поиск…",
+    "none": "Нет результатов.",
+    "hits_one": "{{count}} результат",
+    "hits_few": "{{count}} результата",
+    "hits_many": "{{count}} результатов",
+    "hits_other": "{{count}} результата",
+    "inFiles_one": "в {{count}} файле",
+    "inFiles_few": "в {{count}} файлах",
+    "inFiles_many": "в {{count}} файлах",
+    "inFiles_other": "в {{count}} файла",
+    "truncated": "Показаны первые 5 000 результатов: уточните поиск.",
+    "projects": "Проекты",
+    "library": "Библиотека",
+    "queries": "Сохранённые запросы"
+  }
 }

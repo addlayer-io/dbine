@@ -23,5 +23,20 @@
   "lines_other": "{{count}} Zeilen",
   "none": "Keine Ergebnisse.",
   "column": "Spalte",
-  "columns": "Spalten"
+  "columns": "Spalten",
+  "files": {
+    "title": "In Dateien suchen",
+    "placeholder": "Text in Projektdateien, der Bibliothek und gespeicherten Abfragen",
+    "regex": "Regulärer Ausdruck",
+    "searching": "Suche läuft…",
+    "none": "Keine Ergebnisse.",
+    "hits_one": "1 Treffer",
+    "hits_other": "{{count}} Treffer",
+    "inFiles_one": "in 1 Datei",
+    "inFiles_other": "in {{count}} Dateien",
+    "truncated": "Es werden die ersten 5.000 Treffer angezeigt: Grenzen Sie die Suche ein.",
+    "projects": "Projekte",
+    "library": "Bibliothek",
+    "queries": "Gespeicherte Abfragen"
+  }
 }

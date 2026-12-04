@@ -19,5 +19,18 @@
   "lines_other": "{{count}} 行",
   "none": "没有结果。",
   "column": "列",
-  "columns": "列"
+  "columns": "列",
+  "files": {
+    "title": "在文件中查找",
+    "placeholder": "项目文件、库和已保存的查询中的文本",
+    "regex": "正则表达式",
+    "searching": "正在搜索…",
+    "none": "没有结果。",
+    "hits_other": "{{count}} 个结果",
+    "inFiles_other": "位于 {{count}} 个文件中",
+    "truncated": "仅显示前 5,000 个结果：请缩小搜索范围。",
+    "projects": "项目",
+    "library": "库",
+    "queries": "已保存的查询"
+  }
 }

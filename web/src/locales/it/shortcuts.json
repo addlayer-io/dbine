@@ -27,7 +27,8 @@
       "newWindow": "Nuova finestra",
       "closeTab": "Chiudi la scheda",
       "save": "Salva",
-      "open": "Apri file…"
+      "open": "Apri file…",
+      "reopenClosedTab": "Riapri la scheda chiusa"
     },
     "app": {
       "settings": "Impostazioni",

@@ -6,7 +6,8 @@
       "newScheduledTask": "새 예약 작업",
       "newNotebook": "새 노트북",
       "closeOtherTabs": "다른 탭 닫기",
-      "closeAllTabs": "모든 탭 닫기"
+      "closeAllTabs": "모든 탭 닫기",
+      "togglePinTab": "탭 고정 또는 고정 해제"
     },
     "palette": {
       "open": "모든 명령 표시"
@@ -20,7 +21,8 @@
       "showLibrary": "스크립트 라이브러리 표시",
       "showHistory": "기록 표시",
       "showScheduled": "예약된 작업 표시",
-      "revealActive": "탐색기에서 탭 보기"
+      "revealActive": "탐색기에서 탭 보기",
+      "findInFiles": "파일에서 찾기"
     },
     "editor": {
       "runSelection": "선택 영역 실행",

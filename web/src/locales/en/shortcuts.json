@@ -27,7 +27,8 @@
       "newWindow": "New window",
       "closeTab": "Close the tab",
       "save": "Save",
-      "open": "Open file…"
+      "open": "Open file…",
+      "reopenClosedTab": "Reopen the closed tab"
     },
     "app": {
       "settings": "Settings",

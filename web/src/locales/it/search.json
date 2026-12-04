@@ -27,5 +27,22 @@
   "lines_other": "{{count}} righe",
   "none": "Nessun risultato.",
   "column": "Colonna",
-  "columns": "Colonne"
+  "columns": "Colonne",
+  "files": {
+    "title": "Cerca nei file",
+    "placeholder": "Testo nei file dei progetti, nella Libreria e nelle query salvate",
+    "regex": "Espressione regolare",
+    "searching": "Ricerca in corso…",
+    "none": "Nessun risultato.",
+    "hits_one": "1 risultato",
+    "hits_many": "{{count}} risultati",
+    "hits_other": "{{count}} risultati",
+    "inFiles_one": "in 1 file",
+    "inFiles_many": "in {{count}} file",
+    "inFiles_other": "in {{count}} file",
+    "truncated": "Vengono mostrati i primi 5.000 risultati: restringi la ricerca.",
+    "projects": "Progetti",
+    "library": "Libreria",
+    "queries": "Query salvate"
+  }
 }

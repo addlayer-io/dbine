@@ -65,7 +65,9 @@
     "lineagePbiAdminScanHelp": "Dengan ini, pencarian tahu model mana yang membaca suatu sumber tanpa membukanya satu per satu. Diperlukan peran administrator Power BI dan otorisasi sekali per koneksi (izin hanya-baca). Jika tidak memungkinkan, atau dinonaktifkan, model dibaca satu per satu.",
     "lineagePbiAdminConnection": "API admin: {{name}}",
     "lineagePbiAdminAuthorize": "Otorisasi API admin…",
-    "lineagePbiAdminAuthorized": "API admin Power BI telah diotorisasi."
+    "lineagePbiAdminAuthorized": "API admin Power BI telah diotorisasi.",
+    "longQueryNotice": "Beri tahu saat kueri panjang selesai",
+    "longQueryNoticeHelp": "Notifikasi sistem saat kueri editor berjalan sekurang-kurangnya sekian detik dan jendelanya tidak di depan. Notifikasi menyebutkan pada koneksi mana kueri selesai atau gagal dan berapa lama; tidak pernah berisi teks kueri atau data. Ponsel yang tertaut memakai waktu yang sama."
   },
   "sync": {
     "folderDialogTitle": "Folder untuk cadangan DBine",

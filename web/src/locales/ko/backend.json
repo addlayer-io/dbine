@@ -22208,5 +22208,8 @@
   "Batch": "Batch",
   "Parallelism": "Parallelism",
   "Relationship": "Relationship",
-  "Seek": "Seek"
+  "Seek": "Seek",
+  "la expresión regular no es válida: {0}": "정규식이 올바르지 않습니다: {0}",
+  "La consulta terminó en «{0}» ({1})": "「{0}」에서 쿼리가 끝났습니다({1})",
+  "La consulta falló en «{0}»": "「{0}」에서 쿼리가 실패했습니다"
 }

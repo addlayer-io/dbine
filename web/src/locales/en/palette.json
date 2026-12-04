@@ -6,7 +6,8 @@
       "newScheduledTask": "New scheduled task",
       "newNotebook": "New notebook",
       "closeOtherTabs": "Close other tabs",
-      "closeAllTabs": "Close all tabs"
+      "closeAllTabs": "Close all tabs",
+      "togglePinTab": "Pin or unpin the tab"
     },
     "palette": {
       "open": "Show all commands"
@@ -20,7 +21,8 @@
       "showLibrary": "Show script library",
       "showHistory": "Show history",
       "showScheduled": "Show scheduled tasks",
-      "revealActive": "Reveal tab in Explorer"
+      "revealActive": "Reveal tab in Explorer",
+      "findInFiles": "Find in files"
     },
     "editor": {
       "runSelection": "Run selection",

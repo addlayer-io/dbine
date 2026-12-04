@@ -19,5 +19,18 @@
   "lines_other": "{{count}} 行",
   "none": "結果なし。",
   "column": "列",
-  "columns": "列"
+  "columns": "列",
+  "files": {
+    "title": "ファイル内を検索",
+    "placeholder": "プロジェクトのファイル、ライブラリ、保存済みクエリ内のテキスト",
+    "regex": "正規表現",
+    "searching": "検索中…",
+    "none": "結果がありません。",
+    "hits_other": "{{count}} 件の結果",
+    "inFiles_other": "{{count}} 個のファイル内",
+    "truncated": "最初の 5,000 件の結果を表示しています。検索条件を絞り込んでください。",
+    "projects": "プロジェクト",
+    "library": "ライブラリ",
+    "queries": "保存済みクエリ"
+  }
 }

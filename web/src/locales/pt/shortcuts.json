@@ -27,7 +27,8 @@
       "newWindow": "Nova janela",
       "closeTab": "Fechar a aba",
       "save": "Salvar",
-      "open": "Abrir arquivo…"
+      "open": "Abrir arquivo…",
+      "reopenClosedTab": "Reabrir a aba fechada"
     },
     "app": {
       "settings": "Configurações",

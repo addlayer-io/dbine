@@ -6,7 +6,8 @@
       "newScheduledTask": "Nowe zaplanowane zadanie",
       "newNotebook": "Nowy notebook",
       "closeOtherTabs": "Zamknij pozostałe karty",
-      "closeAllTabs": "Zamknij wszystkie karty"
+      "closeAllTabs": "Zamknij wszystkie karty",
+      "togglePinTab": "Przypnij lub odepnij kartę"
     },
     "palette": {
       "open": "Pokaż wszystkie polecenia"
@@ -20,7 +21,8 @@
       "showLibrary": "Pokaż bibliotekę skryptów",
       "showHistory": "Pokaż historię",
       "showScheduled": "Pokaż zaplanowane zadania",
-      "revealActive": "Pokaż kartę w eksploratorze"
+      "revealActive": "Pokaż kartę w eksploratorze",
+      "findInFiles": "Szukaj w plikach"
     },
     "editor": {
       "runSelection": "Uruchom zaznaczenie",

@@ -6,7 +6,8 @@
       "newScheduledTask": "Tugas terjadwal baru",
       "newNotebook": "Notebook baru",
       "closeOtherTabs": "Tutup tab lainnya",
-      "closeAllTabs": "Tutup semua tab"
+      "closeAllTabs": "Tutup semua tab",
+      "togglePinTab": "Sematkan atau lepas sematan tab"
     },
     "palette": {
       "open": "Tampilkan semua perintah"
@@ -20,7 +21,8 @@
       "showLibrary": "Tampilkan pustaka skrip",
       "showHistory": "Tampilkan riwayat",
       "showScheduled": "Tampilkan tugas terjadwal",
-      "revealActive": "Tampilkan tab di penjelajah"
+      "revealActive": "Tampilkan tab di penjelajah",
+      "findInFiles": "Cari di berkas"
     },
     "editor": {
       "runSelection": "Jalankan pilihan",

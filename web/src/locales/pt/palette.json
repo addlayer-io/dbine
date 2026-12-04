@@ -6,7 +6,8 @@
       "newScheduledTask": "Nova tarefa agendada",
       "newNotebook": "Novo notebook",
       "closeOtherTabs": "Fechar as outras abas",
-      "closeAllTabs": "Fechar todas as abas"
+      "closeAllTabs": "Fechar todas as abas",
+      "togglePinTab": "Fixar ou desafixar a aba"
     },
     "palette": {
       "open": "Mostrar todos os comandos"
@@ -20,7 +21,8 @@
       "showLibrary": "Mostrar a biblioteca de scripts",
       "showHistory": "Mostrar o histórico",
       "showScheduled": "Mostrar as tarefas agendadas",
-      "revealActive": "Mostrar a aba no explorador"
+      "revealActive": "Mostrar a aba no explorador",
+      "findInFiles": "Buscar em arquivos"
     },
     "editor": {
       "runSelection": "Executar a seleção",

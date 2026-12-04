@@ -27,7 +27,8 @@
       "newWindow": "新しいウィンドウ",
       "closeTab": "タブを閉じる",
       "save": "保存",
-      "open": "ファイルを開く…"
+      "open": "ファイルを開く…",
+      "reopenClosedTab": "閉じたタブを開き直す"
     },
     "app": {
       "settings": "設定",

@@ -6,7 +6,8 @@
       "newScheduledTask": "Neue geplante Aufgabe",
       "newNotebook": "Neues Notebook",
       "closeOtherTabs": "Andere Tabs schließen",
-      "closeAllTabs": "Alle Tabs schließen"
+      "closeAllTabs": "Alle Tabs schließen",
+      "togglePinTab": "Tab anheften oder lösen"
     },
     "palette": {
       "open": "Alle Befehle anzeigen"
@@ -20,7 +21,8 @@
       "showLibrary": "Skriptbibliothek anzeigen",
       "showHistory": "Verlauf anzeigen",
       "showScheduled": "Geplante Aufgaben anzeigen",
-      "revealActive": "Tab im Explorer anzeigen"
+      "revealActive": "Tab im Explorer anzeigen",
+      "findInFiles": "In Dateien suchen"
     },
     "editor": {
       "runSelection": "Auswahl ausführen",
