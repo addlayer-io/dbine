@@ -312,6 +312,7 @@ mod tests {
             keys: vec![Some(k.into())],
             n: 1,
             values: vec![Some(1.0)],
+            numbers: vec![1],
         };
         let grouped = |dropped| aggregate::Grouped {
             groups: vec![g("a"), g("b"), g("c")],

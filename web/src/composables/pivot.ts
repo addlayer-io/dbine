@@ -7,7 +7,9 @@
 //
 // Totals and "Otros" merge the groups' measures, never their results:
 // counts and sums add (NULL adds nothing), minimums and maximums fold, and
-// an average is the merged sum over the merged count.
+// an average is the merged sum over the merged count of numbers (the
+// client paths count them apart: `GroupStats.numbers`; the server's
+// COUNT(c) of a column it can sum counts only numbers).
 
 import type { AggFn, Cell, GroupStats, Measure, ResultColumn } from '../api/types';
 import type { PivotSettings, PivotValue } from './pivotSettings';
@@ -93,10 +95,10 @@ export function groupLoaded(columns: ResultColumn[], rows: Cell[][], req: PivotR
     cols.forEach((c, m) => addTo(g.accs[m], c < 0 ? (req.measures[m].column === null ? true : null) : row[c]));
   }
   const groups: GroupStats[] = [...byKey.values()]
-    .map((g) => ({ keys: g.keys, n: g.n, values: g.accs.map((a, m) => valueOf(a, req.measures[m].func)) }))
+    .map((g) => ({ keys: g.keys, n: g.n, values: g.accs.map((a, m) => valueOf(a, req.measures[m].func)), numbers: g.accs.map((a) => a.nums) }))
     .sort((a, b) => compareKeys(a.keys, b.keys));
   if (!req.keys.length && !groups.length) {
-    groups.push({ keys: [], n: 0, values: req.measures.map((m) => valueOf(newAcc(), m.func)) });
+    groups.push({ keys: [], n: 0, values: req.measures.map((m) => valueOf(newAcc(), m.func)), numbers: req.measures.map(() => 0) });
   }
   const truncated = groups.length > maxGroups;
   return { groups: groups.slice(0, maxGroups), method: 'loaded', rows_scanned: rows.length, rows_capped: false, groups_truncated: truncated };
@@ -157,21 +159,26 @@ export interface PivotTable {
   totals: boolean;
 }
 
-/** Merged measures: `m[i]` for measure `i`. */
-type Merged = (number | null)[];
-function mergeInto(into: Merged, values: (number | null)[], funcs: AggFn[]) {
+/** Merged measures (`values[i]` for measure `i`) and, from the client
+ *  paths, how many numbers each one saw (`numbers`, summed). */
+interface Merged { values: (number | null)[]; numbers: number[] | null }
+function mergeInto(into: Merged, g: GroupStats, funcs: AggFn[]) {
   funcs.forEach((f, i) => {
-    const v = values[i] ?? null;
+    const v = g.values[i] ?? null;
     if (v === null) return;
-    const cur = into[i];
-    into[i] = cur === null ? v : f === 'min' ? Math.min(cur, v) : f === 'max' ? Math.max(cur, v) : cur + v;
+    const cur = into.values[i];
+    into.values[i] = cur === null ? v : f === 'min' ? Math.min(cur, v) : f === 'max' ? Math.max(cur, v) : cur + v;
   });
+  if (into.numbers && g.numbers) g.numbers.forEach((k, i) => { into.numbers![i] += k; });
 }
-/** A pivot value from merged measures: an average divides its sum by its count. */
+/** A pivot value from merged measures: an average divides its sum by how
+ *  many numbers it saw (its count measure, when the groups carry no
+ *  numbers). */
 function reduce(m: Merged, slots: number[][]): (number | null)[] {
   return slots.map((s) => {
-    if (s.length === 1) return m[s[0]];
-    const [sum, count] = [m[s[0]], m[s[1]]];
+    if (s.length === 1) return m.values[s[0]];
+    const sum = m.values[s[0]];
+    const count = m.numbers ? m.numbers[s[1]] : m.values[s[1]];
     return sum === null || !count ? null : sum / count;
   });
 }
@@ -206,7 +213,8 @@ export function shapePivot(s: PivotSettings, req: PivotRequest, data: PivotData,
   const rowAt = new Map(rows.map((k, i) => [id(k), i]));
   const colAt = new Map(allCols.map((k, i) => [id(k), Math.min(i, PIVOT_MAX_COLUMNS)]));
   const nc = colKeys.length;
-  const blank = (): Merged => funcs.map(() => null);
+  const counted = groups.some((g) => !!g.numbers?.length);
+  const blank = (): Merged => ({ values: funcs.map(() => null), numbers: counted ? funcs.map(() => 0) : null });
   const cellM = new Map<number, Merged>();
   const rowM = rows.map(blank);
   const colM = colKeys.map(blank);
@@ -217,10 +225,10 @@ export function shapePivot(s: PivotSettings, req: PivotRequest, data: PivotData,
     const at = r * nc + c;
     let m = cellM.get(at);
     if (!m) { m = blank(); cellM.set(at, m); }
-    mergeInto(m, g.values, funcs);
-    mergeInto(rowM[r], g.values, funcs);
-    mergeInto(colM[c], g.values, funcs);
-    mergeInto(grandM, g.values, funcs);
+    mergeInto(m, g, funcs);
+    mergeInto(rowM[r], g, funcs);
+    mergeInto(colM[c], g, funcs);
+    mergeInto(grandM, g, funcs);
   }
   const cells = new Map<number, (number | null)[]>();
   const ranges: ({ min: number; max: number } | null)[] = req.slots.map(() => null);

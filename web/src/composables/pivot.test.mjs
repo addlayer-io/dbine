@@ -39,7 +39,7 @@ test('loaded rows group as the backend does', () => {
   const req = { keys: ['r'], measures: [{ column: null, func: 'count' }, { column: 'v', func: 'count' }, { column: 'v', func: 'sum' }], slots: [] };
   const d = groupLoaded(cols, rows, req);
   assert.deepEqual(d.groups.map((g) => g.keys[0]), ['9', '10', 'a', 'b', 'true', null]);
-  assert.deepEqual(d.groups.find((g) => g.keys[0] === 'b'), { keys: ['b'], n: 3, values: [3, 2, 4] });
+  assert.deepEqual(d.groups.find((g) => g.keys[0] === 'b'), { keys: ['b'], n: 3, values: [3, 2, 4], numbers: [3, 2, 2] });
   assert.deepEqual(d.groups[0].values, [1, 1, null]); // "x" counts, sums nothing
   assert.deepEqual([d.method, d.rows_scanned, d.groups_truncated], ['loaded', 8, false]);
   assert.equal(groupLoaded(cols, rows, req, 2).groups_truncated, true);
@@ -155,4 +155,18 @@ test('groups dropped past the memory cap leave no totals', () => {
   // A plain cut keeps its totals.
   const cut = shapePivot(s, req, data(groups, { groups_truncated: true }), L);
   assert.deepEqual([cut.totals, cut.dropped], [true, false]);
+});
+
+test('an average divides by the numeric cells only, as the chart does', () => {
+  const s = { rows: ['r'], columns: [], values: [{ column: 'v', func: 'avg' }, { column: 'v', func: 'count' }], scale: false };
+  const req = pivotRequest(s);
+  const cols = [{ name: 'r', type_name: '' }, { name: 'v', type_name: '' }];
+  const d = groupLoaded(cols, [['a', 10], ['a', 'n/a'], ['b', 4], ['b', 8], ['b', null]], req);
+  const t = shapePivot(s, req, d, L);
+  // avg(a) = 10 (not 5); "Cantidad de v" still counts every non-null cell.
+  assert.deepEqual([t.cells.get(0), t.cells.get(1)], [[10, 2], [6, 2]]);
+  assert.deepEqual(t.grand, [22 / 3, 4]);
+  // The server's groups carry no numeric counts: COUNT(v) divides there.
+  const server = shapePivot(s, req, data([{ keys: ['a'], n: 2, values: [30, 3] }]), L);
+  assert.deepEqual(server.cells.get(0), [10, 3]);
 });

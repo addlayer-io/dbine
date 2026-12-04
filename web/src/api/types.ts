@@ -1892,6 +1892,10 @@ export interface GroupStats {
   keys: (string | null)[];
   n: number;
   values: (number | null)[];
+  /** The client path's: per measure, how many of its cells were numbers
+   *  (an average's divisor). Absent from the server, whose COUNT of a
+   *  summed column counts numbers. */
+  numbers?: number[];
 }
 /** What `pivot_aggregate` returns: the groups over the whole result. */
 export interface PivotGroups {

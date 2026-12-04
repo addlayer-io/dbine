@@ -121,6 +121,11 @@ pub struct GroupStats {
     pub keys: Vec<Option<String>>,
     pub n: u64,
     pub values: Vec<Option<f64>>,
+    /// The client path's: per measure, how many of its cells were numbers
+    /// (what an average divides by; `COUNT(c)` also counts the rest). Empty
+    /// from the server, whose `COUNT` of a column it can sum counts numbers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<u64>,
 }
 
 fn default_max_groups() -> u32 {
@@ -733,6 +738,7 @@ pub fn groups_from_grouped(spec: &AggregateSpec, rows: &[Vec<Value>]) -> Result<
             values: (0..spec.measures.len())
                 .map(|i| num(&r[base + 1 + i]))
                 .collect(),
+            numbers: Vec::new(),
         });
     }
     if base == 0 {
@@ -762,6 +768,7 @@ fn empty_total(spec: &AggregateSpec) -> GroupStats {
             .iter()
             .map(|m| Acc::default().value(m.func))
             .collect(),
+        numbers: Vec::new(),
     }
 }
 
@@ -1043,6 +1050,7 @@ impl Aggregator {
                     .zip(&spec.measures)
                     .map(|(a, m)| a.value(m.func))
                     .collect(),
+                numbers: accs.iter().map(|a| a.nums).collect(),
             })
             .collect();
         groups.sort_by(|a, b| order_keys(&a.keys, &b.keys));
@@ -1665,6 +1673,31 @@ mod tests {
     }
 
     #[test]
+    fn the_client_counts_the_numbers_an_average_divides_by() {
+        let s = spec(
+            "r",
+            None,
+            vec![m(Some("v"), AggFn::Sum), m(Some("v"), AggFn::Count)],
+            10,
+        );
+        let rows = vec![
+            vec![json!("a"), json!(10)],
+            vec![json!("a"), json!("n/a")],
+            vec![json!("a"), json!(null)],
+        ];
+        let g = feed_groups(ChartKind::Group(s.clone()), 100, &["r", "v"], &rows);
+        // COUNT(v) counts "n/a"; the sum, and an average's divisor, only 10.
+        assert_eq!(
+            (g.groups[0].values.clone(), g.groups[0].numbers.clone()),
+            (vec![Some(10.0), Some(2.0)], vec![1, 1])
+        );
+        // The server's groups carry none (its COUNT of a summed column counts numbers).
+        let server =
+            groups_from_grouped(&s, &[vec![json!("a"), json!(2), json!(10), json!(1)]]).unwrap();
+        assert!(server[0].numbers.is_empty());
+    }
+
+    #[test]
     fn a_total_without_keys_is_one_group_even_with_no_rows() {
         let s = AggregateSpec {
             x: None,
@@ -1679,7 +1712,8 @@ mod tests {
             vec![GroupStats {
                 keys: vec![],
                 n: 0,
-                values: vec![Some(0.0), None]
+                values: vec![Some(0.0), None],
+                numbers: vec![],
             }]
         );
         let h = Aggregator::new(
@@ -2059,12 +2093,14 @@ mod tests {
                 GroupStats {
                     keys: vec![Some("n".into()), Some("a".into()), Some("1".into())],
                     n: 3,
-                    values: vec![Some(30.5), Some(2.0)]
+                    values: vec![Some(30.5), Some(2.0)],
+                    numbers: vec![],
                 },
                 GroupStats {
                     keys: vec![Some("n".into()), None, Some("true".into())],
                     n: 1,
-                    values: vec![None, Some(0.0)]
+                    values: vec![None, Some(0.0)],
+                    numbers: vec![],
                 },
             ]
         );
@@ -2082,7 +2118,8 @@ mod tests {
             vec![GroupStats {
                 keys: vec![],
                 n: 0,
-                values: vec![None, Some(0.0)]
+                values: vec![None, Some(0.0)],
+                numbers: vec![],
             }]
         );
     }

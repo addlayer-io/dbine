@@ -970,6 +970,7 @@ fn expected_pivot() -> Vec<GroupStats> {
                     nums.iter().copied().reduce(f64::min),
                     nums.iter().copied().reduce(f64::max),
                 ],
+                numbers: Vec::new(),
             }
         })
         .collect();
