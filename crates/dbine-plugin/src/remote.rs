@@ -2347,6 +2347,22 @@ impl Session for RemoteSession {
             _ => Err(unexpected()),
         }
     }
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        match self
+            .host
+            .call(Call::RoutineParameters {
+                session: self.id,
+                routine: routine.clone(),
+            })
+            .await?
+        {
+            Reply::Routines(v) => Ok(v),
+            _ => Err(unexpected()),
+        }
+    }
     async fn job_script(&mut self, id: &str) -> Result<String> {
         match self
             .host
@@ -3101,6 +3117,17 @@ mod tests {
         assert_eq!(s.own_process_id().await.unwrap(), None);
         assert_eq!(s.statement_progress("53").await.unwrap(), None);
         assert_eq!(s.statement_stats("SELECT 1").await.unwrap(), None);
+        // A routine's parameters: the call reaches the host, and its refusal
+        // comes back as `Unsupported`, which the app reads as none.
+        let routine = ObjectRef {
+            kind: "procedure".into(),
+            schema: Some("dbo".into()),
+            name: "p".into(),
+        };
+        match s.routine_parameters(&routine).await {
+            Err(Error::Unsupported(m)) => assert!(m.contains("RoutineParameters"), "{m}"),
+            other => panic!("{other:?}"),
+        }
     }
 
     /// A host published before `ScriptChanges` answers `Unsupported`: the

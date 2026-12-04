@@ -65,5 +65,16 @@
     "reject": "Rejeter",
     "acceptAll": "Tout accepter",
     "rejectAll": "Tout rejeter"
+  },
+  "star": {
+    "expand": "Développer les colonnes"
+  },
+  "join": {
+    "fk": "Clé étrangère vers {{table}}",
+    "related": "Liée par clé étrangère à {{table}}"
+  },
+  "columnList": {
+    "insert": "Colonnes à insérer (hors identité et calculées)",
+    "update": "Colonnes à mettre à jour"
   }
 }

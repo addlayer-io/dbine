@@ -3059,6 +3059,15 @@ impl Session for MySqlSession {
         self.function_catalog_impl().await
     }
 
+    /// A stored routine's parameters from `information_schema.PARAMETERS`
+    /// (see `functions`).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     /// What the object uses: the catalog where it records it (a view's
     /// tables and functions, a trigger's table, foreign keys), then its
     /// code (see `references`).

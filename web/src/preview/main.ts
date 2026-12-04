@@ -679,7 +679,8 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
       if (cmd === 'list_secret_accounts') return SAMPLE_ACCOUNTS;
       if (view === 'query') {
         if (cmd === 'save_query') return (a?.args as { query: unknown }).query;
-        if (cmd === 'lint_script') return [];
+        // sample=editor finds `select *` (its quick fix expands the star).
+        if (cmd === 'lint_script' && params.get('sample') !== 'editor') return [];
         // …&tx=open: Manual leaves a transaction open.
         if (cmd === 'set_tab_autocommit' || cmd === 'tab_transaction_state') return params.get('tx') === 'open' && !(a?.args as { autocommit?: boolean }).autocommit ? 'open' : null;
         if (cmd === 'get_query') {

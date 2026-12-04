@@ -22211,5 +22211,8 @@
   "La consulta terminó en «{0}» ({1})": "クエリが「{0}」で終了しました（{1}）",
   "La consulta falló en «{0}»": "クエリが「{0}」で失敗しました",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " 本番タグ「{0}」が付いています。MCP では読み取りを超える操作は行われません。",
-  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "接続「{0}」には本番タグ「{1}」が付いています。AI はこの接続で読み取りを超える操作を行いません。"
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "接続「{0}」には本番タグ「{1}」が付いています。AI はこの接続で読み取りを超える操作を行いません。",
+  "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces にはユーザー定義関数がありません",
+  "este motor no informa los parámetros de sus rutinas": "このエンジンはルーチンのパラメーター情報を返しません",
+  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません"
 }

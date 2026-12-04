@@ -6,7 +6,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { api, errorMessage } from '../api/client';
 import { locale, t } from '../i18n';
 import { tb } from '../i18n/backend';
-import type { QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, ConfirmItem } from '../api/types';
+import type { FunctionKind, QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, ConfirmItem } from '../api/types';
 import CodeEditor from '../components/CodeEditor.vue';
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.vue';
 import ResultsPane from '../components/ResultsPane.vue';
@@ -44,6 +44,8 @@ import { nameAt, unknownNames, type NameIndex } from '../composables/nameRefs';
 import { daxOtherNames } from '../composables/daxLanguage';
 import { useTableHover } from '../composables/tableHoverData';
 import { functionCatalog, loadFunctionCatalog } from '../composables/functionCatalog';
+import { completionTables, loadCompletionSchema } from '../composables/completionTables';
+import { loadRoutineSignatures, routineSignatures } from '../composables/routineParams';
 import {
   fillParams, findParams, guessType, hasNull, paramItems, paramMarkers, silentValues, type ParamItem, type ParamTarget, type ParamValue,
 } from '../composables/queryParams';
@@ -275,6 +277,11 @@ const otherNames = computed(() => {
  *  tab moves to another database (composables/functionCatalog.ts). */
 const functions = computed(() => functionCatalog(props.tab.connectionId, props.tab.database));
 const loadFunctions = () => loadFunctionCatalog(props.tab.connectionId, props.tab.database);
+/** Smarter completion: the tables' keys and foreign keys (read once per
+ *  database on the first need), and the user's routines' parameters (once
+ *  per routine). */
+const tables = computed(() => completionTables(props.tab.connectionId, props.tab.database));
+const routines = computed(() => routineSignatures(props.tab.connectionId, props.tab.database));
 
 /** On engines whose queries read the connection's other databases
  *  (`db.table`), those databases for completion: each one's names once
@@ -1969,9 +1976,12 @@ function runOverflow(i: number) {
           v-model="text"
           :language="editorLanguage"
           :dialect="editorDialect"
+          :driver-id="driver?.id ?? ''"
           :schema="schema"
           :other-names="otherNames"
           :functions="functions"
+          :tables="tables"
+          :routines="routines"
           :databases="otherDatabases"
           :placeholder="$t('query:editorPlaceholder')"
           :lint="lintSource"
@@ -1987,6 +1997,8 @@ function runOverflow(i: number) {
           @need-prefix="searchPrefix"
           @need-names="loadNames"
           @need-functions="loadFunctions"
+          @need-schema="loadCompletionSchema(tab.connectionId, tab.database)"
+          @need-routine="(s: string, n: string, k: FunctionKind) => loadRoutineSignatures(tab.connectionId, tab.database, s, n, k)"
           run-actions
           :menu-items="editorMenu"
           :snippets="snippets"

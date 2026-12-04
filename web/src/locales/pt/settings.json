@@ -67,7 +67,9 @@
     "lineagePbiAdminAuthorize": "Autorizar a API de administração…",
     "lineagePbiAdminAuthorized": "API de administração do Power BI autorizada.",
     "longQueryNotice": "Avisar quando uma consulta longa terminar",
-    "longQueryNoticeHelp": "Uma notificação do sistema quando uma consulta do editor leva pelo menos estes segundos e a janela não está em primeiro plano. Informa em qual conexão terminou ou falhou e quanto tempo levou; nunca o texto da consulta nem dados. Os celulares vinculados usam o mesmo tempo."
+    "longQueryNoticeHelp": "Uma notificação do sistema quando uma consulta do editor leva pelo menos estes segundos e a janela não está em primeiro plano. Informa em qual conexão terminou ou falhou e quanto tempo levou; nunca o texto da consulta nem dados. Os celulares vinculados usam o mesmo tempo.",
+    "autoAlias": "Adicionar aliases automaticamente",
+    "autoAliasHelp": "Ao completar uma tabela depois de FROM ou JOIN, o editor adiciona um alias com as iniciais de suas palavras (order_items → oi), diferente dos demais da instrução."
   },
   "sync": {
     "folderDialogTitle": "Pasta para o backup do DBine",

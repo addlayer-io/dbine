@@ -35,7 +35,7 @@ import { graphqlCompletion, graphqlLanguage } from '../composables/graphqlLangua
 import { editorTheme } from '../composables/editorTheme';
 import { editorFontSize, resolvedTheme } from '../composables/appearance';
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint';
-import type { FunctionInfo, Language } from '../api/types';
+import type { FunctionInfo, FunctionKind, Language, RoutineSignature } from '../api/types';
 import { useTranslation } from 'i18next-vue';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import { wrapSelection, type Snippet } from '../composables/snippets';
@@ -52,6 +52,10 @@ import type { HoverItem, TableHoverState, TableHoverTarget } from '../composable
 import type { RunLens } from '../composables/resultNames';
 import { acceptAll as acceptProposal, cancelProposal, proposalExtension, propose, type ProposalEnd } from '../composables/editorProposal';
 import { spotRange } from '../composables/findPreview';
+import type { TableMeta } from '../composables/completionMeta';
+import { AUTO_ALIAS_SETTING } from '../composables/autoAlias';
+import { smartCompletion } from '../composables/smartCompletion';
+import { quoteIdent, writeIdent } from '../composables/sqlIdent';
 
 // CodeMirror 6 wrapped for DBine: the language comes from the driver
 // (`language` + `dialect`), `schema` feeds table/column completion and
@@ -70,6 +74,9 @@ const props = withDefaults(defineProps<{
   modelValue: string;
   language?: Language;
   dialect?: string;
+  /** The driver (DriverInfo.id): with `dialect`, how the engine reads bare
+   *  names, where engines share a dialect (composables/sqlIdent.ts). */
+  driverId?: string;
   readOnly?: boolean;
   /** table → columns, for completion; `schema.table` keys put the table
    *  under its schema. */
@@ -123,10 +130,17 @@ const props = withDefaults(defineProps<{
   /** Format on paste: turns pasted multi-line text into formatted text
    *  (composables/pasteFormat.ts says which pastes). Null: plain pastes. */
   pasteFormat?: ((text: string) => Promise<string>) | null;
+  /** Table metadata (composables/completionMeta.ts): column flags and
+   *  foreign keys, for `*` expansion's neighbours, JOIN conditions and
+   *  column lists. Absent: none for this editor. */
+  tables?: TableMeta[];
+  /** Routine signatures read so far, by routineKey(schema, name, kind). Absent:
+   *  this editor asks for none. */
+  routines?: Record<string, RoutineSignature[]>;
 }>(), {
-  language: 'sql', dialect: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
+  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
-  lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null,
+  lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined,
 });
 
 const emit = defineEmits<{
@@ -166,6 +180,12 @@ const emit = defineEmits<{
   /** A lens was clicked: `lineFrom` is the start of its statement's line;
    *  `plan`: its "Plan" (the estimated plan). */
   lens: [lineFrom: number, plan: boolean];
+  /** A foreign-key or column-list feature was reached: read the database's
+   *  keys for `tables` (the host reads them once). */
+  needSchema: [];
+  /** Signature help or EXEC/CALL reached a routine whose parameters
+   *  aren't in `routines`. */
+  needRoutine: [schema: string, name: string, kind: FunctionKind];
 }>();
 
 const host = ref<HTMLDivElement | null>(null);
@@ -195,7 +215,7 @@ function vimExt(): Extension {
 /** Gutter marks and squiggles, a moment after typing stops. */
 function lintExt(): Extension {
   const source = props.lint;
-  return source ? [linter((v) => source(v.state.doc.toString()), { delay: 600 }), lintGutter()] : [];
+  return source ? [linter(async (v) => smart.lint(v, await source(v.state.doc.toString())), { delay: 600 }), lintGutter()] : [];
 }
 
 const DIALECTS: Record<string, SQLDialect> = {
@@ -207,15 +227,17 @@ const DIALECTS: Record<string, SQLDialect> = {
  *  name (`sales.`, `orders.`, an alias). A table whose columns aren't loaded
  *  yet asks for them, and the list reopens when they arrive; so does a list
  *  asked for before there are any names at all. */
+/** The dialect names are written in (composables/sqlIdent.ts): the
+ *  driver's, 'cql' in a CQL editor. */
+const identDialect = () => (props.language === 'cql' ? 'cql' : props.dialect);
+/** A name in the dialect's quotes, the quote inside escaped. */
+const quoteName = (label: string) => quoteIdent(label, identDialect());
+
 function nameSource(dialect: SQLDialect) {
-  // SQL Server takes "x" too, but [x] is what everyone writes there.
-  const quotes = dialect.spec.identifierQuotes ?? '"';
-  const open = quotes.includes('[') ? '[' : quotes[0];
-  const close = open === '[' ? ']' : open;
-  const quote = (label: string) => open + label + close;
+  const quote = quoteName;
 
   return (ctx: CompletionContext): CompletionResult | null => {
-    const { result, needNames, needColumns, columnsIn, needDatabase } = nameCompletion(ctx, names().tree, quote, props.dialect);
+    const { result, needNames, needColumns, columnsIn, needDatabase } = nameCompletion(ctx, names().tree, quote, props.dialect, smart.slotOptions(ctx.pos));
     const n = names();
     if (needNames && !n.namesAsked) {
       // No names yet (the tab's connection isn't open): ask once; the list
@@ -274,6 +296,24 @@ function names() {
   }
   return namesOf;
 }
+
+// -- the smarter SQL completion (composables/smartCompletion.ts) -------------------------------
+const smart = smartCompletion({
+  sql: () => (props.language === 'sql' || props.language === 'cql') && props.dialect !== 'q',
+  cql: () => props.language === 'cql',
+  readOnly: () => props.readOnly,
+  dialect: () => props.dialect,
+  ident: () => (name: string) => writeIdent(name, identDialect(), props.driverId),
+  tree: () => names().tree,
+  tables: () => props.tables,
+  routines: () => props.routines,
+  functions: () => props.functions,
+  aliasOn: () => settings.get<boolean>(AUTO_ALIAS_SETTING, true) !== false,
+  t: (key, options) => t(key, options ?? {}),
+  needSchema: () => emit('needSchema'),
+  needRoutine: (schema, name, kind) => emit('needRoutine', schema, name, kind),
+  needColumns: (path) => emit('needColumns', path),
+});
 
 // -- DuckDB's file readers ("DataFrame SQL" cells) ------------------------------------------
 /** A reader: the snippet `read_csv('|')`, then the list inside the quotes. */
@@ -352,7 +392,7 @@ function functionsAt(ctx: CompletionContext): CompletionResult | null {
   if (!offersAny(index, flavor)) return null;
   const memo = functionsMemo.get(ctx.state);
   if (memo && memo.pos === ctx.pos && memo.explicit === ctx.explicit) return memo.result;
-  const result = functionCompletion(ctx, index, flavor, props.dialect);
+  const result = (flavor === 'sql' ? smart.procedures(ctx, index) : null) ?? functionCompletion(ctx, index, flavor, props.dialect);
   functionsMemo.set(ctx.state, { pos: ctx.pos, explicit: ctx.explicit, result });
   return result;
 }
@@ -371,6 +411,7 @@ function sqlLanguage(dialect: SQLDialect): Extension {
     dialect.language,
     dialect.language.data.of({ autocomplete: nameSource(dialect) }),
     dialect.language.data.of({ autocomplete: fileSource }),
+    ...smart.sources.map((source) => dialect.language.data.of({ autocomplete: source })),
     dialect.language.data.of({
       autocomplete: (ctx: CompletionContext) => {
         if (tableSlotAt(ctx) || afterDot(ctx)) return null;
@@ -481,7 +522,7 @@ const openTableList = EditorView.updateListener.of((u) => {
   // Only right after the space (or comma) typed: not while typing a name.
   if (!/[\s,]$/.test(u.state.sliceDoc(pos - 1, pos))) return;
   // Not from inside this update: the editor refuses a dispatch mid-update.
-  if (isTableSlot(u.state.sliceDoc(Math.max(0, pos - 2000), pos))) queueMicrotask(() => startCompletion(u.view));
+  if (isTableSlot(u.state.sliceDoc(Math.max(0, pos - 2000), pos)) || smart.opensList(u.state, pos)) queueMicrotask(() => startCompletion(u.view));
 });
 
 // -- snippets ----------------------------------------------------------------------------------
@@ -904,6 +945,7 @@ onMounted(() => {
         vimC.of(vimExt()),
         keymap.of([
           { key: 'Tab', run: expandSnippet },
+          { key: 'Tab', run: (v) => smart.expandStarKey(v) },
           indentWithTab,
         ]),
         basicSetup,
@@ -933,6 +975,7 @@ onMounted(() => {
         links,
         insertHints,
         insertTheme,
+        smart.extension,
         tableHoverExt,
         lensExt,
         proposalExtension((why) => emit('proposalEnd', why)),
@@ -1040,7 +1083,10 @@ watch(() => [props.schema, props.databases], () => {
   const at = reopenAt;
   reopenAt = null;
   if (at !== null && view.state.selection.main.empty && view.state.selection.main.head === at) startCompletion(view);
+  smart.namesChanged(view);
 });
+// Table metadata or routine signatures arrived: the tooltip and the list follow.
+watch(() => [props.tables, props.routines], () => { if (view) smart.changed(view); });
 // The catalog arrived: the list opens again if completion asked for it
 // where the cursor still is.
 watch(() => props.functions, (list) => {

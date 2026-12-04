@@ -4,8 +4,11 @@
 //! macros. DuckDB's library always has it, so there is no static catalog
 //! to fall back to. Window functions live in the binder, not in that list,
 //! so they come from [`WINDOW`].
+//!
+//! A macro's parameters ([`ROUTINE`]): the same list, for that macro alone.
+//! `duckdb_functions()` doesn't say which have defaults.
 
-use dbine_driver::functions::parse_catalog;
+use dbine_driver::functions::{parse_catalog, ParamMode, RoutineParameter, RoutineSignature};
 use dbine_driver::{FunctionInfo, FunctionKind};
 
 /// Built-ins and the session catalog's macros (`?1`), one row per overload:
@@ -18,6 +21,33 @@ pub const LIST: &str = "SELECT schema_name, function_name, function_type, descri
  WHERE (internal OR database_name = ?1)
    AND function_type IN ('scalar', 'aggregate', 'table', 'macro', 'table_macro')
    AND function_name NOT LIKE '\\_\\_%' ESCAPE '\\'";
+
+/// One user macro's overloads (`?1` the database, `?2` the schema, empty
+/// for the current one, `?3` the name): parameter names, their types and
+/// the return type, as [`LIST`] reads them.
+pub const ROUTINE: &str = "SELECT parameters, parameter_types, return_type
+ FROM duckdb_functions()
+ WHERE database_name = ?1 AND schema_name = COALESCE(NULLIF(?2, ''), current_schema())
+   AND function_name = ?3 AND function_type IN ('macro', 'table_macro')";
+
+/// A [`ROUTINE`] row as one overload's signature: each parameter with its
+/// type where DuckDB knows it (a macro's are untyped).
+pub fn macro_signature(r: &Row) -> RoutineSignature {
+    RoutineSignature {
+        params: r
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, name)| RoutineParameter {
+                name: name.clone(),
+                data_type: r.types.get(i).cloned().unwrap_or_default(),
+                mode: ParamMode::In,
+                has_default: false,
+            })
+            .collect(),
+        returns: r.returns.clone(),
+    }
+}
 
 /// DuckDB's window functions (duckdb.org/docs/sql/functions/window_functions).
 pub const WINDOW: &str = include_str!("functions/duckdb_window.txt");
@@ -187,5 +217,25 @@ mod tests {
             ..Default::default()
         };
         assert!(entry(&op).is_none());
+    }
+
+    #[test]
+    fn duckdb_macro_parameters_map() {
+        let r = Row {
+            params: vec!["a".into(), "b".into()],
+            types: vec![String::new(), "INTEGER".into()],
+            returns: String::new(),
+            ..Default::default()
+        };
+        let s = macro_signature(&r);
+        assert_eq!(
+            s.params
+                .iter()
+                .map(|p| (p.name.as_str(), p.data_type.as_str()))
+                .collect::<Vec<_>>(),
+            [("a", ""), ("b", "INTEGER")]
+        );
+        assert_eq!(s.returns, "");
+        assert!(ROUTINE.contains("function_type IN ('macro', 'table_macro')"));
     }
 }

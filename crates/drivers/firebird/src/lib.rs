@@ -1194,6 +1194,15 @@ impl Session for FirebirdSession {
         self.function_catalog_impl().await
     }
 
+    /// A routine's parameters from `RDB$FUNCTION_ARGUMENTS` or
+    /// `RDB$PROCEDURE_PARAMETERS` (see `functions`).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     /// "Chequeo de salud" of the database (see `health`).
     async fn health_checks(
         &mut self,

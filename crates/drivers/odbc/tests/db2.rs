@@ -2,7 +2,7 @@
 //! against a real server, through IBM's CLI / ODBC driver and the "db2"
 //! preset: query results, typed edit scripts, the designer's DDL, the
 //! describe and the schema, transfer reads and loads, and the vector
-//! functions.
+//! functions; and (any Db2 LUW) the routines' parameters.
 //!
 //! Each test creates its own `DBINE_T_VEC_*` table(s) and drops them
 //! before asserting anything, also when a step failed (leftovers of an
@@ -30,7 +30,8 @@ use dbine_driver::transfer::{
 use dbine_driver::vector::{VectorElement, VectorMeta};
 use dbine_driver::{
     async_trait, ColumnDef, ConnectionConfig, DdlParts, Driver, FunctionKind, KeyDef, ObjectRef,
-    QueryOutcome, ResultColumn, RowChange, Session, StatementResult, TableChange, TableSchema,
+    ParamMode, QueryOutcome, ResultColumn, RowChange, Session, StatementResult, TableChange,
+    TableSchema,
 };
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -1083,4 +1084,90 @@ async fn definitions_keep_their_comments() {
         let _ = exec(&mut s, c).await;
     }
     r.unwrap();
+}
+
+/// A function and a procedure with an OUT parameter, read through the
+/// catalog's own names; both dropped before anything is asserted.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn routine_parameters_of_functions_and_procedures() {
+    let Some((_, mut s)) = open().await else {
+        return;
+    };
+    for sql in ["DROP FUNCTION DBINE_RP_F", "DROP PROCEDURE DBINE_RP_P"] {
+        let _ = exec(&mut s, sql).await;
+    }
+    let made = async {
+        exec(
+            &mut s,
+            "CREATE FUNCTION DBINE_RP_F(A INT, B VARCHAR(10)) RETURNS INT RETURN A",
+        )
+        .await?;
+        exec(
+            &mut s,
+            "CREATE PROCEDURE DBINE_RP_P(IN A INT, OUT B INT) BEGIN SET B = A; END",
+        )
+        .await
+    }
+    .await;
+    let c = s.function_catalog().await;
+    let mut read = Vec::new();
+    for name in ["DBINE_RP_F", "DBINE_RP_P"] {
+        let entry = c
+            .as_ref()
+            .ok()
+            .and_then(|c| c.iter().find(|f| f.name == name).cloned());
+        let params = match &entry {
+            Some(e) => Some(
+                s.routine_parameters(&ObjectRef {
+                    kind: if e.kind == FunctionKind::Procedure {
+                        "procedure"
+                    } else {
+                        "function"
+                    }
+                    .into(),
+                    schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                    name: e.name.clone(),
+                })
+                .await,
+            ),
+            None => None,
+        };
+        read.push((entry, params));
+    }
+    for sql in ["DROP FUNCTION DBINE_RP_F", "DROP PROCEDURE DBINE_RP_P"] {
+        let _ = exec(&mut s, sql).await;
+    }
+
+    made.unwrap();
+    c.unwrap();
+    let mut read = read.into_iter();
+    let (f_entry, f) = read.next().unwrap();
+    let (p_entry, p) = read.next().unwrap();
+    assert_eq!(
+        f_entry.expect("DBINE_RP_F listed").kind,
+        FunctionKind::Scalar
+    );
+    let f = f.unwrap().unwrap();
+    eprintln!("{f:?}");
+    assert_eq!(
+        f[0].params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str(), p.mode))
+            .collect::<Vec<_>>(),
+        [
+            ("A", "INTEGER", ParamMode::In),
+            ("B", "VARCHAR", ParamMode::In)
+        ]
+    );
+    assert_eq!(f[0].returns, "INTEGER");
+    assert_eq!(
+        p_entry.expect("DBINE_RP_P listed").kind,
+        FunctionKind::Procedure
+    );
+    let p = p.unwrap().unwrap();
+    assert_eq!(
+        p[0].params.iter().map(|p| p.mode).collect::<Vec<_>>(),
+        [ParamMode::In, ParamMode::Out]
+    );
 }

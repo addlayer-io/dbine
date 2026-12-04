@@ -49,6 +49,17 @@
   "insertColumn": "Columna {{n}} de {{total}}: {{name}}",
   "insertExtra": "Valor {{n}}: la lista tiene {{total}} columnas",
   "pickFile": "Elegir archivo…",
+  "star": {
+    "expand": "Expandir columnas"
+  },
+  "join": {
+    "fk": "Clave foránea a {{table}}",
+    "related": "Relacionada por clave foránea con {{table}}"
+  },
+  "columnList": {
+    "insert": "Columnas a insertar (sin identidad ni calculadas)",
+    "update": "Columnas a actualizar"
+  },
   "functionOverloads_one": "+{{count}} sobrecarga",
   "functionOverloads_other": "+{{count}} sobrecargas",
   "dataFiles": "Archivos de datos (CSV, Parquet, JSON, Excel)",

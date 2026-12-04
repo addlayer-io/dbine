@@ -64,7 +64,10 @@ pub use dependencies::{
 };
 pub use error::{ConnectFailure, ConnectFailureKind, Error, Result};
 pub use filter::{ColumnFilter, FilterOp};
-pub use functions::{FunctionInfo, FunctionKind};
+pub use functions::{
+    signatures_from_rows, FunctionInfo, FunctionKind, ParamMode, ParamRow, RoutineParameter,
+    RoutineSignature,
+};
 pub use index_usage::{IndexUsage, IndexUsageReport};
 pub use info::{
     kinds, DatabaseProperties, DriverInfo, Family, Field, FieldChoices, FieldKind, FieldSection,
@@ -1443,6 +1446,29 @@ pub trait Session: Send {
         ))
     }
 
+    /// The parameters of a user's routine (a function or a procedure), one
+    /// signature per overload, for the editor's signature help. A read of
+    /// catalog metadata.
+    ///
+    /// `routine` names it exactly as the engine's own [`function_catalog`]
+    /// entry does: `schema` is the entry's `schema` (`None` when that is
+    /// empty) and `name` its `name`; `kind` is `procedure` for an entry of
+    /// kind [`FunctionKind::Procedure`] and `function` otherwise. An unknown
+    /// routine answers `Ok(vec![])`. `Unsupported` where the engine doesn't
+    /// report its routines' parameters; the editor then keeps the catalog's
+    /// `args`.
+    ///
+    /// [`function_catalog`]: Session::function_catalog
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<functions::RoutineSignature>> {
+        let _ = routine;
+        Err(Error::Unsupported(
+            "este motor no informa los parámetros de sus rutinas".into(),
+        ))
+    }
+
     /// What the server's scheduler has (see [`scheduler`]): its kinds of
     /// object in the order the tree shows them, whether it keeps a log, and
     /// notes. Drivers that implement it set `Capabilities::scheduler`.
@@ -2096,6 +2122,20 @@ mod tests {
         let mut ro = read_only::ReadOnlySession::new(Box::new(BareSession));
         assert_eq!(ready(ro.transaction_state()).unwrap(), None);
         assert!(matches!(ready(ro.commit()), Err(Error::Unsupported(_))));
+    }
+
+    #[test]
+    fn routine_parameters_are_unsupported_by_default() {
+        let mut s = BareSession;
+        let r = ObjectRef {
+            kind: "function".into(),
+            schema: None,
+            name: "f".into(),
+        };
+        assert!(matches!(
+            ready(s.routine_parameters(&r)),
+            Err(Error::Unsupported(_))
+        ));
     }
 
     #[test]

@@ -25,9 +25,16 @@
 //!   natively; the escape-only ones (`UCASE`, `IFNULL`…) are left out.
 //!
 //! Where the built-ins come from a static or generic catalog, the user's
-//! functions come from SQLProcedures (`PROCEDURE_TYPE` 2) with their
-//! arguments from SQLProcedureColumns; SQL Server and ASE, whose drivers
-//! call every procedure a function there, from their system catalogs.
+//! functions and procedures come from SQLProcedures (`PROCEDURE_TYPE` 2
+//! and `PROCEDURE_TYPE` 1) with their arguments from SQLProcedureColumns;
+//! SQL Server and ASE, whose drivers call every procedure a function there,
+//! from their system catalogs.
+//!
+//! A routine's parameters ([`OdbcSession::routine_parameters_impl`]): Db2
+//! LUW's `SYSCAT.ROUTINEPARMS`, MonetDB's `sys.args`, SQL Server's
+//! `sys.all_parameters`, and SQLProcedureColumns for that routine on every
+//! other engine but Hive, Impala, Spark, Access and dBase (which have no
+//! stored routines with named parameters).
 //!
 //! A server read that fails falls back to the static catalog (or the
 //! generic one) instead of failing. A function whose arguments aren't
@@ -37,9 +44,9 @@
 use crate::design::{self, Eng};
 use crate::odbc::{Conn, StmtSlot};
 use crate::presets::Preset;
-use crate::{ffi, monitor, strip_version, OdbcSession, Rows};
-use dbine_driver::functions::{parse_catalog, shared};
-use dbine_driver::{FunctionInfo, FunctionKind, Result};
+use crate::{connstr, ffi, monitor, strip_version, OdbcSession, Rows};
+use dbine_driver::functions::{parse_catalog, shared, signatures_from_rows, ParamMode, ParamRow};
+use dbine_driver::{Error, FunctionInfo, FunctionKind, ObjectRef, Result, RoutineSignature};
 use std::collections::{HashMap, HashSet};
 
 const DB2: &str = include_str!("functions/db2.txt");
@@ -587,16 +594,17 @@ fn col(r: &[Option<String>], i: usize) -> Option<String> {
 
 // ------------------------------------------------------------------- Db2
 
-/// The `SYSIBM` and `SYSFUN` built-ins and the user's functions, one row
-/// per parameter (`P` input, `C` result after casting, `R` result or a
-/// table function's column).
+/// The `SYSIBM` and `SYSFUN` built-ins and the user's functions and
+/// procedures, one row per parameter (`P` input, `O` output, `B` both, `C`
+/// result after casting, `R` result or a table function's column), the
+/// routine type (`F`, `P`) last.
 const DB2_ROUTINES: &str = "SELECT r.ROUTINESCHEMA, r.ROUTINENAME, r.SPECIFICNAME, r.FUNCTIONTYPE,
-       p.ROWTYPE, p.ORDINAL, p.PARMNAME, p.TYPENAME, r.REMARKS
+       p.ROWTYPE, p.ORDINAL, p.PARMNAME, p.TYPENAME, r.REMARKS, r.ROUTINETYPE
   FROM SYSCAT.ROUTINES r
   LEFT JOIN SYSCAT.ROUTINEPARMS p
     ON p.ROUTINESCHEMA = r.ROUTINESCHEMA AND p.SPECIFICNAME = r.SPECIFICNAME
- WHERE r.ROUTINETYPE = 'F' AND r.ORIGIN <> 'S'
-   AND (r.ROUTINESCHEMA IN ('SYSIBM', 'SYSFUN')
+ WHERE r.ROUTINETYPE IN ('F', 'P') AND r.ORIGIN <> 'S'
+   AND ((r.ROUTINETYPE = 'F' AND r.ROUTINESCHEMA IN ('SYSIBM', 'SYSFUN'))
         OR (r.ROUTINESCHEMA NOT LIKE 'SYS%' AND r.ROUTINESCHEMA NOT IN ('SQLJ', 'NULLID')))
  ORDER BY r.ROUTINESCHEMA, r.ROUTINENAME, r.SPECIFICNAME, p.ROWTYPE, p.ORDINAL";
 
@@ -613,7 +621,9 @@ pub(crate) fn db2_routines(rows: &Rows) -> Vec<FunctionInfo> {
         if !is_identifier(&name) {
             continue;
         }
+        let procedure = col(r, 9).as_deref() == Some("P");
         let kind = match col(r, 3).as_deref() {
+            _ if procedure => FunctionKind::Procedure,
             Some("C") => FunctionKind::Aggregate,
             Some("T") => FunctionKind::Table,
             _ => FunctionKind::Scalar,
@@ -621,16 +631,24 @@ pub(crate) fn db2_routines(rows: &Rows) -> Vec<FunctionInfo> {
         let role = |p: &Vec<Option<String>>| col(p, 4).unwrap_or_default();
         let args: Vec<String> = group
             .iter()
-            .filter(|p| role(p) == "P")
+            .filter(|p| matches!(role(p).as_str(), "P" | "O" | "B"))
+            .filter(|p| procedure || role(p) == "P")
             .map(|p| {
                 let ty = col(p, 7).unwrap_or_default();
+                let mode = match role(p).as_str() {
+                    "O" => "OUT ",
+                    "B" => "INOUT ",
+                    _ => "",
+                };
                 match col(p, 6) {
-                    Some(n) => format!("{} {ty}", n.to_ascii_lowercase()),
-                    None => ty,
+                    Some(n) => format!("{mode}{} {ty}", n.to_ascii_lowercase()),
+                    None => format!("{mode}{ty}"),
                 }
             })
             .collect();
-        let returns = if kind == FunctionKind::Table {
+        let returns = if procedure {
+            String::new()
+        } else if kind == FunctionKind::Table {
             "TABLE".to_string()
         } else {
             group
@@ -773,7 +791,7 @@ const MONETDB_FUNCTIONS: &str =
   FROM sys.functions f
   JOIN sys.schemas s ON s.id = f.schema_id
   LEFT JOIN sys.args a ON a.func_id = f.id
- WHERE f.type IN (1, 3, 5, 6)
+ WHERE f.type IN (1, 2, 3, 5, 6)
  ORDER BY s.name, f.name, f.id, a.inout, a.number";
 
 /// What `sys.functions` lists that MonetDB doesn't document: the
@@ -825,6 +843,7 @@ pub(crate) fn monetdb_functions(rows: &Rows) -> Vec<FunctionInfo> {
             continue;
         }
         let kind = match col(r, 3).as_deref() {
+            Some("2") => FunctionKind::Procedure,
             Some("3") => FunctionKind::Aggregate,
             Some("5") => FunctionKind::Table,
             Some("6") => FunctionKind::Window,
@@ -845,6 +864,8 @@ pub(crate) fn monetdb_functions(rows: &Rows) -> Vec<FunctionInfo> {
             .collect();
         let returns = if kind == FunctionKind::Table {
             "TABLE".to_string()
+        } else if kind == FunctionKind::Procedure {
+            String::new()
         } else {
             group
                 .iter()
@@ -865,12 +886,12 @@ pub(crate) fn monetdb_functions(rows: &Rows) -> Vec<FunctionInfo> {
 
 // ---------------------------------------------------------- user functions
 
-/// SQL Server's own functions: scalar, inline and multi-statement
-/// table-valued, CLR (its driver's SQLProcedures calls every procedure a
-/// function).
+/// SQL Server's own functions (scalar, inline and multi-statement
+/// table-valued, CLR) and procedures (T-SQL and CLR): its driver's
+/// SQLProcedures calls every procedure a function.
 const MSSQL_USER_FUNCTIONS: &str = "SELECT SCHEMA_NAME(schema_id), name, RTRIM(type)
   FROM sys.objects
- WHERE type IN ('FN', 'FS', 'IF', 'TF', 'FT', 'AF') AND is_ms_shipped = 0";
+ WHERE type IN ('FN', 'FS', 'IF', 'TF', 'FT', 'AF', 'P', 'PC') AND is_ms_shipped = 0";
 
 /// ASE's SQL functions (`CREATE FUNCTION`, 15.0.2 on), for the same reason.
 const ASE_USER_FUNCTIONS: &str =
@@ -890,13 +911,15 @@ pub(crate) struct UserFunction {
 }
 
 /// SQLProcedures rows: the functions (`PROCEDURE_TYPE` 2, SQL_PT_FUNCTION)
-/// outside the `system` schemas.
+/// and procedures (1, SQL_PT_PROCEDURE) outside the `system` schemas.
 pub(crate) fn listed_functions(rows: &Rows, system: impl Fn(&str) -> bool) -> Vec<UserFunction> {
     rows.iter()
         .filter_map(|r| {
-            if col(r, 7).as_deref() != Some("2") {
-                return None;
-            }
+            let kind = match col(r, 7).as_deref() {
+                Some("2") => FunctionKind::Scalar,
+                Some("1") => FunctionKind::Procedure,
+                _ => return None,
+            };
             let schema = col(r, 1).unwrap_or_default();
             if !schema.is_empty() && system(&schema) {
                 return None;
@@ -904,7 +927,7 @@ pub(crate) fn listed_functions(rows: &Rows, system: impl Fn(&str) -> bool) -> Ve
             Some(UserFunction {
                 schema,
                 name: strip_version(&col(r, 2)?).to_string(),
-                kind: FunctionKind::Scalar,
+                kind,
                 description: col(r, 6).unwrap_or_default(),
             })
         })
@@ -919,6 +942,7 @@ pub(crate) fn catalog_functions(rows: &Rows) -> Vec<UserFunction> {
             let kind = match col(r, 2).as_deref() {
                 Some("IF" | "TF" | "FT") => FunctionKind::Table,
                 Some("AF") => FunctionKind::Aggregate,
+                Some("P" | "PC") => FunctionKind::Procedure,
                 _ => FunctionKind::Scalar,
             };
             Some(UserFunction {
@@ -971,7 +995,8 @@ pub(crate) fn with_arguments(
         positions.dedup();
         let overloaded =
             positions.len() < numbered || rows.iter().filter(|r| role(r) == "5").count() > 1;
-        let kind = if rows.iter().any(|r| role(r) == "3") {
+        // A procedure's result set columns don't make it a table function.
+        let kind = if f.kind != FunctionKind::Procedure && rows.iter().any(|r| role(r) == "3") {
             FunctionKind::Table
         } else {
             f.kind
@@ -999,6 +1024,9 @@ pub(crate) fn with_arguments(
         };
         let returns = if kind == FunctionKind::Table {
             "TABLE".to_string()
+        } else if kind == FunctionKind::Procedure {
+            // A procedure's return value is a status, not a result.
+            String::new()
         } else {
             rows.iter()
                 .find(|r| role(r) == "5")
@@ -1068,6 +1096,389 @@ fn user_functions(c: &Conn, slot: &StmtSlot, preset: &Preset, eng: Eng) -> Vec<F
         }
     }
     out
+}
+
+// ------------------------------------------------------- routine parameters
+
+/// Where a routine's parameters come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoutineSource {
+    /// `SYSCAT.ROUTINEPARMS`.
+    Db2,
+    /// `sys.args`.
+    MonetDb,
+    /// `sys.all_parameters`.
+    SqlServer,
+    /// SQLProcedureColumns.
+    Columns,
+}
+
+/// The source for `eng`; `None` for the engines without stored routines
+/// with named parameters.
+fn routine_source(eng: Eng) -> Option<RoutineSource> {
+    Some(match eng {
+        Eng::Db2 => RoutineSource::Db2,
+        Eng::MonetDb => RoutineSource::MonetDb,
+        Eng::SqlServer => RoutineSource::SqlServer,
+        Eng::Hive | Eng::Impala | Eng::Spark | Eng::Access | Eng::DBase => return None,
+        _ => RoutineSource::Columns,
+    })
+}
+
+/// `'text'`, doubling embedded quotes.
+fn lit(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// Db2's parameters of one routine (`kind` `procedure`: a procedure; else a
+/// function): specific name (one per overload), row type, ordinal, name,
+/// type and default. Without a schema: the built-ins and the current
+/// schema's.
+fn db2_parameters_sql(kind: &str, schema: Option<&str>, name: &str) -> String {
+    let schema = match schema {
+        Some(s) => format!("r.ROUTINESCHEMA = {}", lit(s)),
+        None => "r.ROUTINESCHEMA IN ('SYSIBM', 'SYSFUN', CURRENT SCHEMA)".to_string(),
+    };
+    let routine_type = if kind == dbine_driver::kinds::PROCEDURE {
+        "P"
+    } else {
+        "F"
+    };
+    format!(
+        "SELECT r.SPECIFICNAME, p.ROWTYPE, p.ORDINAL, p.PARMNAME, p.TYPENAME, p.\"DEFAULT\"
+  FROM SYSCAT.ROUTINES r
+  LEFT JOIN SYSCAT.ROUTINEPARMS p
+    ON p.ROUTINESCHEMA = r.ROUTINESCHEMA AND p.SPECIFICNAME = r.SPECIFICNAME
+ WHERE {schema} AND r.ROUTINENAME = {} AND r.ROUTINETYPE = '{routine_type}'
+ ORDER BY r.SPECIFICNAME, p.ORDINAL",
+        lit(name)
+    )
+}
+
+/// [`db2_parameters_sql`] rows as one signature per specific name: `C` is
+/// the result, `P`/`O`/`B` the parameters in, out and both, `R` (a table
+/// function's columns) left out; a default makes a parameter optional.
+fn db2_signatures(rows: &Rows) -> Vec<RoutineSignature> {
+    let keys: Vec<String> = rows.iter().map(|r| col(r, 0).unwrap_or_default()).collect();
+    let cells: Vec<[String; 2]> = rows
+        .iter()
+        .map(|r| [col(r, 3).unwrap_or_default(), col(r, 4).unwrap_or_default()])
+        .collect();
+    signatures_from_rows(rows.iter().enumerate().map(|(i, r)| {
+        let role = col(r, 1).unwrap_or_default();
+        let (position, mode) = match role.as_str() {
+            "C" => (Some(0), ParamMode::In),
+            "P" => (ordinal(r, 2), ParamMode::In),
+            "O" => (ordinal(r, 2), ParamMode::Out),
+            "B" => (ordinal(r, 2), ParamMode::InOut),
+            _ => (None, ParamMode::In),
+        };
+        ParamRow {
+            overload: &keys[i],
+            position,
+            name: &cells[i][0],
+            data_type: &cells[i][1],
+            mode,
+            has_default: col(r, 5).is_some(),
+        }
+    }))
+}
+
+/// A parameter's ordinal from cell `i`; one that isn't a parameter's (0,
+/// the result's) is none.
+fn ordinal(r: &[Option<String>], i: usize) -> Option<i32> {
+    col(r, i).and_then(|o| o.parse().ok()).filter(|o| *o > 0)
+}
+
+/// MonetDB's parameters of one routine: the function's id (one per
+/// overload) and type, then each argument's direction (0 result, 1 input),
+/// number, name and type. Without a schema: `sys` and `tmp`'s, which the
+/// catalog lists without one. The schema and the name are bound (`?`, in
+/// the returned order), never written in: MonetDB's string literals read
+/// backslash escapes, so doubling quotes wouldn't keep a name inside one.
+fn monetdb_parameters_sql<'a>(
+    kind: &str,
+    schema: Option<&'a str>,
+    name: &'a str,
+) -> (String, Vec<&'a str>) {
+    let mut params = Vec::new();
+    let schema = match schema {
+        Some(s) => {
+            params.push(s);
+            "s.name = ?".to_string()
+        }
+        None => "s.name IN ('sys', 'tmp')".to_string(),
+    };
+    params.push(name);
+    let routine_type = if kind == dbine_driver::kinds::PROCEDURE {
+        "= 2"
+    } else {
+        "<> 2"
+    };
+    let sql = format!(
+        "SELECT f.id, f.type, a.inout, a.number, a.name, a.type
+  FROM sys.functions f
+  JOIN sys.schemas s ON s.id = f.schema_id
+  LEFT JOIN sys.args a ON a.func_id = f.id
+ WHERE {schema} AND f.name = ? AND f.type {routine_type}
+ ORDER BY f.id, a.inout, a.number"
+    );
+    (sql, params)
+}
+
+/// [`monetdb_parameters_sql`] rows as one signature per function id: the
+/// inputs in order (MonetDB's generated `arg_N` names left empty), the
+/// first result's type (`TABLE` for a table function, none for a
+/// procedure).
+fn monetdb_signatures(rows: &Rows) -> Vec<RoutineSignature> {
+    let mut out: Vec<(String, RoutineSignature)> = Vec::new();
+    for r in rows {
+        let id = col(r, 0).unwrap_or_default();
+        let at = match out.iter().position(|(k, _)| *k == id) {
+            Some(at) => at,
+            None => {
+                let returns = match col(r, 1).as_deref() {
+                    Some("5") => "TABLE",
+                    _ => "",
+                };
+                out.push((
+                    id,
+                    RoutineSignature {
+                        params: Vec::new(),
+                        returns: returns.to_string(),
+                    },
+                ));
+                out.len() - 1
+            }
+        };
+        let sig = &mut out[at].1;
+        let ty = col(r, 5).unwrap_or_default();
+        match col(r, 2).as_deref() {
+            Some("1") => sig.params.push(dbine_driver::RoutineParameter {
+                name: col(r, 4)
+                    .filter(|n| !n.starts_with("arg_"))
+                    .unwrap_or_default(),
+                data_type: ty,
+                mode: ParamMode::In,
+                has_default: false,
+            }),
+            Some("0") if sig.returns.is_empty() && !matches!(col(r, 1).as_deref(), Some("2")) => {
+                sig.returns = ty;
+            }
+            _ => {}
+        }
+    }
+    out.into_iter().map(|(_, s)| s).collect()
+}
+
+/// SQL Server's parameters of one routine, as its own driver reads them
+/// (`crates/drivers/sqlserver/src/functions.rs`), with the schema (none:
+/// the user's default one) and name as literals.
+fn mssql_parameters_sql(schema: Option<&str>, name: &str) -> String {
+    let n = |s: &str| format!("N{}", lit(s));
+    format!(
+        "SELECT CAST(o.object_id AS nvarchar(20)), RTRIM(o.type),
+       CAST(p.parameter_id AS int), p.name, TYPE_NAME(p.user_type_id),
+       CAST(p.max_length AS int), CAST(p.precision AS int), CAST(p.scale AS int),
+       CAST(p.is_output AS int), CAST(p.has_default_value AS int)
+  FROM sys.all_objects o
+  JOIN sys.schemas s ON s.schema_id = o.schema_id
+  LEFT JOIN sys.all_parameters p ON p.object_id = o.object_id
+ WHERE s.name = COALESCE(NULLIF({}, N''), SCHEMA_NAME()) AND o.name = {}
+   AND o.type IN ('FN', 'FS', 'IF', 'TF', 'FT', 'AF', 'P', 'PC')
+ ORDER BY o.object_id, p.parameter_id",
+        n(schema.unwrap_or("")),
+        n(name)
+    )
+}
+
+/// A SQL Server type with its length, precision or scale, as its own
+/// driver writes it: `nvarchar(10)`, `decimal(18,2)`, `varchar(max)`.
+fn mssql_type(ty: &str, max_len: i32, precision: i32, scale: i32) -> String {
+    let len = |bytes_per_char: i32| {
+        if max_len == -1 {
+            "max".to_string()
+        } else {
+            (max_len / bytes_per_char).to_string()
+        }
+    };
+    match ty {
+        "varchar" | "char" | "varbinary" | "binary" => format!("{ty}({})", len(1)),
+        "nvarchar" | "nchar" => format!("{ty}({})", len(2)),
+        "decimal" | "numeric" => format!("{ty}({precision},{scale})"),
+        "datetime2" | "time" | "datetimeoffset" => format!("{ty}({scale})"),
+        _ => ty.to_string(),
+    }
+}
+
+/// [`mssql_parameters_sql`] rows as one signature per routine: parameter 0
+/// is the result, a table-valued function returns `TABLE`, `OUTPUT` passes
+/// in and out.
+fn mssql_signatures(rows: &Rows) -> Vec<RoutineSignature> {
+    let int = |r: &[Option<String>], i| col(r, i).and_then(|v| v.parse::<i32>().ok());
+    let keys: Vec<String> = rows.iter().map(|r| col(r, 0).unwrap_or_default()).collect();
+    let types: Vec<String> = rows
+        .iter()
+        .map(|r| match col(r, 4) {
+            Some(ty) => mssql_type(
+                &ty,
+                int(r, 5).unwrap_or(0),
+                int(r, 6).unwrap_or(0),
+                int(r, 7).unwrap_or(0),
+            ),
+            None => String::new(),
+        })
+        .collect();
+    let names: Vec<String> = rows.iter().map(|r| col(r, 3).unwrap_or_default()).collect();
+    let mut out: Vec<ParamRow> = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        let tvf = matches!(col(r, 1).as_deref(), Some("IF" | "TF" | "FT"));
+        if tvf && !out.iter().any(|p| p.overload == keys[i]) {
+            out.push(ParamRow {
+                overload: &keys[i],
+                position: Some(0),
+                name: "",
+                data_type: "TABLE",
+                mode: ParamMode::In,
+                has_default: false,
+            });
+        }
+        out.push(ParamRow {
+            overload: &keys[i],
+            position: int(r, 2),
+            name: &names[i],
+            data_type: &types[i],
+            mode: if int(r, 8) == Some(1) {
+                ParamMode::InOut
+            } else {
+                ParamMode::In
+            },
+            has_default: int(r, 9) == Some(1),
+        });
+    }
+    signatures_from_rows(out)
+}
+
+/// SQLProcedureColumns rows of one routine as its signature: `COLUMN_TYPE`
+/// 5 the result, 1 in, 2 in/out, 4 out, 3 (a result set's column) left
+/// out; `COLUMN_DEF` makes a parameter optional.
+fn procedure_columns_signature(rows: &[Vec<Option<String>>]) -> RoutineSignature {
+    let mut params: Vec<(i64, dbine_driver::RoutineParameter)> = Vec::new();
+    let mut returns = String::new();
+    for r in rows {
+        let mode = match col(r, 4).as_deref() {
+            Some("5") => {
+                returns = col(r, 6).unwrap_or_default();
+                continue;
+            }
+            Some("1") => ParamMode::In,
+            Some("2") => ParamMode::InOut,
+            Some("4") => ParamMode::Out,
+            _ => continue,
+        };
+        params.push((
+            col(r, 17).and_then(|o| o.parse().ok()).unwrap_or(i64::MAX),
+            dbine_driver::RoutineParameter {
+                name: col(r, 3).unwrap_or_default(),
+                data_type: col(r, 6).unwrap_or_default(),
+                mode,
+                has_default: r.get(13).cloned().flatten().is_some(),
+            },
+        ));
+    }
+    params.sort_by_key(|(o, _)| *o);
+    RoutineSignature {
+        params: params.into_iter().map(|(_, p)| p).collect(),
+        returns,
+    }
+}
+
+/// SQLProcedureColumns' schema and procedure patterns for `schema` (any,
+/// when none) and `name` as written: `_` and `%` escaped with the driver's
+/// search escape (SQL_SEARCH_PATTERN_ESCAPE), which a driver without one
+/// can't do; the rows are checked by name either way.
+fn procedure_columns_patterns(schema: Option<&str>, name: &str, escape: &str) -> (String, String) {
+    (
+        schema.map_or_else(|| "%".to_string(), |s| connstr::escape_pattern(s, escape)),
+        connstr::escape_pattern(name, escape),
+    )
+}
+
+/// The SQLProcedureColumns rows of the routine `name` in `schema` (the call
+/// takes patterns, so others may come too: only the exact schema and name
+/// count; a `;1` version suffix doesn't) as its one signature; none when
+/// there are no rows or they belong to overloads that can't be told apart.
+fn procedure_columns_signatures(
+    rows: &[Vec<Option<String>>],
+    schema: Option<&str>,
+    name: &str,
+) -> Vec<RoutineSignature> {
+    let mine: Vec<Vec<Option<String>>> = rows
+        .iter()
+        .filter(|r| schema.is_none_or(|s| col(r, 1).as_deref() == Some(s)))
+        .filter(|r| col(r, 2).is_some_and(|n| strip_version(&n) == strip_version(name)))
+        .cloned()
+        .collect();
+    if mine.is_empty() {
+        return Vec::new();
+    }
+    let role = |r: &Vec<Option<String>>| col(r, 4).unwrap_or_default();
+    let mut ordinals: Vec<i64> = mine
+        .iter()
+        .filter(|r| matches!(role(r).as_str(), "1" | "2" | "4"))
+        .filter_map(|r| col(r, 17).and_then(|o| o.parse().ok()))
+        .collect();
+    let numbered = ordinals.len();
+    ordinals.sort_unstable();
+    ordinals.dedup();
+    if ordinals.len() < numbered || mine.iter().filter(|r| role(r) == "5").count() > 1 {
+        return Vec::new();
+    }
+    vec![procedure_columns_signature(&mine)]
+}
+
+/// The parameters of `routine` on `c`, from `source` (`escape`: the
+/// driver's search-pattern escape).
+fn routine_parameters(
+    c: &Conn,
+    slot: &StmtSlot,
+    preset: &Preset,
+    source: RoutineSource,
+    routine: &ObjectRef,
+    escape: &str,
+) -> Result<Vec<RoutineSignature>> {
+    let (kind, schema, name) = (routine.kind.as_str(), routine.schema(), &routine.name);
+    match source {
+        RoutineSource::Db2 => Ok(db2_signatures(&query(
+            c,
+            slot,
+            &db2_parameters_sql(kind, schema, name),
+        )?)),
+        RoutineSource::MonetDb => {
+            let (sql, params) = monetdb_parameters_sql(kind, schema, name);
+            let st = c.stmt(slot)?;
+            st.exec_params(&sql, &params)?;
+            Ok(monetdb_signatures(&st.text_rows()?))
+        }
+        RoutineSource::SqlServer => Ok(mssql_signatures(&query(
+            c,
+            slot,
+            &mssql_parameters_sql(schema, name),
+        )?)),
+        RoutineSource::Columns => {
+            if !preset.procedures {
+                return Err(unsupported());
+            }
+            let (schema_pattern, name_pattern) = procedure_columns_patterns(schema, name, escape);
+            let st = c.stmt(slot)?;
+            st.procedure_columns_of(&schema_pattern, &name_pattern)?;
+            Ok(procedure_columns_signatures(&st.text_rows()?, schema, name))
+        }
+    }
+}
+
+fn unsupported() -> Error {
+    Error::Unsupported("este motor no informa los parámetros de sus rutinas".into())
 }
 
 // ----------------------------------------------------------------- session
@@ -1209,6 +1620,24 @@ impl OdbcSession {
         let preset = self.preset;
         let database = self.database.clone();
         self.run(move |c, slot| Ok(catalog(c, slot, preset, eng, source, &database)))
+            .await
+    }
+
+    /// The parameters of `routine`, as its catalog entry names it (see the
+    /// module's notes for each engine's source).
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let eng = match design::eng(self.preset) {
+            Eng::Generic => monitor::eng_from_dbms(&self.dbms).unwrap_or(Eng::Generic),
+            e => e,
+        };
+        let source = routine_source(eng).ok_or_else(unsupported)?;
+        let preset = self.preset;
+        let routine = routine.clone();
+        let escape = self.escape.clone();
+        self.run(move |c, slot| routine_parameters(c, slot, preset, source, &routine, &escape))
             .await
     }
 }
@@ -1797,7 +2226,14 @@ mod tests {
                 Some("2"),
             ]),
         ];
-        let found = listed_functions(&procs, |s| s.starts_with("SYS"));
+        let listed = listed_functions(&procs, |s| s.starts_with("SYS"));
+        // SQLProcedures' type 1: a procedure.
+        let cleanup = listed.iter().find(|f| f.name == "CLEANUP").unwrap();
+        assert_eq!(cleanup.kind, FunctionKind::Procedure);
+        let found: Vec<UserFunction> = listed
+            .into_iter()
+            .filter(|f| f.kind != FunctionKind::Procedure)
+            .collect();
         let found_names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(found_names, ["ADD_TAX", "TOP_N", "NOW_UTC", "PRICE"]);
         // SQLProcedureColumns: catalog, schema, name, column, column type,
@@ -1943,5 +2379,357 @@ mod tests {
         for n in DAMENG_FROM_ORACLE.split_whitespace() {
             assert!(oracle.contains(n), "{n}");
         }
+    }
+
+    fn modes(s: &RoutineSignature) -> Vec<ParamMode> {
+        s.params.iter().map(|p| p.mode).collect()
+    }
+
+    #[test]
+    fn db2_rowtypes_map_to_modes() {
+        // SPECIFICNAME, ROWTYPE, ORDINAL, PARMNAME, TYPENAME, DEFAULT.
+        let rows = vec![
+            r(&[
+                Some("F1"),
+                Some("C"),
+                Some("0"),
+                None,
+                Some("INTEGER"),
+                None,
+            ]),
+            r(&[
+                Some("F1"),
+                Some("P"),
+                Some("1"),
+                Some("A"),
+                Some("INTEGER"),
+                None,
+            ]),
+            r(&[
+                Some("F1"),
+                Some("P"),
+                Some("2"),
+                Some("B"),
+                Some("VARCHAR"),
+                Some("'x'"),
+            ]),
+            r(&[
+                Some("P1"),
+                Some("P"),
+                Some("1"),
+                Some("A"),
+                Some("INTEGER"),
+                None,
+            ]),
+            r(&[
+                Some("P1"),
+                Some("O"),
+                Some("2"),
+                Some("B"),
+                Some("INTEGER"),
+                None,
+            ]),
+            r(&[
+                Some("P1"),
+                Some("B"),
+                Some("3"),
+                Some("C"),
+                Some("INTEGER"),
+                None,
+            ]),
+            // A table function's column is no parameter.
+            r(&[
+                Some("T1"),
+                Some("R"),
+                Some("1"),
+                Some("ID"),
+                Some("INTEGER"),
+                None,
+            ]),
+            // No parameters at all.
+            r(&[Some("P2"), None, None, None, None, None]),
+        ];
+        let s = db2_signatures(&rows);
+        assert_eq!(s.len(), 4);
+        assert_eq!(s[0].returns, "INTEGER");
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| (p.name.as_str(), p.data_type.as_str(), p.has_default))
+                .collect::<Vec<_>>(),
+            [("A", "INTEGER", false), ("B", "VARCHAR", true)]
+        );
+        assert_eq!(
+            modes(&s[1]),
+            [ParamMode::In, ParamMode::Out, ParamMode::InOut]
+        );
+        assert_eq!(s[1].returns, "");
+        assert_eq!(s[2], RoutineSignature::default());
+        assert_eq!(s[3], RoutineSignature::default());
+        let sql = db2_parameters_sql("procedure", Some("VEN'TAS"), "P");
+        assert!(sql.contains("r.ROUTINESCHEMA = 'VEN''TAS'"), "{sql}");
+        assert!(sql.contains("r.ROUTINETYPE = 'P'"), "{sql}");
+        assert!(db2_parameters_sql("function", None, "F").contains("CURRENT SCHEMA"));
+    }
+
+    #[test]
+    fn monetdb_args_map() {
+        // f.id, f.type, a.inout, a.number, a.name, a.type.
+        let rows = vec![
+            r(&[
+                Some("7"),
+                Some("1"),
+                Some("0"),
+                Some("0"),
+                Some("res_0"),
+                Some("int"),
+            ]),
+            r(&[
+                Some("7"),
+                Some("1"),
+                Some("1"),
+                Some("1"),
+                Some("a"),
+                Some("int"),
+            ]),
+            r(&[
+                Some("7"),
+                Some("1"),
+                Some("1"),
+                Some("2"),
+                Some("arg_2"),
+                Some("varchar"),
+            ]),
+            r(&[
+                Some("8"),
+                Some("2"),
+                Some("1"),
+                Some("0"),
+                Some("x"),
+                Some("int"),
+            ]),
+            r(&[
+                Some("9"),
+                Some("5"),
+                Some("0"),
+                Some("0"),
+                Some("id"),
+                Some("int"),
+            ]),
+            r(&[
+                Some("9"),
+                Some("5"),
+                Some("1"),
+                Some("1"),
+                Some("n"),
+                Some("int"),
+            ]),
+            r(&[Some("10"), Some("2"), None, None, None, None]),
+        ];
+        let s = monetdb_signatures(&rows);
+        assert_eq!(s.len(), 4);
+        assert_eq!(s[0].returns, "int");
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| (p.name.as_str(), p.data_type.as_str()))
+                .collect::<Vec<_>>(),
+            [("a", "int"), ("", "varchar")]
+        );
+        assert_eq!((s[1].params.len(), s[1].returns.as_str()), (1, ""));
+        assert_eq!(s[2].returns, "TABLE");
+        assert_eq!(s[2].params.len(), 1);
+        assert_eq!(s[3], RoutineSignature::default());
+    }
+
+    #[test]
+    fn procedure_columns_map_to_a_signature() {
+        let column = |column: Option<&str>, role: &str, ty: &str, pos: &str, def: Option<&str>| {
+            let mut row = vec![None; 19];
+            row[1] = Some("SALES".to_string());
+            row[2] = Some("P;1".to_string());
+            row[3] = column.map(String::from);
+            row[4] = Some(role.to_string());
+            row[6] = Some(ty.to_string());
+            row[13] = def.map(String::from);
+            row[17] = Some(pos.to_string());
+            row
+        };
+        let rows = vec![
+            column(None, "5", "INTEGER", "0", None),
+            column(Some("A"), "1", "INTEGER", "1", None),
+            column(Some("B"), "2", "VARCHAR", "2", Some("'x'")),
+            column(Some("C"), "4", "INTEGER", "3", None),
+            column(Some("ID"), "3", "INTEGER", "1", None),
+        ];
+        let s = procedure_columns_signature(&rows);
+        assert_eq!(s.returns, "INTEGER");
+        assert_eq!(modes(&s), [ParamMode::In, ParamMode::InOut, ParamMode::Out]);
+        assert_eq!(
+            s.params.iter().map(|p| p.has_default).collect::<Vec<_>>(),
+            [false, true, false]
+        );
+        // Only the routine named, versions stripped; overloads under one
+        // name can't be told apart.
+        let mut other = column(Some("Z"), "1", "INTEGER", "1", None);
+        other[2] = Some("PX".into());
+        let mut with_other = rows.clone();
+        with_other.push(other);
+        assert_eq!(
+            procedure_columns_signatures(&with_other, Some("SALES"), "P").len(),
+            1
+        );
+        let mut twice = rows.clone();
+        twice.push(column(Some("A2"), "1", "INTEGER", "1", None));
+        assert!(procedure_columns_signatures(&twice, Some("SALES"), "P").is_empty());
+        assert!(procedure_columns_signatures(&[], Some("SALES"), "P").is_empty());
+    }
+
+    #[test]
+    fn procedure_columns_take_the_names_as_written() {
+        // The call takes patterns: `_` and `%` in a name or schema match
+        // anything unless escaped, and the rows that come back are checked.
+        assert_eq!(
+            procedure_columns_patterns(Some("my_sch%"), "dbine_rp_p", "\\"),
+            ("my\\_sch\\%".to_string(), "dbine\\_rp\\_p".to_string())
+        );
+        assert_eq!(
+            procedure_columns_patterns(None, "p_1", "\\"),
+            ("%".to_string(), "p\\_1".to_string())
+        );
+        // A driver without an escape: the patterns go as they are.
+        assert_eq!(
+            procedure_columns_patterns(Some("a_b"), "c_d", ""),
+            ("a_b".to_string(), "c_d".to_string())
+        );
+        let row = |schema: &str, name: &str| {
+            let mut row = vec![None; 19];
+            row[1] = Some(schema.to_string());
+            row[2] = Some(name.to_string());
+            row[3] = Some("@A".to_string());
+            row[4] = Some("1".to_string());
+            row[6] = Some("int".to_string());
+            row[17] = Some("1".to_string());
+            row
+        };
+        // `dbineXrp_p` matched the unescaped pattern; `other.dbine_rp_p` the
+        // schema left out; neither is the routine asked for.
+        let rows = vec![
+            row("dbo", "dbine_rp_p;1"),
+            row("dbo", "dbineXrp_p;1"),
+            row("other", "dbine_rp_p;1"),
+        ];
+        let s = procedure_columns_signatures(&rows, Some("dbo"), "dbine_rp_p");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].params.len(), 1);
+        // Without a schema every schema's rows are the routine's, so two
+        // overloads can't be told apart.
+        assert!(procedure_columns_signatures(&rows, None, "dbine_rp_p").is_empty());
+    }
+
+    #[test]
+    fn monetdb_binds_the_routine_instead_of_quoting_it() {
+        // MonetDB's string literals read backslash escapes: `f\' OR 1=1 --`
+        // would close a quoted literal. The schema and name are bound.
+        let evil = "f\\' OR 1=1 --";
+        let (sql, params) = monetdb_parameters_sql("function", Some("sys"), evil);
+        assert!(
+            sql.contains("s.name = ?") && sql.contains("f.name = ?"),
+            "{sql}"
+        );
+        assert!(!sql.contains("OR 1=1") && !sql.contains("'sys'"), "{sql}");
+        assert_eq!(params, ["sys", evil]);
+        let (sql, params) = monetdb_parameters_sql("procedure", None, "p");
+        assert!(sql.contains("s.name IN ('sys', 'tmp')") && sql.contains("f.type = 2"));
+        assert_eq!(params, ["p"]);
+    }
+
+    #[test]
+    fn hive_family_is_unsupported() {
+        for eng in [Eng::Hive, Eng::Impala, Eng::Spark, Eng::Access, Eng::DBase] {
+            assert_eq!(routine_source(eng), None, "{eng:?}");
+        }
+        assert_eq!(routine_source(Eng::Db2), Some(RoutineSource::Db2));
+        assert_eq!(routine_source(Eng::MonetDb), Some(RoutineSource::MonetDb));
+        assert_eq!(
+            routine_source(Eng::SqlServer),
+            Some(RoutineSource::SqlServer)
+        );
+        assert_eq!(routine_source(Eng::Teradata), Some(RoutineSource::Columns));
+        let sql = mssql_parameters_sql(Some("dbo"), "p'q");
+        assert!(sql.contains("N'dbo'") && sql.contains("N'p''q'"), "{sql}");
+        assert!(sql.contains("sys.all_parameters"));
+    }
+
+    #[test]
+    fn procedures_are_listed_as_procedure() {
+        // Db2: the routine type is the last column.
+        let db2 = db2_routines(&vec![
+            r(&[
+                Some("SALES"),
+                Some("CERRAR"),
+                Some("SQL1"),
+                None,
+                Some("P"),
+                Some("1"),
+                Some("MES"),
+                Some("DATE"),
+                None,
+                Some("P"),
+            ]),
+            r(&[
+                Some("SALES"),
+                Some("CERRAR"),
+                Some("SQL1"),
+                None,
+                Some("O"),
+                Some("2"),
+                Some("N"),
+                Some("INTEGER"),
+                None,
+                Some("P"),
+            ]),
+        ]);
+        assert_eq!(db2[0].kind, FunctionKind::Procedure);
+        assert_eq!(db2[0].args, "(mes DATE, OUT n INTEGER)");
+        assert_eq!(
+            (db2[0].returns.as_str(), db2[0].schema.as_str()),
+            ("", "SALES")
+        );
+        assert!(DB2_ROUTINES.contains("r.ROUTINETYPE IN ('F', 'P')"));
+        // MonetDB: function type 2.
+        let monet = monetdb_functions(&vec![r(&[
+            Some("sales"),
+            Some("cerrar"),
+            Some("11"),
+            Some("2"),
+            Some("1"),
+            Some("0"),
+            Some("mes"),
+            Some("date"),
+        ])]);
+        assert_eq!(monet[0].kind, FunctionKind::Procedure);
+        assert_eq!(monet[0].args, "(mes date)");
+        assert!(MONETDB_FUNCTIONS.contains("f.type IN (1, 2, 3, 5, 6)"));
+        // SQL Server behind ODBC: its catalog's P and PC.
+        let mssql = catalog_functions(&vec![
+            r(&[Some("dbo"), Some("p_sql"), Some("P")]),
+            r(&[Some("dbo"), Some("p_clr"), Some("PC")]),
+        ]);
+        assert!(mssql.iter().all(|f| f.kind == FunctionKind::Procedure));
+        // A procedure whose driver reports its result set's columns stays
+        // a procedure.
+        let mut col = vec![None; 19];
+        col[1] = Some("dbo".to_string());
+        col[2] = Some("p_sql".to_string());
+        col[3] = Some("ID".to_string());
+        col[4] = Some("3".to_string());
+        col[6] = Some("int".to_string());
+        col[17] = Some("1".to_string());
+        let c = with_arguments(mssql, Some(&vec![col]));
+        assert_eq!(
+            (c[0].kind, c[0].returns.as_str()),
+            (FunctionKind::Procedure, "")
+        );
     }
 }

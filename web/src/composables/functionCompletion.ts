@@ -57,10 +57,12 @@
 // cursor is read from at most LOOK_BACK before it (at a line's start; in SQL,
 // and on a long JSON line, never from inside a string or comment, as the
 // syntax tree says): the cost is the same in a script of any size.
-import { pickedCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { pickedCompletion, snippet, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
 import type { EditorView } from '@codemirror/view';
 import type { FunctionInfo, FunctionKind, Language } from '../api/types';
+import type { ParamInfo } from './signatureHelp';
+import { snippetField, snippetLiteral } from './snippetText';
 import { inStringOrComment, isTableSlot, maskSql, parentsBefore, statementAt } from './sqlCompletion';
 
 /** How an editor's language takes functions. */
@@ -105,6 +107,8 @@ export interface FunctionIndex {
   /** Scalar, aggregate and window functions. */
   expr: Group[];
   table: Group[];
+  /** Procedures, offered after EXEC and CALL. */
+  procs: Group[];
   /** The options where an expression starts, and where a table goes. */
   exprOptions: Completion[];
   tableOptions: Completion[];
@@ -217,6 +221,7 @@ function buildIndex(list: readonly FunctionInfo[], overloads: (n: number) => str
   return {
     expr,
     table,
+    procs: groupsOf(list, ['procedure'], mode),
     exprOptions: expr.map((g) => plainOption(g, overloads)),
     tableOptions: table.map((g) => plainOption(g, overloads)),
     methodOptions: groupsOf(list, ['scalar'], 'bare').map((g) => callOption(g, g.name, overloads)),
@@ -787,4 +792,95 @@ export function withoutFunctionNames(keywords: CompletionResult, functions: Comp
   if (!names.size) return keywords;
   const options = keywords.options.filter((o) => !names.has(o.label.toLowerCase()));
   return options.length === keywords.options.length ? keywords : { ...keywords, options };
+}
+
+// -- procedures after EXEC and CALL ------------------------------------------------------------------
+/** How a procedure is called: T-SQL's `EXEC p @a = 1`, or `CALL p(1)`. */
+export type ExecStyle = 'tsql' | 'call';
+
+/** How a procedure is written after `keyword` in `dialect`; null where
+ *  that keyword doesn't run one there.
+ *  - CALL: `CALL p(…)` everywhere.
+ *  - EXECUTE PROCEDURE: Firebird's and Informix's `p(…)`; on PostgreSQL it
+ *    names a trigger's function, not a procedure.
+ *  - EXEC and EXECUTE: T-SQL's named arguments on SQL Server's and SAP
+ *    ASE's dialects, and on `standard` (SQL Server behind the generic ODBC
+ *    preset); `EXEC p(…)` on Oracle (SQL*Plus). Elsewhere EXECUTE runs a
+ *    prepared statement (PostgreSQL, MySQL, Db2) or dynamic SQL
+ *    (Snowflake's EXECUTE IMMEDIATE), and procedures go by CALL. */
+export function execStyle(keyword: string, dialect: string): ExecStyle | null {
+  if (keyword === 'call') return 'call';
+  if (keyword === 'execute procedure') return dialect === 'postgres' ? null : 'call';
+  if (dialect === 'mssql' || dialect === 'sybase' || dialect === 'standard') return 'tsql';
+  return dialect === 'oracle' ? 'call' : null;
+}
+
+/** The keyword a procedure's name goes after, at the end of `before`, in
+ *  lower case with single blanks (`exec`, `execute`, `execute procedure`,
+ *  `call`); null when there is none. */
+export function procedureKeyword(before: string): string | null {
+  const m = /\b(exec|execute(?:\s+procedure)?|call)\s+$/i.exec(before);
+  return m ? m[1].toLowerCase().replace(/\s+/g, ' ') : null;
+}
+
+/** A procedure's name goes after `before`: EXEC, EXECUTE, EXECUTE
+ *  PROCEDURE or CALL. */
+export function procedureSlot(before: string): boolean {
+  return procedureKeyword(before) !== null;
+}
+
+/** What picking a procedure inserts, as a snippet: T-SQL's
+ *  `name @a = ${}, @b = ${} OUTPUT` (OUTPUT for the parameters that give a
+ *  value back), else `name(${a}, ${b})`; null when its parameters aren't
+ *  known. */
+export function procedureSnippet(name: string, params: readonly ParamInfo[] | null, style: ExecStyle): string | null {
+  if (!params) return null;
+  if (style === 'tsql') {
+    // A parameter without a name goes by position.
+    const args = params.map((p) => `${p.name ? `${snippetLiteral(p.name)} = ` : ''}${snippetField('')}${p.mode === 'out' || p.mode === 'in_out' ? ' OUTPUT' : ''}`);
+    return args.length ? `${snippetLiteral(name)} ${args.join(', ')}` : snippetLiteral(name);
+  }
+  return `${snippetLiteral(name)}(${params.map((p) => snippetField(p.name.replace(/^[@:]/, ''))).join(', ')})`;
+}
+
+/** The procedures after EXEC or CALL (bare, or after their schema's dot),
+ *  shown whole and inserted with their parameters (`paramsFor`: the
+ *  routine's own, else the catalog's `args` read as parameters, else null:
+ *  then just the name, with `()` for CALL). */
+export function procedureCompletion(
+  ctx: CompletionContext,
+  index: FunctionIndex,
+  dialect: string,
+  paramsFor: (f: FunctionInfo) => readonly ParamInfo[] | null,
+): CompletionResult | null {
+  if (!index.procs.length) return null;
+  const word = ctx.matchBefore(WORD.sql) ?? { from: ctx.pos, text: '' };
+  const head = ctx.state.sliceDoc(Math.max(0, word.from - 300), word.from);
+  const q = QUALIFIER_BEFORE.exec(head);
+  const keyword = procedureKeyword(q ? head.slice(0, q.index) : head);
+  if (keyword === null) return null;
+  if (!q && !word.text && !ctx.explicit) return null;
+  if (inStringOrComment(ctx)) return null;
+  const style = execStyle(keyword, dialect);
+  if (!style) return null;
+  const apply = (text: string, g: Group) => (view: EditorView, completion: Completion, from: number, to: number) => {
+    const template = procedureSnippet(text, paramsFor(g.entries[0]), style);
+    if (template !== null) snippet(template)(view, completion, from, to);
+    else (style === 'tsql' ? commandApply(text) : callApply(text))(view, completion, from, to);
+  };
+  const make = (g: Group, label: string, whole: string): Completion => ({
+    ...option(g, label, index.overloads, () => apply(whole, g), 'function', FUNCTION_BOOST),
+    ...(whole !== label ? { displayLabel: whole } : {}),
+  });
+  let options: Completion[];
+  if (q) {
+    const typed = parentsBefore(q[0]).map((p) => p.toLowerCase());
+    options = index.procs
+      .filter((g) => g.qualifier.length && g.qualifier.length <= typed.length
+        && g.qualifier.every((p, i) => p.toLowerCase() === typed[typed.length - g.qualifier.length + i]))
+      .map((g) => make(g, g.name, g.name));
+  } else {
+    options = index.procs.map((g) => make(g, g.name, [...g.qualifier, g.name].join('.')));
+  }
+  return options.length ? { from: word.from, options, validFor: VALID.sql, getMatch: matchShown } : null;
 }

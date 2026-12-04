@@ -22211,5 +22211,8 @@
   "La consulta terminó en «{0}» ({1})": "Kueri selesai di «{0}» ({1})",
   "La consulta falló en «{0}»": "Kueri gagal di «{0}»",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Memiliki tag produksi “{0}”: lewat MCP tidak pernah melebihi baca.",
-  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "koneksi “{0}” memiliki tag produksi “{1}”: AI tidak pernah melebihi baca di dalamnya."
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "koneksi “{0}” memiliki tag produksi “{1}”: AI tidak pernah melebihi baca di dalamnya.",
+  "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces tidak memiliki fungsi pengguna",
+  "este motor no informa los parámetros de sus rutinas": "mesin ini tidak melaporkan parameter rutinnya",
+  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter"
 }

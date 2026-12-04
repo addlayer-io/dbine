@@ -3,14 +3,21 @@
 //! GoogleSQL documentation; the user's functions (SQL, JavaScript, table and
 //! aggregate UDFs) come from the region's `INFORMATION_SCHEMA.ROUTINES`, one
 //! query for every dataset of the project, with their dataset as the
-//! schema. Without access to the region's view, or when it reads empty and no
-//! `location` was set (the `US` view of a project in another region), the
-//! session's dataset's.
+//! schema; so do its procedures. Without access to the region's view, or
+//! when it reads empty and no `location` was set (the `US` view of a project
+//! in another region), the session's dataset's.
+//!
+//! A routine's parameters come from its dataset's
+//! `INFORMATION_SCHEMA.PARAMETERS`, the routine bound as a query parameter.
 
 use crate::{ddl, monitor, BigQuerySession};
-use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
+use dbine_driver::functions::{
+    parse_catalog, signatures_from_rows, FunctionInfo, FunctionKind, ParamMode, ParamRow,
+    RoutineSignature,
+};
 use dbine_driver::sql::{quote_ident, Quote};
-use dbine_driver::Result;
+use dbine_driver::{ObjectRef, Result};
+use serde_json::json;
 
 /// BigQuery's GoogleSQL built-ins, from Google's documentation (the "All
 /// functions" list and each function's syntax).
@@ -44,6 +51,62 @@ impl BigQuerySession {
         }
         Ok(list)
     }
+
+    /// The parameters of `routine` from its dataset's (the session's when
+    /// the entry has none) `INFORMATION_SCHEMA.PARAMETERS`; nothing without
+    /// a dataset.
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let Some(dataset) = routine
+            .schema()
+            .map(str::to_string)
+            .or_else(|| self.dataset.clone())
+        else {
+            return Ok(Vec::new());
+        };
+        let sql = parameters_query(
+            &quote_ident(Quote::Backtick, &self.api.project),
+            &quote_ident(Quote::Backtick, &dataset),
+        );
+        let params = json!([{ "name": "name", "parameterType": { "type": "STRING" }, "parameterValue": { "value": routine.name } }]);
+        Ok(from_parameters(
+            &self.named_rows_with(&sql, Some(params)).await?,
+        ))
+    }
+}
+
+/// The parameters of the routine `@name` in `project.dataset` (both
+/// quoted), the result (`is_result`) included.
+fn parameters_query(project: &str, dataset: &str) -> String {
+    format!(
+        "SELECT specific_name, ordinal_position, parameter_name, data_type, parameter_mode, \
+                is_result, parameter_default \
+         FROM {project}.{dataset}.INFORMATION_SCHEMA.PARAMETERS \
+         WHERE specific_name = @name ORDER BY ordinal_position"
+    )
+}
+
+/// `INFORMATION_SCHEMA.PARAMETERS` rows (lowercase column names, NULLs
+/// left out) as one signature per routine: the `is_result` row is the
+/// result, the others the parameters by position.
+pub(crate) fn from_parameters(rows: &[ddl::Row]) -> Vec<RoutineSignature> {
+    fn get<'a>(r: &'a ddl::Row, k: &str) -> &'a str {
+        r.get(k).map(String::as_str).unwrap_or_default()
+    }
+    signatures_from_rows(rows.iter().map(|r| ParamRow {
+        overload: get(r, "specific_name"),
+        position: if get(r, "is_result") == "YES" {
+            Some(0)
+        } else {
+            get(r, "ordinal_position").parse().ok().filter(|p| *p > 0)
+        },
+        name: get(r, "parameter_name"),
+        data_type: get(r, "data_type"),
+        mode: ParamMode::from_sql(get(r, "parameter_mode")),
+        has_default: r.contains_key("parameter_default"),
+    }))
 }
 
 /// Whether the routines read from scope `i` (0: the region's view, 1: the
@@ -71,7 +134,7 @@ pub(crate) fn built_ins() -> Vec<FunctionInfo> {
 }
 
 /// A row of `INFORMATION_SCHEMA.ROUTINES` (lowercase column names). The
-/// arguments come from its DDL; procedures aren't functions.
+/// arguments come from its DDL.
 pub(crate) fn from_routine(r: &ddl::Row) -> Option<FunctionInfo> {
     let get = |k: &str| r.get(k).cloned().unwrap_or_default();
     let name = get("routine_name");
@@ -79,15 +142,21 @@ pub(crate) fn from_routine(r: &ddl::Row) -> Option<FunctionInfo> {
         "FUNCTION" => FunctionKind::Scalar,
         "AGGREGATE FUNCTION" => FunctionKind::Aggregate,
         "TABLE FUNCTION" => FunctionKind::Table,
+        "PROCEDURE" => FunctionKind::Procedure,
         _ => return None,
     };
     if name.is_empty() {
         return None;
     }
+    let (args, returns) = if kind == FunctionKind::Procedure {
+        (ddl_args_after(&get("ddl"), "PROCEDURE"), String::new())
+    } else {
+        (ddl_args(&get("ddl")), get("data_type"))
+    };
     Some(
         FunctionInfo::new(name, kind)
-            .args(ddl_args(&get("ddl")))
-            .returns(get("data_type"))
+            .args(args)
+            .returns(returns)
             .schema(get("routine_schema")),
     )
 }
@@ -95,11 +164,17 @@ pub(crate) fn from_routine(r: &ddl::Row) -> Option<FunctionInfo> {
 /// The parameter list of `CREATE … FUNCTION <name>(<params>) …`: the first
 /// balanced parentheses after the name.
 pub(crate) fn ddl_args(ddl: &str) -> String {
+    ddl_args_after(ddl, "FUNCTION")
+}
+
+/// The first balanced parentheses after the first `keyword` (upper case)
+/// of `ddl`: a function's or a procedure's parameter list.
+fn ddl_args_after(ddl: &str, keyword: &str) -> String {
     let upper = ddl.to_ascii_uppercase();
-    let Some(at) = upper.find("FUNCTION") else {
+    let Some(at) = upper.find(keyword) else {
         return String::new();
     };
-    let rest = &ddl[at + "FUNCTION".len()..];
+    let rest = &ddl[at + keyword.len()..];
     let mut in_quote = false;
     let mut start = None;
     for (i, c) in rest.char_indices() {
@@ -249,7 +324,79 @@ mod tests {
         .unwrap();
         assert_eq!(t.kind, FunctionKind::Table);
         assert_eq!(t.args, "(n INT64)");
-        assert!(from_routine(&row("PROCEDURE", "CREATE PROCEDURE sales.p() BEGIN END")).is_none());
+        let p = from_routine(&row(
+            "PROCEDURE",
+            "CREATE PROCEDURE sales.p(a INT64, OUT b INT64) BEGIN SELECT 'FUNCTION(x)'; END",
+        ))
+        .unwrap();
+        assert_eq!(p.kind, FunctionKind::Procedure);
+        assert_eq!(p.args, "(a INT64, OUT b INT64)");
+        assert_eq!(p.returns, "");
         assert_eq!(ddl_args("CREATE FUNCTION `a(b`.f() AS (1)"), "()");
+    }
+
+    #[test]
+    fn parameters_rows_map() {
+        let row = |cells: &[(&str, &str)]| -> ddl::Row {
+            cells
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let rows = vec![
+            row(&[
+                ("specific_name", "f"),
+                ("ordinal_position", "0"),
+                ("is_result", "YES"),
+                ("data_type", "INT64"),
+            ]),
+            row(&[
+                ("specific_name", "f"),
+                ("ordinal_position", "1"),
+                ("is_result", "NO"),
+                ("parameter_name", "a"),
+                ("data_type", "INT64"),
+                ("parameter_mode", "IN"),
+            ]),
+            row(&[
+                ("specific_name", "p"),
+                ("ordinal_position", "1"),
+                ("is_result", "NO"),
+                ("parameter_name", "b"),
+                ("data_type", "STRING"),
+                ("parameter_mode", "INOUT"),
+            ]),
+        ];
+        let s = from_parameters(&rows);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].returns, "INT64");
+        assert_eq!(s[0].params[0].name, "a");
+        assert_eq!(s[0].params[0].mode, ParamMode::In);
+        assert_eq!(s[1].params[0].mode, ParamMode::InOut);
+        assert_eq!(s[1].returns, "");
+    }
+
+    #[test]
+    fn procedure_routines_are_procedure() {
+        let row: ddl::Row = [
+            ("routine_schema", "ds"),
+            ("routine_name", "cerrar"),
+            ("routine_type", "PROCEDURE"),
+            ("ddl", "CREATE PROCEDURE `p.ds.cerrar`(mes DATE)\nBEGIN END"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let p = from_routine(&row).unwrap();
+        assert_eq!(
+            (p.kind, p.args.as_str(), p.schema.as_str()),
+            (FunctionKind::Procedure, "(mes DATE)", "ds")
+        );
+        let sql = parameters_query("`p`", "`ds`");
+        assert!(
+            sql.contains("`p`.`ds`.INFORMATION_SCHEMA.PARAMETERS"),
+            "{sql}"
+        );
+        assert!(sql.contains("specific_name = @name"), "{sql}");
     }
 }

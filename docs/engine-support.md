@@ -6771,20 +6771,22 @@ Two sources, in this order:
 1. **The server's catalog**, read with a single query or command, where the server lists its functions. The list then follows the server's version and installed extensions and includes the user's own functions with their schema. If the read fails (missing permission, an old version, the feature not compiled in), the driver falls back to the static catalog instead of returning an error.
 2. **A static catalog** built from the engine's documentation (aggregates, string, numeric, date, JSON, window and table functions; internal and undocumented functions left out), where each function that arrived in a later version carries it, and the list is filtered by the server's version.
 
+The user's stored procedures are in the catalog too, as `Procedure` entries that the editor offers only after `EXEC` and `CALL`; which engines list them is in the column **Procedures in the catalog** of [Routine parameters](#routine-parameters).
+
 Enterprise (gateway) connections get no functions yet: the gateway doesn't forward the new call, so the editor shows none for them until it does. This is an explicit pending item (see the end of this section).
 
 ### PostgreSQL, SQLite, DuckDB and their family
 
 | Engine | Where its functions come from | Left out |
 |---|---|---|
-| PostgreSQL, Aurora PostgreSQL, Cloud SQL for PostgreSQL, AlloyDB, TimescaleDB, YugabyteDB, Greenplum, Greengage DB, Apache Cloudberry, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, KingbaseES, openGauss, Yellowbrick | `pg_proc`: one entry per overload, with its arguments and result and the server's comment as description. The kind (aggregate, window, set-returning, scalar) comes from `prokind` (`proisagg` and `proiswindow` before 11). Extensions' and the user's functions carry their schema. If the query fails or is empty: PostgreSQL's documented functions for the server's version | Procedures; trigger and event-trigger functions and handlers; what only the server calls (functions that take or return `internal` or `cstring`, type input and output, index support, the aggregates' transition, final, combine, serialization and moving-aggregate functions, the range types' canonical and difference functions); the functions behind operators that the documentation doesn't list; undocumented `pg_catalog` functions; each engine's internal schemas (`crdb_internal`, `_timescaledb_*`, `dbe_perf`…) |
+| PostgreSQL, Aurora PostgreSQL, Cloud SQL for PostgreSQL, AlloyDB, TimescaleDB, YugabyteDB, Greenplum, Greengage DB, Apache Cloudberry, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, KingbaseES, openGauss, Yellowbrick | `pg_proc`: one entry per overload, with its arguments and result and the server's comment as description. The kind (aggregate, window, set-returning, scalar) comes from `prokind` (`proisagg` and `proiswindow` before 11). Extensions' and the user's functions carry their schema. Procedures (11+) are listed as `Procedure`, offered only after `CALL`. If the query fails or is empty: PostgreSQL's documented functions for the server's version | Trigger and event-trigger functions and handlers; what only the server calls (functions that take or return `internal` or `cstring`, type input and output, index support, the aggregates' transition, final, combine, serialization and moving-aggregate functions, the range types' canonical and difference functions); the functions behind operators that the documentation doesn't list; undocumented `pg_catalog` functions; each engine's internal schemas (`crdb_internal`, `_timescaledb_*`, `dbe_perf`…) |
 | CockroachDB | `pg_proc`, which lists its built-ins with descriptions, and the user's functions | As above |
 | Amazon Aurora DSQL | `pg_proc` with the user's SQL functions; if refused, PostgreSQL 16's documented functions | As above |
 | Materialize | `mz_catalog.mz_functions`, with argument, variadic and result types | `mz_internal` and `mz_unsafe`. If the read fails: the SQL standard's functions |
 | CrateDB | Its `pg_proc` (built-ins and the user's functions), with type names from `pg_type` (`any` if that can't be read) | Its names for operators and syntax (`op_and`, `subscript`, `_cast`…). If the read fails: the SQL standard's functions |
 | RisingWave | Static catalog (its `pg_proc` is empty), filtered by the version in `version()`, plus the user's functions from `rw_catalog.rw_functions` | |
-| H2 (PostgreSQL protocol) | Static catalog filtered by `H2VERSION()`, plus `CREATE ALIAS` and `CREATE AGGREGATE` routines from `INFORMATION_SCHEMA.ROUTINES` | |
-| Amazon Redshift | Static catalog from its SQL reference (its `pg_proc` keeps PostgreSQL 8.0's functions, most of which the compute nodes don't run), plus the user's functions from `pg_proc_info` with `prokind = 'f'` (`pg_proc` if that view can't be read) | Functions that run only on the leader node; stored procedures |
+| H2 (PostgreSQL protocol) | Static catalog filtered by `H2VERSION()`, plus `CREATE ALIAS` and `CREATE AGGREGATE` routines from `INFORMATION_SCHEMA.ROUTINES` (an alias of a method without a result is a `Procedure`) | |
+| Amazon Redshift | Static catalog from its SQL reference (its `pg_proc` keeps PostgreSQL 8.0's functions, most of which the compute nodes don't run), plus the user's functions and stored procedures from `pg_proc_info` (`prokind` `f` and `p`; `pg_proc` if that view can't be read, where procedures read as functions) | Functions that run only on the leader node |
 | Denodo | Static catalog of VQL's functions (its PostgreSQL interface lists none) | |
 | SQLite | `pragma_function_list` and `pragma_module_list` on the connection (so the build's options and loaded extensions count), with argument names from SQLite's documentation. Without the pragma: the documented functions for the library's version | |
 | libSQL / Turso | The same pragmas on the server, including libSQL's own and bundled-extension functions. Otherwise: SQLite's documented functions for the server's version | |
@@ -6963,6 +6965,163 @@ The console's GraphQL arguments, operators and fields (`where`, `nearVector`, `h
 | Fabric through a plain SQL Server connection | Exact function list | Edition 11 is shared by Synapse serverless and Fabric, and the two can't be told apart through that connection: it gets Synapse's list, so some functions are missing rather than wrong. |
 | Power BI | Live test | No tenant or emulator: the `INFO.FUNCTIONS` read and the permissions it needs were checked against fixtures only. **Explicit pending item.** |
 | ODBC engines | `UCASE`, `LCASE`, `IFNULL`, `DAYOFWEEK`, `CURDATE`… (ODBC escape-only names) | A bare call fails where the engine lacks the name, and inserting them as `{fn …}` escapes needs an escape flag in the contract. **Explicit pending item.** |
+
+## Smarter SQL completion
+
+What the editor writes from the database's structure
+([`query-editor.md`](query-editor.md#smarter-sql-completion)) runs in the
+editor, on every SQL and CQL engine: expanding `*`, the automatic aliases (not
+in CQL, which has no table aliases), the `INSERT` and `UPDATE` column lists
+(from the columns the explorer loads, which every engine gives), signature
+help from the function catalog, and procedures after `EXEC` and `CALL` where
+the catalog lists them. Two parts depend on the engine: the foreign keys
+behind JOIN conditions, and the parameters of the user's routines.
+`crates/dbine-drivers/tests/routine_parameters_support.rs` checks that every
+SQL and CQL engine is named in this section.
+
+### Foreign-key items
+
+The JOIN conditions after `JOIN … ON` and the related tables first after
+`JOIN` take the foreign keys from `Session::database_schema`, read once per
+database and shared with the [jump by foreign key](#jump-by-foreign-key). They
+are offered on the SQL and CQL engines listed there as having the jump,
+**except Google BigQuery**: its metadata reads are billed (`Capabilities::billed_metadata`), so
+DBine doesn't read a whole dataset's keys for completion. On the engines
+without foreign keys (listed under [Engines without the jump](#engines-without-the-jump))
+these two items don't appear; the rest of the completion works as everywhere.
+
+### Column lists
+
+The `INSERT` and `UPDATE` column lists leave out identity and computed
+columns, told by the engine's auto-increment flag and the column's type text
+(`GENERATED … AS IDENTITY`, `GENERATED ALWAYS AS (…)`, SQL Server's
+`AS (…) PERSISTED`, `rowversion`). `timestamp` counts as server-made only
+where it is a row version: on the engines with the `mssql` dialect (SQL
+Server, Azure SQL, Synapse, Fabric, Babelfish) and on SAP ASE (Sybase). SAP
+SQL Anywhere shares ASE's `sybase` dialect, but its `timestamp` is a date, so
+the driver decides, not the dialect, and its `timestamp` columns stay in the
+lists. Elsewhere `timestamp` is a date type.
+
+### Procedures after `EXEC` and `CALL`
+
+The procedure item follows the keyword typed and the engine's dialect:
+after `CALL`, and after `EXECUTE PROCEDURE` (Firebird, Informix), with
+parentheses (`CALL p(a, b)`); after `EXEC` or `EXECUTE`, with T-SQL's named
+arguments (`EXEC p @a = …, @b = … OUTPUT`) on the `mssql` and `sybase`
+dialects and on `standard`, so SQL Server behind the generic ODBC preset gets
+the form it takes. Oracle's `EXEC p(…)` is SQL*Plus's call, so there `EXEC`
+takes parentheses. Where `EXECUTE` runs a prepared statement (PostgreSQL,
+MySQL, Db2) or dynamic SQL (Snowflake), and after PostgreSQL's trigger
+`EXECUTE PROCEDURE`, no procedure is offered.
+
+### Routine parameters
+
+`Session::routine_parameters` gives the parameters of one of the user's
+functions or procedures, with their types, modes and defaults where the
+engine records them. It reads only that routine, from the engine's own
+catalog. Built-in functions use the function catalog's signature.
+
+| Engine | Source | Procedures in the catalog |
+|---|---|---|
+| PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para PostgreSQL, AlloyDB para PostgreSQL, TimescaleDB, YugabyteDB, CockroachDB, Greenplum, Greengage DB, Apache Cloudberry, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, KingbaseES, openGauss, Yellowbrick | `pg_proc`: `proallargtypes`, `proargmodes`, `proargnames` and `pronargdefaults`, one signature per overload. `OUT` and `TABLE` columns of a function are its result, not parameters; a procedure keeps its `OUT` parameters. The last `pronargdefaults` inputs are optional | Yes where the catalog has `prokind` (PostgreSQL 11 and later, and the variants built on it) |
+| Amazon Aurora DSQL | `pg_proc`, as PostgreSQL | It has no procedures |
+| Amazon Redshift | `pg_proc_info` (`proallargtypes`, `proargmodes`), with the type names from `pg_type`; `pg_proc` (inputs only) if that view can't be read. Defaults aren't recorded | Yes, from `pg_proc_info` |
+| H2 (servidor PostgreSQL) | `INFORMATION_SCHEMA.PARAMETERS`, one signature per specific name; the routine's `DATA_TYPE` is a function's result | Yes: an alias of a method without a result |
+| MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, OceanBase (MySQL), SingleStore | `information_schema.PARAMETERS` (`DTD_IDENTIFIER`, `PARAMETER_MODE`); ordinal 0 is a function's result. MySQL records no defaults | Yes |
+| SQL Server (also the legacy-TLS driver), Azure SQL Database, Azure SQL Managed Instance, Azure Synapse, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | `sys.all_parameters`: parameter 0 is the result, `OUTPUT` parameters are in/out. SQL Server records defaults only for CLR routines | Yes (`P`, `PC`) |
+| Oracle, Oracle Autonomous Database | `ALL_ARGUMENTS` of the current schema, by `SUBPROGRAM_ID` (one signature per overload); position 0 is the result, `IN/OUT` is in/out, `DEFAULTED` marks optional parameters. A package member is found by its package, as the catalog names it | Yes, standalone and in packages |
+| IBM Db2 (LUW) | `SYSCAT.ROUTINEPARMS` by specific name: `ROWTYPE` `P`, `O`, `B` are in, out and in/out, `C` the result; a `DEFAULT` makes it optional | Yes (`ROUTINETYPE = 'P'`) |
+| MonetDB | `sys.args` of the routine (`inout = 0` is the result) | Yes (`sys.functions` type 2) |
+| SQL Server through ODBC | `sys.all_parameters`, as SQL Server | Yes |
+| Other ODBC engines with procedures (IBM Informix, GBase 8s, Teradata, Vertica, Exasol, IBM Netezza, Altibase, CUBRID, SAP SQL Anywhere, SAP ASE (Sybase), Dameng (DM), IBM Db2 for i (AS/400), IBM Db2 for z/OS, Mimer SQL, InterSystems IRIS, InterSystems Caché, NuoDB, and ODBC (genérico)) | `SQLProcedureColumns`: column types in, in/out, out and result; `COLUMN_DEF` makes a parameter optional. What the ODBC driver reports | Yes (`SQLProcedures`, `PROCEDURE_TYPE` 1) |
+| Snowflake | `INFORMATION_SCHEMA.FUNCTIONS` or `PROCEDURES` (`ARGUMENT_SIGNATURE`, `DATA_TYPE`), one row per overload. Optional arguments aren't marked | Yes (`SHOW USER PROCEDURES IN DATABASE`) |
+| Google BigQuery | The dataset's `INFORMATION_SCHEMA.PARAMETERS`, the routine bound as a query parameter (`IS_RESULT` is the result) | Yes (`PROCEDURE` routines) |
+| Databricks SQL, Azure Databricks | The catalog's `information_schema.parameters` (`parameter_default` makes it optional), the result from `information_schema.routines` | Yes (`routine_type = 'PROCEDURE'`) |
+| Google Cloud Spanner | `INFORMATION_SCHEMA.PARAMETERS` of the change streams' read functions, in the routine's schema. The emulator lacks the views and answers none, for good (the catalog's signature shows); any other failure is asked again later | It has no procedures |
+| Firebird | `RDB$FUNCTION_ARGUMENTS` and `RDB$PROCEDURE_PARAMETERS` (inputs only: a procedure's outputs are its result columns), with `RDB$DEFAULT_SOURCE` for the optional ones. A package's routine is found by its package | Executable procedures as `Procedure`; selectable ones as table functions, since they go in `FROM` |
+| SAP HANA | `SYS.FUNCTION_PARAMETERS` (`RETURN` is the result) and `SYS.PROCEDURE_PARAMETERS` (`IN`, `OUT`, `INOUT`, `HAS_DEFAULT_VALUE`) | Yes (`SYS.PROCEDURES`) |
+| Apache Cassandra, ScyllaDB | The user function's `system_schema.functions` rows (`argument_names`, `argument_types`, `return_type`). User aggregates get none: CQL records only their argument types | No procedures in CQL |
+| DuckDB, Archivos CSV / Parquet / JSON | The macro's `duckdb_functions()` row: names, and types where DuckDB knows them (a macro's are untyped). Defaults aren't marked | No procedures |
+| ClickHouse, Timeplus Proton | The SQL function's `create_query` in `system.functions`: names only (its lambdas have no types). Proton shares the read and wasn't checked on a server | No procedures |
+| Couchbase | The function's `system:functions` entry: names only. A function declared with `...` takes any arguments and has no signature | No procedures |
+| Dremio | `sys.user_defined_functions`: the names of its argument list and whether each has a default; types aren't read | No procedures |
+
+### Engines without routine parameters
+
+They answer `Unsupported`, which the app reads as no parameters: signature
+help shows the catalog's signature, read as parameters when it is written
+`name type, …`.
+
+- **SQLite, libSQL / Turso**: no stored routines; the application's
+  functions have no parameter names.
+- **Trino, Presto, Starburst, Amazon Athena**: their routine listing gives
+  argument types only.
+- **Apache Drill**: UDF signatures are listed by type.
+- **Apache Phoenix**: pending, as for function completion (the user's
+  functions aren't read yet). **Explicit pending item.**
+- **Apache Calcite Avatica**: the server's JDBC function metadata
+  (`getFunctionColumns`) isn't read yet. **Explicit pending item.**
+- **ksqlDB**: Java UDFs; pending: `DESCRIBE FUNCTION` per function.
+  **Explicit pending item.**
+- **TDengine, Apache IoTDB, TimechoDB**: UDFs declare no parameters.
+- **Azure Cosmos DB**: per-container JavaScript UDFs, not listed yet.
+  **Explicit pending item.**
+- **Amazon DynamoDB, Amazon Keyspaces**: no user routines.
+- **Materialize**: no user functions.
+- **CrateDB**: its catalog keeps argument types only.
+- **RisingWave, Denodo**: pending: not checked whether their catalogs keep
+  parameter names. **Explicit pending item.**
+- **TiDB, StarRocks, VeloDB, Apache Doris, Manticore Search, GreptimeDB**:
+  no stored routines with named parameters.
+- **Databend**: its lambda UDFs record parameter names in
+  `system.user_functions` (the function catalog already shows them), but
+  `routine_parameters` doesn't read them yet. **Explicit pending item.**
+- **OpenLink Virtuoso, Actian Ingres, Progress OpenEdge, Actian Zen
+  (Pervasive PSQL), SAP MaxDB**: their ODBC presets have never listed user
+  routines in the function catalog (`functions: false`, a gap older than this
+  completion), so the editor has no procedure to ask about; the driver would
+  read their parameters through `SQLProcedureColumns`. **Explicit pending
+  item**: listing their procedures.
+- **OrientDB**: the function catalog already carries its database functions'
+  parameter names (`OFunction.parameters`, untyped), which signature help
+  shows whole; reading them as parameters, to highlight the current one, is an
+  **explicit pending item**.
+- **InfluxDB 1 (InfluxQL), InfluxDB 3 (SQL)**: no user routines callable from
+  the query language.
+- **LanceDB**: the console's DataFusion context has no user routines.
+- **Apache Hive, Cloudera CDP (Hive por HTTP), Spark Thrift Server, Apache
+  Kyuubi, Apache Impala, Microsoft Access, Archivos dBase (DBF)**: no stored
+  routines with named parameters.
+- **Ocient, SQream DB, HeavyDB (OmniSciDB), Machbase, Apache Ignite 2,
+  Apache Ignite 3, Oracle NetSuite (SuiteAnalytics Connect)**: their ODBC
+  presets list no procedures.
+- **Arrow Flight SQL**: the server behind it varies; the editor shows the
+  catalog's signature.
+- **KDB+**: q has its own completion.
+
+### Tested against real servers
+
+`tests/functions.rs` in each driver crate touched has a live test
+(`#[ignore]`) that creates a function and, where the engine has them, a
+procedure, reads both through their catalog entries and drops them before
+asserting.
+
+- **Run:** PostgreSQL, and Aurora DSQL's test against the same
+  `dbine-test-postgres` container; CockroachDB 26.3 (which spells `integer`
+  `bigint`, and its result `int8`); SQL Server (also the routine reads under
+  another session's open DDL), MySQL, MariaDB and Oracle (both of its tests:
+  the catalog and the routine parameters, package members included); SQL
+  Server behind the generic ODBC preset; ClickHouse; DuckDB in memory; H2 2.1
+  (a procedure alias in the catalog and a function alias's parameters); and
+  the Spanner emulator (no routine views: `Unsupported`).
+- **Written but not run:** YugabyteDB, Babelfish, Cassandra and
+  ScyllaDB, Couchbase and Dremio, and the Db2 test in
+  `crates/drivers/odbc/tests/db2.rs`. **Explicit pending item**: run them
+  against their `dbine-test-*` containers.
+- **Unit tests only**, with no server available: Amazon Redshift, Snowflake,
+  Google BigQuery, Databricks, Google Cloud Spanner itself, SAP HANA, Firebird,
+  MonetDB, SingleStore and OceanBase. **Explicit pending item**: run their
+  live tests when a server is available.
 
 ## Vectors
 

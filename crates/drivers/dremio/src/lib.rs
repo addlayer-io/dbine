@@ -808,6 +808,15 @@ impl Session for DremioSession {
         self.function_list().await
     }
 
+    /// A user function's parameters from `sys.user_defined_functions` (see
+    /// [`functions`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     /// Top-level containers: spaces, sources, homes and `$scratch`.
     async fn list_databases(&mut self) -> Result<Vec<String>> {
         let mut out: Vec<String> = Vec::new();

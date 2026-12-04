@@ -3,7 +3,7 @@
 //! `DBINE_TEST_COUCHBASE_URL=http://localhost:25893 DBINE_TEST_COUCHBASE_MGMT_PORT=25891
 //! cargo test -p dbine-driver-couchbase --test functions -- --ignored`.
 
-use dbine_driver::{ConnectionConfig, FunctionKind, QueryOutcome};
+use dbine_driver::{ConnectionConfig, FunctionKind, ObjectRef, QueryOutcome};
 
 const USER: &str = "Administrator";
 const PASS: &str = "secreto1";
@@ -95,5 +95,59 @@ async fn failed_statements_dont_stall_the_script() {
             .iter()
             .any(|r| r.columns.first().is_some_and(|c| c.name == "one")),
         "the script went on"
+    );
+}
+
+/// A global user function, read through the catalog's own names; dropped
+/// before anything is asserted.
+#[tokio::test]
+#[ignore]
+async fn routine_parameters_of_user_functions() {
+    let Some(c) = cfg() else { return };
+    let d = dbine_driver_couchbase::drivers().remove(0);
+    let mut s = d.connect(&c, None).await.unwrap();
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "CREATE OR REPLACE FUNCTION dbine_rp_f(a, b) { a + b }",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let c = s.function_catalog().await;
+    let entry = c
+        .as_ref()
+        .ok()
+        .and_then(|c| c.iter().find(|f| f.name == "dbine_rp_f").cloned());
+    let params = match &entry {
+        Some(e) => Some(
+            s.routine_parameters(&ObjectRef {
+                kind: if e.kind == FunctionKind::Procedure {
+                    "procedure"
+                } else {
+                    "function"
+                }
+                .into(),
+                schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                name: e.name.clone(),
+            })
+            .await,
+        ),
+        None => None,
+    };
+    let mut out = QueryOutcome::default();
+    s.execute("DROP FUNCTION dbine_rp_f", 10, &mut out)
+        .await
+        .unwrap();
+
+    c.unwrap();
+    assert!(entry.is_some(), "dbine_rp_f missing");
+    let p = params.unwrap().unwrap();
+    assert_eq!(
+        p[0].params
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
     );
 }

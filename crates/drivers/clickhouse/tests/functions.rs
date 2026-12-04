@@ -7,7 +7,7 @@
 //!   cargo test -p dbine-driver-clickhouse --test functions -- --ignored
 //! ```
 
-use dbine_driver::{ConnectionConfig, FunctionInfo, FunctionKind, QueryOutcome};
+use dbine_driver::{ConnectionConfig, FunctionInfo, FunctionKind, ObjectRef, QueryOutcome};
 
 fn cfg(env: &str, id: &str) -> Option<ConnectionConfig> {
     let url = reqwest::Url::parse(&std::env::var(env).ok()?).expect("URL");
@@ -117,4 +117,55 @@ async fn timeplus_lists_its_functions() {
     assert_eq!(find(&list, "count").unwrap().kind, FunctionKind::Aggregate);
     assert!(find(&list, "to_string").is_some());
     assert!(find(&list, "approx_distinct").is_none());
+}
+
+/// A SQL user function, read through the catalog's own name; dropped
+/// before anything is asserted.
+#[tokio::test]
+#[ignore]
+async fn routine_parameters_of_user_functions() {
+    let Some(mut s) = session("DBINE_TEST_CLICKHOUSE_URL", "clickhouse").await else {
+        return;
+    };
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "DROP FUNCTION IF EXISTS dbine_rp_f; CREATE FUNCTION dbine_rp_f AS (a, b) -> a + b",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let c = s.function_catalog().await;
+    let entry = c.as_ref().ok().and_then(|c| find(c, "dbine_rp_f").cloned());
+    let params = match &entry {
+        Some(e) => Some(
+            s.routine_parameters(&ObjectRef {
+                kind: if e.kind == FunctionKind::Procedure {
+                    "procedure"
+                } else {
+                    "function"
+                }
+                .into(),
+                schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                name: e.name.clone(),
+            })
+            .await,
+        ),
+        None => None,
+    };
+    s.execute("DROP FUNCTION IF EXISTS dbine_rp_f", 10, &mut out)
+        .await
+        .unwrap();
+
+    c.unwrap();
+    assert!(entry.is_some(), "dbine_rp_f missing");
+    let p = params.unwrap().unwrap();
+    eprintln!("{p:?}");
+    assert_eq!(
+        p[0].params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str()))
+            .collect::<Vec<_>>(),
+        [("a", ""), ("b", "")]
+    );
 }

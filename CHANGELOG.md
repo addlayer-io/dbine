@@ -13,6 +13,7 @@
 - **DROP and TRUNCATE ask first:** like an UPDATE or DELETE without WHERE, a DROP (of any object) or TRUNCATE in the editor asks before running, on every connection.
 - **Production safety in the editor:** on a production connection (tagged prod, production, prd, produccion or producción, or a database bound to a project environment that asks before running), every run that changes data or structure asks once, in the editor and in notebook cells, naming the connection and the database and listing each statement; "Don't ask again in this tab" turns it off for that tab's connection and database until the tab closes. On MongoDB, Redis, the search and vector consoles, Flux, q and DAX only known reads run without asking.
 - **DBine Enterprise production profiles:** a profile your company marks as production in the console shows as a production connection, with the PROD marking and the confirmation before changes.
+- **Smarter SQL completion:** Tab on `*` or `t.*` in a select list replaces it with the columns, also offered as the quick fix of the `SELECT *` warning. After `JOIN … ON` the editor offers the whole condition for each foreign key between the new table and those already in the query, and after `JOIN` the related tables come first. A table completed after `FROM` or `JOIN` gets an alias from its initials (`order_items oi`; Settings › General › **Add aliases automatically**). `INSERT INTO t` and `UPDATE t SET` complete the column list, without identity or computed columns, with a field per value. Inside a call's parentheses a tooltip shows its parameters with the current one highlighted, and `EXEC`/`CALL` complete your procedures with their parameters.
 
 ### Improvements
 
@@ -23,6 +24,7 @@
 - **OpenSearch SQL on read-only connections:** a read-only OpenSearch connection now refuses an SQL `DELETE`, in the console and in a `_sql` request.
 - **The console's syntax help in your language:** the help next to the query editor was partly in Spanish in the other languages for Power BI, Cosmos DB, DynamoDB, CouchDB, Neo4j, Memgraph, Amazon Neptune, OrientDB, KDB+, Solr, MongoDB and the vector engines (Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, Faiss, HelixDB and Ahnlich). It's now translated, as are the native lineage messages of BigQuery, Snowflake and Dremio, and the "(none)", "(all)" and "(any)" placeholders of several connection forms.
 - **Formatting SQL Server and Sybase scripts with parameters:** formatting a SQL Server or Sybase script that uses `{{parameters}}` no longer fails.
+- **Editing rows of a SAP SQL Anywhere table with a `timestamp` column:** the update and delete code no longer leaves that column out when it finds the row by every column. It's a date there, not the row version it is on SAP ASE.
 
 ## [1.8.0] - 2026-12-02
 

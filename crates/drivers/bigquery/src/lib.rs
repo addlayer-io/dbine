@@ -888,7 +888,12 @@ impl BigQuerySession {
 
     /// Rows of a catalog query by lowercase column name (NULLs left out).
     async fn named_rows(&self, sql: &str) -> Result<Vec<ddl::Row>> {
-        let r = self.query(sql, 1_000_000, None).await?;
+        self.named_rows_with(sql, None).await
+    }
+
+    /// [`Self::named_rows`] with named query parameters (`@name`).
+    async fn named_rows_with(&self, sql: &str, params: Option<Json>) -> Result<Vec<ddl::Row>> {
+        let r = self.query(sql, 1_000_000, params).await?;
         let names: Vec<String> = r
             .fields
             .iter()
@@ -991,6 +996,14 @@ impl Session for BigQuerySession {
     /// [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         self.function_list().await
+    }
+
+    /// The dataset's `INFORMATION_SCHEMA.PARAMETERS` (see [`functions`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
     }
 
     async fn server_version(&mut self) -> Result<String> {

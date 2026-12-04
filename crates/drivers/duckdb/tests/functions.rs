@@ -1,7 +1,7 @@
 //! The function catalog (issue #97) on an in-memory database: DuckDB's own
 //! list, the window functions and the user's macros.
 
-use dbine_driver::{ConnectionConfig, FunctionKind, QueryOutcome};
+use dbine_driver::{ConnectionConfig, FunctionKind, ObjectRef, QueryOutcome};
 
 #[tokio::test]
 async fn the_catalog_is_duckdbs_list() {
@@ -53,4 +53,71 @@ async fn the_catalog_is_duckdbs_list() {
     s.execute("DROP SCHEMA dbine_fn CASCADE", 10, &mut out)
         .await
         .unwrap();
+}
+
+/// A macro with a default parameter, read through the catalog's own names;
+/// dropped before anything is asserted. `duckdb_functions()` doesn't say
+/// which parameters have defaults.
+#[tokio::test]
+async fn routine_parameters_of_macros() {
+    let cfg = ConnectionConfig {
+        driver: "duckdb".into(),
+        host: ":memory:".into(),
+        ..Default::default()
+    };
+    let d = dbine_driver_duckdb::drivers().remove(0);
+    let mut s = d.connect(&cfg, None).await.unwrap();
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "CREATE OR REPLACE MACRO dbine_rp_m(a, b := 1) AS a + b",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let c = s.function_catalog().await;
+    let entry = c
+        .as_ref()
+        .ok()
+        .and_then(|c| c.iter().find(|f| f.name == "dbine_rp_m").cloned());
+    let params = match &entry {
+        Some(e) => Some(
+            s.routine_parameters(&ObjectRef {
+                kind: if e.kind == FunctionKind::Procedure {
+                    "procedure"
+                } else {
+                    "function"
+                }
+                .into(),
+                schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                name: e.name.clone(),
+            })
+            .await,
+        ),
+        None => None,
+    };
+    let missing = s
+        .routine_parameters(&ObjectRef {
+            kind: "function".into(),
+            schema: None,
+            name: "dbine_rp_missing".into(),
+        })
+        .await;
+    s.execute("DROP MACRO dbine_rp_m", 10, &mut out)
+        .await
+        .unwrap();
+
+    c.unwrap();
+    let entry = entry.expect("dbine_rp_m listed");
+    assert_eq!(entry.schema, "main");
+    let p = params.unwrap().unwrap();
+    assert_eq!(p.len(), 1);
+    assert_eq!(
+        p[0].params
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    assert!(missing.unwrap().is_empty());
 }

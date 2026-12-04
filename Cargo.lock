@@ -3745,7 +3745,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-bigquery"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3760,7 +3760,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cassandra"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3790,7 +3790,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-clickhouse"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -3822,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchbase"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3849,7 +3849,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-databricks"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3891,7 +3891,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dsql"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3909,7 +3909,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-duckdb"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3983,7 +3983,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-firebird"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4016,7 +4016,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-hana"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "dbine-driver",
  "hdbconnect_async",
@@ -4163,7 +4163,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-mysql"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "dbine-driver",
  "futures",
@@ -4199,7 +4199,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-odbc"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "dbine-driver",
  "libloading 0.8.9",
@@ -4210,7 +4210,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-oracle"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "dbine-driver",
  "oracledb",
@@ -4268,7 +4268,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-postgres"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4341,7 +4341,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-snowflake"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -4368,7 +4368,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-spanner"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4393,7 +4393,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlserver"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4415,7 +4415,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlserver_legacy"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "dbine-driver",
  "dbine-driver-sqlserver",

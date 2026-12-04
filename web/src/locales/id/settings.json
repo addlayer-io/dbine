@@ -67,7 +67,9 @@
     "lineagePbiAdminAuthorize": "Otorisasi API admin…",
     "lineagePbiAdminAuthorized": "API admin Power BI telah diotorisasi.",
     "longQueryNotice": "Beri tahu saat kueri panjang selesai",
-    "longQueryNoticeHelp": "Notifikasi sistem saat kueri editor berjalan sekurang-kurangnya sekian detik dan jendelanya tidak di depan. Notifikasi menyebutkan pada koneksi mana kueri selesai atau gagal dan berapa lama; tidak pernah berisi teks kueri atau data. Ponsel yang tertaut memakai waktu yang sama."
+    "longQueryNoticeHelp": "Notifikasi sistem saat kueri editor berjalan sekurang-kurangnya sekian detik dan jendelanya tidak di depan. Notifikasi menyebutkan pada koneksi mana kueri selesai atau gagal dan berapa lama; tidak pernah berisi teks kueri atau data. Ponsel yang tertaut memakai waktu yang sama.",
+    "autoAlias": "Tambahkan alias secara otomatis",
+    "autoAliasHelp": "Saat melengkapi tabel setelah FROM atau JOIN, editor menambahkan alias dari inisial kata-katanya (order_items → oi), yang berbeda dari alias lain dalam pernyataan."
   },
   "sync": {
     "folderDialogTitle": "Folder untuk cadangan DBine",

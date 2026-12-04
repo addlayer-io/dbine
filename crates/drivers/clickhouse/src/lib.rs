@@ -1372,6 +1372,14 @@ impl Session for ClickHouseSession {
         self.function_list().await
     }
 
+    /// A SQL user function's parameter names (see [`functions`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     /// The queries running now (`system.processes`): ClickHouse has no
     /// sessions to list.
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {

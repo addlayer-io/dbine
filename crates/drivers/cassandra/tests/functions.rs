@@ -5,7 +5,9 @@
 //! The user's function is checked where the server allows creating one
 //! (`user_defined_functions_enabled` on Cassandra, Lua UDFs on ScyllaDB).
 
-use dbine_driver::{ConnectionConfig, FunctionInfo, FunctionKind, QueryOutcome, Session};
+use dbine_driver::{
+    ConnectionConfig, FunctionInfo, FunctionKind, ObjectRef, QueryOutcome, Session,
+};
 
 async fn open(driver: &str, url: &str) -> Box<dyn Session> {
     let (host, port) = url.rsplit_once(':').unwrap();
@@ -124,4 +126,63 @@ async fn scylladb_functions() {
             .iter()
             .any(|f| f.name == "twice" && f.schema == "dbine_fn_it"));
     }
+}
+
+/// A user function, read through the catalog's own names; its keyspace is
+/// dropped before anything is asserted. Skipped (printed) where the server
+/// refuses user functions.
+#[tokio::test]
+#[ignore]
+async fn routine_parameters_of_user_functions() {
+    let Ok(url) = std::env::var("DBINE_TEST_CASSANDRA_URL") else {
+        return;
+    };
+    let mut s = open("cassandra", &url).await;
+    let _ = run(&mut s, "DROP KEYSPACE IF EXISTS dbine_rp").await;
+    run(&mut s, "CREATE KEYSPACE dbine_rp WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1}")
+        .await
+        .unwrap();
+    let made = run(
+        &mut s,
+        "CREATE FUNCTION dbine_rp.dbine_rp_f(a int, b text) RETURNS NULL ON NULL INPUT RETURNS int LANGUAGE java AS 'return a;'",
+    )
+    .await;
+    let c = s.function_catalog().await;
+    let entry = c
+        .as_ref()
+        .ok()
+        .and_then(|c| c.iter().find(|f| f.name == "dbine_rp_f").cloned());
+    let params = match &entry {
+        Some(e) => Some(
+            s.routine_parameters(&ObjectRef {
+                kind: if e.kind == FunctionKind::Procedure {
+                    "procedure"
+                } else {
+                    "function"
+                }
+                .into(),
+                schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                name: e.name.clone(),
+            })
+            .await,
+        ),
+        None => None,
+    };
+    run(&mut s, "DROP KEYSPACE dbine_rp").await.unwrap();
+
+    if let Err(e) = made {
+        eprintln!("the server refuses user functions: {e}");
+        return;
+    }
+    c.unwrap();
+    assert!(entry.is_some(), "dbine_rp_f missing");
+    let p = params.unwrap().unwrap();
+    assert_eq!(
+        p[0].params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str()))
+            .collect::<Vec<_>>(),
+        [("a", "int"), ("b", "text")]
+    );
+    assert_eq!(p[0].returns, "int");
 }

@@ -3,14 +3,62 @@
 //! server's version, plus the user's functions from `system:functions`
 //! (Couchbase 7.0+), with their scope (`bucket.scope`) or namespace
 //! (`default`, for global functions) as the schema.
+//!
+//! A user function's parameters: its own `system:functions` entry
+//! ([`routine_sql`]), names only (SQL++ is untyped).
 
-use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
+use dbine_driver::functions::{
+    parse_catalog, FunctionInfo, FunctionKind, ParamMode, RoutineParameter, RoutineSignature,
+};
 use serde_json::Value;
 
 const N1QL: &str = include_str!("functions/n1ql.txt");
 
 /// One statement for every user function the user can see.
 pub const USER_FUNCTIONS: &str = "SELECT RAW functions FROM system:functions";
+
+/// One user function's `system:functions` entry: by its scope when the
+/// catalog's `schema` is `bucket.scope`, else a global one.
+pub fn routine_sql(schema: Option<&str>, name: &str) -> String {
+    let s = |v: &str| Value::String(v.to_string()).to_string();
+    let place = match schema.and_then(|s| s.split_once('.')) {
+        Some((bucket, scope)) => format!(
+            "f.identity.bucket = {} AND f.identity.`scope` = {}",
+            s(bucket),
+            s(scope)
+        ),
+        None => r#"f.identity.type = "global""#.to_string(),
+    };
+    format!(
+        "SELECT RAW f FROM system:functions AS f WHERE f.identity.name = {} AND {place}",
+        s(name)
+    )
+}
+
+/// [`routine_sql`]'s entries as signatures: the declared parameter names.
+/// One declared with `...` (no `parameters`) takes any arguments: no
+/// signature.
+pub fn couchbase_signatures(rows: &[Value]) -> Vec<RoutineSignature> {
+    rows.iter()
+        .filter_map(|row| {
+            let f = row.get("functions").unwrap_or(row);
+            let params = f.pointer("/definition/parameters")?.as_array()?;
+            Some(RoutineSignature {
+                params: params
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|name| RoutineParameter {
+                        name: name.to_string(),
+                        data_type: String::new(),
+                        mode: ParamMode::In,
+                        has_default: false,
+                    })
+                    .collect(),
+                returns: String::new(),
+            })
+        })
+        .collect()
+}
 
 /// The built-ins of a Couchbase `version` (all of them when unknown).
 pub fn builtins(version: Option<&str>) -> Vec<FunctionInfo> {
@@ -128,5 +176,40 @@ mod tests {
         );
         assert_eq!(f[2].args, "()");
         assert!(f.iter().all(|f| f.kind == FunctionKind::Scalar));
+    }
+
+    #[test]
+    fn couchbase_parameters_are_names_only() {
+        let rows = vec![
+            json!({"definition": {"#language": "inline", "parameters": ["a", "b"]},
+                               "identity": {"name": "add2", "namespace": "default", "type": "global"}}),
+        ];
+        let s = couchbase_signatures(&rows);
+        assert_eq!(s.len(), 1);
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert!(s[0].params.iter().all(|p| p.data_type.is_empty()));
+        let scoped = routine_sql(Some("sales.eu"), "add2");
+        assert!(
+            scoped.contains(r#"f.identity.bucket = "sales""#)
+                && scoped.contains(r#"f.identity.`scope` = "eu""#)
+                && scoped.contains(r#"f.identity.name = "add2""#),
+            "{scoped}"
+        );
+        assert!(routine_sql(Some("default"), "x").contains(r#"f.identity.type = "global""#));
+    }
+
+    #[test]
+    fn couchbase_any_arguments_have_no_signature() {
+        let rows = vec![
+            json!({"functions": {"definition": {"#language": "javascript"},
+                   "identity": {"name": "anyargs", "type": "global", "namespace": "default"}}}),
+        ];
+        assert!(couchbase_signatures(&rows).is_empty());
     }
 }

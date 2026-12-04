@@ -23,7 +23,7 @@
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dashmap::DashMap;
-use dbine_driver::{Error, FunctionInfo};
+use dbine_driver::{Error, FunctionInfo, ObjectRef, RoutineSignature};
 use serde::Deserialize;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -35,6 +35,10 @@ use tauri::State;
 /// explorer's `META_LIMIT`): the explorer waits behind it at most this long,
 /// once per connection and database.
 const FUNCTIONS_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long one routine's parameters may take on the metadata session: a
+/// catalog query on one routine, which the explorer waits behind.
+const ROUTINE_LIMIT: Duration = Duration::from_secs(10);
 
 /// The catalogs read this run, per connection and database.
 #[derive(Default)]
@@ -114,11 +118,9 @@ impl FunctionCatalogs {
     }
 }
 
-/// An engine without a catalog has nothing to complete: an empty list, not
-/// an error.
-fn or_empty(
-    read: dbine_driver::Result<Vec<FunctionInfo>>,
-) -> dbine_driver::Result<Vec<FunctionInfo>> {
+/// An engine without a catalog (or without its routines' parameters) has
+/// nothing to complete: an empty list, not an error.
+fn or_empty<T>(read: dbine_driver::Result<Vec<T>>) -> dbine_driver::Result<Vec<T>> {
     match read {
         Err(Error::Unsupported(_)) => Ok(Vec::new()),
         other => other,
@@ -200,6 +202,35 @@ pub async fn function_catalog(
     };
     let kept = catalogs.put(&connection_id, &database, generation, catalog);
     Ok(kept.as_ref().clone())
+}
+
+#[derive(Deserialize)]
+pub struct RoutineParametersArgs {
+    pub connection_id: String,
+    /// The editor's database; absent or empty: the connection's default.
+    #[serde(default)]
+    pub database: Option<String>,
+    /// The routine as its catalog entry names it (`Session::routine_parameters`).
+    pub routine: ObjectRef,
+}
+
+/// A user's routine's parameters, one signature per overload, for the
+/// editor's signature help: read on the database's metadata session within
+/// `ROUTINE_LIMIT`, and not kept here (the editor keeps them per routine). An
+/// engine without them, or a driver host older than the call, answers an
+/// empty list.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn routine_parameters(
+    state: State<'_, AppState>,
+    args: RoutineParametersArgs,
+) -> CommandResult<Vec<RoutineSignature>> {
+    let database = args.database.unwrap_or_default();
+    let routine = args.routine;
+    state
+        .meta_read(&args.connection_id, &database, ROUTINE_LIMIT, move |s| {
+            Box::pin(async move { or_empty(s.routine_parameters(&routine).await) })
+        })
+        .await
 }
 
 /// The local DuckDB's catalog, read on a session of its own that never
@@ -286,10 +317,30 @@ mod tests {
 
     #[test]
     fn an_engine_without_a_catalog_answers_an_empty_list() {
-        let none = or_empty(Err(Error::Unsupported("no".into()))).unwrap();
+        let none = or_empty::<FunctionInfo>(Err(Error::Unsupported("no".into()))).unwrap();
         assert!(none.is_empty());
-        assert!(or_empty(Err(Error::Query("boom".into()))).is_err());
+        assert!(or_empty::<FunctionInfo>(Err(Error::Query("boom".into()))).is_err());
         assert_eq!(or_empty(Ok(catalog("abs"))).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_engine_without_routine_parameters_answers_an_empty_list() {
+        let r: dbine_driver::Result<Vec<RoutineSignature>> = Err(Error::Unsupported("x".into()));
+        assert_eq!(or_empty(r).unwrap(), Vec::<RoutineSignature>::new());
+        assert!(or_empty::<RoutineSignature>(Err(Error::Cancelled)).is_err());
+    }
+
+    #[test]
+    fn routine_args_take_the_routine_and_the_database_or_leave_it_out() {
+        let a: RoutineParametersArgs = serde_json::from_value(serde_json::json!({
+            "connection_id": "c1",
+            "routine": { "kind": "procedure", "schema": "dbo", "name": "cerrar" }
+        }))
+        .unwrap();
+        assert_eq!(a.connection_id, "c1");
+        assert_eq!(a.database, None);
+        assert_eq!(a.routine.schema.as_deref(), Some("dbo"));
+        assert_eq!(a.routine.name, "cerrar");
     }
 
     #[test]

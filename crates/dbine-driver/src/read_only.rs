@@ -828,6 +828,12 @@ impl Session for ReadOnlySession {
     async fn function_catalog(&mut self) -> Result<Vec<crate::FunctionInfo>> {
         self.inner.function_catalog().await
     }
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<crate::RoutineSignature>> {
+        self.inner.routine_parameters(routine).await
+    }
     async fn scheduler_info(&mut self) -> Result<crate::SchedulerInfo> {
         self.inner.scheduler_info().await
     }
@@ -1485,6 +1491,37 @@ mod tests {
             self.0.lock().unwrap().push(format!("enable {id} {on}"));
             Ok(())
         }
+        async fn routine_parameters(
+            &mut self,
+            routine: &crate::model::ObjectRef,
+        ) -> crate::error::Result<Vec<crate::RoutineSignature>> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("routine {}", routine.name));
+            Ok(vec![crate::RoutineSignature::default()])
+        }
+    }
+
+    #[test]
+    fn routine_parameters_pass_through_read_only() {
+        use crate::sql::ScriptDialect;
+        use crate::Session;
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            ScriptDialect::tsql(),
+        );
+        let r = crate::model::ObjectRef {
+            kind: "function".into(),
+            schema: None,
+            name: "f".into(),
+        };
+        assert_eq!(
+            ready(ro.routine_parameters(&r)).unwrap(),
+            vec![crate::RoutineSignature::default()]
+        );
+        assert_eq!(*log.lock().unwrap(), ["routine f"]);
     }
 
     #[test]

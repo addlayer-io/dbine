@@ -14,7 +14,10 @@
 //! `DBINE_TEST_MATERIALIZE_URL`, `DBINE_TEST_CRATEDB_URL`,
 //! `DBINE_TEST_RISINGWAVE_URL` and `DBINE_TEST_H2_URL`.
 
-use dbine_driver::{ConnectionConfig, FunctionInfo, FunctionKind, QueryOutcome, Session};
+use dbine_driver::{
+    ConnectionConfig, FunctionInfo, FunctionKind, ObjectRef, ParamMode, QueryOutcome,
+    RoutineParameter, RoutineSignature, Session,
+};
 
 /// `scheme://user:pass@host:port/db` into a config (no URL escapes).
 fn parse_url(driver: &str, url: &str) -> ConnectionConfig {
@@ -373,14 +376,50 @@ async fn h2() {
         return;
     };
     run(&mut s, "DROP ALIAS IF EXISTS dbine_fn_abs").await;
+    run(&mut s, "DROP ALIAS IF EXISTS dbine_rp_gc").await;
     run(
         &mut s,
         "CREATE ALIAS dbine_fn_abs FOR 'java.lang.Math.abs(int)'",
     )
     .await;
+    // A method without a result is a procedure, called with CALL.
+    run(&mut s, "CREATE ALIAS dbine_rp_gc FOR 'java.lang.System.gc'").await;
     let c = s.function_catalog().await;
+    let mut params = Vec::new();
+    for name in ["dbine_rp_gc", "dbine_fn_abs"] {
+        params.push(
+            match c
+                .as_ref()
+                .ok()
+                .and_then(|c| c.iter().find(|f| f.name == name))
+            {
+                Some(f) => Some(s.routine_parameters(&routine_ref(f)).await),
+                None => None,
+            },
+        );
+    }
+    let [gc, abs] = <[_; 2]>::try_from(params).unwrap();
     run(&mut s, "DROP ALIAS dbine_fn_abs").await;
+    run(&mut s, "DROP ALIAS dbine_rp_gc").await;
     let c = c.unwrap();
+    let proc = c
+        .iter()
+        .find(|f| f.name == "dbine_rp_gc")
+        .expect("dbine_rp_gc in the catalog");
+    assert_eq!(
+        (proc.kind, proc.schema.as_str(), proc.returns.as_str()),
+        (FunctionKind::Procedure, "public", "")
+    );
+    assert_eq!(gc.unwrap().unwrap(), vec![RoutineSignature::default()]);
+    let abs = abs.unwrap().unwrap();
+    eprintln!("h2: {abs:?}");
+    assert_eq!(
+        abs,
+        vec![RoutineSignature {
+            params: vec![p("P1", "integer", ParamMode::In, false)],
+            returns: "integer".into()
+        }]
+    );
     check(
         "h2",
         &c,
@@ -401,4 +440,135 @@ async fn h2() {
     assert_eq!(has(&c, "btrim"), runs);
     let f = c.iter().find(|f| f.name == "dbine_fn_abs").unwrap();
     assert!(f.args.contains("integer"), "{f:?}");
+}
+
+fn p(name: &str, data_type: &str, mode: ParamMode, has_default: bool) -> RoutineParameter {
+    RoutineParameter {
+        name: name.into(),
+        data_type: data_type.into(),
+        mode,
+        has_default,
+    }
+}
+
+/// The routine as the editor names it: the catalog entry's own schema
+/// and name.
+fn routine_ref(f: &FunctionInfo) -> ObjectRef {
+    ObjectRef {
+        kind: if f.kind == FunctionKind::Procedure {
+            "procedure"
+        } else {
+            "function"
+        }
+        .into(),
+        schema: (!f.schema.is_empty()).then(|| f.schema.clone()),
+        name: f.name.clone(),
+    }
+}
+
+/// A function with a default and (where `procedures`) a procedure with an
+/// INOUT parameter, read through the catalog's own names; both dropped
+/// before anything is asserted. The server spells the types its own way:
+/// CockroachDB's `integer` is `bigint`, and its result reads `int8`.
+async fn routine_parameters_on(id: &str, env: &str, procedures: bool) {
+    let (int, int_result) = if id == "cockroachdb" {
+        ("bigint", "int8")
+    } else {
+        ("integer", "integer")
+    };
+    let Some(mut s) = connect(id, env).await else {
+        return;
+    };
+    // Leftovers of an interrupted run.
+    run(
+        &mut s,
+        "DROP FUNCTION IF EXISTS public.dbine_rp_f(integer, text)",
+    )
+    .await;
+    if procedures {
+        run(
+            &mut s,
+            "DROP PROCEDURE IF EXISTS public.dbine_rp_p(integer, integer)",
+        )
+        .await;
+    }
+    run(
+        &mut s,
+        "CREATE FUNCTION public.dbine_rp_f(a integer, b text DEFAULT 'x') RETURNS integer LANGUAGE sql AS 'SELECT a'",
+    )
+    .await;
+    if procedures {
+        run(
+            &mut s,
+            "CREATE PROCEDURE public.dbine_rp_p(IN a integer, INOUT b integer) LANGUAGE plpgsql AS 'BEGIN b := a; END'",
+        )
+        .await;
+    }
+    let catalog = s.function_catalog().await;
+    let entry = |name: &str| {
+        catalog
+            .as_ref()
+            .ok()
+            .and_then(|c| c.iter().find(|f| f.name == name).cloned())
+    };
+    let (f_entry, p_entry) = (entry("dbine_rp_f"), entry("dbine_rp_p"));
+    let mut params = Vec::new();
+    for entry in [&f_entry, &p_entry] {
+        params.push(match entry {
+            Some(e) => Some(s.routine_parameters(&routine_ref(e)).await),
+            None => None,
+        });
+    }
+    // An unknown routine answers nothing.
+    let unknown = s
+        .routine_parameters(&ObjectRef {
+            kind: "function".into(),
+            schema: Some("public".into()),
+            name: "dbine_rp_missing".into(),
+        })
+        .await;
+    run(&mut s, "DROP FUNCTION public.dbine_rp_f(integer, text)").await;
+    if procedures {
+        run(&mut s, "DROP PROCEDURE public.dbine_rp_p(integer, integer)").await;
+    }
+
+    catalog.unwrap();
+    let f_entry = f_entry.expect("dbine_rp_f in the catalog");
+    assert_eq!(f_entry.schema, "public");
+    let f = params[0].take().unwrap().unwrap();
+    eprintln!("{id}: {f:?}");
+    assert_eq!(
+        f,
+        vec![RoutineSignature {
+            params: vec![
+                p("a", int, ParamMode::In, false),
+                p("b", "text", ParamMode::In, true)
+            ],
+            returns: int_result.into()
+        }]
+    );
+    assert_eq!(unknown.unwrap(), Vec::<RoutineSignature>::new());
+    if procedures {
+        let p_entry = p_entry.expect("dbine_rp_p in the catalog");
+        assert_eq!(p_entry.kind, FunctionKind::Procedure);
+        let pr = params[1].take().unwrap().unwrap();
+        assert_eq!(
+            pr,
+            vec![RoutineSignature {
+                params: vec![
+                    p("a", int, ParamMode::In, false),
+                    p("b", int, ParamMode::InOut, false)
+                ],
+                returns: "".into()
+            }]
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn routine_parameters_of_functions_and_procedures() {
+    routine_parameters_on("postgres", "DBINE_TEST_POSTGRES_URL", true).await;
+    routine_parameters_on("yugabytedb", "DBINE_TEST_YUGABYTE_URL", true).await;
+    routine_parameters_on("cockroachdb", "DBINE_TEST_COCKROACH_URL", true).await;
 }

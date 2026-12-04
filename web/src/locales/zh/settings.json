@@ -67,7 +67,9 @@
     "lineagePbiAdminAuthorize": "授权管理 API…",
     "lineagePbiAdminAuthorized": "Power BI 管理 API 已授权。",
     "longQueryNotice": "长时间查询结束时通知",
-    "longQueryNoticeHelp": "当编辑器中的查询耗时至少达到此秒数且其窗口不在前台时，发送系统通知。通知会说明查询在哪个连接上结束或失败以及耗时，绝不包含查询文本或数据。已关联的手机使用相同的时长。"
+    "longQueryNoticeHelp": "当编辑器中的查询耗时至少达到此秒数且其窗口不在前台时，发送系统通知。通知会说明查询在哪个连接上结束或失败以及耗时，绝不包含查询文本或数据。已关联的手机使用相同的时长。",
+    "autoAlias": "自动添加别名",
+    "autoAliasHelp": "在 FROM 或 JOIN 之后补全表名时，编辑器会添加由其各单词首字母组成的别名（order_items → oi），且与语句中的其他别名不同。"
   },
   "sync": {
     "folderDialogTitle": "DBine 备份文件夹",

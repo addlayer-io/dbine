@@ -67,7 +67,9 @@
     "lineagePbiAdminAuthorize": "Admin-API autorisieren…",
     "lineagePbiAdminAuthorized": "Power-BI-Admin-API autorisiert.",
     "longQueryNotice": "Benachrichtigen, wenn eine lange Abfrage endet",
-    "longQueryNoticeHelp": "Eine Systembenachrichtigung, wenn eine Abfrage im Editor mindestens so viele Sekunden dauert und ihr Fenster nicht im Vordergrund ist. Sie nennt die Verbindung, auf der die Abfrage endete oder fehlschlug, und die Dauer – nie den Abfragetext oder Daten. Verknüpfte Smartphones verwenden dieselbe Zeit."
+    "longQueryNoticeHelp": "Eine Systembenachrichtigung, wenn eine Abfrage im Editor mindestens so viele Sekunden dauert und ihr Fenster nicht im Vordergrund ist. Sie nennt die Verbindung, auf der die Abfrage endete oder fehlschlug, und die Dauer – nie den Abfragetext oder Daten. Verknüpfte Smartphones verwenden dieselbe Zeit.",
+    "autoAlias": "Aliase automatisch hinzufügen",
+    "autoAliasHelp": "Wenn Sie nach FROM oder JOIN eine Tabelle vervollständigen, fügt der Editor einen Alias aus den Anfangsbuchstaben ihrer Wörter hinzu (order_items → oi), der sich von den übrigen der Anweisung unterscheidet."
   },
   "sync": {
     "folderDialogTitle": "Ordner für die DBine-Sicherung",

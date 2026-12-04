@@ -51,6 +51,25 @@ test('vector columns are never comparable in a WHERE', () => {
   assert.equal(comparableType({ name: 'b', type_name: 'bytea' }, 'postgres'), false);
 });
 
+test('timestamp is a row version on SAP ASE only: SAP SQL Anywhere finds the row by it', () => {
+  const cols = [{ name: 'id', type_name: 'int' }, { name: 'alta', type_name: 'timestamp' }];
+  const all = { target, keyColumns: ['id', 'alta'], all: true, note: 'no pk', identity: [] };
+  const row = [1, '2026-12-03 10:00:00.000'];
+  // SAP ASE (driver `sybase`): a row version, left out of the WHERE.
+  assert.equal(comparableType(cols[1], 'sybase', 'sybase'), false);
+  assert.deepEqual(skippedKeyColumns(cols, all, 'sybase', 'sybase'), ['alta']);
+  assert.deepEqual(rowKey(cols, row, all, 'sybase', 'sybase'), [['id', 1]]);
+  // SAP SQL Anywhere (driver `sqlanywhere`, the same dialect): a date, in the WHERE.
+  assert.equal(comparableType(cols[1], 'sybase', 'sqlanywhere'), true);
+  assert.deepEqual(skippedKeyColumns(cols, all, 'sybase', 'sqlanywhere'), []);
+  assert.deepEqual(rowKey(cols, row, all, 'sybase', 'sqlanywhere'), [['id', 1], ['alta', row[1]]]);
+  const [ch] = buildChanges(cols, [row], { 0: { 0: 2 } }, all, 'sybase', new Set(), 'sqlanywhere');
+  assert.deepEqual(ch.key, [['id', 1], ['alta', row[1]]]);
+  // SQL Server's dialect needs no driver: every variant's timestamp is a row version.
+  assert.equal(comparableType(cols[1], 'mssql', 'azuresql'), false);
+  assert.equal(comparableType(cols[1], 'mssql'), false);
+});
+
 test('a table without a key: the WHERE leaves the vector columns out', () => {
   assert.deepEqual(rowKey(columns, rows[0], byAll, 'postgres'), [['id', 1], ['title', 'a']]);
   assert.deepEqual(skippedKeyColumns(columns, byAll, 'postgres'), ['embedding', 'emb2', 'sparse']);

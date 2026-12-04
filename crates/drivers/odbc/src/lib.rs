@@ -1910,6 +1910,15 @@ impl Session for OdbcSession {
         self.function_catalog_impl().await
     }
 
+    /// A routine's parameters from the engine's catalog where DBine reads
+    /// it, else SQLProcedureColumns (see `functions`).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     /// "Chequeo de salud" for the presets whose catalog answers it (see `health`).
     async fn health_checks(
         &mut self,

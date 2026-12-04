@@ -13,7 +13,9 @@ export type Language = 'sql' | 'cql' | 'json' | 'redis' | 'flux' | 'cypher' | 'd
 
 /** What a function catalog entry is (crates/dbine-driver/src/functions.rs):
  *  where the editor offers it and what picking it inserts. */
-export type FunctionKind = 'scalar' | 'aggregate' | 'window' | 'table' | 'operator' | 'command';
+export type FunctionKind = 'scalar' | 'aggregate' | 'window' | 'table' | 'operator' | 'command' | 'procedure'
+  /** A kind from a driver newer than this app: never offered. */
+  | 'unknown';
 
 /** One entry of an engine's function catalog, for completion. Overloads are
  *  separate entries with the same name. */
@@ -34,6 +36,32 @@ export interface FunctionInfo {
    *  own: 'sql' for the SQL lines of a JSON console (Elasticsearch,
    *  OpenSearch, Solr); '' for the driver's language. */
   language?: string;
+  /** On the wire only: a procedure travels as kind 'command' with this set
+   *  (older apps read that kind); api/functionInfo.ts readCatalog turns it
+   *  back into kind 'procedure'. */
+  procedure?: boolean;
+}
+
+/** How a routine's parameter passes its value
+ *  (crates/dbine-driver/src/functions.rs). */
+export type ParamMode = 'in' | 'out' | 'in_out' | 'variadic';
+
+/** One parameter of a user's routine, as the engine's catalog gives it. */
+export interface RoutineParameter {
+  /** As the engine writes it: `p_mes`, `@mes`; '' : unnamed. */
+  name: string;
+  /** As the engine writes it; '' : the catalog doesn't say. */
+  data_type: string;
+  mode: ParamMode;
+  /** The caller may leave it out (the routine declares a default). */
+  has_default: boolean;
+}
+
+/** One overload of a routine (`routine_parameters`). */
+export interface RoutineSignature {
+  params: RoutineParameter[];
+  /** The result type; '' for a procedure or when the catalog doesn't say. */
+  returns: string;
 }
 
 export type FieldKind =

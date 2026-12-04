@@ -15,7 +15,10 @@
 //! ```
 
 use dbine_driver::functions::version_at_least;
-use dbine_driver::{ConnectionConfig, Driver, FunctionInfo, FunctionKind, QueryOutcome, Session};
+use dbine_driver::{
+    ConnectionConfig, Driver, FunctionInfo, FunctionKind, ObjectRef, ParamMode, QueryOutcome,
+    RoutineSignature, Session,
+};
 use std::sync::Arc;
 
 const DB: &str = "dbine_fn_catalog";
@@ -325,4 +328,118 @@ async fn greptimedb_lists_its_static_catalog() {
     has(&cat, "approx_distinct", FunctionKind::Aggregate);
     has(&cat, "row_number", FunctionKind::Window);
     lacks(&cat, &["JSON_TABLE", "GROUP_CONCAT", "TIDB_VERSION"]);
+}
+
+/// A function and a procedure in a database of their own, read through
+/// the catalog's own names; the database is dropped before anything is
+/// asserted. Types without MariaDB's display width (`int(11)`).
+async fn routine_parameters_on(id: &str, env: &str) {
+    const RP_DB: &str = "dbine_rp";
+    let Some(c) = std::env::var(env).ok().and_then(|u| cfg(id, &u)) else {
+        eprintln!("{env} not set; skipping");
+        return;
+    };
+    let d = driver(id);
+    let mut m = d.connect(&c, None).await.unwrap();
+    let _ = m.drop_database(RP_DB).await;
+    m.create_database(RP_DB).await.unwrap();
+    let mut s = d.connect(&c, Some(RP_DB)).await.unwrap();
+    run(
+        &mut s,
+        "CREATE FUNCTION dbine_rp_f(a INT, b VARCHAR(10)) RETURNS INT DETERMINISTIC RETURN a",
+    )
+    .await;
+    run(
+        &mut s,
+        "CREATE PROCEDURE dbine_rp_p(IN a INT, OUT b INT) SET b = a",
+    )
+    .await;
+    let cat = s.function_catalog().await;
+    let mut read = Vec::new();
+    for name in ["dbine_rp_f", "dbine_rp_p"] {
+        let entry = cat
+            .as_ref()
+            .ok()
+            .and_then(|c| c.iter().find(|f| f.name == name).cloned());
+        let params = match &entry {
+            Some(e) => Some(
+                s.routine_parameters(&ObjectRef {
+                    kind: if e.kind == FunctionKind::Procedure {
+                        "procedure"
+                    } else {
+                        "function"
+                    }
+                    .into(),
+                    schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                    name: e.name.clone(),
+                })
+                .await,
+            ),
+            None => None,
+        };
+        read.push((entry, params));
+    }
+    // Without a schema: the session's database.
+    let bare = s
+        .routine_parameters(&ObjectRef {
+            kind: "function".into(),
+            schema: None,
+            name: "dbine_rp_f".into(),
+        })
+        .await;
+    drop(s);
+    m.drop_database(RP_DB).await.unwrap();
+
+    cat.unwrap();
+    let plain = |sig: &RoutineSignature| -> (Vec<(String, String, ParamMode)>, String) {
+        let width = |t: &str| t.replace("int(11)", "int");
+        (
+            sig.params
+                .iter()
+                .map(|p| (p.name.clone(), width(&p.data_type), p.mode))
+                .collect(),
+            width(&sig.returns),
+        )
+    };
+    let mut read = read.into_iter();
+    let (f_entry, f) = read.next().unwrap();
+    let (p_entry, pr) = read.next().unwrap();
+    assert_eq!(f_entry.expect("dbine_rp_f listed").schema, RP_DB);
+    let f = f.unwrap().unwrap();
+    eprintln!("{id}: {f:?}");
+    assert_eq!(f.len(), 1);
+    let s = |t: &str| t.to_string();
+    assert_eq!(
+        plain(&f[0]),
+        (
+            vec![
+                (s("a"), s("int"), ParamMode::In),
+                (s("b"), s("varchar(10)"), ParamMode::In)
+            ],
+            s("int")
+        )
+    );
+    assert!(f[0].params.iter().all(|p| !p.has_default));
+    assert_eq!(bare.unwrap(), f);
+    let p_entry = p_entry.expect("dbine_rp_p listed");
+    assert_eq!(p_entry.kind, FunctionKind::Procedure);
+    assert!(p_entry.args.starts_with("(a int"), "{}", p_entry.args);
+    let pr = pr.unwrap().unwrap();
+    assert_eq!(
+        plain(&pr[0]),
+        (
+            vec![
+                (s("a"), s("int"), ParamMode::In),
+                (s("b"), s("int"), ParamMode::Out)
+            ],
+            s("")
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn routine_parameters_of_functions_and_procedures() {
+    routine_parameters_on("mysql", "DBINE_TEST_MYSQL_URL").await;
+    routine_parameters_on("mariadb", "DBINE_TEST_MARIADB_URL").await;
 }

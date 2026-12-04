@@ -4,8 +4,10 @@ import { useTabsStore } from '../stores/tabs';
 
 // view=query&sample=editor: the query editor over a PostgreSQL-like database
 // with a few tables, to try ⌘/Ctrl+click, the unknown-name warnings, the
-// parameters dialog and the snippets without a server. The last SQL "run"
-// is kept in `window.__lastSql`.
+// parameters dialog, the snippets and the smarter completion (`*` expansion,
+// JOIN conditions from the foreign key pedidos.cliente_id → clientes.id,
+// aliases, column lists, signature help and procedures) without a server.
+// The last SQL "run" is kept in `window.__lastSql`.
 
 export const EDITOR_SAMPLE_SQL = `-- ⌘/Ctrl+clic sobre un nombre abre la tabla
 select c.nombre, c.emial, p.total
@@ -40,6 +42,7 @@ export function installEditorSample() {
   const conns = useConnectionsStore();
   conns.drivers = conns.drivers.map((d) => ({
     ...d,
+    capabilities: { ...d.capabilities, foreign_keys: true },
     object_kinds: [
       { id: 'table', label: 'Tablas', has_columns: true, browsable: true, has_definition: true },
       { id: 'view', label: 'Vistas', has_columns: true, browsable: true, has_definition: true },
@@ -71,9 +74,29 @@ export function installEditorSample() {
   w.__openedTabs = () => tabs.tabs.filter((t) => t.kind === 'object').map((t) => (t.kind === 'object' ? `${t.object.name}:${t.view}` : ''));
 }
 
+/** The catalog's user routines: a function and a procedure. */
+const FUNCTIONS = [
+  { name: 'total_cliente', kind: 'scalar', args: '(p_cliente bigint, p_desde date)', returns: 'numeric', description: '', schema: 'public' },
+  { name: 'cerrar_mes', kind: 'procedure', args: '(p_mes date)', returns: '', description: '', schema: 'public' },
+  { name: 'upper', kind: 'scalar', args: '(text)', returns: 'text', description: '', schema: '' },
+];
+
+/** `select-star` on each `*` right after `select` (what the backend's rule finds). */
+function selectStars(sql: string) {
+  return [...sql.matchAll(/\bselect\s+(\*)/gi)].map((m) => {
+    const start = m.index! + m[0].length - 1;
+    return { rule: 'select-star', severity: 'info', start, end: start + 1, line: sql.slice(0, start).split('\n').length, params: {} };
+  });
+}
+
 installEditorSample.invoke = (cmd: string, args?: Record<string, unknown>): unknown => {
   const w = window as unknown as Record<string, unknown>;
-  if (cmd === 'lint_script') return [];
+  if (cmd === 'lint_script') return selectStars(String(args?.sql ?? args?.text ?? ''));
+  if (cmd === 'function_catalog') return FUNCTIONS;
+  if (cmd === 'routine_parameters') {
+    const name = (args?.routine as { name: string }).name;
+    return name === 'cerrar_mes' ? [{ params: [{ name: 'p_mes', data_type: 'date', mode: 'in', has_default: false }], returns: '' }] : [];
+  }
   if (cmd === 'connect') return { server_version: 'PostgreSQL 16.4', databases: ['tenant-ventas', 'tenant-compras'], default_database: 'tenant-ventas' };
   if (cmd === 'list_database_objects') return { objects: OBJECTS, schemas: [{ name: 'public', system: false }] };
   if (cmd === 'get_columns') {
@@ -82,9 +105,12 @@ installEditorSample.invoke = (cmd: string, args?: Record<string, unknown>): unkn
   }
   if (cmd === 'database_schema') {
     return Object.entries(COLUMNS).map(([name, cols]) => ({
-      kind: 'table', schema: 'public', name, primary_key: null, foreign_keys: [], indexes: [], checks: [], options: {},
+      kind: 'table', schema: 'public', name, primary_key: { name: `${name}_pkey`, columns: ['id'] }, indexes: [], checks: [], options: {},
+      foreign_keys: name === 'pedidos'
+        ? [{ name: 'pedidos_cliente_id_fkey', columns: ['cliente_id'], ref_schema: 'public', ref_table: 'clientes', ref_columns: ['id'], on_delete: null, on_update: null }]
+        : [],
       comment: name === 'clientes' ? 'Clientes activos e históricos' : null,
-      columns: cols.map((c) => ({ ...columnInfo(c), comment: COMMENTS[c] ?? null, options: {} })),
+      columns: cols.map((c) => ({ ...columnInfo(c), auto_increment: name === 'clientes' && c === 'id', comment: COMMENTS[c] ?? null, options: {} })),
     }));
   }
   if (cmd === 'execute_query') {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import type { FunctionInfo, Language, LoadedTable, NotebookCell, QueryOutcome } from '../../api/types';
+import type { FunctionInfo, FunctionKind, Language, LoadedTable, NotebookCell, QueryOutcome, RoutineSignature } from '../../api/types';
+import type { TableMeta } from '../../composables/completionMeta';
 import type { Snippet } from '../../composables/snippets';
 import type { DaxOther } from '../../composables/daxLanguage';
 import { renderMarkdown } from '../../composables/markdown';
@@ -19,6 +20,9 @@ import { vKeyActivate } from '../../composables/keyActivate';
 export interface CellContext {
   language?: Language;
   dialect?: string;
+  /** The target's driver (DriverInfo.id): with `dialect`, how its engine
+   *  reads bare names. */
+  driverId?: string;
   schema: Record<string, string[]>;
   snippets: Snippet[];
   /** "Ventas prod › ventas", or what's missing. */
@@ -41,6 +45,10 @@ export interface CellContext {
   /** Names completion offers besides `schema`'s tables (a Power BI
    *  model's measures). */
   otherNames?: DaxOther[];
+  /** A connection cell's table metadata and routine signatures, for the
+   *  smarter completion (absent: none, as in a "DataFrame SQL" cell). */
+  tables?: TableMeta[];
+  routines?: Record<string, RoutineSignature[]>;
 }
 
 const props = defineProps<{
@@ -89,6 +97,10 @@ const emit = defineEmits<{
   needNames: [];
   /** The editor wants the target's functions (`ctx.functions` is null). */
   needFunctions: [];
+  /** The editor wants the target's keys (`ctx.tables`). */
+  needSchema: [];
+  /** The editor wants a routine's parameters (`ctx.routines`). */
+  needRoutine: [schema: string, name: string, kind: FunctionKind];
   /** A new name for the cell (the view checks it). */
   rename: [name: string];
   /** "Escribir en una tabla…": a write cell under it, writing its DataFrame. */
@@ -239,6 +251,7 @@ function endRename(save: boolean) {
             :model-value="cell.source"
             :language="ctx.language"
             :dialect="ctx.dialect"
+            :driver-id="ctx.driverId ?? ''"
             :schema="ctx.schema"
             :snippets="ctx.snippets"
             :file-readers="!!ctx.localFiles"
@@ -246,6 +259,8 @@ function endRename(save: boolean) {
             :pick-file="ctx.localFiles ? pickDataFile : null"
             :params="ctx.params ?? []"
             :functions="ctx.functions"
+            :tables="ctx.tables"
+            :routines="ctx.routines"
             :other-names="ctx.otherNames ?? []"
             :placeholder="$t('notebook:cell.sqlPlaceholder')"
             run-actions
@@ -257,6 +272,8 @@ function endRename(save: boolean) {
             @need-prefix="(p: string) => emit('needPrefix', p)"
             @need-names="emit('needNames')"
             @need-functions="emit('needFunctions')"
+            @need-schema="emit('needSchema')"
+            @need-routine="(s: string, n: string, k: FunctionKind) => emit('needRoutine', s, n, k)"
           />
         </div>
         <NotebookResult

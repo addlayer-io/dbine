@@ -1,9 +1,9 @@
 //! Catalog reads against a database where another user's functions and
 //! operators sit on the `search_path` with the names of built-ins and a
 //! closer match of their arguments: dependencies, references, the lineage,
-//! the index report, the schema read and a notebook's keyed writes never
-//! call one. The planted ones
-//! only note that they ran and answer as the built-in would. Everything is
+//! the index report, the schema read, a routine's parameters and a
+//! notebook's keyed writes never call one. The planted ones only note that
+//! they ran and answer as the built-in would. Everything is
 //! made in a database of its own, dropped at the end, even when a check
 //! fails. Skipped without its URL:
 //!
@@ -226,6 +226,19 @@ async fn sweep(s: &mut Box<dyn Session>, cfg: &ConnectionConfig) {
         );
     }
     read!(s, bad, "function_catalog", s.function_catalog());
+    for schema in [Some("public"), None] {
+        let routine = ObjectRef {
+            kind: "function".into(),
+            schema: schema.map(Into::into),
+            name: "reads_child".into(),
+        };
+        read!(
+            s,
+            bad,
+            format!("routine_parameters {schema:?}"),
+            s.routine_parameters(&routine)
+        );
+    }
     for schema in [Some("public"), None] {
         for (kind, name) in [
             ("table", "child"),

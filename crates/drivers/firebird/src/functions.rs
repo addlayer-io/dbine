@@ -8,11 +8,17 @@
 //! functions of the system packages (`RDB$BLOB_UTIL`, `RDB$TIME_ZONE_UTIL`…),
 //! with their arguments and `COMMENT ON` text, in one query. A package's
 //! private functions (declared only in its body) are left out: they can't
-//! be called from outside the package.
+//! be called from outside the package. `RDB$PROCEDURES` adds the
+//! procedures the same way, with their input parameters: a selectable one
+//! (`SUSPEND`, read in `FROM`) as a table function, an executable one as a
+//! procedure.
+//!
+//! A routine's parameters come from the same tables, for that routine
+//! alone: `schema` is its package, empty for a standalone one.
 
 use crate::{field_type, int, text, FirebirdSession};
-use dbine_driver::functions::parse_catalog;
-use dbine_driver::{FunctionInfo, FunctionKind, Result, Session};
+use dbine_driver::functions::{parse_catalog, signatures_from_rows, ParamMode, ParamRow};
+use dbine_driver::{FunctionInfo, FunctionKind, ObjectRef, Result, RoutineSignature, Session};
 use rsfbclient_core::Column;
 
 const BUILTINS: &str = include_str!("functions/firebird.txt");
@@ -35,6 +41,62 @@ SELECT TRIM(f.RDB$FUNCTION_NAME), TRIM(f.RDB$PACKAGE_NAME), COALESCE(f.RDB$RETUR
    AND COALESCE(f.RDB$PRIVATE_FLAG, 0) = 0
  ORDER BY f.RDB$PACKAGE_NAME NULLS FIRST, f.RDB$FUNCTION_NAME, a.RDB$ARGUMENT_POSITION";
 
+/// [`FUNCTIONS`]' columns for one function: its name and package (empty
+/// for a standalone one).
+const ROUTINE_ARGS_FN: &str = "
+SELECT TRIM(f.RDB$FUNCTION_NAME), TRIM(f.RDB$PACKAGE_NAME), COALESCE(f.RDB$RETURN_ARGUMENT, 0),
+       f.RDB$DESCRIPTION, a.RDB$ARGUMENT_POSITION, TRIM(a.RDB$ARGUMENT_NAME),
+       COALESCE(fl.RDB$FIELD_TYPE, a.RDB$FIELD_TYPE), COALESCE(fl.RDB$FIELD_SUB_TYPE, a.RDB$FIELD_SUB_TYPE),
+       COALESCE(fl.RDB$FIELD_LENGTH, a.RDB$FIELD_LENGTH), COALESCE(fl.RDB$CHARACTER_LENGTH, a.RDB$CHARACTER_LENGTH),
+       COALESCE(fl.RDB$FIELD_PRECISION, a.RDB$FIELD_PRECISION), COALESCE(fl.RDB$FIELD_SCALE, a.RDB$FIELD_SCALE),
+       CASE WHEN a.RDB$DEFAULT_SOURCE IS NULL THEN 0 ELSE 1 END
+  FROM RDB$FUNCTIONS f
+  LEFT JOIN RDB$FUNCTION_ARGUMENTS a
+    ON a.RDB$FUNCTION_NAME = f.RDB$FUNCTION_NAME
+   AND a.RDB$PACKAGE_NAME IS NOT DISTINCT FROM f.RDB$PACKAGE_NAME
+  LEFT JOIN RDB$FIELDS fl ON fl.RDB$FIELD_NAME = a.RDB$FIELD_SOURCE
+ WHERE f.RDB$FUNCTION_NAME = ? AND COALESCE(f.RDB$PACKAGE_NAME, '') = ?
+ ORDER BY a.RDB$ARGUMENT_POSITION";
+
+/// Every procedure with its input parameters (outputs are result columns,
+/// not call parameters), in [`FUNCTIONS`]' columns: no result (`-1`), the
+/// parameter numbered from 1, and the procedure type last (1 selectable,
+/// 2 executable).
+const PROCEDURES: &str = "
+SELECT TRIM(p.RDB$PROCEDURE_NAME), TRIM(p.RDB$PACKAGE_NAME), -1,
+       p.RDB$DESCRIPTION, pp.RDB$PARAMETER_NUMBER + 1, TRIM(pp.RDB$PARAMETER_NAME),
+       fl.RDB$FIELD_TYPE, fl.RDB$FIELD_SUB_TYPE, fl.RDB$FIELD_LENGTH, fl.RDB$CHARACTER_LENGTH,
+       fl.RDB$FIELD_PRECISION, fl.RDB$FIELD_SCALE,
+       CASE WHEN pp.RDB$DEFAULT_SOURCE IS NULL THEN 0 ELSE 1 END,
+       COALESCE(p.RDB$PROCEDURE_TYPE, 2)
+  FROM RDB$PROCEDURES p
+  LEFT JOIN RDB$PROCEDURE_PARAMETERS pp
+    ON pp.RDB$PROCEDURE_NAME = p.RDB$PROCEDURE_NAME
+   AND pp.RDB$PACKAGE_NAME IS NOT DISTINCT FROM p.RDB$PACKAGE_NAME
+   AND pp.RDB$PARAMETER_TYPE = 0
+  LEFT JOIN RDB$FIELDS fl ON fl.RDB$FIELD_NAME = pp.RDB$FIELD_SOURCE
+ WHERE (COALESCE(p.RDB$SYSTEM_FLAG, 0) = 0 OR p.RDB$PACKAGE_NAME IS NOT NULL)
+   AND COALESCE(p.RDB$PRIVATE_FLAG, 0) = 0
+ ORDER BY p.RDB$PACKAGE_NAME NULLS FIRST, p.RDB$PROCEDURE_NAME, pp.RDB$PARAMETER_NUMBER";
+
+/// [`PROCEDURES`]' columns for one procedure: its name and package (empty
+/// for a standalone one).
+const ROUTINE_ARGS_PROC: &str = "
+SELECT TRIM(p.RDB$PROCEDURE_NAME), TRIM(p.RDB$PACKAGE_NAME), -1,
+       p.RDB$DESCRIPTION, pp.RDB$PARAMETER_NUMBER + 1, TRIM(pp.RDB$PARAMETER_NAME),
+       fl.RDB$FIELD_TYPE, fl.RDB$FIELD_SUB_TYPE, fl.RDB$FIELD_LENGTH, fl.RDB$CHARACTER_LENGTH,
+       fl.RDB$FIELD_PRECISION, fl.RDB$FIELD_SCALE,
+       CASE WHEN pp.RDB$DEFAULT_SOURCE IS NULL THEN 0 ELSE 1 END,
+       COALESCE(p.RDB$PROCEDURE_TYPE, 2)
+  FROM RDB$PROCEDURES p
+  LEFT JOIN RDB$PROCEDURE_PARAMETERS pp
+    ON pp.RDB$PROCEDURE_NAME = p.RDB$PROCEDURE_NAME
+   AND pp.RDB$PACKAGE_NAME IS NOT DISTINCT FROM p.RDB$PACKAGE_NAME
+   AND pp.RDB$PARAMETER_TYPE = 0
+  LEFT JOIN RDB$FIELDS fl ON fl.RDB$FIELD_NAME = pp.RDB$FIELD_SOURCE
+ WHERE p.RDB$PROCEDURE_NAME = ? AND COALESCE(p.RDB$PACKAGE_NAME, '') = ?
+ ORDER BY pp.RDB$PARAMETER_NUMBER";
+
 /// One `FUNCTIONS` row.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ArgRow {
@@ -49,6 +111,9 @@ pub(crate) struct ArgRow {
     pub name: Option<String>,
     pub data_type: String,
     pub defaulted: bool,
+    /// A procedure's `RDB$PROCEDURE_TYPE` (1 selectable, 2 executable);
+    /// `None` for a function.
+    pub procedure_type: Option<i64>,
 }
 
 /// The built-ins of `version` (`Firebird 5.0.1`; unknown: all).
@@ -82,7 +147,12 @@ pub(crate) fn database_functions(rows: &[ArgRow]) -> Vec<FunctionInfo> {
                 }
             })
             .collect();
-        let mut info = FunctionInfo::new(f.function.clone(), FunctionKind::Scalar)
+        let kind = match f.procedure_type {
+            Some(1) => FunctionKind::Table,
+            Some(_) => FunctionKind::Procedure,
+            None => FunctionKind::Scalar,
+        };
+        let mut info = FunctionInfo::new(f.function.clone(), kind)
             .args(format!("({})", args.join(", ")))
             .returns(returns)
             .schema(f.package.clone().unwrap_or_default());
@@ -121,7 +191,36 @@ fn arg_row(r: &[Column]) -> Option<ArgRow> {
             String::new()
         },
         defaulted: g(12) == Some(1),
+        procedure_type: g(13),
     })
+}
+
+/// One routine's rows ([`ROUTINE_ARGS_FN`] or [`ROUTINE_ARGS_PROC`]) as
+/// its signature: the argument at `returns_at` is the result (none for a
+/// procedure), the others are the parameters in position order.
+pub(crate) fn firebird_signatures(rows: &[ArgRow]) -> Vec<RoutineSignature> {
+    let keys: Vec<String> = rows
+        .iter()
+        .map(|a| format!("{}.{}", a.package.as_deref().unwrap_or(""), a.function))
+        .collect();
+    signatures_from_rows(rows.iter().enumerate().map(|(i, a)| ParamRow {
+        overload: &keys[i],
+        position: match a.position {
+            Some(p) if p == a.returns_at => Some(0),
+            Some(p) if p >= 1 => i32::try_from(p).ok(),
+            _ => None,
+        },
+        name: a.name.as_deref().unwrap_or_default(),
+        data_type: &a.data_type,
+        mode: ParamMode::In,
+        has_default: a.defaulted,
+    }))
+}
+
+/// The package a routine's `schema` names, as the queries compare it:
+/// empty for a standalone routine.
+fn package_param(schema: Option<&str>) -> String {
+    schema.unwrap_or_default().to_string()
 }
 
 impl FirebirdSession {
@@ -135,7 +234,42 @@ impl FirebirdSession {
             }
             Err(e) => tracing::debug!("firebird: RDB$FUNCTIONS not read: {e}"),
         }
+        match self.rows(PROCEDURES, vec![]).await {
+            Ok(rows) => {
+                let rows: Vec<ArgRow> = rows.iter().filter_map(|r| arg_row(r)).collect();
+                out.extend(database_functions(&rows));
+            }
+            Err(e) => tracing::debug!("firebird: RDB$PROCEDURES not read: {e}"),
+        }
         Ok(out)
+    }
+
+    /// The parameters of `routine`, as its catalog entry names it. A
+    /// selectable procedure is listed as a table function, so a function
+    /// that isn't found is looked for among the procedures (and the other
+    /// way round).
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let params = vec![routine.name.clone(), package_param(routine.schema())];
+        let order = if routine.kind == dbine_driver::kinds::PROCEDURE {
+            [ROUTINE_ARGS_PROC, ROUTINE_ARGS_FN]
+        } else {
+            [ROUTINE_ARGS_FN, ROUTINE_ARGS_PROC]
+        };
+        for sql in order {
+            let rows: Vec<ArgRow> = self
+                .rows(sql, params.clone())
+                .await?
+                .iter()
+                .filter_map(|r| arg_row(r))
+                .collect();
+            if !rows.is_empty() {
+                return Ok(firebird_signatures(&rows));
+            }
+        }
+        Ok(Vec::new())
     }
 }
 
@@ -253,5 +387,90 @@ mod tests {
             ("()", "TIMESTAMP")
         );
         assert!(c.iter().all(|f| f.kind == FunctionKind::Scalar));
+    }
+
+    #[test]
+    fn procedure_inputs_only() {
+        // The catalog's and the signature's rows of a procedure: inputs
+        // only (outputs are result columns), numbered from 1.
+        let mut rows = vec![
+            row("CERRAR", None, Some(1), Some("MES"), "DATE"),
+            row("CERRAR", None, Some(2), Some("N"), "INTEGER"),
+        ];
+        for r in &mut rows {
+            r.returns_at = -1;
+            r.procedure_type = Some(2);
+        }
+        let s = firebird_signatures(&rows);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].returns, "");
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| (p.name.as_str(), p.data_type.as_str(), p.mode))
+                .collect::<Vec<_>>(),
+            [
+                ("MES", "DATE", ParamMode::In),
+                ("N", "INTEGER", ParamMode::In)
+            ]
+        );
+        assert!(ROUTINE_ARGS_PROC.contains("RDB$PARAMETER_TYPE = 0"));
+    }
+
+    #[test]
+    fn selectable_procedures_are_table_functions() {
+        let mut sel = row("ITEMS", None, Some(1), Some("A"), "INTEGER");
+        sel.returns_at = -1;
+        sel.procedure_type = Some(1);
+        let mut exe = row("LIMPIAR", None, None, None, "");
+        exe.returns_at = -1;
+        exe.procedure_type = Some(2);
+        let c = database_functions(&[sel, exe]);
+        assert_eq!(
+            (c[0].kind, c[0].args.as_str()),
+            (FunctionKind::Table, "(a INTEGER)")
+        );
+        assert_eq!(
+            (c[1].kind, c[1].args.as_str(), c[1].returns.as_str()),
+            (FunctionKind::Procedure, "()", "")
+        );
+    }
+
+    #[test]
+    fn function_defaults_mark_has_default() {
+        let mut b = row("F", None, Some(2), Some("B"), "VARCHAR(10)");
+        b.defaulted = true;
+        let rows = vec![
+            row("F", None, Some(0), None, "INTEGER"),
+            row("F", None, Some(1), Some("A"), "INTEGER"),
+            b,
+        ];
+        let s = firebird_signatures(&rows);
+        assert_eq!(s[0].returns, "INTEGER");
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| p.has_default)
+                .collect::<Vec<_>>(),
+            [false, true]
+        );
+        // A legacy UDF returning its second argument.
+        let mut udf = vec![
+            row("U", None, Some(1), None, "BLOB"),
+            row("U", None, Some(2), None, "BLOB"),
+        ];
+        for r in &mut udf {
+            r.returns_at = 2;
+        }
+        let s = firebird_signatures(&udf);
+        assert_eq!((s[0].params.len(), s[0].returns.as_str()), (1, "BLOB"));
+    }
+
+    #[test]
+    fn package_members_by_package() {
+        assert!(ROUTINE_ARGS_FN.contains("COALESCE(f.RDB$PACKAGE_NAME, '') = ?"));
+        assert!(ROUTINE_ARGS_PROC.contains("COALESCE(p.RDB$PACKAGE_NAME, '') = ?"));
+        assert_eq!(package_param(Some("BILLING")), "BILLING");
+        assert_eq!(package_param(None), "");
     }
 }

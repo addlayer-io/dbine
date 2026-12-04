@@ -37,6 +37,7 @@ mod permissions;
 mod pg_dependents;
 mod pg_functions;
 mod pg_references;
+mod pg_routines;
 mod plan;
 mod processes;
 mod profiler;

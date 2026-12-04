@@ -63,5 +63,16 @@
     "reject": "거부",
     "acceptAll": "모두 수락",
     "rejectAll": "모두 거부"
+  },
+  "star": {
+    "expand": "열 확장"
+  },
+  "join": {
+    "fk": "{{table}}에 대한 외래 키",
+    "related": "외래 키로 {{table}}와(과) 관련됨"
+  },
+  "columnList": {
+    "insert": "삽입할 열(ID 열 및 계산 열 제외)",
+    "update": "업데이트할 열"
   }
 }

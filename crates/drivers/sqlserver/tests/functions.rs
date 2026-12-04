@@ -11,7 +11,10 @@
 //! ```
 
 use dbine_driver::functions::version_numbers;
-use dbine_driver::{ConnectionConfig, Driver, FunctionInfo, FunctionKind, QueryOutcome, Session};
+use dbine_driver::{
+    ConnectionConfig, Driver, FunctionInfo, FunctionKind, ObjectRef, ParamMode, QueryOutcome,
+    RoutineSignature, Session,
+};
 use std::sync::Arc;
 
 const DB: &str = "dbine_fn_catalog";
@@ -195,4 +198,99 @@ async fn babelfish_lists_what_it_implements() {
     lacks(&cat, &["CHECKSUM_AGG", "PARSE", "SOUNDEX", "STATS_DATE"]);
     lacks(&cat, &["approx_distinct", "GROUP_CONCAT", "REGEXP_LIKE"]);
     lacks(&cat, &["CURRENT_TIMESTAMP", "SYSTEM_USER"]);
+}
+
+/// A function with a default and a procedure with an `OUTPUT` parameter
+/// in `tempdb` (creating a database needs `model`, which any open session
+/// there blocks), read through the catalog's own names; both are dropped
+/// before anything is asserted.
+async fn routine_parameters_on(id: &str, env: &str) {
+    let Some(c) = cfg(id, env) else {
+        eprintln!("{env} not set; skipping");
+        return;
+    };
+    let d = driver(id);
+    let mut s = d.connect(&c, Some("tempdb")).await.unwrap();
+    const DROP: &str =
+        "DROP FUNCTION IF EXISTS dbo.dbine_rp_f; DROP PROCEDURE IF EXISTS dbo.dbine_rp_p";
+    run(&mut s, DROP).await;
+    run(
+        &mut s,
+        "CREATE FUNCTION dbo.dbine_rp_f(@a int, @b nvarchar(10) = N'x') RETURNS int AS BEGIN RETURN @a END",
+    )
+    .await;
+    run(
+        &mut s,
+        "CREATE PROCEDURE dbo.dbine_rp_p @a int, @b int OUTPUT AS SET @b = @a",
+    )
+    .await;
+    let cat = s.function_catalog().await;
+    let mut read = Vec::new();
+    for name in ["dbine_rp_f", "dbine_rp_p"] {
+        let entry = cat
+            .as_ref()
+            .ok()
+            .and_then(|c| c.iter().find(|f| f.name == name).cloned());
+        let params = match &entry {
+            Some(e) => Some(
+                s.routine_parameters(&ObjectRef {
+                    kind: if e.kind == FunctionKind::Procedure {
+                        "procedure"
+                    } else {
+                        "function"
+                    }
+                    .into(),
+                    schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                    name: e.name.clone(),
+                })
+                .await,
+            ),
+            None => None,
+        };
+        read.push((entry, params));
+    }
+    // Without a schema: the user's default one.
+    let bare = s
+        .routine_parameters(&ObjectRef {
+            kind: "procedure".into(),
+            schema: None,
+            name: "dbine_rp_p".into(),
+        })
+        .await;
+    run(&mut s, DROP).await;
+
+    cat.unwrap();
+    let mut read = read.into_iter();
+    let (f_entry, f) = read.next().unwrap();
+    let (p_entry, pr) = read.next().unwrap();
+    assert_eq!(
+        f_entry.expect("dbine_rp_f listed").kind,
+        FunctionKind::Scalar
+    );
+    let f: Vec<RoutineSignature> = f.unwrap().unwrap();
+    eprintln!("{id}: {f:?}");
+    assert_eq!(
+        f[0].params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str()))
+            .collect::<Vec<_>>(),
+        [("@a", "int"), ("@b", "nvarchar(10)")]
+    );
+    assert_eq!(f[0].returns, "int");
+    let p_entry = p_entry.expect("dbine_rp_p listed");
+    assert_eq!(p_entry.kind, FunctionKind::Procedure);
+    assert_eq!(p_entry.schema, "dbo");
+    let pr = pr.unwrap().unwrap();
+    assert_eq!(pr.len(), 1);
+    assert_eq!(pr[0].params[0].mode, ParamMode::In);
+    assert_eq!(pr[0].params[1].mode, ParamMode::InOut);
+    assert_eq!(pr[0].returns, "");
+    assert_eq!(bare.unwrap(), pr);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn routine_parameters_of_functions_and_procedures() {
+    routine_parameters_on("sqlserver", "DBINE_TEST_SQLSERVER_URL").await;
+    routine_parameters_on("babelfish", "DBINE_TEST_BABELFISH_URL").await;
 }

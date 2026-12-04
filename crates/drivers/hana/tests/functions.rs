@@ -1,14 +1,14 @@
 //! The function catalog against a real SAP HANA (`DBINE_TEST_HANA_URL`; no
 //! practical Docker image), skipped without it: the built-ins, a scalar and
-//! a table function of the test schema with their parameters, and no
-//! procedures.
+//! a table function of the test schema with their parameters, its
+//! procedures, and the routines' parameters.
 //!
 //! ```sh
 //! DBINE_TEST_HANA_URL=hana://USER:PASSWORD@host:39041 \
 //!   cargo test -p dbine-driver-hana --test functions -- --ignored --nocapture
 //! ```
 
-use dbine_driver::{ConnectionConfig, FunctionKind, QueryOutcome, Session};
+use dbine_driver::{ConnectionConfig, FunctionKind, ObjectRef, ParamMode, QueryOutcome, Session};
 
 const SCHEMA: &str = "DBINE_FN";
 
@@ -78,9 +78,11 @@ async fn builtins_and_the_schemas_functions() {
     ] {
         assert!(has(n), "{n} missing ({version})");
     }
-    for n in ["NVL2", "APPROX_DISTINCT", "GROUP_CONCAT", "CLEANUP"] {
+    for n in ["NVL2", "APPROX_DISTINCT", "GROUP_CONCAT"] {
         assert!(!has(n), "{n} offered");
     }
+    let cleanup = c.iter().find(|f| f.name == "CLEANUP").expect("procedure");
+    assert_eq!(cleanup.kind, FunctionKind::Procedure);
     let tax = c
         .iter()
         .find(|f| f.name == "ADD_TAX")
@@ -101,4 +103,82 @@ async fn builtins_and_the_schemas_functions() {
 
     drop(s);
     admin.drop_database(SCHEMA).await.unwrap();
+}
+
+/// A function and a procedure with a default and an OUT parameter in a
+/// schema of their own, read through the catalog's own names; the schema is
+/// dropped before anything is asserted.
+#[tokio::test]
+#[ignore]
+async fn routine_parameters_of_functions_and_procedures() {
+    const RP: &str = "DBINE_RP";
+    let Some(cfg) = config() else {
+        eprintln!("DBINE_TEST_HANA_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_hana::drivers().remove(0);
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    let _ = admin.drop_database(RP).await;
+    admin.create_database(RP).await.unwrap();
+    let mut s = d.connect(&cfg, Some(RP)).await.unwrap();
+    run(
+        &mut s,
+        "CREATE FUNCTION DBINE_RP_F (A INTEGER) RETURNS R INTEGER AS BEGIN R := :A; END",
+    )
+    .await;
+    run(
+        &mut s,
+        "CREATE PROCEDURE DBINE_RP_P (IN A INTEGER DEFAULT 1, OUT B INTEGER) AS BEGIN B := :A; END",
+    )
+    .await;
+    let c = s.function_catalog().await;
+    let mut read = Vec::new();
+    for name in ["DBINE_RP_F", "DBINE_RP_P"] {
+        let entry = c
+            .as_ref()
+            .ok()
+            .and_then(|c| c.iter().find(|f| f.name == name).cloned());
+        let params = match &entry {
+            Some(e) => Some(
+                s.routine_parameters(&ObjectRef {
+                    kind: if e.kind == FunctionKind::Procedure {
+                        "procedure"
+                    } else {
+                        "function"
+                    }
+                    .into(),
+                    schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                    name: e.name.clone(),
+                })
+                .await,
+            ),
+            None => None,
+        };
+        read.push((entry, params));
+    }
+    drop(s);
+    admin.drop_database(RP).await.unwrap();
+
+    c.unwrap();
+    let mut read = read.into_iter();
+    let (f_entry, f) = read.next().unwrap();
+    let (p_entry, p) = read.next().unwrap();
+    assert!(f_entry.is_some(), "DBINE_RP_F missing");
+    let f = f.unwrap().unwrap();
+    assert_eq!(f[0].returns, "INTEGER");
+    assert_eq!(
+        p_entry.expect("DBINE_RP_P missing").kind,
+        FunctionKind::Procedure
+    );
+    let p = p.unwrap().unwrap();
+    assert_eq!(
+        p[0].params
+            .iter()
+            .map(|p| (p.name.as_str(), p.data_type.as_str(), p.mode, p.has_default))
+            .collect::<Vec<_>>(),
+        [
+            ("A", "INTEGER", ParamMode::In, true),
+            ("B", "INTEGER", ParamMode::Out, false)
+        ]
+    );
 }

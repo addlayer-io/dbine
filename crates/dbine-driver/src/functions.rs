@@ -29,6 +29,14 @@ pub enum FunctionKind {
     Operator,
     /// A command at the start of a line: Redis `HSET`, etcd `get`.
     Command,
+    /// A stored procedure, run by `CALL p(…)` or `EXEC p …` rather than
+    /// inside an expression. In a [`FunctionInfo`] it travels as `command`
+    /// plus `procedure: true`, so an app older than this kind still reads
+    /// the catalog (and leaves the entry out of its SQL editor).
+    Procedure,
+    /// A kind from a driver newer than this app: read, never offered.
+    #[serde(other)]
+    Unknown,
 }
 
 impl FunctionKind {
@@ -41,14 +49,134 @@ impl FunctionKind {
             "t" => FunctionKind::Table,
             "o" => FunctionKind::Operator,
             "c" => FunctionKind::Command,
+            "p" => FunctionKind::Procedure,
             _ => return None,
         })
     }
 }
 
+/// How a routine's parameter passes its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParamMode {
+    /// The caller passes a value in.
+    #[default]
+    In,
+    /// The routine passes a value out.
+    Out,
+    /// Both: T-SQL `OUTPUT`, `INOUT`, `IN OUT`.
+    InOut,
+    /// Any number of trailing values: PostgreSQL `VARIADIC`.
+    Variadic,
+}
+
+impl ParamMode {
+    /// The mode from the word an engine's catalog writes: `IN` or nothing →
+    /// `In`, `OUT`, `INOUT` / `IN OUT` / `IN/OUT` → `InOut`, `VARIADIC`. Case
+    /// and surrounding spaces don't count; an unknown word reads as `In`.
+    pub fn from_sql(text: &str) -> ParamMode {
+        let word: String = text
+            .chars()
+            .filter(|c| c.is_ascii_alphabetic())
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
+        match word.as_str() {
+            "OUT" => ParamMode::Out,
+            "INOUT" => ParamMode::InOut,
+            "VARIADIC" => ParamMode::Variadic,
+            _ => ParamMode::In,
+        }
+    }
+}
+
+/// One parameter of a routine, as the engine's catalog gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineParameter {
+    /// As the engine writes it: `p_mes`, `@mes`. Empty for an unnamed one.
+    pub name: String,
+    /// The type as the engine writes it: `integer`, `nvarchar(10)`. Empty
+    /// when the catalog doesn't say.
+    #[serde(default)]
+    pub data_type: String,
+    #[serde(default)]
+    pub mode: ParamMode,
+    /// Whether the caller may leave it out (the routine declares a default).
+    #[serde(default)]
+    pub has_default: bool,
+}
+
+/// One overload of a routine: its parameters in order and its result.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutineSignature {
+    #[serde(default)]
+    pub params: Vec<RoutineParameter>,
+    /// The result type as the engine writes it. Empty for a procedure, or
+    /// when the catalog doesn't say.
+    #[serde(default)]
+    pub returns: String,
+}
+
+/// One row of a catalog that lists a routine's parameters one per row, for
+/// [`signatures_from_rows`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParamRow<'a> {
+    /// What tells one overload from another: a specific name, an object
+    /// id, a subprogram number.
+    pub overload: &'a str,
+    /// The parameter's ordinal: `0` is the result, `None` a routine with no
+    /// parameters (the row of an outer join that found none).
+    pub position: Option<i32>,
+    pub name: &'a str,
+    pub data_type: &'a str,
+    pub mode: ParamMode,
+    pub has_default: bool,
+}
+
+/// Groups parameter rows into one signature per overload, in the order the
+/// overloads first appear. In each, position 0 gives the result type, the
+/// others are the parameters sorted by position, and a row without a
+/// position adds nothing (an overload with no parameters).
+pub fn signatures_from_rows<'a>(
+    rows: impl IntoIterator<Item = ParamRow<'a>>,
+) -> Vec<RoutineSignature> {
+    let mut order: std::collections::HashMap<&'a str, usize> = std::collections::HashMap::new();
+    let mut groups: Vec<(Vec<(i32, RoutineParameter)>, String)> = Vec::new();
+    for row in rows {
+        let at = *order.entry(row.overload).or_insert_with(|| {
+            groups.push((Vec::new(), String::new()));
+            groups.len() - 1
+        });
+        let (params, returns) = &mut groups[at];
+        match row.position {
+            None => {}
+            Some(0) => *returns = row.data_type.to_string(),
+            Some(position) => params.push((
+                position,
+                RoutineParameter {
+                    name: row.name.to_string(),
+                    data_type: row.data_type.to_string(),
+                    mode: row.mode,
+                    has_default: row.has_default,
+                },
+            )),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(mut params, returns)| {
+            params.sort_by_key(|(position, _)| *position);
+            RoutineSignature {
+                params: params.into_iter().map(|(_, p)| p).collect(),
+                returns,
+            }
+        })
+        .collect()
+}
+
 /// One entry of the catalog. Overloads are separate entries with the same
 /// name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "FunctionInfoWire", into = "FunctionInfoWire")]
 pub struct FunctionInfo {
     pub name: String,
     pub kind: FunctionKind,
@@ -75,6 +203,67 @@ pub struct FunctionInfo {
     /// requests). Empty for the driver's language.
     #[serde(default)]
     pub language: String,
+}
+
+/// [`FunctionInfo`] as it travels (plugin protocol, Bastion, the app's
+/// web side). A procedure goes as kind `command` with `procedure: true`:
+/// an app older than [`FunctionKind::Procedure`] fails to read an unknown
+/// kind, and a decode error drops the whole channel; `command` it reads,
+/// and its SQL editors never offer one. Other entries carry no flag.
+#[derive(Serialize, Deserialize)]
+struct FunctionInfoWire {
+    name: String,
+    kind: FunctionKind,
+    #[serde(default)]
+    args: String,
+    #[serde(default)]
+    returns: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    schema: String,
+    #[serde(default)]
+    language: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    procedure: bool,
+}
+
+impl From<FunctionInfo> for FunctionInfoWire {
+    fn from(f: FunctionInfo) -> Self {
+        let procedure = f.kind == FunctionKind::Procedure;
+        FunctionInfoWire {
+            name: f.name,
+            kind: if procedure {
+                FunctionKind::Command
+            } else {
+                f.kind
+            },
+            args: f.args,
+            returns: f.returns,
+            description: f.description,
+            schema: f.schema,
+            language: f.language,
+            procedure,
+        }
+    }
+}
+
+impl From<FunctionInfoWire> for FunctionInfo {
+    fn from(w: FunctionInfoWire) -> Self {
+        FunctionInfo {
+            name: w.name,
+            kind: if w.procedure {
+                FunctionKind::Procedure
+            } else {
+                w.kind
+            },
+            args: w.args,
+            returns: w.returns,
+            description: w.description,
+            schema: w.schema,
+            language: w.language,
+        }
+    }
 }
 
 impl FunctionInfo {
@@ -114,7 +303,7 @@ impl FunctionInfo {
 /// Parses a static catalog, keeping the entries the server's `version` has.
 ///
 /// One entry per line: `<kind> <name><args> [-> <returns>] [since=<v>]
-/// [until=<v>]`, where `<kind>` is `s`, `a`, `w`, `t`, `o` or `c`
+/// [until=<v>]`, where `<kind>` is `s`, `a`, `w`, `t`, `o`, `c` or `p`
 /// ([`FunctionKind::from_code`]), `<args>` starts at the first `(` (or the
 /// first space for operators and commands) and runs up to ` -> ` or the
 /// first ` since=` / ` until=`. `since` is the first version that has it and
@@ -311,6 +500,99 @@ mod tests {
         assert!(!version_at_least("8.0", "8.0.21"));
         assert!(version_at_least("8.0.21", "8.0.21"));
         assert!(version_at_least("?", "9"));
+    }
+
+    #[test]
+    fn a_procedure_travels_as_a_kind_older_apps_know() {
+        // An app older than `Procedure` can't read that kind (a decode error
+        // drops the whole driver host or Bastion channel): a procedure goes
+        // as `command`, which no SQL editor offers, plus a flag new apps read.
+        let p = FunctionInfo::new("cerrar_mes", FunctionKind::Procedure)
+            .args("(p_mes date)")
+            .schema("public");
+        let wire = serde_json::to_value(&p).unwrap();
+        assert_eq!(wire["kind"], "command");
+        assert_eq!(wire["procedure"], true);
+        let back: FunctionInfo = serde_json::from_value(wire).unwrap();
+        assert_eq!(back, p);
+        // Everything else travels as before, without the flag.
+        let f = serde_json::to_value(FunctionInfo::new("upper", FunctionKind::Scalar)).unwrap();
+        assert_eq!(f["kind"], "scalar");
+        assert!(f.get("procedure").is_none());
+        let c: FunctionInfo = serde_json::from_str(r#"{"name":"HSET","kind":"command"}"#).unwrap();
+        assert_eq!(c.kind, FunctionKind::Command);
+    }
+
+    #[test]
+    fn a_kind_from_a_newer_driver_reads_as_unknown() {
+        let f: FunctionInfo =
+            serde_json::from_str(r#"{"name":"x","kind":"some_future_kind"}"#).unwrap();
+        assert_eq!(f.kind, FunctionKind::Unknown);
+    }
+
+    #[test]
+    fn procedure_is_a_kind_of_its_own() {
+        assert_eq!(
+            serde_json::to_string(&FunctionKind::Procedure).unwrap(),
+            "\"procedure\""
+        );
+        assert_eq!(FunctionKind::from_code("p"), Some(FunctionKind::Procedure));
+        let c = parse_catalog("p cerrar_mes(p_mes date)", None);
+        assert_eq!(c[0].kind, FunctionKind::Procedure);
+        assert_eq!(c[0].name, "cerrar_mes");
+        assert_eq!(c[0].args, "(p_mes date)");
+    }
+
+    #[test]
+    fn param_modes_read_from_catalog_words() {
+        assert_eq!(ParamMode::from_sql(" in "), ParamMode::In);
+        assert_eq!(ParamMode::from_sql(""), ParamMode::In);
+        assert_eq!(ParamMode::from_sql("OUT"), ParamMode::Out);
+        assert_eq!(ParamMode::from_sql("IN OUT"), ParamMode::InOut);
+        assert_eq!(ParamMode::from_sql("in/out"), ParamMode::InOut);
+        assert_eq!(ParamMode::from_sql("INOUT"), ParamMode::InOut);
+        assert_eq!(ParamMode::from_sql("VARIADIC"), ParamMode::Variadic);
+        assert_eq!(
+            serde_json::to_string(&ParamMode::InOut).unwrap(),
+            "\"in_out\""
+        );
+    }
+
+    #[test]
+    fn rows_group_into_signatures() {
+        let r = |o, p, n, t| ParamRow {
+            overload: o,
+            position: p,
+            name: n,
+            data_type: t,
+            mode: ParamMode::In,
+            has_default: false,
+        };
+        let s = signatures_from_rows([
+            r("f_2", Some(2), "b", "text"),
+            r("f_2", Some(0), "", "int"),
+            r("f_2", Some(1), "a", "int"),
+            r("f_1", None, "", ""),
+        ]);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].returns, "int");
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert_eq!(s[1], RoutineSignature::default());
+    }
+
+    #[test]
+    fn a_signature_reads_with_missing_fields() {
+        let s: RoutineSignature = serde_json::from_str(r#"{"params":[{"name":"@a"}]}"#).unwrap();
+        assert_eq!(s.params[0].mode, ParamMode::In);
+        assert!(!s.params[0].has_default);
+        assert_eq!(s.params[0].data_type, "");
+        assert_eq!(s.returns, "");
     }
 
     #[test]

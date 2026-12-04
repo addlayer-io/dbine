@@ -2339,6 +2339,14 @@ impl Session for SqlServerSession {
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         functions::catalog(self).await
     }
+
+    /// A routine's parameters from `sys.all_parameters` (see `functions`).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        functions::routines(self, routine).await
+    }
 }
 
 /// The session's login time, as text, identifying its Babelfish backend.

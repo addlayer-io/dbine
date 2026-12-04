@@ -986,6 +986,14 @@ impl Session for DatabricksSession {
         self.function_list().await
     }
 
+    /// `information_schema.parameters` (see [`functions`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         // Only shown: not worth waiting for a stopped warehouse.
         if self.warehouse_running().await == Some(false) {

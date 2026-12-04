@@ -22211,5 +22211,8 @@
   "La consulta terminó en «{0}» ({1})": "Запит завершено на «{0}» ({1})",
   "La consulta falló en «{0}»": "Запит завершився помилкою на «{0}»",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Має тег продакшену «{0}»: через MCP доступ ніколи не вищий за читання.",
-  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "з’єднання «{0}» має тег продакшену «{1}»: ШІ ніколи не виходить за межі читання в ньому."
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "з’єднання «{0}» має тег продакшену «{1}»: ШІ ніколи не виходить за межі читання в ньому.",
+  "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces немає користувацьких функцій",
+  "este motor no informa los parámetros de sus rutinas": "цей рушій не повідомляє параметри своїх підпрограм",
+  "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами"
 }
