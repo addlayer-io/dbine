@@ -1206,6 +1206,83 @@ mod tests {
     use super::*;
     use dbine_driver::kinds;
 
+    /// The scripts take a result's types as the wire names them
+    /// ([`cells::result_column`]): a LONGTEXT (a BLOB on the wire) takes a
+    /// typed `0x41` as text, and a BLOB, a BINARY(16) and a VARBINARY (a
+    /// STRING and a VAR_STRING on the wire) take bytes, in the `SET`, in the
+    /// `WHERE` and in an INSERT. Review of #310: a LONGTEXT got `X'41'`.
+    #[test]
+    fn wire_types_write_bytes_only_into_binary_columns() {
+        use dbine_driver::RowChange;
+        use mysql_async::consts::ColumnType::*;
+        use serde_json::json;
+        let col = |name: &str, t, charset| {
+            cells::result_column(
+                &mysql_async::Column::new(t)
+                    .with_name(name.as_bytes())
+                    .with_character_set(charset),
+            )
+        };
+        // 255: utf8mb4_0900_ai_ci; 63: binary.
+        let types = [
+            col("id", MYSQL_TYPE_LONG, 63),
+            col("lt", MYSQL_TYPE_BLOB, 255),
+            col("bl", MYSQL_TYPE_BLOB, 63),
+            col("b16", MYSQL_TYPE_STRING, 63),
+            col("vb", MYSQL_TYPE_VAR_STRING, 63),
+            col("vc", MYSQL_TYPE_VAR_STRING, 255),
+        ];
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: Some("d".into()),
+            name: "t".into(),
+        };
+        let key = "0x00112233445566778899AABBCCDDEEFF";
+        let change = RowChange {
+            key: vec![("b16".into(), json!(key))],
+            set: vec![
+                ("lt".into(), json!("0x41")),
+                ("bl".into(), json!("0x00FF")),
+                ("vb".into(), json!("0x89504E47")),
+                ("vc".into(), json!("0x42")),
+            ],
+            row: Vec::new(),
+        };
+        for id in ["mysql", "mariadb"] {
+            let d = drivers().into_iter().find(|d| d.info().id == id).unwrap();
+            let up = d
+                .update_script_typed(&t, std::slice::from_ref(&change), &types)
+                .unwrap();
+            assert_eq!(
+                up,
+                "UPDATE `d`.`t` SET `lt` = '0x41', `bl` = X'00FF', `vb` = X'89504E47', `vc` = '0x42' \
+                 WHERE `b16` = X'00112233445566778899AABBCCDDEEFF';",
+                "{id}"
+            );
+            let ins = d
+                .insert_script_typed(
+                    &t,
+                    &types,
+                    &[vec![
+                        json!(1),
+                        json!("0x41"),
+                        json!("0x00FF"),
+                        json!(key),
+                        json!("0x89504E47"),
+                        json!("0x42"),
+                    ]],
+                )
+                .unwrap();
+            assert!(
+                ins.contains(&format!(
+                    "(1, '0x41', X'00FF', X'{}', X'89504E47', '0x42')",
+                    &key[2..]
+                )),
+                "{id}: {ins}"
+            );
+        }
+    }
+
     /// Nothing listens on the port: a classified, refused connect.
     #[tokio::test]
     async fn refused_connects_are_classified() {

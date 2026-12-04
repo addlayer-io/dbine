@@ -1713,13 +1713,25 @@ pub(crate) fn insert_script(
 }
 
 /// Whether a column of type `ty` holds bytes: the binary strings, BLOBs,
-/// BIT and the spatial types (MySQL's own SRID + WKB).
+/// BIT and the spatial types (MySQL's own SRID + WKB). A result's types
+/// say so too: its wire names are made from the collation
+/// ([`crate::cells::result_column`]: a TEXT is `text`, a VARBINARY
+/// `varbinary`, a BLOB `blob` or `long_blob`).
 pub(crate) fn is_binary_type(ty: &str) -> bool {
     let t = ty.trim().to_ascii_lowercase();
     let base = t.split(['(', ' ']).next().unwrap_or("");
     matches!(
         base,
-        "binary" | "varbinary" | "tinyblob" | "blob" | "mediumblob" | "longblob" | "bit"
+        "binary"
+            | "varbinary"
+            | "tinyblob"
+            | "blob"
+            | "mediumblob"
+            | "longblob"
+            | "tiny_blob"
+            | "medium_blob"
+            | "long_blob"
+            | "bit"
     ) || dbine_driver::is_spatial_type(&t)
 }
 
