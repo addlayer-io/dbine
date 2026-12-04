@@ -6,7 +6,7 @@ import { api, errorMessage } from '../api/client';
 import { notebookApi, type PreviewLimits } from '../api/notebook';
 import { projectsApi } from '../api/projects';
 import type {
-  FileApprovalRequest, FileDecision, FileStat, LoadedTable, LocalSource, Notebook, NotebookCell, NotebookParameter, NotebookParamValue, NotebookTarget, QueryOutcome, RunParams,
+  FileApprovalRequest, FileDecision, FileStat, FunctionKind, LoadedTable, LocalSource, Notebook, NotebookCell, NotebookParameter, NotebookParamValue, NotebookTarget, QueryOutcome, RunParams,
   TxState, ConfirmItem, WriteCell, WriteMode, WritePlan, WriteTargetInfo,
 } from '../api/types';
 import type { WriteArgs } from '../api/notebook';
@@ -41,6 +41,8 @@ import {
 import { SNIPPETS_SETTING, snippetsFor, type UserSnippet } from '../composables/snippets';
 import { daxOtherNames } from '../composables/daxLanguage';
 import { functionCatalog, loadFunctionCatalog, localFunctionCatalog, loadLocalFunctionCatalog, localDuckdbUsed } from '../composables/functionCatalog';
+import { completionTables, loadCompletionSchema } from '../composables/completionTables';
+import { loadRoutineSignatures, routineSignatures } from '../composables/routineParams';
 import { fileDocs, type FileDocHandle } from '../composables/tabDocument';
 import { notebookTitle } from '../composables/tabTitle';
 import { registerEditor, useAiStore } from '../stores/ai';
@@ -774,6 +776,9 @@ const contexts = computed<Record<string, CellContext>>(() => {
       unresolved: !r.ok,
       params: paramCompletions.value,
       functions: r.ok ? functionCatalog(r.target.connectionId, r.target.database) : undefined,
+      // The smarter completion's keys and routine parameters (connection cells only).
+      tables: r.ok ? completionTables(r.target.connectionId, r.target.database) : undefined,
+      routines: r.ok ? routineSignatures(r.target.connectionId, r.target.database) : undefined,
       // A Power BI model's measures, for its DAX cells.
       otherNames: r.ok && d?.language === 'dax' ? daxOtherNames(conns.objects[dbKey(r.target.connectionId, r.target.database)]?.items ?? []) : undefined,
     };
@@ -814,6 +819,17 @@ function needFunctions(cell: NotebookCell) {
   if (isLocal(cell)) return loadLocalFunctionCatalog();
   const r = resolved(cell);
   if (r.ok) loadFunctionCatalog(r.target.connectionId, r.target.database);
+}
+/** A cell's editor reached a foreign-key or column-list feature: its
+ *  target's keys, read once per database. */
+function needSchema(cell: NotebookCell) {
+  const r = isLocal(cell) ? null : resolved(cell);
+  if (r?.ok) loadCompletionSchema(r.target.connectionId, r.target.database);
+}
+/** A cell's editor reached a routine of its target: its parameters. */
+function needRoutine(cell: NotebookCell, schema: string, name: string, kind: FunctionKind) {
+  const r = isLocal(cell) ? null : resolved(cell);
+  if (r?.ok) loadRoutineSignatures(r.target.connectionId, r.target.database, schema, name, kind);
 }
 function needColumns(cell: NotebookCell, path: string[]) {
   const r = resolved(cell);
@@ -1671,6 +1687,8 @@ const breadcrumbDir = computed(() => {
           @need-prefix="(p: string) => needPrefix(cell, p)"
           @need-names="needNames(cell)"
           @need-functions="needFunctions(cell)"
+          @need-schema="needSchema(cell)"
+          @need-routine="(s: string, n: string, k: FunctionKind) => needRoutine(cell, s, n, k)"
           @write-to="writeTo(cell)"
         />
       </template>

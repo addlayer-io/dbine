@@ -32,6 +32,10 @@ function liveOf(connectionId: string): object | undefined {
 
 /** A loaded table's metadata, per columns array (a reload replaces it). */
 const fromColumns = new WeakMap<readonly ColumnInfo[], TableMeta>();
+/** The last answer per database and what it was made of: the same inputs
+ *  give the same array, so an editor's `tables` changes only when they do. */
+const lastOf = new Map<string, { schema: TableMeta[]; loaded: TableMeta[]; result: TableMeta[] }>();
+const NO_TABLES: TableMeta[] = [];
 
 /** What completion knows of the database's tables. Reactive: hosts pass it
  *  to CodeEditor's `tables`. */
@@ -40,7 +44,7 @@ export function completionTables(connectionId: string | null | undefined, databa
   const conns = useConnectionsStore();
   const dialect = conns.driverOf(connectionId)?.dialect ?? '';
   const e = entries.get(dbKey(connectionId, database));
-  const schema = e?.tables && e.live === liveOf(connectionId) ? metasFromSchema(e.tables, dialect) : [];
+  const schema = e?.tables && e.live === liveOf(connectionId) ? metasFromSchema(e.tables, dialect) : NO_TABLES;
   const loaded: TableMeta[] = [];
   for (const o of conns.knownObjects(connectionId, database)) {
     const items = conns.columns[objKey(connectionId, database, o.schema, o.name)]?.items;
@@ -53,7 +57,12 @@ export function completionTables(connectionId: string | null | undefined, databa
     }
     loaded.push(meta);
   }
-  return mergeMeta(schema, loaded);
+  const key = dbKey(connectionId, database);
+  const last = lastOf.get(key);
+  if (last && last.schema === schema && last.loaded.length === loaded.length && last.loaded.every((m, i) => m === loaded[i])) return last.result;
+  const result = mergeMeta(schema, loaded);
+  lastOf.set(key, { schema, loaded, result });
+  return result;
 }
 
 /** Read the database's keys (CodeEditor's `needSchema`): once per
