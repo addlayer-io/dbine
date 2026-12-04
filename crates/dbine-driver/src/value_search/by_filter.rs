@@ -450,13 +450,16 @@ mod tests {
 
     /// Answers every query with `rows` under `columns`; a query on a column
     /// in `failing` errors as the server would.
+    /// An error a fake query ends with.
+    type MakeError = fn() -> Error;
+
     struct Answer {
         columns: Vec<&'static str>,
         rows: Vec<Vec<serde_json::Value>>,
         failing: Vec<&'static str>,
         /// A query on this column ends with this error (a cancel, a lost
         /// connection), and the calls after it are recorded.
-        abort: Option<(&'static str, fn() -> Error)>,
+        abort: Option<(&'static str, MakeError)>,
         calls: usize,
     }
 
@@ -539,7 +542,7 @@ mod tests {
     #[test]
     fn a_cancel_or_a_lost_connection_ends_the_table() {
         // Not a column's problem: the next column isn't asked for.
-        let aborts: [(fn() -> Error, &str); 3] = [
+        let aborts: [(MakeError, &str); 3] = [
             (|| Error::Cancelled, "cancelado"),
             (
                 || Error::Connect("se perdió la conexión".into()),
