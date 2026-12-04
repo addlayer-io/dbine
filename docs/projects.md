@@ -136,15 +136,20 @@ file, or on several picked entries formats every SQL and CQL script in them
 - Inside a folder it skips what `.gitignore` excludes and never follows a
   symlink; a file you pick by hand is formatted even if git ignores it.
   Other files, such as `.dbine.json`, are never touched.
-- A file is skipped, with the reason, when a tab has unsaved changes to it,
-  when it changed on disk while it was being formatted, or when it can't be
-  read or parsed. The others go on. Each file keeps its final line break,
-  so formatting again changes nothing.
+- A file is skipped, with the reason, when a tab in any DBine window has
+  unsaved changes to it, when it changed on disk while it was being
+  formatted, when it can't be read or parsed, or when it has client commands
+  the formatter would lose (MySQL's `DELIMITER`, psql's `\set`, SQL*Plus's
+  `/` and `SET SERVEROUTPUT`, sqlcmd's `:setvar`…). The others go on. Each
+  file keeps its final line break, so formatting again changes nothing.
+- Undo is by git (**Discard changes…**), so files git couldn't take back are
+  set apart: untracked or ignored files, and files with changes not
+  committed yet. The confirmation says how many; **Include them too…** formats
+  them as well, after a warning that those changes can't be undone with git.
+  In a folder that isn't a git repository, every file is in that case.
 - It runs in the background: the Tasks panel shows the summary (formatted,
-  unchanged, skipped) and lists each changed or skipped file. Open tabs of
-  changed files reload.
-- Undo is by git (**Discard changes…**). In a folder that isn't a git
-  repository, the confirmation warns that the changes can't be undone.
+  unchanged, skipped) and lists each changed or skipped file with the
+  reason. Open tabs of changed files reload.
 
 Script files (`.sql`, `.cql`, `.js`, `.json`, `.txt`, `.redis`, `.cypher`,
 `.flux`, `.ksql`, `.n1ql`, `.psql`) open in the query editor, with everything

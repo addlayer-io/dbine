@@ -19,7 +19,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { collectFiles, fileFormatTarget, formatFiles } = await import('./bulkFormat.ts');
+const { collectFiles, fileFormatTarget, formatFiles, keepsClientCommands, splitByGit } = await import('./bulkFormat.ts');
 const { formatCode } = await import('./formatCode.ts');
 const { unsavedFileId, unsavedInAnyWindow } = await import('./unsavedFiles.ts');
 
@@ -119,4 +119,51 @@ test('a file with unsaved edits in any DBine window is never written', async () 
   assert.equal(disk['b.sql'], 'select 2 from u');
   // The same path in another project is another file.
   assert.equal(unsavedInAnyWindow(reported, 'p2', 'b.sql'), false);
+});
+
+test('git can take back only tracked files with nothing uncommitted: the rest are set apart', () => {
+  const st = {
+    git: true, is_repo: true, truncated: false,
+    changes: [{ path: 'b.sql', mark: 'M' }, { path: 'c.sql', mark: 'U' }, { path: 'd.sql', mark: 'A' }],
+  };
+  assert.deepEqual(splitByGit(['a.sql', 'b.sql', 'c.sql', 'd.sql', 'e.sql'], st, new Set(['e.sql'])), {
+    safe: ['a.sql'],
+    risky: ['b.sql', 'c.sql', 'd.sql', 'e.sql'], // modified, untracked, added, ignored
+  });
+  // No repository, no git, or a status cut short: git can't vouch for any file.
+  for (const bad of [null, { ...st, is_repo: false }, { ...st, git: false }, { ...st, truncated: true }]) {
+    assert.deepEqual(splitByGit(['a.sql'], bad, new Set()), { safe: [], risky: ['a.sql'] });
+  }
+});
+
+test('a file set apart is reported and never read or written', async () => {
+  const disk = { 'a.sql': 'select 1 from t', 'b.sql': 'select 2 from u' };
+  const io = memoryIo(disk);
+  const read = io.readFile;
+  const reads = [];
+  io.readFile = async (p) => { reads.push(p); return read(p); };
+  const s = await formatFiles(['a.sql', 'b.sql'], io, fmt, { isUnsaved: () => false, uncommitted: (p) => p === 'b.sql' });
+  assert.deepEqual(s.changed, ['a.sql']);
+  assert.deepEqual(s.skipped, [{ path: 'b.sql', reason: 'uncommitted' }]);
+  assert.deepEqual(reads, ['a.sql']);
+  assert.equal(disk['b.sql'], 'select 2 from u');
+});
+
+test("scripts with client commands the formatter would lose are skipped: DELIMITER, SQL*Plus's / and SET, psql, sqlcmd", async () => {
+  const disk = {
+    'p.sql': 'DELIMITER $$\nCREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND$$\nDELIMITER ;\n',
+    'o.sql': 'select a from t\n/\n',
+    's.sql': 'SET SERVEROUTPUT ON\nselect 1 from dual;\n',
+    'k.sql': 'select 1 from t\n',
+  };
+  const s = await formatFiles(Object.keys(disk), memoryIo(disk), fmt, { isUnsaved: () => false });
+  assert.deepEqual(s.changed, ['k.sql']);
+  assert.deepEqual(s.skipped.map((x) => [x.path, x.reason]), [['p.sql', 'directives'], ['o.sql', 'directives'], ['s.sql', 'directives']]);
+  assert.equal(disk['p.sql'], 'DELIMITER $$\nCREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\nEND$$\nDELIMITER ;\n');
+  assert.equal(disk['o.sql'], 'select a from t\n/\n');
+  // Commands that stay on their own lines are fine; SQL that looks like them isn't one.
+  assert.equal(keepsClientCommands('begin null; end;\n/\n@@next.sql\n', 'begin\n  null;\nend;\n/\n@@next.sql\n'), true);
+  assert.equal(keepsClientCommands('\\set x 1\n:setvar db x\nselect 1', '\\set x 1 :setvar db x select 1'), false);
+  assert.equal(keepsClientCommands('create procedure p\n  @a int\nas select 1', 'create procedure p @a int as\nselect\n  1'), true);
+  assert.equal(keepsClientCommands('select * from t\nmatch_recognize (\n  define a as x > 1\n)', 'select\n  *\nfrom\n  t match_recognize (define a as x > 1)'), true);
 });

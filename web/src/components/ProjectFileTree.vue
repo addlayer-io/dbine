@@ -11,7 +11,7 @@ import type { ChangeMark, FsEntry } from '../api/types';
 import { parentDir, useProjectsStore } from '../stores/projects';
 import { useTabsStore } from '../stores/tabs';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
-import { BULK_FORMAT_EXTS, collectFiles, fileFormatTarget, formatFiles, type BulkFormatSummary } from '../composables/bulkFormat';
+import { BULK_FORMAT_EXTS, collectFiles, fileFormatTarget, formatFiles, splitByGit, type BulkFormatSummary } from '../composables/bulkFormat';
 import { formatCode } from '../composables/formatCode';
 import { profileFor } from '../composables/formatProfiles';
 import { extOf } from '../composables/scriptExts';
@@ -219,12 +219,33 @@ async function formatEntries(targets: FsEntry[]) {
     ElMessage.info(t('format:bulk.none'));
     return;
   }
-  const repo = projects.byId(id)?.is_repo !== false;
+  // Undo is by git: what git couldn't take back (untracked, ignored, with
+  // changes not committed yet) is set apart unless the user includes it.
+  await projects.refreshStatus(id);
+  const st = projects.status[id]?.data ?? null;
+  const { safe, risky } = splitByGit(paths, st, new Set(targets.filter((x) => !x.is_dir && x.ignored).map((x) => x.path)));
+  let include = false;
+  const anyway = { type: 'warning' as const, confirmButtonText: t('format:bulk.formatAnyway'), cancelButtonText: t('common:cancel') };
   try {
-    await ElMessageBox.confirm(t(repo ? 'format:bulk.ask' : 'format:bulk.askNoGit', { count: n }), t('format:bulk.menu'), {
-      type: repo ? 'info' : 'warning', confirmButtonText: t('format:bulk.menu'), cancelButtonText: t('common:cancel'),
-    });
+    if (!safe.length) {
+      const ask = st?.is_repo ? 'format:bulk.onlyRisky' : 'format:bulk.askNoGit';
+      await ElMessageBox.confirm(t(ask, { count: risky.length }), t('format:bulk.menu'), anyway);
+      include = true;
+    } else {
+      const setApart = risky.length ? `\n\n${t('format:bulk.setApart', { count: risky.length })}` : '';
+      try {
+        await ElMessageBox.confirm(t('format:bulk.ask', { count: safe.length }) + setApart, t('format:bulk.menu'), {
+          type: 'info', confirmButtonText: t('format:bulk.menu'), cancelButtonText: risky.length ? t('format:bulk.includeAll') : t('common:cancel'),
+          distinguishCancelAndClose: true, customStyle: { whiteSpace: 'pre-wrap' },
+        });
+      } catch (action) {
+        if (action !== 'cancel' || !risky.length) return;
+        await ElMessageBox.confirm(t('format:bulk.includeWarn', { count: risky.length }), t('format:bulk.menu'), anyway);
+        include = true;
+      }
+    }
   } catch { return; }
+  const setApart = new Set(include ? [] : risky);
   // Each file as its tab would format it: the project's engine and its connection's profile.
   const target = projects.activeTarget(id).target;
   const driver = target ? useConnectionsStore().driverOf(target.connection_id) : undefined;
@@ -234,7 +255,7 @@ async function formatEntries(targets: FsEntry[]) {
   };
   void runTask<BulkFormatSummary>({
     kind: 'format-files',
-    title: t('format:bulk.task', { count: n }),
+    title: t('format:bulk.task', { count: n - setApart.size }),
     background: true,
     cancel: () => {},
     summary: (s) => t('format:bulk.summary', { changed: s.changed.length, unchanged: s.unchanged, skipped: s.skipped.length }),
@@ -250,6 +271,7 @@ async function formatEntries(targets: FsEntry[]) {
         isUnsaved: async (p) =>
           [...fileDocs.values()].some((d) => d.projectId() === id && d.path() === p && d.dirty())
           || unsavedInAnyWindow(await unsavedFilesApi.all().catch(() => []), id, p),
+        uncommitted: (p) => setApart.has(p),
         cancelled: () => task.isCancelling,
         progress: (done) => task.progress({ done, total: n, unit: 'files' }),
       });
