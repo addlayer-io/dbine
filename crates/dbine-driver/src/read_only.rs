@@ -611,7 +611,8 @@ const PARSE_MODE_WORDS: &[&str] = &["PARSEONLY", "NOEXEC", "FMTONLY", "SHOWPLAN"
 /// text is left out when:
 /// - a parse-mode word appears anywhere in it, strings and comments
 ///   included, in any letter case, Unicode case folding too (`ſ` is an `S`
-///   to a server that ignores case);
+///   to a server that ignores case), with any character but printable
+///   ASCII between its letters (the server skips some invisible ones);
 /// - a carriage return without a line feed, or a space-like Unicode
 ///   character, could make the server end a comment or a word where DBine
 ///   doesn't.
@@ -624,7 +625,14 @@ pub fn parse_mode_switch(sql: &str, dialect: &ScriptDialect) -> Option<String> {
         return Some(format!("tiene un espacio Unicode ambiguo ({code})"));
     }
     let word = plan_mode_word(sql, dialect).or_else(|| {
-        let folded: String = sql.chars().flat_map(char::to_uppercase).collect();
+        // Uppercased, then without anything but printable ASCII: SQL Server
+        // skips some invisible characters inside a keyword (U+034F, U+200D,
+        // U+2060, U+FE0F…), so `PARSE<any of them>ONLY` must match too.
+        let folded: String = sql
+            .chars()
+            .flat_map(char::to_uppercase)
+            .filter(|c| c.is_ascii_graphic() || *c == ' ')
+            .collect();
         PARSE_MODE_WORDS
             .iter()
             .find(|w| folded.contains(*w))
@@ -1651,6 +1659,19 @@ mod tests {
             "SET NOEXEC OFF",
         ] {
             assert!(super::parse_mode_switch(s, &t).is_some(), "{s:?}");
+        }
+        // Invisible characters SQL Server skips inside a keyword: under
+        // PARSEONLY, `SET PARSE<c>ONLY OFF` switches it off for each.
+        for c in [
+            '\u{34f}', '\u{180e}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202c}',
+            '\u{2060}', '\u{2061}', '\u{2063}', '\u{fe0f}', '\u{0}', '\u{7}',
+        ] {
+            let s = format!("SELECT 1\nSET PARSE{c}ONLY OFF\nDROP TABLE dbo.t");
+            assert!(
+                super::parse_mode_switch(&s, &t).is_some(),
+                "U+{:04X}",
+                c as u32
+            );
         }
         assert_eq!(
             super::parse_mode_switch("SELECT 1\r\nFROM t\nWHERE a = 'b'", &t),

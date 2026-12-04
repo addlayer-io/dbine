@@ -104,8 +104,9 @@ async fn parse_only_checks_without_running() {
 
 /// A batch that could switch PARSEONLY off is never sent, also when the
 /// server would read it differently from DBine: a `--` comment ended by a
-/// lone CR (the server ends it there, DBine's scanner at LF) or NBSPs
-/// between the words. On a read-write session, as a driver host or a
+/// lone CR (the server ends it there, DBine's scanner at LF), NBSPs
+/// between the words, or an invisible character the server skips inside
+/// the keyword (U+2060, U+200D). On a read-write session, as a driver host or a
 /// gateway session checks: the table those batches would drop is still
 /// there, and each comes back skipped with why.
 #[tokio::test]
@@ -125,6 +126,8 @@ async fn hidden_parse_mode_switches_never_run() {
     let text = "SELECT 1 --x\rSET PARSEONLY OFF\rDROP TABLE dbo.dbine_chk_guard\nGO\n\
         SELECT 1\nSET PARSEONLY OFF\nDROP TABLE dbo.dbine_chk_guard\nGO\n\
         SET\u{a0}PARSEONLY\u{a0}OFF\nDROP TABLE dbo.dbine_chk_guard\nGO\n\
+        SELECT 1\nSET PARSE\u{2060}ONLY OFF\nDROP TABLE dbo.dbine_chk_guard\nGO\n\
+        SELECT 1\nSET PARSE\u{200d}ONLY OFF\nDROP TABLE dbo.dbine_chk_guard\nGO\n\
         SELECT 2";
     let report = s.check_syntax(text).await;
     let left = scalar(
@@ -136,9 +139,9 @@ async fn hidden_parse_mode_switches_never_run() {
 
     assert_eq!(left, "1", "a batch ran: {report:?}");
     let report = report.unwrap();
-    assert_eq!(report.checked, [3]);
+    assert_eq!(report.checked, [5]);
     let skipped: Vec<usize> = report.skipped.iter().map(|u| u.statement_index).collect();
-    assert_eq!(skipped, [0, 1, 2]);
+    assert_eq!(skipped, [0, 1, 2, 3, 4]);
     assert!(report.skipped.iter().all(|u| !u.reason.is_empty()));
 }
 
