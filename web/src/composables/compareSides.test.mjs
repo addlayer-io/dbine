@@ -1,0 +1,59 @@
+// Tests for the sides of "Comparar esquemas". Run: `node --test
+// src/composables/compareSides.test.mjs` from web/. Not part of the app's build.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  canSync, projectPath, reportFormat, sideReady, sideScope, sideSpec, snapshotFileName, writable,
+} from './compareSides.ts';
+
+test('sideSpec builds the backend side', () => {
+  assert.deepEqual(sideSpec({ type: 'live' }, 'c1', 'ventas'), { type: 'live', connection_id: 'c1', database: 'ventas', schemas: [] });
+  assert.deepEqual(sideSpec(undefined, 'c1', 'ventas'), { type: 'live', connection_id: 'c1', database: 'ventas', schemas: [] });
+  assert.deepEqual(sideSpec({ type: 'git', projectId: 'p', rev: '', path: 'db/model.dbine-schema.json' }, '', ''),
+    { type: 'git', project_id: 'p', rev: 'HEAD', path: 'db/model.dbine-schema.json' });
+  assert.deepEqual(sideSpec({ type: 'git', projectId: 'p', rev: ' v1 ', path: 'a.dbine-schema.json' }, '', ''),
+    { type: 'git', project_id: 'p', rev: 'v1', path: 'a.dbine-schema.json' });
+  assert.deepEqual(sideSpec({ type: 'snapshot', path: '/x/a.dbine-schema.json' }, 'c1', 'v'), { type: 'snapshot', path: '/x/a.dbine-schema.json' });
+  assert.deepEqual(sideSpec({ type: 'folder', path: '/x/db' }, 'c1', 'v'), { type: 'folder', path: '/x/db' });
+});
+
+test('only live sides take changes', () => {
+  assert.equal(writable({ type: 'live' }), true);
+  assert.equal(writable(undefined), true);
+  for (const s of [{ type: 'snapshot', path: 'a' }, { type: 'folder', path: 'b' }, { type: 'git', projectId: 'p', rev: 'HEAD', path: 'c' }]) {
+    assert.equal(writable(s), false);
+  }
+  assert.equal(canSync({ type: 'live' }, { type: 'snapshot', path: 'a' }), true);
+  assert.equal(canSync({ type: 'folder', path: 'a' }, { type: 'git', projectId: 'p', rev: '', path: 'c' }), false);
+});
+
+test('a side is ready when it names what it reads', () => {
+  assert.equal(sideReady({ type: 'live' }, ''), false);
+  assert.equal(sideReady({ type: 'live' }, 'c1'), true);
+  assert.equal(sideReady({ type: 'snapshot', path: '' }, ''), false);
+  assert.equal(sideReady({ type: 'folder', path: '/f' }, ''), true);
+  assert.equal(sideReady({ type: 'git', projectId: 'p', rev: '', path: 'a.dbine-schema.json' }, ''), true);
+  assert.equal(sideReady({ type: 'git', projectId: '', rev: 'HEAD', path: 'a.dbine-schema.json' }, ''), false);
+});
+
+test('a picked file becomes a project path', () => {
+  assert.equal(projectPath('/p/repo', '/p/repo/db/model.dbine-schema.json'), 'db/model.dbine-schema.json');
+  assert.equal(projectPath('/p/repo/', '/p/repo/s.dbine-schema.json'), 's.dbine-schema.json');
+  assert.equal(projectPath('/p/repo', '/p/repo2/x.dbine-schema.json'), null);
+  assert.equal(projectPath('C:\\p\\repo', 'C:\\p\\repo\\db\\s.dbine-schema.json'), 'db/s.dbine-schema.json');
+  assert.equal(projectPath('C:\\p\\repo', 'c:\\P\\Repo\\s.dbine-schema.json'), 's.dbine-schema.json');
+  assert.equal(projectPath('/p/repo', '/p/repo/../x.dbine-schema.json'), null);
+  assert.equal(projectPath('/p/repo', '/p/repo'), null);
+});
+
+test('report format, scope and file name', () => {
+  assert.equal(reportFormat('/t/r.md'), 'markdown');
+  assert.equal(reportFormat('/t/r.Markdown'), 'markdown');
+  assert.equal(reportFormat('/t/r.HTML'), 'html');
+  assert.equal(reportFormat('/t/r'), 'html');
+  assert.equal(sideScope(''), null);
+  assert.deepEqual(sideScope('ventas'), { schemas: ['ventas'], kinds: 'all', objects: 'all' });
+  assert.equal(snapshotFileName('ventas/2026'), 'ventas_2026.dbine-schema.json');
+  assert.equal(snapshotFileName(''), 'esquema.dbine-schema.json');
+  assert.equal(snapshotFileName('..'), 'esquema.dbine-schema.json');
+});

@@ -270,5 +270,31 @@
     "checks": "Restricciones CHECK",
     "primaryKey": "Clave primaria",
     "props": "Comentario y opciones"
-  }
+  },
+  "source": {
+    "kind": "Qué se compara",
+    "live": "Base de datos",
+    "snapshot": "Snapshot",
+    "folder": "Carpeta de scripts",
+    "git": "Git",
+    "pickFile": "Elegir archivo…",
+    "pickFolder": "Elegir carpeta…",
+    "snapshotPath": "Archivo .dbine-schema.json",
+    "folderPath": "Carpeta de scripts generada por DBine",
+    "project": "Proyecto",
+    "revision": "Revisión",
+    "revisionHint": "Un commit, una rama, una etiqueta o HEAD",
+    "path": "Ruta dentro del proyecto",
+    "outsideProject": "El archivo no está dentro de la carpeta del proyecto",
+    "readOnly": "solo lectura",
+    "readOnlyWhy": "Un snapshot, una carpeta o un commit no se modifican: los cambios solo van a una base",
+    "noSync": "Ningún lado es una base: se ve la comparación y se exporta el reporte, pero no se sincroniza",
+    "pickSide": "{{side}}: elegí qué se compara"
+  },
+  "saveSnapshot": "Guardar snapshot…",
+  "snapshotSaved": "{{tables}} tablas y {{objects}} objetos",
+  "exportReport": "Exportar reporte…",
+  "reportHint": "Guarda las diferencias, con el DDL de cada objeto, como página HTML o en Markdown. Usa los esquemas como se cargaron, sin los cambios pasados de un lado al otro",
+  "reportSaved": "Reporte guardado: {{added}} agregados, {{removed}} quitados y {{changed}} distintos",
+  "sideMenu": "Más acciones de este lado"
 }

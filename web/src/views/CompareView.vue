@@ -6,9 +6,13 @@ import { useTranslation } from 'i18next-vue';
 import { api, errorKind, errorMessage } from '../api/client';
 import { tb } from '../i18n/backend';
 import {
-  compareApi, type CodeObject, type CompareResult, type DbModel, type ItemDiff, type ObjectChange, type ObjectDiff,
-  type RenameHint, type Status, type SyncScript, type TableChange, type TableDiff,
+  compareApi, reportLabels, type CodeObject, type CompareResult, type DbModel, type ItemDiff, type ObjectChange, type ObjectDiff,
+  type RenameHint, type SideOrigin, type Status, type SyncScript, type TableChange, type TableDiff,
 } from '../api/compare';
+import { save } from '@tauri-apps/plugin-dialog';
+import SideSourcePicker from '../components/SideSourcePicker.vue';
+import { canSync, reportFormat, sideReady, sideScope, sideSpec, writable, type SideSource } from '../composables/compareSides';
+import { saveModelSnapshot } from '../composables/schemaSnapshot';
 import { aiTaskApi } from '../api/aiTask';
 import { asker, providerLabel } from '../composables/aiTask';
 import { renameAllowed, renameSpec, type RenameDialogTarget } from '../composables/rename';
@@ -45,6 +49,11 @@ const { t } = useTranslation();
 
 type SideId = 'left' | 'right';
 interface Side {
+  /** What it reads: a live database (`connectionId`, `database`), a
+   *  snapshot, a scripts folder or either at a git revision. */
+  source: SideSource;
+  /** Where what's loaded came from (its label, commit, date). */
+  origin: SideOrigin | null;
   connectionId: string;
   database: string;
   /** Only this schema ('' = all). */
@@ -57,25 +66,29 @@ interface Side {
   error: string | null;
   warnings: string[];
 }
-const blank = (connectionId: string, database: string): Side => ({ connectionId, database, schema: '', orig: null, work: null, loading: false, error: null, warnings: [] });
-/** Last time's picks (restored with the app), when their connections still exist. */
+const blank = (connectionId: string, database: string): Side => ({ source: { type: 'live' }, origin: null, connectionId, database, schema: '', orig: null, work: null, loading: false, error: null, warnings: [] });
+/** Last time's picks (restored with the app), when their connections still
+ *  exist (a file or git side needs none). */
 const kept = (s: SideId) => {
   const p = props.tab.picks?.[s];
-  return p && conns.byId(p.connectionId) ? p : null;
+  return p && ((p.source && p.source.type !== 'live') || conns.byId(p.connectionId)) ? p : null;
 };
 const start = (s: SideId, connectionId: string, database: string): Side => {
   const p = kept(s);
-  return p ? { ...blank(p.connectionId, p.database), schema: p.schema ?? '' } : blank(connectionId, database);
+  return p ? { ...blank(p.connectionId, p.database), schema: p.schema ?? '', source: p.source ?? { type: 'live' } } : blank(connectionId, database);
 };
 const sides = reactive<Record<SideId, Side>>({ left: start('left', props.tab.connectionId, props.tab.database), right: start('right', props.tab.connectionId, '') });
 const tabs = useTabsStore();
+const pickOf = (s: SideId) => ({ connectionId: sides[s].connectionId, database: sides[s].database, schema: sides[s].schema, source: clone(sides[s].source) });
 watch(
-  () => (['left', 'right'] as SideId[]).map((s) => [sides[s].connectionId, sides[s].database, sides[s].schema]),
-  () => tabs.setPicks(props.tab.id, {
-    left: { connectionId: sides.left.connectionId, database: sides.left.database, schema: sides.left.schema },
-    right: { connectionId: sides.right.connectionId, database: sides.right.database, schema: sides.right.schema },
-  }),
+  () => (['left', 'right'] as SideId[]).map((s) => [sides[s].connectionId, sides[s].database, sides[s].schema, JSON.stringify(sides[s].source)]),
+  () => tabs.setPicks(props.tab.id, { left: pickOf('left'), right: pickOf('right') }),
 );
+/** A side that only reads: a file or a commit takes no changes. */
+const live = (s: SideId) => writable(sides[s].source);
+/** The arrows and drops that write into each side. */
+const into = computed(() => ({ left: live('left'), right: live('right') }));
+const syncable = computed(() => canSync(sides.left.source, sides.right.source));
 const other = (s: SideId): SideId => (s === 'left' ? 'right' : 'left');
 /** A plain deep copy (the models are reactive: structuredClone can't take proxies). */
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -91,7 +104,7 @@ const driverOf = (id: string) => conns.driverOf(id);
 
 async function pickDefaults(s: SideId) {
   const side = sides[s];
-  if (!side.connectionId || !(await ensureConnectedOrTell(side.connectionId))) return;
+  if (!live(s) || !side.connectionId || !(await ensureConnectedOrTell(side.connectionId))) return;
   if (side.database) return;
   // Connected but no list yet (an earlier connect, a server that answered late): ask again.
   if (!dbsOf(side.connectionId).length) await conns.refreshDatabases(side.connectionId).catch(() => {});
@@ -108,12 +121,15 @@ for (const s of ['left', 'right'] as SideId[]) {
     sides[s].database = '';
     pickDefaults(s);
   });
-  watch(() => [sides[s].connectionId, sides[s].database], () => {
+  watch(() => [sides[s].connectionId, sides[s].database, JSON.stringify(sides[s].source)], () => {
     sides[s].orig = null;
     sides[s].work = null;
+    sides[s].origin = null;
     sides[s].schema = '';
     result.value = null;
   });
+  // Back to a live side: its database pickers need their defaults.
+  watch(() => sides[s].source.type, (k) => { if (k === 'live') void pickDefaults(s); });
 }
 
 const schemasOf = (s: SideId) => {
@@ -167,12 +183,13 @@ async function load(s: SideId, gen: number) {
   side.loading = true;
   side.error = null;
   try {
-    if (!(await conns.ensureConnected(side.connectionId))) throw new Error(t('compare:connectFailed'));
-    const r = await compareApi.load(side.connectionId, side.database);
+    if (live(s) && !(await conns.ensureConnected(side.connectionId))) throw new Error(t('compare:connectFailed'));
+    const r = await compareApi.loadSide(sideSpec(side.source, side.connectionId, side.database));
     if (gen !== generation) throw new Stopped();
-    side.orig = { driver: r.driver, tables: r.tables, objects: r.objects };
+    side.orig = { driver: r.driver, tables: r.tables, objects: r.objects, scope: r.scope ?? null };
     side.work = clone(side.orig);
-    forgetDependents(side.connectionId, side.database);
+    side.origin = r.origin;
+    if (live(s)) forgetDependents(side.connectionId, side.database);
     side.warnings = r.warnings;
   } catch (e) {
     if (gen === generation && !(e instanceof Stopped)) side.error = errorMessage(e);
@@ -183,9 +200,14 @@ async function load(s: SideId, gen: number) {
 }
 
 async function compareBoth() {
-  if (!sides.left.database && dbsOf(sides.left.connectionId).length) { ElMessage.warning(t('compare:pickLeftDatabase')); return; }
-  if (!sides.right.connectionId) { ElMessage.warning(t('compare:pickRightConnection')); return; }
-  if (sides.left.connectionId === sides.right.connectionId && sides.left.database === sides.right.database && sides.left.schema === sides.right.schema) {
+  if (live('left') && !sides.left.database && dbsOf(sides.left.connectionId).length) { ElMessage.warning(t('compare:pickLeftDatabase')); return; }
+  for (const s of SIDES) {
+    if (!sideReady(sides[s].source, sides[s].connectionId)) {
+      ElMessage.warning(live(s) ? (s === 'left' ? t('compare:pickLeftDatabase') : t('compare:pickRightConnection')) : t('compare:source.pickSide', { side: sideLabel(s) }));
+      return;
+    }
+  }
+  if (live('left') && live('right') && sides.left.connectionId === sides.right.connectionId && sides.left.database === sides.right.database && sides.left.schema === sides.right.schema) {
     ElMessage.warning(t('compare:pickDifferent'));
     return;
   }
@@ -216,6 +238,8 @@ function stopCompare() {
     const side = sides[s];
     if (!side.loading) continue;
     side.loading = false;
+    // A file or a commit is read in one go: nothing to interrupt.
+    if (!live(s)) continue;
     // The structure is read on the connection's metadata session: interrupt
     // its query and drop it (the next read opens a fresh one).
     const key = `meta:${side.connectionId}:${side.database}`;
@@ -229,6 +253,8 @@ function filtered(s: SideId): DbModel | null {
   if (!side.schema) return { ...side.work };
   return {
     driver: side.work.driver,
+    // A snapshot's or folder's scope goes along: what it never took isn't a difference.
+    scope: side.work.scope ?? null,
     tables: side.work.tables.filter((t) => t.schema === side.schema),
     // What has no schema belongs to the whole database (full-text catalogs
     // and stoplists, which the tables' indexes use): it stays.
@@ -258,6 +284,8 @@ function swap() {
   // The watchers would clear what's loaded: restore it after them.
   sides.left.connectionId = r.connectionId;
   sides.right.connectionId = l.connectionId;
+  sides.left.source = r.source;
+  sides.right.source = l.source;
   setTimeout(() => {
     Object.assign(sides.left, r);
     Object.assign(sides.right, l);
@@ -878,6 +906,8 @@ function narrowDrops() {
  * (and stops there if it was this same action). One undo step either way.
  */
 async function act(key: string, m: Mark) {
+  // A file or a commit takes no changes: only a live side does.
+  if (!targets(m).every(live)) return;
   const cur = applied.get(key);
   const same = !!cur && (cur.drop ?? null) === (m.drop ?? null) && (!!m.drop || cur.from === m.from);
   if (!same && !m.drop && m.type === 'object' && sides.left.work?.driver !== sides.right.work?.driver) {
@@ -1019,6 +1049,7 @@ function dropOptions(m: Mark | null, what: Pick<Mark, 'type' | 'ck' | 'okind' | 
     return found ? [found.kind] : [];
   };
   const why = (s: SideId) => {
+    if (!live(s)) return t('compare:source.readOnlyWhy');
     if (struck(m, s)) return syncBlocked(s, kinds(s));
     if (!origHas(s, what)) return t('compare:drop.missing');
     return syncBlocked(s, kinds(s)) ?? extra(s);
@@ -1315,7 +1346,7 @@ const codeDiff = computed(() => (selObject.value ? lineDiff(objectOf('left')?.de
 // (composables/indexUsage), so going back to a table doesn't read it again.
 function usageTable(s: SideId) {
   const tbl = tableOf(s);
-  return tbl && driverOf(sides[s].connectionId)?.supports_index_usage ? { kind: 'table', schema: tbl.schema, name: tbl.name } : null;
+  return tbl && live(s) && driverOf(sides[s].connectionId)?.supports_index_usage ? { kind: 'table', schema: tbl.schema, name: tbl.name } : null;
 }
 watch(
   () => (['left', 'right'] as SideId[]).map((s) => { const x = usageTable(s); return x ? `${sides[s].connectionId}|${sides[s].database}|${x.schema ?? ''}|${x.name}` : ''; }).join('\n'),
@@ -1386,6 +1417,7 @@ const pendingKinds = (s: SideId) => pending.value[s].tables.flatMap((c) => (c.op
 /** Why side `s` can't take changes to objects of `kinds` (by default, its
  *  pending ones'); with none, as the driver's flag says. */
 function syncBlocked(s: SideId, kinds: string[] = pendingKinds(s)): string | null {
+  if (!live(s)) return t('compare:source.readOnlyWhy');
   if (readOnly(s)) return t('compare:sync.readOnly');
   const d = driverOf(sides[s].connectionId);
   if (d && !syncsKinds(d, kinds)) return t('compare:sync.unsupported', { engine: d.name });
@@ -1836,7 +1868,10 @@ async function findRenames() {
   aiRunId = a.run_id;
   aiNote.value = '';
   try {
-    const found = await compareApi.aiRenames(views.left, views.right, { ...opts, ignore_schema: ignoreSchema.value }, a, [sides.left.connectionId, sides.right.connectionId]);
+    // The company's AI policy: on each live side's connection, and on a file taken from one of its connections.
+    const connections = SIDES.filter(live).map((s) => sides[s].connectionId);
+    const companySnapshot = SIDES.some((s) => !live(s) && !!sides[s].origin?.managed);
+    const found = await compareApi.aiRenames(views.left, views.right, { ...opts, ignore_schema: ignoreSchema.value }, a, connections, companySnapshot);
     aiHints.value = found;
     aiNote.value = found.length ? t('compare:ai.renamesFound', { count: found.length }) : t('compare:ai.renamesNone');
   } catch (e) {
@@ -1877,6 +1912,7 @@ function renameTarget(h: RenameHint, s: SideId): { target: RenameDialogTarget; t
 }
 /** Why renaming on that side isn't offered, or null. */
 function renameBlocked(h: RenameHint, s: SideId): string | null {
+  if (!live(s)) return t('compare:source.readOnlyWhy');
   if (readOnly(s)) return t('compare:sync.readOnly');
   const x = renameTarget(h, s);
   if (!x || !renameAllowed(renameSpec(sides[s].connectionId), x.target.target)) return t('compare:rename.unsupported');
@@ -1933,6 +1969,70 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
   ui.aiOpen = true;
   void ai.send(prompt);
 }
+
+// -- report and snapshots ----------------------------------------------------------------------
+/** A side as loaded (no changes carried in memory), filtered by its schema like the comparison. */
+function loadedModel(s: SideId): DbModel | null {
+  const side = sides[s];
+  if (!side.orig) return null;
+  if (!side.schema) return side.orig;
+  return {
+    driver: side.orig.driver,
+    scope: side.orig.scope ?? null,
+    tables: side.orig.tables.filter((x) => x.schema === side.schema),
+    objects: side.orig.objects.filter((o) => !o.schema || o.schema === side.schema),
+  };
+}
+/** A non-live side's header: where it came from. */
+function originTip(s: SideId): string {
+  const o = sides[s].origin;
+  if (!o) return '';
+  return [o.path ?? '', o.commit ? `${t('compare:report.commit')}: ${o.commit.slice(0, 7)}` : '', o.taken_at ? `${t('compare:report.takenAt')}: ${o.taken_at}` : '']
+    .filter(Boolean)
+    .join('\n');
+}
+const exporting = ref(false);
+/** "Exportar reporte…": the differences as loaded, as HTML or Markdown. */
+async function exportReport() {
+  const left = loadedModel('left');
+  const right = loadedModel('right');
+  const lo = sides.left.origin;
+  const ro = sides.right.origin;
+  if (!left || !right || !lo || !ro || exporting.value) return;
+  let path: string | null;
+  try {
+    path = await save({ defaultPath: 'comparacion.html', filters: [{ name: 'HTML', extensions: ['html'] }, { name: 'Markdown', extensions: ['md'] }] });
+  } catch (e) {
+    ElMessage.error(errorMessage(e));
+    return;
+  }
+  if (!path) return;
+  exporting.value = true;
+  try {
+    const r = await compareApi.report({
+      path,
+      format: reportFormat(path),
+      left,
+      right,
+      left_origin: lo,
+      right_origin: ro,
+      options: { ...opts, ignore_schema: ignoreSchema.value },
+      warnings: [...sides.left.warnings, ...sides.right.warnings].map((w) => tb(w)),
+      labels: reportLabels(),
+    });
+    ElMessage.success(t('compare:reportSaved', { path: r.path, added: r.added, removed: r.removed, changed: r.changed }));
+  } catch (e) {
+    ElMessage.error(errorMessage(e));
+  } finally {
+    exporting.value = false;
+  }
+}
+/** "Guardar snapshot…" of a side, as loaded and filtered by its schema. */
+function snapshotSide(s: SideId) {
+  const m = loadedModel(s);
+  const o = sides[s].origin;
+  if (m && o) void saveModelSnapshot(m, o, sides[s].schema ? sideScope(sides[s].schema) : (m.scope ?? null));
+}
 </script>
 
 <template>
@@ -1941,11 +2041,12 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
       <template v-for="s in (['left', 'right'] as SideId[])" :key="s">
         <div class="cv-side">
           <span class="cv-tag">{{ s === 'left' ? $t('compare:left') : $t('compare:right') }}</span>
-          <el-select v-model="sides[s].connectionId" class="cv-conn" size="small" filterable :placeholder="$t('compare:connection')">
+          <SideSourcePicker v-model="sides[s].source" />
+          <el-select v-if="live(s)" v-model="sides[s].connectionId" class="cv-conn" size="small" filterable :placeholder="$t('compare:connection')">
             <el-option v-for="c in conns.list" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
           <el-select
-            v-if="hasDatabases(sides[s].connectionId)" v-model="sides[s].database" class="cv-db" size="small" filterable allow-create default-first-option
+            v-if="live(s) && hasDatabases(sides[s].connectionId)" v-model="sides[s].database" class="cv-db" size="small" filterable allow-create default-first-option
             :loading="connecting(sides[s].connectionId)" :disabled="connecting(sides[s].connectionId)" :placeholder="$t('compare:database')"
             @visible-change="(open: boolean) => open && conns.refreshDatabasesSoon(sides[s].connectionId)"
           >
@@ -1955,10 +2056,25 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
             <el-option :label="$t('compare:allSchemas')" value="" />
             <el-option v-for="x in schemasOf(s)" :key="x" :label="x" :value="x" />
           </el-select>
+          <span v-if="!live(s) && sides[s].origin" class="cv-origin" :title="originTip(s)">
+            {{ sides[s].origin!.label }}<template v-if="sides[s].origin!.commit"> · {{ sides[s].origin!.commit!.slice(0, 7) }}</template>
+            <span class="cv-ro">{{ $t('compare:source.readOnly') }}</span>
+          </span>
           <el-icon v-if="sides[s].loading" class="is-loading"><ei-loading /></el-icon>
           <el-tooltip v-if="sides[s].error" :content="sides[s].error ?? ''" placement="bottom">
             <el-icon class="cv-err"><ei-warning-filled /></el-icon>
           </el-tooltip>
+          <el-tooltip v-if="sides[s].warnings.length" :content="sides[s].warnings.map((w) => tb(w)).join('\n')" placement="bottom">
+            <el-icon class="cv-warn"><ei-warning /></el-icon>
+          </el-tooltip>
+          <el-dropdown v-if="sides[s].orig" trigger="click" size="small" @command="() => snapshotSide(s)">
+            <el-button :aria-label="$t('compare:sideMenu')" size="small" text circle><el-icon><ei-more-filled /></el-icon></el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="snapshot">{{ $t('compare:saveSnapshot') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <template v-if="result && pendingCount(s)">
             <span class="cv-pend" :title="$t('compare:pendingChanges')">{{ pendingCount(s) }}</span>
             <el-tooltip :content="$t('compare:discard')" placement="bottom">
@@ -1971,6 +2087,10 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
         </el-tooltip>
       </template>
       <div class="cv-actions">
+        <span v-if="result && !syncable" class="nm-muted cv-nosync">{{ $t('compare:source.noSync') }}</span>
+        <el-tooltip v-if="result" :content="$t('compare:reportHint')" placement="bottom">
+          <el-button size="small" :loading="exporting" @click="exportReport"><el-icon><ei-download /></el-icon>&nbsp;{{ $t('compare:exportReport') }}</el-button>
+        </el-tooltip>
         <el-tooltip v-if="result" :content="$t('compare:undo')" placement="bottom">
           <el-button :aria-label="$t('compare:undo')" size="small" circle :disabled="!canUndo" @click="undo"><el-icon><ei-refresh-left /></el-icon></el-button>
         </el-tooltip>
@@ -2037,10 +2157,10 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
               <span v-if="isPending(it)" class="cv-dot" :title="$t('compare:pendingChanges')" />
               <span class="cv-arrows" :class="{ keep: !!it.mark }" @click.stop>
                 <template v-if="it.status !== 'equal' || it.mark">
-                  <button :class="{ on: lit(it.mark, 'right') }" :title="tip(it.mark, it.status, 'right', it.table || it.mark?.type === 'table' ? 'table' : 'object')" @click="arrowRow(it, 'right')">←</button>
-                  <button :class="{ on: lit(it.mark, 'left') }" :title="tip(it.mark, it.status, 'left', it.table || it.mark?.type === 'table' ? 'table' : 'object')" @click="arrowRow(it, 'left')">→</button>
+                  <button v-if="into.left" :class="{ on: lit(it.mark, 'right') }" :title="tip(it.mark, it.status, 'right', it.table || it.mark?.type === 'table' ? 'table' : 'object')" @click="arrowRow(it, 'right')">←</button>
+                  <button v-if="into.right" :class="{ on: lit(it.mark, 'left') }" :title="tip(it.mark, it.status, 'left', it.table || it.mark?.type === 'table' ? 'table' : 'object')" @click="arrowRow(it, 'left')">→</button>
                 </template>
-                <button :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!it.mark?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => rowDropMenu(it))"><el-icon><ei-delete /></el-icon></button>
+                <button v-if="into.left || into.right" :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!it.mark?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => rowDropMenu(it))"><el-icon><ei-delete /></el-icon></button>
               </span>
             </div>
           </template>
@@ -2059,10 +2179,10 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
             </div>
             <div class="cv-mid" style="order: 1">
               <template v-if="selTable.status !== 'equal' || tableMark(selTable)">
-                <button :class="{ on: lit(tableMark(selTable), 'right') }" :title="tip(tableMark(selTable), selTable.status, 'right', 'table')" @click="arrowTable(selTable, 'right')">←</button>
-                <button :class="{ on: lit(tableMark(selTable), 'left') }" :title="tip(tableMark(selTable), selTable.status, 'left', 'table')" @click="arrowTable(selTable, 'left')">→</button>
+                <button v-if="into.left" :class="{ on: lit(tableMark(selTable), 'right') }" :title="tip(tableMark(selTable), selTable.status, 'right', 'table')" @click="arrowTable(selTable, 'right')">←</button>
+                <button v-if="into.right" :class="{ on: lit(tableMark(selTable), 'left') }" :title="tip(tableMark(selTable), selTable.status, 'left', 'table')" @click="arrowTable(selTable, 'left')">→</button>
               </template>
-              <button :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!tableMark(selTable)?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => tableDropMenu(selTable!))"><el-icon><ei-delete /></el-icon></button>
+              <button v-if="into.left || into.right" :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!tableMark(selTable)?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => tableDropMenu(selTable!))"><el-icon><ei-delete /></el-icon></button>
             </div>
           </div>
           <div v-for="h in hintsFor(selTable)" :key="`${h.kind}:${h.left}:${h.right}`" class="cv-hint">
@@ -2100,11 +2220,11 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
                   </div>
                   <div class="cv-mid">
                     <template v-if="d.status !== 'equal' || itemMark(selTable, sec.id, d)">
-                      <button :class="{ on: lit(itemMark(selTable, sec.id, d), 'right') }" :title="tip(itemMark(selTable, sec.id, d), d.status, 'right', 'item')" @click="arrowItem(selTable, sec.id, d, 'right')">←</button>
-                      <button :class="{ on: lit(itemMark(selTable, sec.id, d), 'left') }" :title="tip(itemMark(selTable, sec.id, d), d.status, 'left', 'item')" @click="arrowItem(selTable, sec.id, d, 'left')">→</button>
+                      <button v-if="into.left" :class="{ on: lit(itemMark(selTable, sec.id, d), 'right') }" :title="tip(itemMark(selTable, sec.id, d), d.status, 'right', 'item')" @click="arrowItem(selTable, sec.id, d, 'right')">←</button>
+                      <button v-if="into.right" :class="{ on: lit(itemMark(selTable, sec.id, d), 'left') }" :title="tip(itemMark(selTable, sec.id, d), d.status, 'left', 'item')" @click="arrowItem(selTable, sec.id, d, 'left')">→</button>
                     </template>
                     <span v-else-if="rowMark(itemKey(selTable, sec.id, d))" class="cv-dot" :title="$t('compare:pendingChanges')" />
-                    <button :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!itemMark(selTable, sec.id, d)?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => itemDropMenu(selTable!, sec.id, d))"><el-icon><ei-delete /></el-icon></button>
+                    <button v-if="into.left || into.right" :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!itemMark(selTable, sec.id, d)?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => itemDropMenu(selTable!, sec.id, d))"><el-icon><ei-delete /></el-icon></button>
                   </div>
                   <div class="cv-cell" :class="{ none: d.right === null }">
                     <template v-if="itemOf('right', sec.id, d)">
@@ -2125,9 +2245,9 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
                 <div v-for="[gk, gm] in ghostItems(selTable, sec.id)" :key="gk" class="cv-row equal">
                   <div class="cv-cell none"><b v-if="targets(gm).includes('left')" class="cv-ghost" :class="{ drop: !!gm.drop }">{{ gm.label }}</b></div>
                   <div class="cv-mid">
-                    <button :class="{ on: lit(gm, 'right') }" :title="tip(gm, 'equal', 'right', 'item')" @click="arrowGhost(gk, 'right')">←</button>
-                    <button :class="{ on: lit(gm, 'left') }" :title="tip(gm, 'equal', 'left', 'item')" @click="arrowGhost(gk, 'left')">→</button>
-                    <button :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!gm.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => ghostItemDropMenu(gk, gm))"><el-icon><ei-delete /></el-icon></button>
+                    <button v-if="into.left" :class="{ on: lit(gm, 'right') }" :title="tip(gm, 'equal', 'right', 'item')" @click="arrowGhost(gk, 'right')">←</button>
+                    <button v-if="into.right" :class="{ on: lit(gm, 'left') }" :title="tip(gm, 'equal', 'left', 'item')" @click="arrowGhost(gk, 'left')">→</button>
+                    <button v-if="into.left || into.right" :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!gm.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => ghostItemDropMenu(gk, gm))"><el-icon><ei-delete /></el-icon></button>
                   </div>
                   <div class="cv-cell none"><b v-if="targets(gm).includes('right')" class="cv-ghost" :class="{ drop: !!gm.drop }">{{ gm.label }}</b></div>
                 </div>
@@ -2141,11 +2261,11 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
                   </div>
                   <div class="cv-mid" style="order: 1">
                     <template v-if="selTable.fields.length || (keyMark(selTable, 'props') && !keyMark(selTable, 'props')!.drop)">
-                      <button :class="{ on: lit(keyMark(selTable, 'props'), 'right') }" :title="keyTip(selTable, 'props', 'right')" @click="arrowKey(selTable, 'props', 'right')">←</button>
-                      <button :class="{ on: lit(keyMark(selTable, 'props'), 'left') }" :title="keyTip(selTable, 'props', 'left')" @click="arrowKey(selTable, 'props', 'left')">→</button>
+                      <button v-if="into.left" :class="{ on: lit(keyMark(selTable, 'props'), 'right') }" :title="keyTip(selTable, 'props', 'right')" @click="arrowKey(selTable, 'props', 'right')">←</button>
+                      <button v-if="into.right" :class="{ on: lit(keyMark(selTable, 'props'), 'left') }" :title="keyTip(selTable, 'props', 'left')" @click="arrowKey(selTable, 'props', 'left')">→</button>
                     </template>
                     <span v-else-if="rowMark(itemKey(selTable, 'props', null))" class="cv-dot" :title="$t('compare:pendingChanges')" />
-                    <button v-if="origTable('left')?.comment || origTable('right')?.comment" :aria-label="$t('compare:drop.clearComment')" class="cv-trash" :class="{ on: !!keyMark(selTable, 'props')?.drop }" :title="$t('compare:drop.clearComment')" @click="openDrop($event, () => keyDropMenu(selTable!, 'props'))"><el-icon><ei-delete /></el-icon></button>
+                    <button v-if="(into.left || into.right) && origTable('left')?.comment || origTable('right')?.comment" :aria-label="$t('compare:drop.clearComment')" class="cv-trash" :class="{ on: !!keyMark(selTable, 'props')?.drop }" :title="$t('compare:drop.clearComment')" @click="openDrop($event, () => keyDropMenu(selTable!, 'props'))"><el-icon><ei-delete /></el-icon></button>
                   </div>
                 </div>
               </template>
@@ -2158,11 +2278,11 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
                 </div>
                 <div class="cv-mid">
                   <template v-if="selTable.primary_key !== 'equal' || keyMark(selTable, 'primary_key')">
-                    <button :class="{ on: lit(keyMark(selTable, 'primary_key'), 'right') }" :title="keyTip(selTable, 'primary_key', 'right')" @click="arrowKey(selTable, 'primary_key', 'right')">←</button>
-                    <button :class="{ on: lit(keyMark(selTable, 'primary_key'), 'left') }" :title="keyTip(selTable, 'primary_key', 'left')" @click="arrowKey(selTable, 'primary_key', 'left')">→</button>
+                    <button v-if="into.left" :class="{ on: lit(keyMark(selTable, 'primary_key'), 'right') }" :title="keyTip(selTable, 'primary_key', 'right')" @click="arrowKey(selTable, 'primary_key', 'right')">←</button>
+                    <button v-if="into.right" :class="{ on: lit(keyMark(selTable, 'primary_key'), 'left') }" :title="keyTip(selTable, 'primary_key', 'left')" @click="arrowKey(selTable, 'primary_key', 'left')">→</button>
                   </template>
                   <span v-else-if="rowMark(itemKey(selTable, 'primary_key', null))" class="cv-dot" :title="$t('compare:pendingChanges')" />
-                  <button :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!keyMark(selTable, 'primary_key')?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => keyDropMenu(selTable!, 'primary_key'))"><el-icon><ei-delete /></el-icon></button>
+                  <button v-if="into.left || into.right" :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!keyMark(selTable, 'primary_key')?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => keyDropMenu(selTable!, 'primary_key'))"><el-icon><ei-delete /></el-icon></button>
                 </div>
                 <div class="cv-cell" :class="{ none: !pkText(tableOf('right')) }">
                   <span v-if="!pkText(tableOf('right')) && struck(keyMark(selTable, 'primary_key'), 'right')" class="cv-ghost drop" :title="$t('compare:drop.pending.right')">{{ pkText(origTable('right')) }}</span>
@@ -2196,10 +2316,10 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
             </div>
             <div class="cv-mid" style="order: 1">
               <template v-if="selObject.status !== 'equal' || objectMark(selObject)">
-                <button :class="{ on: lit(objectMark(selObject), 'right') }" :title="tip(objectMark(selObject), selObject.status, 'right', 'object')" @click="arrowObject(selObject, 'right')">←</button>
-                <button :class="{ on: lit(objectMark(selObject), 'left') }" :title="tip(objectMark(selObject), selObject.status, 'left', 'object')" @click="arrowObject(selObject, 'left')">→</button>
+                <button v-if="into.left" :class="{ on: lit(objectMark(selObject), 'right') }" :title="tip(objectMark(selObject), selObject.status, 'right', 'object')" @click="arrowObject(selObject, 'right')">←</button>
+                <button v-if="into.right" :class="{ on: lit(objectMark(selObject), 'left') }" :title="tip(objectMark(selObject), selObject.status, 'left', 'object')" @click="arrowObject(selObject, 'left')">→</button>
               </template>
-              <button :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!objectMark(selObject)?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => objectDropMenu(selObject!))"><el-icon><ei-delete /></el-icon></button>
+              <button v-if="into.left || into.right" :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!objectMark(selObject)?.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => objectDropMenu(selObject!))"><el-icon><ei-delete /></el-icon></button>
             </div>
           </div>
           <CodeDiff :lines="codeDiff" />
@@ -2210,9 +2330,9 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
           <div class="cv-dhead">
             <div class="cv-dside"><span v-if="targets(selected.mark).includes('left')" class="cv-ghost" :class="{ drop: !!selected.mark.drop }">{{ selected.key }}</span><template v-else>—</template></div>
             <div class="cv-mid">
-              <button :class="{ on: lit(selected.mark, 'right') }" :title="tip(selected.mark, 'equal', 'right', selected.mark.type === 'table' ? 'table' : 'object')" @click="arrowGhost(selected.ghost, 'right')">←</button>
-              <button :class="{ on: lit(selected.mark, 'left') }" :title="tip(selected.mark, 'equal', 'left', selected.mark.type === 'table' ? 'table' : 'object')" @click="arrowGhost(selected.ghost, 'left')">→</button>
-              <button :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!selected.mark.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => ghostDropMenu(selected!.ghost!, selected!.mark!))"><el-icon><ei-delete /></el-icon></button>
+              <button v-if="into.left" :class="{ on: lit(selected.mark, 'right') }" :title="tip(selected.mark, 'equal', 'right', selected.mark.type === 'table' ? 'table' : 'object')" @click="arrowGhost(selected.ghost, 'right')">←</button>
+              <button v-if="into.right" :class="{ on: lit(selected.mark, 'left') }" :title="tip(selected.mark, 'equal', 'left', selected.mark.type === 'table' ? 'table' : 'object')" @click="arrowGhost(selected.ghost, 'left')">→</button>
+              <button v-if="into.left || into.right" :aria-label="$t('compare:drop.title')" class="cv-trash" :class="{ on: !!selected.mark.drop }" :title="$t('compare:drop.title')" @click="openDrop($event, () => ghostDropMenu(selected!.ghost!, selected!.mark!))"><el-icon><ei-delete /></el-icon></button>
             </div>
             <div class="cv-dside"><span v-if="targets(selected.mark).includes('right')" class="cv-ghost" :class="{ drop: !!selected.mark.drop }">{{ selected.key }}</span><template v-else>—</template></div>
           </div>
@@ -2359,6 +2479,10 @@ async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
 .cv-hint-by { margin-left: 4px; color: var(--nm-text-muted); }
 .cv-hint-acts { flex: none; display: flex; gap: 4px; }
 .cv-arrows { display: none; gap: 2px; }
+.cv-origin { font-size: 12px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-ro { margin-left: 6px; color: var(--nm-text-muted); font-size: 11px; }
+.cv-warn { color: var(--el-color-warning); }
+.cv-nosync { font-size: 12px; }
 .cv-item:hover .cv-arrows, .cv-item.sel .cv-arrows { display: inline-flex; }
 .cv-arrows button, .cv-mid button {
   border: 1px solid var(--nm-border); background: var(--ide-editor); color: var(--nm-text-strong); border-radius: 4px;

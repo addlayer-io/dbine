@@ -261,7 +261,8 @@ and queries are organized inside each database.
   Details: [`docs/migration.md`](docs/migration.md).
 - **Compare schemas:** "Compare schemas…" in a database's menu shows two
   databases side by side, in the style of WinMerge. They can be on different
-  connections, and even on different engines.
+  connections, and even on different engines, or against a schema snapshot, a
+  scripts folder or a git revision, with an HTML or Markdown report.
   - It compares tables, views, procedures, functions and triggers. It
     highlights what differs in columns, indexes, foreign keys and the primary
     key, and the lines of code that differ.

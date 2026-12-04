@@ -14,6 +14,7 @@ import * as eg from './editorGroups';
 import { forgetQuiet } from '../composables/runConfirm';
 import type { EditorGroup, SplitDir } from './editorGroups';
 import { closedKey, pushClosed, restoreClosed, takeClosed } from './closedTabs';
+import type { SideSource } from '../composables/compareSides';
 
 // Editor tabs. A query tab points at a saved query (its text lives in the
 // state store, not here), so reopening a query focuses its tab instead of
@@ -126,7 +127,14 @@ export interface ConnectionFormTab extends TabBase {
 
 /** "Comparar esquemas": this database (left) against another one. */
 /** What a compare tab had picked (kept across restarts; not its result). */
-export interface ComparePick { connectionId: string; database: string; schema?: string; table?: string }
+export interface ComparePick {
+  connectionId: string;
+  database: string;
+  schema?: string;
+  table?: string;
+  /** Schema compare: what the side reads (a live database when missing). */
+  source?: SideSource;
+}
 /** A side of a data compare of two queries: where its query runs, and the query. */
 export interface QueryComparePick { connectionId: string; database: string; query: string }
 export interface ComparePicks {

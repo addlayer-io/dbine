@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import i18next from 'i18next';
+import { t } from '../i18n';
 import type { Asker } from './aiTask';
 import type { TableSchema } from './schema-types';
 
@@ -6,8 +8,50 @@ import type { TableSchema } from './schema-types';
 // crates/dbine-schema/src/compare.rs, crates/dbine-driver/src/alter.rs).
 
 export interface CodeObject { kind: string; schema: string | null; name: string; definition: string }
-export interface DbModel { driver: string; tables: TableSchema[]; objects: CodeObject[] }
+/** What a side covers (crates/dbine-schema/src/scope.rs): what lies outside
+ *  either side's scope is neither added nor removed. */
+export interface ObjectKey { schema: string | null; kind: string; name: string }
+export interface Scope { schemas: 'all' | string[]; kinds: 'all' | string[]; objects: 'all' | ObjectKey[] }
+export interface DbModel { driver: string; tables: TableSchema[]; objects: CodeObject[]; scope?: Scope | null }
 export interface Loaded extends DbModel { warnings: string[] }
+
+// The sides besides a live database (src-tauri/src/commands/compare_sources.rs).
+export type SideSpec =
+  | { type: 'live'; connection_id: string; database: string; schemas: string[] }
+  | { type: 'snapshot'; path: string }
+  | { type: 'folder'; path: string }
+  | { type: 'git'; project_id: string; rev: string; path: string };
+export type SideKind = 'live' | 'snapshot' | 'folder' | 'git';
+export interface SideOrigin {
+  kind: SideKind;
+  label: string;
+  driver: string;
+  database: string;
+  path?: string | null;
+  /** A git side's full commit hash. */
+  commit?: string | null;
+  taken_at?: string | null;
+  app_version?: string | null;
+  engine_version?: string | null;
+  managed: boolean;
+}
+export interface SideLoaded extends DbModel { warnings: string[]; origin: SideOrigin }
+export type SnapshotSource =
+  | { from: 'live'; connection_id: string; database: string; schemas: string[] }
+  | { from: 'model'; model: DbModel; database: string; engine_version: string | null; scope: Scope | null; managed: boolean };
+export interface SnapshotSaved { path: string; tables: number; objects: number; warnings: string[] }
+export interface ReportArgs {
+  path: string;
+  format: 'html' | 'markdown';
+  left: DbModel;
+  right: DbModel;
+  left_origin: SideOrigin;
+  right_origin: SideOrigin;
+  options: CompareOptions;
+  warnings: string[];
+  labels: Record<string, string>;
+}
+export interface ReportWritten { path: string; added: number; removed: number; changed: number }
 
 export interface CompareOptions { ignore_case: boolean; ignore_schema: boolean; ignore_comments: boolean }
 export type Status = 'equal' | 'changed' | 'only_left' | 'only_right';
@@ -51,10 +95,20 @@ export const compareApi = {
     invoke<Loaded>('schema_compare_load', { args: { connection_id: connectionId, database, schemas: [] } }),
   compare: (left: DbModel, right: DbModel, options: CompareOptions) =>
     invoke<CompareResult>('schema_compare', { args: { left, right, options } }),
+  /** One side: a live database, a snapshot, a scripts folder or either at a git revision. */
+  loadSide: (side: SideSpec) => invoke<SideLoaded>('schema_compare_load_side', { args: { side } }),
+  /** Saves a schema snapshot (`*.dbine-schema.json`): schema only, never data. */
+  snapshotSave: (path: string, source: SnapshotSource) =>
+    invoke<SnapshotSaved>('schema_snapshot_save', { args: { path, source } }),
+  /** The differences as a self-contained HTML page or Markdown. */
+  report: (args: ReportArgs) => invoke<ReportWritten>('schema_compare_report', { args }),
   /** Renames the structure can't tell, asked of the AI: names and types only.
-   *  `connections`: the two sides' connections (the company's AI policy is checked on them). */
-  aiRenames: (left: DbModel, right: DbModel, options: CompareOptions, asker: Asker, connections: string[]) =>
-    invoke<RenameHint[]>('schema_compare_ai_renames', { args: { left, right, options, asker, connections } }),
+   *  `connections`: the two sides' connections (the company's AI policy is checked on them).
+   *  `companySnapshot`: a side is a file taken from one of the company's connections. */
+  aiRenames: (left: DbModel, right: DbModel, options: CompareOptions, asker: Asker, connections: string[], companySnapshot = false) =>
+    invoke<RenameHint[]>('schema_compare_ai_renames', {
+      args: { left, right, options, asker, connections, company_snapshot: companySnapshot },
+    }),
   convert: (fromDriver: string, toDriver: string, tables: TableSchema[], targetSchema: string | null) =>
     invoke<{ tables: TableSchema[]; warnings: string[] }>('schema_compare_convert', {
       args: { from_driver: fromDriver, to_driver: toDriver, tables, target_schema: targetSchema },
@@ -67,3 +121,15 @@ export const compareApi = {
       args: { connection_id: connectionId, database, statements, run_id: runId },
     }),
 };
+
+/** `compare:report.*` in the current language, flattened (`kind.git`), for
+ *  the exported report. The key list comes from the Spanish file. */
+export function reportLabels(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (node: unknown, prefix: string) => {
+    if (typeof node === 'string') out[prefix] = t(`compare:report.${prefix}`);
+    else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) walk(v, prefix ? `${prefix}.${k}` : k);
+  };
+  walk((i18next.getResourceBundle('es', 'compare') as { report?: unknown } | undefined)?.report, '');
+  return out;
+}
