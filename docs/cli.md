@@ -37,6 +37,26 @@ dbine --version
 | 1 | Differences found: only `compare` with `--fail-on-diff`. |
 | 2 | Any error: a usage error, a refusal (a production connection without `--yes-production`), a connection that failed, or a script that ended with errors. |
 
+## Connections
+
+- `--connection` (and a `conn:` side of `compare`) takes a saved connection's
+  name or id, as the explorer shows them. A name matches exactly first, then
+  in any case; when several connections share a name, use the id the error
+  lists.
+- Passwords come from the system keychain, or from the connection's secret
+  manager, the way scheduled tasks get them. There is no password option, and
+  a connection string is never accepted: a connection that doesn't save its
+  password can't be used from the command line.
+- An SSH server's host key and a secret source's definition are confirmed once
+  in the app; the command line can't confirm them.
+- After an update, macOS may ask again for access to the keychain. The command
+  waits 45 seconds for an answer and then fails: open DBine once and allow
+  access ("Always Allow").
+- DBine Enterprise connections are refused, by name or by id: their sign-in
+  needs the app window.
+- A build with its own identifier (a test instance) reads only its own state
+  folder, never the installed app's.
+
 ## Coming later
 
 `dbine format` (format SQL files) and `dbine datagen` (generate test data) are

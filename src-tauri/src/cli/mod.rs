@@ -8,6 +8,7 @@
 //! 2 any error, refusal or usage error.
 
 pub(crate) mod args;
+pub(crate) mod connections;
 #[cfg(windows)]
 mod console_windows;
 

@@ -2088,6 +2088,15 @@ same dialects and profiles; the other languages' files are left alone.
 - DAX (Power BI): there is no reliable formatter for the browser, and the
   online DAX ones would receive the code.
 
+## Command line (`dbine`)
+
+The `dbine` command line ([`cli.md`](cli.md)) addresses the saved connections
+of every engine, by name or id, with the passwords saved in DBine.
+
+| What | Where it works |
+|---|---|
+| DBine Enterprise connections | not available: their sign-in needs the app window |
+
 ## Profiler
 
 Right click on a database › **Profiler** opens a tab with every query that
