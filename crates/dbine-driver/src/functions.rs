@@ -30,8 +30,13 @@ pub enum FunctionKind {
     /// A command at the start of a line: Redis `HSET`, etcd `get`.
     Command,
     /// A stored procedure, run by `CALL p(…)` or `EXEC p …` rather than
-    /// inside an expression.
+    /// inside an expression. In a [`FunctionInfo`] it travels as `command`
+    /// plus `procedure: true`, so an app older than this kind still reads
+    /// the catalog (and leaves the entry out of its SQL editor).
     Procedure,
+    /// A kind from a driver newer than this app: read, never offered.
+    #[serde(other)]
+    Unknown,
 }
 
 impl FunctionKind {
@@ -171,6 +176,7 @@ pub fn signatures_from_rows<'a>(
 /// One entry of the catalog. Overloads are separate entries with the same
 /// name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "FunctionInfoWire", into = "FunctionInfoWire")]
 pub struct FunctionInfo {
     pub name: String,
     pub kind: FunctionKind,
@@ -197,6 +203,67 @@ pub struct FunctionInfo {
     /// requests). Empty for the driver's language.
     #[serde(default)]
     pub language: String,
+}
+
+/// [`FunctionInfo`] as it travels (plugin protocol, Bastion, the app's
+/// web side). A procedure goes as kind `command` with `procedure: true`:
+/// an app older than [`FunctionKind::Procedure`] fails to read an unknown
+/// kind, and a decode error drops the whole channel; `command` it reads,
+/// and its SQL editors never offer one. Other entries carry no flag.
+#[derive(Serialize, Deserialize)]
+struct FunctionInfoWire {
+    name: String,
+    kind: FunctionKind,
+    #[serde(default)]
+    args: String,
+    #[serde(default)]
+    returns: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    schema: String,
+    #[serde(default)]
+    language: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    procedure: bool,
+}
+
+impl From<FunctionInfo> for FunctionInfoWire {
+    fn from(f: FunctionInfo) -> Self {
+        let procedure = f.kind == FunctionKind::Procedure;
+        FunctionInfoWire {
+            name: f.name,
+            kind: if procedure {
+                FunctionKind::Command
+            } else {
+                f.kind
+            },
+            args: f.args,
+            returns: f.returns,
+            description: f.description,
+            schema: f.schema,
+            language: f.language,
+            procedure,
+        }
+    }
+}
+
+impl From<FunctionInfoWire> for FunctionInfo {
+    fn from(w: FunctionInfoWire) -> Self {
+        FunctionInfo {
+            name: w.name,
+            kind: if w.procedure {
+                FunctionKind::Procedure
+            } else {
+                w.kind
+            },
+            args: w.args,
+            returns: w.returns,
+            description: w.description,
+            schema: w.schema,
+            language: w.language,
+        }
+    }
 }
 
 impl FunctionInfo {
@@ -433,6 +500,34 @@ mod tests {
         assert!(!version_at_least("8.0", "8.0.21"));
         assert!(version_at_least("8.0.21", "8.0.21"));
         assert!(version_at_least("?", "9"));
+    }
+
+    #[test]
+    fn a_procedure_travels_as_a_kind_older_apps_know() {
+        // An app older than `Procedure` can't read that kind (a decode error
+        // drops the whole driver host or Bastion channel): a procedure goes
+        // as `command`, which no SQL editor offers, plus a flag new apps read.
+        let p = FunctionInfo::new("cerrar_mes", FunctionKind::Procedure)
+            .args("(p_mes date)")
+            .schema("public");
+        let wire = serde_json::to_value(&p).unwrap();
+        assert_eq!(wire["kind"], "command");
+        assert_eq!(wire["procedure"], true);
+        let back: FunctionInfo = serde_json::from_value(wire).unwrap();
+        assert_eq!(back, p);
+        // Everything else travels as before, without the flag.
+        let f = serde_json::to_value(FunctionInfo::new("upper", FunctionKind::Scalar)).unwrap();
+        assert_eq!(f["kind"], "scalar");
+        assert!(f.get("procedure").is_none());
+        let c: FunctionInfo = serde_json::from_str(r#"{"name":"HSET","kind":"command"}"#).unwrap();
+        assert_eq!(c.kind, FunctionKind::Command);
+    }
+
+    #[test]
+    fn a_kind_from_a_newer_driver_reads_as_unknown() {
+        let f: FunctionInfo =
+            serde_json::from_str(r#"{"name":"x","kind":"some_future_kind"}"#).unwrap();
+        assert_eq!(f.kind, FunctionKind::Unknown);
     }
 
     #[test]

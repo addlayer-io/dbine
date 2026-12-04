@@ -13,7 +13,9 @@ export type Language = 'sql' | 'cql' | 'json' | 'redis' | 'flux' | 'cypher' | 'd
 
 /** What a function catalog entry is (crates/dbine-driver/src/functions.rs):
  *  where the editor offers it and what picking it inserts. */
-export type FunctionKind = 'scalar' | 'aggregate' | 'window' | 'table' | 'operator' | 'command' | 'procedure';
+export type FunctionKind = 'scalar' | 'aggregate' | 'window' | 'table' | 'operator' | 'command' | 'procedure'
+  /** A kind from a driver newer than this app: never offered. */
+  | 'unknown';
 
 /** One entry of an engine's function catalog, for completion. Overloads are
  *  separate entries with the same name. */
@@ -34,6 +36,10 @@ export interface FunctionInfo {
    *  own: 'sql' for the SQL lines of a JSON console (Elasticsearch,
    *  OpenSearch, Solr); '' for the driver's language. */
   language?: string;
+  /** On the wire only: a procedure travels as kind 'command' with this set
+   *  (older apps read that kind); api/functionInfo.ts readCatalog turns it
+   *  back into kind 'procedure'. */
+  procedure?: boolean;
 }
 
 /** How a routine's parameter passes its value

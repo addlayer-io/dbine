@@ -2123,6 +2123,56 @@ mod tests {
     }
 
     #[test]
+    fn an_app_older_than_procedures_reads_a_catalog_with_one() {
+        use dbine_driver::{FunctionInfo, FunctionKind};
+        // FunctionKind and FunctionInfo as an app before `Procedure` has them.
+        #[derive(Debug, Deserialize, PartialEq)]
+        #[serde(rename_all = "snake_case")]
+        enum OldKind {
+            Scalar,
+            Aggregate,
+            Window,
+            Table,
+            Operator,
+            Command,
+        }
+        #[derive(Debug, Deserialize)]
+        struct OldInfo {
+            name: String,
+            kind: OldKind,
+            #[serde(default)]
+            schema: String,
+        }
+        #[derive(Debug, Deserialize)]
+        enum OldReply {
+            Functions(Vec<OldInfo>),
+        }
+        let catalog = vec![
+            FunctionInfo::new("upper", FunctionKind::Scalar),
+            FunctionInfo::new("cerrar_mes", FunctionKind::Procedure)
+                .args("(p_mes date)")
+                .schema("public"),
+        ];
+        let body = rmp_serde::to_vec_named(&Reply::Functions(catalog.clone())).unwrap();
+        let OldReply::Functions(old) = rmp_serde::from_slice::<OldReply>(&body).unwrap();
+        assert_eq!(old.len(), 2);
+        assert_eq!(
+            (old[0].name.as_str(), &old[0].kind),
+            ("upper", &OldKind::Scalar)
+        );
+        // A kind no SQL editor offers: the old app leaves the procedure out.
+        assert_eq!(
+            (old[1].name.as_str(), &old[1].kind, old[1].schema.as_str()),
+            ("cerrar_mes", &OldKind::Command, "public")
+        );
+        // A new app reads it back as a procedure.
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::Functions(back) => assert_eq!(back, catalog),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
     fn routine_signatures_round_trip() {
         use dbine_driver::{ParamMode, RoutineParameter, RoutineSignature};
         let sig = vec![

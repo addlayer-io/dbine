@@ -422,7 +422,8 @@ command `function_catalog` turns it into an empty list). Each entry is a
 `schema`. `kind` is one of `Scalar`, `Aggregate`, `Window`, `Table`,
 `Operator` (MongoDB and CouchDB operators), `Command` (Redis and etcd) or
 `Procedure` (stored procedures, offered only after `EXEC` and `CALL`: see
-[Smarter SQL completion](#procedures-after-exec-and-call)). A
+[Smarter SQL completion](#procedures-after-exec-and-call); on the wire a
+procedure is `command` plus `procedure: true`, which older apps can read). A
 read-only session forwards the call. Documentation catalogs are text files with
 one entry per line, `<kind> name(args) [-> returns] [since=x.y] [until=x.y]`,
 read with `functions::parse_catalog(text, version)`.

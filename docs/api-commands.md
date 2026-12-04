@@ -795,7 +795,12 @@ Event: `datagen-progress`, with `{ id, rows, total }`. Cancel:
 
 - `FunctionInfo`: `{ name, kind, args, returns, description, schema, language }`.
   `kind` is `Scalar`, `Aggregate`, `Window`, `Table`, `Operator`, `Command`
-  or `Procedure`.
+  or `Procedure`. A procedure travels as `kind: "command"` with
+  `procedure: true` (in the plugin protocol, through Bastion and to the web
+  side): an app older than `Procedure` reads that kind and its SQL editors
+  never offer a command, where an unknown kind would fail to decode and drop
+  the channel. `api/functionInfo.ts` turns it back into `procedure`. A kind
+  from a newer driver reads as `Unknown` and is never offered.
   `language` is empty for the editor's own language; the SQL lines of the
   Elasticsearch, OpenSearch, Open Distro and Solr consoles carry `sql`.
 - `function_catalog` returns the connection's functions for that database (an
