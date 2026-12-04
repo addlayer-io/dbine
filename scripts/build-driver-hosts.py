@@ -139,7 +139,8 @@ def host_manifest(pkg, cmd, env=None):
 def build_manifest(pkg, driver_id, native, target_dir):
     """The manifest of `pkg` from a host built with just that driver: for the
     target when it runs here (`native`), else for this machine. With the env
-    and target dir of its release build, that build then finds it done."""
+    and target dir of its release build: for the target, that build (in the
+    usual target dir) then finds it done."""
     env = dict(os.environ, DBINE_DRIVER_VERSION=driver_id, CARGO_TARGET_DIR=str(target_dir))
     cmd = ["cargo", "run", "--quiet", "-p", "dbine-plugin-host", "--release", *native, "--no-default-features", "--features", pkg, "--"]
     return host_manifest(pkg, cmd, env)
