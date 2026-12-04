@@ -11,6 +11,14 @@ import type { ChangeMark, FsEntry } from '../api/types';
 import { parentDir, useProjectsStore } from '../stores/projects';
 import { useTabsStore } from '../stores/tabs';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
+import { BULK_FORMAT_EXTS, collectFiles, fileFormatTarget, formatFiles, type BulkFormatSummary } from '../composables/bulkFormat';
+import { formatCode } from '../composables/formatCode';
+import { profileFor } from '../composables/formatProfiles';
+import { extOf } from '../composables/scriptExts';
+import { isMac } from '../composables/shortcuts';
+import { fileDocs } from '../composables/tabDocument';
+import { useConnectionsStore } from '../stores/connections';
+import { runTask } from '../stores/tasks';
 
 // A project's files, one folder level at a time (loaded when opened), with
 // git's marks: M modified, A/U new, D deleted (shown in place, from the
@@ -55,8 +63,18 @@ const rows = computed<Row[]>(() => {
 
 const markOf = (path: string): ChangeMark | null => projects.markOf(props.projectId, path);
 const selected = ref<string | null>(null);
+/** Entries picked with ⌘-click (Ctrl-click), for "Formatear" on all of them. */
+const picked = ref<string[]>([]);
 
-function onClick(r: Row) {
+function onClick(r: Row, ev: MouseEvent) {
+  if ((isMac ? ev.metaKey : ev.ctrlKey) && !r.ghost) {
+    const p = r.entry.path;
+    if (!picked.value.length && selected.value && selected.value !== p) picked.value = [selected.value];
+    picked.value = picked.value.includes(p) ? picked.value.filter((x) => x !== p) : [...picked.value, p];
+    selected.value = p;
+    return;
+  }
+  picked.value = [];
   selected.value = r.entry.path;
   if (r.entry.is_dir) { projects.toggleDir(props.projectId, r.entry.path); return; }
   if (r.ghost) { tabs.openFileDiff(props.projectId, r.entry.path); return; }
@@ -180,6 +198,65 @@ function copy(text: string) {
   navigator.clipboard?.writeText(text).then(() => ElMessage.success({ message: t('common:copied'), duration: 1200 }), () => {});
 }
 
+// -- "Formatear": the SQL and CQL scripts of a folder or of the picked entries --------------
+/** A listed entry by its path (also inside a folder closed since). */
+function entryAt(path: string): FsEntry | undefined {
+  return projects.dirOf(props.projectId, parentDir(path))?.data?.find((e) => e.path === path);
+}
+
+async function formatEntries(targets: FsEntry[]) {
+  const id = props.projectId;
+  let paths: string[];
+  try {
+    paths = await collectFiles(targets, (d) => projectsApi.listDir(id, d));
+  } catch (err) {
+    ElMessage.error(errorMessage(err));
+    return;
+  }
+  const n = paths.length;
+  if (!n) {
+    ElMessage.info(t('format:bulk.none'));
+    return;
+  }
+  const repo = projects.byId(id)?.is_repo !== false;
+  try {
+    await ElMessageBox.confirm(t(repo ? 'format:bulk.ask' : 'format:bulk.askNoGit', { count: n }), t('format:bulk.menu'), {
+      type: repo ? 'info' : 'warning', confirmButtonText: t('format:bulk.menu'), cancelButtonText: t('common:cancel'),
+    });
+  } catch { return; }
+  // Each file as its tab would format it: the project's engine and its connection's profile.
+  const target = projects.activeTarget(id).target;
+  const driver = target ? useConnectionsStore().driverOf(target.connection_id) : undefined;
+  const format = (text: string, path: string) => {
+    const f = fileFormatTarget(extOf(path), driver);
+    return formatCode(text, f.language, f.dialect, profileFor(f.useConnection ? target?.connection_id : null));
+  };
+  void runTask<BulkFormatSummary>({
+    kind: 'format-files',
+    title: t('format:bulk.task', { count: n }),
+    background: true,
+    cancel: () => {},
+    summary: (s) => t('format:bulk.summary', { changed: s.changed.length, unchanged: s.unchanged, skipped: s.skipped.length }),
+    outcome: (s) => (s.cancelled ? 'cancelled' : 'done'),
+    run: async (task) => {
+      const io = {
+        listDir: (d: string) => projectsApi.listDir(id, d),
+        readFile: (p: string) => projectsApi.readFile(id, p),
+        writeFile: (a: { path: string; text: string; eol: 'lf' | 'crlf'; bom: boolean; expectedHash: string }) => projectsApi.writeFile({ id, ...a }),
+      };
+      const s = await formatFiles(paths, io, format, {
+        isUnsaved: (p) => [...fileDocs.values()].some((d) => d.projectId() === id && d.path() === p && d.dirty()),
+        cancelled: () => task.isCancelling,
+        progress: (done) => task.progress({ done, total: n, unit: 'files' }),
+      });
+      for (const p of s.changed) task.log(p);
+      for (const x of s.skipped) task.log(t(`format:bulk.${x.reason}`, { path: x.path, detail: x.detail ?? '' }), 'warn');
+      projects.refreshStatusSoon(id);
+      return s;
+    },
+  });
+}
+
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
 function onContext(ev: MouseEvent, r: Row | null) {
   ev.preventDefault();
@@ -200,6 +277,13 @@ function onContext(ev: MouseEvent, r: Row | null) {
   if (changed) {
     items.push({ label: t('projects:changes.viewChanges'), divided: true, action: () => tabs.openFileDiff(props.projectId, e!.path) });
     if (changed !== 'C') items.push({ label: t('projects:changes.discardEllipsis'), action: () => projects.discard(props.projectId, [e!.path]) });
+  }
+  // "Formatear": the picked entries when the click is on one of them, else this entry, else the whole project.
+  const targets: FsEntry[] = r && picked.value.length > 1 && picked.value.includes(r.entry.path)
+    ? picked.value.map(entryAt).filter((x): x is FsEntry => !!x)
+    : e ? [e] : [{ name: '', path: '', is_dir: true, symlink: false, size: 0, ignored: false }];
+  if (!r?.ghost && targets.some((x) => x.is_dir || BULK_FORMAT_EXTS.includes(extOf(x.path)))) {
+    items.push({ label: t('format:bulk.menu'), divided: true, action: () => formatEntries(targets) });
   }
   items.push({ label: t('projects:files.reveal'), divided: true, action: () => projectsApi.reveal(props.projectId, e?.path ?? null).catch((x) => ElMessage.error(errorMessage(x))) });
   if (e) items.push({ label: t('projects:files.copyPath'), action: () => copy(e.path) });
@@ -226,12 +310,12 @@ const activePath = computed(() => {
       class="ft-row"
       :class="{
         dir: r.entry.is_dir, ghost: r.ghost, ignored: r.entry.ignored,
-        selected: selected === r.entry.path, active: activePath === r.entry.path,
+        selected: selected === r.entry.path, picked: picked.includes(r.entry.path), active: activePath === r.entry.path,
         [`m-${markOf(r.entry.path) ?? ''}`]: !!markOf(r.entry.path),
       }"
       :style="{ paddingLeft: `${8 + r.depth * 12}px` }"
       :title="r.entry.symlink ? $t('projects:files.symlink', { path: r.entry.path }) : r.entry.path"
-      @click="onClick(r)"
+      @click="onClick(r, $event)"
       @dblclick="onDblClick(r)"
       @contextmenu="onContext($event, r)"
     >
@@ -267,7 +351,7 @@ const activePath = computed(() => {
 .ft-row { display: flex; align-items: center; gap: 4px; height: 22px; padding-right: 10px; cursor: pointer; user-select: none; color: var(--nm-text); }
 .ft-row:hover { background: var(--ide-hover); }
 .ft-row.active { background: color-mix(in srgb, var(--ide-selection) 70%, transparent); }
-.ft-row.selected { background: var(--ide-selection); }
+.ft-row.selected, .ft-row.picked { background: var(--ide-selection); }
 .ft:focus .ft-row.selected { outline: 1px solid var(--ide-focus); outline-offset: -1px; }
 .ft-caret { width: 12px; flex: none; font-size: 10px; color: var(--nm-text-dim); transition: transform 0.1s; }
 .ft-caret.open { transform: rotate(90deg); }

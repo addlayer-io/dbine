@@ -49,6 +49,23 @@
     "help": "El perfil con el que se formatea el SQL de esta conexión, para seguir el estilo de su equipo.",
     "menu": "Perfil de formato"
   },
+  "bulk": {
+    "menu": "Formatear",
+    "none": "No hay scripts SQL ni CQL para formatear acá.",
+    "ask_one": "¿Formatear 1 archivo? Los cambios se deshacen con git.",
+    "ask_many": "¿Formatear {{count}} archivos? Los cambios se deshacen con git.",
+    "ask_other": "¿Formatear {{count}} archivos? Los cambios se deshacen con git.",
+    "askNoGit_one": "¿Formatear 1 archivo? Esta carpeta no es un repositorio git: los cambios no se podrán deshacer.",
+    "askNoGit_many": "¿Formatear {{count}} archivos? Esta carpeta no es un repositorio git: los cambios no se podrán deshacer.",
+    "askNoGit_other": "¿Formatear {{count}} archivos? Esta carpeta no es un repositorio git: los cambios no se podrán deshacer.",
+    "task_one": "Formatear 1 archivo",
+    "task_many": "Formatear {{count}} archivos",
+    "task_other": "Formatear {{count}} archivos",
+    "summary": "{{changed}} formateados, {{unchanged}} sin cambios, {{skipped}} omitidos",
+    "unsaved": "{{path}}: tiene cambios sin guardar en una pestaña",
+    "conflict": "{{path}}: cambió en el disco mientras se formateaba",
+    "failed": "{{path}}: {{detail}}"
+  },
   "import": {
     "done": "Perfiles importados: {{added}} nuevos, {{replaced}} reemplazados.",
     "invalid": "El archivo no es una exportación de perfiles de formato de DBine.",

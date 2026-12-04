@@ -1717,6 +1717,10 @@ The formatter **profiles** (Settings › Format: case, indentation, line breaks,
 widths) apply to the SQL and CQL rows, on every engine in them. The JSON /
 MongoDB formatter has no options: it keeps its 2-space indentation.
 
+**Format** on a project's folder or files (`docs/projects.md`) formats only
+the SQL and CQL scripts (`.sql`, `.psql`, `.ksql`, `.n1ql`, `.cql`), with the
+same dialects and profiles; the other languages' files are left alone.
+
 **No formatter** (the button is disabled and explains why):
 
 - Redis and its compatibles, etcd and Ahnlich: their consoles take one
