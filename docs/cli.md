@@ -134,6 +134,21 @@ Writes the database's data dictionary, as Document the database does
 - The notes of the document (what couldn't be read) are printed as warnings.
 - JSON fields: `path`, `tables`, `objects` and `notes`.
 
+## snapshot
+
+```
+dbine snapshot --connection <name|id> [--database <db>] [--schema <s>]… --out <file>
+```
+
+Saves the database's schema, never its data, as a `.dbine-schema.json`
+snapshot, the same file the Compare view saves
+([`schema-compare.md`](schema-compare.md)). The extension is added when
+`--out` lacks it. Without `--schema` the snapshot covers the whole database;
+with it, only those schemas, and a comparison against it leaves the others
+out. What couldn't be read is printed as warnings and kept in the snapshot.
+
+JSON fields: `path`, `tables` and `objects`.
+
 ## run
 
 ```

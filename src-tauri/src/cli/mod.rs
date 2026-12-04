@@ -16,6 +16,7 @@ mod export;
 pub(crate) mod install;
 mod labels;
 mod run;
+mod snapshot;
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
@@ -244,6 +245,7 @@ pub(crate) async fn execute(
         return done;
     }
     match command {
+        Command::Snapshot(cmd) => snapshot::run(state, cmd).await,
         Command::Export(cmd) => export::run(state, cmd, data_out).await,
         Command::Docs(cmd) => docs::run(state, cmd).await,
         Command::Run(cmd) => run::run(state, cmd).await,
