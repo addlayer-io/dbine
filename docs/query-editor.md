@@ -1126,7 +1126,14 @@ it.
   when the changes are saved.
 - **Cut values aren't edited inline.** Editing a value the grid shows cut
   would write back only a part of it, so those cells open in the viewer;
-  **Load from file…** replaces them whole.
+  **Load from file…** replaces them whole. The same goes for a document's
+  field with a cut value anywhere inside (a BinData past 1 KiB in a
+  subdocument, say): editing any part of it, in the grid or the JSON tree,
+  would rewrite the whole field, so it's refused with the reason.
+- **Big loads and the engine's limits.** A loaded file goes into the change
+  script as hex, twice its size. Where the engine caps a statement (Cloud
+  Spanner, BigQuery and TDengine at about 1 MB, Apache Cassandra's 16 MiB
+  frame), a bigger load is refused before it's sent, naming the limit.
 
 ## Editor tabs
 
