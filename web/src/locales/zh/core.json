@@ -101,6 +101,7 @@
     "missingKey": "结果不包含主键（{{columns}}）：请将其添加到 SELECT 中以便编辑",
     "noPrimaryKey": "该表没有主键：WHERE 会使用所有列（如有重复，可能影响多行）。",
     "keyNotComparable": "行键包含“{{column}}”，其值为二进制或过长，无法在 WHERE 中比较",
+    "schemaAmbiguous": "数据库中存在多个名为“{{name}}”的对象，分属不同的模式：请在查询中写明模式（模式.{{name}}）后再编辑",
     "resultUnknown": "无法确定脚本中哪条查询产生了此结果：请单独运行该查询后再编辑",
     "keyFieldOrder": "行键包含“{{column}}”，它是字段名为数字的文档：字段顺序不会保留，因此找不到该文档",
     "noComparableColumns": "该行没有可在 WHERE 中比较的列：它们全是二进制或过长的",

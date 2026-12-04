@@ -101,6 +101,7 @@
     "missingKey": "the result doesn't include the primary key ({{columns}}): add it to the SELECT to edit",
     "noPrimaryKey": "The table has no primary key: the WHERE uses every column (it may affect more than one row if there are duplicates).",
     "keyNotComparable": "the row key includes «{{column}}», with a binary or long value that can't be compared in the WHERE",
+    "schemaAmbiguous": "there is more than one object “{{name}}” in the database, in different schemas: write its schema in the query (schema.{{name}}) to edit",
     "resultUnknown": "we can't tell which query of the script produced this result: run it on its own to edit it",
     "keyFieldOrder": "the row key includes «{{column}}», a document with numeric field names: their order isn't preserved and it wouldn't find the document",
     "noComparableColumns": "no column of the row can be compared in the WHERE: they are all binary or long",
