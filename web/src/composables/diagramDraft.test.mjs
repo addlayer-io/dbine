@@ -12,7 +12,7 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const {
-  addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable, editMarks, entryOf,
+  addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, diagramSnapshot, draftChanges, dropColumn, dropRelation, dropTable, editMarks, entryOf,
   lostData, nameTaken, proposeFkName, relationIssues, relationText, startDraft,
 } = await import('./diagramDraft.ts');
 const { keyOf } = await import('./diagramLayout.ts');
@@ -171,4 +171,17 @@ test('a run names the tables and columns it drops with their data', () => {
   d = dropRelation(d, entryOf(d, ref('orders')).id, 0);
   assert.deepEqual(lostData(draftChanges(d)), ['public.audit', 'public.orders.note']);
   assert.deepEqual(lostData(draftChanges(addTable(startDraft([orders]), tbl('x', [col('id')])))), []);
+});
+
+test("a diagram's snapshot holds its tables as they will be, scoped to them", () => {
+  let d = startDraft([customers, orders, audit]);
+  d = addTable(d, tbl('pay', [col('id')]));
+  d = dropTable(d, entryOf(d, ref('audit')).id);
+  const s = diagramSnapshot(currentTables(d), [ref('customers'), ref('pay'), ref('audit'), ref('gone')], 'postgres');
+  assert.deepEqual([s.model.driver, s.model.tables.map((t) => t.name), s.model.objects], ['postgres', ['customers', 'pay'], []]);
+  assert.deepEqual(s.scope, { schemas: 'all', kinds: ['table'],
+    objects: [{ schema: 'public', kind: 'table', name: 'customers' }, { schema: 'public', kind: 'table', name: 'pay' }] });
+  const all = diagramSnapshot(currentTables(d), null, 'postgres');
+  assert.deepEqual([all.model.tables.map((t) => t.name), all.scope], [['customers', 'orders', 'pay'], { schemas: 'all', kinds: ['table'], objects: 'all' }]);
+  assert.deepEqual(diagramSnapshot([{ ...customers, kind: 'collection', schema: null }], null, 'mongodb').scope.kinds, ['collection']);
 });

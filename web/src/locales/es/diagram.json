@@ -124,5 +124,9 @@
     "applied_other": "Se aplicaron {{count}} sentencias",
     "lost": "Se borran, con sus datos:",
     "lostConfirm": "Estos cambios borran tablas y columnas con sus datos:"
+  },
+  "snapshot": {
+    "save": "Guardar como snapshot…",
+    "title": "Guarda las tablas del diagrama, con los cambios sin aplicar, como un snapshot del esquema para comparar después"
   }
 }

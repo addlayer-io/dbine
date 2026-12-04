@@ -98,6 +98,15 @@ on a read-only connection it is disabled.
   **Descartar** throws them away. Leaving **Editar** or closing the tab with
   changes asks first. Pending changes are never saved with the diagram.
 
+## Snapshot
+
+**Guardar como snapshot…**, in the toolbar, saves the diagram's tables as a
+schema snapshot (`*.dbine-schema.json`, [schema-compare.md](schema-compare.md#snapshots)):
+the tables it shows, as they'll be with the pending changes applied (tables
+drawn here included, dropped ones left out), without data. Its scope is those
+tables, so comparing it later against the database ignores everything else.
+It works in both modes and on every engine, editable or not.
+
 ## Script and run
 
 - **Ver script**, in the changes bar, asks the engine for the script of the

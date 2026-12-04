@@ -20,10 +20,11 @@ import {
   emptyLayout, keyOf, noteList, noteMap, positionList, positionMap, readLayout, uniqueName, visibleTables, type Pos,
 } from '../composables/diagramLayout';
 import {
-  addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable,
+  addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, diagramSnapshot, draftChanges, dropColumn, dropRelation, dropTable,
   editMarks, entryOf, lostData, nameTaken, proposeFkName, relationIssues, relationText, startDraft, type ColumnRef, type Dependent, type Draft,
 } from '../composables/diagramDraft';
 import { trackFeature } from '../composables/telemetry';
+import { saveModelSnapshot } from '../composables/schemaSnapshot';
 import { renameSpec } from '../composables/rename';
 import { newQuery } from '../composables/actions';
 import { diagramSaves } from '../composables/savedDiagrams';
@@ -472,6 +473,18 @@ async function reloadAfterRun(leave: boolean) {
   if (leave) editing.value = false;
 }
 
+// -- "Guardar como snapshot…": the diagram's tables, pending changes included ---------------------
+function saveSnapshot() {
+  const d = driver.value;
+  if (!d) return;
+  const conn = conns.byId(props.tab.connectionId);
+  const db = props.tab.database;
+  const { model, scope } = diagramSnapshot(current.value, layout.tables, d.id);
+  void saveModelSnapshot(model, {
+    kind: 'live', label: `${conn?.name ?? ''} / ${db}`, driver: d.id, database: db, managed: !!conn?.managed,
+  }, scope);
+}
+
 // -- "Guardar diagrama…": the database's own diagram becomes a saved one --------------------------
 async function saveAs() {
   const cid = props.tab.connectionId;
@@ -558,6 +571,9 @@ async function saveAs() {
         </el-popover>
         <el-button v-if="!saved" size="small" @click="saveAs">
           <el-icon><ei-folder-add /></el-icon>&nbsp;{{ $t('diagram:saved.save') }}
+        </el-button>
+        <el-button size="small" :title="$t('diagram:snapshot.title')" @click="saveSnapshot">
+          <el-icon><ei-camera /></el-icon>&nbsp;{{ $t('diagram:snapshot.save') }}
         </el-button>
         <el-button v-if="editing" size="small" @click="newTable()">
           <el-icon><ei-plus /></el-icon>&nbsp;{{ $t('diagram:edit.newTable') }}

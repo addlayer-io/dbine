@@ -1,8 +1,8 @@
-import type { TableChange } from '../api/compare';
+import type { DbModel, Scope, TableChange } from '../api/compare';
 import type { DiagramRef } from '../api/savedDiagrams';
 import type { ForeignKeyDef, TableSchema } from '../api/schema-types';
 import type { DriverInfo } from '../api/types';
-import { keyOf } from './diagramLayout';
+import { keyOf, visibleTables } from './diagramLayout';
 import { syncsKind } from './schemaSync';
 
 // The ER diagram's edit draft (docs/er-diagram.md, "Editing"): every table of
@@ -348,4 +348,19 @@ export function lostData(changes: TableChange[]): string[] {
     }
   }
   return out;
+}
+
+/** The diagram's model as it will be (pending changes applied, dropped tables out), cut to `subset`, with its scope:
+ *  schemas 'all', kinds = its tables' kinds sorted (['table'] when none), objects = its tables or 'all' without a subset. */
+export function diagramSnapshot(tables: TableSchema[], subset: DiagramRef[] | null, driver: string): { model: DbModel; scope: Scope } {
+  const shown = visibleTables(tables, subset);
+  const kinds = [...new Set(shown.map((t) => t.kind || 'table'))].sort();
+  return {
+    model: { driver, tables: clone(shown), objects: [] },
+    scope: {
+      schemas: 'all',
+      kinds: kinds.length ? kinds : ['table'],
+      objects: subset ? shown.map((t) => ({ schema: t.schema, kind: t.kind || 'table', name: t.name })) : 'all',
+    },
+  };
 }
