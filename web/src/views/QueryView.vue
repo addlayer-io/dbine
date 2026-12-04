@@ -1810,7 +1810,8 @@ function runOverflow(i: number) {
       <el-icon><ei-warning-filled /></el-icon><span>{{ $t('projects:file.deleted') }}</span>
       <div class="nm-spacer" />
       <el-button size="small" @click="doc.keepMine?.()">{{ $t('projects:file.saveAgain') }}</el-button>
-      <el-button size="small" @click="tabs.close(tab.id, true)">{{ $t('common:close') }}</el-button>
+      <!-- Its file is gone: nothing for ⌘⇧T to bring back. -->
+      <el-button size="small" @click="tabs.close(tab.id, true, false)">{{ $t('common:close') }}</el-button>
     </div>
     <div v-else-if="doc.conflict.value" class="qv-banner" role="alert">
       <el-icon><ei-warning-filled /></el-icon><span>{{ $t('projects:file.changedOnDisk') }}</span>

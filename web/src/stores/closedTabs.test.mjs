@@ -3,7 +3,7 @@
 // app's build: nothing imports this file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSED_MAX, closedEntry, closedKey, pushClosed, restoreClosed, takeClosed } from './closedTabs.ts';
+import { CLOSED_MAX, closedEntry, closedKey, pushClosed, restoreClosed, stillThere, takeClosed } from './closedTabs.ts';
 
 const q = (id) => ({ id: `t-${id}`, kind: 'query', queryId: id, connectionId: 'c', database: 'd', preview: false });
 
@@ -39,4 +39,31 @@ test('a saved stack is read leniently', () => {
   assert.deepEqual(restoreClosed({ nope: 1 }), []);
   assert.deepEqual(restoreClosed([null, 3, { id: 'm', kind: 'monitor', connectionId: 'c', database: '' }, q('A')]), [q('A')]);
   assert.equal(restoreClosed(Array.from({ length: 30 }, (_, i) => q(`Q${i}`))).length, CLOSED_MAX);
+});
+
+test('a closed tab comes back only while what it opens is still there', async () => {
+  const there = {
+    connection: (id) => id === 'c',
+    query: async (id) => id === 'Q1',
+    project: (id) => id === 'p',
+    projectFile: async (_p, path) => path === 'a.sql' || path === 'n.ipynb',
+    file: async (path) => path === '/x/a.ipynb',
+    object: async (_c, _d, o) => o.name === 't',
+  };
+  const file = (path, projectId = 'p') => ({ id: 'f', kind: 'file', projectId, path, connectionId: '', database: '', preview: false });
+  const nb = (o) => ({ id: 'n', kind: 'notebook', connectionId: '', database: '', preview: false, ...o });
+  const obj = (name, connectionId = 'c') => ({ id: 'o', kind: 'object', connectionId, database: 'd', preview: false, object: { kind: 'table', schema: 's', name } });
+  assert.equal(await stillThere(q('Q1'), there), true);
+  assert.equal(await stillThere(q('Q2'), there), false);
+  assert.equal(await stillThere({ ...q('Q1'), connectionId: 'gone' }, there), false);
+  assert.equal(await stillThere(file('a.sql'), there), true);
+  assert.equal(await stillThere(file('b.sql'), there), false);
+  assert.equal(await stillThere(file('a.sql', 'gone'), there), false);
+  assert.equal(await stillThere(nb({ path: '/x/a.ipynb' }), there), true);
+  assert.equal(await stillThere(nb({ path: '/x/b.ipynb' }), there), false);
+  assert.equal(await stillThere(nb({ projectId: 'p', projectPath: 'n.ipynb' }), there), true);
+  assert.equal(await stillThere(nb({ projectId: 'p', projectPath: 'm.ipynb' }), there), false);
+  assert.equal(await stillThere(obj('t'), there), true);
+  assert.equal(await stillThere(obj('u'), there), false);
+  assert.equal(await stillThere(obj('t', 'gone'), there), false);
 });

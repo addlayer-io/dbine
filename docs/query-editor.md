@@ -912,8 +912,12 @@ again brings back the one before, and so on.
   editor group, pinned if it was.
 - An untitled notebook doesn't come back, nor do changes you discarded when
   closing.
-- A tab whose connection, project or saved query is gone, or that is open
-  again, is skipped: the next one comes back instead.
+- A tab whose connection, project, file, notebook, saved query or object
+  is gone, or that is open again, is skipped: the next one comes back
+  instead. (An object counts as gone when its connection is open and a
+  lookup doesn't find it.)
+- Closing a file's tab from its **The file no longer exists.** notice
+  doesn't remember it.
 - **Close others**, **Close all** and closing a connection's tabs remember
   every tab they close. Tabs closed because their connection, project or
   query went away aren't remembered.

@@ -89,6 +89,32 @@ export function takeClosed<T extends ClosedLike>(stack: T[], isOpen: (key: strin
   return { entry: null, rest };
 }
 
+/** What reopening asks: whether each thing a closed tab opens is still there. */
+export interface Lookups {
+  connection(id: string): boolean;
+  query(id: string): Promise<boolean>;
+  project(id: string): boolean;
+  /** A project's file, by its path in the project. */
+  projectFile(projectId: string, path: string): Promise<boolean>;
+  /** A file outside the projects (a standalone notebook), by its absolute path. */
+  file(path: string): Promise<boolean>;
+  object(connectionId: string, database: string, o: { kind: string; schema: string | null; name: string }): Promise<boolean>;
+}
+
+/** Whether what a closed tab opens is still there: its connection and saved
+ *  query, its project and file, its notebook file, or its object. */
+export async function stillThere(t: ClosedLike, x: Lookups): Promise<boolean> {
+  switch (t.kind) {
+    case 'query': return x.connection(t.connectionId) && isStr(t.queryId) && await x.query(t.queryId);
+    case 'file': return isStr(t.projectId) && isStr(t.path) && x.project(t.projectId) && await x.projectFile(t.projectId, t.path);
+    case 'notebook':
+      if (t.projectId) return isStr(t.projectPath) && x.project(t.projectId) && await x.projectFile(t.projectId, t.projectPath);
+      return isStr(t.path) && await x.file(t.path);
+    case 'object': return !!t.object && x.connection(t.connectionId) && await x.object(t.connectionId, t.database, t.object);
+    default: return false;
+  }
+}
+
 /** The saved stack, whatever was saved: entries that aren't tabs or can't
  *  come back are left out. */
 export function restoreClosed(saved: unknown): ClosedLike[] {
