@@ -274,33 +274,38 @@ test("a new row's loaded file is marked, row by row as the inserts go", () => {
 });
 
 // A script with several results: each one edits the table (or collection)
-// of the statement that produced it, found by the place the run gives it
-// (`offset`), never by counting queries; when that can't say, editing is
-// refused rather than guessed.
+// of the statement that produced it. Statement by statement, the result's
+// place (`offset`) is its statement's. A batch, or a script the engine runs
+// whole, maps its results to its queries only when every statement in it is
+// a plain query or one known to return no rows, and the run had no error;
+// anything else refuses editing rather than guessing.
 const set = (offset, cols = 1) => ({ columns: Array.from({ length: cols }, (_, i) => ({ name: `c${i}`, type_name: '' })), offset, rows: [] });
-const targetOf = (script, results, i, language, dialect = '', errors = []) => {
-  const st = resultStatement(script, results, i, language, dialect, errors);
+const targetOf = (script, results, i, language, dialect = '', errors = [], mode = 'per_statement') => {
+  const st = resultStatement(script, results, i, language, dialect, errors, mode);
   if ('reason' in st) return st.reason;
   const found = inferTarget(st.script, st.pos, language, dialect, st.anchored);
   return found.target?.name ?? found.reason;
 };
+const UNKNOWN = 'core:gridEdit.resultUnknown';
+// Every result of a batch at `at`, `n` of them.
+const batchSets = (n, at = 0) => Array.from({ length: n }, () => set(at));
 
 test("two finds: each result edits its own find's collection", () => {
   const script = 'db.a.find({})\ndb.b.find({})';
   const results = [set(0), set(14)];
-  assert.equal(targetOf(script, results, 0, 'json'), 'a');
-  assert.equal(targetOf(script, results, 1, 'json'), 'b');
+  assert.equal(targetOf(script, results, 0, 'json', '', [], 'whole'), 'a');
+  assert.equal(targetOf(script, results, 1, 'json', '', [], 'whole'), 'b');
   // A statement before it that isn't a find: still its own.
   const mixed = 'db.a.insertOne({ _id: 1 })\ndb.b.find({})\ndb.a.find({})';
   const r = [set(0, 0), set(27), set(41)];
-  assert.equal(targetOf(mixed, r, 1, 'json'), 'b');
-  assert.equal(targetOf(mixed, r, 2, 'json'), 'a');
+  assert.equal(targetOf(mixed, r, 1, 'json', '', [], 'whole'), 'b');
+  assert.equal(targetOf(mixed, r, 2, 'json', '', [], 'whole'), 'a');
   // The result of an aggregate: no find at its place, not the next one's.
   const agg = 'db.a.aggregate([])\ndb.b.find({})';
-  assert.equal(targetOf(agg, [set(0), set(19)], 0, 'json'), 'core:gridEdit.notFind');
+  assert.equal(targetOf(agg, [set(0), set(19)], 0, 'json', '', [], 'whole'), 'core:gridEdit.notFind');
 });
 
-test('two SELECTs: each result edits its own table, a failed one before included', () => {
+test('statement by statement: each result edits its own table, a failed one before included', () => {
   const script = 'SELECT * FROM a;\nSELECT * FROM b;';
   assert.equal(targetOf(script, [set(0), set(17)], 0, 'sql'), 'a');
   assert.equal(targetOf(script, [set(0), set(17)], 1, 'sql'), 'b');
@@ -308,23 +313,66 @@ test('two SELECTs: each result edits its own table, a failed one before included
   const failed = 'SELECT * FROM a WHERE 1/0 = 1;\nSELECT * FROM b;';
   assert.equal(targetOf(failed, [set(31)], 0, 'sql', '', [{ offset: 0 }]), 'b');
   // A procedure's result at its place: no SELECT there, so no table.
-  const exec = 'EXEC p;\nSELECT * FROM b;';
-  assert.equal(targetOf(exec, [set(0), set(8)], 0, 'sql'), 'core:gridEdit.queryNotFound');
-  assert.equal(targetOf(exec, [set(0), set(8)], 1, 'sql'), 'b');
+  const exec = 'CALL p();\nSELECT * FROM b;';
+  assert.equal(targetOf(exec, [set(0), set(10)], 0, 'sql'), 'core:gridEdit.queryNotFound');
+  assert.equal(targetOf(exec, [set(0), set(10)], 1, 'sql'), 'b');
 });
 
-test("a batch's results map to its SELECTs only when nothing else in it returns rows", () => {
-  const batch = 'UPDATE x SET n = 1;\nSELECT * FROM a;\nSELECT * FROM b;\nGO\nSELECT * FROM c;';
+test("a batch's single result is its only query's, never its first statement's", () => {
+  // SELECT … INTO returns no rows: the result is the customers query's.
+  const into = 'SELECT * INTO #recent FROM orders; SELECT * FROM customers;';
+  assert.equal(targetOf(into, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
+  // DECLARE and SET return none either.
+  const decl = 'DECLARE @n int; SET @n = 1; SELECT * FROM customers WHERE id = @n;';
+  assert.equal(targetOf(decl, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
+  // An assignment SELECT returns none: the one result is products'.
+  const assign = 'SELECT @n = COUNT(*) FROM orders; SELECT id, name FROM products;';
+  assert.equal(targetOf(assign, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'products');
+});
+
+test("a batch's results map to its queries in order, when every statement is known", () => {
+  const two = 'UPDATE x SET n = 1;\nSELECT * FROM a;\nSELECT * FROM b;\nGO\nSELECT * FROM c;';
   const results = [set(0), set(0), set(57)];
-  assert.equal(targetOf(batch, results, 0, 'sql', 'mssql', []), 'a');
-  assert.equal(targetOf(batch, results, 1, 'sql', 'mssql', []), 'b');
-  const withExec = 'EXEC p;\nSELECT * FROM a;';
-  assert.equal(targetOf(withExec, [set(0), set(0)], 1, 'sql', 'mssql'), 'core:gridEdit.resultUnknown');
+  assert.equal(targetOf(two, results, 0, 'sql', 'mssql', [], 'batches'), 'a');
+  assert.equal(targetOf(two, results, 1, 'sql', 'mssql', [], 'batches'), 'b');
+  assert.equal(targetOf(two, results, 2, 'sql', 'mssql', [], 'batches'), 'c');
+  // A batch whose next batch has no result ends at its GO.
+  const gap = 'SELECT * FROM a;\nGO\nUPDATE b SET n = 1;\nGO\nSELECT * FROM c;';
+  assert.equal(targetOf(gap, [set(0), set(43)], 0, 'sql', 'mssql', [], 'batches'), 'a');
 });
 
-test('without places: one query and one result edit it; more are refused', () => {
-  assert.equal(targetOf('db.a.find({})', [{ ...set(null) }], 0, 'json'), 'a');
-  assert.equal(targetOf('db.a.find({})\ndb.b.find({})', [set(null), set(null)], 1, 'json'), 'core:gridEdit.resultUnknown');
-  assert.equal(targetOf('SELECT * FROM a; SELECT * FROM b', [set(undefined), set(undefined)], 0, 'sql'), 'core:gridEdit.resultUnknown');
-  assert.equal(targetOf('UPDATE a SET n = 1; SELECT * FROM b', [set(null, 0), set(null)], 1, 'sql'), 'b');
+test('a batch with a statement that may return rows, or a run with errors, is refused', () => {
+  const fetch = 'DECLARE @n int; DECLARE c CURSOR FOR SELECT id FROM t; OPEN c; SELECT @n = COUNT(*) FROM orders; FETCH NEXT FROM c; SELECT id, name FROM products;';
+  assert.equal(targetOf(fetch, batchSets(2), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
+  assert.equal(targetOf(fetch, batchSets(2), 1, 'sql', 'mssql', [], 'batches'), UNKNOWN);
+  for (const head of ['EXEC p;', 'EXECUTE p;', 'sp_who;', 'DBCC CHECKDB;', 'RECEIVE * FROM q;', 'IF 1 = 1 SELECT 1;', 'BEGIN SELECT 1; END;', 'WHILE 1 = 0 SELECT 1;', 'UPDATE x SET n = 1 OUTPUT inserted.n;', 'INSERT INTO x VALUES (1) RETURNING id;', 'CREATE PROCEDURE p AS SELECT 1;']) {
+    assert.equal(targetOf(`${head} SELECT * FROM a;`, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN, head);
+  }
+  // Statements glued without semicolons read as one: no guess either.
+  assert.equal(targetOf('SELECT * INTO #t FROM orders\nSELECT * FROM customers', batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
+  // Two queries, one result: one of them failed, which one doesn't say.
+  assert.equal(targetOf('SELECT * FROM a; SELECT * FROM b;', batchSets(1), 0, 'sql', 'mssql', [{ offset: 0 }], 'batches'), UNKNOWN);
+  assert.equal(targetOf('SELECT * FROM a; SELECT * FROM b;', batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
+});
+
+test('a script run whole, without places: the same rule over the whole script', () => {
+  // Snowflake / BigQuery: no offsets.
+  const call = 'CALL get_rows(); SELECT * FROM orders WHERE id = 1/0;';
+  assert.equal(targetOf(call, [set(null)], 0, 'sql', 'snowflake', [{ offset: null }], 'whole'), UNKNOWN);
+  assert.equal(targetOf(call, [set(null)], 0, 'sql', 'snowflake', [], 'whole'), UNKNOWN);
+  const two = 'SELECT * FROM a; UPDATE c SET n = 1; SELECT * FROM b;';
+  assert.equal(targetOf(two, [set(null), set(null, 0), set(null)], 0, 'sql', 'bigquery', [], 'whole'), 'a');
+  assert.equal(targetOf(two, [set(null), set(null, 0), set(null)], 2, 'sql', 'bigquery', [], 'whole'), 'b');
+  assert.equal(targetOf(two, [set(null), set(null)], 1, 'sql', 'bigquery', [{ offset: null }], 'whole'), UNKNOWN);
+  assert.equal(targetOf('db.a.find({})', [set(null)], 0, 'json', '', [], 'whole'), 'a');
+  assert.equal(targetOf('db.a.find({})\ndb.b.find({})', [set(null), set(null)], 1, 'json', '', [], 'whole'), UNKNOWN);
+});
+
+test("a named result's tab: its statement's text, places relative to it", () => {
+  // The tab holds one unit of the script (`script` = its text) and its
+  // results, placed in that text: the same rule applies.
+  const unit = 'SELECT * INTO #recent FROM orders; SELECT * FROM customers;';
+  assert.equal(targetOf(unit, [set(0)], 0, 'sql', 'mssql', [], 'batches'), 'customers');
+  const fetch = 'FETCH NEXT FROM c; SELECT * FROM products;';
+  assert.equal(targetOf(fetch, batchSets(2), 1, 'sql', 'mssql', [], 'batches'), UNKNOWN);
 });

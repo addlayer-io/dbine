@@ -1,4 +1,4 @@
-import type { Cell, ObjectRef, ResultColumn } from '../api/types';
+import type { Cell, ObjectRef, ResultColumn, ScriptMode } from '../api/types';
 import { t } from '../i18n';
 import { useConnectionsStore } from '../stores/connections';
 import { rowversionTimestamp } from './completionMeta';
@@ -146,23 +146,91 @@ export function inferTarget(script: string, resultIndex: number, language: strin
   return { target: { kind: 'table', schema, name }, reason: null };
 }
 
-/** A statement that reads rows into a result (a SELECT or WITH, not one
- *  that writes them `INTO` a table). */
-const isQuery = (s: string) => /^\(?\s*(select|with)\b/i.test(s) && !/\binto\b/i.test(s);
-/** A statement other than a query that may also return rows. */
-const returnsRows = (s: string) => /^\s*(exec|execute|call|show|describe|desc|explain|pragma|values)\b/i.test(s) || /\b(output|returning)\b/i.test(s);
+/** The words of a statement outside parentheses, quotes and quoted names,
+ *  lowercased, with where each starts. */
+function topWords(st: string): { w: string; at: number }[] {
+  const out: { w: string; at: number }[] = [];
+  let depth = 0;
+  for (let i = 0; i < st.length; i++) {
+    const ch = st[i];
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
+      const close = ch === '[' ? ']' : ch;
+      i = st.indexOf(close, i + 1);
+      if (i < 0) break;
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (depth === 0 && /[\p{L}_@#]/u.test(ch) && !/[\p{L}\p{N}_@#$]/u.test(st[i - 1] ?? ' ')) {
+      const m = /^[\p{L}_@#][\p{L}\p{N}_@#$]*/u.exec(st.slice(i))!;
+      out.push({ w: m[0].toLowerCase(), at: i });
+      i += m[0].length - 1;
+    }
+  }
+  return out;
+}
+
+/** A SELECT's rows: none where it writes them somewhere (`INTO` a table or
+ *  variables) or, in T-SQL, assigns variables (`SELECT @n = …`); MySQL's
+ *  `SELECT @n = …` compares instead, so elsewhere it's unknown. */
+function selectRows(st: string, dialect: string): 'rows' | 'none' | 'unknown' {
+  if (topWords(st).some((x) => x.w === 'into')) return 'none';
+  if (/^\(*\s*select\s+(?:(?:all|distinct)\s+)?(?:top\s*(?:\(\s*\d+\s*\)|\d+)(?:\s+percent)?\s+)?@[\p{L}\p{N}_@#$]+\s*=(?!=)/iu.test(st)) {
+    return dialect === 'mssql' || dialect === 'sybase' ? 'none' : 'unknown';
+  }
+  return 'rows';
+}
+
+/** INSERT, UPDATE, DELETE and MERGE return no rows, unless they say so
+ *  (`OUTPUT`, `RETURNING`), or are conditional (CQL's `IF`, which answers
+ *  whether it applied). Triggers that return rows can't be seen here. */
+function writeRows(st: string): 'none' | 'unknown' {
+  return topWords(st).some((x) => x.w === 'output' || x.w === 'returning' || x.w === 'if') ? 'unknown' : 'none';
+}
+
+/**
+ * What a statement of a batch (or of a script run whole) returns, by an
+ * allow-list: `rows`, a plain query (SELECT, or WITH … SELECT, without INTO
+ * or variables assigned); `none`, one known to return no rows (DECLARE,
+ * SET, PRINT, USE, INSERT / UPDATE / DELETE / MERGE without OUTPUT or
+ * RETURNING, CREATE / ALTER / DROP / TRUNCATE of anything but code, SELECT …
+ * INTO, OPEN / CLOSE / DEALLOCATE, transactions); `unknown`, anything else
+ * (a procedure, a bare name, a cursor's FETCH, DBCC, RECEIVE, control flow,
+ * a routine's body, an option that adds result sets), whose rows the text
+ * doesn't show.
+ */
+function statementRows(st: string, dialect: string): 'rows' | 'none' | 'unknown' {
+  const s = st.trim();
+  if (/^\(*\s*select\b/i.test(s)) return selectRows(s, dialect);
+  if (/^with\b/i.test(s)) {
+    const main = topWords(s).find((x) => x.at > 0 && /^(select|insert|update|delete|merge)$/.test(x.w));
+    if (!main) return 'unknown';
+    const rest = s.slice(main.at);
+    return main.w === 'select' ? selectRows(rest, dialect) : writeRows(rest);
+  }
+  if (/^(insert|update|delete|merge)\b/i.test(s)) return writeRows(s);
+  if (/^(create|alter)\s+(?:or\s+(?:replace|alter)\s+)?(?:procedure|proc|function|trigger|view|package|type\s+body)\b/i.test(s)) return 'unknown';
+  if (/^set\s+(?:showplan_\w+|statistics\s+(?:xml|profile))\b/i.test(s)) return 'unknown';
+  if (/^(create|alter|drop|truncate|declare|set|print|use|open|close|deallocate|commit|rollback|savepoint|go)\b/i.test(s)) return 'none';
+  if (/^(begin\s+(tran|transaction)|start\s+transaction)\b/i.test(s)) return 'none';
+  return 'unknown';
+}
+
+/** A batch separator line (T-SQL's `GO`). */
+const GO_LINE = /^[ \t]*go(?:[ \t]+\d+)?[ \t]*;?[ \t]*$/gim;
 
 /**
  * Where result `index` of a run came from in its `script`, for `inferTarget`
- * and `inferColumnSources`: the text that holds its statement, its place
- * among that text's queries (`pos`), and whether the statement starts the
- * text (`anchored`). A result carries where its statement starts in the
- * script (`offset`, set by the run): the statement at that place, never a
- * count of queries (a statement that failed, or one whose rows aren't a
- * query's, would shift it to another table). Several results from one place
- * (a batch) map to its queries in order only when nothing else in it
- * returns rows. Without places, only a script of one query with one result
- * says it. Otherwise `reason`: editing that result is refused.
+ * and `inferColumnSources`: the text of its statement (`pos` 0, `anchored`),
+ * or why that can't be told, and then editing that result is refused.
+ * - Statement by statement (`mode` 'per_statement'), and MongoDB's and
+ *   Weaviate's statements, which their drivers place: the statement at the
+ *   result's place (`offset`), never a count of queries, which a failed
+ *   statement or a procedure's rows would shift.
+ * - A batch (its results share the batch's place) or a script run whole
+ *   (no places): its results map to its queries in order only when every
+ *   statement in it is a plain query or one known to return no rows
+ *   (`statementRows`), the counts match, and the run had no error.
  */
 export function resultStatement(
   script: string,
@@ -171,35 +239,51 @@ export function resultStatement(
   language: string,
   dialect = '',
   errors: { offset?: number | null }[] = [],
+  mode: ScriptMode = 'whole',
 ): { script: string; pos: number; anchored: boolean } | { reason: string } {
   const unknown = { reason: t('core:gridEdit.resultUnknown') };
   const r = results[index];
-  if (!r) return unknown;
+  if (!r || !r.columns.length) return unknown;
   const sets = results.filter((x) => x.columns.length);
   const at = r.offset;
-  if (at == null || at < 0 || at > script.length) {
-    if (sets.length !== 1 || sets[0] !== r) return unknown;
+  const placed = at != null && at >= 0 && at <= script.length;
+  const same = placed ? sets.filter((x) => x.offset === at) : [];
+  if (language !== 'sql' && language !== 'cql') {
+    if (placed) return same.length === 1 ? { script: script.slice(at), pos: 0, anchored: true } : unknown;
+    if (errors.length || sets.length !== 1) return unknown;
     const queries = language === 'json'
       ? (script.match(new RegExp(FIND_CALL, 'gu'))?.length ?? 0) + (script.match(new RegExp(FIND_DOC, 'gu'))?.length ?? 0)
-      : language === 'graphql' ? script.split(/\n\s*\n/).filter((u) => u.trim()).length
-        : statements(script, dialect).filter(isQuery).length;
+      : script.split(/\n\s*\n/).filter((u) => u.trim()).length;
     return queries === 1 ? { script, pos: 0, anchored: false } : unknown;
   }
-  const same = sets.filter((x) => x.offset === at);
-  const k = same.indexOf(r);
-  const rest = script.slice(at);
-  if (same.length === 1) {
-    if (language === 'sql' || language === 'cql') return { script: statements(rest, dialect)[0] ?? '', pos: 0, anchored: true };
-    return { script: rest, pos: 0, anchored: true };
+  if (placed && mode === 'per_statement') {
+    // One statement, one result: several are a procedure's, not a query's.
+    return same.length === 1 ? { script: statements(script.slice(at), dialect)[0] ?? '', pos: 0, anchored: true } : unknown;
   }
-  if (language !== 'sql' && language !== 'cql') return unknown;
-  // A batch: up to the next place a result or an error has.
-  const ends = [...results, ...errors].map((x) => x.offset).filter((o): o is number => o != null && o > at);
-  const unit = script.slice(at, ends.length ? Math.min(...ends) : script.length);
-  const stmts = statements(unit, dialect);
-  const queries = stmts.filter(isQuery);
-  if (queries.length !== same.length || stmts.some((st) => !isQuery(st) && returnsRows(st))) return unknown;
-  return { script: queries.join(';\n'), pos: k, anchored: false };
+  if (errors.length) return unknown;
+  let text = script;
+  let mine = sets;
+  if (placed) {
+    // The batch: up to the next place a result or an error has, or its GO.
+    const ends = [...results, ...errors].map((x) => x.offset).filter((o): o is number => o != null && o > at);
+    let end = ends.length ? Math.min(...ends) : script.length;
+    if (dialect === 'mssql' || dialect === 'sybase') {
+      GO_LINE.lastIndex = at;
+      const go = GO_LINE.exec(script);
+      if (go && go.index < end) end = go.index;
+    }
+    text = script.slice(at, end);
+    mine = same;
+  } else if (sets.some((x) => x.offset != null)) {
+    return unknown;
+  }
+  const stmts = statements(text, dialect);
+  const kinds = stmts.map((st) => statementRows(st, dialect));
+  if (kinds.includes('unknown')) return unknown;
+  const queries = stmts.filter((_, i) => kinds[i] === 'rows');
+  const k = mine.indexOf(r);
+  if (queries.length !== mine.length || k < 0) return unknown;
+  return { script: queries[k], pos: 0, anchored: true };
 }
 
 /** The SELECT (or WITH) behind the script's `resultIndex`-th result. */

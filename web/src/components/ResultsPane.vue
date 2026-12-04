@@ -375,16 +375,17 @@ const own = computed(() => {
   const before = results.slice(0, i).filter((r, k) => r.statement === results[i].statement && props.resultSql?.[k] === sql);
   return { sql, index: before.length, set: before.filter((r) => r.columns.length).length };
 });
-/** The text whose `pos`-th query the current result came from: its own
- *  statement when known, else the statement at the result's place in the
- *  script (gridEdit.resultStatement), or why that can't be told. */
+/** The statement the current result came from, for editing: the one at
+ *  its place in the script, or in a batch or a script run whole the query
+ *  it maps to, by the engine's way of running scripts
+ *  (gridEdit.resultStatement); or why that can't be told. A named result's
+ *  tab too: its script is its statement's text, its places in it. */
 function scriptOf(script: string | undefined): { script: string; pos: number; anchored: boolean } | { reason: string } {
-  const o = own.value;
-  if (o) return { script: o.sql, pos: o.set, anchored: false };
   const i = active.value;
-  const o2 = props.outcome;
-  if (typeof i !== 'number' || !o2) return { reason: t('core:gridEdit.resultUnknown') };
-  return resultStatement(script ?? '', o2.results, i, props.editSource?.language ?? 'sql', props.dialect ?? '', o2.errors ?? []);
+  const o = props.outcome;
+  if (typeof i !== 'number' || !o) return { reason: t('core:gridEdit.resultUnknown') };
+  const mode = props.editSource ? conns.driverOf(props.editSource.connectionId)?.script_mode ?? 'whole' : 'whole';
+  return resultStatement(script ?? '', o.results, i, props.editSource?.language ?? 'sql', props.dialect ?? '', o.errors ?? [], mode);
 }
 
 /** How the current result can be edited, or why not. */

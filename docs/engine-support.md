@@ -1578,14 +1578,28 @@ new one (`Driver::update_script`).
   - an object's data tab;
   - a query that reads from a single table (no JOIN, UNION, GROUP BY or WITH);
   - in MongoDB, a `db.<collection>.find(…)`.
-- **Which query a result is, in a script with several:** the one that starts
-  where the run placed the result (each result carries its statement's
-  place), never the n-th query of the script, which a failed statement, or
-  one whose rows aren't a query's (a procedure), would make another table.
-  Several results from one batch map to its queries in order only when
-  nothing else in the batch returns rows. Where the engine doesn't place
-  its results, only a script with one query and one result can be edited;
-  otherwise the grid says it can't tell which query it was.
+- **Which query a result is, in a script with several:**
+  - On engines that run a script statement by statement, the one that
+    starts where the run placed the result (each result carries its
+    statement's place), never the n-th query of the script, which a failed
+    statement or a procedure's rows would make another table. MongoDB's and
+    Weaviate's drivers place their statements the same way.
+  - In a batch (SQL Server and SAP ASE run a script batch by batch, up to
+    each `GO`) and in a script the engine runs whole (Snowflake, BigQuery,
+    which don't place results), the results map to the queries in order
+    only when every statement there is a plain query (`SELECT`, or `WITH …
+    SELECT`, without `INTO` or a variable assigned) or one known to return
+    no rows (`DECLARE`, `SET`, `PRINT`, `USE`, `INSERT` / `UPDATE` /
+    `DELETE` / `MERGE` without `OUTPUT` or `RETURNING`, `CREATE` / `ALTER` /
+    `DROP` / `TRUNCATE` of tables and the like, `SELECT … INTO`, `OPEN` /
+    `CLOSE` / `DEALLOCATE`, transactions), the counts match, and the run
+    had no error. Anything else there (a procedure, a bare name, a cursor's
+    `FETCH`, `DBCC`, `RECEIVE`, `IF` / `WHILE` / `BEGIN … END`, a routine's
+    body, statements written without `;` between them) refuses editing its
+    results: the grid says it can't tell which query each one was. A
+    trigger that returns rows can't be seen in the text, so a write is
+    taken to return none.
+  - A named result's tab follows the same rules over its statement's text.
 - **Which row is updated:**
   - by the primary key, which has to be in the result;
   - if the table has no key, by all columns, and the UI warns about it.
