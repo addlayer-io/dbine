@@ -237,7 +237,7 @@ pub(crate) async fn client_read(
 /// languages it reads (SQL, CQL).
 fn write_in(driver: &dyn Driver, text: &str) -> Option<String> {
     matches!(driver.info().language, Language::Sql | Language::Cql)
-        .then(|| dbine_driver::read_only::first_write_in(text, &driver.script_dialect()))
+        .then(|| dbine_driver::read_only::first_write_for(text, &driver.script_dialect()))
         .flatten()
 }
 

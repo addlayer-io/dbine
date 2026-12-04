@@ -60,7 +60,7 @@ async fn structure(
 /// read-only session itself).
 pub(crate) fn writes(driver: &dyn Driver, sql: &str) -> bool {
     driver.info().language == Language::Sql
-        && dbine_driver::read_only::first_write_in(sql, &driver.script_dialect()).is_some()
+        && dbine_driver::read_only::first_write_for(sql, &driver.script_dialect()).is_some()
 }
 
 /// CREATE INDEX in the driver's language; a plain one when the driver

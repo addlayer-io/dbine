@@ -172,7 +172,7 @@ pub(crate) fn script_write(
     }
     match driver.info().language {
         dbine_driver::Language::Sql => {
-            dbine_driver::read_only::first_write_in(sql, &driver.script_dialect())
+            dbine_driver::read_only::first_write_for(sql, &driver.script_dialect())
         }
         dbine_driver::Language::Dax => {
             dbine_driver::read_only::dax_first_write(&driver.split_script(sql))

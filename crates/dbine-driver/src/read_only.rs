@@ -279,29 +279,92 @@ impl ReadOnlySession {
         }
     }
 
+    /// The driver's own reading, and every engine's ([`first_write_for`]):
+    /// a driver whose splitter isn't its dialect (Cosmos DB) can't run a
+    /// statement the check didn't see.
     fn first_write(&self, sql: &str) -> Option<String> {
-        first_write_in(sql, &self.dialect)
+        first_write_for(sql, &self.dialect)
     }
 }
 
 /// The first statement that isn't a read, if any (`;` and `GO` lines),
-/// for any engine: also read with `//` as a line comment (Snowflake), so a
-/// quote or `;` hidden in one can't hide a statement either way.
+/// for any engine: what DBine Enterprise's Bastion and the MCP pre-check
+/// run, without the driver's dialect. The text is read every way the
+/// engines DBine talks to read quotes, escapes and comments ([`READINGS`]),
+/// and refused when any reading finds a write: a quote, an escape or a
+/// comment that one engine ends where another doesn't can't hide a
+/// statement that engine's splitter runs on its own. An extra refusal is
+/// the price; a missed write is not acceptable.
 pub fn first_write(sql: &str) -> Option<String> {
-    let generic = ScriptDialect {
+    READINGS.iter().find_map(|d| first_write_in(sql, d))
+}
+
+/// [`first_write`], plus the driver's own dialect (its split exactly as
+/// the driver makes it).
+pub fn first_write_for(sql: &str, dialect: &ScriptDialect) -> Option<String> {
+    first_write_in(sql, dialect).or_else(|| first_write(sql))
+}
+
+/// How [`first_write`] reads a text: each engine family's quotes, escapes
+/// and comments, `;` and `GO` lines splitting.
+const READINGS: &[ScriptDialect] = {
+    const G: ScriptDialect = ScriptDialect {
         batch: BatchLine::Go,
         ..ScriptDialect::generic()
     };
-    first_write_in(sql, &generic).or_else(|| {
-        first_write_in(
-            sql,
-            &ScriptDialect {
-                slash_comments: true,
-                ..generic
-            },
-        )
-    })
-}
+    &[
+        G,
+        // `//` line comments (Snowflake, DuckDB's division read both ways).
+        ScriptDialect {
+            slash_comments: true,
+            ..G
+        },
+        // Backslash escapes in '…', "…" and `…` (ClickHouse, Cosmos DB).
+        ScriptDialect {
+            backslash_escapes: true,
+            backtick_backslash: true,
+            ..G
+        },
+        // …and `#` comments (BigQuery, Spanner).
+        ScriptDialect {
+            backslash_escapes: true,
+            backtick_backslash: true,
+            hash_comments: true,
+            ..G
+        },
+        // MySQL: backslash escapes in strings, `#`, `--` only with a space.
+        ScriptDialect {
+            batch: BatchLine::Go,
+            ..ScriptDialect::mysql()
+        },
+        // Snowflake: `//`, `$$`, backslash escapes, "…" doubled.
+        ScriptDialect {
+            slash_comments: true,
+            dollar_quotes: true,
+            plain_dollar_quotes: true,
+            backslash_escapes: true,
+            dquote_idents: true,
+            ..G
+        },
+        // PostgreSQL: dollar quotes, E'…', nested comments.
+        ScriptDialect {
+            batch: BatchLine::Go,
+            ..ScriptDialect::postgres()
+        },
+        // SQL Server, Sybase: [names], nested comments.
+        ScriptDialect::tsql(),
+        // Oracle: q'[…]'.
+        ScriptDialect {
+            batch: BatchLine::Go,
+            ..ScriptDialect::oracle()
+        },
+        // Db2: nested comments.
+        ScriptDialect {
+            batch: BatchLine::Go,
+            ..ScriptDialect::db2()
+        },
+    ]
+};
 
 /// The first statement of `sql` (split as `dialect` says) that isn't a read.
 /// MySQL's versioned comments (`/*!50000 delete … */`) are read as the code
@@ -1216,7 +1279,7 @@ impl Session for ReadOnlySession {
 
 #[cfg(test)]
 mod tests {
-    use super::first_write;
+    use super::{first_write, first_write_for};
 
     /// MySQL's `TRUNCATE(x, d)` rounds a number: a read, like `INSERT(…)` and
     /// `REPLACE(…)`. The statement still writes.
@@ -1309,6 +1372,61 @@ mod tests {
             None
         );
         assert_eq!(first_write("/* update */ SELECT 'a;delete'"), None);
+    }
+
+    /// Payloads where one engine's reading of a quote, an escape or a
+    /// comment ends a string (or starts one) where another's doesn't: the
+    /// write after the `;` is a statement of its own for some engine, so the
+    /// engine-blind check refuses them all. Each was a bypass of the
+    /// generic reading (Bastion's check) before.
+    #[test]
+    fn a_write_hidden_by_one_engines_quotes_is_caught() {
+        let w = "DELETE FROM t WHERE TRUE";
+        for sql in [
+            // `\'`, `\"`, `` \` ``: backslash escapes (MySQL, ClickHouse,
+            // BigQuery, Spanner, Databricks, Cosmos DB).
+            format!("SELECT 'a\\''; {w}; -- '"),
+            format!("SELECT \"a\\\"\"; {w}; -- \""),
+            format!("SELECT 1 AS `a\\``; {w}; -- `"),
+            "SELECT VALUE 'a\\'' FROM c; DELETE FROM \"c\" WHERE {\"id\": \"1\"} -- '".into(),
+            "SELECT * FROM c WHERE c.a = \"a\\\"\"; DELETE FROM \"c\" WHERE {\"id\": \"1\"} -- \""
+                .into(),
+            // Dollar quotes (PostgreSQL, Snowflake).
+            format!("SELECT $$'$$; {w}; -- '"),
+            format!("SELECT $a$'$a$; {w}; -- '"),
+            // `#` and `//` line comments, MySQL's `--` without a space.
+            format!("SELECT 1 # '\n; {w}; -- '"),
+            format!("SELECT 1 // '\n; {w}; -- '"),
+            format!("SELECT 1--1; {w}"),
+            // Nested comments (PostgreSQL, SQL Server, Db2).
+            format!("SELECT 1 /* /* */ '; */ ; {w}; -- '"),
+            // T-SQL's [names], Oracle's q-quotes.
+            format!("SELECT [a']; {w}; --']"),
+            format!("SELECT q'[']' FROM dual; {w}; -- ']'"),
+        ] {
+            assert!(first_write(&sql).is_some(), "{sql:?}");
+        }
+        // Plain reads still pass.
+        for sql in [
+            "SELECT 'it''s', \"a\"\"b\", `c` FROM t",
+            "SELECT 'C:\\temp' AS p FROM t",
+            "SELECT $$x$$, 7 // 2, 1 # 2",
+        ] {
+            assert_eq!(first_write(sql), None, "{sql:?}");
+        }
+    }
+
+    /// With the driver's dialect, its own split counts too.
+    #[test]
+    fn the_drivers_own_split_counts_too() {
+        use crate::sql::ScriptDialect;
+        let odd = ScriptDialect {
+            hash_comments: true,
+            backslash_escapes: true,
+            ..ScriptDialect::generic()
+        };
+        assert!(first_write_for("SELECT 1 # '\nDELETE FROM t", &odd).is_some());
+        assert_eq!(first_write_for("SELECT 1 FROM t", &odd), None);
     }
 
     #[test]
