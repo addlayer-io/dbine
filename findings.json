@@ -32,23 +32,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-03",
-      "revision": "bdd1a20286bf",
+      "date": "2026-12-04",
+      "revision": "fda10abbe5e9",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 5
     },
     {
       "source": "trivy",
-      "date": "2026-12-03",
-      "revision": "bdd1a20286bf",
+      "date": "2026-12-04",
+      "revision": "fda10abbe5e9",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-03",
+      "date": "2026-12-04",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -56,11 +56,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-12-03",
-      "revision": "73a28b8f519d",
+      "date": "2026-12-04",
+      "revision": "fda10abbe5e9",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.1
+      "score": 7.2
     }
   ],
   "findings": [
@@ -5025,7 +5025,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -5051,17 +5051,6 @@
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained",
       "found": "2026-10-21",
-      "status": "open"
-    },
-    {
-      "id": "SC-SAST",
-      "source": "scorecard",
-      "severity": "MEDIUM",
-      "kind": "Repository practice",
-      "title": "SAST: 8/10 — SAST tool detected but not run on all commits",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#sast",
-      "found": "2026-12-03",
       "status": "open"
     },
     {
