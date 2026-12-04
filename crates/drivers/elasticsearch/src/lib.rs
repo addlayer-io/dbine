@@ -333,6 +333,20 @@ const READ_POST_ENDPOINTS: &[&str] = &[
     "_async_search",
 ];
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each request read-only mode refuses
+/// ([`read_only_allows`]); SQL only reads. `None` when the console doesn't
+/// parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let cmds = console::parse_located(text).ok()?;
+    Some(
+        cmds.iter()
+            .filter(|c| matches!(&c.command, console::Command::Http(r) if !read_only_allows(r)))
+            .map(console::Located::change)
+            .collect(),
+    )
+}
+
 /// Whether a request is allowed on a read-only connection: GET and HEAD
 /// always, POST only to the read endpoints.
 pub fn read_only_allows(req: &Request) -> bool {
@@ -1485,6 +1499,9 @@ impl EsSession {
 
 #[async_trait]
 impl Session for EsSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -2079,6 +2096,22 @@ async fn cancel_tasks(client: &reqwest::Client, base: &str, opaque_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "GET /i/_search\n\nPOST /i/_count\n{}\n\nPOST /i/_doc\n{\"a\": 1}\n\nDELETE /i\n\nSELECT * FROM i";
+        assert_eq!(change_lines(changes(s)), [6, 9]);
+        assert_eq!(changes(s).unwrap()[1].keyword, "DELETE /i");
+        assert_eq!(
+            change_lines(changes("GET /i/_search\nPOST /i/_count\n{}")),
+            Vec::<u32>::new()
+        );
+        assert!(changes("GE /i").is_none());
+    }
 
     #[test]
     fn single_documents_by_id() {

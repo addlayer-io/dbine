@@ -24,6 +24,35 @@ use crate::gql::{self, OpKind};
 use dbine_driver_elasticsearch::console::Request;
 use dbine_driver_elasticsearch::json::J;
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: a REST request [`rest_reads`] refuses, a GraphQL
+/// document that isn't only queries ([`graphql_reads`]), and SQL (Weaviate
+/// has none: the driver refuses it). `SEARCH` and `AGGREGATE` only read.
+/// `None` when the console doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    use crate::console::Unit;
+    let units = crate::console::parse_located(text).ok()?;
+    Some(
+        units
+            .iter()
+            .filter_map(|l| {
+                let keyword = match &l.unit {
+                    Unit::Rest(r) if !rest_reads(r) => format!("{} {}", r.method, r.path_only()),
+                    Unit::Graphql(g) if !graphql_reads(g) => "GraphQL".to_string(),
+                    Unit::Sql(s) => s.split_whitespace().next().unwrap_or("SQL").to_uppercase(),
+                    _ => return None,
+                };
+                Some(dbine_driver::Change {
+                    keyword,
+                    start: l.offset,
+                    end: l.end,
+                    line: l.line,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Whether a GraphQL document only reads.
 pub fn graphql_reads(text: &str) -> bool {
     match gql::parse(text) {
@@ -233,6 +262,20 @@ pub fn enforced_graphql(text: &str) -> dbine_driver::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "GET /v1/schema\n\n{ Get { A { x } } }\n\nSEARCH {\"collection\": \"A\"}\n\nDELETE /v1/schema/A\n\nmutation { x }\n\nAGGREGATE {\"collection\": \"A\"}";
+        assert_eq!(change_lines(changes(s)), [7, 9]);
+        assert_eq!(
+            change_lines(changes("GET /v1/meta\n\n{ Get { A { x } } }")),
+            Vec::<u32>::new()
+        );
+    }
 
     #[test]
     fn only_one_graphql_query_is_enforced_by_the_server() {

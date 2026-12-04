@@ -740,6 +740,26 @@ const READ_POSTS: &[&str] = &[
     "_all_dbs",
 ];
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each statement read-only mode refuses
+/// ([`write_reason`]). `None` when the script doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let located = parse_located(text).ok()?;
+    Some(
+        located
+            .iter()
+            .filter_map(|l| {
+                write_reason(&l.stmt).map(|w| dbine_driver::Change {
+                    keyword: w,
+                    start: l.start,
+                    end: l.end,
+                    line: l.line,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// `Some(what)` when the statement may write.
 pub fn write_reason(stmt: &Stmt) -> Option<String> {
     let Stmt::Http { method, path, .. } = stmt else {
@@ -906,6 +926,9 @@ pub fn push_docs(out: &mut QueryOutcome, docs: &[Value], max_rows: usize) {
 
 #[async_trait]
 impl Session for CouchSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -1535,6 +1558,21 @@ fn push_reply(out: &mut QueryOutcome, reply: &Value, max_rows: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "{\"selector\": {}}\nGET /db/_all_docs\nPOST /db/_find\n{}\nPOST /db/_bulk_docs\n{}\nPUT /newdb";
+        assert_eq!(change_lines(changes(s)), [5, 7]);
+        assert_eq!(
+            change_lines(changes("GET /db/_all_docs\nPOST /db/_find\n{}")),
+            Vec::<u32>::new()
+        );
+        assert!(changes("POST /db/_find\n{").is_none());
+    }
 
     /// The audit's scripts: two units each, where `execute` numbers its
     /// statements.

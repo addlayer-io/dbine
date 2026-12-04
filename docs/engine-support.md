@@ -4067,6 +4067,31 @@ What runs on a production database without asking; everything else asks.
 - **InfluxDB 2 (Flux):** a script with no writing call (`to`, `wideTo`,
   `http.post`, `delete`…). A Flux script runs whole, so one with a writing
   call asks as a whole.
+- **Elasticsearch, OpenSearch, Open Distro for Elasticsearch:** `GET` and
+  `HEAD`, `POST` to the read endpoints (`_search`, `_count`, `_msearch`,
+  `_sql`, `_mget`, `_field_caps`, `_validate`, `_explain`, `_async_search`),
+  and SQL.
+- **Apache Solr:** the search handlers (`select`, `query`, `get`, `terms`,
+  `suggest`, `export`, `sql`…), the admin actions that only read (`luke`,
+  `ping`, `system`, cores `STATUS`…), and SQL.
+- **Qdrant:** `GET`, and `POST` to the endpoints that search, count or fetch
+  points (`/points/query`, `/points/scroll`, `/points/count`…).
+- **Chroma:** `GET`, and `POST` to a collection's `get`, `query` and
+  `search`, on the path Chroma gets for the connection's tenant and
+  database.
+- **Milvus:** `POST` to the REST v2 endpoints that list, describe, query, get
+  or search.
+- **Pinecone:** `GET`, and `POST` to `query`, `describe_index_stats`,
+  `vectors/fetch_by_metadata` and the records search.
+- **CouchDB:** `GET` and `HEAD`, Mango queries, and `POST` to `_find`,
+  `_all_docs`, views and `_explain`.
+- **Faiss:** `list`, `info`, `search`, `range_search`, `reconstruct` and
+  `reconstruct_n`.
+- **Weaviate:** `SEARCH` and `AGGREGATE`, GraphQL documents that only query,
+  and REST requests that only read.
+- **HelixDB:** the health endpoints and native queries whose `request_type`
+  and batch are both a read. Cypher and SQL ask, because telling a read needs
+  the server's explain.
 
 ### Engines where DROP and TRUNCATE don't ask
 

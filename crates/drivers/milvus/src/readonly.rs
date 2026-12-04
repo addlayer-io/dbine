@@ -3,7 +3,23 @@
 //! refused, `collections/load` and `release` included (they change what
 //! the server holds in memory).
 
-use dbine_driver_elasticsearch::console::Request;
+use dbine_driver_elasticsearch::console::{self, Command, Request};
+
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each request [`allows`] refuses, and any SQL
+/// (Milvus has no SQL here: the driver refuses it, so it asks too). `None` when the console doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let cmds = console::parse_located(text).ok()?;
+    Some(
+        cmds.iter()
+            .filter(|c| match &c.command {
+                Command::Http(r) => !allows(r),
+                Command::Sql(_) => true,
+            })
+            .map(console::Located::change)
+            .collect(),
+    )
+}
 
 /// The endpoints (after `/v2/vectordb/`) that only read.
 pub const READS: &[&str] = &[
@@ -82,6 +98,23 @@ pub fn allows(req: &Request) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "POST /v2/vectordb/collections/list\n{}\n\nPOST /v2/vectordb/entities/query\n{}\n\nPOST /v2/vectordb/collections/drop\n{}\n\nGET /v2/vectordb/collections/list";
+        assert_eq!(change_lines(changes(s)), [7, 10]);
+        assert_eq!(
+            change_lines(changes(
+                "POST /v2/vectordb/collections/list\n{}\n\nPOST /v2/vectordb/entities/query\n{}"
+            )),
+            Vec::<u32>::new()
+        );
+        assert!(changes("GE /x").is_none());
+    }
 
     fn req(method: &str, path: &str) -> Request {
         Request {

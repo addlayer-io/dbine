@@ -166,6 +166,26 @@ const READ_CORE_ADMIN: &[&str] = &[
 ];
 const READ_ADMIN: &[&str] = &["info", "metrics", "zookeeper", "health"];
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each request read-only mode refuses
+/// ([`read_only_allows`], on the normalized path, as a run sends it); SQL
+/// only reads. `None` when the console doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let cmds = console::parse_located(text).ok()?;
+    Some(
+        cmds.iter()
+            .filter(|c| match &c.command {
+                Command::Http(r) => !read_only_allows(&Request {
+                    path: normalize_path(&r.path),
+                    ..r.clone()
+                }),
+                Command::Sql(_) => false,
+            })
+            .map(console::Located::change)
+            .collect(),
+    )
+}
+
 /// Whether a request (with a normalized path) is allowed on a read-only
 /// connection: search handlers, and admin endpoints only for their read
 /// actions. Solr writes through GET too, so the method alone isn't enough.
@@ -996,6 +1016,9 @@ fn push_json_facets(f: &J, max_rows: usize, out: &mut QueryOutcome) {
 
 #[async_trait]
 impl Session for SolrSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -1408,6 +1431,21 @@ mod plan_tests {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "GET /c/select?q=*:*\n\nPOST /c/query\n{}\n\nPOST /c/update\n{}\n\nGET /admin/cores?action=STATUS\n\nDELETE /books\n\nSELECT a FROM c";
+        assert_eq!(change_lines(changes(s)), [6, 11]);
+        assert_eq!(
+            change_lines(changes("GET /c/select?q=*:*")),
+            Vec::<u32>::new()
+        );
+        assert!(changes("GE /c").is_none());
+    }
 
     #[test]
     fn documents_vector_fields_come_from_explicit_and_dynamic_fields() {

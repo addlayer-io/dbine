@@ -2,7 +2,23 @@
 //! allowlist, never a list of what writes: anything not named here is
 //! refused.
 
-use dbine_driver_elasticsearch::console::Request;
+use dbine_driver_elasticsearch::console::{self, Command, Request};
+
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each request [`allows`] refuses, and any SQL
+/// (Qdrant has no SQL: the driver refuses it, so it asks too). `None` when the console doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let cmds = console::parse_located(text).ok()?;
+    Some(
+        cmds.iter()
+            .filter(|c| match &c.command {
+                Command::Http(r) => !allows(r),
+                Command::Sql(_) => true,
+            })
+            .map(console::Located::change)
+            .collect(),
+    )
+}
 
 /// What may follow `/collections/<name>/` in a read sent with `POST`.
 const POST_READS: &[&str] = &[
@@ -61,6 +77,23 @@ pub fn allows(req: &Request) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "GET /collections\n\nPOST /collections/demo/points/query\n{}\n\nPUT /collections/demo\n{}\n\nPOST /collections/demo/points/delete\n{}\n\nSELECT 1";
+        assert_eq!(change_lines(changes(s)), [6, 9, 12]);
+        assert_eq!(
+            change_lines(changes(
+                "GET /collections\n\nPOST /collections/demo/points/query\n{}"
+            )),
+            Vec::<u32>::new()
+        );
+        assert!(changes("GE /x").is_none());
+    }
 
     fn req(method: &str, path: &str) -> Request {
         Request {

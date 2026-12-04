@@ -39,6 +39,37 @@ fn odd(path: &str) -> bool {
         || path.contains("//")
 }
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: a request whose [`request`] verdict isn't a plain
+/// read, and every Cypher or SQL statement, whose read check needs the
+/// server's explain. `None` when the console doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    use crate::console::Unit;
+    let units = crate::console::parse_located(text).ok()?;
+    Some(
+        units
+            .iter()
+            .filter_map(|l| {
+                let keyword = match &l.unit {
+                    Unit::Rest(r) if request(r) != Verdict::Read => {
+                        format!("{} {}", r.method, r.path_only())
+                    }
+                    Unit::Rest(_) => return None,
+                    Unit::Cypher(s) | Unit::Sql(s) => {
+                        s.split_whitespace().next().unwrap_or("…").to_uppercase()
+                    }
+                };
+                Some(dbine_driver::Change {
+                    keyword,
+                    start: l.offset,
+                    end: l.end,
+                    line: l.line,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// The verdict for a console request.
 pub fn request(req: &Request) -> Verdict {
     let path = req.path_only();
@@ -130,6 +161,19 @@ pub fn reads(explain: &J) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let read = r#"{"request_type":"read","query":{"read":{"entries":[],"returns":[]}}}"#;
+        let write = r#"{"request_type":"write","query":{"write":{"entries":[],"returns":[]}}}"#;
+        let s = format!("GET /healthz\n\nPOST /v2/query\n{read}\n\nPOST /v2/query\n{write}\n\nMATCH (n) RETURN n;\nSELECT 1;");
+        assert_eq!(change_lines(changes(&s)), [6, 9, 10]);
+        assert_eq!(change_lines(changes("GET /healthz")), Vec::<u32>::new());
+    }
 
     fn req(method: &str, path: &str, body: Option<&str>) -> Request {
         Request {

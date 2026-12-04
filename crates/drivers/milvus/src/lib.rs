@@ -849,6 +849,9 @@ impl MilvusSession {
 
 #[dbine_driver::async_trait]
 impl Session for MilvusSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(readonly::changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }

@@ -160,6 +160,23 @@ pub struct Located {
     pub end: usize,
 }
 
+impl Located {
+    /// This command as a change of a production run: `METHOD /path` for a
+    /// request, its first word for SQL.
+    pub fn change(&self) -> dbine_driver::Change {
+        let keyword = match &self.command {
+            Command::Http(r) => format!("{} {}", r.method, r.path_only()),
+            Command::Sql(s) => s.split_whitespace().next().unwrap_or("SQL").to_uppercase(),
+        };
+        dbine_driver::Change {
+            keyword,
+            start: self.offset,
+            end: self.end,
+            line: self.line,
+        }
+    }
+}
+
 /// A line that's neither a request nor SQL, and where it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
