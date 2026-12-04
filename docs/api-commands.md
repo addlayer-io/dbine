@@ -311,6 +311,28 @@ in `list_drivers`, and the UI disables "Sync" with the reason.
   commits at the end and rolls back on an error or a cancellation
   (`rolled_back: true`). In all other cases `atomic` changes nothing.
 
+## Saved diagrams ([`er-diagram.md`](er-diagram.md))
+
+| Command | args | Returns |
+|---|---|---|
+| `list_saved_diagrams` | `{ connection_id, database }` | `SavedDiagram[]`, by name (ignoring case), then id |
+| `get_saved_diagram` | `{ id }` | `SavedDiagram`; `not_found` when it no longer exists |
+| `save_saved_diagram` | `{ diagram: SavedDiagram }` | the saved `SavedDiagram` (an empty `id` gets a new one; `created_at` stays on updates) |
+| `rename_saved_diagram` | `{ id, name }` | the renamed `SavedDiagram` |
+| `duplicate_saved_diagram` | `{ id, name }` | the copy: the same `layout` under a new id |
+| `delete_saved_diagram` | `{ id }` | nothing; the database is never touched |
+
+A `SavedDiagram` is `{ id, connection_id, database, name, layout, created_at,
+updated_at }`. `layout` is the UI's own document, `{ version: 1, tables:
+[{ schema, name }] | null, positions: [{ schema, name, x, y }], view: { k, x,
+y } | null, notes: [{ schema, name, text }] }`: the tables it shows (`null`
+for every table of the database), each card's position, the zoom and pan,
+and a note per table. The backend never reads it: a save only checks that it
+is a JSON object (or `null`, a damaged one saved again) of at most 4 MiB
+serialized, and that the name isn't empty. A stored layout that can't be
+parsed is returned as `null`. Saves and renames notify `state-changed` with
+kind `diagram`.
+
 ## Rename with impact
 
 How it works from the UI: [`rename.md`](rename.md). What each driver offers

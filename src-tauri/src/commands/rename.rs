@@ -1202,8 +1202,8 @@ pub struct Followed {
 }
 
 /// After a database rename ran: the connection's default database, saved
-/// queries, migrations, project targets and scheduled task steps that named
-/// it on that connection now name the new one.
+/// queries, migrations, diagrams, project targets and scheduled task steps that
+/// named it on that connection now name the new one.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn rename_database_follow(
     state: State<'_, AppState>,
@@ -1245,6 +1245,10 @@ pub async fn rename_database_follow(
             x.database = new.to_string();
             store.save_context(&x)?;
         }
+    }
+    for mut d in store.list_diagrams(cid, old)? {
+        d.database = new.to_string();
+        store.save_diagram(&d)?;
     }
     for p in store.list_projects()? {
         let mut b = p.binding.clone();
