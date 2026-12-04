@@ -964,6 +964,7 @@ const editorCommands: Record<string, (v: EditorView) => void> = {
   'editor.find': (v) => { openSearchPanel(v); },
   'editor.gotoLine': (v) => { gotoLine(v); },
   'editor.autocomplete': (v) => { startCompletion(v); },
+  'editor.pastePlain': (v) => { void pastePlain(v); },
 };
 
 /** Before CodeMirror (and Vim): the registry's editor keys run here, in any
@@ -1082,12 +1083,21 @@ async function paste() {
   view.focus();
 }
 
+/** "Pegar sin formato": the clipboard as copied, whatever format on paste says. */
+async function pastePlain(v: EditorView) {
+  if (props.readOnly) return;
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch { return; }
+  if (text) v.dispatch(v.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });
+  v.focus();
+}
+
 /** A paste, formatted when `pasteFormat` takes it; one transaction either
  *  way, so ⌘Z takes the whole paste back. */
 async function pasteText(v: EditorView, text: string): Promise<void> {
   const plain = () => v.dispatch(v.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });
   const fmt = props.pasteFormat;
-  const range = fmt && shouldFormatPaste(text) ? pasteRange(v.state) : null;
+  const range = fmt && shouldFormatPaste(text, props.dialect) ? pasteRange(v.state) : null;
   if (!fmt || !range) return plain();
   const before = v.state.doc;
   let out = text;
@@ -1102,7 +1112,7 @@ async function pasteText(v: EditorView, text: string): Promise<void> {
 function onPasteEvent(e: ClipboardEvent, v: EditorView): boolean {
   if (!props.pasteFormat || props.readOnly) return false;
   const text = e.clipboardData?.getData('text/plain') ?? '';
-  if (!shouldFormatPaste(text) || !pasteRange(v.state)) return false;
+  if (!shouldFormatPaste(text, props.dialect) || !pasteRange(v.state)) return false;
   e.preventDefault();
   void pasteText(v, text);
   return true;
@@ -1127,6 +1137,7 @@ function openMenu(e: MouseEvent) {
   }
   items.push({ label: t('editor:menu.copy'), shortcut: key('⌘C'), disabled: empty, divided: !rw, action: () => copySelection(false) });
   if (rw) items.push({ label: t('editor:menu.paste'), shortcut: key('⌘V'), action: paste });
+  if (rw && props.pasteFormat) items.push({ label: t('editor:menu.pastePlain'), shortcut: keyOf('editor.pastePlain'), action: act((v) => { void pastePlain(v); }) });
   items.push({ label: t('editor:menu.selectAll'), shortcut: key('⌘A'), action: act(selectAll) });
   if (props.runActions) {
     items.push({ label: t(empty ? 'editor:menu.runAll' : 'editor:menu.runSelection'), shortcut: keyOf('editor.run'), divided: true, action: () => { const r = runnable(view!); emit('run', r.text, r.from); } });

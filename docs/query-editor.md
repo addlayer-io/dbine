@@ -655,6 +655,11 @@ team that owns that database:
 Off by default. Turn on **Format on paste** in **Settings › Format** and SQL
 you paste into a query tab is formatted as it lands:
 
+- Only SQL statements: text that starts, after any comments, with a
+  statement of the engine (`SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`,
+  `MERGE`, `CREATE`, `ALTER`, `DROP`, `CALL`, `EXEC`, `DECLARE`, `BEGIN`,
+  `GRANT`, `VALUES`…). A column of IDs, rows copied from a grid or an error
+  message are pasted as copied.
 - Only text of more than one line, up to 100,000 characters; a single line
   is pasted as copied.
 - Never inside a string or a comment, nor with several cursors: there it is
@@ -662,6 +667,8 @@ you paste into a query tab is formatted as it lands:
 - With the profile of the tab's connection (see above).
 - The paste and its formatting are one step: one ⌘Z takes the whole paste
   back. Text the formatter can't read is pasted as copied.
+- **Paste without formatting** (⇧⌘V, Ctrl+Shift+V on Windows and Linux, or
+  right-click) pastes the clipboard as copied.
 
 ### Code left as written
 
@@ -871,7 +878,7 @@ everything again.
 
 The keys of every action, the editor's included (**Run the selection or
 everything**, **Run the statement at the cursor**, **Estimated plan**, **Run
-with actual plan**, **Format**, **Comment or uncomment**, **Find and
+with actual plan**, **Format**, **Paste without formatting**, **Comment or uncomment**, **Find and
 replace**, **Go to line…**, **Autocomplete suggestions**), are changed in
 **Settings › Keyboard shortcuts**:
 

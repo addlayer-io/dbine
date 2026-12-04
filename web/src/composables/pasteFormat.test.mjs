@@ -31,3 +31,46 @@ test('a paste inside a string or a comment, or with several cursors, is a plain 
   });
   assert.equal(pasteRange(multi), null);
 });
+
+test('only text that starts like a statement of the dialect is formatted; IDs, grid rows and messages stay as pasted', () => {
+  for (const text of [
+    'select a\nfrom t',
+    '  -- why\n/* note */\nWITH c AS (select 1)\nselect * from c',
+    '(select 1)\nunion (select 2)',
+    'insert into t\nvalues (1)',
+    'UPDATE t\nset a = 1',
+    'delete from t\nwhere a = 1',
+    'merge into t\nusing s on (1 = 1)',
+    'create table t (\n  id int\n)',
+    'alter table t\nadd c int',
+    'drop table t;\ndrop table u;',
+    'truncate table t;\nselect 1',
+    'call p(1);\ncall p(2)',
+    'grant select on t\nto u',
+    'revoke select on t\nfrom u',
+    'values (1),\n(2)',
+    'declare x int;\nbegin\n  null;\nend;',
+  ]) {
+    assert.equal(shouldFormatPaste(text, 'postgres'), true, text);
+  }
+  assert.equal(shouldFormatPaste('exec p 1\nexec p 2', 'mssql'), true);
+  assert.equal(shouldFormatPaste('pragma table_info(t);\nselect 1', 'sqlite'), true);
+  assert.equal(shouldFormatPaste('from t\nselect a', 'duckdb'), true);
+  for (const text of [
+    '1001\n1002\n1003',
+    'id\tname\n1\tAna\n2\tLuis',
+    "'a',\n'b',\n'c'",
+    'Hello team,\nplease run this tomorrow',
+    '{\n  "a": 1\n}',
+    'a = 1\nand b = 2',
+    'Error: relation users does not exist\nLINE 1: select * from users',
+    'ERROR:  syntax error at or near "selec"\nLINE 1: selec 1',
+    'Update: the job failed\nselect 1',
+    'C:\\Users\\me\\file.sql\n/var/log/x',
+  ]) {
+    assert.equal(shouldFormatPaste(text, 'postgres'), false, text);
+  }
+  // A dialect's own statements only count on that dialect.
+  assert.equal(shouldFormatPaste('exec p 1\nexec p 2', 'postgres'), false);
+  assert.equal(shouldFormatPaste('from t\nselect a', 'postgres'), false);
+});
