@@ -275,6 +275,32 @@ impl Variant {
         )
     }
 
+    /// "Verificar sintaxis" (`Session::check_syntax`): a protocol Parse
+    /// reports a syntax error with SQLSTATE 42601 and runs nothing
+    /// (PostgreSQL itself and the forks that keep its parser). Denodo,
+    /// RisingWave, Materialize, CrateDB and H2 parse SQL of their own.
+    pub(crate) fn checks_syntax(self) -> bool {
+        matches!(
+            self,
+            Variant::Postgres
+                | Variant::Cockroach
+                | Variant::Redshift
+                | Variant::Greenplum
+                | Variant::Yugabyte
+                | Variant::Timescale
+                | Variant::Kingbase
+                | Variant::AlloyDb
+                | Variant::CloudSql
+                | Variant::Aurora
+                | Variant::Edb
+                | Variant::Fujitsu
+                | Variant::OpenGauss
+                | Variant::Cloudberry
+                | Variant::Greengage
+                | Variant::Yellowbrick
+        )
+    }
+
     /// `EXPLAIN ANALYZE` (actual figures) on a query.
     pub(crate) fn can_analyze(self) -> bool {
         !matches!(
@@ -1463,6 +1489,24 @@ mod tests {
 
     fn driver(id: &str) -> Arc<dyn Driver> {
         drivers().into_iter().find(|d| d.info().id == id).unwrap()
+    }
+
+    #[test]
+    fn only_postgres_parsers_check_syntax() {
+        assert!(
+            Variant::Postgres.checks_syntax()
+                && Variant::Redshift.checks_syntax()
+                && Variant::Cockroach.checks_syntax()
+        );
+        for v in [
+            Variant::Denodo,
+            Variant::RisingWave,
+            Variant::Materialize,
+            Variant::CrateDb,
+            Variant::H2,
+        ] {
+            assert!(!v.checks_syntax(), "{v:?}");
+        }
     }
 
     /// The typed scripts write each value as its column's type takes it;

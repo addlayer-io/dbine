@@ -1213,6 +1213,42 @@ fn text_objects(rows: &[SimpleQueryRow], with_schema: bool) -> Vec<DbObject> {
 
 #[async_trait]
 impl Session for PgSession {
+    /// "Verificar sintaxis": each query and DML statement goes to a protocol
+    /// Parse (`prepare`: one statement, never run; the statement is closed
+    /// when dropped). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        if !self.variant.checks_syntax() {
+            return Err(Error::Unsupported(
+                "este motor no verifica la sintaxis en el servidor".into(),
+            ));
+        }
+        if self.simple {
+            return Err(Error::Unsupported(
+                "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor"
+                    .into(),
+            ));
+        }
+        // The user's own statements resolve names with the session's path.
+        let _ = self.unshield().await;
+        let units = script::split(sql);
+        let mut report = dbine_driver::SyntaxReport::default();
+        for (i, u) in units_to_check(&units, &script::DIALECT, script::CHECKED) {
+            let issue = match self.client.prepare(&u.text).await {
+                Ok(_) => None,
+                Err(e) => issue_from(
+                    i,
+                    &u.text,
+                    0,
+                    script::statement_error(e, &u.text),
+                    script::is_syntax,
+                )?,
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         match self.client.simple_query("SELECT version()").await {
             Ok(msgs) => Ok(crate::cloud_auth::with_identity(

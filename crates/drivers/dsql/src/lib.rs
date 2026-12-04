@@ -620,6 +620,17 @@ fn err(e: tokio_postgres::Error) -> Error {
     }
 }
 
+/// What "Verificar sintaxis" prepares: queries and DML (DDL is never
+/// sent).
+const CHECKED: &[&str] = &[
+    "select", "with", "insert", "update", "delete", "merge", "values", "table",
+];
+
+/// A syntax error: SQLSTATE 42601.
+fn is_syntax(e: &ScriptError) -> bool {
+    e.sqlstate.as_deref() == Some("42601")
+}
+
 /// A statement failed: its SQLSTATE (as the code too) and where
 /// (`position`, the 1-based character in the statement).
 fn stmt_err(e: tokio_postgres::Error, stmt: &str) -> Error {
@@ -877,6 +888,23 @@ impl DsqlSession {
 
 #[async_trait]
 impl Session for DsqlSession {
+    /// "Verificar sintaxis": each query and DML statement goes to a protocol
+    /// Parse (`prepare`: one statement, never run). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = ScriptDialect::postgres();
+        let units = split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        for (i, u) in units_to_check(&units, &d, CHECKED) {
+            let issue = match self.client.prepare(&u.text).await {
+                Ok(_) => None,
+                Err(e) => issue_from(i, &u.text, 0, stmt_err(e, &u.text), is_syntax)?,
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let row = self
             .client
@@ -1446,6 +1474,13 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn syntax_is_42601() {
+        assert!(is_syntax(&ScriptError::new("x").with_sqlstate("42601")));
+        assert!(!is_syntax(&ScriptError::new("x").with_sqlstate("42P01")));
+        assert!(!CHECKED.contains(&"create") && !CHECKED.contains(&"alter"));
+    }
 
     #[test]
     fn writes_open_transactions() {
