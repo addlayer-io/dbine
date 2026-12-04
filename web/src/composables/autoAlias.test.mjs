@@ -38,6 +38,17 @@ test('initials, unique in the statement, never a keyword', () => {
   assert.equal(aliasFor('XMLData', new Set()), 'xd');
 });
 
+test('an alias is never a reserved word of any dialect', () => {
+  // `add`, `user`, `from`, `key`: initials that spell a reserved word.
+  assert.equal(aliasFor('address_data_details', new Set()), 'add2');
+  assert.equal(aliasFor('ultra_select_extended_reports', new Set()), 'user2');
+  assert.equal(aliasFor('fact_revenue_order_metrics', new Set()), 'from2');
+  assert.equal(aliasFor('kpi_event_yields', new Set()), 'key2');
+  // Oracle's `level`, SQL Server's `file`.
+  assert.equal(aliasFor('line_entry_vendor_extra_list', new Set()), 'level2');
+  assert.equal(aliasFor('fiscal_invoice_ledger_entries', new Set()), 'file2');
+});
+
 test('only where FROM or JOIN takes a table, and only with nothing named after it', () => {
   assert.equal(aliasSlot('SELECT * FROM '), true);
   assert.equal(aliasSlot('FROM a x\nLEFT JOIN '), true);
@@ -45,6 +56,8 @@ test('only where FROM or JOIN takes a table, and only with nothing named after i
   assert.equal(aliasSlot('INSERT INTO '), false);
   assert.equal(aliasSlot('UPDATE '), false);
   assert.equal(aliasSlot('DELETE FROM '), false);
+  assert.equal(aliasSlot('DELETE TOP (5) FROM '), false);
+  assert.equal(aliasSlot('delete top (10) percent from '), false);
   assert.equal(aliasSlot('SELECT a, '), false);
   assert.equal(aliasFits(''), true);
   assert.equal(aliasFits(' WHERE x = 1'), true);

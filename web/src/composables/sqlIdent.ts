@@ -39,6 +39,13 @@ const BACKTICKS = new Set(['mysql', 'mariadb', 'bigquery', 'spanner', 'hive', 's
 /** Backticks with backslash escapes inside (GoogleSQL, ClickHouse). */
 const BACKSLASHES = new Set(['bigquery', 'spanner', 'clickhouse']);
 
+/** Whether some dialect reserves `word` (an alias the editor makes up must
+ *  read as a name on all of them). */
+export function reservedAnywhere(word: string): boolean {
+  const lower = word.toLowerCase();
+  return RESERVED.has(lower) || Object.values(RESERVED_IN).some((words) => words.includes(lower));
+}
+
 /** `name` in the dialect's quotes, always. */
 export function quoteIdent(name: string, dialect: string): string {
   if (BRACKETS.has(dialect)) return `[${name.replaceAll(']', ']]')}]`;

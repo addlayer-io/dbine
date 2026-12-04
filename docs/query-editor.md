@@ -514,13 +514,14 @@ A table completed after `FROM`, `JOIN` or a comma of a `FROM` list is inserted
 with an alias: the initials of its words, in lower case (`order_items` →
 `oi`, `OrderItems` → `oi`, `customers` → `c`). A name that doesn't start with
 a letter gets a `t` in front (`2024_sales` → `t2s`). An alias already used in
-the statement, or a short SQL word (`as`, `in`, `is`, `on`, `or`, `to`, `by`,
-`set`, `top`…), gets `2`, `3`… after it (`c2`, `is2`).
+the statement, a short SQL word (`as`, `in`, `is`, `on`, `or`, `to`, `by`,
+`set`, `top`…) or a word any dialect reserves (`add`, `user`, `level`…) gets
+`2`, `3`… after it (`c2`, `is2`, `add2`).
 
 The alias is added only when nothing names the table already: the rest of the
 line has to be empty or start with `,`, `)`, `;` or a clause word (`WHERE`,
 `JOIN`, `ON`, `GROUP`, `ORDER`, `LIMIT`, `UNION`, `HAVING`…). Never after
-`INTO`, `UPDATE`, `DELETE FROM` or `TABLE`, and never in CQL, which has no
+`INTO`, `UPDATE`, `DELETE [TOP (n)] FROM` or `TABLE`, and never in CQL, which has no
 table aliases.
 
 Settings › General › **Add aliases automatically** turns it off (on by

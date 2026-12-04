@@ -3,10 +3,12 @@
 // `oi`), different from the other names of the statement. Setting
 // "Agregar alias automáticamente" (`editor.autoAlias`, on by default).
 import { isTableSlot, type QuerySource, type SlotOptions } from './sqlCompletion';
+import { reservedAnywhere } from './sqlIdent';
 
 export const AUTO_ALIAS_SETTING = 'editor.autoAlias';
 
-/** Short words an alias must not be: keywords on some engine. */
+/** Short words an alias must not be: keywords on some engine, besides the
+ *  reserved words of any dialect (sqlIdent.reservedAnywhere). */
 const RESERVED = new Set('as at by do go if in is of on or to all and any asc end for key not set top use row'.split(' '));
 
 /** The alias for `table` (its last path part): the initials of its words,
@@ -23,15 +25,16 @@ export function aliasFor(table: string, taken: ReadonlySet<string>): string {
   let base = words.map((w) => Array.from(w)[0]).join('').toLowerCase();
   if (!/^\p{L}/u.test(base)) base = `t${base}`;
   const used = new Set([...taken].map((t) => t.toLowerCase()));
-  const free = (a: string) => !used.has(a) && !RESERVED.has(a);
+  const free = (a: string) => !used.has(a) && !RESERVED.has(a) && !reservedAnywhere(a);
   if (free(base)) return base;
   for (let n = 2; ; n++) if (free(`${base}${n}`)) return `${base}${n}`;
 }
 
 /** Where a table takes an alias: right after FROM or JOIN, or after a
- *  comma of a FROM list; not after INTO, UPDATE, TABLE or DELETE FROM. */
+ *  comma of a FROM list; not after INTO, UPDATE, TABLE or DELETE [TOP (n)
+ *  [PERCENT]] FROM. */
 export function aliasSlot(before: string): boolean {
-  if (/\bdelete\s+from\s+$/i.test(before)) return false;
+  if (/\bdelete\s+(?:top\s*\([^)]*\)\s*(?:percent\s+)?)?from\s+$/i.test(before)) return false;
   if (/\b(?:from|join)\s+$/i.test(before)) return true;
   return /,\s*$/.test(before) && isTableSlot(before);
 }
