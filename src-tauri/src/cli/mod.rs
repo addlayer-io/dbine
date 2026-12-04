@@ -710,6 +710,57 @@ mod tests {
     }
 
     #[test]
+    fn windows_shim_runs_the_app_and_returns_its_code() {
+        let shim = include_str!("../../windows/dbine.cmd");
+        assert!(shim.contains("\"%~dp0..\\dbine.exe\" %*"), "{shim}");
+        assert!(shim.contains("exit /b %ERRORLEVEL%"), "{shim}");
+    }
+
+    #[test]
+    fn windows_bundle_installs_the_shim() {
+        let conf: Value =
+            serde_json::from_str(include_str!("../../tauri.windows.conf.json")).unwrap();
+        assert_eq!(
+            conf["bundle"]["resources"]["windows/dbine.cmd"],
+            "bin/dbine.cmd"
+        );
+        assert_eq!(
+            conf["bundle"]["windows"]["nsis"]["installerHooks"],
+            "windows/installer-hooks.nsh"
+        );
+        // The main config adds no resources the merge would replace.
+        let main: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert!(main["bundle"]["resources"].is_null());
+    }
+
+    #[test]
+    fn windows_installer_hooks_guard_the_path_length() {
+        let hooks = include_str!("../../windows/installer-hooks.nsh");
+        for needle in [
+            "NSIS_MAX_STRLEN",
+            "$INSTDIR\\bin",
+            "DBINE_ADD_CLI_PATH",
+            "DBINE_REMOVE_CLI_PATH",
+        ] {
+            assert!(hooks.contains(needle), "{needle}");
+        }
+        let hook = |name: &str| {
+            let start = hooks.find(&format!("!macro {name}")).unwrap();
+            let end = start + hooks[start..].find("!macroend").unwrap();
+            &hooks[start..end]
+        };
+        let install = hook("NSIS_HOOK_POSTINSTALL");
+        assert!(
+            install.contains("DBINE_OPEN_WITH \"csv\"") && install.contains("DBINE_ADD_CLI_PATH")
+        );
+        let uninstall = hook("NSIS_HOOK_POSTUNINSTALL");
+        assert!(
+            uninstall.contains("DBINE_NOT_OPEN_WITH \"csv\"")
+                && uninstall.contains("DBINE_REMOVE_CLI_PATH")
+        );
+    }
+
+    #[test]
     fn dirs_follow_the_instance_identifier() {
         assert!(dirs("io.addlayer.dbine.e2etest")
             .unwrap()

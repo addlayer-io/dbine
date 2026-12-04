@@ -32,6 +32,28 @@ It can't be installed from the disk image or from a copy macOS runs from a
 temporary place (move DBine to Applications first), nor from a development
 build. A DBine installed with Homebrew gets the same row.
 
+### Windows
+
+The installer puts `%LocalAppData%\DBine\bin` on your user PATH; it holds
+`dbine.cmd`, which runs DBine and waits for it. Open a new terminal after
+installing, and type `dbine`, not `dbine.exe`: the app's executable is a
+windowed program, so the shell wouldn't wait for it or get its exit code.
+`dbine` works the same in Command Prompt and PowerShell (`$LASTEXITCODE`).
+Uninstalling removes the folder from the PATH. If your PATH is too long for
+the installer to read whole, it is left as it was: add the folder by hand.
+
+### Linux
+
+- The `.deb` and `.rpm` packages (and the AUR's `dbine-bin`) install
+  `/usr/bin/dbine`, which is the command.
+- AppImage: link it under a name on your PATH, for example
+  `ln -s ~/Applications/DBine_<version>_amd64.AppImage ~/.local/bin/dbine`.
+- Flatpak: `flatpak run io.addlayer.dbine <command> …`. The sandbox sees only
+  your home folder (`--filesystem=home`), so the files you pass must be under
+  it.
+- Saved passwords live in the Secret Service (GNOME Keyring, KWallet): on a
+  server without one, the command can't read them.
+
 ## Output
 
 - By default it prints a human summary. `--json` prints one JSON object

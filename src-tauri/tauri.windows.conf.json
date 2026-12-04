@@ -5,8 +5,9 @@
       { "ext": ["duckdb", "ddb"], "name": "DBine.duckdb", "description": "DuckDB database", "role": "Editor" },
       { "ext": ["parquet"], "name": "DBine.parquet", "description": "Apache Parquet file", "role": "Viewer" }
     ],
+    "resources": { "windows/dbine.cmd": "bin/dbine.cmd" },
     "windows": {
-      "nsis": { "installerHooks": "windows/file-associations.nsh" }
+      "nsis": { "installerHooks": "windows/installer-hooks.nsh" }
     }
   }
 }
