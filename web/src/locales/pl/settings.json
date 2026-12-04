@@ -71,7 +71,17 @@
     "autoAlias": "Dodawaj aliasy automatycznie",
     "autoAliasHelp": "Po uzupełnieniu tabeli po FROM lub JOIN edytor dodaje alias z inicjałów jej słów (order_items → oi), inny niż pozostałe w instrukcji.",
     "viewerLimit": "Limit przeglądarki wartości (MiB)",
-    "viewerLimitHelp": "Maksymalna ilość danych, jaką przeglądarka komórki odczytuje, pobierając pełną wartość (od 1 do 128 MiB)."
+    "viewerLimitHelp": "Maksymalna ilość danych, jaką przeglądarka komórki odczytuje, pobierając pełną wartość (od 1 do 128 MiB).",
+    "cliCommand": "Polecenie dbine w terminalu",
+    "cliCommandHelp": "Tworzy /usr/local/bin/dbine, dowiązanie do tej kopii DBine, aby używać dbine compare, export, docs, run i snapshot w terminalu i w skryptach.",
+    "cliInstall": "Zainstaluj polecenie dbine",
+    "cliUpdate": "Zaktualizuj dowiązanie",
+    "cliRemove": "Usuń polecenie",
+    "cliCurrent": "Zainstalowano w {{link}}.",
+    "cliOtherCopy": "{{link}} wskazuje na inną kopię DBine.",
+    "cliForeign": "W {{link}} jest już inny program: DBine go nie zastąpi.",
+    "cliConfirmInstall": "DBine utworzy {{link}} wskazujące na {{app}}. macOS może poprosić o hasło administratora.",
+    "cliConfirmRemove": "DBine usunie {{link}}."
   },
   "sync": {
     "folderDialogTitle": "Folder na kopię zapasową DBine",

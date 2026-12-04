@@ -498,3 +498,4 @@ results.json:viewer.dims
 search.json:kindUuid
 search.json:kindJson
 search.json:kindText
+backend:Revisión: {0}
