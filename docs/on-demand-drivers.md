@@ -308,11 +308,17 @@ To see it locally: `scripts/driver_index.py wire-hash` and
    builds only the drivers whose id is not published, verifies the ones that
    are reused, writes the new index and `plugins.json` (the floor), and
    checks that the app can read it (`dbine-plugin-host --check-catalog`). It
-   gives each new host its `min_app`. It decides what to build before
-   compiling anything: the manifest of the new versions comes from a host
-   with just those drivers, and only when there is one to build; the catalog
-   check runs on a host without drivers (it only reads `dbine-plugin`'s
-   types). A release with no new driver version compiles no driver.
+   gives each new host its `min_app`. The hosts to build are spread over
+   four driver-shard jobs per platform (`--shard I/N`), which build them and
+   write each host's manifest next to it (`<host>.manifest.json`, what the
+   host prints with `--manifest`); this step takes both with `--prebuilt`
+   and runs the checks before building anything else. A driver without its
+   manifest file has its host built first (with just that driver, like every
+   host): that host gives the manifest and is the one published. Never one
+   host with all of them: in 1.8.0, with every driver new, that build needed
+   over 23 GB and 4 hours. The catalog check runs on
+   a host without drivers (it only reads `dbine-plugin`'s types). A release
+   with no new driver version compiles no driver.
 3. On tags, it uploads the new drivers to the `drivers` release, before
    building the app, and then merges the index (`scripts/driver_index.py
    publish`: reads the one published at that moment, adds the new entries,
