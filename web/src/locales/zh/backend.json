@@ -22220,5 +22220,7 @@
   "la búsqueda de filas necesita las columnas de la clave": "行搜索需要键的列",
   "la búsqueda de filas no devolvió la columna «{0}»": "行搜索未返回列“{0}”",
   "H2: no se pudieron leer los valores del enum: {0}": "H2：无法读取枚举值：{0}",
-  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}：无法读取枚举标签：{1}"
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}：无法读取枚举标签：{1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine 不清楚“{0}”如何写入文本，因此不会发送搜索：请选择该引擎自己的连接类型后再搜索",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB 不支持按包含“\\”的名称查找行：“{0}”"
 }

@@ -22220,5 +22220,7 @@
   "la búsqueda de filas necesita las columnas de la clave": "для поиска строк нужны столбцы ключа",
   "la búsqueda de filas no devolvió la columna «{0}»": "поиск строк не вернул столбец «{0}»",
   "H2: no se pudieron leer los valores del enum: {0}": "H2: не удалось прочитать значения enum: {0}",
-  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: не удалось прочитать метки enum: {1}"
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: не удалось прочитать метки enum: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine не знает, как «{0}» записывает текст, и не отправляет поиск: выберите тип подключения этого движка, чтобы выполнить поиск",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB не ищет строки по имени с «\\»: «{0}»"
 }

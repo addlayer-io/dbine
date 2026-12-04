@@ -12432,6 +12432,9 @@
  "DBine no sabe correr una tarea de tipo «{0}».": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
+ "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": [
+  "crates/drivers/odbc/src/design.rs"
+ ],
  "DBine no sabe para cuál de las conexiones abiertas es este script: {0}. Cerrá la conexión que no corresponde o escribí el comando a mano.": [
   "crates/drivers/redis/src/vectors.rs"
  ],
@@ -37660,6 +37663,9 @@
  "OrientDB no admite «{0}» en el nombre de una propiedad": [
   "crates/drivers/orientdb/src/rename.rs"
  ],
+ "OrientDB no busca filas por un nombre con «\\»: «{0}»": [
+  "crates/drivers/orientdb/src/ddl.rs"
+ ],
  "OrientDB no lleva la cuenta del uso de cada índice: se listan sin contadores.": [
   "crates/drivers/orientdb/src/index_usage.rs"
  ],
@@ -60853,7 +60859,8 @@
  ],
  "este motor no recibe parámetros aparte del texto": [
   "crates/dbine-driver/src/lib.rs",
-  "crates/dbine-driver/src/lookup.rs"
+  "crates/dbine-driver/src/lookup.rs",
+  "crates/drivers/odbc/src/design.rs"
  ],
  "este motor no renombra bases de datos": [
   "crates/dbine-driver/src/lib.rs",

@@ -22220,5 +22220,7 @@
   "la búsqueda de filas necesita las columnas de la clave": "pencarian baris memerlukan kolom kunci",
   "la búsqueda de filas no devolvió la columna «{0}»": "pencarian baris tidak mengembalikan kolom \"{0}\"",
   "H2: no se pudieron leer los valores del enum: {0}": "H2: tidak dapat membaca nilai enum: {0}",
-  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: tidak dapat membaca label enum: {1}"
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: tidak dapat membaca label enum: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine tidak tahu cara \"{0}\" menulis teks sehingga pencarian tidak dikirim: pilih jenis koneksi milik mesin tersebut untuk mencari",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB tidak mencari baris berdasarkan nama yang mengandung «\\»: «{0}»"
 }

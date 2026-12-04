@@ -22220,5 +22220,7 @@
   "la búsqueda de filas necesita las columnas de la clave": "la ricerca di righe richiede le colonne della chiave",
   "la búsqueda de filas no devolvió la columna «{0}»": "la ricerca di righe non ha restituito la colonna «{0}»",
   "H2: no se pudieron leer los valores del enum: {0}": "H2: impossibile leggere i valori dell'enum: {0}",
-  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: impossibile leggere le etichette dell'enum: {1}"
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: impossibile leggere le etichette dell'enum: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine non sa come «{0}» scrive i testi e non invia la ricerca: scegli il tipo di connessione di quel motore per cercare",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB non cerca righe per un nome contenente «\\»: «{0}»"
 }

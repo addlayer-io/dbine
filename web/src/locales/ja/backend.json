@@ -22220,5 +22220,7 @@
   "la búsqueda de filas necesita las columnas de la clave": "行の検索にはキーの列が必要です",
   "la búsqueda de filas no devolvió la columna «{0}»": "行の検索で列「{0}」が返されませんでした",
   "H2: no se pudieron leer los valores del enum: {0}": "H2: enum の値を読み取れませんでした: {0}",
-  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: enum のラベルを読み取れませんでした: {1}"
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: enum のラベルを読み取れませんでした: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBineは「{0}」のテキストの書き込み方法を認識できないため、検索を送信しません。検索するには、そのエンジン専用の接続タイプを選択してください",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDBは「\\」を含む名前では行を検索しません：「{0}」"
 }
