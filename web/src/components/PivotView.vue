@@ -16,7 +16,7 @@ import {
   PIVOT_MAX_FIELDS, PIVOT_MAX_VALUES, defaultPivot, resolvePivot, type PivotSettings, type PivotValue,
 } from '../composables/pivotSettings';
 import {
-  PIVOT_MAX_GROUPS, columnHeads, groupLoaded, pivotAutoRuns, pivotMode, pivotRequest, pivotSheet, scaleShade, shapePivot, windowRange,
+  columnHeads, groupLoaded, pivotAutoRuns, pivotMode, pivotRequest, pivotSheet, scaleShade, shapePivot, windowRange,
   type PivotData,
 } from '../composables/pivot';
 
@@ -203,7 +203,7 @@ const note = computed(() => {
   }
   const tb = table.value;
   if (tb && tb.folded > 0) parts.push(t('pivot:note.others', { count: tb.folded, n: n(tb.folded) }));
-  if (tb?.cut) parts.push(t('pivot:note.cut', { cells: n(PIVOT_MAX_GROUPS) }));
+  if (tb?.cut) parts.push(t('pivot:note.cut', { cells: n(tb.cap) }));
   return parts.join(' · ');
 });
 const warn = computed(() => mode.value === 'partial');
@@ -257,9 +257,14 @@ function cellText(r: number, c: number) {
 function isTotal(r: number, c: number) {
   return r >= table.value!.rowKeys.length || colOf(c).key < 0;
 }
+/** The "Otros" column (column values past 2,000, together): never shaded. */
+function isOthers(c: number) {
+  const tb = table.value!;
+  return tb.others && colOf(c).key === tb.colKeys.length - 1;
+}
 function cellStyle(r: number, c: number) {
   const style: Record<string, string> = { top: `${r * rowH.value}px`, left: `${c * CELL_W}px`, width: `${CELL_W}px`, height: `${rowH.value}px` };
-  if (scale.value && !isTotal(r, c)) {
+  if (scale.value && !isTotal(r, c) && !isOthers(c)) {
     const v = cellValue(r, c);
     const shade = scaleShade(v ?? null, table.value!.ranges[colOf(c).value] ?? null);
     if (shade !== null) style.background = `color-mix(in srgb, var(--nm-accent) ${Math.round(8 + 42 * shade)}%, transparent)`;

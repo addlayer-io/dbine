@@ -137,11 +137,15 @@ export interface PivotTable {
   rowTotals: (number | null)[][];
   colTotals: (number | null)[][];
   grand: (number | null)[];
-  /** Per value, the lowest and highest cell (not the totals); null: none. */
+  /** Per value, the lowest and highest cell (not the totals nor the
+   *  "Otros" column); null: none. */
   ranges: ({ min: number; max: number } | null)[];
   /** The groups were cut: the last row read was dropped, and the totals
    *  cover only the rows shown. */
   cut: boolean;
+  /** With a cut, how many groups were read (the cap that cut them: 100,000,
+   *  or 10,000 on an older driver host); else 0. */
+  cap: number;
 }
 
 /** Merged measures: `m[i]` for measure `i`. */
@@ -211,9 +215,11 @@ export function shapePivot(s: PivotSettings, req: PivotRequest, data: PivotData,
   }
   const cells = new Map<number, (number | null)[]>();
   const ranges: ({ min: number; max: number } | null)[] = req.slots.map(() => null);
+  const othersAt = folded > 0 ? nc - 1 : -1;
   for (const [at, m] of cellM) {
     const v = reduce(m, req.slots);
     cells.set(at, v);
+    if (at % nc === othersAt) continue;
     v.forEach((x, i) => {
       if (x === null || !Number.isFinite(x)) return;
       const r = ranges[i];
@@ -231,6 +237,7 @@ export function shapePivot(s: PivotSettings, req: PivotRequest, data: PivotData,
     grand: reduce(grandM, req.slots),
     ranges,
     cut,
+    cap: cut ? data.groups.length : 0,
   };
 }
 

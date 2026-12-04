@@ -121,3 +121,20 @@ test('column heads blank a label repeated under the same parent', () => {
   const t1 = shapePivot(one, pivotRequest(one), data([{ keys: ['a'], n: 1, values: [1, 1] }]), L);
   assert.deepEqual(columnHeads(t1, one, { total: 'Total', value }), [['sum(v)', 'count(null)']]);
 });
+
+test('the colour scale leaves out the "Otros" column and the totals', () => {
+  const s = { rows: ['r'], columns: ['c'], values: [{ column: 'v', func: 'sum' }], scale: true };
+  const groups = Array.from({ length: 2000 }, (_, i) => ({ keys: ['a', String(i)], n: 1, values: [i % 10] }));
+  groups.push({ keys: ['a', 'zz'], n: 1, values: [1_000_000] });
+  const t = shapePivot(s, pivotRequest(s), data(groups), L);
+  assert.equal(t.others, true);
+  assert.deepEqual(t.ranges, [{ min: 0, max: 9 }]);
+});
+
+test('a cut says how many groups it read', () => {
+  const s = { rows: ['r'], columns: ['c'], values: [{ column: null, func: 'count' }], scale: false };
+  const g = (r, c) => ({ keys: [r, c], n: 1, values: [1] });
+  const cut = shapePivot(s, pivotRequest(s), data([g('a', 'x'), g('a', 'y'), g('b', 'x')], { groups_truncated: true }), L);
+  assert.equal(cut.cap, 3);
+  assert.equal(shapePivot(s, pivotRequest(s), data([g('a', 'x')]), L).cap, 0);
+});
