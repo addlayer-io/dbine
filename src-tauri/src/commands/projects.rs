@@ -409,8 +409,8 @@ pub enum Production {
 /// `isProdConnection(conn, database)` (web/src/composables/tags.ts): one of
 /// its tags marks production, or a project binds one of its environments to
 /// this connection and database and that environment asks before running.
-/// `database` empty is the connection's own default database (and the
-/// binding of an empty one).
+/// An empty database, asked for or bound, is the connection's own default
+/// database. Names are matched as written.
 pub fn production_of(
     store: &StateStore,
     conn: &dbine_core::SavedConnection,
@@ -419,17 +419,20 @@ pub fn production_of(
     if let Some(tag) = dbine_core::production::production_tag(&conn.tags) {
         return Ok(Some(Production::Tag(tag.to_string())));
     }
-    let databases: Vec<&str> = if database.is_empty() {
-        vec!["", conn.config.database.as_str()]
-    } else {
-        vec![database]
+    let own = |d: &'_ str| -> String {
+        if d.is_empty() {
+            conn.config.database.clone()
+        } else {
+            d.to_string()
+        }
     };
+    let wanted = own(database);
     for p in store.list_projects()? {
         let bound: Vec<&String> = p
             .binding
             .environments
             .iter()
-            .filter(|(_, t)| t.connection_id == conn.id && databases.contains(&t.database.as_str()))
+            .filter(|(_, t)| t.connection_id == conn.id && own(&t.database) == wanted)
             .map(|(alias, _)| alias)
             .collect();
         if bound.is_empty() {
@@ -1771,6 +1774,17 @@ pub(crate) mod tests {
         // The connection's default database is that one too.
         assert_eq!(production_of(&store, &conn(&[]), "").unwrap(), env);
         assert_eq!(production_of(&store, &conn(&[]), "otra").unwrap(), None);
+        // A binding to "" is the connection's own database, "main".
+        let mut p = store.get_project("p").unwrap().unwrap();
+        p.binding = bind("prod", "");
+        store.save_project(&p).unwrap();
+        assert_eq!(production_of(&store, &conn(&[]), "main").unwrap(), env);
+        assert_eq!(production_of(&store, &conn(&[]), "").unwrap(), env);
+        assert_eq!(production_of(&store, &conn(&[]), "otra").unwrap(), None);
+        // Names match as they are written.
+        assert_eq!(production_of(&store, &conn(&[]), "MAIN").unwrap(), None);
+        p.binding = bind("prod", "main");
+        store.save_project(&p).unwrap();
         // An environment that doesn't ask isn't production.
         let mut p = store.get_project("p").unwrap().unwrap();
         p.binding = bind("qa", "main");

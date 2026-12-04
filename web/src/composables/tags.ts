@@ -1,7 +1,7 @@
 import { api } from '../api/client';
 import type { SavedConnection } from '../api/types';
 import { useProjectsStore } from '../stores/projects';
-import { isProdTag, setProductionTags } from './prodTags';
+import { isProdTag, prodEnvironment, setProductionTags } from './prodTags';
 
 export { isProdTag };
 
@@ -45,17 +45,12 @@ export async function loadProductionTags(): Promise<void> {
 
 /** A production connection: a production tag (prod, production, prd,
  *  produccion, producción, any case: the backend's set), or, for
- *  `database`, bound to a project environment marked `confirm_run`.
+ *  `database`, bound to a project environment marked `confirm_run` (a
+ *  binding to '' is the connection's own database).
  *  Destructive dialogs (rename now; drop later) ask to type the name. */
 export function isProdConnection(conn: SavedConnection | null | undefined, database?: string): boolean {
   if (!conn) return false;
   if ((conn.tags ?? []).some(isProdTag)) return true;
   if (database === undefined) return false;
-  for (const p of useProjectsStore().projectsFor(conn.id, database)) {
-    for (const [alias, target] of Object.entries(p.binding.environments)) {
-      if (target.connection_id !== conn.id || target.database !== database) continue;
-      if (p.manifest?.environments.some((e) => e.name === alias && e.confirm_run)) return true;
-    }
-  }
-  return false;
+  return prodEnvironment(conn, database, useProjectsStore().list);
 }

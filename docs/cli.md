@@ -293,8 +293,9 @@ A database is production as in the app: its connection has one of the tags
 `prod`, `production`, `prd`, `produccion` or `producción`, in any case, or a
 project binds one of its environments to that connection and database and
 the project's `.dbine.json` marks that environment `confirm_run`
-([`projects.md`](projects.md)). Without `--database`, that's the
-connection's own database.
+([`projects.md`](projects.md)). Without `--database`, and for an
+environment bound without a database, that's the connection's own database;
+names match as they are written.
 
 - `dbine run` on a production connection first asks the connection what the
   script changes, with the same classification as the editor's production
