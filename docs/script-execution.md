@@ -145,10 +145,11 @@ Before an editor run, nothing runs until you confirm, in two cases:
     line of each statement that changes something, with the destructive ones
     marked; **Run** runs the whole script as it was sent. No typing is
     needed. One dialog covers both cases.
-  - The dialog opens with no button selected, and the key press that started
-    the run (⌘/Ctrl+Enter in the editor, Enter on **Run**) never answers it,
-    not even held down: press Enter again or click **Run**; Esc cancels. No
-    confirmation in DBine takes the key press that opened it.
+  - The dialog opens with no button selected, and Enter never runs: not the
+    key press that started the run (⌘/Ctrl+Enter in the editor, Enter on
+    **Run**), not even held down, and not a second Enter. Click **Run**, or
+    Tab to it and press Enter or Space; Esc cancels. No confirmation in DBine
+    takes the key press that opened it.
   - What counts as a change: on SQL and CQL engines, every statement the
     read-only guard wouldn't let through (`INSERT`, DDL, `EXEC` or `CALL`,
     PL/SQL blocks…), each one listed, also inside a T-SQL batch; on the

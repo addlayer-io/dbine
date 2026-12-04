@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { keepsQuiet, REASON_KEYS, type ConfirmRow } from '../composables/runConfirm';
-import { CONFIRM_BUTTON, CONFIRM_ON_ENTER } from '../composables/confirm';
 
 // The editor's confirmation before a run (docs/script-execution.md):
 // `destructive`, a DROP, TRUNCATE or UPDATE/DELETE without WHERE on any
 // connection; `production`, any statement that changes data or structure on
 // a production database, with "No volver a preguntar en esta pestaña".
 // Nothing ran: "Ejecutar" runs the whole script as it was sent.
-// The focus starts on the dialog, not on "Ejecutar"; a deliberate Enter
-// runs, the key press that opened it never does (composables/confirm.ts).
+// The focus starts on the dialog, not on "Ejecutar", and Enter never runs:
+// not the key press that started the run (composables/confirm.ts holds it
+// back), not a second one tapped by reflex. A click runs, or Tab to
+// "Ejecutar" and Enter or Space.
 
 const props = defineProps<{
   mode: 'destructive' | 'production';
@@ -41,7 +42,7 @@ function answer(ok: boolean) {
     width="640px"
     append-to-body
     :close-on-click-modal="false"
-    :class="['rcd', CONFIRM_ON_ENTER]"
+    class="rcd"
     @closed="answer(false)"
   >
     <p class="rcd-intro">
@@ -64,7 +65,7 @@ function answer(ok: boolean) {
         <el-checkbox v-if="mode === 'production'" v-model="quiet" class="rcd-quiet">{{ $t('query:confirmRun.quiet') }}</el-checkbox>
         <span class="rcd-gap" />
         <el-button @click="answer(false)">{{ $t('common:cancel') }}</el-button>
-        <el-button type="danger" :class="CONFIRM_BUTTON" @click="answer(true)">
+        <el-button type="danger" @click="answer(true)">
           {{ mode === 'production' ? $t('common:run') : $t('query:confirmRun.runAnyway') }}
         </el-button>
       </div>

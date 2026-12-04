@@ -10,16 +10,15 @@
 //   not on its confirm button. A deliberate Enter on the box still answers
 //   its confirm button, unless the call asks for no button focused
 //   (`autofocus: false`): then, as before, Enter answers nothing.
-// - Any dialog can opt in to the same Enter: the class `CONFIRM_ON_ENTER` on
-//   the element that has the focus when it opens, `CONFIRM_BUTTON` on the
-//   button that Enter presses (RunConfirmDialog).
+// - The editor's run confirmation (RunConfirmDialog) takes no Enter at all:
+//   only the keystroke rule applies there.
 import { ElMessageBox, type ElMessageBoxOptions, type MessageBoxData } from 'element-plus';
 import { keystrokeGuard } from './confirmKeys';
 
-/** On a dialog's focused container: a deliberate Enter on it presses its `CONFIRM_BUTTON`. */
-export const CONFIRM_ON_ENTER = 'nm-confirm-on-enter';
-/** The button a deliberate Enter on its `CONFIRM_ON_ENTER` dialog presses. */
-export const CONFIRM_BUTTON = 'nm-confirm-button';
+/** On a confirmation box: a deliberate Enter on it presses its `CONFIRM_BUTTON`. */
+const CONFIRM_ON_ENTER = 'nm-confirm-on-enter';
+/** The button a deliberate Enter on its `CONFIRM_ON_ENTER` box presses. */
+const CONFIRM_BUTTON = 'nm-confirm-button';
 
 const modalOf = (t: EventTarget | null) => (t instanceof Element ? t.closest('[aria-modal="true"]') : null);
 const withClass = (classes: string | undefined, extra: string) => (classes ? `${classes} ${extra}` : extra);
@@ -58,7 +57,7 @@ export function installConfirmKeys(win: Window = window) {
     const modal = modalOf(e.target);
     if (modal && modal !== modalOf(e.relatedTarget)) guard.entered(modal);
   }, true);
-  // A deliberate Enter on the dialog itself (nothing in it focused): its
+  // A deliberate Enter on a confirmBox itself (nothing in it focused): its
   // confirm button. A stale one never gets here (the guard stopped it).
   win.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.repeat || e.isComposing || e.defaultPrevented) return;
