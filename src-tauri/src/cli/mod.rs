@@ -295,6 +295,9 @@ fn message(e: &CommandError) -> String {
 }
 
 /// Print a command's result (human or JSON) and return its exit code.
+/// The command line itself uses [`render_to`], which also knows when stdout
+/// carries data.
+#[cfg(test)]
 pub(crate) fn render(
     command: &str,
     result: CommandResult<Outcome>,
