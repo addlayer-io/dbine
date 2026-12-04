@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "the connection “{0}” has the production tag “{1}”: the AI never goes beyond reading on it.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces has no user-defined functions",
   "este motor no informa los parámetros de sus rutinas": "this engine does not report the parameters of its routines",
-  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters"
+  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Run the cell to calculate the pivot table over its whole result",
+  "agregador de la tabla dinámica": "pivot table aggregator",
+  "el agregador no agrupa por columnas": "the aggregator does not group by columns",
+  "elegí al menos un valor para la tabla dinámica": "choose at least one value for the pivot table",
+  "falta una columna de agrupación": "a grouping column is missing",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "the pivot table over the whole result reads a single query: leave only that query",
+  "las columnas de agrupación extra van después del eje X y de la serie": "extra grouping columns go after the X axis and the series",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "the DataFrames this cell reads have changed since it ran: run it again to calculate the pivot table over its whole result",
+  "no hay consulta para la tabla dinámica": "there is no query for the pivot table",
+  "se agrupa por {0} columnas como máximo": "grouping is limited to {0} columns",
+  "«{0}» está dos veces entre filas y columnas": "“{0}” appears twice among rows and columns"
 }

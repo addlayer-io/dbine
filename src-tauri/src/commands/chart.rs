@@ -192,6 +192,24 @@ pub(crate) async fn aggregate_on(
             }
         }
     }
+    let agg = client_read(driver, s, query, chart, cap, stop).await?;
+    let mut a = agg
+        .lock()
+        .map_err(|_| CommandError::Internal("agregador del gráfico".into()))?;
+    Ok(a.finish()?)
+}
+
+/// The client path: `query` runs again on `s` (a read-only session) and its
+/// rows stream through an [`Aggregator`] for `chart`, up to `cap` rows (the
+/// statement is stopped there). The caller finishes the aggregator.
+pub(crate) async fn client_read(
+    driver: &dyn Driver,
+    s: &mut dyn Session,
+    query: &str,
+    chart: &ChartKind,
+    cap: u64,
+    stop: &Stop<'_>,
+) -> CommandResult<Arc<Mutex<Aggregator>>> {
     let capped = Arc::new(Notify::new());
     let wake = capped.clone();
     let agg = Arc::new(Mutex::new(
@@ -212,10 +230,7 @@ pub(crate) async fn aggregate_on(
         stop,
     )
     .await?;
-    let mut a = agg
-        .lock()
-        .map_err(|_| CommandError::Internal("agregador del gráfico".into()))?;
-    Ok(a.finish()?)
+    Ok(agg)
 }
 
 /// The first statement of `text` the read-only guard sees as a write, on

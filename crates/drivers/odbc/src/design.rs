@@ -1732,7 +1732,14 @@ pub fn aggregate_shape(p: &Preset) -> Option<SqlShape> {
             derived_with: false,
             ..base
         },
-        Eng::Teradata | Eng::Access | Eng::DBase => SqlShape {
+        // Teradata sums an INTEGER as an INTEGER (it overflows): in float.
+        Eng::Teradata => SqlShape {
+            float_avg: true,
+            derived_order_by: false,
+            derived_with: false,
+            ..base
+        },
+        Eng::Access | Eng::DBase => SqlShape {
             derived_order_by: false,
             derived_with: false,
             ..base
@@ -2114,6 +2121,12 @@ mod tests {
             RowLimit::First
         );
         assert!(!aggregate_shape(preset("dameng")).unwrap().alias_as);
+        // Teradata's SUM of an INTEGER overflows: in float, as T-SQL's and DB2's.
+        let td = aggregate_shape(preset("teradata")).unwrap();
+        assert_eq!(
+            (td.float_avg, ase.float_avg, td.derived_with),
+            (true, true, false)
+        );
         assert_eq!(
             aggregate_shape(preset("hive")).unwrap().quote,
             Quote::Backtick

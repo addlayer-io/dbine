@@ -12,6 +12,7 @@
 // |rename[&prod=0][&name=<nuevo>][&fail=1] ("Renombrar…" over a fake impact and script: preview/rename-samples.ts)
 // |confirmrun[&mode=production|destructive] (the editor's run confirmation: preview/confirm-samples.ts)
 // |map[&set=points|shapes|latlon|oracle][&theme=light] (the results' map view over the offline base map: preview/map-samples.ts)
+// |pivot[&set=loaded|partial|whole][&cut=1][&scale=1][&theme=light] (the results' pivot table: preview/pivot-samples.ts)
 // |chart[&kind=…]|nbcell[&set=charts|map|latlon] (charts of every kind; a notebook cell's charts and map: preview/chart-samples.ts)
 // |nbxresults[&dialog=1] (cells on three engines and a "DataFrame SQL" cell joining them: preview/nbx-samples.ts)
 // |schedule[&set=report|problems] (the "Ejecutar notebook" step and the mail with its HTML body: preview/schedule-samples.ts)
@@ -121,6 +122,7 @@ import RenameDialog from '../components/RenameDialog.vue';
 import { installRenamePreview } from './rename-samples';
 import { applyThemeClass } from '../composables/appearance';
 import { mapPreview } from './map-samples';
+import { pivotPreview } from './pivot-samples';
 import { messagesPreview } from './messages-samples';
 import { chartPreview, installWholeMock, notebookCellPreview } from './chart-samples';
 import { notebookResultsPreview } from './nbx-samples';
@@ -544,6 +546,7 @@ const app = createApp({
         h(StatusBar, { panelOpen: false }),
       ]) :
       view === 'map' ? mapPreview(params) :
+      view === 'pivot' ? pivotPreview(params) :
       view === 'messages' ? messagesPreview(params) :
       view === 'connstring' ? connStringPreview() :
       view === 'confirmrun' ? confirmRunPreview(params) :

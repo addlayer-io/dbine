@@ -1823,8 +1823,10 @@ export interface AggregateSpec {
   x: string | null;
   split: string | null;
   measures: Measure[];
-  /** Most groups (x, or x × split pairs) in the answer (1–10000; default 1000). */
+  /** Most groups (x, or x × split pairs) in the answer (1–100000; default 1000). */
   max_groups?: number;
+  /** Grouping columns after `x` and `split` (needs both): a pivot's further fields. */
+  more?: string[];
 }
 /** What `chart_aggregate` computes. Histograms and box plots always run in DBine. */
 export type ChartKind =
@@ -1882,6 +1884,32 @@ export interface ChartAggregate {
   rows_capped: boolean;
   /** More groups than `max_groups`: the last ones were left out. */
   groups_truncated: boolean;
+}
+/** One group of a pivot (`dbine_driver::GroupStats`): its key values (row
+ *  fields, then column fields; the cells as `String(v)` gives them, null:
+ *  NULL), its rows, and its measures in the order asked (null: none). */
+export interface GroupStats {
+  keys: (string | null)[];
+  n: number;
+  values: (number | null)[];
+  /** The client path's: per measure, how many of its cells were numbers
+   *  (an average's divisor). Absent from the server, whose COUNT of a
+   *  summed column counts numbers. */
+  numbers?: number[];
+}
+/** What `pivot_aggregate` returns: the groups over the whole result. */
+export interface PivotGroups {
+  groups: GroupStats[];
+  /** 'server': the engine grouped the rows; 'client': DBine read them. */
+  method: 'server' | 'client';
+  rows_scanned: number | null;
+  /** The client path stopped at 1,000,000 rows: the groups cover those. */
+  rows_capped: boolean;
+  /** More than 100,000 groups: the last ones (in key order) were left out. */
+  groups_truncated: boolean;
+  /** The client path kept at most 200,000 groups and left out the rows of
+   *  later ones, anywhere: show no totals. */
+  groups_dropped: boolean;
 }
 
 

@@ -15424,6 +15424,9 @@
  "Ejecutá la celda para calcular el gráfico sobre todo su resultado": [
   "src-tauri/src/notebook/local.rs"
  ],
+ "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": [
+  "src-tauri/src/notebook/local.rs"
+ ],
  "Ejecutá la celda para exportar todo su resultado": [
   "src-tauri/src/notebook/local.rs"
  ],
@@ -55766,6 +55769,9 @@
  "aggregate espera un array de etapas, no {0}": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "agregador de la tabla dinámica": [
+  "src-tauri/src/commands/pivot.rs"
+ ],
  "agregador del gráfico": [
   "src-tauri/src/commands/chart.rs"
  ],
@@ -57427,6 +57433,9 @@
  ],
  "el agente pidió más de {0} llamadas a herramientas, el límite del paso: no terminó": [
   "src-tauri/src/tasks/agent.rs"
+ ],
+ "el agregador no agrupa por columnas": [
+  "crates/dbine-driver/src/aggregate.rs"
  ],
  "el ajuste de HNSW no puede ser vacío": [
   "crates/drivers/ahnlich/src/dsl.rs"
@@ -59491,6 +59500,9 @@
  "elegí al menos un rol": [
   "crates/drivers/bigquery/src/security.rs",
   "crates/drivers/couchbase/src/security.rs"
+ ],
+ "elegí al menos un valor para la tabla dinámica": [
+  "src-tauri/src/commands/pivot.rs"
  ],
  "elegí dónde buscar las palabras clave: el campo disperso que llena una función BM25": [
   "crates/drivers/milvus/src/vsearch.rs"
@@ -61710,6 +61722,9 @@
  ],
  "falta una clave de la lista": [
   "crates/drivers/ahnlich/src/dsl.rs"
+ ],
+ "falta una columna de agrupación": [
+  "crates/dbine-driver/src/aggregate.rs"
  ],
  "faltan el ID del cliente, el secreto del cliente o el código de Zoho": [
   "src-tauri/src/secret_sources/zoho.rs"
@@ -64207,6 +64222,9 @@
  "la tabla destino no tiene la columna «{0}»": [
   "crates/drivers/bigquery/src/transfer.rs"
  ],
+ "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": [
+  "src-tauri/src/commands/pivot.rs"
+ ],
  "la tabla es UNLOGGED y no se pudo crear el clon igual": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
@@ -64445,6 +64463,9 @@
  ],
  "las columnas": [
   "crates/dbine-transfer/src/clone_table.rs"
+ ],
+ "las columnas de agrupación extra van después del eje X y de la serie": [
+  "crates/dbine-driver/src/aggregate.rs"
  ],
  "las columnas de la clave primaria del original no coinciden con las que informa el catálogo; no se clona": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
@@ -64749,6 +64770,9 @@
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular el gráfico sobre todo su resultado": [
+  "src-tauri/src/notebook/local.rs"
+ ],
+ "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": [
   "src-tauri/src/notebook/local.rs"
  ],
  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para exportar todo su resultado": [
@@ -65744,6 +65768,10 @@
   "src-tauri/src/notebook/local.rs"
  ],
  "no hay consulta para exportar": [
+  "src-tauri/src/notebook/local.rs"
+ ],
+ "no hay consulta para la tabla dinámica": [
+  "src-tauri/src/commands/pivot.rs",
   "src-tauri/src/notebook/local.rs"
  ],
  "no hay consultas programadas en las ubicaciones {0} (la de la conexión y las de los datasets del proyecto)": [
@@ -68612,6 +68640,9 @@
  ],
  "se agotó el tiempo esperando el inicio de sesión en el navegador": [
   "crates/dbine-sync/src/oauth.rs"
+ ],
+ "se agrupa por {0} columnas como máximo": [
+  "crates/dbine-driver/src/aggregate.rs"
  ],
  "se aplicaron {0} de {1} cambios; falló: \\{2}\n{3}": [
   "crates/drivers/kdb/src/props.rs"
@@ -74411,6 +74442,9 @@
  ],
  "«{0}» está dos veces en la lista de quienes usan el recurso.": [
   "crates/drivers/oracle/src/scheduler/resource.rs"
+ ],
+ "«{0}» está dos veces entre filas y columnas": [
+  "src-tauri/src/commands/pivot.rs"
  ],
  "«{0}» está en otro espacio de nombres: una función busca sus variables en el espacio de nombres donde se definió, así que DBine renombra funciones y variables dentro del suyo (escribí solo el nombre nuevo).": [
   "crates/drivers/kdb/src/rename.rs"

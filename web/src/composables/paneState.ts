@@ -1,5 +1,6 @@
 import type { SortKey } from '../api/types';
 import type { ChartState, MapSettings } from './chartSettings';
+import type { PivotSettings } from './pivotSettings';
 
 /** What a result grid shows besides its rows. */
 export interface GridState {
@@ -17,10 +18,11 @@ export interface GridState {
 /** How a result pane looks, kept while its tab is paused (pauseRuns.ts). */
 export interface PaneState {
   active: number | 'messages' | 'plan';
-  view: 'table' | 'chart' | 'tree' | 'map';
+  view: 'table' | 'chart' | 'tree' | 'map' | 'pivot';
   /** The local sort of each result set, by its index. */
   sorts: Record<number, SortKey[]>;
   grid: GridState | null;
   chart: ChartState | null;
   map: MapSettings | null;
+  pivot?: PivotSettings | null;
 }

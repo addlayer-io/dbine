@@ -15,6 +15,7 @@
     "table": "Tabel",
     "chart": "Bagan",
     "map": "Peta",
+    "pivot": "Tabel pivot",
     "tree": "JSON (pohon)"
   },
   "export": {

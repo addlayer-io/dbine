@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "у подключения «{0}» есть тег продакшена «{1}»: ИИ никогда не выходит за рамки чтения в нём.",
   "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces нет пользовательских функций",
   "este motor no informa los parámetros de sus rutinas": "этот движок не сообщает параметры своих процедур",
-  "este motor no tiene rutinas almacenadas con parámetros": "в этом движке нет хранимых процедур с параметрами"
+  "este motor no tiene rutinas almacenadas con parámetros": "в этом движке нет хранимых процедур с параметрами",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Выполните ячейку, чтобы вычислить сводную таблицу по всему её результату",
+  "agregador de la tabla dinámica": "агрегатор сводной таблицы",
+  "el agregador no agrupa por columnas": "агрегатор не группирует по столбцам",
+  "elegí al menos un valor para la tabla dinámica": "выберите хотя бы одно значение для сводной таблицы",
+  "falta una columna de agrupación": "не хватает столбца группировки",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "сводная таблица по всему результату читает один запрос: оставьте только его",
+  "las columnas de agrupación extra van después del eje X y de la serie": "дополнительные столбцы группировки идут после оси X и серии",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "DataFrame, которые читает эта ячейка, изменились с момента выполнения: выполните её снова, чтобы вычислить сводную таблицу по всему результату",
+  "no hay consulta para la tabla dinámica": "нет запроса для сводной таблицы",
+  "se agrupa por {0} columnas como máximo": "группировка ограничена {0} столбцами",
+  "«{0}» está dos veces entre filas y columnas": "«{0}» встречается дважды среди строк и столбцов"
 }

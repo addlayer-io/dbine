@@ -15,6 +15,7 @@
     "table": "테이블",
     "chart": "차트",
     "map": "지도",
+    "pivot": "피벗 테이블",
     "tree": "JSON(트리)"
   },
   "export": {

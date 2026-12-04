@@ -1,12 +1,13 @@
 // view=chart[&kind=bar|hbar|stacked|line|area|pie|scatter|combo|histogram|heatmap|box|kpi][&theme=light]
 //   ChartView alone over sample sales (no kind: the detected defaults).
-// view=nbcell[&set=charts|whole|map|latlon][&theme=light]
+// view=nbcell[&set=charts|whole|map|latlon|pivot][&theme=light]
 //   A notebook cell's result (NotebookResult.vue) with several charts
 //   (set=charts), or a spatial result in the map view (set=map: points,
 //   set=latlon: latitude / longitude columns). The cell's `chart` JSON is
 //   printed under it as it changes. set=whole: charts with "Calcular sobre
 //   todo el resultado" on, over a mocked chart_aggregate (&fail=1: it fails,
-//   &slow=1: it takes 30 s, to cancel it).
+//   &slow=1: it takes 30 s, to cancel it). set=pivot: the cell's stored view
+//   is the pivot table, with its settings.
 import { h, ref } from 'vue';
 import ChartView from '../components/ChartView.vue';
 import NotebookResult from '../components/notebook/NotebookResult.vue';
@@ -86,6 +87,8 @@ export function notebookCellPreview(params: URLSearchParams) {
         { title: 'Promedio', type: 'kpi', x: null, y: ['total'], agg: 'avg', sort: 'none', split: null, whole: true },
       ],
     }
+    : set === 'pivot'
+    ? { view: 'pivot', pivot: { rows: ['ciudad'], columns: ['mes'], values: [{ column: 'total', func: 'sum' }], scale: true } }
     : set === 'charts'
     ? {
       view: 'chart', active: Number(params.get('active') ?? 0),

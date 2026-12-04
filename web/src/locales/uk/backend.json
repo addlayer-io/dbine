@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "з’єднання «{0}» має тег продакшену «{1}»: ШІ ніколи не виходить за межі читання в ньому.",
   "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces немає користувацьких функцій",
   "este motor no informa los parámetros de sus rutinas": "цей рушій не повідомляє параметри своїх підпрограм",
-  "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами"
+  "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Виконайте комірку, щоб обчислити зведену таблицю за всім її результатом",
+  "agregador de la tabla dinámica": "агрегатор зведеної таблиці",
+  "el agregador no agrupa por columnas": "агрегатор не групує за стовпцями",
+  "elegí al menos un valor para la tabla dinámica": "виберіть принаймні одне значення для зведеної таблиці",
+  "falta una columna de agrupación": "бракує стовпця групування",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "зведена таблиця за всім результатом читає один запит: залиште лише його",
+  "las columnas de agrupación extra van después del eje X y de la serie": "додаткові стовпці групування йдуть після осі X і серії",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "DataFrame, які читає ця комірка, змінилися після виконання: виконайте її знову, щоб обчислити зведену таблицю за всім результатом",
+  "no hay consulta para la tabla dinámica": "немає запиту для зведеної таблиці",
+  "se agrupa por {0} columnas como máximo": "групування обмежено {0} стовпцями",
+  "«{0}» está dos veces entre filas y columnas": "«{0}» трапляється двічі серед рядків і стовпців"
 }

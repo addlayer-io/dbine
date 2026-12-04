@@ -820,6 +820,7 @@ fn group(x: Option<&str>, measures: Vec<(Option<&str>, AggFn)>) -> ChartKind {
             })
             .collect(),
         max_groups: 1_000,
+        more: Vec::new(),
     })
 }
 
@@ -947,6 +948,70 @@ async fn notebook_local_whole_result_chart_aggregates_in_duckdb() {
         ]
     );
     assert_eq!(boxes[0].median, 31.0);
+}
+
+#[tokio::test]
+async fn notebook_local_pivot_groups_in_duckdb() {
+    let state = test_state();
+    let tab = "pivot-tab";
+    let cell = "SELECT c.nombre, v.total, v.total % 3 AS r, v.total > 30 AS alto FROM ventas v JOIN clientes c ON c.id = v.cliente";
+    // The cell shows 5 rows of its 60.
+    let r = run_local(
+        &state,
+        tab,
+        cell,
+        5,
+        1_000,
+        &chart_sources(1, 60),
+        None,
+        None,
+        super::super::access::Policy::default(),
+        Default::default(),
+    )
+    .await
+    .unwrap();
+    assert!(r.outcome.error.is_none(), "{:?}", r.outcome.error);
+    let keys: Vec<String> = ["nombre", "r", "alto"].map(String::from).to_vec();
+    let measures = vec![
+        Measure {
+            column: Some("total".into()),
+            func: AggFn::Sum,
+        },
+        Measure {
+            column: None,
+            func: AggFn::Count,
+        },
+    ];
+    let spec = crate::commands::pivot::pivot_spec(&keys, &measures).unwrap();
+    let p = pivot_local(&state, tab, cell, &spec).await.unwrap();
+    assert_eq!(
+        (p.method, p.rows_scanned, p.groups.len()),
+        (AggregateMethod::Server, Some(60), 12)
+    );
+    assert_eq!(p.groups.iter().map(|g| g.n).sum::<u64>(), 60);
+    assert_eq!(
+        p.groups.iter().filter_map(|g| g.values[0]).sum::<f64>(),
+        1830.0
+    );
+    let ana = p
+        .groups
+        .iter()
+        .find(|g| g.keys == [Some("Ana".into()), Some("0".into()), Some("false".into())])
+        .unwrap_or_else(|| panic!("{:?}", p.groups));
+    assert_eq!((ana.n, ana.values[0]), (5, Some(90.0)));
+    // Groups cut: the rows are still counted by DuckDB.
+    let few = AggregateSpec {
+        max_groups: 5,
+        ..spec
+    };
+    let p = pivot_local(&state, tab, cell, &few).await.unwrap();
+    assert!(p.groups_truncated);
+    assert_eq!((p.groups.len(), p.rows_scanned), (5, Some(60)));
+    // A cell that didn't run in this tab: asked to run it first.
+    let e = pivot_local(&state, tab, "SELECT * FROM ventas", &few)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("tabla dinámica"), "{e}");
 }
 
 #[tokio::test]

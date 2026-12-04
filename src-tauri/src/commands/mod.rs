@@ -42,6 +42,7 @@ pub mod monitor;
 pub mod multi_db;
 pub mod notebook;
 pub mod optimizer;
+pub mod pivot;
 pub mod profiler;
 pub mod project_paths;
 pub mod projects;

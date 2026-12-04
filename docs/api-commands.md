@@ -62,6 +62,33 @@ Each driver includes, besides what it already reported:
   `cancel_query` with that `session_id` stops it (`cancelled`). Which engines
   group on the server: [engine-support.md](engine-support.md#chart-aggregation-over-the-whole-result).
 
+## Pivot table over the whole result (`pivot_aggregate`)
+
+| Command | args | Returns |
+|---|---|---|
+| `pivot_aggregate` | `{ pivot_id, connection_id, database, notebook_tab, query, keys, measures }` | `PivotGroups` |
+
+- `keys` are the pivot's fields, row fields first, then column fields (at
+  most 8, none twice). `measures` are `[{ column, func }]` as in
+  `chart_aggregate` (at most 16); the UI asks an average as `sum` and
+  `count` and divides them itself, so totals merge exactly.
+- The answer: `{ groups: [{ keys, n, values }], method: "server" | "client",
+  rows_scanned, rows_capped, groups_truncated }`, the raw groups by every key
+  (NULL keys and values are `null`), at most 100,000 of them.
+- The keys map onto the grouped read's spec: key 0 is `x`, key 1 `split`,
+  the rest `more` (`dbine_g2`, `dbine_g3`… in the `GROUP BY`).
+- A driver host published before `more` existed ignores it and clamps the
+  groups to 10,000. The command probes the statement the host builds (text
+  only, nothing runs): when the extra keys don't change it, the pivot groups
+  in DBine instead; when the limit is 10,000, a cut there is reported as
+  `groups_truncated`.
+- `notebook_tab`: a DataFrame SQL cell's pivot, grouped by DuckDB on that
+  notebook tab's session over the tables its last run read.
+- It runs on a read-only session of its own, `pivot:<pivot_id>`;
+  `cancel_query` with that `session_id` stops it (`cancelled`); a notebook
+  cell's, with `nbx:<tab>`. Which engines group on the server:
+  [engine-support.md](engine-support.md#result-pivot-table).
+
 ## Table data with filters (`filtered_browse_query`)
 
 | Command | args | Returns |

@@ -10,9 +10,15 @@
 //! ```sh
 //! cargo test -p dbine --lib -- --ignored chart_live --test-threads=1 --nocapture
 //! ```
+//!
+//! The pivot table's groups (`pivot_aggregate`) are checked the same way,
+//! by `pivot_live_*` (`-- --ignored pivot_live`).
 
-use super::{aggregate_on, Stop};
-use dbine_driver::aggregate::{label, num, AggregateMethod, Aggregator, ChartAggregate};
+use super::{aggregate_on, client_read, Stop};
+use crate::commands::pivot::{pivot_on, pivot_spec, PivotGroups};
+use dbine_driver::aggregate::{
+    label, num, AggregateMethod, Aggregator, ChartAggregate, GroupStats,
+};
 use dbine_driver::{
     AggFn, AggregateSpec, ChartKind, ConnectionConfig, Driver, Measure, QueryOutcome, RowSinkRef,
     Session,
@@ -89,6 +95,7 @@ fn spec(x: &str, v: &str, split: Option<&str>) -> AggregateSpec {
         split: split.map(Into::into),
         measures,
         max_groups: 100,
+        more: Vec::new(),
     }
 }
 
@@ -871,6 +878,7 @@ async fn chart_live_redis() {
             func: AggFn::Count,
         }],
         max_groups: 1000,
+        more: Vec::new(),
     });
     let got = run(d, s.as_mut(), q, &chart).await;
     assert_eq!(got.method, AggregateMethod::Client);
@@ -899,4 +907,518 @@ async fn chart_live_redis() {
         u64::from(ROWS)
     );
     exec(setup.as_mut(), "DEL dbine_chart").await;
+}
+
+// -- the pivot table (`pivot_aggregate`) ------------------------------------------------------
+
+/// The pivot's sample: three text fields (`band` computed by the query)
+/// and a value.
+fn pivot_sample_query(table: &str) -> String {
+    format!("SELECT region, cat, CASE WHEN v > 50 THEN 'hi' ELSE 'lo' END AS band, v FROM {table}")
+}
+
+/// COUNT(*), SUM(v), COUNT(v), MIN(v), MAX(v) (an average is asked as
+/// SUM and COUNT).
+fn pivot_measures_of(v: &str) -> Vec<Measure> {
+    let m = |column: Option<&str>, func| Measure {
+        column: column.map(Into::into),
+        func,
+    };
+    vec![
+        m(None, AggFn::Count),
+        m(Some(v), AggFn::Sum),
+        m(Some(v), AggFn::Count),
+        m(Some(v), AggFn::Min),
+        m(Some(v), AggFn::Max),
+    ]
+}
+
+fn pivot_measures() -> Vec<Measure> {
+    pivot_measures_of("v")
+}
+
+/// What the pivot by region, cat and band gives, from the sample.
+fn expected_pivot() -> Vec<GroupStats> {
+    let mut by: std::collections::BTreeMap<Vec<Option<String>>, Vec<Option<u32>>> =
+        Default::default();
+    for i in 1..=ROWS {
+        let (_, region, cat, v) = sample(i);
+        let band = if v.is_some_and(|v| v > 50) {
+            "hi"
+        } else {
+            "lo"
+        };
+        by.entry(vec![
+            region.map(Into::into),
+            Some(cat.into()),
+            Some(band.into()),
+        ])
+        .or_default()
+        .push(v);
+    }
+    let groups = by
+        .into_iter()
+        .map(|(keys, vs)| {
+            let nums: Vec<f64> = vs.iter().flatten().map(|v| f64::from(*v)).collect();
+            GroupStats {
+                keys,
+                n: vs.len() as u64,
+                values: vec![
+                    Some(vs.len() as f64),
+                    (!nums.is_empty()).then(|| nums.iter().sum()),
+                    Some(nums.len() as f64),
+                    nums.iter().copied().reduce(f64::min),
+                    nums.iter().copied().reduce(f64::max),
+                ],
+                numbers: Vec::new(),
+            }
+        })
+        .collect();
+    sorted(groups)
+}
+
+/// Groups in one order whatever the engine's (engines order NULL
+/// differently).
+fn sorted(mut groups: Vec<GroupStats>) -> Vec<GroupStats> {
+    groups.sort_by_key(|g| format!("{:?}", g.keys));
+    groups
+}
+
+/// `got` against `want`: the same keys, counts and (close) values.
+fn assert_pivot(engine: &str, got: &[GroupStats], want: &[GroupStats]) {
+    let got = sorted(got.to_vec());
+    assert_eq!(
+        got.iter().map(|g| &g.keys).collect::<Vec<_>>(),
+        want.iter().map(|g| &g.keys).collect::<Vec<_>>(),
+        "{engine}: keys"
+    );
+    for (g, w) in got.iter().zip(want) {
+        assert_eq!(g.n, w.n, "{engine}: {:?}", g.keys);
+        assert!(
+            g.values.len() == w.values.len()
+                && g.values.iter().zip(&w.values).all(|(a, b)| close(*a, *b)),
+            "{engine}: {:?}: {:?} vs {:?}",
+            g.keys,
+            g.values,
+            w.values
+        );
+    }
+}
+
+fn no_stop() -> (Notify, AtomicBool) {
+    (Notify::new(), AtomicBool::new(false))
+}
+
+async fn pivot_run(d: &dyn Driver, s: &mut dyn Session, query: &str, keys: &[&str]) -> PivotGroups {
+    pivot_run_with(d, s, query, keys, pivot_measures()).await
+}
+
+async fn pivot_run_with(
+    d: &dyn Driver,
+    s: &mut dyn Session,
+    query: &str,
+    keys: &[&str],
+    measures: Vec<Measure>,
+) -> PivotGroups {
+    let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+    let spec = pivot_spec(&keys, &measures).unwrap();
+    let (cancel, cancelled) = no_stop();
+    let stop = Stop {
+        cancel: &cancel,
+        cancelled: &cancelled,
+        interrupter: None,
+    };
+    pivot_on(d, s, query, &spec, 1_000_000, &stop)
+        .await
+        .unwrap_or_else(|e| panic!("{query}: {e}"))
+}
+
+/// The client path alone: the query's rows through the aggregator.
+async fn pivot_client(
+    d: &dyn Driver,
+    s: &mut dyn Session,
+    query: &str,
+    keys: &[&str],
+    measures: Vec<Measure>,
+) -> Vec<GroupStats> {
+    let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+    let spec = pivot_spec(&keys, &measures).unwrap();
+    let (cancel, cancelled) = no_stop();
+    let stop = Stop {
+        cancel: &cancel,
+        cancelled: &cancelled,
+        interrupter: None,
+    };
+    let agg = client_read(d, s, query, &ChartKind::Group(spec), 1_000_000, &stop)
+        .await
+        .unwrap_or_else(|e| panic!("{query}: {e}"));
+    let g = agg.lock().unwrap().finish_groups().unwrap();
+    g.groups
+}
+
+#[tokio::test]
+async fn pivot_live_sqlite() {
+    let path = std::env::temp_dir().join(format!("dbine_pivot_{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let cfg = ConnectionConfig {
+        driver: "sqlite".into(),
+        host: path.to_string_lossy().into(),
+        ..Default::default()
+    };
+    let (d, mut setup, mut s) = sessions(&cfg, None).await;
+    exec(
+        setup.as_mut(),
+        "CREATE TABLE dbine_pivot (id INTEGER, region TEXT, cat TEXT, v INTEGER)",
+    )
+    .await;
+    fill_sql(setup.as_mut(), "dbine_pivot", false).await;
+    let q = pivot_sample_query("dbine_pivot");
+    let keys = ["region", "cat", "band"];
+    let got = pivot_run(d, s.as_mut(), &q, &keys).await;
+    assert_eq!(got.method, AggregateMethod::Server);
+    assert_eq!(got.rows_scanned, Some(u64::from(ROWS)));
+    assert!(!got.groups_truncated && !got.rows_capped);
+    assert_pivot("sqlite", &got.groups, &expected_pivot());
+    // The client path gives the same groups.
+    let by_client = pivot_client(d, s.as_mut(), &q, &keys, pivot_measures()).await;
+    assert_pivot("sqlite (client)", &by_client, &expected_pivot());
+    // Several statements, and writes, are refused.
+    let spec = pivot_spec(&["region".into()], &pivot_measures()).unwrap();
+    let (cancel, cancelled) = no_stop();
+    let stop = Stop {
+        cancel: &cancel,
+        cancelled: &cancelled,
+        interrupter: None,
+    };
+    assert!(
+        pivot_on(d, s.as_mut(), "SELECT 1; SELECT 2", &spec, 10, &stop)
+            .await
+            .is_err()
+    );
+    let e = pivot_on(
+        d,
+        s.as_mut(),
+        "DELETE FROM dbine_pivot RETURNING region, v",
+        &spec,
+        10,
+        &stop,
+    )
+    .await
+    .unwrap_err();
+    eprintln!("[sqlite] pivot write refused: {e}");
+    assert_eq!(
+        rows(&exec(setup.as_mut(), "SELECT COUNT(*) FROM dbine_pivot").await)[0][0],
+        serde_json::json!(ROWS)
+    );
+    drop((s, setup));
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The pivot by three fields on an SQL engine's `table` (named as the engine
+/// reports `keys` and `v`): on the server, the sample's groups; on the
+/// client path, the same.
+async fn pivot_check(
+    engine: &str,
+    d: &dyn Driver,
+    s: &mut dyn Session,
+    table: &str,
+    keys: [&str; 3],
+    v: &str,
+) {
+    let q = pivot_sample_query(table);
+    let got = pivot_run_with(d, s, &q, &keys, pivot_measures_of(v)).await;
+    eprintln!(
+        "[{engine}] pivot {:?}: {} groups, {:?} rows",
+        got.method,
+        got.groups.len(),
+        got.rows_scanned
+    );
+    assert_eq!(got.method, AggregateMethod::Server, "{engine}");
+    assert!(!got.groups_truncated && !got.rows_capped, "{engine}");
+    assert_eq!(got.rows_scanned, Some(u64::from(ROWS)), "{engine}");
+    assert_pivot(engine, &got.groups, &expected_pivot());
+    let by_client = pivot_client(d, s, &q, &keys, pivot_measures_of(v)).await;
+    assert_pivot(&format!("{engine} (client)"), &by_client, &expected_pivot());
+}
+
+#[tokio::test]
+#[ignore]
+async fn pivot_live_duckdb() {
+    let path = std::env::temp_dir().join(format!("dbine_pivot_{}.duckdb", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let cfg = ConnectionConfig {
+        driver: "duckdb".into(),
+        host: path.to_string_lossy().into(),
+        ..Default::default()
+    };
+    let (d, mut setup, mut s) = sessions(&cfg, None).await;
+    exec(
+        setup.as_mut(),
+        "CREATE TABLE dbine_pivot (id INTEGER, region VARCHAR, cat VARCHAR, v INTEGER)",
+    )
+    .await;
+    fill_sql(setup.as_mut(), "dbine_pivot", false).await;
+    pivot_check(
+        "duckdb",
+        d,
+        s.as_mut(),
+        "dbine_pivot",
+        ["region", "cat", "band"],
+        "v",
+    )
+    .await;
+    drop((s, setup));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+#[ignore]
+async fn pivot_live_postgres() {
+    let mut cfg = cfg(
+        "postgres",
+        "DBINE_TEST_POSTGRES_URL",
+        "postgres://postgres:pw@localhost:25010",
+    );
+    cfg.database = "postgres".into();
+    let (d, mut setup, mut s) = sessions(&cfg, None).await;
+    exec(setup.as_mut(), "DROP TABLE IF EXISTS dbine_pivot").await;
+    exec(
+        setup.as_mut(),
+        "CREATE TABLE dbine_pivot (id int, region text, cat text, v numeric(10,2))",
+    )
+    .await;
+    fill_sql(setup.as_mut(), "dbine_pivot", false).await;
+    pivot_check(
+        "postgres",
+        d,
+        s.as_mut(),
+        "dbine_pivot",
+        ["region", "cat", "band"],
+        "v",
+    )
+    .await;
+    // Groups cut: two fields, at most 3 groups.
+    let mut few = pivot_spec(&["region".into(), "cat".into()], &pivot_measures()).unwrap();
+    few.max_groups = 3;
+    let (cancel, cancelled) = no_stop();
+    let stop = Stop {
+        cancel: &cancel,
+        cancelled: &cancelled,
+        interrupter: None,
+    };
+    let q = pivot_sample_query("dbine_pivot");
+    let got = pivot_on(d, s.as_mut(), &q, &few, 1_000_000, &stop)
+        .await
+        .unwrap();
+    assert!(
+        got.groups_truncated && got.groups.len() == 3 && got.rows_scanned.is_none(),
+        "{got:?}"
+    );
+    exec(setup.as_mut(), "DROP TABLE dbine_pivot").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn pivot_live_mysql() {
+    let cfg = cfg(
+        "mysql",
+        "DBINE_TEST_MYSQL_URL",
+        "mysql://root:pw@localhost:25011",
+    );
+    {
+        let d = dbine_drivers::find("mysql").unwrap();
+        let mut s = d.connect(&cfg, None).await.unwrap();
+        exec(s.as_mut(), "CREATE DATABASE IF NOT EXISTS dbine_pivot_db").await;
+    }
+    let (d, mut setup, mut s) = sessions(&cfg, Some("dbine_pivot_db")).await;
+    exec(setup.as_mut(), "DROP TABLE IF EXISTS dbine_pivot").await;
+    exec(
+        setup.as_mut(),
+        "CREATE TABLE dbine_pivot (id int, region varchar(10), cat varchar(10), v int)",
+    )
+    .await;
+    fill_sql(setup.as_mut(), "dbine_pivot", false).await;
+    pivot_check(
+        "mysql",
+        d,
+        s.as_mut(),
+        "dbine_pivot",
+        ["region", "cat", "band"],
+        "v",
+    )
+    .await;
+    exec(setup.as_mut(), "DROP DATABASE dbine_pivot_db").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn pivot_live_sqlserver() {
+    let mut cfg = cfg(
+        "sqlserver",
+        "DBINE_TEST_SQLSERVER_URL",
+        "mssql://sa:Pw_12345!@localhost:25013",
+    );
+    cfg.trust_server_certificate = true;
+    let (d, mut setup, mut s) = sessions(&cfg, None).await;
+    exec(
+        setup.as_mut(),
+        "IF OBJECT_ID('dbo.dbine_pivot') IS NOT NULL DROP TABLE dbo.dbine_pivot",
+    )
+    .await;
+    exec(
+        setup.as_mut(),
+        "CREATE TABLE dbo.dbine_pivot (id int, region nvarchar(10), cat nvarchar(10), v int)",
+    )
+    .await;
+    fill_sql(setup.as_mut(), "dbo.dbine_pivot", false).await;
+    pivot_check(
+        "sqlserver",
+        d,
+        s.as_mut(),
+        "dbo.dbine_pivot",
+        ["region", "cat", "band"],
+        "v",
+    )
+    .await;
+    // An INT column whose sum passes 2^31: T-SQL's SUM of an INT is an INT
+    // (error 8115), so the sum (an average's too) goes through a float.
+    exec(setup.as_mut(), "DELETE FROM dbo.dbine_pivot").await;
+    exec(
+        setup.as_mut(),
+        "INSERT INTO dbo.dbine_pivot (id, region, cat, v) VALUES (1, 'a', 'x', 2147483647), (2, 'a', 'x', 1)",
+    )
+    .await;
+    let big = pivot_run_with(
+        d,
+        s.as_mut(),
+        "SELECT region, v FROM dbo.dbine_pivot",
+        &["region"],
+        vec![
+            Measure {
+                column: Some("v".into()),
+                func: AggFn::Sum,
+            },
+            Measure {
+                column: Some("v".into()),
+                func: AggFn::Avg,
+            },
+        ],
+    )
+    .await;
+    assert_eq!(big.method, AggregateMethod::Server, "{big:?}");
+    assert_eq!(
+        big.groups[0].values,
+        vec![Some(2_147_483_648.0), Some(1_073_741_824.0)]
+    );
+    exec(setup.as_mut(), "DROP TABLE dbo.dbine_pivot").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn pivot_live_oracle() {
+    let mut cfg = cfg(
+        "oracle",
+        "DBINE_TEST_ORACLE_URL",
+        "oracle://system:Secret123@localhost:25601",
+    );
+    cfg.options.insert("service".into(), "FREEPDB1".into());
+    let (d, mut setup, mut s) = sessions(&cfg, None).await;
+    let mut out = QueryOutcome::default();
+    let _ = setup.execute("DROP TABLE dbine_pivot", 10, &mut out).await;
+    exec(
+        setup.as_mut(),
+        "CREATE TABLE dbine_pivot (id NUMBER, region VARCHAR2(10), cat VARCHAR2(10), v NUMBER)",
+    )
+    .await;
+    fill_sql(setup.as_mut(), "dbine_pivot", true).await;
+    // Oracle names the result's columns in upper case.
+    pivot_check(
+        "oracle",
+        d,
+        s.as_mut(),
+        "dbine_pivot",
+        ["REGION", "CAT", "BAND"],
+        "V",
+    )
+    .await;
+    exec(setup.as_mut(), "DROP TABLE dbine_pivot").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn pivot_live_clickhouse() {
+    let cfg = cfg(
+        "clickhouse",
+        "DBINE_TEST_CLICKHOUSE_URL",
+        "http://dbine:dbine@localhost:25123",
+    );
+    let (d, mut setup, mut s) = sessions(&cfg, None).await;
+    exec(setup.as_mut(), "DROP TABLE IF EXISTS dbine_pivot").await;
+    exec(setup.as_mut(), "CREATE TABLE dbine_pivot (id Int32, region Nullable(String), cat String, v Nullable(Int32)) ENGINE = Memory").await;
+    fill_sql(setup.as_mut(), "dbine_pivot", false).await;
+    pivot_check(
+        "clickhouse",
+        d,
+        s.as_mut(),
+        "dbine_pivot",
+        ["region", "cat", "band"],
+        "v",
+    )
+    .await;
+    // A name ending in a backslash: ClickHouse escapes with it inside
+    // backticks, so the grouped statement escapes it too.
+    let q = "SELECT region AS `a\\\\`, v FROM dbine_pivot";
+    let named = pivot_run_with(d, s.as_mut(), q, &["a\\"], pivot_measures()).await;
+    assert_eq!(named.method, AggregateMethod::Server, "{named:?}");
+    assert_eq!(
+        named.groups.iter().map(|g| g.n).sum::<u64>(),
+        u64::from(ROWS)
+    );
+    exec(setup.as_mut(), "DROP TABLE dbine_pivot").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn pivot_live_mongodb() {
+    let url = std::env::var("DBINE_TEST_MONGODB_URL")
+        .unwrap_or_else(|_| "mongodb://root:secret@localhost:25201/?authSource=admin".into());
+    let mut cfg = ConnectionConfig {
+        driver: "mongodb".into(),
+        database: "dbine_pivot_db".into(),
+        ..Default::default()
+    };
+    cfg.options.insert("connection_string".into(), url);
+    let (d, mut setup, mut s) = sessions(&cfg, Some("dbine_pivot_db")).await;
+    let mut out = QueryOutcome::default();
+    let _ = setup
+        .execute("db.getCollection(\"dbine_pivot\").drop()", 10, &mut out)
+        .await;
+    let docs: Vec<String> = (1..=ROWS)
+        .map(|i| {
+            let (id, region, cat, v) = sample(i);
+            let band = if v.is_some_and(|v| v > 50) {
+                "hi"
+            } else {
+                "lo"
+            };
+            let region = region.map_or("null".to_string(), |r| format!("\"{r}\""));
+            let v = v.map_or("null".to_string(), |v| v.to_string());
+            format!("{{ _id: {id}, region: {region}, cat: \"{cat}\", band: \"{band}\", v: {v} }}")
+        })
+        .collect();
+    exec(
+        setup.as_mut(),
+        &format!(
+            "db.getCollection(\"dbine_pivot\").insertMany([{}])",
+            docs.join(", ")
+        ),
+    )
+    .await;
+    let q = "db.getCollection(\"dbine_pivot\").find({})";
+    let keys = ["region", "cat", "band"];
+    let got = pivot_run(d, s.as_mut(), q, &keys).await;
+    assert_eq!(got.method, AggregateMethod::Client);
+    assert_eq!(got.rows_scanned, Some(u64::from(ROWS)));
+    assert_pivot("mongodb", &got.groups, &expected_pivot());
+    let _ = setup.drop_database("dbine_pivot_db").await;
 }

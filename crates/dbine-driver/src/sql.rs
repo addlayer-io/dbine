@@ -42,6 +42,14 @@ pub fn quote_ident(q: Quote, name: &str) -> String {
     }
 }
 
+/// `` `name` `` for dialects where a backslash escapes inside backticks
+/// (BigQuery, Spanner, ClickHouse): the backslash and the backtick go
+/// escaped with one. MySQL takes a backslash in a name as it is
+/// ([`quote_ident`] with [`Quote::Backtick`]).
+pub fn quote_ident_backslash(name: &str) -> String {
+    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
+}
+
 pub fn qualified_name(q: Quote, schema: Option<&str>, name: &str) -> String {
     match schema {
         Some(s) if !s.is_empty() => format!("{}.{}", quote_ident(q, s), quote_ident(q, name)),

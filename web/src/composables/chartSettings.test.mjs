@@ -3,9 +3,18 @@
 // strips the TypeScript types itself). Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { register } from 'node:module';
+
+// chartSettings.ts imports its siblings without an extension (as Vite does):
+// resolve them to the .ts files.
+register('data:text/javascript,' + encodeURIComponent(`
+export async function resolve(spec, ctx, next) {
+  if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
+  return next(spec, ctx);
+}`));
+const {
   MAX_LABEL_CHARS, chartPoints, isRawChart, readCellCharts, resolveChartSettings, sameJson, storableCharts, storablePoints, writeCellCharts,
-} from './chartSettings.ts';
+} = await import('./chartSettings.ts');
 
 const s = { kind: 'bar', x: 'region', y: ['total', 'qty'], agg: 'sum', sort: 'value', split: null };
 
@@ -47,7 +56,7 @@ test('cell charts round-trip in the new format', () => {
   const pts = { categories: ['a'], series: [{ name: 'total', values: [1] }] };
   const h = { kind: 'histogram', x: null, y: ['total'], agg: 'none', sort: 'none', split: null, bins: 20 };
   const cc = {
-    view: 'chart', active: 1, map: { column: null, lat: 'lat', lon: 'lon' },
+    view: 'chart', active: 1, map: { column: null, lat: 'lat', lon: 'lon' }, pivot: null,
     charts: [{ title: 'Ventas', settings: s, points: pts, aggregate: null }, { title: '', settings: h, points: pts, aggregate: null }],
   };
   const json = writeCellCharts(cc);
@@ -55,8 +64,8 @@ test('cell charts round-trip in the new format', () => {
   assert.equal(json.charts[0].type, 'bar');
   assert.equal(json.charts[1].bins, 20);
   assert.deepEqual(readCellCharts(JSON.parse(JSON.stringify(json))), cc);
-  assert.deepEqual(readCellCharts(null), { view: null, active: 0, charts: [], map: null });
-  assert.deepEqual(readCellCharts({ view: 'table' }), { view: 'table', active: 0, charts: [], map: null });
+  assert.deepEqual(readCellCharts(null), { view: null, active: 0, charts: [], map: null, pivot: null });
+  assert.deepEqual(readCellCharts({ view: 'table' }), { view: 'table', active: 0, charts: [], map: null, pivot: null });
   // An out-of-range active, a malformed chart: the first, no settings.
   const odd = readCellCharts({ view: 'chart', active: 7, charts: [{ type: 'radar', y: [] }, 3] });
   assert.equal(odd.active, 0);
@@ -156,4 +165,13 @@ test('a cell keeps only aggregated points, capped to its rows, labels cut', () =
   assert.equal(storablePoints({ ...s, kind: 'scatter' }, pts, 10), null);
   assert.equal(storablePoints(null, pts, 10), null);
   assert.equal(storablePoints(s, null, 10), null);
+});
+
+test('a cell keeps its pivot settings next to its charts', () => {
+  const pivot = { rows: ['region'], columns: ['year'], values: [{ column: 'v', func: 'avg' }], scale: true };
+  const c = readCellCharts(writeCellCharts({ view: 'pivot', active: 0, charts: [], map: null, pivot }));
+  assert.deepEqual([c.view, c.pivot], ['pivot', pivot]);
+  assert.equal(readCellCharts({ view: 'pivot', pivot: { rows: 'x' } }).pivot, null);
+  assert.equal(readCellCharts({ view: 'chart' }).pivot, null);
+  assert.equal('pivot' in writeCellCharts({ view: 'table', active: 0, charts: [], map: null }), false);
 });

@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connessione “{0}” ha il tag di produzione “{1}”: l’IA non va mai oltre la lettura su di essa.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces non ha funzioni utente",
   "este motor no informa los parámetros de sus rutinas": "questo motore non riporta i parametri delle sue routine",
-  "este motor no tiene rutinas almacenadas con parámetros": "questo motore non ha routine memorizzate con parametri"
+  "este motor no tiene rutinas almacenadas con parámetros": "questo motore non ha routine memorizzate con parametri",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Esegui la cella per calcolare la tabella pivot sull’intero risultato",
+  "agregador de la tabla dinámica": "aggregatore della tabella pivot",
+  "el agregador no agrupa por columnas": "l’aggregatore non raggruppa per colonne",
+  "elegí al menos un valor para la tabla dinámica": "scegli almeno un valore per la tabella pivot",
+  "falta una columna de agrupación": "manca una colonna di raggruppamento",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "la tabella pivot sull’intero risultato legge una sola query: lascia solo quella query",
+  "las columnas de agrupación extra van después del eje X y de la serie": "le colonne di raggruppamento extra vanno dopo l’asse X e la serie",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "i DataFrame letti da questa cella sono cambiati dopo l’esecuzione: eseguila di nuovo per calcolare la tabella pivot sull’intero risultato",
+  "no hay consulta para la tabla dinámica": "non c’è nessuna query per la tabella pivot",
+  "se agrupa por {0} columnas como máximo": "il raggruppamento è limitato a {0} colonne",
+  "«{0}» está dos veces entre filas y columnas": "«{0}» compare due volte tra righe e colonne"
 }

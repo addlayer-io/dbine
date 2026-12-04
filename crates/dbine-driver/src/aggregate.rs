@@ -15,15 +15,24 @@
 
 use crate::model::ResultColumn;
 use crate::read_only::first_write_in;
-use crate::sql::{leading_keyword, quote_ident, Quote, ScriptDialect, ScriptStatement};
+use crate::sql::{
+    leading_keyword, quote_ident, quote_ident_backslash, Quote, ScriptDialect, ScriptStatement,
+};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-/// Most groups (rows of the grouped result) a chart asks for.
-pub const MAX_GROUPS: u32 = 10_000;
+/// Most groups (rows of the grouped result) a grouped read asks for. A
+/// chart asks for far fewer (the UI's own cap); a pivot table for up to
+/// this many. Hosts published before [`AggregateSpec::more`] clamp it to
+/// 10,000.
+pub const MAX_GROUPS: u32 = 100_000;
+/// Most grouping columns: `x`, `split` and [`AggregateSpec::more`].
+pub const MAX_KEYS: usize = 8;
+/// Most boxes in a box plot.
+const MAX_BOXES: u32 = 10_000;
 /// Most measures in one chart.
 pub const MAX_MEASURES: usize = 16;
 /// Most histogram bins.
@@ -82,6 +91,41 @@ pub struct AggregateSpec {
     /// 1..=[`MAX_GROUPS`].
     #[serde(default = "default_max_groups")]
     pub max_groups: u32,
+    /// Grouping columns after `x` and `split` (a pivot table's further
+    /// fields), aliased `dbine_g2`, `dbine_g3`…; needs both. A host
+    /// published before it ignores it (the app's `pivot::server_plan`
+    /// spots that). Last, and left out when empty: without it the request
+    /// is byte for byte what older hosts read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<String>,
+}
+
+impl AggregateSpec {
+    /// The grouping columns, in order: `x`, `split`, then `more`, those
+    /// present.
+    pub fn keys(&self) -> Vec<&str> {
+        self.x
+            .iter()
+            .chain(self.split.iter())
+            .chain(self.more.iter())
+            .map(String::as_str)
+            .collect()
+    }
+}
+
+/// One group of a grouped read: its key values (as [`label`] gives them;
+/// `None`: NULL), its rows, and its measures (in
+/// [`AggregateSpec::measures`] order; `None`: no value).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroupStats {
+    pub keys: Vec<Option<String>>,
+    pub n: u64,
+    pub values: Vec<Option<f64>>,
+    /// The client path's: per measure, how many of its cells were numbers
+    /// (what an average divides by; `COUNT(c)` also counts the rest). Empty
+    /// from the server, whose `COUNT` of a column it can sum counts numbers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<u64>,
 }
 
 fn default_max_groups() -> u32 {
@@ -329,6 +373,21 @@ pub fn validate(spec: &AggregateSpec) -> Result<AggregateSpec> {
             "un gráfico sin eje X no se separa en series".into(),
         ));
     }
+    if !s.more.is_empty() {
+        if s.x.is_none() || s.split.is_none() {
+            return Err(Error::Query(
+                "las columnas de agrupación extra van después del eje X y de la serie".into(),
+            ));
+        }
+        if s.more.iter().any(|c| c.trim().is_empty()) {
+            return Err(Error::Query("falta una columna de agrupación".into()));
+        }
+        if s.keys().len() > MAX_KEYS {
+            return Err(Error::Query(format!(
+                "se agrupa por {MAX_KEYS} columnas como máximo"
+            )));
+        }
+    }
     Ok(s)
 }
 
@@ -354,9 +413,15 @@ pub struct SqlShape {
     pub limit: RowLimit,
     /// `FROM (…) AS q`; Oracle takes no `AS` before a table alias.
     pub alias_as: bool,
-    /// `AVG` of an integer column is an integer (SQL Server, Sybase, DB2,
-    /// Firebird): the column goes through `* 1.0E0` first.
+    /// `AVG` and `SUM` of an integer column are integers (SQL Server,
+    /// Sybase, DB2, Teradata, Firebird): a truncated average, and a sum
+    /// that overflows past 2^31 (T-SQL's error 8115). The column goes
+    /// through `* 1.0E0` first for both.
     pub float_avg: bool,
+    /// A backslash escapes inside backticks (BigQuery, Spanner,
+    /// ClickHouse): names escape it, and the backtick, with one
+    /// ([`crate::sql::quote_ident_backslash`]).
+    pub backslash: bool,
     /// A derived table may have an `ORDER BY` (T-SQL refuses it without
     /// `TOP` / `OFFSET`: it is dropped there, it doesn't change the groups).
     pub derived_order_by: bool,
@@ -372,6 +437,7 @@ impl SqlShape {
             limit: RowLimit::Limit,
             alias_as: true,
             float_avg: false,
+            backslash: false,
             derived_order_by: true,
             derived_with: true,
         }
@@ -403,6 +469,7 @@ impl SqlShape {
             },
             "teradata" => Self {
                 limit: RowLimit::Top,
+                float_avg: true,
                 derived_order_by: false,
                 derived_with: false,
                 ..base
@@ -421,8 +488,12 @@ impl SqlShape {
                 limit: RowLimit::First,
                 ..base
             },
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks"
-            | "spanner" | "drill" => Self {
+            "bigquery" | "clickhouse" | "spanner" => Self {
+                quote: Quote::Backtick,
+                backslash: true,
+                ..base
+            },
+            "mysql" | "hive" | "sparksql" | "databricks" | "drill" => Self {
                 quote: Quote::Backtick,
                 ..base
             },
@@ -481,13 +552,20 @@ fn has_top(query: &str) -> bool {
 
 /// `query` (one `SELECT` / `WITH`, see [`single_read`]) wrapped in a
 /// `GROUP BY` of `spec`: columns `dbine_g0` (x), `dbine_g1` (split),
-/// `dbine_n` (rows of the group), then `dbine_m0`… (the measures), ordered
-/// by the groups and limited to `max_groups + 1` rows (one more tells the
-/// result was cut). Without `x`: `dbine_n` and the measures over the whole
-/// result, one row, no `GROUP BY`.
+/// `dbine_g2`… ([`AggregateSpec::more`]), `dbine_n` (rows of the group),
+/// then `dbine_m0`… (the measures), ordered by the groups and limited to
+/// `max_groups + 1` rows (one more tells the result was cut). Without `x`:
+/// `dbine_n` and the measures over the whole result, one row, no
+/// `GROUP BY`.
 pub fn grouped_sql(shape: &SqlShape, query: &str, spec: &AggregateSpec) -> Result<String> {
     let spec = validate(spec)?;
-    let q = |c: &str| quote_ident(shape.quote, c);
+    let q = |c: &str| {
+        if shape.backslash {
+            quote_ident_backslash(c)
+        } else {
+            quote_ident(shape.quote, c)
+        }
+    };
     let lead = query
         .trim_start()
         .get(..4)
@@ -507,19 +585,17 @@ pub fn grouped_sql(shape: &SqlShape, query: &str, spec: &AggregateSpec) -> Resul
     }
     let mut cols = Vec::new();
     let mut keys = Vec::new();
-    if let Some(x) = &spec.x {
-        cols.push(format!("{} AS {}", q(x), q("dbine_g0")));
-        keys.push(q(x));
-    }
-    if let Some(s) = &spec.split {
-        cols.push(format!("{} AS {}", q(s), q("dbine_g1")));
-        keys.push(q(s));
+    for (i, k) in spec.keys().into_iter().enumerate() {
+        cols.push(format!("{} AS {}", q(k), q(&format!("dbine_g{i}"))));
+        keys.push(q(k));
     }
     cols.push(format!("COUNT(*) AS {}", q("dbine_n")));
     for (i, m) in spec.measures.iter().enumerate() {
         let e = match (&m.column, m.func) {
             (None, _) => "COUNT(*)".to_string(),
-            (Some(c), AggFn::Avg) if shape.float_avg => format!("AVG({} * 1.0E0)", q(c)),
+            (Some(c), f @ (AggFn::Avg | AggFn::Sum)) if shape.float_avg => {
+                format!("{}({} * 1.0E0)", f.sql(), q(c))
+            }
             (Some(c), f) => format!("{}({})", f.sql(), q(c)),
         };
         cols.push(format!("{e} AS {}", q(&format!("dbine_m{i}"))));
@@ -555,57 +631,60 @@ pub fn grouped_sql(shape: &SqlShape, query: &str, spec: &AggregateSpec) -> Resul
 
 // -- shaping groups into categories and series --------------------------------------------
 
-/// One group: its `x` and `split` labels, its rows, its measures.
-#[derive(Debug, Clone, PartialEq)]
-struct GroupRow {
-    x: Option<String>,
-    split: Option<String>,
-    n: u64,
-    values: Vec<Option<f64>>,
+/// A group's key `i` when `on` (and it has one), else NULL.
+fn key_if(g: &GroupStats, on: bool, i: usize) -> &Option<String> {
+    static NULL: Option<String> = None;
+    match g.keys.get(i) {
+        Some(k) if on => k,
+        _ => &NULL,
+    }
 }
 
-/// Rows (sorted by x, then split) into the answer, keeping `max_groups`
-/// of them. With a split, the last category is left out whole when the
-/// cut fell inside it (its series would be partial).
+/// Groups (sorted by x, then split) into the chart's answer, keeping
+/// `max_groups` of them. A chart reads `keys[0]` as x (with `spec.x`) and
+/// `keys[1]` as split. With a split, the last category is left out whole
+/// when the cut fell inside it (its series would be partial).
 fn shape(
-    mut rows: Vec<GroupRow>,
+    mut rows: Vec<GroupStats>,
     spec: &AggregateSpec,
     method: AggregateMethod,
     mut truncated: bool,
 ) -> ChartAggregate {
+    let has_x = spec.x.is_some();
+    let has_split = spec.split.is_some();
     let max = spec.max_groups as usize;
     if rows.len() > max {
         truncated = true;
-        let next = rows[max].x.clone();
+        let next = key_if(&rows[max], has_x, 0).clone();
         rows.truncate(max);
-        if spec.split.is_some() && rows.first().is_some_and(|r| r.x != next) {
-            while rows.last().is_some_and(|r| r.x == next) {
+        if has_split && rows.first().is_some_and(|r| *key_if(r, has_x, 0) != next) {
+            while rows.last().is_some_and(|r| *key_if(r, has_x, 0) == next) {
                 rows.pop();
             }
         }
     }
     let mut categories: Vec<Option<String>> = Vec::new();
     for r in &rows {
-        if categories.last() != Some(&r.x) || categories.is_empty() {
-            categories.push(r.x.clone());
+        if categories.last() != Some(key_if(r, has_x, 0)) || categories.is_empty() {
+            categories.push(key_if(r, has_x, 0).clone());
         }
     }
     let at: HashMap<&Option<String>, usize> =
         categories.iter().enumerate().map(|(i, c)| (c, i)).collect();
     let mut series = Vec::new();
-    if spec.split.is_some() {
+    if has_split {
         let mut splits: Vec<Option<String>> = Vec::new();
         for r in &rows {
-            if !splits.contains(&r.split) {
-                splits.push(r.split.clone());
+            if !splits.contains(key_if(r, has_split, 1)) {
+                splits.push(key_if(r, has_split, 1).clone());
             }
         }
         splits.sort_by(order_labels);
         for s in &splits {
             for m in 0..spec.measures.len() {
                 let mut values = vec![None; categories.len()];
-                for r in rows.iter().filter(|r| &r.split == s) {
-                    values[at[&r.x]] = r.values[m];
+                for r in rows.iter().filter(|r| key_if(r, has_split, 1) == s) {
+                    values[at[key_if(r, has_x, 0)]] = r.values[m];
                 }
                 series.push(ChartSeries {
                     measure: m,
@@ -618,7 +697,7 @@ fn shape(
         for m in 0..spec.measures.len() {
             let mut values = vec![None; categories.len()];
             for r in &rows {
-                values[at[&r.x]] = r.values[m];
+                values[at[key_if(r, has_x, 0)]] = r.values[m];
             }
             series.push(ChartSeries {
                 measure: m,
@@ -638,12 +717,13 @@ fn shape(
     }
 }
 
-/// The answer from the grouped statement's rows ([`grouped_sql`]'s
-/// columns, by position).
-pub fn from_grouped(spec: &AggregateSpec, rows: &[Vec<Value>]) -> Result<ChartAggregate> {
+/// The grouped statement's rows ([`grouped_sql`]'s columns, by position:
+/// the keys, `dbine_n`, the measures) as groups, in the order they came.
+/// Without keys: one group, the total (of no rows too: counts 0, the
+/// rest `None`, as SQL gives it).
+pub fn groups_from_grouped(spec: &AggregateSpec, rows: &[Vec<Value>]) -> Result<Vec<GroupStats>> {
     let spec = validate(spec)?;
-    let at_split = usize::from(spec.x.is_some());
-    let base = at_split + usize::from(spec.split.is_some());
+    let base = spec.keys().len();
     let width = base + 1 + spec.measures.len();
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
@@ -652,35 +732,43 @@ pub fn from_grouped(spec: &AggregateSpec, rows: &[Vec<Value>]) -> Result<ChartAg
                 "el resultado agrupado no tiene las columnas esperadas".into(),
             ));
         }
-        out.push(GroupRow {
-            x: spec.x.as_ref().and_then(|_| label(&r[0])),
-            split: spec.split.as_ref().and_then(|_| label(&r[at_split])),
+        out.push(GroupStats {
+            keys: r[..base].iter().map(label).collect(),
             n: num(&r[base]).map_or(0, |n| n.max(0.0) as u64),
             values: (0..spec.measures.len())
                 .map(|i| num(&r[base + 1 + i]))
                 .collect(),
+            numbers: Vec::new(),
         });
     }
-    if spec.x.is_none() {
+    if base == 0 {
         out.truncate(1);
         if out.is_empty() {
             out.push(empty_total(&spec));
         }
     }
-    Ok(shape(out, &spec, AggregateMethod::Server, false))
+    Ok(out)
+}
+
+/// The chart's answer from the grouped statement's rows ([`grouped_sql`]'s
+/// columns, by position).
+pub fn from_grouped(spec: &AggregateSpec, rows: &[Vec<Value>]) -> Result<ChartAggregate> {
+    let groups = groups_from_grouped(spec, rows)?;
+    let spec = validate(spec)?;
+    Ok(shape(groups, &spec, AggregateMethod::Server, false))
 }
 
 /// The total of no rows, as SQL gives it: counts 0, the rest none.
-fn empty_total(spec: &AggregateSpec) -> GroupRow {
-    GroupRow {
-        x: None,
-        split: None,
+fn empty_total(spec: &AggregateSpec) -> GroupStats {
+    GroupStats {
+        keys: Vec::new(),
         n: 0,
         values: spec
             .measures
             .iter()
             .map(|m| Acc::default().value(m.func))
             .collect(),
+        numbers: Vec::new(),
     }
 }
 
@@ -730,8 +818,8 @@ impl Acc {
 #[derive(Debug, Clone)]
 enum Cols {
     Group {
-        x: Option<usize>,
-        split: Option<usize>,
+        /// [`AggregateSpec::keys`], in order.
+        keys: Vec<usize>,
         measures: Vec<Option<usize>>,
     },
     Histogram {
@@ -743,7 +831,32 @@ enum Cols {
     },
 }
 
-type GroupKey = (Option<String>, Option<String>);
+/// A group's key values ([`AggregateSpec::keys`], as [`label`] gives them).
+type GroupKey = Vec<Option<String>>;
+
+/// The client path's groups ([`Aggregator::finish_groups`]), sorted by
+/// their keys (numbers by value, then text, NULL last; key by key), not
+/// cut to `max_groups`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Grouped {
+    pub groups: Vec<GroupStats>,
+    /// Rows read (at most the cap).
+    pub rows_scanned: u64,
+    /// The cap was hit: the groups cover the first rows.
+    pub rows_capped: bool,
+    /// More than [`GROUPS_IN_MEMORY`] groups: rows of the later ones were
+    /// left out.
+    pub groups_dropped: bool,
+}
+
+/// Groups' keys compared key by key, as the client path orders them.
+fn order_keys(a: &[Option<String>], b: &[Option<String>]) -> Ordering {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| order_labels(x, y))
+        .find(|o| o.is_ne())
+        .unwrap_or_else(|| a.len().cmp(&b.len()))
+}
 
 /// The client path: a [`crate::RowSink`] that aggregates the first result
 /// set that has the chart's columns, row by row, keeping at most `cap`
@@ -790,7 +903,7 @@ impl Aggregator {
                 ChartKind::Box {
                     column,
                     by: by.filter(|b| !b.trim().is_empty()),
-                    max_groups: max_groups.clamp(1, MAX_GROUPS),
+                    max_groups: max_groups.clamp(1, MAX_BOXES),
                 }
             }
         };
@@ -832,8 +945,11 @@ impl Aggregator {
         };
         Ok(match &self.kind {
             ChartKind::Group(spec) => Cols::Group {
-                x: spec.x.as_deref().map(find).transpose()?,
-                split: spec.split.as_deref().map(find).transpose()?,
+                keys: spec
+                    .keys()
+                    .into_iter()
+                    .map(find)
+                    .collect::<std::result::Result<_, _>>()?,
                 measures: spec
                     .measures
                     .iter()
@@ -853,11 +969,8 @@ impl Aggregator {
     fn add(&mut self, cols: &Cols, row: &[Value]) {
         let cell = |i: usize| row.get(i).unwrap_or(&Value::Null);
         match cols {
-            Cols::Group { x, split, measures } => {
-                let key = (
-                    x.and_then(|x| label(cell(x))),
-                    split.and_then(|s| label(cell(s))),
-                );
+            Cols::Group { keys, measures } => {
+                let key: GroupKey = keys.iter().map(|&k| label(cell(k))).collect();
                 let i = match self.groups.get(&key) {
                     Some(i) => *i,
                     None if self.group_rows.len() >= GROUPS_IN_MEMORY => {
@@ -904,37 +1017,63 @@ impl Aggregator {
         }
     }
 
-    /// The answer, once the query ended (or was stopped at the cap).
-    pub fn finish(&mut self) -> Result<ChartAggregate> {
-        if self.target.is_none() {
-            let col = self.missing.take();
-            return Err(Error::Query(match col {
-                Some(c) => format!("la consulta no devolvió la columna «{c}»"),
-                None => "la consulta no devolvió filas para el gráfico".into(),
-            }));
+    /// Why there is nothing to aggregate: the query gave no result set
+    /// with the columns asked for.
+    fn no_target(&mut self) -> Result<()> {
+        if self.target.is_some() {
+            return Ok(());
         }
+        let col = self.missing.take();
+        Err(Error::Query(match col {
+            Some(c) => format!("la consulta no devolvió la columna «{c}»"),
+            None => "la consulta no devolvió filas para el gráfico".into(),
+        }))
+    }
+
+    /// The groups, once the query ended (or was stopped at the cap): every
+    /// one of them, sorted by their keys; without keys, the total (of no
+    /// rows too). Only for [`ChartKind::Group`].
+    pub fn finish_groups(&mut self) -> Result<Grouped> {
+        let ChartKind::Group(spec) = &self.kind else {
+            return Err(Error::Query("el agregador no agrupa por columnas".into()));
+        };
+        let spec = spec.clone();
+        self.no_target()?;
+        self.groups.clear();
+        let mut groups: Vec<GroupStats> = std::mem::take(&mut self.group_rows)
+            .into_iter()
+            .map(|(keys, n, accs)| GroupStats {
+                keys,
+                n,
+                values: accs
+                    .iter()
+                    .zip(&spec.measures)
+                    .map(|(a, m)| a.value(m.func))
+                    .collect(),
+                numbers: accs.iter().map(|a| a.nums).collect(),
+            })
+            .collect();
+        groups.sort_by(|a, b| order_keys(&a.keys, &b.keys));
+        if spec.x.is_none() && groups.is_empty() {
+            groups.push(empty_total(&spec));
+        }
+        Ok(Grouped {
+            groups,
+            rows_scanned: self.rows,
+            rows_capped: self.capped,
+            groups_dropped: self.groups_dropped,
+        })
+    }
+
+    /// The chart's answer, once the query ended (or was stopped at the
+    /// cap).
+    pub fn finish(&mut self) -> Result<ChartAggregate> {
+        self.no_target()?;
         let mut out = match &self.kind {
             ChartKind::Group(spec) => {
-                let mut rows: Vec<GroupRow> = std::mem::take(&mut self.group_rows)
-                    .into_iter()
-                    .map(|((x, split), n, accs)| GroupRow {
-                        x,
-                        split,
-                        n,
-                        values: accs
-                            .iter()
-                            .zip(&spec.measures)
-                            .map(|(a, m)| a.value(m.func))
-                            .collect(),
-                    })
-                    .collect();
-                rows.sort_by(|a, b| {
-                    order_labels(&a.x, &b.x).then_with(|| order_labels(&a.split, &b.split))
-                });
-                if spec.x.is_none() && rows.is_empty() {
-                    rows.push(empty_total(spec));
-                }
-                shape(rows, spec, AggregateMethod::Client, self.groups_dropped)
+                let spec = spec.clone();
+                let g = self.finish_groups()?;
+                shape(g.groups, &spec, AggregateMethod::Client, g.groups_dropped)
             }
             ChartKind::Histogram { bins, .. } => ChartAggregate {
                 histogram: Some(histogram(&self.values, *bins, self.nulls, self.non_numeric)),
@@ -1125,6 +1264,7 @@ mod tests {
             split: split.map(Into::into),
             measures,
             max_groups,
+            more: Vec::new(),
         }
     }
 
@@ -1325,6 +1465,57 @@ mod tests {
     }
 
     #[test]
+    fn integer_sums_go_through_a_float_where_they_overflow() {
+        let s = spec(
+            "r",
+            None,
+            vec![m(Some("v"), AggFn::Sum), m(Some("v"), AggFn::Avg)],
+            10,
+        );
+        let sql = |d: &str| {
+            grouped_sql(&SqlShape::for_dialect(d).unwrap(), "SELECT * FROM t", &s).unwrap()
+        };
+        // T-SQL (SQL Server, Sybase), DB2 and Teradata sum an INT as an INT.
+        assert!(
+            sql("mssql").contains("SUM([v] * 1.0E0) AS [dbine_m0], AVG([v] * 1.0E0) AS [dbine_m1]")
+        );
+        assert!(sql("sybase").contains("SUM([v] * 1.0E0) AS [dbine_m0]"));
+        for d in ["db2", "teradata"] {
+            assert!(
+                sql(d).contains("SUM(\"v\" * 1.0E0) AS \"dbine_m0\", AVG(\"v\" * 1.0E0)"),
+                "{d}"
+            );
+        }
+        // PostgreSQL's SUM of an INT is a BIGINT: left as it is.
+        assert!(sql("postgres").contains("SUM(\"v\") AS \"dbine_m0\", AVG(\"v\") AS"));
+    }
+
+    #[test]
+    fn backslash_escaping_dialects_escape_it_in_names() {
+        let s = spec("a\\", Some("b`c"), vec![m(None, AggFn::Count)], 10);
+        for d in ["bigquery", "clickhouse", "spanner"] {
+            let sql =
+                grouped_sql(&SqlShape::for_dialect(d).unwrap(), "SELECT * FROM t", &s).unwrap();
+            assert!(
+                sql.contains("`a\\\\` AS `dbine_g0`, `b\\`c` AS `dbine_g1`"),
+                "{d}: {sql}"
+            );
+        }
+        // MySQL (and Hive, Spark, Drill) take a backslash as it is and
+        // double the backtick.
+        let my = grouped_sql(
+            &SqlShape::for_dialect("mysql").unwrap(),
+            "SELECT * FROM t",
+            &s,
+        )
+        .unwrap();
+        assert!(
+            my.contains("`a\\` AS `dbine_g0`, `b``c` AS `dbine_g1`"),
+            "{my}"
+        );
+    }
+
+    #[test]
     fn grouped_rows_become_categories_and_series() {
         let s = spec(
             "r",
@@ -1427,6 +1618,114 @@ mod tests {
             (out.method, out.rows_scanned, out.rows_capped),
             (AggregateMethod::Client, Some(7), false)
         );
+    }
+
+    fn feed_groups(kind: ChartKind, cap: u64, columns: &[&str], rows: &[Vec<Value>]) -> Grouped {
+        let mut a = Aggregator::new(kind, cap).unwrap();
+        a.begin(0, &[]).unwrap();
+        a.begin(1, &cols(columns)).unwrap();
+        for r in rows {
+            a.row(1, r).unwrap();
+        }
+        a.finish_groups().unwrap()
+    }
+
+    #[test]
+    fn the_client_groups_by_every_key() {
+        let mut s = spec(
+            "r",
+            Some("c"),
+            vec![m(None, AggFn::Count), m(Some("v"), AggFn::Sum)],
+            10,
+        );
+        s.more = vec!["k".into()];
+        let rows = vec![
+            vec![json!("b"), json!("x"), json!(2), json!(1)],
+            vec![json!("a"), json!("x"), json!(10), json!("4")],
+            vec![json!("b"), json!("x"), json!(2), json!(null)],
+            vec![json!("a"), json!(null), json!(9), json!(5)],
+            vec![json!("a"), json!("x"), json!(9), json!("z")],
+        ];
+        let g = feed_groups(ChartKind::Group(s), 1_000, &["r", "c", "k", "v"], &rows);
+        let keys: Vec<Vec<Option<&str>>> = g
+            .groups
+            .iter()
+            .map(|x| x.keys.iter().map(|k| k.as_deref()).collect())
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                vec![Some("a"), Some("x"), Some("9")],
+                vec![Some("a"), Some("x"), Some("10")],
+                vec![Some("a"), None, Some("9")],
+                vec![Some("b"), Some("x"), Some("2")],
+            ]
+        );
+        assert_eq!(
+            (g.groups[3].n, g.groups[3].values.clone()),
+            (2, vec![Some(2.0), Some(1.0)])
+        );
+        assert_eq!(g.groups[0].values, vec![Some(1.0), None]); // "z" counts as a row, sums nothing
+        assert_eq!(
+            (g.rows_scanned, g.rows_capped, g.groups_dropped),
+            (5, false, false)
+        );
+    }
+
+    #[test]
+    fn the_client_counts_the_numbers_an_average_divides_by() {
+        let s = spec(
+            "r",
+            None,
+            vec![m(Some("v"), AggFn::Sum), m(Some("v"), AggFn::Count)],
+            10,
+        );
+        let rows = vec![
+            vec![json!("a"), json!(10)],
+            vec![json!("a"), json!("n/a")],
+            vec![json!("a"), json!(null)],
+        ];
+        let g = feed_groups(ChartKind::Group(s.clone()), 100, &["r", "v"], &rows);
+        // COUNT(v) counts "n/a"; the sum, and an average's divisor, only 10.
+        assert_eq!(
+            (g.groups[0].values.clone(), g.groups[0].numbers.clone()),
+            (vec![Some(10.0), Some(2.0)], vec![1, 1])
+        );
+        // The server's groups carry none (its COUNT of a summed column counts numbers).
+        let server =
+            groups_from_grouped(&s, &[vec![json!("a"), json!(2), json!(10), json!(1)]]).unwrap();
+        assert!(server[0].numbers.is_empty());
+    }
+
+    #[test]
+    fn a_total_without_keys_is_one_group_even_with_no_rows() {
+        let s = AggregateSpec {
+            x: None,
+            split: None,
+            more: vec![],
+            measures: vec![m(None, AggFn::Count), m(Some("v"), AggFn::Sum)],
+            max_groups: 1,
+        };
+        let g = feed_groups(ChartKind::Group(s), 10, &["v"], &[]);
+        assert_eq!(
+            g.groups,
+            vec![GroupStats {
+                keys: vec![],
+                n: 0,
+                values: vec![Some(0.0), None],
+                numbers: vec![],
+            }]
+        );
+        let h = Aggregator::new(
+            ChartKind::Histogram {
+                column: "v".into(),
+                bins: 3,
+            },
+            10,
+        )
+        .unwrap()
+        .finish_groups();
+        assert!(h.is_err());
     }
 
     #[test]
@@ -1626,6 +1925,7 @@ mod tests {
             split: None,
             measures,
             max_groups: 1000,
+            more: Vec::new(),
         }
     }
 
@@ -1713,5 +2013,114 @@ mod tests {
         let got: Vec<Option<f64>> = out.series.iter().map(|x| x.values[0]).collect();
         assert_eq!(got, vec![Some(0.0), Some(0.0), None, None, None, None]);
         assert_eq!(out.rows_scanned, Some(0));
+    }
+
+    #[test]
+    fn extra_keys_group_after_x_and_split() {
+        let mut s = spec(
+            "r",
+            Some("c"),
+            vec![m(None, AggFn::Count), m(Some("v"), AggFn::Sum)],
+            100_000,
+        );
+        s.more = vec!["k".into()];
+        assert_eq!(s.keys(), vec!["r", "c", "k"]);
+        assert_eq!(
+            grouped_sql(&SqlShape::ansi(), "SELECT * FROM t", &s).unwrap(),
+            "SELECT \"r\" AS \"dbine_g0\", \"c\" AS \"dbine_g1\", \"k\" AS \"dbine_g2\", COUNT(*) AS \"dbine_n\", COUNT(*) AS \"dbine_m0\", SUM(\"v\") AS \"dbine_m1\"\n\
+             FROM (\nSELECT * FROM t\n) AS dbine_q\nGROUP BY \"r\", \"c\", \"k\"\nORDER BY \"r\", \"c\", \"k\"\nLIMIT 100001"
+        );
+    }
+
+    #[test]
+    fn extra_key_names_are_quoted_per_dialect() {
+        let mut s = spec("r", Some("c"), vec![m(None, AggFn::Count)], 10);
+        s.more = vec!["a\"b'c\\;d]e`f".into()];
+        let sql = |d: &str| {
+            grouped_sql(&SqlShape::for_dialect(d).unwrap(), "SELECT * FROM t", &s).unwrap()
+        };
+        assert!(sql("postgres").contains("\"a\"\"b'c\\;d]e`f\" AS \"dbine_g2\""));
+        assert!(sql("mssql").contains("[a\"b'c\\;d]]e`f] AS [dbine_g2]"));
+        assert!(sql("mysql").contains("`a\"b'c\\;d]e``f` AS `dbine_g2`"));
+    }
+
+    #[test]
+    fn more_keys_are_checked() {
+        let mut s = spec("r", None, vec![m(None, AggFn::Count)], 10);
+        s.more = vec!["k".into()];
+        assert!(validate(&s).is_err()); // needs a split
+        s.split = Some("c".into());
+        assert_eq!(validate(&s).unwrap().more, vec!["k".to_string()]);
+        s.more = vec![" ".into()];
+        assert!(validate(&s).is_err()); // blank key
+        s.more = (0..7).map(|i| format!("k{i}")).collect(); // 9 keys
+        assert!(validate(&s).is_err());
+        s.more = vec!["k".into()];
+        s.max_groups = 500_000;
+        assert_eq!(validate(&s).unwrap().max_groups, MAX_GROUPS);
+    }
+
+    #[test]
+    fn grouped_rows_keep_every_key() {
+        let mut s = spec(
+            "r",
+            Some("c"),
+            vec![m(Some("v"), AggFn::Sum), m(Some("v"), AggFn::Count)],
+            10,
+        );
+        s.more = vec!["k".into()];
+        let rows = vec![
+            vec![
+                json!("n"),
+                json!("a"),
+                json!(1),
+                json!(3),
+                json!("30.5"),
+                json!(2),
+            ],
+            vec![
+                json!("n"),
+                json!(null),
+                json!(true),
+                json!(1),
+                json!(null),
+                json!(0),
+            ],
+        ];
+        assert_eq!(
+            groups_from_grouped(&s, &rows).unwrap(),
+            vec![
+                GroupStats {
+                    keys: vec![Some("n".into()), Some("a".into()), Some("1".into())],
+                    n: 3,
+                    values: vec![Some(30.5), Some(2.0)],
+                    numbers: vec![],
+                },
+                GroupStats {
+                    keys: vec![Some("n".into()), None, Some("true".into())],
+                    n: 1,
+                    values: vec![None, Some(0.0)],
+                    numbers: vec![],
+                },
+            ]
+        );
+        assert!(
+            groups_from_grouped(&s, &[vec![json!("n"), json!("a"), json!(1), json!(3)]]).is_err()
+        );
+        let total = AggregateSpec {
+            x: None,
+            split: None,
+            more: vec![],
+            ..s.clone()
+        };
+        assert_eq!(
+            groups_from_grouped(&total, &[]).unwrap(),
+            vec![GroupStats {
+                keys: vec![],
+                n: 0,
+                values: vec![None, Some(0.0)],
+                numbers: vec![],
+            }]
+        );
     }
 }

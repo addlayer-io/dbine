@@ -1,8 +1,9 @@
 //! A chart over a query's whole result, aggregated on the server: the
 //! query (one q statement that gives a table) inside a q-sql `select … by`,
 //! with the columns [`aggregate::grouped_sql`] gives SQL engines
-//! (`dbine_g0`, `dbine_g1`, `dbine_n`, `dbine_m0`…), sorted by the groups
-//! and cut to `max_groups + 1` rows. The measures follow SQL's semantics:
+//! (`dbine_g0`, `dbine_g1`, `dbine_g2`… for every grouping key, `dbine_n`,
+//! `dbine_m0`…), sorted by the groups and cut to `max_groups + 1` rows.
+//! The measures follow SQL's semantics:
 //! `COUNT(c)` counts non-null cells, and `SUM`, `AVG`, `MIN`, `MAX` skip
 //! nulls and give none over a group without numbers.
 
@@ -49,13 +50,12 @@ pub fn grouped(query: &str, spec: &AggregateSpec) -> Result<String> {
         };
         cols.push(format!("dbine_m{i}:{e}"));
     }
-    let mut by = Vec::new();
-    if let Some(x) = &spec.x {
-        by.push(format!("dbine_g0:{}", name(x).ok_or_else(unsupported)?));
-    }
-    if let Some(s) = &spec.split {
-        by.push(format!("dbine_g1:{}", name(s).ok_or_else(unsupported)?));
-    }
+    let by = spec
+        .keys()
+        .into_iter()
+        .enumerate()
+        .map(|(i, k)| Ok(format!("dbine_g{i}:{}", name(k).ok_or_else(unsupported)?)))
+        .collect::<Result<Vec<_>>>()?;
     // The closing parenthesis on a line of its own: a trailing `/ comment`
     // in the query doesn't swallow it.
     let from = format!("from 0!({inner}\n )");
@@ -92,6 +92,7 @@ mod tests {
                 })
                 .collect(),
             max_groups: 100,
+            more: Vec::new(),
         }
     }
 
@@ -136,6 +137,26 @@ mod tests {
             "select dbine_n:count i, dbine_m0:{$[0h=type x;count x;sum not null x]} sz, \
              dbine_m1:max px from 0!(trade\n )"
         );
+    }
+
+    #[test]
+    fn extra_keys_join_the_by() {
+        let mut s = spec(Some("sym"), Some("side"), &[(None, AggFn::Count)]);
+        s.more = vec!["venue".into()];
+        assert_eq!(
+            grouped("trade", &s).unwrap(),
+            "101 sublist `dbine_g0`dbine_g1`dbine_g2 xasc 0!select dbine_n:count i, \
+             dbine_m0:count i by dbine_g0:sym, dbine_g1:side, dbine_g2:venue from 0!(trade\n )"
+        );
+        // A name q-sql can't take (quotes, a backslash, a semicolon): the
+        // rows are grouped in DBine.
+        for bad in ["a;b", "a'b", "a\"b", "a\\b"] {
+            s.more = vec![bad.into()];
+            assert!(
+                matches!(grouped("trade", &s), Err(Error::Unsupported(_))),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

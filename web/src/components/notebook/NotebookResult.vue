@@ -9,6 +9,7 @@ import { formatParamValues } from '../../composables/notebookParams';
 import {
   readCellCharts, sameJson, storableCharts, writeCellCharts, type CellCharts, type ChartState, type MapSettings, type StoredChart,
 } from '../../composables/chartSettings';
+import type { PivotSettings } from '../../composables/pivotSettings';
 import { useSettingsStore } from '../../stores/settings';
 import ResultsPane, { type View } from '../ResultsPane.vue';
 import ChartTabs from './ChartTabs.vue';
@@ -84,7 +85,7 @@ const height = computed(() => {
   return Math.min(380, Math.max(150, 96 + rows * 24));
 });
 const stored = computed(() => readCellCharts(props.chart));
-const VIEWS: View[] = ['table', 'chart', 'tree', 'map'];
+const VIEWS: View[] = ['table', 'chart', 'tree', 'map', 'pivot'];
 const initialView = computed(() => VIEWS.find((v) => v === stored.value.view));
 const EMPTY: StoredChart = { title: '', settings: null, points: null, aggregate: null };
 /** At least one chart (a cell that never showed one gets it on first view). */
@@ -122,6 +123,10 @@ function onChart({ points, aggregate, ...settings }: ChartState) {
 }
 function onMap(m: MapSettings) {
   commit({ ...stored.value, view: 'map', map: m });
+}
+/** The pivot table's settings (never its numbers). */
+function onPivot(p: PivotSettings) {
+  commit({ ...stored.value, view: 'pivot', pivot: p });
 }
 const titles = computed(() => charts.value.map((c) => c.title));
 function selectChart(i: number) {
@@ -224,9 +229,11 @@ const cut = computed(() => !!counts.value?.truncated && !props.running);
         :chart-aggregate="activeChart.aggregate"
         :chart-key="chartKey"
         :map-settings="stored.map"
+        :pivot-settings="stored.pivot ?? null"
         @update:view="onView"
         @update:chart-settings="onChart"
         @update:map-settings="onMap"
+        @update:pivot-settings="onPivot"
       >
         <template #chartTabs>
           <ChartTabs :titles="titles" :active="active" @select="selectChart" @add="addChart" @rename="renameChart" @remove="removeChart" />

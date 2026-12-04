@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "연결 “{0}”에 프로덕션 태그 “{1}”이(가) 있습니다. AI는 이 연결에서 읽기를 넘어서지 않습니다.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces에는 사용자 정의 함수가 없습니다",
   "este motor no informa los parámetros de sus rutinas": "이 엔진은 루틴의 매개변수 정보를 제공하지 않습니다",
-  "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다"
+  "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "셀을 실행하면 전체 결과 기준으로 피벗 테이블을 계산합니다",
+  "agregador de la tabla dinámica": "피벗 테이블 집계기",
+  "el agregador no agrupa por columnas": "집계기는 열별로 그룹화하지 않습니다",
+  "elegí al menos un valor para la tabla dinámica": "피벗 테이블에 값을 하나 이상 선택하세요",
+  "falta una columna de agrupación": "그룹화 열이 없습니다",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "전체 결과 기준 피벗 테이블은 쿼리 하나만 읽습니다. 해당 쿼리만 남기세요",
+  "las columnas de agrupación extra van después del eje X y de la serie": "추가 그룹화 열은 X축과 계열 뒤에 옵니다",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "이 셀이 읽는 DataFrame이 실행 이후 변경되었습니다. 다시 실행하여 전체 결과 기준으로 피벗 테이블을 계산하세요",
+  "no hay consulta para la tabla dinámica": "피벗 테이블에 사용할 쿼리가 없습니다",
+  "se agrupa por {0} columnas como máximo": "최대 {0}개 열까지 그룹화할 수 있습니다",
+  "«{0}» está dos veces entre filas y columnas": "'{0}'이(가) 행과 열에 두 번 있습니다"
 }

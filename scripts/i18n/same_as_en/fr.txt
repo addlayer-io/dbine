@@ -595,3 +595,4 @@ backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
 format.json:nav
 format.json:indent.standard
 format.json:connection.label
+pivot.json:total

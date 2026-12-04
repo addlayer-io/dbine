@@ -653,7 +653,9 @@ async fn bulk_load_sends_typed_batches() {
 #[tokio::test]
 #[ignore]
 async fn charts_aggregate_on_the_server() {
-    use dbine_driver::aggregate::{from_grouped, AggFn, AggregateSpec, ChartAggregate, Measure};
+    use dbine_driver::aggregate::{
+        from_grouped, groups_from_grouped, AggFn, AggregateSpec, ChartAggregate, Measure,
+    };
     let d = dbine_driver_kdb::drivers().remove(0);
     let mut s = d.connect(&cfg(false), None).await.unwrap();
     run(
@@ -691,6 +693,7 @@ async fn charts_aggregate_on_the_server() {
             measure(Some("px"), AggFn::Max),
         ],
         max_groups: 100,
+        more: Vec::new(),
     };
     let a = agg(
         d.as_ref(),
@@ -722,6 +725,7 @@ async fn charts_aggregate_on_the_server() {
             split: Some("side".into()),
             measures: vec![measure(None, AggFn::Count)],
             max_groups: 100,
+            more: Vec::new(),
         },
         "select from dbine_ag",
     )
@@ -756,12 +760,34 @@ async fn charts_aggregate_on_the_server() {
             split: None,
             measures: vec![measure(Some("px"), AggFn::Min)],
             max_groups: 1,
+            more: Vec::new(),
         },
         "select sum px by sym from dbine_ag",
     )
     .await;
     assert_eq!(a.series[0].values, [Some(0.0)]);
     assert_eq!(a.rows_scanned, Some(4));
+
+    // A pivot's three keys: every one in the `by`.
+    let spec = AggregateSpec {
+        x: Some("sym".into()),
+        split: Some("side".into()),
+        more: vec!["note".into()],
+        measures: vec![measure(None, AggFn::Count), measure(Some("px"), AggFn::Sum)],
+        max_groups: 100,
+    };
+    let statement = d.aggregate_query("select from dbine_ag", &spec).unwrap();
+    let mut out = QueryOutcome::default();
+    ro.run_read_only(&statement, 101, &mut out)
+        .await
+        .unwrap_or_else(|e| panic!("{statement}: {e}"));
+    let groups = groups_from_grouped(&spec, &out.results[0].rows).unwrap();
+    assert_eq!(groups.len(), 6, "{groups:?}");
+    let g = groups
+        .iter()
+        .find(|g| g.keys == [Some("b".into()), Some("sell".into()), Some("y".into())])
+        .unwrap_or_else(|| panic!("{groups:?}"));
+    assert_eq!((g.n, g.values[1]), (1, Some(3.0)));
     run(&mut s, "delete dbine_ag from `.").await;
 }
 
