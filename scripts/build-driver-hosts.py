@@ -40,10 +40,15 @@ warnings, and if no released app can run what's built it fails (release the
 app first). --no-catalog skips plugins.json and its check.
 
 An app release spreads the builds over several CI jobs: --shard I/N builds
-only every N-th host to build (from the I-th, counting from 0) into <out-dir>
-and writes nothing else (no checks, index or catalog: the full run does
-them). The full run then takes --prebuilt <dir>, the shards' .gz files, and
-builds only the hosts that aren't there.
+only every N-th host to build (from the I-th, counting from 0) into <out-dir>,
+each with its manifest (<host>.manifest.json: what the built host prints with
+--manifest), and writes nothing else (no checks, index or catalog: the full
+run does them). The full run then takes --prebuilt <dir>, the shards' files:
+it builds only the hosts that aren't there and reads each driver's manifest
+from there. A driver without one (and every driver, without --prebuilt) gets
+it from a host built with just that driver, one at a time; never from one
+host with all of them (in 1.8.0, every driver new, that took over 23 GB and
+4 h).
 
 Cross-compiling (Windows from macOS): CARGO_BUILD="cargo xwin build".
 Hosts to build at once: DBINE_DRIVER_JOBS (default: one per four CPUs, up
@@ -117,6 +122,55 @@ def check_new(pkg, version, entries, protocol, epoch, ids):
         if gone:
             errors.append(f"- **{pkg}** {version}: ya no tiene los motores {', '.join(gone)} que tenía {prev}; las apps instaladas los perderían. Si es a propósito, subí drivers-epoch.")
     return errors
+
+
+def host_name(pkg, driver_id, target):
+    """A host's file name without its extension: `.gz` is the host,
+    `.manifest.json` what it says about its driver (a shard writes both)."""
+    return f"dbine-driver-{pkg}-{driver_id}-{target}"
+
+
+def host_manifest(pkg, cmd, env=None):
+    """What the host `cmd` says about the driver `pkg` (`--manifest`): the
+    entries of that package only (a host also lists the built-in ones)."""
+    return [m for m in json.loads(run([*cmd, "--manifest"], env=env, capture=True)) if m["package"] == pkg]
+
+
+def build_manifest(pkg, driver_id, native, target_dir):
+    """The manifest of `pkg` from a host built with just that driver: for the
+    target when it runs here (`native`), else for this machine. With the env
+    and target dir of its release build, that build then finds it done."""
+    env = dict(os.environ, DBINE_DRIVER_VERSION=driver_id, CARGO_TARGET_DIR=str(target_dir))
+    cmd = ["cargo", "run", "--quiet", "-p", "dbine-plugin-host", "--release", *native, "--no-default-features", "--features", pkg, "--"]
+    return host_manifest(pkg, cmd, env)
+
+
+def write_manifest(out, pkg, driver_id, target, binary, target_dir):
+    """A shard's manifest of the host it just built, next to its .gz, for the
+    full run (--prebuilt). The host prints it itself; a host for another
+    system that can't run here gets a host for this machine instead."""
+    try:
+        manifest = host_manifest(pkg, [str(binary)])
+    except OSError:
+        manifest = build_manifest(pkg, driver_id, [], target_dir)
+    (out / f"{host_name(pkg, driver_id, target)}.manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), "utf-8")
+
+
+def todo_manifests(todo, target, prebuilt, native, target_dir):
+    """The manifests of the drivers to publish: the one each driver's shard
+    wrote in `prebuilt`, else one from a host built with just that driver,
+    one driver at a time. Never one host with all of them: in 1.8.0 (every
+    driver new) that build took over 23 GB and 4 h. Returns the manifest and
+    the drivers built here for it."""
+    manifest, built = [], []
+    for pkg, _, driver_id, *_ in todo:
+        file = Path(prebuilt) / f"{host_name(pkg, driver_id, target)}.manifest.json" if prebuilt else None
+        if file and file.is_file():
+            manifest += [m for m in json.loads(file.read_text("utf-8")) if m["package"] == pkg]
+        else:
+            manifest += build_manifest(pkg, driver_id, native, target_dir)
+            built.append(pkg)
+    return manifest, built
 
 
 def parse_args(argv=None):
@@ -250,14 +304,17 @@ def main():
         todo.append((pkg, version, driver_id, own, shared, declared))
 
     # What each driver to build says about itself, from this code: the
-    # manifest of the versions built now, and the checks that need it. Only
-    # when something gets built (a full host with every driver is a long
-    # build), and from a host with just those drivers: it says the same about
-    # them. A shard skips it (and the checks that use it): the full run does them.
-    manifest = []
+    # manifest of the versions built now, and the checks that need it. From
+    # the files the shards wrote next to their hosts (--prebuilt), else from
+    # a host with just that driver, one at a time (todo_manifests). A shard
+    # skips it (and the checks that use it): it writes each host's manifest
+    # once built, and the full run does the checks.
+    base_dir = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
+    manifest, manifest_built = [], []
     if todo and not shard:
-        features = ["--no-default-features", "--features", ",".join(sorted(t[0] for t in todo))]
-        manifest = json.loads(run(["cargo", "run", "--quiet", "-p", "dbine-plugin-host", "--release", *native, *features, "--", "--manifest"], capture=True))
+        manifest, manifest_built = todo_manifests(todo, target, args.prebuilt, native, base_dir)
+        if args.prebuilt and manifest_built:
+            warnings.append(f"- Sin manifiesto en {args.prebuilt} (no lo dejó su shard): se compiló acá el host de {', '.join(manifest_built)} para leerlo.")
         for pkg, version, _, _, _, _ in todo:
             ids = [m["info"]["id"] for m in manifest if m["package"] == pkg]
             errors += check_new(pkg, version, index["drivers"][pkg], protocol, epoch, ids)
@@ -295,16 +352,16 @@ def main():
     # Each host is the same binary with other features, so builds that run at
     # once need their own target dirs (slot 0 keeps the usual one).
     jobs = build_jobs(len(todo))
-    base_dir = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
     slots = queue.Queue()
     for i in range(jobs):
         slots.put(base_dir if i == 0 else base_dir / f"driver-hosts-{i}")
     failed = threading.Event()
 
     def build(pkg, driver_id):
-        """Build one host and gzip it into `out` (or take it from --prebuilt);
-        the file name, or None if skipped after another build failed."""
-        file = f"dbine-driver-{pkg}-{driver_id}-{target}.gz"
+        """Build one host and gzip it into `out` (or take it from --prebuilt),
+        with its manifest next to it in a shard; the file name, or None if
+        skipped after another build failed."""
+        file = f"{host_name(pkg, driver_id, target)}.gz"
         if args.prebuilt and (Path(args.prebuilt) / file).is_file():
             print(f"== {pkg} {driver_id}: ya compilado ({args.prebuilt})", flush=True)
             shutil.copyfile(Path(args.prebuilt) / file, out / file)
@@ -328,6 +385,8 @@ def main():
             binary = target_dir / target / "release" / f"dbine-plugin-host{exe}"
             with open(binary, "rb") as src, gzip.open(out / file, "wb", compresslevel=9) as dst:
                 shutil.copyfileobj(src, dst)
+            if shard:
+                write_manifest(out, pkg, driver_id, target, binary, target_dir)
             return file
         except BaseException:
             failed.set()
@@ -397,6 +456,7 @@ def main():
     lines += [f"- Compilados: {len(built)}" + (": " + ", ".join(f"{p} {v}" for p, v, _ in built) if built else "")]
     lines += [f"- Reutilizados: {len(reused)}"]
     if built:
+        lines += [f"- Manifiestos: {len(built) - len(manifest_built)} de los shards (--prebuilt), {len(manifest_built)} de un host con solo ese driver"]
         lines += [f"- Piden la app {min(filter(None, (t[5] for t in todo)), key=driver_index.version_key)} o posterior"
                   + (" (algunos más nueva, por su min-app)" if len({t[5] for t in todo}) > 1 else "")]
     if skipped:
