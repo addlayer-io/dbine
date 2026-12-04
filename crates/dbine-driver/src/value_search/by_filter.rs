@@ -91,8 +91,16 @@ fn cell_in_first(row: &[Value], column: &str) -> Option<Value> {
     Some(Value::String(cell_text(first).into_owned()))
 }
 
+/// An error that is the column's (the driver can't filter it, or the server
+/// refused its query): the other columns go on. Anything else (a cancel, a
+/// lost connection) ends the table at once.
+fn column_problem(e: &Error) -> bool {
+    matches!(e, Error::Unsupported(_)) || e.is_query()
+}
+
 /// One filtered browse per candidate column. A column the driver refuses
-/// (`Unsupported`), or whose query fails, is skipped and the others go on;
+/// (`Unsupported`), or whose query the server refuses, is skipped and the
+/// others go on (a cancel or a lost connection ends the table at once);
 /// when none could run: the first refusal or error. Every text and UUID
 /// hit is checked again here, since a server's filter may match more than
 /// the value (case, an unescaped character).
@@ -121,15 +129,19 @@ pub async fn run(
         let browse = session.browse_query(table, remaining);
         let query = match driver.filtered_browse(&browse, &filters) {
             Ok(q) => q,
-            Err(e) => {
+            Err(e) if column_problem(&e) => {
                 failed.get_or_insert(e);
                 continue;
             }
+            Err(e) => return Err(e),
         };
         let mut out = QueryOutcome::default();
-        if let Err(e) = session.execute(&query, remaining as usize, &mut out).await {
-            failed.get_or_insert(e);
-            continue;
+        match session.execute(&query, remaining as usize, &mut out).await {
+            Err(e) if column_problem(&e) => {
+                failed.get_or_insert(e);
+                continue;
+            }
+            r => r?,
         }
         if let Some(e) = out.error.take() {
             failed.get_or_insert(Error::Query(e));
@@ -442,6 +454,10 @@ mod tests {
         columns: Vec<&'static str>,
         rows: Vec<Vec<serde_json::Value>>,
         failing: Vec<&'static str>,
+        /// A query on this column ends with this error (a cancel, a lost
+        /// connection), and the calls after it are recorded.
+        abort: Option<(&'static str, fn() -> Error)>,
+        calls: usize,
     }
 
     #[async_trait]
@@ -465,6 +481,12 @@ mod tests {
             format!("browse {} {limit}", obj.name)
         }
         async fn execute(&mut self, text: &str, _: usize, out: &mut QueryOutcome) -> Result<()> {
+            self.calls += 1;
+            if let Some((c, e)) = self.abort {
+                if text.contains(&format!("\"column\":\"{c}\"")) {
+                    return Err(e());
+                }
+            }
             if let Some(c) = self
                 .failing
                 .iter()
@@ -495,6 +517,8 @@ mod tests {
             columns: vec!["name", "city"],
             rows: vec![vec![json!("Ana"), json!("x")]],
             failing: vec!["city"],
+            abort: None,
+            calls: 0,
         };
         let r = ready(run(&mut s, &fake(vec![]), &two_columns(10))).unwrap();
         let cols: Vec<&str> = r.hits.iter().map(|h| h.column.as_str()).collect();
@@ -513,6 +537,34 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_or_a_lost_connection_ends_the_table() {
+        // Not a column's problem: the next column isn't asked for.
+        let aborts: [(fn() -> Error, &str); 3] = [
+            (|| Error::Cancelled, "cancelado"),
+            (
+                || Error::Connect("se perdió la conexión".into()),
+                "se perdió la conexión",
+            ),
+            (
+                || Error::State("la sesión se cerró".into()),
+                "la sesión se cerró",
+            ),
+        ];
+        for (e, says) in aborts {
+            let mut s = Answer {
+                columns: vec!["name", "city"],
+                rows: vec![vec![json!("Ana"), json!("Ana")]],
+                failing: vec![],
+                abort: Some(("name", e)),
+                calls: 0,
+            };
+            let got = ready(run(&mut s, &fake(vec![]), &two_columns(10))).unwrap_err();
+            assert_eq!(got.to_string(), says);
+            assert_eq!(s.calls, 1, "{says}");
+        }
+    }
+
+    #[test]
     fn hits_are_checked_again_whatever_the_case() {
         // The server's filter over-matched ("Anabel" for exact "Ana", a tab
         // it didn't escape…): only the cells that hold the value are hits.
@@ -523,6 +575,8 @@ mod tests {
                 vec![json!("ANA"), json!("x")],
             ],
             failing: vec![],
+            abort: None,
+            calls: 0,
         };
         let exact = ValueSearch {
             mode: ValueMatch::Exact,
@@ -562,6 +616,8 @@ mod tests {
             columns: vec!["n"],
             rows: vec![vec![node]],
             failing: vec![],
+            abort: None,
+            calls: 0,
         };
         for (value, mode) in [
             ("Ana Paula", ValueMatch::Exact),
