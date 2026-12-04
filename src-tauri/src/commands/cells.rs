@@ -199,7 +199,7 @@ mod tests {
     /// stays under the plugin protocol's frame.
     #[test]
     fn hex_of_the_whole_limit_fits_the_plugin_frame() {
-        assert!(2 * MAX_VIEWER_BYTES + (1 << 20) < 512 << 20);
+        const { assert!(2 * MAX_VIEWER_BYTES + (1 << 20) < 512 << 20) };
     }
 
     fn args(key: Vec<(String, serde_json::Value)>, column: &str, max_bytes: u64) -> CellValueArgs {
