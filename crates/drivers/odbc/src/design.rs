@@ -1652,13 +1652,18 @@ pub fn filtered_browse(p: &Preset, browse: &str, filters: &[ColumnFilter]) -> Re
         true_literal: f.true_literal,
         false_literal: f.false_literal,
     };
+    let jet = matches!(eng(p), Eng::Access | Eng::DBase);
     let mut parts = Vec::new();
     for c in filters {
-        let cond = sql_condition(std::slice::from_ref(c), &style)?;
         let like = matches!(
             c.op,
             FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith
         );
+        if like && jet {
+            parts.push(jet_like(c, quote, &literal)?);
+            continue;
+        }
+        let cond = sql_condition(std::slice::from_ref(c), &style)?;
         parts.push(match cond.strip_suffix(" ESCAPE '\\'") {
             Some(s) if like && backslash => s.to_string(),
             _ => cond,
@@ -1667,6 +1672,43 @@ pub fn filtered_browse(p: &Preset, browse: &str, filters: &[ColumnFilter]) -> Re
     insert_where(browse, &parts.join("\n  AND ")).ok_or_else(|| {
         Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
     })
+}
+
+/// A pattern filter as Jet (Access, dBase) reads it: Jet has no ESCAPE
+/// clause, so each wildcard in the value (`%`, `_`, and `*`, `?`, `#` of
+/// its older syntax) and `[` go inside brackets, where they match only
+/// themselves.
+fn jet_like(f: &ColumnFilter, quote: Quote, literal: &dyn Fn(&Value) -> String) -> Result<String> {
+    let v = f
+        .values
+        .first()
+        .ok_or_else(|| Error::Query(format!("el filtro de «{}» necesita un valor", f.column)))?;
+    let text = v
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| v.to_string());
+    let mut esc = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        if matches!(ch, '%' | '_' | '*' | '?' | '#' | '[') {
+            esc.push('[');
+            esc.push(ch);
+            esc.push(']');
+        } else {
+            esc.push(ch);
+        }
+    }
+    let (pattern, not) = match f.op {
+        FilterOp::Contains => (format!("%{esc}%"), false),
+        FilterOp::NotContains => (format!("%{esc}%"), true),
+        FilterOp::StartsWith => (format!("{esc}%"), false),
+        _ => (format!("%{esc}"), false),
+    };
+    Ok(format!(
+        "{} {}LIKE {}",
+        quote_ident(quote, &f.column),
+        if not { "NOT " } else { "" },
+        literal(&Value::String(pattern))
+    ))
 }
 
 /// The (filtered) browse query with `ORDER BY` the grid's sort keys, quoted
@@ -2091,6 +2133,35 @@ mod tests {
     use crate::presets::PRESETS;
     use dbine_driver::{ColumnDef, ForeignKeyDef, IndexDef, KeyDef};
     use serde_json::json;
+
+    #[test]
+    fn jet_like_escapes_with_brackets() {
+        // Access and dBase (Jet) have no ESCAPE clause: a wildcard in the
+        // value goes in brackets.
+        let f = |op: FilterOp, v: &str| ColumnFilter {
+            column: "name".into(),
+            op,
+            values: vec![json!(v)],
+            sql: None,
+        };
+        for id in ["access", "dbase"] {
+            let w = filtered_browse(
+                preset(id),
+                "SELECT TOP 200 *\nFROM [t]",
+                &[
+                    f(FilterOp::Contains, "50%_off[x]*?#\\'"),
+                    f(FilterOp::StartsWith, "ab"),
+                    f(FilterOp::NotContains, "_"),
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                w,
+                "SELECT TOP 200 *\nFROM [t]\nWHERE [name] LIKE '%50[%][_]off[[]x][*][?][#]\\''%'\n  AND [name] LIKE 'ab%'\n  AND [name] NOT LIKE '%[_]%'",
+                "{id}"
+            );
+        }
+    }
 
     fn preset(id: &str) -> &'static Preset {
         PRESETS.iter().find(|p| p.id == id).unwrap()
