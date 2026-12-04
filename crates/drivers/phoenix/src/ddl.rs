@@ -493,8 +493,17 @@ pub fn filtered_browse(
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
+    // Phoenix's literals double a backslash ([`value_literal`]), as the
+    // cell path's: its lexer reads `\t` as a tab. A LIKE pattern keeps its
+    // meaning: the lexer gives `\%` back as LIKE's escaped `%`.
     let flavor = SqlFlavor::ansi();
-    let literal = |v: &Value| sql_literal(&flavor, v);
+    let literal = |v: &Value| {
+        if phoenix {
+            value_literal(v)
+        } else {
+            sql_literal(&flavor, v)
+        }
+    };
     let style = SqlFilterStyle {
         quote: Quote::Double,
         literal: &literal,
@@ -810,11 +819,40 @@ mod tests {
         ];
         assert_eq!(
             filtered_browse(browse, &filters, true).unwrap(),
-            "SELECT *\nFROM \"S\".\"T\"\nWHERE \"NOMBRE\" = 'O''Brien'\n  AND \"NOTA\" LIKE '50\\%%'\n  AND \"N\" > 2\n  AND \"BAJA\" IS NULL\n  AND \"ID\" IN (1, 2)\nLIMIT 200"
+            "SELECT *\nFROM \"S\".\"T\"\nWHERE \"NOMBRE\" = 'O''Brien'\n  AND \"NOTA\" LIKE '50\\\\%%'\n  AND \"N\" > 2\n  AND \"BAJA\" IS NULL\n  AND \"ID\" IN (1, 2)\nLIMIT 200"
         );
         assert!(filtered_browse(browse, &filters[1..2], false)
             .unwrap()
             .contains("LIKE '50\\%%' ESCAPE '\\'"));
+    }
+
+    /// Review of #310: a grid filter's value went as the standard literal,
+    /// so `C:\temp` read `\t` as a tab and matched nothing. Phoenix's
+    /// filter values double a backslash, as the cell path's; a generic
+    /// Avatica server keeps the standard literal.
+    #[test]
+    fn filter_values_double_a_backslash() {
+        use dbine_driver::{ColumnFilter, FilterOp};
+        let f = |op: FilterOp| ColumnFilter {
+            column: "P".into(),
+            op,
+            values: vec![json!("C:\\temp")],
+            sql: None,
+        };
+        let browse = "SELECT *\nFROM \"T\"";
+        assert_eq!(
+            filtered_browse(browse, &[f(FilterOp::Eq)], true).unwrap(),
+            r#"SELECT *
+FROM "T"
+WHERE "P" = 'C:\\temp'"#
+        );
+        // A LIKE pattern escapes its backslash for LIKE, then the literal
+        // doubles both.
+        let like = filtered_browse(browse, &[f(FilterOp::Contains)], true).unwrap();
+        assert!(like.ends_with(r#""P" LIKE '%C:\\\\temp%'"#), "{like}");
+        assert!(filtered_browse(browse, &[f(FilterOp::Eq)], false)
+            .unwrap()
+            .ends_with(r#""P" = 'C:\temp'"#));
     }
 
     fn t() -> TableSchema {
