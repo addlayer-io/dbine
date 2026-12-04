@@ -704,6 +704,9 @@ impl Session for ReadOnlySession {
     async fn transaction_state(&mut self) -> Result<Option<TxState>> {
         self.inner.transaction_state().await
     }
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<crate::Change>>> {
+        self.inner.script_changes(text).await
+    }
     async fn set_autocommit(&mut self, on: bool) -> Result<()> {
         self.inner.set_autocommit(on).await
     }
