@@ -35,6 +35,7 @@
 
 use super::files::{self, DataFile, FileRead};
 use crate::commands::chart::{aggregate_on, read, Fail, Stop, CLIENT_ROW_CAP};
+use crate::commands::pivot::{pivot_on, PivotGroups};
 use crate::commands::projects::sha256_hex;
 use crate::error::{CommandError, CommandResult};
 use crate::state::{AppState, SessionEntry};
@@ -44,8 +45,8 @@ use dbine_driver::aggregate::{
 use dbine_driver::sql::{name_tokens, quote_ident, Quote, ScriptDialect, TokenKind};
 use dbine_driver::transfer::{BatchSource, Cell, LoadSpec, RowBatch, TransferColumn};
 use dbine_driver::{
-    ConnectionConfig, ObjectRef, QueryOutcome, ResultColumn, RowSink, RowSinkRef, ScriptError,
-    Session,
+    ConnectionConfig, Driver, ObjectRef, QueryOutcome, ResultColumn, RowSink, RowSinkRef,
+    ScriptError, Session,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -2005,6 +2006,7 @@ pub async fn run_local(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reuse {
     Chart,
+    Pivot,
     Export,
 }
 
@@ -2014,13 +2016,24 @@ impl Reuse {
             Reuse::Chart => {
                 "Ejecutá la celda para calcular el gráfico sobre todo su resultado".into()
             }
+            Reuse::Pivot => {
+                "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado".into()
+            }
             Reuse::Export => "Ejecutá la celda para exportar todo su resultado".into(),
         })
     }
     fn changed(self) -> CommandError {
         CommandError::BadRequest(match self {
             Reuse::Chart => "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular el gráfico sobre todo su resultado".into(),
+            Reuse::Pivot => "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado".into(),
             Reuse::Export => "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para exportar todo su resultado".into(),
+        })
+    }
+    fn empty(self) -> CommandError {
+        CommandError::BadRequest(match self {
+            Reuse::Chart => "no hay consulta para el gráfico".into(),
+            Reuse::Pivot => "no hay consulta para la tabla dinámica".into(),
+            Reuse::Export => "no hay consulta para exportar".into(),
         })
     }
 }
@@ -2152,19 +2165,7 @@ pub async fn aggregate_local(
     chart: &ChartKind,
 ) -> CommandResult<ChartAggregate> {
     let sql = sql.trim();
-    if sql.is_empty() {
-        return Err(CommandError::BadRequest(
-            "no hay consulta para el gráfico".into(),
-        ));
-    }
-    if let Some(e) = files::refused(sql) {
-        return Err(CommandError::BadRequest(e));
-    }
-    let entry = state
-        .sessions
-        .get(&session_key(tab))
-        .map(|e| e.clone())
-        .ok_or_else(|| Reuse::Chart.not_run())?;
+    let entry = whole_entry(state, tab, sql, Reuse::Chart)?;
     let mut s = entry.session.lock().await;
     entry.cancelled.store(false, Ordering::SeqCst);
     let run = last_run(&entry, &mut **s, tab, sql, Reuse::Chart).await?;
@@ -2187,40 +2188,102 @@ pub async fn aggregate_local(
     .await?;
     if a.rows_scanned.is_none() && a.method == AggregateMethod::Server {
         // Groups were cut: the rows they cover, counted by DuckDB too.
-        let spec = AggregateSpec {
-            x: None,
-            split: None,
-            measures: vec![Measure {
-                column: None,
-                func: AggFn::Count,
-            }],
-            max_groups: 1,
-            more: Vec::new(),
-        };
-        if let Ok(count) = driver.aggregate_query(&run.sql, &spec) {
-            if let Ok((out, _)) = read(
-                driver.as_ref(),
-                &mut **s,
-                &run.sql,
-                &count,
-                2,
-                None,
-                None,
-                &stop,
-            )
-            .await
-            {
-                let rows = out
-                    .results
-                    .iter()
-                    .find(|r| !r.columns.is_empty())
-                    .map(|r| r.rows.as_slice())
-                    .unwrap_or_default();
-                a.rows_scanned = from_grouped(&spec, rows).ok().and_then(|t| t.rows_scanned);
-            }
-        }
+        a.rows_scanned = count_rows(driver.as_ref(), &mut **s, &run.sql, &stop).await;
     }
     Ok(a)
+}
+
+/// The pivot table over a DataFrame SQL cell's whole result: its groups by
+/// `spec`'s keys, by DuckDB on the tab's own session, over the very tables
+/// the cell's last run read. The same checks and path as the whole-result
+/// chart ([`aggregate_local`]), through the pivot's
+/// ([`crate::commands::pivot::pivot_on`]).
+pub async fn pivot_local(
+    state: &AppState,
+    tab: &str,
+    sql: &str,
+    spec: &AggregateSpec,
+) -> CommandResult<PivotGroups> {
+    let sql = sql.trim();
+    let entry = whole_entry(state, tab, sql, Reuse::Pivot)?;
+    let mut s = entry.session.lock().await;
+    entry.cancelled.store(false, Ordering::SeqCst);
+    let run = last_run(&entry, &mut **s, tab, sql, Reuse::Pivot).await?;
+    let driver = dbine_drivers::find("duckdb").ok_or_else(|| {
+        CommandError::Internal("esta versión no incluye el driver de DuckDB".into())
+    })?;
+    let stop = Stop {
+        cancel: &entry.cancel,
+        cancelled: &entry.cancelled,
+        interrupter: entry.interrupter.as_ref(),
+    };
+    let mut p = pivot_on(
+        driver.as_ref(),
+        &mut **s,
+        &run.sql,
+        spec,
+        CLIENT_ROW_CAP,
+        &stop,
+    )
+    .await?;
+    if p.rows_scanned.is_none() && p.method == AggregateMethod::Server {
+        // Groups were cut: the rows they cover, counted by DuckDB too.
+        p.rows_scanned = count_rows(driver.as_ref(), &mut **s, &run.sql, &stop).await;
+    }
+    Ok(p)
+}
+
+/// The tab's session for a whole-result read of the cell's `sql` (already
+/// trimmed): refused as a run refuses it; when the tab has no session, it
+/// asks to run the cell first.
+fn whole_entry(
+    state: &AppState,
+    tab: &str,
+    sql: &str,
+    why: Reuse,
+) -> CommandResult<Arc<SessionEntry>> {
+    if sql.is_empty() {
+        return Err(why.empty());
+    }
+    if let Some(e) = files::refused(sql) {
+        return Err(CommandError::BadRequest(e));
+    }
+    state
+        .sessions
+        .get(&session_key(tab))
+        .map(|e| e.clone())
+        .ok_or_else(|| why.not_run())
+}
+
+/// The rows of `sql` (the cell's SQL as it ran), counted by DuckDB on `s`;
+/// `None` when it can't count them.
+async fn count_rows(
+    driver: &dyn Driver,
+    s: &mut dyn Session,
+    sql: &str,
+    stop: &Stop<'_>,
+) -> Option<u64> {
+    let spec = AggregateSpec {
+        x: None,
+        split: None,
+        measures: vec![Measure {
+            column: None,
+            func: AggFn::Count,
+        }],
+        max_groups: 1,
+        more: Vec::new(),
+    };
+    let count = driver.aggregate_query(sql, &spec).ok()?;
+    let (out, _) = read(driver, s, sql, &count, 2, None, None, stop)
+        .await
+        .ok()?;
+    let rows = out
+        .results
+        .iter()
+        .find(|r| !r.columns.is_empty())
+        .map(|r| r.rows.as_slice())
+        .unwrap_or_default();
+    from_grouped(&spec, rows).ok().and_then(|t| t.rows_scanned)
 }
 
 #[cfg(test)]

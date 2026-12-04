@@ -227,10 +227,8 @@ pub async fn pivot_aggregate(
     args: PivotArgs,
 ) -> CommandResult<PivotGroups> {
     let spec = pivot_spec(&args.keys, &args.measures)?;
-    if args.notebook_tab.as_deref().is_some_and(|t| !t.is_empty()) {
-        return Err(CommandError::BadRequest(
-            "la tabla dinámica de una celda DataFrame SQL todavía no se calcula".into(),
-        ));
+    if let Some(tab) = args.notebook_tab.as_deref().filter(|t| !t.is_empty()) {
+        return crate::notebook::local::pivot_local(&state, tab, &args.query, &spec).await;
     }
     let driver = driver_of(&state, &args.connection_id)?;
     let key = format!("pivot:{}", args.pivot_id);
