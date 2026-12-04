@@ -1722,7 +1722,7 @@ impl Session for EsSession {
             return Ok(None);
         };
         let case_param = self.case_insensitive_queries();
-        let Some(text) = value_search::request_with(&table.name, search, case_param) else {
+        let Some(text) = value_search::request_with(&table.name, search, case_param)? else {
             return Ok(Some(Default::default()));
         };
         let mut out = QueryOutcome::default();

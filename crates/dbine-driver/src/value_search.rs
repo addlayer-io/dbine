@@ -860,6 +860,18 @@ pub(crate) fn locate_keys(
 /// searches answer this way): one per row and matching column, checked
 /// with [`value_matches`], at most [`ValueSearch::row_limit`].
 pub fn hits_from_rows(search: &ValueSearch, result: &StatementResult) -> ValueSearchReport {
+    hits_from_rows_by(search, result, &|column, cell| {
+        value_matches(cell, column.kind, search)
+    })
+}
+
+/// [`hits_from_rows`] with the engine's own check of a cell (`matches`),
+/// for values the engine writes its own way (Elasticsearch's dates).
+pub fn hits_from_rows_by(
+    search: &ValueSearch,
+    result: &StatementResult,
+    matches: &dyn Fn(&ValueColumn, &Value) -> bool,
+) -> ValueSearchReport {
     let limit = search.row_limit() as usize;
     let cells: Vec<Option<CellAt>> = search
         .columns
@@ -877,7 +889,7 @@ pub fn hits_from_rows(search: &ValueSearch, result: &StatementResult) -> ValueSe
             let Some(cell) = at.as_ref().and_then(|at| at.get(row)) else {
                 continue;
             };
-            if !value_matches(&cell, column.kind, search) {
+            if !matches(column, &cell) {
                 continue;
             }
             if report.hits.len() >= limit {

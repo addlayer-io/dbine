@@ -7,9 +7,10 @@
 
 use crate::ddl::path_segment;
 use dbine_driver::value_search::{
-    date_range, hits_from_rows, ValueColumn, ValueKind, ValueMatch, ValueSearch, ValueSearchReport,
+    date_range, hits_from_rows_by, value_matches, ValueColumn, ValueKind, ValueMatch, ValueSearch,
+    ValueSearchReport,
 };
-use dbine_driver::{ParamValue, QueryOutcome};
+use dbine_driver::{Error, ParamValue, QueryOutcome, Result};
 use serde_json::{json, Map, Value};
 
 /// Mapping types analyzed into words: searched with one `multi_match`.
@@ -148,17 +149,46 @@ pub(crate) fn body(search: &ValueSearch) -> Value {
     body_with(search, true).unwrap_or(Value::Null)
 }
 
+/// `index` when it names one index: the server decodes the path, so a
+/// character it reads as syntax (`,` several indices, `*` a pattern, `/` a
+/// path…), `.` or `..`, or a leading `_` (`_all`), `-` or `+` would widen
+/// the search. Those are refused; Elasticsearch and OpenSearch forbid them
+/// in index names anyway.
+fn index_name(index: &str) -> Result<&str> {
+    const FORBIDDEN: &[char] = &[',', '*', '\\', '/', '?', '"', '<', '>', '|', ' ', '#'];
+    let bad = index.is_empty()
+        || matches!(index, "." | "..")
+        || index.starts_with(['_', '-', '+'])
+        || index.contains(FORBIDDEN);
+    if bad {
+        return Err(Error::Query(format!("«{index}» no es un nombre de índice")));
+    }
+    Ok(index)
+}
+
 /// The console request: `GET /<index>/_search` (the name percent-encoded)
-/// and the body as pretty JSON.
-pub(crate) fn request_with(index: &str, search: &ValueSearch, case_param: bool) -> Option<String> {
-    let body = body_with(search, case_param)?;
-    let pretty = serde_json::to_string_pretty(&body).ok()?;
-    Some(format!("GET /{}/_search\n{pretty}", path_segment(index)))
+/// and the body as pretty JSON; `None` when no field can hold the value.
+pub(crate) fn request_with(
+    index: &str,
+    search: &ValueSearch,
+    case_param: bool,
+) -> Result<Option<String>> {
+    let index = index_name(index)?;
+    let Some(body) = body_with(search, case_param) else {
+        return Ok(None);
+    };
+    let pretty = serde_json::to_string_pretty(&body).map_err(|e| Error::Query(e.to_string()))?;
+    Ok(Some(format!(
+        "GET /{}/_search\n{pretty}",
+        path_segment(index)
+    )))
 }
 
 #[cfg(test)]
 pub(crate) fn request(index: &str, search: &ValueSearch) -> String {
-    request_with(index, search, true).unwrap_or_default()
+    request_with(index, search, true)
+        .unwrap()
+        .unwrap_or_default()
 }
 
 /// The hits in a `_search`'s answer, keyed by `_id`. `truncated` also when
@@ -172,9 +202,76 @@ pub(crate) fn report(search: &ValueSearch, out: &QueryOutcome) -> ValueSearchRep
     if result.columns.iter().any(|c| c.name == "_id") {
         s.key_columns = vec!["_id".into()];
     }
-    let mut r = hits_from_rows(&s, result);
+    let mut r = hits_from_rows_by(&s, result, &|column, cell| {
+        if column.kind == ValueKind::Date {
+            date_matches(cell, &s)
+        } else {
+            value_matches(cell, column.kind, &s)
+        }
+    });
     r.truncated |= result.rows.len() >= search.row_limit() as usize;
     r
+}
+
+/// Epoch milliseconds (a `date` field's `epoch_millis` format) as ISO
+/// 8601 UTC text, `YYYY-MM-DDTHH:MM:SS.mmmZ`; `None` past year 9999.
+pub(crate) fn epoch_millis_text(ms: i64) -> Option<String> {
+    let days = ms.div_euclid(86_400_000);
+    let rest = ms.rem_euclid(86_400_000);
+    // Civil date from days since 1970-01-01 (proleptic Gregorian).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    if !(0..=9999).contains(&y) {
+        return None;
+    }
+    let (h, mi, sec, milli) = (
+        rest / 3_600_000,
+        rest / 60_000 % 60,
+        rest / 1000 % 60,
+        rest % 1000,
+    );
+    Some(format!(
+        "{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{sec:02}.{milli:03}Z"
+    ))
+}
+
+/// A `date` field's cell holds the searched date: ISO text as the other
+/// engines check it; epoch milliseconds (a number, or its text) read as
+/// such; any other text is a custom `format` DBine can't read, so the
+/// server's `range`, which found the document, decides.
+fn date_matches(cell: &Value, search: &ValueSearch) -> bool {
+    let millis = match cell {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        Value::String(t) => t.trim().parse::<i64>().ok(),
+        _ => None,
+    };
+    if let Some(text) = millis.and_then(epoch_millis_text) {
+        return value_matches(&Value::String(text), ValueKind::Date, search);
+    }
+    match cell {
+        Value::String(t) if !iso_date(t) => true,
+        _ => value_matches(cell, ValueKind::Date, search),
+    }
+}
+
+/// Text that starts with an ISO date, `YYYY-MM-DD`.
+fn iso_date(t: &str) -> bool {
+    let b = t.trim().as_bytes();
+    b.len() >= 10
+        && b[..10].iter().enumerate().all(|(i, c)| {
+            if matches!(i, 4 | 7) {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
 }
 
 #[cfg(test)]
@@ -309,7 +406,33 @@ mod tests {
             ValueMatch::Contains,
             vec![col("qty", "long", ValueKind::Number)],
         );
-        assert!(request_with("i", &none, true).is_none());
+        assert!(request_with("i", &none, true).unwrap().is_none());
+    }
+
+    #[test]
+    fn index_names_the_server_would_widen_are_refused() {
+        // ES decodes `%2C` and `%2A` back: one name would read several
+        // indices, or all of them.
+        let s = search(
+            "x",
+            ValueMatch::Exact,
+            vec![col("t", "keyword", ValueKind::Text)],
+        );
+        for bad in [
+            "a,b", "*", "a*", "a\\b", "a/b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a b", "a#b", ".",
+            "..", "_all", "-a", "+a", "",
+        ] {
+            assert!(
+                matches!(
+                    request_with(bad, &s, true),
+                    Err(dbine_driver::Error::Query(_))
+                ),
+                "{bad}"
+            );
+        }
+        for good in ["logs-2024.01", ".kibana", "idx;x", "ñandú"] {
+            assert!(request_with(good, &s, true).unwrap().is_some(), "{good}");
+        }
     }
 
     #[test]
@@ -323,9 +446,9 @@ mod tests {
                 col("sku", "keyword", ValueKind::Text),
             ],
         );
-        let text = request("idx;\"x", &s);
+        let text = request("idx;x", &s);
         let (first, rest) = text.split_once('\n').unwrap();
-        assert_eq!(first, "GET /idx%3B%22x/_search");
+        assert_eq!(first, "GET /idx%3Bx/_search");
         let parsed: Value = serde_json::from_str(rest).unwrap();
         assert_eq!(parsed, body(&s));
         assert_eq!(
@@ -338,7 +461,7 @@ mod tests {
         let Command::Http(r) = &cmds[0] else {
             panic!("not a request")
         };
-        assert_eq!(r.path, "/idx%3B%22x/_search");
+        assert_eq!(r.path, "/idx%3Bx/_search");
         let b: Value = serde_json::from_str(r.body.as_deref().unwrap()).unwrap();
         assert_eq!(b, body(&s));
     }
@@ -391,5 +514,45 @@ mod tests {
         // As many documents as asked for: there may be more.
         assert!(r.truncated);
         assert_eq!(r.scanned, 2);
+    }
+
+    #[test]
+    fn dates_in_epoch_millis_or_a_custom_format_are_hits() {
+        // The server's `range` matched them; DBine can read epoch millis,
+        // and trusts the server for a format it can't read.
+        let s = search(
+            "2024-01-05",
+            ValueMatch::Contains,
+            vec![col("born", "date", ValueKind::Date)],
+        );
+        let mut out = QueryOutcome::default();
+        out.results.push(StatementResult {
+            columns: ["_id", "born"]
+                .iter()
+                .map(|n| ResultColumn::new(*n, ""))
+                .collect(),
+            rows: vec![
+                vec![json!("1"), json!(1_704_448_800_000_i64)],
+                vec![json!("2"), json!("05/01/2024")],
+                vec![json!("3"), json!("1704499199999")],
+                vec![json!("4"), json!(1_704_499_200_000_i64)],
+                vec![json!("5"), json!("2024-01-06T00:00:00Z")],
+            ],
+            ..Default::default()
+        });
+        let ids: Vec<String> = report(&s, &out)
+            .hits
+            .iter()
+            .map(|h| h.key[0].value.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(ids, ["1", "2", "3"]);
+        assert_eq!(
+            epoch_millis_text(1_704_448_800_000).as_deref(),
+            Some("2024-01-05T10:00:00.000Z")
+        );
+        assert_eq!(
+            epoch_millis_text(-1).as_deref(),
+            Some("1969-12-31T23:59:59.999Z")
+        );
     }
 }

@@ -99,11 +99,13 @@ async fn finds(s: &mut Box<dyn Session>, index: &ObjectRef) -> Result<(), String
             set(&[("1", "sku"), ("3", "sku")]),
         ),
         ("1420", ValueMatch::Exact, false, set(&[("1", "qty")])),
+        // ISO, epoch milliseconds and a custom format: the server's range
+        // finds all three.
         (
             "2024-01-05",
             ValueMatch::Exact,
             false,
-            set(&[("1", "born")]),
+            set(&[("1", "born"), ("2", "seen"), ("3", "day")]),
         ),
         // A hostile value is data: no hit, no error.
         ("x\"}'\\;--", ValueMatch::Contains, false, set(&[])),
@@ -139,16 +141,18 @@ async fn finds_values_on(id: &str, url: &str) {
   "title": {{"type": "text", "fields": {{"keyword": {{"type": "keyword"}}}}}},
   "sku": {{"type": "keyword"}},
   "qty": {{"type": "long"}},
-  "born": {{"type": "date"}}
+  "born": {{"type": "date"}},
+  "seen": {{"type": "date", "format": "epoch_millis"}},
+  "day": {{"type": "date", "format": "dd/MM/yyyy"}}
 }}}}}}
 
 POST /_bulk?refresh=true
 {{"index":{{"_index":"{name}","_id":"1"}}}}
 {{"title":"Acme Corp","sku":"AC-1","qty":1420,"born":"2024-01-05T10:00:00Z"}}
 {{"index":{{"_index":"{name}","_id":"2"}}}}
-{{"title":"50%_off*?","sku":"x","qty":7}}
+{{"title":"50%_off*?","sku":"x","qty":7,"seen":1704448800000}}
 {{"index":{{"_index":"{name}","_id":"3"}}}}
-{{"title":"other","sku":"ac-1","qty":42}}
+{{"title":"other","sku":"ac-1","qty":42,"day":"05/01/2024"}}
 "#
             ),
         )
