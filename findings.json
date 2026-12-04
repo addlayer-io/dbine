@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-04",
-      "revision": "7da0c3a0933e",
+      "revision": "0f10f06e82bf",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 5
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-04",
-      "revision": "7da0c3a0933e",
+      "revision": "0f10f06e82bf",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,10 +57,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-04",
-      "revision": "1248b4d3f494",
+      "revision": "7da0c3a0933e",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.3
+      "score": 7.2
     }
   ],
   "findings": [
@@ -4988,6 +4988,17 @@
       "status": "open"
     },
     {
+      "id": "SC-Binary-Artifacts",
+      "source": "scorecard",
+      "severity": "HIGH",
+      "kind": "Repository practice",
+      "title": "Binary-Artifacts: 9/10 — binaries present in source code",
+      "component": "repository",
+      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts",
+      "found": "2026-12-04",
+      "status": "open"
+    },
+    {
       "id": "SC-Branch-Protection",
       "source": "scorecard",
       "severity": "HIGH",
@@ -5014,7 +5025,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
