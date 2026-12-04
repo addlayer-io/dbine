@@ -50,6 +50,11 @@
   },
   "ruleId": "Regla: {{id}}",
   "rules": {
+    "syntax": {
+      "title": "Errores de sintaxis",
+      "message": "Error de sintaxis cerca de «{{near}}»",
+      "why": "El analizador del motor no pudo leer la sentencia. Solo se marcan las sentencias que DBine sabe leer con seguridad: las rutinas, los bloques y lo que el analizador no conoce quedan sin marcar. «Verificar sintaxis» (⌘⇧K) se lo pregunta al servidor."
+    },
     "select-star": {
       "title": "SELECT *",
       "message": "SELECT * trae todas las columnas",

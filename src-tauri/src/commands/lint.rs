@@ -4,7 +4,7 @@
 use crate::commands::query::Utf16;
 use crate::commands::schema::driver_of;
 use crate::error::CommandResult;
-use crate::lint::{self, Profile, Rule, Severity, RULES};
+use crate::lint::{self, Grammar, Profile, Rule, Severity, RULES};
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -14,6 +14,9 @@ use tauri::State;
 pub struct LintArgs {
     pub connection_id: String,
     pub sql: String,
+    /// The `syntax` rule is off in Settings: the parse is skipped.
+    #[serde(default)]
+    pub skip_syntax: bool,
 }
 
 /// A problem for the editor: offsets are JS string (UTF-16) indices.
@@ -36,7 +39,20 @@ pub async fn lint_script(
 ) -> CommandResult<Vec<LintFinding>> {
     let driver = driver_of(&state, &args.connection_id)?;
     let profile = Profile::of(driver.info(), driver.script_dialect());
-    Ok(findings(&args.sql, profile))
+    let grammar = if args.skip_syntax {
+        None
+    } else {
+        Grammar::for_engine(driver.info().id)
+    };
+    // The parse can take a while on a long script: off the async workers.
+    let sql = args.sql;
+    match tauri::async_runtime::spawn_blocking(move || findings(&sql, profile, grammar)).await {
+        Ok(found) => Ok(found),
+        Err(e) => {
+            tracing::warn!("lint_script: {e}");
+            Ok(Vec::new())
+        }
+    }
 }
 
 /// Every rule, for Settings.
@@ -45,11 +61,11 @@ pub async fn lint_rules() -> CommandResult<&'static [Rule]> {
     Ok(RULES)
 }
 
-fn findings(sql: &str, profile: Profile) -> Vec<LintFinding> {
+fn findings(sql: &str, profile: Profile, grammar: Option<Grammar>) -> Vec<LintFinding> {
     let pos = Utf16::new(sql);
     let mut line = 1u32;
     let mut at = 0usize;
-    lint::lint(sql, profile)
+    lint::lint_with(sql, profile, grammar)
         .into_iter()
         .map(|f| {
             // Findings come in text order: count newlines once.
@@ -80,13 +96,30 @@ mod tests {
             dbine_drivers::find("postgres").unwrap().info(),
             dbine_drivers::find("postgres").unwrap().script_dialect(),
         );
-        let f = findings("select 'ñandú😀';\n\nselect * from t", p);
+        let f = findings("select 'ñandú😀';\n\nselect * from t", p, None);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].rule, "select-star");
         assert_eq!(f[0].line, 3);
         // 'ñandú😀' is 9 UTF-16 units and 13 bytes.
         let star = "select 'ñandú😀';\n\nselect ".encode_utf16().count();
         assert_eq!((f[0].start, f[0].end), (star, star + 1));
+    }
+
+    #[test]
+    fn the_engine_brings_its_grammar_unless_skipped() {
+        let pg = dbine_drivers::find("postgres").unwrap();
+        let p = Profile::of(pg.info(), pg.script_dialect());
+        let f = findings("select 'ñ', from t", p, Grammar::for_engine("postgres"));
+        // UTF-16 offsets.
+        assert_eq!((f[0].rule, f[0].start, f[0].end), ("syntax", 12, 16));
+        assert!(findings("select 'ñ', from t", p, None)
+            .iter()
+            .all(|f| f.rule != "syntax"));
+        assert!(
+            !serde_json::from_str::<LintArgs>(r#"{"connection_id":"c","sql":"x"}"#)
+                .unwrap()
+                .skip_syntax
+        );
     }
 
     /// Each engine gets the rules of its family.
