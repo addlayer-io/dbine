@@ -1106,7 +1106,7 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
                 v => format!("{c} {op} {}", flux_str(&text(v))),
             })
         };
-        let re = || first().map(|v| crate::v1::regex_literal(&text(v)));
+        let re = || first().map(|v| crate::v1::flux_regex_literal(&text(v)));
         let set = || {
             if f.values.is_empty() {
                 return Err(Error::Query(format!(
