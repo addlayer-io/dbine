@@ -174,12 +174,15 @@ fn pieces(step: Step, app: &Path, link: &Path) -> Vec<(bool, String)> {
     out
 }
 
-/// A path as one shell word, as AppleScript's `quoted form of` writes it.
+/// A path as one shell word, as AppleScript's `quoted form of` writes it
+/// (for the tests, which run the shell commands as this user).
+#[cfg(test)]
 pub(crate) fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 /// The shell command a step runs, with its paths quoted.
+#[cfg(test)]
 pub(crate) fn shell_script(step: Step, app: &Path, link: &Path) -> String {
     pieces(step, app, link)
         .into_iter()
