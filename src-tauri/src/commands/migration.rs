@@ -1565,7 +1565,9 @@ impl Endpoints for MigrationEndpoints {
 fn quote_of(dialect: &str) -> Quote {
     match dialect {
         "mssql" | "sybase" => Quote::Bracket,
-        "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => Quote::Backtick,
+        "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" | "spanner" => {
+            Quote::backtick_for(dialect)
+        }
         _ => Quote::Double,
     }
 }
@@ -3216,6 +3218,14 @@ mod tests {
     use super::*;
     use dbine_core::{SavedConnection, StateStore};
     use dbine_driver::ConnectionConfig;
+
+    #[test]
+    fn backslash_dialects_quote_with_a_backslash() {
+        for d in ["clickhouse", "bigquery", "spanner"] {
+            assert_eq!(quote_of(d), Quote::BacktickBackslash, "{d}");
+        }
+        assert_eq!(quote_of("databricks"), Quote::Backtick);
+    }
 
     /// A converted table's vector columns come from the target's describe and from the types
     /// the conversion gave them: MongoDB describes an empty collection by no field at all.

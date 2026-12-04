@@ -1106,8 +1106,8 @@ pub fn ident(dialect: &str, name: &str) -> String {
     }
     let q = match dialect {
         "mssql" | "sybase" | "access" => dbine_driver::sql::Quote::Bracket,
-        "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-            dbine_driver::sql::Quote::Backtick
+        "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" | "spanner" => {
+            dbine_driver::sql::Quote::backtick_for(dialect)
         }
         _ => dbine_driver::sql::Quote::Double,
     };

@@ -824,6 +824,14 @@ mod tests {
     use dbine_driver::TableSchema;
 
     #[test]
+    fn backslash_dialects_quote_with_a_backslash() {
+        for d in ["clickhouse", "bigquery", "spanner"] {
+            assert_eq!(quote_of(d), Quote::BacktickBackslash, "{d}");
+        }
+        assert_eq!(quote_of("mysql"), Quote::Backtick);
+    }
+
+    #[test]
     fn the_filter_finds_names_in_every_cached_folder_once() {
         let o = |kind: &str, schema: &str, name: &str| DbObject {
             kind: kind.into(),
@@ -1198,7 +1206,9 @@ mod tests {
 fn quote_of(dialect: &str) -> Quote {
     match dialect {
         "mssql" | "sybase" => Quote::Bracket,
-        "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" => Quote::Backtick,
+        "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "spanner" => {
+            Quote::backtick_for(dialect)
+        }
         _ => Quote::Double,
     }
 }

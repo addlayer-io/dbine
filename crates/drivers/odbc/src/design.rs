@@ -1991,7 +1991,7 @@ pub fn create_templates(p: &Preset) -> Vec<CreateTemplate> {
     let (qo, qc) = match quote(p) {
         Quote::Double => ("\"", "\""),
         Quote::Bracket => ("[", "]"),
-        Quote::Backtick => ("`", "`"),
+        Quote::Backtick | Quote::BacktickBackslash => ("`", "`"),
     };
     let obj = if p.has_schemas {
         format!("{qo}{{schema}}{qc}.{qo}{{name}}{qc}")

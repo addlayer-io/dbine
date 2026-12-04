@@ -149,13 +149,22 @@ pub fn sql_condition(filters: &[ColumnFilter], st: &SqlFilterStyle) -> Result<St
 /// table's quoted name is the name's). `None` when there's no FROM or the
 /// query already filters.
 pub fn insert_where(query: &str, cond: &str) -> Option<String> {
+    insert_where_in(query, cond, false)
+}
+
+/// [`insert_where`], where `backslash` says that a backslash escapes the
+/// next character inside the query's quotes (`` `…` ``, `"…"`, `'…'`), as
+/// in ClickHouse and GoogleSQL (BigQuery, Spanner): a name holding `` \` ``
+/// then goes on past it, as the server reads it, and the WHERE can't land
+/// inside the name.
+pub fn insert_where_in(query: &str, cond: &str, backslash: bool) -> Option<String> {
     let lower = query.to_ascii_lowercase();
     let from = lower.find("from ")?;
     if lower[from..].contains(" where ") || lower[from..].contains("\nwhere ") {
         return None;
     }
     let after_from = from + 5;
-    let at = after_from + reference_end(&lower[after_from..]);
+    let at = after_from + reference_end(&lower[after_from..], backslash);
     let (head, tail) = query.split_at(at);
     Some(format!(
         "{}\nWHERE {cond}{}{}",
@@ -172,15 +181,19 @@ pub fn insert_where(query: &str, cond: &str) -> Option<String> {
 /// Where the table reference at the start of `rest` ends: at its first line
 /// end, ` limit `, ` fetch `, ` order by ` or `;` outside a quoted name or
 /// text (`"…"`, `` `…` ``, `[…]`, `'…'`), whose line breaks and the rest
-/// are the name's own.
-fn reference_end(rest: &str) -> usize {
+/// are the name's own. With `backslash`, a `\` inside a quote (not a
+/// bracket) escapes the character after it.
+fn reference_end(rest: &str, backslash: bool) -> usize {
     const STOPS: [&[u8]; 5] = [b"\n", b" limit ", b" fetch ", b" order by ", b";"];
     let b = rest.as_bytes();
     let mut closing: Option<u8> = None;
-    for i in 0..b.len() {
+    let mut i = 0;
+    while i < b.len() {
         match closing {
             Some(q) => {
-                if b[i] == q {
+                if backslash && q != b']' && b[i] == b'\\' {
+                    i += 1;
+                } else if b[i] == q {
                     closing = None;
                 }
             }
@@ -197,6 +210,7 @@ fn reference_end(rest: &str) -> usize {
                 };
             }
         }
+        i += 1;
     }
     b.len()
 }
@@ -296,5 +310,31 @@ mod tests {
             let w = insert_where(q, "c = 1").unwrap();
             assert!(w.starts_with(&format!("{table}\nWHERE c = 1")), "{w}");
         }
+    }
+
+    /// Where quoted names read backslash escapes (ClickHouse, BigQuery,
+    /// Spanner), `` \` `` and `\\` stay inside the name: a `;` or a line
+    /// break after an escaped backtick is still the name's, so the WHERE
+    /// (with its own quoted names) never lands inside it.
+    #[test]
+    fn where_goes_after_a_backslash_escaped_name_whole() {
+        for (q, table) in [
+            (
+                "SELECT *\nFROM `d`.`t\\\\\\` x; --`\nLIMIT 100",
+                "SELECT *\nFROM `d`.`t\\\\\\` x; --`",
+            ),
+            ("SELECT * FROM `a\\`\nb` LIMIT 5", "SELECT * FROM `a\\`\nb`"),
+            ("SELECT * FROM `a\\\\`\nLIMIT 5", "SELECT * FROM `a\\\\`"),
+            (
+                "SELECT * FROM 'f\\'; x.csv' LIMIT 2",
+                "SELECT * FROM 'f\\'; x.csv'",
+            ),
+        ] {
+            let w = insert_where_in(q, "`c` = 1", true).unwrap();
+            assert!(w.starts_with(&format!("{table}\nWHERE `c` = 1")), "{w}");
+        }
+        // MySQL's backticks read no escapes: `\` is the name's last character.
+        let w = insert_where_in("SELECT * FROM `a\\`\nLIMIT 5", "c = 1", false).unwrap();
+        assert_eq!(w, "SELECT * FROM `a\\`\nWHERE c = 1\nLIMIT 5");
     }
 }

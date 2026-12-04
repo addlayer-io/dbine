@@ -279,7 +279,7 @@ impl Dialect {
         let quote = if target.contains('[') {
             Quote::Bracket
         } else if target.contains('`') {
-            Quote::Backtick
+            Quote::backtick_for(info.dialect)
         } else if target.contains('"') {
             Quote::Double
         } else {
@@ -313,7 +313,9 @@ fn default_quote(dialect: &str) -> Quote {
     match dialect {
         "mssql" | "sybase" | "access" => Quote::Bracket,
         "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" | "spanner"
-        | "n1ql" | "ksql" | "orientdb" | "iotdb" | "tdengine" | "drill" => Quote::Backtick,
+        | "n1ql" | "ksql" | "orientdb" | "iotdb" | "tdengine" | "drill" => {
+            Quote::backtick_for(dialect)
+        }
         _ => Quote::Double,
     }
 }
@@ -1294,6 +1296,16 @@ pub async fn preview_built_query(
 mod tests {
     use super::*;
     use dbine_driver::{Family, ObjectKindInfo};
+
+    /// Where quoted names read backslash escapes (ClickHouse, BigQuery,
+    /// Spanner) the builder's names escape `\` and the backtick with one.
+    #[test]
+    fn backslash_dialects_quote_with_a_backslash() {
+        for d in ["clickhouse", "bigquery", "spanner"] {
+            assert_eq!(default_quote(d), Quote::BacktickBackslash, "{d}");
+        }
+        assert_eq!(default_quote("mysql"), Quote::Backtick);
+    }
 
     fn info(id: &'static str, language: Language, dialect: &'static str) -> DriverInfo {
         DriverInfo {

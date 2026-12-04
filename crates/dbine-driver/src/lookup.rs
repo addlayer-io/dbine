@@ -112,13 +112,15 @@ pub fn like_pattern(search: &str, contains: Contains, brackets: bool) -> String 
 }
 
 /// A name quoted in the lookup's dialect. GoogleSQL (BigQuery, Spanner)
-/// escapes inside backticks with a backslash, as its strings do: a doubled
-/// backtick isn't an escape there but the end of the name.
+/// and ClickHouse escape inside backticks with a backslash, as their
+/// strings do ([`Quote::BacktickBackslash`]): a doubled backtick isn't an
+/// escape in GoogleSQL but the end of the name.
 pub fn lookup_ident(style: &LookupStyle, name: &str) -> String {
-    match style.contains {
-        Contains::GoogleSql => format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`")),
-        _ => quote_ident(style.quote, name),
-    }
+    let quote = match style.contains {
+        Contains::GoogleSql => Quote::BacktickBackslash,
+        _ => style.quote,
+    };
+    quote_ident(quote, name)
 }
 
 /// `schema.name` (or `name`) quoted with [`lookup_ident`].
@@ -787,5 +789,35 @@ mod tests {
         // Elsewhere a backtick doubles (MySQL, Spark SQL).
         let my = LookupStyle::for_dialect("mysql").unwrap();
         assert_eq!(lookup_ident(&my, "a`b"), "`a``b`");
+    }
+
+    /// ClickHouse's quoted names read backslash escapes too: a key, label or
+    /// table name ending in `\` can't swallow its closing quote.
+    #[test]
+    fn clickhouse_names_escape_with_a_backslash() {
+        let st = LookupStyle::for_dialect("clickhouse").unwrap();
+        assert_eq!(st.quote, Quote::BacktickBackslash);
+        assert_eq!(lookup_ident(&st, "a\\"), "`a\\\\`");
+        assert_eq!(lookup_ident(&st, "a`b"), "`a\\`b`");
+        let mut s = fake(true);
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: Some("d\\".into()),
+            name: "t\\` UNION SELECT 1 --".into(),
+        };
+        ready(sql_lookup(
+            &mut s,
+            "clickhouse",
+            &t,
+            &["id\\".into()],
+            Some("l`"),
+            "",
+            10,
+        ))
+        .unwrap();
+        assert_eq!(
+            s.seen,
+            ["SELECT `id\\\\`, `l\\`` FROM `d\\\\`.`t\\\\\\` UNION SELECT 1 --` ORDER BY `id\\\\` LIMIT 10"]
+        );
     }
 }

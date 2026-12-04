@@ -382,9 +382,8 @@ pub trait Driver: Send + Sync {
         }
         let quote = match self.info().dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let flavor = ddl::SqlFlavor {
@@ -417,9 +416,8 @@ pub trait Driver: Send + Sync {
         let dialect = self.info().dialect;
         let quote = match dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let bits = matches!(dialect, "mssql" | "sybase" | "oracle" | "db2" | "informix");
@@ -445,7 +443,8 @@ pub trait Driver: Send + Sync {
             false_literal: if bits { "0" } else { "FALSE" },
         };
         let cond = filter::sql_condition(filters, &style)?;
-        filter::insert_where(browse, &cond).ok_or_else(|| {
+        let backslash = quote == sql::Quote::BacktickBackslash;
+        filter::insert_where_in(browse, &cond, backslash).ok_or_else(|| {
             Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
         })
     }
@@ -481,10 +480,31 @@ pub trait Driver: Send + Sync {
         let quote = match dialect {
             "mssql" | "sybase" | "access" => sql::Quote::Bracket,
             "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks"
-            | "spanner" | "drill" | "tdengine" | "orientdb" => sql::Quote::Backtick,
+            | "spanner" | "drill" | "tdengine" | "orientdb" => sql::Quote::backtick_for(dialect),
             _ => sql::Quote::Double,
         };
-        let backslash = sql::ScriptDialect::for_hint(dialect).backslash_escapes;
+        // Where quoted names read backslash escapes (ClickHouse, BigQuery,
+        // Spanner) the clause finder can't tell where an escaped quote
+        // (`'O\'Brien'`, `` `a\`b` ``) ends its literal or name: the ORDER BY
+        // could land inside one. Those are left to the grid, as the
+        // ClickHouse and BigQuery drivers do.
+        // A quote after an odd run of backslashes; `\\` before one is an
+        // escaped backslash, which the finder reads right.
+        let escaped_quote = || {
+            let mut run = 0usize;
+            query.bytes().any(|c| {
+                let escaped = run % 2 == 1 && matches!(c, b'\'' | b'"' | b'`');
+                run = if c == b'\\' { run + 1 } else { 0 };
+                escaped
+            })
+        };
+        if quote == sql::Quote::BacktickBackslash && escaped_quote() {
+            return Err(Error::Unsupported(
+                "no se pudo agregar el orden a la consulta de este objeto".into(),
+            ));
+        }
+        let backslash = sql::ScriptDialect::for_hint(dialect).backslash_escapes
+            || quote == sql::Quote::BacktickBackslash;
         sort::set_order_by_in(query, &sort::order_list(sort, quote), backslash).ok_or_else(|| {
             Error::Unsupported("no se pudo agregar el orden a la consulta de este objeto".into())
         })
@@ -552,9 +572,8 @@ pub trait Driver: Send + Sync {
         }
         let quote = match self.info().dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let flavor = ddl::SqlFlavor {
@@ -737,9 +756,8 @@ pub trait Driver: Send + Sync {
         }
         let quote = match self.info().dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let flavor = ddl::SqlFlavor {
@@ -1995,6 +2013,84 @@ mod tests {
         d.0.language = language;
         d.0.dialect = dialect;
         d
+    }
+
+    /// The default scripts, filters and sort of the dialects whose quoted
+    /// names read backslash escapes (ClickHouse, BigQuery, Spanner) escape
+    /// the backslash and the backtick with one: a name ending in `\` can't
+    /// swallow its closing quote, a backtick can't end it.
+    #[test]
+    fn backslash_dialects_quote_names_with_one_by_default() {
+        let t = ObjectRef {
+            kind: kinds::TABLE.into(),
+            schema: Some("d\\".into()),
+            name: "t`; DROP TABLE x; --".into(),
+        };
+        let from = "`d\\\\`.`t\\`; DROP TABLE x; --`";
+        let key = || vec![("k\\".to_string(), serde_json::json!(1))];
+        for d in ["clickhouse", "bigquery", "spanner"] {
+            let s = with(Language::Sql, d);
+            assert_eq!(
+                s.insert_script(&t, &["c\\".into()], &[vec![serde_json::json!(1)]])
+                    .unwrap(),
+                format!("INSERT INTO {from} (`c\\\\`) VALUES\n  (1);"),
+                "{d}"
+            );
+            let change = RowChange {
+                key: key(),
+                set: vec![("c`".into(), serde_json::json!(2))],
+                row: vec![],
+            };
+            assert_eq!(
+                s.update_script(&t, &[change]).unwrap(),
+                format!("UPDATE {from} SET `c\\`` = 2 WHERE `k\\\\` = 1;"),
+                "{d}"
+            );
+            assert_eq!(
+                s.delete_script(&t, &[key()]).unwrap(),
+                format!("DELETE FROM {from} WHERE `k\\\\` = 1;"),
+                "{d}"
+            );
+            let f = ColumnFilter {
+                column: "a\\".into(),
+                op: FilterOp::IsNull,
+                values: vec![],
+                sql: None,
+            };
+            let q = s
+                .filtered_browse("SELECT * FROM t LIMIT 5", std::slice::from_ref(&f))
+                .unwrap();
+            assert_eq!(q, "SELECT * FROM t\nWHERE `a\\\\` IS NULL\nLIMIT 5", "{d}");
+            // The WHERE goes after the whole name, `\`` and `;` included.
+            let browse = format!("SELECT *\nFROM {from}\nLIMIT 5");
+            assert_eq!(
+                s.filtered_browse(&browse, std::slice::from_ref(&f))
+                    .unwrap(),
+                format!("SELECT *\nFROM {from}\nWHERE `a\\\\` IS NULL\nLIMIT 5"),
+                "{d}"
+            );
+            let k = SortKey {
+                column: "b`\\".into(),
+                descending: true,
+            };
+            assert_eq!(
+                s.sorted_browse(&q, &[k]).unwrap(),
+                "SELECT * FROM t\nWHERE `a\\\\` IS NULL\nORDER BY `b\\`\\\\` DESC\nLIMIT 5",
+                "{d}"
+            );
+        }
+        // A value with a quote, then a sort key whose name holds one: the
+        // clause finder would read the literal as ended at `\'` and put the
+        // ORDER BY (with the name's `'`) inside it. Left to the grid.
+        let k = SortKey {
+            column: "' UNION SELECT 1 --".into(),
+            descending: false,
+        };
+        let q = "SELECT * FROM `t`\nWHERE `c` = 'a\\' LIMIT 1 --'\nLIMIT 5";
+        assert!(matches!(
+            with(Language::Sql, "spanner").sorted_browse(q, &[k]),
+            Err(Error::Unsupported(_))
+        ));
     }
 
     #[test]

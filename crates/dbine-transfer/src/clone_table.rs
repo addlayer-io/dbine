@@ -751,8 +751,9 @@ pub fn plan_clone_within(
 fn quote_of(dialect: &str) -> Quote {
     match dialect {
         "mssql" | "sybase" => Quote::Bracket,
+        // ClickHouse and BigQuery escape `\` and the backtick with a backslash.
         "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" | "tdengine" => {
-            Quote::Backtick
+            Quote::backtick_for(dialect)
         }
         _ => Quote::Double,
     }
@@ -3022,6 +3023,20 @@ pub fn transfer_columns(cols: Vec<dbine_driver::ColumnInfo>) -> Vec<TransferColu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The clone's name on ClickHouse and BigQuery: `\` and the backtick
+    /// escaped with a backslash, so a name ending in `\` stays one name.
+    #[test]
+    fn backslash_dialects_quote_the_clone_with_a_backslash() {
+        for d in ["clickhouse", "bigquery"] {
+            assert_eq!(
+                qualified_name(quote_of(d), Some("d"), "t\\` UNION SELECT 1 --"),
+                "`d`.`t\\\\\\` UNION SELECT 1 --`",
+                "{d}"
+            );
+        }
+        assert_eq!(quote_of("mysql"), Quote::Backtick);
+    }
 
     #[test]
     fn a_tiny_limit_still_caps_the_name() {

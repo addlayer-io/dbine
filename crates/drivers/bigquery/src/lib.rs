@@ -54,7 +54,7 @@ const PAGE: usize = 10_000;
 const LOOKUP_DIALECT: &str = "bigquery";
 /// [`LOOKUP_DIALECT`]'s shape: backticks escaped with `\`, `LIMIT`.
 const LOOKUP_STYLE: dbine_driver::lookup::LookupStyle = dbine_driver::lookup::LookupStyle {
-    quote: Quote::Backtick,
+    quote: Quote::BacktickBackslash,
     limit: dbine_driver::aggregate::RowLimit::Limit,
     contains: dbine_driver::lookup::Contains::GoogleSql,
 };
