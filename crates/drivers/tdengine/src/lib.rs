@@ -126,6 +126,18 @@ impl Driver for TdDriver {
         dbine_driver::ScriptMode::PerStatement
     }
 
+    /// A VARBINARY the grid cut at 1 KiB, read whole by its row's key (the
+    /// timestamp, as the update script).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a VARBINARY as `'\x…'`, which the update
+    /// script already writes for any `0x…` ([`ddl::literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     fn supports_explain(&self) -> bool {
         true
     }
@@ -762,6 +774,23 @@ impl Session for TdSession {
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
+    /// One cell by its row's key (see [`dbine_driver::cell`]): the table
+    /// named as the update script names it, the key as its literals.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = ddl::qualified(req.table.schema(), &req.table.name);
+        dbine_driver::cell::sql_cell_value(
+            self,
+            req,
+            dbine_driver::sql::Quote::Backtick,
+            &table,
+            &|_, v| Ok(ddl::literal(v)),
+        )
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let rows = self.strings("SELECT SERVER_VERSION()").await?;
         Ok(format!(

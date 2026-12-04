@@ -722,6 +722,19 @@ fn comment_text(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request};
+        use dbine_driver::sql::{quote_ident, Quote};
+        let r = hostile_request();
+        let table = quote_ident(Quote::Double, &r.table.name);
+        let (st, pairs) = cell_statement(Quote::Double, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| super::literal(&pairs[i].1)),
+            r#"SELECT "c"";--" FROM "t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+    }
+
     use super::*;
 
     #[test]

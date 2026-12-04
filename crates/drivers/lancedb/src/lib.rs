@@ -138,6 +138,17 @@ impl Driver for LanceDb {
         true
     }
 
+    /// A binary the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a binary column as `X'…'` (see
+    /// [`edit::literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// Each index's rows, size and pieces (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
@@ -594,6 +605,25 @@ impl Session for LanceSession {
 
     async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
         self.version_list().await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]): the table
+    /// by its name and the key as the update script writes them (no bound
+    /// values here).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table =
+            dbine_driver::sql::quote_ident(dbine_driver::sql::Quote::Double, &req.table.name);
+        dbine_driver::cell::sql_cell_value(
+            self,
+            req,
+            dbine_driver::sql::Quote::Double,
+            &table,
+            &|c, v| Ok(edit::key_literal(&req.types, c, v)),
+        )
+        .await
     }
 
     async fn index_usage(
