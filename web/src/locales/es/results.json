@@ -390,5 +390,14 @@
     "queryName": "Similares en {{table}}",
     "failed": "No se pudo buscar similares: {{error}}",
     "noFilters": "Este motor no combina los filtros de la grilla con la búsqueda vectorial: busca en toda la tabla."
+  },
+  "picker": {
+    "loading": "Buscando…",
+    "none": "Ninguna fila coincide",
+    "first": "Primeras {{n}} filas de {{table}}: escribí para buscar",
+    "noSearch": "Primeras {{n}} filas de {{table}} (no tiene una columna de texto para buscar)",
+    "serverSearch": "Buscar «{{text}}» en el servidor",
+    "error": "No se pudieron leer las filas de {{table}}: {{error}}",
+    "setHelp": "Enter marca o desmarca; Tab guarda"
   }
 }
