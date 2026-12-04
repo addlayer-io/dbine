@@ -246,6 +246,8 @@ const TSQL_STATEMENTS: &[&str] = &[
     "drop",
     "enable",
     "end",
+    "exec",
+    "execute",
     "fetch",
     "get",
     "goto",
