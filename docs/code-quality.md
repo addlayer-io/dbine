@@ -3,7 +3,9 @@
 While you write in the query editor, DBine flags what usually causes
 problems: slow queries, unexpected results or changes that affect more rows
 than you think. The analysis is **text-only**: it doesn't query the database
-or touch the connection.
+or touch the connection. The one exception is **Check syntax**, which you
+run on demand: it asks the server to parse the text without running it
+([Syntax errors](#syntax-errors)).
 
 ## Where it is
 
@@ -34,6 +36,83 @@ flagged**: each engine has its own lexical analyzer that recognizes them.
 The switches are stored in DBine's settings, on this machine: `lint.enabled`
 and the `lint.disabled` list of turned-off rules.
 
+## Syntax errors
+
+### Underlined while typing
+
+On the SQL engines with a parser grammar, the analysis also reads each
+statement with that engine's grammar and underlines where the parser
+stopped (rule `syntax`, an error). It runs with the rest of the analysis,
+600 ms after you stop typing, and never asks the server. Which engine uses
+which grammar, and which have none, is in
+[`engine-support.md`](engine-support.md#syntax-check).
+
+A statement is underlined only when DBine is sure the parser reads it as
+the engine does:
+
+- **Checked:** queries (`SELECT`, `WITH`), `INSERT`, `UPDATE`, `DELETE`,
+  `DROP TABLE`, `DROP VIEW`, `DROP INDEX`, and a plain `CREATE VIEW … AS`
+  query (with `OR REPLACE`, `OR ALTER` or `TEMP`), cut by the engine's own
+  splitter.
+- **Not checked:**
+  - `CREATE` and `ALTER` of tables and indexes, on every engine: each
+    engine's column types and table, index and partition options go beyond
+    what the parser follows. The server reports their errors when the
+    statement runs.
+  - Routines, triggers, `DO` blocks and anything holding `BEGIN`; a view
+    with options before or after its query.
+  - On SQL Server, a batch with control flow or a procedural statement
+    (`IF`, `WHILE`, `DECLARE`, `EXEC`, `PRINT`…), a `SET` of a variable or
+    an option, a CLR type's method (`geography::Point(…)`), a table hint
+    (`WITH (TABLOCK)`) or a compound assignment (`+=`).
+  - On MySQL, a statement with a versioned comment (`/*!…*/`, `/*M!…*/`),
+    which the server runs and the parser skips.
+  - On DuckDB, `TIMESTAMP_NS`, `TIMESTAMP_MS` and `TIMESTAMP_S` literals.
+  - A statement over 256 KB, and the rest of a script once the statements
+    parsed add up to 4 MB.
+- `{{parameters}}` are read as names of the same length, and an error on
+  one, or on a parameter marker (`?`, `:name`, `@name`, `$1`), isn't
+  reported. Neither is a nesting deeper than the parser's limit or a
+  construct the parser says it doesn't support.
+
+The tooltip leads with **Syntax error near «…»**, then shows the parser's own
+words. To turn it off: Settings › Code quality › **Syntax errors**; the
+statements are then not parsed at all.
+
+### Check syntax on the server
+
+**Check syntax** asks the tab's server to parse the selection, or the whole
+text, without running any of it. It's in the editor toolbar, the editor
+menu (right-click › **Check syntax**), the command palette and ⌘⇧K
+(Ctrl+Shift+K on Windows and Linux).
+
+- How each engine parses without running (`SET PARSEONLY`, a protocol
+  prepare, `EXPLAIN`, a dry run…) and which statements it sends is in
+  [`engine-support.md`](engine-support.md#check-syntax-on-the-server).
+  Most engines parse queries and DML only. `CREATE` and `ALTER` of tables
+  and indexes are parsed only where the check is a pure parse: SQL Server
+  (`SET PARSEONLY`), ClickHouse and Timeplus (`EXPLAIN AST`) and BigQuery
+  (a dry run). DDL is never run to check it, not even inside a rolled-back
+  transaction: a `CREATE INDEX` would really build on the table.
+- It reports syntax errors only. A name that doesn't exist is for the
+  `unknown-table` and `unknown-column` warnings.
+- Nothing runs, so a production connection asks nothing. The check uses a
+  read-only session of its own, closed afterwards.
+- Each error is underlined where the server says (rule `syntax-server`),
+  with the server's own message in the tooltip. The marks go away on the
+  next edit, and they show even with **Check the code as I write** off.
+- The message says how many errors the server found, or that it found none,
+  and how many statements it **didn't verify**: the ones it didn't parse
+  (DDL on most engines, blocks). A statement is verified only when the
+  server says it parsed it. An older driver host or Bastion doesn't say,
+  and then DBine counts as not verified the blocks, `CREATE` and `ALTER` of
+  tables and indexes, and, except in SQL Server batches, every statement
+  that isn't a query or DML, unless the server marked an error in it.
+- It waits at most 30 seconds, and a text with more than 1,000 statements
+  is refused: select a part.
+- On an engine without it (or an older driver host or Bastion), it says the
+  check isn't available for that engine.
+
 ## Rules
 
 Each engine gets the rules of its family. The groups are the ones in the
@@ -43,6 +122,7 @@ settings.
 
 | Rule | Severity | Detects |
 |---|---|---|
+| `syntax` | Error | A statement the engine's parser can't read, on the engines with a parser grammar ([Syntax errors](#syntax-errors)). |
 | `select-star` | Suggestion | `SELECT *`. Also in CQL. |
 | `dml-without-where` | Error | `UPDATE` or `DELETE` without `WHERE`. Also in CQL. |
 | `not-in-subquery` | Warning | `NOT IN (subquery)`: a single `NULL` in the subquery leaves the result empty. |
@@ -324,18 +404,25 @@ Which engine gets which group is in
 
 ## Contract
 
-Code quality **adds no methods to the drivers**. It relies on `DriverInfo`
+The analysis **adds no methods to the drivers**. It relies on `DriverInfo`
 (`language`, `dialect`, `id`) and on `Driver::script_dialect()`, which already
-existed, to choose the analyzer and the rules.
+existed, to choose the analyzer, the rules and the parser grammar. **Check
+syntax** is the one driver call: `Session::check_syntax`.
 
-- The analysis is in `src-tauri/src/lint/` (one lexical analyzer per family
-  and the rules). Each rule's texts live in the interface
-  (`lint:rules.<id>`): a finding carries the rule, its range and the values
-  the message shows.
-- Commands: `lint_script` (takes `connectionId` and `sql`; returns the
-  findings with positions in UTF-16 indices and the line) and `lint_rules`
-  (the list of rules for the settings). See
-  [`api-commands.md`](api-commands.md).
+- The analysis is in `src-tauri/src/lint/` (one lexical analyzer per family,
+  the rules, and `syntax.rs` with the parser grammars and what is checked).
+  Each rule's texts live in the interface (`lint:rules.<id>`): a finding
+  carries the rule, its range and the values the message shows.
+- `Session::check_syntax(sql)` answers a `SyntaxReport`: the issues (the
+  statement's position in `Driver::split_script(sql)`, the byte offset when
+  the engine says where, and its message) and the positions of the
+  statements the server parsed. Its default is `Unsupported`. It crosses the
+  driver host as the plugin call `CheckSyntax`; a host or Bastion that
+  doesn't know it answers `Unsupported`.
+- Commands: `lint_script` (takes `connectionId`, `sql` and `skip_syntax`;
+  returns the findings with positions in UTF-16 indices and the line),
+  `lint_rules` (the list of rules for the settings) and `check_syntax`
+  (Check syntax). See [`api-commands.md`](api-commands.md).
 
 ### Unknown names (all SQL and CQL engines)
 
