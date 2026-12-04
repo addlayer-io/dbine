@@ -1576,7 +1576,12 @@ new one (`Driver::update_script`).
 
 - **Which results can be edited:**
   - an object's data tab;
-  - a query that reads from a single table (no JOIN, UNION, GROUP BY or WITH);
+  - a query that reads from a single table (no JOIN, APPLY, LATERAL, UNION,
+    GROUP BY, PIVOT, MATCH_RECOGNIZE or WITH, and not a function's rows such
+    as `FROM f(1)`). A table named without its schema is edited only when
+    one schema has a table of that name: DBine doesn't know the session's
+    default schema, so with two (`dbo.orders` and `archive.orders`) it asks
+    for the schema in the query;
   - in MongoDB, a `db.<collection>.find(…)`.
 - **Which query a result is, in a script with several:**
   - On engines that run a script statement by statement, the one that
@@ -1584,11 +1589,13 @@ new one (`Driver::update_script`).
     statement's place), never the n-th query of the script, which a failed
     statement or a procedure's rows would make another table. MongoDB's and
     Weaviate's drivers place their statements the same way.
-  - In a batch (SQL Server, SAP ASE and the ODBC presets that run a
-    script batch by batch, up to each `GO`) and in a script the engine runs
-    whole without placing its results (Snowflake, BigQuery), only the
-    first result can be edited, and only when the first statement is a
-    plain query: `SELECT`, or `WITH … SELECT`, without `INTO` or a variable
+  - A script the engine runs whole without placing its results
+    (Snowflake, BigQuery) is edited only when it's that one statement: with
+    several, the engine may show only some results (BigQuery shows only the
+    last one past 50 child jobs), and none says whose it is.
+  - In a batch (SQL Server, SAP ASE and the ODBC presets that run a script
+    batch by batch, up to each `GO`), only the first result can be edited,
+    and only when the first statement is a plain query: `SELECT`, or `WITH … SELECT`, without `INTO` or a variable
     assigned, with nothing before it, and the run had no error. Nothing
     runs before that statement and a `SELECT` fires no trigger, so the
     first result set is its; whatever follows only adds later results,

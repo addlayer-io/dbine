@@ -797,6 +797,17 @@ export const useConnectionsStore = defineStore('connections', {
       return found;
     },
 
+    /** Every object named `name` (ignoring case) in any schema, as the
+     *  server has them now: a name written without its schema is one of
+     *  these. Null when the lookup fails or there are more than a page. */
+    async objectsNamed(connectionId: string, database: string, name: string): Promise<DbObject[] | null> {
+      if (!(await this.ensureConnected(connectionId, { auto: true }))) return null;
+      const page = await api.listObjectPage(connectionId, database, { name, limit: 50 }, { fresh: true }).catch(() => null);
+      if (!page || page.next) return null;
+      this.remember(dbKey(connectionId, database), page.objects);
+      return page.objects.filter((o) => o.name.toLowerCase() === name.toLowerCase());
+    },
+
     /** Whether the server said, not long ago, that there's no object named
      *  `path` (`table` or `schema.table`): a lookup found nothing. What isn't
      *  known yet isn't missing: only this marks a name unknown. */

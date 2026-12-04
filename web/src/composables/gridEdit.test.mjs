@@ -375,9 +375,14 @@ test('a batch whose first statement is not a plain query is refused whole', () =
 
 test('scripts run whole without places: the same rule', () => {
   assert.equal(whole('SELECT * FROM customers;', [set(null)], 0), 'customers');
+  assert.equal(whole('SELECT * FROM ds.a', [set(null)], 0, 'bigquery'), 'a');
+  // Several statements: the engine may show only some results (BigQuery
+  // shows only the last past 50 child jobs), so none says whose it is.
   const two = 'SELECT * FROM a; UPDATE c SET n = 1; SELECT * FROM b;';
-  assert.equal(whole(two, [set(null), set(null, 0), set(null)], 0, 'bigquery'), 'a');
+  assert.equal(whole(two, [set(null), set(null, 0), set(null)], 0, 'bigquery'), UNKNOWN);
   assert.equal(whole(two, [set(null), set(null, 0), set(null)], 2, 'bigquery'), UNKNOWN);
+  const loop = 'SELECT * FROM ds.a; FOR r IN (SELECT n FROM UNNEST(GENERATE_ARRAY(1,60)) AS n) DO INSERT INTO ds.log VALUES (r.n); END FOR; SELECT * FROM ds.b;';
+  assert.equal(whole(loop, [set(null)], 0, 'bigquery'), UNKNOWN);
   for (const script of [
     'CALL get_rows(); SELECT * FROM orders WHERE id = 1/0;',
     'SET x = (SELECT COUNT(*) FROM orders); SELECT * FROM customers;',
@@ -411,4 +416,49 @@ test("a batch's first query without a FROM of its own never takes a glued statem
   // A query's own columns, by name or `*`, are its key.
   assert.equal(keysFromStatement('SELECT id, name FROM customers\nFETCH NEXT FROM c', 0, 'mssql', ['id']), true);
   assert.equal(keysFromStatement('SELECT * FROM customers', 0, 'mssql', ['id']), true);
+});
+
+// Which table a query reads: a table-valued function or rows combined
+// with others (APPLY, PIVOT, LATERAL…) aren't one table.
+test('a function in FROM, APPLY, PIVOT and their kin are refused', () => {
+  const refused = (sql) => inferTarget(sql, 0, 'sql', 'mssql').target;
+  assert.equal(refused('SELECT * FROM f(1)'), null);
+  assert.equal(refused('SELECT * FROM dbo.f (1) AS x'), null);
+  assert.equal(refused('SELECT * FROM orders o CROSS APPLY (SELECT TOP 1 * FROM archive a WHERE a.id = o.id) y'), null);
+  assert.equal(refused('SELECT * FROM orders o OUTER APPLY dbo.lines(o.id) l'), null);
+  assert.equal(refused('SELECT * FROM sales PIVOT (SUM(n) FOR m IN ([1], [2])) p'), null);
+  assert.equal(refused('SELECT * FROM sales UNPIVOT (n FOR m IN (a, b)) u'), null);
+  assert.equal(inferTarget('SELECT * FROM orders o, LATERAL (SELECT 1) x', 0, 'sql', 'postgres').target, null);
+  assert.equal(inferTarget('SELECT * FROM t MATCH_RECOGNIZE (PATTERN (a)) m', 0, 'sql', 'snowflake').target, null);
+  // A plain table still is one.
+  assert.equal(inferTarget('SELECT * FROM dbo.orders WITH (NOLOCK)', 0, 'sql', 'mssql').target?.name, 'orders');
+});
+
+// A name without its schema is the table only when one schema has it: the
+// session's own default isn't known, and two schemas with that name could
+// be either.
+test('an unqualified name resolves only when one schema has it', async () => {
+  const cols = [{ name: 'id', data_type: 'int', nullable: false, primary_key: true, auto_increment: false, default_value: null }];
+  const conns = (objects) => ({
+    findObject: async (_c, _d, schema, name) => objects.find((o) => o.name === name && (schema == null || o.schema === schema)) ?? null,
+    objectsNamed: async (_c, _d, name) => objects.filter((o) => o.name.toLowerCase() === name.toLowerCase()),
+    loadColumns: async () => cols,
+    driverOf: () => ({ id: 'sqlserver', has_schemas: true }),
+  });
+  const orders = (schema) => ({ kind: 'table', schema, name: 'orders', parent: null });
+  const bare = { kind: 'table', schema: null, name: 'orders' };
+  try {
+    globalThis.__conns = conns([orders('dbo'), orders('archive')]);
+    assert.equal(await resolveEditing('c1', 'db', bare, ['id']), 'core:gridEdit.schemaAmbiguous {"name":"orders"}');
+    // Written with its schema: that one.
+    const qualified = await resolveEditing('c1', 'db', { ...bare, schema: 'archive' }, ['id']);
+    assert.equal(qualified.target.schema, 'archive');
+    globalThis.__conns = conns([orders('dbo')]);
+    assert.equal((await resolveEditing('c1', 'db', bare, ['id'])).target.schema, 'dbo');
+    // The lookup failed: not known, refused.
+    globalThis.__conns = { ...conns([orders('dbo')]), objectsNamed: async () => null };
+    assert.equal(typeof await resolveEditing('c1', 'db', bare, ['id']), 'string');
+  } finally {
+    delete globalThis.__conns;
+  }
 });

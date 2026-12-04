@@ -1,4 +1,4 @@
-import type { Cell, ObjectRef, ResultColumn, ScriptMode } from '../api/types';
+import type { Cell, DbObject, ObjectRef, ResultColumn, ScriptMode } from '../api/types';
 import { t } from '../i18n';
 import { useConnectionsStore } from '../stores/connections';
 import { rowversionTimestamp } from './completionMeta';
@@ -128,7 +128,9 @@ export function inferTarget(script: string, resultIndex: number, language: strin
   const st = pickSelect(script, resultIndex, dialect);
   if (!st) return none(t('core:gridEdit.queryNotFound'));
   if (/^\s*with\b/i.test(st)) return none(t('core:gridEdit.usesWith'));
-  if (/\b(join|union|intersect|except|group\s+by|having|distinct)\b/i.test(st)) return none(t('core:gridEdit.combinesRows'));
+  // Rows of several tables, or not a table's own: joins (APPLY and
+  // LATERAL are joins too), sets, groups, PIVOT and MATCH_RECOGNIZE.
+  if (/\b(join|union|intersect|except|group\s+by|having|distinct|apply|lateral|pivot|unpivot|match_recognize)\b/i.test(st)) return none(t('core:gridEdit.combinesRows'));
   // The statement's own FROM, not one of a subquery in the column list.
   const from = topLevelFrom(st);
   if (from < 0) return none(t('core:gridEdit.noTable'));
@@ -140,6 +142,8 @@ export function inferTarget(script: string, resultIndex: number, language: strin
   if (/^\s*(?:(?:as\s+)?[\p{L}_][\p{L}\p{N}_]*\s*)?,/iu.test(after) || rest.trimStart().startsWith('(')) {
     return none(t('core:gridEdit.combinesTables'));
   }
+  // A name followed by `(` is a function's rows (`FROM f(1)`), not a table.
+  if (/^\s*\(/.test(after)) return none(t('core:gridEdit.tableUnknown'));
   const parts = [m[1], m[2], m[3]].filter(Boolean).map((p) => unquote(p!));
   const name = parts[parts.length - 1];
   const schema = parts.length >= 2 ? parts[parts.length - 2] : null;
@@ -229,9 +233,10 @@ function plainFirstQuery(text: string, dialect: string): string | null {
  *   result's place (`offset`), never a count of queries, which a failed
  *   statement or a procedure's rows would shift.
  * - A batch (SQL Server, SAP ASE, ODBC batches: its results share the
- *   batch's place, up to its `GO`) or a script run whole without places
- *   (Snowflake, BigQuery): only its first result, when its first statement
- *   is a plain query (`plainFirstQuery`) and the run had no error. Nothing
+ *   batch's place, up to its `GO`): only its first result, when its first
+ *   statement is a plain query (`plainFirstQuery`) and the run had no
+ *   error. A script run whole without places (Snowflake, BigQuery): only a
+ *   script of that one statement. Nothing
  *   runs before that statement and a SELECT fires no trigger, so the first
  *   result set is its; whatever follows, glued without `;` or not, only adds
  *   later results, and those are refused. `firstOfBatch`: the key must be
@@ -279,6 +284,10 @@ export function resultStatement(
     text = script.slice(at, end);
   } else {
     if (results.some((x) => x.offset != null) || results[0] !== r) return unknown;
+    // Without places, only a script of one statement says whose its result
+    // is: the engine may show only some of several (BigQuery shows only the
+    // last one past 50 child jobs).
+    if (statements(script, dialect).length !== 1) return unknown;
     text = script;
   }
   const query = plainFirstQuery(text, dialect);
@@ -383,8 +392,19 @@ export function inferColumnSources(script: string, resultIndex: number, dialect 
 export async function resolveEditing(connectionId: string, database: string, target: ObjectRef, columns: string[]): Promise<EditSetup | string> {
   const conns = useConnectionsStore();
   // Looked up by name (what's known, else the server), not by reading the
-  // whole database.
-  const found = await conns.findObject(connectionId, database, target.schema || null, target.name);
+  // whole database. A name without its schema, on an engine with schemas,
+  // is the table only when one schema has that name: the session's own
+  // default schema isn't known, and with two the query could have read
+  // either one.
+  let found: DbObject | null;
+  if (target.schema || !conns.driverOf(connectionId)?.has_schemas) {
+    found = await conns.findObject(connectionId, database, target.schema || null, target.name);
+  } else {
+    const named = await conns.objectsNamed(connectionId, database, target.name);
+    if (!named) return t('core:gridEdit.tableUnknown');
+    if (new Set(named.map((o) => (o.schema ?? '').toLowerCase())).size > 1) return t('core:gridEdit.schemaAmbiguous', { name: target.name });
+    found = named.find((o) => o.name === target.name) ?? named[0] ?? null;
+  }
   const ref: ObjectRef = found ? { kind: found.kind, schema: found.schema, name: found.name } : target;
   const cols = await conns.loadColumns(connectionId, database, { ...ref, parent: found?.parent ?? null });
   const identity = cols.filter((c) => c.auto_increment).map((c) => c.name);
