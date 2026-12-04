@@ -382,6 +382,14 @@ pub enum Call {
         driver: String,
         text: String,
     },
+    /// What a run of `text` changes, for the editor's confirmation on a
+    /// production connection (`Session::script_changes`). A host published
+    /// before it answers `Unsupported`, and the app uses the language
+    /// default.
+    ScriptChanges {
+        session: u64,
+        text: String,
+    },
     /// A table's indexes and their usage. A host published before it
     /// answers `Unsupported`, which the app reads as "not reported" (`None`).
     IndexUsage {
@@ -821,6 +829,9 @@ pub enum Reply {
     Schemas(Option<Vec<dbine_driver::SchemaInfo>>),
     TxState(Option<dbine_driver::TxState>),
     Units(Vec<dbine_driver::ScriptStatement>),
+    /// `ScriptChanges`' answer. A host published before it answers
+    /// `Unsupported`, and the app uses the language default.
+    Changes(Option<Vec<dbine_driver::Change>>),
     IndexUsage(Option<dbine_driver::IndexUsageReport>),
     Dependents(dbine_driver::DependencyReport),
     References(dbine_driver::DependencyReport),
@@ -1900,6 +1911,14 @@ mod tests {
                 },
                 "RefreshStatisticsScript",
             ),
+            (
+                61,
+                Call::ScriptChanges {
+                    session: 3,
+                    text: "GET k".into(),
+                },
+                "ScriptChanges",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -1917,6 +1936,35 @@ mod tests {
         .unwrap();
         let p: dbine_driver::Permissions = rmp_serde::from_slice(&body).unwrap();
         assert_eq!(p.create_schema, dbine_driver::Access::Unknown);
+    }
+
+    #[test]
+    fn script_changes_reply_round_trips() {
+        let changes = vec![dbine_driver::Change {
+            keyword: "SET".into(),
+            start: 6,
+            end: 13,
+            line: 2,
+        }];
+        let body = rmp_serde::to_vec_named(&Reply::Changes(Some(changes.clone()))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::Changes(Some(back)) => assert_eq!(back, changes),
+            other => panic!("{other:?}"),
+        }
+        let body = rmp_serde::to_vec_named(&Reply::Changes(None)).unwrap();
+        assert!(matches!(
+            rmp_serde::from_slice::<Reply>(&body).unwrap(),
+            Reply::Changes(None)
+        ));
+        let body = rmp_serde::to_vec_named(&Call::ScriptChanges {
+            session: 3,
+            text: "SET k v".into(),
+        })
+        .unwrap();
+        assert!(matches!(
+            rmp_serde::from_slice::<Call>(&body).unwrap(),
+            Call::ScriptChanges { session: 3, .. }
+        ));
     }
 
     #[test]

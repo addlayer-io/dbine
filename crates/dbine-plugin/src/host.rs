@@ -402,6 +402,7 @@ impl Call {
             | Permissions { session, .. }
             | ListSchemas { session }
             | IndexUsage { session, .. }
+            | ScriptChanges { session, .. }
             | Dependents { session, .. }
             | References { session, .. }
             | JobDependents { session, .. }
@@ -1227,6 +1228,14 @@ impl State {
             Call::SplitScript { driver, text } => {
                 Reply::Units(self.driver(&driver)?.split_script(&text))
             }
+            Call::ScriptChanges { session, text } => Reply::Changes(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .script_changes(&text)
+                    .await?,
+            ),
             Call::IndexUsage { session, table } => Reply::IndexUsage(
                 self.slot(session)?
                     .session
@@ -2170,6 +2179,16 @@ mod tests {
         }
     }
 
+    /// A production run's changes reach the session; the echo driver keeps
+    /// the contract's answer: none, the app decides from the language.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn script_changes_reach_the_session() {
+        let (st, _rx) = state();
+        let s = connect(&st).await;
+        let got = answer(&st, json!({"ScriptChanges": {"session": s, "text": "x"}})).await;
+        assert_eq!(got, "Ok(Changes(None))");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn session_calls_reach_the_session() {
         let (st, _rx) = state();
@@ -2278,6 +2297,7 @@ mod tests {
             json!({"IndexUsage": {"session": s, "table": obj()}}),
             json!({"KeyRange": {"session": s, "table": obj(), "column": "id"}}),
             json!({"TransactionState": {"session": s}}),
+            json!({"ScriptChanges": {"session": s, "text": "x"}}),
             json!({"ListSchemas": {"session": s}}),
             json!({"ListObjectsPage": {"session": s, "query": {"kind": "table"}}}),
             json!({"DatabaseSchema": {"session": s}}),

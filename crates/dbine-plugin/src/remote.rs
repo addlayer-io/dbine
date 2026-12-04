@@ -2768,6 +2768,22 @@ impl Session for RemoteSession {
             Ok(_) => Err(unexpected()),
         }
     }
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        match self
+            .host
+            .call(Call::ScriptChanges {
+                session: self.id,
+                text: text.to_string(),
+            })
+            .await
+        {
+            Ok(Reply::Changes(c)) => Ok(c),
+            // A host built before the call: the app's language default.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
@@ -3085,6 +3101,60 @@ mod tests {
         assert_eq!(s.own_process_id().await.unwrap(), None);
         assert_eq!(s.statement_progress("53").await.unwrap(), None);
         assert_eq!(s.statement_stats("SELECT 1").await.unwrap(), None);
+    }
+
+    /// A host published before `ScriptChanges` answers `Unsupported`: the
+    /// session says nothing (`None`), so the app uses the language default,
+    /// where every unit it can't tell is a read asks. Never "no changes".
+    #[tokio::test]
+    async fn an_old_host_leaves_script_changes_to_the_app() {
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        enum OldCall {
+            ServerVersion { session: u64 },
+        }
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        enum OldToHost {
+            Call { id: u64, call: OldCall },
+        }
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = BufWriter::new(child.stdin.take().unwrap());
+        let mut calls = BufReader::new(child.stdout.take().unwrap());
+        let (theirs, ours) = UnixStream::pair().unwrap();
+        let out: Out = Arc::new(Mutex::new(ours));
+        std::thread::spawn(move || {
+            while let Ok(Some(body)) = crate::proto::read_raw(&mut calls) {
+                match rmp_serde::from_slice::<OldToHost>(&body) {
+                    Ok(OldToHost::Call { id, .. }) => reply(&out, id, Ok(Reply::Text("1".into()))),
+                    Err(_) => {
+                        if let Some((id, name)) = crate::proto::unknown_call(&body) {
+                            let e = Error::Unsupported(format!(
+                                "esta versión del driver no tiene «{name}»"
+                            ));
+                            reply(&out, id, Err(WireError::from(&e)));
+                        }
+                    }
+                }
+            }
+        });
+        let host = Host::attach("viejo", "", stdin, BufReader::new(theirs), Some(child));
+        let mut s = RemoteSession {
+            host,
+            id: 1,
+            interruptible: false,
+            tls_pin_seen: None,
+        };
+        let r = tokio::time::timeout(Duration::from_secs(5), s.script_changes("SET k v"))
+            .await
+            .unwrap();
+        assert_eq!(r.unwrap(), None);
+        // The channel is still up.
+        assert_eq!(s.server_version().await.unwrap(), "1");
     }
 
     /// A sink that holds its first batch until the test lets it go, the way
