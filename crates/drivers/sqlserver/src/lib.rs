@@ -151,6 +151,18 @@ impl Driver for SqlServerDriver {
         true
     }
 
+    /// A `varbinary(max)` the grid cut at 1 KiB, read whole by its row's
+    /// key (`Session::cell_value`).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` is T-SQL's own binary literal (see
+    /// [`schema::typed_literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// A Fabric warehouse has no indexes.
     fn supports_index_usage(&self) -> bool {
         self.variant != Variant::Fabric
@@ -2287,6 +2299,26 @@ impl Session for SqlServerSession {
     /// One query: IS_SRVROLEMEMBER and HAS_PERMS_BY_NAME (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
         permissions::check(self, database).await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key
+    /// bound; a key that holds bytes goes as the update script's `0x…`
+    /// literals instead (bytes don't bind as text).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        use dbine_driver::cell::{cell_statement, read_cell, sql_cell_value, table_sql};
+        let table = table_sql(Quote::Bracket, &req.table);
+        if schema::key_has_bytes(&req.types, &req.key) {
+            let (stmt, pairs) = cell_statement(Quote::Bracket, &table, req)?;
+            let text = stmt.render(|i| schema::key_literal(&req.types, &pairs[i].0, &pairs[i].1));
+            return read_cell(self, &text, &req.column, req.max_bytes).await;
+        }
+        sql_cell_value(self, req, Quote::Bracket, &table, &|c, v| {
+            Ok(schema::key_literal(&req.types, c, v))
+        })
+        .await
     }
 
     /// The catalog plus `sys.dm_db_index_usage_stats` (see `index_usage`).
