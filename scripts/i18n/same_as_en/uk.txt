@@ -157,3 +157,5 @@ backend:user list | user add <usuario> <contraseña> | user passwd <usuario> <co
 compare.json:report.kind.git
 compare.json:source.git
 results.json:viewer.views.hex
+search.json:kindUuid
+search.json:kindJson

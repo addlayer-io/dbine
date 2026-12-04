@@ -16,8 +16,10 @@ use dbine_driver::{
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// An N1QL escaped identifier. Inside backticks `\` is an escape, as in
+/// strings: it's doubled, and a backtick is doubled too.
 pub fn q(name: &str) -> String {
-    format!("`{}`", name.replace('`', "``"))
+    format!("`{}`", name.replace('\\', "\\\\").replace('`', "``"))
 }
 
 /// `(bucket, scope)` of a `bucket.scope` schema.

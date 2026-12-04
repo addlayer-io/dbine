@@ -606,3 +606,6 @@ compare.json:source.git
 results.json:viewer.views.hex
 results.json:viewer.views.image
 results.json:viewer.dims
+search.json:kindUuid
+search.json:kindJson
+search.json:kindDate

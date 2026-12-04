@@ -240,7 +240,7 @@ fn old_statement_checks() {
     let b = build_old(&v, true, false).unwrap();
     assert!(
         b.sql
-            .ends_with("\n  NOTIFY('ws://h/x?k=''1''') ON ('WINDOW_CLOSE')"),
+            .ends_with("\n  NOTIFY('ws://h/x?k=\\'1\\'') ON ('WINDOW_CLOSE')"),
         "{}",
         b.sql
     );

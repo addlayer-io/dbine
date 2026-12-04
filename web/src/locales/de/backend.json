@@ -22295,5 +22295,18 @@
   "menciona {0}, que cambiaría el modo de análisis del servidor": "sie erwähnt {0}, was den Analysemodus des Servers ändern würde",
   "se acabó el tiempo de la verificación": "die Prüfung hat das Zeitlimit überschritten",
   "tiene un espacio Unicode ambiguo ({0})": "sie enthält ein mehrdeutiges Unicode-Leerzeichen ({0})",
-  "tiene un retorno de carro sin salto de línea": "sie enthält einen Wagenrücklauf ohne Zeilenvorschub"
+  "tiene un retorno de carro sin salto de línea": "sie enthält einen Wagenrücklauf ohne Zeilenvorschub",
+  "en solo lectura este motor recibe los valores como literales": "bei einer schreibgeschützten Verbindung erhält diese Engine die Werte als Literale",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone vergleicht nur exakte Werte: Wählen Sie „Exakt“.",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "der Wert enthält ein Zeichen, das in dieser Verbindung nicht gesucht werden kann (U+{0}): ersetzen Sie es",
+  "escribí un valor para buscar": "geben Sie einen Suchwert ein",
+  "este motor no busca valores en los datos": "diese Engine sucht nicht in den Daten nach Werten",
+  "falta la tabla donde buscar": "die Tabelle, in der gesucht werden soll, fehlt",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB wartet auf neue Zeilen: es sucht nicht in gespeicherten Daten",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "die Wertesuche hat kein SQL für den Dialekt „{0}“",
+  "la búsqueda no devolvió filas": "die Suche hat keine Zeilen zurückgegeben",
+  "no hay columnas donde buscar este valor": "es gibt keine Spalten, in denen dieser Wert gesucht werden kann",
+  "superó el límite de {0} s": "hat das Limit von {0} s überschritten",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "„{0}“ ist kein Indexname"
 }

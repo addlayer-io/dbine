@@ -22295,5 +22295,18 @@
   "menciona {0}, que cambiaría el modo de análisis del servidor": "menciona {0}, o que mudaria o modo de análise do servidor",
   "se acabó el tiempo de la verificación": "a verificação excedeu o tempo limite",
   "tiene un espacio Unicode ambiguo ({0})": "tem um espaço Unicode ambíguo ({0})",
-  "tiene un retorno de carro sin salto de línea": "tem um retorno de carro sem quebra de linha"
+  "tiene un retorno de carro sin salto de línea": "tem um retorno de carro sem quebra de linha",
+  "en solo lectura este motor recibe los valores como literales": "em uma conexão somente leitura, este mecanismo recebe os valores como literais",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "O Pinecone compara apenas valores exatos: escolha “Exato”.",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "o valor tem um caractere que não pode ser buscado nesta conexão (U+{0}): substitua-o",
+  "escribí un valor para buscar": "digite um valor para buscar",
+  "este motor no busca valores en los datos": "este mecanismo não busca valores nos dados",
+  "falta la tabla donde buscar": "falta a tabela onde buscar",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "o ksqlDB espera novas linhas: não busca em dados armazenados",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "a busca de valores não tem SQL para o dialeto “{0}”",
+  "la búsqueda no devolvió filas": "a busca não retornou linhas",
+  "no hay columnas donde buscar este valor": "não há colunas onde buscar este valor",
+  "superó el límite de {0} s": "excedeu o limite de {0} s",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "“{0}” não é um nome de índice"
 }

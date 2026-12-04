@@ -281,7 +281,7 @@ fn kind(v: &J) -> u8 {
 }
 
 /// A filter on a metadata key, as `where`.
-fn metadata_condition(f: &ColumnFilter) -> Result<J> {
+pub(crate) fn metadata_condition(f: &ColumnFilter) -> Result<J> {
     let key = f
         .column
         .strip_prefix("metadata.")

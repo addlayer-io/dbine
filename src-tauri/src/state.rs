@@ -72,6 +72,39 @@ pub struct AppState {
     /// `list_objects_page`, by `meta_key`: the explorer's pages of a
     /// database come out of one read for a while (see `list_object_page`).
     pub object_lists: Arc<DashMap<String, KeptObjectList>>,
+    /// Long jobs' cancels by their session key (`search:<id>`), registered
+    /// before their session connects and kept across the sessions they
+    /// open: `cancel_query` reaches the job while it is still connecting
+    /// and after it replaces its session.
+    pub job_cancels: Arc<DashMap<String, Arc<JobCancel>>>,
+}
+
+/// A job's cancel (see `AppState::job_cancels`): a flag the job checks
+/// between steps and a wake-up for the step that waits.
+#[derive(Default)]
+pub struct JobCancel {
+    requested: std::sync::atomic::AtomicBool,
+    wake: Notify,
+}
+
+impl JobCancel {
+    pub fn request(&self) {
+        // Set first: a waiter that enabled its wake-up and then checks the
+        // flag can't miss it.
+        self.requested
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.wake.notify_waiters();
+    }
+
+    pub fn requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The wake-up: enable it (`Notified::enable`) before checking
+    /// [`Self::requested`], so a request in between isn't lost.
+    pub fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+        self.wake.notified()
+    }
 }
 
 /// A whole object list and when it was read (see `AppState::object_lists`).
@@ -280,6 +313,7 @@ impl AppState {
             opening: Arc::default(),
             disconnects: Arc::default(),
             object_lists: Arc::default(),
+            job_cancels: Arc::default(),
         }
     }
 

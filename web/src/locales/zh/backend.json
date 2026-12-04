@@ -22295,5 +22295,18 @@
   "menciona {0}, que cambiaría el modo de análisis del servidor": "其中提到了 {0}，这会改变服务器的解析模式",
   "se acabó el tiempo de la verificación": "验证超时",
   "tiene un espacio Unicode ambiguo ({0})": "其中含有易混淆的 Unicode 空格（{0}）",
-  "tiene un retorno de carro sin salto de línea": "其中含有没有换行符的回车符"
+  "tiene un retorno de carro sin salto de línea": "其中含有没有换行符的回车符",
+  "en solo lectura este motor recibe los valores como literales": "在只读连接下，此引擎以字面量形式接收值",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone 只比较精确值：请选择“精确”。",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "该值包含无法在此连接中搜索的字符（U+{0}）：请替换",
+  "escribí un valor para buscar": "请输入要搜索的值",
+  "este motor no busca valores en los datos": "此引擎不在数据中搜索值",
+  "falta la tabla donde buscar": "缺少要搜索的表",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB 等待新行：不会在已存储的数据中搜索",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "值搜索没有适用于“{0}”方言的 SQL",
+  "la búsqueda no devolvió filas": "搜索未返回任何行",
+  "no hay columnas donde buscar este valor": "没有可用于搜索此值的列",
+  "superó el límite de {0} s": "已超过 {0} 秒的限制",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "“{0}”不是索引名称"
 }

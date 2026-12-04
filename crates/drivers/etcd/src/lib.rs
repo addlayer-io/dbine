@@ -21,6 +21,7 @@ mod stats;
 mod steps;
 mod tls;
 mod transfer;
+mod value_search;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
@@ -828,17 +829,20 @@ impl Session for EtcdSession {
             .collect())
     }
 
+    /// The values of the keys under the key search's prefix (see
+    /// [`value_search`]); `None` for one table: keys are the whole search.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        if search.table.is_some() {
+            return Ok(None);
+        }
+        value_search::scan_values(self, search).await.map(Some)
+    }
+
     async fn scan_keys(&mut self, scan: &KeyScan) -> Result<KeyPage> {
-        let wanted = format!(
-            "{}{}",
-            self.prefix.as_deref().unwrap_or(""),
-            scan.pattern.trim()
-        );
-        let (from, end) = if wanted.is_empty() {
-            (vec![0], vec![0])
-        } else {
-            (wanted.as_bytes().to_vec(), prefix_end(wanted.as_bytes()))
-        };
+        let (from, end) = value_search::key_range(self.prefix.as_deref(), &scan.pattern);
         // The cursor is the key to start from (base64: keys are bytes).
         let from = match &scan.cursor {
             Some(c) => B64

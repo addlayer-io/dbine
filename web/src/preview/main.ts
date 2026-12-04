@@ -11,6 +11,7 @@
 // |timeline[&tab=tq|tf|to] (the history sidebar's "Esta pestaña" next to a stand-in editor: preview/timeline-samples.ts)
 // |rename[&prod=0][&name=<nuevo>][&fail=1] ("Renombrar…" over a fake impact and script: preview/rename-samples.ts)
 // |confirmrun[&mode=production|destructive] (the editor's run confirmation: preview/confirm-samples.ts)
+// |valuesearch[&prod=0][&engine=redis][&mode=objects][&slow=1] ("Buscar en la base › Datos" over a fake backend: preview/value-search-samples.ts)
 // |map[&set=points|shapes|latlon|oracle][&theme=light] (the results' map view over the offline base map: preview/map-samples.ts)
 // |pivot[&set=loaded|partial|whole][&cut=1][&scale=1][&theme=light] (the results' pivot table: preview/pivot-samples.ts)
 // |chart[&kind=…]|nbcell[&set=charts|map|latlon] (charts of every kind; a notebook cell's charts and map: preview/chart-samples.ts)
@@ -126,6 +127,8 @@ import { DAX_SAMPLE, installDaxSample } from './dax-samples';
 import { NAMED_SAMPLE_SQL, installNamedSample } from './named-samples';
 import RenameDialog from '../components/RenameDialog.vue';
 import { installRenamePreview } from './rename-samples';
+import SearchView from '../views/SearchView.vue';
+import { installValueSearchPreview, valueSearchTab } from './value-search-samples';
 import { applyThemeClass } from '../composables/appearance';
 import { mapPreview } from './map-samples';
 import { pivotPreview } from './pivot-samples';
@@ -604,6 +607,7 @@ const app = createApp({
       view === 'support' ? h(SupportReminder) :
       view === 'feedback' ? h(FeedbackDialog, { modelValue: true }) :
       view === 'multidb' ? multiDbView() :
+      view === 'valuesearch' ? h(SearchView, { tab: valueSearchTab }) :
       view === 'rename' ? h(RenameDialog, {
         ref: renameDialog, onClose: () => console.log('close'),
         target: { connectionId: 'c1', database: 'ventas', target: { what: 'object', object: { kind: 'table', schema: 'dbo', name: 'Clientes' }, parent: null } },
@@ -844,6 +848,7 @@ function connectionTab() {
   return t && t.kind === 'connection' ? h(ConnectionView, { tab: t }) : null;
 }
 if (view === 'keys') installKeysPreview();
+if (view === 'valuesearch') installValueSearchPreview();
 if (view === 'rename') {
   installRenamePreview();
   setTimeout(() => { if (renameDialog.value) renameDialog.value.name = params.get('name') ?? 'ClientesActivos'; }, 300);

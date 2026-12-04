@@ -570,6 +570,7 @@ pub fn run() {
             commands::schema::alter_database_script,
             commands::schema::alter_database,
             commands::search::search_database,
+            commands::value_search::search_values,
             commands::optimizer::optimizer_analyze,
             commands::optimizer::optimizer_ai,
             commands::optimizer::optimizer_compare,

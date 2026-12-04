@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ConnectionState from '../components/ConnectionState.vue';
+import ValueSearchPanel from '../components/ValueSearchPanel.vue';
 import { useConnectionGate } from '../composables/connectionGate';
 import { computed, onUnmounted, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
@@ -14,6 +15,7 @@ import { useTabsStore, type SearchTab } from '../stores/tabs';
 // views, routines, triggers… The scan runs on its own session in the
 // backend; hits arrive as it goes ("code-search-progress") and the search
 // can be cancelled. Clicking a hit opens the object's definition.
+// The "Datos" mode (ValueSearchPanel) finds a value in the tables' data.
 
 interface Hit { kind: string; schema: string | null; name: string; parent: string | null; line: number; text: string }
 interface Result { hits: Hit[]; scanned: number; unreadable: string[]; truncated: boolean; cancelled: boolean; from_catalog: boolean }
@@ -39,6 +41,12 @@ const running = ref(false);
 const progress = ref<{ done: number; total: number } | null>(null);
 let searchId = '';
 let unlisten: UnlistenFn | null = null;
+
+/** "Objetos" (names and code) or "Datos" (values), kept with the tab. */
+const mode = computed({
+  get: () => props.tab.mode ?? 'objects',
+  set: (m: 'objects' | 'values') => { props.tab.mode = m; },
+});
 
 const driver = computed(() => conns.driverOf(props.tab.connectionId));
 const kindOptions = computed(() => driver.value?.object_kinds ?? []);
@@ -133,7 +141,22 @@ function marked(line: string): string {
 
 <template>
   <div class="sv">
+    <KeepAlive>
+      <ValueSearchPanel v-if="mode === 'values'" :tab="tab">
+        <template #mode>
+          <el-radio-group v-model="mode" size="small">
+            <el-radio-button value="objects">{{ $t('search:modeObjects') }}</el-radio-button>
+            <el-radio-button value="values">{{ $t('search:modeValues') }}</el-radio-button>
+          </el-radio-group>
+        </template>
+      </ValueSearchPanel>
+    </KeepAlive>
+    <template v-if="mode === 'objects'">
     <header class="sv-head">
+      <el-radio-group v-model="mode" size="small">
+        <el-radio-button value="objects">{{ $t('search:modeObjects') }}</el-radio-button>
+        <el-radio-button value="values">{{ $t('search:modeValues') }}</el-radio-button>
+      </el-radio-group>
       <el-input v-model="text" :placeholder="$t('search:placeholder')" clearable class="sv-input" @keydown.enter="search">
         <template #prefix><el-icon><ei-search /></el-icon></template>
       </el-input>
@@ -187,6 +210,7 @@ function marked(line: string): string {
       </div>
       <p v-if="result && !groups.length && !error" class="nm-muted sv-empty">{{ $t('search:none') }}</p>
     </div>
+    </template>
   </div>
 </template>
 

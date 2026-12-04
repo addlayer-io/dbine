@@ -807,6 +807,38 @@ Cancel: `optimizer_cancel`, or `cancel_query` with
 Event: `code-search-progress`, with `{ search_id, done, total, hits }` (the new
 hits). Cancel: `cancel_query` with `session_id: "search:<search_id>"`.
 
+### Find a value in the data
+
+| Command | args | Returns |
+|---|---|---|
+| `search_values` | `{ connection_id, database, search_id, value, mode?, case_sensitive?, schemas?, table_filter?, kinds?, max_per_table?, table_time_limit_s?, key_pattern? }` | `{ hits, tables, searched, skipped, capped, truncated, cancelled }` |
+
+- `mode`: `exact`, `contains` (the default) or `starts_with`. Case-insensitive
+  unless `case_sensitive`.
+- `schemas`: the schemas to search, exactly; empty, every one.
+  `table_filter`: text the table's name contains, ignoring case.
+- `kinds`: the column kinds to search, of `text`, `number`, `date`, `uuid`
+  and `json`; empty, all five. Numbers are searched only when the value is a
+  number, dates only when it is a date or date-time, UUIDs when it is one or
+  part of one. Binary columns never are.
+- `max_per_table`: hits per table, 100 by default, 1 to 1000.
+  `table_time_limit_s`: 30 by default, 1 to 600; a table that takes longer is
+  interrupted and listed in `skipped`.
+- `key_pattern`: on engines with key search, the keys to look at.
+- A hit is `{ table, column, kind, value, whole, key }`: `value` is cut to 200
+  characters around the match unless `whole`; `key` is the row's primary key
+  as `[{ column, value }]`.
+- `skipped`: `[{ table, reason, message }]`, `reason` `time` or `error` (a
+  table the engine can't search is one too, with the engine's reason).
+  `capped`: the tables that reached `max_per_table`; on engines with key
+  search, the key pattern when the search stopped before reading every key.
+  `truncated`: the search stopped at 10,000 hits.
+
+Event: `value-search-progress`, with `{ search_id, done, total, hits, skipped,
+capped }` after each table (the new hits). Cancel: `cancel_query` with
+`session_id: "search:<search_id>"`, which reaches the search also while it
+connects and after it replaces its session.
+
 ## Find in files ([`find-in-files.md`](find-in-files.md))
 
 | Command | args | Returns |

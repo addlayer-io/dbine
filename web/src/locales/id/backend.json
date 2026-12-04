@@ -22295,5 +22295,18 @@
   "menciona {0}, que cambiaría el modo de análisis del servidor": "menyebut {0}, yang akan mengubah mode analisis server",
   "se acabó el tiempo de la verificación": "waktu verifikasi habis",
   "tiene un espacio Unicode ambiguo ({0})": "memiliki spasi Unicode yang ambigu ({0})",
-  "tiene un retorno de carro sin salto de línea": "memiliki carriage return tanpa line feed"
+  "tiene un retorno de carro sin salto de línea": "memiliki carriage return tanpa line feed",
+  "en solo lectura este motor recibe los valores como literales": "pada koneksi hanya baca, mesin ini menerima nilai sebagai literal",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone hanya membandingkan nilai persis: pilih “Persis”.",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "nilai memiliki karakter yang tidak dapat dicari pada koneksi ini (U+{0}): gantilah",
+  "escribí un valor para buscar": "masukkan nilai yang akan dicari",
+  "este motor no busca valores en los datos": "mesin ini tidak mencari nilai di dalam data",
+  "falta la tabla donde buscar": "tabel tempat mencari belum ditentukan",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB menunggu baris baru: tidak mencari di data tersimpan",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "pencarian nilai tidak memiliki SQL untuk dialek “{0}”",
+  "la búsqueda no devolvió filas": "pencarian tidak mengembalikan baris",
+  "no hay columnas donde buscar este valor": "tidak ada kolom untuk mencari nilai ini",
+  "superó el límite de {0} s": "melebihi batas {0} dtk",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "«{0}» bukan nama indeks"
 }

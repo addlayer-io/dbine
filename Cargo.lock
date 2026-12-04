@@ -3777,7 +3777,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-chroma"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
@@ -3806,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cosmosdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3836,7 +3836,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3944,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-elasticsearch"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4046,7 +4046,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-influxdb"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4253,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-pinecone"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4311,7 +4311,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-qdrant"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4358,7 +4358,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-solr"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",

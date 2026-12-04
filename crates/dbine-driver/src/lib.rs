@@ -49,6 +49,7 @@ pub mod sql;
 pub mod stats;
 pub mod syntax;
 pub mod transfer;
+pub mod value_search;
 pub mod vector;
 pub mod vector_search;
 pub mod write;
@@ -95,6 +96,9 @@ pub use scheduler::{
 };
 pub use sort::SortKey;
 pub use syntax::{SkippedUnit, SyntaxIssue, SyntaxReport};
+pub use value_search::{
+    KeyPart, ValueColumn, ValueHit, ValueKind, ValueMatch, ValueSearch, ValueSearchReport,
+};
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,
@@ -1906,6 +1910,18 @@ pub trait Session: Send {
         Ok(None)
     }
 
+    /// "Buscar en la base" › Datos: `search.value` in one table's data, or,
+    /// with `search.table == None`, in a key-value engine's keys
+    /// (docs/search.md). `None`: the app runs the generic path
+    /// (`value_search::sql` or `value_search::by_filter`). Reads only.
+    async fn search_values(
+        &mut self,
+        search: &value_search::ValueSearch,
+    ) -> Result<Option<value_search::ValueSearchReport>> {
+        let _ = search;
+        Ok(None)
+    }
+
     /// `table`'s indexes and how they're used (see [`index_usage`]). `None`:
     /// the engine doesn't report it ([`Driver::supports_index_usage`]).
     /// The app fills the derived numbers ([`IndexUsageReport::derive`]).
@@ -2139,6 +2155,12 @@ mod tests {
         async fn execute(&mut self, _: &str, _: usize, _: &mut QueryOutcome) -> Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_session_has_no_value_search_of_its_own() {
+        let r = ready(BareSession.search_values(&value_search::ValueSearch::default()));
+        assert!(matches!(r, Ok(None)), "{r:?}");
     }
 
     /// The default's future is ready at once: poll it without a runtime.

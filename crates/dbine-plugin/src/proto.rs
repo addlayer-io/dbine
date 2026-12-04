@@ -510,6 +510,13 @@ pub enum Call {
         session: u64,
         query: dbine_driver::search::CodeSearch,
     },
+    /// Buscar un valor en los datos ("Buscar en la base" › Datos). A host
+    /// published before it answers `Unsupported`, and the app takes its
+    /// generic path.
+    SearchValues {
+        session: u64,
+        search: dbine_driver::value_search::ValueSearch,
+    },
     /// "Chequeo de salud": the engine's own findings. A host published
     /// before it answers `Unsupported` (none of its own).
     HealthChecks {
@@ -878,6 +885,7 @@ pub enum Reply {
     Choices(Vec<dbine_driver::FieldChoices>),
     DatabaseProperties(dbine_driver::DatabaseProperties),
     CodeSearch(Option<dbine_driver::search::CodeSearchReport>),
+    ValueSearch(Option<dbine_driver::value_search::ValueSearchReport>),
     HealthChecks(Vec<dbine_driver::health::HealthCheck>),
     RowEstimates(Vec<dbine_driver::stats::RowEstimate>),
     ObjectComments(Vec<dbine_driver::stats::ObjectComment>),
@@ -2124,6 +2132,17 @@ mod tests {
                 "CellValue",
             ),
             (
+                65,
+                Call::SearchValues {
+                    session: 3,
+                    search: dbine_driver::ValueSearch {
+                        value: "x".into(),
+                        ..Default::default()
+                    },
+                },
+                "SearchValues",
+            ),
+            (
                 70,
                 Call::CheckSyntax {
                     session: 3,
@@ -2617,6 +2636,75 @@ mod tests {
                 assert_eq!(back.values["recovery"], "FULL");
                 assert_eq!(back.warnings.len(), 1);
             }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn value_search_reply_round_trips() {
+        use dbine_driver::{
+            KeyPart, ValueHit, ValueKind, ValueMatch, ValueSearch, ValueSearchReport,
+        };
+        let report = Some(ValueSearchReport {
+            hits: vec![ValueHit {
+                table: None,
+                column: "name".into(),
+                kind: ValueKind::Text,
+                value: "Ana".into(),
+                whole: true,
+                key: vec![KeyPart {
+                    column: "id".into(),
+                    value: json!(7),
+                }],
+            }],
+            truncated: true,
+            timed_out: false,
+            scanned: 3,
+        });
+        for r in [report, None] {
+            let body = rmp_serde::to_vec_named(&Reply::ValueSearch(r.clone())).unwrap();
+            match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+                Reply::ValueSearch(back) => assert_eq!(back, r),
+                other => panic!("{other:?}"),
+            }
+        }
+        // The whole search crosses as it is.
+        let search = ValueSearch {
+            table: Some(ObjectRef {
+                kind: "table".into(),
+                schema: Some("ventas".into()),
+                name: "clientes".into(),
+            }),
+            columns: vec![dbine_driver::ValueColumn {
+                name: "doc.city".into(),
+                data_type: "jsonb".into(),
+                kind: ValueKind::Json,
+            }],
+            key_columns: vec!["id".into()],
+            value: "50%_off!'\"\\;--".into(),
+            mode: ValueMatch::StartsWith,
+            case_sensitive: true,
+            limit: 7,
+            key_pattern: "user:*".into(),
+            time_limit_ms: 30_000,
+        };
+        let body = rmp_serde::to_vec_named(&ToHost::Call {
+            id: 1,
+            call: Call::SearchValues {
+                session: 2,
+                search: search.clone(),
+            },
+        })
+        .unwrap();
+        match rmp_serde::from_slice::<ToHost>(&body).unwrap() {
+            ToHost::Call {
+                call:
+                    Call::SearchValues {
+                        session: 2,
+                        search: back,
+                    },
+                ..
+            } => assert_eq!(back, search),
             other => panic!("{other:?}"),
         }
     }

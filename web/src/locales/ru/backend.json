@@ -22295,5 +22295,18 @@
   "menciona {0}, que cambiaría el modo de análisis del servidor": "в ней упоминается {0}, что изменило бы режим анализа сервера",
   "se acabó el tiempo de la verificación": "время проверки истекло",
   "tiene un espacio Unicode ambiguo ({0})": "в ней есть неоднозначный пробел Unicode ({0})",
-  "tiene un retorno de carro sin salto de línea": "в ней есть возврат каретки без перевода строки"
+  "tiene un retorno de carro sin salto de línea": "в ней есть возврат каретки без перевода строки",
+  "en solo lectura este motor recibe los valores como literales": "при подключении только для чтения этот движок получает значения как литералы",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone сравнивает только точные значения: выберите «Точное».",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "в значении есть символ, который нельзя искать в этом подключении (U+{0}): замените его",
+  "escribí un valor para buscar": "введите значение для поиска",
+  "este motor no busca valores en los datos": "этот движок не ищет значения в данных",
+  "falta la tabla donde buscar": "не указана таблица для поиска",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB ожидает новые строки: он не ищет в сохранённых данных",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "у поиска значений нет SQL для диалекта «{0}»",
+  "la búsqueda no devolvió filas": "поиск не вернул строк",
+  "no hay columnas donde buscar este valor": "нет столбцов, в которых можно искать это значение",
+  "superó el límite de {0} s": "превышен лимит в {0} с",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "«{0}» — не имя индекса"
 }

@@ -1296,8 +1296,12 @@ pub async fn cancel_query(state: State<'_, AppState>, args: SessionArgs) -> Comm
     Ok(())
 }
 
-/// Cancel what a session runs (the editor's tab, or the phone app).
+/// Cancel what a session runs (the editor's tab, or the phone app), and
+/// the long job registered under that key, even before its session exists.
 pub fn cancel_session(state: &AppState, session_id: &str) {
+    if let Some(job) = state.job_cancels.get(session_id).map(|j| j.clone()) {
+        job.request();
+    }
     if let Some(entry) = state.sessions.get(session_id).map(|e| e.clone()) {
         request_cancel(&entry);
     }

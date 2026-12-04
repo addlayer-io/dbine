@@ -295,3 +295,5 @@ compare.json:source.snapshot
 compare.json:source.git
 results.json:viewer.views.hex
 results.json:viewer.dims
+search.json:kindUuid
+search.json:kindJson

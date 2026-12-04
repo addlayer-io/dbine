@@ -611,6 +611,49 @@ impl<'a> SearchText<'a> {
     }
 }
 
+/// The browse's `SEARCH` finding the objects that pass any of `groups`
+/// (each group's filters joined with `And`, the groups with `Or`), for
+/// "Buscar en la base" › Datos. Each group is its first alternative
+/// Weaviate can filter; a group with none (a property of a type it doesn't
+/// compare that way) is left out. `None`: no group can be. A browse that
+/// isn't a `SEARCH` is refused.
+pub(crate) fn any_filtered(
+    browse: &str,
+    groups: &[Vec<Vec<ColumnFilter>>],
+) -> Result<Option<String>> {
+    let Some(mut s) = SearchText::read(browse) else {
+        return Err(Error::Unsupported(NO_FILTER.into()));
+    };
+    let props = props(s.head);
+    let class = s
+        .get("collection")
+        .and_then(J::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let mut any: Option<Filters> = None;
+    for alternatives in groups {
+        let Some(all) = alternatives.iter().find_map(|g| {
+            let parts = conditions(g, &props, &class).ok()?;
+            parts.into_iter().reduce(crate::filtered::and)
+        }) else {
+            continue;
+        };
+        any = Some(match any {
+            Some(a) => crate::filtered::or(a, all),
+            None => all,
+        });
+    }
+    let Some(any) = any else {
+        return Ok(None);
+    };
+    s.set(
+        "filters",
+        &[],
+        J::parse(&json::to_text(FILTERS, &any)).unwrap_or(J::Null),
+    );
+    Ok(Some(s.write()))
+}
+
 /// Each filter as gRPC's `Filters`; none for those without a condition.
 fn conditions(filters: &[ColumnFilter], props: &[Prop], class: &str) -> Result<Vec<Filters>> {
     let mut parts = Vec::new();

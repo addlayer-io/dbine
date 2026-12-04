@@ -250,6 +250,8 @@ export interface SchedulerLogTab extends TabBase {
 /** "Buscar · <base>": object names and the text of views, routines, triggers… */
 export interface SearchTab extends TabBase {
   kind: 'search';
+  /** "Objetos" (names and code, the default) or "Datos" (a value in the data). */
+  mode?: 'objects' | 'values';
 }
 
 /** A file of a linked project (docs/projects.md), in the query editor.

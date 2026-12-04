@@ -1899,16 +1899,37 @@ fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> Resu
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
+    // A grid value is text: `0x1F2E` isn't turned into bytes here…
+    let text = |v: &Value| match v {
+        Value::String(s) => ddl::lit(s),
+        other => ddl::literal(other),
+    };
     let style = SqlFilterStyle {
         quote: Quote::Backtick,
-        literal: &ddl::literal,
+        literal: &text,
         like: "LIKE",
         true_literal: "true",
         false_literal: "false",
     };
+    // …but a VARBINARY cell shows as `0x…`, so equality also tries the bytes.
+    let bytes = SqlFilterStyle {
+        literal: &ddl::literal,
+        ..style
+    };
+    let hex = |v: &Value| v.as_str().is_some_and(|s| ddl::literal(v) != ddl::lit(s));
     let mut parts = Vec::new();
     for f in filters {
         let c = sql_condition(std::slice::from_ref(f), &style)?;
+        let join = match f.op {
+            FilterOp::Eq | FilterOp::In => Some(" OR "),
+            FilterOp::Ne | FilterOp::NotIn => Some(" AND "),
+            _ => None,
+        };
+        if let Some(join) = join.filter(|_| f.values.iter().any(hex)) {
+            let b = sql_condition(std::slice::from_ref(f), &bytes)?;
+            parts.push(format!("({c}{join}{b})"));
+            continue;
+        }
         let like = matches!(
             f.op,
             FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith
@@ -2033,7 +2054,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             d.sorted_browse(&f, &[k("loc", false), k("we`ird", true)]).unwrap(),
-            "SELECT *\nFROM `db`.`st`\nWHERE `s` = 'O''Brien \\\\ LIMIT 1'\nORDER BY `loc` ASC, `we``ird` DESC\nLIMIT 200"
+            "SELECT *\nFROM `db`.`st`\nWHERE `s` = 'O\\'Brien \\\\ LIMIT 1'\nORDER BY `loc` ASC, `we``ird` DESC\nLIMIT 200"
         );
     }
 
@@ -2058,7 +2079,33 @@ mod tests {
                 ]
             )
             .unwrap(),
-            "SELECT *\nFROM `iot`.`d1`\nWHERE `loc` = 'O''Brien\\\\x'\n  AND `loc` LIKE '%a\\\\_b%'\n  AND `v` >= 1.5\n  AND `v` IS NOT NULL\n  AND `gid` IN (1, 2)\nLIMIT 200"
+            "SELECT *\nFROM `iot`.`d1`\nWHERE `loc` = 'O\\'Brien\\\\x'\n  AND `loc` LIKE '%a\\\\_b%'\n  AND `v` >= 1.5\n  AND `v` IS NOT NULL\n  AND `gid` IN (1, 2)\nLIMIT 200"
+        );
+    }
+
+    #[test]
+    fn a_hex_looking_value_matches_text_and_binary() {
+        // `0x1F2E` may be a VARCHAR's text or a VARBINARY's bytes as the
+        // grid shows them: equality tries both, other filters the text.
+        use dbine_driver::{ColumnFilter, FilterOp};
+        let f = |op: FilterOp, values: Vec<Value>| ColumnFilter {
+            column: "code".into(),
+            op,
+            values,
+            sql: None,
+        };
+        assert_eq!(
+            filtered_browse(
+                "SELECT *\nFROM `iot`.`d1`\nLIMIT 200",
+                &[
+                    f(FilterOp::Eq, vec![json!("0x1F2E")]),
+                    f(FilterOp::Ne, vec![json!("0xCAFE")]),
+                    f(FilterOp::Ge, vec![json!("0x10")]),
+                    f(FilterOp::Contains, vec![json!("0x1F")]),
+                ]
+            )
+            .unwrap(),
+            "SELECT *\nFROM `iot`.`d1`\nWHERE (`code` = '0x1F2E' OR `code` = '\\x1F2E')\n  AND (`code` <> '0xCAFE' AND `code` <> '\\xCAFE')\n  AND `code` >= '0x10'\n  AND `code` LIKE '%0x1F%'\nLIMIT 200"
         );
     }
 
