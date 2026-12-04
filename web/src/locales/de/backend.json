@@ -5900,6 +5900,7 @@
   "en ejecución": "in Ausführung",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "In dieser Engine ist der Benutzer das Login: Es gibt keine Serverlogins, die einem Datenbankbenutzer zugewiesen werden könnten",
   "en pausa": "pausiert",
+  "en solo lectura este motor recibe los valores como literales": "bei einer schreibgeschützten Verbindung erhält diese Engine die Werte als Literale",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "Bei einer Supertabelle erreicht das Löschen alle ihre Untertabellen: Der Schlüssel muss tbname enthalten",
   "endpoint inválido": "ungültiger Endpunkt",
   "endpoint inválido: {0}": "ungültiger Endpunkt: {0}",

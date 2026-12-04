@@ -6845,6 +6845,7 @@
   "en ejecución": "running",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "in this engine the user is the login: there are no server logins to map to a database user",
   "en pausa": "paused",
+  "en solo lectura este motor recibe los valores como literales": "on a read-only connection, this engine receives the values as literals",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "in a supertable the delete reaches all its subtables: the key must include tbname",
   "endpoint inválido": "invalid endpoint",
   "endpoint inválido: {0}": "invalid endpoint: {0}",

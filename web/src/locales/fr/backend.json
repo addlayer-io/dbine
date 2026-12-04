@@ -6639,6 +6639,7 @@
   "en ejecución": "en cours d'exécution",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "dans ce moteur, l'utilisateur est la connexion (login) : il n'y a pas de connexions du serveur à associer à un utilisateur de la base",
   "en pausa": "en pause",
+  "en solo lectura este motor recibe los valores como literales": "sur une connexion en lecture seule, ce moteur reçoit les valeurs sous forme de littéraux",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "dans une supertable, la suppression atteint toutes ses sous-tables : la clé doit inclure tbname",
   "endpoint inválido": "endpoint non valide",
   "endpoint inválido: {0}": "endpoint non valide : {0}",

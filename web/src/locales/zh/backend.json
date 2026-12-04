@@ -6582,6 +6582,7 @@
   "en ejecución": "运行中",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "在此引擎中，用户就是登录名：没有可映射到数据库用户的服务器登录名",
   "en pausa": "已暂停",
+  "en solo lectura este motor recibe los valores como literales": "在只读连接下，此引擎以字面量形式接收值",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "在超级表中，删除会作用于其所有子表：键必须包含 tbname",
   "endpoint inválido": "端点无效",
   "endpoint inválido: {0}": "端点无效：{0}",

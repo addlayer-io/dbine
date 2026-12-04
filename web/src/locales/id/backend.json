@@ -5883,6 +5883,7 @@
   "en ejecución": "berjalan",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "di mesin ini pengguna adalah login: tidak ada login server untuk ditetapkan ke pengguna basis data",
   "en pausa": "dijeda",
+  "en solo lectura este motor recibe los valores como literales": "pada koneksi hanya baca, mesin ini menerima nilai sebagai literal",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "pada supertabel, penghapusan mencakup semua subtabelnya: kunci harus menyertakan tbname",
   "endpoint inválido": "endpoint tidak valid",
   "endpoint inválido: {0}": "endpoint tidak valid: {0}",

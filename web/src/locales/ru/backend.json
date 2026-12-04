@@ -5695,6 +5695,7 @@
   "en ejecución": "выполняется",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "в этом движке пользователь и есть логин: серверных логинов для сопоставления с пользователем базы данных нет",
   "en pausa": "приостановлено",
+  "en solo lectura este motor recibe los valores como literales": "при подключении только для чтения этот движок получает значения как литералы",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "в супертаблице удаление затрагивает все её подтаблицы: ключ должен включать tbname",
   "endpoint inválido": "недопустимая конечная точка",
   "endpoint inválido: {0}": "недопустимая конечная точка: {0}",

@@ -6794,6 +6794,7 @@
   "en ejecución": "실행 중",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "이 엔진에서는 사용자가 곧 로그인이므로 데이터베이스 사용자에 지정할 서버 로그인이 없습니다",
   "en pausa": "일시 중지됨",
+  "en solo lectura este motor recibe los valores como literales": "읽기 전용 연결에서는 이 엔진이 값을 리터럴로 받습니다",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "슈퍼테이블에서는 삭제가 모든 서브테이블에 영향을 주므로 키에 tbname이 포함되어야 합니다",
   "endpoint inválido": "올바르지 않은 엔드포인트",
   "endpoint inválido: {0}": "올바르지 않은 엔드포인트: {0}",

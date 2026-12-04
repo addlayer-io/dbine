@@ -7051,6 +7051,7 @@
   "en ejecución": "実行中",
   "en este motor el usuario es el login: no hay logins del servidor para asignar a un usuario de la base": "このエンジンではユーザーがログインです。データベースのユーザーに割り当てるサーバーのログインはありません",
   "en pausa": "一時停止中",
+  "en solo lectura este motor recibe los valores como literales": "読み取り専用の接続では、このエンジンは値をリテラルとして受け取ります",
   "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": "スーパーテーブルでは、削除はすべてのサブテーブルに及びます。キーには tbname を含める必要があります",
   "endpoint inválido": "無効なエンドポイント",
   "endpoint inválido: {0}": "無効なエンドポイント: {0}",

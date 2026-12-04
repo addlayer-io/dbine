@@ -9715,6 +9715,7 @@
   "en este motor los esquemas no tienen dueño": "w tym silniku schematy nie mają właściciela",
   "en modo WAL el tamaño de página no cambia: hay que pasar antes el diario a DELETE": "w trybie WAL rozmiar strony się nie zmienia: najpierw trzeba przełączyć dziennik na DELETE",
   "en pausa": "wstrzymane",
+  "en solo lectura este motor recibe los valores como literales": "w połączeniu tylko do odczytu ten silnik otrzymuje wartości jako literały",
   "en transacción (MULTI)": "w transakcji (MULTI)",
   "en un motor de grafos, los nodos de una etiqueta no se copian sin sus relaciones": "w silniku grafowym węzły etykiety nie są kopiowane bez swoich relacji",
   "en una colección de series temporales no se puede renombrar el campo de tiempo ni el de metadatos": "w kolekcji szeregów czasowych nie można zmienić nazwy pola czasu ani metadanych",

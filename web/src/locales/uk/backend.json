@@ -9715,6 +9715,7 @@
   "en este motor los esquemas no tienen dueño": "у цьому рушії схеми не мають власника",
   "en modo WAL el tamaño de página no cambia: hay que pasar antes el diario a DELETE": "у режимі WAL розмір сторінки не змінюється: спершу потрібно перевести журнал в DELETE",
   "en pausa": "призупинено",
+  "en solo lectura este motor recibe los valores como literales": "у підключенні лише для читання цей рушій отримує значення як літерали",
   "en transacción (MULTI)": "у транзакції (MULTI)",
   "en un motor de grafos, los nodos de una etiqueta no se copian sin sus relaciones": "у рушії графів вузли мітки не копіюються без їхніх зв'язків",
   "en una colección de series temporales no se puede renombrar el campo de tiempo ni el de metadatos": "у колекції часових серій не можна перейменувати поле часу чи метаданих",
