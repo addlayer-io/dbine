@@ -67,7 +67,11 @@ const bare = (label: string) => /^[a-z_][\w$#]*$/i.test(label);
  *  query reads more than one. Null when there is no star select item there
  *  or nothing to put in its place. */
 export function expandStar(doc: string, pos: number, tree: NameNode, quote: (label: string) => string, dialect = ''): StarAnswer {
-  const masked = maskSql(doc, dialect);
+  return expandStarMasked(maskSql(doc, dialect), pos, tree, quote);
+}
+
+/** expandStar over the document already masked (maskSql). */
+export function expandStarMasked(masked: string, pos: number, tree: NameNode, quote: (label: string) => string): StarAnswer {
   const site = starAt(masked, pos);
   if (!site) return null;
   const sources = sourcesInMasked(masked, site.from, tree);
