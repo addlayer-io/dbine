@@ -692,14 +692,13 @@ impl<'a> Toks<'a> {
     /// … END`, with unary operators before it.
     fn operand(&mut self) -> bool {
         loop {
-            if self.is_punct("-") || self.is_punct("+") || self.is_punct("~") || self.is_punct("!")
-            {
-                self.bump();
-            } else if self.is_word("not") || self.is_word("exists") && !self.next_is("(") {
-                self.bump();
-            } else {
+            let unary = ["-", "+", "~", "!"].iter().any(|p| self.is_punct(p))
+                || self.is_word("not")
+                || self.is_word("exists") && !self.next_is("(");
+            if !unary {
                 break;
             }
+            self.bump();
         }
         match self.t.get(self.i) {
             Some(t) if t.kind == TokenKind::String => {
