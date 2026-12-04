@@ -211,5 +211,8 @@
       "inserting": "Zeilen werden eingefügt"
     },
     "estimated": "von ~{{total}} geschätzt"
+  },
+  "schemaSnapshot": {
+    "title": "Schema-Snapshot von {{name}}"
   }
 }

@@ -69,7 +69,8 @@
     "run_notebook": "运行笔记本",
     "send_mail": "发送电子邮件",
     "send_message": "发送消息",
-    "ai_agent": "AI 智能体"
+    "ai_agent": "AI 智能体",
+    "save_snapshot": "保存架构快照"
   },
   "step": {
     "namePlaceholder": "名称（可选）",
@@ -100,7 +101,8 @@
     "withData": "含数据",
     "folder": "文件夹",
     "pickFolder": "目标文件夹",
-    "fileName": "文件名"
+    "fileName": "文件名",
+    "snapshotHint": "将数据库的架构（表、视图、例程等，不含数据）保存到 .dbine-schema.json 文件，以便之后用“比较架构”进行比较。"
   },
   "mail": {
     "to": "收件人",

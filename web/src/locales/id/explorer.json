@@ -117,7 +117,8 @@
     "openInProjects": "Buka di Proyek",
     "useThisDatabase": "Gunakan basis data ini",
     "saveConnection": "Simpan koneksi",
-    "closeFile": "Tutup berkas"
+    "closeFile": "Tutup berkas",
+    "saveSnapshot": "Simpan snapshot skema…"
   },
   "keySearch": {
     "placeholderPrefix": "Prefiks, misalnya /config/",

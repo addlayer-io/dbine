@@ -117,7 +117,8 @@
     "openInProjects": "프로젝트에서 열기",
     "useThisDatabase": "이 데이터베이스 사용",
     "saveConnection": "연결 저장",
-    "closeFile": "파일 닫기"
+    "closeFile": "파일 닫기",
+    "saveSnapshot": "스키마 스냅샷 저장…"
   },
   "keySearch": {
     "placeholderPrefix": "접두사, 예: /config/",

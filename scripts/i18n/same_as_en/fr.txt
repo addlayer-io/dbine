@@ -595,3 +595,10 @@ backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
 format.json:nav
 format.json:indent.standard
 format.json:connection.label
+compare.json:report.source
+compare.json:report.kind.snapshot
+compare.json:report.kind.git
+compare.json:report.commit
+compare.json:report.options
+compare.json:source.snapshot
+compare.json:source.git

@@ -288,3 +288,8 @@ plan.json:ops.operator
 plan.json:export.operators_one
 format.json:nav
 format.json:connection.label
+compare.json:report.kind.snapshot
+compare.json:report.kind.git
+compare.json:report.commit
+compare.json:source.snapshot
+compare.json:source.git

@@ -121,7 +121,8 @@
     "openInProjects": "Apri in Progetti",
     "useThisDatabase": "Usa questo database",
     "saveConnection": "Salva connessione",
-    "closeFile": "Chiudi file"
+    "closeFile": "Chiudi file",
+    "saveSnapshot": "Salva snapshot dello schema…"
   },
   "keySearch": {
     "placeholderPrefix": "Prefisso, ad esempio /config/",

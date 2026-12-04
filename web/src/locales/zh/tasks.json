@@ -200,5 +200,8 @@
       "inserting": "正在插入行"
     },
     "estimated": "共约 {{total}}（估算）"
+  },
+  "schemaSnapshot": {
+    "title": "{{name}} 的架构快照"
   }
 }

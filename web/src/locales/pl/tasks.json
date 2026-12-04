@@ -233,5 +233,8 @@
       "inserting": "Wstawianie wierszy"
     },
     "estimated": "z ~{{total}} szacowanych"
+  },
+  "schemaSnapshot": {
+    "title": "Snapshot schematu {{name}}"
   }
 }
