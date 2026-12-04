@@ -574,11 +574,8 @@ fn unsafe_to_plan(sql: &str, dialect: &ScriptDialect) -> Option<String> {
             return kw.map(|k| k.to_uppercase());
         }
         let toks = name_tokens(stmt, dialect);
-        if let Some(t) = toks.iter().find(|t| {
-            t.kind == TokenKind::Name
-                && PLAN_MODE_WORDS.contains(&t.text.to_ascii_lowercase().as_str())
-        }) {
-            return Some(t.text.to_uppercase());
+        if let Some(w) = plan_word(&toks) {
+            return Some(w);
         }
         if toks.iter().enumerate().any(|(i, t)| {
             t.kind == TokenKind::Name
@@ -592,6 +589,24 @@ fn unsafe_to_plan(sql: &str, dialect: &ScriptDialect) -> Option<String> {
         return stmts.iter().find_map(|s| statement_write(s, dialect));
     }
     None
+}
+
+/// The first parse-mode word (`PLAN_MODE_WORDS`: SHOWPLAN_*, NOEXEC,
+/// FMTONLY, PARSEONLY) of `sql` outside strings and comments (versioned
+/// comments read as code), uppercase. A check that parses without running
+/// (`Session::check_syntax`) must never send one: it would switch the
+/// session back to running statements.
+pub fn plan_mode_word(sql: &str, dialect: &ScriptDialect) -> Option<String> {
+    plan_word(&name_tokens(&expose_versioned(sql, dialect), dialect))
+}
+
+fn plan_word(toks: &[crate::sql::NameToken]) -> Option<String> {
+    toks.iter()
+        .find(|t| {
+            t.kind == TokenKind::Name
+                && PLAN_MODE_WORDS.contains(&t.text.to_ascii_lowercase().as_str())
+        })
+        .map(|t| t.text.to_uppercase())
 }
 
 fn first_keyword(stmt: &str, dialect: &ScriptDialect) -> Option<String> {
@@ -1027,6 +1042,24 @@ impl Session for ReadOnlySession {
     }
     async fn index_usage(&mut self, table: &ObjectRef) -> Result<Option<crate::IndexUsageReport>> {
         self.inner.index_usage(table).await
+    }
+    /// The server only parses, but a batch that switches the parse mode
+    /// off would run what follows it: such text is never passed on, nor
+    /// text whose comments could end where the guard doesn't see it.
+    async fn check_syntax(&mut self, sql: &str) -> Result<Vec<crate::syntax::SyntaxIssue>> {
+        let refused = if has_lone_cr(sql) {
+            Some("CR".to_string())
+        } else if let Some(c) = ambiguous_space(sql) {
+            Some(format!("U+{:04X}", c as u32))
+        } else {
+            plan_mode_word(sql, &self.dialect)
+        };
+        if let Some(kw) = refused {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: la verificación de sintaxis no admite {kw}."
+            )));
+        }
+        self.inner.check_syntax(sql).await
     }
     async fn dependents(
         &mut self,
@@ -1501,6 +1534,17 @@ mod tests {
                 .push(format!("routine {}", routine.name));
             Ok(vec![crate::RoutineSignature::default()])
         }
+        async fn check_syntax(
+            &mut self,
+            sql: &str,
+        ) -> crate::error::Result<Vec<crate::syntax::SyntaxIssue>> {
+            self.0.lock().unwrap().push(format!("syntax {sql}"));
+            Ok(vec![crate::syntax::SyntaxIssue {
+                statement_index: 0,
+                offset: None,
+                message: "m".into(),
+            }])
+        }
     }
 
     #[test]
@@ -1522,6 +1566,62 @@ mod tests {
             vec![crate::RoutineSignature::default()]
         );
         assert_eq!(*log.lock().unwrap(), ["routine f"]);
+    }
+
+    fn syntax_recorder() -> (
+        super::ReadOnlySession,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            crate::sql::ScriptDialect::tsql(),
+        );
+        (ro, log)
+    }
+
+    #[test]
+    fn check_syntax_passes_through_read_only() {
+        use crate::Session;
+        let (mut ro, log) = syntax_recorder();
+        assert_eq!(ready(ro.check_syntax("SELECT 1")).unwrap().len(), 1);
+        assert_eq!(*log.lock().unwrap(), ["syntax SELECT 1"]);
+    }
+
+    #[test]
+    fn parse_mode_switches_never_reach_check_syntax() {
+        use crate::Session;
+        let (mut ro, log) = syntax_recorder();
+        assert!(matches!(
+            ready(ro.check_syntax("SET PARSEONLY OFF\nCREATE TABLE t (x int)")),
+            Err(crate::error::Error::Query(_))
+        ));
+        // Where a comment ends would depend on the server: refused too.
+        assert!(matches!(
+            ready(ro.check_syntax("SELECT 1 -- x\rSET NOEXEC OFF")),
+            Err(crate::error::Error::Query(_))
+        ));
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn plan_mode_word_reads_code_only() {
+        use crate::sql::ScriptDialect;
+        let t = ScriptDialect::tsql();
+        assert_eq!(
+            super::plan_mode_word("SET NOEXEC OFF\nSELECT 1", &t).as_deref(),
+            Some("NOEXEC")
+        );
+        assert_eq!(
+            super::plan_mode_word("SELECT 'parseonly' -- fmtonly\n", &t),
+            None
+        );
+        // A versioned comment is code.
+        assert_eq!(
+            super::plan_mode_word("SELECT 1 /*!50000 parseonly */", &ScriptDialect::mysql())
+                .as_deref(),
+            Some("PARSEONLY")
+        );
     }
 
     #[test]
