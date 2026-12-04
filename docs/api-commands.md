@@ -791,9 +791,11 @@ Event: `datagen-progress`, with `{ id, rows, total }`. Cancel:
 |---|---|---|
 | `function_catalog` | `{ connection_id, database? }` | `FunctionInfo[]` |
 | `local_function_catalog` | none | `FunctionInfo[]` |
+| `routine_parameters` | `{ connection_id, database?, routine: ObjectRef }` | `RoutineSignature[]` |
 
 - `FunctionInfo`: `{ name, kind, args, returns, description, schema, language }`.
-  `kind` is `Scalar`, `Aggregate`, `Window`, `Table`, `Operator` or `Command`.
+  `kind` is `Scalar`, `Aggregate`, `Window`, `Table`, `Operator`, `Command`
+  or `Procedure`.
   `language` is empty for the editor's own language; the SQL lines of the
   Elasticsearch, OpenSearch, Open Distro and Solr consoles carry `sql`.
 - `function_catalog` returns the connection's functions for that database (an
@@ -806,6 +808,17 @@ Event: `datagen-progress`, with `{ id, rows, total }`. Cancel:
 - `local_function_catalog` returns DuckDB's functions for the notebooks'
   DataFrame SQL cells. It never downloads DuckDB: the list is empty until
   DuckDB is on the computer, and is read once per app run after that.
+- `routine_parameters` returns the parameters of a user's function or
+  procedure, one `RoutineSignature` per overload:
+  `{ params: [{ name, data_type, mode, has_default }], returns }`, where
+  `mode` is `in`, `out`, `in_out` or `variadic` and `returns` is empty for a
+  procedure. `routine` names it as its `function_catalog` entry does: `schema`
+  is the entry's `schema` (`null` when empty), `name` its `name`, and `kind`
+  is `procedure` for a `Procedure` entry, `function` otherwise. The read runs
+  on the database's metadata session with a 10 s limit, and nothing is kept
+  app-side (the editor keeps each routine's answer). An engine without
+  routine parameters, or a driver host older than the call, answers `[]`; an
+  unknown routine answers `[]` too.
 
 ## Data compare of two queries ([`data-compare.md`](data-compare.md))
 
