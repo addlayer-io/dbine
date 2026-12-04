@@ -48,11 +48,20 @@ async fn check(env: &str, driver: &str) {
         Some(("collection".to_string(), 3)),
         "{driver}: {rows:?}"
     );
-    assert_eq!(
-        get("empty"),
-        Some(("collection".to_string(), 0)),
-        "{driver}: {rows:?}"
-    );
+    if driver == "ferretdb" {
+        // FerretDB's estimate after a delete can lag: the emptied
+        // collection may still count its deleted document for a while.
+        assert!(
+            matches!(get("empty"), Some((ref k, 0 | 1)) if k == "collection"),
+            "{driver}: {rows:?}"
+        );
+    } else {
+        assert_eq!(
+            get("empty"),
+            Some(("collection".to_string(), 0)),
+            "{driver}: {rows:?}"
+        );
+    }
     if driver == "ferretdb" {
         // FerretDB takes `create` with `viewOn` but makes a plain, empty collection.
         assert_eq!(
