@@ -22226,5 +22226,7 @@
   "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "la clé de la ligne a une valeur nulle : Cassandra ne recherche pas par elle",
   "la clave no identifica una sola fila: hay más de una con esos valores": "la clé n'identifie pas une seule ligne : plusieurs ont ces valeurs",
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "la clé a une valeur composite dans {0} : une cellule n'est pas lue par elle",
-  "la lectura no trajo la columna {0}": "la lecture n'a pas renvoyé la colonne {0}"
+  "la lectura no trajo la columna {0}": "la lecture n'a pas renvoyé la colonne {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "la clé a le champ {0} : son nom contient « . » ou commence par « $ », et une cellule n'est pas lue par lui",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accepte des instructions d'au plus {1} et celle-ci occupe {2} MiB : la valeur est trop grande pour être écrite ainsi (un fichier s'écrit en hex, le double de sa taille)"
 }

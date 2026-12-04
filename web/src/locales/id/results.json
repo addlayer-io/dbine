@@ -316,6 +316,7 @@
     "filterBy": "Saring menurut nilai «{{name}}» ini",
     "empty": "Tidak ada baris.",
     "idNotEditable": "_id mengidentifikasi dokumen: tidak dapat diedit.",
+    "cutInside": "\"{{name}}\" memiliki nilai terpotong di dalamnya: mengeditnya hanya akan menulis sebagian. Buka nilai itu di penampil untuk melihatnya utuh.",
     "deleteDocument": "Hapus dokumen",
     "restoreDocument": "Pulihkan dokumen",
     "editValue": "Edit nilai",

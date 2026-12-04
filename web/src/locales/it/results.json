@@ -356,6 +356,7 @@
     "filterBy": "Filtra per questo valore di «{{name}}»",
     "empty": "Nessuna riga.",
     "idNotEditable": "L'_id identifica il documento: non si può modificare.",
+    "cutInside": "«{{name}}» contiene un valore troncato: modificarlo scriverebbe solo una parte. Apri quel valore nel visualizzatore per vederlo per intero.",
     "deleteDocument": "Elimina documento",
     "restoreDocument": "Ripristina documento",
     "editValue": "Modifica valore",

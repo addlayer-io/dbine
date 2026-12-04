@@ -22226,5 +22226,7 @@
   "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "행의 키가 null 값입니다. Cassandra는 null로 검색하지 않습니다",
   "la clave no identifica una sola fila: hay más de una con esos valores": "키가 한 행을 특정하지 못합니다. 해당 값을 가진 행이 둘 이상입니다",
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "키가 {0}에서 복합 값입니다. 이로는 셀을 읽을 수 없습니다",
-  "la lectura no trajo la columna {0}": "읽기 결과에 열 {0}이(가) 없습니다"
+  "la lectura no trajo la columna {0}": "읽기 결과에 열 {0}이(가) 없습니다",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "키에 필드 {0}이(가) 있습니다. 이름에 「.」이 포함되어 있거나 「$」로 시작하므로 이 필드로는 셀을 읽을 수 없습니다",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0}은(는) 최대 {1}까지의 구문을 허용하는데 이 구문은 {2} MiB입니다. 값이 너무 커서 이 방식으로는 기록할 수 없습니다(파일은 hex로 기록되며 크기가 두 배가 됩니다)"
 }

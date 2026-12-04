@@ -22226,5 +22226,7 @@
   "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "the row key has a null value: Cassandra doesn't search by it",
   "la clave no identifica una sola fila: hay más de una con esos valores": "the key doesn't identify a single row: more than one has those values",
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "the key has a composite value in {0}: a cell isn't read by it",
-  "la lectura no trajo la columna {0}": "the read didn't return the column {0}"
+  "la lectura no trajo la columna {0}": "the read didn't return the column {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "the key has field {0}: its name contains “.” or starts with “$”, and a cell isn't read by it",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accepts statements of up to {1} and this one takes {2} MiB: the value is too large to be written this way (a file is written in hex, double its size)"
 }

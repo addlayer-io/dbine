@@ -349,6 +349,7 @@
     "filterBy": "Filter by this “{{name}}” value",
     "empty": "No rows.",
     "idNotEditable": "The _id identifies the document: it can't be edited.",
+    "cutInside": "“{{name}}” has a cut-off value inside: editing it would write only a part. Open that value in the viewer to see it whole.",
     "deleteDocument": "Delete document",
     "restoreDocument": "Restore document",
     "editValue": "Edit value",

@@ -22226,5 +22226,7 @@
   "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "der Schlüssel der Zeile hat einen Nullwert: Cassandra sucht nicht danach",
   "la clave no identifica una sola fila: hay más de una con esos valores": "der Schlüssel identifiziert nicht eine einzelne Zeile: Mehr als eine hat diese Werte",
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "der Schlüssel hat in {0} einen zusammengesetzten Wert: Eine Zelle wird nicht darüber gelesen",
-  "la lectura no trajo la columna {0}": "das Lesen hat die Spalte {0} nicht geliefert"
+  "la lectura no trajo la columna {0}": "das Lesen hat die Spalte {0} nicht geliefert",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "der Schlüssel hat das Feld {0}: Sein Name enthält «.» oder beginnt mit «$», und über ihn wird keine Zelle gelesen",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} akzeptiert Anweisungen bis {1}, diese belegt {2} MiB: Der Wert ist zu groß, um so geschrieben zu werden (eine Datei wird in hex geschrieben, doppelt so groß wie sie selbst)"
 }

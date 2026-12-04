@@ -22226,5 +22226,7 @@
   "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "行のキーが NULL 値です。Cassandra は NULL では検索しません",
   "la clave no identifica una sola fila: hay más de una con esos valores": "キーが 1 行に特定されません。同じ値を持つ行が複数あります",
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "キーが {0} で複合値になっています。それではセルを読み取れません",
-  "la lectura no trajo la columna {0}": "読み取り結果に列 {0} が含まれていませんでした"
+  "la lectura no trajo la columna {0}": "読み取り結果に列 {0} が含まれていませんでした",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "キーにフィールド {0} があります。名前に「.」が含まれるか「$」で始まるため、それではセルを読み取れません",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} が受け付けるステートメントは最大 {1} ですが、このステートメントは {2} MiB あります。値が大きすぎるため、この方法では書き込めません(ファイルは hex で書き込まれ、サイズが 2 倍になります)"
 }

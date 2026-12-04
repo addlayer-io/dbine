@@ -22226,5 +22226,7 @@
   "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "kunci baris bernilai null: Cassandra tidak mencari berdasarkan itu",
   "la clave no identifica una sola fila: hay más de una con esos valores": "kunci tidak mengidentifikasi satu baris: ada lebih dari satu dengan nilai tersebut",
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "kunci bernilai komposit pada {0}: sel tidak dibaca berdasarkan itu",
-  "la lectura no trajo la columna {0}": "pembacaan tidak membawa kolom {0}"
+  "la lectura no trajo la columna {0}": "pembacaan tidak membawa kolom {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "kunci memiliki bidang {0}: namanya mengandung \".\" atau diawali \"$\", sehingga sel tidak dibaca lewat bidang itu",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} menerima pernyataan hingga {1} dan yang ini berukuran {2} MiB: nilainya terlalu besar untuk ditulis seperti ini (file ditulis dalam hex, dua kali ukurannya)"
 }

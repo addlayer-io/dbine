@@ -316,6 +316,7 @@
     "filterBy": "按此“{{name}}”值筛选",
     "empty": "没有行。",
     "idNotEditable": "_id 用于标识文档：不能编辑。",
+    "cutInside": "“{{name}}”内含被截断的值：编辑它只会写入一部分。请在查看器中打开该值以查看完整内容。",
     "deleteDocument": "删除文档",
     "restoreDocument": "恢复文档",
     "editValue": "编辑值",

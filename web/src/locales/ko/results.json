@@ -316,6 +316,7 @@
     "filterBy": "「{{name}}」의 이 값으로 필터",
     "empty": "행 없음.",
     "idNotEditable": "_id는 문서를 식별하므로 편집할 수 없습니다.",
+    "cutInside": "「{{name}}」 안에 잘린 값이 있습니다. 편집하면 일부만 기록됩니다. 해당 값을 뷰어에서 열어 전체를 확인하십시오.",
     "deleteDocument": "문서 삭제",
     "restoreDocument": "문서 복원",
     "editValue": "값 편집",

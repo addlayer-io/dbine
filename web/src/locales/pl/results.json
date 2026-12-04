@@ -376,6 +376,7 @@
     "filterBy": "Filtruj według tej wartości „{{name}}”",
     "empty": "Brak wierszy.",
     "idNotEditable": "_id identyfikuje dokument: nie jest edytowany.",
+    "cutInside": "„{{name}}” zawiera w środku obciętą wartość: jej edycja zapisałaby tylko część. Otwórz tę wartość w przeglądarce, aby zobaczyć ją w całości.",
     "deleteDocument": "Usuń dokument",
     "restoreDocument": "Przywróć dokument",
     "editValue": "Edytuj wartość",

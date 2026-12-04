@@ -22226,5 +22226,7 @@
   "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "klucz wiersza ma wartość pustą: Cassandra nie wyszukuje według niej",
   "la clave no identifica una sola fila: hay más de una con esos valores": "klucz nie identyfikuje jednego wiersza: więcej niż jeden ma te wartości",
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "klucz ma w {0} wartość złożoną: komórki nie odczytuje się według niej",
-  "la lectura no trajo la columna {0}": "odczyt nie zwrócił kolumny {0}"
+  "la lectura no trajo la columna {0}": "odczyt nie zwrócił kolumny {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "klucz ma pole {0}: jego nazwa zawiera „.” lub zaczyna się od „$”, więc komórka nie jest przez nie odczytywana",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} przyjmuje instrukcje do {1}, a ta zajmuje {2} MiB: wartość jest za duża, aby zapisać ją w ten sposób (plik jest zapisywany w hex, dwukrotnie większy od swojego rozmiaru)"
 }

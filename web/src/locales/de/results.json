@@ -336,6 +336,7 @@
     "filterBy": "Nach diesem Wert von „{{name}}“ filtern",
     "empty": "Keine Zeilen.",
     "idNotEditable": "Die _id identifiziert das Dokument: Sie kann nicht bearbeitet werden.",
+    "cutInside": "«{{name}}» enthält einen abgeschnittenen Wert: Beim Bearbeiten würde nur ein Teil geschrieben. Öffnen Sie diesen Wert im Viewer, um ihn vollständig zu sehen.",
     "deleteDocument": "Dokument löschen",
     "restoreDocument": "Dokument wiederherstellen",
     "editValue": "Wert bearbeiten",
