@@ -504,8 +504,9 @@ another schema than that table.
 The keys are the ones the ER diagram and the [jump by foreign key](engine-support.md#jump-by-foreign-key)
 use (`Session::database_schema`). They are read **once per database**, the
 first time a JOIN or a column list needs them, and shared with the jump's
-five-minute cache. They are never read on engines that report no foreign keys
-nor on those whose metadata reads are billed (BigQuery).
+five-minute cache; a failed read is asked again after 30 seconds. They are
+never read on engines that report no foreign keys nor on those whose metadata
+reads are billed (BigQuery).
 
 ### Automatic aliases
 
@@ -589,8 +590,11 @@ Without known parameters it inserts the name and a blank (T-SQL form) or
 
 A routine's parameters are read **once per routine, connection and database**, the first
 time a call to it, or its procedure item, needs them, and kept while the app
-runs. Only the user's routines (a function with a schema, or a procedure) are
-asked for; built-ins use the catalog. The read runs on the connection's
+runs. A routine is its catalog entry's schema and name as spelled (on
+PostgreSQL `"Total"` and `total` are two) and whether it is a procedure (a
+MySQL function and procedure may share a name). Only the user's routines (a
+function with a schema, or a procedure) are asked for; built-ins use the
+catalog. The read runs on the connection's
 metadata session with a 10-second limit. A failure (a timeout, an error)
 shows no error: the editor keeps the catalog's signature and asks again only
 after 30 seconds. An answer is kept even when it is empty; a driver host older

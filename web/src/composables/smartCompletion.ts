@@ -16,7 +16,7 @@ import { columnListAt, insertSnippet, updateSnippet, writableColumns } from './c
 import { metaIndex, type MetaIndex, type TableMeta } from './completionMeta';
 import { procedureCompletion, type FunctionIndex } from './functionCompletion';
 import { joinOnAt, onConditions, relatedTables } from './joinCompletion';
-import { routineKey, wantsRoutine } from './routineParams';
+import { AskAgain, routineKey, wantsRoutine } from './routineParams';
 import { callAt, entriesFor, paramsOf, parseArgs, signatureView, type Candidate, type ParamInfo } from './signatureHelp';
 import { maskSql, sourcesInMasked, statementAt, type NameNode, type SlotOptions } from './sqlCompletion';
 import { expandStarMasked, withStarActions } from './starExpansion';
@@ -80,18 +80,26 @@ export function smartCompletion(ed: SmartEditor) {
   /** A Tab on a star whose columns weren't loaded: expanded when they are. */
   let pendingStar: number | null = null;
   let schemaAskedFor: TableMeta[] | null = null;
-  /** Ask for the database's keys, once per `tables` array; true when asked now. */
+  const schemaAsked = new AskAgain();
+  /** Ask for the database's keys, once per `tables` array (again after
+   *  RETRY_MS while the same array stays: the read failed); true when asked
+   *  now. */
   const askSchema = (pos: number): boolean => {
     const tables = ed.tables();
-    if (!tables || schemaAskedFor === tables) return false;
-    schemaAskedFor = tables;
+    if (!tables) return false;
+    if (schemaAskedFor !== tables) {
+      schemaAskedFor = tables;
+      schemaAsked.clear();
+    }
+    if (!schemaAsked.now('schema', Date.now())) return false;
     reopenAt = pos;
     queueMicrotask(ed.needSchema);
     return true;
   };
   let routinesSeen: object | undefined;
-  const routinesAsked = new Set<string>();
-  /** Ask for a routine's parameters, once per key and `routines` record. */
+  const routinesAsked = new AskAgain();
+  /** Ask for a routine's parameters, once per key and `routines` record
+   *  (again after RETRY_MS while the record stays: the read failed). */
   const askRoutine = (f: FunctionInfo) => {
     const routines = ed.routines();
     if (routines === undefined || !wantsRoutine(f)) return;
@@ -99,9 +107,8 @@ export function smartCompletion(ed: SmartEditor) {
       routinesSeen = routines;
       routinesAsked.clear();
     }
-    const k = routineKey(f.schema, f.name);
-    if (routines[k] || routinesAsked.has(k)) return;
-    routinesAsked.add(k);
+    const k = routineKey(f.schema, f.name, f.kind);
+    if (routines[k] || !routinesAsked.now(k, Date.now())) return;
     queueMicrotask(() => ed.needRoutine(f.schema, f.name, f.kind));
   };
   let columnsTree: NameNode | null = null;
@@ -244,7 +251,7 @@ export function smartCompletion(ed: SmartEditor) {
   /** A routine's parameters: its own signature once read, else the
    *  catalog's `args` read as parameters. */
   const paramsFor = (f: FunctionInfo): ParamInfo[] | null => {
-    const sigs = ed.routines()?.[routineKey(f.schema, f.name)];
+    const sigs = ed.routines()?.[routineKey(f.schema, f.name, f.kind)];
     if (sigs?.length) return paramsOf(sigs[0]);
     askRoutine(f);
     return parseArgs(f.args);
@@ -270,7 +277,7 @@ export function smartCompletion(ed: SmartEditor) {
     const candidates: Candidate[] = [];
     const read = new Set<string>();
     for (const f of entries) {
-      const k = routineKey(f.schema, f.name);
+      const k = routineKey(f.schema, f.name, f.kind);
       const sigs = routines?.[k];
       if (sigs?.length) {
         // One read gives every overload of the routine.

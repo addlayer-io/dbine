@@ -131,7 +131,7 @@ const props = withDefaults(defineProps<{
    *  foreign keys, for `*` expansion's neighbours, JOIN conditions and
    *  column lists. Absent: none for this editor. */
   tables?: TableMeta[];
-  /** Routine signatures read so far, by routineKey(schema, name). Absent:
+  /** Routine signatures read so far, by routineKey(schema, name, kind). Absent:
    *  this editor asks for none. */
   routines?: Record<string, RoutineSignature[]>;
 }>(), {

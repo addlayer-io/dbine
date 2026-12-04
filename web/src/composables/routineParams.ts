@@ -12,8 +12,30 @@ import { RETRY_MS } from './functionCatalog';
 // the call, answers []: that is kept and the catalog's `args` stay in use.
 // A failed read is asked again after RETRY_MS.
 
-/** A routine's key in the record CodeEditor's `routines` reads. */
-export const routineKey = (schema: string, name: string) => `${schema.toLowerCase()}\u0000${name.toLowerCase()}`;
+/** A routine's key in the record CodeEditor's `routines` reads: its
+ *  catalog entry's own schema and name, as spelled (PostgreSQL's "Total"
+ *  and total are two functions), and whether it is a procedure (MySQL's
+ *  function f and procedure f are two routines). */
+export const routineKey = (schema: string, name: string, kind: FunctionKind) =>
+  `${kind === 'procedure' ? 'p' : 'f'}\u0000${schema}\u0000${name}`;
+
+/** What was asked for, so the same request goes again only after
+ *  RETRY_MS: an answer changes what is asked for, a failure doesn't. */
+export class AskAgain {
+  private at = new Map<string, number>();
+
+  /** Whether to ask for `key` now (`now`: ms). */
+  now(key: string, now: number): boolean {
+    const last = this.at.get(key);
+    if (last !== undefined && now - last < RETRY_MS) return false;
+    this.at.set(key, now);
+    return true;
+  }
+
+  clear(): void {
+    this.at.clear();
+  }
+}
 
 /** Whether a catalog entry is the user's routine, worth reading its
  *  parameters for: it lives in a schema or package, or it is a procedure. */
@@ -71,7 +93,7 @@ export function loadRoutineSignatures(connectionId: string | null | undefined, d
     d = { live, entries: new Map(), signatures: {} };
     dbs.set(dk, d);
   }
-  const k = routineKey(schema, name);
+  const k = routineKey(schema, name, kind);
   if (!shouldAskRoutine(d.entries.get(k), Date.now())) return;
   d.entries.set(k, { list: null, loading: true, failedAt: 0 });
   const routine: ObjectRef = { kind: kind === 'procedure' ? 'procedure' : 'function', schema: schema || null, name };
