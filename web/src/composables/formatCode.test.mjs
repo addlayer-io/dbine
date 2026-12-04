@@ -185,3 +185,74 @@ test('the formatted text keeps the line breaks the original ended with, never do
   assert.equal(keepTrailingNewlines('select a from t\nGO\n', 'select\n  a\nfrom\n  t\nGO\n'), 'select\n  a\nfrom\n  t\nGO\n');
   assert.equal(keepTrailingNewlines('x\r\n\r\n', 'y'), 'y\r\n\r\n');
 });
+
+// Every dialect but T-SQL's (which failed on parameters before), with its sql-formatter language.
+const DIALECTS = {
+  postgres: 'postgresql', mysql: 'mysql', mariadb: 'mariadb', sqlite: 'sqlite', oracle: 'plsql', db2: 'db2', hive: 'hive',
+  sparksql: 'spark', databricks: 'spark', trino: 'trino', snowflake: 'snowflake', bigquery: 'bigquery', redshift: 'redshift',
+  n1ql: 'n1ql', duckdb: 'duckdb', tidb: 'tidb', singlestore: 'singlestoredb', clickhouse: 'clickhouse', '': 'sql',
+};
+
+test('{{params}} format as before on every dialect, wherever they are', async () => {
+  const same = [
+    'select t.{{col}} from t',
+    'select -{{a}} from t',
+    'select {{a}}-1, {{a}} - 1, -{{a}}',
+    'select * from {{schema}}.users',
+    'select {{a}}.{{b}} from t',
+    'select {{a}}::int',
+    'select {{fn}}(x) from t',
+    'select * from t where a in ({{ids}})',
+    "select '{{a}}', \"{{b}}\" from t -- {{c}}\n/* {{d}} */",
+    'select {{ a b }} from t',
+    'select {{a}} as {{alias}} from t',
+    'select {{a}} {{b}} from t',
+    'select * from t where x = 1 limit {{n}}',
+    'select coalesce({{very_long_parameter_name_here}}, {{another_long_param}}, {{third_param_name}}) as v from t',
+    'select {{x}}, sum({{y}}) over (partition by {{z}}) from t group by {{x}} having sum({{y}}) > {{min}}',
+    "select {{a}}->'k', {{a}}->>'k' from t",
+    'select {{a}}*{{b}}, {{a}}/2, {{a}}%3',
+    'select {{a}} is null, not {{b}}',
+    'update t set a = {{a}}, b = {{b}} where id = {{id}}',
+  ];
+  for (const text of same) {
+    for (const [dialect, language] of Object.entries(DIALECTS)) {
+      let before;
+      try { before = today(text, language); } catch { continue; }
+      assert.equal(await formatCode(text, 'sql', dialect), before, `${dialect}: ${text}`);
+    }
+  }
+});
+
+test('{{params}} stay whole next to a name, another parameter or brackets (where the old output split them)', async () => {
+  for (const [dialect, language] of Object.entries(DIALECTS)) {
+    assert.equal(await formatCode('select sales_{{year}} from t', 'sql', dialect), 'select\n  sales_{{year}}\nfrom\n  t', dialect);
+    assert.equal(await formatCode('select {{a}}{{b}}', 'sql', dialect), 'select\n  {{a}}{{b}}', dialect);
+    let before = null;
+    try { before = today('select {{arr}}[1] from t', language); } catch { /* the dialect has no [] */ }
+    // SQLite reads `[1]` as a quoted name, as before; elsewhere it's a subscript.
+    const subscript = dialect === 'sqlite' ? before : 'select\n  {{arr}}[1]\nfrom\n  t';
+    if (before) assert.equal(await formatCode('select {{arr}}[1] from t', 'sql', dialect), subscript, dialect);
+  }
+});
+
+test("a parse error names the user's {{parameters}}, never their stand-ins", async () => {
+  await assert.rejects(formatCode('select * from t where y = :{{b}} or x = (((', 'sql', 'redshift'), (e) => {
+    assert.match(e.message, /\{\{b\}\}|\(\(\(/);
+    assert.doesNotMatch(e.message, /x\d+x|_\d+_/i);
+    return true;
+  });
+  await assert.rejects(formatCode('select {{arr}}[{{i}}] from t', 'sql', 'mysql'), (e) => {
+    assert.match(e.message, /\[\{\{i\}\}\]/);
+    return true;
+  });
+  // The parser cuts what it quotes: a stand-in cut short comes back as the
+  // start of its parameter, as the parser quoted it before.
+  const text = 'select array[{{a}}, {{b}}]';
+  let before = '';
+  try { today(text, 'mysql'); } catch (e) { before = e.message; }
+  await assert.rejects(formatCode(text, 'sql', 'mysql'), (e) => {
+    assert.equal(e.message.split('\n')[0], before.split('\n')[0]);
+    return true;
+  });
+});

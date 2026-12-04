@@ -64,12 +64,17 @@ export function profilesApply(language: Language | undefined, dialect: string): 
 }
 
 /** The text with each `{{parameter}}` in its code (not in a string, a
- *  comment or a quoted name) swapped for a placeholder sql-formatter reads as
- *  a plain name on every dialect (T-SQL's ignores `paramTypes`), and the way
- *  back. A placeholder has its parameter's length, so the layout (which
- *  measures `expressionWidth` in characters) is the same as with the
- *  parameter; only digits and `_`, so no case option changes it. */
-function hideParams(text: string, dialect: string): { text: string; restore: (formatted: string) => string } {
+ *  comment or a quoted name) swapped for a stand-in sql-formatter reads as a
+ *  plain name on every dialect (T-SQL's ignores `paramTypes`), and the way
+ *  back. A stand-in has its parameter's length, so the layout (which measures
+ *  `expressionWidth` in characters) is the same as with the parameter. It is
+ *  `x`, the parameter's number and more `x` (`x0xxx`): a name starts with a
+ *  letter after a dot on every dialect, the digit keeps it from being a
+ *  keyword, and it comes back whatever case the profile gave it. */
+function hideParams(
+  text: string,
+  dialect: string,
+): { text: string; restore: (formatted: string) => string; restoreError: (message: string) => string } {
   const found: { start: number; end: number }[] = [];
   for (const r of lexRegions(text, lexSyntax('sql', dialect))) {
     if (r.kind !== 'code') continue;
@@ -77,20 +82,33 @@ function hideParams(text: string, dialect: string): { text: string; restore: (fo
       found.push({ start: r.start + m.index, end: r.start + m.index + m[0].length });
     }
   }
-  if (!found.length) return { text, restore: (s) => s };
-  const swaps: [placeholder: string, param: string][] = [];
+  if (!found.length) return { text, restore: (s) => s, restoreError: (s) => s };
+  const lower = text.toLowerCase();
+  const params = new Map<string, string>();
   let hidden = '';
   let from = 0;
   found.forEach(({ start, end }, i) => {
-    let placeholder = `_${i}`.padEnd(end - start, '_');
+    let standIn = `x${i}`.padEnd(end - start, 'x');
     // Never one the text already has (it would come back as a parameter).
-    while (text.includes(placeholder)) placeholder += '_';
-    swaps.push([placeholder, text.slice(start, end)]);
-    hidden += text.slice(from, start) + placeholder;
+    while (lower.includes(standIn)) standIn += 'x';
+    params.set(standIn, text.slice(start, end));
+    hidden += text.slice(from, start) + standIn;
     from = end;
   });
   hidden += text.slice(from);
-  return { text: hidden, restore: (s) => swaps.reduce((out, [placeholder, param]) => out.split(placeholder).join(param), s) };
+  // One left-to-right pass, longest first: a stand-in next to another never
+  // matches across the two.
+  const any = new RegExp([...params.keys()].sort((a, b) => b.length - a.length).join('|'), 'gi');
+  const restore = (s: string) => s.replace(any, (m) => params.get(m.toLowerCase()) ?? m);
+  // The tokenizer quotes the 10 characters where it stopped: a stand-in cut
+  // at the end of that quote comes back as as much of its parameter.
+  const restoreError = (s: string) =>
+    restore(s.replace(/^(Parse error: Unexpected ")([\s\S]{10})(")/, (all, open: string, quoted: string, close: string) => {
+      const cut = /x\d+x*$/i.exec(quoted)?.[0] ?? '';
+      const whole = cut && !params.has(cut.toLowerCase()) ? [...params.keys()].find((k) => k.startsWith(cut.toLowerCase())) : undefined;
+      return whole ? open + quoted.slice(0, -cut.length) + params.get(whole)!.slice(0, cut.length) + close : all;
+    }));
+  return { text: hidden, restore, restoreError };
 }
 
 async function formatSql(text: string, dialect: string, profile: FormatProfile): Promise<string> {
@@ -103,19 +121,25 @@ async function formatSql(text: string, dialect: string, profile: FormatProfile):
       paramTypes: { custom: [{ regex: PARAM }] },
     });
   const params = hideParams(text, dialect);
-  // T-SQL batches: `GO` is a client separator, not SQL; each batch alone.
-  const batches = language === 'transactsql' ? splitBatches(params.text) : null;
-  if (batches) {
-    return params.restore(
-      batches
-        .map((b) => b.trim())
-        .filter(Boolean)
-        .map(one)
-        .join('\nGO\n\n')
-        .concat('\nGO\n'),
-    );
+  try {
+    // T-SQL batches: `GO` is a client separator, not SQL; each batch alone.
+    const batches = language === 'transactsql' ? splitBatches(params.text) : null;
+    if (batches) {
+      return params.restore(
+        batches
+          .map((b) => b.trim())
+          .filter(Boolean)
+          .map(one)
+          .join('\nGO\n\n')
+          .concat('\nGO\n'),
+      );
+    }
+    return params.restore(one(params.text));
+  } catch (e) {
+    // The parser quotes the text it stopped at: with the user's parameters.
+    if (e instanceof Error) e.message = params.restoreError(e.message);
+    throw e;
   }
-  return params.restore(one(params.text));
 }
 
 /** sql-formatter's no-format comments (its own `DISABLE_COMMENT` token). */
