@@ -940,6 +940,9 @@
  "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": [
   "src-tauri/src/cli/atomic.rs"
  ],
+ "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
  "--report tiene que ser un archivo .html o .md (.htm y .markdown también)": [
   "src-tauri/src/cli/compare.rs"
  ],
@@ -21399,6 +21402,7 @@
   "crates/drivers/oracle/src/backup.rs"
  ],
  "Exportación cancelada.": [
+  "src-tauri/src/cli/mod.rs",
   "src-tauri/src/commands/export.rs"
  ],
  "Expr": [
