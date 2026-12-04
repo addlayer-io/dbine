@@ -549,6 +549,9 @@ export interface RelatedTable {
 export interface SlotOptions {
   /** After JOIN: the tables related by foreign key to `sources`. */
   joinTables?: (sources: QuerySource[]) => RelatedTable[];
+  /** How a name is written, bare or quoted (sqlIdent.writeIdent with the
+   *  editor's dialect and driver). Absent: by `quote` and the dialect. */
+  ident?: (name: string) => string;
   /** The alias to append to a table picked here (null: none). `sources`:
    *  the names the statement already reads; `after`: the rest of the line
    *  after the name; `before`: the text before the name (its schema path
@@ -589,8 +592,8 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
   // then it is an explicit request, and so is ⌃Space.
   if (!parents.length && !word.text && !ctx.explicit) return { result: null };
   if (!tree.children.length) return { result: null, needNames: true };
-  const bare = (label: string) => bareIdent(label, dialect);
-  const write = (label: string) => (bare(label) ? label : quote(label));
+  const write = extra?.ident ?? ((label: string) => (bareIdent(label, dialect) ? label : quote(label)));
+  const bare = (label: string) => write(label) === label;
   const option = (n: NameNode, boost?: number): Completion => {
     const apply = bare(n.label) ? undefined : quote(n.label);
     return { label: n.label, type: n.type, ...(apply ? { apply } : {}), ...(boost ? { boost } : {}) };

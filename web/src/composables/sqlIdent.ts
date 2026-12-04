@@ -1,7 +1,8 @@
 // How each SQL dialect writes a name (a table, a column, an alias) that the
 // editor inserts: bare where it reads back as the same name, else in the
 // dialect's quotes with the quote inside escaped. `dialect` is the driver's
-// (DriverInfo.dialect; 'cql' for CQL).
+// (DriverInfo.dialect; 'cql' for CQL); `driverId` (DriverInfo.id) tells the
+// engines that share the `standard` dialect apart.
 
 /** Words no dialect takes as a bare name, or that enough of them reserve
  *  to quote everywhere (quoting a name is never wrong, only longer). */
@@ -28,10 +29,21 @@ const RESERVED_IN: Record<string, readonly string[]> = {
 };
 RESERVED_IN.sybase = RESERVED_IN.mssql;
 
-/** Dialects that write a bare name in upper case (Oracle, Db2…) or in lower
- *  case (PostgreSQL, CQL): there a name in the other case needs quotes. */
-const UPPER = new Set(['oracle', 'db2', 'snowflake', 'exasol', 'netezza', 'altibase']);
-const LOWER = new Set(['postgres', 'cql']);
+/** Dialects that read a bare name in upper case (Oracle, Db2, Phoenix…) or
+ *  in lower case (PostgreSQL, CQL, Informix): there a name in the other
+ *  case needs quotes. */
+const UPPER = new Set(['oracle', 'db2', 'snowflake', 'exasol', 'netezza', 'altibase', 'phoenix']);
+const LOWER = new Set(['postgres', 'cql', 'informix']);
+/** Drivers whose engines read bare names in upper case though their dialect
+ *  doesn't say it (Firebird and SAP HANA are on `standard`). */
+const UPPER_DRIVERS = new Set(['firebird', 'hana', 'phoenix', 'db2', 'db2i', 'db2zos']);
+
+/** The case `dialect` (and `driverId`, on a shared dialect) reads a bare
+ *  name in; null where it keeps the name as written or ignores case. */
+function folding(dialect: string, driverId: string): 'upper' | 'lower' | null {
+  if (UPPER.has(dialect) || UPPER_DRIVERS.has(driverId)) return 'upper';
+  return LOWER.has(dialect) ? 'lower' : null;
+}
 
 const BRACKETS = new Set(['mssql', 'sybase', 'access']);
 const BACKTICKS = new Set(['mysql', 'mariadb', 'bigquery', 'spanner', 'hive', 'sparksql', 'databricks', 'clickhouse',
@@ -59,16 +71,17 @@ export function quoteIdent(name: string, dialect: string): string {
 }
 
 /** Whether `name` written bare reads back as itself in `dialect`. */
-export function bareIdent(name: string, dialect: string): boolean {
+export function bareIdent(name: string, dialect: string, driverId = ''): boolean {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return false;
   const lower = name.toLowerCase();
   if (RESERVED.has(lower) || RESERVED_IN[dialect]?.includes(lower)) return false;
-  if (UPPER.has(dialect)) return name === name.toUpperCase();
-  if (LOWER.has(dialect)) return name === lower;
+  const fold = folding(dialect, driverId);
+  if (fold === 'upper') return name === name.toUpperCase();
+  if (fold === 'lower') return name === lower;
   return true;
 }
 
 /** `name` as the dialect reads it: bare when it can be, else quoted. */
-export function writeIdent(name: string, dialect: string): string {
-  return bareIdent(name, dialect) ? name : quoteIdent(name, dialect);
+export function writeIdent(name: string, dialect: string, driverId = ''): string {
+  return bareIdent(name, dialect, driverId) ? name : quoteIdent(name, dialect);
 }

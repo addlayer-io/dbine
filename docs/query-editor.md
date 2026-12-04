@@ -468,9 +468,9 @@ code-quality warning (hover the warning).
   editor writes: JOIN conditions, aliases, column lists, related tables).
   A name stays bare only when it is letters, digits and `_`, isn't a
   reserved word (`user`, `order`, `key`…) and, on engines that fold bare
-  names, is already in their case: lower case on PostgreSQL and CQL, upper
-  case on Oracle, Db2 and Snowflake (`"Id"` on PostgreSQL, `"id"` on
-  Oracle). Otherwise it goes in the engine's quotes (`"x"`, `[x]`,
+  names, is already in their case: lower case on PostgreSQL, CQL, Informix
+  and GBase 8s, upper case on Oracle, Db2, Snowflake, Firebird, SAP HANA and
+  Phoenix (`"Id"` on PostgreSQL and on Firebird, `"id"` on Oracle). Otherwise it goes in the engine's quotes (`"x"`, `[x]`,
   `` `x` ``) with the quote inside doubled, or backslash-escaped on
   BigQuery, Spanner and ClickHouse.
 - When a table's columns aren't loaded yet, the editor loads them as the

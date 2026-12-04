@@ -757,7 +757,7 @@ const contexts = computed<Record<string, CellContext>>(() => {
     if (isLocal(c)) {
       const duck = conns.drivers.find((d) => d.id === 'duckdb');
       out[c.id] = {
-        language: 'sql', dialect: duck?.dialect, schema: localSchema(c), snippets: snippetsFor(duck, userSnippets.value),
+        language: 'sql', dialect: duck?.dialect, driverId: duck?.id, schema: localSchema(c), snippets: snippetsFor(duck, userSnippets.value),
         target: t('notebook:target.dataframeSql'), overridden: !emptyTarget(c.target), unresolved: false,
         localFiles: true, grantedFiles: grantedFiles.value, params: paramCompletions.value,
         functions: localFunctionCatalog(),
@@ -769,6 +769,7 @@ const contexts = computed<Record<string, CellContext>>(() => {
     out[c.id] = {
       language: d?.language ?? 'sql',
       dialect: d?.dialect,
+      driverId: d?.id,
       schema: r.ok ? schemaFor(r.target.connectionId, r.target.database) : {},
       snippets: snippetsFor(d, userSnippets.value),
       target: r.ok ? r.target.label : r.problem === 'none' ? t('notebook:target.none') : r.problem === 'connection' ? t('notebook:target.unknown', { name: r.name ?? '' }) : t('notebook:target.unboundEnv', { env: r.name ?? '' }),

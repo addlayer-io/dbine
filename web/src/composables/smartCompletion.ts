@@ -181,6 +181,7 @@ export function smartCompletion(ed: SmartEditor) {
     const tables = ed.tables();
     return {
       alias,
+      ident: ed.ident(),
       joinTables: tables
         ? (sources) => {
           askSchema(pos);

@@ -74,6 +74,9 @@ const props = withDefaults(defineProps<{
   modelValue: string;
   language?: Language;
   dialect?: string;
+  /** The driver (DriverInfo.id): with `dialect`, how the engine reads bare
+   *  names, where engines share a dialect (composables/sqlIdent.ts). */
+  driverId?: string;
   readOnly?: boolean;
   /** table → columns, for completion; `schema.table` keys put the table
    *  under its schema. */
@@ -135,7 +138,7 @@ const props = withDefaults(defineProps<{
    *  this editor asks for none. */
   routines?: Record<string, RoutineSignature[]>;
 }>(), {
-  language: 'sql', dialect: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
+  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
   lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined,
 });
@@ -300,7 +303,7 @@ const smart = smartCompletion({
   cql: () => props.language === 'cql',
   readOnly: () => props.readOnly,
   dialect: () => props.dialect,
-  ident: () => (name: string) => writeIdent(name, identDialect()),
+  ident: () => (name: string) => writeIdent(name, identDialect(), props.driverId),
   tree: () => names().tree,
   tables: () => props.tables,
   routines: () => props.routines,

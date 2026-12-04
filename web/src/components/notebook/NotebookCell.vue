@@ -20,6 +20,9 @@ import { vKeyActivate } from '../../composables/keyActivate';
 export interface CellContext {
   language?: Language;
   dialect?: string;
+  /** The target's driver (DriverInfo.id): with `dialect`, how its engine
+   *  reads bare names. */
+  driverId?: string;
   schema: Record<string, string[]>;
   snippets: Snippet[];
   /** "Ventas prod › ventas", or what's missing. */
@@ -248,6 +251,7 @@ function endRename(save: boolean) {
             :model-value="cell.source"
             :language="ctx.language"
             :dialect="ctx.dialect"
+            :driver-id="ctx.driverId ?? ''"
             :schema="ctx.schema"
             :snippets="ctx.snippets"
             :file-readers="!!ctx.localFiles"

@@ -2,7 +2,14 @@
 // `node --test src/composables/sqlIdent.test.mjs` from web/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 
+// The modules import their siblings without an extension, as Vite does.
+register('data:text/javascript,' + encodeURIComponent(`
+export async function resolve(spec, ctx, next) {
+  if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
+  return next(spec, ctx);
+}`));
 const { quoteIdent, writeIdent } = await import('./sqlIdent.ts');
 
 test('a name stays bare only where it reads back as itself', () => {
@@ -49,4 +56,28 @@ test("each dialect's quotes, with the quote inside escaped", () => {
   assert.equal(quoteIdent('a\\b', 'postgres'), '"a\\b"');
   assert.equal(quoteIdent('x', 'cql'), '"x"');
   assert.equal(quoteIdent('x', ''), '"x"');
+});
+
+test('on the shared standard dialect the driver says how bare names fold', () => {
+  // Firebird and SAP HANA fold to upper case: `Id` must stay quoted.
+  assert.equal(writeIdent('Id', 'standard', 'firebird'), '"Id"');
+  assert.equal(writeIdent('ID', 'standard', 'firebird'), 'ID');
+  assert.equal(writeIdent('Id', 'standard', 'hana'), '"Id"');
+  assert.equal(writeIdent('CLIENTES', 'standard', 'hana'), 'CLIENTES');
+  // Other engines on it don't fold (DuckDB, Trino are case-insensitive).
+  assert.equal(writeIdent('Id', 'standard', 'duckdb'), 'Id');
+  assert.equal(writeIdent('Id', 'standard'), 'Id');
+  // Phoenix folds up; Informix and GBase 8s fold down.
+  assert.equal(writeIdent('Id', 'phoenix'), '"Id"');
+  assert.equal(writeIdent('ID', 'phoenix'), 'ID');
+  assert.equal(writeIdent('Id', 'informix'), '"Id"');
+  assert.equal(writeIdent('id', 'informix'), 'id');
+});
+
+test('a star on Firebird keeps a mixed-case column quoted', async () => {
+  const { nameTree } = await import('./sqlCompletion.ts');
+  const { expandStar } = await import('./starExpansion.ts');
+  const tree = nameTree({ Orders: ['Id', 'TOTAL'] });
+  const sql = 'SELECT * FROM "Orders"';
+  assert.equal(expandStar(sql, 8, tree, (n) => writeIdent(n, 'standard', 'firebird')).insert, '"Id", TOTAL');
 });

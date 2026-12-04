@@ -1976,6 +1976,7 @@ function runOverflow(i: number) {
           v-model="text"
           :language="editorLanguage"
           :dialect="editorDialect"
+          :driver-id="driver?.id ?? ''"
           :schema="schema"
           :other-names="otherNames"
           :functions="functions"
