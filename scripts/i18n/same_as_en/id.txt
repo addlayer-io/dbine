@@ -540,3 +540,6 @@ format.json:nav
 format.json:defaultName
 format.json:connection.label
 format.json:bulk.menu
+search.json:kindUuid
+search.json:kindJson
+search.json:modeValues

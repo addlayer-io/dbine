@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "连接“{0}”带有生产标签“{1}”：AI 在该连接上永远不会超出读取权限。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces 没有用户自定义函数",
   "este motor no informa los parámetros de sus rutinas": "此引擎不提供其例程的参数信息",
-  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程"
+  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone 只比较精确值：请选择“精确”。",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "该值包含无法在此连接中搜索的字符（U+{0}）：请替换",
+  "escribí un valor para buscar": "请输入要搜索的值",
+  "este motor no busca valores en los datos": "此引擎不在数据中搜索值",
+  "falta la tabla donde buscar": "缺少要搜索的表",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB 等待新行：不会在已存储的数据中搜索",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "值搜索没有适用于“{0}”方言的 SQL",
+  "la búsqueda no devolvió filas": "搜索未返回任何行",
+  "no hay columnas donde buscar este valor": "没有可用于搜索此值的列",
+  "superó el límite de {0} s": "已超过 {0} 秒的限制",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
 }

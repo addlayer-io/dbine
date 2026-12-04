@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "з’єднання «{0}» має тег продакшену «{1}»: ШІ ніколи не виходить за межі читання в ньому.",
   "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces немає користувацьких функцій",
   "este motor no informa los parámetros de sus rutinas": "цей рушій не повідомляє параметри своїх підпрограм",
-  "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами"
+  "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone порівнює лише точні значення: виберіть «Точно».",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "у значенні є символ, який не можна шукати в цьому підключенні (U+{0}): замініть його",
+  "escribí un valor para buscar": "введіть значення для пошуку",
+  "este motor no busca valores en los datos": "цей рушій не шукає значення в даних",
+  "falta la tabla donde buscar": "не вказано таблицю для пошуку",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB очікує нові рядки: він не шукає в збережених даних",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "пошук значень не має SQL для діалекту «{0}»",
+  "la búsqueda no devolvió filas": "пошук не повернув рядків",
+  "no hay columnas donde buscar este valor": "немає стовпців, у яких можна шукати це значення",
+  "superó el límite de {0} s": "перевищено ліміт у {0} с",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
 }

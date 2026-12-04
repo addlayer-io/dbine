@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "the connection “{0}” has the production tag “{1}”: the AI never goes beyond reading on it.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces has no user-defined functions",
   "este motor no informa los parámetros de sus rutinas": "this engine does not report the parameters of its routines",
-  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters"
+  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone compares exact values only: choose “Exact”.",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "the value has a character that can't be searched on this connection (U+{0}): replace it",
+  "escribí un valor para buscar": "enter a value to search for",
+  "este motor no busca valores en los datos": "this engine doesn't search values in the data",
+  "falta la tabla donde buscar": "the table to search in is missing",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB waits for new rows: it doesn't search stored data",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "value search has no SQL for the “{0}” dialect",
+  "la búsqueda no devolvió filas": "the search returned no rows",
+  "no hay columnas donde buscar este valor": "there are no columns to search this value in",
+  "superó el límite de {0} s": "exceeded the limit of {0} s",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
 }

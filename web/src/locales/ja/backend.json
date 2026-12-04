@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "接続「{0}」には本番タグ「{1}」が付いています。AI はこの接続で読み取りを超える操作を行いません。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces にはユーザー定義関数がありません",
   "este motor no informa los parámetros de sus rutinas": "このエンジンはルーチンのパラメーター情報を返しません",
-  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません"
+  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone は完全一致の値のみ比較します。「完全一致」を選択してください。",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "値に、この接続では検索できない文字が含まれています（U+{0}）。置き換えてください",
+  "escribí un valor para buscar": "検索する値を入力してください",
+  "este motor no busca valores en los datos": "このエンジンはデータ内の値を検索しません",
+  "falta la tabla donde buscar": "検索するテーブルが指定されていません",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB は新しい行を待ち受けます。保存済みのデータは検索しません",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "値の検索には、「{0}」方言用の SQL がありません",
+  "la búsqueda no devolvió filas": "検索で行が返されませんでした",
+  "no hay columnas donde buscar este valor": "この値を検索できる列がありません",
+  "superó el límite de {0} s": "{0} 秒の制限を超えました",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
 }

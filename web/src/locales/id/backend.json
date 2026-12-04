@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "koneksi “{0}” memiliki tag produksi “{1}”: AI tidak pernah melebihi baca di dalamnya.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces tidak memiliki fungsi pengguna",
   "este motor no informa los parámetros de sus rutinas": "mesin ini tidak melaporkan parameter rutinnya",
-  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter"
+  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone hanya membandingkan nilai persis: pilih “Persis”.",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "nilai memiliki karakter yang tidak dapat dicari pada koneksi ini (U+{0}): gantilah",
+  "escribí un valor para buscar": "masukkan nilai yang akan dicari",
+  "este motor no busca valores en los datos": "mesin ini tidak mencari nilai di dalam data",
+  "falta la tabla donde buscar": "tabel tempat mencari belum ditentukan",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB menunggu baris baru: tidak mencari di data tersimpan",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "pencarian nilai tidak memiliki SQL untuk dialek “{0}”",
+  "la búsqueda no devolvió filas": "pencarian tidak mengembalikan baris",
+  "no hay columnas donde buscar este valor": "tidak ada kolom untuk mencari nilai ini",
+  "superó el límite de {0} s": "melebihi batas {0} dtk",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
 }

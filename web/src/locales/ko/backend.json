@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "연결 “{0}”에 프로덕션 태그 “{1}”이(가) 있습니다. AI는 이 연결에서 읽기를 넘어서지 않습니다.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces에는 사용자 정의 함수가 없습니다",
   "este motor no informa los parámetros de sus rutinas": "이 엔진은 루틴의 매개변수 정보를 제공하지 않습니다",
-  "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다"
+  "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone은 정확한 값만 비교합니다. '정확히 일치'을(를) 선택하세요.",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "값에 이 연결에서 검색할 수 없는 문자가 있습니다(U+{0}). 다른 문자로 바꾸세요",
+  "escribí un valor para buscar": "검색할 값을 입력하세요",
+  "este motor no busca valores en los datos": "이 엔진은 데이터에서 값을 검색하지 않습니다",
+  "falta la tabla donde buscar": "검색할 테이블이 없습니다",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB는 새 행을 기다립니다. 저장된 데이터는 검색하지 않습니다",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "값 검색에는 '{0}' 방언용 SQL이 없습니다",
+  "la búsqueda no devolvió filas": "검색 결과 행이 없습니다",
+  "no hay columnas donde buscar este valor": "이 값을 검색할 열이 없습니다",
+  "superó el límite de {0} s": "{0}초 제한을 초과했습니다",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
 }

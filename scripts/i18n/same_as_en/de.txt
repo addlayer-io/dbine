@@ -484,3 +484,6 @@ format.json:nav
 format.json:name
 format.json:indent.standard
 format.json:connection.label
+search.json:kindUuid
+search.json:kindJson
+search.json:kindText

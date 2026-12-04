@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connexion « {0} » a l’étiquette de production « {1} » : l’IA ne dépasse jamais la lecture sur elle.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces n’a pas de fonctions utilisateur",
   "este motor no informa los parámetros de sus rutinas": "ce moteur ne renseigne pas les paramètres de ses routines",
-  "este motor no tiene rutinas almacenadas con parámetros": "ce moteur n’a pas de routines stockées avec paramètres"
+  "este motor no tiene rutinas almacenadas con parámetros": "ce moteur n’a pas de routines stockées avec paramètres",
+  "Pinecone compara solo valores exactos: elegí «Exacto».": "Pinecone ne compare que des valeurs exactes : choisissez « Exacte ».",
+  "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": "la valeur contient un caractère qui ne peut pas être recherché sur cette connexion (U+{0}) : remplacez-le",
+  "escribí un valor para buscar": "saisissez une valeur à rechercher",
+  "este motor no busca valores en los datos": "ce moteur ne recherche pas de valeurs dans les données",
+  "falta la tabla donde buscar": "la table où rechercher est manquante",
+  "ksqlDB espera filas nuevas: no busca en datos guardados": "ksqlDB attend de nouvelles lignes : il ne recherche pas dans les données stockées",
+  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": "la recherche de valeurs n'a pas de SQL pour le dialecte « {0} »",
+  "la búsqueda no devolvió filas": "la recherche n'a renvoyé aucune ligne",
+  "no hay columnas donde buscar este valor": "aucune colonne où rechercher cette valeur",
+  "superó el límite de {0} s": "a dépassé la limite de {0} s",
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
 }

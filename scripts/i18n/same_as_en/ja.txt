@@ -144,3 +144,5 @@ lint.json:groups.helixdb
 backend:del <clave> [--prefix]
 backend:member list | endpoint status | alarm list | compaction <revisión>
 backend:user list | user add <usuario> <contraseña> | user passwd <usuario> <contraseña> | user delete <usuario> | user get <usuario>
+search.json:kindUuid
+search.json:kindJson
