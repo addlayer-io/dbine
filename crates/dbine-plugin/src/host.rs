@@ -1628,14 +1628,22 @@ impl State {
                     .routine_parameters(&routine)
                     .await?,
             ),
-            Call::CellValue { session, request } => Reply::CellValue(
-                self.slot(session)?
-                    .session
-                    .lock()
-                    .await
-                    .cell_value(&request)
-                    .await?,
-            ),
+            // The limit comes from the client: held under the frame here
+            // too, for a driver that reads outside `dbine_driver::cell`.
+            Call::CellValue {
+                session,
+                mut request,
+            } => {
+                request.max_bytes = dbine_driver::cell::clamp_limit(request.max_bytes);
+                Reply::CellValue(
+                    self.slot(session)?
+                        .session
+                        .lock()
+                        .await
+                        .cell_value(&request)
+                        .await?,
+                )
+            }
             Call::VectorSearch {
                 driver,
                 target,

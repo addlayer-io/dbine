@@ -22,8 +22,9 @@ use tauri::State;
 /// The smallest viewer limit (the setting's 1 MiB).
 pub const MIN_VIEWER_BYTES: u64 = 1 << 20;
 /// The largest viewer limit: as hex (2×) plus the envelope it stays under
-/// the plugin protocol's 512 MiB frame.
-pub const MAX_VIEWER_BYTES: u64 = 128 << 20;
+/// the plugin protocol's 512 MiB frame (the drivers hold any request to it
+/// too: `dbine_driver::cell::clamp_limit`).
+pub const MAX_VIEWER_BYTES: u64 = dbine_driver::cell::MAX_CELL_BYTES;
 /// The largest file "Cargar desde archivo…" loads: the value travels inside
 /// the change script.
 pub const LOAD_MAX_BYTES: u64 = 16 << 20;

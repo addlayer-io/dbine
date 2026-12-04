@@ -38,7 +38,8 @@ pub struct CellRequest {
     #[serde(default)]
     pub types: Vec<ResultColumn>,
     /// At most this many bytes of the value: a binary's bytes, a text's
-    /// UTF-8 bytes.
+    /// UTF-8 bytes. Held to 1 byte – [`MAX_CELL_BYTES`] by the reads here
+    /// ([`clamp_limit`]), whatever the client asked.
     #[serde(default)]
     pub max_bytes: u64,
 }
@@ -126,13 +127,13 @@ pub fn cell_statement_with(
     Ok((BoundStatement { parts, values }, pairs))
 }
 
-/// `v` cut at `max` bytes. Binary as the grid gives it (`0x` and hex
+/// `v` cut at `max` bytes ([`clamp_limit`]). Binary as the grid gives it (`0x` and hex
 /// digits, maybe already cut: `…`) keeps at most `2·max` digits and ends in
 /// `…` when cut (or when it already was); any other text is cut at most
 /// `max` UTF-8 bytes on a character boundary, unmarked. Other values are
 /// never cut. The flag: the value isn't whole.
 pub fn cap_value(v: Value, max: u64) -> (Value, bool) {
-    let max = usize::try_from(max).unwrap_or(usize::MAX);
+    let max = limit(max);
     let Value::String(s) = v else {
         return (v, false);
     };
@@ -210,8 +211,19 @@ pub fn take_cell(out: QueryOutcome, column: &str, max: u64) -> Result<CellValue>
     })
 }
 
+/// The largest limit a read takes, whoever asks: as hex (2×) plus the
+/// envelope, an answer stays under the plugin protocol's 512 MiB frame.
+pub const MAX_CELL_BYTES: u64 = 128 << 20;
+
+/// `max` held to 1 byte – [`MAX_CELL_BYTES`]: the request's limit comes
+/// from the client (through Bastion, a remote one), never trusted as is.
+pub fn clamp_limit(max: u64) -> u64 {
+    max.clamp(1, MAX_CELL_BYTES)
+}
+
+/// The clamped limit as the value scope's binary cut.
 fn limit(max: u64) -> usize {
-    usize::try_from(max).unwrap_or(usize::MAX)
+    usize::try_from(clamp_limit(max)).unwrap_or(usize::MAX)
 }
 
 /// Run `text` (a read of one row) with cells converted whole up to `max`
@@ -348,6 +360,8 @@ mod tests {
     struct Fake {
         bind: bool,
         texts: Vec<String>,
+        /// The binary cut each run converted its cells under.
+        caps: Vec<Option<usize>>,
     }
 
     #[async_trait::async_trait]
@@ -371,6 +385,7 @@ mod tests {
             String::new()
         }
         async fn execute(&mut self, text: &str, _: usize, out: &mut QueryOutcome) -> Result<()> {
+            self.caps.push(crate::binary_cap());
             self.texts.push(text.to_string());
             *out = outcome(&["c\";--"], vec![vec![json!("v")]]);
             Ok(())
@@ -381,6 +396,7 @@ mod tests {
             _: usize,
             out: &mut QueryOutcome,
         ) -> Result<()> {
+            self.caps.push(crate::binary_cap());
             if !self.bind {
                 return Err(Error::Unsupported("no".into()));
             }
@@ -562,6 +578,7 @@ mod tests {
         let mut fake = Fake {
             bind: false,
             texts: vec![],
+            caps: vec![],
         };
         let lit: KeyLiteral = &|_, v| Ok(ddl::sql_literal(&ddl::SqlFlavor::ansi(), v));
         let v = ready(sql_cell_value(
@@ -581,6 +598,7 @@ mod tests {
         let mut fake = Fake {
             bind: false,
             texts: vec![],
+            caps: vec![],
         };
         let refuse: KeyLiteral = &|c, _| Err(Error::Unsupported(format!("no escribo {c}")));
         assert!(ready(sql_cell_value(&mut fake, &r, Quote::Double, "t", refuse)).is_err());
@@ -593,6 +611,7 @@ mod tests {
         let mut fake = Fake {
             bind: true,
             texts: vec![],
+            caps: vec![],
         };
         let lit: KeyLiteral = &|_, v| Ok(ddl::sql_literal(&ddl::SqlFlavor::ansi(), v));
         let v = ready(sql_cell_value(
@@ -608,6 +627,46 @@ mod tests {
             (json!("0x0102…"), true, true)
         );
         assert!(fake.texts.is_empty());
+    }
+
+    /// Review of #310: the limit came from the caller as it was, so a
+    /// remote client's `u64::MAX` lifted the binary cut and a 300 MiB BLOB
+    /// came back as hex past the plugin protocol's frame, dropping the
+    /// host's channel. Whatever is asked, a read converts its cells under
+    /// 1 byte to 128 MiB.
+    #[test]
+    fn the_limit_is_held_under_128_mib() {
+        assert_eq!(clamp_limit(u64::MAX), MAX_CELL_BYTES);
+        assert_eq!(MAX_CELL_BYTES, 128 << 20);
+        assert_eq!((clamp_limit(0), clamp_limit(5)), (1, 5));
+        let lit: KeyLiteral = &|_, v| Ok(ddl::sql_literal(&ddl::SqlFlavor::ansi(), v));
+        for bind in [true, false] {
+            let mut fake = Fake {
+                bind,
+                texts: vec![],
+                caps: vec![],
+            };
+            let r = CellRequest {
+                max_bytes: u64::MAX,
+                ..hostile_request()
+            };
+            ready(sql_cell_value(&mut fake, &r, Quote::Double, "t", lit)).unwrap();
+            assert!(!fake.caps.is_empty());
+            assert!(
+                fake.caps.iter().all(|c| *c == Some(128 << 20)),
+                "{bind}: {:?}",
+                fake.caps
+            );
+        }
+        let mut fake = Fake {
+            bind: false,
+            texts: vec![],
+            caps: vec![],
+        };
+        ready(read_cell(&mut fake, "SELECT 1", "c", u64::MAX)).unwrap();
+        assert_eq!(fake.caps, vec![Some(128 << 20)]);
+        // A text is cut at the clamped limit too.
+        assert_eq!(cap_value(json!("ab"), 0), (json!("a"), true));
     }
 
     #[test]
