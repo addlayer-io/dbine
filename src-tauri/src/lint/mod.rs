@@ -298,13 +298,16 @@ impl Profile {
     }
 }
 
-/// Every problem in `script`, in text order.
+/// Every problem in `script`, in text order, without the `syntax` rule (the
+/// rules' tests).
+#[cfg(test)]
 pub fn lint(script: &str, profile: Profile) -> Vec<Finding> {
     lint_with(script, profile, None)
 }
 
-/// [`lint`], plus the `syntax` rule when the engine has a parser grammar
-/// (SQL engines only; see [`syntax`]).
+/// Every problem in `script`, in text order: the rules' findings, plus the
+/// `syntax` rule's when the engine has a parser grammar (SQL engines only;
+/// see [`syntax`]).
 pub fn lint_with(script: &str, profile: Profile, grammar: Option<Grammar>) -> Vec<Finding> {
     let mut out = Vec::new();
     match profile {

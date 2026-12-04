@@ -576,8 +576,8 @@ fn scan_tokens(text: &str) -> Vec<Range<usize>> {
             a += c.len_utf8();
         } else if rest.starts_with("--") {
             a += rest.find('\n').unwrap_or(rest.len());
-        } else if rest.starts_with("/*") {
-            a += rest[2..].find("*/").map_or(rest.len(), |p| p + 4);
+        } else if let Some(body) = rest.strip_prefix("/*") {
+            a += body.find("*/").map_or(rest.len(), |p| p + 4);
         } else {
             let r = one_token(text, a);
             a = r.end.max(a + 1);
