@@ -679,11 +679,7 @@ pub async fn project_file_at(
 /// A file as it was in a commit.
 pub async fn file_at(store: &StateStore, args: FileAtArgs) -> CommandResult<FileAtCommit> {
     rel_ok(&args.path)?;
-    // Only a hash: nothing git could read as an option or a revision expression.
-    if !(4..=64).contains(&args.commit.len()) || !args.commit.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err(CommandError::BadRequest("el commit no es válido".into()));
-    }
+    check_hash(&args.commit)?;
     let (_, root) = repo_root(store, &args.id).await?;
     let Some(bytes) = show(
         &root,
@@ -716,6 +712,126 @@ pub async fn file_at(store: &StateStore, args: FileAtArgs) -> CommandResult<File
             too_large: false,
         },
     })
+}
+
+/// Only a commit hash (4 to 64 hex characters): nothing git could read as an
+/// option or a revision expression. What [`file_at`] and [`blob_at`] take.
+fn check_hash(commit: &str) -> CommandResult<()> {
+    if !(4..=64).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CommandError::BadRequest("el commit no es válido".into()));
+    }
+    Ok(())
+}
+
+const BAD_REV: &str = "la revisión no es válida: usá un commit, una rama, una etiqueta o HEAD";
+
+/// A revision's text, before git sees it: a plain name (a hash, a branch, a
+/// tag or `HEAD`), never an option (`-…`), a range (`..`), a reflog entry
+/// (`@{…}`) or a revision expression (`~ ^ : ? * [ \`).
+fn check_rev_text(rev: &str) -> CommandResult<()> {
+    let bad = rev.is_empty()
+        || rev.len() > 200
+        || rev.starts_with('-')
+        || rev.contains("..")
+        || rev.contains("@{")
+        || rev.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        });
+    if bad {
+        return Err(CommandError::BadRequest(BAD_REV.into()));
+    }
+    Ok(())
+}
+
+/// A commit hash, a branch, a tag or `HEAD`, as the full hash of its commit.
+/// The text is checked, then `git check-ref-format`, then resolved with
+/// `rev-parse --verify --end-of-options`: a user's text never reaches git as
+/// an option or a revision expression.
+pub async fn resolve_rev(store: &StateStore, id: &str, rev: &str) -> CommandResult<String> {
+    check_rev_text(rev)?;
+    let (_, root) = repo_root(store, id).await?;
+    let format = git_cli::output(
+        &root,
+        &["check-ref-format", "--allow-onelevel", rev],
+        RunOpts::default(),
+    )
+    .await?;
+    if !format.ok() {
+        return Err(CommandError::BadRequest(BAD_REV.into()));
+    }
+    let spec = format!("{rev}^{{commit}}");
+    let out = git_cli::output(
+        &root,
+        &[
+            "--no-optional-locks",
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &spec,
+        ],
+        RunOpts::default(),
+    )
+    .await?;
+    let hash = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.ok() || hash.is_empty() {
+        return Err(CommandError::BadRequest(format!(
+            "no existe la revisión «{rev}» en el proyecto"
+        )));
+    }
+    if !matches!(hash.len(), 40 | 64) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CommandError::Internal(format!(
+            "git devolvió una revisión inesperada para «{rev}»"
+        )));
+    }
+    Ok(hash)
+}
+
+/// A file's bytes at a commit (a hash: [`check_hash`]), `None` when it isn't
+/// there. Refused above `max` bytes, before it's read.
+pub async fn blob_at(
+    store: &StateStore,
+    id: &str,
+    commit: &str,
+    path: &str,
+    max: u64,
+) -> CommandResult<Option<Vec<u8>>> {
+    rel_ok(path)?;
+    check_hash(commit)?;
+    let (_, root) = repo_root(store, id).await?;
+    let spec = format!("{commit}:{}", path.replace('\\', "/"));
+    let size = git_cli::output(
+        &root,
+        &["--no-optional-locks", "cat-file", "-s", &spec],
+        RunOpts::default(),
+    )
+    .await?;
+    if !size.ok() {
+        return Ok(None);
+    }
+    let size: u64 = String::from_utf8_lossy(&size.stdout)
+        .trim()
+        .parse()
+        .map_err(|_| CommandError::Internal("git no devolvió el tamaño del archivo".into()))?;
+    if size > max {
+        let short = &commit[..commit.len().min(7)];
+        return Err(CommandError::BadRequest(format!(
+            "«{path}» en {short} supera el tamaño máximo"
+        )));
+    }
+    let out = git_cli::output(
+        &root,
+        &["--no-optional-locks", "cat-file", "blob", &spec],
+        RunOpts {
+            raw: true,
+            ..Default::default()
+        },
+    )
+    .await?;
+    // A folder at that path isn't a file.
+    Ok(out.ok().then_some(out.stdout))
 }
 
 // -- commit -----------------------------------------------------------------------------
@@ -1793,6 +1909,96 @@ mod tests {
             "only a hash"
         );
         assert!(at(&commits[0].hash, "../x").await.is_err() && log("../x").await.is_err());
+    }
+
+    #[test]
+    fn rev_text_is_checked_before_git() {
+        for ok in [
+            "HEAD",
+            "main",
+            "v1",
+            "feature/x",
+            "4a45092",
+            "4a45092ccf992ea92250053a80b931b787924ba6",
+        ] {
+            assert!(check_rev_text(ok).is_ok(), "{ok}");
+        }
+        let long = "a".repeat(201);
+        for bad in [
+            "",
+            "--output=x",
+            "-c",
+            "a..b",
+            "refs/heads/../x",
+            "HEAD~1",
+            "HEAD^",
+            "@{-1}",
+            "main@{1}",
+            ":/uno",
+            "v1:x",
+            " main",
+            "ma in",
+            "a\\b",
+            "x?",
+            "x*",
+            "x[1]",
+            "a\nb",
+            long.as_str(),
+        ] {
+            assert!(check_rev_text(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn revisions_resolve_to_their_commit() {
+        let Some(w) = World::new().await else { return };
+        let (id, root) = w.clone("revs").await;
+        w.write(&id, "s.dbine-schema.json", "{\"v\":1}\n");
+        let c1 = w.commit(&id, "uno").await;
+        g(&root, &["tag", "v1"]).await;
+        w.write(&id, "s.dbine-schema.json", "{\"v\":2}\n");
+        let c2 = w.commit(&id, "dos").await;
+        let (store, pid) = (&w.store, id.as_str());
+        let rev = |r: &str| {
+            let r = r.to_string();
+            async move { resolve_rev(store, pid, &r).await }
+        };
+        let head = rev("HEAD").await.unwrap();
+        assert_eq!(head.len(), 40);
+        assert_eq!(rev(&c2).await.unwrap(), head);
+        assert_eq!(rev("main").await.unwrap(), head);
+        assert_eq!(rev("v1").await.unwrap(), rev(&c1).await.unwrap());
+        assert_ne!(rev("v1").await.unwrap(), head);
+        for bad in ["--output=x", "a..b", "HEAD~1", ":/uno"] {
+            assert!(rev(bad).await.is_err(), "{bad}");
+        }
+        assert!(rev("no-such")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("«no-such»"));
+        let v1 = rev("v1").await.unwrap();
+        let at = |c: &str, p: &str, max| {
+            let (c, p) = (c.to_string(), p.to_string());
+            async move { blob_at(store, pid, &c, &p, max).await }
+        };
+        assert_eq!(
+            at(&v1, "s.dbine-schema.json", 1024)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(&b"{\"v\":1}\n"[..])
+        );
+        assert_eq!(at(&v1, "missing.json", 1024).await.unwrap(), None);
+        assert!(
+            at(&v1, "s.dbine-schema.json", 3).await.is_err(),
+            "too large"
+        );
+        assert!(
+            at("HEAD", "s.dbine-schema.json", 1024).await.is_err(),
+            "only a hash"
+        );
+        assert!(at(&v1, "../x", 1024).await.is_err());
     }
 
     #[tokio::test]
