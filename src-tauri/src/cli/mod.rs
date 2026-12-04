@@ -178,11 +178,7 @@ pub fn main(args: Vec<String>, identifier: &str, migrate: bool) -> i32 {
 /// the app's (the old identifier's while its copy is pending), or a test
 /// instance's own.
 pub(crate) fn dirs(identifier: &str) -> Option<(PathBuf, PathBuf)> {
-    if identifier == crate::identifier::NEW_ID {
-        crate::identifier::state_dirs_now()
-    } else {
-        crate::identifier::state_dirs(identifier)
-    }
+    crate::identifier::state_dirs_of(identifier)
 }
 
 /// Run a parsed command on an open state, print it, and return the exit code.

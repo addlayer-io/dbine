@@ -37,16 +37,17 @@ pub fn requested() -> Option<String> {
     None
 }
 
-/// Where the app keeps its state (as Tauri's `app_config_dir`) and its
-/// downloaded components (`app_data_dir`): the old identifier's while its
-/// migration is deferred (another DBine process is running).
-fn dirs() -> Option<(PathBuf, PathBuf)> {
-    crate::identifier::state_dirs_now()
+/// Where the build with this `identifier` keeps its state (as Tauri's
+/// `app_config_dir`) and its downloaded components (`app_data_dir`): the
+/// app's (the old identifier's while its migration is deferred, another
+/// DBine process running), or a test instance's own folders.
+fn dirs(identifier: &str) -> Option<(PathBuf, PathBuf)> {
+    crate::identifier::state_dirs_of(identifier)
 }
 
-/// Run the task and return the exit code.
-pub fn run(task_id: &str) -> i32 {
-    let Some((dir, data_dir)) = dirs() else {
+/// Run the task and return the exit code. `identifier`: this build's.
+pub fn run(task_id: &str, identifier: &str) -> i32 {
+    let Some((dir, data_dir)) = dirs(identifier) else {
         eprintln!("dbine: no se encontró la carpeta del usuario");
         return 2;
     };
@@ -216,8 +217,20 @@ fn keychain_message(e: &str) -> String {
 mod tests {
     #[test]
     fn config_dir_ends_with_identifier() {
-        let (config, data) = super::dirs().unwrap();
+        let (config, data) = super::dirs(crate::identifier::NEW_ID).unwrap();
         assert!(config.ends_with(crate::identifier::NEW_ID));
         assert!(data.ends_with(crate::identifier::NEW_ID));
+    }
+
+    /// A test instance's scheduled task runs on its own folders, never the
+    /// app's, as its command line does.
+    #[test]
+    fn a_test_instance_runs_its_tasks_on_its_own_folders() {
+        let id = "io.addlayer.dbine.e2etest";
+        let (config, data) = super::dirs(id).unwrap();
+        assert!(config.ends_with(id) && data.ends_with(id));
+        let (app, _) = super::dirs(crate::identifier::NEW_ID).unwrap();
+        assert_ne!(config, app);
+        assert_eq!(super::dirs(id), crate::cli::dirs(id));
     }
 }

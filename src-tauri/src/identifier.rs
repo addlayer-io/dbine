@@ -550,6 +550,18 @@ pub fn state_dirs_now() -> Option<(PathBuf, PathBuf)> {
     state_dirs(NEW_ID)
 }
 
+/// The state and data folders of the build whose identifier is `id`: the
+/// app's for this start ([`state_dirs_now`]), or a test instance's own, so
+/// a build with another identifier never touches the app's folders. What
+/// runs without a window uses it (`--run-task`, the command line).
+pub fn state_dirs_of(id: &str) -> Option<(PathBuf, PathBuf)> {
+    if id == NEW_ID {
+        state_dirs_now()
+    } else {
+        state_dirs(id)
+    }
+}
+
 /// Log what was copied (once tracing is set up). Folder paths only.
 pub fn log_report() {
     for (old, outcome) in REPORT.get().map(|r| r.as_slice()).unwrap_or_default() {

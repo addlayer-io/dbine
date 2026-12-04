@@ -137,7 +137,7 @@ pub fn run() {
         if migrate {
             identifier::run(std::time::Duration::ZERO, false);
         }
-        std::process::exit(tasks::headless::run(&id));
+        std::process::exit(tasks::headless::run(&id, &context.config().identifier));
     }
     // `dbine <command>` from a terminal or a CI job: answered the same way,
     // with nothing of the app started (cli/mod.rs).
