@@ -335,10 +335,7 @@ impl Context {
                 .map_or(base.clone(), |e| format!("{e} · {base}")),
             environment: env,
             confirm_run,
-            production: c
-                .tags
-                .iter()
-                .any(|t| crate::tasks::PROD_TAGS.contains(&t.trim().to_lowercase().as_str())),
+            production: dbine_core::production::is_production(&c.tags),
             read_only: c.config.read_only,
         }
     }

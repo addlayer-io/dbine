@@ -1237,6 +1237,9 @@ async fn kill_tagged(client: Client, tag: String) {
 
 #[async_trait]
 impl Session for MongoSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(shell::changes(text))
+    }
     async fn server_version(&mut self) -> Result<String> {
         let r = self
             .client

@@ -33,7 +33,8 @@ form, **MCP access** lets you use the default or set another one.
 Two caps always apply, whatever level is chosen (and whatever the approval
 setting says):
 
-- a connection tagged `prod` (upper or lower case) never goes beyond **Read**;
+- a connection tagged as production (`prod`, `production`, `prd`, `produccion`
+  or `producción`, any case) never goes beyond **Read**;
 - a connection configured as read-only never goes beyond **Read**.
 
 ## Tools
@@ -235,7 +236,7 @@ MCP clients, DBine's assistant and the agent step.
 - **Off:** no dialog: `execute` (at the `write` level) and unenforced reads
   run at once, and the client receives "run without asking for approval (the
   user turned it off in DBine)". They're logged as such in the activity. The
-  access levels and the `prod` and read-only caps still apply, and so does an
+  access levels and the production and read-only caps still apply, and so does an
   agent step's list of databases.
 - A company (DBine Enterprise) can lock the setting on.
 
@@ -404,8 +405,8 @@ Calls recorded before DBine kept whole queries show their summary instead.
   Each client is revoked separately and stops working immediately.
 - **Fingerprint only.** DBine stores the token's SHA-256, never the token. If
   you lose it, revoke the client and create another.
-- **Caps.** `prod` connections and read-only ones never go beyond Read, and
-  every write needs your approval in DBine.
+- **Caps.** Production connections (a production tag) and read-only ones never
+  go beyond Read, and every write needs your approval in DBine.
 - **Reads.** A query from the assistant runs without asking only inside a
   read-only transaction the server enforces; on other engines you approve it
   first. DBine's text check is an extra layer, not the boundary.

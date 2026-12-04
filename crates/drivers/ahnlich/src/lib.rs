@@ -635,6 +635,9 @@ fn dropped_indexes(n: u64) -> String {
 
 #[dbine_driver::async_trait]
 impl Session for AhnlichSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(readonly::changes(text))
+    }
     async fn server_version(&mut self) -> Result<String> {
         Ok(self.version.clone())
     }

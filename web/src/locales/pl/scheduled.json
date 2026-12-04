@@ -421,7 +421,7 @@
     "allowDataOn": "Wiersze, które odczyta agent (zapytania, przykładowe wiersze), są wysyłane do dostawcy AI.",
     "localData": "To model lokalny: to, co odczyta agent, nie opuszcza tego komputera.",
     "allowWrites": "Zezwól na zmiany (zapis i DDL)",
-    "allowWritesWarning": "Agent będzie mógł zmieniać dane lub strukturę tych połączeń. Gdy zatwierdzanie AI jest włączone, każda zmiana czeka na Twoje zatwierdzenie w DBine, jeśli jest otwarty, i jest odrzucana, jeśli zadanie działa przy zamkniętym DBine. Jeśli je wyłączono, jest wykonywana bez pytania. Połączenia tylko do odczytu lub z tagiem prod nigdy nie są zmieniane.",
+    "allowWritesWarning": "Agent będzie mógł zmieniać dane lub strukturę tych połączeń. Gdy zatwierdzanie AI jest włączone, każda zmiana czeka na Twoje zatwierdzenie w DBine, jeśli jest otwarty, i jest odrzucana, jeśli zadanie działa przy zamkniętym DBine. Jeśli je wyłączono, jest wykonywana bez pytania. Połączenia tylko do odczytu lub z tagiem produkcyjnym nigdy nie są zmieniane.",
     "openAiSettings": "Otwórz Ustawienia › AI",
     "maxCalls": "Maksymalna liczba wywołań narzędzi",
     "maxMinutes": "Maksymalny czas (minuty)",

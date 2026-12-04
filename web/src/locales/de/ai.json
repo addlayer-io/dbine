@@ -194,7 +194,7 @@
   },
   "approvalSetting": {
     "label": "Vor Änderungen an Daten oder Struktur durch die KI Genehmigung verlangen",
-    "help": "Gilt für den Assistenten, MCP-Clients und den Agenten der geplanten Aufgaben sowie für Lesezugriffe, die der Server nicht als schreibgeschützt sicherstellen kann. Schreibgeschützte Verbindungen und Verbindungen mit dem Tag prod werden nie geändert.",
+    "help": "Gilt für den Assistenten, MCP-Clients und den Agenten der geplanten Aufgaben sowie für Lesezugriffe, die der Server nicht als schreibgeschützt sicherstellen kann. Schreibgeschützte Verbindungen und Verbindungen mit einem Produktions-Tag werden nie geändert.",
     "locked": "Ihr Unternehmen verlangt diese Genehmigung, daher lässt sie sich nicht deaktivieren.",
     "offNote": "Deaktiviert: Die KI führt ihre Änderungen ohne Rückfrage aus. Alles wird in Einstellungen › MCP › Aktivität protokolliert.",
     "offTitle": "Genehmigung deaktivieren",

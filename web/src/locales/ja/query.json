@@ -46,10 +46,16 @@
     "commitTip": "開いているトランザクションをコミット(COMMIT)",
     "rollbackTip": "開いているトランザクションをロールバック(ROLLBACK)"
   },
-  "unsafe": {
-    "title": "WHERE のない UPDATE または DELETE",
-    "intro_other": "次の文には WHERE がなく、テーブルのすべての行を変更します。",
-    "run": "それでも実行"
+  "confirmRun": {
+    "destructiveTitle": "元に戻せない変更の確認",
+    "destructiveIntro_other": "次のステートメントは、データまたはオブジェクトを元に戻せない形で変更または削除します。",
+    "prodTitle": "本番環境で実行",
+    "prodIntro_other": "{{where}}は本番データベースです。次の {{count}} 件のステートメントがデータまたは構造を変更します。",
+    "reasonNoWhere": "WHERE なし：すべての行に影響します",
+    "reasonDrop": "オブジェクトを削除します",
+    "reasonTruncate": "テーブルを空にします",
+    "quiet": "このタブでは今後確認しない",
+    "runAnyway": "それでも実行"
   },
   "status": {
     "ready": "準備完了",
@@ -147,5 +153,7 @@
       "enginePhase": "エンジンが報告した進行状況（{{source}}）：{{phase}}",
       "statement": "{{total}} 件中 {{n}} 件目の文です。"
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "本番接続：変更を実行する前に DBine が確認を求めます"
 }

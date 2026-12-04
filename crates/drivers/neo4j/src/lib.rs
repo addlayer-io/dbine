@@ -1910,6 +1910,9 @@ fn strip_plan_prefix(stmt: &str) -> &str {
 
 #[async_trait]
 impl Session for GraphSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(cypher::changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         match (&self.transport, &self.target) {
             (Transport::Http(c), _) => c.pin_watch.as_ref()?.seen(),

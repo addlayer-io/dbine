@@ -46,7 +46,6 @@
   " Se muestran las que nombran {0} en sus rutas.": " Wyświetlane są te, które wymieniają {0} w swoich ścieżkach.",
   " Se muestran los que corren en {0} o leen sus datasets.": " Wyświetlane są te, które działają w {0} lub odczytują jego zbiory danych.",
   " Sincronizá {0} y la próxima sincronización la vuelve a validar (si {1} ya está al día, el origen tampoco la cumple, o se comparó solo por claves y las filas modificadas no se copiaron).": " Zsynchronizuj {0}, a następna synchronizacja zweryfikuje ją ponownie (jeśli {1} jest już aktualne, źródło też jej nie spełnia lub porównano tylko klucze i zmodyfikowane wiersze nie zostały skopiowane).",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " Ma tag „prod”: przez MCP nigdy nie wykracza poza odczyt.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Wektory w indeksie HNSW: {0} z {1}; segmenty mniejsze niż indexing_threshold są przeszukiwane w całości, bez indeksu.",
   " de una tarea interna": " z zadania wewnętrznego",
   " de «{0}»": " z „{0}”",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "baza „{0}” w „{1}” nie należy do baz tego kroku: agent używa tylko {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "połączenie „{0}” jest tylko do odczytu: AI nigdy nie wychodzi w nim poza odczyt.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "połączenie „{0}” nie należy do połączeń tego kroku: agent używa tylko tych, które wybrano w kroku (list_connections je pokazuje)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "połączenie „{0}” ma tag „prod”: AI nigdy nie wychodzi w nim poza odczyt.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "organizacja wymaga zatwierdzania zmian AI: nie można tego wyłączyć",
   "no se ejecutó": "nie wykonano",
   "se ejecutó": "wykonano",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "wyrażenie regularne jest nieprawidłowe: {0}",
   "La consulta terminó en «{0}» ({1})": "Zapytanie zakończyło się na „{0}” ({1})",
-  "La consulta falló en «{0}»": "Zapytanie nie powiodło się na „{0}”"
+  "La consulta falló en «{0}»": "Zapytanie nie powiodło się na „{0}”",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Ma tag produkcyjny „{0}”: przez MCP nigdy nie wykracza poza odczyt.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "połączenie „{0}” ma tag produkcyjny „{1}”: AI nigdy nie wykracza na nim poza odczyt."
 }

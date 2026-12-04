@@ -86,6 +86,18 @@ fn mcp_effective_level_resolution() {
             cap: Some(Cap::Prod)
         }
     );
+    // Every production tag caps, any case and spacing; a look-alike doesn't.
+    for tag in ["production", " PRD ", "Producción"] {
+        assert_eq!(
+            effective_level(&conn(Some("write"), &[tag], false), Schema).cap,
+            Some(Cap::Prod),
+            "{tag}"
+        );
+    }
+    assert_eq!(
+        effective_level(&conn(Some("write"), &["preprod"], false), Schema).cap,
+        None
+    );
     assert!(check_override(Some("write")).is_ok() && check_level(Write).is_ok());
     assert!(check_override(Some("nope")).is_err());
     assert!(check_override(Some("read")).is_ok() && check_override(None).is_ok());
@@ -459,7 +471,7 @@ async fn mcp_write_needs_the_level_and_the_users_approval() {
     let mut prod = w.clone();
     prod.id = "prod-conn".into();
     prod.name = "produccion".into();
-    prod.tags = vec!["prod".into()];
+    prod.tags = vec!["Producción".into()];
     s.rt.inner.state.store.save_connection(&prod).unwrap();
     s.rt.inner
         .approvals
@@ -474,7 +486,7 @@ async fn mcp_write_needs_the_level_and_the_users_approval() {
     let (msg, err) = s
         .call(&token, "execute", args("produccion", "delete from people"))
         .await;
-    assert!(err && msg.contains("prod"), "{msg}");
+    assert!(err && msg.contains("«Producción»"), "{msg}");
     assert!(s.rt.inner.approvals.pending().is_empty());
     // The read tools keep refusing writes at the write level.
     let (msg, err) = s

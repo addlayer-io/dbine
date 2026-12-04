@@ -1473,6 +1473,9 @@ fn type_name(t: &scylla::frame::response::result::ColumnType<'_>) -> String {
 
 #[async_trait]
 impl DbSession for CassandraSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(cql::changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.pin_seen.clone()
     }

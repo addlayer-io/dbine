@@ -8144,7 +8144,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " Bersifat hanya-baca: melalui MCP tidak pernah lebih dari baca.",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " Penulisan yang sudah ada di indeks: {0} dari {1}; sisanya dicari tanpa indeks sampai masuk.",
   " Filas en cada índice: {0}.": " Baris di setiap indeks: {0}.",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " Memiliki label \"prod\": melalui MCP tidak pernah lebih dari baca.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Vektor dalam indeks HNSW: {0} dari {1}; segmen yang lebih kecil dari indexing_threshold dicari seluruhnya, tanpa indeks.",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "Disetujui (pengguna menyetujui semua dari klien ini) dan dijalankan.",
   "Aprobado por el usuario y ejecutado.": "Disetujui oleh pengguna dan dijalankan.",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "basis data «{0}» dari «{1}» bukan salah satu basis data langkah ini: agen hanya memakai {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "koneksi «{0}» hanya baca: AI tidak pernah melampaui pembacaan di dalamnya.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "koneksi «{0}» bukan salah satu koneksi langkah ini: agen hanya memakai yang dipilih langkah (list_connections menampilkannya)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "koneksi «{0}» memiliki tag «prod»: AI tidak pernah melampaui pembacaan di dalamnya.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "organisasi mewajibkan persetujuan atas perubahan AI: tidak dapat dinonaktifkan",
   "no se ejecutó": "tidak dijalankan",
   "se ejecutó": "dijalankan",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "ekspresi reguler tidak valid: {0}",
   "La consulta terminó en «{0}» ({1})": "Kueri selesai di «{0}» ({1})",
-  "La consulta falló en «{0}»": "Kueri gagal di «{0}»"
+  "La consulta falló en «{0}»": "Kueri gagal di «{0}»",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Memiliki tag produksi “{0}”: lewat MCP tidak pernah melebihi baca.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "koneksi “{0}” memiliki tag produksi “{1}”: AI tidak pernah melebihi baca di dalamnya."
 }

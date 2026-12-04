@@ -404,6 +404,9 @@ pub(crate) fn blocking<T>(f: impl FnOnce() -> T) -> T {
 
 #[dbine_driver::async_trait]
 impl Session for FaissSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(console::changes(text))
+    }
     /// Each command runs in the session's own task, on files: dropping
     /// the run stops it before the next command, and a write is a rename
     /// that happens whole or not at all.

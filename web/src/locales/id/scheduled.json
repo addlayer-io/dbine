@@ -397,7 +397,7 @@
     "allowDataOn": "Baris yang dibaca agen (kueri, baris contoh) dikirim ke penyedia AI.",
     "localData": "Ini model lokal: yang dibaca agen tidak keluar dari komputer ini.",
     "allowWrites": "Izinkan perubahan (penulisan dan DDL)",
-    "allowWritesWarning": "Agen akan dapat mengubah data atau struktur koneksi ini. Dengan persetujuan AI aktif, setiap perubahan menunggu persetujuan Anda di DBine jika terbuka, dan ditolak jika tugas berjalan saat DBine tertutup. Jika dinonaktifkan, perubahan dijalankan tanpa bertanya. Koneksi hanya baca atau dengan tag prod tidak pernah diubah.",
+    "allowWritesWarning": "Agen akan dapat mengubah data atau struktur koneksi ini. Dengan persetujuan AI aktif, setiap perubahan menunggu persetujuan Anda di DBine jika terbuka, dan ditolak jika tugas berjalan saat DBine tertutup. Jika dinonaktifkan, perubahan dijalankan tanpa bertanya. Koneksi hanya baca atau dengan tag produksi tidak pernah diubah.",
     "openAiSettings": "Buka Pengaturan › AI",
     "maxCalls": "Maksimum panggilan alat",
     "maxMinutes": "Waktu maksimum (menit)",

@@ -10,6 +10,7 @@
 // |projects[&sidebar=explorer] (the whole workbench over a fake backend: preview/projects-samples.ts)
 // |timeline[&tab=tq|tf|to] (the history sidebar's "Esta pestaña" next to a stand-in editor: preview/timeline-samples.ts)
 // |rename[&prod=0][&name=<nuevo>][&fail=1] ("Renombrar…" over a fake impact and script: preview/rename-samples.ts)
+// |confirmrun[&mode=production|destructive] (the editor's run confirmation: preview/confirm-samples.ts)
 // |map[&set=points|shapes|latlon|oracle][&theme=light] (the results' map view over the offline base map: preview/map-samples.ts)
 // |chart[&kind=…]|nbcell[&set=charts|map|latlon] (charts of every kind; a notebook cell's charts and map: preview/chart-samples.ts)
 // |nbxresults[&dialog=1] (cells on three engines and a "DataFrame SQL" cell joining them: preview/nbx-samples.ts)
@@ -135,7 +136,11 @@ import AccountConnectWizard from '../components/AccountConnectWizard.vue';
 import { accountWizardSample } from './account-samples';
 import { tb } from '../i18n/backend';
 import { connStringPreview, driveConnStringPreview, installConnStringPreview } from './connstring-samples';
+import { setProductionTags } from '../composables/prodTags';
+import { confirmRunPreview } from './confirm-samples';
 
+// What `production_tags` answers in the app (dbine_core::production).
+setProductionTags(['prod', 'production', 'prd', 'produccion', 'producción']);
 const params = new URLSearchParams(location.search);
 // &theme=light previews the light theme.
 applyThemeClass(params.get('theme') === 'light' ? 'light' : 'dark');
@@ -541,6 +546,7 @@ const app = createApp({
       view === 'map' ? mapPreview(params) :
       view === 'messages' ? messagesPreview(params) :
       view === 'connstring' ? connStringPreview() :
+      view === 'confirmrun' ? confirmRunPreview(params) :
       view === 'support' ? h(SupportReminder) :
       view === 'feedback' ? h(FeedbackDialog, { modelValue: true }) :
       view === 'multidb' ? multiDbView() :

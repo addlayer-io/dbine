@@ -8812,7 +8812,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " 它是只读的：通过 MCP 永远不会超出读取级别。",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " 已进入索引的写入：{0} / {1}；其余的在进入索引前会不借助索引进行搜索。",
   " Filas en cada índice: {0}.": " 每个索引中的行数：{0}。",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " 它带有“prod”标签：通过 MCP 永远不会超出读取级别。",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " HNSW 索引中的向量：{0} / {1}；小于 indexing_threshold 的段会被完整搜索，不使用索引。",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "已批准（用户批准了来自此客户端的全部操作）并已执行。",
   "Aprobado por el usuario y ejecutado.": "已由用户批准并已执行。",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "“{1}”的数据库“{0}”不属于此步骤：智能体只使用 {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "连接“{0}”为只读：AI 在其上永远不会超出读取。",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "连接“{0}”不属于此步骤：智能体只使用该步骤所选的连接（list_connections 会列出它们）",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "连接“{0}”带有“prod”标签：AI 在其上永远不会超出读取。",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "组织要求批准 AI 的更改：无法关闭",
   "no se ejecutó": "未执行",
   "se ejecutó": "已执行",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "正则表达式无效：{0}",
   "La consulta terminó en «{0}» ({1})": "查询已在“{0}”结束（{1}）",
-  "La consulta falló en «{0}»": "查询在“{0}”失败"
+  "La consulta falló en «{0}»": "查询在“{0}”失败",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " 带有生产标签“{0}”：通过 MCP 永远不会超出读取权限。",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "连接“{0}”带有生产标签“{1}”：AI 在该连接上永远不会超出读取权限。"
 }

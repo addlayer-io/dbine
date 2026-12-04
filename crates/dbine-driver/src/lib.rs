@@ -15,6 +15,7 @@
 pub mod aggregate;
 pub mod alter;
 pub mod backup;
+pub mod changes;
 pub mod config;
 pub mod ddl;
 pub mod dependencies;
@@ -55,6 +56,7 @@ pub use aggregate::{
 };
 pub use alter::{SyncScript, TableChange};
 pub use backup::{BackupAction, BackupEntry, BackupSpec};
+pub use changes::Change;
 pub use config::{ConnectionConfig, TLS_PIN, TUNNEL_ORIGIN_HOST, TUNNEL_ORIGIN_PORT};
 pub use dependencies::{
     Confidence, DependencyReport, DependencyScan, DependencyTarget, Dependent, JobDependent,
@@ -1025,6 +1027,19 @@ pub trait Session: Send {
     /// (the UI shows nothing). Asked after every editor run, so it must be
     /// cheap.
     async fn transaction_state(&mut self) -> Result<Option<TxState>> {
+        Ok(None)
+    }
+
+    /// What a run of `text` changes (data or structure), for the editor's
+    /// confirmation on a production connection: the statements this
+    /// session's read-only mode would refuse, at their place in `text`
+    /// ([`Change`]); an empty list when it only reads. `Ok(None)` (the
+    /// default, what SQL drivers keep): the app decides from the language
+    /// ([`changes::default_changes`]). Called once per run, before anything
+    /// runs: it must not change anything on the server. Reading what it
+    /// needs is fine (Redis sends `COMMAND` once per session, never inside an
+    /// open `MULTI`).
+    async fn script_changes(&mut self, _text: &str) -> Result<Option<Vec<Change>>> {
         Ok(None)
     }
 

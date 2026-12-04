@@ -8248,7 +8248,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " È in sola lettura: via MCP non supera mai la lettura.",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " Scritture già negli indici: {0} su {1}; le altre vengono cercate senza indice finché non entrano.",
   " Filas en cada índice: {0}.": " Righe in ogni indice: {0}.",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " Ha il tag «prod»: via MCP non supera mai la lettura.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Vettori in un indice HNSW: {0} su {1}; i segmenti più piccoli di indexing_threshold vengono scansionati per intero, senza indice.",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "Approvato (l'utente ha approvato tutto per questo client) ed eseguito.",
   "Aprobado por el usuario y ejecutado.": "Approvato dall'utente ed eseguito.",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "il database «{0}» di «{1}» non è tra quelli di questo passaggio: l'agente usa solo {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "la connessione «{0}» è di sola lettura: l'IA non va mai oltre la lettura su di essa.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "la connessione «{0}» non è tra quelle di questo passaggio: l'agente usa solo quelle scelte nel passaggio (list_connections le mostra)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "la connessione «{0}» ha il tag «prod»: l'IA non va mai oltre la lettura su di essa.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "l'azienda richiede di approvare le modifiche dell'IA: non può essere disattivata",
   "no se ejecutó": "non eseguito",
   "se ejecutó": "eseguito",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "l'espressione regolare non è valida: {0}",
   "La consulta terminó en «{0}» ({1})": "La query è terminata su «{0}» ({1})",
-  "La consulta falló en «{0}»": "La query non è riuscita su «{0}»"
+  "La consulta falló en «{0}»": "La query non è riuscita su «{0}»",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Ha il tag di produzione “{0}”: tramite MCP non va mai oltre la lettura.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connessione “{0}” ha il tag di produzione “{1}”: l’IA non va mai oltre la lettura su di essa."
 }

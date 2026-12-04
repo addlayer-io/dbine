@@ -46,13 +46,23 @@
     "commitTip": "Confirmar la transacción abierta (COMMIT)",
     "rollbackTip": "Deshacer la transacción abierta (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE o DELETE sin WHERE",
-    "intro_one": "Esta sentencia no tiene WHERE: modifica todas las filas de la tabla.",
-    "intro_many": "Estas sentencias no tienen WHERE: modifican todas las filas de sus tablas.",
-    "intro_other": "Estas sentencias no tienen WHERE: modifican todas las filas de sus tablas.",
-    "run": "Ejecutar igual"
+  "confirmRun": {
+    "destructiveTitle": "Confirmar cambios sin vuelta atrás",
+    "destructiveIntro_one": "Esta sentencia cambia o borra datos u objetos sin vuelta atrás:",
+    "destructiveIntro_many": "Estas sentencias cambian o borran datos u objetos sin vuelta atrás:",
+    "destructiveIntro_other": "Estas sentencias cambian o borran datos u objetos sin vuelta atrás:",
+    "prodTitle": "Ejecutar en producción",
+    "prodIntro_one": "{{where}} es de producción. Esta sentencia cambia datos o estructura:",
+    "prodIntro_many": "{{where}} es de producción. Estas {{count}} sentencias cambian datos o estructura:",
+    "prodIntro_other": "{{where}} es de producción. Estas {{count}} sentencias cambian datos o estructura:",
+    "reasonNoWhere": "sin WHERE: afecta todas las filas",
+    "reasonDrop": "elimina el objeto",
+    "reasonTruncate": "vacía la tabla",
+    "quiet": "No volver a preguntar en esta pestaña",
+    "runAnyway": "Ejecutar igual"
   },
+  "prodChip": "PROD",
+  "prodChipTip": "Conexión de producción: DBine pide confirmación antes de ejecutar un cambio",
   "status": {
     "ready": "Listo",
     "noStatement": "No hay ninguna sentencia en el cursor.",

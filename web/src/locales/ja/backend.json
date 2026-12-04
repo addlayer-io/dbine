@@ -9478,7 +9478,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " 読み取り専用のため、MCP では読み取りまでしか許可されません。",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " すでにインデックスに入っている書き込み: {1} 件中 {0} 件。残りはインデックスに入るまで、インデックスなしで検索されます。",
   " Filas en cada índice: {0}.": " 各インデックスの行数: {0}。",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " タグ「prod」が付いているため、MCP では読み取りまでしか許可されません。",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " HNSW インデックス内のベクトル: {1} 件中 {0} 件。indexing_threshold より小さいセグメントはインデックスなしで全件検索されます。",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "承認済み(ユーザーがこのクライアントのすべてを承認)で、実行されました。",
   "Aprobado por el usuario y ejecutado.": "ユーザーが承認し、実行されました。",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "「{1}」のデータベース「{0}」はこのステップのものではありません。エージェントは {2} のみ使用します",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "接続「{0}」は読み取り専用です。AI はこの接続で読み取り以上のことはしません。",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "接続「{0}」はこのステップのものではありません。エージェントはステップで選ばれた接続のみ使用します(list_connections で確認できます)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "接続「{0}」には「prod」タグが付いています。AI はこの接続で読み取り以上のことはしません。",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "組織が AI による変更の承認を必須としています。無効にできません",
   "no se ejecutó": "未実行",
   "se ejecutó": "実行済み",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "正規表現が無効です: {0}",
   "La consulta terminó en «{0}» ({1})": "クエリが「{0}」で終了しました（{1}）",
-  "La consulta falló en «{0}»": "クエリが「{0}」で失敗しました"
+  "La consulta falló en «{0}»": "クエリが「{0}」で失敗しました",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " 本番タグ「{0}」が付いています。MCP では読み取りを超える操作は行われません。",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "接続「{0}」には本番タグ「{1}」が付いています。AI はこの接続で読み取りを超える操作を行いません。"
 }

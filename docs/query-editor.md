@@ -29,6 +29,18 @@
   (Cmd+Shift+L or Ctrl+Shift+L) take the selection or the whole script. What
   the plan shows: [execution-plans.md](execution-plans.md).
 
+### Production marking
+
+A query or project-file tab on a production database shows a red line along
+its top and a **PROD** chip, in the tab and at the start of the editor's
+toolbar. A database is production when its connection has a production tag
+(`prod`, `production`, `prd`, `produccion` or `producción`, any case) or when
+a project binds it to an environment that asks before running
+(`confirm_run`). The marking follows the connection's tags as you edit them,
+and the tab group keeps the connection's colour. On those tabs every run that
+changes data or structure asks first: see
+[script-execution.md](script-execution.md#confirmations).
+
 ### Statements on other engines
 
 The editor cuts a script into the same statements the engine's own execution

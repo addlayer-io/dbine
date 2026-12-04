@@ -140,6 +140,55 @@ async fn check(driver: &str, url: &str) {
         .unwrap();
 }
 
+/// A production run's changes (`Session::script_changes`): the server's
+/// command table on a fresh session, and never a `COMMAND` queued into an
+/// open `MULTI`.
+async fn production_changes(driver: &str, url: &str) {
+    let lines = |c: Option<Vec<dbine_driver::Change>>| {
+        c.expect("an answer")
+            .iter()
+            .map(|x| x.line)
+            .collect::<Vec<_>>()
+    };
+    let mut s = open(driver, url).await;
+    assert_eq!(
+        lines(
+            s.script_changes("GET k\nSET k v\nXRANGE s - +\nFUNCTION LIST")
+                .await
+                .unwrap()
+        ),
+        [2],
+        "{driver}"
+    );
+    let mut s = open(driver, url).await;
+    run(&mut s, "MULTI").await.unwrap();
+    assert_eq!(
+        lines(s.script_changes("GET k").await.unwrap()),
+        Vec::<u32>::new()
+    );
+    // Nothing was queued: the transaction is empty.
+    let out = run(&mut s, "EXEC").await.unwrap();
+    assert!(
+        out.results.iter().all(|r| r.rows.is_empty()),
+        "{driver}: {:?}",
+        out.results
+    );
+}
+
+#[tokio::test]
+#[ignore]
+async fn production_changes_read_the_servers_command_table() {
+    for (driver, var) in [
+        ("redis", "DBINE_TEST_REDIS_URL"),
+        ("valkey", "DBINE_TEST_VALKEY_URL"),
+        ("dragonfly", "DBINE_TEST_DRAGONFLY_URL"),
+    ] {
+        if let Ok(url) = std::env::var(var) {
+            production_changes(driver, &url).await;
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore]
 async fn redis_scripts() {

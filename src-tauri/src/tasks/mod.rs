@@ -63,9 +63,6 @@ pub struct WriteScope {
     pub script: String,
 }
 
-/// Tags that mark a production connection.
-pub(crate) const PROD_TAGS: &[&str] = &["prod", "production", "produccion", "producción", "prd"];
-
 fn target(step: &Step) -> Target {
     serde_json::from_value(step.config.clone()).unwrap_or_default()
 }
@@ -197,10 +194,7 @@ fn script_scope(state: &AppState, step: &Step, out: &mut Vec<WriteScope>) {
     let what = dbine_drivers::find(&conn.config.driver)
         .and_then(|d| script_write(d.as_ref(), conn.config.read_only, sql));
     let Some(what) = what else { return };
-    let production = conn
-        .tags
-        .iter()
-        .any(|t| PROD_TAGS.contains(&t.trim().to_lowercase().as_str()));
+    let production = dbine_core::production::is_production(&conn.tags);
     out.push(WriteScope {
         step_id: step.id.clone(),
         connection_id: t.connection_id,

@@ -8,6 +8,7 @@ pub mod file_grants;
 pub mod fingerprint;
 pub mod import;
 pub mod lineage_link;
+pub mod production;
 pub mod purge;
 pub mod secret_accounts;
 pub mod secret_sources;

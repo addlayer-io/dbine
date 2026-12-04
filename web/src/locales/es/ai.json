@@ -201,7 +201,7 @@
   },
   "approvalSetting": {
     "label": "Pedir aprobación antes de que la IA cambie datos o estructura",
-    "help": "Vale para el asistente, los clientes MCP y el agente de las tareas programadas, y también para las lecturas que el servidor no puede asegurar como de solo lectura. Las conexiones de solo lectura o con la etiqueta prod nunca se cambian.",
+    "help": "Vale para el asistente, los clientes MCP y el agente de las tareas programadas, y también para las lecturas que el servidor no puede asegurar como de solo lectura. Las conexiones de solo lectura o con una etiqueta de producción nunca se cambian.",
     "locked": "Tu empresa exige esta aprobación, así que no se puede desactivar.",
     "offNote": "Desactivada: la IA ejecuta sus cambios sin preguntar. Todo queda registrado en Configuración › MCP › Actividad.",
     "offTitle": "Desactivar la aprobación",

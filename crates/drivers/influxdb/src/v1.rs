@@ -384,6 +384,27 @@ fn parse_error(msg: &str, text: &str, base: usize) -> Error {
         .into()
 }
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each unit read-only mode refuses
+/// ([`first_write`]); `USE` lines only switch the database. The splitter
+/// never fails, so it always answers.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    Some(
+        units(text)
+            .into_iter()
+            .filter(|u| use_target(&u.text).is_none())
+            .filter_map(|u| {
+                first_write(&u.text).map(|w| dbine_driver::Change {
+                    keyword: w,
+                    start: u.start,
+                    end: u.end,
+                    line: u.line,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Statement kinds that only read; `SELECT … INTO` writes and is refused too.
 pub fn first_write(script: &str) -> Option<String> {
     for stmt in dbine_driver::sql::split_statements(script) {
@@ -726,6 +747,9 @@ pub fn statement_tables(result: &J) -> Vec<(Vec<String>, Vec<Vec<J>>)> {
 
 #[async_trait]
 impl Session for InfluxQlSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -1426,6 +1450,22 @@ pub fn sorted_browse(query: &str, sort: &[dbine_driver::SortKey]) -> Result<Stri
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        // read_only_check's statements, one per line.
+        let s = "USE telegraf\nSELECT * FROM cpu;\nSHOW MEASUREMENTS;\nselect * into b from a;\nSHOW DATABASES;\nDROP DATABASE x";
+        assert_eq!(change_lines(changes(s)), [4, 6]);
+        assert_eq!(changes(s).unwrap()[1].keyword, "DROP");
+        assert_eq!(
+            change_lines(changes("USE telegraf\nSELECT * FROM cpu")),
+            Vec::<u32>::new()
+        );
+    }
 
     #[test]
     fn sorted_browse_only_by_time() {

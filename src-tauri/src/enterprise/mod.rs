@@ -217,6 +217,11 @@ pub struct CatalogProfile {
     pub description: String,
     #[serde(default)]
     pub read_only: bool,
+    /// The company marked it production: its connection gets the `prod`
+    /// tag (PROD on its tabs, a confirmation before changes). Absent from
+    /// an older console: false.
+    #[serde(default)]
+    pub production: bool,
     /// `{databases, until}`; null without access.
     pub access: Option<Value>,
     pub pending_request: Option<Value>,
@@ -915,7 +920,11 @@ fn managed_rows(c: &Catalog) -> Vec<SavedConnection> {
                 config,
                 save_password: false,
                 folder_id: None,
-                tags: Vec::new(),
+                tags: if p.production {
+                    vec![dbine_core::production::PROD_TAG.to_string()]
+                } else {
+                    Vec::new()
+                },
                 mcp_level: Some("disabled".into()),
                 updated_at: String::new(),
             });
@@ -1124,6 +1133,21 @@ fn urlencoding(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_production_profile_is_tagged_prod_and_an_older_console_sends_none() {
+        let cat: Catalog = serde_json::from_value(serde_json::json!({
+            "organization": "ACME", "settings": {}, "last_event": 1,
+            "connections": [{"id": "c1", "name": "Ventas", "driver": "postgres", "package": "postgres", "profiles": [
+                {"id": "p1", "name": "DBA", "production": true, "access": {"databases": null, "until": null}, "pending_request": null},
+                {"id": "p2", "name": "Lectura", "access": {"databases": null, "until": null}, "pending_request": null}
+            ]}]
+        }))
+        .unwrap();
+        let rows = managed_rows(&cat);
+        assert_eq!(rows[0].tags, vec!["prod".to_string()]);
+        assert!(rows[1].tags.is_empty());
+    }
 
     #[test]
     fn servers_are_https_except_this_machine() {

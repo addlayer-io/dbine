@@ -2,6 +2,29 @@
 //! allowlist, never a list of what writes: anything not named here is
 //! refused. It looks at the path Chroma gets ([`crate::paths::absolute`]).
 
+use dbine_driver_elasticsearch::console::{self, Command};
+
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each request [`allows`] refuses, on the path
+/// Chroma gets for the connection's `tenant` and `database`
+/// ([`crate::paths::absolute`]), and any SQL (Chroma has none: the driver
+/// refuses it). `None` when the console doesn't parse.
+pub fn changes(text: &str, tenant: &str, database: &str) -> Option<Vec<dbine_driver::Change>> {
+    let cmds = console::parse_located(text).ok()?;
+    Some(
+        cmds.iter()
+            .filter(|c| match &c.command {
+                Command::Http(r) => !allows(
+                    &r.method,
+                    &crate::paths::absolute(&r.path, tenant, database),
+                ),
+                Command::Sql(_) => true,
+            })
+            .map(console::Located::change)
+            .collect(),
+    )
+}
+
 /// What may follow `/collections/<c>/` in a read sent with `POST`.
 const POST_READS: &[&str] = &["get", "query", "search"];
 
@@ -44,6 +67,23 @@ pub fn allows(method: &str, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        // Console paths, made absolute for the connection's tenant and database.
+        let s = "GET /collections\n\nPOST /collections/docs/query\n{}\n\nPOST /collections/docs/add\n{}\n\nDELETE /collections/docs";
+        let c = changes(s, "default_tenant", "default_database");
+        assert_eq!(change_lines(c), [6, 9]);
+        assert_eq!(
+            change_lines(changes("GET /api/v2/version", "t", "d")),
+            Vec::<u32>::new()
+        );
+        assert!(changes("GE /x", "t", "d").is_none());
+    }
 
     const DB: &str = "/api/v2/tenants/default_tenant/databases/default_database";
 

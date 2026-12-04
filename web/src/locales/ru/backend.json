@@ -7920,7 +7920,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " Оно только для чтения: через MCP доступ никогда не выше чтения.",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " Записи, уже попавшие в индексы: {0} из {1}; остальные просматриваются без индекса, пока не попадут в него.",
   " Filas en cada índice: {0}.": " Строк в каждом индексе: {0}.",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " У него тег «prod»: через MCP доступ никогда не выше чтения.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Векторы в индексе HNSW: {0} из {1}; сегменты меньше indexing_threshold просматриваются целиком, без индекса.",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "Одобрено (пользователь одобрил всё от этого клиента) и выполнено.",
   "Aprobado por el usuario y ejecutado.": "Одобрено пользователем и выполнено.",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "база «{0}» подключения «{1}» не входит в базы этого шага: агент использует только {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "подключение «{0}» только для чтения: ИИ никогда не выходит за рамки чтения в нём.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "подключение «{0}» не входит в подключения этого шага: агент использует только выбранные в шаге (их показывает list_connections)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "у подключения «{0}» тег «prod»: ИИ никогда не выходит за рамки чтения в нём.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "организация требует одобрять изменения ИИ: отключить это нельзя",
   "no se ejecutó": "не выполнено",
   "se ejecutó": "выполнено",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "регулярное выражение недопустимо: {0}",
   "La consulta terminó en «{0}» ({1})": "Запрос завершён на «{0}» ({1})",
-  "La consulta falló en «{0}»": "Запрос завершился ошибкой на «{0}»"
+  "La consulta falló en «{0}»": "Запрос завершился ошибкой на «{0}»",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Имеет тег продакшена «{0}»: через MCP доступ никогда не выше чтения.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "у подключения «{0}» есть тег продакшена «{1}»: ИИ никогда не выходит за рамки чтения в нём."
 }

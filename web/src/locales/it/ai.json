@@ -201,7 +201,7 @@
   },
   "approvalSetting": {
     "label": "Chiedi l'approvazione prima che l'IA modifichi dati o struttura",
-    "help": "Vale per l'assistente, i client MCP e l'agente delle attività pianificate, e anche per le letture che il server non può garantire come di sola lettura. Le connessioni di sola lettura o con il tag prod non vengono mai modificate.",
+    "help": "Vale per l'assistente, i client MCP e l'agente delle attività pianificate, e anche per le letture che il server non può garantire come di sola lettura. Le connessioni di sola lettura o con un tag di produzione non vengono mai modificate.",
     "locked": "La tua organizzazione richiede questa approvazione, quindi non può essere disattivata.",
     "offNote": "Disattivata: l'IA esegue le sue modifiche senza chiedere. Tutto viene registrato in Impostazioni › MCP › Attività.",
     "offTitle": "Disattiva l'approvazione",

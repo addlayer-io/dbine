@@ -46,7 +46,6 @@
   " Se muestran las que nombran {0} en sus rutas.": " Показано ті, що згадують {0} у своїх шляхах.",
   " Se muestran los que corren en {0} o leen sus datasets.": " Показано ті, що виконуються в {0} або читають його набори даних.",
   " Sincronizá {0} y la próxima sincronización la vuelve a validar (si {1} ya está al día, el origen tampoco la cumple, o se comparó solo por claves y las filas modificadas no se copiaron).": " Синхронізуйте {0}, і наступна синхронізація перевірить її знову (якщо {1} вже актуальна, джерело теж її не дотримується або порівнювалися лише ключі й змінені рядки не було скопійовано).",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " Має мітку «prod»: через MCP вище читання не піднімається.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Вектори в індексі HNSW: {0} із {1}; сегменти, менші за indexing_threshold, переглядаються повністю, без індексу.",
   " de una tarea interna": " з внутрішнього завдання",
   " de «{0}»": " з «{0}»",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "база «{0}» з'єднання «{1}» не входить до баз цього кроку: агент використовує лише {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "з'єднання «{0}» лише для читання: ШІ ніколи не виходить за межі читання в ньому.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "з'єднання «{0}» не входить до з'єднань цього кроку: агент використовує лише вибрані в кроці (їх показує list_connections)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "з'єднання «{0}» має тег «prod»: ШІ ніколи не виходить за межі читання в ньому.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "організація вимагає схвалювати зміни ШІ: це не можна вимкнути",
   "no se ejecutó": "не виконано",
   "se ejecutó": "виконано",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "регулярний вираз недійсний: {0}",
   "La consulta terminó en «{0}» ({1})": "Запит завершено на «{0}» ({1})",
-  "La consulta falló en «{0}»": "Запит завершився помилкою на «{0}»"
+  "La consulta falló en «{0}»": "Запит завершився помилкою на «{0}»",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Має тег продакшену «{0}»: через MCP доступ ніколи не вищий за читання.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "з’єднання «{0}» має тег продакшену «{1}»: ШІ ніколи не виходить за межі читання в ньому."
 }

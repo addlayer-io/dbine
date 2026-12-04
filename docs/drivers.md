@@ -190,6 +190,13 @@ All results are tabular (`QueryOutcome`):
 - **The rest of the drivers:** they enforce it themselves. They reject with
   `Error::Query` the commands that write (an allowlist of read commands).
 
+### Changes on production
+
+- **Non-SQL drivers:** override `Session::script_changes` and answer with the same allowlist their read-only mode uses: every unit it would refuse is a `Change`, at its place in the text (`Change::at`).
+- **SQL drivers:** keep the default. The app applies the read-only guard to each statement of the driver's own split.
+- **`Ok(None)`:** the app uses the language default (`changes::default_changes`), where anything it can't tell is a read asks. It must never be read as "no changes".
+- It runs once per editor run on a production connection, before anything runs, so it must not run anything on the server (Redis reads `COMMAND` once per session, never inside a `MULTI`).
+
 ### Security
 
 - Never concatenate user strings into catalog queries: use parameters, or the

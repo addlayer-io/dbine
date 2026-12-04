@@ -695,18 +695,22 @@ export interface QueryOutcome {
  *  editor), 'auto' (the editor: as the driver says), or forced. */
 export type RunMode = 'whole' | 'auto' | 'per_statement' | 'batches';
 
-/** An UPDATE/DELETE without WHERE; offsets are JS string indices into the `sql` sent. */
-export interface UnsafeDml {
-  keyword: 'UPDATE' | 'DELETE';
+/** A statement the editor asks about before running: one that changes data
+ *  or structure on production, or a `destructive` one (DROP, TRUNCATE,
+ *  UPDATE/DELETE without WHERE) on any connection. Offsets are JS string
+ *  indices into the `sql` sent. */
+export interface ConfirmItem {
+  keyword: string;
   start: number;
   end: number;
   line: number;
+  destructive: boolean;
 }
 
 /** `execute_query`'s answer. With `needs_confirmation`, nothing ran: ask,
  *  then run again with `confirmedUnsafe`. */
 export interface ExecuteResponse extends QueryOutcome {
-  needs_confirmation?: UnsafeDml[];
+  needs_confirmation?: ConfirmItem[];
   /** A cancel closed the tab's session: its open transaction was rolled back. */
   session_closed?: boolean;
 }

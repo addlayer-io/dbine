@@ -76,6 +76,44 @@ async fn command_and_info(s: &mut RedisSession) -> (Option<Value>, Option<Value>
     }
 }
 
+/// A `COMMAND` reply as the production check reads it: each entry is
+/// `[name, arity, flags, first key, last key, step, ACL categories, tips,
+/// key specs, subcommands]` (Redis 7+; older servers stop after the
+/// categories), subcommands being entries of their own.
+pub fn server_commands(reply: &Value) -> crate::command::ServerCommands {
+    fn seq(v: &Value) -> &[Value] {
+        match v {
+            Value::Array(a) | Value::Set(a) => a,
+            _ => &[],
+        }
+    }
+    fn walk(entries: &[Value], out: &mut crate::command::ServerCommands) {
+        for e in entries {
+            let f = seq(e);
+            let Some(name) = f.first().map(|n| text_of(n).to_ascii_lowercase()) else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            if f.get(2).is_some_and(|fl| {
+                seq(fl)
+                    .iter()
+                    .any(|x| text_of(x).eq_ignore_ascii_case("readonly"))
+            }) {
+                out.readonly.insert(name.clone());
+            }
+            out.known.insert(name);
+            if let Some(subs) = f.get(9) {
+                walk(seq(subs), out);
+            }
+        }
+    }
+    let mut out = crate::command::ServerCommands::default();
+    walk(seq(reply), &mut out);
+    out
+}
+
 /// The static catalog for a Redis `version` (all of it when unknown).
 pub fn static_catalog(version: Option<&str>) -> Vec<FunctionInfo> {
     let mut v: Vec<FunctionInfo> = parse_catalog(CATALOG, version)

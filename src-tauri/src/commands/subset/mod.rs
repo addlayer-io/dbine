@@ -1570,10 +1570,7 @@ fn confirm_label(state: &AppState, args: &SubsetArgs) -> CommandResult<Option<St
         .store
         .get_connection(&args.target_connection_id)?
         .ok_or_else(|| CommandError::NotFound("conexión inexistente".into()))?;
-    let production = conn
-        .tags
-        .iter()
-        .any(|t| crate::tasks::PROD_TAGS.contains(&t.trim().to_lowercase().as_str()));
+    let production = dbine_core::production::is_production(&conn.tags);
     Ok(production.then(|| {
         [
             args.target_database.as_str(),

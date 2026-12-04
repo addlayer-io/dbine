@@ -101,6 +101,14 @@ const WRITE_PAIRS: &[(&str, &[&str])] = &[
     ("disable", &["trigger"]),
     ("send", &["on"]),
     ("save", &["tran", "transaction"]),
+    // Service Broker and signatures: `MOVE CONVERSATION`, `GET CONVERSATION
+    // GROUP`, `ADD SIGNATURE`, `ADD SENSITIVITY CLASSIFICATION`.
+    ("move", &["conversation"]),
+    ("get", &["conversation"]),
+    (
+        "add",
+        &["signature", "countersignature", "counter", "sensitivity"],
+    ),
     ("end", &["conversation"]),
     // Row locks: `LOCK IN SHARE MODE`, `FOR SHARE` / `FOR KEY SHARE` / `FOR NO KEY UPDATE`.
     ("lock", &["in"]),
@@ -108,8 +116,9 @@ const WRITE_PAIRS: &[(&str, &[&str])] = &[
 ];
 
 /// Write words that are also read-only functions (`REPLACE(s, a, b)`,
-/// MySQL's `INSERT(s, pos, len, new)`).
-const READ_FUNCTIONS: &[&str] = &["replace", "insert"];
+/// MySQL's `INSERT(s, pos, len, new)` and `TRUNCATE(x, d)`). No engine's
+/// statement takes a `(` right after these words.
+const READ_FUNCTIONS: &[&str] = &["replace", "insert", "truncate"];
 
 /// Functions with side effects, called from a read: session settings,
 /// other sessions, files, sequences, dynamic SQL and other servers.
@@ -420,6 +429,15 @@ fn statement_write(stmt: &str, dialect: &ScriptDialect) -> Option<String> {
     hidden_write(stmt, &kw, dialect)
 }
 
+/// A word anywhere in `text` that writes, changes the session or runs code
+/// ([`hidden_write`]): for the production check, which reads a statement's
+/// own verb itself (`SET NOCOUNT ON`, `DECLARE @d …`) and asks whether the
+/// rest hides a write.
+pub(crate) fn hidden_write_in(text: &str, dialect: &ScriptDialect) -> Option<String> {
+    let first = first_keyword(text, dialect).unwrap_or_default();
+    hidden_write(text, &first, dialect)
+}
+
 /// A word of `stmt` (not its first) that writes, changes the session or
 /// runs code: see [`WRITE_WORDS`], [`WRITE_FUNCTIONS`], [`WRITE_PREFIXES`].
 fn hidden_write(stmt: &str, first: &str, dialect: &ScriptDialect) -> Option<String> {
@@ -703,6 +721,9 @@ impl Session for ReadOnlySession {
     }
     async fn transaction_state(&mut self) -> Result<Option<TxState>> {
         self.inner.transaction_state().await
+    }
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<crate::Change>>> {
+        self.inner.script_changes(text).await
     }
     async fn set_autocommit(&mut self, on: bool) -> Result<()> {
         self.inner.set_autocommit(on).await
@@ -1048,6 +1069,45 @@ impl Session for ReadOnlySession {
 #[cfg(test)]
 mod tests {
     use super::first_write;
+
+    /// MySQL's `TRUNCATE(x, d)` rounds a number: a read, like `INSERT(…)` and
+    /// `REPLACE(…)`. The statement still writes.
+    /// T-SQL needs no `;`: a Service Broker or signature statement after a
+    /// read in the same batch runs too.
+    #[test]
+    fn broker_and_signature_statements_after_a_read_write() {
+        use super::first_write_in;
+        use crate::sql::ScriptDialect;
+        let ms = ScriptDialect::tsql();
+        for s in [
+            "SELECT 1\nADD SIGNATURE TO dbo.p BY CERTIFICATE c",
+            "PRINT 'x'\nMOVE CONVERSATION @h TO @g",
+            "SELECT 1 GET CONVERSATION GROUP @g FROM q",
+            "SELECT 1\nADD SENSITIVITY CLASSIFICATION TO dbo.t.c WITH (LABEL = 'x')",
+        ] {
+            assert!(first_write_in(s, &ms).is_some(), "{s}");
+        }
+        assert_eq!(first_write_in("SELECT [add], move, get FROM t", &ms), None);
+    }
+
+    #[test]
+    fn the_truncate_function_reads() {
+        use super::first_write_in;
+        use crate::sql::ScriptDialect;
+        let my = ScriptDialect::for_hint("mysql");
+        assert_eq!(
+            first_write_in("SELECT TRUNCATE(price, 2) FROM t", &my),
+            None
+        );
+        assert_eq!(
+            first_write_in("TRUNCATE TABLE t", &my).as_deref(),
+            Some("TRUNCATE")
+        );
+        assert_eq!(
+            first_write_in("SELECT 1\nTRUNCATE TABLE t", &ScriptDialect::tsql()).as_deref(),
+            Some("TRUNCATE")
+        );
+    }
 
     #[test]
     fn dax_units_are_queries_only_by_their_first_word() {

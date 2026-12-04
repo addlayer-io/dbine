@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, watch } from 'vue';
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
@@ -7,7 +7,7 @@ import { notebookApi, type PreviewLimits } from '../api/notebook';
 import { projectsApi } from '../api/projects';
 import type {
   FileApprovalRequest, FileDecision, FileStat, LoadedTable, LocalSource, Notebook, NotebookCell, NotebookParameter, NotebookParamValue, NotebookTarget, QueryOutcome, RunParams,
-  TxState, UnsafeDml, WriteCell, WriteMode, WritePlan, WriteTargetInfo,
+  TxState, ConfirmItem, WriteCell, WriteMode, WritePlan, WriteTargetInfo,
 } from '../api/types';
 import type { WriteArgs } from '../api/notebook';
 import { t } from '../i18n';
@@ -19,6 +19,8 @@ import NotebookFileGrants from '../components/notebook/NotebookFileGrants.vue';
 import NotebookWriteCell, { type FrameColumn } from '../components/notebook/NotebookWriteCell.vue';
 import NotebookWriteConfirm from '../components/notebook/NotebookWriteConfirm.vue';
 import { isProdConnection } from '../composables/tags';
+import { asksChanges, confirmRows, keepsQuiet, quietKey, type ConfirmRow } from '../composables/runConfirm';
+import RunConfirmDialog from '../components/RunConfirmDialog.vue';
 import NotebookParamsPanel from '../components/notebook/NotebookParams.vue';
 import NotebookParamsDialog from '../components/notebook/NotebookParamsDialog.vue';
 import {
@@ -47,7 +49,7 @@ import { useOutputStore } from '../stores/output';
 import { useProjectsStore } from '../stores/projects';
 import { useSettingsStore } from '../stores/settings';
 import { sameJson } from '../composables/chartSettings';
-import { busyTabs, closeGuards, closedNotebooks, notebookSessions, useTabsStore, type NotebookTab } from '../stores/tabs';
+import { busyTabs, closeGuards, closedNotebooks, notebookSessions, prodQuietTabs, useTabsStore, type NotebookTab } from '../stores/tabs';
 import { readDraft, saveDraft } from '../composables/notebookDrafts';
 import { useUiStore } from '../stores/ui';
 
@@ -869,15 +871,26 @@ const settingsMaxRows = computed(() => settings.get<number>('query.maxRows', 500
 
 const sessionOf = (connectionId: string, database: string) => `${props.tab.id}:${connectionId}:${database}`;
 
-function confirmUnsafe(script: string, found: UnsafeDml[]): Promise<boolean> {
-  const items = found.map((u) => h('div', { class: 'nb-unsafe' }, [
-    h('div', { class: 'nb-unsafe-line' }, t('results:messages.line', { line: u.line })),
-    h('pre', { class: 'nb-unsafe-code' }, script.slice(u.start, u.end).trim()),
-  ]));
-  return ElMessageBox.confirm(h('div', [h('p', t('query:unsafe.intro', { count: found.length })), ...items]), t('query:unsafe.title'), {
-    type: 'warning', confirmButtonText: t('query:unsafe.run'), cancelButtonText: t('common:cancel'), confirmButtonClass: 'el-button--danger', customClass: 'nb-unsafe-box',
-  }).then(() => true, () => false);
+// -- a cell run's confirmation (docs/script-execution.md), as the editor's: DROP,
+// TRUNCATE and UPDATE/DELETE without WHERE everywhere; on production, any change ----------
+const confirmAsk = ref<{ mode: 'destructive' | 'production'; where: string; rows: ConfirmRow[]; key: string; resolve: (ok: boolean) => void } | null>(null);
+const confirmOpen = ref(false);
+/** `key`: the notebook tab, connection and database the cell ran on (`quietKey`). */
+function confirmRun(mode: 'destructive' | 'production', where: string, key: string, script: string, items: ConfirmItem[]): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    confirmAsk.value = { mode, where, rows: confirmRows(script, items, null), key, resolve };
+    confirmOpen.value = true;
+  });
 }
+/** "No volver a preguntar en esta pestaña": this notebook, on that connection
+ *  and database, until it closes; only when the answer is Run. */
+function answerConfirm(ok: boolean, quiet: boolean) {
+  const ask = confirmAsk.value;
+  if (ask && keepsQuiet(ask.mode, ok, quiet)) prodQuietTabs.add(ask.key);
+  ask?.resolve(ok);
+  confirmAsk.value = null;
+}
+onBeforeUnmount(() => confirmAsk.value?.resolve(false));
 
 // -- transactions: per session, as the editor tracks its tab's ------------------------------------
 interface TxInfo { state: TxState; connectionId: string; database: string; label: string }
@@ -978,17 +991,25 @@ async function runHeld(cell: NotebookCell, sql: string | null, asked: Set<string
   // What a cancel that closes the session would roll back.
   const txWasOpen = !!txs[sessionId];
   const txInfo = { connectionId, database, label: where };
+  // On production every cell run that changes something asks, as the
+  // editor's runs do (not when the project environment just asked).
+  const quietAt = quietKey(props.tab.id, connectionId, database);
+  const confirmChanges = asksChanges({
+    prod: isProdConnection(conns.byId(connectionId), database), quiet: prodQuietTabs.has(quietAt), envAsked: !!target.env?.confirm_run,
+  });
   let ok = false;
   try {
     let confirmed = false;
     for (;;) {
       const o = await api.executeQuery({
         sessionId, connectionId, database, sql: script, maxRows: settingsMaxRows.value, record: true, mode: 'auto', confirmedUnsafe: confirmed,
+        confirmChanges: !confirmed && confirmChanges,
         autocommit: driver?.supports_manual_transactions ? true : null, params: runParams(),
       }).finally(() => { ui.historySeq++; });
       if (o.needs_confirmation?.length && !confirmed) {
         // Nothing ran: the previous result stays while the user decides.
-        if (!(await confirmUnsafe(script, o.needs_confirmation))) return false;
+        const mode = confirmChanges ? 'production' : 'destructive';
+        if (!(await confirmRun(mode, where, quietAt, script, o.needs_confirmation))) return false;
         confirmed = true;
         continue;
       }
@@ -1739,6 +1760,14 @@ const breadcrumbDir = computed(() => {
         <el-button type="primary" :loading="txBusy" @click="answerTx('commit')">{{ $t('query:tx.commit') }}</el-button>
       </template>
     </el-dialog>
+    <RunConfirmDialog
+      v-if="confirmAsk"
+      v-model:open="confirmOpen"
+      :mode="confirmAsk.mode"
+      :where="confirmAsk.where"
+      :rows="confirmAsk.rows"
+      @answer="answerConfirm"
+    />
   </div>
 </template>
 
@@ -1827,8 +1856,4 @@ const breadcrumbDir = computed(() => {
 
 <style>
 /* The UPDATE / DELETE without WHERE confirmation (an ElMessageBox, outside this view). */
-.nb-unsafe-box { width: 620px; max-width: 92vw; }
-.nb-unsafe { margin-bottom: 8px; }
-.nb-unsafe-line { font-size: 11.5px; color: var(--nm-text-dim); margin-bottom: 2px; }
-.nb-unsafe-code { margin: 0; padding: 8px 10px; max-height: 30vh; overflow: auto; border: 1px solid var(--nm-border); border-radius: 4px; font-family: var(--nm-mono); font-size: 12.5px; white-space: pre-wrap; }
 </style>

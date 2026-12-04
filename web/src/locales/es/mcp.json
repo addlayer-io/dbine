@@ -113,7 +113,7 @@
     "label": "Acceso por MCP",
     "useDefault": "Usar el predeterminado ({{level}})",
     "help": "Qué pueden hacer con esta conexión los asistentes conectados por MCP.",
-    "capProd": "Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.",
+    "capProd": "Tiene una etiqueta de producción (prod, production, prd…): por MCP nunca pasa de lectura.",
     "capReadOnly": "Es de solo lectura: por MCP nunca pasa de lectura.",
     "serverOff": "El servidor MCP está apagado: se prende en Configuración › MCP."
   },

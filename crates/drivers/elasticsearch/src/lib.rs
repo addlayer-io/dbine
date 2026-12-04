@@ -333,8 +333,45 @@ const READ_POST_ENDPOINTS: &[&str] = &[
     "_async_search",
 ];
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each request read-only mode refuses
+/// ([`read_only_allows`]) and each SQL statement that isn't a read
+/// ([`sql_reads`]: OpenSearch's SQL can delete). `None` when the console
+/// doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let cmds = console::parse_located(text).ok()?;
+    Some(
+        cmds.iter()
+            .filter(|c| match &c.command {
+                console::Command::Http(r) => !read_only_allows(r),
+                console::Command::Sql(s) => !sql_reads(s),
+            })
+            .map(console::Located::change)
+            .collect(),
+    )
+}
+
+/// SQL that only reads: `SELECT`, `WITH`, `SHOW`, `DESCRIBE` / `DESC` and
+/// `EXPLAIN`, comments and opening parentheses aside. OpenSearch's SQL also
+/// takes `DELETE` when the cluster allows it.
+pub fn sql_reads(stmt: &str) -> bool {
+    let code =
+        dbine_driver::sql::strip_comments(stmt, &dbine_driver::ScriptDialect::generic(), false);
+    let word: String = code
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '(')
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    matches!(
+        word.as_str(),
+        "select" | "with" | "show" | "describe" | "desc" | "explain"
+    )
+}
+
 /// Whether a request is allowed on a read-only connection: GET and HEAD
-/// always, POST only to the read endpoints.
+/// always, POST only to the read endpoints. A `_sql` request only with a
+/// query that reads ([`sql_reads`]), or none (a cursor's next page).
 pub fn read_only_allows(req: &Request) -> bool {
     match req.method.as_str() {
         "GET" | "HEAD" => true,
@@ -342,8 +379,25 @@ pub fn read_only_allows(req: &Request) -> bool {
             .segments()
             .into_iter()
             .find(|s| s.starts_with('_') && *s != "_plugins" && *s != "_opendistro")
-            .is_some_and(|s| READ_POST_ENDPOINTS.contains(&s)),
+            .is_some_and(|s| {
+                READ_POST_ENDPOINTS.contains(&s) && (s != "_sql" || sql_body_reads(req))
+            }),
         _ => false,
+    }
+}
+
+/// A `_sql` request's body: its `query` reads, or it has none (a cursor).
+/// A body that isn't JSON can't be told: refused.
+fn sql_body_reads(req: &Request) -> bool {
+    let Some(body) = req.body.as_deref().filter(|b| !b.trim().is_empty()) else {
+        return true;
+    };
+    match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(v) => match v.get("query") {
+            None => true,
+            Some(q) => q.as_str().is_some_and(sql_reads),
+        },
+        Err(_) => false,
     }
 }
 
@@ -1379,6 +1433,17 @@ impl EsSession {
     }
 
     async fn run_sql(&self, stmt: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        // OpenSearch's SQL deletes when the cluster allows it.
+        if self.read_only && !sql_reads(stmt) {
+            let kw = stmt
+                .split_whitespace()
+                .next()
+                .unwrap_or("SQL")
+                .to_uppercase();
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, SHOW, EXPLAIN)."
+            )));
+        }
         let (path, _) = self.sql_path();
         let fetch = (max_rows + 1).clamp(1, 1000);
         // OpenSearch wants a pattern after SHOW TABLES; Elasticsearch doesn't.
@@ -1485,6 +1550,9 @@ impl EsSession {
 
 #[async_trait]
 impl Session for EsSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -2079,6 +2147,60 @@ async fn cancel_tasks(client: &reqwest::Client, base: &str, opaque_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    /// OpenSearch's SQL deletes when the cluster allows it: an SQL
+    /// statement or a `_sql` request that isn't a read is a change, and a
+    /// read-only connection refuses it.
+    #[test]
+    fn sql_that_deletes_is_a_change_and_read_only_refuses_it() {
+        let s = "DELETE FROM idx WHERE x = 1\n\nPOST /_plugins/_sql\n{\"query\": \"DELETE FROM idx WHERE x = 1\"}\n\nPOST /_plugins/_sql\n{\"query\": \"SELECT * FROM idx\"}\n\nPOST /_sql?format=json\n{\"cursor\": \"abc\"}\n\nSELECT * FROM idx";
+        assert_eq!(change_lines(changes(s)), [1, 3]);
+        let post = |path: &str, body: &str| Request {
+            method: "POST".into(),
+            path: path.into(),
+            body: Some(body.into()),
+        };
+        for (path, body, reads) in [
+            (
+                "/_plugins/_sql",
+                r#"{"query": "DELETE FROM idx WHERE x = 1"}"#,
+                false,
+            ),
+            (
+                "/_opendistro/_sql",
+                r#"{"query": " delete from idx"}"#,
+                false,
+            ),
+            ("/_sql", r#"{"query": "SELECT * FROM idx"}"#, true),
+            (
+                "/_plugins/_sql",
+                r#"{"query": "/* c */ show tables like %"}"#,
+                true,
+            ),
+            ("/_sql", r#"{"cursor": "abc"}"#, true),
+            ("/_sql", "not json", false),
+        ] {
+            assert_eq!(read_only_allows(&post(path, body)), reads, "{path} {body}");
+        }
+        assert!(sql_reads("SELECT 1") && sql_reads(" DESCRIBE t") && sql_reads("(SELECT 1)"));
+        assert!(!sql_reads("DELETE FROM idx") && !sql_reads(""));
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "GET /i/_search\n\nPOST /i/_count\n{}\n\nPOST /i/_doc\n{\"a\": 1}\n\nDELETE /i\n\nSELECT * FROM i";
+        assert_eq!(change_lines(changes(s)), [6, 9]);
+        assert_eq!(changes(s).unwrap()[1].keyword, "DELETE /i");
+        assert_eq!(
+            change_lines(changes("GET /i/_search\nPOST /i/_count\n{}")),
+            Vec::<u32>::new()
+        );
+        assert!(changes("GE /i").is_none());
+    }
 
     #[test]
     fn single_documents_by_id() {

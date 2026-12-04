@@ -24,7 +24,7 @@ your yes ([Approvals](#approvals)).
   connection › database and the exact code, with **Approve** and **Reject**;
   "Approve reads in this conversation" never covers a change. If you reject
   it, nothing runs and the model is told so. Never on a read-only connection
-  or one tagged `prod`: there the assistant only reads.
+  or one with a production tag: there the assistant only reads.
 - **What it gets back from a change:** a local model gets the rows affected
   and the rows a statement returns (up to 100), or the engine's error. A
   remote model only learns whether the change worked: not how many rows it
@@ -70,7 +70,7 @@ approval before the AI changes data or structure"**.
   run without asking, and they're still logged in the MCP activity, marked
   "without asking for approval": they go through the same tools, never
   another path. It's your decision: DBine doesn't second-guess it.
-- **What stays, on or off:** a read-only connection and the `prod` tag cap
+- **What stays, on or off:** a read-only connection and a production tag cap
   the AI at reading; MCP's per-connection level still applies to MCP
   clients; remote models still get no rows unless you opt in (the chat never
   sends them; an agent step only with its own opt-in).

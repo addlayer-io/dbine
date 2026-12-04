@@ -46,13 +46,22 @@
     "commitTip": "Zatwierdź otwartą transakcję (COMMIT)",
     "rollbackTip": "Wycofaj otwartą transakcję (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE lub DELETE bez WHERE",
-    "intro_one": "Ta instrukcja nie ma WHERE: zmienia wszystkie wiersze tabeli.",
-    "intro_few": "Te instrukcje nie mają WHERE: zmieniają wszystkie wiersze swoich tabel.",
-    "intro_many": "Te instrukcje nie mają WHERE: zmieniają wszystkie wiersze swoich tabel.",
-    "intro_other": "Te instrukcje nie mają WHERE: zmieniają wszystkie wiersze swoich tabel.",
-    "run": "Uruchom mimo to"
+  "confirmRun": {
+    "destructiveTitle": "Potwierdź zmiany nieodwracalne",
+    "destructiveIntro_one": "Ta instrukcja nieodwracalnie zmienia lub usuwa dane albo obiekty:",
+    "destructiveIntro_few": "Te instrukcje nieodwracalnie zmieniają lub usuwają dane albo obiekty:",
+    "destructiveIntro_many": "Te instrukcje nieodwracalnie zmieniają lub usuwają dane albo obiekty:",
+    "destructiveIntro_other": "Te instrukcje nieodwracalnie zmieniają lub usuwają dane albo obiekty:",
+    "prodTitle": "Uruchom na produkcji",
+    "prodIntro_one": "Produkcja: {{where}}. Ta instrukcja zmienia dane lub strukturę:",
+    "prodIntro_few": "Produkcja: {{where}}. Te {{count}} instrukcje zmieniają dane lub strukturę:",
+    "prodIntro_many": "Produkcja: {{where}}. Tych {{count}} instrukcji zmienia dane lub strukturę:",
+    "prodIntro_other": "Produkcja: {{where}}. {{count}} instrukcji zmienia dane lub strukturę:",
+    "reasonNoWhere": "bez WHERE: dotyczy wszystkich wierszy",
+    "reasonDrop": "usuwa obiekt",
+    "reasonTruncate": "opróżnia tabelę",
+    "quiet": "Nie pytaj ponownie w tej karcie",
+    "runAnyway": "Uruchom mimo to"
   },
   "status": {
     "ready": "Gotowe",
@@ -174,5 +183,7 @@
       "enginePhase": "Postęp zgłaszany przez silnik ({{source}}): {{phase}}.",
       "statement": "Instrukcja {{n}} z {{total}}."
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "Połączenie produkcyjne: DBine prosi o potwierdzenie przed wykonaniem zmiany"
 }

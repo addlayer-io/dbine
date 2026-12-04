@@ -8891,7 +8891,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " Elle est en lecture seule : via MCP elle ne dépasse jamais la lecture.",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " Écritures déjà dans les index : {0} sur {1} ; les autres sont recherchées sans index jusqu'à leur intégration.",
   " Filas en cada índice: {0}.": " Lignes dans chaque index : {0}.",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " Elle porte l'étiquette « prod » : via MCP elle ne dépasse jamais la lecture.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Vecteurs dans un index HNSW : {0} sur {1} ; les segments plus petits que indexing_threshold sont parcourus en entier, sans index.",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "Approuvé (l'utilisateur a tout approuvé pour ce client) et exécuté.",
   "Aprobado por el usuario y ejecutado.": "Approuvé par l'utilisateur et exécuté.",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "la base « {0} » de « {1} » ne fait pas partie de celles de cette étape : l'agent n'utilise que {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "la connexion « {0} » est en lecture seule : l'IA ne dépasse jamais la lecture sur celle-ci.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "la connexion « {0} » ne fait pas partie de celles de cette étape : l'agent n'utilise que celles choisies dans l'étape (list_connections les affiche)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "la connexion « {0} » a le tag « prod » : l'IA ne dépasse jamais la lecture sur celle-ci.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "l'organisation exige l'approbation des modifications de l'IA : elle ne peut pas être désactivée",
   "no se ejecutó": "non exécuté",
   "se ejecutó": "exécuté",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "l'expression régulière n'est pas valide : {0}",
   "La consulta terminó en «{0}» ({1})": "La requête s'est terminée sur « {0} » ({1})",
-  "La consulta falló en «{0}»": "La requête a échoué sur « {0} »"
+  "La consulta falló en «{0}»": "La requête a échoué sur « {0} »",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Elle a l’étiquette de production « {0} » : via MCP, elle ne dépasse jamais la lecture.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connexion « {0} » a l’étiquette de production « {1} » : l’IA ne dépasse jamais la lecture sur elle."
 }

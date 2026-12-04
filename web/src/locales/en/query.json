@@ -46,12 +46,18 @@
     "commitTip": "Commit the open transaction (COMMIT)",
     "rollbackTip": "Roll back the open transaction (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE or DELETE without WHERE",
-    "intro_one": "This statement has no WHERE: it modifies every row of the table.",
-    "intro_many": "These statements have no WHERE: they modify every row of their tables.",
-    "intro_other": "These statements have no WHERE: they modify every row of their tables.",
-    "run": "Run anyway"
+  "confirmRun": {
+    "destructiveTitle": "Confirm irreversible changes",
+    "destructiveIntro_one": "This statement changes or deletes data or objects irreversibly:",
+    "destructiveIntro_other": "These statements change or delete data or objects irreversibly:",
+    "prodTitle": "Run on production",
+    "prodIntro_one": "{{where}} is a production database. This statement changes data or structure:",
+    "prodIntro_other": "{{where}} is a production database. These {{count}} statements change data or structure:",
+    "reasonNoWhere": "no WHERE: affects all rows",
+    "reasonDrop": "drops the object",
+    "reasonTruncate": "empties the table",
+    "quiet": "Don't ask again in this tab",
+    "runAnyway": "Run anyway"
   },
   "status": {
     "ready": "Ready",
@@ -158,5 +164,7 @@
       "enginePhase": "Progress reported by the engine ({{source}}): {{phase}}.",
       "statement": "Statement {{n}} of {{total}}."
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "Production connection: DBine asks for confirmation before running a change"
 }

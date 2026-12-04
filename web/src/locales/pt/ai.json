@@ -201,7 +201,7 @@
   },
   "approvalSetting": {
     "label": "Pedir aprovação antes de a IA alterar dados ou estrutura",
-    "help": "Vale para o assistente, os clientes MCP e o agente das tarefas agendadas, e também para as leituras que o servidor não consegue garantir como somente leitura. Conexões somente leitura ou com a tag prod nunca são alteradas.",
+    "help": "Vale para o assistente, os clientes MCP e o agente das tarefas agendadas, e também para as leituras que o servidor não consegue garantir como somente leitura. Conexões somente leitura ou com uma tag de produção nunca são alteradas.",
     "locked": "Sua empresa exige esta aprovação, então não é possível desativá-la.",
     "offNote": "Desativada: a IA executa suas alterações sem perguntar. Tudo fica registrado em Configurações › MCP › Atividade.",
     "offTitle": "Desativar a aprovação",

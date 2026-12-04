@@ -405,7 +405,7 @@
     "allowDataOn": "The rows the agent reads (queries, sample rows) are sent to the AI provider.",
     "localData": "It's a local model: what the agent reads doesn't leave this computer.",
     "allowWrites": "Allow changes (writes and DDL)",
-    "allowWritesWarning": "The agent will be able to change data or structure on these connections. With AI approval on, each change waits for your approval in DBine if it's open, and is rejected if the task runs with DBine closed. If you turned it off, it runs without asking. Read-only connections and those tagged prod are never changed.",
+    "allowWritesWarning": "The agent will be able to change data or structure on these connections. With AI approval on, each change waits for your approval in DBine if it's open, and is rejected if the task runs with DBine closed. If you turned it off, it runs without asking. Read-only connections and those with a production tag are never changed.",
     "openAiSettings": "Open Settings › AI",
     "maxCalls": "Maximum tool calls",
     "maxMinutes": "Maximum time (minutes)",

@@ -46,10 +46,16 @@
     "commitTip": "提交未完成的事务（COMMIT）",
     "rollbackTip": "回滚未完成的事务（ROLLBACK）"
   },
-  "unsafe": {
-    "title": "不带 WHERE 的 UPDATE 或 DELETE",
-    "intro_other": "这些语句没有 WHERE：它们会修改其表的每一行。",
-    "run": "仍然运行"
+  "confirmRun": {
+    "destructiveTitle": "确认不可撤销的更改",
+    "destructiveIntro_other": "以下语句会不可撤销地更改或删除数据或对象：",
+    "prodTitle": "在生产环境中执行",
+    "prodIntro_other": "{{where}}为生产数据库。以下 {{count}} 条语句会更改数据或结构：",
+    "reasonNoWhere": "没有 WHERE：影响所有行",
+    "reasonDrop": "删除该对象",
+    "reasonTruncate": "清空该表",
+    "quiet": "在此标签页中不再询问",
+    "runAnyway": "仍然运行"
   },
   "status": {
     "ready": "就绪",
@@ -147,5 +153,7 @@
       "enginePhase": "引擎报告的进度（{{source}}）：{{phase}}。",
       "statement": "第 {{n}} 条语句，共 {{total}} 条。"
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "生产连接：DBine 会在执行更改前请求确认"
 }

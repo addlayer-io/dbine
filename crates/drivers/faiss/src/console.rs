@@ -337,6 +337,24 @@ fn scan(text: &str) -> Vec<Result<Located, ParseError>> {
     out
 }
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each command a read-only connection refuses
+/// ([`Verb::reads`]). `None` when the script doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let cmds = parse(text).ok()?;
+    Some(
+        cmds.iter()
+            .filter(|c| !c.command.verb.reads())
+            .map(|c| dbine_driver::Change {
+                keyword: c.command.verb.name().to_string(),
+                start: c.offset,
+                end: c.end,
+                line: c.line,
+            })
+            .collect(),
+    )
+}
+
 /// The commands of a script, or the first line that isn't one.
 pub fn parse(text: &str) -> Result<Vec<Located>, ParseError> {
     scan(text).into_iter().collect()
@@ -383,6 +401,18 @@ pub fn quote(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "list\ninfo docs\nsearch docs {\"vector\": [1, 2], \"k\": 3}\nadd docs {\"vectors\": [[1, 2]]}\nreconstruct docs {\"id\": 1}\nremove_ids docs {\"ids\": [1]}";
+        assert_eq!(change_lines(changes(s)), [4, 6]);
+        assert_eq!(change_lines(changes("list\ninfo docs")), Vec::<u32>::new());
+        assert!(changes("buscar docs {}").is_none());
+    }
 
     #[test]
     fn commands_with_bodies_on_one_or_many_lines() {

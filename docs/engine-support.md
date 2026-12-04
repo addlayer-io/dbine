@@ -4020,6 +4020,96 @@ COPY rows end at their `\.` even if they have apostrophes or `;`, as in psql.
 A line that starts with `\` inside a quoted text, a `$$ … $$` body or a
 comment is part of that text.
 
+## Run confirmations
+
+How they work: [`script-execution.md`](script-execution.md#confirmations).
+
+### Production confirmation by engine
+
+What runs on a production database without asking; everything else asks.
+
+- **SQL engines:** the read-only guard on each statement of the engine's
+  own split, and on each statement of a T-SQL batch (a reserved T-SQL verb
+  such as `ADD` or `OPEN` starts one, `;` or not). `EXEC` / `CALL`, PL/SQL
+  blocks (as a whole) and SQL*Plus commands other than `SHOW`, `PROMPT`,
+  `REMARK` and its settings ask. A function called in a `SELECT` doesn't,
+  nor does, in its own complete form, a variable declaration, a session
+  `SET` from the allow-list (not `SET GLOBAL`, `PERSIST`, `PASSWORD`,
+  `DEFAULT ROLE`, `GENERATOR`, `INTEGRITY` or `STATEMENT … FOR`), control
+  flow or a T-SQL cursor step that hides no write.
+- **Apache Cassandra, ScyllaDB, Amazon Keyspaces (CQL):** `SELECT`, `USE`,
+  `DESCRIBE` and `LIST`, and the cqlsh commands (`CONSISTENCY`, `PAGING`…).
+  `BEGIN BATCH` asks.
+- **Power BI (DAX):** `EVALUATE` and `DEFINE` queries.
+- **MongoDB, FerretDB, Amazon DocumentDB:** what read-only mode allows:
+  `find`, `findOne`, `aggregate` without `$out` or `$merge`, the counts,
+  `distinct`, `explain`, `getIndexes` and the other reads, plus `use` and
+  `show`.
+- **Redis, Valkey, Dragonfly:** the commands the read-only mode's list
+  allows, plus those the server's command table flags `readonly` (module
+  commands among them). `COMMAND` is read once per session, never inside an
+  open `MULTI` (it would be queued into the user's transaction); without it,
+  the list alone. The flag only adds reads: servers don't flag every read
+  `readonly` (`INFO`, `PING`, `CONFIG GET`, `FUNCTION LIST`…). `MULTI`,
+  `EXEC`, `DISCARD`, `WATCH` and `UNWATCH` never ask; each queued command
+  asks on its own.
+- **etcd:** `get`, `lease timetolive`, `lease list`, `member list`,
+  `endpoint status`, `alarm list`, `user list` / `get`, `role list` / `get`,
+  `auth status` and `snapshot save`.
+- **KDB+:** only what read-only mode runs without `reval`: DBine's browses
+  of a table or variable and the system commands that show something (`\v`,
+  `\f`, `\a`, `\b`, `\w`…). Any other q statement asks, since a writable
+  connection runs it without `reval`.
+- **Ahnlich, Ahnlich AI:** `PING`, `INFOSERVER`, `LISTCLIENTS`, `LISTSTORES`,
+  `LISTSTOREENTRIES`, `GETSTORE`, `GETKEY`, `GETPRED` and `GETSIMN`. A
+  statement that doesn't parse asks.
+- **Neo4j, Memgraph, Amazon Neptune:** Cypher without a writing clause or
+  procedure (`CREATE`, `MERGE`, `SET`, `DELETE`, `REMOVE`, `LOAD CSV`,
+  procedures that write…), and the client commands (`:use`, `:begin`,
+  `:commit`…).
+- **InfluxDB 1 (InfluxQL):** `SELECT` without `INTO`, `SHOW`, `EXPLAIN` and
+  `USE`.
+- **InfluxDB 2 (Flux):** a script with no writing call (`to`, `wideTo`,
+  `http.post`, `delete`…). A Flux script runs whole, so one with a writing
+  call asks as a whole.
+- **Elasticsearch, OpenSearch, Open Distro for Elasticsearch:** `GET` and
+  `HEAD`, `POST` to the read endpoints (`_search`, `_count`, `_msearch`,
+  `_mget`, `_field_caps`, `_validate`, `_explain`, `_async_search`), and SQL
+  that reads (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`), in the console or in
+  a `_sql` request. OpenSearch's SQL `DELETE` asks, and a read-only
+  connection refuses it.
+- **Apache Solr:** the search handlers (`select`, `query`, `get`, `terms`,
+  `suggest`, `export`, `sql`…), the admin actions that only read (`luke`,
+  `ping`, `system`, cores `STATUS`…), and SQL.
+- **Qdrant:** `GET`, and `POST` to the endpoints that search, count or fetch
+  points (`/points/query`, `/points/scroll`, `/points/count`…).
+- **Chroma:** `GET`, and `POST` to a collection's `get`, `query` and
+  `search`, on the path Chroma gets for the connection's tenant and
+  database.
+- **Milvus:** `POST` to the REST v2 endpoints that list, describe, query, get
+  or search.
+- **Pinecone:** `GET`, and `POST` to `query`, `describe_index_stats`,
+  `vectors/fetch_by_metadata` and the records search.
+- **CouchDB:** `GET` and `HEAD`, Mango queries, and `POST` to `_find`,
+  `_all_docs`, views and `_explain`.
+- **Faiss:** `list`, `info`, `search`, `range_search`, `reconstruct` and
+  `reconstruct_n`.
+- **Weaviate:** `SEARCH` and `AGGREGATE`, GraphQL documents that only query,
+  and REST requests that only read.
+- **HelixDB:** the health endpoints and native queries whose `request_type`
+  and batch are both a read. Cypher and SQL ask, because telling a read needs
+  the server's explain.
+
+### Engines where DROP and TRUNCATE don't ask
+
+Their console has no `DROP` or `TRUNCATE` statement; their deleting commands
+(`drop()`, `FLUSHDB`, `DELETE /<index>`…) ask on production connections:
+MongoDB, FerretDB, Amazon DocumentDB, Redis, Valkey, Dragonfly,
+Elasticsearch, OpenSearch, Open Distro for Elasticsearch, Apache Solr,
+CouchDB, etcd, KDB+, Neo4j, Memgraph, Amazon Neptune, HelixDB,
+InfluxDB 2 (Flux), Power BI, Qdrant, Chroma, Milvus, Pinecone, Faiss,
+Weaviate, Ahnlich and Ahnlich AI.
+
 ## Index usage
 
 When a table is expanded, the explorer marks the primary key columns (key)

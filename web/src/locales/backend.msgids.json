@@ -177,7 +177,7 @@
  " Sincronizá {0} y la próxima sincronización la vuelve a validar (si {1} ya está al día, el origen tampoco la cumple, o se comparó solo por claves y las filas modificadas no se copiaron).": [
   "crates/drivers/sqlserver/src/delta.rs"
  ],
- " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": [
+ " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": [
   "src-tauri/src/mcp/write.rs"
  ],
  " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": [
@@ -9984,6 +9984,7 @@
   "crates/drivers/cassandra/src/lib.rs"
  ],
  "Conexión de solo lectura: se bloqueó una sentencia {0}. Solo se permiten lecturas (SELECT, SHOW, EXPLAIN).": [
+  "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/influxdb/src/v1.rs"
  ],
  "Conexión de solo lectura: se bloqueó una sentencia {0}. Solo se permiten lecturas (SELECT, SHOW, LIST, COUNT).": [
@@ -63280,7 +63281,7 @@
  "la conexión «{0}» tiene el nivel «{1}» por MCP y {2} necesita «{3}».{4}": [
   "src-tauri/src/mcp/write.rs"
  ],
- "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": [
+ "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": [
   "src-tauri/src/mcp/write.rs"
  ],
  "la conexión «{0}» toma un secreto ({1}) de un origen que todavía no se confirmó en esta computadora: abrila en DBine para revisarlo": [
@@ -68071,7 +68072,7 @@
   "crates/drivers/bigquery/src/plan.rs"
  ],
  "producción": [
-  "src-tauri/src/tasks/mod.rs"
+  "crates/dbine-core/src/production.rs"
  ],
  "programa": [
   "crates/drivers/oracle/src/scheduler/mod.rs",

@@ -201,7 +201,7 @@
   },
   "approvalSetting": {
     "label": "Demander une approbation avant que l'IA modifie des données ou la structure",
-    "help": "S'applique à l'assistant, aux clients MCP et à l'agent des tâches planifiées, ainsi qu'aux lectures que le serveur ne peut pas garantir en lecture seule. Les connexions en lecture seule ou avec le tag prod ne sont jamais modifiées.",
+    "help": "S'applique à l'assistant, aux clients MCP et à l'agent des tâches planifiées, ainsi qu'aux lectures que le serveur ne peut pas garantir en lecture seule. Les connexions en lecture seule ou avec une étiquette de production ne sont jamais modifiées.",
     "locked": "Votre organisation exige cette approbation : elle ne peut pas être désactivée.",
     "offNote": "Désactivée : l'IA exécute ses modifications sans demander. Tout est consigné dans Paramètres › MCP › Activité.",
     "offTitle": "Désactiver l'approbation",

@@ -407,7 +407,7 @@
     "allowDataOn": "Les lignes lues par l'agent (requêtes, lignes d'exemple) sont envoyées au fournisseur d'IA.",
     "localData": "C'est un modèle local : ce que l'agent lit ne quitte pas cet ordinateur.",
     "allowWrites": "Autoriser les modifications (écriture et DDL)",
-    "allowWritesWarning": "L'agent pourra modifier des données ou la structure de ces connexions. Avec l'approbation de l'IA activée, chaque modification attend votre approbation dans DBine s'il est ouvert, et est refusée si la tâche s'exécute avec DBine fermé. Si vous l'avez désactivée, elle s'exécute sans demander. Les connexions en lecture seule ou avec le tag prod ne sont jamais modifiées.",
+    "allowWritesWarning": "L'agent pourra modifier des données ou la structure de ces connexions. Avec l'approbation de l'IA activée, chaque modification attend votre approbation dans DBine s'il est ouvert, et est refusée si la tâche s'exécute avec DBine fermé. Si vous l'avez désactivée, elle s'exécute sans demander. Les connexions en lecture seule ou avec une étiquette de production ne sont jamais modifiées.",
     "openAiSettings": "Ouvrir Paramètres › IA",
     "maxCalls": "Nombre maximal d'appels d'outils",
     "maxMinutes": "Durée maximale (minutes)",

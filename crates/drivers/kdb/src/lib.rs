@@ -846,6 +846,9 @@ fn explorer_objects(k: K) -> Vec<DbObject> {
 
 #[async_trait]
 impl Session for KdbSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(guard::changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }

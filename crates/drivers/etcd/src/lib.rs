@@ -759,6 +759,9 @@ const NO_PROCESSES: &str = "etcd no tiene sesiones de servidor ni una vista de l
 
 #[async_trait]
 impl Session for EtcdSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(command::changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }

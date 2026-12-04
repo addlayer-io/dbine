@@ -9097,7 +9097,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " It is read-only: over MCP it never goes beyond read.",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " Writes already in the indexes: {0} of {1}; the rest are searched without an index until they get in.",
   " Filas en cada índice: {0}.": " Rows in each index: {0}.",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " It has the “prod” tag: over MCP it never goes beyond read.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Vectors in an HNSW index: {0} of {1}; segments smaller than indexing_threshold are searched in full, without an index.",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "Approved (the user approved everything from this client) and executed.",
   "Aprobado por el usuario y ejecutado.": "Approved by the user and executed.",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "the database “{0}” of “{1}” is not one of this step's: the agent only uses {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "the connection “{0}” is read-only: the AI never goes beyond reading on it.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "the connection “{0}” is not one of this step's: the agent only uses the ones the step chose (list_connections shows them)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "the connection “{0}” has the “prod” tag: the AI never goes beyond reading on it.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "the organization requires approving the AI's changes: it can't be turned off",
   "no se ejecutó": "was not run",
   "se ejecutó": "was run",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "the regular expression is not valid: {0}",
   "La consulta terminó en «{0}» ({1})": "The query finished on «{0}» ({1})",
-  "La consulta falló en «{0}»": "The query failed on «{0}»"
+  "La consulta falló en «{0}»": "The query failed on «{0}»",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " It has the production tag “{0}”: over MCP it never goes beyond read.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "the connection “{0}” has the production tag “{1}”: the AI never goes beyond reading on it."
 }

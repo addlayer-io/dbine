@@ -113,7 +113,7 @@
     "label": "Acesso por MCP",
     "useDefault": "Usar o padrão ({{level}})",
     "help": "O que os assistentes conectados por MCP podem fazer com esta conexão.",
-    "capProd": "Tem a tag “prod”: por MCP nunca passa de leitura.",
+    "capProd": "Tem uma tag de produção (prod, production, prd…): por MCP nunca passa de leitura.",
     "capReadOnly": "É somente leitura: por MCP nunca passa de leitura.",
     "serverOff": "O servidor MCP está desligado: ligue-o em Configurações › MCP."
   },

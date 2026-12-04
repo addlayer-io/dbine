@@ -46,12 +46,20 @@
     "commitTip": "Valider la transaction ouverte (COMMIT)",
     "rollbackTip": "Annuler la transaction ouverte (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE ou DELETE sans WHERE",
-    "intro_one": "Cette instruction n'a pas de WHERE : elle modifie toutes les lignes de la table.",
-    "intro_many": "Ces instructions n'ont pas de WHERE : elles modifient toutes les lignes de leurs tables.",
-    "intro_other": "Ces instructions n'ont pas de WHERE : elles modifient toutes les lignes de leurs tables.",
-    "run": "Exécuter quand même"
+  "confirmRun": {
+    "destructiveTitle": "Confirmer des modifications irréversibles",
+    "destructiveIntro_one": "Cette instruction modifie ou supprime des données ou des objets de façon irréversible :",
+    "destructiveIntro_many": "Ces instructions modifient ou suppriment des données ou des objets de façon irréversible :",
+    "destructiveIntro_other": "Ces instructions modifient ou suppriment des données ou des objets de façon irréversible :",
+    "prodTitle": "Exécuter en production",
+    "prodIntro_one": "{{where}} est une base de production. Cette instruction modifie des données ou la structure :",
+    "prodIntro_many": "{{where}} est une base de production. Ces {{count}} instructions modifient des données ou la structure :",
+    "prodIntro_other": "{{where}} est une base de production. Ces {{count}} instructions modifient des données ou la structure :",
+    "reasonNoWhere": "sans WHERE : affecte toutes les lignes",
+    "reasonDrop": "supprime l'objet",
+    "reasonTruncate": "vide la table",
+    "quiet": "Ne plus demander dans cet onglet",
+    "runAnyway": "Exécuter quand même"
   },
   "status": {
     "ready": "Prêt",
@@ -165,5 +173,7 @@
       "enginePhase": "Progression indiquée par le moteur ({{source}}) : {{phase}}.",
       "statement": "Instruction {{n}} sur {{total}}."
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "Connexion de production : DBine demande confirmation avant d’exécuter une modification"
 }

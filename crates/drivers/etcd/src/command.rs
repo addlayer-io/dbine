@@ -72,6 +72,25 @@ impl Command {
     }
 }
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each command read-only mode refuses (not
+/// [`is_read`]). `None` when the script doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let placed = parse_placed(text).ok()?;
+    Some(
+        placed
+            .into_iter()
+            .filter(|p| !is_read(&p.command))
+            .map(|p| dbine_driver::Change {
+                keyword: p.command.name().to_uppercase(),
+                start: p.start,
+                end: p.end,
+                line: p.line,
+            })
+            .collect(),
+    )
+}
+
 /// Commands that only read.
 pub fn is_read(c: &Command) -> bool {
     matches!(
@@ -361,6 +380,23 @@ pub fn lease_hex(id: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        // names_and_read_only's commands, one per line.
+        let s = "lease grant 60\nLEASE list\nmember list\ndel x\nget x";
+        assert_eq!(change_lines(changes(s)), [1, 4]);
+        assert_eq!(changes(s).unwrap()[1].keyword, "DEL");
+        assert_eq!(
+            change_lines(changes("get x\nmember list")),
+            Vec::<u32>::new()
+        );
+        assert!(changes("get \"x").is_none());
+    }
 
     #[test]
     fn placed_commands() {

@@ -567,6 +567,7 @@ impl Driver for RedisDriver {
             server_id,
             ft: None,
             vrange: None,
+            commands: None,
         }))
     }
 }
@@ -654,6 +655,9 @@ pub struct RedisSession {
     /// The server has `VRANGE` (Redis 8.4+), for browsing a vector set in
     /// order; `None`: not asked yet.
     vrange: Option<bool>,
+    /// The server's command table, for a production run's changes: `None`
+    /// not read yet, `Some(None)` the server refused `COMMAND`.
+    commands: Option<Option<command::ServerCommands>>,
 }
 
 impl Drop for RedisSession {
@@ -870,6 +874,22 @@ fn type_label(t: &str) -> &str {
 
 #[async_trait]
 impl Session for RedisSession {
+    /// The commands that don't only read. The server's command table is
+    /// read once per session, never inside an open `MULTI` (the server
+    /// would queue `COMMAND` into the user's transaction): until then, the
+    /// built-in list.
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        if self.commands.is_none() && !self.multi {
+            let table = self
+                .run(&[b"COMMAND"])
+                .await
+                .ok()
+                .map(|r| functions::server_commands(&r));
+            self.commands = Some(table);
+        }
+        let table = self.commands.as_ref().and_then(Option::as_ref);
+        Ok(command::changes(text, table))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.pinned.as_ref()?.seen()
     }

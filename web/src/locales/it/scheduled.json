@@ -409,7 +409,7 @@
     "allowDataOn": "Le righe che l'agente legge (query, righe di esempio) vengono inviate al provider IA.",
     "localData": "È un modello locale: ciò che l'agente legge non esce da questo computer.",
     "allowWrites": "Consenti modifiche (scrittura e DDL)",
-    "allowWritesWarning": "L'agente potrà modificare dati o struttura di queste connessioni. Con l'approvazione dell'IA attiva, ogni modifica attende la tua approvazione in DBine se è aperto, e viene rifiutata se l'attività viene eseguita con DBine chiuso. Se l'hai disattivata, viene eseguita senza chiedere. Le connessioni di sola lettura o con il tag prod non vengono mai modificate.",
+    "allowWritesWarning": "L'agente potrà modificare dati o struttura di queste connessioni. Con l'approvazione dell'IA attiva, ogni modifica attende la tua approvazione in DBine se è aperto, e viene rifiutata se l'attività viene eseguita con DBine chiuso. Se l'hai disattivata, viene eseguita senza chiedere. Le connessioni di sola lettura o con un tag di produzione non vengono mai modificate.",
     "openAiSettings": "Apri Impostazioni › IA",
     "maxCalls": "Massimo di chiamate agli strumenti",
     "maxMinutes": "Tempo massimo (minuti)",

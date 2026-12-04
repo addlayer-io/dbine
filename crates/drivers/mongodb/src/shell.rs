@@ -419,6 +419,28 @@ pub fn write_reason(cmd: &Document) -> Option<String> {
     }
 }
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each unit read-only mode refuses
+/// ([`write_reason`]), named by it; `use` and `show` only read. `None` when
+/// the script doesn't parse (the app then asks for every unit).
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let units = parse_units(text).ok()?;
+    Some(
+        units
+            .into_iter()
+            .filter_map(|u| match &u.item {
+                Item::Run(stmt) => write_reason(&stmt.cmd).map(|w| dbine_driver::Change {
+                    keyword: w,
+                    start: u.start,
+                    end: u.end,
+                    line: u.line,
+                }),
+                Item::Use(_) | Item::Show(_) => None,
+            })
+            .collect(),
+    )
+}
+
 /// A single relaxed-JSON value (shell helpers allowed), as extended JSON.
 pub fn parse_value(text: &str) -> R<Value> {
     let mut p = P {
@@ -1467,6 +1489,16 @@ fn modifier(stmt: &mut Stmt, name: &str, args: Vec<Value>) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn production_changes_are_what_read_only_refuses() {
+        let s = "use ventas\nshow collections\ndb.users.find({})\ndb.users.aggregate([{ $match: {} }])\ndb.users.aggregate([{ $out: \"copia\" }])\ndb.users.insertOne({ a: 1 })\ndb.users.countDocuments()\ndb.users.drop()";
+        let c = changes(s).unwrap();
+        assert_eq!(c.iter().map(|c| c.line).collect::<Vec<_>>(), [5, 6, 8]);
+        assert_eq!(&s[c[2].start..c[2].end], "db.users.drop()");
+        assert!(changes("db.users.find(").is_none());
+        assert_eq!(changes("db.users.find({})"), Some(vec![]));
+    }
 
     fn one(s: &str) -> Stmt {
         let mut v = parse_script(s).unwrap();
