@@ -19,7 +19,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { cellAddress, uniqueKey } = await import('./cellSource.ts');
+const { addressFor, cellAddress, isAddress, noAddressText, uniqueKey } = await import('./cellSource.ts');
 
 const src = (over) => ({
   connectionId: 'c1',
@@ -69,4 +69,23 @@ test('expressions, missing and binary keys, and engines without the read', () =>
   assert.deepEqual(cellAddress(src({ noRead: 'no' }), cols('id'), [1], 0), { reason: 'noRead' });
   assert.deepEqual(cellAddress(src({ table: null, keyColumns: ['id'] }), cols('id'), [1], 0), { reason: 'noRead' });
   assert.deepEqual(cellAddress(src({ keyColumns: null }), cols('id'), [1], 0), { reason: 'noKey' });
+});
+
+test('a new row or an edited cell has no address', () => {
+  const s = src({ keyColumns: ['id'] });
+  assert.deepEqual(addressFor(s, cols('id', 'foto'), [7, '0x00…'], 1, { added: true, edited: false }), { reason: 'newRow' });
+  assert.deepEqual(addressFor(s, cols('id', 'foto'), [7, '0x00…'], 1, { added: false, edited: true }), { reason: 'edited' });
+  assert.deepEqual(addressFor(s, cols('id', 'foto'), [7, '0x00…'], 1, { added: false, edited: false }).key, [['id', 7]]);
+  // No source at all: the result's table isn't known.
+  assert.deepEqual(addressFor(null, cols('id', 'foto'), [7, '0x00…'], 1, { added: false, edited: false }), { reason: 'noRead' });
+});
+
+test('why there is no address, in words', () => {
+  const s = src({ keyColumns: ['id'] });
+  assert.equal(noAddressText({ reason: 'keyNull', column: 'email' }, s), 'results:viewer.reasons.keyNull {"column":"email"}');
+  assert.equal(noAddressText({ reason: 'edited' }, s), 'results:viewer.reasons.edited');
+  assert.equal(noAddressText({ reason: 'noRead' }, src({ noRead: 'Redis no lee' })), 'Redis no lee');
+  assert.equal(noAddressText({ reason: 'noRead' }, null), 'results:viewer.reasons.noTable');
+  assert.equal(isAddress(cellAddress(s, cols('id', 'foto'), [7, 'x'], 1)), true);
+  assert.equal(isAddress({ reason: 'noKey' }), false);
 });

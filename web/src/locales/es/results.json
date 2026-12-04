@@ -419,7 +419,18 @@
     "load": "Cargar desde archivo…",
     "loaded": "Valor cargado ({{size}}): se aplica al guardar los cambios.",
     "reasons": {
-      "noTable": "el resultado no viene de una tabla que DBine identifique"
-    }
+      "noTable": "el resultado no viene de una tabla que DBine identifique",
+      "engine": "{{engine}} no lee un valor por su clave",
+      "expression": "la columna es una expresión de la consulta",
+      "noKey": "la fila no tiene clave primaria ni única en el resultado",
+      "keyMissing": "la columna {{column}} de la clave no está en el resultado",
+      "keyNull": "la clave tiene NULL en {{column}}",
+      "keyNotComparable": "la clave {{column}} no se compara por igualdad",
+      "edited": "la celda tiene un cambio sin guardar",
+      "newRow": "la fila todavía no está en la tabla",
+      "nested": "el valor está dentro de otro campo: el visor lee completos solo los campos de primer nivel"
+    },
+    "loadBinaryNo": "{{engine}} todavía no escribe binarios en el código de cambios: cargá el archivo con un script propio.",
+    "cutNoEdit": "El valor está cortado: editarlo escribiría solo una parte. Usá Cargar desde archivo… en el visor."
   }
 }

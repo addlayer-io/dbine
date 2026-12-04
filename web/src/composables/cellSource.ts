@@ -1,6 +1,7 @@
 import type { CellAddress } from '../api/cells';
 import type { TableSchema } from '../api/schema-types';
 import type { Cell, ObjectRef, ResultColumn } from '../api/types';
+import { t } from '../i18n';
 import { comparableType } from './gridEdit';
 
 // Where a result's cell lives, for the value viewer's whole-value read
@@ -30,10 +31,10 @@ export interface CellSource {
 
 /** Why a cell has no address. */
 export type NoAddress =
-  | { reason: 'noRead' }
-  | { reason: 'expression' }
-  | { reason: 'noKey' }
+  | { reason: 'noRead' | 'expression' | 'noKey' | 'newRow' | 'edited' }
   | { reason: 'keyMissing' | 'keyNull' | 'keyNotComparable'; column: string };
+
+export const isAddress = (a: CellAddress | NoAddress): a is CellAddress => !('reason' in a);
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -55,6 +56,29 @@ export function cellAddress(s: CellSource, columns: ResultColumn[], row: Cell[],
     key.push([k, row[i]]);
   }
   return { connectionId: s.connectionId, database: s.database, table: s.table, key, column, types: columns };
+}
+
+/** The address of a grid's cell: none for a row not in the table yet or a
+ *  cell with a change not saved (the table has another value), nor without a
+ *  source (the result's table isn't known). */
+export function addressFor(
+  s: CellSource | null | undefined, columns: ResultColumn[], row: Cell[], c: number, state: { added: boolean; edited: boolean },
+): CellAddress | NoAddress {
+  if (!s || s.noRead || !s.table) return { reason: 'noRead' };
+  if (state.added) return { reason: 'newRow' };
+  if (state.edited) return { reason: 'edited' };
+  return cellAddress(s, columns, row, c);
+}
+
+/** Why a cell has no address, as the viewer says it. */
+export function noAddressText(n: NoAddress, s: CellSource | null | undefined): string {
+  switch (n.reason) {
+    case 'noRead': return s?.noRead ?? t('results:viewer.reasons.noTable');
+    case 'keyMissing':
+    case 'keyNull':
+    case 'keyNotComparable': return t(`results:viewer.reasons.${n.reason}`, { column: n.column });
+    default: return t(`results:viewer.reasons.${n.reason}`);
+  }
 }
 
 /** The unique key of `table` that identifies a row of a result with these

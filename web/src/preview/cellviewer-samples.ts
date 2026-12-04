@@ -83,18 +83,34 @@ export const sampleAddress: CellAddress = {
   types: [],
 };
 
-/** A fake backend for the whole read: `cell_value` answers after a moment, `cancel_query` does nothing. */
-export function installCellValueMock(whole: Cell) {
+/** A fake backend for the viewer: `cell_value` answers after a moment with
+ *  `whole` (by column when it's a record), the file dialog picks a file and
+ *  `read_value_file` reads it as `file`; `cancel_query` does nothing. */
+export function installCellValueMock(whole: Cell | Record<string, Cell>, file: string = hex(PDF)) {
   let cb = 0;
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     transformCallback: () => ++cb,
     unregisterCallback: () => {},
-    invoke: async (cmd: string) => {
+    invoke: async (cmd: string, payload?: { args?: { column?: string } }) => {
       if (cmd === 'cell_value') {
         await new Promise((r) => setTimeout(r, 900));
-        return { value: whole, found: true, truncated: false };
+        const value = whole !== null && typeof whole === 'object' ? whole[payload?.args?.column ?? ''] ?? null : whole;
+        return { value, found: true, truncated: false };
       }
+      if (cmd === 'plugin:dialog|open') return '/tmp/foto.png';
+      if (cmd === 'read_value_file') return { value: file, size: (file.length - 2) / 2 };
       return null;
     },
+  };
+}
+
+/** A grid of a table with a cut picture and a cut long text, for `?view=cellgrid`. */
+export function cellGridSample() {
+  const png = cellViewerSample('cut');
+  const longText = 'x'.repeat(70000) + 'ñ';
+  return {
+    columns: [{ name: 'id', type_name: 'INT' }, { name: 'foto', type_name: 'LONGBLOB' }, { name: 'nota', type_name: 'LONGTEXT' }],
+    rows: [[1, png.value, 'corta'], [2, png.value, longText.slice(0, 65536) + '…']] as Cell[][],
+    whole: { foto: png.whole ?? null, nota: longText } as Record<string, Cell>,
   };
 }

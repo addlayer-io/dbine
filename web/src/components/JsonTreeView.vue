@@ -10,6 +10,9 @@ import { columnKind, parseFilter, type FilterState } from '../composables/gridFi
 import { isSaveShortcut } from '../composables/shortcuts';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import CellViewer from './CellViewer.vue';
+import type { CellAddress } from '../api/cells';
+import { addressFor, isAddress, noAddressText, type CellSource } from '../composables/cellSource';
+import { editsInline } from '../composables/cellValue';
 import CodeEditor from './CodeEditor.vue';
 
 // The result as a tree: one node per row (a document), its fields under it,
@@ -47,6 +50,8 @@ const props = defineProps<{
   noDeleteReason?: string | null;
   /** Levels open when it shows (the value viewer's JSON view). */
   openLevels?: number;
+  /** Where the value viewer reads a cut value whole (composables/cellSource.ts). */
+  cellSource?: CellSource | null;
 }>();
 const emit = defineEmits<{
   filter: [column: string, state: FilterState | null];
@@ -463,8 +468,10 @@ const isDeletedRow = (r: number) => !!props.deleted?.has(r);
 /** A row's values can be edited: the result's when editable, new rows when
  *  rows can be added. `_id` (the key) isn't edited here. */
 const canEditRow = (r: number) => (r >= base.value ? !!props.insertable : !!props.editable);
+/** A value the grid cut: edited in place, only its part would be written back (the viewer shows it). */
+const isCutNode = (n: TreeNode) => typeof n.value === 'string' && !editsInline(n.value, n.path.length === 1 ? props.columns[colIndex(n.key ?? undefined)]?.type_name ?? '' : '');
 function canEditNode(n: TreeNode) {
-  return n.path.length > 0 && n.kind !== 'chunk' && !(n.path.length === 1 && n.key === '_id') && canEditRow(n.row) && !isDeletedRow(n.row);
+  return n.path.length > 0 && n.kind !== 'chunk' && !(n.path.length === 1 && n.key === '_id') && canEditRow(n.row) && !isDeletedRow(n.row) && !isCutNode(n);
 }
 function explainNoEdit(n: TreeNode) {
   if (isDeletedRow(n.row)) { ElMessage.info({ message: t('results:grid.rowDeleted'), duration: 3500 }); return; }
@@ -614,11 +621,25 @@ function copyValue(n: TreeNode) { copy(asJson(n)); }
 function pathText(n: TreeNode): string {
   return n.path.reduce<string>((acc, s) => (typeof s === 'number' ? `${acc}[${s}]` : acc ? `${acc}.${s}` : s), '');
 }
-const viewer = ref<{ title: string; value: Cell; vector: VectorMeta | null } | null>(null);
+const viewer = ref<{
+  title: string; value: Cell; vector: VectorMeta | null; column: ResultColumn | null; address: CellAddress | null; noRead: string | null;
+} | null>(null);
 function openViewer(n: TreeNode) {
-  // A field of a vector column shows as a vector (its dimensions, norm…).
-  const col = n.path.length === 1 && n.kind !== 'chunk' ? props.columns.find((c) => c.name === n.key) : undefined;
-  viewer.value = { title: pathText(n) || keyText(n), value: asJson(n), vector: vectorMeta(col) };
+  // A field of a vector column shows as a vector (its dimensions, norm…). A
+  // top-level field the grid cut is read whole by its row's key, as in the grid.
+  const c = n.path.length === 1 && n.kind !== 'chunk' ? colIndex(n.key ?? undefined) : -1;
+  const col = c >= 0 ? props.columns[c] : undefined;
+  let address: CellAddress | null = null;
+  let noRead: string | null = null;
+  if (col) {
+    const edited = !!props.edits?.[n.row] && c in props.edits[n.row];
+    const at = addressFor(props.cellSource, props.columns, props.rows[n.row] ?? [], c, { added: n.row >= base.value, edited });
+    if (isAddress(at)) address = at;
+    else noRead = noAddressText(at, props.cellSource);
+  } else {
+    noRead = t('results:viewer.reasons.nested');
+  }
+  viewer.value = { title: pathText(n) || keyText(n), value: asJson(n), vector: vectorMeta(col), column: col ?? null, address, noRead };
 }
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
 function onContext(e: MouseEvent, i: number) {
@@ -741,7 +762,16 @@ function onContext(e: MouseEvent, i: number) {
       <div v-if="!flat.length" class="jt-empty nm-muted">{{ search ? $t('results:tree.noMatches') : $t('results:tree.empty') }}</div>
     </div>
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
-    <CellViewer v-if="viewer" :title="viewer.title" :value="viewer.value" :vector="viewer.vector" @close="viewer = null" />
+    <CellViewer
+      v-if="viewer"
+      :title="viewer.title"
+      :value="viewer.value"
+      :vector="viewer.vector"
+      :column="viewer.column"
+      :address="viewer.address"
+      :no-read="viewer.noRead"
+      @close="viewer = null"
+    />
     <el-dialog
       :model-value="!!jsonEdit"
       :title="jsonEdit ? $t('results:tree.editJsonTitle', { path: pathText(jsonEdit.node) }) : ''"

@@ -31,6 +31,7 @@
 //   update_script would get under it)|vecviewer[&col=embedding|cuantizado|terminos] (a vector in the cell viewer)
 // |cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no] (the value viewer's views: an SVG with a script shows as a
 //   picture only; &kind=cut a cut PNG, read whole by a fake backend with &read=1: preview/cellviewer-samples.ts)
+// |cellgrid[&nokey=1][&engine=no] (the viewer from an editable grid: cut values read whole by their key, "Cargar desde archivo…")
 // |designer&engine=pgvector|oracle[&new=1][&section=indexes][&alter=1][&vtype=<the vector column's type>] (vector indexes in the
 //   table designer: preview/samples.ts; &alter=1 edits the table in place, &vtype=FLOAT[3]|Array(Float32)|float_vector(3)|… the types
 //   other engines keep vectors in)
@@ -100,7 +101,8 @@ import {
   sampleDesignerInitialPgvector, sampleDesignerOracleVector, sampleDesignerPgvector, sampleVectorDocuments, sampleVectorResult,
 } from './samples';
 import CellViewer from '../components/CellViewer.vue';
-import { cellViewerSample, installCellValueMock, sampleAddress } from './cellviewer-samples';
+import { cellGridSample, cellViewerSample, installCellValueMock, sampleAddress } from './cellviewer-samples';
+import type { CellSource } from '../composables/cellSource';
 import { buildChanges, buildInserts } from '../composables/gridEdit';
 import { rowsForScripts } from '../composables/vector';
 import AddDocumentDialog from '../components/AddDocumentDialog.vue';
@@ -472,6 +474,32 @@ function cellViewerView() {
   });
 }
 
+// view=cellgrid[&nokey=1][&engine=no]: the value viewer opened from an
+// editable grid over a fake backend; the edits show under it.
+const pvCellEdits = reactive<Record<number, Record<number, Cell>>>({});
+function cellGridView() {
+  const { columns, rows, whole } = cellGridSample();
+  installCellValueMock(whole, '0x89504E470D0A1A0A0000000D49484452');
+  const cellSource: CellSource = {
+    connectionId: 'x', database: 'tienda', dialect: 'mysql', engine: 'MySQL',
+    table: { kind: 'table', schema: null, name: 'productos' },
+    columnOf: (n) => n,
+    keyColumns: params.get('nokey') ? null : ['id'],
+    noRead: params.get('engine') === 'no' ? 'MySQL no lee un valor por su clave' : null,
+    binaryEdits: true,
+  };
+  return h('div', { style: 'flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--ide-editor)' }, [
+    h('div', { style: 'flex: 1; min-height: 0; display: flex; flex-direction: column' }, [h(ResultGrid, {
+      columns, rows, editable: true, edits: pvCellEdits, cellSource,
+      onEdit: (r: number, c: number, v: Cell | undefined) => {
+        const set = (pvCellEdits[r] ??= {});
+        if (v === undefined) delete set[c]; else set[c] = v;
+      },
+    })]),
+    h('pre', { id: 'pv-edits', style: 'height: 20vh; margin: 0; padding: 6px 10px; font-size: 11px; border-top: 1px solid var(--nm-border); color: var(--nm-text)' }, JSON.stringify(pvCellEdits)),
+  ]);
+}
+
 // view=filters: the column filter row, filtering the sample locally, and
 // the header sort the way a table's data has it (the parent sorts).
 const pvFilters = ref<Record<string, FilterState>>({});
@@ -611,6 +639,7 @@ const app = createApp({
           })
         : view === 'vecviewer' ? vecViewerView()
         : view === 'cellviewer' ? cellViewerView()
+        : view === 'cellgrid' ? cellGridView()
         : view === 'results' && params.get('set') === 'vectors' ? vectorsView()
         : view === 'results' && params.get('set') === 'search' ? searchResultsView()
         : view === 'results'
