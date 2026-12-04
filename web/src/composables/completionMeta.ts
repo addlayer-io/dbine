@@ -57,8 +57,9 @@ export function isIdentity(type: string, autoIncrement: boolean): boolean {
 
 /** `timestamp` is a row version, written by the server: on SQL Server's
  *  dialect and on SAP ASE (driver `sybase`). SAP SQL Anywhere shares ASE's
- *  `sybase` dialect, but its `timestamp` is a date, so the driver decides. */
-function rowversionTimestamp(dialect: string, driverId: string): boolean {
+ *  `sybase` dialect, but its `timestamp` is a date, so the driver decides.
+ *  Also the grid's edit keys' rule (gridEdit.comparableType). */
+export function rowversionTimestamp(dialect: string, driverId: string): boolean {
   return dialect === 'mssql' || (dialect === 'sybase' && driverId === 'sybase');
 }
 

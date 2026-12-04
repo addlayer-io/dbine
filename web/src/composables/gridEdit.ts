@@ -1,6 +1,7 @@
 import type { Cell, ObjectRef, ResultColumn } from '../api/types';
 import { t } from '../i18n';
 import { useConnectionsStore } from '../stores/connections';
+import { rowversionTimestamp } from './completionMeta';
 import { blockCommentEnd, nestsComments } from './sqlLexer';
 import { isDense, parseVector, scriptValue, vectorMeta } from './vector';
 
@@ -251,28 +252,33 @@ export function sameValue(a: Cell, b: Cell) {
 
 /** Column types whose values can't be matched with `=` in a WHERE, or come
  *  cut (binary is shown as `0x…` hex, up to 1 KiB): binary, LOBs, XML,
- *  spatial (and vectors: `comparableType`). SQL Server's legacy `text` and `timestamp` (rowversion) can't
- *  be compared either. Only the column's type decides: a text value that
+ *  spatial (and vectors: `comparableType`). SQL Server's and SAP ASE's legacy `text`, and their
+ *  `timestamp` (rowversion), can't be compared either. Only the column's type decides: a text value that
  *  reads like hex (`'0xAB'`) is still compared, or the WHERE would match
  *  more rows than the one edited. */
 const UNCOMPARABLE = /blob|binary|bytea|^bytes\b|^byte$|bindata|bytearray|octets|image|clob|ntext|xml|geometry|geography|^raw$|long raw|hierarchyid|sql_variant/i;
 
 /** Whether a WHERE can match the column's values with `=`. Never a vector
  *  column (the driver's mark, or a vector type name): engines compare them
- *  approximately or not at all, and their text isn't the stored value. */
-export function comparableType(col: ResultColumn | undefined, dialect: string) {
+ *  approximately or not at all, and their text isn't the stored value.
+ *  `driverId` tells SAP ASE from SAP SQL Anywhere, which share the
+ *  `sybase` dialect (completionMeta.rowversionTimestamp). */
+export function comparableType(col: ResultColumn | undefined, dialect: string, driverId = '') {
   if (vectorMeta(col)) return false;
   const ty = col?.type_name ?? '';
-  // SQL Server's `timestamp` is rowversion (binary), not a date.
-  return !UNCOMPARABLE.test(ty) && !((dialect === 'mssql' || dialect === 'sybase') && /^(text|timestamp|rowversion)$/i.test(ty));
+  if (UNCOMPARABLE.test(ty)) return false;
+  // SQL Server's and ASE's `timestamp` is rowversion (binary); SQL
+  // Anywhere's is a date.
+  if (/^(timestamp|rowversion)$/i.test(ty)) return !rowversionTimestamp(dialect, driverId);
+  return !((dialect === 'mssql' || dialect === 'sybase') && /^text$/i.test(ty));
 }
 
 /** Columns left out of an all-columns WHERE (their values can't be
  *  compared): exactly the ones `rowKey` leaves out. */
-export function skippedKeyColumns(columns: ResultColumn[], setup: EditSetup, dialect: string): string[] {
+export function skippedKeyColumns(columns: ResultColumn[], setup: EditSetup, dialect: string, driverId = ''): string[] {
   if (!setup.all) return [];
   const byName = new Map(columns.map((c) => [c.name, c]));
-  return setup.keyColumns.filter((k) => !comparableType(byName.get(k), dialect));
+  return setup.keyColumns.filter((k) => !comparableType(byName.get(k), dialect, driverId));
 }
 
 /** Whether `x` is one float32 exactly: its whole value, or the shortest
@@ -305,14 +311,14 @@ function identityVector(col: ResultColumn | undefined, v: Cell, setup: EditSetup
  * (throws, with the reason), except a vector where the driver keys each row
  * by it (Ahnlich): it goes as its numbers.
  */
-export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = ''): [string, ScriptValue][] {
+export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = '', driverId = ''): [string, ScriptValue][] {
   const names = columns.map((c) => c.name);
   const key: [string, ScriptValue][] = [];
   for (const k of setup.keyColumns) {
     const i = names.indexOf(k);
     const v = row[i] ?? null;
     const vector = identityVector(columns[i], v, setup);
-    if (comparableType(columns[i], dialect)) key.push([k, v]);
+    if (comparableType(columns[i], dialect, driverId)) key.push([k, v]);
     else if (vector) key.push([k, vector]);
     else if (!setup.all) throw new Error(t('core:gridEdit.keyNotComparable', { column: k }));
   }
@@ -323,7 +329,7 @@ export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, d
 /** The edits as changes: key = original key values, set = new values (a
  *  vector's as its numbers, in `row` too). Rows in `skip` (marked for
  *  deletion) are left out. */
-export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set()): RowChange[] {
+export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set(), driverId = ''): RowChange[] {
   const names = columns.map((c) => c.name);
   const metas = columns.map(vectorMeta);
   return Object.entries(edits)
@@ -332,7 +338,7 @@ export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edi
       const row = rows[Number(r)];
       const set = Object.entries(cells).map(([c, v]) => [names[Number(c)], scriptValue(metas[Number(c)], v)] as [string, ScriptValue]);
       return {
-        key: rowKey(columns, row, setup, dialect),
+        key: rowKey(columns, row, setup, dialect, driverId),
         set,
         row: names.map((c, i) => [c, scriptValue(metas[i], row[i] ?? null)] as [string, ScriptValue]),
       };

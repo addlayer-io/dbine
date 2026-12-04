@@ -426,6 +426,9 @@ function follow(link: FkLink, row: number) {
 // searches its nearest rows with the driver's native query, opened in a new
 // query that runs at once, so the user sees what ran.
 const searchSpec = computed(() => (props.editSource ? conns.driverOf(props.editSource.connectionId)?.vector_search ?? null : null));
+/** The edited connection's driver: it tells SAP ASE from SAP SQL Anywhere,
+ *  which share a dialect, for the WHERE's key columns (gridEdit.comparableType). */
+const editDriverId = computed(() => (props.editSource ? conns.driverOf(props.editSource.connectionId)?.id ?? '' : ''));
 const similarColumns = computed(() => {
   const s = setup.value;
   if (!s || typeof s === 'string' || !current.value) return [];
@@ -539,7 +542,7 @@ async function copyScript(format: 'sql_insert' | 'sql_update', columns: ResultCo
   const metas = columns.map(vectorMeta);
   // SET every column the WHERE leaves out (as the generic copy does).
   const changes = rows.map((row) => {
-    const key = rowKey(columns, row, s, props.dialect ?? '');
+    const key = rowKey(columns, row, s, props.dialect ?? '', editDriverId.value);
     const inKey = new Set(key.map(([n]) => n));
     return { key, set: names.flatMap((n, i) => (inKey.has(n) ? [] : [[n, scriptValue(metas[i], row[i] ?? null)] as [string, ScriptValue]])), row: [] };
   }).filter((ch) => ch.set.length);
@@ -616,7 +619,7 @@ const editNote = computed(() => {
   const s = setup.value;
   const r = current.value;
   if (!s || typeof s === 'string' || !r) return null;
-  const skipped = skippedKeyColumns(r.columns, s, props.dialect ?? '');
+  const skipped = skippedKeyColumns(r.columns, s, props.dialect ?? '', editDriverId.value);
   // Vector columns are said apart: they aren't binary or large values.
   const isVec = (n: string) => !!vectorMeta(r.columns.find((c) => c.name === n));
   const others = skipped.filter((n) => !isVec(n));
@@ -729,10 +732,10 @@ async function generate() {
   const dialect = props.dialect ?? '';
   try {
     const editable = !!s && typeof s === 'object' && !!r;
-    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value) : [])
+    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value, editDriverId.value) : [])
       .map((ch) => ({ ...ch, set: asDocPairs(r!.columns, ch.set), row: asDocPairs(r!.columns, ch.row) }));
     // In row order, so the script reads like the grid.
-    const keys = editable ? [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, dialect)) : [];
+    const keys = editable ? [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, dialect, editDriverId.value)) : [];
     const inserts = [...(r ? buildInserts(r.columns, currentAdded.value).map((row) => asDocPairs(r.columns, row)) : []), ...docs.value.map((d) => Object.entries(d))];
     if (!changes.length && !keys.length && !inserts.length) { code.value = ''; codeError.value = null; return; }
     // Without deletes / inserts the call stays as before (older behavior, same code).
