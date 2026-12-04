@@ -5,6 +5,7 @@ import { computed, h, onErrorCaptured, onMounted, onUnmounted, reactive, ref, sh
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'i18next-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { errorKind, errorMessage } from '../api/client';
 import { compareApi, type CodeObject, type SyncConfirmItem, type SyncRunResult, type SyncScript } from '../api/compare';
 import { tb } from '../i18n/backend';
@@ -289,7 +290,7 @@ const marks = computed(() => (editing.value ? editMarks(draft.value) : undefined
 async function discardAsked(): Promise<boolean> {
   const count = changes.value.length;
   if (!count) return true;
-  return ElMessageBox.confirm(t('diagram:edit.discardConfirm', { count }), t('diagram:edit.discard'), {
+  return confirmBox(t('diagram:edit.discardConfirm', { count }), t('diagram:edit.discard'), {
     type: 'warning', confirmButtonText: t('diagram:edit.discard'), cancelButtonText: t('common:cancel'),
   }).then(() => true, () => false);
 }
@@ -411,7 +412,7 @@ function confirmDelete(text: string, deps: Dependent[], checks: { name: string |
       h('ul', checks.map((c) => h('li', h('code', c.name ? `${c.name}: ${c.expression}` : c.expression)))),
     ] : []),
   ]);
-  return ElMessageBox.confirm(message, t('common:delete'), {
+  return confirmBox(message, t('common:delete'), {
     type: 'warning', confirmButtonText: t('common:delete'), cancelButtonText: t('common:cancel'),
   }).then(() => true, () => false);
 }
@@ -517,7 +518,7 @@ function confirmRun(lost: string[], warnings: string[]): Promise<boolean> {
     ...(lost.length ? [h('p', t('diagram:review.lostConfirm')), h('ul', lost.map((x) => h('li', h('code', x))))] : []),
     ...(warnings.length ? [h('ul', warnings.map((w) => h('li', `${tb(w)}`)))] : []),
   ]);
-  return ElMessageBox.confirm(message, t('designer:alter.warningsTitle'), {
+  return confirmBox(message, t('designer:alter.warningsTitle'), {
     type: 'warning', confirmButtonText: t('designer:alter.runAnyway'), cancelButtonText: t('common:cancel'),
   }).then(() => true, () => false);
 }

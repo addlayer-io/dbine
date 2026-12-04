@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { projectsApi, unsavedFilesApi } from '../api/projects';
@@ -181,7 +182,7 @@ async function newFolder(dir: string) {
 }
 async function remove(e: FsEntry) {
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t(e.is_dir ? 'projects:files.deleteFolderAsk' : 'projects:files.deleteFileAsk', { name: e.path }),
       t('projects:files.deleteTitle'),
       { type: 'warning', confirmButtonText: t('common:delete'), cancelButtonText: t('common:cancel'), confirmButtonClass: 'el-button--danger' },
@@ -229,18 +230,18 @@ async function formatEntries(targets: FsEntry[]) {
   try {
     if (!safe.length) {
       const ask = st?.is_repo ? 'format:bulk.onlyRisky' : 'format:bulk.askNoGit';
-      await ElMessageBox.confirm(t(ask, { count: risky.length }), t('format:bulk.menu'), anyway);
+      await confirmBox(t(ask, { count: risky.length }), t('format:bulk.menu'), anyway);
       include = true;
     } else {
       const setApart = risky.length ? `\n\n${t('format:bulk.setApart', { count: risky.length })}` : '';
       try {
-        await ElMessageBox.confirm(t('format:bulk.ask', { count: safe.length }) + setApart, t('format:bulk.menu'), {
+        await confirmBox(t('format:bulk.ask', { count: safe.length }) + setApart, t('format:bulk.menu'), {
           type: 'info', confirmButtonText: t('format:bulk.menu'), cancelButtonText: risky.length ? t('format:bulk.includeAll') : t('common:cancel'),
           distinguishCancelAndClose: true, customStyle: { whiteSpace: 'pre-wrap' },
         });
       } catch (action) {
         if (action !== 'cancel' || !risky.length) return;
-        await ElMessageBox.confirm(t('format:bulk.includeWarn', { count: risky.length }), t('format:bulk.menu'), anyway);
+        await confirmBox(t('format:bulk.includeWarn', { count: risky.length }), t('format:bulk.menu'), anyway);
         include = true;
       }
     }

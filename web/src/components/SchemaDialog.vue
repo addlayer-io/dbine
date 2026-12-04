@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { api, errorMessage } from '../api/client';
 import { schemasApi, type SchemaGrant } from '../api/schemas';
@@ -153,7 +154,7 @@ async function run() {
   const target = props.mode === 'create' ? name.value.trim() : props.schema ?? '';
   const withContent = props.mode === 'drop' && cascade.value;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       props.mode === 'create'
         ? t('schemas:confirmCreate', { name: target, db: where.value })
         : t(withContent ? 'schemas:confirmDropCascade' : 'schemas:confirmDrop', { name: target, db: where.value }),

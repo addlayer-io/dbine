@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useTranslation } from 'i18next-vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../../composables/confirm';
 import { notebookApi } from '../../api/notebook';
 import type { FileGrant } from '../../api/types';
 import { locale } from '../../i18n';
@@ -57,7 +58,7 @@ async function remove(g: FileGrant) {
 }
 async function clearAll() {
   try {
-    await ElMessageBox.confirm(t('notebook:fileGrants.clearConfirm', { count: grants.value.length }), t('notebook:fileGrants.clearAll'), {
+    await confirmBox(t('notebook:fileGrants.clearConfirm', { count: grants.value.length }), t('notebook:fileGrants.clearAll'), {
       confirmButtonText: t('notebook:fileGrants.clearAll'), cancelButtonText: t('common:cancel'), type: 'warning',
     });
   } catch {

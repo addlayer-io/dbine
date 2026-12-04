@@ -12,7 +12,8 @@ const task = moduleShallowRef<ModuleTaskHandle | null>(null);
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import { api, errorKind, errorMessage } from '../api/client';
@@ -154,7 +155,7 @@ watch(visible, (v) => { if (v) void loadResultsStatus(); }, { immediate: true })
 async function clearStoredResults(ask = true) {
   if (ask) {
     try {
-      await ElMessageBox.confirm(t('settings:general.clearResultsConfirm'), t('settings:general.clearResultsTitle'), {
+      await confirmBox(t('settings:general.clearResultsConfirm'), t('settings:general.clearResultsTitle'), {
         type: 'warning', confirmButtonText: t('settings:general.clearResultsOk'), cancelButtonText: t('common:cancel'),
       });
     } catch { return; }
@@ -409,7 +410,7 @@ async function act(label: string, fn: () => Promise<unknown>, opts: ActOptions =
 async function setupUpload() {
   if (remote.value && form.replace) {
     try {
-      await ElMessageBox.confirm(
+      await confirmBox(
         t('settings:sync.replaceConfirm', { device: remote.value.device, provider: providerLabel.value }),
         t('settings:sync.replaceTitle'), { confirmButtonText: t('settings:sync.replace'), cancelButtonText: t('common:cancel'), type: 'warning' },
       );
@@ -419,7 +420,7 @@ async function setupUpload() {
 }
 async function setupRestore() {
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('settings:sync.restoreSetupConfirm'),
       t('settings:sync.restoreHere'), { confirmButtonText: t('settings:sync.restore'), cancelButtonText: t('common:cancel'), type: 'warning' },
     );
@@ -429,7 +430,7 @@ async function setupRestore() {
 
 async function restoreNow() {
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('settings:sync.restoreNowConfirm', { provider: providerLabel.value }),
       t('settings:sync.restoreFromCloud'), { confirmButtonText: t('settings:sync.restore'), cancelButtonText: t('common:cancel'), type: 'warning' },
     );
@@ -457,7 +458,7 @@ async function changePassphrase() {
 async function disconnect() {
   let deleteRemote = false;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('settings:sync.disconnectConfirm'),
       t('common:disconnect'), {
         confirmButtonText: t('common:disconnect'), cancelButtonText: t('common:cancel'), type: 'warning',
@@ -466,7 +467,7 @@ async function disconnect() {
     );
   } catch { return; }
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('settings:sync.deleteRemoteConfirm', { provider: providerLabel.value }),
       t('settings:sync.deleteRemoteTitle'), { confirmButtonText: t('settings:sync.deleteRemote'), cancelButtonText: t('settings:sync.keepRemote'), type: 'warning', distinguishCancelAndClose: true },
     );
@@ -497,7 +498,7 @@ async function loadBackups() {
 }
 async function restoreBackup(b: LocalBackup) {
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('settings:sync.restoreLocalConfirm', { date: fmtDate(b.updated_at) }),
       t('settings:sync.restoreLocalTitle'), { confirmButtonText: t('settings:sync.restore'), cancelButtonText: t('common:cancel'), type: 'warning' },
     );

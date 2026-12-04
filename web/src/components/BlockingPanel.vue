@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { locksApi, type BlockedSession } from '../api/locks';
@@ -53,7 +54,7 @@ function waited(ms: number | null): string {
 
 async function kill(s: BlockedSession) {
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('locks:killConfirm', { id: s.id, user: s.user ?? '?' }) + (s.sql ? `\n\n${s.sql.slice(0, 400)}` : ''),
       t('locks:killTitle'),
       { confirmButtonText: t('locks:kill'), cancelButtonText: t('common:cancel'), type: 'warning', customStyle: { whiteSpace: 'pre-wrap' } },

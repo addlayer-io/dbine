@@ -7,6 +7,10 @@ import { keepsQuiet, REASON_KEYS, type ConfirmRow } from '../composables/runConf
 // connection; `production`, any statement that changes data or structure on
 // a production database, with "No volver a preguntar en esta pestaña".
 // Nothing ran: "Ejecutar" runs the whole script as it was sent.
+// The focus starts on the dialog, not on "Ejecutar", and Enter never runs:
+// not the key press that started the run (composables/confirm.ts holds it
+// back), not a second one tapped by reflex. A click runs, or Tab to
+// "Ejecutar" and Enter or Space.
 
 const props = defineProps<{
   mode: 'destructive' | 'production';

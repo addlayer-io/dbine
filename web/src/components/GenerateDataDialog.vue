@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import type { ObjectRef } from '../api/types';
@@ -81,7 +82,7 @@ async function generate() {
   if (!preview.value) return;
   const conn = conns.byId(props.connectionId);
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('dataGen:confirm', { count: count.value.toLocaleString(), table: props.table.name, connection: conn?.name ?? '' }),
       t('dataGen:title'),
       { confirmButtonText: t('dataGen:generate'), cancelButtonText: t('common:cancel'), type: 'warning' },

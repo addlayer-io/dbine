@@ -2,7 +2,8 @@
 import ConnectionState from '../components/ConnectionState.vue';
 import { useConnectionGate } from '../composables/connectionGate';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { invoke } from '@tauri-apps/api/core';
 import { open as openDialog, save } from '@tauri-apps/plugin-dialog';
 import { pickerOptions } from '../composables/filePicker';
@@ -199,7 +200,7 @@ async function runRestoreCopy() {
   const c = restoreCopy.copy;
   if (!c) return;
   try {
-    await ElMessageBox.confirm(t('backups:restoreCopy.confirm', { db: restoreCopy.database || c.database }), t('backups:restoreCopy.title'), {
+    await confirmBox(t('backups:restoreCopy.confirm', { db: restoreCopy.database || c.database }), t('backups:restoreCopy.title'), {
       type: 'warning', confirmButtonText: t('backups:restore'), cancelButtonText: t('common:cancel'),
     });
   } catch { return; }
@@ -268,7 +269,7 @@ function cancelRestoreCopy() {
 async function deleteCopy(c: BackupCopy) {
   let deleteFile = true;
   try {
-    await ElMessageBox.confirm(t('backups:deleteCopy.message', { path: c.path }), t('backups:deleteCopy.title'), {
+    await confirmBox(t('backups:deleteCopy.message', { path: c.path }), t('backups:deleteCopy.title'), {
       type: 'warning',
       distinguishCancelAndClose: true,
       confirmButtonText: t('backups:deleteCopy.withFile'),

@@ -9,7 +9,8 @@ const all = moduleRef(false);
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
@@ -96,7 +97,7 @@ async function checkUpdates() {
 
 async function rollback(p: DriverPackage) {
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('dialogs:drivers.rollbackConfirm', { label: p.label, version: p.version, previous: p.previous }),
       t('dialogs:drivers.rollback'),
       { confirmButtonText: t('dialogs:drivers.rollback'), cancelButtonText: t('common:cancel'), type: 'warning' },

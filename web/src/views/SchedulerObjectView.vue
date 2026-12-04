@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useTranslation } from 'i18next-vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { errorMessage } from '../api/client';
 import { schedulerApi, type FormField, type FormRow, type FormSection, type ObjectForm, type SchedulerAction } from '../api/scheduler';
 import ConnectionState from '../components/ConnectionState.vue';
@@ -189,7 +190,7 @@ watch(() => [props.tab.connectionId, props.tab.objectKind, props.tab.objectId], 
 
 async function reload() {
   if (dirty.value) {
-    const ok = await ElMessageBox.confirm(t('scheduled:designer.dirtyReload', { name: name.value }), t('scheduled:designer.unsavedTitle'), {
+    const ok = await confirmBox(t('scheduled:designer.dirtyReload', { name: name.value }), t('scheduled:designer.unsavedTitle'), {
       type: 'warning', confirmButtonText: t('scheduled:designer.discard'), cancelButtonText: t('common:cancel'),
     }).then(() => true, () => false);
     if (!ok) return;
@@ -208,7 +209,7 @@ watch(() => store.changed?.seq, () => {
 // -- modified mark and closing -------------------------------------------------------------
 
 async function guardClose(): Promise<boolean> {
-  return ElMessageBox.confirm(t('scheduled:designer.dirtyClose', { name: name.value }), t('scheduled:designer.unsavedTitle'), {
+  return confirmBox(t('scheduled:designer.dirtyClose', { name: name.value }), t('scheduled:designer.unsavedTitle'), {
     type: 'warning', confirmButtonText: t('scheduled:designer.discard'), cancelButtonText: t('common:cancel'),
   }).then(() => true, () => false);
 }
@@ -284,7 +285,7 @@ async function scriptInQuery() {
   if (s === null) return;
   const masked = secretTyped.value;
   if (masked) {
-    const ok = await ElMessageBox.confirm(t('scheduled:designer.secretMasked'), t('scheduled:designer.openInQuery'), {
+    const ok = await confirmBox(t('scheduled:designer.secretMasked'), t('scheduled:designer.openInQuery'), {
       type: 'warning', confirmButtonText: t('scheduled:designer.openInQuery'), cancelButtonText: t('common:cancel'),
     }).then(() => true, () => false);
     if (!ok) return;

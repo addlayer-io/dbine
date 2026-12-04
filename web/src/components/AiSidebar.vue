@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { tb } from '../i18n/backend';
@@ -50,7 +51,7 @@ function when(ms: number) {
 }
 async function clearHistory() {
   try {
-    await ElMessageBox.confirm(t('ai:history.clearConfirm'), t('ai:history.clear'), { type: 'warning', confirmButtonText: t('ai:history.clear'), cancelButtonText: t('common:cancel') });
+    await confirmBox(t('ai:history.clearConfirm'), t('ai:history.clear'), { type: 'warning', confirmButtonText: t('ai:history.clear'), cancelButtonText: t('common:cancel') });
   } catch { return; }
   ai.clearHistory();
 }

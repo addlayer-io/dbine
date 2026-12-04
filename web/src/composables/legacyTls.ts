@@ -1,4 +1,4 @@
-import { ElMessageBox } from 'element-plus';
+import { confirmBox } from './confirm';
 import { errorDetail } from '../api/client';
 import { t } from '../i18n';
 
@@ -24,7 +24,7 @@ export async function askAllowLegacyTls(e: unknown): Promise<boolean> {
   const server = legacyTlsServer(e);
   if (!server) return false;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       `<p>${escape(t('connection:legacyTls.ask', { server }))}</p><p style="font-size:12px;opacity:.85">${escape(t('connection:legacyTls.askDetail'))}</p>`,
       t('connection:legacyTls.askTitle'),
       { confirmButtonText: t('connection:legacyTls.askConfirm'), cancelButtonText: t('common:cancel'), dangerouslyUseHTMLString: true, type: 'warning' },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { sshProfilesApi } from '../api/sshProfiles';
@@ -33,7 +34,7 @@ async function remove(p: ListedSshProfile) {
     ? `<p>${escape(t('tunnel:profiles.removeInUse', { name: p.name, count: used }))}</p><ul style="margin:6px 0 6px 18px">${list}</ul><p>${escape(t('tunnel:profiles.removeInUseAfter'))}</p>`
     : `<p>${escape(t('tunnel:profiles.removeConfirm', { name: p.name }))}</p>`;
   try {
-    await ElMessageBox.confirm(body, t('tunnel:profiles.removeTitle'), {
+    await confirmBox(body, t('tunnel:profiles.removeTitle'), {
       type: 'warning',
       dangerouslyUseHTMLString: true,
       confirmButtonText: t('tunnel:profiles.remove'),

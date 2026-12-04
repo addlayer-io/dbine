@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import type { DatabaseProperties, Field } from '../api/types';
@@ -100,7 +101,7 @@ async function apply() {
     sql,
   ].filter(Boolean).join('\n');
   try {
-    await ElMessageBox.confirm(body, t('dbProperties:confirmTitle', { name: props.database }), {
+    await confirmBox(body, t('dbProperties:confirmTitle', { name: props.database }), {
       confirmButtonText: t('dbProperties:apply'),
       cancelButtonText: t('common:cancel'),
       type: warnings.length ? 'warning' : 'info',
