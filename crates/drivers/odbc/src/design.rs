@@ -379,8 +379,10 @@ pub fn lookup_style(
 
 /// The foreign-key list's statement as one text (ODBC doesn't bind it):
 /// [`lookup_style`] of [`lookup_dialect`], the search as that dialect's
-/// string literal. A search for a backend [`lookup_dialect`] doesn't know
-/// is refused: written the wrong way, it could end its string early.
+/// string literal. For a backend [`lookup_dialect`] doesn't know, a search
+/// is refused (written the wrong way, it could end its string early), and
+/// so is a name with a backslash: such a backend may read it as an escape
+/// inside a quoted name (BigQuery, ClickHouse, Spanner), ending it early.
 #[allow(clippy::too_many_arguments)]
 pub fn lookup_text(
     p: &Preset,
@@ -395,6 +397,19 @@ pub fn lookup_text(
 ) -> Result<String> {
     use dbine_driver::lookup::{lookup_from, lookup_statement};
     let dialect = lookup_dialect(p, dbms);
+    if dialect.is_none() {
+        let names = [table.schema(), Some(table.name.as_str()), label_column]
+            .into_iter()
+            .flatten()
+            .chain(key_columns.iter().map(String::as_str));
+        for n in names {
+            if n.contains('\\') {
+                return Err(Error::Query(format!(
+                    "DBine no sabe cómo cita los nombres «{dbms}» y no busca filas por un nombre con «\\»: «{n}»"
+                )));
+            }
+        }
+    }
     let style = lookup_style(dialect.unwrap_or(p.dialect), quote, limit);
     let from = lookup_from(&style, table.schema(), &table.name);
     let statement = lookup_statement(&style, &from, key_columns, label_column, search, n)?;
@@ -2360,6 +2375,69 @@ mod tests {
         );
         // A preset of its own keeps its dialect, whatever the name says.
         assert_eq!(lookup_dialect(preset("db2"), "MySQL"), Some("db2"));
+    }
+
+    /// A backend it doesn't know may read `\` as an escape inside a quoted
+    /// name (BigQuery through Simba, ClickHouse, Spanner): `a\` then ends
+    /// the name early and the next name runs as SQL. Names with a backslash
+    /// aren't written for such a backend, not even without a search.
+    #[test]
+    fn the_generic_preset_refuses_backslashed_names_for_an_unknown_backend() {
+        let obj = |schema: Option<&str>, name: &str| dbine_driver::ObjectRef {
+            kind: "table".into(),
+            schema: schema.map(Into::into),
+            name: name.into(),
+        };
+        let run =
+            |dbms: &str, t: &dbine_driver::ObjectRef, keys: &[String], label: Option<&str>| {
+                lookup_text(
+                    preset("odbc"),
+                    dbms,
+                    Quote::Backtick,
+                    LimitStyle::Limit,
+                    t,
+                    keys,
+                    label,
+                    "",
+                    50,
+                )
+            };
+        let t = obj(Some("d"), "t");
+        let key = ["a\\".to_string()];
+        let label = Some(" FROM d.t; DELETE FROM d.t WHERE TRUE; --");
+        for dbms in ["Google BigQuery", "ClickHouse", "Google Cloud Spanner"] {
+            assert_eq!(lookup_dialect(preset("odbc"), dbms), None, "{dbms}");
+            assert!(
+                matches!(run(dbms, &t, &key, label), Err(Error::Query(_))),
+                "{dbms}"
+            );
+            let id = ["id".to_string()];
+            assert!(
+                matches!(run(dbms, &t, &id, Some("n\\")), Err(Error::Query(_))),
+                "{dbms}"
+            );
+            assert!(
+                matches!(
+                    run(dbms, &obj(Some("d"), "t\\"), &id, None),
+                    Err(Error::Query(_))
+                ),
+                "{dbms}"
+            );
+            assert!(
+                matches!(
+                    run(dbms, &obj(Some("d\\"), "t"), &id, None),
+                    Err(Error::Query(_))
+                ),
+                "{dbms}"
+            );
+            // Plain names still list the first rows.
+            assert_eq!(
+                run(dbms, &t, &id, Some("nombre")).unwrap(),
+                "SELECT `id`, `nombre` FROM `d`.`t` ORDER BY `id` LIMIT 50"
+            );
+        }
+        // A backend it knows quotes its own way: the same names go through.
+        assert!(run("MySQL", &t, &key, label).is_ok());
     }
 
     #[test]

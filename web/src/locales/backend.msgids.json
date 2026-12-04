@@ -12432,6 +12432,9 @@
  "DBine no sabe correr una tarea de tipo «{0}».": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
+ "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": [
+  "crates/drivers/odbc/src/design.rs"
+ ],
  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": [
   "crates/drivers/odbc/src/design.rs"
  ],
