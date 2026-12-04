@@ -1,27 +1,39 @@
 <script setup lang="ts">
 import ConnectionState from '../components/ConnectionState.vue';
 import { useConnectionGate } from '../composables/connectionGate';
-import { computed, onErrorCaptured, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue';
+import { computed, h, onErrorCaptured, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'i18next-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { errorKind, errorMessage } from '../api/client';
 import type { TableSchema } from '../api/schema-types';
 import { savedDiagramsApi, type DiagramLayout, type DiagramView, type SavedDiagram } from '../api/savedDiagrams';
+import type { DiagramRef } from '../api/savedDiagrams';
 import DatabaseDiagram from '../components/DatabaseDiagram.vue';
+import DiagramRelationDialog from '../components/DiagramRelationDialog.vue';
+import TableDesignerView from './TableDesignerView.vue';
 import { saveBinaryFile, saveTextFile } from '../composables/files';
 import {
   emptyLayout, keyOf, noteList, noteMap, positionList, positionMap, readLayout, uniqueName, visibleTables, type Pos,
 } from '../composables/diagramLayout';
+import {
+  addRelation, addTable, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable,
+  editMarks, entryOf, nameTaken, proposeFkName, relationIssues, relationText, startDraft, type ColumnRef, type Dependent, type Draft,
+} from '../composables/diagramDraft';
+import { renameSpec } from '../composables/rename';
+import { newQuery } from '../composables/actions';
 import { diagramSaves } from '../composables/savedDiagrams';
 import { dbKey, useConnectionsStore } from '../stores/connections';
-import { useTabsStore, type DiagramTab } from '../stores/tabs';
+import { closeGuards, useTabsStore, type DiagramTab } from '../stores/tabs';
 
 // The ER diagram tab: loads the database structure (tables, keys, foreign
 // keys, indexes) through the driver and draws it. A saved diagram
 // (docs/er-diagram.md) keeps the tables it shows, where, the zoom and a note
 // per table, saved a second after each change; the database's own diagram
 // keeps them while the tab is open and "Guardar diagrama…" saves them.
+// "Editar" changes the database from the diagram: the edits gather in a draft
+// (composables/diagramDraft.ts) that is never saved with the diagram, and
+// nothing reaches the database until its script is reviewed and run.
 
 const props = defineProps<{ tab: DiagramTab }>();
 const conns = useConnectionsStore();
@@ -82,6 +94,7 @@ async function load() {
     startPositions.value = positionMap(layout);
     startView.value = layout.view;
     schema.value = tables;
+    resetDraft();
   } catch (e) {
     error.value = errorMessage(e);
   } finally {
@@ -102,11 +115,17 @@ function retry() {
   load();
 }
 
+// -- the edit draft ---------------------------------------------------------------------------
+/** Every table as it will be once the pending changes run (none: as loaded). */
+const draft = shallowRef<Draft>(startDraft([]));
+const current = computed(() => currentTables(draft.value));
+const changes = computed(() => draftChanges(draft.value));
+
 /** The tables the canvas shows: all, or the diagram's subset. */
-const shown = computed(() => visibleTables(schema.value ?? [], layout.tables));
+const shown = computed(() => visibleTables(current.value, layout.tables));
 
 function openTable(x: { schema: string | null; name: string }) {
-  const kind = schema.value?.find((s) => s.schema === x.schema && s.name === x.name)?.kind ?? 'table';
+  const kind = current.value.find((s) => s.schema === x.schema && s.name === x.name)?.kind ?? 'table';
   tabs.openObject(props.tab.connectionId, props.tab.database, { kind, schema: x.schema, name: x.name }, 'data', false);
 }
 
@@ -176,19 +195,188 @@ const label = (x: { schema: string | null; name: string }) => (x.schema ? `${x.s
 const tableKeys = computed(() => new Set(shown.value.map((x) => keyOf(x.schema, x.name))));
 const listed = computed(() => {
   const q = tablesFilter.value.trim().toLowerCase();
-  return (schema.value ?? []).filter((x) => !q || label(x).toLowerCase().includes(q));
+  return current.value.filter((x) => !q || label(x).toLowerCase().includes(q));
 });
 function toggleTable(x: TableSchema, on: boolean) {
-  const all = schema.value ?? [];
+  const all = current.value;
   const now = new Set(tableKeys.value);
   if (on) now.add(keyOf(x.schema, x.name));
   else now.delete(keyOf(x.schema, x.name));
   layout.tables = all.filter((s) => now.has(keyOf(s.schema, s.name))).map((s) => ({ schema: s.schema, name: s.name }));
+  // Tables drawn here and not created yet leave the subset if they're discarded.
+  const known = new Set((schema.value ?? []).map((s) => keyOf(s.schema, s.name)));
+  for (const r of layout.tables) if (!known.has(keyOf(r.schema, r.name))) addedHere.add(keyOf(r.schema, r.name));
   changed();
 }
 function allTables() {
   layout.tables = null;
   changed();
+}
+
+// -- "Editar" ----------------------------------------------------------------------------------
+const driver = computed(() => conns.driverOf(props.tab.connectionId));
+const editGate = computed(() => canEditDiagram(driver.value, conns.byId(props.tab.connectionId)));
+const editing = ref(false);
+const diagramRef = ref<InstanceType<typeof DatabaseDiagram> | null>(null);
+/** The canvas' edit affordances: the designer's kind, and relations where it draws them. */
+const editProps = computed(() => {
+  const d = driver.value?.designer;
+  return editing.value && editGate.value === 'ok' && d ? { kind: d.kind, relations: d.foreign_keys } : null;
+});
+const marks = computed(() => (editing.value ? editMarks(draft.value) : undefined));
+
+/** Ask before pending changes are thrown away; true: go on. */
+async function discardAsked(): Promise<boolean> {
+  const count = changes.value.length;
+  if (!count) return true;
+  return ElMessageBox.confirm(t('diagram:edit.discardConfirm', { count }), t('diagram:edit.discard'), {
+    type: 'warning', confirmButtonText: t('diagram:edit.discard'), cancelButtonText: t('common:cancel'),
+  }).then(() => true, () => false);
+}
+/** Back to the database as loaded: tables drawn here leave the diagram's subset too. */
+function resetDraft() {
+  draft.value = startDraft(schema.value ?? []);
+  if (layout.tables) {
+    const known = new Set((schema.value ?? []).map((x) => keyOf(x.schema, x.name)));
+    const kept = layout.tables.filter((r) => known.has(keyOf(r.schema, r.name)) || !addedHere.has(keyOf(r.schema, r.name)));
+    if (kept.length !== layout.tables.length) { layout.tables = kept; changed(); }
+  }
+  addedHere.clear();
+}
+/** Tables drawn here and put in the diagram's subset (they leave it if discarded). */
+const addedHere = new Set<string>();
+
+async function toggleEdit() {
+  if (!editing.value) { editing.value = true; return; }
+  if (!(await discardAsked())) return;
+  resetDraft();
+  editing.value = false;
+}
+async function discard() {
+  if (!(await discardAsked())) return;
+  resetDraft();
+}
+// Closing the tab with pending changes asks first.
+watch(() => changes.value.length > 0, (pending) => {
+  if (pending) closeGuards.set(props.tab.id, discardAsked);
+  else closeGuards.delete(props.tab.id);
+});
+onUnmounted(() => closeGuards.delete(props.tab.id));
+
+// The side panel: the table designer on the draft's copy of a table.
+const panel = reactive<{ open: boolean; id: string | null; alter: boolean; initial?: TableSchema; base?: TableSchema }>({ open: false, id: null, alter: false });
+const schemaNames = computed(() => [...new Set(current.value.map((x) => x.schema ?? '').filter(Boolean))].sort());
+const existing = computed(() => current.value.map((x) => ({ schema: x.schema, name: x.name, columns: x.columns.map((c) => c.name) })));
+
+function newTable(at?: Pos) {
+  diagramRef.value?.placeNext(at ?? diagramRef.value.center());
+  Object.assign(panel, { open: true, id: null, alter: false, initial: undefined, base: undefined });
+}
+function editTable(ref: DiagramRef) {
+  const e = entryOf(draft.value, ref);
+  if (!e?.table) return;
+  Object.assign(panel, { open: true, id: e.id, alter: !!e.base, initial: e.table, base: e.base ?? undefined });
+}
+function onApply(table: TableSchema, baseline: TableSchema | null) {
+  const ref = { schema: table.schema, name: table.name };
+  if (nameTaken(draft.value, ref, panel.id)) {
+    ElMessage.error(t('diagram:edit.nameTaken', { name: label(table) }));
+    return;
+  }
+  const k = keyOf(table.schema, table.name);
+  if (panel.id === null) {
+    draft.value = addTable(draft.value, table);
+    if (layout.tables) {
+      layout.tables = [...layout.tables, ref];
+      addedHere.add(k);
+      changed();
+    }
+  } else {
+    const before = draft.value.entries.find((e) => e.id === panel.id)?.table;
+    const r = applyEdit(draft.value, panel.id, table, baseline);
+    draft.value = r.draft;
+    if (r.dropped.length) ElMessage.warning(t('diagram:edit.relationsDropped', { count: r.dropped.length }));
+    // A table drawn here, renamed: its card stays, and so does its place in the subset.
+    if (before && keyOf(before.schema, before.name) !== k) {
+      const old = { schema: before.schema, name: before.name };
+      diagramRef.value?.rekey(old, ref);
+      if (layout.tables) {
+        layout.tables = layout.tables.map((x) => (x.schema === old.schema && x.name === old.name ? ref : x));
+        addedHere.delete(keyOf(old.schema, old.name));
+        addedHere.add(k);
+        changed();
+      }
+    }
+  }
+  panel.open = false;
+}
+
+// Relations drawn on the canvas.
+const relation = reactive<{ open: boolean; from: ColumnRef | null; to: ColumnRef | null; name: string; warnings: string[] }>({
+  open: false, from: null, to: null, name: '', warnings: [],
+});
+const colText = (c: ColumnRef) => `${label(c)}(${c.column})`;
+function onDrawRelation(from: ColumnRef, to: ColumnRef) {
+  const issues = relationIssues(draft.value, from, to);
+  if (issues.includes('sameColumn')) { ElMessage.warning(t('diagram:relation.sameColumn')); return; }
+  if (issues.includes('exists')) { ElMessage.warning(t('diagram:relation.exists')); return; }
+  const typeOf = (c: ColumnRef) => entryOf(draft.value, c)?.table?.columns.find((x) => x.name === c.column)?.data_type ?? '';
+  const warnings: string[] = [];
+  if (issues.includes('typeMismatch')) warnings.push(t('diagram:relation.typeMismatch', { from: typeOf(from), to: typeOf(to) }));
+  if (issues.includes('targetNotUnique')) warnings.push(t('diagram:relation.targetNotUnique', { column: colText(to) }));
+  const fold = renameSpec(props.tab.connectionId)?.fold ?? 'none';
+  Object.assign(relation, {
+    open: true, from, to, warnings,
+    name: proposeFkName(draft.value, from, to, driver.value?.dialect ?? '', fold),
+  });
+}
+function onRelation(r: { name: string; on_delete: string | null; on_update: string | null }) {
+  if (!relation.from || !relation.to) return;
+  draft.value = addRelation(draft.value, { from: relation.from, to: relation.to, ...r });
+}
+
+// Deletes: each one asks, naming the relations that go with it.
+function confirmDelete(text: string, deps: Dependent[]): Promise<boolean> {
+  const message = h('div', { class: 'dt-confirm' }, [
+    h('p', text),
+    ...(deps.length ? [
+      h('p', t('diagram:edit.dependents')),
+      h('ul', deps.map((d) => h('li', h('code', relationText(d.table, d.fk))))),
+    ] : []),
+  ]);
+  return ElMessageBox.confirm(message, t('common:delete'), {
+    type: 'warning', confirmButtonText: t('common:delete'), cancelButtonText: t('common:cancel'),
+  }).then(() => true, () => false);
+}
+async function onDeleteTable(ref: DiagramRef) {
+  const e = entryOf(draft.value, ref);
+  if (!e) return;
+  if (!(await confirmDelete(t('diagram:edit.deleteTableConfirm', { name: label(ref) }), dependents(draft.value, ref)))) return;
+  draft.value = dropTable(draft.value, e.id);
+  const k = keyOf(ref.schema, ref.name);
+  if (!e.base && layout.tables && addedHere.has(k)) {
+    layout.tables = layout.tables.filter((x) => keyOf(x.schema, x.name) !== k);
+    addedHere.delete(k);
+    changed();
+  }
+}
+async function onDeleteColumn(ref: DiagramRef, column: string) {
+  const e = entryOf(draft.value, ref);
+  if (!e) return;
+  const text = t('diagram:edit.deleteColumnConfirm', { column, table: label(ref) });
+  if (!(await confirmDelete(text, dependents(draft.value, ref, column)))) return;
+  draft.value = dropColumn(draft.value, e.id, column);
+}
+async function onDeleteRelation(ref: DiagramRef, index: number) {
+  const e = entryOf(draft.value, ref);
+  const fk = e?.table?.foreign_keys[index];
+  if (!e || !fk) return;
+  if (!(await confirmDelete(t('diagram:edit.deleteRelationConfirm', { relation: relationText(ref, fk) }), []))) return;
+  draft.value = dropRelation(draft.value, e.id, index);
+}
+
+function openScript(text: string) {
+  newQuery(props.tab.connectionId, props.tab.database, text).catch((e) => ElMessage.error(errorMessage(e)));
 }
 
 // -- "Guardar diagrama…": the database's own diagram becomes a saved one --------------------------
@@ -233,17 +421,26 @@ async function saveAs() {
     </div>
     <DatabaseDiagram
       v-else-if="schema"
+      ref="diagramRef"
       :schema="shown"
       :title="saved?.name || tab.database || conns.byId(tab.connectionId)?.name"
       :initial-positions="startPositions"
       :initial-view="startView"
       :notes="notes"
+      :edit="editProps"
+      :marks="marks"
       @open-table="openTable"
       @export-svg="exportSvg"
       @export-png="exportPng"
       @layout="onLayout"
       @view-change="onView"
       @note="onNote"
+      @edit-table="editTable"
+      @add-table="newTable"
+      @draw-relation="onDrawRelation"
+      @delete-table="onDeleteTable"
+      @delete-column="onDeleteColumn"
+      @delete-relation="onDeleteRelation"
     >
       <template #actions>
         <el-popover trigger="click" placement="bottom-end" :width="300" popper-class="dt-tables-pop">
@@ -269,8 +466,58 @@ async function saveAs() {
         <el-button v-if="!saved" size="small" @click="saveAs">
           <el-icon><ei-folder-add /></el-icon>&nbsp;{{ $t('diagram:saved.save') }}
         </el-button>
+        <el-button v-if="editing" size="small" @click="newTable()">
+          <el-icon><ei-plus /></el-icon>&nbsp;{{ $t('diagram:edit.newTable') }}
+        </el-button>
+        <el-button
+          v-if="editGate !== 'unsupported'"
+          size="small"
+          :type="editing ? 'primary' : undefined"
+          :disabled="editGate === 'readOnly'"
+          :title="editGate === 'readOnly' ? $t('diagram:edit.readOnly') : undefined"
+          @click="toggleEdit"
+        >
+          <el-icon><ei-edit-pen /></el-icon>&nbsp;{{ editing ? $t('diagram:edit.done') : $t('diagram:edit.toggle') }}
+        </el-button>
+      </template>
+      <template #bar>
+        <div v-if="changes.length" class="dt-changes">
+          <el-icon><ei-edit-pen /></el-icon>
+          <span>{{ $t('diagram:edit.changes', { count: changes.length }) }}</span>
+          <div class="nm-spacer" />
+          <el-button size="small" @click="discard">{{ $t('diagram:edit.discard') }}</el-button>
+        </div>
       </template>
     </DatabaseDiagram>
+    <el-drawer v-model="panel.open" direction="rtl" size="760px" destroy-on-close :with-header="false" class="dt-panel">
+      <TableDesignerView
+        v-if="panel.open && driver?.designer"
+        :connection-id="tab.connectionId"
+        :database="tab.database"
+        :spec="driver.designer"
+        :schemas="schemaNames"
+        :existing-tables="existing"
+        :language="driver.language"
+        :dialect="driver.dialect"
+        :initial="panel.initial"
+        :base="panel.base"
+        :alter="panel.alter"
+        draft
+        :resolve-rename="null"
+        :rename-blocked="$t('diagram:edit.renameBlocked')"
+        @apply="onApply"
+        @open-script="openScript"
+        @close="panel.open = false"
+      />
+    </el-drawer>
+    <DiagramRelationDialog
+      v-model:open="relation.open"
+      :from="relation.from ? colText(relation.from) : ''"
+      :to="relation.to ? colText(relation.to) : ''"
+      :name="relation.name"
+      :warnings="relation.warnings"
+      @confirm="onRelation"
+    />
   </div>
 </template>
 
@@ -283,4 +530,16 @@ async function saveAs() {
 .dt-tables { display: flex; flex-direction: column; gap: 6px; }
 .dt-tables-list { display: flex; flex-direction: column; max-height: 320px; overflow: auto; }
 .dt-tables-list :deep(.el-checkbox) { height: 24px; margin-right: 0; }
+.dt-changes {
+  flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 12.5px; color: var(--nm-text-strong);
+  background: color-mix(in srgb, var(--nm-git-modified) 12%, var(--ide-editor)); border-bottom: 1px solid var(--nm-border-soft);
+}
+.dt-changes .el-icon { color: var(--nm-git-modified); }
+</style>
+<style>
+/* The confirmations' lists of relations (ElMessageBox renders outside the tab). */
+.dt-confirm p { margin: 0 0 6px; }
+.dt-confirm ul { margin: 0; padding-left: 18px; }
+.dt-confirm code { font-size: 11.5px; word-break: break-all; }
+.dt-panel .el-drawer__body { padding: 0; }
 </style>

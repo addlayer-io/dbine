@@ -241,6 +241,7 @@ function designer() {
 // view=diagram | diagram-big (150 × 20) | diagram-parallel | diagram-nofk | diagram-empty; &select=<table> selects one.
 // &saved=1: a saved diagram (half the cards where it left them, the rest placed under them, and a note); its
 // `layout`, `view-change` and `note` events go to the console.
+// view=diagram-edit: "Editar" on (a card marked new, one changed); every edit event goes to the console.
 // Exports download in the browser (the app saves them with its own dialog).
 function diagram() {
   const schema = view === 'diagram-big' ? bigSchema()
@@ -257,8 +258,16 @@ function diagram() {
     ? Object.fromEntries(schema.slice(0, Math.ceil(schema.length / 2)).map((t, i) => [keyOf(t.schema, t.name), { x: (i % 3) * 320, y: Math.floor(i / 3) * 300 }]))
     : null;
   const notes = saved && schema[0] ? { [keyOf(schema[0].schema, schema[0].name)]: 'Clientes activos: los que compraron en los últimos 12 meses.' } : null;
+  const editing = view === 'diagram-edit';
+  const marks = editing && schema.length > 2
+    ? { [keyOf(schema[1].schema, schema[1].name)]: 'new' as const, [keyOf(schema[2].schema, schema[2].name)]: 'changed' as const }
+    : undefined;
+  const log = (name: string) => (...a: unknown[]) => console.log(name, ...a);
   return h(DatabaseDiagram, {
     ref: diagramRef, schema, title: 'ventas', initialPositions, notes,
+    edit: editing ? { kind: 'table', relations: true } : null, marks,
+    onEditTable: log('edit-table'), onAddTable: log('add-table'), onDrawRelation: log('draw-relation'),
+    onDeleteTable: log('delete-table'), onDeleteColumn: log('delete-column'), onDeleteRelation: log('delete-relation'),
     onLayout: (p: Record<string, { x: number; y: number }>) => console.log('layout', p),
     onViewChange: (v: { k: number; x: number; y: number }) => console.log('view-change', v),
     onNote: (key: string, text: string) => console.log('note', key, text),

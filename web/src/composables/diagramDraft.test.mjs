@@ -12,9 +12,10 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const {
-  addRelation, addTable, applyEdit, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable, entryOf,
+  addRelation, addTable, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable, editMarks, entryOf,
   nameTaken, proposeFkName, relationIssues, relationText, startDraft,
 } = await import('./diagramDraft.ts');
+const { keyOf } = await import('./diagramLayout.ts');
 
 const col = (name, data_type = 'int', nullable = true) => ({ name, data_type, nullable, default_value: null, auto_increment: false, comment: null, options: {} });
 const tbl = (name, columns, extra = {}) => ({ kind: 'table', schema: 'public', name, columns, primary_key: null, foreign_keys: [], indexes: [], comment: null, options: {}, ...extra });
@@ -134,4 +135,23 @@ test("a relation's name follows the engine", () => {
   const dl = startDraft([customers, tbl(long, [col('customer_id')])]);
   assert.equal(proposeFkName(dl, { ...from, name: long }, to, 'postgres', 'lower').length, 63);
   assert.equal(proposeFkName(dl, { ...from, name: long }, to, 'oracle', 'upper').length, 30);
+});
+
+test('cards say what is new or changed', () => {
+  let d = startDraft([customers, orders]);
+  d = addTable(d, tbl('pay', [col('id')]));
+  d = dropColumn(d, entryOf(d, ref('orders')).id, 'note');
+  assert.deepEqual(editMarks(d), { [keyOf('public', 'orders')]: 'changed', [keyOf('public', 'pay')]: 'new' });
+});
+
+test('editing needs a designer that syncs its kind and a writable connection', () => {
+  const conn = (read_only) => ({ config: { read_only } });
+  const drv = (o) => ({ designer: { kind: 'table' }, supports_schema_sync: true, schema_sync_kinds: null, ...o });
+  assert.equal(canEditDiagram(drv({}), conn(false)), 'ok');
+  assert.equal(canEditDiagram(drv({}), conn(true)), 'readOnly');
+  assert.equal(canEditDiagram(drv({ designer: null }), conn(false)), 'unsupported');
+  assert.equal(canEditDiagram(drv({ supports_schema_sync: false }), conn(false)), 'unsupported');
+  assert.equal(canEditDiagram(drv({ designer: { kind: 'key' }, supports_schema_sync: false, schema_sync_kinds: ['index'] }), conn(false)), 'unsupported');
+  assert.equal(canEditDiagram(drv({ designer: { kind: 'index' }, supports_schema_sync: false, schema_sync_kinds: ['index'] }), conn(false)), 'ok');
+  assert.equal(canEditDiagram(undefined, conn(false)), 'unsupported');
 });

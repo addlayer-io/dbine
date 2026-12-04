@@ -59,3 +59,41 @@ the explorer as **Diagramas**.
   Enterprise connections stay on this computer, and a company's are deleted
   with the rest of its data when access ends. A diagram is deleted with its
   connection.
+
+## Editing
+
+**Editar**, in the diagram's toolbar, changes the database from the diagram.
+Nothing reaches the database while you edit: the changes add up until you
+review their script and run it. **Editar** shows on the engines whose table
+designer can apply changes ([engine-support.md](engine-support.md#er-diagram-editing));
+on a read-only connection it is disabled.
+
+- **Tables:** a double click on a card opens it in the table designer, in a
+  side panel; **Aplicar al diagrama** puts the result back on the diagram. A
+  double click on the empty canvas, or **Nueva tabla**, starts a new table
+  there. Only tables of the designer's kind are edited (views and other
+  objects stay as they are).
+- **Renames:** a table or column that already exists in the database isn't
+  renamed in the diagram: as a change it would be a drop and an add, and its
+  data would be lost. Use **Renombrar…** in the explorer, which shows what uses
+  it first. A table drawn in the diagram can be renamed freely, and its
+  relations follow it.
+- **Relations:** where the engine has foreign keys, each column has a handle
+  (●) on its right. Drag it to a column of another table, or of the same one,
+  to draw a relation. Its name is proposed the way the engine names its own:
+  `{table}_{columns}_fkey` on PostgreSQL, `{table}_ibfk_{n}` on MySQL and
+  MariaDB, `FK_{table}_{referenced}` on SQL Server and Sybase, and on Oracle
+  cut to 30 characters, `fk_{table}_{referenced}` elsewhere. The dialog sets ON
+  DELETE and ON UPDATE (or leaves them to the engine), and warns when the
+  types differ or the referenced column isn't a primary or unique key. The
+  same relation twice, or a column to itself, isn't drawn.
+- **Deleting:** × on a card's header deletes the table (also the Delete key
+  on the selected card), × on a row deletes the column, and × next to a
+  relation in the side panel deletes the relation. Each one asks first and
+  lists the relations that go with it: those that point to the table, or that
+  start from or point to the column, also in tables the diagram doesn't show.
+  A column's indexes go with it.
+- **Changes:** new tables show as **nueva** and changed ones as
+  **modificada**. A bar under the toolbar counts the pending changes;
+  **Descartar** throws them away. Leaving **Editar** or closing the tab with
+  changes asks first. Pending changes are never saved with the diagram.

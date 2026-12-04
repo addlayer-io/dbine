@@ -2683,6 +2683,32 @@ No comment sync:
   Explicit pending item for those that have their own syntax: it has to be
   confirmed against each server, and there are no containers to do it.
 
+## ER diagram editing
+
+**Editar** on the ER diagram ([er-diagram.md](er-diagram.md#editing)) edits
+the database through the engine's table designer and applies the changes
+with the same script as **Comparar esquemas** (`Driver::sync_script`). So it
+is offered wherever the driver has a designer (`Driver::designer`) whose kind
+the engine syncs (`Driver::supports_schema_sync_for`), and only on cards of
+that kind; relations are drawn where the designer has foreign keys
+(`DesignerSpec::foreign_keys`). On a read-only connection the button is
+there, disabled. Saved diagrams, notes and the rest of the viewing work on
+every engine.
+
+| Engines | What's missing | Why |
+|---|---|---|
+| Amazon Neptune, Apache Calcite Avatica, Apache Drill, Arrow Flight SQL, CouchDB, Denodo, InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), InfluxDB 3 (SQL), Oracle NetSuite (SuiteAnalytics Connect), Power BI | **Editar** (the diagram is read-only) | No table designer: graphs and measurements have no declared schema, Drill, Flight SQL and Avatica query other sources, Denodo's views are defined in Denodo, NetSuite and Power BI are read-only, and CouchDB's databases have no columns. |
+| Redis, Valkey, Dragonfly, etcd | **Editar** | Their designer creates keys, which have no schema to change (Redis, Valkey and Dragonfly sync their search indexes, which aren't tables). |
+| Neo4j, Memgraph | editing the cards | The designer creates indexes; the diagram draws labels and relationship types, whose properties aren't declared. **Editar** only adds indexes. |
+| Ahnlich, Ahnlich AI, Amazon Athena, Amazon Aurora DSQL, Amazon DocumentDB, Amazon DynamoDB, Amazon Keyspaces, Apache Cassandra, Apache Cloudberry, Apache Doris, Apache Hive, Apache Ignite 2, Apache Ignite 3, Apache Impala, Apache IoTDB, Apache Kyuubi, Apache Phoenix, Apache Solr, Archivos dBase (DBF), Azure Cosmos DB, Chroma, ClickHouse, Cloudera CDP (Hive por HTTP), Couchbase, CrateDB, Databend, Dremio, Elasticsearch, Faiss, FerretDB, Greengage DB, Greenplum, GreptimeDB, HeavyDB (OmniSciDB), HelixDB, KDB+, ksqlDB, LanceDB, Machbase, Manticore Search, Materialize, Milvus, MongoDB, Ocient, Open Distro for Elasticsearch, OpenSearch, Pinecone, Presto, Qdrant, RisingWave, ScyllaDB, SingleStore, Spark Thrift Server, SQream DB, Starburst, StarRocks, TDengine, TimechoDB, Timeplus Proton, Trino, VeloDB, Weaviate | drawing relations | The engine has no foreign keys, or doesn't keep them as constraints (Greenplum and its forks accept `REFERENCES` but drop it), so the designer doesn't create them. Tables, columns and deletes are edited as everywhere else. |
+
+The ODBC presets share one driver: **Editar** is offered on all of them, and
+a preset whose engine can't apply a change (Db2 for z/OS and nullability, for
+example) fails at **Run** with the engine's message, as the designer does.
+
+What each engine can change in a table (types, keys, indexes) is the
+designer's and the sync's: see the tables in [Compare schemas](#compare-schemas).
+
 ## Key search in the explorer
 
 In key-value engines, a database can have millions of keys. DBine does not

@@ -12,6 +12,7 @@ import { vKeyActivate } from '../composables/keyActivate';
 import { vectorIndexLine } from '../composables/vectorLabels';
 import { keyOf, placeNew, type Pos } from '../composables/diagramLayout';
 import type { DiagramRef, DiagramView } from '../api/savedDiagrams';
+import type { ColumnRef } from '../composables/diagramDraft';
 
 // Entity-relationship diagram of a whole database: tables as cards (keys,
 // types, NOT NULL), foreign keys as curves from the FK column to the
@@ -23,6 +24,10 @@ import type { DiagramRef, DiagramView } from '../api/savedDiagrams';
 // A saved diagram (docs/er-diagram.md) starts where it was left: its cards'
 // positions and its zoom. Tables that come later are placed under the
 // others, never by laying everything out again.
+// With `edit` (the tab's "Editar"), the cards of the designer's kind ask the
+// tab for changes: a double click edits a table (on the empty canvas, adds
+// one), a row's handle draws a relation to another column, and × deletes a
+// table, a column or a relation. The canvas changes nothing by itself.
 
 const props = defineProps<{
   schema: TableSchema[];
@@ -33,6 +38,10 @@ const props = defineProps<{
   initialView?: DiagramView | null;
   /** Notes per table key (a saved diagram); null: no notes. */
   notes?: Record<string, string> | null;
+  /** Edit mode: the kind of table it edits, and whether relations can be drawn. */
+  edit?: { kind: string; relations: boolean } | null;
+  /** Edit mode: cards drawn here (`new`) or with changes (`changed`), by key. */
+  marks?: Record<string, 'new' | 'changed'>;
 }>();
 const emit = defineEmits<{
   'open-table': [table: { schema: string | null; name: string }];
@@ -42,6 +51,12 @@ const emit = defineEmits<{
   layout: [positions: Record<string, Pos>];
   'view-change': [view: DiagramView];
   note: [key: string, text: string];
+  'edit-table': [ref: DiagramRef];
+  'add-table': [at: Pos];
+  'draw-relation': [from: ColumnRef, to: ColumnRef];
+  'delete-table': [ref: DiagramRef];
+  'delete-column': [ref: DiagramRef, column: string];
+  'delete-relation': [ref: DiagramRef, index: number];
 }>();
 const { t } = useTranslation();
 
@@ -441,6 +456,13 @@ watch(() => [view.k, view.x, view.y], () => emit('view-change', { k: view.k, x: 
 function onKey(e: KeyboardEvent) {
   if (pz.onKey(e)) return;
   if (e.key === 'Escape') selected.value = null;
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.value) {
+    const n = model.value.nodes.get(selected.value);
+    if (n && editable(n)) {
+      e.preventDefault();
+      emit('delete-table', { schema: n.t.schema, name: n.t.name });
+    }
+  }
 }
 
 // -- selection, hover, search -------------------------------------------------------------------------
@@ -557,6 +579,83 @@ function onCardDown(e: PointerEvent, key: string) {
 function open(t: TableSchema) {
   emit('open-table', { schema: t.schema, name: t.name });
 }
+
+// -- edit mode ------------------------------------------------------------------------------------
+/** A card the tab can edit: edit mode, and a table of the designer's kind. */
+const editable = (n: TNode) => !!props.edit && (n.t.kind || 'table') === props.edit.kind;
+const refOfNode = (n: TNode): DiagramRef => ({ schema: n.t.schema, name: n.t.name });
+function onCardDblClick(n: TNode) {
+  if (editable(n)) emit('edit-table', refOfNode(n));
+  else open(n.t);
+}
+/** A canvas point from a pointer's position. */
+function canvasPoint(clientX: number, clientY: number): Pos {
+  const r = vp.value!.getBoundingClientRect();
+  return { x: Math.round((clientX - r.left - view.x) / view.k), y: Math.round((clientY - r.top - view.y) / view.k) };
+}
+function onCanvasDblClick(e: MouseEvent) {
+  if (props.edit) emit('add-table', canvasPoint(e.clientX, e.clientY));
+}
+/** The FK's index in its table (a relation's id ends with it). */
+const fkIndex = (r: Rel) => Number(r.id.slice(r.id.lastIndexOf('\u0002') + 1));
+const relEditable = (r: Rel) => {
+  const n = model.value.nodes.get(r.from);
+  return !!n && editable(n);
+};
+function deleteRelation(r: Rel) {
+  const n = model.value.nodes.get(r.from);
+  if (n) emit('delete-relation', refOfNode(n), fkIndex(r));
+}
+
+// Drawing a relation: from a row's handle to another row of an editable card.
+const drawing = ref<{ key: string; col: string; x1: number; y1: number; x2: number; y2: number } | null>(null);
+const drawTarget = ref<{ key: string; col: string } | null>(null);
+function rowAt(clientX: number, clientY: number): { key: string; col: string } | null {
+  const el = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('.dd-row[data-key][data-col]');
+  return el ? { key: el.dataset.key!, col: el.dataset.col! } : null;
+}
+function onHandleDown(e: PointerEvent, n: TNode, col: string) {
+  if (e.button !== 0) return;
+  const start = { x: pos[n.key].x + n.w, y: anchorY(n.key, col) };
+  const at = canvasPoint(e.clientX, e.clientY);
+  drawing.value = { key: n.key, col, x1: start.x, y1: start.y, x2: at.x, y2: at.y };
+  const move = (ev: PointerEvent) => {
+    if (!drawing.value) return;
+    const p = canvasPoint(ev.clientX, ev.clientY);
+    drawing.value = { ...drawing.value, x2: p.x, y2: p.y };
+    const hit = rowAt(ev.clientX, ev.clientY);
+    drawTarget.value = hit && !(hit.key === n.key && hit.col === col) ? hit : null;
+  };
+  const stop = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('keydown', esc, true);
+    drawing.value = null;
+    drawTarget.value = null;
+  };
+  const up = (ev: PointerEvent) => {
+    const hit = rowAt(ev.clientX, ev.clientY);
+    stop();
+    const to = hit ? model.value.nodes.get(hit.key) : undefined;
+    if (!hit || !to || (hit.key === n.key && hit.col === col)) return;
+    emit('draw-relation', { ...refOfNode(n), column: col }, { ...refOfNode(to), column: hit.col });
+  };
+  const esc = (ev: KeyboardEvent) => {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    stop();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('keydown', esc, true);
+}
+const drawPath = computed(() => {
+  const d = drawing.value;
+  if (!d) return '';
+  const c = Math.max(30, Math.abs(d.x2 - d.x1) / 2);
+  return `M ${d.x1} ${d.y1} C ${d.x1 + c} ${d.y1} ${d.x2 - c} ${d.y2} ${d.x2} ${d.y2}`;
+});
 
 // -- edges --------------------------------------------------------------------------------------------
 function anchorY(key: string, col: string | undefined) {
@@ -837,6 +936,7 @@ const fmtRules = (f: ForeignKeyDef) =>
       </el-dropdown>
       <slot name="actions" />
     </div>
+    <slot name="bar" />
 
     <div class="dd-body">
       <div
@@ -848,6 +948,7 @@ const fmtRules = (f: ForeignKeyDef) =>
         @pointerdown="onPointerDown"
         @keydown="onKey"
         @click.self="selected = null"
+        @dblclick.self="onCanvasDblClick"
       >
         <div v-if="busy" class="dd-busy">
           <el-icon class="is-loading" :size="22"><ei-loading /></el-icon>
@@ -863,6 +964,7 @@ const fmtRules = (f: ForeignKeyDef) =>
           >
             <!-- eslint-disable-next-line vue/no-v-html -- SVG markers built here from theme colours, no user input -->
             <defs v-html="markerDefs('dd', ink.edge, ink.canvas) + markerDefs('ddh', ink.hot, ink.canvas)" />
+            <path v-if="drawing" :d="drawPath" class="dd-draw-line" />
             <g
               v-for="e in edges"
               :key="e.r.id"
@@ -888,29 +990,42 @@ const fmtRules = (f: ForeignKeyDef) =>
           <div
             v-for="n in visible"
             :key="n.key"
-            v-memo="[pos[n.key]?.x, pos[n.key]?.y, views.get(n.key), cardState(n), language, noteOf(n.key)]"
+            v-memo="[pos[n.key]?.x, pos[n.key]?.y, views.get(n.key), cardState(n), language, noteOf(n.key), editable(n), edit?.relations, marks?.[n.key], drawTarget?.key === n.key ? drawTarget.col : '']"
             v-key-activate.open
             class="dd-card"
-            :class="{
+            :class="[{
               sel: selected === n.key,
               dim: neighbors && !neighbors.has(n.key),
               match: matchSet.has(n.key),
               current: matches[matchIdx] === n.key,
-            }"
+              editable: editable(n),
+            }, marks?.[n.key]]"
             :style="{ left: pos[n.key]?.x + 'px', top: pos[n.key]?.y + 'px', width: n.w + 'px', height: views.get(n.key)!.h + 'px' }"
             @pointerdown.stop="onCardDown($event, n.key)"
-            @dblclick.stop="open(n.t)"
+            @dblclick.stop="onCardDblClick(n)"
           >
             <div class="dd-head" :style="n.color ? { boxShadow: `inset 0 3px 0 ${n.color}` } : undefined" :title="`${qualified(n.t)}${n.t.comment ? '\n' + n.t.comment : ''}\n${$t('diagram:card.openHint')}`">
               <span class="dd-name"><span v-if="n.t.schema" class="dd-sch">{{ n.t.schema }}.</span>{{ n.t.name }}</span>
               <span v-if="n.t.kind && n.t.kind !== 'table'" class="dd-kind">{{ n.t.kind }}</span>
               <span v-if="noteOf(n.key)" class="dd-note-ic" :title="noteOf(n.key)"><el-icon><ei-chat-line-square /></el-icon></span>
+              <span v-if="marks?.[n.key]" class="dd-mark">{{ $t(marks[n.key] === 'new' ? 'diagram:edit.markNew' : 'diagram:edit.markChanged') }}</span>
+              <button
+                v-if="editable(n)"
+                class="dd-x"
+                :aria-label="$t('diagram:edit.deleteTable')"
+                :title="$t('diagram:edit.deleteTable')"
+                @pointerdown.stop
+                @dblclick.stop
+                @click.stop="emit('delete-table', refOfNode(n))"
+              ><el-icon><ei-close /></el-icon></button>
             </div>
             <div
               v-for="c in views.get(n.key)!.rows"
               :key="c.c.name"
               class="dd-row"
-              :class="{ pk: c.pk, hot: hotCols.get(n.key)?.has(c.c.name) }"
+              :class="{ pk: c.pk, hot: hotCols.get(n.key)?.has(c.c.name), target: drawTarget?.key === n.key && drawTarget.col === c.c.name }"
+              :data-key="editable(n) ? n.key : undefined"
+              :data-col="editable(n) ? c.c.name : undefined"
               @pointerenter="isKey(c) && (hoverCol = colKey(n.key, c.c.name))"
               @pointerleave="hoverCol = null"
             >
@@ -925,6 +1040,23 @@ const fmtRules = (f: ForeignKeyDef) =>
               </span>
               <span class="dd-col" :title="c.c.comment ?? c.c.name">{{ c.c.name }}</span>
               <span class="dd-type" :title="c.c.data_type">{{ c.c.data_type }}</span>
+              <template v-if="editable(n)">
+                <button
+                  class="dd-row-x"
+                  :aria-label="$t('diagram:edit.deleteColumn')"
+                  :title="$t('diagram:edit.deleteColumn')"
+                  @pointerdown.stop
+                  @dblclick.stop
+                  @click.stop="emit('delete-column', refOfNode(n), c.c.name)"
+                ><el-icon><ei-close /></el-icon></button>
+                <span
+                  v-if="edit?.relations"
+                  class="dd-handle"
+                  :title="$t('diagram:edit.handle')"
+                  @pointerdown.stop.prevent="onHandleDown($event, n, c.c.name)"
+                  @dblclick.stop
+                />
+              </template>
             </div>
             <div v-if="!n.cols.length" class="dd-row dd-nocols">{{ $t('diagram:card.noColumns') }}</div>
             <button
@@ -980,7 +1112,7 @@ const fmtRules = (f: ForeignKeyDef) =>
           </svg>
         </div>
 
-        <div v-if="schema.length" class="dd-hint">{{ $t('diagram:hint') }}</div>
+        <div v-if="schema.length || edit" class="dd-hint">{{ $t(edit ? 'diagram:edit.hint' : 'diagram:hint') }}</div>
       </div>
 
       <!-- properties -->
@@ -1046,6 +1178,7 @@ const fmtRules = (f: ForeignKeyDef) =>
             <span class="dd-arrow">→</span>
             <a class="dd-link" @click="goTo(r.to)">{{ tableLabel(r.to) }}</a>
             <code class="dim">({{ r.fk.ref_columns.join(', ') }})</code>
+            <button v-if="relEditable(r)" class="dd-fk-x" :aria-label="$t('diagram:edit.deleteRelation')" :title="$t('diagram:edit.deleteRelation')" @click="deleteRelation(r)"><el-icon><ei-close /></el-icon></button>
             <span v-if="r.fk.name || fmtRules(r.fk)" class="dd-fk-meta">{{ [r.fk.name, fmtRules(r.fk)].filter(Boolean).join(' · ') }}</span>
           </div>
           <div v-for="(f, i) in outExternal" :key="'x' + i" class="dd-fk">
@@ -1053,6 +1186,13 @@ const fmtRules = (f: ForeignKeyDef) =>
             <span class="dd-arrow">→</span>
             <span class="dd-ext">{{ f.ref_schema ? f.ref_schema + '.' : '' }}{{ f.ref_table }}</span>
             <code class="dim">({{ f.ref_columns.join(', ') }})</code>
+            <button
+              v-if="editable(sel)"
+              class="dd-fk-x"
+              :aria-label="$t('diagram:edit.deleteRelation')"
+              :title="$t('diagram:edit.deleteRelation')"
+              @click="emit('delete-relation', refOfNode(sel), sel.t.foreign_keys.indexOf(f))"
+            ><el-icon><ei-close /></el-icon></button>
             <span class="dd-fk-meta">{{ $t('diagram:props.outside') }}</span>
           </div>
         </section>
@@ -1064,6 +1204,7 @@ const fmtRules = (f: ForeignKeyDef) =>
             <code class="dim">({{ r.fk.columns.join(', ') }})</code>
             <span class="dd-arrow">→</span>
             <code>{{ r.fk.ref_columns.join(', ') }}</code>
+            <button v-if="relEditable(r)" class="dd-fk-x" :aria-label="$t('diagram:edit.deleteRelation')" :title="$t('diagram:edit.deleteRelation')" @click="deleteRelation(r)"><el-icon><ei-close /></el-icon></button>
             <span v-if="r.fk.name || fmtRules(r.fk)" class="dd-fk-meta">{{ [r.fk.name, fmtRules(r.fk)].filter(Boolean).join(' · ') }}</span>
           </div>
         </section>
@@ -1142,6 +1283,26 @@ const fmtRules = (f: ForeignKeyDef) =>
 .dd-sch { font-weight: 400; color: var(--nm-card-dim); }
 .dd-kind { flex-shrink: 0; font-size: 10px; padding: 0 6px; line-height: 16px; border-radius: 8px; background: var(--nm-card-chip); color: var(--nm-text-dim); }
 .dd-note-ic { flex-shrink: 0; display: inline-flex; font-size: 13px; color: var(--nm-text-dim); }
+/* edit mode */
+.dd-card.new { box-shadow: inset 3px 0 0 var(--nm-git-added), 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 14px rgba(0, 0, 0, 0.22); }
+.dd-card.changed { box-shadow: inset 3px 0 0 var(--nm-git-modified), 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 14px rgba(0, 0, 0, 0.22); }
+.dd-mark { flex-shrink: 0; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 8px; background: var(--nm-card-chip); }
+.dd-card.new .dd-mark { color: var(--nm-git-added); }
+.dd-card.changed .dd-mark { color: var(--nm-git-modified); }
+.dd-x, .dd-row-x, .dd-fk-x {
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0;
+  border: none; border-radius: 4px; background: transparent; color: var(--nm-text-dim); cursor: pointer; font-size: 12px;
+}
+.dd-x:hover, .dd-row-x:hover, .dd-fk-x:hover { background: var(--nm-overlay-hover); color: var(--nm-danger, #f14c4c); }
+.dd-row-x { visibility: hidden; margin-left: 4px; }
+.dd-row:hover .dd-row-x { visibility: visible; }
+.dd-handle {
+  flex-shrink: 0; width: 9px; height: 9px; margin-left: 4px; margin-right: -4px; border-radius: 50%;
+  border: 1.5px solid var(--nm-accent-2); background: var(--dd-card); cursor: crosshair;
+}
+.dd-handle:hover { background: var(--nm-accent-2); }
+.dd-row.target { background: color-mix(in srgb, var(--nm-accent) 28%, transparent); }
+.dd-draw-line { fill: none; stroke: var(--dd-hot); stroke-width: 1.6; stroke-dasharray: 5 4; }
 .dd-row {
   flex-shrink: 0; display: flex; align-items: center; gap: 0; height: 22px; padding: 0 10px; font-size: 12px; color: var(--nm-text);
 }

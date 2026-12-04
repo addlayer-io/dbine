@@ -1,7 +1,9 @@
 import type { TableChange } from '../api/compare';
 import type { DiagramRef } from '../api/savedDiagrams';
 import type { ForeignKeyDef, TableSchema } from '../api/schema-types';
+import type { DriverInfo } from '../api/types';
 import { keyOf } from './diagramLayout';
+import { syncsKind } from './schemaSync';
 
 // The ER diagram's edit draft (docs/er-diagram.md, "Editing"): every table of
 // the database as it was loaded (`base`), the ALTER's starting point (`old`:
@@ -306,4 +308,24 @@ export function proposeFkName(d: Draft, from: ColumnRef, to: DiagramRef, dialect
     const name = shape(`${base.slice(0, max - tail.length)}${tail}`);
     if (free(name)) return name;
   }
+}
+
+/** Card marks by `keyOf`: tables drawn here and tables with changes (unchanged and dropped ones: none). */
+export function editMarks(d: Draft): Record<string, 'new' | 'changed'> {
+  const out: Record<string, 'new' | 'changed'> = {};
+  for (const e of d.entries) {
+    if (!e.table) continue;
+    if (!e.base) out[keyOf(e.table.schema, e.table.name)] = 'new';
+    else if (!sameTable(e.old ?? e.base, e.table)) out[keyOf(e.table.schema, e.table.name)] = 'changed';
+  }
+  return out;
+}
+
+/** Whether the diagram can be edited: a designer whose kind the engine syncs, on a writable connection. */
+export function canEditDiagram(
+  driver: Pick<DriverInfo, 'designer' | 'supports_schema_sync' | 'schema_sync_kinds'> | null | undefined,
+  conn: { config: { read_only: boolean } } | null | undefined,
+): 'ok' | 'readOnly' | 'unsupported' {
+  if (!driver?.designer || !syncsKind(driver, driver.designer.kind)) return 'unsupported';
+  return conn?.config.read_only ? 'readOnly' : 'ok';
 }
