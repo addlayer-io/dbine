@@ -128,6 +128,7 @@ pub(crate) async fn load_model(state: &AppState, args: LoadArgs) -> CommandResul
             driver: driver.info().id.to_string(),
             tables,
             objects,
+            scope: None,
         },
         warnings,
     })
@@ -1662,6 +1663,7 @@ mod tests {
                 driver: driver.into(),
                 tables: vec![t.clone()],
                 objects: vec![],
+                scope: None,
             };
             let run = |cfg: dbine_driver::ConnectionConfig, statements: Vec<String>| async move {
                 let mut s = open(&cfg).await.unwrap();

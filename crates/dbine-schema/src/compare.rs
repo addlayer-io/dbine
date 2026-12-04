@@ -7,6 +7,7 @@
 use crate::default::parse_default;
 use crate::dialect::for_driver;
 use crate::parse::parse;
+use crate::scope::Scope;
 use dbine_driver::{CheckDef, ColumnDef, ForeignKeyDef, IndexDef, TableSchema};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -22,7 +23,7 @@ pub struct CodeObject {
 }
 
 /// One side of a comparison.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DbModel {
     /// The driver id (type comparison follows its dialect).
     pub driver: String,
@@ -30,6 +31,11 @@ pub struct DbModel {
     pub tables: Vec<TableSchema>,
     #[serde(default)]
     pub objects: Vec<CodeObject>,
+    /// What this side covers (a snapshot's or a scripts folder's), `None`
+    /// for everything: what lies outside it on the other side is neither
+    /// added nor removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<Scope>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -571,11 +577,57 @@ fn code_norm(s: &str) -> String {
         .to_string()
 }
 
+/// Positions of the items both sides' scopes contain (`None` = everything).
+fn in_scope<T>(
+    items: &[T],
+    scopes: [Option<&Scope>; 2],
+    o: &CompareOptions,
+    of: impl Fn(&T) -> (Option<&str>, &str, &str),
+) -> Vec<usize> {
+    (0..items.len())
+        .filter(|&i| {
+            let (schema, kind, name) = of(&items[i]);
+            scopes
+                .iter()
+                .flatten()
+                .all(|s| s.contains(schema, kind, name, o))
+        })
+        .collect()
+}
+
+/// [`pair`] over the kept positions only, with the indexes mapped back to
+/// the full lists.
+fn pair_kept<T>(
+    left: &[T],
+    lk: &[usize],
+    right: &[T],
+    rk: &[usize],
+    key: impl Fn(&T) -> String,
+) -> Vec<(Option<usize>, Option<usize>)> {
+    let l: Vec<&T> = lk.iter().map(|&i| &left[i]).collect();
+    let r: Vec<&T> = rk.iter().map(|&j| &right[j]).collect();
+    pair(&l, &r, |t| key(t))
+        .into_iter()
+        .map(|(a, b)| (a.map(|i| lk[i]), b.map(|j| rk[j])))
+        .collect()
+}
+
 pub fn compare(left: &DbModel, right: &DbModel, o: &CompareOptions) -> CompareResult {
     let (dl, dr) = (left.driver.as_str(), right.driver.as_str());
-    let tables = pair(&left.tables, &right.tables, |t| {
-        key_of(t.schema.as_deref(), &t.name, o)
-    })
+    let scopes = [left.scope.as_ref(), right.scope.as_ref()];
+    fn table_of(t: &TableSchema) -> (Option<&str>, &str, &str) {
+        (t.schema.as_deref(), t.kind.as_str(), t.name.as_str())
+    }
+    fn object_of(c: &CodeObject) -> (Option<&str>, &str, &str) {
+        (c.schema.as_deref(), c.kind.as_str(), c.name.as_str())
+    }
+    let tables = pair_kept(
+        &left.tables,
+        &in_scope(&left.tables, scopes, o, table_of),
+        &right.tables,
+        &in_scope(&right.tables, scopes, o, table_of),
+        |t| key_of(t.schema.as_deref(), &t.name, o),
+    )
     .into_iter()
     .map(|(a, b)| {
         let t = a
@@ -620,7 +672,13 @@ pub fn compare(left: &DbModel, right: &DbModel, o: &CompareOptions) -> CompareRe
         }
     })
     .collect();
-    let objects = pair(&left.objects, &right.objects, |c| format!("{}:{}", c.kind, key_of(c.schema.as_deref(), &c.name, o)))
+    let objects = pair_kept(
+        &left.objects,
+        &in_scope(&left.objects, scopes, o, object_of),
+        &right.objects,
+        &in_scope(&right.objects, scopes, o, object_of),
+        |c| format!("{}:{}", c.kind, key_of(c.schema.as_deref(), &c.name, o)),
+    )
         .into_iter()
         .map(|(a, b)| {
             let c = a.map(|i| &left.objects[i]).or(b.map(|j| &right.objects[j])).expect("one side");
@@ -751,6 +809,7 @@ mod tests {
             driver: "sqlserver".into(),
             tables: vec![l, table("solo_izq", vec![col("id", "int", false)])],
             objects: vec![],
+            scope: None,
         };
         let right = DbModel {
             driver: "sqlserver".into(),
@@ -761,6 +820,7 @@ mod tests {
                 name: "v".into(),
                 definition: "select 1".into(),
             }],
+            scope: None,
         };
         let res = compare(
             &left,
@@ -835,11 +895,13 @@ mod tests {
                 driver: "sqlserver".into(),
                 tables: vec![l],
                 objects: vec![],
+                scope: None,
             },
             &DbModel {
                 driver: "sqlserver".into(),
                 tables: vec![r],
                 objects: vec![],
+                scope: None,
             },
             &o,
         );
@@ -874,6 +936,7 @@ mod tests {
             driver: d.into(),
             tables: vec![t.clone()],
             objects: vec![],
+            scope: None,
         };
         let o = CompareOptions::default();
         let res = compare(&m("greptimedb", &l), &m("greptimedb", &r), &o);
@@ -882,6 +945,134 @@ mod tests {
         // Another engine's options aren't comparable.
         let res = compare(&m("greptimedb", &l), &m("mysql", &r), &o);
         assert!(res.tables[0].fields.is_empty() && res.tables[0].columns[0].fields.is_empty());
+    }
+
+    #[test]
+    fn scope_leaves_out_what_the_other_side_never_took() {
+        use crate::scope::{ObjectKey, Pick};
+        let o = CompareOptions::default();
+        let t = |s: &str, n: &str| {
+            let mut t = table(n, vec![col("id", "int", false)]);
+            t.schema = Some(s.into());
+            t
+        };
+        let v = CodeObject {
+            kind: "view".into(),
+            schema: Some("public".into()),
+            name: "v".into(),
+            definition: "select 1".into(),
+        };
+        let m = |tables, objects, scope| DbModel {
+            driver: "postgres".into(),
+            tables,
+            objects,
+            scope,
+        };
+        let only_a = Scope {
+            schemas: Pick::All,
+            kinds: Pick::All,
+            objects: Pick::Only(vec![ObjectKey {
+                schema: Some("public".into()),
+                kind: "table".into(),
+                name: "a".into(),
+            }]),
+        };
+        let live = m(
+            vec![t("public", "b"), t("public", "a"), t("ventas", "c")],
+            vec![v.clone()],
+            None,
+        );
+        let r = compare(&m(vec![t("public", "a")], vec![], Some(only_a)), &live, &o);
+        assert_eq!(
+            r.tables
+                .iter()
+                .map(|d| (d.key.as_str(), d.status, d.left, d.right))
+                .collect::<Vec<_>>(),
+            [("public.a", Status::Equal, Some(0), Some(1))],
+            "indexes point into the full lists"
+        );
+        assert!(r.objects.is_empty());
+        // A diagram's snapshot: tables only.
+        let tables = Scope {
+            schemas: Pick::All,
+            kinds: Pick::Only(vec!["table".into()]),
+            objects: Pick::All,
+        };
+        let r = compare(&m(vec![t("public", "a")], vec![], Some(tables)), &live, &o);
+        assert!(r.objects.is_empty());
+        assert_eq!(
+            r.tables
+                .iter()
+                .filter(|d| d.status == Status::OnlyRight)
+                .count(),
+            2
+        );
+        // One schema.
+        let ventas = Scope {
+            schemas: Pick::Only(vec!["ventas".into()]),
+            kinds: Pick::All,
+            objects: Pick::All,
+        };
+        let r = compare(&m(vec![], vec![], Some(ventas)), &live, &o);
+        assert_eq!(
+            r.tables.iter().map(|d| d.key.as_str()).collect::<Vec<_>>(),
+            ["ventas.c"]
+        );
+        // No scope, or "all": as before.
+        assert_eq!(
+            compare(&m(vec![], vec![], Some(Scope::all())), &live, &o)
+                .tables
+                .len(),
+            3
+        );
+        assert_eq!(compare(&live, &m(vec![], vec![], None), &o).tables.len(), 3);
+    }
+
+    #[test]
+    fn scope_names_follow_the_pairing_options() {
+        use crate::scope::{ObjectKey, Pick};
+        let s = Scope {
+            schemas: Pick::Only(vec!["PUBLIC".into()]),
+            kinds: Pick::All,
+            objects: Pick::Only(vec![ObjectKey {
+                schema: Some("PUBLIC".into()),
+                kind: "table".into(),
+                name: "A".into(),
+            }]),
+        };
+        let ci = CompareOptions {
+            ignore_case: true,
+            ..Default::default()
+        };
+        assert!(s.contains(Some("public"), "table", "a", &ci));
+        assert!(!s.contains(Some("public"), "table", "a", &CompareOptions::default()));
+        assert!(
+            !s.contains(Some("public"), "view", "A", &ci),
+            "kinds compare exactly"
+        );
+        let is = CompareOptions {
+            ignore_schema: true,
+            ignore_case: true,
+            ..Default::default()
+        };
+        assert!(
+            s.contains(Some("ventas"), "table", "a", &is),
+            "the schema isn't checked"
+        );
+    }
+
+    #[test]
+    fn scope_reads_all_or_a_list() {
+        use crate::scope::Pick;
+        let j = serde_json::json!({"schemas": "all", "kinds": ["table"], "objects": [{"schema": null, "kind": "table", "name": "a"}]});
+        let s: Scope = serde_json::from_value(j.clone()).unwrap();
+        assert_eq!(s.kinds, Pick::Only(vec!["table".into()]));
+        assert_eq!(serde_json::to_value(&s).unwrap(), j);
+        assert!(serde_json::from_value::<Scope>(
+            serde_json::json!({"schemas": "everything", "kinds": "all", "objects": "all"})
+        )
+        .is_err());
+        assert!(Scope::all().is_all() && !s.is_all());
     }
 
     #[test]

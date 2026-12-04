@@ -389,6 +389,7 @@ mod tests {
             driver: "sqlserver".into(),
             tables,
             objects: Vec::new(),
+            scope: None,
         }
     }
 
