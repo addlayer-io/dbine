@@ -125,7 +125,7 @@ menu (right-click › **Check syntax**), the command palette and ⌘⇧K
 - A statement the check leaves out on purpose gets a mark saying why, and
   the message counts it: on SQL Server, a batch that could switch
   `PARSEONLY` off (it names `PARSEONLY`, `NOEXEC`, `FMTONLY` or `SHOWPLAN`
-  anywhere, or holds a carriage return without a line feed or a space-like
+  anywhere, even with invisible characters between the letters, or holds a carriage return without a line feed or a space-like
   Unicode character); on every engine, the statements left when the time
   runs out.
 - On an engine without it (or an older driver host or Bastion), it says the
