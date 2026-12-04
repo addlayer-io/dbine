@@ -19,17 +19,22 @@
 //! - OceanBase, SingleStore, Manticore, GreptimeDB: static catalogs from
 //!   their documentation, filtered by the engine's own version.
 //!
-//! The user's functions come from `information_schema.ROUTINES` (with
-//! their schema) where the engine keeps them, and the loadable functions
+//! The user's functions and procedures come from
+//! `information_schema.ROUTINES` (with their schema) where the engine keeps
+//! them (and their parameters, for the signature help, from
+//! `information_schema.PARAMETERS`), and the loadable functions
 //! from `performance_schema.user_defined_functions` (MySQL 8.0 and later)
 //! or `mysql.func` (MariaDB, and MySQL 5.7 or without the performance
 //! schema). Every read is one query; one that fails falls back to the
 //! static catalog or is left out, never an error.
 
-use crate::session::{at, MySqlSession};
+use crate::session::{at, lit, MySqlSession};
 use crate::Variant;
-use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
-use dbine_driver::Result;
+use dbine_driver::functions::{
+    parse_catalog, signatures_from_rows, FunctionInfo, FunctionKind, ParamMode, ParamRow,
+    RoutineSignature,
+};
+use dbine_driver::{Error, ObjectRef, Result};
 use std::collections::{HashMap, HashSet};
 
 const MYSQL: &str = include_str!("functions/mysql.txt");
@@ -57,18 +62,75 @@ const HELP_SQL: &str =
     OR p.name = 'Geographic Features'
     OR c.name IN ('Comparison Operators', 'Sequences')";
 
-/// Stored functions with their arguments, in one query.
+/// Stored functions and procedures with their arguments, in one query (a
+/// function and a procedure may share a name).
 const ROUTINES_SQL: &str = "SELECT r.ROUTINE_SCHEMA, r.ROUTINE_NAME, MAX(r.DTD_IDENTIFIER),
        MAX(r.ROUTINE_COMMENT),
        GROUP_CONCAT(CONCAT(p.PARAMETER_NAME, ' ', p.DTD_IDENTIFIER)
-                    ORDER BY p.ORDINAL_POSITION SEPARATOR ', ')
+                    ORDER BY p.ORDINAL_POSITION SEPARATOR ', '),
+       r.ROUTINE_TYPE
   FROM information_schema.ROUTINES r
   LEFT JOIN information_schema.PARAMETERS p
     ON p.SPECIFIC_SCHEMA = r.ROUTINE_SCHEMA AND p.SPECIFIC_NAME = r.SPECIFIC_NAME
-   AND p.ROUTINE_TYPE = 'FUNCTION' AND p.ORDINAL_POSITION > 0
- WHERE r.ROUTINE_TYPE = 'FUNCTION'
+   AND p.ROUTINE_TYPE = r.ROUTINE_TYPE AND p.ORDINAL_POSITION > 0
+ WHERE r.ROUTINE_TYPE IN ('FUNCTION', 'PROCEDURE')
    AND r.ROUTINE_SCHEMA NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema')
- GROUP BY r.ROUTINE_SCHEMA, r.ROUTINE_NAME";
+ GROUP BY r.ROUTINE_SCHEMA, r.ROUTINE_TYPE, r.ROUTINE_NAME";
+
+/// One routine's parameters (`information_schema.PARAMETERS`), one row per
+/// parameter (ordinal 0 is a function's result) or one without a parameter:
+/// the specific name, the ordinal, the name, the type as declared and the
+/// mode. `schema` empty is the session's database; `kind` `procedure`
+/// reads procedures, anything else functions. `Unsupported` on the engines
+/// without stored routines.
+fn parameters_sql(v: Variant, kind: &str, schema: Option<&str>, name: &str) -> Result<String> {
+    if !v.has_routines() {
+        return Err(Error::Unsupported(
+            "este motor no tiene rutinas almacenadas con parámetros".into(),
+        ));
+    }
+    let schema = schema.map_or_else(|| "NULL".to_string(), lit);
+    let kind = if kind == dbine_driver::kinds::PROCEDURE {
+        "= 'PROCEDURE'"
+    } else {
+        "<> 'PROCEDURE'"
+    };
+    Ok(format!(
+        "SELECT r.SPECIFIC_NAME, p.ORDINAL_POSITION, p.PARAMETER_NAME, p.DTD_IDENTIFIER,
+       p.PARAMETER_MODE
+  FROM information_schema.ROUTINES r
+  LEFT JOIN information_schema.PARAMETERS p
+    ON p.SPECIFIC_SCHEMA = r.ROUTINE_SCHEMA AND p.SPECIFIC_NAME = r.SPECIFIC_NAME
+   AND p.ROUTINE_TYPE = r.ROUTINE_TYPE
+ WHERE r.ROUTINE_SCHEMA = COALESCE({schema}, DATABASE()) AND r.ROUTINE_NAME = {}
+   AND r.ROUTINE_TYPE {kind}
+ ORDER BY r.SPECIFIC_NAME, p.ORDINAL_POSITION",
+        lit(name)
+    ))
+}
+
+/// One row of [`parameters_sql`].
+struct MyParamRow {
+    overload: String,
+    /// `None`: the routine has no parameters (a LEFT JOIN miss).
+    position: Option<i32>,
+    name: String,
+    data_type: String,
+    mode: String,
+}
+
+/// The rows as one signature per routine: ordinal 0 is the result. MySQL
+/// records no parameter defaults.
+fn mysql_signatures(rows: &[MyParamRow]) -> Vec<RoutineSignature> {
+    signatures_from_rows(rows.iter().map(|r| ParamRow {
+        overload: &r.overload,
+        position: r.position,
+        name: &r.name,
+        data_type: &r.data_type,
+        mode: ParamMode::from_sql(&r.mode),
+        has_default: false,
+    }))
+}
 
 /// Help categories that are about functions by name but list statements
 /// or functions most servers don't have (MySQL Enterprise's, and MariaDB's
@@ -204,15 +266,35 @@ impl MySqlSession {
         out
     }
 
-    /// Stored functions (with their schema) and loadable functions.
+    /// The parameters of `routine`, as its catalog entry names it.
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let sql = parameters_sql(self.variant, &routine.kind, routine.schema(), &routine.name)?;
+        let rows: Vec<MyParamRow> = self
+            .rows(&sql)
+            .await?
+            .iter()
+            .map(|r| MyParamRow {
+                overload: at(r, 0).unwrap_or_default(),
+                position: at(r, 1).and_then(|p| p.parse().ok()),
+                name: at(r, 2).unwrap_or_default(),
+                data_type: at(r, 3).unwrap_or_default(),
+                mode: at(r, 4).unwrap_or_default(),
+            })
+            .collect();
+        Ok(mysql_signatures(&rows))
+    }
+
+    /// Stored functions and procedures (with their schema) and loadable
+    /// functions.
     async fn user_functions(&mut self) -> Vec<FunctionInfo> {
         let mut out = Vec::new();
         if self.variant.has_routines() {
             for r in self.optional_rows(ROUTINES_SQL).await {
-                let cell = |i| at(&r, i).unwrap_or_default();
-                if let Some(f) = routine(&cell(0), &cell(1), &cell(2), &cell(3), &cell(4)) {
-                    out.push(f);
-                }
+                let cells = [0, 1, 2, 3, 4, 5].map(|i| at(&r, i).unwrap_or_default());
+                out.extend(catalog_routine(&cells));
             }
         }
         let mut loadable = match self.variant {
@@ -531,6 +613,17 @@ fn tidy_args(args: &str) -> String {
         .join(" ")
         .replace("( ", "(")
         .replace(" )", ")")
+}
+
+/// A row of `ROUTINES_SQL`: a stored function, or a procedure (its type
+/// in the last cell).
+fn catalog_routine(c: &[String; 6]) -> Option<FunctionInfo> {
+    let mut f = routine(&c[0], &c[1], &c[2], &c[3], &c[4])?;
+    if c[5].eq_ignore_ascii_case("PROCEDURE") {
+        f.kind = FunctionKind::Procedure;
+        f.returns.clear();
+    }
+    Some(f)
 }
 
 /// A stored function of `ROUTINES_SQL`'s row.
@@ -1206,6 +1299,82 @@ mod tests {
         // JSON_PRETTY, JSON_DETAILED's alias, came in 10.4.28.
         assert!(has(MARIADB, "10.11.9-MariaDB", "JSON_PRETTY"));
         assert!(!has(MARIADB, "10.3.39-MariaDB", "JSON_PRETTY"));
+    }
+
+    fn param(
+        overload: &str,
+        position: Option<i32>,
+        name: &str,
+        ty: &str,
+        mode: &str,
+    ) -> MyParamRow {
+        MyParamRow {
+            overload: overload.into(),
+            position,
+            name: name.into(),
+            data_type: ty.into(),
+            mode: mode.into(),
+        }
+    }
+
+    #[test]
+    fn ordinal_zero_is_the_result() {
+        let rows = [
+            param("f", Some(0), "", "int", ""),
+            param("f", Some(1), "a", "int", "IN"),
+            param("f", Some(2), "b", "varchar(10)", "IN"),
+        ];
+        let s = mysql_signatures(&rows);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].returns, "int");
+        assert_eq!(s[0].params.len(), 2);
+        assert!(s[0].params.iter().all(|p| !p.has_default));
+        // A routine without parameters: one empty signature.
+        assert_eq!(
+            mysql_signatures(&[param("g", None, "", "", "")]),
+            vec![RoutineSignature::default()]
+        );
+    }
+
+    #[test]
+    fn procedure_modes_map() {
+        let rows = [
+            param("p", Some(1), "a", "int", "IN"),
+            param("p", Some(2), "b", "int", "OUT"),
+            param("p", Some(3), "c", "int", "INOUT"),
+        ];
+        let modes: Vec<ParamMode> = mysql_signatures(&rows)[0]
+            .params
+            .iter()
+            .map(|p| p.mode)
+            .collect();
+        assert_eq!(modes, [ParamMode::In, ParamMode::Out, ParamMode::InOut]);
+    }
+
+    #[test]
+    fn procedures_join_the_catalog_as_procedure() {
+        let cells = ["ventas", "cerrar", "", "", "a int, b int", "PROCEDURE"].map(String::from);
+        let f = catalog_routine(&cells).unwrap();
+        assert_eq!(f.kind, FunctionKind::Procedure);
+        assert_eq!(f.args, "(a int, b int)");
+        assert_eq!(f.schema, "ventas");
+        let cells = ["ventas", "total", "int", "", "a int", "FUNCTION"].map(String::from);
+        assert_eq!(catalog_routine(&cells).unwrap().kind, FunctionKind::Scalar);
+        assert!(ROUTINES_SQL.contains("r.ROUTINE_TYPE IN ('FUNCTION', 'PROCEDURE')"));
+    }
+
+    #[test]
+    fn variants_without_stored_routines_are_unsupported() {
+        assert!(matches!(
+            parameters_sql(Variant::TiDb, "function", None, "f"),
+            Err(dbine_driver::Error::Unsupported(_))
+        ));
+        let sql = parameters_sql(Variant::MySql, "procedure", Some("ven'tas"), "p").unwrap();
+        assert!(sql.contains("COALESCE('ven''tas', DATABASE())"), "{sql}");
+        assert!(sql.contains("r.ROUTINE_TYPE = 'PROCEDURE'"), "{sql}");
+        let sql = parameters_sql(Variant::MariaDb, "function", None, "f").unwrap();
+        assert!(sql.contains("COALESCE(NULL, DATABASE())"), "{sql}");
+        assert!(sql.contains("r.ROUTINE_TYPE <> 'PROCEDURE'"), "{sql}");
     }
 
     #[test]
