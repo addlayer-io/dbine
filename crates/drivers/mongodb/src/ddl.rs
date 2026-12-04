@@ -563,6 +563,19 @@ pub fn insert_script(
     rows: &[Vec<Value>],
     binary: &std::collections::HashMap<String, dbine_driver::VectorElement>,
 ) -> Result<String> {
+    insert_script_bin(target, columns, rows, binary, &Default::default())
+}
+
+/// [`insert_script`] knowing the fields the results type `binData`
+/// (`bin`): their whole `0x…` (a file loaded into the cell, or the bytes
+/// the results gave) goes as a `BinData` ([`bin_data`]).
+pub fn insert_script_bin(
+    target: &ObjectRef,
+    columns: &[String],
+    rows: &[Vec<Value>],
+    binary: &std::collections::HashMap<String, dbine_driver::VectorElement>,
+    bin: &std::collections::HashSet<String>,
+) -> Result<String> {
     let coll = format!("db.getCollection({})", q(&target.name));
     let mut out = Vec::new();
     for chunk in rows.chunks(BATCH) {
@@ -580,7 +593,7 @@ pub fn insert_script(
                             }
                             other => match (binary.get(c.as_str()), vector_value(other)) {
                                 (Some(el), Some(n)) => crate::vector::binary_literal(&n, *el),
-                                _ => other.to_string(),
+                                _ => field_value(c, other, bin),
                             },
                         };
                         format!("{}: {val}", q(c))
@@ -603,6 +616,39 @@ fn shell_value(field: &str, v: &Value) -> String {
     }
 }
 
+/// A whole `0x…` as a `BinData` of the generic subtype (0), its bytes in
+/// base64; `None` for anything else (a value cut at 1 KiB included).
+pub(crate) fn bin_data(v: &Value) -> Option<String> {
+    use base64::Engine as _;
+    let hex = dbine_driver::json_bytes_hex(v)?;
+    let bytes = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+        .collect::<std::result::Result<Vec<u8>, _>>()
+        .ok()?;
+    Some(format!(
+        "BinData(0, \"{}\")",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+/// [`shell_value`], with a field of `bin` (typed `binData`) as its bytes
+/// ([`bin_data`]).
+fn field_value(field: &str, v: &Value, bin: &std::collections::HashSet<String>) -> String {
+    match bin.contains(field).then(|| bin_data(v)).flatten() {
+        Some(b) => b,
+        None => shell_value(field, v),
+    }
+}
+
+fn shell_doc_bin(pairs: &[(String, Value)], bin: &std::collections::HashSet<String>) -> String {
+    let fields: Vec<String> = pairs
+        .iter()
+        .map(|(c, v)| format!("{}: {}", q(c), field_value(c, v, bin)))
+        .collect();
+    format!("{{ {} }}", fields.join(", "))
+}
+
 fn shell_doc(pairs: &[(String, Value)]) -> String {
     let fields: Vec<String> = pairs
         .iter()
@@ -619,6 +665,43 @@ fn vector_value(v: &Value) -> Option<Vec<f64>> {
     }
 }
 
+/// The filter document of a document's key: the `_id` alone when the key
+/// has it, otherwise every key field (an `_id` of 24 hex digits as an
+/// `ObjectId`). The edits, the deletes and the value viewer's read use it.
+pub(crate) fn key_filter(key: &[(String, Value)]) -> String {
+    match key.iter().find(|(k, _)| k == "_id") {
+        Some(id) => shell_doc(std::slice::from_ref(id)),
+        None => shell_doc(key),
+    }
+}
+
+/// The value viewer's read of one field of one document: `find` by its
+/// key ([`key_filter`]) with only that field (and no `_id`, unless it's the
+/// one read), at most two documents, so a key that isn't unique shows up.
+/// A dotted or `$` name would read a path or an operator, not the field.
+pub(crate) fn cell_find(collection: &str, key: &[(String, Value)], field: &str) -> Result<String> {
+    if key.is_empty() {
+        return Err(Error::Unsupported(
+            "falta la clave de la fila: sin ella no se lee una celda".into(),
+        ));
+    }
+    if field.contains('.') || field.starts_with('$') {
+        return Err(Error::Unsupported(format!(
+            "el campo {field} no se lee solo: su nombre tiene «.» o empieza con «$»"
+        )));
+    }
+    let projection = if field == "_id" {
+        format!("{{ {}: 1 }}", q(field))
+    } else {
+        format!("{{ {}: 1, \"_id\": 0 }}", q(field))
+    };
+    Ok(format!(
+        "db.getCollection({}).find({}, {projection}).limit(2)",
+        q(collection),
+        key_filter(key)
+    ))
+}
+
 /// One `updateOne` per edited document. The filter is the `_id` alone when
 /// the key has it, otherwise every key field; null values are `$set` to null.
 /// With `keep_binary`, a vector value (a JSON array of numbers) keeps the
@@ -633,13 +716,23 @@ pub fn update_script(
     keep_binary: bool,
     elements: &std::collections::HashMap<String, dbine_driver::VectorElement>,
 ) -> Result<String> {
+    update_script_bin(target, changes, keep_binary, elements, &Default::default())
+}
+
+/// [`update_script`] knowing the fields the results type `binData`
+/// (`bin`): their whole `0x…` (a file loaded into the cell) is `$set` as a
+/// `BinData` ([`bin_data`]).
+pub fn update_script_bin(
+    target: &ObjectRef,
+    changes: &[RowChange],
+    keep_binary: bool,
+    elements: &std::collections::HashMap<String, dbine_driver::VectorElement>,
+    bin: &std::collections::HashSet<String>,
+) -> Result<String> {
     let coll = format!("db.getCollection({})", q(&target.name));
     let mut out = Vec::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
-        let filter: Vec<(String, Value)> = match ch.key.iter().find(|(k, _)| k == "_id") {
-            Some(id) => vec![id.clone()],
-            None => ch.key.clone(),
-        };
+        let filter = key_filter(&ch.key);
         if keep_binary && ch.set.iter().any(|(_, v)| vector_value(v).is_some()) {
             let fields: Vec<String> =
                 ch.set
@@ -663,22 +756,20 @@ pub fn update_script(
                                     elements.get(c.as_str()).copied(),
                                 )
                             }
-                            None => format!("{{ $literal: {} }}", shell_value(c, v)),
+                            None => format!("{{ $literal: {} }}", field_value(c, v, bin)),
                         };
                         format!("{}: {val}", q(c))
                     })
                     .collect();
             out.push(format!(
-                "{coll}.updateOne({}, [{{ $set: {{ {} }} }}])",
-                shell_doc(&filter),
+                "{coll}.updateOne({filter}, [{{ $set: {{ {} }} }}])",
                 fields.join(", ")
             ));
             continue;
         }
         out.push(format!(
-            "{coll}.updateOne({}, {{ $set: {} }})",
-            shell_doc(&filter),
-            shell_doc(&ch.set)
+            "{coll}.updateOne({filter}, {{ $set: {} }})",
+            shell_doc_bin(&ch.set, bin)
         ));
     }
     Ok(out.join("\n"))
@@ -696,11 +787,7 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
                 "no se puede borrar un documento sin clave: el filtro quedaría vacío".into(),
             ));
         }
-        let filter: Vec<(String, Value)> = match key.iter().find(|(k, _)| k == "_id") {
-            Some(id) => vec![id.clone()],
-            None => key.clone(),
-        };
-        out.push(format!("{coll}.deleteOne({})", shell_doc(&filter)));
+        out.push(format!("{coll}.deleteOne({})", key_filter(key)));
     }
     Ok(out.join("\n"))
 }
@@ -1922,6 +2009,36 @@ mod tests {
             expression: "{}".into(),
         });
         assert!(table_ddl(&t, all()).is_err());
+    }
+
+    #[test]
+    fn cell_find_quotes_the_names() {
+        let key = vec![("k\"';\\".to_string(), json!("a'b\"c\\d;e"))];
+        assert_eq!(
+            cell_find("c\"o'l;\\", &key, "f\"'").unwrap(),
+            r#"db.getCollection("c\"o'l;\\").find({ "k\"';\\": "a'b\"c\\d;e" }, { "f\"'": 1, "_id": 0 }).limit(2)"#
+        );
+        // An ObjectId-looking `_id`, alone in the filter.
+        let key = vec![
+            ("_id".to_string(), json!("65a1b2c3d4e5f60718293a4b")),
+            ("x".to_string(), json!(1)),
+        ];
+        assert_eq!(
+            cell_find("docs", &key, "_id").unwrap(),
+            r#"db.getCollection("docs").find({ "_id": ObjectId("65a1b2c3d4e5f60718293a4b") }, { "_id": 1 }).limit(2)"#
+        );
+        assert!(matches!(
+            cell_find("docs", &key, "a.b"),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(matches!(
+            cell_find("docs", &key, "$where"),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(matches!(
+            cell_find("docs", &[], "f"),
+            Err(Error::Unsupported(_))
+        ));
     }
 
     #[test]
