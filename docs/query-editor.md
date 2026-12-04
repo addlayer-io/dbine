@@ -566,15 +566,21 @@ the first that has enough parameters for the argument under the caret).
 
 After `EXEC`, `EXECUTE`, `EXECUTE PROCEDURE` or `CALL` the editor offers the
 database's procedures (`Procedure` entries of the function catalog), with
-their schema. Picking one inserts it with its parameters as fields to fill,
-in the form of the keyword typed, whatever the engine:
+their schema, where that keyword runs one. Picking one inserts it with its
+parameters as fields to fill:
 
-- after `EXEC` or `EXECUTE`, T-SQL's named arguments:
+- after `CALL`, on every engine: `close_month(p_month)`, each name a field;
+- after `EXECUTE PROCEDURE` (Firebird, Informix): the same;
+- after `EXEC` or `EXECUTE` on SQL Server, Azure SQL, Synapse, Fabric,
+  Babelfish, SAP ASE, SAP SQL Anywhere and engines on the generic dialect
+  (SQL Server behind the generic ODBC preset): T-SQL's named arguments,
   `dbo.close_month @month = …, @total = … OUTPUT` (`OUTPUT` on the out and
-  in/out parameters). On Oracle, `EXEC` is SQL*Plus's call and takes
-  parentheses instead;
-- after `CALL` or `EXECUTE PROCEDURE`: `close_month(p_month)`, each name a
-  field.
+  in/out parameters);
+- after `EXEC` or `EXECUTE` on Oracle: SQL*Plus's `EXEC close_month(p_month)`.
+
+Elsewhere `EXECUTE` runs a prepared statement (PostgreSQL, MySQL, Db2) or
+dynamic SQL (Snowflake), and PostgreSQL's `EXECUTE PROCEDURE` names a
+trigger's function: no procedure is offered there.
 
 Without known parameters it inserts the name and a blank (T-SQL form) or
 `name()` with the caret inside.

@@ -7004,13 +7004,15 @@ lists. Elsewhere `timestamp` is a date type.
 
 ### Procedures after `EXEC` and `CALL`
 
-The procedure item follows the keyword typed, not the engine's dialect:
-after `EXEC` or `EXECUTE` it is written with T-SQL's named arguments
-(`EXEC p @a = …, @b = … OUTPUT`), so SQL Server behind the generic ODBC
-preset (dialect `standard`) gets the form it takes; after `CALL`
-or `EXECUTE PROCEDURE` (Firebird, Informix), with parentheses (`CALL p(a,
-b)`). Oracle's dialect is the exception: its `EXEC p(…)` is SQL*Plus's call,
-so `EXEC` takes parentheses there too.
+The procedure item follows the keyword typed and the engine's dialect:
+after `CALL`, and after `EXECUTE PROCEDURE` (Firebird, Informix), with
+parentheses (`CALL p(a, b)`); after `EXEC` or `EXECUTE`, with T-SQL's named
+arguments (`EXEC p @a = …, @b = … OUTPUT`) on the `mssql` and `sybase`
+dialects and on `standard`, so SQL Server behind the generic ODBC preset gets
+the form it takes. Oracle's `EXEC p(…)` is SQL*Plus's call, so there `EXEC`
+takes parentheses. Where `EXECUTE` runs a prepared statement (PostgreSQL,
+MySQL, Db2) or dynamic SQL (Snowflake), and after PostgreSQL's trigger
+`EXECUTE PROCEDURE`, no procedure is offered.
 
 ### Routine parameters
 

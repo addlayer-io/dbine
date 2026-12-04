@@ -798,13 +798,21 @@ export function withoutFunctionNames(keywords: CompletionResult, functions: Comp
 /** How a procedure is called: T-SQL's `EXEC p @a = 1`, or `CALL p(1)`. */
 export type ExecStyle = 'tsql' | 'call';
 
-/** The form follows the keyword typed, not the dialect, so SQL Server
- *  behind a generic driver (dialect `standard`) gets T-SQL after EXEC:
- *  EXEC and EXECUTE take T-SQL's named arguments, except on Oracle's
- *  dialect, where `EXEC p(…)` is SQL*Plus's call; CALL and EXECUTE
- *  PROCEDURE (Firebird, Informix) take parentheses. */
-export function execStyle(keyword: string, dialect: string): ExecStyle {
-  return (keyword === 'exec' || keyword === 'execute') && dialect !== 'oracle' ? 'tsql' : 'call';
+/** How a procedure is written after `keyword` in `dialect`; null where
+ *  that keyword doesn't run one there.
+ *  - CALL: `CALL p(…)` everywhere.
+ *  - EXECUTE PROCEDURE: Firebird's and Informix's `p(…)`; on PostgreSQL it
+ *    names a trigger's function, not a procedure.
+ *  - EXEC and EXECUTE: T-SQL's named arguments on SQL Server's and SAP
+ *    ASE's dialects, and on `standard` (SQL Server behind the generic ODBC
+ *    preset); `EXEC p(…)` on Oracle (SQL*Plus). Elsewhere EXECUTE runs a
+ *    prepared statement (PostgreSQL, MySQL, Db2) or dynamic SQL
+ *    (Snowflake's EXECUTE IMMEDIATE), and procedures go by CALL. */
+export function execStyle(keyword: string, dialect: string): ExecStyle | null {
+  if (keyword === 'call') return 'call';
+  if (keyword === 'execute procedure') return dialect === 'postgres' ? null : 'call';
+  if (dialect === 'mssql' || dialect === 'sybase' || dialect === 'standard') return 'tsql';
+  return dialect === 'oracle' ? 'call' : null;
 }
 
 /** The keyword a procedure's name goes after, at the end of `before`, in
@@ -853,6 +861,7 @@ export function procedureCompletion(
   if (!q && !word.text && !ctx.explicit) return null;
   if (inStringOrComment(ctx)) return null;
   const style = execStyle(keyword, dialect);
+  if (!style) return null;
   const apply = (text: string, g: Group) => (view: EditorView, completion: Completion, from: number, to: number) => {
     const template = procedureSnippet(text, paramsFor(g.entries[0]), style);
     if (template !== null) snippet(template)(view, completion, from, to);

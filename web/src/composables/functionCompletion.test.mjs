@@ -707,7 +707,15 @@ test('the keyword typed picks how a procedure is called, whatever the dialect', 
   assert.equal(execStyle('call', 'mssql'), 'call');
   // EXECUTE PROCEDURE (Firebird, Informix) and Oracle's EXEC p(…) take parentheses.
   assert.equal(execStyle('execute procedure', 'standard'), 'call');
+  assert.equal(execStyle('execute procedure', 'informix'), 'call');
   assert.equal(execStyle('exec', 'oracle'), 'call');
+  assert.equal(execStyle('execute', 'oracle'), 'call');
+  // Where EXECUTE runs a prepared statement (PostgreSQL, MySQL, Db2,
+  // Snowflake's EXECUTE IMMEDIATE) and PostgreSQL's trigger EXECUTE
+  // PROCEDURE (a trigger function): no procedure there.
+  for (const [kw, d] of [['execute', 'postgres'], ['exec', 'postgres'], ['execute', 'mysql'], ['execute', 'db2'], ['exec', 'db2'], ['execute', 'snowflake'], ['execute procedure', 'postgres']]) {
+    assert.equal(execStyle(kw, d), null, `${kw} @ ${d}`);
+  }
   const idx = functionIndex([F('cerrar', 'procedure', { schema: 'dbo' })], overloads);
   const ps = [{ name: '@mes', type: 'date', mode: 'in', optional: false }, { name: '@total', type: 'int', mode: 'out', optional: false }];
   const at = (text, dialect, params) => pickDoc(procedureCompletion(ctxOf(text), idx, dialect, () => params), 'cerrar', text);
@@ -718,6 +726,8 @@ test('the keyword typed picks how a procedure is called, whatever the dialect', 
   // Without known parameters: the name and a blank after EXEC, `name()` after CALL.
   assert.equal(at('EXEC cer‸', 'standard', null), 'EXEC dbo.cerrar ');
   assert.equal(at('CALL cer‸', 'mssql', null), 'CALL dbo.cerrar()');
+  assert.equal(procedureCompletion(ctxOf('PREPARE s AS SELECT 1; EXECUTE cer‸'), idx, 'postgres', () => ps), null);
+  assert.equal(at('CALL cer‸', 'postgres', ps), 'CALL dbo.cerrar(mes, total)');
 });
 
 test('procedures after EXEC and CALL, with their parameters', () => {
