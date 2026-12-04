@@ -1226,7 +1226,8 @@ pub(crate) fn validator_check(t: &TableSchema) -> Result<Option<Map<String, Valu
 }
 
 /// Fields declared in a `$jsonSchema` validator enrich the sampled ones
-/// (description, required) and add those no sampled document has yet.
+/// (description, required, an `enum` of strings) and add those no sampled
+/// document has yet.
 fn describe_from_validator(v: &Document, columns: &mut Vec<ColumnDef>) {
     let Ok(s) = v.get_document("$jsonSchema") else {
         return;
@@ -1271,6 +1272,18 @@ fn describe_from_validator(v: &Document, columns: &mut Vec<ColumnDef>) {
         if let Some(d) = p.and_then(|p| p.get_str("description").ok()) {
             c.comment = Some(d.to_string());
         }
+        // An `enum` of strings only: the cell editor offers its values.
+        if let Some(values) = p
+            .and_then(|p| p.get_array("enum").ok())
+            .and_then(|a| {
+                a.iter()
+                    .map(|v| v.as_str().map(str::to_string))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .filter(|v| !v.is_empty())
+        {
+            c.enum_values = Some(values);
+        }
         if required.contains(&k.as_str()) {
             c.options.insert("required".into(), "true".into());
         }
@@ -1304,6 +1317,36 @@ mod tests {
     use super::*;
     use crate::shell::{parse_script, write_reason, Shape};
     use mongodb::bson::doc;
+
+    #[test]
+    fn validator_enums_of_strings_become_values() {
+        let info = doc! {
+            "name": "pedidos",
+            "type": "collection",
+            "options": { "validator": { "$jsonSchema": { "properties": {
+                "estado": { "bsonType": "string", "enum": ["nuevo", "it's", "a\"b;c\\d"] },
+                "n": { "enum": [1, 2] },
+                "mixto": { "enum": ["a", 1] },
+                "libre": { "bsonType": "string" },
+            } } } },
+        };
+        // "estado" sampled from documents, the others only in the validator.
+        let sampled = vec![ColumnDef {
+            name: "estado".into(),
+            data_type: "string".into(),
+            nullable: true,
+            ..Default::default()
+        }];
+        let t = table_schema(&info, sampled, &[]);
+        let col = |n: &str| t.columns.iter().find(|c| c.name == n).unwrap();
+        assert_eq!(
+            col("estado").enum_values,
+            Some(vec!["nuevo".into(), "it's".into(), "a\"b;c\\d".into()])
+        );
+        assert_eq!(col("n").enum_values, None);
+        assert_eq!(col("mixto").enum_values, None);
+        assert_eq!(col("libre").enum_values, None);
+    }
 
     #[test]
     fn filtered_browse_builds_a_find_filter() {

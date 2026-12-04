@@ -1220,6 +1220,8 @@ pub fn assemble(flavor: Flavor, database: &str, cat: Catalog) -> Vec<TableSchema
         }
         t.columns.push(ColumnDef {
             name,
+            // `Enum8('a' = 1, …)` / `Enum16(…)`, also in `LowCardinality(…)`.
+            enum_values: dbine_driver::enum_values_of_type(&data_type),
             data_type,
             nullable,
             default_value: Some(expr).filter(|e| !e.is_empty()),
