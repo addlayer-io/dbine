@@ -3,11 +3,12 @@
 //!
 //! One-`EVALUATE` units only: `DEFINE <user defines> VAR __dbine_q = <table
 //! expr> EVALUATE TOPN(max_groups + 1, GROUPBY(__dbine_q, <x>, <split>,
-//! "dbine_n", SUMX(CURRENTGROUP(), 1), "dbine_m0", SUMX(CURRENTGROUP(), <c>)
-//! …), <x>, ASC, <split>, ASC) ORDER BY <x> ASC, <split> ASC`: the columns
-//! `dbine::aggregate::from_grouped` reads by position (x, split, rows,
-//! measures). The user's `ORDER BY` is dropped (a VAR can't hold it);
-//! `START AT` → `Unsupported` (dropping it would change the rows).
+//! <more>…, "dbine_n", SUMX(CURRENTGROUP(), 1), "dbine_m0",
+//! SUMX(CURRENTGROUP(), <c>) …), <x>, ASC, <split>, ASC, …) ORDER BY <x>
+//! ASC, <split> ASC, …`: the columns `dbine::aggregate::groups_from_grouped`
+//! reads by position (every key, rows, measures). The user's `ORDER BY` is
+//! dropped (a VAR can't hold it); `START AT` → `Unsupported` (dropping it
+//! would change the rows).
 //! Count(col) → `COUNTX`, Count(*) → `SUMX(CURRENTGROUP(), 1)`, Avg/Min/Max
 //! → `AVERAGEX`/`MINX`/`MAXX`; no `x` → `ROW(…)` over the whole result.
 //! Result columns are named as the service names them (`Date[Year]` →
@@ -107,7 +108,7 @@ pub fn aggregate_query(query: &str, spec: &AggregateSpec) -> Result<String> {
         head.push('\n');
     }
     head.push_str(&format!("VAR __dbine_q = {expr}\nEVALUATE\n"));
-    let Some(x) = &spec.x else {
+    if spec.x.is_none() {
         let mut cols = vec!["\"dbine_n\", COUNTROWS(__dbine_q)".to_string()];
         for (i, m) in spec.measures.iter().enumerate() {
             let e = match (&m.column, m.func) {
@@ -117,11 +118,8 @@ pub fn aggregate_query(query: &str, spec: &AggregateSpec) -> Result<String> {
             cols.push(format!("\"dbine_m{i}\", {e}"));
         }
         return Ok(format!("{head}ROW({})", cols.join(", ")));
-    };
-    let mut keys = vec![col(x)];
-    if let Some(s) = &spec.split {
-        keys.push(col(s));
     }
+    let keys: Vec<String> = spec.keys().into_iter().map(col).collect();
     let mut cols = keys.clone();
     cols.push("\"dbine_n\", SUMX(CURRENTGROUP(), 1)".to_string());
     for (i, m) in spec.measures.iter().enumerate() {
@@ -176,6 +174,32 @@ mod tests {
             max_groups: 100,
             more: Vec::new(),
         }
+    }
+
+    #[test]
+    fn extra_keys_join_groupby() {
+        let q = "EVALUATE SUMMARIZECOLUMNS('Date'[Year], 'Geo'[Country], 'Geo'[City], \"Ventas\", [Total])";
+        let mut s = spec(
+            Some("Date[Year]"),
+            Some("Geo[Country]"),
+            vec![(None, AggFn::Count)],
+        );
+        // A quote in the table and a bracket in the column: both doubled.
+        s.more = vec!["Ge'o[Ci]ty]".into()];
+        let out = aggregate_query(q, &s).unwrap();
+        assert!(
+            out.contains("GROUPBY(__dbine_q, 'Date'[Year], 'Geo'[Country], 'Ge''o'[Ci]]ty]"),
+            "{out}"
+        );
+        assert!(out.contains("'Ge''o'[Ci]]ty], ASC)"), "{out}");
+        assert!(
+            out.ends_with("ORDER BY 'Date'[Year] ASC, 'Geo'[Country] ASC, 'Ge''o'[Ci]]ty] ASC"),
+            "{out}"
+        );
+        // A plain name (no table): bracketed as it is.
+        s.more = vec!["a'b;\"\\".into()];
+        let out = aggregate_query(q, &s).unwrap();
+        assert!(out.contains("[a'b;\"\\]"), "{out}");
     }
 
     #[test]

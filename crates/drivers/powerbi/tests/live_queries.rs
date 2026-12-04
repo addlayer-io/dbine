@@ -18,7 +18,7 @@
 //!
 //! Nothing here writes to the tenant: every test only reads.
 
-use dbine_driver::aggregate::{AggFn, AggregateSpec, Measure};
+use dbine_driver::aggregate::{groups_from_grouped, AggFn, AggregateSpec, Measure};
 use dbine_driver::transfer::{BatchSink, RowBatch, TransferColumn};
 use dbine_driver::{
     ColumnFilter, ConnectionConfig, Driver, FilterOp, ObjectRef, QueryOutcome, ReadSpec, Session,
@@ -314,6 +314,30 @@ async fn browse_filter_sort_and_chart_queries_run() {
             .execute(&d.aggregate_query(ext, &spec).unwrap(), 101, &mut out)
             .await;
         eprintln!("GROUPBY over an extension column: {r:?}");
+        // A pivot's three keys, all in the GROUPBY.
+        let three = "EVALUATE ADDCOLUMNS(GENERATESERIES(1, 12), \"Par\", MOD([Value], 2), \"Tres\", MOD([Value], 3), \"Cuatro\", MOD([Value], 4))";
+        let spec = AggregateSpec {
+            x: Some("[Par]".into()),
+            split: Some("[Tres]".into()),
+            more: vec!["[Cuatro]".into()],
+            measures: vec![
+                Measure {
+                    column: None,
+                    func: AggFn::Count,
+                },
+                Measure {
+                    column: Some("[Value]".into()),
+                    func: AggFn::Sum,
+                },
+            ],
+            max_groups: 100,
+        };
+        let out = run(s.as_mut(), &d.aggregate_query(three, &spec).unwrap(), 101).await;
+        assert!(out.error.is_none(), "{:?}", out.error);
+        let groups = groups_from_grouped(&spec, &out.results[0].rows).unwrap();
+        assert_eq!(groups.len(), 12, "{groups:?}");
+        assert_eq!(groups.iter().map(|g| g.n).sum::<u64>(), 12);
+        assert_eq!(groups.iter().filter_map(|g| g.values[1]).sum::<f64>(), 78.0);
     }
 }
 
