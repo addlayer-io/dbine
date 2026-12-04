@@ -6,7 +6,7 @@
 //!   cargo test -p dbine-driver-dremio --test functions -- --ignored
 //! ```
 
-use dbine_driver::{ConnectionConfig, FunctionKind, QueryOutcome};
+use dbine_driver::{ConnectionConfig, FunctionKind, ObjectRef, QueryOutcome};
 use serde_json::json;
 use std::time::Duration;
 
@@ -83,4 +83,58 @@ async fn dremio_lists_its_functions() {
     for absent in ["approx_distinct", "uniq", "toStartOfDay"] {
         assert!(find(absent).is_none(), "{absent}");
     }
+}
+
+/// A user function in the home space, read through the catalog's own
+/// names; dropped before anything is asserted.
+#[tokio::test]
+#[ignore]
+async fn routine_parameters_of_user_functions() {
+    let Some(c) = cfg() else { return };
+    bootstrap(&c).await;
+    let d = dbine_driver_dremio::drivers().remove(0);
+    let mut s = d.connect(&c, None).await.unwrap();
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "CREATE OR REPLACE FUNCTION \"@dbine\".dbine_rp_f (a INT, b INT) RETURNS INT RETURN a + b",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let c = s.function_catalog().await;
+    let entry = c
+        .as_ref()
+        .ok()
+        .and_then(|c| c.iter().find(|f| f.name == "dbine_rp_f").cloned());
+    let params = match &entry {
+        Some(e) => Some(
+            s.routine_parameters(&ObjectRef {
+                kind: if e.kind == FunctionKind::Procedure {
+                    "procedure"
+                } else {
+                    "function"
+                }
+                .into(),
+                schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                name: e.name.clone(),
+            })
+            .await,
+        ),
+        None => None,
+    };
+    s.execute("DROP FUNCTION \"@dbine\".dbine_rp_f", 10, &mut out)
+        .await
+        .unwrap();
+
+    c.unwrap();
+    assert!(entry.is_some(), "dbine_rp_f missing");
+    let p = params.unwrap().unwrap();
+    assert_eq!(
+        p[0].params
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
 }

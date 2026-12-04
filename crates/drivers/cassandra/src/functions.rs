@@ -5,9 +5,14 @@
 //! keyspace as the schema. ScyllaDB has its own catalog, filtered by its
 //! own versions (they don't follow Cassandra's); Amazon Keyspaces has the
 //! scalar functions its guide lists and no user functions.
+//!
+//! A user function's parameters: its own `system_schema.functions` rows
+//! ([`ROUTINE_SQL`]), one per overload.
 
 use crate::{text, texts};
-use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
+use dbine_driver::functions::{
+    parse_catalog, FunctionInfo, FunctionKind, ParamMode, RoutineParameter, RoutineSignature,
+};
 use scylla::value::Row;
 
 const CASSANDRA: &str = include_str!("functions/cassandra.txt");
@@ -15,6 +20,8 @@ const SCYLLA: &str = include_str!("functions/scylla.txt");
 const KEYSPACES: &str = include_str!("functions/keyspaces.txt");
 
 pub const USER_FUNCTIONS: &str = "SELECT keyspace_name, function_name, argument_names, argument_types, return_type FROM system_schema.functions";
+/// One user function's overloads: names, types and result.
+pub const ROUTINE_SQL: &str = "SELECT argument_names, argument_types, return_type FROM system_schema.functions WHERE keyspace_name = ? AND function_name = ?";
 pub const USER_AGGREGATES: &str = "SELECT keyspace_name, aggregate_name, argument_types, return_type FROM system_schema.aggregates";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +57,24 @@ pub fn user_function(r: &Row) -> FunctionInfo {
         .args(format!("({})", args.join(", ")))
         .returns(text(r, 4))
         .schema(text(r, 0))
+}
+
+/// A [`ROUTINE_SQL`] row as one overload's signature.
+pub fn cql_signature(r: &Row) -> RoutineSignature {
+    let names = texts(r, 0);
+    RoutineSignature {
+        params: texts(r, 1)
+            .into_iter()
+            .enumerate()
+            .map(|(i, data_type)| RoutineParameter {
+                name: names.get(i).cloned().unwrap_or_default(),
+                data_type,
+                mode: ParamMode::In,
+                has_default: false,
+            })
+            .collect(),
+        returns: text(r, 2),
+    }
 }
 
 /// A `system_schema.aggregates` row ([`USER_AGGREGATES`]).
@@ -197,5 +222,28 @@ mod tests {
             ("average", "(int)", "double", "shop")
         );
         assert_eq!(a.kind, FunctionKind::Aggregate);
+    }
+
+    #[test]
+    fn cql_user_function_rows_to_signature() {
+        let s = cql_signature(&Row {
+            columns: vec![
+                list(&["c", "digits"]),
+                list(&["double", "int"]),
+                t("double"),
+            ],
+        });
+        assert_eq!(
+            s.params
+                .iter()
+                .map(|p| (p.name.as_str(), p.data_type.as_str(), p.mode))
+                .collect::<Vec<_>>(),
+            [
+                ("c", "double", ParamMode::In),
+                ("digits", "int", ParamMode::In)
+            ]
+        );
+        assert_eq!(s.returns, "double");
+        assert!(ROUTINE_SQL.contains("keyspace_name = ? AND function_name = ?"));
     }
 }

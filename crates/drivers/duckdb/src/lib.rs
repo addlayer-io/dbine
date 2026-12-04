@@ -950,6 +950,44 @@ impl Session for DuckDbSession {
         .await
     }
 
+    /// A user macro's parameters from `duckdb_functions()` (see
+    /// [`functions`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        let args = [
+            self.catalog.clone(),
+            routine.schema().unwrap_or("").to_string(),
+            routine.name.clone(),
+        ];
+        self.with(move |c| {
+            let mut stmt = c.prepare(functions::ROUTINE).map_err(Error::query)?;
+            let text = |v: Value| match v {
+                Value::Text(s) => s,
+                _ => String::new(),
+            };
+            let list = |v: Value| match v {
+                Value::List(items) | Value::Array(items) => items.into_iter().map(text).collect(),
+                _ => Vec::new(),
+            };
+            let rows = stmt
+                .query_map(args, |r| {
+                    Ok(functions::Row {
+                        params: list(r.get(0)?),
+                        types: list(r.get(1)?),
+                        returns: text(r.get(2)?),
+                        ..Default::default()
+                    })
+                })
+                .map_err(Error::query)?
+                .collect::<duckdb::Result<Vec<_>>>()
+                .map_err(Error::query)?;
+            Ok(rows.iter().map(functions::macro_signature).collect())
+        })
+        .await
+    }
+
     /// Tables, views, macros, sequences and types of the open database, by
     /// schema, name and kind ([`objects_page::list_sql`]).
     async fn list_objects(&mut self) -> Result<Vec<DbObject>> {

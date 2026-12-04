@@ -2164,6 +2164,33 @@ impl DbSession for CassandraSession {
         Ok(out)
     }
 
+    /// A user function's overloads from `system_schema.functions` (see
+    /// [`functions`]); Amazon Keyspaces has no user functions.
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        if self.flavor == Flavor::Keyspaces {
+            return Err(Error::Unsupported(
+                "Amazon Keyspaces no tiene funciones de usuario".into(),
+            ));
+        }
+        let Some(keyspace) = routine
+            .schema()
+            .map(str::to_string)
+            .or_else(|| self.keyspace.clone())
+        else {
+            return Ok(Vec::new());
+        };
+        let rows = self
+            .rows(
+                functions::ROUTINE_SQL,
+                (keyspace.as_str(), routine.name.as_str()),
+            )
+            .await?;
+        Ok(rows.iter().map(functions::cql_signature).collect())
+    }
+
     async fn index_usage(
         &mut self,
         table: &ObjectRef,

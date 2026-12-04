@@ -6,11 +6,15 @@
 //! few functions whose entry names a `dremioVersion` are left out of older
 //! servers, the rest are offered whatever the version. The user's functions
 //! come from `sys.user_defined_functions`, with their path as the schema
-//! ([`udf`], which the Flight SQL driver shares).
+//! ([`udf`], which the Flight SQL driver shares). A user function's
+//! parameters come from its own row there: names, and whether each has a
+//! default (Dremio's `argList` doesn't render the types readably).
 
 use crate::{text, DremioSession};
-use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
-use dbine_driver::{Result, Session};
+use dbine_driver::functions::{
+    parse_catalog, FunctionInfo, FunctionKind, ParamMode, RoutineParameter, RoutineSignature,
+};
+use dbine_driver::{ObjectRef, Result, Session};
 use serde_json::Value;
 
 mod udf;
@@ -44,6 +48,69 @@ impl DremioSession {
         }
         Ok(list)
     }
+
+    /// A user function's parameters from its `sys.user_defined_functions`
+    /// row, found by the path the catalog split.
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let rows = self
+            .records(&routine_sql(routine.schema(), &routine.name))
+            .await?;
+        Ok(rows
+            .iter()
+            .filter(|r| {
+                from_udf(r).is_some_and(|f| {
+                    f.name == routine.name && f.schema == routine.schema().unwrap_or("")
+                })
+            })
+            .map(|r| RoutineSignature {
+                params: dremio_parameters(&r.get("argList").map(text).unwrap_or_default()),
+                returns: String::new(),
+            })
+            .collect())
+    }
+}
+
+/// One user function's row of `sys.user_defined_functions`, by its path:
+/// the name bare or quoted after the schema (the row is then matched
+/// exactly by its split path).
+fn routine_sql(schema: Option<&str>, name: &str) -> String {
+    let lit = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let quoted = format!("\"{}\"", name.replace('"', "\"\""));
+    let paths: Vec<String> = match schema {
+        Some(s) => vec![format!("{s}.{name}"), format!("{s}.{quoted}")],
+        None => vec![name.to_string(), quoted],
+    };
+    format!(
+        r#"SELECT "name", "argList" FROM sys.user_defined_functions WHERE "name" IN ({})"#,
+        paths.iter().map(|p| lit(p)).collect::<Vec<_>>().join(", ")
+    )
+}
+
+/// The parameters in Dremio's rendering of `argList`
+/// (`[FunctionArg{name=x, rawDataType=…, defaultExpression=null}, …]`):
+/// each name, and whether its default expression is set.
+pub(crate) fn dremio_parameters(arg_list: &str) -> Vec<RoutineParameter> {
+    arg_list
+        .split("FunctionArg{name=")
+        .skip(1)
+        .filter_map(|a| {
+            let name = a.split([',', '}']).next()?.trim();
+            let default = a
+                .split("defaultExpression=")
+                .nth(1)
+                .map(|d| d.trim_start())
+                .is_some_and(|d| !d.starts_with("null"));
+            Some(RoutineParameter {
+                name: name.to_string(),
+                data_type: String::new(),
+                mode: ParamMode::In,
+                has_default: default,
+            })
+        })
+        .collect()
 }
 
 /// `/apiv2/sql/functions`' answer: one entry per signature.
@@ -218,5 +285,25 @@ mod tests {
         assert_eq!(list[3].kind, FunctionKind::Window);
         assert_eq!(list[3].args, "()");
         assert!(from_server(&json!({"errorMessage": "x"})).is_empty());
+    }
+
+    #[test]
+    fn dremio_arg_list_names() {
+        let p = dremio_parameters(
+            "[FunctionArg{name=x, rawDataType=<ByteString@f35834a size=120>, defaultExpression=null}, FunctionArg{name=k, rawDataType=<ByteString@1 size=1>, defaultExpression=1}]",
+        );
+        assert_eq!(
+            p.iter()
+                .map(|p| (p.name.as_str(), p.has_default))
+                .collect::<Vec<_>>(),
+            [("x", false), ("k", true)]
+        );
+        assert!(dremio_parameters("[]").is_empty());
+        let sql = routine_sql(Some("\"@dbine\""), "dbine_tw'ice");
+        assert!(
+            sql.contains(r#"'"@dbine".dbine_tw''ice'"#)
+                && sql.contains(r#"'"@dbine"."dbine_tw''ice"'"#),
+            "{sql}"
+        );
     }
 }

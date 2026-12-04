@@ -3,10 +3,14 @@
 //! server's own documentation (23.x and later), aliases, and the user's SQL
 //! functions (`CREATE FUNCTION`, global, so without a schema). If the read
 //! fails, the static catalog of the flavor, filtered by the server's version.
+//!
+//! A SQL user function's parameters: the names of its own `create_query`.
 
 use crate::{read_rows, text, Body, ClickHouseSession, Flavor};
-use dbine_driver::functions::{parse_catalog, FunctionInfo, FunctionKind};
-use dbine_driver::{QueryOutcome, Result, Session, StatementResult};
+use dbine_driver::functions::{
+    parse_catalog, FunctionInfo, FunctionKind, ParamMode, RoutineParameter, RoutineSignature,
+};
+use dbine_driver::{ObjectRef, QueryOutcome, Result, Session, StatementResult};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -68,6 +72,24 @@ impl ClickHouseSession {
             Err(e) => tracing::debug!("clickhouse: system.table_functions unreadable: {e}"),
         }
         Ok(list)
+    }
+
+    /// A SQL user function's parameters (names only), from its
+    /// `system.functions` row.
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let set = self.result_set(&routine_sql(&routine.name)).await?;
+        Ok(set
+            .rows
+            .iter()
+            .filter_map(|r| r.first())
+            .map(|q| RoutineSignature {
+                params: udf_parameters(&text(q)),
+                returns: String::new(),
+            })
+            .collect())
     }
 
     /// One catalog query's result set, with its column names.
@@ -282,6 +304,32 @@ pub(crate) fn first_paragraph(description: &str) -> String {
         out.push(line);
     }
     out.join(" ")
+}
+
+/// One SQL user function's definition, by name.
+fn routine_sql(name: &str) -> String {
+    format!(
+        "SELECT create_query FROM system.functions WHERE name = {} AND origin = 'SQLUserDefined'",
+        crate::schema::string_literal(name)
+    )
+}
+
+/// A SQL user function's parameters from its `CREATE FUNCTION`: names
+/// only, ClickHouse's lambdas are untyped.
+pub(crate) fn udf_parameters(create_query: &str) -> Vec<RoutineParameter> {
+    let args = udf_args(create_query);
+    args.trim_start_matches('(')
+        .trim_end_matches(')')
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|name| RoutineParameter {
+            name: name.to_string(),
+            data_type: String::new(),
+            mode: ParamMode::In,
+            has_default: false,
+        })
+        .collect()
 }
 
 /// The parameters of `CREATE FUNCTION name AS (x, k, b) -> …`, or of the
@@ -537,5 +585,25 @@ mod tests {
         assert_eq!(syntax_args("f", "f(x, '--') -- note"), "(x, '--')");
         assert_eq!(udf_args("CREATE FUNCTION f AS x -> x + 1"), "(x)");
         assert_eq!(udf_args("CREATE FUNCTION f AS (a, b) -> a + b"), "(a, b)");
+    }
+
+    #[test]
+    fn clickhouse_udf_parameters_are_names_only() {
+        let p = udf_parameters("CREATE FUNCTION f AS (x, k, b) -> k * x + b");
+        assert_eq!(
+            p.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["x", "k", "b"]
+        );
+        assert!(p.iter().all(|p| p.data_type.is_empty()));
+        assert_eq!(
+            udf_parameters("CREATE FUNCTION g AS x -> x + 1")[0].name,
+            "x"
+        );
+        assert!(udf_parameters("CREATE FUNCTION h AS () -> 1").is_empty());
+        let sql = routine_sql("dbine_rp'f");
+        assert!(
+            sql.contains("name = 'dbine_rp\\'f'") && sql.contains("origin = 'SQLUserDefined'"),
+            "{sql}"
+        );
     }
 }

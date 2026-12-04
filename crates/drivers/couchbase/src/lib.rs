@@ -2452,6 +2452,18 @@ impl Session for CbSession {
         }
         Ok(out)
     }
+
+    /// A user function's parameter names from `system:functions` (see
+    /// [`functions`]).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        let rows = self
+            .results(&functions::routine_sql(routine.schema(), &routine.name))
+            .await?;
+        Ok(functions::couchbase_signatures(&rows))
+    }
 }
 
 /// The monitor's figures, from the cluster manager (`/pools/default`), the
