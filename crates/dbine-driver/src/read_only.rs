@@ -319,62 +319,91 @@ pub fn first_write_for(sql: &str, dialect: &ScriptDialect) -> Option<String> {
     first_write_in(sql, dialect)
 }
 
-/// How [`first_write`] reads a text: each engine family's quotes, escapes
-/// and comments, `;` and `GO` lines splitting.
+/// A dialect as the engine-blind fallback ([`first_write`]) reads with it:
+/// statement by statement, on `GO` lines where it has no batch line of its
+/// own, and without T-SQL's rule that any other lead runs a procedure (it
+/// would refuse every other engine's `SHOW`, `EXPLAIN`, `VALUES`…; splitting
+/// a T-SQL body finer only adds units to check).
+pub const fn fallback_form(d: ScriptDialect) -> ScriptDialect {
+    let mut d = d.statements();
+    if matches!(d.batch, BatchLine::None) {
+        d.batch = BatchLine::Go;
+    }
+    d.tsql_blocks = false;
+    d
+}
+
+/// The dialects [`first_write`] reads with, each in [`fallback_form`]: every
+/// dialect a driver's session can read with ([`crate::Driver::script_dialects`],
+/// runtime modes included; a test in `dbine-drivers` checks each is here),
+/// and the engine families' presets.
+pub fn fallback_readings() -> &'static [ScriptDialect] {
+    READINGS
+}
+
 const READINGS: &[ScriptDialect] = {
-    const G: ScriptDialect = ScriptDialect {
-        batch: BatchLine::Go,
-        ..ScriptDialect::generic()
-    };
+    const G: ScriptDialect = ScriptDialect::generic();
+    const MYSQL: ScriptDialect = ScriptDialect::mysql();
     &[
-        G,
+        fallback_form(G),
         // `//` line comments (Snowflake, DuckDB's division read both ways).
-        ScriptDialect {
+        fallback_form(ScriptDialect {
             slash_comments: true,
             ..G
-        },
-        // Backslash escapes in '…', "…" and `…` (ClickHouse, Cosmos DB).
-        ScriptDialect {
+        }),
+        // Backslash escapes in '…', "…" and `…`.
+        fallback_form(ScriptDialect {
             backslash_escapes: true,
             backtick_backslash: true,
             ..G
-        },
+        }),
         // …and `#` comments and triple-quoted strings (BigQuery, Spanner).
-        ScriptDialect {
+        fallback_form(ScriptDialect {
             backslash_escapes: true,
             backtick_backslash: true,
             hash_comments: true,
             triple_quotes: true,
             ..G
-        },
+        }),
         // …and nested comments and heredocs (ClickHouse, Timeplus).
-        ScriptDialect {
+        fallback_form(ScriptDialect {
             backslash_escapes: true,
             backtick_backslash: true,
             hash_comments: true,
             nested_comments: true,
             dollar_quotes: true,
             ..G
-        },
+        }),
         // Backslash escapes, no backtick names (Cosmos DB).
-        ScriptDialect {
+        fallback_form(ScriptDialect {
             backslash_escapes: true,
             backtick_idents: false,
             ..G
-        },
+        }),
         // '…' as written, "…" with `\"` (DynamoDB's PartiQL and JSON).
-        ScriptDialect {
+        fallback_form(ScriptDialect {
             dquote_backslash: true,
             backtick_idents: false,
             ..G
-        },
-        // MySQL: backslash escapes in strings, `#`, `--` only with a space.
-        ScriptDialect {
-            batch: BatchLine::Go,
-            ..ScriptDialect::mysql()
-        },
+        }),
+        // MySQL, and its sql_mode: without backslash escapes
+        // (NO_BACKSLASH_ESCAPES), "…" names (ANSI_QUOTES), both.
+        fallback_form(MYSQL),
+        fallback_form(ScriptDialect {
+            backslash_escapes: false,
+            ..MYSQL
+        }),
+        fallback_form(ScriptDialect {
+            dquote_idents: true,
+            ..MYSQL
+        }),
+        fallback_form(ScriptDialect {
+            backslash_escapes: false,
+            dquote_idents: true,
+            ..MYSQL
+        }),
         // Snowflake: `//`, `$$`, backslash escapes, "…" doubled.
-        ScriptDialect {
+        fallback_form(ScriptDialect {
             slash_comments: true,
             dollar_quotes: true,
             plain_dollar_quotes: true,
@@ -382,29 +411,139 @@ const READINGS: &[ScriptDialect] = {
             dquote_idents: true,
             backtick_idents: false,
             ..G
-        },
-        // PostgreSQL: dollar quotes, E'…', nested comments.
-        ScriptDialect {
-            batch: BatchLine::Go,
+        }),
+        // PostgreSQL, and with backslash escapes in '…'
+        // (standard_conforming_strings off, Redshift).
+        fallback_form(ScriptDialect::postgres()),
+        fallback_form(ScriptDialect {
+            backslash_escapes: true,
+            dquote_idents: true,
             ..ScriptDialect::postgres()
-        },
-        // SQL Server, Sybase: [names], nested comments. Not T-SQL's rule that
-        // any other lead runs a procedure: that would refuse `SHOW`,
-        // `EXPLAIN`, `VALUES`… on every engine.
-        ScriptDialect {
-            tsql_blocks: false,
-            ..ScriptDialect::tsql()
-        },
-        // Oracle: q'[…]'.
-        ScriptDialect {
-            batch: BatchLine::Go,
-            ..ScriptDialect::oracle()
-        },
-        // Db2: nested comments.
-        ScriptDialect {
-            batch: BatchLine::Go,
-            ..ScriptDialect::db2()
-        },
+        }),
+        // SQL Server, Sybase: [names], nested comments.
+        fallback_form(ScriptDialect::tsql()),
+        // Oracle: q'[…]', `/` lines.
+        fallback_form(ScriptDialect::oracle()),
+        // Db2: nested comments, `--#SET TERMINATOR`.
+        fallback_form(ScriptDialect::db2()),
+        // Firebird: `SET TERM`.
+        fallback_form(ScriptDialect::firebird()),
+        // The other drivers' own dialects, each under the first driver that
+        // has it (`dbine-drivers`' `the_fallback_reads_with_every_drivers_
+        // dialects` lists any that's missing).
+        // keyspaces.
+        fallback_form(ScriptDialect {
+            backtick_idents: false,
+            compound_blocks: false,
+            dollar_quotes: true,
+            plain_dollar_quotes: true,
+            slash_comments: true,
+            ..G
+        }),
+        // avatica.
+        fallback_form(ScriptDialect {
+            backtick_idents: false,
+            compound_blocks: false,
+            ..G
+        }),
+        // drill.
+        fallback_form(ScriptDialect {
+            compound_blocks: false,
+            slash_comments: true,
+            ..G
+        }),
+        // hive.
+        fallback_form(ScriptDialect {
+            backslash_escapes: true,
+            compound_blocks: false,
+            ..G
+        }),
+        // dbase.
+        fallback_form(ScriptDialect {
+            backtick_idents: false,
+            bracket_idents: true,
+            ..G
+        }),
+        // flightsql.
+        fallback_form(ScriptDialect {
+            backtick_idents: false,
+            compound_blocks: false,
+            dollar_quotes: true,
+            ..G
+        }),
+        // azure_databricks.
+        fallback_form(ScriptDialect {
+            backslash_escapes: true,
+            ..G
+        }),
+        // clickhouse.
+        fallback_form(ScriptDialect {
+            backslash_escapes: true,
+            backtick_backslash: true,
+            compound_blocks: false,
+            dollar_quotes: true,
+            hash_comments: true,
+            nested_comments: true,
+            ..G
+        }),
+        // dremio.
+        fallback_form(ScriptDialect {
+            backtick_idents: false,
+            slash_comments: true,
+            ..G
+        }),
+        // ksqldb.
+        fallback_form(ScriptDialect {
+            compound_blocks: false,
+            ..G
+        }),
+        // libsql.
+        fallback_form(ScriptDialect {
+            bracket_idents: true,
+            ..G
+        }),
+        // manticore.
+        fallback_form(ScriptDialect {
+            backslash_escapes: true,
+            compound_blocks: false,
+            dash_comment_space: true,
+            hash_comments: true,
+            ..G
+        }),
+        // manticore.
+        fallback_form(ScriptDialect {
+            compound_blocks: false,
+            dash_comment_space: true,
+            hash_comments: true,
+            ..G
+        }),
+        // manticore.
+        fallback_form(ScriptDialect {
+            backslash_escapes: true,
+            compound_blocks: false,
+            dash_comment_space: true,
+            dquote_idents: true,
+            hash_comments: true,
+            ..G
+        }),
+        // manticore.
+        fallback_form(ScriptDialect {
+            compound_blocks: false,
+            dash_comment_space: true,
+            dquote_idents: true,
+            hash_comments: true,
+            ..G
+        }),
+        // presto.
+        fallback_form(ScriptDialect {
+            backtick_idents: false,
+            ..G
+        }),
+        // sqream.
+        fallback_form(ScriptDialect {
+            dollar_quotes: true,
+            ..G
+        }),
     ]
 };
 
@@ -1448,6 +1587,9 @@ mod tests {
             // T-SQL's [names], Oracle's q-quotes.
             format!("SELECT [a']; {w}; --']"),
             format!("SELECT q'[']' FROM dual; {w}; -- ']'"),
+            // MySQL with NO_BACKSLASH_ESCAPES, and with ANSI_QUOTES.
+            format!("SELECT 'a\\' --1 ; {w} # '"),
+            format!("SELECT \"a\\\"; {w}; -- \""),
         ] {
             assert!(first_write(&sql).is_some(), "{sql:?}");
         }

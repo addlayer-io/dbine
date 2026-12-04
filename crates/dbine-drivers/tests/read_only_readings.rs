@@ -6,8 +6,11 @@
 //! write behind a quote, an escape or a comment that only some engines read
 //! that way. An extra refusal is fine; a missed write is not.
 
-use dbine_driver::read_only::{first_write, first_write_for, first_write_in};
-use dbine_driver::{Language, StatementKind};
+use dbine_driver::read_only::{
+    fallback_form, fallback_readings, first_write, first_write_for, first_write_in,
+};
+use dbine_driver::sql::split_script;
+use dbine_driver::{Language, ScriptDialect, StatementKind};
 
 const WRITE: &str = "DELETE FROM t WHERE TRUE";
 
@@ -61,7 +64,55 @@ fn payloads() -> Vec<String> {
         format!("SELECT r'a\\'; {w}; -- '"),
         format!("SELECT rb'a\\'; {w}; -- '"),
         format!("SELECT b'''a''' ; {w}; -- '"),
+        // MySQL with NO_BACKSLASH_ESCAPES, and with ANSI_QUOTES.
+        format!("SELECT 'a\\' --1 ; {w} # '"),
+        format!("SELECT \"a\\\"; {w}; -- \""),
     ]
+}
+
+/// A write in one of the units `dialect` splits `text` into (what a
+/// session splits with in that mode).
+fn mode_write(text: &str, dialect: &ScriptDialect) -> Option<String> {
+    split_script(text, dialect)
+        .iter()
+        .filter(|u| u.kind != StatementKind::ClientCommand)
+        .filter_map(|u| first_write_in(&u.text, dialect))
+        .find(|w| dialect.tsql_blocks || w.chars().any(char::is_alphanumeric))
+}
+
+/// Every dialect a session of a SQL or CQL driver can read with (runtime
+/// modes included), each once, with a driver that has it.
+fn mode_variants() -> Vec<(&'static str, ScriptDialect)> {
+    let mut out: Vec<(&'static str, ScriptDialect)> = Vec::new();
+    for d in sql_drivers() {
+        for v in d.script_dialects() {
+            if !out.iter().any(|(_, x)| *x == v) {
+                out.push((d.info().id, v));
+            }
+        }
+    }
+    out
+}
+
+/// The engine-blind fallback (`first_write`, what Bastion runs today) reads
+/// with every dialect any driver's session can read with, runtime modes
+/// included (PostgreSQL's `standard_conforming_strings`, MySQL's
+/// `NO_BACKSLASH_ESCAPES` and `ANSI_QUOTES`…), in its own form
+/// (`fallback_form`): a text one of them splits into a write can't pass.
+#[test]
+fn the_fallback_reads_with_every_drivers_dialects() {
+    let mut missing: Vec<String> = Vec::new();
+    for (id, v) in mode_variants() {
+        let f = fallback_form(v);
+        if !fallback_readings().contains(&f) {
+            missing.push(format!("{id}: {f:?}"));
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "not in the fallback's readings:\n{}",
+        missing.join("\n")
+    );
 }
 
 /// A write in one of the units the driver's own splitter cuts `text` into,
@@ -103,16 +154,30 @@ fn every_write_a_drivers_splitter_cuts_out_is_refused() {
             }
         }
     }
+    for (id, v) in mode_variants() {
+        for p in payloads() {
+            let Some(w) = mode_write(&p, &v) else {
+                continue;
+            };
+            if first_write_for(&p, &v).is_none() {
+                missed.push(format!("{id} (a mode): {w} in {p:?}"));
+            }
+            if first_write(&p).is_none() {
+                missed.push(format!("{id} (a mode): {w} in {p:?} (the fallback)"));
+            }
+        }
+    }
     assert!(missed.is_empty(), "missed writes:\n{}", missed.join("\n"));
 }
 
-/// The texts above, each a write for at least one engine.
+/// The texts above, each a write for at least one engine or mode.
 #[test]
 fn each_payload_is_a_write_somewhere() {
+    let modes = mode_variants();
     for p in payloads() {
         assert!(
-            sql_drivers().any(|d| unit_write(d.as_ref(), &p).is_some()
-                || first_write_in(&p, &d.script_dialect()).is_some()),
+            sql_drivers().any(|d| unit_write(d.as_ref(), &p).is_some())
+                || modes.iter().any(|(_, v)| mode_write(&p, v).is_some()),
             "{p:?}"
         );
     }
@@ -164,6 +229,16 @@ fn random_texts_never_hide_a_split_out_write() {
         "N'",
         "SELECT 1",
         "GO\n",
+        "$b$",
+        "\n/\n",
+        "\n-- container: c\n",
+        "\nDELIMITER //\n",
+        "\nDELIMITER ;\n",
+        "\nSET TERM ^ ;\n",
+        "^",
+        "\n--#SET TERMINATOR @\n",
+        "@",
+        "\n\\x\n",
         "DELETE FROM t WHERE 1=1",
         "DROP TABLE t",
     ];
@@ -179,6 +254,10 @@ fn random_texts_never_hide_a_split_out_write() {
         seed
     };
     let drivers: Vec<_> = sql_drivers().collect();
+    let modes = mode_variants();
+    // The writes the texts are built with; a unit led by another word
+    // (`b'…'`, `E'…'`, `GO`) is a syntax error, not a write.
+    let built = |w: &String| w == "DELETE" || w == "DROP";
     let mut missed = Vec::new();
     for _ in 0..20_000 {
         let n = 3 + (next() % 10) as usize;
@@ -186,13 +265,29 @@ fn random_texts_never_hide_a_split_out_write() {
         for _ in 0..n {
             text.push_str(PARTS[(next() % PARTS.len() as u64) as usize]);
         }
+        let mut miss = |what: String| {
+            if missed.len() < 40 {
+                missed.push(what);
+            }
+        };
         for d in &drivers {
-            // The writes the texts are built with; a unit led by another
-            // word (`b'…'`, `E'…'`, `GO`) is a syntax error, not a write.
-            if let Some(w) = unit_write(d.as_ref(), &text).filter(|w| w == "DELETE" || w == "DROP")
-            {
-                if first_write_for(&text, &d.script_dialect()).is_none() && missed.len() < 40 {
-                    missed.push(format!("{}: {w} in {text:?}", d.info().id));
+            if let Some(w) = unit_write(d.as_ref(), &text).filter(built) {
+                if first_write_for(&text, &d.script_dialect()).is_none() {
+                    miss(format!("{}: {w} in {text:?}", d.info().id));
+                }
+                if first_write(&text).is_none() {
+                    miss(format!("{} (fallback): {w} in {text:?}", d.info().id));
+                }
+            }
+        }
+        // Each mode a session can read with, split as it splits then.
+        for (id, v) in &modes {
+            if let Some(w) = mode_write(&text, v).filter(built) {
+                if first_write_for(&text, v).is_none() {
+                    miss(format!("{id} (a mode): {w} in {text:?}"));
+                }
+                if first_write(&text).is_none() {
+                    miss(format!("{id} (a mode, fallback): {w} in {text:?}"));
                 }
             }
         }

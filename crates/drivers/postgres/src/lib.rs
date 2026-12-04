@@ -635,6 +635,16 @@ impl Driver for PgDriver {
         script::dialect(self.variant == Variant::Redshift)
     }
 
+    /// Standard strings, and backslash escapes where
+    /// `standard_conforming_strings` is off (Redshift: always).
+    fn script_dialects(&self) -> Vec<dbine_driver::sql::ScriptDialect> {
+        if self.variant == Variant::Redshift {
+            vec![script::dialect(true)]
+        } else {
+            vec![script::dialect(false), script::dialect(true)]
+        }
+    }
+
     /// The lexer's units, plus what psql reads outside SQL: meta-command
     /// lines and `COPY … FROM stdin` data (see [`script::split`]).
     fn split_script(&self, text: &str) -> Vec<dbine_driver::sql::ScriptStatement> {

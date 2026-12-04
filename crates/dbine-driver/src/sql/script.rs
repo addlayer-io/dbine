@@ -89,7 +89,7 @@ pub struct ScriptDialect {
     /// backslash escapes in `E'…'` strings.
     pub dollar_quotes: bool,
     /// With `dollar_quotes`, only `$$ … $$`: a `$name` is a variable, never
-    /// a quote's tag (Snowflake).
+    /// a quote's tag, and `E'…'` isn't a string of its own (Snowflake, CQL).
     pub plain_dollar_quotes: bool,
     /// `\'` escapes a quote inside '…' and "…" (MySQL, ClickHouse).
     pub backslash_escapes: bool,
@@ -1144,7 +1144,12 @@ impl Scanner<'_> {
             return None;
         }
         let c = self.at(i).to_ascii_lowercase();
-        if self.d.dollar_quotes && c == b'e' && self.at(i + 1) == b'\'' {
+        // PostgreSQL's E'…' (not where only `$$` quotes: CQL, Snowflake).
+        if self.d.dollar_quotes
+            && !self.d.plain_dollar_quotes
+            && c == b'e'
+            && self.at(i + 1) == b'\''
+        {
             return Some(self.quote_end(i + 2, b'\'', true));
         }
         if self.d.q_quotes {

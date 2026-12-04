@@ -594,6 +594,15 @@ impl Driver for MySqlDriver {
         script_dialect(self.variant)
     }
 
+    /// Its sql_mode's readings: with and without backslash escapes
+    /// (`NO_BACKSLASH_ESCAPES`), "…" as strings or names (`ANSI_QUOTES`).
+    fn script_dialects(&self) -> Vec<ScriptDialect> {
+        [(false, false), (true, false), (false, true), (true, true)]
+            .into_iter()
+            .map(|(nbe, ansi)| script_dialect_with(self.variant, nbe, ansi))
+            .collect()
+    }
+
     /// One statement per request on the tab's connection, as the mysql CLI
     /// sends them: USE, SET, @vars and temporary tables carry over.
     fn script_mode(&self) -> ScriptMode {

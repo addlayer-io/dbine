@@ -851,6 +851,17 @@ pub trait Driver: Send + Sync {
         sql::ScriptDialect::for_hint(self.info().dialect)
     }
 
+    /// Every dialect a session of this driver can read a script with: its
+    /// [`Driver::script_dialect`] and the ones its runtime modes give
+    /// ([`Session::effective_script_dialect`]: PostgreSQL with
+    /// `standard_conforming_strings` off, MySQL with `NO_BACKSLASH_ESCAPES`
+    /// or `ANSI_QUOTES`…). The engine-blind read-only fallback
+    /// ([`read_only::first_write`]) reads with all of them; a test checks
+    /// that each is among its readings.
+    fn script_dialects(&self) -> Vec<sql::ScriptDialect> {
+        vec![self.script_dialect()]
+    }
+
     /// The script cut into the units the app runs one by one, with their
     /// positions. Express the engine's rules through
     /// [`Driver::script_dialect`] rather than overriding this when it can:
