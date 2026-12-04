@@ -101,6 +101,14 @@ const WRITE_PAIRS: &[(&str, &[&str])] = &[
     ("disable", &["trigger"]),
     ("send", &["on"]),
     ("save", &["tran", "transaction"]),
+    // Service Broker and signatures: `MOVE CONVERSATION`, `GET CONVERSATION
+    // GROUP`, `ADD SIGNATURE`, `ADD SENSITIVITY CLASSIFICATION`.
+    ("move", &["conversation"]),
+    ("get", &["conversation"]),
+    (
+        "add",
+        &["signature", "countersignature", "counter", "sensitivity"],
+    ),
     ("end", &["conversation"]),
     // Row locks: `LOCK IN SHARE MODE`, `FOR SHARE` / `FOR KEY SHARE` / `FOR NO KEY UPDATE`.
     ("lock", &["in"]),
@@ -1064,6 +1072,24 @@ mod tests {
 
     /// MySQL's `TRUNCATE(x, d)` rounds a number: a read, like `INSERT(…)` and
     /// `REPLACE(…)`. The statement still writes.
+    /// T-SQL needs no `;`: a Service Broker or signature statement after a
+    /// read in the same batch runs too.
+    #[test]
+    fn broker_and_signature_statements_after_a_read_write() {
+        use super::first_write_in;
+        use crate::sql::ScriptDialect;
+        let ms = ScriptDialect::tsql();
+        for s in [
+            "SELECT 1\nADD SIGNATURE TO dbo.p BY CERTIFICATE c",
+            "PRINT 'x'\nMOVE CONVERSATION @h TO @g",
+            "SELECT 1 GET CONVERSATION GROUP @g FROM q",
+            "SELECT 1\nADD SENSITIVITY CLASSIFICATION TO dbo.t.c WITH (LABEL = 'x')",
+        ] {
+            assert!(first_write_in(s, &ms).is_some(), "{s}");
+        }
+        assert_eq!(first_write_in("SELECT [add], move, get FROM t", &ms), None);
+    }
+
     #[test]
     fn the_truncate_function_reads() {
         use super::first_write_in;

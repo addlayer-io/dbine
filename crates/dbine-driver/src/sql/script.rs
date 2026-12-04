@@ -799,6 +799,49 @@ const LINE_STATEMENT_KEYWORDS: &[&str] = &[
     "save",
 ];
 
+/// T-SQL statement verbs, reserved words (no column takes them unquoted), so
+/// wherever a statement could start, one does: `SELECT 1` ⏎ `ADD SIGNATURE …`
+/// is two statements. Not `ADD` or `SET` inside an ALTER, an UPDATE or a
+/// MERGE, nor `FETCH` after `ROWS` (`OFFSET … FETCH NEXT`).
+const TSQL_VERBS: &[&str] = &[
+    "add",
+    "open",
+    "close",
+    "fetch",
+    "deallocate",
+    "goto",
+    "break",
+    "continue",
+    "revert",
+    "setuser",
+    "readtext",
+    "writetext",
+    "updatetext",
+    "bulk",
+    "kill",
+    "dbcc",
+    "backup",
+    "restore",
+    "checkpoint",
+    "reconfigure",
+    "shutdown",
+    "waitfor",
+    "save",
+    "use",
+    "set",
+];
+
+/// T-SQL verbs that aren't reserved, with the word that makes them one
+/// (`MOVE CONVERSATION`, `SEND ON`, `ENABLE TRIGGER`…).
+const TSQL_VERB_PAIRS: &[(&str, &[&str])] = &[
+    ("move", &["conversation"]),
+    ("send", &["on"]),
+    ("receive", &["top"]),
+    ("get", &["conversation"]),
+    ("enable", &["trigger"]),
+    ("disable", &["trigger"]),
+];
+
 /// Where each statement of `stmt` (a statement, a T-SQL batch, a block)
 /// starts and ends, at its top level: what a production run lists one by
 /// one. A [`STATEMENT_KEYWORDS`] word that starts a statement or opens a
@@ -857,8 +900,23 @@ pub(crate) fn statement_segments(stmt: &str, dialect: &ScriptDialect) -> Vec<(us
         // Opening a line, a statement word starts one even after `ON`
         // (`SET NOCOUNT ON` ⏎ `UPDATE …`): listing a clause on its own line
         // as a statement only asks about it twice.
-        let starts_here = (STATEMENT_KEYWORDS.iter().any(|s| w.keyword(s))
-            && (starts_statement(&ws, k) || opens_line(w)))
+        let can_start = starts_statement(&ws, k) || opens_line(w);
+        let owner = &ws[*starts.last().unwrap_or(&0)];
+        let tsql_verb = dialect.tsql_blocks
+            && can_start
+            && (TSQL_VERBS.iter().any(|s| w.keyword(s))
+                || TSQL_VERB_PAIRS.iter().any(|(v, next)| {
+                    w.keyword(v) && ws.get(k + 1).is_some_and(|n| next.iter().any(|x| n.is(x)))
+                }))
+            && !((w.is("add") || w.is("set"))
+                && (["alter", "create", "update", "merge"]
+                    .iter()
+                    .any(|o| owner.is(o))
+                    || ws[k - 1].is("delete")
+                    || ws[k - 1].is("update")))
+            && !(w.is("fetch") && (ws[k - 1].is("rows") || ws[k - 1].is("row")));
+        let starts_here = (STATEMENT_KEYWORDS.iter().any(|s| w.keyword(s)) && can_start)
+            || tsql_verb
             || (LINE_STATEMENT_KEYWORDS.iter().any(|s| w.keyword(s))
                 && (opens_line(w) || w.prev == b';'));
         if starts_here {

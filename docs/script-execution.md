@@ -153,9 +153,16 @@ Before an editor run, nothing runs until you confirm, in two cases:
     [`engine-support.md`](engine-support.md#run-confirmations).
   - Declaring a variable or a cursor (`DECLARE @d date = GETDATE()`),
     setting a session option (`SET NOCOUNT ON`, `SET SERVEROUTPUT ON`, `SET
-    search_path …`) and control flow (`IF`, `WHILE`, `BEGIN TRY`) don't ask,
-    unless they hide a write. A setting that outlives the session (`SET
-    GLOBAL`, `SET PERSIST`, `SET PASSWORD`, `SET DEFAULT ROLE`) asks.
+    search_path …`), control flow (`IF`, `WHILE`, `BEGIN TRY`), `PRINT` and
+    T-SQL cursor steps (`OPEN c`, `FETCH`, `CLOSE`) don't ask, but only in
+    their own complete form and when they hide no write: whatever follows
+    them in a T-SQL batch is read as a statement of its own (`SET NOCOUNT
+    ON` ⏎ `ADD SIGNATURE …` asks, under `ADD`). The session options are an
+    allow-list (T-SQL's options, variables, `SET TRANSACTION`, `SET ROLE`,
+    `SET NAMES`, `SET TIME ZONE`, session variables, SQL*Plus settings); any
+    other SET asks, such as `SET GLOBAL`, `SET PASSWORD`, Firebird's `SET
+    GENERATOR`, DB2's `SET INTEGRITY` or MariaDB's `SET STATEMENT … FOR`.
+  - An Oracle PL/SQL block asks as a whole.
   - `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `BEGIN` or `START TRANSACTION` never
     ask when they're the whole statement; next to another one in the same
     batch (`BEGIN TRAN` ⏎ `EXEC(…)`), that one still asks, and so does a

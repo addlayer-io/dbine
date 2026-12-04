@@ -4029,11 +4029,14 @@ How they work: [`script-execution.md`](script-execution.md#confirmations).
 What runs on a production database without asking; everything else asks.
 
 - **SQL engines:** the read-only guard on each statement of the engine's
-  own split, and on each statement of a T-SQL batch. `EXEC` / `CALL`,
-  PL/SQL blocks and SQL*Plus commands other than `SHOW`, `PROMPT`, `REMARK`
-  and `SET` ask. A function called in a `SELECT` doesn't, nor does a
-  variable declaration, a session `SET` (not `SET GLOBAL`, `PERSIST`,
-  `PASSWORD` or `DEFAULT ROLE`) or control flow that hides no write.
+  own split, and on each statement of a T-SQL batch (a reserved T-SQL verb
+  such as `ADD` or `OPEN` starts one, `;` or not). `EXEC` / `CALL`, PL/SQL
+  blocks (as a whole) and SQL*Plus commands other than `SHOW`, `PROMPT`,
+  `REMARK` and its settings ask. A function called in a `SELECT` doesn't,
+  nor does, in its own complete form, a variable declaration, a session
+  `SET` from the allow-list (not `SET GLOBAL`, `PERSIST`, `PASSWORD`,
+  `DEFAULT ROLE`, `GENERATOR`, `INTEGRITY` or `STATEMENT … FOR`), control
+  flow or a T-SQL cursor step that hides no write.
 - **Apache Cassandra, ScyllaDB, Amazon Keyspaces (CQL):** `SELECT`, `USE`,
   `DESCRIBE` and `LIST`, and the cqlsh commands (`CONSISTENCY`, `PAGING`…).
   `BEGIN BATCH` asks.
