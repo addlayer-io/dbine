@@ -3776,7 +3776,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-chroma"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-milvus"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4252,7 +4252,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-pinecone"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4310,7 +4310,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-qdrant"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-weaviate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

@@ -56,6 +56,7 @@ mod security;
 mod sync;
 mod transfer;
 mod unsupported;
+mod value_search;
 pub mod values;
 mod vsearch;
 
@@ -917,6 +918,24 @@ impl Session for MilvusSession {
 
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
         browse_text(&obj.name, limit)
+    }
+
+    /// One request per collection whose filter ORs a condition per field
+    /// (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let Some(text) = value_search::request(table, search) else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {

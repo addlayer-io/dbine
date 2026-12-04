@@ -50,6 +50,7 @@ mod search;
 mod sync;
 mod transfer;
 mod unsupported;
+mod value_search;
 mod vsearch;
 
 /// A tenant of a collection with multi-tenancy, in the tree.
@@ -958,6 +959,25 @@ impl Session for WeaviateSession {
             Some(c) => collection::browse(c, tenant.as_deref(), limit),
             None => collection::browse_rest(&name, tenant.as_deref(), limit),
         }
+    }
+
+    /// One `SEARCH` per collection whose filters OR a condition per
+    /// property (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let browse = self.browse_query(table, search.row_limit());
+        let Some(text) = value_search::request(&browse, search)? else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {

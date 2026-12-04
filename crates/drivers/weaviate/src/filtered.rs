@@ -342,6 +342,20 @@ pub fn and(a: Filters, b: Filters) -> Filters {
     }
 }
 
+/// `a` or `b`, either. An `a` that is already an `Or` takes `b` in.
+pub fn or(a: Filters, b: Filters) -> Filters {
+    if a.operator == Operator::Or as i32 {
+        let mut a = a;
+        a.filters.push(b);
+        return a;
+    }
+    Filters {
+        operator: Operator::Or as i32,
+        filters: vec![a, b],
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
