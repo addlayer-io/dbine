@@ -1075,6 +1075,15 @@ pub(crate) fn script_dialect(v: Variant) -> ScriptDialect {
     }
 }
 
+/// What "Verificar sintaxis" prepares: queries and DML (DDL is never
+/// sent).
+pub(crate) const CHECKED: &[&str] = &["select", "with", "insert", "update", "delete", "replace"];
+
+/// A syntax error: ER_PARSE_ERROR (1064) or ER_SYNTAX_ERROR (1149).
+pub(crate) fn is_syntax(e: &ScriptError) -> bool {
+    matches!(e.code.as_deref(), Some("1064" | "1149"))
+}
+
 /// A statement's failure with the server's error number, SQLSTATE and,
 /// for syntax errors, where in `sql` (the text that was sent) it is.
 pub(crate) fn stmt_err(sql: &str, e: mysql_async::Error) -> Error {
@@ -1179,6 +1188,17 @@ pub(crate) fn error_position(sql: &str, message: &str) -> (Option<usize>, Option
 mod tests {
     use super::*;
     use dbine_driver::kinds;
+
+    #[test]
+    fn syntax_is_1064_or_1149() {
+        assert!(
+            is_syntax(&ScriptError::new("x").with_code("1064"))
+                && is_syntax(&ScriptError::new("x").with_code("1149"))
+        );
+        assert!(!is_syntax(&ScriptError::new("x").with_code("1146")));
+        // Queries and DML only: DDL is never prepared for the check.
+        assert!(CHECKED.contains(&"replace") && !CHECKED.contains(&"create"));
+    }
 
     /// Nothing listens on the port: a classified, refused connect.
     #[tokio::test]
