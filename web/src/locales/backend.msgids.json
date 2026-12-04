@@ -38989,6 +38989,9 @@
  "Pinecone compara con mayor y menor solo números: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/pinecone/src/browse.rs"
  ],
+ "Pinecone compara solo valores exactos: elegí «Exacto».": [
+  "crates/drivers/pinecone/src/value_search.rs"
+ ],
  "Pinecone compara texto, números y booleanos: el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/pinecone/src/browse.rs"
  ],
@@ -59282,6 +59285,9 @@
  "el valor tiene SRID {0} y la columna {1}; HANA no transforma coordenadas al cargar": [
   "crates/drivers/hana/src/transfer.rs"
  ],
+ "el valor tiene un carácter que no se puede buscar en esta conexión (U+{0}): reemplazalo": [
+  "src-tauri/src/commands/value_search.rs"
+ ],
  "el valor {0} de «{1}»": [
   "crates/drivers/influxdb/src/transfer.rs"
  ],
@@ -60178,6 +60184,9 @@
  "escribí un nombre válido": [
   "crates/drivers/influxdb/src/security.rs"
  ],
+ "escribí un valor para buscar": [
+  "src-tauri/src/commands/value_search.rs"
+ ],
  "escribí «{0}» con su tipo: user:…, group:…, serviceAccount:…, domain:… o specialGroup:…": [
   "crates/drivers/bigquery/src/security.rs"
  ],
@@ -60629,6 +60638,9 @@
  "este motor no busca con vectores dispersos": [
   "crates/dbine-driver/src/vector_search.rs",
   "crates/drivers/mysql/src/vectors.rs"
+ ],
+ "este motor no busca valores en los datos": [
+  "src-tauri/src/commands/value_search.rs"
  ],
  "este motor no cancela la sentencia de otra sesión sin cerrarla": [
   "crates/drivers/odbc/src/processes.rs"
@@ -61698,6 +61710,10 @@
  "falta la tabla del trigger para renombrarlo": [
   "crates/drivers/postgres/src/rename.rs"
  ],
+ "falta la tabla donde buscar": [
+  "crates/dbine-driver/src/value_search/by_filter.rs",
+  "crates/dbine-driver/src/value_search/sql.rs"
+ ],
  "falta qué cuenta pedir al Central Credential Provider: el objeto, o el usuario o la dirección": [
   "crates/dbine-core/src/secret_sources.rs"
  ],
@@ -62448,6 +62464,9 @@
  "ksqlDB dejó de confirmar filas": [
   "crates/drivers/ksqldb/src/transfer.rs"
  ],
+ "ksqlDB espera filas nuevas: no busca en datos guardados": [
+  "src-tauri/src/commands/value_search.rs"
+ ],
  "ksqlDB guarda milisegundos: se pierden {0} decimales de segundo.": [
   "crates/dbine-schema/src/dialect/ksqldb.rs"
  ],
@@ -62718,6 +62737,9 @@
  "la búsqueda de Solr no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/solr/src/ddl.rs"
  ],
+ "la búsqueda de valores no tiene SQL para el dialecto «{0}»": [
+  "crates/dbine-driver/src/value_search/sql.rs"
+ ],
  "la búsqueda exacta (flat) queda aproximada: Pinecone elige el algoritmo del índice": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
@@ -62729,6 +62751,9 @@
  ],
  "la búsqueda híbrida no aplica un umbral: su puntaje combina las dos búsquedas y no es una similitud": [
   "crates/drivers/mongodb/src/search.rs"
+ ],
+ "la búsqueda no devolvió filas": [
+  "crates/dbine-driver/src/value_search/sql.rs"
  ],
  "la búsqueda vectorial (ANN OF con un índice SAI) necesita Cassandra 5.0 o posterior; este servidor es {0}": [
   "crates/drivers/cassandra/src/search.rs"
@@ -65709,6 +65734,9 @@
  ],
  "no hay campos para identificar el registro": [
   "crates/drivers/orientdb/src/ddl.rs"
+ ],
+ "no hay columnas donde buscar este valor": [
+  "crates/dbine-driver/src/value_search/sql.rs"
  ],
  "no hay columnas para actualizar además de la clave": [
   "crates/dbine-driver/src/write.rs"
@@ -69533,6 +69561,9 @@
  "suma de grupo inválida: {0}": [
   "crates/drivers/sqlserver/src/delta.rs"
  ],
+ "superó el límite de {0} s": [
+  "src-tauri/src/commands/value_search.rs"
+ ],
  "sus archivos {0}_*.xel, de hasta 60 MB en total (se borran al detener; si el servidor no lo permite, quedan en su carpeta de logs)": [
   "crates/drivers/sqlserver/src/profiler.rs"
  ],
@@ -70631,6 +70662,9 @@
  ],
  "valor marcado inválido en la respuesta de Flux: {0}": [
   "crates/drivers/influxdb/src/transfer.rs"
+ ],
+ "value search: no columns for {0}: {1}": [
+  "src-tauri/src/commands/value_search.rs"
  ],
  "valueBoolean lleva true, false o una lista de ellos, no {0}.": [
   "crates/drivers/weaviate/src/filtered.rs"
