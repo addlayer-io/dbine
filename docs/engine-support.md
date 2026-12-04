@@ -4036,6 +4036,18 @@ What runs on a production database without asking; everything else asks.
   `DESCRIBE` and `LIST`, and the cqlsh commands (`CONSISTENCY`, `PAGING`…).
   `BEGIN BATCH` asks.
 - **Power BI (DAX):** `EVALUATE` and `DEFINE` queries.
+- **MongoDB, FerretDB, Amazon DocumentDB:** what read-only mode allows:
+  `find`, `findOne`, `aggregate` without `$out` or `$merge`, the counts,
+  `distinct`, `explain`, `getIndexes` and the other reads, plus `use` and
+  `show`.
+- **Redis, Valkey, Dragonfly:** the commands the read-only mode's list
+  allows, plus those the server's command table flags `readonly` (module
+  commands among them). `COMMAND` is read once per session, never inside an
+  open `MULTI` (it would be queued into the user's transaction); without it,
+  the list alone. The flag only adds reads: servers don't flag every read
+  `readonly` (`INFO`, `PING`, `CONFIG GET`, `FUNCTION LIST`…). `MULTI`,
+  `EXEC`, `DISCARD`, `WATCH` and `UNWATCH` never ask; each queued command
+  asks on its own.
 
 ### Engines where DROP and TRUNCATE don't ask
 

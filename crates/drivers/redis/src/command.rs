@@ -8,7 +8,8 @@
 //! ([`split`]) come from the same lines, so they number the same commands
 //! at the same places.
 
-use dbine_driver::{ScriptStatement, StatementKind};
+use dbine_driver::{Change, ScriptStatement, StatementKind};
+use std::collections::HashSet;
 
 /// Commands of a script, each as its raw arguments. A `#` at the start of
 /// an argument (outside quotes) comments out the rest of the line.
@@ -458,6 +459,71 @@ const READ_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The server's command table (`COMMAND`): every command it knows and the
+/// ones it flags `readonly`, lowercase, a container's subcommands as
+/// `container|sub` (`config|get`). Read by [`crate::functions::server_commands`].
+#[derive(Debug, Default, Clone)]
+pub struct ServerCommands {
+    pub(crate) known: HashSet<String>,
+    pub(crate) readonly: HashSet<String>,
+}
+
+/// Transaction control: it changes nothing by itself, and `EXEC` is the
+/// commit of what the run queued (each queued command asks on its own).
+const TX_CONTROL: &[&str] = &["multi", "exec", "discard", "watch", "unwatch"];
+
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each command that doesn't only read. A command
+/// reads when the read-only mode's list allows it ([`is_read`]), or when
+/// the server's table (`server`) knows it and flags it `readonly`, which
+/// covers modules' commands. Real servers don't flag every read `readonly`
+/// (`INFO`, `PING`, `CONFIG GET`, `FUNCTION LIST`…), so the flag adds reads
+/// to the list and never takes one away. Transaction control never asks.
+/// `None` when the script doesn't parse.
+pub fn changes(text: &str, server: Option<&ServerCommands>) -> Option<Vec<Change>> {
+    let cmds = parse_placed(text).ok()?;
+    Some(
+        cmds.into_iter()
+            .filter_map(|c| {
+                let name = String::from_utf8_lossy(c.args.first()?).to_ascii_lowercase();
+                if TX_CONTROL.contains(&name.as_str()) {
+                    return None;
+                }
+                let sub = c
+                    .args
+                    .get(1)
+                    .map(|s| String::from_utf8_lossy(s).to_ascii_lowercase());
+                let pair = sub.as_ref().map(|s| format!("{name}|{s}"));
+                let known = server.and_then(|t| {
+                    pair.iter()
+                        .chain(std::iter::once(&name))
+                        .find(|k| t.known.contains(*k))
+                        .map(|k| (t, k))
+                });
+                let reads = is_read(&c.args) || known.is_some_and(|(t, k)| t.readonly.contains(k));
+                if reads {
+                    return None;
+                }
+                // A container's subcommand is part of what it does.
+                let container = known.is_some_and(|(_, k)| k.contains('|'))
+                    || READ_SUBCOMMANDS
+                        .iter()
+                        .any(|(n, _)| n.eq_ignore_ascii_case(&name));
+                let keyword = match (container, &sub) {
+                    (true, Some(s)) => format!("{} {}", name, s).to_ascii_uppercase(),
+                    _ => name.to_ascii_uppercase(),
+                };
+                Some(Change {
+                    keyword,
+                    start: c.start,
+                    end: c.end,
+                    line: c.line,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Whether a command (its first two arguments, any case) only reads.
 pub fn is_read(args: &[Vec<u8>]) -> bool {
     let Some(name) = args.first() else {
@@ -497,6 +563,96 @@ pub fn is_streaming(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dbine_driver::Change;
+
+    #[test]
+    fn production_changes_use_the_servers_flags_then_the_list() {
+        let s = "GET k\nSET k v\nMULTI\nINCR n\nEXEC\nCONFIG GET maxmemory\nCONFIG SET maxmemory 1mb\nMYMOD.READ x";
+        let lines = |c: Vec<Change>| c.iter().map(|x| x.line).collect::<Vec<_>>();
+        // The built-in list; MULTI / EXEC ask nothing.
+        assert_eq!(lines(changes(s, None).unwrap()), [2, 4, 7, 8]);
+        let server = ServerCommands {
+            known: [
+                "get",
+                "set",
+                "incr",
+                "config|get",
+                "config|set",
+                "mymod.read",
+            ]
+            .map(String::from)
+            .into(),
+            readonly: ["get", "config|get", "mymod.read"].map(String::from).into(),
+        };
+        // The server's readonly flag adds the reads the list doesn't know.
+        assert_eq!(lines(changes(s, Some(&server)).unwrap()), [2, 4, 7]);
+        let c = changes("CONFIG SET maxmemory 1mb", Some(&server)).unwrap();
+        assert_eq!(c[0].keyword, "CONFIG SET");
+        assert!(changes("GET \"k", None).is_none());
+    }
+
+    #[test]
+    fn the_servers_command_table_reads_flags_and_subcommands() {
+        use redis::Value;
+        let s = |t: &str| Value::BulkString(t.as_bytes().to_vec());
+        let flags = |f: &[&str]| {
+            Value::Array(
+                f.iter()
+                    .map(|x| Value::SimpleString(x.to_string()))
+                    .collect(),
+            )
+        };
+        let entry = |name: &str, f: &[&str], subs: Vec<Value>| {
+            let mut v = vec![
+                s(name),
+                Value::Int(-2),
+                flags(f),
+                Value::Int(1),
+                Value::Int(1),
+                Value::Int(1),
+                Value::Array(vec![]),
+                Value::Array(vec![]),
+                Value::Array(vec![]),
+            ];
+            v.push(Value::Array(subs));
+            Value::Array(v)
+        };
+        let reply = Value::Array(vec![
+            entry("get", &["readonly", "fast"], vec![]),
+            entry("set", &["write"], vec![]),
+            entry(
+                "config",
+                &[],
+                vec![
+                    entry(
+                        "config|get",
+                        &["admin", "noscript", "loading", "stale"],
+                        vec![],
+                    ),
+                    entry("config|help", &["readonly"], vec![]),
+                ],
+            ),
+            // Redis 6: no subcommands entry.
+            Value::Array(vec![s("XRANGE"), Value::Int(-4), flags(&["readonly"])]),
+        ]);
+        let t = crate::functions::server_commands(&reply);
+        let mut known: Vec<_> = t.known.iter().cloned().collect();
+        known.sort();
+        assert_eq!(
+            known,
+            [
+                "config",
+                "config|get",
+                "config|help",
+                "get",
+                "set",
+                "xrange"
+            ]
+        );
+        let mut readonly: Vec<_> = t.readonly.iter().cloned().collect();
+        readonly.sort();
+        assert_eq!(readonly, ["config|help", "get", "xrange"]);
+    }
 
     #[test]
     fn placed_commands() {
