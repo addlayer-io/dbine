@@ -927,14 +927,14 @@ window that ran it isn't in front, DBine shows a system notification (the
 Notification Center on macOS, the notifications of Windows and of the Linux
 desktop):
 
-- **Query finished on «Sales prod» (2 min 05 s)**, or
-- **Query failed on «Sales prod»**.
+- **The query finished on «Sales prod» (2 min 05 s)**, or
+- **The query failed on «Sales prod»**.
 
 It says only where the query ran and how long it took: never the query's
 text, the server's error message or any data. Plans, notebooks, tasks and
 other runs don't notify.
 
-**Settings › General › Notify when a long query ends** turns it on or off
+**Settings › General › Notify when a long query finishes** turns it on or off
 (on by default) and sets the threshold in seconds (10 by default, from 1 to
 86,400). Linked phones use the same threshold for their **Actividad**
 ([mobile-companion.md](mobile-companion.md)).
