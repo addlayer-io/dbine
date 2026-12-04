@@ -1476,8 +1476,8 @@ pub fn update_script(
 /// `HGET`, a stream entry by `XRANGE <id> <id>`. A sorted set's or vector
 /// set's member is its own key (and its score a number, never cut), and a
 /// string's, list's or set's rows have no key of their own: none is read
-/// apart.
-pub(crate) fn cell_command(target: &ObjectRef, key: &[(String, Value)]) -> Result<String> {
+/// apart (`None`; the session says so with the key's type, [`no_row_key`]).
+pub(crate) fn cell_command(target: &ObjectRef, key: &[(String, Value)]) -> Result<Option<String>> {
     if target.kind == kinds::INDEX {
         return Err(Error::Unsupported(
             "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento".into(),
@@ -1491,22 +1491,22 @@ pub(crate) fn cell_command(target: &ObjectRef, key: &[(String, Value)]) -> Resul
     };
     let name = target.name.as_str();
     if let Some(field) = get("field") {
-        return Ok(line(&["HGET", name, &cell_text(field)]));
+        return Ok(Some(line(&["HGET", name, &cell_text(field)])));
     }
     if let Some(id) = get("id") {
         let id = cell_text(id);
-        return Ok(line(&["XRANGE", name, &id, &id]));
+        return Ok(Some(line(&["XRANGE", name, &id, &id])));
     }
-    let kind = if get("member").is_some() {
-        "sorted set"
-    } else if get("element").is_some() {
-        "vector set"
-    } else {
-        "string, list o set"
-    };
-    Err(Error::Unsupported(format!(
+    Ok(None)
+}
+
+/// A key of type `kind`, as the server's `TYPE` names it (`list`, `zset`…:
+/// a name, so the message has nothing left to translate), has no key of
+/// its own for its rows.
+pub(crate) fn no_row_key(kind: &str) -> Error {
+    Error::Unsupported(format!(
         "en un {kind} de Redis una fila no tiene clave propia: el valor no se lee aparte"
-    )))
+    ))
 }
 
 /// Commands that remove rows of a browsed key, told apart by the key
@@ -1574,12 +1574,16 @@ mod tests {
             name: name.into(),
         };
         assert_eq!(
-            cell_command(&key("h 1"), &[("field".into(), json!("a b\"c\\d;e"))]).unwrap(),
-            r#"HGET "h 1" "a b\"c\\d;e""#
+            cell_command(&key("h 1"), &[("field".into(), json!("a b\"c\\d;e"))])
+                .unwrap()
+                .as_deref(),
+            Some(r#"HGET "h 1" "a b\"c\\d;e""#)
         );
         assert_eq!(
-            cell_command(&key("s"), &[("id".into(), json!("1-0"))]).unwrap(),
-            "XRANGE s 1-0 1-0"
+            cell_command(&key("s"), &[("id".into(), json!("1-0"))])
+                .unwrap()
+                .as_deref(),
+            Some("XRANGE s 1-0 1-0")
         );
         // The command reads back as the same arguments.
         let parsed = parse_script(r#"HGET "h 1" "a b\"c\\d;e""#).unwrap();
@@ -1591,15 +1595,22 @@ mod tests {
                 b"a b\"c\\d;e".to_vec()
             ]]
         );
-        for (row_key, kind) in [
-            ("member", "sorted set"),
-            ("element", "vector set"),
-            ("value", "string, list o set"),
-        ] {
-            match cell_command(&key("k"), &[(row_key.into(), json!("x"))]) {
-                Err(Error::Unsupported(m)) => assert!(m.contains(kind), "{m}"),
-                other => panic!("{other:?}"),
-            }
+        // A sorted set's, vector set's, string's, list's or set's rows have
+        // no key of their own: no command; the session asks the key's type.
+        for row_key in ["member", "element", "value"] {
+            assert_eq!(
+                cell_command(&key("k"), &[(row_key.into(), json!("x"))]).unwrap(),
+                None
+            );
+        }
+        // The message carries the type as the server names it, and nothing
+        // else that would need a translation.
+        match no_row_key("list") {
+            Error::Unsupported(m) => assert_eq!(
+                m,
+                "en un list de Redis una fila no tiene clave propia: el valor no se lee aparte"
+            ),
+            other => panic!("{other:?}"),
         }
         let index = ObjectRef {
             kind: kinds::INDEX.into(),

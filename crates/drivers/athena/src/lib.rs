@@ -209,6 +209,12 @@ impl Driver for AthenaDriver {
         ddl::table_ddl(table, parts)
     }
 
+    /// A whole `0x…` goes into a `varbinary` as `X'…'`, Trino's literal (see
+    /// `literal.rs`), in the update and insert scripts alike.
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// DML runs on Trino: double quotes, typed date / timestamp literals.
     fn insert_script(
         &self,

@@ -1673,6 +1673,9 @@ column and key names and escapes the key's values.
 | Apache Hive, Cloudera CDP (Hive por HTTP) | `unhex('…')`. |
 | Spark Thrift Server, Apache Kyuubi, Apache Ignite 2, Apache Ignite 3, Mimer SQL | `X'…'`. |
 | Snowflake | `TO_BINARY('…', 'HEX')`. |
+| Amazon Athena, Trino, Presto, Starburst | `X'…'` into a `varbinary` (where the connector takes UPDATE and INSERT: Iceberg tables, for instance). |
+| Google BigQuery | `FROM_HEX('…')` into `BYTES`, in the `SET` and in the `WHERE`. |
+| Dremio | `FROM_HEX('…')` into a `VARBINARY` (Iceberg tables), in the `SET` and in the `WHERE`. |
 | Databricks SQL, Azure Databricks | `X'…'`. |
 | Google Cloud Spanner | `FROM_HEX('…')`. |
 | Apache Phoenix | `DECODE('…', 'HEX')`. |
@@ -1683,8 +1686,10 @@ column and key names and escapes the key's values.
 | Ahnlich, Ahnlich AI | An image or audio field's bytes. |
 
 Each driver has a unit test of the statement it writes. Checked live: the
-engines of the table above that were, plus PostgreSQL, CockroachDB and H2;
-SAP HANA, Snowflake, Databricks and the ODBC presets have unit tests only.
+engines of the table above that were, plus PostgreSQL, CockroachDB, H2,
+Google BigQuery (the emulator) and Dremio; SAP HANA, Snowflake, Databricks,
+Amazon Athena, Trino, Presto, Starburst and the ODBC presets have unit
+tests only.
 
 ### Engines that don't load binaries yet
 
@@ -1713,9 +1718,6 @@ write the `0x…` as text.
   Netezza, Actian Ingres, SAP MaxDB, CUBRID, NuoDB, Altibase, Dameng (DM),
   OpenLink Virtuoso, InterSystems IRIS, InterSystems Caché, Progress
   OpenEdge, Actian Zen (Pervasive PSQL), Ocient, Machbase and MonetDB.
-  Amazon Athena, Trino, Presto and Starburst already write a whole `0x…` as
-  `X'…'`; Google BigQuery (which has `FROM_HEX`) and Dremio still write it
-  as text: they're pending the same check.
 - **Values are text or JSON:** ClickHouse, Timeplus Proton, Apache IoTDB,
   TimechoDB, ksqlDB, OrientDB, Couchbase, Azure Cosmos DB, Elasticsearch,
   OpenSearch, Open Distro for Elasticsearch, Apache Solr, CouchDB, Qdrant,

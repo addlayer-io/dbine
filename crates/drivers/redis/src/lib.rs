@@ -901,12 +901,19 @@ impl Session for RedisSession {
     }
     /// One row's value by its key (a hash field, a stream entry; see
     /// [`ddl::cell_command`]), converted up to the viewer's limit. A hash
-    /// answers nil for a field no longer there: not found.
+    /// answers nil for a field no longer there: not found. Another type's
+    /// rows have no key of their own: the error names the key's type as
+    /// `TYPE` gives it, and a key that's gone is not found.
     async fn cell_value(
         &mut self,
         req: &dbine_driver::CellRequest,
     ) -> Result<dbine_driver::CellValue> {
-        let text = ddl::cell_command(&req.table, &req.key)?;
+        let Some(text) = ddl::cell_command(&req.table, &req.key)? else {
+            return match self.key_type(&req.table.name).await?.as_str() {
+                "none" => Ok(dbine_driver::CellValue::default()),
+                kind => Err(ddl::no_row_key(kind)),
+            };
+        };
         let v = dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await?;
         Ok(if v.value.is_null() {
             dbine_driver::CellValue::default()

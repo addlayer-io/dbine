@@ -7,7 +7,7 @@ use dbine_driver::filter::{insert_where, sql_condition, ColumnFilter, FilterOp, 
 use dbine_driver::sql::Quote;
 use dbine_driver::{
     kinds, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, Field, FieldKind, ForeignKeyDef,
-    KeyDef, RowChange, TableSchema,
+    KeyDef, ResultColumn, RowChange, TableSchema,
 };
 use dbine_driver::{Error, Result};
 use serde_json::Value as Json;
@@ -239,10 +239,44 @@ pub fn vector_literal(v: &[f64]) -> String {
     format!("ARRAY<FLOAT64>[{}]", items.join(", "))
 }
 
+/// A whole `0x…` (the grid's form for bytes, or a file loaded into the
+/// cell) as `FROM_HEX('…')` when `column` is `BYTES` in `types`; `None` for
+/// any other column or value, a value cut at 1 KiB (`0x……`) included.
+fn bytes_literal(types: &[ResultColumn], column: &str, v: &Json) -> Option<String> {
+    let hex = dbine_driver::json_bytes_hex(v)?;
+    let c = types
+        .iter()
+        .find(|c| c.name == column)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(column)))?;
+    let base = c.type_name.split('(').next().unwrap_or("").trim();
+    base.eq_ignore_ascii_case("BYTES")
+        .then(|| format!("FROM_HEX('{hex}')"))
+}
+
+/// `column`'s value as a literal: [`bytes_literal`] for bytes, else [`value`].
+fn typed_value(types: &[ResultColumn], column: &str, v: &Json) -> String {
+    bytes_literal(types, column, v).unwrap_or_else(|| value(v))
+}
+
 pub fn insert_script(
     dataset: Option<&str>,
     table: &str,
     columns: &[String],
+    rows: &[Vec<Json>],
+) -> String {
+    let columns: Vec<ResultColumn> = columns
+        .iter()
+        .map(|c| ResultColumn::new(c.as_str(), ""))
+        .collect();
+    insert_script_typed(dataset, table, &columns, rows)
+}
+
+/// [`insert_script`] knowing the columns' types: bytes go into a `BYTES`
+/// column as `FROM_HEX('…')` ([`bytes_literal`]).
+pub fn insert_script_typed(
+    dataset: Option<&str>,
+    table: &str,
+    columns: &[ResultColumn],
     rows: &[Vec<Json>],
 ) -> String {
     let name = table_name(&TableSchema {
@@ -250,12 +284,23 @@ pub fn insert_script(
         name: table.into(),
         ..Default::default()
     });
-    let head = format!("INSERT INTO {name} ({}) VALUES", cols(columns));
+    let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+    let head = format!("INSERT INTO {name} ({}) VALUES", cols(&names));
     rows.chunks(100)
         .map(|chunk| {
             let tuples: Vec<String> = chunk
                 .iter()
-                .map(|r| format!("({})", r.iter().map(value).collect::<Vec<_>>().join(", ")))
+                .map(|r| {
+                    let vals: Vec<String> = r
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| match columns.get(i) {
+                            Some(c) => typed_value(columns, &c.name, v),
+                            None => value(v),
+                        })
+                        .collect();
+                    format!("({})", vals.join(", "))
+                })
                 .collect();
             format!("{head}\n  {};", tuples.join(",\n  "))
         })
@@ -266,6 +311,17 @@ pub fn insert_script(
 /// `UPDATE … SET … WHERE …;` per edited row. BigQuery rejects an UPDATE
 /// without WHERE, so a row without key columns gets `WHERE TRUE`.
 pub fn update_script(dataset: Option<&str>, table: &str, changes: &[RowChange]) -> String {
+    update_script_typed(dataset, table, changes, &[])
+}
+
+/// [`update_script`] knowing the columns' types: bytes go into (and find a
+/// key in) a `BYTES` column as `FROM_HEX('…')` ([`bytes_literal`]).
+pub fn update_script_typed(
+    dataset: Option<&str>,
+    table: &str,
+    changes: &[RowChange],
+    types: &[ResultColumn],
+) -> String {
     let name = table_name(&TableSchema {
         schema: dataset.map(str::to_string),
         name: table.into(),
@@ -278,7 +334,7 @@ pub fn update_script(dataset: Option<&str>, table: &str, changes: &[RowChange]) 
             let set: Vec<String> = c
                 .set
                 .iter()
-                .map(|(k, v)| format!("{} = {}", ident(k), value(v)))
+                .map(|(k, v)| format!("{} = {}", ident(k), typed_value(types, k, v)))
                 .collect();
             let wh: Vec<String> = c
                 .key
@@ -287,7 +343,7 @@ pub fn update_script(dataset: Option<&str>, table: &str, changes: &[RowChange]) 
                     if v.is_null() {
                         format!("{} IS NULL", ident(k))
                     } else {
-                        format!("{} = {}", ident(k), value(v))
+                        format!("{} = {}", ident(k), typed_value(types, k, v))
                     }
                 })
                 .collect();

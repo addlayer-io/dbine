@@ -1,7 +1,9 @@
 //! The value viewer's read of one value (`Session::cell_value`) on Redis,
 //! against a real server: a hash field's binary value and a long text read
 //! whole up to the viewer's limit and cut past it, a stream entry's field by
-//! its id, a field name with quotes and a backslash, and a missing field.
+//! its id, a field name with quotes and a backslash, a missing field, a
+//! list's row (no key of its own: the message names the list's type) and a
+//! key that's gone.
 //! The command it writes is tested in `ddl.rs`.
 //!
 //! ```sh
@@ -53,7 +55,7 @@ async fn cell_value_reads_whole_and_cut() {
     };
     let d = dbine_driver_redis::drivers().remove(0);
     let mut s = d.connect(&cfg(&url), None).await.unwrap();
-    run(&mut s, "DEL dbine:cv dbine:cvs").await;
+    run(&mut s, "DEL dbine:cv dbine:cvs dbine:cvl").await;
     // 3000 bytes that aren't UTF-8 (0xFF first), written as escapes.
     let bytes: Vec<u8> = (0..3000u32)
         .map(|i| if i == 0 { 0xFF } else { (i % 251) as u8 })
@@ -114,5 +116,24 @@ async fn cell_value_reads_whole_and_cut() {
             .found
     );
 
-    run(&mut s, "DEL dbine:cv dbine:cvs").await;
+    // A list's rows have no key of their own: the message names the type as
+    // the server does; a key that's gone is not found.
+    run(&mut s, "RPUSH dbine:cvl x").await;
+    match s
+        .cell_value(&req("dbine:cvl", ("value", "x"), "value", 1 << 20))
+        .await
+    {
+        Err(dbine_driver::Error::Unsupported(m)) => {
+            assert!(m.starts_with("en un list de Redis"), "{m}")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        !s.cell_value(&req("dbine:cv-gone", ("value", "x"), "value", 1 << 20))
+            .await
+            .unwrap()
+            .found
+    );
+
+    run(&mut s, "DEL dbine:cv dbine:cvs dbine:cvl").await;
 }
