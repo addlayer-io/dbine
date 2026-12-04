@@ -1,7 +1,7 @@
 use crate::commands::schema::driver_of;
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
-use dbine_core::export::{export_rows, ExportOptions, Exporter, SourceStrings};
+use dbine_core::export::{export_rows, ExportOptions, Exporter};
 use dbine_driver::sql::leading_keyword;
 use dbine_driver::{
     ConnectionConfig, Driver, Language, QueryOutcome, ResultColumn, RowSink, RowSinkRef,
@@ -48,14 +48,15 @@ pub async fn export_rows_to_file(
     // String literals of an SQL export follow the source engine; an unknown
     // source (a multi-database grid, a connection gone) gets the form that
     // ends in the same place on every engine.
-    options.source = match args
+    let source = match args
         .connection_id
         .as_deref()
         .map(|id| driver_of(&state, id))
     {
-        Some(Ok(d)) => SourceStrings::of(d.as_ref()),
-        _ => SourceStrings::Unknown,
+        Some(Ok(d)) => Some(d),
+        _ => None,
     };
+    options.set_source(source.map(|d| d.as_ref()));
     let rows =
         tokio::task::spawn_blocking(move || export_rows(&path, options, &args.columns, &args.rows))
             .await
@@ -310,12 +311,11 @@ pub async fn export_query_to_file(
     let mut last_emit: Option<Instant> = None;
     // String literals of an SQL export follow the source engine.
     let mut options = args.options;
-    options.source = match &tab {
-        Some(_) => dbine_drivers::find("duckdb")
-            .map_or(SourceStrings::Unknown, |d| SourceStrings::of(d.as_ref())),
-        None => driver_of(&state, &args.connection_id)
-            .map_or(SourceStrings::Unknown, |d| SourceStrings::of(d.as_ref())),
+    let source = match &tab {
+        Some(_) => dbine_drivers::find("duckdb"),
+        None => driver_of(&state, &args.connection_id).ok(),
     };
+    options.set_source(source.map(|d| d.as_ref()));
     let exporter = Arc::new(Mutex::new(
         Exporter::new(&path, args.result_index, options).on_progress(move |rows| {
             written_cb.store(rows, Ordering::Relaxed);
@@ -573,7 +573,7 @@ async fn export_databases(
     let key = format!("export:{}", args.export_id);
     let path = PathBuf::from(&args.path);
     let mut options = args.options;
-    options.source = SourceStrings::of(driver.as_ref());
+    options.set_source(Some(driver.as_ref()));
     let id = args.export_id.clone();
     let emitter = app.clone();
     let mut last_emit: Option<Instant> = None;
@@ -673,6 +673,7 @@ async fn export_databases(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dbine_core::export::SourceStrings;
     use dbine_driver::ConnectionConfig;
 
     fn cfg(driver: &str, env: &str) -> Option<ConnectionConfig> {
