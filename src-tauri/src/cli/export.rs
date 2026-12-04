@@ -82,6 +82,8 @@ pub(crate) async fn run(
 #[cfg(test)]
 mod tests {
     use super::super::testing::{cli, json_of, world, World};
+    #[cfg(unix)]
+    use super::super::INTERRUPTED;
 
     fn v(name: &str) -> World {
         world(
@@ -313,6 +315,78 @@ mod tests {
             .filter(|n| n.contains(".tmp-"))
             .collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Ctrl+C during an export to a file: exit 130 and no temporary file
+    /// left (run in a child test process, which it ends).
+    #[cfg(unix)]
+    #[test]
+    fn cli_export_ctrl_c_removes_the_temporary_file() {
+        use std::time::{Duration, Instant};
+        if std::env::var("DBINE_CLI_CTRLC_CHILD").is_ok() {
+            let w = v("export-ctrlc");
+            let out = w.dir.join("big.csv");
+            // Rows without end: only Ctrl+C stops it.
+            let (code, ..) = cli(
+                &w.state,
+                &[
+                    "export",
+                    "--connection",
+                    "v",
+                    "--query",
+                    "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x FROM c",
+                    "--out",
+                    out.to_str().unwrap(),
+                ],
+            );
+            std::process::exit(code);
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cli::export::tests::cli_export_ctrl_c_removes_the_temporary_file",
+                "--nocapture",
+            ])
+            .env("DBINE_CLI_CTRLC_CHILD", "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // The child's world (`v`), named after its process.
+        let dir = std::env::temp_dir().join(format!("dbine-cli-export-ctrlc-{}", child.id()));
+        let temporary = || -> Option<u64> {
+            std::fs::read_dir(&dir)
+                .ok()?
+                .filter_map(Result::ok)
+                .find(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+                .and_then(|e| e.metadata().ok())
+                .map(|m| m.len())
+        };
+        let start = Instant::now();
+        while temporary().unwrap_or(0) < 64 * 1024 && start.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let writing = temporary().is_some();
+        let _ = std::process::Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status();
+        let mut status = None;
+        for _ in 0..600 {
+            if let Some(s) = child.try_wait().unwrap() {
+                status = Some(s);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if status.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let left = temporary();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(writing, "the export never started writing");
+        assert_eq!(status.and_then(|s| s.code()), Some(INTERRUPTED));
+        assert_eq!(left, None, "a temporary file was left");
     }
 
     #[test]
