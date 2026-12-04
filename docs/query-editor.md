@@ -1078,6 +1078,56 @@ notebook cell's result.
 **Esc** in the box, or its ×, closes the search and the grid shows
 everything again.
 
+## Value viewer
+
+**View value…** in a cell's menu, or a double-click, opens the cell in the
+value viewer. A double-click opens it on a binary cell, on a value the grid
+shows cut, and on a cell that can't be edited; on any other cell it edits
+inline, as before. It opens the same way in the editor's results, a
+table's data and a notebook cell's result; in the JSON tree view, a field's
+**View value**, or a double-click on a field that can't be edited, opens
+it.
+
+- **Views.** The viewer offers the ones that fit the value:
+  - **Text**: the first 1 MiB of it; **Copy** copies the whole value.
+  - **JSON**: the tree, for a JSON object or array of up to 16 MiB.
+  - **XML**: indented up to 4 MiB and coloured up to 256 KiB.
+  - **Hex**: offset, bytes and characters, 16 bytes per row and 4 KiB per
+    page, with buttons to go through the pages.
+  - **Image**: PNG, JPEG, GIF, WebP, BMP and SVG, recognized by their bytes
+    (an SVG by its text), never by the column's name or type. A picture is
+    only ever shown as a picture: an SVG's scripts, event handlers and
+    external references never run or load.
+- **PDF.** A PDF has no preview: opening it in the system's viewer would
+  need an unencrypted temporary file, and DBine never writes query results
+  to disk unencrypted. **Save to file…** saves it to open it from there.
+- **Whole values.** The grid shows binary values cut at 1 KiB, and some
+  engines cut long texts (Oracle's and SAP HANA's at 64 Ki characters).
+  When the viewer opens on such a value and the row has a primary or unique
+  key in the result, it reads the value again whole by that key, on a
+  read-only session of its own, once; closing the viewer cancels the read.
+  It reads up to **Settings › General › Value viewer limit**, 64 MiB by
+  default (from 1 to 128 MiB), and says so when a value is longer. When it
+  can't read the value whole it shows the grid's value and says why: the
+  result doesn't come from one table, the column is an expression, the row
+  has no key in the result (or a NULL in it), the cell has an unsaved change,
+  the row is new, or the engine doesn't read a value by its key (the list is
+  in [engine-support.md](engine-support.md#value-viewer)). If no row has the
+  key any more, it says so and shows the grid's value.
+- **Save to file…** writes a binary value to a file, PDFs and pictures
+  included. It's offered only for a whole value (a part of a file would not
+  be the file), and it's an export you start: the viewer never writes a file
+  on its own.
+- **Load from file…** replaces an editable cell with a file's contents: a
+  text column takes the file's UTF-8 text, and a binary column its bytes, on
+  the engines whose change code writes bytes (see
+  [engine-support.md](engine-support.md#loading-a-file-into-a-binary-column)).
+  Files up to 16 MiB. It's a pending change like any other edit, applied
+  when the changes are saved.
+- **Cut values aren't edited inline.** Editing a value the grid shows cut
+  would write back only a part of it, so those cells open in the viewer;
+  **Load from file…** replaces them whole.
+
 ## Editor tabs
 
 ### Pinned tabs

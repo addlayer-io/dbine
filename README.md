@@ -162,13 +162,16 @@ and queries are organized inside each database.
 - **Cell editing:** when a cell is modified, the update code is generated in
   the engine's language. DBine doesn't run it: it appends it to the query and
   you decide.
+- **Value viewer:** a cell opens as text, a JSON tree, indented XML, hex or an
+  image (PNG, JPEG, GIF, WebP, BMP, SVG); binary and long values the grid
+  shows cut are read whole by the row's key, saved to a file, or replaced
+  from one.
 - **Add rows and documents:** new rows are added to the pending changes
   together with edits and deletions, and the insert code comes out in each
   engine's language (SQL, Redis commands, `insertMany`, Cypher…). Document
   engines add one or several documents from a JSON editor, also in empty
   collections.
-- **Virtualized grid** with several results per run, messages and a cell
-  viewer (with formatted JSON).
+- **Virtualized grid** with several results per run and messages.
 - **Result tabs:** earlier runs keep their results in tabs with their query
   and time; a pinned result isn't replaced by later runs. They're kept,
   encrypted on your computer, when DBine closes or crashes, and each editor

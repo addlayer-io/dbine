@@ -1566,6 +1566,165 @@ the last view chosen, table or tree.
   update code applies it the same way. In document engines it goes as an
   object, also when the field is edited from the table.
 
+## Value viewer
+
+The value viewer ([query-editor.md](query-editor.md#value-viewer)) shows a
+cell as text, a JSON tree, indented XML, hex or an image on every engine.
+Two things depend on the engine:
+
+- **Whole values** (`Session::cell_value`): a value the grid shows cut (a
+  binary past 1 KiB, a long text some engines cut) is read again whole by
+  its row's primary or unique key, once, on a read-only session of its own,
+  up to the viewer's limit (64 MiB by default, 1–128 MiB). A key that
+  matches more than one row is an error, never another row's value; no row
+  with that key is "not found", and the viewer shows the grid's value.
+- **Loading a file into a binary column** (`Driver::writes_binary_hex`):
+  **Load from file…** puts a file's bytes in a binary cell as a whole `0x…`,
+  and the change code writes it as those bytes. Text columns take a file's
+  UTF-8 text on every engine that edits cells.
+
+`crates/dbine-drivers/tests/value_viewer_support.rs` checks that every
+engine is in the lists below.
+
+### Whole values
+
+Each SQL and CQL engine runs `SELECT <column> FROM <table> WHERE <key>`
+(`dbine_driver::cell`), with the key's values bound where the driver binds
+and written with its update code's own literals elsewhere; the others read
+by key in their own language. Cells are converted whole up to the limit,
+and a value past it comes back cut there and says so.
+
+| Engine | How it's read | Checked live |
+|---|---|---|
+| SQLite | Bound. | Yes (a temporary database, in the unit tests) |
+| libSQL / Turso | The update script's literals. | Yes |
+| MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend, GreptimeDB, Manticore Search | Bound where the variant binds, the update script's literals elsewhere; a key that holds bytes as `X'…'` (bytes don't bind as text). | MySQL, MariaDB |
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | Bound; a key that holds bytes (a `binary(16)` id) as its `0x…` literal. | SQL Server |
+| Oracle, Oracle Autonomous Database | Bound; a key part whose type takes no conversion from text (a `RAW` id, a `DATE`) as its typed literal. The 64 Ki CLOB cap and the BLOB's 1 KiB cut lift up to the viewer's limit. | Oracle |
+| Amazon Aurora DSQL | The update script's literals; a `bytea` key by its bytes. | Yes |
+| DuckDB | The update script's literals. Not Archivos CSV / Parquet / JSON (see below). | Yes |
+| Firebird | The bare table name (no schemas, as its update script) and its literals; the BLOB is converted under the limit on the connection's thread. | Yes |
+| SAP HANA | The update script's literals; a LOB is read one byte past the limit, not whole. | Unit tests |
+| The ODBC presets: IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, Teradata, Vertica, SAP ASE (Sybase), SAP SQL Anywhere, Apache Hive, Cloudera CDP (Hive por HTTP), Spark Thrift Server, Apache Kyuubi, Apache Impala, Apache Ignite 2, Apache Ignite 3, Mimer SQL, IBM Netezza, Actian Ingres, SAP MaxDB, CUBRID, NuoDB, Altibase, Dameng (DM), OpenLink Virtuoso, InterSystems IRIS, InterSystems Caché, Progress OpenEdge, Actian Zen (Pervasive PSQL), Ocient, Machbase, MonetDB, IBM Informix, GBase 8s, Exasol, SQream DB, HeavyDB (OmniSciDB), Archivos dBase (DBF), Microsoft Access, Oracle NetSuite (SuiteAnalytics Connect) and ODBC (genérico) | Quoted as the preset quotes, the key as its typed literals (a binary key by its bytes); a binary or text value is read one chunk past the limit, not whole. | Unit tests |
+| Snowflake | The update script's literals, backslashes escaped. | Unit tests |
+| Databricks SQL, Azure Databricks | The update script's literals, backslashes escaped. | Unit tests |
+| Google Cloud Spanner | The update script's literals. | The emulator |
+| Arrow Flight SQL | The update script's literals. | GizmoSQL |
+| Apache Phoenix, Apache Calcite Avatica | The update script's literals. | Phoenix |
+| TDengine | By the row's timestamp, with the update script's literals. | Yes |
+| LanceDB | The update script's typed literals. | Yes |
+| Amazon DynamoDB | A PartiQL `SELECT` of the attribute by the item's key; no item, or an item without the attribute, is not found. | DynamoDB Local |
+| Apache Cassandra, ScyllaDB, Amazon Keyspaces | By the primary key, with the typed update script's `fromJson(…)` literals (a `uuid` or `blob` key by its type); a key part that is null reads nothing, since CQL has no `IS NULL` on a key. | Cassandra, ScyllaDB |
+| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone. Only first-level fields: a value inside another field shows as the grid has it. | MongoDB |
+| Redis, Valkey, Dragonfly | `HGET` for a hash's field and `XRANGE <id> <id>` for a stream's entry. A string's, list's, set's, sorted set's or vector set's rows have no key of their own, and a search index's results are read by opening the document's key: those show the grid's value. | Redis |
+| etcd | `get <key>`. | Yes |
+| Ahnlich, Ahnlich AI | `GETKEY`, with the key as `DELKEY` writes it (DB and AI stores). | Ahnlich |
+| KDB+ | `select <column> from <table> where <key>`. | Unit tests |
+
+Every driver also has a test that its statement quotes hostile table,
+column and key names and escapes the key's values.
+
+### Engines without whole-value reads
+
+- **Values arrive whole:** the grid doesn't cut them, so there's nothing to
+  read again.
+  - The PostgreSQL family, whose `bytea` comes whole as `\x…`: PostgreSQL,
+    AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para
+    PostgreSQL, Apache Cloudberry, CockroachDB, EDB Postgres Advanced
+    Server, Fujitsu Enterprise Postgres, Greengage DB, Greenplum, H2
+    (servidor PostgreSQL), KingbaseES, Materialize, openGauss, Amazon
+    Redshift, RisingWave, TimescaleDB, YugabyteDB, CrateDB, Denodo and
+    Yellowbrick.
+  - ClickHouse and Timeplus Proton; Apache IoTDB and TimechoDB; ksqlDB;
+    OrientDB; Couchbase; Azure Cosmos DB; Elasticsearch, OpenSearch and
+    Open Distro for Elasticsearch; Apache Solr; CouchDB; Qdrant; Chroma;
+    Pinecone; Milvus; Weaviate; Faiss; HelixDB; InfluxDB 1 (InfluxQL),
+    InfluxDB 2 (Flux) and InfluxDB 3 (SQL).
+- **Rows have no key DBine reads:** Amazon Athena, Google BigQuery, Apache
+  Drill, Dremio, Trino, Presto and Starburst (their tables declare no
+  primary or unique key DBine can rely on); Neo4j, Memgraph and Amazon
+  Neptune (a result's values come from a Cypher query, not from a table's
+  row); Power BI (a semantic model's query results have no row key); and
+  Archivos CSV / Parquet / JSON (each file is a view, without a key). A
+  binary value these grids cut at 1 KiB shows as the grid has it, and the
+  viewer says why.
+- **Redis kinds without a row key:** a string's, list's, set's, sorted
+  set's or vector set's rows (Redis reads a hash's fields and a stream's
+  entries whole, above).
+
+### Loading a file into a binary column
+
+| Engine | How the bytes are written |
+|---|---|
+| SQLite, libSQL / Turso | `X'…'` into a BLOB. |
+| MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend | `X'…'`, in the `SET` and in the `WHERE`. |
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL's `0x…`. |
+| Oracle, Oracle Autonomous Database | `TO_BLOB(HEXTORAW('…'))` into a BLOB and `HEXTORAW('…')` into a `RAW`; past a SQL literal's 4000 bytes, a PL/SQL block that builds a temporary LOB, as the INSERT does. |
+| PostgreSQL, AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para PostgreSQL, Apache Cloudberry, CockroachDB, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, Greengage DB, Greenplum, KingbaseES, Materialize, openGauss, RisingWave, TimescaleDB, YugabyteDB | `bytea`'s hex input, `'\x…'`, through each variant's own string literal (CockroachDB's `bytes` too). |
+| Amazon Redshift | `FROM_HEX('…')` into a `VARBYTE`. |
+| H2 (servidor PostgreSQL) | `X'…'` into its binary types. |
+| Amazon Aurora DSQL | `'\x…'` into a `bytea`. |
+| DuckDB | `from_hex('…')` into a BLOB. |
+| SAP HANA | `X'…'` into a BLOB or VARBINARY (a binary key too). |
+| IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS | `BX'…'` into a binary type, `X'…'` into text `FOR BIT DATA`. |
+| Teradata | `'…'XB`. |
+| Vertica | `X'…'`. |
+| SAP ASE (Sybase), SAP SQL Anywhere | `0x…`. |
+| Apache Hive, Cloudera CDP (Hive por HTTP) | `unhex('…')`. |
+| Spark Thrift Server, Apache Kyuubi, Apache Ignite 2, Apache Ignite 3, Mimer SQL | `X'…'`. |
+| Snowflake | `TO_BINARY('…', 'HEX')`. |
+| Databricks SQL, Azure Databricks | `X'…'`. |
+| Google Cloud Spanner | `FROM_HEX('…')`. |
+| Apache Phoenix | `DECODE('…', 'HEX')`. |
+| TDengine | `'\x…'` into a VARBINARY. |
+| LanceDB | `X'…'`. |
+| Apache Cassandra, ScyllaDB, Amazon Keyspaces | A blob's `0x…`, through the typed update's `fromJson(…)`. |
+| MongoDB, Amazon DocumentDB, FerretDB | `BinData(0, "…")`, in a field of a `find` whose values are all BinData (the column's type is `binData`). |
+| Ahnlich, Ahnlich AI | An image or audio field's bytes. |
+
+Each driver has a unit test of the statement it writes. Checked live: the
+engines of the table above that were, plus PostgreSQL, CockroachDB and H2;
+SAP HANA, Snowflake, Databricks and the ODBC presets have unit tests only.
+
+### Engines that don't load binaries yet
+
+On these, **Load from file…** loads a text column but says, on a binary
+one, that the engine doesn't write binaries yet: its change code would
+write the `0x…` as text.
+
+- **The results carry no column types:** Firebird, so the change code
+  can't tell a binary column from a text one.
+- **The engine behind it varies:** Arrow Flight SQL, Apache Calcite Avatica
+  and ODBC (genérico).
+- **No binary literal:** Amazon DynamoDB (PartiQL has none).
+- **Untyped values:** Redis, Valkey, Dragonfly and etcd, whose values are
+  bytes and text alike.
+- **No binary type:** CrateDB, Manticore Search, Exasol, SQream DB and
+  HeavyDB (OmniSciDB).
+- **No UPDATE:** GreptimeDB (a row is replaced by inserting it again) and
+  Apache Drill; Power BI and Oracle NetSuite (SuiteAnalytics Connect) are
+  read-only.
+- **Binary values that take no literal:** IBM Informix and GBase 8s
+  (`BYTE` and `BLOB`), Archivos dBase (DBF) and Microsoft Access through
+  their ODBC drivers.
+- **Not checked against a server yet** (explicit pending items: each needs
+  its binary literal verified before the driver says it writes bytes):
+  KDB+, Denodo and Yellowbrick, and the ODBC presets Apache Impala, IBM
+  Netezza, Actian Ingres, SAP MaxDB, CUBRID, NuoDB, Altibase, Dameng (DM),
+  OpenLink Virtuoso, InterSystems IRIS, InterSystems Caché, Progress
+  OpenEdge, Actian Zen (Pervasive PSQL), Ocient, Machbase and MonetDB.
+  Amazon Athena, Trino, Presto and Starburst already write a whole `0x…` as
+  `X'…'`; Google BigQuery (which has `FROM_HEX`) and Dremio still write it
+  as text: they're pending the same check.
+- **Values are text or JSON:** ClickHouse, Timeplus Proton, Apache IoTDB,
+  TimechoDB, ksqlDB, OrientDB, Couchbase, Azure Cosmos DB, Elasticsearch,
+  OpenSearch, Open Distro for Elasticsearch, Apache Solr, CouchDB, Qdrant,
+  Chroma, Pinecone, Milvus, Weaviate, Faiss, HelixDB, InfluxDB 1 (InfluxQL),
+  InfluxDB 2 (Flux), InfluxDB 3 (SQL), Neo4j, Memgraph and Amazon Neptune:
+  the grid shows no bytes to replace, and their change code writes every
+  value as text or JSON.
+- **Files are views:** Archivos CSV / Parquet / JSON (no edits).
+
 ## Named fields in structured values
 
 A structured value (a row, struct, record, named tuple, composite or UDT)
