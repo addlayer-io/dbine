@@ -1,0 +1,395 @@
+//! "Buscar en la base" › Datos on Elasticsearch, OpenSearch and Open Distro
+//! (docs/search.md): one `_search` per index whose `bool.should` ORs a
+//! clause per candidate field, by the field's mapping type. The documents it
+//! returns are checked in DBine ([`hits_from_rows`]), so an analyzer match
+//! that isn't the value (a phrase among other words for "exact") drops out,
+//! and case-sensitive mode holds on analyzed text.
+
+use crate::ddl::path_segment;
+use dbine_driver::value_search::{
+    date_range, hits_from_rows, ValueColumn, ValueKind, ValueMatch, ValueSearch, ValueSearchReport,
+};
+use dbine_driver::{ParamValue, QueryOutcome};
+use serde_json::{json, Map, Value};
+
+/// Mapping types analyzed into words: searched with one `multi_match`.
+const ANALYZED: [&str; 3] = ["text", "match_only_text", "search_as_you_type"];
+
+/// The fields searched and checked. JSON-kind fields (`object`,
+/// `flattened`) are left out: an object's leaves are fields of their own
+/// in the mapping.
+fn fields(search: &ValueSearch) -> impl Iterator<Item = &ValueColumn> {
+    search.columns.iter().filter(|c| c.kind != ValueKind::Json)
+}
+
+fn analyzed(c: &ValueColumn) -> bool {
+    ANALYZED.contains(&c.data_type.trim().to_lowercase().as_str())
+}
+
+/// The value as a JSON number: an integer as `i64`, else `f64`.
+fn number(v: &str) -> Option<Value> {
+    let v = v.trim();
+    if let Ok(i) = v.parse::<i64>() {
+        return Some(json!(i));
+    }
+    let f = v.parse::<f64>().ok().filter(|f| f.is_finite())?;
+    ParamValue::number(v).and(serde_json::Number::from_f64(f).map(Value::Number))
+}
+
+/// A `wildcard` pattern's literal text: `\`, `*` and `?` escaped.
+fn wildcard_literal(v: &str) -> String {
+    let mut out = String::with_capacity(v.len() + 4);
+    for c in v.chars() {
+        if matches!(c, '\\' | '*' | '?') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn bound(v: &ParamValue) -> String {
+    match v {
+        ParamValue::Date(d) | ParamValue::DateTime(d) => d.clone(),
+        _ => String::new(),
+    }
+}
+
+/// A `term`/`wildcard`/`prefix` clause's options: the value, plus
+/// `case_insensitive` where the server takes it (`case_param`: 7.10+).
+fn keyword_opts(value: String, ci: bool, case_param: bool) -> Value {
+    let mut o = Map::new();
+    o.insert("value".into(), Value::String(value));
+    if case_param {
+        o.insert("case_insensitive".into(), Value::Bool(ci));
+    }
+    Value::Object(o)
+}
+
+/// The `bool.should` clauses: one `multi_match` over the analyzed text
+/// fields, then a clause per other field. `case_param`: the server takes
+/// `case_insensitive` on `term`, `wildcard` and `prefix` (Elasticsearch
+/// 7.10+, OpenSearch); before that keyword fields compare with case.
+fn clauses(search: &ValueSearch, case_param: bool) -> Vec<Value> {
+    let v = search.value.as_str();
+    let mode = search.mode.effective();
+    let ci = !search.case_sensitive;
+    let mut should = Vec::new();
+    let text: Vec<&str> = fields(search)
+        .filter(|c| c.kind != ValueKind::Number && c.kind != ValueKind::Date && analyzed(c))
+        .map(|c| c.name.as_str())
+        .collect();
+    if !text.is_empty() {
+        let kind = if mode == ValueMatch::StartsWith {
+            "phrase_prefix"
+        } else {
+            "phrase"
+        };
+        should.push(json!({"multi_match": {
+            "query": v, "fields": text, "type": kind, "lenient": true
+        }}));
+    }
+    for c in fields(search) {
+        let f = c.name.as_str();
+        match c.kind {
+            ValueKind::Number => {
+                if mode == ValueMatch::Exact {
+                    if let Some(n) = number(v) {
+                        should.push(json!({"term": {f: n}}));
+                    }
+                }
+            }
+            ValueKind::Date => {
+                if let Some((lo, hi)) = date_range(v) {
+                    should.push(json!({"range": {f: {
+                        "gte": bound(&lo),
+                        "lt": bound(&hi),
+                        "format": "strict_date_optional_time"
+                    }}}));
+                }
+            }
+            ValueKind::Json => {}
+            _ if analyzed(c) => {}
+            _ => should.push(match mode {
+                ValueMatch::Exact => json!({"term": {f: keyword_opts(v.into(), ci, case_param)}}),
+                ValueMatch::StartsWith => {
+                    json!({"prefix": {f: keyword_opts(v.into(), ci, case_param)}})
+                }
+                _ => json!({"wildcard": {f: keyword_opts(
+                    format!("*{}*", wildcard_literal(v)),
+                    ci,
+                    case_param
+                )}}),
+            }),
+        }
+    }
+    should
+}
+
+/// The `_search` body; `None` when no field can hold the value this way
+/// (numbers only match exactly). `_source` keeps only the searched fields.
+pub(crate) fn body_with(search: &ValueSearch, case_param: bool) -> Option<Value> {
+    let should = clauses(search, case_param);
+    if should.is_empty() {
+        return None;
+    }
+    let includes: Vec<&str> = fields(search).map(|c| c.name.as_str()).collect();
+    Some(json!({
+        "size": search.row_limit(),
+        "_source": {"includes": includes},
+        "query": {"bool": {"should": should, "minimum_should_match": 1}}
+    }))
+}
+
+/// [`body_with`] for a server that takes `case_insensitive`; `Null` when
+/// there's nothing to search.
+#[cfg(test)]
+pub(crate) fn body(search: &ValueSearch) -> Value {
+    body_with(search, true).unwrap_or(Value::Null)
+}
+
+/// The console request: `GET /<index>/_search` (the name percent-encoded)
+/// and the body as pretty JSON.
+pub(crate) fn request_with(index: &str, search: &ValueSearch, case_param: bool) -> Option<String> {
+    let body = body_with(search, case_param)?;
+    let pretty = serde_json::to_string_pretty(&body).ok()?;
+    Some(format!("GET /{}/_search\n{pretty}", path_segment(index)))
+}
+
+#[cfg(test)]
+pub(crate) fn request(index: &str, search: &ValueSearch) -> String {
+    request_with(index, search, true).unwrap_or_default()
+}
+
+/// The hits in a `_search`'s answer, keyed by `_id`. `truncated` also when
+/// as many documents as asked for came back (there may be more).
+pub(crate) fn report(search: &ValueSearch, out: &QueryOutcome) -> ValueSearchReport {
+    let Some(result) = out.results.first() else {
+        return ValueSearchReport::default();
+    };
+    let mut s = search.clone();
+    s.columns.retain(|c| c.kind != ValueKind::Json);
+    if result.columns.iter().any(|c| c.name == "_id") {
+        s.key_columns = vec!["_id".into()];
+    }
+    let mut r = hits_from_rows(&s, result);
+    r.truncated |= result.rows.len() >= search.row_limit() as usize;
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::console::{parse, Command};
+    use dbine_driver::value_search::KeyPart;
+    use dbine_driver::{ResultColumn, StatementResult};
+
+    fn col(name: &str, data_type: &str, kind: ValueKind) -> ValueColumn {
+        ValueColumn {
+            name: name.into(),
+            data_type: data_type.into(),
+            kind,
+        }
+    }
+
+    fn search(value: &str, mode: ValueMatch, columns: Vec<ValueColumn>) -> ValueSearch {
+        ValueSearch {
+            table: None,
+            columns,
+            value: value.into(),
+            mode,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn body_ors_the_fields_by_type() {
+        let s = search(
+            "42",
+            ValueMatch::Exact,
+            vec![
+                col("title", "text", ValueKind::Text),
+                col("sku", "keyword", ValueKind::Text),
+                col("qty", "long", ValueKind::Number),
+            ],
+        );
+        let b = body(&s);
+        assert_eq!(
+            b["query"]["bool"]["should"],
+            json!([
+                {"multi_match": {"query": "42", "fields": ["title"], "type": "phrase", "lenient": true}},
+                {"term": {"sku": {"value": "42", "case_insensitive": true}}},
+                {"term": {"qty": 42}}
+            ])
+        );
+        assert_eq!(b["query"]["bool"]["minimum_should_match"], json!(1));
+        assert_eq!(b["size"], json!(100));
+
+        let s = search(
+            "2024-01-05",
+            ValueMatch::Contains,
+            vec![
+                col("title", "text", ValueKind::Text),
+                col("born", "date", ValueKind::Date),
+            ],
+        );
+        let should = body(&s)["query"]["bool"]["should"].clone();
+        assert!(
+            should
+                .as_array()
+                .unwrap()
+                .contains(&json!({"range": {"born": {
+                    "gte": "2024-01-05", "lt": "2024-01-06", "format": "strict_date_optional_time"
+                }}})),
+            "{should}"
+        );
+    }
+
+    #[test]
+    fn modes_pick_the_keyword_query() {
+        let cols = || vec![col("sku", "keyword", ValueKind::Text)];
+        let starts = body(&search("AC", ValueMatch::StartsWith, cols()));
+        assert_eq!(
+            starts["query"]["bool"]["should"][0],
+            json!({"prefix": {"sku": {"value": "AC", "case_insensitive": true}}})
+        );
+        let mut cs = search("AC", ValueMatch::Contains, cols());
+        cs.case_sensitive = true;
+        assert_eq!(
+            body(&cs)["query"]["bool"]["should"][0],
+            json!({"wildcard": {"sku": {"value": "*AC*", "case_insensitive": false}}})
+        );
+        // A server before 7.10 doesn't take `case_insensitive`.
+        let old = body_with(&search("AC", ValueMatch::Exact, cols()), false).unwrap();
+        assert_eq!(
+            old["query"]["bool"]["should"][0],
+            json!({"term": {"sku": {"value": "AC"}}})
+        );
+        let text = vec![col("title", "match_only_text", ValueKind::Text)];
+        assert_eq!(
+            body(&search("acm", ValueMatch::StartsWith, text))["query"]["bool"]["should"][0]
+                ["multi_match"]["type"],
+            json!("phrase_prefix")
+        );
+    }
+
+    #[test]
+    fn wildcards_in_the_value_are_literal() {
+        let s = search(
+            "a*b?c\\",
+            ValueMatch::Contains,
+            vec![col("sku", "keyword", ValueKind::Text)],
+        );
+        assert_eq!(
+            body(&s)["query"]["bool"]["should"][0]["wildcard"]["sku"]["value"],
+            json!("*a\\*b\\?c\\\\*")
+        );
+    }
+
+    #[test]
+    fn json_fields_and_inexact_numbers_are_left_out() {
+        let s = search(
+            "42",
+            ValueMatch::Contains,
+            vec![
+                col("meta", "object", ValueKind::Json),
+                col("meta.city", "keyword", ValueKind::Text),
+                col("qty", "long", ValueKind::Number),
+            ],
+        );
+        let b = body(&s);
+        assert_eq!(
+            b["query"]["bool"]["should"],
+            json!([{"wildcard": {"meta.city": {"value": "*42*", "case_insensitive": true}}}])
+        );
+        assert_eq!(b["_source"], json!({"includes": ["meta.city", "qty"]}));
+        // Nothing to search: no request.
+        let none = search(
+            "42",
+            ValueMatch::Contains,
+            vec![col("qty", "long", ValueKind::Number)],
+        );
+        assert!(request_with("i", &none, true).is_none());
+    }
+
+    #[test]
+    fn values_stay_json() {
+        let value = "x\"}'\\;--";
+        let s = search(
+            value,
+            ValueMatch::Exact,
+            vec![
+                col("title", "text", ValueKind::Text),
+                col("sku", "keyword", ValueKind::Text),
+            ],
+        );
+        let text = request("idx;\"x", &s);
+        let (first, rest) = text.split_once('\n').unwrap();
+        assert_eq!(first, "GET /idx%3B%22x/_search");
+        let parsed: Value = serde_json::from_str(rest).unwrap();
+        assert_eq!(parsed, body(&s));
+        assert_eq!(
+            parsed["query"]["bool"]["should"][1]["term"]["sku"]["value"],
+            json!(value)
+        );
+        // The console reads it back as one request with that body.
+        let cmds = parse(&text).unwrap();
+        assert_eq!(cmds.len(), 1);
+        let Command::Http(r) = &cmds[0] else {
+            panic!("not a request")
+        };
+        assert_eq!(r.path, "/idx%3B%22x/_search");
+        let b: Value = serde_json::from_str(r.body.as_deref().unwrap()).unwrap();
+        assert_eq!(b, body(&s));
+    }
+
+    #[test]
+    fn report_keys_hits_by_id() {
+        let mut s = search(
+            "acme",
+            ValueMatch::Contains,
+            vec![
+                col("title", "text", ValueKind::Text),
+                col("meta", "object", ValueKind::Json),
+            ],
+        );
+        s.limit = 2;
+        let mut out = QueryOutcome::default();
+        out.results.push(StatementResult {
+            columns: ["_index", "_id", "_score", "title", "meta"]
+                .iter()
+                .map(|n| ResultColumn::new(*n, ""))
+                .collect(),
+            rows: vec![
+                vec![
+                    json!("i"),
+                    json!("1"),
+                    json!(1.0),
+                    json!("Acme Corp"),
+                    json!({"n": "acme"}),
+                ],
+                vec![
+                    json!("i"),
+                    json!("2"),
+                    json!(0.5),
+                    json!("other"),
+                    json!({"n": "acme"}),
+                ],
+            ],
+            ..Default::default()
+        });
+        let r = report(&s, &out);
+        assert_eq!(r.hits.len(), 1);
+        assert_eq!(r.hits[0].column, "title");
+        assert_eq!(
+            r.hits[0].key,
+            vec![KeyPart {
+                column: "_id".into(),
+                value: json!("1")
+            }]
+        );
+        // As many documents as asked for: there may be more.
+        assert!(r.truncated);
+        assert_eq!(r.scanned, 2);
+    }
+}
