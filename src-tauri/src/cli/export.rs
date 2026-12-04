@@ -212,6 +212,55 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// A failed export leaves the file that was there as it was; one that
+    /// works replaces it whole.
+    #[test]
+    fn cli_export_failure_keeps_the_existing_file() {
+        let w = v("export-keep");
+        let path = w.dir.join("t.csv");
+        std::fs::write(&path, "lo que ya estaba\n").unwrap();
+        let p = path.to_str().unwrap();
+        let (code, _, _, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT * FROM missing",
+                "--out",
+                p,
+            ],
+        );
+        assert_eq!(code, 2);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "lo que ya estaba\n"
+        );
+        let (code, _, _, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                p,
+            ],
+        );
+        assert_eq!(code, 0);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a\n1\n2\n3\n");
+        // No temporary file left behind.
+        let left: Vec<_> = std::fs::read_dir(&w.dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp-"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
     #[test]
     fn cli_export_format_from_extension_or_flag() {
         let w = v("export-format");

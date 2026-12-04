@@ -436,8 +436,9 @@ pub(crate) enum ExportDest {
 
 /// The scheduled step's export, also the command line's: a read-only
 /// session of its own under `key`, every row of result `result_index`
-/// streamed to `dest`. `Err` when it fails, and then a file it started is
-/// removed. Returns the rows written.
+/// streamed to `dest`. A file is written next to its place under another
+/// name and moved into place only when the export worked: `Err` leaves
+/// what was there untouched. Returns the rows written.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn export_unattended(
     state: &AppState,
@@ -449,8 +450,14 @@ pub(crate) async fn export_unattended(
     options: ExportOptions,
     dest: ExportDest,
 ) -> CommandResult<u64> {
+    // (the file's place, the temporary file written)
     let (exporter, path) = match dest {
-        ExportDest::File(p) => (Exporter::new(&p, result_index, options), Some(p)),
+        ExportDest::File(p) => {
+            let mut tmp = p.as_os_str().to_owned();
+            tmp.push(format!(".tmp-{}", uuid::Uuid::new_v4().simple()));
+            let tmp = PathBuf::from(tmp);
+            (Exporter::new(&tmp, result_index, options), Some((p, tmp)))
+        }
         ExportDest::Stream(w) => (Exporter::to_writer(w, result_index, options), None),
     };
     // Reading only, whatever the connection says.
@@ -493,17 +500,27 @@ pub(crate) async fn export_unattended(
         .lock()
         .map_err(|_| CommandError::Internal("exportador".into()))?;
     if let Some(msg) = failure {
-        // A file is closed and removed; a stream gets nothing more (not
-        // even the empty export `finish` would write).
-        if let Some(p) = &path {
+        // The temporary file is closed and removed; a stream gets nothing
+        // more (not even the empty export `finish` would write).
+        if let Some((_, tmp)) = &path {
             let _ = exporter.finish();
-            let _ = std::fs::remove_file(p);
+            let _ = std::fs::remove_file(tmp);
         }
         return Err(CommandError::Sql(msg));
     }
-    exporter
-        .finish()
-        .map_err(|e| CommandError::Internal(format!("no se pudo cerrar el archivo: {e}")))
+    let rows = exporter.finish().map_err(|e| {
+        if let Some((_, tmp)) = &path {
+            let _ = std::fs::remove_file(tmp);
+        }
+        CommandError::Internal(format!("no se pudo cerrar el archivo: {e}"))
+    })?;
+    if let Some((place, tmp)) = &path {
+        std::fs::rename(tmp, place).map_err(|e| {
+            let _ = std::fs::remove_file(tmp);
+            CommandError::Internal(format!("no se pudo escribir {}: {e}", place.display()))
+        })?;
+    }
+    Ok(rows)
 }
 
 /// The rows of a multi-database export. From each database's run, the
