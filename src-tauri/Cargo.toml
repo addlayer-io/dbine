@@ -245,6 +245,8 @@ plugins = [
     # old way (3DES, PBKDF2 with HMAC-SHA1).
     "pkcs8/3des",
     "pkcs8/sha1-insecure",
+    # The syntax check's parser, as datafusion (in the drivers) builds it.
+    "sqlparser/visitor",
     "tracing/log",
     # LanceDB's.
     "hyper-rustls/ring",
