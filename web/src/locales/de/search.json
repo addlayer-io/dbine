@@ -37,6 +37,7 @@
     "truncated": "Es werden die ersten 5.000 Treffer angezeigt: Grenzen Sie die Suche ein.",
     "projects": "Projekte",
     "library": "Bibliothek",
-    "queries": "Gespeicherte Abfragen"
+    "queries": "Gespeicherte Abfragen",
+    "timedOut": "Die Suche dauerte zu lange und wurde nach 20 Sekunden abgebrochen: Angezeigt werden die bis dahin gefundenen Ergebnisse. Grenzen Sie die Suche weiter ein."
   }
 }

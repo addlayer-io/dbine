@@ -110,7 +110,7 @@
     "cancelled": "L'annulation de la requête a été demandée.",
     "done": "Terminée avec succès",
     "startedAt": "Démarrée le {{at}}",
-    "hint": "Ici apparaissent les requêtes que vous exécutez dans l'éditeur de DBine pendant qu'elles tournent, et celles qui ont duré plus de 10 secondes une fois terminées. Si vous l'autorisez, le téléphone vous avertit quand elles se terminent : application ouverte, aussitôt ; application fermée, à la prochaine vérification d'Android (toutes les 15 minutes). Tant qu'une requête dure plus de 30 secondes, DBine empêche l'ordinateur de se mettre en veille.",
+    "hint": "Ici apparaissent les requêtes que vous exécutez dans l'éditeur de DBine pendant qu'elles tournent et, une fois terminées, celles qui ont duré au moins le temps défini dans DBine (Paramètres › Général ; 10 secondes si vous ne l'avez pas modifié). Si vous l'autorisez, le téléphone vous prévient à la fin : application ouverte, aussitôt ; application fermée, à la prochaine vérification d'Android (toutes les 15 minutes). Tant qu'une requête s'exécute depuis plus de 30 secondes, DBine empêche l'ordinateur de se mettre en veille.",
     "tapForDetail": "Touchez pour voir le détail",
     "cancelNotAllowed": "Pour annuler des requêtes depuis ce téléphone, activez-le dans DBine › Paramètres › Appareils."
   },

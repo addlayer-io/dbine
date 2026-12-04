@@ -43,6 +43,7 @@
     "truncated": "Vengono mostrati i primi 5.000 risultati: restringi la ricerca.",
     "projects": "Progetti",
     "library": "Libreria",
-    "queries": "Query salvate"
+    "queries": "Query salvate",
+    "timedOut": "La ricerca impiegava troppo tempo ed è stata interrotta dopo 20 secondi: vengono mostrati i risultati trovati fino a quel momento. Affina la ricerca."
   }
 }

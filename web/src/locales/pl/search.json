@@ -49,6 +49,7 @@
     "truncated": "Wyświetlono pierwsze 5 000 wyników: zawęź wyszukiwanie.",
     "projects": "Projekty",
     "library": "Biblioteka",
-    "queries": "Zapisane zapytania"
+    "queries": "Zapisane zapytania",
+    "timedOut": "Wyszukiwanie trwało zbyt długo i zostało przerwane po 20 sekundach: wyświetlono wyniki znalezione do tego momentu. Zawęź wyszukiwanie."
   }
 }

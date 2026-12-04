@@ -41,6 +41,7 @@
     "truncated": "Showing the first 5,000 results: narrow your search.",
     "projects": "Projects",
     "library": "Library",
-    "queries": "Saved queries"
+    "queries": "Saved queries",
+    "timedOut": "The search was taking too long and was cut off after 20 seconds: the results found so far are shown. Narrow down the search."
   }
 }

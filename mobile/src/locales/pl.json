@@ -112,7 +112,7 @@
     "cancelled": "Zażądano anulowania zapytania.",
     "done": "Zakończone pomyślnie",
     "startedAt": "Rozpoczęto {{at}}",
-    "hint": "Tutaj pojawiają się zapytania uruchamiane w edytorze DBine, gdy trwają, oraz te, które trwały dłużej niż 10 sekund, gdy się zakończą. Jeśli na to zezwolisz, telefon powiadamia o ich zakończeniu: przy otwartej aplikacji natychmiast, przy zamkniętej podczas następnego sprawdzenia Androida (co 15 minut). Gdy zapytanie trwa dłużej niż 30 sekund, DBine nie pozwala komputerowi przejść w stan uśpienia.",
+    "hint": "Tutaj pojawiają się zapytania uruchamiane w edytorze DBine, gdy trwają, a po zakończeniu te, które trwały co najmniej tyle, ile ustawiono w DBine (Ustawienia › Ogólne; 10 sekund, jeśli nie zmieniono). Po wyrażeniu zgody telefon powiadomi o zakończeniu: przy otwartej aplikacji natychmiast, przy zamkniętej podczas następnego sprawdzenia Androida (co 15 minut). Gdy zapytanie trwa dłużej niż 30 sekund, DBine nie pozwala komputerowi przejść w stan uśpienia.",
     "tapForDetail": "Dotknij, aby zobaczyć szczegóły",
     "cancelNotAllowed": "Aby anulować zapytania z tego telefonu, włącz to w DBine › Ustawienia › Urządzenia."
   },

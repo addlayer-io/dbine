@@ -108,7 +108,7 @@
     "cancelled": "Cancellation of the query was requested.",
     "done": "Finished successfully",
     "startedAt": "Started on {{at}}",
-    "hint": "Here you see the queries you run in the DBine editor while they run, and those that took more than 10 seconds once they finish. If you allow it, the phone notifies you when they finish: with the app open, right away; with the app closed, on Android's next check (every 15 minutes). While a query has been running for more than 30 seconds, DBine keeps the computer from going to sleep.",
+    "hint": "Here you see the queries you run in the DBine editor while they run, and, once they finish, those that took at least the time set in DBine (Settings › General; 10 seconds if you haven't changed it). If you allow it, the phone notifies you when they finish: with the app open, right away; with the app closed, on Android's next check (every 15 minutes). While a query has been running for more than 30 seconds, DBine keeps the computer from going to sleep.",
     "tapForDetail": "Tap for details",
     "cancelNotAllowed": "To cancel queries from this phone, enable it in DBine › Settings › Devices."
   },

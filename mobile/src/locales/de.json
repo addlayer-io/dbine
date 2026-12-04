@@ -108,7 +108,7 @@
     "cancelled": "Abbruch der Abfrage angefordert.",
     "done": "Erfolgreich beendet",
     "startedAt": "Gestartet am {{at}}",
-    "hint": "Hier erscheinen die Abfragen, die Sie im Editor von DBine ausführen, solange sie laufen, sowie die, die beim Beenden länger als 10 Sekunden gedauert haben. Wenn Sie es erlauben, meldet das Smartphone, wenn sie fertig sind: bei geöffneter App sofort, bei geschlossener App bei der nächsten Android-Prüfung (alle 15 Minuten). Solange eine Abfrage länger als 30 Sekunden läuft, verhindert DBine, dass der Computer in den Ruhezustand geht.",
+    "hint": "Hier erscheinen die Abfragen, die Sie im Editor von DBine ausführen, solange sie laufen, und nach ihrem Ende diejenigen, die mindestens so lange gedauert haben, wie in DBine eingestellt (Einstellungen › Allgemein; 10 Sekunden, wenn Sie es nicht geändert haben). Wenn Sie es erlauben, benachrichtigt Sie das Smartphone, wenn sie fertig sind: bei geöffneter App sofort, bei geschlossener App bei der nächsten Android-Prüfung (alle 15 Minuten). Solange eine Abfrage länger als 30 Sekunden läuft, verhindert DBine, dass der Computer in den Ruhezustand wechselt.",
     "tapForDetail": "Tippen für Details",
     "cancelNotAllowed": "Um Abfragen von diesem Smartphone aus abzubrechen, aktivieren Sie das in DBine › Einstellungen › Geräte."
   },

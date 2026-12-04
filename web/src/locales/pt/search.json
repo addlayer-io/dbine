@@ -43,6 +43,7 @@
     "truncated": "Mostrando os primeiros 5.000 resultados: refine a busca.",
     "projects": "Projetos",
     "library": "Biblioteca",
-    "queries": "Consultas salvas"
+    "queries": "Consultas salvas",
+    "timedOut": "A busca estava demorando demais e foi interrompida após 20 segundos: são exibidos os resultados encontrados até ali. Refine a busca."
   }
 }
