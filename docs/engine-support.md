@@ -4020,6 +4020,33 @@ COPY rows end at their `\.` even if they have apostrophes or `;`, as in psql.
 A line that starts with `\` inside a quoted text, a `$$ … $$` body or a
 comment is part of that text.
 
+## Run confirmations
+
+How they work: [`script-execution.md`](script-execution.md#confirmations).
+
+### Production confirmation by engine
+
+What runs on a production database without asking; everything else asks.
+
+- **SQL engines:** the read-only guard on each statement of the engine's
+  own split. `SET`, `EXEC` / `CALL`, PL/SQL and T-SQL blocks, and SQL*Plus
+  commands other than `SHOW`, `PROMPT` and `REMARK` ask. A function called in
+  a `SELECT` doesn't.
+- **Apache Cassandra, ScyllaDB, Amazon Keyspaces (CQL):** `SELECT`, `USE`,
+  `DESCRIBE` and `LIST`, and the cqlsh commands (`CONSISTENCY`, `PAGING`…).
+  `BEGIN BATCH` asks.
+- **Power BI (DAX):** `EVALUATE` and `DEFINE` queries.
+
+### Engines where DROP and TRUNCATE don't ask
+
+Their console has no `DROP` or `TRUNCATE` statement; their deleting commands
+(`drop()`, `FLUSHDB`, `DELETE /<index>`…) ask on production connections:
+MongoDB, FerretDB, Amazon DocumentDB, Redis, Valkey, Dragonfly,
+Elasticsearch, OpenSearch, Open Distro for Elasticsearch, Apache Solr,
+CouchDB, etcd, KDB+, Neo4j, Memgraph, Amazon Neptune, HelixDB,
+InfluxDB 2 (Flux), Power BI, Qdrant, Chroma, Milvus, Pinecone, Faiss,
+Weaviate, Ahnlich and Ahnlich AI.
+
 ## Index usage
 
 When a table is expanded, the explorer marks the primary key columns (key)

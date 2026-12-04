@@ -109,13 +109,53 @@ Each tab has an **Auto** mode (each statement commits by itself) or
   transaction is rejected; rolling back works.
 - If you close the tab, or change the tab's database, with a transaction
   open, DBine warns first.
-- An `UPDATE` or `DELETE` without `WHERE` asks for confirmation before
-  running. It only looks at SQL statements: the text of a `PROMPT`, a comment
-  or the inside of a PL/SQL block aren't flagged.
+- Manual mode doesn't skip the [confirmations](#confirmations): a change on
+  a production database asks even inside an open transaction, and so does
+  DDL the engine commits on its own (MySQL, MariaDB, Oracle). `COMMIT` and
+  `ROLLBACK` never ask.
 - In Oracle, going back from Manual to Auto commits what's pending.
 
 Which engines offer it and how, in
 [`engine-support.md`](engine-support.md#script-execution).
+
+## Confirmations
+
+Before an editor run, nothing runs until you confirm, in two cases:
+
+- **Destructive statements, on every connection.** A `DROP` (of a table, a
+  view, a schema, a database or any other object), a `TRUNCATE`, and an
+  `UPDATE` or `DELETE` without `WHERE` ask with **Run anyway** or
+  **Cancel**. Only statements count, cut by the engine's own splitter: the
+  text of a comment, a string, a `PROMPT` line or the inside of a routine,
+  trigger or PL/SQL block isn't flagged, and neither is `ALTER TABLE … DROP
+  COLUMN` or `GRANT DROP`. It applies to SQL and CQL engines; the other
+  consoles have no `DROP` or `TRUNCATE` statement (their deleting commands
+  ask on production, below). Notebook cells get this check too.
+- **Production, any change.** On a production database every run that has a
+  statement changing data or structure asks once, before anything runs. A
+  database is production when its connection has a production tag (`prod`,
+  `production`, `prd`, `produccion` or `producción`, any case) or when a
+  project binds it to an environment that asks before running
+  (`confirm_run`).
+  - The dialog names the connection and the database and lists the first
+    line of each statement that changes something, with the destructive ones
+    marked; **Run** runs the whole script as it was sent. No typing is
+    needed. One dialog covers both cases.
+  - What counts as a change: on SQL and CQL engines, every statement the
+    read-only guard wouldn't let through (`INSERT`, DDL, `SET`, `EXEC` or
+    `CALL`, PL/SQL and T-SQL blocks…); on the other engines, every command
+    that isn't one of the reads its read-only mode allows. Whatever DBine
+    can't tell is a read asks. Per engine: [`engine-support.md`](engine-support.md#run-confirmations).
+  - `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `BEGIN` or `START TRANSACTION` alone
+    never ask; a block that holds statements (`BEGIN … END`, a batch) does.
+  - Manual transactions aren't exempt: each run that changes something asks.
+  - **Don't ask again in this tab** turns the production question off for
+    that tab until it closes. A destructive statement still asks there.
+  - A read-only connection never asks: it can't change anything.
+  - A project environment that already asked before the run isn't asked
+    about twice.
+  - The tab shows the production marking: see
+    [query-editor.md](query-editor.md#production-marking).
 
 ## `USE` and changing database
 

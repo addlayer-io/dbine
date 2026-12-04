@@ -1,8 +1,9 @@
 use crate::error::CommandResult;
 use crate::state::{AppState, SessionEntry};
+use dbine_driver::changes::default_changes;
 use dbine_driver::sql::{self, ScriptMode, ScriptStatement, StatementKind};
 use dbine_driver::{
-    Driver, Error, Message, MessageLevel, MessageSinkRef, ProgressSinkRef, QueryOutcome,
+    Change, Driver, Error, Message, MessageLevel, MessageSinkRef, ProgressSinkRef, QueryOutcome,
     ScriptError, Session, StatementEnd, StatementResult, TxState,
 };
 use serde::{Deserialize, Serialize};
@@ -46,9 +47,14 @@ pub struct ExecuteArgs {
     /// by statement.
     #[serde(default)]
     pub continue_on_error: Option<bool>,
-    /// The user confirmed running UPDATE / DELETE without WHERE.
+    /// The user confirmed what `needs_confirmation` listed (destructive
+    /// statements, a production run's changes).
     #[serde(default)]
     pub confirmed_unsafe: bool,
+    /// Ask before any statement that changes data or structure: the editor
+    /// on a production database (docs/script-execution.md).
+    #[serde(default)]
+    pub confirm_changes: bool,
     /// The tab's transactions: `false` = manual (autocommit off), `true` =
     /// automatic. `None`: leave the session as it is.
     #[serde(default)]
@@ -82,7 +88,8 @@ pub enum RunMode {
     #[default]
     Whole,
     /// As the driver says ([`Driver::script_mode`]): the editor. Also asks
-    /// before UPDATE/DELETE without WHERE, reports each statement as it
+    /// before destructive statements (and, with `confirm_changes`, before
+    /// any change), reports each statement as it
     /// ends (`query-progress`), streams messages (`query-message`) and
     /// reports the transaction state.
     Auto,
@@ -98,24 +105,53 @@ pub enum RunMode {
 pub struct ExecuteResponse {
     #[serde(flatten)]
     pub outcome: QueryOutcome,
-    /// Nothing ran: these UPDATE / DELETE have no WHERE. Run again with
+    /// Nothing ran: these statements ask first. Run again with
     /// `confirmed_unsafe` once the user agrees.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub needs_confirmation: Vec<UnsafeDml>,
+    pub needs_confirmation: Vec<ConfirmItem>,
     /// A cancel closed the tab's session: its open transaction (manual
     /// mode) was rolled back by the server, and the next run opens a new one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub session_closed: bool,
 }
 
-/// An UPDATE / DELETE without WHERE. Offsets are JS string indices
-/// (UTF-16) into the `sql` sent.
+/// A statement the editor asks about before running: one that changes data
+/// or structure on a production database, or a `destructive` one (DROP,
+/// TRUNCATE, UPDATE / DELETE without WHERE) on any connection. Offsets are
+/// JS string indices (UTF-16) into the `sql` sent.
 #[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct UnsafeDml {
+pub struct ConfirmItem {
     pub keyword: String,
     pub start: usize,
     pub end: usize,
     pub line: u32,
+    pub destructive: bool,
+}
+
+/// What an `execute_query` checks before running.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Check {
+    /// Not an editor run, or already confirmed: nothing.
+    Nothing,
+    /// The destructive statements, on every connection.
+    Destructive,
+    /// Every statement that changes something (production), the
+    /// destructive ones marked.
+    Production,
+}
+
+/// The editor's runs ask (`mode` other than `Whole`), unless the user
+/// already confirmed or only the estimated plan is asked for (the actual
+/// plan runs the script). A read-only connection can't change anything, so
+/// production asks nothing there beyond the destructive check.
+fn check_mode(args: &ExecuteArgs, read_only: bool) -> Check {
+    if args.mode == RunMode::Whole || args.confirmed_unsafe || args.plan == PlanMode::Estimated {
+        Check::Nothing
+    } else if args.confirm_changes && !read_only {
+        Check::Production
+    } else {
+        Check::Destructive
+    }
 }
 
 /// `query-progress`: a statement of an editor run ended.
@@ -171,11 +207,14 @@ pub async fn execute_query(
 ) -> CommandResult<ExecuteResponse> {
     // A results-store clear while this runs: its outcome isn't stored.
     let store_generation = crate::results_store::generation();
-    let driver = state
+    let conn = state
         .store
         .get_connection(&args.connection_id)
         .ok()
-        .flatten()
+        .flatten();
+    let read_only = conn.as_ref().is_some_and(|c| c.config.read_only);
+    let driver = conn
+        .as_ref()
         .and_then(|c| dbine_drivers::find(&c.config.driver));
     // A notebook cell's parameters: from here on `sql` has each value as
     // the engine's literal (what the checks and a driver that doesn't bind
@@ -206,26 +245,30 @@ pub async fn execute_query(
     let pos = Utf16::new(sql);
     // The actual plan runs the script too (EXPLAIN ANALYZE, SET STATISTICS
     // XML…): only the estimated one is exempt.
-    if let (Some(d), false, true) = (
-        driver,
-        args.confirmed_unsafe,
-        args.plan != PlanMode::Estimated,
-    ) {
-        let found = if editor {
-            unsafe_dml(d.as_ref(), sql)
-        } else {
-            Vec::new()
+    let check = driver.map_or(Check::Nothing, |_| check_mode(&args, read_only));
+    let found = match (check, driver) {
+        (Check::Destructive | Check::Production, Some(d)) => destructive(d.as_ref(), sql),
+        _ => Vec::new(),
+    };
+    if check == Check::Destructive && !found.is_empty() {
+        return Ok(ExecuteResponse {
+            outcome: QueryOutcome::default(),
+            needs_confirmation: confirm_items(&[], &found, &pos),
+            session_closed: false,
+        });
+    }
+    let entry = state
+        .session(&args.session_id, &args.connection_id, &args.database)
+        .await?;
+    // Production: what the run changes, asked of the tab's session (one
+    // call per run); nothing runs until the user agrees.
+    if let (Check::Production, Some(d)) = (check, driver) {
+        let changes = {
+            let mut session = entry.session.lock().await;
+            run_changes(d.as_ref(), session.as_mut(), sql).await
         };
-        if !found.is_empty() {
-            let needs_confirmation = found
-                .into_iter()
-                .map(|u| UnsafeDml {
-                    keyword: u.keyword,
-                    start: pos.at(u.start),
-                    end: pos.at(u.end),
-                    line: u.line,
-                })
-                .collect();
+        let needs_confirmation = confirm_items(&changes, &found, &pos);
+        if !needs_confirmation.is_empty() {
             return Ok(ExecuteResponse {
                 outcome: QueryOutcome::default(),
                 needs_confirmation,
@@ -233,9 +276,6 @@ pub async fn execute_query(
             });
         }
     }
-    let entry = state
-        .session(&args.session_id, &args.connection_id, &args.database)
-        .await?;
     if let Some(id) = &args.query_id {
         if let Err(e) = state.store.mark_query_run(id) {
             tracing::warn!(%e, "could not record query run");
@@ -626,14 +666,18 @@ fn script_units(mode: RunMode, driver: &dyn Driver, sql: &str) -> Option<Vec<Scr
     per.then(|| driver.split_script(sql))
 }
 
-/// The UPDATE / DELETE without WHERE of `sql`, on engines that check them.
-fn unsafe_dml(driver: &dyn Driver, sql: &str) -> Vec<sql::UnsafeStatement> {
-    if !driver.script_defaults().confirm_unsafe_dml {
+/// The destructive statements of `sql` (DROP, TRUNCATE, UPDATE / DELETE
+/// without WHERE: [`sql::destructive_statements`]), on the SQL engines that
+/// check them and on CQL.
+fn destructive(driver: &dyn Driver, sql: &str) -> Vec<sql::UnsafeStatement> {
+    if !driver.script_defaults().confirm_unsafe_dml
+        && driver.info().language != dbine_driver::Language::Cql
+    {
         return Vec::new();
     }
     let dialect = driver.script_dialect();
     if !sqlplus_units(&dialect) {
-        return sql::unsafe_statements(sql, &dialect);
+        return sql::destructive_statements(sql, &dialect);
     }
     // Only its SQL statements: words of a PROMPT or REM line aren't DML.
     driver
@@ -641,7 +685,7 @@ fn unsafe_dml(driver: &dyn Driver, sql: &str) -> Vec<sql::UnsafeStatement> {
         .into_iter()
         .filter(|u| u.kind == StatementKind::Sql)
         .flat_map(|u| {
-            sql::unsafe_statements(&u.text, &dialect)
+            sql::destructive_statements(&u.text, &dialect)
                 .into_iter()
                 .map(move |mut x| {
                     x.start += u.start;
@@ -651,6 +695,74 @@ fn unsafe_dml(driver: &dyn Driver, sql: &str) -> Vec<sql::UnsafeStatement> {
                 })
         })
         .collect()
+}
+
+/// What a run of `sql` changes, for a production run: the session's own
+/// answer ([`Session::script_changes`]: the driver's read-only allowlist).
+/// When it gives none, or fails, the language's default
+/// ([`default_changes`]), where whatever can't be told a read asks: a
+/// classifier that can't answer never lets a run through unasked.
+async fn run_changes(driver: &dyn Driver, session: &mut dyn Session, sql: &str) -> Vec<Change> {
+    match session.script_changes(sql).await {
+        Ok(Some(changes)) => return changes,
+        Ok(None) => {}
+        Err(e) => tracing::warn!(%e, "script_changes failed: the language default asks"),
+    }
+    let dialect = driver.script_dialect();
+    // Exposing keeps the offsets, and makes MySQL's `/*!… */` code a unit of
+    // its own rather than a comment a splitter drops.
+    let units = driver.split_script(&sql::expose_versioned(sql, &dialect));
+    default_changes(driver.info().language, &dialect, &units)
+}
+
+/// The dialog's items: every change, marked `destructive` (with that
+/// statement's keyword) when a destructive statement starts inside it, and
+/// each destructive statement outside every change on its own. Sorted by
+/// where they start; offsets as UTF-16 (`pos`).
+fn confirm_items(
+    changes: &[Change],
+    destructive: &[sql::UnsafeStatement],
+    pos: &Utf16,
+) -> Vec<ConfirmItem> {
+    let mut items: Vec<(usize, usize, ConfirmItem)> = changes
+        .iter()
+        .map(|c| {
+            let hit = destructive
+                .iter()
+                .find(|d| d.start >= c.start && d.start < c.end);
+            (
+                c.start,
+                c.end,
+                ConfirmItem {
+                    keyword: hit.map_or_else(|| c.keyword.clone(), |d| d.keyword.clone()),
+                    start: pos.at(c.start),
+                    end: pos.at(c.end),
+                    line: c.line,
+                    destructive: hit.is_some(),
+                },
+            )
+        })
+        .collect();
+    for d in destructive {
+        if !changes
+            .iter()
+            .any(|c| d.start >= c.start && d.start < c.end)
+        {
+            items.push((
+                d.start,
+                d.end,
+                ConfirmItem {
+                    keyword: d.keyword.clone(),
+                    start: pos.at(d.start),
+                    end: pos.at(d.end),
+                    line: d.line,
+                    destructive: true,
+                },
+            ));
+        }
+    }
+    items.sort_by_key(|(start, ..)| *start);
+    items.into_iter().map(|(.., item)| item).collect()
 }
 
 /// SQL*Plus scripts (`/` lines): they have no batches, so the driver's own
@@ -2021,10 +2133,34 @@ select
         );
     }
 
+    fn kw_lines<T: KwLine>(found: &[T]) -> Vec<(&str, u32)> {
+        found.iter().map(KwLine::kw_line).collect()
+    }
+
+    trait KwLine {
+        fn kw_line(&self) -> (&str, u32);
+    }
+
+    impl KwLine for sql::UnsafeStatement {
+        fn kw_line(&self) -> (&str, u32) {
+            (self.keyword.as_str(), self.line)
+        }
+    }
+
+    impl KwLine for Change {
+        fn kw_line(&self) -> (&str, u32) {
+            (self.keyword.as_str(), self.line)
+        }
+    }
+
+    fn d(id: &str) -> &'static dyn Driver {
+        dbine_drivers::find(id).unwrap().as_ref()
+    }
+
     #[test]
-    fn unsafe_dml_is_checked_on_sql_engines_only() {
+    fn destructive_is_checked_on_sql_and_cql_engines() {
         let pg = dbine_drivers::find("postgres").unwrap().as_ref();
-        let found = unsafe_dml(
+        let found = destructive(
             pg,
             "select 1;\ndelete from t;\nupdate t set a = 1 where b = 2",
         );
@@ -2036,7 +2172,173 @@ select
             vec![("DELETE", 2)]
         );
         let redis = dbine_drivers::find("redis").unwrap().as_ref();
-        assert!(unsafe_dml(redis, "delete from t").is_empty());
+        assert!(destructive(redis, "delete from t").is_empty());
+        assert_eq!(
+            kw_lines(&destructive(pg, "drop table t;\ntruncate u")),
+            [("DROP", 1), ("TRUNCATE", 2)]
+        );
+        let cql = dbine_drivers::find("cassandra").unwrap().as_ref();
+        assert_eq!(
+            kw_lines(&destructive(cql, "DROP TABLE ks.t")),
+            [("DROP", 1)]
+        );
+        for id in ["redis", "mongodb"] {
+            assert!(destructive(d(id), "drop table t").is_empty(), "{id}");
+        }
+    }
+
+    /// A session whose only answer is `script_changes`'.
+    struct Says(fn() -> dbine_driver::Result<Option<Vec<Change>>>);
+
+    #[async_trait]
+    impl Session for Says {
+        async fn server_version(&mut self) -> dbine_driver::Result<String> {
+            unimplemented!()
+        }
+        async fn list_databases(&mut self) -> dbine_driver::Result<Vec<String>> {
+            unimplemented!()
+        }
+        async fn list_objects(&mut self) -> dbine_driver::Result<Vec<DbObject>> {
+            unimplemented!()
+        }
+        async fn columns(&mut self, _: &ObjectRef) -> dbine_driver::Result<Vec<ColumnInfo>> {
+            unimplemented!()
+        }
+        async fn definition(&mut self, _: &ObjectRef) -> dbine_driver::Result<Option<String>> {
+            unimplemented!()
+        }
+        fn browse_query(&self, _: &ObjectRef, _: u32) -> String {
+            unimplemented!()
+        }
+        async fn execute(
+            &mut self,
+            _: &str,
+            _: usize,
+            _: &mut QueryOutcome,
+        ) -> dbine_driver::Result<()> {
+            unimplemented!()
+        }
+        async fn script_changes(&mut self, _: &str) -> dbine_driver::Result<Option<Vec<Change>>> {
+            (self.0)()
+        }
+    }
+
+    #[tokio::test]
+    async fn production_changes_on_each_dialect() {
+        let mut none = Says(|| Ok(None));
+        for (id, script, want) in [
+            (
+                "postgres",
+                "select 1;\ninsert into t values (1);\ncommit",
+                vec![("INSERT", 2)],
+            ),
+            (
+                "mysql",
+                "/*!50000 INSERT INTO t VALUES (1) */;\n# delete from t\nSELECT 1",
+                vec![("INSERT", 1)],
+            ),
+            (
+                "sqlserver",
+                "SELECT 1\nGO\nEXEC sp_who\nGO\nCOMMIT",
+                vec![("EXEC", 3)],
+            ),
+            (
+                "oracle",
+                "PROMPT Borrando\nEXEC p(1)\nSELECT 1 FROM dual;\nUPDATE t SET a = 1;",
+                vec![("EXEC", 2), ("UPDATE", 4)],
+            ),
+            (
+                "sqlite",
+                "PRAGMA table_info(t);\nPRAGMA journal_mode = WAL",
+                vec![("PRAGMA", 2)],
+            ),
+            (
+                "cassandra",
+                "SELECT * FROM ks.t;\nINSERT INTO ks.t (a) VALUES (1)",
+                vec![("INSERT", 2)],
+            ),
+            // No session answer: every unit asks.
+            ("redis", "GET k\nSET k v", vec![("GET", 1), ("SET", 2)]),
+        ] {
+            assert_eq!(
+                kw_lines(&run_changes(d(id), &mut none, script).await),
+                want,
+                "{id}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn run_changes_falls_back_to_the_language_default() {
+        let mongo = d("mongodb");
+        let script = "db.t.find()\ndb.t.drop()";
+        let mut fails = Says(|| Err(Error::Query("x".into())));
+        assert_eq!(run_changes(mongo, &mut fails, script).await.len(), 2);
+        let mut none = Says(|| Ok(None));
+        assert_eq!(run_changes(mongo, &mut none, script).await.len(), 2);
+        let mut empty = Says(|| Ok(Some(vec![])));
+        assert_eq!(run_changes(mongo, &mut empty, script).await.len(), 0);
+    }
+
+    #[test]
+    fn confirm_items_merge_production_and_destructive() {
+        let sql = "-- café\ninsert into t values (1);\ndrop table u";
+        let pos = Utf16::new(sql);
+        let pg = dbine_drivers::find("postgres").unwrap().as_ref();
+        let d = destructive(pg, sql);
+        let changes = default_changes(
+            dbine_driver::Language::Sql,
+            &pg.script_dialect(),
+            &pg.split_script(sql),
+        );
+        let items = confirm_items(&changes, &d, &pos);
+        assert_eq!(
+            items
+                .iter()
+                .map(|i| (i.keyword.as_str(), i.line, i.destructive))
+                .collect::<Vec<_>>(),
+            [("INSERT", 2, false), ("DROP", 3, true)]
+        );
+        assert_eq!(items[0].start, 8); // UTF-16: "é" is one unit, two bytes
+                                       // Not production: the destructive ones only.
+        let only = confirm_items(&[], &d, &pos);
+        assert_eq!(
+            (only.len(), only[0].keyword.as_str(), only[0].destructive),
+            (1, "DROP", true)
+        );
+    }
+
+    #[test]
+    fn check_mode_by_run() {
+        let args = |extra: serde_json::Value| -> ExecuteArgs {
+            let mut v = serde_json::json!({
+                "session_id": "s", "connection_id": "c", "database": "", "sql": "x",
+                "max_rows": null, "query_id": null, "mode": "auto", "confirm_changes": true,
+            });
+            for (k, x) in extra.as_object().unwrap() {
+                v[k] = x.clone();
+            }
+            serde_json::from_value(v).unwrap()
+        };
+        let none = serde_json::json!({});
+        assert_eq!(check_mode(&args(none.clone()), false), Check::Production);
+        assert_eq!(check_mode(&args(none), true), Check::Destructive);
+        assert_eq!(
+            check_mode(&args(serde_json::json!({"confirmed_unsafe": true})), false),
+            Check::Nothing
+        );
+        assert_eq!(
+            check_mode(&args(serde_json::json!({"plan": "estimated"})), false),
+            Check::Nothing
+        );
+        assert_eq!(
+            check_mode(&args(serde_json::json!({"mode": "whole"})), false),
+            Check::Nothing
+        );
+        assert_eq!(
+            check_mode(&args(serde_json::json!({"confirm_changes": false})), false),
+            Check::Destructive
+        );
     }
 
     #[test]
@@ -2044,14 +2346,14 @@ select
         // PostgreSQL: a dollar-quoted body is one statement, asked nothing.
         let pg = dbine_drivers::find("postgres").unwrap().as_ref();
         let f = "create function f() returns void as $$ begin delete from log; end $$ language plpgsql;\nselect 1";
-        assert!(unsafe_dml(pg, f).is_empty());
+        assert!(destructive(pg, f).is_empty());
         let st = split_for_ui(Some(pg), f, true);
         assert_eq!(st.len(), 2);
         assert!(st[0].text.ends_with("language plpgsql"));
         // SQL Server: GO lines split, a procedure body is kept whole.
         let ms = dbine_drivers::find("sqlserver").unwrap().as_ref();
         let p = "CREATE PROCEDURE p AS SET NOCOUNT ON; UPDATE t SET a = 1;\nGO\nUPDATE t SET a = 2\nSELECT * FROM t WHERE id = 1";
-        let found = unsafe_dml(ms, p);
+        let found = destructive(ms, p);
         assert_eq!(
             found
                 .iter()
@@ -2070,7 +2372,7 @@ select
         // Oracle: SQL*Plus lines are units of their own, for the statement
         // at the cursor and the UPDATE/DELETE check too.
         let ora = dbine_drivers::find("oracle").unwrap().as_ref();
-        let sql = "PROMPT Delete old rows\nEXEC p(1)\nSELECT 1 FROM dual;\nUPDATE t SET a = 1;";
+        let sql = "PROMPT Delete old rows\nEXEC p(1)\nSELECT 1 FROM dual;\nUPDATE t SET a = 1;\nDROP TABLE x;";
         let st = split_for_ui(Some(ora), sql, true);
         assert_eq!(
             st.iter().map(|u| u.text.as_str()).collect::<Vec<_>>(),
@@ -2078,16 +2380,17 @@ select
                 "PROMPT Delete old rows",
                 "EXEC p(1)",
                 "SELECT 1 FROM dual",
-                "UPDATE t SET a = 1"
+                "UPDATE t SET a = 1",
+                "DROP TABLE x"
             ]
         );
-        let found = unsafe_dml(ora, sql);
+        let found = destructive(ora, sql);
         assert_eq!(
             found
                 .iter()
                 .map(|u| (&sql[u.start..u.end], u.line))
                 .collect::<Vec<_>>(),
-            vec![("UPDATE t SET a = 1", 4)]
+            vec![("UPDATE t SET a = 1", 4), ("DROP TABLE x", 5)]
         );
     }
 
