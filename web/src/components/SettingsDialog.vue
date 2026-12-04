@@ -973,6 +973,8 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
 .st-row > .st-zoom { flex-direction: row; flex-shrink: 0; gap: 4px; width: 240px; }
 .st-zoom .el-button + .el-button { margin-left: 0; }
 .st-zoom-pct { flex: 1; font-variant-numeric: tabular-nums; }
+/* A row's group of controls stays on one line and keeps its size: the text column wraps instead. */
+.st-row > .st-inline { flex-direction: row; align-items: center; flex-shrink: 0; }
 .st { display: flex; min-height: 480px; max-height: 70vh; margin: -10px -20px -20px; }
 .st-nav { width: 180px; flex: none; padding: 10px 8px; border-right: 1px solid var(--nm-border); display: flex; flex-direction: column; gap: 2px; }
 .st-nav button {
