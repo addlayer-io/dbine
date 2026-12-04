@@ -7102,19 +7102,22 @@ help shows the catalog's signature, read as parameters when it is written
 `tests/functions.rs` in each driver crate touched has a live test
 (`#[ignore]`) that creates a function and, where the engine has them, a
 procedure, reads both through their catalog entries and drops them before
-asserting. Run on PostgreSQL 16, MySQL 8.4, MariaDB 11.8, SQL Server 2022,
-Oracle 23 and ClickHouse (`dbine-test-*` containers), DuckDB in memory (in the
-unit run) and H2 2.1 (a procedure alias and a function alias's parameters).
-Written but not run in this batch, because their containers weren't up:
-CockroachDB, YugabyteDB, Aurora DSQL, Babelfish, SQL Server through ODBC,
-Cassandra and ScyllaDB (whose test containers have UDFs disabled: the test
-prints the server's refusal and stops), Couchbase and Dremio.
+asserting.
 
-Covered by unit tests only, with no server available: Amazon Redshift,
-Snowflake, Google BigQuery (the emulator refuses
-`INFORMATION_SCHEMA.PARAMETERS`), Databricks, Google Cloud Spanner, SAP HANA,
-Firebird, IBM Db2, MonetDB, SingleStore and OceanBase. **Explicit pending
-item**: run their live tests when a server is available.
+- **Run:** PostgreSQL, and Aurora DSQL's test against the same
+  `dbine-test-postgres` container; SQL Server, MySQL, MariaDB and Oracle (both
+  of its tests: the catalog and the routine parameters, package members
+  included); SQL Server behind the generic ODBC preset; ClickHouse; DuckDB in
+  memory; and H2 2.1 (a procedure alias in the catalog and a function alias's
+  parameters).
+- **Written but not run:** CockroachDB, YugabyteDB, Babelfish, Cassandra and
+  ScyllaDB, Couchbase and Dremio, and the Db2 test in
+  `crates/drivers/odbc/tests/db2.rs`. **Explicit pending item**: run them
+  against their `dbine-test-*` containers.
+- **Unit tests only**, with no server available: Amazon Redshift, Snowflake,
+  Google BigQuery, Databricks, Google Cloud Spanner, SAP HANA, Firebird,
+  MonetDB, SingleStore and OceanBase. **Explicit pending item**: run their
+  live tests when a server is available.
 
 ## Vectors
 
