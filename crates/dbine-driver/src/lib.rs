@@ -90,7 +90,7 @@ pub use scheduler::{
     SchedulerInfo, SchedulerItem, SchedulerKind, SchedulerList, SECRET_MASK,
 };
 pub use sort::SortKey;
-pub use syntax::SyntaxIssue;
+pub use syntax::{SyntaxIssue, SyntaxReport};
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,
@@ -1879,9 +1879,10 @@ pub trait Session: Send {
     /// "Verificar sintaxis": the server parses `sql` without running any of
     /// it (see docs/engine-support.md, "Syntax check"). Syntax errors only,
     /// one [`syntax::SyntaxIssue`] per rejected statement of
-    /// [`Driver::split_script`]. An engine whose parse step could run
-    /// something answers `Unsupported`.
-    async fn check_syntax(&mut self, sql: &str) -> Result<Vec<syntax::SyntaxIssue>> {
+    /// [`Driver::split_script`], and the statements it parsed
+    /// ([`syntax::SyntaxReport::checked`]). An engine whose parse step could
+    /// run something answers `Unsupported`.
+    async fn check_syntax(&mut self, sql: &str) -> Result<syntax::SyntaxReport> {
         let _ = sql;
         Err(Error::Unsupported(
             "este motor no verifica la sintaxis en el servidor".into(),

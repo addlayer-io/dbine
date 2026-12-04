@@ -1,6 +1,7 @@
 //! "Verificar sintaxis" ([`crate::Session::check_syntax`]): the server
 //! parses a text without running any of it, and each statement it rejects
-//! comes back as a [`SyntaxIssue`]. How each engine parses without running
+//! comes back as a [`SyntaxIssue`] of a [`SyntaxReport`], which also lists
+//! the statements it parsed. How each engine parses without running
 //! is in docs/engine-support.md, "Syntax check".
 
 use crate::error::{Error, Result};
@@ -19,6 +20,28 @@ pub struct SyntaxIssue {
     pub offset: Option<usize>,
     /// The engine's message, as it gave it.
     pub message: String,
+}
+
+/// What [`crate::Session::check_syntax`] answers: the statements the
+/// server's parser rejected, and which units it really parsed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyntaxReport {
+    pub issues: Vec<SyntaxIssue>,
+    /// The positions in `Driver::split_script(sql)` of the units the server
+    /// parsed, in order. The others weren't sent: DDL where parsing could
+    /// run it, a parse-mode switch, a client command, a block. Empty from a
+    /// host older than this field: unknown, so none reads as verified.
+    #[serde(default)]
+    pub checked: Vec<usize>,
+}
+
+impl SyntaxReport {
+    /// Unit `index` was parsed; `issue` is what the parse found
+    /// ([`issue_from`]'s answer).
+    pub fn parsed(&mut self, index: usize, issue: Option<SyntaxIssue>) {
+        self.checked.push(index);
+        self.issues.extend(issue);
+    }
 }
 
 /// The statements engines parse without running when they only prepare or
@@ -172,6 +195,38 @@ mod tests {
             issue_from(0, "x", 0, Error::Connect("caída".into()), is),
             Err(Error::Connect(_))
         ));
+    }
+
+    #[test]
+    fn a_report_lists_what_was_parsed() {
+        let mut r = SyntaxReport::default();
+        r.parsed(0, None);
+        let issue = SyntaxIssue {
+            statement_index: 2,
+            offset: None,
+            message: "m".into(),
+        };
+        r.parsed(2, Some(issue.clone()));
+        assert_eq!((r.checked, r.issues), (vec![0, 2], vec![issue]));
+    }
+
+    /// A host older than `checked` answers without it: nothing reads as
+    /// verified. An older app reads a newer report too.
+    #[test]
+    fn a_report_reads_without_checked_and_with_extra_fields() {
+        let old: SyntaxReport =
+            serde_json::from_str(r#"{"issues":[{"statement_index":1,"message":"m"}]}"#).unwrap();
+        assert_eq!((old.issues.len(), old.checked), (1, vec![]));
+        let new = SyntaxReport {
+            issues: vec![],
+            checked: vec![0, 1],
+        };
+        #[derive(Deserialize)]
+        struct Older {
+            issues: Vec<SyntaxIssue>,
+        }
+        let o: Older = serde_json::from_value(serde_json::to_value(&new).unwrap()).unwrap();
+        assert!(o.issues.is_empty());
     }
 
     #[test]

@@ -2473,7 +2473,7 @@ impl Session for RemoteSession {
     }
     /// A host built before the call answers `Unsupported`, passed on: the
     /// app reads it as "not available".
-    async fn check_syntax(&mut self, sql: &str) -> Result<Vec<dbine_driver::SyntaxIssue>> {
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
         match self
             .host
             .call(Call::CheckSyntax {

@@ -9,7 +9,7 @@ use crate::error::{CommandError, CommandResult};
 use crate::lint::syntax::token_at;
 use crate::lint::{self, Grammar, Profile, Rule, Severity, RULES};
 use crate::state::AppState;
-use dbine_driver::{ScriptStatement, SyntaxIssue};
+use dbine_driver::{ScriptStatement, SyntaxIssue, SyntaxReport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -113,6 +113,18 @@ pub struct SyntaxCheck {
     pub supported: bool,
     /// Rule `syntax-server`, at the text's UTF-16 offsets.
     pub findings: Vec<LintFinding>,
+    /// The statements the server parsed; the others weren't checked (DDL
+    /// where parsing could run it, a parse-mode switch, a block). Empty
+    /// from an older driver host or Bastion: unknown, none verified.
+    pub checked: Vec<CheckedUnit>,
+}
+
+/// A statement the server parsed, at the text's UTF-16 offsets.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct CheckedUnit {
+    pub start: usize,
+    pub end: usize,
+    pub line: u32,
 }
 
 /// "Verificar sintaxis": the server parses `sql` without running any of it
@@ -160,21 +172,21 @@ pub async fn check_syntax(
         .sessions
         .remove_if(&key, |_, e| Arc::ptr_eq(e, &entry));
     Ok(match supported(read)? {
-        Some(issues) => SyntaxCheck {
+        Some(report) => SyntaxCheck {
             supported: true,
-            findings: server_findings(&args.sql, &units, &issues),
+            findings: server_findings(&args.sql, &units, &report.issues),
+            checked: checked_units(&args.sql, &units, &report.checked),
         },
         None => SyntaxCheck {
             supported: false,
             findings: Vec::new(),
+            checked: Vec::new(),
         },
     })
 }
 
 /// `Ok(None)`: the engine (or an older host or Bastion) has no server check.
-fn supported(
-    read: dbine_driver::Result<Vec<SyntaxIssue>>,
-) -> CommandResult<Option<Vec<SyntaxIssue>>> {
+fn supported(read: dbine_driver::Result<SyntaxReport>) -> CommandResult<Option<SyntaxReport>> {
     match read {
         Ok(v) => Ok(Some(v)),
         Err(dbine_driver::Error::Unsupported(_)) => Ok(None),
@@ -234,6 +246,21 @@ pub(crate) fn server_findings(
         .collect();
     out.sort_by_key(|(start, f)| (*start, f.end));
     out.into_iter().map(|(_, f)| f).collect()
+}
+
+/// The units at positions `checked` (unknown ones dropped), at the UTF-16
+/// offsets of `sql`.
+fn checked_units(sql: &str, units: &[ScriptStatement], checked: &[usize]) -> Vec<CheckedUnit> {
+    let pos = Utf16::new(sql);
+    checked
+        .iter()
+        .filter_map(|&i| units.get(i))
+        .map(|u| CheckedUnit {
+            start: pos.at(u.start),
+            end: pos.at(u.end),
+            line: u.line,
+        })
+        .collect()
 }
 
 /// At most 40 characters, with "…" when cut.
@@ -334,11 +361,36 @@ mod tests {
     }
 
     #[test]
+    fn checked_units_are_the_parsed_statements() {
+        let sql = "select 'ñ';\ncreate table t (x int);\nselect 2";
+        let u = units(sql);
+        let at = |s: &str| sql[..sql.find(s).unwrap()].encode_utf16().count();
+        assert_eq!(
+            checked_units(sql, &u, &[0, 2, 9]),
+            [
+                CheckedUnit {
+                    start: 0,
+                    end: "select 'ñ'".encode_utf16().count(),
+                    line: 1
+                },
+                CheckedUnit {
+                    start: at("select 2"),
+                    end: at("select 2") + 8,
+                    line: 3
+                }
+            ]
+        );
+    }
+
+    #[test]
     fn an_unsupported_engine_answers_not_supported() {
         assert!(supported(Err(dbine_driver::Error::Unsupported("x".into())))
             .unwrap()
             .is_none());
-        assert_eq!(supported(Ok(vec![])).unwrap(), Some(vec![]));
+        assert_eq!(
+            supported(Ok(SyntaxReport::default())).unwrap(),
+            Some(SyntaxReport::default())
+        );
         assert!(supported(Err(dbine_driver::Error::Cancelled)).is_err());
     }
 

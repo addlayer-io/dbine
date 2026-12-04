@@ -1046,7 +1046,7 @@ impl Session for ReadOnlySession {
     /// The server only parses, but a batch that switches the parse mode
     /// off would run what follows it: such text is never passed on, nor
     /// text whose comments could end where the guard doesn't see it.
-    async fn check_syntax(&mut self, sql: &str) -> Result<Vec<crate::syntax::SyntaxIssue>> {
+    async fn check_syntax(&mut self, sql: &str) -> Result<crate::syntax::SyntaxReport> {
         let refused = if has_lone_cr(sql) {
             Some("CR".to_string())
         } else if let Some(c) = ambiguous_space(sql) {
@@ -1537,13 +1537,16 @@ mod tests {
         async fn check_syntax(
             &mut self,
             sql: &str,
-        ) -> crate::error::Result<Vec<crate::syntax::SyntaxIssue>> {
+        ) -> crate::error::Result<crate::syntax::SyntaxReport> {
             self.0.lock().unwrap().push(format!("syntax {sql}"));
-            Ok(vec![crate::syntax::SyntaxIssue {
-                statement_index: 0,
-                offset: None,
-                message: "m".into(),
-            }])
+            Ok(crate::syntax::SyntaxReport {
+                issues: vec![crate::syntax::SyntaxIssue {
+                    statement_index: 0,
+                    offset: None,
+                    message: "m".into(),
+                }],
+                checked: vec![0],
+            })
         }
     }
 
@@ -1584,7 +1587,8 @@ mod tests {
     fn check_syntax_passes_through_read_only() {
         use crate::Session;
         let (mut ro, log) = syntax_recorder();
-        assert_eq!(ready(ro.check_syntax("SELECT 1")).unwrap().len(), 1);
+        let r = ready(ro.check_syntax("SELECT 1")).unwrap();
+        assert_eq!((r.issues.len(), r.checked), (1, vec![0]));
         assert_eq!(*log.lock().unwrap(), ["syntax SELECT 1"]);
     }
 

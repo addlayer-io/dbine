@@ -872,7 +872,8 @@ pub enum Reply {
     Routines(Vec<dbine_driver::RoutineSignature>),
     ObjectPage(dbine_driver::ObjectPage),
     VectorSearch(dbine_driver::VectorSearchScript),
-    SyntaxIssues(Vec<dbine_driver::SyntaxIssue>),
+    /// `check_syntax`: the issues and the statements the server parsed.
+    SyntaxIssues(dbine_driver::SyntaxReport),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -2017,11 +2018,39 @@ mod tests {
                 message: "n".into(),
             },
         ];
-        let body = rmp_serde::to_vec_named(&Reply::SyntaxIssues(v.clone())).unwrap();
+        let report = dbine_driver::SyntaxReport {
+            issues: v,
+            checked: vec![0, 1, 3],
+        };
+        let body = rmp_serde::to_vec_named(&Reply::SyntaxIssues(report.clone())).unwrap();
         match rmp_serde::from_slice::<Reply>(&body).unwrap() {
-            Reply::SyntaxIssues(back) => assert_eq!(back, v),
+            Reply::SyntaxIssues(back) => assert_eq!(back, report),
             o => panic!("{o:?}"),
         }
+        // A report without `checked` (a host older than it): unknown, empty.
+        #[derive(Serialize)]
+        struct OldReport {
+            issues: Vec<SyntaxIssue>,
+        }
+        let old = rmp_serde::to_vec_named(&OldReport {
+            issues: report.issues.clone(),
+        })
+        .unwrap();
+        let back = rmp_serde::from_slice::<dbine_driver::SyntaxReport>(&old).unwrap();
+        assert_eq!((back.issues.len(), back.checked), (2, vec![]));
+        // An app older than `checked` reads a newer report.
+        #[derive(Deserialize)]
+        struct OlderApp {
+            issues: Vec<SyntaxIssue>,
+        }
+        let body = rmp_serde::to_vec_named(&report).unwrap();
+        assert_eq!(
+            rmp_serde::from_slice::<OlderApp>(&body)
+                .unwrap()
+                .issues
+                .len(),
+            2
+        );
         // A newer host's issue, with a field this build doesn't know.
         #[derive(Serialize)]
         struct Newer {
