@@ -41,6 +41,33 @@
  "  -- argumento {0}: su valor no es texto, hay que asignarlo a mano\n": [
   "crates/drivers/oracle/src/jobs.rs"
  ],
+ "  agregado en el destino: {0} {1}": [
+  "src-tauri/src/cli/compare.rs"
+ ],
+ "  cambiado en el destino: {0} {1}": [
+  "src-tauri/src/cli/compare.rs"
+ ],
+ "  línea {0}: {1} — deshecha": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "  línea {0}: {1} — ejecutada": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "  línea {0}: {1} — falló": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "  línea {0}: {1} — no se ejecutó": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "  línea {0}: {1} — sin confirmar": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "  quitado del destino: {0} {1}": [
+  "src-tauri/src/cli/compare.rs"
+ ],
+ "  {0}. {1} (destructiva: borra datos o la estructura)": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  " (Chroma no tiene transacciones: ya se escribieron {0} registros{1})": [
   "crates/drivers/chroma/src/transfer.rs"
  ],
@@ -869,7 +896,7 @@
   "crates/drivers/postgres/src/jobs/cron.rs"
  ],
  "-- {0} solo en el destino: no se borran (opción «Incluir borrados»).\n": [
-  "src-tauri/src/tasks/steps.rs"
+  "src-tauri/src/commands/compare.rs"
  ],
  "-- {0}: no hay cambios que guardar.\n": [
   "crates/drivers/dremio/src/scheduler/mod.rs",
@@ -901,11 +928,38 @@
  "--- {0} caracteres · primer texto a los {1}s · total {2}s": [
   "crates/dbine-ai/examples/ask.rs"
  ],
+ "--apply solo escribe en una base en vivo (--target conn:…)": [
+  "src-tauri/src/cli/compare.rs"
+ ],
+ "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
+ "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
+ "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
+ "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
+ "--report tiene que ser un archivo .html o .md (.htm y .markdown también)": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "--why=Una consulta está en curso": [
   "src-tauri/src/awake.rs"
  ],
+ "--{0} aparece más de una vez": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "--{0} espera un número: {1}": [
   "crates/drivers/etcd/src/lib.rs"
+ ],
+ "--{0} no lleva valor": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "--{0} solo se usa con --apply": [
+  "src-tauri/src/cli/args.rs"
  ],
  "-1: lo calcula el servidor según CACHESIZE.": [
   "crates/drivers/tdengine/src/properties.rs"
@@ -1172,6 +1226,9 @@
  ],
  "1 hora": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
+ ],
+ "1 objeto está": [
+  "src-tauri/src/commands/compare.rs"
  ],
  "1 para un servidor de un solo nodo; vacío usa el valor del clúster.": [
   "crates/drivers/mysql/src/design.rs"
@@ -12423,6 +12480,9 @@
  "DBine no puede saber el número de DBMS_JOB de este job: se ve tal como está.": [
   "crates/drivers/postgres/src/scheduler/dbms_job.rs"
  ],
+ "DBine no recibe contraseñas en la línea de comandos: usa las que la conexión tiene guardadas": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "DBine no reconoce la línea option task del Flux de esta tarea: el nombre y la programación se cambian en el propio Flux.": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
  ],
@@ -12475,6 +12535,9 @@
  ],
  "DBine se está ejecutando desde la imagen de disco o desde una copia temporal de macOS: movelo a Aplicaciones y abrilo desde ahí para programar tareas.": [
   "src-tauri/src/tasks/os.rs"
+ ],
+ "DBine se está ejecutando desde la imagen de disco: copialo a Aplicaciones y abrilo desde ahí": [
+  "src-tauri/src/cli/install.rs"
  ],
  "DBine solo cambia consultas programadas con nombres simples (letras, números y _).": [
   "crates/drivers/odbc/src/scheduler/hive.rs"
@@ -14364,6 +14427,9 @@
  "Doc values": [
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs"
+ ],
+ "Documentación guardada en {0} (tablas: {1}, objetos: {2}).": [
+  "src-tauri/src/cli/docs.rs"
  ],
  "Documentos": [
   "crates/drivers/cosmosdb/src/monitor.rs",
@@ -18753,6 +18819,9 @@
   "crates/drivers/snowflake/src/monitor.rs",
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
+ "En el destino: iguales {0}, agregados {1}, quitados {2}, cambiados {3}.": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "En el día": [
   "crates/drivers/odbc/src/scheduler/iris.rs"
  ],
@@ -21295,6 +21364,12 @@
  "Excel admite hasta 1.048.576 filas por hoja; exportá en CSV": [
   "crates/dbine-core/src/export.rs"
  ],
+ "Excel necesita un archivo": [
+  "crates/dbine-core/src/export.rs"
+ ],
+ "Excel necesita un archivo: --out <archivo>.xlsx": [
+  "src-tauri/src/cli/export.rs"
+ ],
  "Excepciones": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
  ],
@@ -21331,8 +21406,8 @@
   "crates/drivers/oracle/src/backup.rs"
  ],
  "Exportación cancelada.": [
-  "src-tauri/src/commands/export.rs",
-  "src-tauri/src/tasks/steps.rs"
+  "src-tauri/src/cli/mod.rs",
+  "src-tauri/src/commands/export.rs"
  ],
  "Expr": [
   "crates/drivers/milvus/src/security.rs"
@@ -33771,6 +33846,9 @@
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/orientdb/src/lib.rs"
  ],
+ "No hay nada que aplicar en el destino.": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "No hay nada que borrar.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
@@ -42414,6 +42492,9 @@
  "Replicated (réplicas vía Keeper)": [
   "crates/drivers/clickhouse/src/create_db.rs"
  ],
+ "Reporte guardado en {0}": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "Repositorio": [
   "crates/drivers/elasticsearch/src/backup.rs",
   "crates/drivers/elasticsearch/src/jobs.rs",
@@ -42785,6 +42866,9 @@
  "Revisión": [
   "crates/drivers/etcd/src/lib.rs",
   "crates/drivers/influxdb/src/monitor.rs"
+ ],
+ "Revisión: {0}": [
+  "src-tauri/src/cli/compare.rs"
  ],
  "Rewinds estimados": [
   "crates/drivers/sqlserver/src/plan.rs"
@@ -43809,6 +43893,12 @@
  "Script de respaldo": [
   "crates/drivers/postgres/src/jobs/scheduler.rs"
  ],
+ "Script de sincronización guardado en {0} (1 sentencia)": [
+  "src-tauri/src/cli/compare.rs"
+ ],
+ "Script de sincronización guardado en {0} ({1} sentencias)": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "Script externo": [
   "crates/drivers/oracle/src/jobs.rs",
   "crates/drivers/oracle/src/scheduler/job.rs",
@@ -43901,6 +43991,12 @@
  ],
  "Se aplicaron los {0} pedidos anteriores, pero el clúster rechazó «{1} {2}»: {3}": [
   "crates/drivers/elasticsearch/src/scheduler/mod.rs"
+ ],
+ "Se aplicaron {0} sentencias en el destino.": [
+  "src-tauri/src/cli/compare.rs"
+ ],
+ "Se aplicó 1 sentencia en el destino.": [
+  "src-tauri/src/cli/compare.rs"
  ],
  "Se borra": [
   "crates/drivers/mysql/src/jobs/events.rs"
@@ -44084,6 +44180,9 @@
  "Se cierran las demás sesiones conectadas a «{0}».": [
   "crates/drivers/postgres/src/rename.rs"
  ],
+ "Se compara {0} (origen) con {1} (destino).": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "Se conserva": [
   "crates/drivers/mysql/src/jobs/events.rs"
  ],
@@ -44110,6 +44209,9 @@
  ],
  "Se deshabilitó": [
   "crates/drivers/oracle/src/scheduler/job.rs"
+ ],
+ "Se deshizo todo: el destino quedó como estaba.": [
+  "src-tauri/src/cli/compare.rs"
  ],
  "Se detiene la transferencia: falló una tabla": [
   "crates/dbine-transfer/src/engine.rs"
@@ -44145,6 +44247,12 @@
  "Se ejecutaron {0} de {1} sentencias del script (cada una se confirmó sola); la siguiente falló: {2}": [
   "crates/drivers/hana/src/scheduler/mod.rs"
  ],
+ "Se ejecutaron {0} sentencias (filas afectadas en total: {1}).": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "Se ejecutó 1 sentencia (filas afectadas en total: {0}).": [
+  "src-tauri/src/cli/run.rs"
+ ],
  "Se enciende {0} en la propiedad «{1}».": [
   "crates/drivers/weaviate/src/sync.rs"
  ],
@@ -44174,6 +44282,12 @@
  ],
  "Se esperaba «(» en «{0}»": [
   "crates/drivers/lancedb/src/stmt.rs"
+ ],
+ "Se exportaron {0} filas a {1}": [
+  "src-tauri/src/cli/export.rs"
+ ],
+ "Se exportó 1 fila a {0}": [
+  "src-tauri/src/cli/export.rs"
  ],
  "Se guarda": [
   "crates/drivers/spanner/src/jobs.rs",
@@ -44846,6 +44960,9 @@
  ],
  "Sentencias abiertas en el servidor ahora, incluida la del monitor.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "Sentencias destructivas del script:": [
+  "src-tauri/src/cli/run.rs"
  ],
  "Sentencias ejecutadas en todas las bases. Si pg_stat_statements descarta entradas (al llegar a pg_stat_statements.max) o se reinicia, la suma puede bajar.": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -46623,6 +46740,9 @@
  ],
  "Snapshot del esquema de «{0}»: {1}": [
   "src-tauri/src/tasks/steps.rs"
+ ],
+ "Snapshot del esquema guardado en {0} (tablas: {1}, objetos: {2}).": [
+  "src-tauri/src/cli/snapshot.rs"
  ],
  "Snapshot {0}": [
   "crates/drivers/elasticsearch/src/jobs.rs"
@@ -50902,10 +51022,22 @@
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/spanner/src/lib.rs"
  ],
+ "Transacción confirmada: el script se aplicó entero.": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": [
+  "src-tauri/src/cli/run.rs"
+ ],
  "Transacción deshecha.": [
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/spanner/src/lib.rs"
+ ],
+ "Transacción deshecha: el script no se aplicó.": [
+  "src-tauri/src/cli/run.rs"
  ],
  "Transacción iniciada.": [
   "crates/drivers/couchbase/src/lib.rs",
@@ -52908,6 +53040,21 @@
  ],
  "Uso promedio de los discos del sistema en el último intervalo de muestreo de recursos.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "Uso: dbine compare --source <lado> --target <lado> [opciones]\nCompara dos esquemas: qué cambiar en el destino (--target) para que quede como el origen (--source).\n\nLados:\n  conn:<conexión>[/<base>]                 una conexión guardada, por nombre o id\n  snapshot:<archivo>                       un snapshot .dbine-schema.json\n  folder:<carpeta>                         una carpeta de scripts del generador\n  git:<proyecto>[@<revisión>]:<ruta>       un snapshot en el repositorio git de un proyecto, en una revisión (hash, rama, etiqueta o HEAD)\n\nOpciones:\n  --report <archivo.html|archivo.md>   escribe el reporte de diferencias\n  --script <archivo.sql>               escribe el script que deja el destino como el origen\n  --include-drops                      el script también borra lo que solo está en el destino\n  --apply                              ejecuta el script en el destino (solo conn:)\n  --atomic                             con --apply: todo o nada, donde el motor lo permite\n  --yes-production                     con --apply: confirma un destino de producción\n  --fail-on-diff                       sale con 1 si hay diferencias\n  --ignore-case                        los nombres se comparan sin distinguir mayúsculas\n  --ignore-schema                      empareja por nombre, sin el esquema\n  --ignore-comments                    los comentarios no cuentan como diferencias\n  --json                               la salida en JSON": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "Uso: dbine docs --connection <conexión> --out <archivo|carpeta> [opciones]\nDocumenta una base: tablas, columnas, objetos y comentarios, en el idioma de DBine.\n\nOpciones:\n  --connection <conexión>   la conexión guardada, por nombre o id\n  --database <base>         la base; si no, la de la conexión\n  --schema <esquema>        solo ese esquema (se puede repetir)\n  --out <archivo|carpeta>   el archivo, o una carpeta donde crearlo\n  --format <formato>        html o markdown; si no, la extensión de --out (html si no hay)\n  --json                    la salida en JSON": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "Uso: dbine export --connection <conexión> --query <sql|@archivo> --out <archivo|-> [opciones]\nExporta las filas de una consulta (solo lectura) a un archivo, o a la salida estándar con --out -.\n\nOpciones:\n  --connection <conexión>   la conexión guardada, por nombre o id\n  --database <base>         la base; si no, la de la conexión\n  --query <sql|@archivo>    la consulta, o @archivo para leerla de un archivo\n  --out <archivo|->         el archivo, o - para la salida estándar\n  --format <formato>        csv, csv-semicolon, csv-excel, tsv, json, jsonl, sql, xlsx o xml; si no, la extensión de --out (csv con -)\n  --json                    el resumen en JSON (con --out -, en la salida de errores)": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "Uso: dbine run --connection <conexión> --file <script|-> [opciones]\nEjecuta un script en una conexión guardada (con - lo lee de la entrada estándar). No muestra filas: muestra cuántas sentencias corrieron, las filas afectadas, los mensajes del servidor y las sentencias destructivas.\n\nOpciones:\n  --connection <conexión>   la conexión guardada, por nombre o id\n  --database <base>         la base; si no, la de la conexión\n  --file <script|->         el script\n  --atomic                  todo o nada: en una transacción, donde el motor lo permite\n  --yes-production          confirma un script que cambia algo en una conexión de producción\n  --json                    la salida en JSON": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "Uso: dbine snapshot --connection <conexión> --out <archivo> [opciones]\nGuarda el esquema de una base (sin datos) en un archivo .dbine-schema.json.\n\nOpciones:\n  --connection <conexión>   la conexión guardada, por nombre o id\n  --database <base>         la base; si no, la de la conexión\n  --schema <esquema>        solo ese esquema (se puede repetir)\n  --out <archivo>           el archivo del snapshot\n  --json                    la salida en JSON": [
+  "src-tauri/src/cli/args.rs"
  ],
  "Usuario": [
   "crates/dbine-driver/src/info.rs",
@@ -55835,6 +55982,21 @@
  "al iniciar el Agente": [
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
+ "al lado conn: le falta la conexión: {0}": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "al lado git: le falta el proyecto: {0}": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "al lado git: le falta la revisión después de «@»: {0}": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "al lado git: le falta la ruta del archivo: {0}": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "al lado {0} le falta el resto: {1}": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "al llegar archivos a {0}": [
   "crates/drivers/databricks/src/jobs.rs"
  ],
@@ -55911,6 +56073,9 @@
  "archivo": [
   "crates/drivers/couchdb/src/monitor.rs"
  ],
+ "argumento inesperado: las opciones van como --nombre valor (mirá «dbine {0} --help»)": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "argumentos no válidos": [
   "crates/drivers/postgres/src/cloud_auth.rs",
   "crates/drivers/powerbi/src/auth/service.rs",
@@ -55918,6 +56083,9 @@
  ],
  "arreglo de {0}": [
   "crates/dbine-schema/src/logical.rs"
+ ],
+ "atención: {0}": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "atributos del Scheduler": [
   "crates/drivers/oracle/src/scheduler/mod.rs"
@@ -56422,6 +56590,12 @@
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs"
  ],
+ "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "comando desconocido: mirá «dbine --help»": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "comando vacío": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
@@ -56873,6 +57047,9 @@
  ],
  "dbid": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "dbine: la línea de comandos de DBine\nUso: dbine <comando> [opciones]\n\nComandos:\n  compare    compara dos esquemas (base, snapshot, carpeta o git): reporte, script de sincronización o aplicarlo\n  snapshot   guarda el esquema de una base en un archivo .dbine-schema.json\n  export     exporta el resultado de una consulta a un archivo o a la salida estándar\n  docs       documenta una base en HTML o Markdown\n  run        ejecuta un script en una conexión guardada\n\nPróximamente:\n  format     formatear archivos SQL\n  datagen    generar datos de prueba\n\nEn todos los comandos:\n  --json          la salida en JSON, para scripts y CI\n  --help, -h      la ayuda del comando\n  --version, -V   la versión de DBine\n\nLas conexiones son las guardadas en DBine, por nombre o id. Las contraseñas salen del llavero del sistema: nunca de la línea de comandos.\nCódigos de salida: 0 bien; 1 hay diferencias (compare con --fail-on-diff); 2 error.\nPara la ayuda de un comando: dbine <comando> --help": [
+  "src-tauri/src/cli/args.rs"
  ],
  "dbine: no se encontró la carpeta del usuario": [
   "src-tauri/src/tasks/headless.rs"
@@ -57928,6 +58105,19 @@
   "crates/dbine-schema/src/convert.rs",
   "crates/dbine-schema/src/dialect/mod.rs"
  ],
+ "el diagrama es demasiado grande para guardarlo (más de 4 MiB)": [
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
+ "el diagrama necesita un nombre": [
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
+ "el diagrama no es válido": [
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
+ "el diagrama ya no existe": [
+  "crates/dbine-core/src/state.rs",
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
  "el diccionario": [
   "src-tauri/src/commands/compare.rs"
  ],
@@ -58879,6 +59069,7 @@
   "crates/drivers/couchbase/src/ddl.rs"
  ],
  "el script está vacío": [
+  "src-tauri/src/cli/run.rs",
   "src-tauri/src/tasks/steps.rs"
  ],
  "el script necesita un nombre": [
@@ -58959,6 +59150,9 @@
  ],
  "el servidor SSH {0}:{1} no es conocido. Verificá que su huella sea {2} y aceptala para conectarte.": [
   "src-tauri/src/error.rs"
+ ],
+ "el servidor SSH {0}:{1} no es conocido: conectate una vez desde DBine para verificar su huella ({2}) y aceptarla": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "el servidor SSH {0}:{1} ya tiene otra clave aceptada: para aceptar una nueva, olvidá la anterior en los servidores SSH verificados de la conexión (Túnel SSH)": [
   "src-tauri/src/tunnels.rs"
@@ -59899,6 +60093,9 @@
  "en este servidor DBMS_JOB y DBMS_SCHEDULER guardan sus jobs en pgAgent: están entre los jobs de pgAgent": [
   "crates/drivers/postgres/src/jobs/edb.rs"
  ],
+ "en este sistema el comando dbine se instala con DBine": [
+  "src-tauri/src/cli/install.rs"
+ ],
  "en kdb+ los filtros y el orden de la grilla se aplican a la consulta con la que se abrió una tabla o una vista": [
   "crates/drivers/kdb/src/edit.rs"
  ],
@@ -59946,6 +60143,12 @@
  ],
  "en una supertabla el borrado alcanza a todas sus subtablas: la clave tiene que incluir tbname": [
   "crates/drivers/tdengine/src/ddl.rs"
+ ],
+ "en {0} cada sentencia de estructura (CREATE, ALTER, DROP…) confirma la transacción: con --atomic, lo anterior a ella no se deshace": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "en {0} cada sentencia de estructura se confirma sola: --atomic no puede deshacer las anteriores si una falla": [
+  "src-tauri/src/cli/compare.rs"
  ],
  "en {0} hay más de {1} ejecuciones recientes: puede faltar la última ejecución de algunas tareas": [
   "crates/drivers/snowflake/src/jobs.rs"
@@ -60058,6 +60261,9 @@
  ],
  "error inesperado leyendo el origen: {0}": [
   "crates/dbine-transfer/src/copy.rs"
+ ],
+ "error interno de DBine: {0}{1}": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "error leyendo el archivo (fila {0}): {1}": [
   "src-tauri/src/commands/imports.rs"
@@ -60311,8 +60517,7 @@
   "crates/drivers/neo4j/src/bolt.rs"
  ],
  "ese resultado no tiene filas para exportar": [
-  "src-tauri/src/commands/export.rs",
-  "src-tauri/src/tasks/steps.rs"
+  "src-tauri/src/commands/export.rs"
  ],
  "ese índice es el de una restricción PRIMARY KEY o UNIQUE: {0} le pone el nombre y no se renombra": [
   "crates/drivers/sqlite/src/rename.rs"
@@ -60389,6 +60594,12 @@
  "esta es la base de Ahnlich (ahnlich-db), no su proxy de IA: conectate a ella como Ahnlich, o al proxy (ahnlich-ai), por defecto en el puerto 1370": [
   "crates/drivers/ahnlich/src/ai/mod.rs"
  ],
+ "esta es una copia de desarrollo de DBine: el comando se instala desde la aplicación": [
+  "src-tauri/src/cli/install.rs"
+ ],
+ "esta es una instancia de prueba de DBine ({0}): el comando se instala desde la aplicación": [
+  "src-tauri/src/cli/install.rs"
+ ],
  "esta replicación está definida en el documento «{0}» de {1}: se detiene borrando o editando ese documento": [
   "crates/drivers/couchdb/src/processes.rs"
  ],
@@ -60460,6 +60671,7 @@
   "crates/dbine-plugin/src/remote.rs"
  ],
  "esta versión no incluye el driver '{0}'": [
+  "src-tauri/src/cli/compare.rs",
   "src-tauri/src/commands/cross.rs",
   "src-tauri/src/commands/migration.rs",
   "src-tauri/src/commands/multi_db.rs",
@@ -61379,8 +61591,14 @@
  "falló la negociación TLS: {0} (si el servidor no usa TLS, elegí bolt en scheme)": [
   "crates/drivers/neo4j/src/bolt.rs"
  ],
+ "falló la sentencia {0}: {1}": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "false: los guarda sin indexarlos": [
   "crates/drivers/elasticsearch/src/ddl.rs"
+ ],
+ "falta --{0}: mirá «dbine {1} --help»": [
+  "src-tauri/src/cli/args.rs"
  ],
  "falta cerrar el paréntesis de «{0}»": [
   "src-tauri/src/notebook/files.rs"
@@ -61491,6 +61709,9 @@
   "crates/dbine-core/src/secret_accounts.rs",
   "crates/dbine-core/src/secret_sources.rs",
   "src-tauri/src/secret_sources/accounts.rs"
+ ],
+ "falta el comando: mirá «dbine --help»": [
+  "src-tauri/src/cli/args.rs"
  ],
  "falta el código a ejecutar («code» está vacío)": [
   "src-tauri/src/mcp/write.rs"
@@ -61650,6 +61871,9 @@
  ],
  "falta el usuario de la base (el que tiene el permiso rds_iam / AWSAuthenticationPlugin)": [
   "crates/drivers/postgres/src/cloud_auth.rs"
+ ],
+ "falta el valor de --{0}": [
+  "src-tauri/src/cli/args.rs"
  ],
  "falta en el clon «{0}»": [
   "crates/dbine-transfer/src/clone_table/mysql.rs"
@@ -62026,6 +62250,12 @@
  "formato de fecha y hora": [
   "crates/drivers/orientdb/src/properties.rs"
  ],
+ "formato desconocido en --format: usá html o markdown": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "formato desconocido en --format: usá {0}": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "fracción del rendimiento": [
   "crates/drivers/cosmosdb/src/monitor.rs"
  ],
@@ -62257,8 +62487,14 @@
  "hay varias conexiones «{0}» en esta máquina: elegí cuál es en el paso de la tarea": [
   "src-tauri/src/notebook/headless.rs"
  ],
+ "hay {0} conexiones con ese nombre: usá su id ({1})": [
+  "src-tauri/src/cli/connections.rs"
+ ],
  "hay {0} entradas «{1}» en la base de KeePass ({2}): indicá la ruta del grupo o el UUID": [
   "src-tauri/src/secret_sources/keepass.rs"
+ ],
+ "hay {0} proyectos con el nombre «{1}»: usá su id ({2})": [
+  "src-tauri/src/cli/compare.rs"
  ],
  "heap": [
   "crates/drivers/dremio/src/lib.rs",
@@ -63443,6 +63679,9 @@
  "la conexión no existe": [
   "src-tauri/src/commands/notebook.rs"
  ],
+ "la conexión no tiene la contraseña guardada: guardala en DBine (la línea de comandos no pide contraseñas)": [
+  "src-tauri/src/cli/mod.rs"
+ ],
  "la conexión no tiene warehouse: no se muestran la última ni la próxima ejecución de la tarea, ni su historial": [
   "crates/drivers/snowflake/src/jobs.rs"
  ],
@@ -63556,6 +63795,7 @@
   "src-tauri/src/commands/data_compare_whole.rs"
  ],
  "la consulta está vacía": [
+  "src-tauri/src/cli/export.rs",
   "src-tauri/src/notebook/local.rs",
   "src-tauri/src/tasks/steps.rs"
  ],
@@ -63567,8 +63807,7 @@
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
  "la consulta no devolvió ese resultado": [
-  "src-tauri/src/commands/export.rs",
-  "src-tauri/src/tasks/steps.rs"
+  "src-tauri/src/commands/export.rs"
  ],
  "la consulta no devolvió filas para el gráfico": [
   "crates/dbine-driver/src/aggregate.rs"
@@ -64291,6 +64530,9 @@
  "la revisión no es válida: usá un commit, una rama, una etiqueta o HEAD": [
   "src-tauri/src/commands/projects_git.rs"
  ],
+ "la ruta de esta copia de DBine tiene caracteres de control: movela a Aplicaciones": [
+  "src-tauri/src/cli/install.rs"
+ ],
  "la ruta de un archivo está vacía": [
   "src-tauri/src/notebook/files.rs"
  ],
@@ -64630,6 +64872,9 @@
  ],
  "la última no llegó a esa tarea": [
   "crates/drivers/snowflake/src/scheduler/logs.rs"
+ ],
+ "lado no válido: {0}": [
+  "src-tauri/src/cli/args.rs"
  ],
  "las PDB (V$PDBS)": [
   "crates/drivers/oracle/src/monitor.rs"
@@ -65219,7 +65464,14 @@
   "crates/drivers/etcd/src/command.rs",
   "crates/drivers/mongodb/src/shell.rs",
   "crates/drivers/redis/src/command.rs",
+  "src-tauri/src/cli/run.rs",
   "src-tauri/src/tasks/steps.rs"
+ ],
+ "línea {0}: {1} (destructiva)": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "macOS está ejecutando una copia temporal de DBine: movelo a Aplicaciones y abrilo de nuevo": [
+  "src-tauri/src/cli/install.rs"
  ],
  "macOS no aceptó la tarea programada: {0}": [
   "src-tauri/src/tasks/os.rs"
@@ -65731,6 +65983,12 @@
   "crates/drivers/oracle/src/scheduler/action.rs",
   "crates/drivers/oracle/src/scheduler/program.rs"
  ],
+ "no existe el proyecto «{0}». Proyectos: {1}": [
+  "src-tauri/src/cli/compare.rs"
+ ],
+ "no existe el proyecto «{0}»: DBine no tiene proyectos": [
+  "src-tauri/src/cli/compare.rs"
+ ],
  "no existe el recurso «{0}» o este usuario no lo puede ver": [
   "crates/drivers/oracle/src/scheduler/resource.rs"
  ],
@@ -65772,6 +66030,15 @@
  ],
  "no existe en la tabla del destino": [
   "src-tauri/src/commands/subset/mod.rs"
+ ],
+ "no existe esa conexión. Conexiones guardadas: {0}": [
+  "src-tauri/src/cli/connections.rs"
+ ],
+ "no existe esa conexión: DBine no tiene conexiones guardadas": [
+  "src-tauri/src/cli/connections.rs"
+ ],
+ "no existe esa conexión: se usa el nombre o el id de una conexión guardada, no una cadena de conexión": [
+  "src-tauri/src/cli/connections.rs"
  ],
  "no existe la base {0}": [
   "crates/drivers/duckdb/src/lib.rs",
@@ -65997,6 +66264,9 @@
  "no hay consultas programadas en las ubicaciones {0}: {1}": [
   "crates/drivers/bigquery/src/jobs.rs"
  ],
+ "no hay contraseña para la conexión ({0}): guardala en DBine (la línea de comandos no pide contraseñas)": [
+  "src-tauri/src/cli/mod.rs"
+ ],
  "no hay cómo vaciarla": [
   "crates/dbine-transfer/src/engine.rs"
  ],
@@ -66205,6 +66475,9 @@
  "no se encontró la base «{0}»": [
   "src-tauri/src/commands/rename.rs"
  ],
+ "no se encontró la carpeta del usuario": [
+  "src-tauri/src/cli/mod.rs"
+ ],
  "no se encontró la carpeta personal para «{0}»": [
   "src-tauri/src/notebook/files.rs"
  ],
@@ -66365,6 +66638,9 @@
  ],
  "no se pudo abrir el enlace: {0}": [
   "src-tauri/src/commands/notebook.rs"
+ ],
+ "no se pudo abrir el estado de DBine: {0}": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "no se pudo abrir el navegador para iniciar sesión: {0}": [
   "crates/drivers/databricks/src/u2m.rs",
@@ -66584,8 +66860,7 @@
   "src-tauri/src/notebook/files.rs"
  ],
  "no se pudo cerrar el archivo: {0}": [
-  "src-tauri/src/commands/export.rs",
-  "src-tauri/src/tasks/steps.rs"
+  "src-tauri/src/commands/export.rs"
  ],
  "no se pudo cerrar el cliente {0}: ya no existe": [
   "crates/drivers/redis/src/processes.rs"
@@ -66662,6 +66937,9 @@
  ],
  "no se pudo conectar con {0}:{1}: {2}": [
   "crates/drivers/neo4j/src/bolt.rs"
+ ],
+ "no se pudo confirmar la transacción: {0}": [
+  "src-tauri/src/commands/query.rs"
  ],
  "no se pudo confirmar que terminó en el servidor": [
   "crates/drivers/trino/src/transfer.rs"
@@ -66792,6 +67070,9 @@
  "no se pudo describir {0}": [
   "crates/drivers/ksqldb/src/lib.rs"
  ],
+ "no se pudo deshacer la transacción: {0}": [
+  "src-tauri/src/commands/query.rs"
+ ],
  "no se pudo detener la ejecución (hace falta SESSION ADMIN): {0}": [
   "crates/drivers/hana/src/jobs.rs"
  ],
@@ -66834,14 +67115,18 @@
  ],
  "no se pudo escribir el archivo: {0}": [
   "src-tauri/src/commands/data_compare.rs",
-  "src-tauri/src/commands/export.rs",
-  "src-tauri/src/tasks/steps.rs"
+  "src-tauri/src/commands/export.rs"
  ],
  "no se pudo escribir la copia del repositorio: {0}": [
   "src-tauri/src/commands/library_git.rs"
  ],
+ "no se pudo escribir la salida: {0}": [
+  "src-tauri/src/commands/export.rs"
+ ],
  "no se pudo escribir {0}: {1}": [
+  "src-tauri/src/cli/docs.rs",
   "src-tauri/src/commands/dbdocs.rs",
+  "src-tauri/src/commands/export.rs",
   "src-tauri/src/commands/health.rs",
   "src-tauri/src/tasks/agent.rs",
   "src-tauri/src/tasks/steps.rs"
@@ -66910,6 +67195,9 @@
  ],
  "no se pudo iniciar el runtime: {0}": [
   "crates/dbine-plugin/src/host.rs"
+ ],
+ "no se pudo iniciar: {0}": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "no se pudo instalar el motor de IA: {0}": [
   "crates/dbine-ai/src/embedded.rs"
@@ -67118,6 +67406,9 @@
  "no se pudo leer la definición del trigger «{0}» para renombrarlo": [
   "crates/drivers/sqlite/src/rename.rs"
  ],
+ "no se pudo leer la entrada estándar ({0}): {1}": [
+  "src-tauri/src/cli/mod.rs"
+ ],
  "no se pudo leer la expresión de la columna calculada «{0}»": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
@@ -67162,6 +67453,9 @@
  ],
  "no se pudo leer {0} ({1})": [
   "crates/drivers/mysql/src/profiler.rs"
+ ],
+ "no se pudo leer {0} ({1}): {2}": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "no se pudo leer {0} de la tabla; no se clona": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
@@ -67534,6 +67828,9 @@
   "crates/drivers/dremio/src/rename.rs",
   "crates/drivers/drill/src/rename.rs"
  ],
+ "no se reconoce el formato por la extensión de --out: indicalo con --format (csv, csv-semicolon, csv-excel, tsv, json, jsonl, sql, xlsx o xml)": [
+  "src-tauri/src/cli/export.rs"
+ ],
  "no se reconoce el tipo anidado «{0}» para copiarlo sin pérdida": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
@@ -67705,9 +68002,6 @@
   "crates/drivers/sqlserver/src/create_db.rs",
   "crates/drivers/sqlserver/src/properties.rs"
  ],
- "objeto está": [
-  "src-tauri/src/tasks/steps.rs"
- ],
  "objetos CLR que no se clonan (necesitan su assembly): {0}": [
   "crates/drivers/sqlserver/src/clone.rs"
  ],
@@ -67721,9 +68015,6 @@
   "crates/drivers/dsql/src/rename.rs",
   "crates/drivers/postgres/src/rename.rs",
   "crates/drivers/spanner/src/rename.rs"
- ],
- "objetos están": [
-  "src-tauri/src/tasks/steps.rs"
  ],
  "observador de archivos": [
   "crates/drivers/oracle/src/scheduler/mod.rs",
@@ -67766,6 +68057,12 @@
  ],
  "opción CREATEROLE (o rol admin)": [
   "crates/drivers/postgres/src/permissions.rs"
+ ],
+ "opción desconocida «--{0}»: mirá «dbine --help»": [
+  "src-tauri/src/cli/args.rs"
+ ],
+ "opción desconocida «--{0}»: mirá «dbine {1} --help»": [
+  "src-tauri/src/cli/args.rs"
  ],
  "openGauss crea el job en la base de la sesión: para otra base, conectate a ella.": [
   "crates/drivers/postgres/src/scheduler/dbms_job.rs"
@@ -70405,6 +70702,9 @@
  "un job de pg_cron es un solo comando: no tiene pasos": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
  ],
+ "un lado conn: es el nombre o el id de una conexión guardada, no una cadena de conexión": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "un motor clave-valor no tiene tablas; cada clave es un valor suelto": [
   "crates/dbine-transfer/src/clone_table.rs"
  ],
@@ -70785,6 +71085,9 @@
  "usuarios activos": [
   "crates/drivers/orientdb/src/monitor.rs"
  ],
+ "usá conn:<conexión>[/<base>], snapshot:<archivo>, folder:<carpeta> o git:<proyecto>[@<revisión>]:<ruta>": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "va de 0 a 32": [
   "crates/drivers/spanner/src/structure.rs"
  ],
@@ -71139,6 +71442,9 @@
  "ya existe «{0}» y no está vacía": [
   "src-tauri/src/commands/projects.rs"
  ],
+ "ya hay otro programa en {0}: DBine no lo reemplaza": [
+  "src-tauri/src/cli/install.rs"
+ ],
  "ya hay series bajo {0} (de otro dispositivo); elegí otro nombre": [
   "crates/dbine-transfer/src/clone_table/timeseries.rs"
  ],
@@ -71431,6 +71737,9 @@
  ],
  "{0} bytes que no son UTF-8 válido no se pueden guardar como texto sin alterarlos": [
   "crates/drivers/hana/src/transfer.rs"
+ ],
+ "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": [
+  "src-tauri/src/cli/install.rs"
  ],
  "{0} campos del payload sin índice en colecciones grandes": [
   "crates/drivers/qdrant/src/health.rs"
@@ -71806,6 +72115,10 @@
  ],
  "{0} no admite transacciones manuales desde DBine": [
   "crates/drivers/postgres/src/session.rs"
+ ],
+ "{0} no admite transacciones manuales: --atomic no está disponible para esta conexión": [
+  "src-tauri/src/cli/compare.rs",
+  "src-tauri/src/cli/run.rs"
  ],
  "{0} no aplica cambios de esquema desde DBine": [
   "src-tauri/src/commands/compare.rs"
@@ -72359,6 +72672,9 @@
  ],
  "{0} objetos del esquema no están VALID: Oracle puede haber registrado sus dependencias solo en parte": [
   "crates/drivers/oracle/src/lineage.rs"
+ ],
+ "{0} objetos están": [
+  "src-tauri/src/commands/compare.rs"
  ],
  "{0} objetos inválidos": [
   "crates/drivers/hana/src/health.rs",
@@ -73258,6 +73574,9 @@
  ],
  "{0}: el análisis propio del índice no se quita sin reindexar en uno nuevo; se deja como está.": [
   "crates/drivers/elasticsearch/src/sync.rs"
+ ],
+ "{0}: el archivo no es texto UTF-8": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "{0}: el campo dinámico no se apaga en una colección existente. Hay que crear la colección de nuevo y volver a cargar sus entidades; se deja como está.": [
   "crates/drivers/milvus/src/sync.rs"
@@ -74509,8 +74828,17 @@
   "crates/drivers/weaviate/src/browse.rs",
   "crates/drivers/weaviate/src/edit.rs"
  ],
+ "«{0}» es de producción (etiqueta «{1}»): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": [
+  "src-tauri/src/cli/run.rs"
+ ],
  "«{0}» es de producción y una tarea no puede confirmar: abrí la tarea y marcá «Permitir ejecutar en {1} sin confirmar» en el paso": [
   "src-tauri/src/notebook/headless.rs"
+ ],
+ "«{0}» es de producción: agregá --yes-production para aplicar estas {1} sentencias": [
+  "src-tauri/src/cli/compare.rs"
  ],
  "«{0}» es de producción: escribí «{1}» para confirmar la copia": [
   "src-tauri/src/commands/subset/mod.rs"
@@ -74666,6 +74994,9 @@
  "«{0}» es una carpeta: escribí un archivo o un patrón como «carpeta/*.csv»": [
   "src-tauri/src/notebook/files.rs"
  ],
+ "«{0}» es una conexión de DBine Enterprise: la línea de comandos todavía no las usa, porque su inicio de sesión necesita la ventana de DBine": [
+  "src-tauri/src/cli/connections.rs"
+ ],
  "«{0}» es una referencia de Weaviate a {1}: en el destino es la columna con los beacons de los objetos a los que apunta (JSON), sin clave foránea.": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
@@ -74751,6 +75082,9 @@
  ],
  "«{0}» lee un solo archivo y «{1}» son {2}": [
   "src-tauri/src/notebook/files.rs"
+ ],
+ "«{0}» llega en una próxima versión: mirá «dbine --help»": [
+  "src-tauri/src/cli/mod.rs"
  ],
  "«{0}» llegó al tope de filas por tabla: no se copian todas las que cuelgan.": [
   "src-tauri/src/commands/subset/mod.rs"

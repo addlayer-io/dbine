@@ -110,7 +110,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL для стовпців, які не допускають NULL ({{columns}}).",
     "optionRequired": "Потрібно заповнити: {{option}}.",
     "columnOptionMissing": "{{column}}: бракує {{option}}.",
-    "unnamed": "(без назви)"
+    "unnamed": "(без назви)",
+    "checkDropped": "Обмеження CHECK «{{check}}» використовує {{columns}}, що видаляється: воно видаляється разом зі стовпцем"
   },
   "alter": {
     "menu": "Змінити…",
@@ -140,5 +141,8 @@
     "prodConfirm": "Це робоче підключення. Введіть «{{name}}», щоб застосувати зміни.",
     "prodTitle": "Робоче середовище",
     "prodMismatch": "Назва не збігається."
+  },
+  "draft": {
+    "apply": "Застосувати до діаграми"
   }
 }

@@ -17,6 +17,7 @@ import { useOutputStore } from './output';
 import { trackConnectionOpened, trackFeature } from '../composables/telemetry';
 import { isSampleConnection } from '../composables/sampleDatabases';
 import { savedMigrationsApi, type SavedMigration } from '../api/savedMigrations';
+import { savedDiagramsApi, type SavedDiagram } from '../api/savedDiagrams';
 import { lookupConnection } from '../composables/lineageSource';
 import { contextsApi, type SavedContext } from '../api/contexts';
 import { migrationApi, type MigrationEvent, type RunInfo } from '../api/migration';
@@ -199,6 +200,8 @@ export const useConnectionsStore = defineStore('connections', {
     queries: {} as Record<string, Loadable<SavedQuery[]>>,
     /** Saved migrations per database (the "Migraciones" node). */
     migrations: {} as Record<string, Loadable<SavedMigration[]>>,
+    /** Saved ER diagrams per database (the "Diagramas" node), by name. */
+    diagrams: {} as Record<string, Loadable<SavedDiagram[]>>,
     /** The AI assistant's contexts, by connection (its own and its databases'). */
     contexts: {} as Record<string, Loadable<SavedContext[]>>,
     /** Their current runs on this machine, by run id (the node's status icons). */
@@ -381,7 +384,7 @@ export const useConnectionsStore = defineStore('connections', {
     forget(id: string) {
       delete this.live[id];
       const prefix = `${id}\u0000`;
-      for (const map of [this.objects, this.schemas, this.levels, this.objectFolders, this.found, this.columns, this.queries, this.migrations, this.keys, this.otherKinds, this.permissions]) {
+      for (const map of [this.objects, this.schemas, this.levels, this.objectFolders, this.found, this.columns, this.queries, this.migrations, this.diagrams, this.keys, this.otherKinds, this.permissions]) {
         for (const k of Object.keys(map)) if (k.startsWith(prefix)) delete map[k];
       }
       for (const m of [searches, lookupMisses]) for (const k of [...m.keys()]) if (k.startsWith(prefix)) m.delete(k);
@@ -1181,6 +1184,58 @@ export const useConnectionsStore = defineStore('connections', {
       await savedMigrationsApi.delete(m.id);
       const l = this.migrations[dbKey(m.connection_id, m.database)];
       if (l) l.items = l.items.filter((x) => x.id !== m.id);
+    },
+
+    // -- saved diagrams --------------------------------------------------------------------
+
+    async loadDiagrams(connectionId: string, database: string, force = false) {
+      const k = dbKey(connectionId, database);
+      if (!force && this.diagrams[k]?.status === 'ready') return;
+      try {
+        const items = await savedDiagramsApi.list(connectionId, database);
+        this.diagrams[k] = { status: 'ready', items, error: null };
+      } catch (e) {
+        this.diagrams[k] = { status: 'error', items: [], error: errorMessage(e) };
+      }
+    },
+
+    /** Keep an entry in its list (by name, as the backend lists them). */
+    putDiagram(saved: SavedDiagram): SavedDiagram {
+      const k = dbKey(saved.connection_id, saved.database);
+      const list = this.diagrams[k] ?? (this.diagrams[k] = { status: 'ready', items: [], error: null });
+      const items = list.items.filter((x) => x.id !== saved.id);
+      items.push(saved);
+      // The backend's order: name ignoring case (`COLLATE NOCASE`), then id.
+      const key = (d: SavedDiagram) => `${d.name.toLowerCase()}\u0000${d.id}`;
+      items.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+      list.items = items;
+      return saved;
+    },
+
+    diagramById(id: string): SavedDiagram | undefined {
+      for (const l of Object.values(this.diagrams)) {
+        const d = l.items.find((x) => x.id === id);
+        if (d) return d;
+      }
+      return undefined;
+    },
+
+    async saveDiagram(d: SavedDiagram): Promise<SavedDiagram> {
+      return this.putDiagram(await savedDiagramsApi.save(d));
+    },
+
+    async renameDiagram(id: string, name: string): Promise<SavedDiagram> {
+      return this.putDiagram(await savedDiagramsApi.rename(id, name));
+    },
+
+    async duplicateDiagram(id: string, name: string): Promise<SavedDiagram> {
+      return this.putDiagram(await savedDiagramsApi.duplicate(id, name));
+    },
+
+    async deleteDiagram(d: SavedDiagram) {
+      await savedDiagramsApi.delete(d.id);
+      const l = this.diagrams[dbKey(d.connection_id, d.database)];
+      if (l) l.items = l.items.filter((x) => x.id !== d.id);
     },
 
     /** "Query N" not used yet in that database. */

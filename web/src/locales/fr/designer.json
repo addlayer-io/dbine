@@ -19,14 +19,14 @@
     "schemaPlaceholder": "schéma",
     "database": "Base : {{name}}",
     "errors_one": "{{count}} erreur",
+    "errors_many": "{{count}} erreurs",
     "errors_other": "{{count}} erreurs",
     "warnings_one": "{{count}} avertissement",
+    "warnings_many": "{{count}} avertissements",
     "warnings_other": "{{count}} avertissements",
     "openAsQuery": "Ouvrir comme requête",
     "openAsQueryTitle": "Ouvrir le script dans une nouvelle requête",
-    "create": "Créer",
-    "errors_many": "{{count}} erreurs",
-    "warnings_many": "{{count}} avertissements"
+    "create": "Créer"
   },
   "columns": {
     "name": "Nom",
@@ -108,7 +108,8 @@
     "setNullOnNotNull": "{{label}} : SET NULL sur des colonnes qui n'acceptent pas les nulls ({{columns}}).",
     "optionRequired": "À renseigner : {{option}}.",
     "columnOptionMissing": "{{column}} : {{option}} manque.",
-    "unnamed": "(sans nom)"
+    "unnamed": "(sans nom)",
+    "checkDropped": "Le CHECK « {{check}} » utilise {{columns}}, qui est supprimée : il est supprimé avec la colonne"
   },
   "alter": {
     "menu": "Modifier…",
@@ -136,5 +137,8 @@
     "prodConfirm": "C'est une connexion de production. Saisissez « {{name}} » pour appliquer les modifications.",
     "prodTitle": "Production",
     "prodMismatch": "Le nom ne correspond pas."
+  },
+  "draft": {
+    "apply": "Appliquer au diagramme"
   }
 }

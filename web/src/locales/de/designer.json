@@ -106,7 +106,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL auf Spalten, die keine Nullwerte erlauben ({{columns}}).",
     "optionRequired": "Erforderlich: {{option}}.",
     "columnOptionMissing": "{{column}}: {{option}} fehlt.",
-    "unnamed": "(ohne Namen)"
+    "unnamed": "(ohne Namen)",
+    "checkDropped": "Die CHECK-Einschränkung „{{check}}“ verwendet {{columns}}, was gelöscht wird: Sie wird mit der Spalte gelöscht"
   },
   "alter": {
     "menu": "Ändern…",
@@ -134,5 +135,8 @@
     "prodConfirm": "Dies ist eine Produktionsverbindung. Geben Sie „{{name}}“ ein, um die Änderungen anzuwenden.",
     "prodTitle": "Produktion",
     "prodMismatch": "Der Name stimmt nicht überein."
+  },
+  "draft": {
+    "apply": "Auf Diagramm anwenden"
   }
 }

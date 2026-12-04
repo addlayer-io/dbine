@@ -56,5 +56,71 @@
     "references": "Merujuk ke",
     "referencedBy": "Dirujuk oleh",
     "outside": "di luar diagram"
+  },
+  "saved": {
+    "defaultName": "Diagram",
+    "renamePrompt": "Nama diagram",
+    "renameTitle": "Ganti nama diagram",
+    "delete": "Hapus diagram",
+    "deleteTitle": "Hapus diagram",
+    "deleteConfirm": "Hapus diagram «{{name}}»? Basis data tidak berubah.",
+    "gone": "Diagram sudah tidak ada",
+    "save": "Simpan diagram…",
+    "saved": "Diagram «{{name}}» disimpan",
+    "tables": "Tabel",
+    "allTables": "Semua tabel",
+    "notes": "Catatan",
+    "notesPlaceholder": "Catatan untuk tabel ini di diagram"
+  },
+  "edit": {
+    "toggle": "Ubah",
+    "done": "Selesai mengedit",
+    "readOnly": "Koneksi hanya baca: diagram tidak mengubah basis data",
+    "newTable": "Tabel baru",
+    "markNew": "baru",
+    "markChanged": "diubah",
+    "hint": "Klik dua kali mengedit tabel · klik dua kali pada kanvas menambah tabel · seret dari ● ke kolom lain untuk menghubungkannya",
+    "handle": "Seret ke kolom lain untuk membuat relasi",
+    "deleteTable": "Hapus tabel",
+    "deleteColumn": "Hapus kolom",
+    "deleteRelation": "Hapus relasi",
+    "deleteTableConfirm": "Hapus tabel «{{name}}»?",
+    "deleteColumnConfirm": "Hapus kolom «{{column}}» dari «{{table}}»? Indeksnya ikut dihapus.",
+    "deleteRelationConfirm": "Hapus relasi {{relation}}?",
+    "dependents": "Relasi berikut juga dihapus:",
+    "changes_other": "{{count}} perubahan",
+    "discard": "Buang",
+    "discardConfirm_other": "Buang {{count}} perubahan yang belum diterapkan?",
+    "nameTaken": "Tabel «{{name}}» sudah ada di basis data",
+    "renameBlocked": "Di diagram, kolom yang sudah ada tidak dapat diganti namanya: gunakan «Ganti nama…» dari penjelajah",
+    "relationsDropped_other": "{{count}} relasi yang memakai kolom yang sudah tidak ada dihapus",
+    "viewScript": "Lihat skrip",
+    "checksDependents": "Batasan CHECK berikut juga dihapus:"
+  },
+  "relation": {
+    "title": "Relasi baru",
+    "name": "Nama",
+    "onDelete": "Saat dihapus",
+    "onUpdate": "Saat diperbarui",
+    "engineDefault": "Sesuai keputusan mesin",
+    "sameColumn": "Kolom tidak dapat berelasi dengan dirinya sendiri",
+    "exists": "Relasi itu sudah ada",
+    "typeMismatch": "Tipe tidak cocok: {{from}} dan {{to}}",
+    "targetNotUnique": "{{column}} bukan kunci primer maupun unik: mesin dapat menolak relasi",
+    "tooLongBytes": "Nama melebihi {{max}} byte, batas terpanjang yang didukung mesin",
+    "tooLongChars": "Nama melebihi {{max}} karakter, batas terpanjang yang didukung mesin"
+  },
+  "review": {
+    "title": "Skrip perubahan",
+    "intro": "Dijalankan di {{where}}.",
+    "openAsQuery": "Buka sebagai kueri",
+    "applied_other": "{{count}} pernyataan diterapkan",
+    "lost": "Akan dihapus beserta datanya:",
+    "lostConfirm": "Perubahan ini menghapus tabel dan kolom beserta datanya:",
+    "notRun": "Pernyataan ini tidak dijalankan. Basis data dibaca ulang: perubahan tersebut harus dilakukan lagi."
+  },
+  "snapshot": {
+    "save": "Simpan sebagai snapshot…",
+    "title": "Menyimpan tabel diagram, termasuk perubahan yang belum diterapkan, sebagai snapshot skema untuk dibandingkan nanti"
   }
 }

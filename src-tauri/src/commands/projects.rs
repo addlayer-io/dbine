@@ -392,6 +392,69 @@ pub fn info(project: Project) -> ProjectInfo {
     }
 }
 
+/// Why a database is production, as the app decides it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Production {
+    /// A production tag of the connection, as the user wrote it.
+    Tag(String),
+    /// A project environment bound to exactly this connection and database
+    /// whose `.dbine.json` marks it `confirm_run`.
+    Environment {
+        project: String,
+        environment: String,
+    },
+}
+
+/// Whether `database` of `conn` is production, exactly as the app's
+/// `isProdConnection(conn, database)` (web/src/composables/tags.ts): one of
+/// its tags marks production, or a project binds one of its environments to
+/// this connection and database and that environment asks before running.
+/// An empty database, asked for or bound, is the connection's own default
+/// database. Names are matched as written.
+pub fn production_of(
+    store: &StateStore,
+    conn: &dbine_core::SavedConnection,
+    database: &str,
+) -> CommandResult<Option<Production>> {
+    if let Some(tag) = dbine_core::production::production_tag(&conn.tags) {
+        return Ok(Some(Production::Tag(tag.to_string())));
+    }
+    let own = |d: &'_ str| -> String {
+        if d.is_empty() {
+            conn.config.database.clone()
+        } else {
+            d.to_string()
+        }
+    };
+    let wanted = own(database);
+    for p in store.list_projects()? {
+        let bound: Vec<&String> = p
+            .binding
+            .environments
+            .iter()
+            .filter(|(_, t)| t.connection_id == conn.id && own(&t.database) == wanted)
+            .map(|(alias, _)| alias)
+            .collect();
+        if bound.is_empty() {
+            continue;
+        }
+        let Some(m) = read_manifest(Path::new(&p.path)).manifest else {
+            continue;
+        };
+        if let Some(e) = m
+            .environments
+            .iter()
+            .find(|e| e.confirm_run && bound.contains(&&e.name))
+        {
+            return Ok(Some(Production::Environment {
+                project: p.name.clone(),
+                environment: e.name.clone(),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 pub fn get(store: &StateStore, id: &str) -> CommandResult<Project> {
     store
         .get_project(id)?
@@ -1646,6 +1709,88 @@ pub(crate) mod tests {
         let d = std::env::temp_dir().join(format!("dbine-proj-{tag}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).unwrap();
         d.canonicalize().unwrap()
+    }
+
+    /// As the app's isProdConnection: a production tag, or a project
+    /// environment bound to this connection and database that asks first.
+    #[test]
+    fn production_is_tags_or_a_confirm_run_environment() {
+        let store = StateStore::open_in_memory().unwrap();
+        let conn = |tags: &[&str]| dbine_core::SavedConnection {
+            id: "c".into(),
+            name: "ventas".into(),
+            color: None,
+            config: dbine_driver::ConnectionConfig {
+                driver: "sqlite".into(),
+                database: "main".into(),
+                ..Default::default()
+            },
+            save_password: false,
+            folder_id: None,
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            mcp_level: None,
+            updated_at: String::new(),
+        };
+        assert_eq!(
+            production_of(&store, &conn(&["PRD"]), "x").unwrap(),
+            Some(Production::Tag("PRD".into()))
+        );
+        assert_eq!(
+            production_of(&store, &conn(&["dev"]), "main").unwrap(),
+            None
+        );
+        let dir = temp_dir("prod-env");
+        std::fs::write(
+            dir.join(MANIFEST_FILE),
+            r#"{"environments": [{"name": "prod", "confirm_run": true}, {"name": "qa"}]}"#,
+        )
+        .unwrap();
+        let bind = |alias: &str, database: &str| ProjectBinding {
+            environments: [(
+                alias.to_string(),
+                dbine_core::ProjectTarget {
+                    connection_id: "c".into(),
+                    database: database.into(),
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        store
+            .save_project(&Project {
+                id: "p".into(),
+                name: "tienda".into(),
+                path: dir.to_string_lossy().into_owned(),
+                binding: bind("prod", "main"),
+                ..Default::default()
+            })
+            .unwrap();
+        let env = Some(Production::Environment {
+            project: "tienda".into(),
+            environment: "prod".into(),
+        });
+        assert_eq!(production_of(&store, &conn(&[]), "main").unwrap(), env);
+        // The connection's default database is that one too.
+        assert_eq!(production_of(&store, &conn(&[]), "").unwrap(), env);
+        assert_eq!(production_of(&store, &conn(&[]), "otra").unwrap(), None);
+        // A binding to "" is the connection's own database, "main".
+        let mut p = store.get_project("p").unwrap().unwrap();
+        p.binding = bind("prod", "");
+        store.save_project(&p).unwrap();
+        assert_eq!(production_of(&store, &conn(&[]), "main").unwrap(), env);
+        assert_eq!(production_of(&store, &conn(&[]), "").unwrap(), env);
+        assert_eq!(production_of(&store, &conn(&[]), "otra").unwrap(), None);
+        // Names match as they are written.
+        assert_eq!(production_of(&store, &conn(&[]), "MAIN").unwrap(), None);
+        p.binding = bind("prod", "main");
+        store.save_project(&p).unwrap();
+        // An environment that doesn't ask isn't production.
+        let mut p = store.get_project("p").unwrap().unwrap();
+        p.binding = bind("qa", "main");
+        store.save_project(&p).unwrap();
+        assert_eq!(production_of(&store, &conn(&[]), "main").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

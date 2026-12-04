@@ -106,7 +106,7 @@ export function installVectorWorkbench(params: URLSearchParams) {
         case 'get_columns': return COLUMNS;
         case 'get_index_usage': return report(withVector);
         case 'database_schema': return SCHEMA;
-        case 'list_folders': case 'list_saved_migrations': case 'list_library': case 'list_history': case 'list_queries': case 'list_projects': return [];
+        case 'list_folders': case 'list_saved_migrations': case 'list_saved_diagrams': case 'list_library': case 'list_history': case 'list_queries': case 'list_projects': return [];
         case 'list_settings': case 'get_settings': return { 'telemetry.noticeSeen': true, 'telemetry.consent': false, 'import.suggested': true, 'support.next': '2099-01-01T00:00:00Z' };
         case 'set_setting': case 'get_cached': case 'files_report': case 'files_save_all_broadcast': return null;
         case 'files_unsaved_all': return [];

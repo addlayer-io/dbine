@@ -63,7 +63,9 @@
     "file": "Datei",
     "fileTitle": "Geöffnet von {{path}}. Sie wird beim Schließen von DBine nicht behalten, außer Sie schreiben darin eine Abfrage oder wählen Rechtsklick › Verbindung speichern.",
     "contexts": "Kontexte",
-    "noContexts": "Keine Kontexte: Rechtsklick › Neuer Kontext"
+    "noContexts": "Keine Kontexte: Rechtsklick › Neuer Kontext",
+    "diagrams": "Diagramme",
+    "noDiagrams": "Keine Diagramme"
   },
   "confirm": {
     "deleteConnection": "Verbindung „{{name}}“ löschen?\n\nIhre gespeicherten Abfragen und ihr Passwort im Schlüsselbund werden ebenfalls gelöscht.",
@@ -120,7 +122,8 @@
     "useThisDatabase": "Diese Datenbank verwenden",
     "saveConnection": "Verbindung speichern",
     "closeFile": "Datei schließen",
-    "saveSnapshot": "Schema-Snapshot speichern…"
+    "saveSnapshot": "Schema-Snapshot speichern…",
+    "newDiagram": "Neues Diagramm"
   },
   "keySearch": {
     "placeholderPrefix": "Präfix, z. B. /config/",

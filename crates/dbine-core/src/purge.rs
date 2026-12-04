@@ -17,7 +17,7 @@ const LIKE: &str = "ent-%";
 impl StateStore {
     /// Deletes the managed connections and everything stored about them:
     /// their saved queries (and the queries' versions), migrations,
-    /// contexts, history and statement durations, backups' rows, lineage
+    /// contexts, diagrams, history and statement durations, backups' rows, lineage
     /// links and the scheduled
     /// tasks that name one. Returns the connection ids that were managed or
     /// named by one of those rows (so the caller can close their sessions).
@@ -62,6 +62,7 @@ impl StateStore {
                 "queries",
                 "migrations",
                 "contexts",
+                "diagrams",
                 "backups",
                 "query_history",
                 "statement_times",
@@ -101,6 +102,8 @@ impl StateStore {
             tx.commit().map_err(db_err)?;
         }
         self.notify(StateChange::new("connection", None));
+        // Open diagram tabs: their diagram may have gone with it.
+        self.notify(StateChange::new("diagram", None));
         Ok(ids)
     }
 }
@@ -155,6 +158,7 @@ impl StateStore {
             "SELECT DISTINCT connection_id FROM queries WHERE connection_id LIKE 'ent-%'",
             "SELECT DISTINCT connection_id FROM migrations WHERE connection_id LIKE 'ent-%'",
             "SELECT DISTINCT connection_id FROM contexts WHERE connection_id LIKE 'ent-%'",
+            "SELECT DISTINCT connection_id FROM diagrams WHERE connection_id LIKE 'ent-%'",
             "SELECT DISTINCT connection_id FROM backups WHERE connection_id LIKE 'ent-%'",
             "SELECT DISTINCT connection_id FROM statement_times WHERE connection_id LIKE 'ent-%'",
         ] {
@@ -188,6 +192,7 @@ impl StateStore {
                 "queries",
                 "migrations",
                 "contexts",
+                "diagrams",
                 "backups",
                 "query_history",
                 "statement_times",
@@ -219,12 +224,14 @@ impl StateStore {
             tx.commit().map_err(db_err)?;
         }
         self.notify(StateChange::new("connection", None));
+        // Open diagram tabs: their diagram may have gone with it.
+        self.notify(StateChange::new("diagram", None));
         Ok(())
     }
 
     /// Deletes what is stored about some databases of one company
     /// connection (saved queries and their versions, migrations, contexts,
-    /// backups' rows, history and statement durations, and the scheduled
+    /// diagrams, backups' rows, history and statement durations, and the scheduled
     /// tasks that name the
     /// database), leaving the connection and its other databases alone.
     pub fn purge_database_data(&self, id: &str, which: Databases<'_>) -> Result<()> {
@@ -250,6 +257,7 @@ impl StateStore {
                 "queries",
                 "migrations",
                 "contexts",
+                "diagrams",
                 "backups",
                 "query_history",
                 "statement_times",
@@ -282,6 +290,8 @@ impl StateStore {
             tx.commit().map_err(db_err)?;
         }
         self.notify(StateChange::new("connection", None));
+        // Open diagram tabs: their diagram may have gone with it.
+        self.notify(StateChange::new("diagram", None));
         Ok(())
     }
 }
@@ -369,6 +379,12 @@ mod tests {
                 )
                 .unwrap();
                 c.execute(
+                    "INSERT INTO diagrams (id, connection_id, database, name, layout_json, created_at, updated_at)
+                     VALUES (?1, ?2, 'db', 'n', '{}', 't', 't')",
+                    [format!("dg-{cid}"), cid.to_string()],
+                )
+                .unwrap();
+                c.execute(
                     "INSERT INTO scheduled_tasks (id, task_json, updated_at) VALUES (?1, ?2, 't')",
                     [
                         format!("t-{cid}"),
@@ -395,6 +411,7 @@ mod tests {
             ("lineage_links", "connection_id"),
             ("backups", "connection_id"),
             ("contexts", "connection_id"),
+            ("diagrams", "connection_id"),
         ] {
             assert_eq!(
                 count(
@@ -442,9 +459,27 @@ mod tests {
                 [],
             )
             .unwrap();
+        // A diagram whose company connection row is gone (written with the
+        // foreign key off, as an older store could hold it).
+        {
+            let c = s.lock().unwrap();
+            c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+            c.execute(
+                "INSERT INTO diagrams (id, connection_id, database, name, layout_json, created_at, updated_at)
+                 VALUES ('dg-old', 'ent-dg', 'db', 'n', '{}', 't', 't')",
+                [],
+            )
+            .unwrap();
+            c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        }
+        assert_eq!(
+            s.company_connection_ids().unwrap(),
+            vec!["ent-dg".to_string(), "ent-old".to_string()]
+        );
         assert_eq!(s.purge_company_data().unwrap(), vec!["ent-old".to_string()]);
         assert!(s.purge_company_data().unwrap().is_empty());
         assert_eq!(count(&s, "SELECT COUNT(*) FROM query_history"), 0);
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM diagrams"), 0);
         assert!(s.get_connection("c1").unwrap().is_some());
     }
 
@@ -493,6 +528,14 @@ mod tests {
                 s.save_query(&query_in(&format!("q-{c}-{d}"), c, d))
                     .unwrap();
                 history(&s, c, d);
+                s.lock()
+                    .unwrap()
+                    .execute(
+                        "INSERT INTO diagrams (id, connection_id, database, name, layout_json, created_at, updated_at)
+                         VALUES (?1, ?2, ?3, 'n', '{}', 't', 't')",
+                        [format!("dg-{c}-{d}"), c.to_string(), d.to_string()],
+                    )
+                    .unwrap();
             }
         }
         s
@@ -505,11 +548,13 @@ mod tests {
         assert_eq!(rows(&s, "queries", "ent-a"), 0);
         assert_eq!(rows(&s, "query_history", "ent-a"), 0);
         assert_eq!(rows(&s, "statement_times", "ent-a"), 0);
+        assert_eq!(rows(&s, "diagrams", "ent-a"), 0);
         assert!(s.get_connection("ent-a").unwrap().is_none());
         for c in ["ent-b", "c1"] {
             assert_eq!(rows(&s, "queries", c), 2, "{c}");
             assert_eq!(rows(&s, "query_history", c), 2, "{c}");
             assert_eq!(rows(&s, "statement_times", c), 2, "{c}");
+            assert_eq!(rows(&s, "diagrams", c), 2, "{c}");
             assert!(s.get_connection(c).unwrap().is_some(), "{c}");
         }
         s.purge_connection_data("ent-a").unwrap();
@@ -528,12 +573,22 @@ mod tests {
         assert_eq!(rows(&s, "queries", "ent-a"), 1);
         assert_eq!(rows(&s, "query_history", "ent-a"), 1);
         assert_eq!(rows(&s, "statement_times", "ent-a"), 1);
+        assert_eq!(
+            count(
+                &s,
+                "SELECT COUNT(*) FROM diagrams WHERE connection_id = 'ent-a' AND database = 'd2'"
+            ),
+            1,
+            "the database's diagram goes and its neighbour's stays"
+        );
+        assert_eq!(rows(&s, "diagrams", "ent-a"), 1);
         assert!(s.get_connection("ent-a").unwrap().is_some());
         // Same database name on other connections: untouched.
         for c in ["ent-b", "c1"] {
             assert_eq!(rows(&s, "queries", c), 2, "{c}");
             assert_eq!(rows(&s, "query_history", c), 2, "{c}");
             assert_eq!(rows(&s, "statement_times", c), 2, "{c}");
+            assert_eq!(rows(&s, "diagrams", c), 2, "{c}");
         }
         // Everything but d2 (access went from all to [d2]).
         s.purge_database_data("ent-b", Databases::AllBut(&["d2".to_string()]))

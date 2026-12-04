@@ -13,6 +13,7 @@ It opens in **Settings › Sync**, from the sidebar gear or with ⌘,.
 - Passwords and secret fields of the connections that save them.
 - Explorer folders.
 - Saved queries.
+- Saved ER diagrams: the tables they show, positions, zoom and notes (never pending changes).
 - Preferences: copy format, maximum rows and so on.
 
 Panel sizes, open tabs and the explorer state aren't stored: those belong to

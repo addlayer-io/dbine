@@ -63,6 +63,16 @@ runs:
         toolchain: stable
         targets: ${{ inputs.target }}
 
+    # The build uses rust-toolchain.toml's pinned release, not the `stable`
+    # above: the target goes on that one too. Only a cross build (macOS Intel
+    # on Apple Silicon) lacks it ("can't find crate for `core`"); for the
+    # runner's own target this does nothing.
+    - name: Target for the pinned toolchain
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: rustup target add "$TARGET"
+
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       with:
         workspaces: ". -> target"

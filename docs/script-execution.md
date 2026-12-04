@@ -181,11 +181,12 @@ Before an editor run, nothing runs until you confirm, in two cases:
 
 The same production rule applies to the scripts DBine runs for you on a
 production database: **Sync** in Compare schemas, **Drop index…** (and
-disabling or enabling an index), the table designer and **Rename…**. Nothing
-runs until it's confirmed: Compare schemas and Drop index show the same
-dialog, with every statement of the script (a sync changes structure), and in
-Compare schemas **Don't ask again in this tab** holds for that compare tab and
-that side's connection and database. The table designer and Rename ask you to
+disabling or enabling an index), **Run** in an ER diagram's script, the table
+designer and **Rename…**. Nothing runs until it's confirmed: Compare schemas,
+Drop index and the ER diagram show the same dialog, with every statement of
+the script (a sync changes structure), and **Don't ask again in this tab**
+holds for that compare or diagram tab and its connection and database
+([er-diagram.md](er-diagram.md#script-and-run)). The table designer and Rename ask you to
 type the object's name instead, and that counts as the confirmation.
 
 ## `USE` and changing database

@@ -2088,6 +2088,19 @@ same dialects and profiles; the other languages' files are left alone.
 - DAX (Power BI): there is no reliable formatter for the browser, and the
   online DAX ones would receive the code.
 
+## Command line (`dbine`)
+
+The `dbine` command line ([`cli.md`](cli.md)) addresses the saved connections
+of every engine, by name or id, with the passwords saved in DBine.
+
+| What | Where it works |
+|---|---|
+| DBine Enterprise connections | not available: their sign-in needs the app window |
+| `compare` and `snapshot` | the engines with schema compare ([Compare schemas](#compare-schemas)); `--script` writes in the target's engine, also for a snapshot's or a folder's |
+| `run --atomic` | the engines with manual transactions: Actian Ingres, Actian Zen (Pervasive PSQL), AlloyDB para PostgreSQL, Altibase, Amazon Aurora DSQL, Amazon Aurora MySQL, Amazon Aurora PostgreSQL, Amazon Redshift, Apache Calcite Avatica, Apache Cloudberry, Apache Ignite 2, Apache Ignite 3, Apache Phoenix, Archivos CSV / Parquet / JSON, Arrow Flight SQL, Azure SQL Database, Babelfish for PostgreSQL, CUBRID, Cloud SQL para MySQL, Cloud SQL para PostgreSQL, CockroachDB, Couchbase, Dameng (DM), DuckDB, EDB Postgres Advanced Server, Exasol, Firebird, Fujitsu Enterprise Postgres, GBase 8s, Google Cloud Spanner, Greengage DB, Greenplum, H2 (servidor PostgreSQL), IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, IBM Informix, IBM Netezza, InterSystems Caché, InterSystems IRIS, KingbaseES, MariaDB, Memgraph, Microsoft Access, Microsoft Fabric Data Warehouse, Mimer SQL, MonetDB, MySQL, Neo4j, NuoDB, ODBC (genérico), OceanBase (MySQL), OpenLink Virtuoso, Oracle, Oracle Autonomous Database, PostgreSQL, Presto, Progress OpenEdge, SAP ASE (Sybase), SAP HANA, SAP MaxDB, SAP SQL Anywhere, SQL Server, SQLite, Starburst, Teradata, TiDB, TimescaleDB, Trino, Vertica, Yellowbrick, YugabyteDB, libSQL / Turso, openGauss |
+| `run --atomic`: structure statements rolled back | a CREATE, ALTER or DROP is undone with the rest only on these; on the other engines above each one commits by itself, so what ran before it stays, and the command warns: AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Apache Cloudberry, Azure SQL Database, Babelfish for PostgreSQL, Cloud SQL para PostgreSQL, DuckDB, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, Greengage DB, Greenplum, IBM Db2 (LUW), KingbaseES, PostgreSQL, SQL Server, SQLite, TimescaleDB, libSQL / Turso, openGauss |
+| Production classification (`run`) | point 6's: on engines without a statement classifier, only the known reads run without `--yes-production` |
+
 ## Profiler
 
 Right click on a database › **Profiler** opens a tab with every query that
@@ -2682,6 +2695,41 @@ No comment sync:
   dBase, NuoDB, HeavyDB, Ignite, generic ODBC): they are not written.
   Explicit pending item for those that have their own syntax: it has to be
   confirmed against each server, and there are no containers to do it.
+
+## ER diagram editing
+
+**Edit** on the ER diagram ([er-diagram.md](er-diagram.md#editing)) edits
+the database through the engine's table designer and applies the changes
+with the same script as **Compare schemas** (`Driver::sync_script`). So it
+is offered wherever the driver has a designer (`Driver::designer`) whose kind
+the engine syncs (`Driver::supports_schema_sync_for`), and only on cards of
+that kind; relations are drawn where the designer has foreign keys
+(`DesignerSpec::foreign_keys`). On a read-only connection the button is
+there, disabled. Saved diagrams, notes and the rest of the viewing work on
+every engine.
+
+| Engines | What's missing | Why |
+|---|---|---|
+| Amazon Neptune, Apache Calcite Avatica, Apache Drill, Arrow Flight SQL, CouchDB, Denodo, InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), InfluxDB 3 (SQL), Oracle NetSuite (SuiteAnalytics Connect), Power BI | **Edit** (the diagram is read-only) | No table designer: graphs and measurements have no declared schema, Drill, Flight SQL and Avatica query other sources, Denodo's views are defined in Denodo, NetSuite and Power BI are read-only, and CouchDB's databases have no columns. |
+| Redis, Valkey, Dragonfly, etcd | **Edit** | Their designer creates keys, which have no schema to change (Redis, Valkey and Dragonfly sync their search indexes, which aren't tables). |
+| Neo4j, Memgraph | editing the cards | The designer creates indexes; the diagram draws labels and relationship types, whose properties aren't declared. **Edit** only adds indexes. |
+| Ahnlich, Ahnlich AI, Amazon Athena, Amazon Aurora DSQL, Amazon DocumentDB, Amazon DynamoDB, Amazon Keyspaces, Apache Cassandra, Apache Cloudberry, Apache Doris, Apache Hive, Apache Ignite 2, Apache Ignite 3, Apache Impala, Apache IoTDB, Apache Kyuubi, Apache Phoenix, Apache Solr, Archivos dBase (DBF), Azure Cosmos DB, Chroma, ClickHouse, Cloudera CDP (Hive por HTTP), Couchbase, CrateDB, Databend, Dremio, Elasticsearch, Faiss, FerretDB, Greengage DB, Greenplum, GreptimeDB, HeavyDB (OmniSciDB), HelixDB, KDB+, ksqlDB, LanceDB, Machbase, Manticore Search, Materialize, Milvus, MongoDB, Ocient, Open Distro for Elasticsearch, OpenSearch, Pinecone, Presto, Qdrant, RisingWave, ScyllaDB, SingleStore, Spark Thrift Server, SQream DB, Starburst, StarRocks, TDengine, TimechoDB, Timeplus Proton, Trino, VeloDB, Weaviate | drawing relations | The engine has no foreign keys, or doesn't keep them as constraints (Greenplum and its forks accept `REFERENCES` but drop it), so the designer doesn't create them. Tables, columns and deletes are edited as everywhere else. |
+
+The ODBC presets share one driver: **Edit** is offered on all of them, and
+a preset whose engine can't apply a change (Db2 for z/OS and nullability, for
+example) fails at **Run** with the engine's message, as the designer does.
+
+What each engine can change in a table (types, keys, indexes) is the
+designer's and the sync's: see the tables in [Compare schemas](#compare-schemas).
+
+**Tested against real servers:** PostgreSQL 16, MySQL 8.4 and SQL Server 2022
+(`src-tauri/src/commands/diagram_tests.rs`, `dbine-test-postgres`,
+`dbine-test-mysql`, `dbine-test-sqlserver`). One script, in the order the
+diagram sends it, creates two tables (one with a relation to an existing
+table) and changes an existing one: a new column with a relation to a table
+created in the same script, a relation with ON DELETE CASCADE, and a dropped
+column. A fresh read of the database finds all of it. Names with `'`, `"`,
+`\` and `;` come out quoted on PostgreSQL, MySQL, SQL Server and SQLite.
 
 ## Key search in the explorer
 

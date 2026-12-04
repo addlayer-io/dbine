@@ -97,9 +97,11 @@ jobs:
           - name: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
-          # A native Intel runner (no cross-compiling of native deps).
+          # Built on Apple Silicon for Intel: every native dep is vendored (cc,
+          # cmake) or comes from the SDK, so it cross-compiles; the manifests come
+          # from the host itself (Rosetta) or from one built for this machine.
           - name: macos-x64
-            os: macos-15-intel
+            os: macos-latest
             target: x86_64-apple-darwin
           - name: linux-x64
             os: ubuntu-22.04

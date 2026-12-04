@@ -65,7 +65,9 @@
     "file": "File",
     "fileTitle": "Aperto da {{path}}. Non viene conservato alla chiusura di DBine, a meno che tu non vi scriva una query o scelga clic destro › Salva connessione.",
     "contexts": "Contesti",
-    "noContexts": "Nessun contesto: clic destro › Nuovo contesto"
+    "noContexts": "Nessun contesto: clic destro › Nuovo contesto",
+    "diagrams": "Diagrammi",
+    "noDiagrams": "Nessun diagramma"
   },
   "confirm": {
     "deleteConnection": "Eliminare la connessione \"{{name}}\"?\n\nVengono eliminate anche le sue query salvate e la sua password nel portachiavi.",
@@ -122,7 +124,8 @@
     "useThisDatabase": "Usa questo database",
     "saveConnection": "Salva connessione",
     "closeFile": "Chiudi file",
-    "saveSnapshot": "Salva snapshot dello schema…"
+    "saveSnapshot": "Salva snapshot dello schema…",
+    "newDiagram": "Nuovo diagramma"
   },
   "keySearch": {
     "placeholderPrefix": "Prefisso, ad esempio /config/",

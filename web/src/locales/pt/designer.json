@@ -19,14 +19,14 @@
     "schemaPlaceholder": "esquema",
     "database": "Banco: {{name}}",
     "errors_one": "{{count}} erro",
+    "errors_many": "{{count}} erros",
     "errors_other": "{{count}} erros",
     "warnings_one": "{{count}} aviso",
+    "warnings_many": "{{count}} avisos",
     "warnings_other": "{{count}} avisos",
     "openAsQuery": "Abrir como consulta",
     "openAsQueryTitle": "Abrir o script em uma nova consulta",
-    "create": "Criar",
-    "errors_many": "{{count}} erros",
-    "warnings_many": "{{count}} avisos"
+    "create": "Criar"
   },
   "columns": {
     "name": "Nome",
@@ -108,7 +108,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL em colunas que não aceitam nulos ({{columns}}).",
     "optionRequired": "Falta preencher: {{option}}.",
     "columnOptionMissing": "{{column}}: falta {{option}}.",
-    "unnamed": "(sem nome)"
+    "unnamed": "(sem nome)",
+    "checkDropped": "O CHECK «{{check}}» usa {{columns}}, que será excluída: ele é excluído junto com a coluna"
   },
   "alter": {
     "menu": "Modificar…",
@@ -136,5 +137,8 @@
     "prodConfirm": "É uma conexão de produção. Digite «{{name}}» para aplicar as alterações.",
     "prodTitle": "Produção",
     "prodMismatch": "O nome não confere."
+  },
+  "draft": {
+    "apply": "Aplicar ao diagrama"
   }
 }

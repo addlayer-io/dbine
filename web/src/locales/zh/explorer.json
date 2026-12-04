@@ -61,7 +61,9 @@
     "file": "文件",
     "fileTitle": "从 {{path}} 打开。DBine 关闭时不会保留它，除非你在其中编写查询，或选择右键 › 保存连接。",
     "contexts": "上下文",
-    "noContexts": "没有上下文：右键 › 新建上下文"
+    "noContexts": "没有上下文：右键 › 新建上下文",
+    "diagrams": "关系图",
+    "noDiagrams": "无关系图"
   },
   "confirm": {
     "deleteConnection": "删除连接“{{name}}”？\n\n其已保存的查询和钥匙串中的密码也会一并删除。",
@@ -118,7 +120,8 @@
     "useThisDatabase": "使用此数据库",
     "saveConnection": "保存连接",
     "closeFile": "关闭文件",
-    "saveSnapshot": "保存架构快照…"
+    "saveSnapshot": "保存架构快照…",
+    "newDiagram": "新建关系图"
   },
   "keySearch": {
     "placeholderPrefix": "前缀，例如 /config/",

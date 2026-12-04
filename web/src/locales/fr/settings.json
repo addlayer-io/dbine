@@ -71,7 +71,17 @@
     "autoAlias": "Ajouter les alias automatiquement",
     "autoAliasHelp": "Lorsque vous complétez une table après FROM ou JOIN, l’éditeur lui ajoute un alias formé des initiales de ses mots (order_items → oi), différent de ceux de l’instruction.",
     "viewerLimit": "Limite de la visionneuse de valeurs (Mio)",
-    "viewerLimitHelp": "Ce que la visionneuse de cellule lit au maximum lorsqu'elle récupère une valeur complète (de 1 à 128 Mio)."
+    "viewerLimitHelp": "Ce que la visionneuse de cellule lit au maximum lorsqu'elle récupère une valeur complète (de 1 à 128 Mio).",
+    "cliCommand": "Commande dbine dans le terminal",
+    "cliCommandHelp": "Crée /usr/local/bin/dbine, un lien vers cette copie de DBine, pour utiliser dbine compare, export, docs, run et snapshot depuis le terminal et dans des scripts.",
+    "cliInstall": "Installer la commande dbine",
+    "cliUpdate": "Mettre à jour le lien",
+    "cliRemove": "Supprimer la commande",
+    "cliCurrent": "Installée dans {{link}}.",
+    "cliOtherCopy": "{{link}} pointe vers une autre copie de DBine.",
+    "cliForeign": "Un autre programme se trouve déjà dans {{link}} : DBine ne le remplace pas.",
+    "cliConfirmInstall": "DBine va créer {{link}} pointant vers {{app}}. macOS peut demander le mot de passe d'un administrateur.",
+    "cliConfirmRemove": "DBine va supprimer {{link}}."
   },
   "sync": {
     "folderDialogTitle": "Dossier pour la sauvegarde de DBine",

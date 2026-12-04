@@ -54,6 +54,7 @@ import { createApp, h, reactive, ref } from 'vue';
 import { createPinia } from 'pinia';
 import SettingsDialog from '../components/SettingsDialog.vue';
 import { installSettingsMock } from './samples';
+import { keyOf } from '../composables/diagramLayout';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
 import { useSyncStore } from '../stores/sync';
@@ -190,8 +191,24 @@ function dialogView() {
 if (['script', 'import', 'run'].includes(view)) installTauriMock();
 
 // view=designer[&engine=mongo|pgvector|oracle][&new=1][&section=indexes|foreign_keys|options|script]
+// view=designer&draft=1[&alter=1]: the ER diagram's panel (nothing runs; `apply` goes to the console); with
+// alter=1 an existing table whose diagram copy has one more column (`nota text`).
 function designer() {
   const engine = params.get('engine');
+  if (params.get('draft') === '1') {
+    const alter = params.get('alter') === '1';
+    const base = sampleDesignerInitialMssql;
+    const initial = alter
+      ? { ...base, columns: [...base.columns, { name: 'nota', data_type: 'text', nullable: true, default_value: null, auto_increment: false, comment: null, options: {} }] }
+      : undefined;
+    return h(TableDesignerView, {
+      connectionId: 'x', database: 'ventas', spec: sampleDesignerMssql, schemas: ['dbo', 'ventas', 'staging'],
+      existingTables: sampleExistingTables, initial, alter, draft: true, base: alter ? base : undefined,
+      language: 'sql', dialect: 'mssql', initialSection: 'columns',
+      renameBlocked: i18next.t('diagram:edit.renameBlocked'),
+      onApply: (table: unknown, baseline: unknown) => console.log('apply', table, baseline),
+    });
+  }
   if (engine === 'pgvector' || engine === 'oracle') {
     // A table with a vector index (pgvector: HNSW / IVFFlat; Oracle: its own parameters and INCLUDE columns).
     // `window.__pvDesigner.table`: the TableSchema it builds (what table_ddl would get).
@@ -222,6 +239,9 @@ function designer() {
 }
 
 // view=diagram | diagram-big (150 × 20) | diagram-parallel | diagram-nofk | diagram-empty; &select=<table> selects one.
+// &saved=1: a saved diagram (half the cards where it left them, the rest placed under them, and a note); its
+// `layout`, `view-change` and `note` events go to the console.
+// view=diagram-edit: "Editar" on (a card marked new, one changed); every edit event goes to the console.
 // Exports download in the browser (the app saves them with its own dialog).
 function diagram() {
   const schema = view === 'diagram-big' ? bigSchema()
@@ -233,8 +253,24 @@ function diagram() {
   const diagramRef = ref<{ focusTable: (s: string | null, n: string) => void } | null>(null);
   const pick = params.get('select');
   if (pick) setTimeout(() => { const t = schema.find((x) => x.name === pick); if (t) diagramRef.value?.focusTable(t.schema, t.name); }, 300);
+  const saved = params.get('saved') === '1';
+  const initialPositions = saved
+    ? Object.fromEntries(schema.slice(0, Math.ceil(schema.length / 2)).map((t, i) => [keyOf(t.schema, t.name), { x: (i % 3) * 320, y: Math.floor(i / 3) * 300 }]))
+    : null;
+  const notes = saved && schema[0] ? { [keyOf(schema[0].schema, schema[0].name)]: 'Clientes activos: los que compraron en los últimos 12 meses.' } : null;
+  const editing = view === 'diagram-edit';
+  const marks = editing && schema.length > 2
+    ? { [keyOf(schema[1].schema, schema[1].name)]: 'new' as const, [keyOf(schema[2].schema, schema[2].name)]: 'changed' as const }
+    : undefined;
+  const log = (name: string) => (...a: unknown[]) => console.log(name, ...a);
   return h(DatabaseDiagram, {
-    ref: diagramRef, schema, title: 'ventas',
+    ref: diagramRef, schema, title: 'ventas', initialPositions, notes,
+    edit: editing ? { kind: 'table', relations: true } : null, marks,
+    onEditTable: log('edit-table'), onAddTable: log('add-table'), onDrawRelation: log('draw-relation'),
+    onDeleteTable: log('delete-table'), onDeleteColumn: log('delete-column'), onDeleteRelation: log('delete-relation'),
+    onLayout: (p: Record<string, { x: number; y: number }>) => console.log('layout', p),
+    onViewChange: (v: { k: number; x: number; y: number }) => console.log('view-change', v),
+    onNote: (key: string, text: string) => console.log('note', key, text),
     onOpenTable: (t: { schema: string | null; name: string }) => console.log('open-table', t),
     onExportSvg: (svg: string) => download(URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })), 'diagrama.svg'),
     onExportPng: (url: string) => download(url, 'diagrama.png'),

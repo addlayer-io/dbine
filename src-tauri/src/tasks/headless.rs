@@ -12,7 +12,7 @@
 use crate::state::AppState;
 use dbine_core::tasks::RunStatus;
 use dbine_core::StateStore;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -21,7 +21,7 @@ use tracing_subscriber::EnvFilter;
 /// Reading the saved passwords waits at most this long: macOS asks the
 /// user after an update changes the app's signature, and nobody may be
 /// there to answer.
-const SECRETS_LIMIT: Duration = Duration::from_secs(45);
+pub(crate) const SECRETS_LIMIT: Duration = Duration::from_secs(45);
 
 /// The task id when the process was started as `--run-task <id>`.
 pub fn requested() -> Option<String> {
@@ -37,19 +37,31 @@ pub fn requested() -> Option<String> {
     None
 }
 
-/// Where the app keeps its state (as Tauri's `app_config_dir`) and its
-/// downloaded components (`app_data_dir`): the old identifier's while its
-/// migration is deferred (another DBine process is running).
-fn dirs() -> Option<(PathBuf, PathBuf)> {
-    crate::identifier::state_dirs_now()
+/// Where the build with this `identifier` keeps its state (as Tauri's
+/// `app_config_dir`) and its downloaded components (`app_data_dir`): the
+/// app's (the old identifier's while its migration is deferred, another
+/// DBine process running), or a test instance's own folders.
+fn dirs(identifier: &str) -> Option<(PathBuf, PathBuf)> {
+    crate::identifier::state_dirs_of(identifier)
 }
 
-/// Run the task and return the exit code.
-pub fn run(task_id: &str) -> i32 {
-    let Some((dir, data_dir)) = dirs() else {
+/// Run the task and return the exit code. `identifier`: this build's.
+pub fn run(task_id: &str, identifier: &str) -> i32 {
+    crate::identifier::use_instance_keychain(identifier);
+    let Some((dir, data_dir)) = dirs(identifier) else {
         eprintln!("dbine: no se encontró la carpeta del usuario");
         return 2;
     };
+    let guard = init_logging(&dir);
+    crate::identifier::log_report();
+    let code = run_logged(task_id, &dir, &data_dir);
+    drop(guard);
+    code
+}
+
+/// The log of a run without a window: `logs/app.log` next to the state, as
+/// the app's. Keep the guard until the end: dropping it closes the writer.
+pub(crate) fn init_logging(dir: &Path) -> tracing_appender::non_blocking::WorkerGuard {
     let logs_dir = dir.join("logs");
     let _ = std::fs::create_dir_all(&logs_dir);
     let _ = crate::LOG_DIR.set(logs_dir.clone());
@@ -63,23 +75,88 @@ pub fn run(task_id: &str) -> i32 {
                 .with_writer(writer),
         )
         .try_init();
-    crate::identifier::log_report();
-    let code = run_logged(task_id, &dir, &data_dir);
-    drop(guard);
-    code
+    guard
 }
 
-fn run_logged(task_id: &str, dir: &std::path::Path, data_dir: &std::path::Path) -> i32 {
+/// The app's state without a window: the vault next to the state, the
+/// downloaded components, and the state store.
+pub(crate) fn open_state(dir: &Path, data_dir: &Path) -> Result<AppState, String> {
     dbine_core::secrets::set_vault_path(dir.join("dbine-secrets.vault"));
     dbine_driver::runtime::set_components_dir(data_dir.join("components"));
-    let store = match StateStore::open(&dir.join("dbine-state.sqlite")) {
+    let store = StateStore::open(&dir.join("dbine-state.sqlite")).map_err(|e| e.to_string())?;
+    Ok(AppState::new(store))
+}
+
+/// The saved passwords of these connections, each read with a time limit:
+/// a keychain prompt nobody answers must fail the run, not hang it.
+pub(crate) async fn read_saved_secrets(
+    state: &AppState,
+    connection_ids: &[String],
+) -> Result<(), String> {
+    for conn in connection_ids {
+        let saved = state.store.get_connection(conn).ok().flatten();
+        if !saved.as_ref().is_some_and(|c| c.save_password) {
+            continue;
+        }
+        let id = conn.clone();
+        match tokio::time::timeout(
+            SECRETS_LIMIT,
+            tokio::task::spawn_blocking(move || dbine_core::secrets::get(&id)),
+        )
+        .await
+        {
+            Ok(Ok(Ok(_))) => {}
+            Ok(Ok(Err(e))) => return Err(keychain_message(&e.to_string())),
+            Ok(Err(e)) => return Err(e.to_string()),
+            Err(_) => return Err(keychain_message("no respondió")),
+        }
+    }
+    Ok(())
+}
+
+/// Every keychain item a connect of these connections reads (theirs, and
+/// their tunnels' SSH profiles'), read now, each with the time limit, and
+/// kept for the run: a keychain prompt nobody answers fails the command
+/// instead of hanging it in the middle of a connect. An item the connect
+/// can do without (a connection that doesn't save its password) is left to
+/// the connect when it can't be read.
+pub(crate) async fn read_keychain_items(
+    state: &AppState,
+    connection_ids: &[String],
+) -> Result<(), String> {
+    for conn in connection_ids {
+        for (item, needed) in state.keychain_items(conn).map_err(|e| e.to_string())? {
+            if state.keychain_cache.contains_key(&item) {
+                continue;
+            }
+            let id = item.clone();
+            match tokio::time::timeout(
+                SECRETS_LIMIT,
+                tokio::task::spawn_blocking(move || dbine_core::secrets::get(&id)),
+            )
+            .await
+            {
+                Ok(Ok(Ok(s))) => {
+                    state.keychain_cache.insert(item, s);
+                }
+                Ok(Ok(Err(e))) if needed => return Err(keychain_message(&e.to_string())),
+                Ok(Ok(Err(e))) => tracing::warn!(%e, "keychain read refused"),
+                Ok(Err(e)) => return Err(e.to_string()),
+                Err(_) => return Err(keychain_message("no respondió")),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn run_logged(task_id: &str, dir: &Path, data_dir: &Path) -> i32 {
+    let state = match open_state(dir, data_dir) {
         Ok(s) => s,
         Err(e) => {
             tracing::error!(task = task_id, "scheduled task: state unavailable: {e}");
             return 2;
         }
     };
-    let state = AppState::new(store);
     let task = match crate::tasks::load(&state, task_id) {
         Ok(t) => t,
         Err(e) => {
@@ -104,24 +181,7 @@ fn run_logged(task_id: &str, dir: &std::path::Path, data_dir: &std::path::Path) 
     let run = rt.block_on(async {
         // The saved passwords first, each with a time limit: a keychain
         // prompt nobody answers must fail the run, not hang it.
-        for conn in crate::tasks::connections_of(&state, &task) {
-            let saved = state.store.get_connection(&conn).ok().flatten();
-            if !saved.as_ref().is_some_and(|c| c.save_password) {
-                continue;
-            }
-            let id = conn.clone();
-            match tokio::time::timeout(
-                SECRETS_LIMIT,
-                tokio::task::spawn_blocking(move || dbine_core::secrets::get(&id)),
-            )
-            .await
-            {
-                Ok(Ok(Ok(_))) => {}
-                Ok(Ok(Err(e))) => return Err(keychain_message(&e.to_string())),
-                Ok(Err(e)) => return Err(e.to_string()),
-                Err(_) => return Err(keychain_message("no respondió")),
-            }
-        }
+        read_saved_secrets(&state, &crate::tasks::connections_of(&state, &task)).await?;
         // The mail server's password, the same way.
         if task
             .steps
@@ -193,8 +253,20 @@ fn keychain_message(e: &str) -> String {
 mod tests {
     #[test]
     fn config_dir_ends_with_identifier() {
-        let (config, data) = super::dirs().unwrap();
+        let (config, data) = super::dirs(crate::identifier::NEW_ID).unwrap();
         assert!(config.ends_with(crate::identifier::NEW_ID));
         assert!(data.ends_with(crate::identifier::NEW_ID));
+    }
+
+    /// A test instance's scheduled task runs on its own folders, never the
+    /// app's, as its command line does.
+    #[test]
+    fn a_test_instance_runs_its_tasks_on_its_own_folders() {
+        let id = "io.addlayer.dbine.e2etest";
+        let (config, data) = super::dirs(id).unwrap();
+        assert!(config.ends_with(id) && data.ends_with(id));
+        let (app, _) = super::dirs(crate::identifier::NEW_ID).unwrap();
+        assert_ne!(config, app);
+        assert_eq!(super::dirs(id), crate::cli::dirs(id));
     }
 }

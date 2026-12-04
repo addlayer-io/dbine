@@ -26,7 +26,7 @@ pub use lineage_link::{
 };
 pub use ssh_profiles::SshProfile;
 pub use state::{
-    BackupCopy, ConnectionFolder, ExplorerItem, HistoryEntry, LibraryScript, Project,
-    ProjectBinding, ProjectTarget, QueryVersion, SavedConnection, SavedContext, SavedMigration,
-    SavedQuery, StateChange, StateSnapshot, StateStore,
+    BackupCopy, ConnectionFolder, ExplorerItem, HistoryEntry, LayoutWrite, LibraryScript, Project,
+    ProjectBinding, ProjectTarget, QueryVersion, SavedConnection, SavedContext, SavedDiagram,
+    SavedMigration, SavedQuery, StateChange, StateSnapshot, StateStore,
 };

@@ -1194,6 +1194,7 @@ pub struct Followed {
     pub connections: u32,
     pub queries: u32,
     pub migrations: u32,
+    pub diagrams: u32,
     pub projects: u32,
     pub tasks: u32,
     /// Tasks with steps that change data: their approval named the old
@@ -1202,8 +1203,8 @@ pub struct Followed {
 }
 
 /// After a database rename ran: the connection's default database, saved
-/// queries, migrations, project targets and scheduled task steps that named
-/// it on that connection now name the new one.
+/// queries, migrations, diagrams, project targets and scheduled task steps that
+/// named it on that connection now name the new one.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn rename_database_follow(
     state: State<'_, AppState>,
@@ -1230,6 +1231,22 @@ pub async fn rename_database_follow(
             out.connections += 1;
         }
     }
+    let saved = follow_saved(store, cid, old, new)?;
+    Ok(Followed {
+        connections: out.connections,
+        ..saved
+    })
+}
+
+/// What DBine keeps under a renamed database, other than the connection's own default:
+/// saved queries, migrations, contexts, diagrams, project targets and task steps.
+fn follow_saved(
+    store: &dbine_core::StateStore,
+    cid: &str,
+    old: &str,
+    new: &str,
+) -> dbine_core::Result<Followed> {
+    let mut out = Followed::default();
     for mut q in store.list_queries(cid, old)? {
         q.database = new.to_string();
         store.save_query(&q)?;
@@ -1245,6 +1262,11 @@ pub async fn rename_database_follow(
             x.database = new.to_string();
             store.save_context(&x)?;
         }
+    }
+    for mut d in store.list_diagrams(cid, old)? {
+        d.database = new.to_string();
+        store.save_diagram(&d)?;
+        out.diagrams += 1;
     }
     for p in store.list_projects()? {
         let mut b = p.binding.clone();
@@ -1468,7 +1490,40 @@ fn one_unit(driver: &dyn Driver, text: &str, what: &str, fix: &str) -> CommandRe
 
 #[cfg(test)]
 mod follow_tests {
-    use super::follow_json;
+    use super::{follow_json, follow_saved};
+    use dbine_core::{SavedConnection, SavedDiagram, StateStore};
+
+    #[test]
+    fn a_renamed_database_takes_its_diagrams_and_counts_them() {
+        let s = StateStore::open_in_memory().unwrap();
+        s.save_connection(&SavedConnection {
+            id: "c1".into(),
+            name: "c1".into(),
+            color: None,
+            config: dbine_driver::ConnectionConfig::default(),
+            save_password: false,
+            folder_id: None,
+            tags: Vec::new(),
+            mcp_level: None,
+            updated_at: String::new(),
+        })
+        .unwrap();
+        for (id, db) in [("d1", "ventas"), ("d2", "ventas"), ("d3", "otra")] {
+            s.save_diagram(&SavedDiagram {
+                id: id.into(),
+                connection_id: "c1".into(),
+                database: db.into(),
+                name: id.into(),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        let f = follow_saved(&s, "c1", "ventas", "ventas2").unwrap();
+        assert_eq!(f.diagrams, 2);
+        assert_eq!(s.list_diagrams("c1", "ventas2").unwrap().len(), 2);
+        assert!(s.list_diagrams("c1", "ventas").unwrap().is_empty());
+        assert_eq!(s.list_diagrams("c1", "otra").unwrap().len(), 1);
+    }
 
     #[test]
     fn task_steps_follow_the_database_on_that_connection_only() {

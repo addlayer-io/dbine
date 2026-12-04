@@ -657,7 +657,11 @@ fn history_text(args: &ExecuteArgs) -> &str {
 
 /// The units an editor run goes through one by one, or `None` to hand the
 /// driver the whole script (`Whole`, or `Auto` on a driver that wants it).
-fn script_units(mode: RunMode, driver: &dyn Driver, sql: &str) -> Option<Vec<ScriptStatement>> {
+pub(crate) fn script_units(
+    mode: RunMode,
+    driver: &dyn Driver,
+    sql: &str,
+) -> Option<Vec<ScriptStatement>> {
     let per = match mode {
         RunMode::Whole => false,
         RunMode::Auto => driver.script_mode() != ScriptMode::Whole,
@@ -702,7 +706,11 @@ pub(crate) fn destructive(driver: &dyn Driver, sql: &str) -> Vec<sql::UnsafeStat
 /// When it gives none, or fails, the language's default
 /// ([`default_changes`]), where whatever can't be told a read asks: a
 /// classifier that can't answer never lets a run through unasked.
-async fn run_changes(driver: &dyn Driver, session: &mut dyn Session, sql: &str) -> Vec<Change> {
+pub(crate) async fn run_changes(
+    driver: &dyn Driver,
+    session: &mut dyn Session,
+    sql: &str,
+) -> Vec<Change> {
     match session.script_changes(sql).await {
         Ok(Some(changes)) => return changes,
         Ok(None) => {}
@@ -720,7 +728,7 @@ async fn run_changes(driver: &dyn Driver, session: &mut dyn Session, sql: &str) 
 /// and every other destructive statement as an item of its own, inside a
 /// change or not (a session may answer a whole batch as one change). Sorted
 /// by where they start; offsets as UTF-16 (`pos`).
-fn confirm_items(
+pub(crate) fn confirm_items(
     changes: &[Change],
     destructive: &[sql::UnsafeStatement],
     pos: &Utf16,
@@ -1059,6 +1067,151 @@ pub(crate) async fn run_unattended(
     .await;
     state.sessions.remove(key);
     Ok(out)
+}
+
+/// A [`run_unattended_atomic`] run: its outcome, and whether the
+/// transaction was committed.
+pub(crate) struct AtomicRun {
+    pub out: QueryOutcome,
+    pub committed: bool,
+    /// After each unit that ran, by its index: a transaction was still open,
+    /// as the session says (`None`: it can't tell, or the driver took the
+    /// whole script at once).
+    pub in_transaction: Vec<Option<bool>>,
+}
+
+/// [`run_unattended`] in one transaction: autocommit off on a session of
+/// its own, the script's units (Auto mode, else the whole text) one by one,
+/// asking the session after each whether its transaction is still open,
+/// stopping at the first error, then COMMIT when nothing failed, else
+/// ROLLBACK (a commit that fails is recorded and rolled back). The caller
+/// checked `driver.supports_manual_transactions()` and that the script
+/// neither controls the transaction nor holds what can't run in one.
+pub(crate) async fn run_unattended_atomic(
+    state: &AppState,
+    key: &str,
+    connection_id: &str,
+    database: &str,
+    sql: &str,
+    max_rows: usize,
+) -> CommandResult<AtomicRun> {
+    let driver = crate::commands::schema::driver_of(state, connection_id)?;
+    let entry = state
+        .dedicated_session(key, connection_id, database, false)
+        .await?;
+    let units = script_units(RunMode::Auto, driver.as_ref(), sql);
+    let mut out = QueryOutcome::default();
+    let mut in_transaction = Vec::new();
+    let committed = {
+        let mut session = entry.session.lock().await;
+        let mut started = session.set_autocommit(false).await;
+        // SQL Server's implicit transactions open only on some statements:
+        // a bare `EXEC`, a `BULK INSERT`… before the first one would commit
+        // on their own. The transaction opens before the first unit.
+        if started.is_ok() && driver.info().dialect == "mssql" {
+            let mut opened = QueryOutcome::default();
+            started = match session.execute("BEGIN TRANSACTION", 0, &mut opened).await {
+                Ok(()) => match opened.errors.first() {
+                    Some(e) => Err(Error::Query(e.message.clone())),
+                    None => Ok(()),
+                },
+                Err(e) => Err(e),
+            };
+        }
+        let finished = match started {
+            Err(e) => Some(Err(e)),
+            Ok(()) => {
+                let run = async {
+                    match &units {
+                        // A client-side error (an invalid `GO` count):
+                        // nothing runs, as run_script decides.
+                        Some(units) if units.iter().any(|u| u.error.is_some()) => {
+                            let script = ScriptRun {
+                                units,
+                                continue_on_error: false,
+                                max_rows,
+                                cancelled: &entry.cancelled,
+                                progress: &|_| {},
+                                bound: None,
+                            };
+                            run_script(&mut **session, script, &mut out).await
+                        }
+                        Some(units) => {
+                            for (i, unit) in units.iter().enumerate() {
+                                let (r0, e0) = (out.results.len(), out.errors.len());
+                                let script = ScriptRun {
+                                    units: std::slice::from_ref(unit),
+                                    continue_on_error: false,
+                                    max_rows,
+                                    cancelled: &entry.cancelled,
+                                    progress: &|_| {},
+                                    bound: None,
+                                };
+                                let r = run_script(&mut **session, script, &mut out).await;
+                                // Placed in the whole script, not in this one unit.
+                                for res in &mut out.results[r0..] {
+                                    res.statement = Some(i);
+                                }
+                                for e in &mut out.errors[e0..] {
+                                    e.statement = Some(i);
+                                }
+                                in_transaction.push(match session.transaction_state().await {
+                                    Ok(Some(t)) => Some(t != TxState::Idle),
+                                    _ => None,
+                                });
+                                if r.is_err() || out.errors.len() > e0 {
+                                    return r;
+                                }
+                            }
+                            Ok(())
+                        }
+                        None => {
+                            out.continue_on_error = Some(false);
+                            session.execute(sql, max_rows, &mut out).await
+                        }
+                    }
+                };
+                tokio::select! {
+                    r = run => Some(r),
+                    _ = entry.cancel.notified() => None,
+                }
+            }
+        };
+        match finished {
+            Some(Ok(())) => {}
+            Some(Err(e))
+                if units.is_some() && !matches!(e, Error::Cancelled) && !out.errors.is_empty() => {}
+            Some(Err(e)) if recorded(&out.errors, &e) => {}
+            Some(Err(e)) => out.push_error(e.to_script_error()),
+            None => out.push_error(ScriptError::new("Ejecución cancelada.")),
+        }
+        if out.errors.is_empty() {
+            match session.commit().await {
+                Ok(()) => true,
+                Err(e) => {
+                    out.push_error(ScriptError::new(format!(
+                        "no se pudo confirmar la transacción: {e}"
+                    )));
+                    let _ = session.rollback().await;
+                    false
+                }
+            }
+        } else {
+            if let Err(e) = session.rollback().await {
+                out.push_error(ScriptError::new(format!(
+                    "no se pudo deshacer la transacción: {e}"
+                )));
+            }
+            false
+        }
+    };
+    out.current_statement = None;
+    state.sessions.remove(key);
+    Ok(AtomicRun {
+        out,
+        committed,
+        in_transaction,
+    })
 }
 
 /// [`run_unattended`] on a session the caller keeps (a scheduled notebook

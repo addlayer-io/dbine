@@ -61,7 +61,9 @@
     "file": "ファイル",
     "fileTitle": "{{path}} から開きました。DBine を閉じても保存されません。ただし、この接続でクエリを書くか、右クリック › 接続を保存 を選んだ場合は保存されます。",
     "contexts": "コンテキスト",
-    "noContexts": "コンテキストなし: 右クリック › 新しいコンテキスト"
+    "noContexts": "コンテキストなし: 右クリック › 新しいコンテキスト",
+    "diagrams": "ダイアグラム",
+    "noDiagrams": "ダイアグラムなし"
   },
   "confirm": {
     "deleteConnection": "接続 \"{{name}}\" を削除しますか？\n\n保存されたクエリと、キーチェーンのパスワードも削除されます。",
@@ -118,7 +120,8 @@
     "useThisDatabase": "このデータベースを使用",
     "saveConnection": "接続を保存",
     "closeFile": "ファイルを閉じる",
-    "saveSnapshot": "スキーマのスナップショットを保存…"
+    "saveSnapshot": "スキーマのスナップショットを保存…",
+    "newDiagram": "新しいダイアグラム"
   },
   "keySearch": {
     "placeholderPrefix": "プレフィックス(例: /config/)",
