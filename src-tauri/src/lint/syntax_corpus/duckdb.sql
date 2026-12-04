@@ -323,3 +323,29 @@ CREATE TABLE p (id INTEGER PRIMARY KEY, emb FLOAT[3]);
 -- line 455
 INSERT INTO t VALUES (4, [0, 0, 1], [1, 1]);
 
+
+-- source: valid SQL the parser doesn't read (review of the syntax check)
+SELECT * FROM t ASOF JOIN u USING (id, ts);
+SELECT * FROM t USING SAMPLE 10%;
+SELECT * EXCLUDE (a) FROM t;
+SELECT * REPLACE (a + 1 AS a) FROM t;
+SELECT COLUMNS('a.*') FROM t;
+SELECT a, count(*) FROM t GROUP BY ALL ORDER BY ALL;
+SELECT * FROM t POSITIONAL JOIN u;
+SELECT * FROM t QUALIFY row_number() OVER () = 1;
+SELECT list_transform([1, 2], x -> x + 1);
+SELECT {'a': 1}, [1, 2][1], MAP {'a': 1};
+SELECT * FROM 'file.parquet';
+SELECT * FROM read_csv('x.csv', header = true);
+SELECT a::INTEGER[] FROM t;
+SELECT * FROM t LIMIT 10%;
+SELECT * FROM t TABLESAMPLE 10%;
+SELECT * FROM t ANTI JOIN u USING (id);
+SELECT * FROM t SEMI JOIN u USING (id);
+SELECT 1 AS a UNION BY NAME SELECT 2 AS a;
+SELECT #1 FROM t;
+INSERT OR REPLACE INTO t VALUES (1);
+INSERT INTO t BY NAME SELECT 1 AS a;
+SELECT * FROM range(10) t (i);
+SELECT a // 2, a ** 2 FROM t;
+SELECT * FROM t USING SAMPLE reservoir(10 ROWS) REPEATABLE (1);

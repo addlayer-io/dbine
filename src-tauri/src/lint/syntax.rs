@@ -39,36 +39,28 @@ pub enum Grammar {
 /// Manticore MySQL's; Sybase ASE and SQL Anywhere are T-SQL variants the
 /// parser doesn't follow; Timeplus is streaming SQL; the rest have no
 /// grammar in the parser.
+// Forks with a grammar of their own (CockroachDB, RisingWave, Materialize,
+// EDB and KingbaseES with their Oracle compatibility, openGauss, MariaDB,
+// TiDB, OceanBase, SingleStore, StarRocks, Doris, VeloDB) aren't mapped:
+// their extensions would read as errors to the parser of the engine they
+// come from (docs/engine-support.md, "Syntax check").
 pub const ENGINES: &[(&str, Grammar)] = &[
     ("postgres", Grammar::Postgres),
-    ("cockroachdb", Grammar::Postgres),
     ("greenplum", Grammar::Postgres),
     ("yugabytedb", Grammar::Postgres),
     ("timescaledb", Grammar::Postgres),
-    ("kingbase", Grammar::Postgres),
     ("alloydb", Grammar::Postgres),
     ("cloudsql_postgres", Grammar::Postgres),
     ("aurora_postgres", Grammar::Postgres),
-    ("edb", Grammar::Postgres),
     ("fujitsu", Grammar::Postgres),
-    ("opengauss", Grammar::Postgres),
     ("cloudberry", Grammar::Postgres),
     ("greengage", Grammar::Postgres),
     ("yellowbrick", Grammar::Postgres),
-    ("risingwave", Grammar::Postgres),
-    ("materialize", Grammar::Postgres),
     ("dsql", Grammar::Postgres),
     ("redshift", Grammar::Redshift),
     ("mysql", Grammar::MySql),
-    ("mariadb", Grammar::MySql),
     ("aurora-mysql", Grammar::MySql),
     ("cloudsql-mysql", Grammar::MySql),
-    ("tidb", Grammar::MySql),
-    ("oceanbase", Grammar::MySql),
-    ("singlestore", Grammar::MySql),
-    ("starrocks", Grammar::MySql),
-    ("doris", Grammar::MySql),
-    ("velodb", Grammar::MySql),
     ("sqlserver", Grammar::MsSql),
     ("azuresql", Grammar::MsSql),
     ("fabric", Grammar::MsSql),
@@ -381,6 +373,174 @@ pub(super) fn mask_placeholders(text: &str) -> (String, Vec<Range<usize>>) {
     (out, masks)
 }
 
+/// Valid SQL the parser doesn't follow, on every grammar: an engine's
+/// extensions (time travel, row locks, rollups, outfiles, sequences…). An
+/// error at or after one is never underlined ([`first_unsure`]). A word
+/// matches as a keyword, a one-character entry that punctuation, `?` any
+/// token; the tokens are consecutive.
+const UNSURE: &[&[&str]] = &[
+    &["as", "of"],
+    &["for", "system_time"],
+    &["for", "no", "key"],
+    &["for", "key", "share"],
+    &["overriding"],
+    &["is", "json"],
+    &["is", "not", "json"],
+    &["group", "by", "distinct"],
+    &["rows", "from"],
+    &[")", "search"],
+    &[")", "cycle"],
+    &["symmetric"],
+    &["asymmetric"],
+    &["xmlelement"],
+    &["xmlattributes"],
+    &["xmlforest"],
+    &["xmlparse"],
+    &["xmlserialize"],
+    &["xmlpi"],
+    &["xmlroot"],
+    &["xmlexists"],
+    &["xmltable"],
+    &["xmlnamespaces"],
+    &["(", "+", ")"],
+    &["with", "rollup"],
+    &["with", "cube"],
+    &["with", "totals"],
+    &["with", "label"],
+    &["into", "outfile"],
+    &["into", "dumpfile"],
+    &["lock", "in", "share", "mode"],
+    &["next", "value", "for"],
+    &["global"],
+    &["asof"],
+    &["partition", "("],
+    &["using", "sample"],
+    &["by", "name"],
+];
+
+/// The same, for one grammar's engines.
+fn unsure_of(g: Grammar) -> &'static [&'static [&'static str]] {
+    match g {
+        // T-SQL: TOP in DML, join hints.
+        Grammar::MsSql => &[
+            &["delete", "top"],
+            &["update", "top"],
+            &["insert", "top"],
+            &["hash", "join"],
+            &["loop", "join"],
+            &["merge", "join"],
+            &["remote", "join"],
+        ],
+        // MySQL's DML modifiers.
+        Grammar::MySql => &[
+            &["update", "low_priority"],
+            &["update", "ignore"],
+            &["delete", "low_priority"],
+            &["delete", "quick"],
+            &["delete", "ignore"],
+            &["insert", "low_priority"],
+            &["insert", "delayed"],
+            &["insert", "high_priority"],
+        ],
+        Grammar::Sqlite => &[&["indexed", "by"], &["not", "indexed"], &["glob"]],
+        // Sampling, positional references, `**` and `//`.
+        Grammar::DuckDb => &[
+            &["tablesample"],
+            &["limit", "?", "%"],
+            &["#"],
+            &["*", "*"],
+            &["/", "/"],
+        ],
+        // A tuple's element (`(1, 2).1`).
+        Grammar::ClickHouse => &[&[")", "."]],
+        _ => &[],
+    }
+}
+
+/// Where the first construct the parser doesn't follow starts in `toks`
+/// (a unit's tokens, offsets in its text): [`UNSURE`], [`unsure_of`], and
+/// what a pattern can't say:
+/// - PostgreSQL: a join's `USING (…) AS alias`, an `ORDER BY … USING >`;
+/// - MySQL: a multi-table `UPDATE t1, t2 SET …` (from its start);
+/// - ClickHouse: `WITH <expression> AS name` (from its start), a join's
+///   `USING id` without parentheses.
+pub(super) fn first_unsure(toks: &[Tok], g: Grammar) -> Option<usize> {
+    let matches = |pat: &[&str], at: usize| {
+        pat.iter().enumerate().all(|(n, w)| {
+            toks.get(at + n).is_some_and(|t| match *w {
+                "?" => true,
+                w if w.len() == 1 && !w.as_bytes()[0].is_ascii_alphanumeric() => {
+                    t.p(w.chars().next().unwrap_or(' '))
+                }
+                w => t.is(w),
+            })
+        })
+    };
+    let mut first: Option<usize> = None;
+    let mut found = |at: usize| first = Some(first.map_or(at, |f| f.min(at)));
+    for (i, t) in toks.iter().enumerate() {
+        if UNSURE.iter().chain(unsure_of(g)).any(|p| matches(p, i)) {
+            found(t.start);
+        }
+    }
+    let next = |i: usize| toks.get(i + 1);
+    match g {
+        Grammar::Postgres | Grammar::Redshift => {
+            for (i, t) in toks.iter().enumerate() {
+                if !t.is("using") {
+                    continue;
+                }
+                match next(i) {
+                    // USING (a, b) AS j: the alias after the list.
+                    Some(open) if open.p('(') => {
+                        let close = toks[i + 1..]
+                            .iter()
+                            .position(|c| c.p(')') && c.depth == open.depth)
+                            .map(|p| i + 1 + p);
+                        if let Some(as_) = close.and_then(next).filter(|a| a.is("as")) {
+                            found(as_.start);
+                        }
+                    }
+                    // ORDER BY a USING >: an operator.
+                    Some(op) if op.k == K::Punct => found(t.start),
+                    _ => {}
+                }
+            }
+        }
+        Grammar::MySql => {
+            if toks.first().is_some_and(|t| t.is("update"))
+                && toks
+                    .iter()
+                    .take_while(|t| !t.is("set"))
+                    .any(|t| t.p(',') && t.depth == 0)
+            {
+                found(0);
+            }
+        }
+        Grammar::ClickHouse => {
+            if toks.first().is_some_and(|t| t.is("with")) {
+                let head = toks
+                    .iter()
+                    .take_while(|t| !(t.is("select") && t.depth == 0));
+                let toks_head: Vec<&Tok> = head.collect();
+                let aliased = toks_head
+                    .windows(2)
+                    .any(|w| w[0].is("as") && w[0].depth == 0 && !w[1].p('('));
+                if aliased {
+                    found(0);
+                }
+            }
+            for (i, t) in toks.iter().enumerate() {
+                if t.is("using") && next(i).is_some_and(|n| !n.p('(')) {
+                    found(t.start);
+                }
+            }
+        }
+        _ => {}
+    }
+    first
+}
+
 /// A lint run parses at most this much text (the statements after it go
 /// unchecked).
 pub(super) const MAX_CHECKED: usize = 4 * 1024 * 1024;
@@ -397,6 +557,7 @@ pub(super) fn check(script: &str, d: &ScriptDialect, g: Grammar, out: &mut Vec<F
             break;
         };
         budget = left;
+        let unsure = first_unsure(&tokens(&unit.text, 0, d), g);
         let (text, masks) = mask_placeholders(&unit.text);
         let parsed = Parser::new(g.dialect())
             .with_options(g.options())
@@ -409,6 +570,10 @@ pub(super) fn check(script: &str, d: &ScriptDialect, g: Grammar, out: &mut Vec<F
             continue;
         };
         let r = token_at(&unit.text, at);
+        // At or after a construct the parser doesn't follow: not sure.
+        if unsure.is_some_and(|u| at.is_none() || r.start >= u) {
+            continue;
+        }
         // An error on a placeholder's mask or a parameter marker: the
         // parser doesn't know what the app puts there.
         if masks.iter().any(|m| m.start < r.end && r.start < m.end)
@@ -599,10 +764,10 @@ mod tests {
         for (id, g) in [
             ("postgres", Postgres),
             ("dsql", Postgres),
-            ("materialize", Postgres),
+            ("yugabytedb", Postgres),
             ("redshift", Redshift),
             ("mysql", MySql),
-            ("velodb", MySql),
+            ("aurora-mysql", MySql),
             ("sqlserver", MsSql),
             ("babelfish", MsSql),
             ("sqlite", Sqlite),
@@ -623,7 +788,22 @@ mod tests {
         ] {
             assert_eq!(Grammar::for_engine(id), Some(g), "{id}");
         }
+        // Forks with a grammar of their own: their extensions would be
+        // underlined as errors.
         for id in [
+            "cockroachdb",
+            "risingwave",
+            "materialize",
+            "edb",
+            "kingbase",
+            "opengauss",
+            "mariadb",
+            "tidb",
+            "oceanbase",
+            "singlestore",
+            "starrocks",
+            "doris",
+            "velodb",
             "denodo",
             "cratedb",
             "h2",

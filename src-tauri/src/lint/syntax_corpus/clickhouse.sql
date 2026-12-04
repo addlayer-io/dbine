@@ -520,3 +520,27 @@ CREATE TABLE v (id int PRIMARY KEY, emb vector(3)); INSERT INTO v VALUES (1, '[0
 -- line 591
 CREATE TABLE `FMT_db`.p (id UInt64, emb Array(Float32), INDEX pe emb TYPE vector_similarity('hnsw', 'L2Distance', 3)) ENGINE = MergeTree ORDER BY id;
 
+
+-- source: valid SQL the parser doesn't read (review of the syntax check)
+WITH 1 AS x SELECT x;
+SELECT * FROM t WHERE a GLOBAL IN (SELECT a FROM u);
+SELECT * FROM t ASOF JOIN u ON t.id = u.id AND t.ts >= u.ts;
+SELECT * FROM t JOIN u USING id;
+SELECT * FROM t FINAL;
+SELECT * FROM t SAMPLE 0.1;
+SELECT * FROM t PREWHERE a = 1;
+SELECT a FROM t LIMIT 1 BY a;
+SELECT a, x FROM t ARRAY JOIN arr AS x;
+SELECT a FROM t SETTINGS max_threads = 1;
+SELECT a FROM t FORMAT JSONEachRow;
+SELECT a, count() FROM t GROUP BY a WITH TOTALS;
+SELECT * FROM t ANY LEFT JOIN u USING (id);
+SELECT a FROM t ORDER BY a WITH FILL;
+SELECT arrayMap(x -> x * 2, [1, 2]);
+SELECT * EXCEPT (a) FROM t;
+SELECT COLUMNS('^a') FROM t;
+SELECT a::String FROM t;
+SELECT {p:UInt32};
+SELECT tuple(1, 2).1;
+SELECT * FROM numbers(10);
+SELECT a FROM t INTO OUTFILE 'x.csv';

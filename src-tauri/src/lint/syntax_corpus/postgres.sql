@@ -1944,3 +1944,54 @@ INSERT INTO public.dbine_sort VALUES (1, 'b', 10), (2, 'a', 5), (3, 'b', 30), (4
 -- line 559
 INSERT INTO xfer_seq (name) VALUES ('nueva');
 
+
+-- source: valid SQL the parser doesn't read (review of the syntax check)
+INSERT INTO t (id, a) OVERRIDING SYSTEM VALUE VALUES (1, 2);
+SELECT * FROM t FOR NO KEY UPDATE;
+SELECT * FROM t FOR KEY SHARE;
+SELECT '{}' IS JSON;
+SELECT a, b, count(*) FROM t GROUP BY DISTINCT ROLLUP (a, b);
+SELECT * FROM ROWS FROM (generate_series(1, 3), generate_series(1, 2)) AS x (a, b);
+SELECT j.id FROM t1 JOIN t2 USING (id) AS j;
+WITH RECURSIVE r (id, parent) AS (SELECT id, parent FROM t UNION ALL SELECT t.id, t.parent FROM t JOIN r ON t.parent = r.id) SEARCH DEPTH FIRST BY id SET ord SELECT * FROM r ORDER BY ord;
+WITH RECURSIVE r (id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM r WHERE id < 5) CYCLE id SET is_cycle USING path SELECT * FROM r;
+SELECT a FROM t ORDER BY a USING >;
+SELECT a FROM t WHERE a BETWEEN SYMMETRIC 10 AND 1;
+SELECT xmlelement(name foo, xmlattributes(1 AS bar), 'x');
+SELECT * FROM t AS OF SYSTEM TIME '-10s';
+SELECT * FROM t FOR SYSTEM_TIME AS OF PROCTIME();
+SELECT * FROM t AS OF 1700000000000;
+SELECT a.id, b.id FROM a, b WHERE a.id = b.id(+);
+SELECT * FROM t TABLESAMPLE SYSTEM (10) REPEATABLE (1);
+SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b;
+SELECT a FROM t ORDER BY a FETCH FIRST 5 ROWS WITH TIES;
+SELECT * FROM generate_series(1, 3) WITH ORDINALITY AS g (n, i);
+INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = EXCLUDED.a RETURNING *;
+UPDATE t SET (a, b) = (SELECT 1, 2) WHERE c = 1;
+DELETE FROM t USING u WHERE t.id = u.id RETURNING t.*;
+SELECT count(*) FILTER (WHERE a > 1) FROM t;
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY a) FROM t;
+SELECT a, rank() OVER w FROM t WINDOW w AS (PARTITION BY b ORDER BY a);
+SELECT * FROM ONLY t;
+SELECT * FROM t, LATERAL (SELECT 1) x;
+SELECT (a).b FROM t;
+SELECT * FROM t WHERE (a, b) OVERLAPS (c, d);
+SELECT substring('abc' FROM 1 FOR 2), overlay('abc' PLACING 'x' FROM 2), trim(BOTH 'x' FROM 'xax'), position('a' IN 'abc');
+WITH x AS MATERIALIZED (SELECT 1) SELECT * FROM x;
+INSERT INTO t DEFAULT VALUES;
+SELECT a FROM t GROUP BY GROUPING SETS ((a), ());
+SELECT array_agg(a ORDER BY b) FROM t;
+SELECT j -> 'a' ->> 'b', j #> '{a,b}', j @> '{}' FROM t;
+SELECT * FROM t FOR SHARE SKIP LOCKED;
+SELECT B'101', X'1F';
+SELECT * FROM unnest(ARRAY[1, 2], ARRAY['a', 'b']) AS u (n, s);
+SELECT json_object('a': 1);
+SELECT 'a' IS NFC NORMALIZED;
+SELECT a FROM t WHERE a IS UNKNOWN;
+SELECT current_date, current_timestamp(3), localtime, CURRENT_USER, SESSION_USER;
+SELECT a COLLATE "C" FROM t;
+SELECT a FROM t WHERE a = SOME (SELECT 1);
+SELECT timestamp with time zone '2020-01-01 00:00:00+00';
+SELECT interval '1' day;
+SELECT * FROM t WHERE a = $1;
+SELECT a FROM t1 NATURAL JOIN t2;

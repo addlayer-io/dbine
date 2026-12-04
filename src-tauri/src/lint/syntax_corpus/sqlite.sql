@@ -470,3 +470,14 @@ CREATE INDEX "FMT_refused_x" ON "FMT_refused" (libsql_vector_idx(FMT_key));
 -- line 958
 INSERT INTO "FMT_copy" SELECT * FROM "FMT_name";
 
+
+-- source: valid SQL the parser doesn't read (review of the syntax check)
+INSERT OR IGNORE INTO t VALUES (1);
+INSERT INTO t VALUES (1) ON CONFLICT (a) DO NOTHING;
+UPDATE OR REPLACE t SET a = 1;
+SELECT * FROM t INDEXED BY i;
+SELECT * FROM t NOT INDEXED;
+SELECT a FROM t WHERE a GLOB 'x*';
+SELECT json_extract(j, '$.a'), j ->> '$.b' FROM t;
+DELETE FROM t WHERE a = 1 RETURNING *;
+SELECT a FROM t LIMIT 1 OFFSET 2;

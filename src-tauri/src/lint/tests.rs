@@ -2466,6 +2466,50 @@ fn positions_survive_multibyte_crlf_tabs_and_the_end() {
     );
 }
 
+/// Valid SQL the parser doesn't follow (another engine's extensions): an
+/// error at or after such a construct is never underlined; one before it
+/// still is.
+#[test]
+fn errors_at_or_after_an_unsure_construct_are_left_alone() {
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "SELECT * FROM t AS OF SYSTEM TIME '-10s'"
+    )
+    .is_empty());
+    assert_eq!(
+        under(
+            pg(),
+            Grammar::Postgres,
+            "SELECT a, FROM t AS OF SYSTEM TIME '-10s'"
+        ),
+        ["FROM"]
+    );
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "SELECT j.id FROM t1 JOIN t2 USING (id) AS j"
+    )
+    .is_empty());
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "SELECT a FROM t ORDER BY a USING >"
+    )
+    .is_empty());
+    assert!(under(ms(), Grammar::MsSql, "DELETE TOP (10) FROM t").is_empty());
+    assert!(under(
+        my(),
+        Grammar::MySql,
+        "UPDATE t1, t2 SET t1.a = t2.a WHERE t1.id = t2.id"
+    )
+    .is_empty());
+    assert_eq!(
+        under(my(), Grammar::MySql, "UPDATE t SET a = 1 WHERE"),
+        ["WHERE"]
+    );
+}
+
 #[test]
 fn parser_limits_are_not_errors() {
     let deep = format!("select {}1{}", "(".repeat(60), ")".repeat(60));
