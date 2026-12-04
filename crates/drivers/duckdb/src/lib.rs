@@ -898,6 +898,70 @@ impl DuckDbSession {
 /// error and the docs).
 const NO_PROCESSES: &str = "DuckDB es una base embebida: no hay un servidor con sesiones de otros clientes que listar ni consultas ajenas que cancelar";
 
+/// The catalog's `ENUM` types: schema and name.
+const ENUM_TYPES: &str = "SELECT schema_name, type_name FROM duckdb_types()
+     WHERE logical_type = 'ENUM' AND database_name = ?1 ORDER BY 1, 2";
+
+impl DuckDbSession {
+    /// Each enumerated column's values: an inline `ENUM('a', 'b')` spells
+    /// them in its type; a column of a `CREATE TYPE … AS ENUM` names its
+    /// type, whose values `enum_range` gives (read once per type in use).
+    /// A failed read leaves the column without values.
+    async fn attach_enum_values(&self, tables: &mut [TableSchema]) {
+        let mut user_types: Vec<(String, String)> = Vec::new();
+        let mut needs_types = false;
+        for c in tables.iter_mut().flat_map(|t| t.columns.iter_mut()) {
+            c.enum_values = dbine_driver::enum_values_of_type(&c.data_type);
+            needs_types |= c.enum_values.is_none() && !c.data_type.contains(['(', '[']);
+        }
+        if needs_types {
+            match self
+                .strings(ENUM_TYPES, vec![self.catalog.clone()], 2)
+                .await
+            {
+                Ok(rows) => {
+                    user_types = rows
+                        .into_iter()
+                        .filter_map(|r| Some((r.first()?.clone()?, r.get(1)?.clone()?)))
+                        .collect();
+                }
+                Err(e) => tracing::debug!("duckdb: enum types not read: {e}"),
+            }
+        }
+        let mut values: std::collections::HashMap<(String, String), Option<Vec<String>>> =
+            std::collections::HashMap::new();
+        for t in tables.iter_mut() {
+            for c in t.columns.iter_mut().filter(|c| c.enum_values.is_none()) {
+                let named = |(s, n): &&(String, String)| {
+                    c.data_type == *n || c.data_type == format!("{s}.{n}")
+                };
+                let Some(ty) = user_types.iter().find(named).cloned() else {
+                    continue;
+                };
+                if !values.contains_key(&ty) {
+                    let sql = format!(
+                        "SELECT unnest(enum_range(NULL::{}.{}))::VARCHAR",
+                        quote_ident(Quote::Double, &ty.0),
+                        quote_ident(Quote::Double, &ty.1)
+                    );
+                    let read = match self.strings(sql, Vec::new(), 1).await {
+                        Ok(rows) => rows
+                            .into_iter()
+                            .map(|r| r.into_iter().next().flatten())
+                            .collect::<Option<Vec<String>>>(),
+                        Err(e) => {
+                            tracing::debug!("duckdb: values of {}.{} not read: {e}", ty.0, ty.1);
+                            None
+                        }
+                    };
+                    values.insert(ty.clone(), read);
+                }
+                c.enum_values = values.get(&ty).cloned().flatten();
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl Session for DuckDbSession {
     async fn server_version(&mut self) -> Result<String> {
@@ -1269,13 +1333,43 @@ impl Session for DuckDbSession {
         } else {
             Vec::new()
         };
-        Ok(schema::assemble(schema::Catalog {
+        let mut tables = schema::assemble(schema::Catalog {
             tables,
             columns,
             constraints,
             indexes,
             hnsw,
-        }))
+        });
+        self.attach_enum_values(&mut tables).await;
+        Ok(tables)
+    }
+
+    /// The cell editor's foreign-key list: `ILIKE … ESCAPE '!'`, the search
+    /// one standard string literal.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        use dbine_driver::lookup::{lookup_statement, run_lookup, Contains, LookupStyle};
+        let style = LookupStyle {
+            contains: Contains::Ilike,
+            ..LookupStyle::for_dialect("standard")
+                .ok_or_else(|| Error::Unsupported("DuckDB lookup style".into()))?
+        };
+        let from = dbine_driver::sql::qualified_name(style.quote, table.schema(), &table.name);
+        let statement = lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
+        run_lookup(
+            self,
+            &statement,
+            &dbine_driver::params::standard_string,
+            key_columns.len(),
+            label_column.is_some(),
+        )
+        .await
     }
 
     async fn index_usage(

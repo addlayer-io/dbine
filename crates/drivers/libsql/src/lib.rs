@@ -857,6 +857,28 @@ impl Session for LibsqlSession {
         Ok(())
     }
 
+    /// The cell editor's foreign-key list, as SQLite's: `LOWER(…) LIKE
+    /// LOWER(…)`, the search one string literal.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "sqlite",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         self.replay(|q| schema::read_schema_with(q))
             .await?

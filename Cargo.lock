@@ -4118,7 +4118,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-libsql"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4382,7 +4382,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlite"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "dbine-driver",
  "rusqlite",
