@@ -1210,8 +1210,15 @@ impl Stmt<'_> {
     /// SQLProcedureColumns: the parameters, result value and result columns
     /// of every routine in the schemas `schema` matches (a search pattern).
     pub fn procedure_columns(&self, schema: &str) -> Result<()> {
+        self.procedure_columns_of(schema, "%")
+    }
+
+    /// SQLProcedureColumns for the routines `routine` matches in the
+    /// schemas `schema` matches (both search patterns: `_` matches any
+    /// character, so the caller keeps only the name it asked for).
+    pub fn procedure_columns_of(&self, schema: &str, routine: &str) -> Result<()> {
         let (a, b) = (WArg::new(None), WArg::new(Some(schema)));
-        let (c, d) = (WArg::new(Some("%")), WArg::new(Some("%")));
+        let (c, d) = (WArg::new(Some(routine)), WArg::new(Some("%")));
         // SAFETY: arguments outlive the call.
         let rc = unsafe {
             (self.api.SQLProcedureColumnsW)(
