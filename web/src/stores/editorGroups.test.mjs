@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
   MAX_GROUPS, activeOf, focusGroup, groupOf, isShown, moveTab, removeGroup, resizeGroups,
   restoreLayout, savedGroups, slotFor, splitInto, splitTab, tabsOf, afterLeaving,
-  setPinned, unpinnedOf, closeAllPlan,
+  setPinned, unpinnedOf, closeAllPlan, byConnection,
 } from './editorGroups.ts';
 
 const tab = (id, connectionId = 'c1', extra = {}) => ({ id, connectionId, preview: false, ...extra });
@@ -249,4 +249,10 @@ test('close others and close all leave the pinned tabs', () => {
   assert.deepEqual(closeAllPlan(t, 'g1'), { ids: ['x'], dropGroup: false });
   assert.deepEqual(closeAllPlan(t, 'g2'), { ids: ['y'], dropGroup: true });
   assert.deepEqual(closeAllPlan(t), { ids: ['x', 'y'], dropGroup: false });
+});
+
+test('pinned tabs keep their order across a restart; the rest come back by connection', () => {
+  const saved = [tab('A', 'c1', { pinned: true }), tab('B', 'c2', { pinned: true }), tab('x', 'c2'), tab('C', 'c1', { pinned: true }), tab('y', 'c1'), tab('z', 'c2')];
+  const s = restoreLayout({ tabs: byConnection(saved) }, 'g');
+  assert.deepEqual(ids(s, 'g'), ['A', 'B', 'C', 'x', 'z', 'y']);
 });

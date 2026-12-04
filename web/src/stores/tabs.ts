@@ -390,24 +390,12 @@ function forgetResults(t: Tab) {
   if (t.kind === 'query' || t.kind === 'file') api.resultsDeleteTab(t.id).catch(() => {});
 }
 
-/** Tabs side by side by connection, groups in the order they first appear. */
-function grouped(tabs: Tab[]): Tab[] {
-  const order: string[] = [];
-  const by = new Map<string, Tab[]>();
-  for (const t of tabs) {
-    const g = by.get(t.connectionId);
-    if (g) g.push(t);
-    else { order.push(t.connectionId); by.set(t.connectionId, [t]); }
-  }
-  return order.flatMap((c) => by.get(c)!);
-}
-
 export const useTabsStore = defineStore('tabs', {
   state: () => {
     followPromotion();
     const saved: eg.SavedLayout<Tab> & { recentlyClosed?: unknown } = LABEL === 'main' ? readJson(KEY, {}) : {};
     // Older saves have no editor groups: their tabs make the one group.
-    const layout = eg.restoreLayout({ ...saved, tabs: grouped(saved.tabs ?? []) }, newId());
+    const layout = eg.restoreLayout({ ...saved, tabs: eg.byConnection(saved.tabs ?? []) }, newId());
     // Results kept on disk of tabs that didn't come back (closed while DBine
     // wasn't running, or in a window that's gone) go.
     if (LABEL === 'main') {

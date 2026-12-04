@@ -282,6 +282,21 @@ export function resizeGroups(s: Layout, i: number, frac: number) {
 
 const fresh = (id: string): EditorGroup => ({ id, activeId: null, size: 1 });
 
+/** Saved tabs side by side by connection, connections in the order they
+ *  first appear (older versions saved them in any order); pinned tabs stay
+ *  first, in their own order. */
+export function byConnection<T extends GroupedTab>(tabs: T[]): T[] {
+  const order: string[] = [];
+  const by = new Map<string, T[]>();
+  for (const t of tabs) {
+    if (t.pinned) continue;
+    const g = by.get(t.connectionId);
+    if (g) g.push(t);
+    else { order.push(t.connectionId); by.set(t.connectionId, [t]); }
+  }
+  return [...tabs.filter((t) => t.pinned), ...order.flatMap((c) => by.get(c)!)];
+}
+
 /** The layout from what was saved, whatever version saved it: without
  *  groups (before split editors) every tab is in one group. Groups left
  *  without tabs go, shares are made to add up to 1, the active tabs are
