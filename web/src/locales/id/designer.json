@@ -104,7 +104,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL pada kolom yang tidak mengizinkan null ({{columns}}).",
     "optionRequired": "Belum diisi: {{option}}.",
     "columnOptionMissing": "{{column}}: {{option}} belum diisi.",
-    "unnamed": "(tanpa nama)"
+    "unnamed": "(tanpa nama)",
+    "checkDropped": "CHECK «{{check}}» menggunakan {{columns}}, yang dihapus: CHECK ikut dihapus bersama kolom"
   },
   "alter": {
     "menu": "Ubah…",

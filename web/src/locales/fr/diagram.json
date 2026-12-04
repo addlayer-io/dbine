@@ -102,7 +102,8 @@
     "relationsDropped_one": "{{count}} relation utilisant des colonnes disparues a été retirée",
     "relationsDropped_many": "{{count}} relations utilisant des colonnes disparues ont été retirées",
     "relationsDropped_other": "{{count}} relations utilisant des colonnes disparues ont été retirées",
-    "viewScript": "Voir le script"
+    "viewScript": "Voir le script",
+    "checksDependents": "Ces contraintes CHECK sont également supprimées :"
   },
   "relation": {
     "title": "Nouvelle relation",
@@ -113,7 +114,9 @@
     "sameColumn": "Une colonne ne peut pas être liée à elle-même",
     "exists": "Cette relation existe déjà",
     "typeMismatch": "Les types ne correspondent pas : {{from}} et {{to}}",
-    "targetNotUnique": "{{column}} n'est ni une clé primaire ni unique : le moteur peut rejeter la relation"
+    "targetNotUnique": "{{column}} n'est ni une clé primaire ni unique : le moteur peut rejeter la relation",
+    "tooLongBytes": "Le nom dépasse {{max}} octets, la longueur maximale admise par le moteur",
+    "tooLongChars": "Le nom dépasse {{max}} caractères, la longueur maximale admise par le moteur"
   },
   "review": {
     "title": "Script des modifications",
@@ -123,7 +126,8 @@
     "applied_many": "{{count}} instructions appliquées",
     "applied_other": "{{count}} instructions appliquées",
     "lost": "Elles sont supprimées, avec leurs données :",
-    "lostConfirm": "Ces modifications suppriment des tables et des colonnes avec leurs données :"
+    "lostConfirm": "Ces modifications suppriment des tables et des colonnes avec leurs données :",
+    "notRun": "Ces instructions n'ont pas été exécutées. La base a été relue : ces modifications doivent être refaites."
   },
   "snapshot": {
     "save": "Enregistrer comme snapshot…",

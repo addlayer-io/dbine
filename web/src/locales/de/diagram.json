@@ -98,7 +98,8 @@
     "renameBlocked": "Im Diagramm lässt sich eine vorhandene Spalte nicht umbenennen: Verwenden Sie „Umbenennen…“ im Explorer",
     "relationsDropped_one": "{{count}} Beziehung entfernt, die nicht mehr vorhandene Spalten verwendete",
     "relationsDropped_other": "{{count}} Beziehungen entfernt, die nicht mehr vorhandene Spalten verwendeten",
-    "viewScript": "Skript anzeigen"
+    "viewScript": "Skript anzeigen",
+    "checksDependents": "Diese CHECK-Einschränkungen werden ebenfalls gelöscht:"
   },
   "relation": {
     "title": "Neue Beziehung",
@@ -109,7 +110,9 @@
     "sameColumn": "Eine Spalte kann nicht mit sich selbst verknüpft werden",
     "exists": "Diese Beziehung existiert bereits",
     "typeMismatch": "Die Typen stimmen nicht überein: {{from}} und {{to}}",
-    "targetNotUnique": "{{column}} ist weder Primärschlüssel noch eindeutig: Die Engine kann die Beziehung ablehnen"
+    "targetNotUnique": "{{column}} ist weder Primärschlüssel noch eindeutig: Die Engine kann die Beziehung ablehnen",
+    "tooLongBytes": "Der Name überschreitet {{max}} Bytes, die vom Engine maximal unterstützte Länge",
+    "tooLongChars": "Der Name überschreitet {{max}} Zeichen, die vom Engine maximal unterstützte Länge"
   },
   "review": {
     "title": "Skript der Änderungen",
@@ -118,7 +121,8 @@
     "applied_one": "{{count}} Anweisung angewendet",
     "applied_other": "{{count}} Anweisungen angewendet",
     "lost": "Sie werden samt Daten gelöscht:",
-    "lostConfirm": "Diese Änderungen löschen Tabellen und Spalten samt Daten:"
+    "lostConfirm": "Diese Änderungen löschen Tabellen und Spalten samt Daten:",
+    "notRun": "Diese Anweisungen wurden nicht ausgeführt. Die Datenbank wurde neu eingelesen: Diese Änderungen müssen erneut vorgenommen werden."
   },
   "snapshot": {
     "save": "Als Snapshot speichern…",

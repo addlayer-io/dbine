@@ -108,7 +108,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL em colunas que não aceitam nulos ({{columns}}).",
     "optionRequired": "Falta preencher: {{option}}.",
     "columnOptionMissing": "{{column}}: falta {{option}}.",
-    "unnamed": "(sem nome)"
+    "unnamed": "(sem nome)",
+    "checkDropped": "O CHECK «{{check}}» usa {{columns}}, que será excluída: ele é excluído junto com a coluna"
   },
   "alter": {
     "menu": "Modificar…",

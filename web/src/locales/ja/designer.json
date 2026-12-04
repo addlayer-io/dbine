@@ -104,7 +104,8 @@
     "setNullOnNotNull": "{{label}}: NULL を許可しない列({{columns}})に SET NULL が指定されています。",
     "optionRequired": "未入力の項目があります: {{option}}。",
     "columnOptionMissing": "{{column}}: {{option}} が未指定です。",
-    "unnamed": "(名前なし)"
+    "unnamed": "(名前なし)",
+    "checkDropped": "CHECK「{{check}}」は削除される {{columns}} を使用しています。列と一緒に削除されます"
   },
   "alter": {
     "menu": "変更…",

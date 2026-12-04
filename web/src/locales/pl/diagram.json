@@ -106,7 +106,8 @@
     "relationsDropped_few": "Usunięto {{count}} relacje używające kolumn, których już nie ma",
     "relationsDropped_many": "Usunięto {{count}} relacji używających kolumn, których już nie ma",
     "relationsDropped_other": "Usunięto {{count}} relacji używającej kolumn, których już nie ma",
-    "viewScript": "Pokaż skrypt"
+    "viewScript": "Pokaż skrypt",
+    "checksDependents": "Usunięte zostaną też te ograniczenia CHECK:"
   },
   "relation": {
     "title": "Nowa relacja",
@@ -117,7 +118,9 @@
     "sameColumn": "Kolumna nie może być powiązana sama ze sobą",
     "exists": "Ta relacja już istnieje",
     "typeMismatch": "Typy nie pasują do siebie: {{from}} i {{to}}",
-    "targetNotUnique": "{{column}} nie jest kluczem głównym ani unikalnym: silnik może odrzucić relację"
+    "targetNotUnique": "{{column}} nie jest kluczem głównym ani unikalnym: silnik może odrzucić relację",
+    "tooLongBytes": "Nazwa przekracza {{max}} bajtów, czyli maksimum obsługiwane przez silnik",
+    "tooLongChars": "Nazwa przekracza {{max}} znaków, czyli maksimum obsługiwane przez silnik"
   },
   "review": {
     "title": "Skrypt zmian",
@@ -128,7 +131,8 @@
     "applied_many": "Zastosowano {{count}} instrukcji",
     "applied_other": "Zastosowano {{count}} instrukcji",
     "lost": "Zostaną usunięte wraz z danymi:",
-    "lostConfirm": "Te zmiany usuwają tabele i kolumny wraz z danymi:"
+    "lostConfirm": "Te zmiany usuwają tabele i kolumny wraz z danymi:",
+    "notRun": "Te instrukcje nie zostały wykonane. Baza została odczytana ponownie: te zmiany trzeba wprowadzić od nowa."
   },
   "snapshot": {
     "save": "Zapisz jako snapshot…",

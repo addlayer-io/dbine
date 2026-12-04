@@ -104,7 +104,8 @@
     "setNullOnNotNull": "{{label}}：对不允许空值的列使用了 SET NULL（{{columns}}）。",
     "optionRequired": "必填：{{option}}。",
     "columnOptionMissing": "{{column}}：缺少 {{option}}。",
-    "unnamed": "（未命名）"
+    "unnamed": "（未命名）",
+    "checkDropped": "CHECK “{{check}}”使用了即将删除的 {{columns}}：它会随该列一起删除"
   },
   "alter": {
     "menu": "修改…",

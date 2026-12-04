@@ -108,7 +108,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL su colonne che non ammettono null ({{columns}}).",
     "optionRequired": "Da compilare: {{option}}.",
     "columnOptionMissing": "{{column}}: manca {{option}}.",
-    "unnamed": "(senza nome)"
+    "unnamed": "(senza nome)",
+    "checkDropped": "Il CHECK «{{check}}» usa {{columns}}, che viene eliminata: viene eliminato insieme alla colonna"
   },
   "alter": {
     "menu": "Modifica…",

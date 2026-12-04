@@ -108,7 +108,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL on columns that don't allow nulls ({{columns}}).",
     "optionRequired": "Required: {{option}}.",
     "columnOptionMissing": "{{column}}: {{option}} is missing.",
-    "unnamed": "(unnamed)"
+    "unnamed": "(unnamed)",
+    "checkDropped": "The CHECK “{{check}}” uses {{columns}}, which is being dropped: it is dropped along with the column"
   },
   "alter": {
     "menu": "Modify…",

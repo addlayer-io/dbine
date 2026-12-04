@@ -94,7 +94,8 @@
     "nameTaken": "数据库中已有名为“{{name}}”的表",
     "renameBlocked": "在关系图中无法重命名现有列：请在资源管理器中使用“重命名…”",
     "relationsDropped_other": "已移除 {{count}} 个使用了已不存在的列的关系",
-    "viewScript": "查看脚本"
+    "viewScript": "查看脚本",
+    "checksDependents": "以下 CHECK 约束也会被删除："
   },
   "relation": {
     "title": "新建关系",
@@ -105,7 +106,9 @@
     "sameColumn": "列不能与自身建立关系",
     "exists": "该关系已存在",
     "typeMismatch": "类型不匹配：{{from}} 和 {{to}}",
-    "targetNotUnique": "{{column}} 既不是主键也不唯一：引擎可能会拒绝该关系"
+    "targetNotUnique": "{{column}} 既不是主键也不唯一：引擎可能会拒绝该关系",
+    "tooLongBytes": "名称超过 {{max}} 字节，已超出引擎允许的最大长度",
+    "tooLongChars": "名称超过 {{max}} 个字符，已超出引擎允许的最大长度"
   },
   "review": {
     "title": "更改脚本",
@@ -113,7 +116,8 @@
     "openAsQuery": "作为查询打开",
     "applied_other": "已应用 {{count}} 条语句",
     "lost": "将连同数据一起删除：",
-    "lostConfirm": "这些更改会删除表和列及其数据："
+    "lostConfirm": "这些更改会删除表和列及其数据：",
+    "notRun": "这些语句未执行。数据库已重新读取：需要重新进行这些更改。"
   },
   "snapshot": {
     "save": "另存为快照…",

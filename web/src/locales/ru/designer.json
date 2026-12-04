@@ -110,7 +110,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL для столбцов, не допускающих NULL ({{columns}}).",
     "optionRequired": "Обязательно: {{option}}.",
     "columnOptionMissing": "{{column}}: не указано {{option}}.",
-    "unnamed": "(без имени)"
+    "unnamed": "(без имени)",
+    "checkDropped": "Ограничение CHECK «{{check}}» использует {{columns}}, что удаляется: оно удаляется вместе со столбцом"
   },
   "alter": {
     "menu": "Изменить…",

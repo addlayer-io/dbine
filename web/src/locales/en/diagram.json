@@ -99,7 +99,8 @@
     "renameBlocked": "In the diagram an existing column can't be renamed: use “Rename…” from the explorer",
     "relationsDropped_one": "{{count}} relation that used columns no longer there was removed",
     "relationsDropped_other": "{{count}} relations that used columns no longer there were removed",
-    "viewScript": "View script"
+    "viewScript": "View script",
+    "checksDependents": "These CHECK constraints are also dropped:"
   },
   "relation": {
     "title": "New relation",
@@ -110,7 +111,9 @@
     "sameColumn": "A column can't relate to itself",
     "exists": "That relation already exists",
     "typeMismatch": "The types don't match: {{from}} and {{to}}",
-    "targetNotUnique": "{{column}} is neither a primary key nor unique: the engine may reject the relation"
+    "targetNotUnique": "{{column}} is neither a primary key nor unique: the engine may reject the relation",
+    "tooLongBytes": "The name exceeds {{max}} bytes, the longest the engine allows",
+    "tooLongChars": "The name exceeds {{max}} characters, the longest the engine allows"
   },
   "review": {
     "title": "Script of the changes",
@@ -119,7 +122,8 @@
     "applied_one": "{{count}} statement applied",
     "applied_other": "{{count}} statements applied",
     "lost": "They are dropped, with their data:",
-    "lostConfirm": "These changes delete tables and columns with their data:"
+    "lostConfirm": "These changes delete tables and columns with their data:",
+    "notRun": "These statements were not run. The database was reloaded: those changes have to be made again."
   },
   "snapshot": {
     "save": "Save as snapshot…",

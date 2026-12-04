@@ -94,7 +94,8 @@
     "nameTaken": "Tabel «{{name}}» sudah ada di basis data",
     "renameBlocked": "Di diagram, kolom yang sudah ada tidak dapat diganti namanya: gunakan «Ganti nama…» dari penjelajah",
     "relationsDropped_other": "{{count}} relasi yang memakai kolom yang sudah tidak ada dihapus",
-    "viewScript": "Lihat skrip"
+    "viewScript": "Lihat skrip",
+    "checksDependents": "Batasan CHECK berikut juga dihapus:"
   },
   "relation": {
     "title": "Relasi baru",
@@ -105,7 +106,9 @@
     "sameColumn": "Kolom tidak dapat berelasi dengan dirinya sendiri",
     "exists": "Relasi itu sudah ada",
     "typeMismatch": "Tipe tidak cocok: {{from}} dan {{to}}",
-    "targetNotUnique": "{{column}} bukan kunci primer maupun unik: mesin dapat menolak relasi"
+    "targetNotUnique": "{{column}} bukan kunci primer maupun unik: mesin dapat menolak relasi",
+    "tooLongBytes": "Nama melebihi {{max}} byte, batas terpanjang yang didukung mesin",
+    "tooLongChars": "Nama melebihi {{max}} karakter, batas terpanjang yang didukung mesin"
   },
   "review": {
     "title": "Skrip perubahan",
@@ -113,7 +116,8 @@
     "openAsQuery": "Buka sebagai kueri",
     "applied_other": "{{count}} pernyataan diterapkan",
     "lost": "Akan dihapus beserta datanya:",
-    "lostConfirm": "Perubahan ini menghapus tabel dan kolom beserta datanya:"
+    "lostConfirm": "Perubahan ini menghapus tabel dan kolom beserta datanya:",
+    "notRun": "Pernyataan ini tidak dijalankan. Basis data dibaca ulang: perubahan tersebut harus dilakukan lagi."
   },
   "snapshot": {
     "save": "Simpan sebagai snapshot…",

@@ -104,7 +104,8 @@
     "setNullOnNotNull": "{{label}}: NULL을 허용하지 않는 열({{columns}})에 SET NULL이 설정되었습니다.",
     "optionRequired": "입력해야 할 항목: {{option}}.",
     "columnOptionMissing": "{{column}}: {{option}}이(가) 없습니다.",
-    "unnamed": "(이름 없음)"
+    "unnamed": "(이름 없음)",
+    "checkDropped": "CHECK 「{{check}}」이(가) 삭제되는 {{columns}}을(를) 사용합니다. 열과 함께 삭제됩니다"
   },
   "alter": {
     "menu": "수정…",

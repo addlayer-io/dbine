@@ -102,7 +102,8 @@
     "relationsDropped_one": "Foi removido {{count}} relacionamento que usava colunas que não existem mais",
     "relationsDropped_many": "Foram removidos {{count}} relacionamentos que usavam colunas que não existem mais",
     "relationsDropped_other": "Foram removidos {{count}} relacionamentos que usavam colunas que não existem mais",
-    "viewScript": "Ver script"
+    "viewScript": "Ver script",
+    "checksDependents": "Estas restrições CHECK também serão excluídas:"
   },
   "relation": {
     "title": "Novo relacionamento",
@@ -113,7 +114,9 @@
     "sameColumn": "Uma coluna não se relaciona consigo mesma",
     "exists": "Esse relacionamento já existe",
     "typeMismatch": "Os tipos não coincidem: {{from}} e {{to}}",
-    "targetNotUnique": "{{column}} não é chave primária nem única: o motor pode rejeitar o relacionamento"
+    "targetNotUnique": "{{column}} não é chave primária nem única: o motor pode rejeitar o relacionamento",
+    "tooLongBytes": "O nome excede {{max}} bytes, o máximo que o mecanismo admite",
+    "tooLongChars": "O nome excede {{max}} caracteres, o máximo que o mecanismo admite"
   },
   "review": {
     "title": "Script das alterações",
@@ -123,7 +126,8 @@
     "applied_many": "{{count}} comandos aplicados",
     "applied_other": "{{count}} comandos aplicados",
     "lost": "Serão excluídas, com seus dados:",
-    "lostConfirm": "Estas alterações excluem tabelas e colunas com seus dados:"
+    "lostConfirm": "Estas alterações excluem tabelas e colunas com seus dados:",
+    "notRun": "Estas instruções não foram executadas. O banco foi relido: é preciso refazer essas alterações."
   },
   "snapshot": {
     "save": "Salvar como snapshot…",

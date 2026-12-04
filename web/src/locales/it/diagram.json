@@ -102,7 +102,8 @@
     "relationsDropped_one": "È stata rimossa {{count}} relazione che usava colonne non più presenti",
     "relationsDropped_many": "Sono state rimosse {{count}} relazioni che usavano colonne non più presenti",
     "relationsDropped_other": "Sono state rimosse {{count}} relazioni che usavano colonne non più presenti",
-    "viewScript": "Mostra script"
+    "viewScript": "Mostra script",
+    "checksDependents": "Vengono eliminati anche questi vincoli CHECK:"
   },
   "relation": {
     "title": "Nuova relazione",
@@ -113,7 +114,9 @@
     "sameColumn": "Una colonna non può essere in relazione con se stessa",
     "exists": "Questa relazione esiste già",
     "typeMismatch": "I tipi non corrispondono: {{from}} e {{to}}",
-    "targetNotUnique": "{{column}} non è né chiave primaria né univoca: il motore può rifiutare la relazione"
+    "targetNotUnique": "{{column}} non è né chiave primaria né univoca: il motore può rifiutare la relazione",
+    "tooLongBytes": "Il nome supera {{max}} byte, il massimo consentito dal motore",
+    "tooLongChars": "Il nome supera {{max}} caratteri, il massimo consentito dal motore"
   },
   "review": {
     "title": "Script delle modifiche",
@@ -123,7 +126,8 @@
     "applied_many": "{{count}} istruzioni applicate",
     "applied_other": "{{count}} istruzioni applicate",
     "lost": "Vengono eliminate, con i loro dati:",
-    "lostConfirm": "Queste modifiche eliminano tabelle e colonne con i loro dati:"
+    "lostConfirm": "Queste modifiche eliminano tabelle e colonne con i loro dati:",
+    "notRun": "Queste istruzioni non sono state eseguite. Il database è stato riletto: è necessario rifare quelle modifiche."
   },
   "snapshot": {
     "save": "Salva come snapshot…",
