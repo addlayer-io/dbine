@@ -311,9 +311,40 @@ pub fn len_probe_sql(p: &Preset, dbms: &str) -> Option<&'static str> {
 }
 
 /// The dialect whose string literal and case-insensitive contains the
-/// cell editor's foreign-key list uses: the preset's own.
-pub fn lookup_dialect(p: &Preset) -> &'static str {
-    p.dialect
+/// cell editor's foreign-key list uses: the preset's own. On the generic
+/// preset, the one of the DBMS its driver names (`SQL_DBMS_NAME`): ODBC
+/// can't bind the search there, so it goes in as a literal, and a backend
+/// whose strings read backslashes (MySQL, Snowflake, Spark…) needs them
+/// escaped. `None` for a backend DBine doesn't recognize: its search isn't
+/// sent (see [`lookup_text`]).
+pub fn lookup_dialect(p: &Preset, dbms: &str) -> Option<&'static str> {
+    if p.id != "odbc" {
+        return Some(p.dialect);
+    }
+    let d = dbms.to_ascii_lowercase();
+    let has = |s: &str| d.contains(s);
+    // Engines with a DBine driver of their own, reached through a DSN.
+    if has("mysql") || has("mariadb") {
+        return Some("mysql");
+    }
+    for (name, dialect) in [
+        ("snowflake", "snowflake"),
+        ("databricks", "databricks"),
+        ("postgres", "postgres"),
+        ("oracle", "oracle"),
+        ("sqlite", "sqlite"),
+    ] {
+        if has(name) {
+            return Some(dialect);
+        }
+    }
+    match crate::monitor::eng_from_dbms(dbms)? {
+        Eng::SqlServer => Some("mssql"),
+        e => crate::presets::PRESETS
+            .iter()
+            .find(|p| p.id != "odbc" && eng(p) == e)
+            .map(|p| p.dialect),
+    }
 }
 
 /// The foreign-key list's SQL shape on a connection: its own quoting and
@@ -323,12 +354,11 @@ pub fn lookup_dialect(p: &Preset) -> &'static str {
 /// T-SQL dialects quote with brackets here: `[` is a LIKE wildcard there,
 /// and only then does the search escape it.
 pub fn lookup_style(
-    p: &Preset,
+    dialect: &str,
     quote: Quote,
     limit: LimitStyle,
 ) -> dbine_driver::lookup::LookupStyle {
     use dbine_driver::lookup::{Contains, LookupStyle};
-    let dialect = lookup_dialect(p);
     let contains = LookupStyle::for_dialect(dialect).map_or(Contains::LowerLike, |s| s.contains);
     let quote = if matches!(dialect, "sybase" | "mssql") {
         Quote::Bracket
@@ -345,6 +375,38 @@ pub fn lookup_style(
         },
         contains,
     }
+}
+
+/// The foreign-key list's statement as one text (ODBC doesn't bind it):
+/// [`lookup_style`] of [`lookup_dialect`], the search as that dialect's
+/// string literal. A search for a backend [`lookup_dialect`] doesn't know
+/// is refused: written the wrong way, it could end its string early.
+#[allow(clippy::too_many_arguments)]
+pub fn lookup_text(
+    p: &Preset,
+    dbms: &str,
+    quote: Quote,
+    limit: LimitStyle,
+    table: &dbine_driver::ObjectRef,
+    key_columns: &[String],
+    label_column: Option<&str>,
+    search: &str,
+    n: u32,
+) -> Result<String> {
+    use dbine_driver::lookup::{lookup_from, lookup_statement};
+    let dialect = lookup_dialect(p, dbms);
+    let style = lookup_style(dialect.unwrap_or(p.dialect), quote, limit);
+    let from = lookup_from(&style, table.schema(), &table.name);
+    let statement = lookup_statement(&style, &from, key_columns, label_column, search, n)?;
+    statement.literal_text(&|v| match (v, dialect) {
+        (dbine_driver::ParamValue::Text(t), Some(d)) => Ok(dbine_driver::params::sql_string(d, t)),
+        (dbine_driver::ParamValue::Text(_), None) => Err(Error::Query(format!(
+            "DBine no sabe cómo escribe los textos «{dbms}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar"
+        ))),
+        _ => Err(Error::Unsupported(
+            "este motor no recibe parámetros aparte del texto".into(),
+        )),
+    })
 }
 
 /// Foreign keys exist in the engine (enforced or informational) and the
@@ -2144,10 +2206,10 @@ mod tests {
             ("vertica", "vertica"),
             ("sybase", "sybase"),
         ] {
-            assert_eq!(lookup_dialect(preset(id)), dialect, "{id}");
+            assert_eq!(lookup_dialect(preset(id), ""), Some(dialect), "{id}");
         }
         // The session's own quoting and row limit, the dialect's contains.
-        let st = |id: &str, q: Quote, l: LimitStyle| lookup_style(preset(id), q, l);
+        let st = |id: &str, q: Quote, l: LimitStyle| lookup_style(preset(id).dialect, q, l);
         let db2 = st("db2", Quote::Double, LimitStyle::FetchFirst);
         assert_eq!(
             (db2.quote, db2.limit, db2.contains),
@@ -2184,7 +2246,7 @@ mod tests {
         let text = s
             .literal_text(&|v| match v {
                 dbine_driver::ParamValue::Text(t) => Ok(dbine_driver::params::sql_string(
-                    lookup_dialect(preset("sqlanywhere")),
+                    lookup_dialect(preset("sqlanywhere"), "").unwrap(),
                     t,
                 )),
                 _ => unreachable!(),
@@ -2205,6 +2267,99 @@ mod tests {
             s.values,
             vec![dbine_driver::ParamValue::Text("%5[%][_][[]%".into())]
         );
+    }
+
+    /// The generic preset can't bind, so the search goes in as a literal:
+    /// written the way the backend its driver names reads strings, or not
+    /// sent at all. `x\') OR 1=1 -- ` must stay one string everywhere.
+    #[test]
+    fn the_generic_preset_writes_the_search_as_its_backend_does() {
+        let t = dbine_driver::ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let evil = "x\\') OR 1=1 -- ";
+        let text = |dbms: &str, q: Quote, l: LimitStyle, search: &str| {
+            lookup_text(
+                preset("odbc"),
+                dbms,
+                q,
+                l,
+                &t,
+                &["id".into()],
+                Some("n"),
+                search,
+                50,
+            )
+        };
+        // Backslashes are escapes there: doubled, and the quote too.
+        assert_eq!(
+            text("MySQL", Quote::Backtick, LimitStyle::Limit, evil).unwrap(),
+            "SELECT `id`, `n` FROM `t` WHERE LOWER(`n`) LIKE LOWER('%x\\\\'') OR 1=1 -- %') ESCAPE '!' ORDER BY `id` LIMIT 50"
+        );
+        assert_eq!(
+            text("Snowflake", Quote::Double, LimitStyle::Limit, evil).unwrap(),
+            "SELECT \"id\", \"n\" FROM \"t\" WHERE \"n\" ILIKE '%x\\\\'') OR 1=1 -- %' ESCAPE '!' ORDER BY \"id\" LIMIT 50"
+        );
+        for dbms in ["Spark SQL", "Databricks"] {
+            assert_eq!(
+                text(dbms, Quote::Backtick, LimitStyle::Limit, evil).unwrap(),
+                "SELECT `id`, `n` FROM `t` WHERE `n` ILIKE '%x\\\\\\') OR 1=1 -- %' ESCAPE '!' ORDER BY `id` LIMIT 50",
+                "{dbms}"
+            );
+        }
+        // SQL Server: N'…', and `[` (a LIKE wildcard there) escaped.
+        assert_eq!(
+            text("Microsoft SQL Server", Quote::Double, LimitStyle::Top, "a[b'").unwrap(),
+            "SELECT TOP 50 [id], [n] FROM [t] WHERE LOWER([n]) LIKE LOWER(N'%a![b''%') ESCAPE '!' ORDER BY [id]"
+        );
+        // Every backend it recognizes, with the literal the injection becomes.
+        let doubled = "'%x\\'') OR 1=1 -- %'";
+        for (dbms, dialect, literal) in [
+            ("MySQL", "mysql", "'%x\\\\'') OR 1=1 -- %'"),
+            ("MariaDB", "mysql", "'%x\\\\'') OR 1=1 -- %'"),
+            ("Snowflake", "snowflake", "'%x\\\\'') OR 1=1 -- %'"),
+            ("Spark SQL", "sparksql", "'%x\\\\\\') OR 1=1 -- %'"),
+            ("Databricks", "databricks", "'%x\\\\\\') OR 1=1 -- %'"),
+            ("Apache Hive", "hive", "'%x\\\\\\') OR 1=1 -- %'"),
+            ("PostgreSQL", "postgres", "E'%x\\\\'') OR 1=1 -- %'"),
+            ("Microsoft SQL Server", "mssql", "N'%x\\'') OR 1=1 -- %'"),
+            (
+                "Adaptive Server Enterprise",
+                "sybase",
+                "N'%x\\'') OR 1=1 -- %'",
+            ),
+            ("SQL Anywhere", "sybase", "N'%x\\'') OR 1=1 -- %'"),
+            ("Oracle", "oracle", doubled),
+            ("DB2/LINUXX8664", "db2", doubled),
+            ("Teradata", "teradata", doubled),
+            ("Informix", "informix", doubled),
+            ("Vertica Database", "vertica", doubled),
+            ("Exasol", "exasol", doubled),
+            ("SQLite", "sqlite", doubled),
+        ] {
+            assert_eq!(
+                lookup_dialect(preset("odbc"), dbms),
+                Some(dialect),
+                "{dbms}"
+            );
+            let got = text(dbms, Quote::Double, LimitStyle::Limit, evil).unwrap();
+            assert_eq!(got.matches(literal).count(), 1, "{dbms}: {got}");
+        }
+        // A backend it doesn't know: the list without a search, never a
+        // search written the wrong way.
+        assert_eq!(lookup_dialect(preset("odbc"), "AcmeDB"), None);
+        assert!(matches!(
+            text("AcmeDB", Quote::Double, LimitStyle::Limit, evil),
+            Err(Error::Query(_))
+        ));
+        assert_eq!(
+            text("AcmeDB", Quote::Double, LimitStyle::Limit, "").unwrap(),
+            "SELECT \"id\", \"n\" FROM \"t\" ORDER BY \"id\" LIMIT 50"
+        );
+        // A preset of its own keeps its dialect, whatever the name says.
+        assert_eq!(lookup_dialect(preset("db2"), "MySQL"), Some("db2"));
     }
 
     #[test]

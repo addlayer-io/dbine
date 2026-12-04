@@ -1737,9 +1737,9 @@ impl Session for OdbcSession {
         Some(Arc::new(move || inner.slot.cancel(api)))
     }
 
-    /// The cell editor's foreign-key list in the preset's SQL
-    /// ([`design::lookup_style`]), the search one string literal of its
-    /// dialect.
+    /// The cell editor's foreign-key list in the preset's SQL, the search
+    /// one string literal of its dialect (the generic preset's: its
+    /// backend's, [`design::lookup_text`]).
     async fn lookup_rows(
         &mut self,
         table: &ObjectRef,
@@ -1748,26 +1748,26 @@ impl Session for OdbcSession {
         search: &str,
         limit: u32,
     ) -> Result<Vec<dbine_driver::LookupRow>> {
-        let style = design::lookup_style(self.preset, self.quote, self.limit);
-        let from = qualified_name(style.quote, table.schema(), &table.name);
-        let statement = dbine_driver::lookup::lookup_statement(
-            &style,
-            &from,
+        use dbine_driver::lookup::{rows_of, LOOKUP_MAX};
+        let text = design::lookup_text(
+            self.preset,
+            &self.dbms,
+            self.quote,
+            self.limit,
+            table,
             key_columns,
             label_column,
             search,
             limit,
         )?;
-        let dialect = design::lookup_dialect(self.preset);
-        let literal = move |s: &str| dbine_driver::params::sql_string(dialect, s);
-        dbine_driver::lookup::run_lookup(
-            self,
-            &statement,
-            &literal,
-            key_columns.len(),
-            label_column.is_some(),
-        )
-        .await
+        let mut out = QueryOutcome::default();
+        self.execute(&text, LOOKUP_MAX as usize, &mut out).await?;
+        Ok(out
+            .results
+            .iter()
+            .find(|r| !r.columns.is_empty())
+            .map(|r| rows_of(r, key_columns, label_column))
+            .unwrap_or_default())
     }
 
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
