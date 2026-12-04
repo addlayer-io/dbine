@@ -420,10 +420,168 @@ returns `Error::Unsupported` (the editor then offers nothing extra; the Tauri
 command `function_catalog` turns it into an empty list). Each entry is a
 `FunctionInfo` with `name`, `kind`, `args`, `returns`, `description` and
 `schema`. `kind` is one of `Scalar`, `Aggregate`, `Window`, `Table`,
-`Operator` (MongoDB and CouchDB operators) or `Command` (Redis and etcd). A
+`Operator` (MongoDB and CouchDB operators), `Command` (Redis and etcd) or
+`Procedure` (stored procedures, offered only after `EXEC` and `CALL`: see
+[Smarter SQL completion](#procedures-after-exec-and-call)). A
 read-only session forwards the call. Documentation catalogs are text files with
 one entry per line, `<kind> name(args) [-> returns] [since=x.y] [until=x.y]`,
 read with `functions::parse_catalog(text, version)`.
+
+## Smarter SQL completion
+
+On top of names and functions, the SQL and CQL editors write the parts of a
+statement that follow from the database's structure: the columns behind a
+`*`, a join's condition, a table's alias, an `INSERT` or `UPDATE` column list,
+and a call's parameters. It runs in query tabs and in a notebook's SQL cells
+on a connection. DataFrame SQL cells get `*` expansion, aliases and signature
+help from DuckDB's catalog, but no JOIN conditions, column lists or routine
+parameters, since their tables have no keys or routines. The non-SQL
+consoles (MongoDB, Redis, the vector engines'), DAX, q and GraphQL keep their
+own completion. What each engine gives (foreign keys, routine parameters) is
+in [Engine support](engine-support.md#smarter-sql-completion).
+
+Everything is computed in the editor from what it already has or reads once:
+nothing goes to the server on each keystroke.
+
+### Expand `*`
+
+**Tab** with the caret on a `*` or `t.*` of a select list (just before or just
+after it) replaces it with the columns of the tables it stands for, joined with
+`, `. The same expansion is the item **Expand columns** when completion is
+asked for with ⌃Space on the star, and the quick fix of the `SELECT *`
+code-quality warning (hover the warning).
+
+- Only a star that is a select-list item: after `SELECT`, `DISTINCT`, `ALL`,
+  `TOP n` or a comma of the select list, and followed by a comma, `FROM`, a
+  blank or the end. `count(*)`, `a * b` and `SELECT 2 * 3` are never touched;
+  elsewhere Tab keeps indenting.
+- Only the statement under the caret, and its innermost query.
+- With one table, the bare column names; with several, each column is
+  qualified by its table's alias, or by the table's name when it has none
+  (`c.id, c.name, o.id, o.total`). `t.*` gives only that table's columns.
+- Names that need quoting are quoted as the engine quotes them.
+- When a table's columns aren't loaded yet, the editor loads them as the
+  explorer does, and the Tab expands once they arrive if the caret didn't move.
+
+Read-only editors don't expand.
+
+### JOIN conditions from foreign keys
+
+After `JOIN table [alias] ON ` the list opens by itself with the **whole
+condition** of each foreign key between the new table and the tables already
+in the query, first in the list: `c.id = o.customer_id`. In each condition
+the new table's column is on the left.
+
+- A key with several columns gives one condition, its pairs joined with
+  `AND` in the key's order.
+- A table joined to itself (`employees e JOIN employees e2 ON`) gets both
+  directions.
+- A key declared without the referenced columns (SQLite's bare
+  `REFERENCES parent`) pairs with the parent's primary key.
+- Each item's detail names the table the key points to ("Foreign key to
+  customers").
+
+After `JOIN `, the tables related by a foreign key to one already in the
+query come **first**, once each, with the detail "Related by foreign key to
+orders"; the other tables follow as usual.
+
+The keys are the ones the ER diagram and the [jump by foreign key](engine-support.md#jump-by-foreign-key)
+use (`Session::database_schema`). They are read **once per database**, the
+first time a JOIN or a column list needs them, and shared with the jump's
+five-minute cache. They are never read on engines that report no foreign keys
+nor on those whose metadata reads are billed (BigQuery).
+
+### Automatic aliases
+
+A table completed after `FROM`, `JOIN` or a comma of a `FROM` list is inserted
+with an alias: the initials of its words, in lower case (`order_items` →
+`oi`, `OrderItems` → `oi`, `customers` → `c`). A name that doesn't start with
+a letter gets a `t` in front (`2024_sales` → `t2s`). An alias already used in
+the statement, or a short SQL word (`as`, `in`, `is`, `on`, `or`, `to`, `by`,
+`set`, `top`…), gets `2`, `3`… after it (`c2`, `is2`).
+
+The alias is added only when nothing names the table already: the rest of the
+line has to be empty or start with `,`, `)`, `;` or a clause word (`WHERE`,
+`JOIN`, `ON`, `GROUP`, `ORDER`, `LIMIT`, `UNION`, `HAVING`…). Never after
+`INTO`, `UPDATE`, `DELETE FROM` or `TABLE`, and never in CQL, which has no
+table aliases.
+
+Settings › General › **Add aliases automatically** turns it off (on by
+default).
+
+### Column lists
+
+- `INSERT INTO table ` offers `(a, b, c) VALUES (…)`: the column list and a
+  field per value, named after its column, to move through with Tab.
+- `UPDATE table [alias] SET ` offers `a = …, b = …`, an empty field per value.
+
+The list opens by itself after the blank and the item is first. Identity and
+auto-increment columns (those the engine reports as auto-increment, and
+`GENERATED … AS IDENTITY`) and computed ones (`GENERATED ALWAYS AS (…)`,
+SQL Server's `AS (…) [PERSISTED]`, `rowversion`, and `timestamp` on SQL Server
+and SAP ASE, where the server writes it) are left out. The flags come from the
+database's structure where it was read for foreign keys, else from the
+columns the explorer loaded for that table (loaded on demand, as for `*`).
+Read-only editors don't offer it.
+
+### Signature help
+
+Inside a call's parentheses a tooltip above the line shows the function's
+signature with the **current parameter in bold**:
+`total_cliente(p_cliente bigint, p_desde date) → numeric`. Optional
+parameters are in brackets, `OUT`, `INOUT` and `VARIADIC` ones carry their
+mode, and `+N overloads` says the name has other signatures (the one shown is
+the first that has enough parameters for the argument under the caret).
+
+- The argument under the caret is counted at the call's own commas: nested
+  calls, strings and comments don't count.
+- `EXEC p @b = 1, @a = ` (T-SQL named arguments, in any order) highlights the
+  parameter named.
+- Not in lists that aren't calls: `INSERT INTO t (…)`, `IN (…)`, `VALUES (…)`,
+  a `CREATE FUNCTION`'s parameter list.
+- The parameters come from the engine for the user's own functions and
+  procedures (`Session::routine_parameters`, below). For the rest the
+  catalog's signature is read as parameters when it is written as
+  `name type, …`; otherwise the tooltip shows it whole, with nothing in bold.
+- It follows the caret and the text, on documents of up to 500,000 characters.
+
+### Procedures after `EXEC` and `CALL`
+
+After `EXEC`, `EXECUTE`, `EXECUTE PROCEDURE` or `CALL` the editor offers the
+database's procedures (`Procedure` entries of the function catalog), with
+their schema. Picking one inserts it with its parameters as fields to fill:
+
+- the T-SQL dialects (SQL Server, Azure SQL, Synapse, Fabric, Babelfish, SAP
+  ASE and SAP SQL Anywhere):
+  `dbo.close_month @month = …, @total = … OUTPUT` (`OUTPUT` on the out and
+  in/out parameters);
+- everywhere else: `close_month(p_month)`, each name a field.
+
+Without known parameters it inserts the name and a blank (T-SQL) or `name()`
+with the caret inside.
+
+### When routine parameters are read
+
+A routine's parameters are read **once per routine, connection and database**, the first
+time a call to it, or its procedure item, needs them, and kept while the app
+runs. Only the user's routines (a function with a schema, or a procedure) are
+asked for; built-ins use the catalog. The read runs on the connection's
+metadata session with a 10-second limit. A failure (a timeout, an error)
+shows no error: the editor keeps the catalog's signature and asks again only
+after 30 seconds. An answer is kept even when it is empty; a driver host older
+than the call answers like an engine without routine parameters, with an
+empty list.
+
+### Contract
+
+`Session::routine_parameters(&ObjectRef)` returns one `RoutineSignature` per
+overload: `params` (`name`, `data_type`, `mode` `In`, `Out`, `InOut` or
+`Variadic`, `has_default`) and `returns` (empty for a procedure). The routine
+is named as its `function_catalog` entry is: `schema` is the entry's schema,
+`name` its name. An unknown routine answers an empty list, and an engine
+without them `Error::Unsupported`, which the Tauri command
+`routine_parameters` turns into an empty list. A read-only session forwards
+it, and the plugin protocol carries it as `Call::RoutineParameters`.
 
 ## Compare a query with another
 
