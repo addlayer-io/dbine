@@ -372,19 +372,22 @@ fn dax_first_word(unit: &str) -> &str {
 /// statements while the guard reads it as part of a word (NBSP, the
 /// Unicode spaces, line and paragraph separators, BOM): refused.
 fn ambiguous_space(sql: &str) -> Option<char> {
-    sql.chars().find(|&c| {
-        matches!(
-            c,
-            '\u{85}' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-                ..='\u{200b}'
-                    | '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202f}'
-                    | '\u{205f}'
-                    | '\u{3000}'
-                    | '\u{feff}'
-        )
-    })
+    sql.chars().find(|&c| is_ambiguous_space(c))
+}
+
+/// One of the characters [`first_write_in`] refuses as an ambiguous space.
+pub(crate) fn is_ambiguous_space(c: char) -> bool {
+    matches!(
+        c,
+        '\u{85}' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200b}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
 }
 
 /// A carriage return not followed by a line feed. PostgreSQL ends a `--`

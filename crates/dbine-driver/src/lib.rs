@@ -46,6 +46,7 @@ pub mod sort;
 pub mod sql;
 pub mod stats;
 pub mod transfer;
+pub mod value_search;
 pub mod vector;
 pub mod vector_search;
 pub mod write;
@@ -89,6 +90,9 @@ pub use scheduler::{
     SchedulerInfo, SchedulerItem, SchedulerKind, SchedulerList, SECRET_MASK,
 };
 pub use sort::SortKey;
+pub use value_search::{
+    KeyPart, ValueColumn, ValueHit, ValueKind, ValueMatch, ValueSearch, ValueSearchReport,
+};
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,

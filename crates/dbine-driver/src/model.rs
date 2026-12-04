@@ -30,7 +30,7 @@ pub struct SchemaInfo {
 }
 
 /// Which object a call is about.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectRef {
     pub kind: String,
     pub schema: Option<String>,
