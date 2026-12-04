@@ -231,6 +231,48 @@ async fn finds_on(id: &str, env: &str) {
     result.unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
+/// A session with `NO_BACKSLASH_ESCAPES` (a server's or a user's mode):
+/// the value is bound, so a `\` in it is found either way.
+async fn finds_backslashes_on(id: &str, env: &str) {
+    let Some(c) = cfg(env, id) else {
+        return;
+    };
+    let d = driver(id);
+    let mut rw = d.connect(&c, None).await.unwrap();
+    let db = unique("dbine_vs");
+    exec(&mut rw, &format!("CREATE DATABASE `{db}`"))
+        .await
+        .unwrap();
+    let result = async {
+        create_sample(&mut rw, &db, "t").await?;
+        let mut s = d.connect(&c, None).await.map_err(|e| e.to_string())?;
+        exec(
+            &mut s,
+            "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')",
+        )
+        .await?;
+        let mut ro: Box<dyn Session> =
+            Box::new(ReadOnlySession::with_dialect(s, d.script_dialect()));
+        let t = table(&db, "t");
+        let cols = ro.columns(&t).await.map_err(|e| e.to_string())?;
+        let sv = search(&t, &cols, NASTY, ValueMatch::Contains, false, &[]);
+        let r = sql::run(ro.as_mut(), d.as_ref(), &sv)
+            .await
+            .map_err(|e| e.to_string())?;
+        check(hits(&r) == set(&[("2", "name")]), format!("{:?}", hits(&r)))
+    }
+    .await;
+    let _ = exec(&mut rw, &format!("DROP DATABASE IF EXISTS `{db}`")).await;
+    result.unwrap_or_else(|e| panic!("{id}: {e}"));
+}
+
+#[tokio::test]
+#[ignore]
+async fn finds_backslashes_without_backslash_escapes() {
+    finds_backslashes_on("mysql", "DBINE_TEST_MYSQL_URL").await;
+    finds_backslashes_on("mariadb", "DBINE_TEST_MARIADB_URL").await;
+}
+
 #[tokio::test]
 #[ignore]
 async fn finds_values_literally() {

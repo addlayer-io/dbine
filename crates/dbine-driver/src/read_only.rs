@@ -681,6 +681,37 @@ impl Session for ReadOnlySession {
         undone?;
         restored
     }
+    /// The values travel bound, never as text, so the statement is checked
+    /// with each one as `NULL`; it runs as [`Self::execute`] runs a text
+    /// (T-SQL: in a transaction that is always rolled back).
+    async fn execute_bound(
+        &mut self,
+        statement: &crate::params::BoundStatement,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        if let Some(kw) = self.first_write(&statement.render(|_| "NULL".into())) {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…)."
+            )));
+        }
+        if !self.roll_back {
+            return self.inner.execute_bound(statement, max_rows, out).await;
+        }
+        match self.inner.set_autocommit(false).await {
+            Ok(()) => {}
+            Err(Error::Unsupported(_)) => {
+                return self.inner.execute_bound(statement, max_rows, out).await
+            }
+            Err(e) => return Err(e),
+        }
+        let ran = self.inner.execute_bound(statement, max_rows, out).await;
+        let undone = self.inner.rollback().await;
+        let restored = self.inner.set_autocommit(true).await;
+        ran?;
+        undone?;
+        restored
+    }
     async fn run_read_only(
         &mut self,
         statement: &str,
@@ -1468,6 +1499,16 @@ mod tests {
             self.0.lock().unwrap().push(format!("execute {sql}"));
             Ok(())
         }
+        async fn execute_bound(
+            &mut self,
+            statement: &crate::params::BoundStatement,
+            _: usize,
+            _: &mut crate::model::QueryOutcome,
+        ) -> crate::error::Result<()> {
+            let text = statement.render(|i| format!("${}", i + 1));
+            self.0.lock().unwrap().push(format!("bound {text}"));
+            Ok(())
+        }
         async fn set_autocommit(&mut self, on: bool) -> crate::error::Result<()> {
             self.0.lock().unwrap().push(format!("autocommit {on}"));
             Ok(())
@@ -1608,6 +1649,54 @@ mod tests {
         );
         ready(ro.execute("SELECT 1", 10, &mut Default::default())).unwrap();
         assert_eq!(*log.lock().unwrap(), ["execute SELECT 1"]);
+    }
+
+    #[test]
+    fn bound_reads_pass_and_bound_writes_are_refused() {
+        use crate::params::{BoundPart, BoundStatement, ParamValue};
+        use crate::sql::ScriptDialect;
+        use crate::Session;
+        let bound = |sql: &str| BoundStatement {
+            parts: vec![
+                BoundPart::Text(sql.into()),
+                BoundPart::Param(0),
+                BoundPart::Text(" ESCAPE '!'".into()),
+            ],
+            values: vec![ParamValue::Text("%a'; DROP TABLE t; --%".into())],
+        };
+        // A read: the values go bound, as the engine takes them.
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            ScriptDialect::mysql(),
+        );
+        let read = bound("SELECT a FROM t WHERE a LIKE ");
+        ready(ro.execute_bound(&read, 10, &mut Default::default())).unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["bound SELECT a FROM t WHERE a LIKE $1 ESCAPE '!'"]
+        );
+        // A write is refused before anything runs.
+        let write = bound("DELETE FROM t WHERE a LIKE ");
+        let e = ready(ro.execute_bound(&write, 10, &mut Default::default())).unwrap_err();
+        assert!(e.to_string().contains("DELETE"), "{e}");
+        assert_eq!(log.lock().unwrap().len(), 1);
+        // T-SQL: in the transaction that is always rolled back.
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            ScriptDialect::tsql(),
+        );
+        ready(ro.execute_bound(&read, 10, &mut Default::default())).unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "autocommit false",
+                "bound SELECT a FROM t WHERE a LIKE $1 ESCAPE '!'",
+                "rollback",
+                "autocommit true"
+            ]
+        );
     }
 
     /// Every bypass the security scans found, round after round: none may
