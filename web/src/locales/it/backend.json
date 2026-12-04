@@ -22222,5 +22222,6 @@
   "H2: no se pudieron leer los valores del enum: {0}": "H2: impossibile leggere i valori dell'enum: {0}",
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: impossibile leggere le etichette dell'enum: {1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine non sa come «{0}» scrive i testi e non invia la ricerca: scegli il tipo di connessione di quel motore per cercare",
-  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB non cerca righe per un nome contenente «\\»: «{0}»"
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB non cerca righe per un nome contenente «\\»: «{0}»",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine non sa come «{0}» delimita i nomi e non cerca righe per un nome contenente «\\»: «{1}»"
 }

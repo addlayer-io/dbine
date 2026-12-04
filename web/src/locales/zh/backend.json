@@ -22222,5 +22222,6 @@
   "H2: no se pudieron leer los valores del enum: {0}": "H2：无法读取枚举值：{0}",
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}：无法读取枚举标签：{1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine 不清楚“{0}”如何写入文本，因此不会发送搜索：请选择该引擎自己的连接类型后再搜索",
-  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB 不支持按包含“\\”的名称查找行：“{0}”"
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB 不支持按包含“\\”的名称查找行：“{0}”",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine 不知道“{0}”如何引用名称，因此不支持按包含“\\”的名称查找行：“{1}”"
 }
