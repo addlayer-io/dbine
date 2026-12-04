@@ -43,13 +43,23 @@ pub(crate) enum Action {
 
 /// `…/X.app/Contents/MacOS/dbine`: the executable of a DBine app bundle.
 fn in_app_bundle(p: &Path) -> bool {
-    let names: Vec<&str> = p
+    let names: Vec<String> = p
         .components()
         .rev()
         .take(4)
         .filter_map(|c| c.as_os_str().to_str())
+        .map(str::to_ascii_lowercase)
         .collect();
-    matches!(names.as_slice(), ["dbine", "MacOS", "Contents", app] if app.len() > 4 && app.ends_with(".app"))
+    match names.as_slice() {
+        [exe, macos, contents, app] => {
+            exe == "dbine"
+                && macos == "macos"
+                && contents == "contents"
+                && app.len() > 4
+                && app.ends_with(".app")
+        }
+        _ => false,
+    }
 }
 
 /// Current: a link to `app`. OtherCopy: a link to any app bundle's `dbine`.
@@ -248,7 +258,8 @@ pub async fn cli_command_uninstall() -> CommandResult<CliCommandStatus> {
     .await
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

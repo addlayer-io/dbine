@@ -351,7 +351,7 @@ impl Exporter {
                 if let Out::Stream(_) = self.out {
                     return Err(io::Error::new(
                         io::ErrorKind::Unsupported,
-                        "Excel needs a file",
+                        "Excel necesita un archivo",
                     ));
                 }
                 let mut wb = rust_xlsxwriter::Workbook::new();
@@ -590,7 +590,7 @@ impl Exporter {
                     Out::Stream(_) => {
                         return Err(io::Error::new(
                             io::ErrorKind::Unsupported,
-                            "Excel needs a file",
+                            "Excel necesita un archivo",
                         ))
                     }
                 }

@@ -214,7 +214,8 @@ fn without_state(command: &Command) -> Option<CommandResult<Outcome>> {
     Some(match command {
         Command::Help { topic } => {
             let text = args::help(topic.as_deref());
-            let mut o = Outcome::text(text.lines().map(String::from));
+            // Whole: the catalogs hold each help text as one message.
+            let mut o = Outcome::text([text.to_string()]);
             o.data.insert("text".into(), text.into());
             Ok(o)
         }
@@ -249,11 +250,6 @@ pub(crate) async fn execute(
             "este comando todavía no está disponible".into(),
         )),
     }
-}
-
-/// `1 fila`, `3 filas`.
-pub(crate) fn plural(n: u64, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// A text file as UTF-8, its byte order mark left out (`-`: stdin).
@@ -655,6 +651,23 @@ mod tests {
         ] {
             assert_eq!(rendered("run", Err(e), true, "es").0, ERROR);
         }
+    }
+
+    /// A help text is one message in the catalogs: it's translated whole.
+    #[test]
+    fn help_is_translated_whole() {
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        let o = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(execute(
+                &state,
+                Command::Help {
+                    topic: Some("run".into()),
+                },
+                Box::new(std::io::sink()),
+            ))
+            .unwrap();
+        assert_eq!(o.lines, vec![args::help(Some("run")).to_string()]);
     }
 
     #[test]

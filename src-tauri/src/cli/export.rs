@@ -65,9 +65,9 @@ pub(crate) async fn run(
     .await?;
     let path = &cmd.out;
     let line = if rows == 1 {
-        format!("1 fila exportada a {path}")
+        format!("Se exportó 1 fila a {path}")
     } else {
-        format!("{rows} filas exportadas a {path}")
+        format!("Se exportaron {rows} filas a {path}")
     };
     let mut o = Outcome {
         lines: vec![line],
@@ -132,7 +132,7 @@ mod tests {
             ],
         );
         assert_eq!(code, 0);
-        assert!(out.starts_with("3 filas exportadas a "), "{out}");
+        assert!(out.starts_with("Se exportaron 3 filas a "), "{out}");
     }
 
     #[test]
@@ -158,7 +158,7 @@ mod tests {
             if json {
                 assert_eq!(json_of(&err)["rows"], 3);
             } else {
-                assert!(err.contains("3 filas exportadas a -"), "{err}");
+                assert!(err.contains("Se exportaron 3 filas a -"), "{err}");
             }
         }
         // A query read from a file.

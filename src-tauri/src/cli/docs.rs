@@ -4,7 +4,7 @@
 
 use super::args::DocsCmd;
 use super::labels::{labels, Section};
-use super::{connections, plural, Outcome};
+use super::{connections, Outcome};
 use crate::commands::dbdocs::{document, with_extension};
 use crate::dbdocs::{DocFormat, DocOptions};
 use crate::error::{CommandError, CommandResult};
@@ -79,10 +79,8 @@ pub(crate) async fn run(state: &AppState, cmd: DocsCmd) -> CommandResult<Outcome
     let shown = path.to_string_lossy().into_owned();
     let mut o = Outcome {
         lines: vec![format!(
-            "{} y {} documentados en {}",
-            plural(built.tables as u64, "tabla", "tablas"),
-            plural(built.objects as u64, "objeto", "objetos"),
-            shown
+            "Documentación guardada en {shown} (tablas: {}, objetos: {}).",
+            built.tables, built.objects
         )],
         warnings: built.notes.clone(),
         ..Default::default()
@@ -174,7 +172,7 @@ mod tests {
             &["docs", "--connection", "v", "--out", path.to_str().unwrap()],
         );
         assert_eq!(code, 0, "{err}");
-        assert!(out.contains("documentados en"), "{out}");
+        assert!(out.starts_with("Documentación guardada en "), "{out}");
         assert!(std::fs::read_to_string(&path).unwrap().starts_with("# "));
         // No extension: HTML, with its extension added.
         let bare = w.dir.join("d");
