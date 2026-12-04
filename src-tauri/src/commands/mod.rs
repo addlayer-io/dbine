@@ -20,6 +20,8 @@ pub mod data_compare_query;
 pub mod datagen;
 pub mod db_health;
 pub mod dbdocs;
+#[cfg(test)]
+mod diagram_tests;
 pub mod drivers;
 pub mod estimate;
 pub mod explorer;

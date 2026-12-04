@@ -12,8 +12,8 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const {
-  addRelation, addTable, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable, editMarks, entryOf,
-  nameTaken, proposeFkName, relationIssues, relationText, startDraft,
+  addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable, editMarks, entryOf,
+  lostData, nameTaken, proposeFkName, relationIssues, relationText, startDraft,
 } = await import('./diagramDraft.ts');
 const { keyOf } = await import('./diagramLayout.ts');
 
@@ -154,4 +154,21 @@ test('editing needs a designer that syncs its kind and a writable connection', (
   assert.equal(canEditDiagram(drv({ designer: { kind: 'key' }, supports_schema_sync: false, schema_sync_kinds: ['index'] }), conn(false)), 'unsupported');
   assert.equal(canEditDiagram(drv({ designer: { kind: 'index' }, supports_schema_sync: false, schema_sync_kinds: ['index'] }), conn(false)), 'ok');
   assert.equal(canEditDiagram(undefined, conn(false)), 'unsupported');
+});
+
+test('after a run the draft stays only when nothing changed', () => {
+  assert.equal(afterRun({ done: 3, failed: null }), 'reload');
+  assert.equal(afterRun({ done: 1, failed: [1, 'x'], rolled_back: false }), 'reload');
+  assert.equal(afterRun({ done: 1, failed: [1, 'x'], rolled_back: true }), 'keep');
+  assert.equal(afterRun({ done: 0, failed: [0, 'x'] }), 'keep');
+});
+
+test('a run names the tables and columns it drops with their data', () => {
+  let d = startDraft([customers, orders, audit]);
+  d = addTable(d, tbl('pay', [col('id')]));
+  d = dropTable(d, entryOf(d, ref('audit')).id);
+  d = dropColumn(d, entryOf(d, ref('orders')).id, 'note');
+  d = dropRelation(d, entryOf(d, ref('orders')).id, 0);
+  assert.deepEqual(lostData(draftChanges(d)), ['public.audit', 'public.orders.note']);
+  assert.deepEqual(lostData(draftChanges(addTable(startDraft([orders]), tbl('x', [col('id')])))), []);
 });

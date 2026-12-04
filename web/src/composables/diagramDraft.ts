@@ -329,3 +329,23 @@ export function canEditDiagram(
   if (!driver?.designer || !syncsKind(driver, driver.designer.kind)) return 'unsupported';
   return conn?.config.read_only ? 'readOnly' : 'ok';
 }
+
+/** After a run: keep the draft when nothing changed in the database, else load it again. */
+export function afterRun(r: { done: number; failed: [number, string] | null; rolled_back?: boolean }): 'keep' | 'reload' {
+  if (!r.failed) return 'reload';
+  return r.rolled_back || r.done === 0 ? 'keep' : 'reload';
+}
+
+/** What the changes drop with its data: whole tables (`schema.table`) and columns (`schema.table.column`). */
+export function lostData(changes: TableChange[]): string[] {
+  const q = (t: TableSchema) => (t.schema ? `${t.schema}.${t.name}` : t.name);
+  const out: string[] = [];
+  for (const c of changes) {
+    if (c.op === 'drop') out.push(q(c.table));
+    else if (c.op === 'alter') {
+      const kept = new Set(c.new.columns.map((x) => x.name));
+      for (const x of c.old.columns) if (!kept.has(x.name)) out.push(`${q(c.new)}.${x.name}`);
+    }
+  }
+  return out;
+}

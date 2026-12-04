@@ -2709,6 +2709,15 @@ example) fails at **Run** with the engine's message, as the designer does.
 What each engine can change in a table (types, keys, indexes) is the
 designer's and the sync's: see the tables in [Compare schemas](#compare-schemas).
 
+**Tested against real servers:** PostgreSQL 16, MySQL 8.4 and SQL Server 2022
+(`src-tauri/src/commands/diagram_tests.rs`, `dbine-test-postgres`,
+`dbine-test-mysql`, `dbine-test-sqlserver`). One script, in the order the
+diagram sends it, creates two tables (one with a relation to an existing
+table) and changes an existing one: a new column with a relation to a table
+created in the same script, a relation with ON DELETE CASCADE, and a dropped
+column. A fresh read of the database finds all of it. Names with `'`, `"`,
+`\` and `;` come out quoted on PostgreSQL, MySQL, SQL Server and SQLite.
+
 ## Key search in the explorer
 
 In key-value engines, a database can have millions of keys. DBine does not

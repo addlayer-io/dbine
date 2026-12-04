@@ -97,3 +97,24 @@ on a read-only connection it is disabled.
   **modificada**. A bar under the toolbar counts the pending changes;
   **Descartar** throws them away. Leaving **Editar** or closing the tab with
   changes asks first. Pending changes are never saved with the diagram.
+
+## Script and run
+
+- **Ver script**, in the changes bar, asks the engine for the script of the
+  pending changes, the same one the table designer and **Comparar esquemas**
+  use. It shows in a review window with the engine's warnings (as comments at
+  the top) and, when the changes drop tables or columns, the list of what goes
+  with its data. Views over a changed table are dropped and made again around
+  the change, as in the designer.
+- **Run** asks first when the changes drop tables or columns, or when the
+  script has warnings, listing them. Where the engine runs DDL inside a
+  transaction (PostgreSQL, SQL Server, SQLite or DuckDB, for example), the
+  script runs all or nothing: if a statement fails,
+  nothing changed and the pending changes stay as they were. Elsewhere it runs
+  statement by statement and stops at the first error; then the diagram is
+  read again from the database, as it is now, and the review says which
+  statement failed and that the ones before it ran.
+- After a successful run, the diagram is read again from the database, the
+  cards keep their places and **Editar** ends.
+- **Abrir como consulta** opens the script in a new query tab instead, to run
+  or change it there.

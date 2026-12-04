@@ -101,7 +101,8 @@
     "renameBlocked": "En el diagrama una columna existente no se renombra: usá «Renombrar…» desde el explorador",
     "relationsDropped_one": "Se quitó {{count}} relación que usaba columnas que ya no están",
     "relationsDropped_many": "Se quitaron {{count}} relaciones que usaban columnas que ya no están",
-    "relationsDropped_other": "Se quitaron {{count}} relaciones que usaban columnas que ya no están"
+    "relationsDropped_other": "Se quitaron {{count}} relaciones que usaban columnas que ya no están",
+    "viewScript": "Ver script"
   },
   "relation": {
     "title": "Nueva relación",
@@ -113,5 +114,15 @@
     "exists": "Esa relación ya existe",
     "typeMismatch": "Los tipos no coinciden: {{from}} y {{to}}",
     "targetNotUnique": "{{column}} no es clave primaria ni única: el motor puede rechazar la relación"
+  },
+  "review": {
+    "title": "Script de los cambios",
+    "intro": "Se ejecuta en {{where}}.",
+    "openAsQuery": "Abrir como consulta",
+    "applied_one": "Se aplicó {{count}} sentencia",
+    "applied_many": "Se aplicaron {{count}} sentencias",
+    "applied_other": "Se aplicaron {{count}} sentencias",
+    "lost": "Se borran, con sus datos:",
+    "lostConfirm": "Estos cambios borran tablas y columnas con sus datos:"
   }
 }

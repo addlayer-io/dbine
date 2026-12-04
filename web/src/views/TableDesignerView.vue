@@ -11,7 +11,7 @@ import { confirmRows, joinStatements, syncConfirmItems, syncRunOutcome, type Con
 import CodeEditor from '../components/CodeEditor.vue';
 import { useTranslation } from 'i18next-vue';
 import { tb } from '../i18n/backend';
-import { lineComment } from '../composables/scriptComment';
+import { syncScriptText } from '../composables/syncScriptText';
 import { isProdConnection } from '../composables/tags';
 import { useConnectionsStore } from '../stores/connections';
 import { vKeyActivate } from '../composables/keyActivate';
@@ -739,10 +739,7 @@ async function alterScript(): Promise<SyncScript> {
 
 function scriptText(sc: SyncScript): string {
   const c = props.language === 'sql' ? '--' : '//';
-  // Warnings carry server text (names, CHECK expressions): one line each.
-  const warn = sc.warnings.map((w) => lineComment(c, `⚠ ${tb(w)}`)).join('\n');
-  if (!sc.statements.length) return `${warn ? `${warn}\n\n` : ''}${c} ${t(sc.warnings.length ? 'designer:alter.nothingRuns' : 'designer:alter.noChanges')}`;
-  return `${warn ? `${warn}\n\n` : ''}${sc.statements.join('\n\n')}`;
+  return syncScriptText(sc.statements, sc.warnings.map((w) => tb(w)), c, t(sc.warnings.length ? 'designer:alter.nothingRuns' : 'designer:alter.noChanges'));
 }
 
 async function refreshDdl() {

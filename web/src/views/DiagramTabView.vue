@@ -6,20 +6,24 @@ import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'i18next-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { errorKind, errorMessage } from '../api/client';
+import { compareApi, type CodeObject, type SyncScript } from '../api/compare';
+import { tb } from '../i18n/backend';
 import type { TableSchema } from '../api/schema-types';
 import { savedDiagramsApi, type DiagramLayout, type DiagramView, type SavedDiagram } from '../api/savedDiagrams';
 import type { DiagramRef } from '../api/savedDiagrams';
 import DatabaseDiagram from '../components/DatabaseDiagram.vue';
 import DiagramRelationDialog from '../components/DiagramRelationDialog.vue';
+import SyncReviewDialog from '../components/SyncReviewDialog.vue';
 import TableDesignerView from './TableDesignerView.vue';
 import { saveBinaryFile, saveTextFile } from '../composables/files';
 import {
   emptyLayout, keyOf, noteList, noteMap, positionList, positionMap, readLayout, uniqueName, visibleTables, type Pos,
 } from '../composables/diagramLayout';
 import {
-  addRelation, addTable, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable,
-  editMarks, entryOf, nameTaken, proposeFkName, relationIssues, relationText, startDraft, type ColumnRef, type Dependent, type Draft,
+  addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, draftChanges, dropColumn, dropRelation, dropTable,
+  editMarks, entryOf, lostData, nameTaken, proposeFkName, relationIssues, relationText, startDraft, type ColumnRef, type Dependent, type Draft,
 } from '../composables/diagramDraft';
+import { trackFeature } from '../composables/telemetry';
 import { renameSpec } from '../composables/rename';
 import { newQuery } from '../composables/actions';
 import { diagramSaves } from '../composables/savedDiagrams';
@@ -236,6 +240,7 @@ async function discardAsked(): Promise<boolean> {
 /** Back to the database as loaded: tables drawn here leave the diagram's subset too. */
 function resetDraft() {
   draft.value = startDraft(schema.value ?? []);
+  codeObjects = null;
   if (layout.tables) {
     const known = new Set((schema.value ?? []).map((x) => keyOf(x.schema, x.name)));
     const kept = layout.tables.filter((r) => known.has(keyOf(r.schema, r.name)) || !addedHere.has(keyOf(r.schema, r.name)));
@@ -379,6 +384,94 @@ function openScript(text: string) {
   newQuery(props.tab.connectionId, props.tab.database, text).catch((e) => ElMessage.error(errorMessage(e)));
 }
 
+// -- "Ver script" and run -------------------------------------------------------------------------
+/** The database's code objects, read once per draft (views over changed tables are made again). */
+let codeObjects: CodeObject[] | null = null;
+const review = reactive<{ open: boolean; loading: boolean; script: SyncScript; running: boolean; error: string | null; lost: string[]; stale: boolean }>({
+  open: false, loading: false, script: { statements: [], warnings: [] }, running: false, error: null, lost: [], stale: false,
+});
+const where = computed(() => `«${props.tab.database || conns.byId(props.tab.connectionId)?.name || ''}» (${conns.byId(props.tab.connectionId)?.name ?? ''})`);
+
+async function viewScript() {
+  const ch = changes.value;
+  if (!ch.length || review.loading) return;
+  review.loading = true;
+  try {
+    // Only an ALTER or a DROP can touch a view; new tables need none.
+    if (ch.some((c) => c.op !== 'create')) codeObjects ??= (await compareApi.load(props.tab.connectionId, props.tab.database)).objects;
+    const script = await compareApi.script(props.tab.connectionId, ch, [], codeObjects ?? []);
+    Object.assign(review, { open: true, script, error: null, lost: lostData(ch), stale: false });
+  } catch (e) {
+    ElMessage.error(errorMessage(e));
+  } finally {
+    review.loading = false;
+  }
+}
+
+type SyncRun = { done: number; failed: [number, string] | null; rolled_back?: boolean };
+/** Runs the statements as a schema sync, all or nothing where the engine runs DDL in a transaction. */
+async function runSync(statements: string[]): Promise<SyncRun | null> {
+  return invoke<SyncRun>('schema_sync_run', {
+    args: {
+      connection_id: props.tab.connectionId, database: props.tab.database, statements,
+      run_id: crypto.randomUUID(), atomic: !!renameSpec(props.tab.connectionId)?.transactional,
+    },
+  });
+}
+
+/** Before running: what it drops with its data, and the script's warnings. */
+function confirmRun(lost: string[], warnings: string[]): Promise<boolean> {
+  if (!lost.length && !warnings.length) return Promise.resolve(true);
+  const message = h('div', { class: 'dt-confirm' }, [
+    ...(lost.length ? [h('p', t('diagram:review.lostConfirm')), h('ul', lost.map((x) => h('li', h('code', x))))] : []),
+    ...(warnings.length ? [h('ul', warnings.map((w) => h('li', `${tb(w)}`)))] : []),
+  ]);
+  return ElMessageBox.confirm(message, t('designer:alter.warningsTitle'), {
+    type: 'warning', confirmButtonText: t('designer:alter.runAnyway'), cancelButtonText: t('common:cancel'),
+  }).then(() => true, () => false);
+}
+
+async function runReview() {
+  const sc = review.script;
+  if (!sc.statements.length || review.running || review.stale) return;
+  if (!(await confirmRun(review.lost, sc.warnings))) return;
+  review.running = true;
+  review.error = null;
+  try {
+    const r = await runSync(sc.statements);
+    if (!r) return;
+    if (r.failed) {
+      review.error = `${tb(r.failed[1])} ${r.rolled_back ? t('designer:alter.rolledBack') : t('designer:alter.partial', { done: r.done })}`;
+    }
+    // Something changed in the database: the draft's starting point is stale.
+    if (afterRun(r) === 'reload') {
+      review.stale = !!r.failed;
+      await reloadAfterRun(!r.failed);
+    }
+    if (!r.failed) {
+      ElMessage.success(t('diagram:review.applied', { count: r.done }));
+      trackFeature('schema_sync');
+      review.open = false;
+    }
+  } catch (e) {
+    review.error = errorMessage(e);
+  } finally {
+    review.running = false;
+  }
+}
+
+/** The database as it is now: the cards keep their places (by table), edit mode ends on success. */
+async function reloadAfterRun(leave: boolean) {
+  void conns.refreshDatabase(props.tab.connectionId, props.tab.database);
+  try {
+    schema.value = await invoke<TableSchema[]>('database_schema', { args: { connection_id: props.tab.connectionId, database: props.tab.database } });
+  } catch (e) {
+    ElMessage.error(errorMessage(e));
+  }
+  resetDraft();
+  if (leave) editing.value = false;
+}
+
 // -- "Guardar diagrama…": the database's own diagram becomes a saved one --------------------------
 async function saveAs() {
   const cid = props.tab.connectionId;
@@ -485,7 +578,10 @@ async function saveAs() {
           <el-icon><ei-edit-pen /></el-icon>
           <span>{{ $t('diagram:edit.changes', { count: changes.length }) }}</span>
           <div class="nm-spacer" />
-          <el-button size="small" @click="discard">{{ $t('diagram:edit.discard') }}</el-button>
+          <el-button size="small" :disabled="review.loading" @click="discard">{{ $t('diagram:edit.discard') }}</el-button>
+          <el-button size="small" type="primary" :loading="review.loading" @click="viewScript">
+            <el-icon v-if="!review.loading"><ei-view /></el-icon>&nbsp;{{ $t('diagram:edit.viewScript') }}
+          </el-button>
         </div>
       </template>
     </DatabaseDiagram>
@@ -510,6 +606,21 @@ async function saveAs() {
         @close="panel.open = false"
       />
     </el-drawer>
+    <SyncReviewDialog
+      v-if="driver"
+      v-model:open="review.open"
+      :script="review.script"
+      :where="where"
+      :language="driver.language"
+      :dialect="driver.dialect"
+      :sep="driver.script_separator"
+      :running="review.running"
+      :error="review.error"
+      :lost="review.lost"
+      :stale="review.stale"
+      @run="runReview"
+      @open-script="openScript"
+    />
     <DiagramRelationDialog
       v-model:open="relation.open"
       :from="relation.from ? colText(relation.from) : ''"
