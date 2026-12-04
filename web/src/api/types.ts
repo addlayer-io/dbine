@@ -1885,6 +1885,25 @@ export interface ChartAggregate {
   /** More groups than `max_groups`: the last ones were left out. */
   groups_truncated: boolean;
 }
+/** One group of a pivot (`dbine_driver::GroupStats`): its key values (row
+ *  fields, then column fields; the cells as `String(v)` gives them, null:
+ *  NULL), its rows, and its measures in the order asked (null: none). */
+export interface GroupStats {
+  keys: (string | null)[];
+  n: number;
+  values: (number | null)[];
+}
+/** What `pivot_aggregate` returns: the groups over the whole result. */
+export interface PivotGroups {
+  groups: GroupStats[];
+  /** 'server': the engine grouped the rows; 'client': DBine read them. */
+  method: 'server' | 'client';
+  rows_scanned: number | null;
+  /** The client path stopped at 1,000,000 rows: the groups cover those. */
+  rows_capped: boolean;
+  /** More than 100,000 groups: the last ones were left out. */
+  groups_truncated: boolean;
+}
 
 
 /** The kinds of secret-manager account (dbine_core::secret_accounts::AccountConfig). */

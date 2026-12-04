@@ -10,9 +10,15 @@
 //! ```sh
 //! cargo test -p dbine --lib -- --ignored chart_live --test-threads=1 --nocapture
 //! ```
+//!
+//! The pivot table's groups (`pivot_aggregate`) are checked the same way,
+//! by `pivot_live_*` (`-- --ignored pivot_live`).
 
-use super::{aggregate_on, Stop};
-use dbine_driver::aggregate::{label, num, AggregateMethod, Aggregator, ChartAggregate};
+use super::{aggregate_on, client_read, Stop};
+use crate::commands::pivot::{pivot_on, pivot_spec, PivotGroups};
+use dbine_driver::aggregate::{
+    label, num, AggregateMethod, Aggregator, ChartAggregate, GroupStats,
+};
 use dbine_driver::{
     AggFn, AggregateSpec, ChartKind, ConnectionConfig, Driver, Measure, QueryOutcome, RowSinkRef,
     Session,
@@ -901,4 +907,208 @@ async fn chart_live_redis() {
         u64::from(ROWS)
     );
     exec(setup.as_mut(), "DEL dbine_chart").await;
+}
+
+// -- the pivot table (`pivot_aggregate`) ------------------------------------------------------
+
+/// The pivot's sample: three text fields (`band` computed by the query)
+/// and a value.
+fn pivot_sample_query(table: &str) -> String {
+    format!("SELECT region, cat, CASE WHEN v > 50 THEN 'hi' ELSE 'lo' END AS band, v FROM {table}")
+}
+
+/// COUNT(*), SUM(v), COUNT(v), MIN(v), MAX(v) (an average is asked as
+/// SUM and COUNT).
+fn pivot_measures_of(v: &str) -> Vec<Measure> {
+    let m = |column: Option<&str>, func| Measure {
+        column: column.map(Into::into),
+        func,
+    };
+    vec![
+        m(None, AggFn::Count),
+        m(Some(v), AggFn::Sum),
+        m(Some(v), AggFn::Count),
+        m(Some(v), AggFn::Min),
+        m(Some(v), AggFn::Max),
+    ]
+}
+
+fn pivot_measures() -> Vec<Measure> {
+    pivot_measures_of("v")
+}
+
+/// What the pivot by region, cat and band gives, from the sample.
+fn expected_pivot() -> Vec<GroupStats> {
+    let mut by: std::collections::BTreeMap<Vec<Option<String>>, Vec<Option<u32>>> =
+        Default::default();
+    for i in 1..=ROWS {
+        let (_, region, cat, v) = sample(i);
+        let band = if v.is_some_and(|v| v > 50) {
+            "hi"
+        } else {
+            "lo"
+        };
+        by.entry(vec![
+            region.map(Into::into),
+            Some(cat.into()),
+            Some(band.into()),
+        ])
+        .or_default()
+        .push(v);
+    }
+    let groups = by
+        .into_iter()
+        .map(|(keys, vs)| {
+            let nums: Vec<f64> = vs.iter().flatten().map(|v| f64::from(*v)).collect();
+            GroupStats {
+                keys,
+                n: vs.len() as u64,
+                values: vec![
+                    Some(vs.len() as f64),
+                    (!nums.is_empty()).then(|| nums.iter().sum()),
+                    Some(nums.len() as f64),
+                    nums.iter().copied().reduce(f64::min),
+                    nums.iter().copied().reduce(f64::max),
+                ],
+            }
+        })
+        .collect();
+    sorted(groups)
+}
+
+/// Groups in one order whatever the engine's (engines order NULL
+/// differently).
+fn sorted(mut groups: Vec<GroupStats>) -> Vec<GroupStats> {
+    groups.sort_by_key(|g| format!("{:?}", g.keys));
+    groups
+}
+
+/// `got` against `want`: the same keys, counts and (close) values.
+fn assert_pivot(engine: &str, got: &[GroupStats], want: &[GroupStats]) {
+    let got = sorted(got.to_vec());
+    assert_eq!(
+        got.iter().map(|g| &g.keys).collect::<Vec<_>>(),
+        want.iter().map(|g| &g.keys).collect::<Vec<_>>(),
+        "{engine}: keys"
+    );
+    for (g, w) in got.iter().zip(want) {
+        assert_eq!(g.n, w.n, "{engine}: {:?}", g.keys);
+        assert!(
+            g.values.len() == w.values.len()
+                && g.values.iter().zip(&w.values).all(|(a, b)| close(*a, *b)),
+            "{engine}: {:?}: {:?} vs {:?}",
+            g.keys,
+            g.values,
+            w.values
+        );
+    }
+}
+
+fn no_stop() -> (Notify, AtomicBool) {
+    (Notify::new(), AtomicBool::new(false))
+}
+
+async fn pivot_run(d: &dyn Driver, s: &mut dyn Session, query: &str, keys: &[&str]) -> PivotGroups {
+    pivot_run_with(d, s, query, keys, pivot_measures()).await
+}
+
+async fn pivot_run_with(
+    d: &dyn Driver,
+    s: &mut dyn Session,
+    query: &str,
+    keys: &[&str],
+    measures: Vec<Measure>,
+) -> PivotGroups {
+    let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+    let spec = pivot_spec(&keys, &measures).unwrap();
+    let (cancel, cancelled) = no_stop();
+    let stop = Stop {
+        cancel: &cancel,
+        cancelled: &cancelled,
+        interrupter: None,
+    };
+    pivot_on(d, s, query, &spec, 1_000_000, &stop)
+        .await
+        .unwrap_or_else(|e| panic!("{query}: {e}"))
+}
+
+/// The client path alone: the query's rows through the aggregator.
+async fn pivot_client(
+    d: &dyn Driver,
+    s: &mut dyn Session,
+    query: &str,
+    keys: &[&str],
+    measures: Vec<Measure>,
+) -> Vec<GroupStats> {
+    let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
+    let spec = pivot_spec(&keys, &measures).unwrap();
+    let (cancel, cancelled) = no_stop();
+    let stop = Stop {
+        cancel: &cancel,
+        cancelled: &cancelled,
+        interrupter: None,
+    };
+    let agg = client_read(d, s, query, &ChartKind::Group(spec), 1_000_000, &stop)
+        .await
+        .unwrap_or_else(|e| panic!("{query}: {e}"));
+    let g = agg.lock().unwrap().finish_groups().unwrap();
+    g.groups
+}
+
+#[tokio::test]
+async fn pivot_live_sqlite() {
+    let path = std::env::temp_dir().join(format!("dbine_pivot_{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let cfg = ConnectionConfig {
+        driver: "sqlite".into(),
+        host: path.to_string_lossy().into(),
+        ..Default::default()
+    };
+    let (d, mut setup, mut s) = sessions(&cfg, None).await;
+    exec(
+        setup.as_mut(),
+        "CREATE TABLE dbine_pivot (id INTEGER, region TEXT, cat TEXT, v INTEGER)",
+    )
+    .await;
+    fill_sql(setup.as_mut(), "dbine_pivot", false).await;
+    let q = pivot_sample_query("dbine_pivot");
+    let keys = ["region", "cat", "band"];
+    let got = pivot_run(d, s.as_mut(), &q, &keys).await;
+    assert_eq!(got.method, AggregateMethod::Server);
+    assert_eq!(got.rows_scanned, Some(u64::from(ROWS)));
+    assert!(!got.groups_truncated && !got.rows_capped);
+    assert_pivot("sqlite", &got.groups, &expected_pivot());
+    // The client path gives the same groups.
+    let by_client = pivot_client(d, s.as_mut(), &q, &keys, pivot_measures()).await;
+    assert_pivot("sqlite (client)", &by_client, &expected_pivot());
+    // Several statements, and writes, are refused.
+    let spec = pivot_spec(&["region".into()], &pivot_measures()).unwrap();
+    let (cancel, cancelled) = no_stop();
+    let stop = Stop {
+        cancel: &cancel,
+        cancelled: &cancelled,
+        interrupter: None,
+    };
+    assert!(
+        pivot_on(d, s.as_mut(), "SELECT 1; SELECT 2", &spec, 10, &stop)
+            .await
+            .is_err()
+    );
+    let e = pivot_on(
+        d,
+        s.as_mut(),
+        "DELETE FROM dbine_pivot RETURNING region, v",
+        &spec,
+        10,
+        &stop,
+    )
+    .await
+    .unwrap_err();
+    eprintln!("[sqlite] pivot write refused: {e}");
+    assert_eq!(
+        rows(&exec(setup.as_mut(), "SELECT COUNT(*) FROM dbine_pivot").await)[0][0],
+        serde_json::json!(ROWS)
+    );
+    drop((s, setup));
+    let _ = std::fs::remove_file(&path);
 }
