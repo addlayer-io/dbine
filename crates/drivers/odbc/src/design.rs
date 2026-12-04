@@ -1477,7 +1477,57 @@ fn binary_literal(p: &Preset, type_name: &str, hex: &str) -> Option<String> {
         Eng::Ase | Eng::Sqla if bytes(&["BINARY", "VARBINARY", "IMAGE", "LONG BINARY"]) => {
             Some(format!("0x{hex}"))
         }
+        Eng::Hive if bytes(&["BINARY"]) => Some(format!("unhex('{hex}')")),
+        Eng::Spark if bytes(&["BINARY"]) => Some(format!("X'{hex}'")),
+        Eng::Ignite | Eng::Ignite3 if bytes(&["BINARY", "VARBINARY", "BINARY VARYING"]) => {
+            Some(format!("X'{hex}'"))
+        }
+        Eng::Mimer
+            if bytes(&[
+                "BINARY",
+                "VARBINARY",
+                "BINARY VARYING",
+                "BLOB",
+                "BINARY LARGE OBJECT",
+            ]) =>
+        {
+            Some(format!("X'{hex}'"))
+        }
         _ => None,
+    }
+}
+
+/// The preset's engine writes a whole `0x…` into its binary columns as
+/// bytes ([`binary_literal`]): Db2 (LUW, i, z/OS), Teradata, Vertica, ASE,
+/// SQL Anywhere, Hive, Spark, Ignite and Mimer. The other engines' scripts
+/// write it as text.
+pub fn writes_binary(p: &Preset) -> bool {
+    let ty = match eng(p) {
+        Eng::Db2 | Eng::Db2i | Eng::Db2zos | Eng::Ignite | Eng::Ignite3 | Eng::Mimer => "VARBINARY",
+        Eng::Teradata => "VARBYTE",
+        Eng::Vertica | Eng::Ase | Eng::Sqla => "VARBINARY",
+        Eng::Hive | Eng::Spark => "BINARY",
+        _ => return false,
+    };
+    binary_literal(p, ty, "00FF").is_some()
+}
+
+/// A key value of `column` for the value viewer's read: typed when `types`
+/// has the column ([`typed_literal`]: a binary key by its bytes), else as
+/// the update script writes a key.
+pub fn key_literal(
+    p: &Preset,
+    types: &[dbine_driver::ResultColumn],
+    column: &str,
+    v: &Value,
+) -> String {
+    let c = types
+        .iter()
+        .find(|c| c.name == column)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(column)));
+    match c {
+        Some(c) => typed_literal(p, Some(c), v),
+        None => literal(p, v),
     }
 }
 
@@ -2094,6 +2144,99 @@ mod tests {
 
     fn preset(id: &str) -> &'static Preset {
         PRESETS.iter().find(|p| p.id == id).unwrap()
+    }
+
+    /// The value viewer's read on one preset per quote style, and the
+    /// backslash-escaping ones (Hive, Impala, Spark).
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let sql = |id: &str| {
+            let p = preset(id);
+            let (st, pairs) = cell_statement(quote(p), &table_sql(quote(p), &r.table), &r).unwrap();
+            st.render(|i| key_literal(p, &r.types, &pairs[i].0, &pairs[i].1))
+        };
+        assert_eq!(
+            sql("db2"),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        assert_eq!(
+            sql("hive"),
+            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a\'b"c\\d;e`]' AND `n` IS NULL"#
+        );
+        assert_eq!(
+            sql("access"),
+            r#"SELECT [c";--] FROM [s"1].[t`2]]] WHERE [k'3] = 'a''b"c\d;e`]' AND [n] IS NULL"#
+        );
+        // A binary key by its bytes.
+        let types = [dbine_driver::ResultColumn::new("ID", "VARBINARY(16)")];
+        assert_eq!(
+            key_literal(preset("db2"), &types, "id", &Value::from("0x0A0B")),
+            "BX'0A0B'"
+        );
+        assert_eq!(
+            key_literal(preset("db2"), &[], "id", &Value::from("0x0A0B")),
+            "'0x0A0B'"
+        );
+    }
+
+    /// "Cargar desde archivo…": the presets whose engine has a binary
+    /// literal write a whole `0x…` as those bytes, in an UPDATE and an
+    /// INSERT; the rest say they don't.
+    #[test]
+    fn whole_hex_writes_a_binary_column() {
+        for (id, ty, literal) in [
+            ("db2", "BLOB", "BX'00FF'"),
+            ("db2i", "VARBINARY(10)", "BX'00FF'"),
+            ("db2zos", "VARBINARY(10)", "BX'00FF'"),
+            ("teradata", "BLOB", "'00FF'XB"),
+            ("vertica", "LONG VARBINARY", "X'00FF'"),
+            ("sybase", "IMAGE", "0x00FF"),
+            ("sqlanywhere", "LONG BINARY", "0x00FF"),
+            ("hive", "BINARY", "unhex('00FF')"),
+            ("cloudera", "BINARY", "unhex('00FF')"),
+            ("spark", "BINARY", "X'00FF'"),
+            ("kyuubi", "BINARY", "X'00FF'"),
+            ("ignite", "VARBINARY", "X'00FF'"),
+            ("ignite3", "VARBINARY(10)", "X'00FF'"),
+            ("mimer", "BLOB", "X'00FF'"),
+        ] {
+            let p = preset(id);
+            assert!(writes_binary(p), "{id}");
+            let types = [
+                dbine_driver::ResultColumn::new("id", "INTEGER"),
+                dbine_driver::ResultColumn::new("b", ty),
+            ];
+            let change = RowChange {
+                key: vec![("id".into(), json!(1))],
+                set: vec![("b".into(), json!("0x00FF"))],
+                ..Default::default()
+            };
+            let up = update_script_typed(p, None, "t", &[change], &types).unwrap();
+            assert!(up.contains(&format!(" = {literal} WHERE")), "{id}: {up}");
+            let ins = insert_script_typed(p, None, "t", &types, &[vec![json!(1), json!("0x00FF")]]);
+            assert!(ins.contains(&format!("(1, {literal})")), "{id}: {ins}");
+        }
+        for p in PRESETS.iter() {
+            let known = [
+                "db2",
+                "db2i",
+                "db2zos",
+                "teradata",
+                "vertica",
+                "sybase",
+                "sqlanywhere",
+                "hive",
+                "cloudera",
+                "spark",
+                "kyuubi",
+                "ignite",
+                "ignite3",
+                "mimer",
+            ];
+            assert_eq!(writes_binary(p), known.contains(&p.id), "{}", p.id);
+        }
     }
 
     #[test]

@@ -973,10 +973,13 @@ impl Stmt<'_> {
             let whole = ind != SQL_NO_TOTAL && (ind as usize) < cap;
             let bytes = if whole { ind as usize } else { cap - 2 };
             out.extend_from_slice(&buf[..bytes / 2]);
-            // A sink's run takes the text whole, the grid up to MAX_TEXT.
+            // A sink's run takes the text whole, the grid up to MAX_TEXT,
+            // the value viewer one unit past its limit (each unit is at
+            // least a byte of UTF-8: enough to know the text goes on).
             if rc == SQL_SUCCESS
                 || whole
                 || (out.len() >= MAX_TEXT && !dbine_driver::values_whole())
+                || dbine_driver::binary_cap().is_some_and(|c| out.len() > c)
             {
                 break;
             }
@@ -985,7 +988,9 @@ impl Stmt<'_> {
     }
 
     /// Up to a bit more than `json_bytes` shows, so it can mark the cut;
-    /// whole, in chunks, for a sink's run ([`dbine_driver::values_whole`]).
+    /// whole, in chunks, for a sink's run ([`dbine_driver::values_whole`]),
+    /// and past the value viewer's limit ([`dbine_driver::binary_cap`])
+    /// only by the chunk that crossed it.
     fn get_binary(&self, col: u16) -> Result<Option<Vec<u8>>> {
         let whole = dbine_driver::values_whole();
         let mut buf = vec![0u8; if whole { 256 * 1024 } else { 2048 }];
@@ -1020,7 +1025,10 @@ impl Stmt<'_> {
             };
             out.extend_from_slice(&buf[..n]);
             // SQL_SUCCESS: that was the rest of it.
-            if !whole || rc == SQL_SUCCESS {
+            if !whole
+                || rc == SQL_SUCCESS
+                || dbine_driver::binary_cap().is_some_and(|c| out.len() > c)
+            {
                 break;
             }
         }
