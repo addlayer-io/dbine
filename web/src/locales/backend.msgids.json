@@ -63050,8 +63050,12 @@
  "la clave privada usa el cifrado antiguo de OpenSSL: convertila a PKCS#8 (openssl pkcs8 -topk8) o usá un archivo PKCS#12": [
   "src-tauri/src/secret_sources/https.rs"
  ],
+ "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": [
+  "crates/drivers/mongodb/src/ddl.rs"
+ ],
  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": [
-  "crates/dbine-driver/src/cell.rs"
+  "crates/dbine-driver/src/cell.rs",
+  "crates/drivers/mongodb/src/ddl.rs"
  ],
  "la clave {0} está repetida en el mapa y solo quedaría una": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -71134,6 +71138,9 @@
  ],
  "{0} Vistas, rutinas y triggers no se convierten a otro motor: se omitieron {1} objeto(s).\n": [
   "src-tauri/src/commands/scripts.rs"
+ ],
+ "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": [
+  "crates/dbine-driver/src/cell.rs"
  ],
  "{0} admite hasta 38 dígitos; el origen tiene {1}.": [
   "crates/dbine-schema/src/dialect/spark.rs"
