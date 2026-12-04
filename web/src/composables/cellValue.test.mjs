@@ -15,7 +15,7 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const {
-  bytesText, canSave, cellBytes, editsInline, fileName, hexPages, hexRows, imageMime, isBinaryType, isCut, isSvgText,
+  bytesText, canSave, cellBytes, editsInline, fileName, hasCutValue, hexPages, hexRows, imageMime, isBinaryType, isCut, isSvgText,
   looksBinary, maybeCutText, sniff, toBase64, viewerLimitBytes, viewsFor,
 } = await import('./cellValue.ts');
 
@@ -103,6 +103,30 @@ test('cut values are not edited inline', () => {
   assert.equal(editsInline(null, 'blob'), true);
   assert.equal(maybeCutText('x'.repeat(65535) + '…', 'text'), false);
   assert.equal(maybeCutText('x'.repeat(70000), 'text'), false);
+});
+
+// Review of #310: only a cut leaf was refused. Editing `meta` in
+// {meta: {img: <BinData cut at 1 KiB>, tag: "a"}} (or `meta.tag`, which writes
+// the whole field back) wrote `img` as the cut "0x…" text. A value cut anywhere
+// inside a field blocks its edit, in the tree and inline in the grid.
+test('a value cut anywhere inside a document blocks its edit', () => {
+  const img = '0x' + 'AB'.repeat(1024) + '…';
+  const doc = { img, tag: 'a' };
+  assert.equal(hasCutValue(doc), true);
+  assert.equal(hasCutValue({ meta: { list: [1, { img }] } }), true);
+  assert.equal(hasCutValue(['x', ['y', 'z'.repeat(65536) + '…']]), true);
+  assert.equal(hasCutValue({ tag: 'a', n: 1, z: null, b: true, whole: '0x00FF', short: 'más…' }), false);
+  assert.equal(hasCutValue(img, 'blob'), true);
+  assert.equal(hasCutValue(null), false);
+  // As the grid has a document's field: its JSON text.
+  assert.equal(editsInline(JSON.stringify(doc), ''), false);
+  assert.equal(editsInline(JSON.stringify({ meta: doc }), 'object'), false);
+  assert.equal(editsInline(JSON.stringify({ tag: 'a…' }), ''), true);
+  assert.equal(editsInline('{"a": "0xAB…"', ''), true);   // not JSON: just its text
+  // A deep document doesn't overflow the stack.
+  let deep = { img };
+  for (let i = 0; i < 100000; i++) deep = { d: deep };
+  assert.equal(hasCutValue(deep), true);
 });
 
 test('views by content', () => {

@@ -355,6 +355,7 @@
     "filterBy": "Filtrar por este valor de «{{name}}»",
     "empty": "Sin filas.",
     "idNotEditable": "El _id identifica el documento: no se edita.",
+    "cutInside": "«{{name}}» tiene adentro un valor cortado: editarlo lo escribiría con solo una parte. Abrí ese valor en el visor para verlo entero.",
     "deleteDocument": "Eliminar documento",
     "restoreDocument": "Restaurar documento",
     "editValue": "Editar valor",

@@ -12,7 +12,7 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import CellViewer from './CellViewer.vue';
 import type { CellAddress } from '../api/cells';
 import { addressFor, isAddress, noAddressText, type CellSource } from '../composables/cellSource';
-import { editsInline } from '../composables/cellValue';
+import { hasCutValue } from '../composables/cellValue';
 import CodeEditor from './CodeEditor.vue';
 
 // The result as a tree: one node per row (a document), its fields under it,
@@ -468,15 +468,25 @@ const isDeletedRow = (r: number) => !!props.deleted?.has(r);
 /** A row's values can be edited: the result's when editable, new rows when
  *  rows can be added. `_id` (the key) isn't edited here. */
 const canEditRow = (r: number) => (r >= base.value ? !!props.insertable : !!props.editable);
-/** A value the grid cut: edited in place, only its part would be written back (the viewer shows it). */
-const isCutNode = (n: TreeNode) => typeof n.value === 'string' && !editsInline(n.value, n.path.length === 1 ? props.columns[colIndex(n.key ?? undefined)]?.type_name ?? '' : '');
+/** The node's document field holds a value the grid cut, at any depth: an
+ *  edit anywhere in that field rewrites it whole (see `change`), so the cut
+ *  value would be written back as only its part (the viewer shows it). */
+const isCutNode = (n: TreeNode) => {
+  if (!n.path.length) return false;
+  const field = n.path[0];
+  return hasCutValue(rowObject(n.row)[field as string], props.columns[colIndex(field)]?.type_name ?? '');
+};
 function canEditNode(n: TreeNode) {
   return n.path.length > 0 && n.kind !== 'chunk' && !(n.path.length === 1 && n.key === '_id') && canEditRow(n.row) && !isDeletedRow(n.row) && !isCutNode(n);
 }
 function explainNoEdit(n: TreeNode) {
   if (isDeletedRow(n.row)) { ElMessage.info({ message: t('results:grid.rowDeleted'), duration: 3500 }); return; }
   if (n.path.length === 1 && n.key === '_id') { ElMessage.info({ message: t('results:tree.idNotEditable'), duration: 3500 }); return; }
-  if (!canEditRow(n.row) && props.noEditReason) ElMessage.info({ message: t('results:grid.cantEdit', { reason: props.noEditReason }), duration: 3500 });
+  if (!canEditRow(n.row) && props.noEditReason) { ElMessage.info({ message: t('results:grid.cantEdit', { reason: props.noEditReason }), duration: 3500 }); return; }
+  if (isCutNode(n)) {
+    const own = n.path.length === 1 && typeof n.value === 'string';
+    ElMessage.info({ message: own ? t('results:viewer.cutNoEdit') : t('results:tree.cutInside', { name: String(n.path[0]) }), duration: 5000 });
+  }
 }
 /** Sets (or removes) the value at the node's path: a top-level scalar goes as
  *  is; anything else rewrites its top-level field as JSON text, the way the

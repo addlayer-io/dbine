@@ -248,7 +248,31 @@ export function canSave(bytes: Uint8Array | null, cut: boolean): boolean {
   return !!bytes && !cut;
 }
 
-/** The grid edits the value in place (a cut one would be written back as only its part). */
+/** A value the grid cut anywhere in `v`: `v` itself (a cut binary, a text
+ *  that may be cut; `typeName` is its column's), or a string at any depth of
+ *  a document or array, also when `v` is its JSON text (how a document
+ *  store's field comes to the grid). Editing any part of such a value would
+ *  write the cut one back as only its part. Walks without recursion, and
+ *  parses a JSON text only when it has a `…`. */
+export function hasCutValue(v: unknown, typeName = ''): boolean {
+  let root = v;
+  if (typeof v === 'string') {
+    if (isCut(v, typeName)) return true;
+    const first = v.trimStart()[0];
+    if ((first !== '{' && first !== '[') || !v.includes(CUT)) return false;
+    try { root = JSON.parse(v); } catch { return false; }
+  }
+  const stack: unknown[] = [root];
+  while (stack.length) {
+    const x = stack.pop();
+    if (typeof x === 'string') { if (isCut(x, '')) return true; }
+    else if (x !== null && typeof x === 'object') for (const y of Object.values(x)) stack.push(y);
+  }
+  return false;
+}
+
+/** The grid edits the value in place: not when it, or a value inside it,
+ *  is cut (it would be written back as only its part). */
 export function editsInline(v: Cell, typeName: string): boolean {
-  return !isCut(v, typeName);
+  return !hasCutValue(v, typeName);
 }
