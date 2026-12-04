@@ -123,14 +123,16 @@ export interface RenameRun {
 }
 
 /** Run the script (`cancel_query` on `sync:<runId>` stops it), then refresh
- *  the tree and retarget the tabs of what was renamed. */
-export async function runRename(d: RenameDialogTarget, newName: string, statements: string[], atomic: boolean, runId: string, runOn?: string | null): Promise<RenameRun> {
+ *  the tree and retarget the tabs of what was renamed. `prod`: the database
+ *  is production and the dialog's typed name confirmed it (the sync's
+ *  production confirmation, `confirm_production`). */
+export async function runRename(d: RenameDialogTarget, newName: string, statements: string[], atomic: boolean, runId: string, runOn?: string | null, prod = false): Promise<RenameRun> {
   // A database rename runs elsewhere, with DBine's own sessions on it closed first.
   const db = d.target.what === 'database' ? (runOn ?? '') : d.database;
   const closeDatabase = d.target.what === 'database' ? d.target.database : null;
   try {
     const r = await invoke<{ done: number; failed: [number, string] | null; rolled_back?: boolean }>('schema_sync_run', {
-      args: { connection_id: d.connectionId, database: db, statements, run_id: runId, atomic, close_database: closeDatabase },
+      args: { connection_id: d.connectionId, database: db, statements, run_id: runId, atomic, close_database: closeDatabase, confirm_production: prod, production: prod },
     });
     if (r.failed) return { error: tb(r.failed[1]), rolledBack: !!r.rolled_back };
   } catch (e) {

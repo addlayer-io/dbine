@@ -2,6 +2,7 @@
 // dialog for what `execute_query` asked about, and when a run asks about
 // changes on production. No Vue or Tauri imports, so node:test can load it.
 import type { ConfirmItem } from '../api/types';
+import type { SyncConfirmItem } from '../api/compare';
 
 /** Why a destructive statement asks on every connection. */
 export type ConfirmReason = 'noWhere' | 'drop' | 'truncate' | null;
@@ -84,4 +85,35 @@ export function keepsQuiet(mode: 'destructive' | 'production', ok: boolean, quie
 export function forgetQuiet(quiet: Set<string>, tabId: string): void {
   const prefix = `${tabId}\u0000`;
   for (const k of [...quiet]) if (k.startsWith(prefix)) quiet.delete(k);
+}
+
+/** A schema sync's statements as one script: each on its own lines, with the
+ *  engine's batch separator (`GO`) between them, or a blank line. */
+export function joinStatements(statements: string[], sep: string): string {
+  return statements.join(sep ? `\n${sep}\n` : '\n\n');
+}
+
+/** A production sync's statements to confirm (`schema_sync_run`'s
+ *  `needs_confirmation`) as the dialog's items: UTF-16 offsets and 1-based
+ *  lines in `joinStatements(statements, sep)`. */
+export function syncConfirmItems(statements: string[], sep: string, items: SyncConfirmItem[]): ConfirmItem[] {
+  const glue = sep ? `\n${sep}\n` : '\n\n';
+  const glueLines = glue.split('\n').length - 1;
+  const starts: { start: number; line: number }[] = [];
+  let at = 0;
+  let line = 1;
+  for (const st of statements) {
+    starts.push({ start: at, line });
+    at += st.length + glue.length;
+    line += st.split('\n').length - 1 + glueLines;
+  }
+  return items
+    .filter((i) => i.index >= 0 && i.index < statements.length)
+    .map((i) => ({
+      keyword: i.keyword,
+      start: starts[i.index].start,
+      end: starts[i.index].start + statements[i.index].length,
+      line: starts[i.index].line,
+      destructive: i.destructive,
+    }));
 }

@@ -1013,6 +1013,15 @@ pub struct RunArgs {
     /// engine refuses or ends them anyway).
     #[serde(default)]
     pub close_database: Option<String>,
+    /// The user confirmed a production run (the run confirmation, or the
+    /// designer's and rename's typed name).
+    #[serde(default)]
+    pub confirm_production: bool,
+    /// The UI's verdict that the database is production (a project
+    /// environment that asks before running); the connection's tags are
+    /// checked here either way.
+    #[serde(default)]
+    pub production: bool,
 }
 
 #[derive(Serialize)]
@@ -1023,6 +1032,52 @@ pub struct RunResult {
     pub failed: Option<(usize, String)>,
     /// An atomic run that failed was rolled back: nothing changed.
     pub rolled_back: bool,
+    /// A production run that wasn't confirmed: nothing ran. These are the
+    /// statements to confirm; the UI asks, then runs again with
+    /// `confirm_production`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs_confirmation: Vec<SyncConfirmItem>,
+}
+
+/// One statement of a production sync to confirm.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct SyncConfirmItem {
+    /// Its position in `statements`.
+    pub index: usize,
+    /// Its leading keyword, uppercase (`CREATE`, `ALTER`, `DROP`…).
+    pub keyword: String,
+    /// A DROP, a TRUNCATE or an UPDATE/DELETE without WHERE.
+    pub destructive: bool,
+}
+
+/// `Some(items)` when a run on production hasn't been confirmed: every
+/// statement (a sync changes structure), with its leading keyword and
+/// whether it destroys something. Production is the connection's tags, or
+/// the UI's `production` (a project environment).
+pub(crate) fn production_gate(
+    driver: &dyn Driver,
+    tags: &[String],
+    args: &RunArgs,
+) -> Option<Vec<SyncConfirmItem>> {
+    if args.confirm_production || !(args.production || dbine_core::production::is_production(tags))
+    {
+        return None;
+    }
+    let dialect = driver.script_dialect();
+    Some(
+        args.statements
+            .iter()
+            .enumerate()
+            .map(|(index, st)| SyncConfirmItem {
+                index,
+                keyword: dbine_driver::sql::leading_keyword(st, &dialect)
+                    .or_else(|| st.split_whitespace().next().map(str::to_string))
+                    .unwrap_or_default()
+                    .to_uppercase(),
+                destructive: !crate::commands::query::destructive(driver, st).is_empty(),
+            })
+            .collect(),
+    )
 }
 
 /// `schema-sync-progress`: statements run so far in `run_id`. The first one
@@ -1056,11 +1111,19 @@ pub async fn schema_sync_run(
             conn.name
         )));
     }
-    let atomic = args.atomic && {
-        let driver = crate::commands::schema::driver_of(&state, &args.connection_id)?;
-        driver.supports_manual_transactions()
-            && driver.rename_spec().is_some_and(|s| s.transactional)
-    };
+    let driver = crate::commands::schema::driver_of(&state, &args.connection_id)?;
+    // Production asks first: nothing runs, no session opens.
+    if let Some(items) = production_gate(driver.as_ref(), &conn.tags, &args) {
+        return Ok(RunResult {
+            done: 0,
+            failed: None,
+            rolled_back: false,
+            needs_confirmation: items,
+        });
+    }
+    let atomic = args.atomic
+        && driver.supports_manual_transactions()
+        && driver.rename_spec().is_some_and(|s| s.transactional);
     if let Some(db) = args.close_database.as_deref().filter(|d| !d.is_empty()) {
         state
             .sessions
@@ -1136,12 +1199,136 @@ pub async fn schema_sync_run(
         done,
         failed,
         rolled_back,
+        needs_confirmation: Vec::new(),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn production_sync_asks_first() {
+        let pg = dbine_drivers::find("postgres").unwrap();
+        let args = |confirm_production: bool, production: bool| RunArgs {
+            connection_id: "c".into(),
+            database: "d".into(),
+            run_id: "r".into(),
+            atomic: false,
+            close_database: None,
+            statements: vec![
+                "CREATE TABLE t (id int)".into(),
+                "DROP TABLE old".into(),
+                "ALTER TABLE x ADD c int".into(),
+            ],
+            confirm_production,
+            production,
+        };
+        let prod = vec!["Producción".to_string()];
+        assert_eq!(
+            production_gate(pg.as_ref(), &prod, &args(false, false)),
+            Some(vec![
+                SyncConfirmItem {
+                    index: 0,
+                    keyword: "CREATE".into(),
+                    destructive: false
+                },
+                SyncConfirmItem {
+                    index: 1,
+                    keyword: "DROP".into(),
+                    destructive: true
+                },
+                SyncConfirmItem {
+                    index: 2,
+                    keyword: "ALTER".into(),
+                    destructive: false
+                },
+            ])
+        );
+        assert_eq!(
+            production_gate(pg.as_ref(), &prod, &args(true, false)),
+            None,
+            "confirmed"
+        );
+        assert_eq!(
+            production_gate(pg.as_ref(), &["dev".into()], &args(false, false)),
+            None,
+            "not production"
+        );
+        assert!(
+            production_gate(pg.as_ref(), &[], &args(false, true)).is_some(),
+            "a project environment's production"
+        );
+        // Older UIs send neither field: a production run still asks.
+        let old: RunArgs = serde_json::from_value(serde_json::json!({
+            "connection_id": "c", "database": "d", "statements": ["DROP TABLE t"], "run_id": "r"
+        }))
+        .unwrap();
+        assert!(production_gate(pg.as_ref(), &prod, &old).is_some());
+    }
+
+    /// A saved connection's prod tag gates its sync, and the answer keeps
+    /// the shape older UIs read when nothing needs confirming.
+    #[tokio::test]
+    async fn production_sync_gate_reads_the_saved_tags() {
+        let dir = std::env::temp_dir().join(format!("dbine-p07-gate-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.sqlite");
+        rusqlite::Connection::open(&file)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (id INTEGER)")
+            .unwrap();
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        state
+            .store
+            .save_connection(&dbine_core::SavedConnection {
+                id: "p".into(),
+                name: "prod".into(),
+                color: None,
+                config: dbine_driver::ConnectionConfig {
+                    driver: "sqlite".into(),
+                    host: file.to_string_lossy().into_owned(),
+                    ..Default::default()
+                },
+                save_password: false,
+                folder_id: None,
+                tags: vec!["prod".into()],
+                mcp_level: None,
+                updated_at: String::new(),
+            })
+            .unwrap();
+        let conn = state.store.get_connection("p").unwrap().unwrap();
+        let driver = crate::commands::schema::driver_of(&state, "p").unwrap();
+        let args: RunArgs = serde_json::from_value(serde_json::json!({
+            "connection_id": "p", "database": "main", "statements": ["DROP TABLE t"], "run_id": "r"
+        }))
+        .unwrap();
+        let items = production_gate(driver.as_ref(), &conn.tags, &args).unwrap();
+        assert_eq!(
+            (items[0].keyword.as_str(), items[0].destructive),
+            ("DROP", true)
+        );
+        let json = serde_json::to_value(RunResult {
+            done: 0,
+            failed: None,
+            rolled_back: false,
+            needs_confirmation: items,
+        })
+        .unwrap();
+        assert_eq!(json["needs_confirmation"][0]["index"], 0);
+        let ran = serde_json::to_value(RunResult {
+            done: 1,
+            failed: None,
+            rolled_back: false,
+            needs_confirmation: Vec::new(),
+        })
+        .unwrap();
+        assert!(
+            ran.get("needs_confirmation").is_none(),
+            "older UIs read the same shape"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn types_come_after_the_ones_they_use() {

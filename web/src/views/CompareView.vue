@@ -7,12 +7,15 @@ import { api, errorKind, errorMessage } from '../api/client';
 import { tb } from '../i18n/backend';
 import {
   compareApi, reportLabels, type CodeObject, type CompareResult, type DbModel, type ItemDiff, type ObjectChange, type ObjectDiff,
-  type RenameHint, type SideOrigin, type Status, type SyncScript, type TableChange, type TableDiff,
+  type RenameHint, type SideOrigin, type Status, type SyncConfirmItem, type SyncScript, type TableChange, type TableDiff,
 } from '../api/compare';
 import { save } from '@tauri-apps/plugin-dialog';
 import SideSourcePicker from '../components/SideSourcePicker.vue';
 import { canSync, reportFormat, sideReady, sideScope, sideSpec, writable, type SideSource } from '../composables/compareSides';
 import { saveModelSnapshot } from '../composables/schemaSnapshot';
+import RunConfirmDialog from '../components/RunConfirmDialog.vue';
+import { confirmRows, joinStatements, keepsQuiet, quietKey, syncConfirmItems, type ConfirmRow } from '../composables/runConfirm';
+import { isProdConnection } from '../composables/tags';
 import { aiTaskApi } from '../api/aiTask';
 import { asker, providerLabel } from '../composables/aiTask';
 import { renameAllowed, renameSpec, type RenameDialogTarget } from '../composables/rename';
@@ -28,7 +31,7 @@ import { badgeClass, indexUsageEntry, loadIndexUsage, seekTip, sharePct, usageBa
 import type { Dependent, DependencyReport, DependencyTarget, IndexUsage } from '../api/types';
 import { useConnectionsStore } from '../stores/connections';
 import { readJson, writeJson } from '../stores/storage';
-import { useTabsStore, type CompareTab } from '../stores/tabs';
+import { prodQuietTabs, useTabsStore, type CompareTab } from '../stores/tabs';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
 import { trackFeature } from '../composables/telemetry';
 import { vKeyActivate } from '../composables/keyActivate';
@@ -1401,9 +1404,33 @@ const totalPending = computed(() => pendingCount('left') + pendingCount('right')
 const activeTab = computed(() => sync.tabs.find((x) => x.side === sync.active) ?? null);
 function scriptText(tab: SyncTab | null) {
   if (!tab?.script) return '';
-  const sep = driverOf(sides[tab.side].connectionId)?.script_separator ?? '';
-  return tab.script.statements.join(sep ? `\n${sep}\n` : '\n\n');
+  return joinStatements(tab.script.statements, driverOf(sides[tab.side].connectionId)?.script_separator ?? '');
 }
+
+// -- production: the run confirmation (docs/script-execution.md) -----------------------------
+// On a production database `schema_sync_run` runs nothing until confirmed: it
+// answers with the statements, which RunConfirmDialog lists. "No volver a
+// preguntar en esta pestaña" holds for this compare tab and that side's
+// connection and database.
+const confirmAsk = ref<{ where: string; rows: ConfirmRow[]; key: string; resolve: (ok: boolean) => void } | null>(null);
+const confirmOpen = ref(false);
+function confirmProduction(s: SideId, statements: string[], items: SyncConfirmItem[], key: string): Promise<boolean> {
+  // The view is gone (its tab closed while syncing in the background): nobody to ask.
+  if (!alive) return Promise.resolve(false);
+  const sep = driverOf(sides[s].connectionId)?.script_separator ?? '';
+  const rows = confirmRows(joinStatements(statements, sep), syncConfirmItems(statements, sep, items), null);
+  return new Promise<boolean>((resolve) => {
+    confirmAsk.value = { where: sideName(s), rows, key, resolve };
+    confirmOpen.value = true;
+  });
+}
+function answerConfirm(ok: boolean, quiet: boolean) {
+  const ask = confirmAsk.value;
+  if (ask && keepsQuiet('production', ok, quiet)) prodQuietTabs.add(ask.key);
+  ask?.resolve(ok);
+  confirmAsk.value = null;
+}
+onBeforeUnmount(() => confirmAsk.value?.resolve(false));
 const sideName = (s: SideId) => {
   const side = sides[s];
   const c = connName(side.connectionId);
@@ -1748,17 +1775,33 @@ async function runSync() {
       if (alive) sync.active = s;
       task.progress({ phase: tabLabel(s) });
       task.log(t('tasks:compareSync.sideStart', { side: tabLabel(s), count: statements.length }));
-      syncRunId = crypto.randomUUID();
+      // Production: the backend asks first (nothing runs), unless this tab was quieted for it.
+      const quietAt = quietKey(props.tab.id, side.connectionId, side.database);
+      const prodOpts = { production: isProdConnection(conns.byId(side.connectionId), side.database), confirmProduction: prodQuietTabs.has(quietAt) };
       let r: Awaited<ReturnType<typeof compareApi.run>>;
-      liveRun = syncRunId;
+      let declined = false;
       try {
-        r = await compareApi.run(side.connectionId, side.database, statements, syncRunId);
+        syncRunId = crypto.randomUUID();
+        liveRun = syncRunId;
+        r = await compareApi.run(side.connectionId, side.database, statements, syncRunId, prodOpts);
+        if (r.needs_confirmation?.length) {
+          liveRun = '';
+          if (task.isCancelling || !(await confirmProduction(s, statements, r.needs_confirmation, quietAt))) {
+            declined = true;
+          } else {
+            syncRunId = crypto.randomUUID();
+            liveRun = syncRunId;
+            r = await compareApi.run(side.connectionId, side.database, statements, syncRunId, { ...prodOpts, confirmProduction: true });
+          }
+        }
       } catch (e) {
         sync.error = t('compare:sync.failedSide', { side: tabLabel(s), message: errorMessage(e) });
         break;
       } finally {
         liveRun = '';
       }
+      // Cancel on the production question: like a cancel, nothing ran on this side.
+      if (declined) { stopped = true; break; }
       ran += r.done;
       task.progress({ done: ran });
       // What's on this side's server now; on success its pending changes are done.
@@ -2423,6 +2466,14 @@ function snapshotSide(s: SideId) {
         <div v-for="(l, i) in dropMenu.menu.info" :key="i" class="cv-menu-info" :class="{ warn: l.warn }" :title="l.tip">{{ l.text }}</div>
       </div>
     </Teleport>
+    <RunConfirmDialog
+      v-if="confirmAsk"
+      v-model:open="confirmOpen"
+      mode="production"
+      :where="confirmAsk.where"
+      :rows="confirmAsk.rows"
+      @answer="answerConfirm"
+    />
     <RenameDialog v-if="renaming" :target="renaming.target" :initial-name="renaming.to" @renamed="renamed" @close="renaming = null" />
   </div>
 </template>

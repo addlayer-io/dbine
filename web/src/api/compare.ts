@@ -53,6 +53,17 @@ export interface ReportArgs {
 }
 export interface ReportWritten { path: string; added: number; removed: number; changed: number }
 
+/** A statement of a production sync to confirm: its position, leading keyword and whether it destroys something. */
+export interface SyncConfirmItem { index: number; keyword: string; destructive: boolean }
+export interface SyncRunResult { done: number; failed: [number, string] | null; rolled_back?: boolean; needs_confirmation?: SyncConfirmItem[] }
+export interface SyncRunOptions {
+  atomic?: boolean;
+  /** The user confirmed a production run. */
+  confirmProduction?: boolean;
+  /** The UI's verdict that the database is production (`isProdConnection`: tags or a project environment). */
+  production?: boolean;
+}
+
 export interface CompareOptions { ignore_case: boolean; ignore_schema: boolean; ignore_comments: boolean }
 export type Status = 'equal' | 'changed' | 'only_left' | 'only_right';
 
@@ -116,9 +127,14 @@ export const compareApi = {
   /** `views`: the target's views as they'll be (the ones over reshaped tables are made again). */
   script: (connectionId: string, tables: TableChange[], objects: ObjectChange[], views: CodeObject[]) =>
     invoke<SyncScript>('schema_sync_script', { args: { connection_id: connectionId, tables, objects, views } }),
-  run: (connectionId: string, database: string, statements: string[], runId: string) =>
-    invoke<{ done: number; failed: [number, string] | null }>('schema_sync_run', {
-      args: { connection_id: connectionId, database, statements, run_id: runId },
+  /** On production, without `confirmProduction`, nothing runs: the answer's
+   *  `needs_confirmation` lists the statements to confirm (src-tauri commands/compare.rs `production_gate`). */
+  run: (connectionId: string, database: string, statements: string[], runId: string, opts: SyncRunOptions = {}) =>
+    invoke<SyncRunResult>('schema_sync_run', {
+      args: {
+        connection_id: connectionId, database, statements, run_id: runId,
+        atomic: opts.atomic ?? false, confirm_production: opts.confirmProduction ?? false, production: opts.production ?? false,
+      },
     }),
 };
 

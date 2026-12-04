@@ -3,7 +3,7 @@
 // Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksChanges, confirmRows, forgetQuiet, keepsQuiet, quietKey } from './runConfirm.ts';
+import { asksChanges, confirmRows, forgetQuiet, joinStatements, keepsQuiet, quietKey, syncConfirmItems } from './runConfirm.ts';
 
 test('rows quote the first line of each statement and say why a destructive one is', () => {
   const script = '-- café\ninsert into t values (1);\ndrop table u\n  cascade';
@@ -43,4 +43,16 @@ test('"don\'t ask again" is per tab, connection and database, and only kept on R
   quiet.add(quietKey('t10', 'c1', 'ventas'));
   forgetQuiet(quiet, 't1');
   assert.deepEqual([...quiet], [quietKey('t10', 'c1', 'ventas')]);
+});
+
+test('sync confirmation rows follow the joined script', () => {
+  const statements = ['CREATE TABLE a (x int)', 'DROP TABLE b\n-- más', 'ALTER TABLE c ADD d int'];
+  const items = [{ index: 0, keyword: 'CREATE', destructive: false }, { index: 1, keyword: 'DROP', destructive: true }, { index: 2, keyword: 'ALTER', destructive: false }];
+  assert.equal(joinStatements(statements, 'GO'), 'CREATE TABLE a (x int)\nGO\nDROP TABLE b\n-- más\nGO\nALTER TABLE c ADD d int');
+  const rows = confirmRows(joinStatements(statements, 'GO'), syncConfirmItems(statements, 'GO', items), null);
+  assert.deepEqual(rows.map((r) => [r.line, r.text, r.more, r.reason]), [[1, 'CREATE TABLE a (x int)', false, null], [3, 'DROP TABLE b', true, 'drop'], [6, 'ALTER TABLE c ADD d int', false, null]]);
+  assert.deepEqual(syncConfirmItems(statements, '', items).map((i) => i.line), [1, 3, 6]);
+  assert.equal(joinStatements(statements, ''), 'CREATE TABLE a (x int)\n\nDROP TABLE b\n-- más\n\nALTER TABLE c ADD d int');
+  // An index the script doesn't have is left out.
+  assert.equal(syncConfirmItems(statements, '', [{ index: 7, keyword: 'DROP', destructive: true }]).length, 0);
 });

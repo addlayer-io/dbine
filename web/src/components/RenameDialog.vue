@@ -215,7 +215,8 @@ async function run() {
       current.progress({ done: payload.done });
     });
   } catch { /* no live progress: the run still goes */ }
-  const r = await runRename(target, to, statements, atomic, runId, runOn);
+  // On production the typed name was the confirmation (`confirmed` gates the button).
+  const r = await runRename(target, to, statements, atomic, runId, runOn, prod.value);
   settled = true;
   running.value = false;
   if (r.error) {

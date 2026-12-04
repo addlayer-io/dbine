@@ -837,8 +837,10 @@ async function applyReviewed() {
     }).then(() => true, () => false);
     if (!ok) return;
   }
-  // On a production connection the table's name is typed again first.
-  if (isProdConnection(useConnectionsStore().byId(props.connectionId), props.database)) {
+  // On a production connection the table's name is typed again first; that
+  // is the sync's production confirmation.
+  const prod = isProdConnection(useConnectionsStore().byId(props.connectionId), props.database);
+  if (prod) {
     const want = table.value.name;
     const ok = await ElMessageBox.prompt(t('designer:alter.prodConfirm', { name: want }), t('designer:alter.prodTitle'), {
       type: 'warning', inputPlaceholder: want, confirmButtonText: t('designer:alter.runAnyway'), cancelButtonText: t('common:cancel'),
@@ -850,7 +852,10 @@ async function applyReviewed() {
   runError.value = null;
   try {
     const r = await invoke<{ done: number; failed: [number, string] | null; rolled_back?: boolean }>('schema_sync_run', {
-      args: { connection_id: props.connectionId, database: props.database, statements: sc.statements, run_id: sessionId, atomic: props.atomic },
+      args: {
+        connection_id: props.connectionId, database: props.database, statements: sc.statements, run_id: sessionId, atomic: props.atomic,
+        confirm_production: prod, production: prod,
+      },
     });
     if (r.failed) {
       runError.value = `${tb(r.failed[1])} ${r.rolled_back ? t('designer:alter.rolledBack') : t('designer:alter.partial', { done: r.done })}`;

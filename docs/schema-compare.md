@@ -62,6 +62,11 @@ in the explorer: **Compare schemas…**.
    - Afterwards it re-reads that database. If something failed, what wasn't
      applied stays pending.
    - You can't sync onto a read-only connection.
+   - On a production database, **Sync** lists the statements and asks once
+     more before running them, like the query editor
+     ([script-execution.md](script-execution.md#confirmations)). **Don't ask
+     again in this tab** applies to the compare tab, on that side's
+     connection and database.
 
 Vector indexes are compared by algorithm, distance and parameters: see
 [vectors.md](vectors.md#schema-compare-and-sync).
