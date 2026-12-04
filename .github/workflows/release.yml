@@ -80,18 +80,20 @@ jobs:
 
   # The driver hosts that need building (a new version), spread over
   # shards per target: each host is a full release build of its own, so one
-  # job building them one after another took hours. Shards only build: the
+  # job building them one after another took hours. lancedb, the slowest by
+  # far, builds alone in shard 0 when it has a new version
+  # (build-driver-hosts.py HEAVY); the others share the rest. Shards only build: the
   # target's app job below runs the checks, publishes the hosts and writes the
   # index (one writer per target), taking the shards' files instead of
   # building them again.
   driver-shards:
     needs: route
-    name: drivers ${{ matrix.name }} ${{ matrix.shard }}/4
+    name: drivers ${{ matrix.name }} ${{ matrix.shard }}/5
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
         name: [windows-x64, macos-arm64, macos-x64, linux-x64]
         include:
           - name: windows-x64
@@ -132,7 +134,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/build-driver-hosts.py ${{ matrix.target }} driver-shard \
             "https://github.com/${{ github.repository }}/releases/download/drivers" \
-            "driver-index/index-${{ matrix.target }}.json" --shard ${{ matrix.shard }}/4
+            "driver-index/index-${{ matrix.target }}.json" --shard ${{ matrix.shard }}/5
 
       # Each host with its manifest (what the host prints with --manifest):
       # the app job reads them instead of building a host to ask.

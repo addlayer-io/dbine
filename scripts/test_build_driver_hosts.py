@@ -189,5 +189,37 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertTrue("--prebuilt driver-prebuilt" in yml, "the app jobs don't take the shards' files")
 
 
+class ShardSplit(unittest.TestCase):
+    """--shard I/N: a heavy host (lancedb's fat-LTO build swings from 30 to
+    over 150 minutes) gets a shard of its own; the rest share the others."""
+
+    def todo(self, *names):
+        return [(f"dbine-driver-{n}",) for n in names]
+
+    def names(self, part):
+        return [t[0].removeprefix("dbine-driver-") for t in part]
+
+    def test_lancedb_builds_alone_and_the_rest_share_the_other_shards(self):
+        todo = self.todo("a", "b", "lancedb", "c", "d", "e", "f", "g", "h")
+        parts = [self.names(bdh.shard_part(todo, i, 5)) for i in range(5)]
+        self.assertEqual(parts[0], ["lancedb"])
+        self.assertEqual(parts[1:], [["a", "e"], ["b", "f"], ["c", "g"], ["d", "h"]])
+
+    def test_every_host_is_built_exactly_once(self):
+        todo = self.todo(*"abcdefghijk", "lancedb", "x", "y")
+        for n in range(1, 8):
+            got = sorted(t for i in range(n) for t in bdh.shard_part(todo, i, n))
+            self.assertEqual(got, sorted(todo), n)
+
+    def test_without_lancedb_to_build_every_shard_shares_the_hosts(self):
+        todo = self.todo("a", "b", "c", "d", "e")
+        self.assertEqual([self.names(bdh.shard_part(todo, i, 5)) for i in range(5)],
+                         [["a"], ["b"], ["c"], ["d"], ["e"]])
+
+    def test_a_single_shard_builds_everything(self):
+        todo = self.todo("a", "lancedb", "b")
+        self.assertEqual(bdh.shard_part(todo, 0, 1), todo)
+
+
 if __name__ == "__main__":
     unittest.main()

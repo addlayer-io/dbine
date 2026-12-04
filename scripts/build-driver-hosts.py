@@ -40,7 +40,8 @@ warnings, and if no released app can run what's built it fails (release the
 app first). --no-catalog skips plugins.json and its check.
 
 An app release spreads the builds over several CI jobs: --shard I/N builds
-only every N-th host to build (from the I-th, counting from 0) into <out-dir>,
+only every N-th host to build (from the I-th, counting from 0; a heavy host
+such as lancedb gets a shard of its own, see HEAVY) into <out-dir>,
 each with its manifest (<host>.manifest.json: what the built host prints with
 --manifest), and writes nothing else (no checks, index or catalog: the full
 run does them). The full run then takes --prebuilt <dir>, the shards' files:
@@ -80,6 +81,26 @@ def run(cmd, env=None, capture=False):
     print("+", " ".join(cmd), flush=True)
     r = subprocess.run(cmd, cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE if capture else None)
     return r.stdout.decode("utf-8") if capture else None
+
+
+# Hosts whose build alone takes as long as a whole shard: lancedb's fat-LTO
+# build swings from about 30 to over 150 minutes from run to run, and with
+# other hosts in its shard it was every macOS release's longest leg. Each gets
+# a shard of its own when it's being built; the rest share the other shards.
+HEAVY = ("dbine-driver-lancedb",)
+
+
+def shard_part(todo, i, n):
+    """The hosts shard `i` of `n` builds: a heavy one alone in each of the
+    first shards, the rest every (n - heavy)-th from there. Without a heavy
+    host to build, or with no shard to spare, every n-th host as before."""
+    heavy = [t for t in todo if t[0] in HEAVY]
+    if not heavy or n <= len(heavy):
+        return todo[i::n]
+    if i < len(heavy):
+        return [heavy[i]]
+    rest = [t for t in todo if t[0] not in HEAVY]
+    return rest[i - len(heavy)::n - len(heavy)]
 
 
 def build_jobs(pending):
@@ -333,7 +354,7 @@ def main():
         todo.append((pkg, version, driver_id, own, shared, declared))
 
     if shard:
-        todo, errors = todo[shard[0]::shard[1]], []
+        todo, errors = shard_part(todo, shard[0], shard[1]), []
 
     # Each host is the same binary with other features, so builds that run at
     # once need their own target dirs (slot 0 keeps the usual one).
