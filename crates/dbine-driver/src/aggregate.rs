@@ -604,11 +604,6 @@ pub fn grouped_sql(shape: &SqlShape, query: &str, spec: &AggregateSpec) -> Resul
 
 // -- shaping groups into categories and series --------------------------------------------
 
-/// A group's key `i`, or NULL when it has none.
-fn key_of(g: &GroupStats, i: usize) -> &Option<String> {
-    key_if(g, true, i)
-}
-
 /// A group's key `i` when `on` (and it has one), else NULL.
 fn key_if(g: &GroupStats, on: bool, i: usize) -> &Option<String> {
     static NULL: Option<String> = None;
@@ -794,8 +789,8 @@ impl Acc {
 #[derive(Debug, Clone)]
 enum Cols {
     Group {
-        x: Option<usize>,
-        split: Option<usize>,
+        /// [`AggregateSpec::keys`], in order.
+        keys: Vec<usize>,
         measures: Vec<Option<usize>>,
     },
     Histogram {
@@ -807,7 +802,32 @@ enum Cols {
     },
 }
 
-type GroupKey = (Option<String>, Option<String>);
+/// A group's key values ([`AggregateSpec::keys`], as [`label`] gives them).
+type GroupKey = Vec<Option<String>>;
+
+/// The client path's groups ([`Aggregator::finish_groups`]), sorted by
+/// their keys (numbers by value, then text, NULL last; key by key), not
+/// cut to `max_groups`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Grouped {
+    pub groups: Vec<GroupStats>,
+    /// Rows read (at most the cap).
+    pub rows_scanned: u64,
+    /// The cap was hit: the groups cover the first rows.
+    pub rows_capped: bool,
+    /// More than [`GROUPS_IN_MEMORY`] groups: rows of the later ones were
+    /// left out.
+    pub groups_dropped: bool,
+}
+
+/// Groups' keys compared key by key, as the client path orders them.
+fn order_keys(a: &[Option<String>], b: &[Option<String>]) -> Ordering {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| order_labels(x, y))
+        .find(|o| o.is_ne())
+        .unwrap_or_else(|| a.len().cmp(&b.len()))
+}
 
 /// The client path: a [`crate::RowSink`] that aggregates the first result
 /// set that has the chart's columns, row by row, keeping at most `cap`
@@ -896,8 +916,11 @@ impl Aggregator {
         };
         Ok(match &self.kind {
             ChartKind::Group(spec) => Cols::Group {
-                x: spec.x.as_deref().map(find).transpose()?,
-                split: spec.split.as_deref().map(find).transpose()?,
+                keys: spec
+                    .keys()
+                    .into_iter()
+                    .map(find)
+                    .collect::<std::result::Result<_, _>>()?,
                 measures: spec
                     .measures
                     .iter()
@@ -917,11 +940,8 @@ impl Aggregator {
     fn add(&mut self, cols: &Cols, row: &[Value]) {
         let cell = |i: usize| row.get(i).unwrap_or(&Value::Null);
         match cols {
-            Cols::Group { x, split, measures } => {
-                let key = (
-                    x.and_then(|x| label(cell(x))),
-                    split.and_then(|s| label(cell(s))),
-                );
+            Cols::Group { keys, measures } => {
+                let key: GroupKey = keys.iter().map(|&k| label(cell(k))).collect();
                 let i = match self.groups.get(&key) {
                     Some(i) => *i,
                     None if self.group_rows.len() >= GROUPS_IN_MEMORY => {
@@ -968,38 +988,62 @@ impl Aggregator {
         }
     }
 
-    /// The answer, once the query ended (or was stopped at the cap).
-    pub fn finish(&mut self) -> Result<ChartAggregate> {
-        if self.target.is_none() {
-            let col = self.missing.take();
-            return Err(Error::Query(match col {
-                Some(c) => format!("la consulta no devolvió la columna «{c}»"),
-                None => "la consulta no devolvió filas para el gráfico".into(),
-            }));
+    /// Why there is nothing to aggregate: the query gave no result set
+    /// with the columns asked for.
+    fn no_target(&mut self) -> Result<()> {
+        if self.target.is_some() {
+            return Ok(());
         }
+        let col = self.missing.take();
+        Err(Error::Query(match col {
+            Some(c) => format!("la consulta no devolvió la columna «{c}»"),
+            None => "la consulta no devolvió filas para el gráfico".into(),
+        }))
+    }
+
+    /// The groups, once the query ended (or was stopped at the cap): every
+    /// one of them, sorted by their keys; without keys, the total (of no
+    /// rows too). Only for [`ChartKind::Group`].
+    pub fn finish_groups(&mut self) -> Result<Grouped> {
+        let ChartKind::Group(spec) = &self.kind else {
+            return Err(Error::Query("el agregador no agrupa por columnas".into()));
+        };
+        let spec = spec.clone();
+        self.no_target()?;
+        self.groups.clear();
+        let mut groups: Vec<GroupStats> = std::mem::take(&mut self.group_rows)
+            .into_iter()
+            .map(|(keys, n, accs)| GroupStats {
+                keys,
+                n,
+                values: accs
+                    .iter()
+                    .zip(&spec.measures)
+                    .map(|(a, m)| a.value(m.func))
+                    .collect(),
+            })
+            .collect();
+        groups.sort_by(|a, b| order_keys(&a.keys, &b.keys));
+        if spec.x.is_none() && groups.is_empty() {
+            groups.push(empty_total(&spec));
+        }
+        Ok(Grouped {
+            groups,
+            rows_scanned: self.rows,
+            rows_capped: self.capped,
+            groups_dropped: self.groups_dropped,
+        })
+    }
+
+    /// The chart's answer, once the query ended (or was stopped at the
+    /// cap).
+    pub fn finish(&mut self) -> Result<ChartAggregate> {
+        self.no_target()?;
         let mut out = match &self.kind {
             ChartKind::Group(spec) => {
-                let width = usize::from(spec.x.is_some()) + usize::from(spec.split.is_some());
-                let mut rows: Vec<GroupStats> = std::mem::take(&mut self.group_rows)
-                    .into_iter()
-                    .map(|((x, split), n, accs)| GroupStats {
-                        keys: [x, split].into_iter().take(width).collect(),
-                        n,
-                        values: accs
-                            .iter()
-                            .zip(&spec.measures)
-                            .map(|(a, m)| a.value(m.func))
-                            .collect(),
-                    })
-                    .collect();
-                rows.sort_by(|a, b| {
-                    order_labels(key_of(a, 0), key_of(b, 0))
-                        .then_with(|| order_labels(key_of(a, 1), key_of(b, 1)))
-                });
-                if spec.x.is_none() && rows.is_empty() {
-                    rows.push(empty_total(spec));
-                }
-                shape(rows, spec, AggregateMethod::Client, self.groups_dropped)
+                let spec = spec.clone();
+                let g = self.finish_groups()?;
+                shape(g.groups, &spec, AggregateMethod::Client, g.groups_dropped)
             }
             ChartKind::Histogram { bins, .. } => ChartAggregate {
                 histogram: Some(histogram(&self.values, *bins, self.nulls, self.non_numeric)),
@@ -1493,6 +1537,88 @@ mod tests {
             (out.method, out.rows_scanned, out.rows_capped),
             (AggregateMethod::Client, Some(7), false)
         );
+    }
+
+    fn feed_groups(kind: ChartKind, cap: u64, columns: &[&str], rows: &[Vec<Value>]) -> Grouped {
+        let mut a = Aggregator::new(kind, cap).unwrap();
+        a.begin(0, &[]).unwrap();
+        a.begin(1, &cols(columns)).unwrap();
+        for r in rows {
+            a.row(1, r).unwrap();
+        }
+        a.finish_groups().unwrap()
+    }
+
+    #[test]
+    fn the_client_groups_by_every_key() {
+        let mut s = spec(
+            "r",
+            Some("c"),
+            vec![m(None, AggFn::Count), m(Some("v"), AggFn::Sum)],
+            10,
+        );
+        s.more = vec!["k".into()];
+        let rows = vec![
+            vec![json!("b"), json!("x"), json!(2), json!(1)],
+            vec![json!("a"), json!("x"), json!(10), json!("4")],
+            vec![json!("b"), json!("x"), json!(2), json!(null)],
+            vec![json!("a"), json!(null), json!(9), json!(5)],
+            vec![json!("a"), json!("x"), json!(9), json!("z")],
+        ];
+        let g = feed_groups(ChartKind::Group(s), 1_000, &["r", "c", "k", "v"], &rows);
+        let keys: Vec<Vec<Option<&str>>> = g
+            .groups
+            .iter()
+            .map(|x| x.keys.iter().map(|k| k.as_deref()).collect())
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                vec![Some("a"), Some("x"), Some("9")],
+                vec![Some("a"), Some("x"), Some("10")],
+                vec![Some("a"), None, Some("9")],
+                vec![Some("b"), Some("x"), Some("2")],
+            ]
+        );
+        assert_eq!(
+            (g.groups[3].n, g.groups[3].values.clone()),
+            (2, vec![Some(2.0), Some(1.0)])
+        );
+        assert_eq!(g.groups[0].values, vec![Some(1.0), None]); // "z" counts as a row, sums nothing
+        assert_eq!(
+            (g.rows_scanned, g.rows_capped, g.groups_dropped),
+            (5, false, false)
+        );
+    }
+
+    #[test]
+    fn a_total_without_keys_is_one_group_even_with_no_rows() {
+        let s = AggregateSpec {
+            x: None,
+            split: None,
+            more: vec![],
+            measures: vec![m(None, AggFn::Count), m(Some("v"), AggFn::Sum)],
+            max_groups: 1,
+        };
+        let g = feed_groups(ChartKind::Group(s), 10, &["v"], &[]);
+        assert_eq!(
+            g.groups,
+            vec![GroupStats {
+                keys: vec![],
+                n: 0,
+                values: vec![Some(0.0), None]
+            }]
+        );
+        let h = Aggregator::new(
+            ChartKind::Histogram {
+                column: "v".into(),
+                bins: 3,
+            },
+            10,
+        )
+        .unwrap()
+        .finish_groups();
+        assert!(h.is_err());
     }
 
     #[test]
