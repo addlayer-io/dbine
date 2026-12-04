@@ -153,10 +153,20 @@ pub fn cap_value(v: Value, max: u64) -> (Value, bool) {
 
 /// The cell `column` of the one row `out` holds, cut at `max` bytes: none
 /// is `found: false`; more than one is an error (the key doesn't identify
-/// a row, and another row's value must never be shown).
+/// a row, and another row's value must never be shown). Nothing back at
+/// all (no columns and no cell: engines that name columns from what they
+/// found, such as a document store, answer a missing row that way) is
+/// `found: false` too.
 pub fn take_cell(out: QueryOutcome, column: &str, max: u64) -> Result<CellValue> {
     if let Some(e) = out.error {
         return Err(Error::Query(e));
+    }
+    if out
+        .results
+        .iter()
+        .all(|r| r.columns.is_empty() && r.rows.iter().all(|row| row.is_empty()))
+    {
+        return Ok(CellValue::default());
     }
     let Some(res) = out.results.into_iter().find(|r| !r.columns.is_empty()) else {
         return Err(Error::Query(format!(
@@ -455,6 +465,25 @@ mod tests {
         assert!(
             matches!(take_cell(out, "c", 10), Err(Error::Query(e)) if e == "no existe la tabla")
         );
+    }
+
+    #[test]
+    fn nothing_back_is_not_found() {
+        // Engines that name columns from what they found (a document store,
+        // Firebird's client) answer no row with no columns, or with rows
+        // that hold no cell (an item without the attribute).
+        let none = CellValue::default();
+        assert_eq!(take_cell(outcome(&[], vec![]), "c", 10).unwrap(), none);
+        assert_eq!(
+            take_cell(outcome(&[], vec![vec![]]), "c", 10).unwrap(),
+            none
+        );
+        assert_eq!(take_cell(QueryOutcome::default(), "c", 10).unwrap(), none);
+        // A row with cells but no columns is still a read that went wrong.
+        assert!(matches!(
+            take_cell(outcome(&[], vec![vec![json!(1)]]), "c", 10),
+            Err(Error::Query(_))
+        ));
     }
 
     #[test]

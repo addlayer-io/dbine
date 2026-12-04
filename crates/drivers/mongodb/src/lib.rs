@@ -1739,26 +1739,14 @@ impl Session for MongoSession {
 
     /// One field of one document by its key (`_id`, see
     /// [`ddl::cell_find`]), converted up to the viewer's limit; no document
-    /// is not found.
+    /// (a result without columns: they come from the documents found) is
+    /// not found.
     async fn cell_value(
         &mut self,
         req: &dbine_driver::CellRequest,
     ) -> Result<dbine_driver::CellValue> {
         let text = ddl::cell_find(&req.table.name, &req.key, &req.column)?;
-        let mut out = QueryOutcome::default();
-        let max = usize::try_from(req.max_bytes).unwrap_or(usize::MAX);
-        dbine_driver::values_up_to(max, self.execute(&text, 2, &mut out)).await?;
-        // No document: a result without columns (they come from the
-        // documents found).
-        if out.error.is_none()
-            && out
-                .results
-                .iter()
-                .all(|r| r.columns.is_empty() && r.rows.is_empty())
-        {
-            return Ok(dbine_driver::CellValue::default());
-        }
-        dbine_driver::cell::take_cell(out, &req.column, req.max_bytes)
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
     }
 
     async fn index_usage(
