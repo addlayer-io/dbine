@@ -204,6 +204,18 @@ pub(crate) fn run(
     };
     let result = rt.block_on(execute(state, parsed.command, data_out));
     let code = render_to(name, result, parsed.json, &lang, quiet, out, err);
+    // What the command opened closes with it, on its runtime: the sessions
+    // (and their tunnels) live on tasks of this runtime, which ends here.
+    rt.block_on(async {
+        let ids: std::collections::BTreeSet<String> = state
+            .sessions
+            .iter()
+            .map(|e| e.value().connection_id.clone())
+            .collect();
+        for id in ids {
+            state.close_connection_sessions(&id);
+        }
+    });
     // A keychain call still blocked (its prompt): don't wait for it.
     rt.shutdown_timeout(Duration::from_secs(2));
     code
