@@ -402,7 +402,9 @@ jobs:
         run: |
           app=$(ls -d target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)
           # Both Macs build on Apple Silicon: the Intel app must hold Intel code.
-          want=$(case "${{ matrix.target }}" in x86_64-*) echo x86_64 ;; *) echo arm64 ;; esac)
+          # (No `case` inside `$( )`: macOS's bash 3.2 can't parse it.)
+          want=arm64
+          if [[ "${{ matrix.target }}" == x86_64-* ]]; then want=x86_64; fi
           for bin in "$app"/Contents/MacOS/*; do
             archs=$(lipo -archs "$bin")
             echo "$bin: $archs"
