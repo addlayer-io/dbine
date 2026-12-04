@@ -157,7 +157,7 @@ How it works from the UI: `docs/schema-compare.md`.
 | Command | args | Returns |
 |---|---|---|
 | `schema_compare_load` | `{ connection_id, database, schemas? }` | `{ driver, tables: TableSchema[], objects: CodeObject[], warnings, engine_version? }` |
-| `schema_compare_load_side` | `{ side: { type: "live", connection_id, database, schemas } \| { type: "snapshot", path } \| { type: "folder", path } }` | `{ driver, tables, objects, scope?, warnings, origin: { kind, label, driver, database, path?, commit?, taken_at?, app_version?, engine_version?, managed } }` |
+| `schema_compare_load_side` | `{ side: { type: "live", connection_id, database, schemas } \| { type: "snapshot", path } \| { type: "folder", path } \| { type: "git", project_id, rev, path } }` | `{ driver, tables, objects, scope?, warnings, origin: { kind, label, driver, database, path?, commit?, taken_at?, app_version?, engine_version?, managed } }` |
 | `schema_snapshot_save` | `{ path, source: { from: "live", connection_id, database, schemas } \| { from: "model", model: DbModel, database, engine_version?, scope?, managed } }` | `{ path, tables, objects, warnings }` |
 | `schema_compare` | `{ left: DbModel, right: DbModel, options: { ignore_case, ignore_schema, ignore_comments } }` | `{ tables: TableDiff[], objects: ObjectDiff[] }` |
 | `schema_compare_ai_renames` | `{ left: DbModel, right: DbModel, options, asker: { provider, model, ui_language, run_id }, connections, company_snapshot? }` | `RenameHint[]` from the AI (names and types only) |
@@ -174,7 +174,12 @@ never data or credentials. Reading it is capped at 256 MiB, it's validated
 strictly, and a newer `version` is refused. A scripts folder is recognized by
 its `model.dbine-schema.json`, whose `files: [{ path, sha256, order, object? }]`
 are checked: a script whose hash differs (BOM and CRLF don't count) or that's
-missing comes back as a warning. `scope` is `{ schemas, kinds, objects }`, each
+missing comes back as a warning. A `git` side reads a snapshot, or a folder's
+`model.dbine-schema.json` and its scripts, at a revision of a project: a
+commit hash, a branch, a tag or `HEAD` (`""` is `HEAD`). The revision's text
+is checked, then `git check-ref-format`, then it's resolved with `git
+rev-parse --verify --end-of-options`; `origin.commit` is the full hash.
+`scope` is `{ schemas, kinds, objects }`, each
 `"all"` or a list (`objects` as `{ schema, kind, name }`): `schema_compare`
 leaves out whatever lies outside either side's scope, so it's neither added
 nor removed. `company_snapshot: true` in `schema_compare_ai_renames` applies

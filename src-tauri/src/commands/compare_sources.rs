@@ -13,8 +13,10 @@
 //! ([`dbine_schema::snapshot`]), and a folder's listed paths can't leave it.
 
 use crate::commands::compare::{self, LoadArgs};
+use crate::commands::projects_git::{blob_at, resolve_rev};
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
+use dbine_core::StateStore;
 use dbine_schema::compare::DbModel;
 use dbine_schema::scope::{Pick, Scope};
 use dbine_schema::snapshot::{
@@ -48,6 +50,15 @@ pub enum SideSpec {
         path: String,
     },
     Folder {
+        path: String,
+    },
+    /// A snapshot, or a scripts folder's `model.dbine-schema.json`, at a
+    /// revision of a project: a commit hash, a branch, a tag or `HEAD`
+    /// (`""` is `HEAD`).
+    Git {
+        project_id: String,
+        #[serde(default)]
+        rev: String,
         path: String,
     },
 }
@@ -193,7 +204,66 @@ pub(crate) async fn load_side(state: &AppState, side: &SideSpec) -> CommandResul
                 None,
             ))
         }
+        SideSpec::Git {
+            project_id,
+            rev,
+            path,
+        } => load_git_side(&state.store, project_id, rev, path).await,
     }
+}
+
+/// A snapshot, or a scripts folder's model, at a revision of a project. A
+/// folder's scripts are read at the same commit and checked against the
+/// model. The origin records the full commit hash.
+pub(crate) async fn load_git_side(
+    store: &StateStore,
+    project_id: &str,
+    rev: &str,
+    path: &str,
+) -> CommandResult<SideLoaded> {
+    let path = path.trim().replace('\\', "/");
+    if !path.to_lowercase().ends_with(EXTENSION) {
+        return Err(CommandError::BadRequest(
+            "la ruta tiene que ser un snapshot (.dbine-schema.json) o el model.dbine-schema.json de una carpeta de scripts".into(),
+        ));
+    }
+    let rev = match rev.trim() {
+        "" => "HEAD",
+        r => r,
+    };
+    let commit = resolve_rev(store, project_id, rev).await?;
+    let short = commit[..7].to_string();
+    let bytes = blob_at(store, project_id, &commit, &path, MAX_BYTES)
+        .await?
+        .ok_or_else(|| {
+            CommandError::BadRequest(format!("«{path}» no está en la revisión {short}"))
+        })?;
+    let snap = blocking(move || Ok(Snapshot::from_slice(&bytes)?)).await?;
+    // The folder's scripts sit next to its model, at the same commit.
+    let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+    let mut files = HashMap::new();
+    for f in &snap.files {
+        let at = if dir.is_empty() {
+            f.path.clone()
+        } else {
+            format!("{dir}/{}", f.path)
+        };
+        let bytes = blob_at(store, project_id, &commit, &at, MAX_BYTES)
+            .await
+            .ok()
+            .flatten();
+        files.insert(f.path.clone(), bytes);
+    }
+    let name = crate::commands::projects::get(store, project_id)?.name;
+    let label = format!("{name}@{short}:{path}");
+    Ok(from_snapshot(
+        snap,
+        &files,
+        SideKind::Git,
+        label,
+        path.clone(),
+        Some(commit),
+    ))
 }
 
 /// File I/O and parsing off the async workers (a snapshot may be large).
@@ -767,6 +837,18 @@ mod tests {
 
     #[test]
     fn sides_read_their_json() {
+        let git: SideSpec = serde_json::from_value(serde_json::json!(
+            {"type": "git", "project_id": "p", "path": "a.dbine-schema.json"}
+        ))
+        .unwrap();
+        assert_eq!(
+            git,
+            SideSpec::Git {
+                project_id: "p".into(),
+                rev: String::new(),
+                path: "a.dbine-schema.json".into()
+            }
+        );
         let live: SideSpec = serde_json::from_value(serde_json::json!(
             {"type": "live", "connection_id": "c1", "database": "ventas", "schemas": []}
         ))
