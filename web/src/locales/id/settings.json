@@ -57,7 +57,7 @@
     "lineageSearchBudget": "Lineage: durasi maksimum satu pencarian (detik)",
     "lineageSearchBudgetHelp": "Durasi terlama pencarian di koneksi lain. Yang sudah dibaca tetap tersimpan dan pencarian berikutnya melanjutkan dari sana.",
     "lineagePrecomputeHelp": "Membaca lineage basis data di latar belakang saat terhubung, sehingga langsung terbuka. Hanya struktur yang disimpan, tanpa data.",
-    "lineageCacheClear": "Hapus cache lineage",
+    "lineageCacheClear": "Hapus cache",
     "lineageCacheCleared": "Cache lineage dihapus.",
     "lineageScanParallel": "Lineage: model dibaca bersamaan (1 sampai 16)",
     "lineageScanParallelHelp": "Jumlah model Power BI yang dibaca secara paralel saat pencarian antarkoneksi dan saat prakomputasi. Naikkan jika tenant memiliki banyak model; jika Power BI membatasi panggilan, turunkan.",

@@ -52,7 +52,7 @@
     "lineagePbiAdminConnection": "API de administración: {{name}}",
     "lineagePbiAdminAuthorize": "Autorizar la API de administración…",
     "lineagePbiAdminAuthorized": "API de administración de Power BI autorizada.",
-    "lineageCacheClear": "Borrar caché del linaje",
+    "lineageCacheClear": "Borrar caché",
     "lineageCacheCleared": "Caché del linaje borrada.",
     "theme": "Tema",
     "themeHelp": "Los colores de DBine. «Igual que el sistema» cambia solo cuando cambia el del sistema operativo.",
