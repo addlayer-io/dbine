@@ -27,7 +27,8 @@
       "newWindow": "새 창",
       "closeTab": "탭 닫기",
       "save": "저장",
-      "open": "파일 열기…"
+      "open": "파일 열기…",
+      "reopenClosedTab": "닫은 탭 다시 열기"
     },
     "app": {
       "settings": "설정",

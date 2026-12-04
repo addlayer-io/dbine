@@ -65,7 +65,9 @@
     "lineagePbiAdminScanHelp": "Com ela, a busca sabe quais modelos leem uma fonte sem abri-los um por um. É preciso ser administrador do Power BI e autorizá-la uma vez por conexão (permissão somente leitura). Se não for possível, ou se estiver desativada, os modelos são lidos um a um.",
     "lineagePbiAdminConnection": "API de administração: {{name}}",
     "lineagePbiAdminAuthorize": "Autorizar a API de administração…",
-    "lineagePbiAdminAuthorized": "API de administração do Power BI autorizada."
+    "lineagePbiAdminAuthorized": "API de administração do Power BI autorizada.",
+    "longQueryNotice": "Avisar quando uma consulta longa terminar",
+    "longQueryNoticeHelp": "Uma notificação do sistema quando uma consulta do editor leva pelo menos estes segundos e a janela não está em primeiro plano. Informa em qual conexão terminou ou falhou e quanto tempo levou; nunca o texto da consulta nem dados. Os celulares vinculados usam o mesmo tempo."
   },
   "sync": {
     "folderDialogTitle": "Pasta para o backup do DBine",

@@ -49,9 +49,6 @@ const IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// A database call from the phone waits at most this long (a health check
 /// reads a lot).
 const CALL_LIMIT: Duration = Duration::from_secs(60);
-/// A query from the editor that runs at least this long tells the phone
-/// when it ends.
-pub const LONG_QUERY: Duration = Duration::from_secs(10);
 /// Notices kept for the phone (it asks every few seconds while open).
 const EVENTS_KEPT: usize = 100;
 /// Queries that ended, kept for the phone's "Actividad".
@@ -189,6 +186,8 @@ struct Inner {
 /// A query from the editor while it runs.
 struct Running_ {
     session_id: String,
+    /// The connection's name (the desktop notice says it).
+    connection: String,
     place: String,
     sql: String,
     detail: String,
@@ -205,13 +204,23 @@ pub struct QueryGuard {
 }
 
 impl QueryGuard {
-    pub fn finish(self, out: &dbine_driver::QueryOutcome) {
+    /// `quiet`: no desktop notice (the run was cancelled, or the window that
+    /// ran it is in front: `query_notice::quiet`). A run at least as long as
+    /// Settings › General's threshold (query_notice.rs) gets the desktop
+    /// notice and goes to the phones.
+    pub fn finish(self, out: &dbine_driver::QueryOutcome, quiet: bool) {
         let Some(r) = self.inner.running.lock().unwrap().remove(&self.id) else {
             return;
         };
         let ms = r.started.elapsed().as_millis() as u64;
-        if Duration::from_millis(ms) < LONG_QUERY {
+        let elapsed = Duration::from_millis(ms);
+        let prefs = crate::query_notice::prefs(&self.inner.state.store);
+        if elapsed < prefs.threshold {
             return;
+        }
+        if let Some(text) = crate::query_notice::notice(&prefs, elapsed, quiet, &r.connection, out)
+        {
+            crate::query_notice::send(&self.inner.state, &text);
         }
         let failed = out
             .error
@@ -407,7 +416,7 @@ impl LinkRuntime {
             .map(|c| c.name)
             .unwrap_or_else(|| connection_id.to_string());
         let place = if database.is_empty() {
-            conn
+            conn.clone()
         } else {
             format!("{conn} › {database}")
         };
@@ -415,6 +424,7 @@ impl LinkRuntime {
             id.clone(),
             Running_ {
                 session_id: session_id.to_string(),
+                connection: conn,
                 place,
                 sql: first_lines(sql),
                 detail: sql.trim().chars().take(2000).collect(),
@@ -519,7 +529,7 @@ impl LinkRuntime {
 }
 
 /// "40 s", "3 min 20 s", "1 h 05 min".
-fn took(ms: u64) -> String {
+pub(crate) fn took(ms: u64) -> String {
     let s = ms / 1000;
     match s {
         s if s < 60 => format!("{s} s"),
@@ -1761,7 +1771,7 @@ mod tests {
             error: Some("relation \"x\" does not exist".into()),
             ..Default::default()
         };
-        guard.finish(&out);
+        guard.finish(&out, true);
         let q: QueriesView =
             serde_json::from_value(ask(&mut ch, 32, Call::Queries).await.ok.unwrap()).unwrap();
         assert!(q.running.is_empty());
@@ -1769,7 +1779,7 @@ mod tests {
         assert!(!q.recent[0].ok && q.recent[0].summary.contains("does not exist"));
         // A short one leaves no trace, and a run that failed early leaves the list.
         rt.query_started("tab-2", "a", "", "SELECT 1")
-            .finish(&dbine_driver::QueryOutcome::default());
+            .finish(&dbine_driver::QueryOutcome::default(), true);
         drop(rt.query_started("tab-3", "a", "", "SELECT 2"));
         let q: QueriesView =
             serde_json::from_value(ask(&mut ch, 33, Call::Queries).await.ok.unwrap()).unwrap();
@@ -1941,6 +1951,36 @@ mod tests {
             assert!(rt.inner.allow_pairing());
         }
         assert!(!rt.inner.allow_pairing());
+    }
+
+    /// The phones' "Actividad" lists the runs at least as long as the
+    /// threshold in Settings › General (no OS notice: `quiet`).
+    #[test]
+    fn long_query_threshold_follows_the_setting() {
+        let rt = LinkRuntime::new(AppState::new(StateStore::open_in_memory().unwrap()));
+        let run = |rt: &LinkRuntime, secs: u64| {
+            let g = rt.query_started("tab", "a", "", "SELECT 1");
+            for r in rt.inner.running.lock().unwrap().values_mut() {
+                r.started = Instant::now() - Duration::from_secs(secs);
+            }
+            g.finish(&dbine_driver::QueryOutcome::default(), true);
+        };
+        let secs = |n: u64| {
+            rt.inner
+                .state
+                .store
+                .set_setting(
+                    crate::query_notice::SECS_SETTING,
+                    Some(&serde_json::json!(n)),
+                )
+                .unwrap()
+        };
+        secs(300);
+        run(&rt, 200);
+        assert!(rt.inner.recent.lock().unwrap().is_empty());
+        secs(100);
+        run(&rt, 200);
+        assert_eq!(rt.inner.recent.lock().unwrap().len(), 1);
     }
 
     #[test]

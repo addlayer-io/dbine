@@ -11,10 +11,13 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import EngineIcon from './EngineIcon.vue';
 import { MAX_GROUPS } from '../stores/editorGroups';
 import { isMac } from '../composables/shortcuts';
+import { bindingLabel } from '../composables/commands';
+import { reopenClosedTab } from '../composables/reopenTab';
 
 // Editor tab strip, like open files in VS Code. Preview tabs show their
-// title in italics until pinned (double-click or edit). With tabs of more
-// than one connection open, each connection's tabs are a group (as in
+// title in italics until kept (double-click or edit). Pinned tabs come first,
+// icon-only, outside the connection groups. With tabs of more than one
+// connection open, each connection's (unpinned) tabs are a group (as in
 // Chrome): a chip with its name and color, which collapses the group.
 // Split editor: one strip per editor group (`group`); its tabs can be
 // dragged to reorder them, to another group's strip, or onto the editor
@@ -34,9 +37,9 @@ const projects = useProjectsStore();
 // Reactive t: tab titles follow a language switch.
 const { t: tr } = useTranslation();
 
-/** Show the tab's query / object in the explorer (and pin the tab). */
+/** Show the tab's query / object in the explorer (and keep the tab). */
 function reveal(t: Tab) {
-  tabs.pin(t.id);
+  tabs.keep(t.id);
   // A project's file: its project in Proyectos.
   if (t.kind === 'file' || t.kind === 'fileDiff') { projects.focusProject(t.projectId); return; }
   if (t.kind === 'notebook') { if (t.projectId) projects.focusProject(t.projectId); return; }
@@ -73,13 +76,13 @@ function groupColor(connectionId: string): string {
   return GROUP_COLORS[h % GROUP_COLORS.length];
 }
 
-/** Groups show once tabs of two connections are open (the new-connection
- *  form belongs to none). */
-const grouping = computed(() => new Set(mine.value.map((t) => t.connectionId).filter(Boolean)).size > 1);
+/** Groups show once unpinned tabs of two connections are open (the
+ *  new-connection form belongs to none; pinned tabs stand apart). */
+const grouping = computed(() => new Set(mine.value.filter((t) => !t.pinned).map((t) => t.connectionId).filter(Boolean)).size > 1);
 
 type Row =
   | { type: 'group'; connectionId: string; name: string; driver: string; color: string; count: number; collapsed: boolean }
-  | { type: 'tab'; t: Tab; title: string; tooltip: string; color: string | null; icon: string };
+  | { type: 'tab'; t: Tab; title: string; tooltip: string; color: string | null; icon: string; pinned: boolean };
 
 const rows = computed<Row[]>(() => {
   const list = mine.value;
@@ -87,25 +90,29 @@ const rows = computed<Row[]>(() => {
   const out: Row[] = [];
   let group: string | null = null;
   list.forEach((t, i) => {
-    const inGroup = grouping.value && !!t.connectionId;
+    const pinned = !!t.pinned;
+    const inGroup = grouping.value && !!t.connectionId && !pinned;
     if (inGroup && t.connectionId !== group) {
       const c = conns.byId(t.connectionId);
       const color = groupColor(t.connectionId);
       out.push({
         type: 'group', connectionId: t.connectionId, name: c?.name ?? tr('workbench:tabs.connection'), driver: c?.config.driver ?? '',
-        color, count: list.filter((x) => x.connectionId === t.connectionId).length,
+        color, count: list.filter((x) => !x.pinned && x.connectionId === t.connectionId).length,
         collapsed: tabs.collapsed.includes(t.connectionId),
       });
     }
     group = inGroup ? t.connectionId : null;
     if (inGroup && tabs.collapsed.includes(t.connectionId)) return;
+    // Same title twice (a table in two databases): say where each one is.
+    const shown = titles.filter((x) => x === titles[i]).length > 1
+      ? `${titles[i]} · ${t.database || conns.byId(t.connectionId)?.name || ''}`
+      : titles[i];
+    const tip = tooltip(t);
     out.push({
-      type: 'tab', t,
-      // Same title twice (a table in two databases): say where each one is.
-      title: titles.filter((x) => x === titles[i]).length > 1
-        ? `${titles[i]} · ${t.database || conns.byId(t.connectionId)?.name || ''}`
-        : titles[i],
-      tooltip: tooltip(t),
+      type: 'tab', t, pinned,
+      title: shown,
+      // A pinned tab shows no name: its tooltip says it.
+      tooltip: pinned ? `${tip.startsWith(shown) ? tip : `${shown} — ${tip}`} · ${tr('workbench:tabs.pinned')}` : tip,
       color: inGroup ? groupColor(t.connectionId) : conns.colorOf(t.connectionId),
       icon: { context: 'memo', query: 'document', file: 'document', notebook: 'notebook', fileDiff: 'files', object: 'grid', designer: 'edit-pen', diagram: 'share', monitor: 'odometer', profiler: 'view', migration: 'switch', compare: 'files', dataCompare: 'data-analysis', security: 'user', backups: 'box', indexes: 'collection', dependencies: 'link', search: 'search', health: 'first-aid-kit', scheduledTask: 'alarm-clock', serverJob: 'timer', schedulerObject: 'edit-pen', schedulerLog: 'tickets', connection: 'connection', queryBuilder: 'set-up', subset: 'scissor', optimizer: 'trend-charts' }[t.kind],
     });
@@ -125,7 +132,7 @@ function onTabClick(t: Tab) {
     tabs.activate(t.id);
     return;
   }
-  if (t.kind !== 'query' || renaming.value) return;
+  if (t.kind !== 'query' || t.pinned || renaming.value) return;
   clearTimeout(renameTimer);
   renameTimer = setTimeout(() => startRename(t), 350);
 }
@@ -168,13 +175,27 @@ function onContext(e: MouseEvent, t: Tab) {
       ...otherGroups(t),
       { label: tr('common:close'), action: () => tabs.close(t.id), divided: true },
       { label: tr('workbench:tabs.closeOthers'), action: () => tabs.closeOthers(t.id) },
-      ...(grouping.value && t.connectionId
+      ...(grouping.value && t.connectionId && !t.pinned
         ? [{ label: tr('workbench:tabs.closeConnection'), action: () => tabs.closeGroup(t.connectionId, gid.value) }]
         : []),
       { label: tr('workbench:tabs.closeAll'), action: () => tabs.closeAll(false, gid.value) },
-      ...(t.preview ? [{ label: tr('workbench:tabs.pin'), action: () => tabs.pin(t.id), divided: true }] : []),
+      reopenItem(),
+      { label: tr(t.pinned ? 'workbench:tabs.unpin' : 'workbench:tabs.pin'), action: () => tabs.togglePinned(t.id), divided: true },
+      ...(t.preview ? [{ label: tr('workbench:tabs.keep'), action: () => tabs.keep(t.id) }] : []),
     ],
   };
+}
+/** "Reabrir la pestaña cerrada" (⌘⇧T). */
+function reopenItem(): MenuItem {
+  return {
+    label: tr('workbench:tabs.reopenClosed'), shortcut: bindingLabel('file.reopenClosedTab'),
+    disabled: !tabs.recentlyClosed.length, action: () => { void reopenClosedTab(); },
+  };
+}
+/** The strip's empty part: reopening works with no tab open too. */
+function onFillContext(e: MouseEvent) {
+  e.preventDefault();
+  menu.value = { x: e.clientX, y: e.clientY, items: [reopenItem()] };
 }
 function onGroupContext(e: MouseEvent, g: Extract<Row, { type: 'group' }>) {
   e.preventDefault();
@@ -275,7 +296,7 @@ function onDrop(e: DragEvent) {
         v-else
         class="et-tab"
         :class="{
-          active: r.t.id === activeId, preview: r.t.preview, grouped: grouping && !!r.t.connectionId,
+          active: r.t.id === activeId, preview: r.t.preview, pinned: r.pinned, grouped: grouping && !!r.t.connectionId && !r.pinned,
           'drop-before': dropAt?.id === r.t.id && !dropAt.after, 'drop-after': dropAt?.id === r.t.id && dropAt.after,
         }"
         role="tab"
@@ -285,6 +306,7 @@ function onDrop(e: DragEvent) {
         @dragstart="onDragStart($event, r.t)"
         @dragend="onDragEnd"
         :title="r.tooltip"
+        :aria-label="r.pinned ? r.tooltip : undefined"
         :style="r.color ? { '--tab-color': r.color } : undefined"
         @click="onTabClick(r.t)"
         @dblclick="onTabDblClick(r.t)"
@@ -292,6 +314,9 @@ function onDrop(e: DragEvent) {
         @contextmenu="onContext($event, r.t)"
       >
         <el-icon class="et-icon" :class="r.t.kind"><component :is="`ei-${r.icon}`" /></el-icon>
+        <svg v-if="r.pinned" class="et-pin" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
+          <path d="M10.5 1 15 5.5l-1 1-1-.5-3 3 .5 3-1 1-3-3-4 4-.5-.5 4-4-3-3 1-1 3 .5 3-3-.5-1z" fill="currentColor" />
+        </svg>
         <input
           v-if="renaming?.id === r.t.id"
           ref="renameInput"
@@ -304,19 +329,19 @@ function onDrop(e: DragEvent) {
           @keydown.esc.prevent="renaming = null"
           @blur="commitRename"
         />
-        <span v-else class="et-name">{{ r.title }}</span>
+        <span v-else-if="!r.pinned" class="et-name">{{ r.title }}</span>
         <span
           v-if="ui.unsaved[r.t.id]"
           class="et-dirty"
           :class="ui.unsaved[r.t.id]"
           :title="ui.unsaved[r.t.id] === 'error' ? $t('workbench:tabs.saveFailed') : $t('workbench:tabs.unsaved')"
         />
-        <button :aria-label="$t('common:close')" class="et-close ide-icon-btn" :title="$t('common:close')" @click.stop="tabs.close(r.t.id)">
+        <button v-if="!r.pinned" :aria-label="$t('common:close')" class="et-close ide-icon-btn" :title="$t('common:close')" @click.stop="tabs.close(r.t.id)">
           <el-icon :size="13"><ei-close /></el-icon>
         </button>
       </div>
     </template>
-    <div class="et-fill" />
+    <div class="et-fill" @contextmenu="onFillContext" />
     <div class="et-actions">
       <button
         v-if="canSplit && mine.length"
@@ -359,6 +384,9 @@ function onDrop(e: DragEvent) {
   background: var(--tab-color, transparent); opacity: 0.6;
 }
 .et-tab.preview .et-name { font-style: italic; }
+/* Pinned: icon-only, with a small pin. */
+.et-tab.pinned { gap: 3px; padding: 0 8px; }
+.et-pin { flex: none; opacity: 0.7; }
 .et-icon { font-size: 14px; flex-shrink: 0; }
 .et-icon.query { color: var(--nm-accent-2); }
 .et-icon.object { color: var(--nm-syn-type); }

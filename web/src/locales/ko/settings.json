@@ -65,7 +65,9 @@
     "lineagePbiAdminScanHelp": "이를 사용하면 모델을 하나씩 열지 않고도 어떤 모델이 원본을 읽는지 검색에서 알 수 있습니다. Power BI 관리자여야 하며 연결마다 한 번 승인해야 합니다(읽기 전용 권한). 승인할 수 없거나 꺼져 있으면 모델을 하나씩 읽습니다.",
     "lineagePbiAdminConnection": "관리 API: {{name}}",
     "lineagePbiAdminAuthorize": "관리 API 승인…",
-    "lineagePbiAdminAuthorized": "Power BI 관리 API를 승인했습니다."
+    "lineagePbiAdminAuthorized": "Power BI 관리 API를 승인했습니다.",
+    "longQueryNotice": "긴 쿼리가 끝나면 알림",
+    "longQueryNoticeHelp": "편집기의 쿼리가 이 시간(초) 이상 걸리고 해당 창이 앞에 있지 않을 때 시스템 알림을 표시합니다. 알림에는 어느 연결에서 끝났거나 실패했는지와 소요 시간이 표시되며, 쿼리 텍스트나 데이터는 포함되지 않습니다. 연결된 휴대폰도 같은 시간을 사용합니다."
   },
   "sync": {
     "folderDialogTitle": "DBine 백업 폴더",

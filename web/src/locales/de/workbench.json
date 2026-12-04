@@ -11,7 +11,8 @@
     "pickDatabase": "Wählen Sie im Explorer eine Datenbank: Rechtsklick › Neue Abfrage.",
     "projects": "Projekte",
     "projectChanges_one": "{{count}} nicht committete Änderung in Ihren Projekten",
-    "projectChanges_other": "{{count}} nicht committete Änderungen in Ihren Projekten"
+    "projectChanges_other": "{{count}} nicht committete Änderungen in Ihren Projekten",
+    "findInFiles": "In Dateien suchen"
   },
   "welcome": {
     "tagline": "Multi-Engine-Datenbankmanager",
@@ -97,7 +98,11 @@
     "unsaved": "Nicht gespeichert",
     "fileDiffSuffix": "(Änderungen)",
     "noBase": "keine Datenbank",
-    "revealInProjects": "In Projekten anzeigen"
+    "revealInProjects": "In Projekten anzeigen",
+    "keep": "Geöffnet lassen",
+    "unpin": "Tab lösen",
+    "pinned": "Angeheftet",
+    "reopenClosed": "Geschlossenen Tab wieder öffnen"
   },
   "quickPick": {
     "noResults": "Keine Ergebnisse"

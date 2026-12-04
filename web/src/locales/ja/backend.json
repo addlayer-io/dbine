@@ -22208,5 +22208,8 @@
   "Batch": "Batch",
   "Parallelism": "Parallelism",
   "Relationship": "Relationship",
-  "Seek": "Seek"
+  "Seek": "Seek",
+  "la expresión regular no es válida: {0}": "正規表現が無効です: {0}",
+  "La consulta terminó en «{0}» ({1})": "クエリが「{0}」で終了しました（{1}）",
+  "La consulta falló en «{0}»": "クエリが「{0}」で失敗しました"
 }

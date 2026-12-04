@@ -13,6 +13,7 @@ import EditorArea from './components/EditorArea.vue';
 import ExplorerSidebar from './components/ExplorerSidebar.vue';
 import LibrarySidebar from './components/LibrarySidebar.vue';
 import HistorySidebar from './components/HistorySidebar.vue';
+import FindInFilesSidebar from './components/FindInFilesSidebar.vue';
 import ScheduledSidebar from './components/ScheduledSidebar.vue';
 import ProjectsSidebar from './components/ProjectsSidebar.vue';
 import ProjectDialogs from './components/ProjectDialogs.vue';
@@ -29,6 +30,7 @@ import { VIM_SETTING, commandForEvent, recordingKeys, registerCommand, runComman
 import { useCrossWindow } from './composables/crossWindow';
 import { useWorkbenchCommands } from './composables/workbenchCommands';
 import { useProjectWatch } from './composables/projectWatch';
+import { reopenClosedTab } from './composables/reopenTab';
 import { fileDocs } from './composables/tabDocument';
 import { useProjectsStore } from './stores/projects';
 import { useServerJobsStore } from './stores/serverJobs';
@@ -178,6 +180,7 @@ const unregister = [
   registerCommand('view.explorer', () => { sidebarOpen.value = !sidebarOpen.value; }),
   registerCommand('view.output', () => { panelOpen.value = !panelOpen.value; }),
   registerCommand('file.closeTab', () => { if (tabs.activeId) tabs.close(tabs.activeId); }, () => !!tabs.activeId),
+  registerCommand('file.reopenClosedTab', () => { void reopenClosedTab(); }, () => tabs.recentlyClosed.length > 0),
   registerCommand('file.newQuery', newQueryHere),
   registerCommand('app.settings', () => ui.openSettings()),
   registerCommand('view.ai', () => { ui.aiOpen = !ui.aiOpen; }),
@@ -228,6 +231,9 @@ watch(
         <button class="ide-activity-item" :class="{ active: sidebarOpen && ui.sidebarView === 'library' }" :title="$t('workbench:app.library')" :aria-label="$t('workbench:app.library')" @click="toggleView('library')">
           <el-icon :size="21"><ei-star /></el-icon>
         </button>
+        <button class="ide-activity-item" :class="{ active: sidebarOpen && ui.sidebarView === 'search' }" :title="$t('workbench:app.findInFiles')" :aria-label="$t('workbench:app.findInFiles')" @click="toggleView('search')">
+          <el-icon :size="21"><ei-search /></el-icon>
+        </button>
         <button class="ide-activity-item" :class="{ active: sidebarOpen && ui.sidebarView === 'history' }" :title="$t('history:title')" :aria-label="$t('history:title')" @click="toggleView('history')">
           <el-icon :size="21"><ei-clock /></el-icon>
         </button>
@@ -259,6 +265,7 @@ watch(
         <LibrarySidebar v-if="ui.sidebarView === 'library'" />
         <HistorySidebar v-if="ui.sidebarView === 'history'" />
         <ScheduledSidebar v-if="ui.sidebarView === 'scheduled'" />
+        <FindInFilesSidebar v-if="ui.sidebarView === 'search'" />
         <div class="ide-sash-x" @pointerdown.prevent="drag($event, 'x')" />
       </div>
 

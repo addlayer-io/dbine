@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ensureConnectedOrTell } from '../composables/connectionGate';
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
@@ -77,6 +77,15 @@ watch(editOpen, (open) => {
   else window.removeEventListener('keydown', onSaveKey);
 }, { immediate: true });
 onBeforeUnmount(() => window.removeEventListener('keydown', onSaveKey));
+
+// Opened from find in files: the editor goes to the hit, once it's there.
+const editEditor = ref<InstanceType<typeof CodeEditor> | null>(null);
+watch(() => [lib.editingAt, editEditor.value] as const, ([spot, ed]) => {
+  if (!spot || !ed) return;
+  lib.editingAt = null;
+  void nextTick(() => ed.goTo(spot));
+});
+watch(editOpen, (open) => { if (!open) lib.editingAt = null; });
 
 // -- move ------------------------------------------------------------------------------------
 const moveOpen = computed({ get: () => !!lib.moving, set: (v) => { if (!v) lib.moving = null; } });
@@ -180,7 +189,7 @@ async function finish() {
       </el-select>
       <el-input v-model="e.description" :placeholder="$t('library:dialogs.descriptionPlaceholder')" />
       <div class="ld-editor">
-        <CodeEditor v-model="e.text" :language="editLanguage" :dialect="editDialect" @save="!saving && saveScript()" :placeholder="$t('library:dialogs.textPlaceholder', { example: param('name'), example2: param('table') })" />
+        <CodeEditor ref="editEditor" v-model="e.text" :language="editLanguage" :dialect="editDialect" @save="!saving && saveScript()" :placeholder="$t('library:dialogs.textPlaceholder', { example: param('name'), example2: param('table') })" />
       </div>
       <p class="ld-hint">
         <i18next :translation="$t('library:dialogs.paramsHint')">

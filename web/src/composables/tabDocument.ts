@@ -85,7 +85,7 @@ export function useQueryDocument(tab: QueryTab): TabDocument & { query: Ref<Save
   watch(text, (v) => {
     if (!query.value || v === query.value.sql) return;
     saveState.value = 'dirty';
-    tabs.pin(tab.id);
+    tabs.keep(tab.id);
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => write(false), 600);
   });
@@ -209,7 +209,7 @@ export function useFileDocument(tab: FileTab): TabDocument {
     if (loading || saveState.value === 'saving') return;
     if (v === savedText) { if (saveState.value === 'dirty') saveState.value = 'saved'; return; }
     saveState.value = 'dirty';
-    tabs.pin(tab.id);
+    tabs.keep(tab.id);
   });
 
   async function write(check: boolean): Promise<boolean> {

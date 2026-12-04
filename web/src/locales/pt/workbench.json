@@ -12,7 +12,8 @@
     "projects": "Projetos",
     "projectChanges_one": "{{count}} alteração sem commit nos seus projetos",
     "projectChanges_other": "{{count}} alterações sem commit nos seus projetos",
-    "projectChanges_many": "{{count}} alterações sem commit nos seus projetos"
+    "projectChanges_many": "{{count}} alterações sem commit nos seus projetos",
+    "findInFiles": "Buscar em arquivos"
   },
   "welcome": {
     "tagline": "Gerenciador de bancos de dados multimotor",
@@ -101,7 +102,11 @@
     "groupTitleCollapse_many": "{{name}}: {{count}} abas · clique para recolher",
     "fileDiffSuffix": "(alterações)",
     "noBase": "sem banco",
-    "revealInProjects": "Mostrar em Projetos"
+    "revealInProjects": "Mostrar em Projetos",
+    "keep": "Manter aberta",
+    "unpin": "Desafixar aba",
+    "pinned": "Fixada",
+    "reopenClosed": "Reabrir a aba fechada"
   },
   "quickPick": {
     "noResults": "Nenhum resultado"

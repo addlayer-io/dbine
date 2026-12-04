@@ -195,6 +195,9 @@ and queries are organized inside each database.
 - **Search the database:** a text in object names, column names and the code
   of views, routines and triggers, with results as it progresses. Details:
   [`docs/search.md`](docs/search.md).
+- **Find in files:** a text or a regular expression in the project files, the
+  Library and the saved queries at once, with each hit's line. Details:
+  [`docs/find-in-files.md`](docs/find-in-files.md).
 - **Run on several databases:** the editor's code on several databases of a
   connection at once, with the results together in one grid with a `base`
   column. Details:

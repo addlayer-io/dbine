@@ -8,7 +8,7 @@
 
 pub(crate) mod agent;
 pub mod headless;
-mod i18n;
+pub(crate) mod i18n;
 pub mod mail;
 pub mod message;
 pub mod notify;

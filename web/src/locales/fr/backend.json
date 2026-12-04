@@ -22208,5 +22208,8 @@
   "Batch": "Batch",
   "Parallelism": "Parallelism",
   "Relationship": "Relationship",
-  "Seek": "Seek"
+  "Seek": "Seek",
+  "la expresión regular no es válida: {0}": "l'expression régulière n'est pas valide : {0}",
+  "La consulta terminó en «{0}» ({1})": "La requête s'est terminée sur « {0} » ({1})",
+  "La consulta falló en «{0}»": "La requête a échoué sur « {0} »"
 }

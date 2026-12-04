@@ -12,7 +12,8 @@
     "projects": "Projects",
     "projectChanges_one": "{{count}} uncommitted change in your projects",
     "projectChanges_other": "{{count}} uncommitted changes in your projects",
-    "projectChanges_many": "{{count}} uncommitted changes in your projects"
+    "projectChanges_many": "{{count}} uncommitted changes in your projects",
+    "findInFiles": "Find in files"
   },
   "welcome": {
     "tagline": "Multi-engine database manager",
@@ -101,7 +102,11 @@
     "groupTitleCollapse_many": "{{name}}: {{count}} tabs · click to collapse",
     "fileDiffSuffix": "(changes)",
     "noBase": "no database",
-    "revealInProjects": "Show in Projects"
+    "revealInProjects": "Show in Projects",
+    "keep": "Keep open",
+    "unpin": "Unpin tab",
+    "pinned": "Pinned",
+    "reopenClosed": "Reopen closed tab"
   },
   "quickPick": {
     "noResults": "No results"

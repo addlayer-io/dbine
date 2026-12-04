@@ -27,7 +27,8 @@
       "newWindow": "新建窗口",
       "closeTab": "关闭标签页",
       "save": "保存",
-      "open": "打开文件…"
+      "open": "打开文件…",
+      "reopenClosedTab": "重新打开已关闭的标签页"
     },
     "app": {
       "settings": "设置",

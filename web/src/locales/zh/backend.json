@@ -22208,5 +22208,8 @@
   "Batch": "Batch",
   "Parallelism": "Parallelism",
   "Relationship": "Relationship",
-  "Seek": "Seek"
+  "Seek": "Seek",
+  "la expresión regular no es válida: {0}": "正则表达式无效：{0}",
+  "La consulta terminó en «{0}» ({1})": "查询已在“{0}”结束（{1}）",
+  "La consulta falló en «{0}»": "查询在“{0}”失败"
 }

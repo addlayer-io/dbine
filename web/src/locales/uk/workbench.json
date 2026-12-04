@@ -13,7 +13,8 @@
     "projectChanges_one": "{{count}} незафіксована зміна у ваших проєктах",
     "projectChanges_few": "{{count}} незафіксовані зміни у ваших проєктах",
     "projectChanges_many": "{{count}} незафіксованих змін у ваших проєктах",
-    "projectChanges_other": "{{count}} незафіксованої зміни у ваших проєктах"
+    "projectChanges_other": "{{count}} незафіксованої зміни у ваших проєктах",
+    "findInFiles": "Пошук у файлах"
   },
   "welcome": {
     "tagline": "Менеджер баз даних для багатьох рушіїв",
@@ -105,7 +106,11 @@
     "unsaved": "Не збережено",
     "fileDiffSuffix": "(зміни)",
     "noBase": "без бази даних",
-    "revealInProjects": "Показати в Проєктах"
+    "revealInProjects": "Показати в Проєктах",
+    "keep": "Залишити відкритою",
+    "unpin": "Відкріпити вкладку",
+    "pinned": "Закріплена",
+    "reopenClosed": "Знову відкрити закриту вкладку"
   },
   "quickPick": {
     "noResults": "Немає результатів"

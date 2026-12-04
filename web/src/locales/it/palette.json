@@ -6,7 +6,8 @@
       "newScheduledTask": "Nuova attività pianificata",
       "newNotebook": "Nuovo notebook",
       "closeOtherTabs": "Chiudi le altre schede",
-      "closeAllTabs": "Chiudi tutte le schede"
+      "closeAllTabs": "Chiudi tutte le schede",
+      "togglePinTab": "Blocca o sblocca la scheda"
     },
     "palette": {
       "open": "Mostra tutti i comandi"
@@ -20,7 +21,8 @@
       "showLibrary": "Mostra la libreria di script",
       "showHistory": "Mostra la cronologia",
       "showScheduled": "Mostra le attività pianificate",
-      "revealActive": "Mostra la scheda in Esplora risorse"
+      "revealActive": "Mostra la scheda in Esplora risorse",
+      "findInFiles": "Cerca nei file"
     },
     "editor": {
       "runSelection": "Esegui la selezione",

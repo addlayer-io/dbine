@@ -6,7 +6,8 @@
       "newScheduledTask": "新しいスケジュールタスク",
       "newNotebook": "新しいノートブック",
       "closeOtherTabs": "ほかのタブを閉じる",
-      "closeAllTabs": "すべてのタブを閉じる"
+      "closeAllTabs": "すべてのタブを閉じる",
+      "togglePinTab": "タブを固定/固定解除"
     },
     "palette": {
       "open": "すべてのコマンドを表示"
@@ -20,7 +21,8 @@
       "showLibrary": "スクリプトライブラリを表示",
       "showHistory": "履歴を表示",
       "showScheduled": "スケジュールタスクを表示",
-      "revealActive": "エクスプローラーでタブを表示"
+      "revealActive": "エクスプローラーでタブを表示",
+      "findInFiles": "ファイル内を検索"
     },
     "editor": {
       "runSelection": "選択範囲を実行",

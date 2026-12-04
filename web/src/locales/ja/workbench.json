@@ -10,7 +10,8 @@
     "loadFailed": "接続を読み込めませんでした: {{error}}",
     "pickDatabase": "エクスプローラーでデータベースを選択してください: 右クリック › 新しいクエリ。",
     "projects": "プロジェクト",
-    "projectChanges_other": "プロジェクトに未コミットの変更が {{count}} 件あります"
+    "projectChanges_other": "プロジェクトに未コミットの変更が {{count}} 件あります",
+    "findInFiles": "ファイル内を検索"
   },
   "welcome": {
     "tagline": "マルチエンジンのデータベースマネージャー",
@@ -93,7 +94,11 @@
     "unsaved": "未保存",
     "fileDiffSuffix": "(変更)",
     "noBase": "データベースなし",
-    "revealInProjects": "プロジェクトで表示"
+    "revealInProjects": "プロジェクトで表示",
+    "keep": "開いたままにする",
+    "unpin": "タブの固定を解除",
+    "pinned": "固定済み",
+    "reopenClosed": "閉じたタブを開き直す"
   },
   "quickPick": {
     "noResults": "結果がありません"

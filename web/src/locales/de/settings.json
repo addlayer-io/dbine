@@ -65,7 +65,9 @@
     "lineagePbiAdminScanHelp": "Damit weiß die Suche, welche Modelle eine Quelle lesen, ohne sie einzeln zu öffnen. Sie müssen Power-BI-Administrator sein und die API einmal pro Verbindung autorisieren (schreibgeschützte Berechtigung). Ist das nicht möglich oder ist sie deaktiviert, werden die Modelle einzeln gelesen.",
     "lineagePbiAdminConnection": "Admin-API: {{name}}",
     "lineagePbiAdminAuthorize": "Admin-API autorisieren…",
-    "lineagePbiAdminAuthorized": "Power-BI-Admin-API autorisiert."
+    "lineagePbiAdminAuthorized": "Power-BI-Admin-API autorisiert.",
+    "longQueryNotice": "Benachrichtigen, wenn eine lange Abfrage endet",
+    "longQueryNoticeHelp": "Eine Systembenachrichtigung, wenn eine Abfrage im Editor mindestens so viele Sekunden dauert und ihr Fenster nicht im Vordergrund ist. Sie nennt die Verbindung, auf der die Abfrage endete oder fehlschlug, und die Dauer – nie den Abfragetext oder Daten. Verknüpfte Smartphones verwenden dieselbe Zeit."
   },
   "sync": {
     "folderDialogTitle": "Ordner für die DBine-Sicherung",

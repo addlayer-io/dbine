@@ -12,7 +12,8 @@
     "projects": "Progetti",
     "projectChanges_one": "{{count}} modifica non committata nei tuoi progetti",
     "projectChanges_other": "{{count}} modifiche non committate nei tuoi progetti",
-    "projectChanges_many": "{{count}} modifiche non committate nei tuoi progetti"
+    "projectChanges_many": "{{count}} modifiche non committate nei tuoi progetti",
+    "findInFiles": "Cerca nei file"
   },
   "welcome": {
     "tagline": "Gestore di database multimotore",
@@ -101,7 +102,11 @@
     "groupTitleCollapse_many": "{{name}}: {{count}} schede · clic per comprimere",
     "fileDiffSuffix": "(modifiche)",
     "noBase": "senza database",
-    "revealInProjects": "Mostra in Progetti"
+    "revealInProjects": "Mostra in Progetti",
+    "keep": "Mantieni aperta",
+    "unpin": "Sblocca scheda",
+    "pinned": "Bloccata",
+    "reopenClosed": "Riapri la scheda chiusa"
   },
   "quickPick": {
     "noResults": "Nessun risultato"

@@ -65,7 +65,9 @@
     "lineagePbiAdminScanHelp": "これにより、モデルを1つずつ開かなくても、どのモデルがソースを読み取っているか検索で分かります。Power BI の管理者であること、および接続ごとに1回の承認（読み取り専用の権限）が必要です。承認できない場合やオフの場合は、モデルを1つずつ読み取ります。",
     "lineagePbiAdminConnection": "管理 API：{{name}}",
     "lineagePbiAdminAuthorize": "管理 API を承認…",
-    "lineagePbiAdminAuthorized": "Power BI 管理 API を承認しました。"
+    "lineagePbiAdminAuthorized": "Power BI 管理 API を承認しました。",
+    "longQueryNotice": "長いクエリの終了を通知",
+    "longQueryNoticeHelp": "エディターのクエリがこの秒数以上かかり、そのウィンドウが前面にない場合に、システム通知を表示します。通知には、どの接続で終了または失敗したかと所要時間が表示され、クエリのテキストやデータは含まれません。リンクされたスマートフォンも同じ時間を使用します。"
   },
   "sync": {
     "folderDialogTitle": "DBine のバックアップ用フォルダー",

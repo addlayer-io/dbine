@@ -662,6 +662,29 @@ Cancel: `optimizer_cancel`, or `cancel_query` with
 Event: `code-search-progress`, with `{ search_id, done, total, hits }` (the new
 hits). Cancel: `cancel_query` with `session_id: "search:<search_id>"`.
 
+## Find in files ([`find-in-files.md`](find-in-files.md))
+
+| Command | args | Returns |
+|---|---|---|
+| `find_in_files` | `{ text, regex?, case_sensitive?, whole_word? }` | `{ groups, hits, truncated, timed_out }` |
+| `find_in_files_cancel` | none | `null` |
+
+- A group is its source plus `hits`: `{ source: "project", project_id, path }`,
+  `{ source: "library", script_id, name, folder }` or `{ source: "query",
+  query_id, connection_id, database, name }`; projects first, then the
+  Library, then the saved queries.
+- A hit is `{ line, column, length, preview, preview_at }`: `line` and
+  `column` 1-based, `column`, `length` and `preview_at` (the match's place in
+  `preview`) in UTF-16 units, as the editor counts them.
+- It stops at 5,000 hits or after 20 seconds (`truncated`; `timed_out` for
+  the time), with the hits found so far. An invalid regular expression is a
+  `bad_request` error.
+- A project's files are the ones `git ls-files --cached --others
+  --exclude-standard` lists; outside a repository, a walk of the folder
+  without `node_modules`, `target`, `dist`, `build` and the like.
+- One search per window: a new one, or `find_in_files_cancel`, stops the
+  running one, which then fails with `cancelled`.
+
 ## Copy connection string ([`connection-strings.md`](connection-strings.md))
 
 | Command | args | Returns |

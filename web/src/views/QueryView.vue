@@ -48,6 +48,7 @@ import { SNIPPETS_SETTING, snippetsFor, type UserSnippet } from '../composables/
 import QueryParamsDialog from '../components/QueryParamsDialog.vue';
 import { queryControls, type QueryControls } from '../composables/queryControls';
 import { runWhenOpened } from '../composables/openFiles';
+import { pendingReveal } from '../composables/findInFiles';
 import { useToolbarOverflow } from '../composables/toolbarOverflow';
 import { bindingLabel } from '../composables/commands';
 import {
@@ -715,6 +716,12 @@ if (props.tab.kind === 'query' && runWhenOpened.has(props.tab.queryId)) {
     void run(v);
   }, { immediate: true });
 }
+// Find in files: a hit opened here selects its match once the text is in.
+watch(() => [pendingReveal.get(props.tab.id), text.value, editor.value] as const, ([spot, v, ed]) => {
+  if (!spot || !v || !ed) return;
+  pendingReveal.delete(props.tab.id);
+  void nextTick(() => ed.goTo(spot));
+}, { immediate: true });
 
 // -- elapsed time while running ----------------------------------------------------------------
 const startedAt = ref(0);
@@ -1803,7 +1810,8 @@ function runOverflow(i: number) {
       <el-icon><ei-warning-filled /></el-icon><span>{{ $t('projects:file.deleted') }}</span>
       <div class="nm-spacer" />
       <el-button size="small" @click="doc.keepMine?.()">{{ $t('projects:file.saveAgain') }}</el-button>
-      <el-button size="small" @click="tabs.close(tab.id, true)">{{ $t('common:close') }}</el-button>
+      <!-- Its file is gone: nothing for ⌘⇧T to bring back. -->
+      <el-button size="small" @click="tabs.close(tab.id, true, false)">{{ $t('common:close') }}</el-button>
     </div>
     <div v-else-if="doc.conflict.value" class="qv-banner" role="alert">
       <el-icon><ei-warning-filled /></el-icon><span>{{ $t('projects:file.changedOnDisk') }}</span>

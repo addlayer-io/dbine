@@ -27,7 +27,8 @@
       "newWindow": "Nouvelle fenêtre",
       "closeTab": "Fermer l'onglet",
       "save": "Enregistrer",
-      "open": "Ouvrir un fichier…"
+      "open": "Ouvrir un fichier…",
+      "reopenClosedTab": "Rouvrir l'onglet fermé"
     },
     "app": {
       "settings": "Paramètres",

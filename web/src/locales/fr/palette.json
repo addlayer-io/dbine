@@ -6,7 +6,8 @@
       "newScheduledTask": "Nouvelle tâche planifiée",
       "newNotebook": "Nouveau notebook",
       "closeOtherTabs": "Fermer les autres onglets",
-      "closeAllTabs": "Fermer tous les onglets"
+      "closeAllTabs": "Fermer tous les onglets",
+      "togglePinTab": "Épingler ou désépingler l'onglet"
     },
     "palette": {
       "open": "Afficher toutes les commandes"
@@ -20,7 +21,8 @@
       "showLibrary": "Afficher la bibliothèque de scripts",
       "showHistory": "Afficher l’historique",
       "showScheduled": "Afficher les tâches planifiées",
-      "revealActive": "Révéler l’onglet dans l’explorateur"
+      "revealActive": "Révéler l’onglet dans l’explorateur",
+      "findInFiles": "Rechercher dans les fichiers"
     },
     "editor": {
       "runSelection": "Exécuter la sélection",

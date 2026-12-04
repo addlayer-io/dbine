@@ -118,7 +118,7 @@ opened:
 - Git marks: **M** modified, **A**/**U** new, **D** deleted (the file is still
   shown struck through), **!** in conflict. A folder with changes inside shows
   a dot. What `.gitignore` excludes is shown dimmed.
-- A click opens the file in a preview tab; a double click pins it.
+- A click opens the file in a preview tab; a double click keeps it open.
 - Context menu: New file…, New folder…, Rename… (also F2 or Enter), Delete…,
   View changes, Discard changes…, Format, Show in Finder/Explorer and Copy
   relative path.

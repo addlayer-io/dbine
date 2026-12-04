@@ -110,7 +110,7 @@
     "cancelled": "Foi solicitado o cancelamento da consulta.",
     "done": "Concluída com sucesso",
     "startedAt": "Começou em {{at}}",
-    "hint": "Aqui aparecem as consultas que você executa no editor do DBine enquanto rodam, e as que levaram mais de 10 segundos quando terminam. Se você permitir, o celular avisa quando terminam: com o app aberto, na hora; com o app fechado, na próxima verificação do Android (a cada 15 minutos). Enquanto uma consulta leva mais de 30 segundos, o DBine não deixa o computador entrar em repouso.",
+    "hint": "Aqui aparecem as consultas que você executa no editor do DBine enquanto rodam e, quando terminam, as que levaram pelo menos o tempo definido no DBine (Configurações › Geral; 10 segundos se você não alterou). Se você permitir, o celular avisa quando elas terminam: com o app aberto, na hora; com o app fechado, na próxima verificação do Android (a cada 15 minutos). Enquanto uma consulta está rodando há mais de 30 segundos, o DBine impede que o computador entre em repouso.",
     "tapForDetail": "Toque para ver o detalhe",
     "cancelNotAllowed": "Para cancelar consultas a partir deste celular, habilite em DBine › Configurações › Dispositivos."
   },

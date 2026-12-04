@@ -22208,5 +22208,8 @@
   "Batch": "Batch",
   "Parallelism": "Parallelism",
   "Relationship": "Relationship",
-  "Seek": "Seek"
+  "Seek": "Seek",
+  "la expresión regular no es válida: {0}": "регулярное выражение недопустимо: {0}",
+  "La consulta terminó en «{0}» ({1})": "Запрос завершён на «{0}» ({1})",
+  "La consulta falló en «{0}»": "Запрос завершился ошибкой на «{0}»"
 }

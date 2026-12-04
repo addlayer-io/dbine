@@ -12,12 +12,15 @@ import { initWindowRole, windowRole } from '../composables/windowRole';
 import type { ParamValue } from '../composables/queryParams';
 import * as eg from './editorGroups';
 import type { EditorGroup, SplitDir } from './editorGroups';
+import { closedKey, pushClosed, restoreClosed, takeClosed } from './closedTabs';
 
 // Editor tabs. A query tab points at a saved query (its text lives in the
 // state store, not here), so reopening a query focuses its tab instead of
 // opening another. Object tabs show a table's data / structure / source.
 // A single-click in the explorer opens a *preview* tab that the next
-// single-click replaces (as in VS Code); editing or double-clicking pins it.
+// single-click replaces (as in VS Code); editing or double-clicking keeps it.
+// A pinned tab goes first in its editor group, shows only its icon, and stays
+// when the others or all of them close.
 // Tabs stay together by connection (Chrome-style groups): a new tab opens
 // in its connection's group, and a group can be collapsed.
 // Split editor: the tabs are spread over editor groups (./editorGroups.ts);
@@ -32,6 +35,8 @@ interface TabBase {
   preview: boolean;
   /** Its editor group (split editor); absent in tabs saved before them: the first group. */
   group?: string;
+  /** First in its group, icon-only; kept by "close others" and "close all". */
+  pinned?: boolean;
 }
 
 export interface QueryTab extends TabBase {
@@ -385,24 +390,12 @@ function forgetResults(t: Tab) {
   if (t.kind === 'query' || t.kind === 'file') api.resultsDeleteTab(t.id).catch(() => {});
 }
 
-/** Tabs side by side by connection, groups in the order they first appear. */
-function grouped(tabs: Tab[]): Tab[] {
-  const order: string[] = [];
-  const by = new Map<string, Tab[]>();
-  for (const t of tabs) {
-    const g = by.get(t.connectionId);
-    if (g) g.push(t);
-    else { order.push(t.connectionId); by.set(t.connectionId, [t]); }
-  }
-  return order.flatMap((c) => by.get(c)!);
-}
-
 export const useTabsStore = defineStore('tabs', {
   state: () => {
     followPromotion();
-    const saved = LABEL === 'main' ? readJson<eg.SavedLayout<Tab>>(KEY, {}) : {};
+    const saved: eg.SavedLayout<Tab> & { recentlyClosed?: unknown } = LABEL === 'main' ? readJson(KEY, {}) : {};
     // Older saves have no editor groups: their tabs make the one group.
-    const layout = eg.restoreLayout({ ...saved, tabs: grouped(saved.tabs ?? []) }, newId());
+    const layout = eg.restoreLayout({ ...saved, tabs: eg.byConnection(saved.tabs ?? []) }, newId());
     // Results kept on disk of tabs that didn't come back (closed while DBine
     // wasn't running, or in a window that's gone) go.
     if (LABEL === 'main') {
@@ -428,6 +421,8 @@ export const useTabsStore = defineStore('tabs', {
       split: layout.split as SplitDir,
       /** The tab being dragged (not saved): drop targets show while it's set. */
       dragTab: null as string | null,
+      /** The last closed tabs that can come back (⌘⇧T), newest last (./closedTabs.ts). */
+      recentlyClosed: restoreClosed(saved.recentlyClosed) as Tab[],
     };
   },
   getters: {
@@ -447,6 +442,7 @@ export const useTabsStore = defineStore('tabs', {
       writeJson(KEY, {
         tabs: this.tabs, activeId: this.activeId, collapsed: this.collapsed,
         groups: eg.savedGroups(this), focused: this.focused, split: this.split,
+        recentlyClosed: this.recentlyClosed,
       });
     },
 
@@ -504,9 +500,10 @@ export const useTabsStore = defineStore('tabs', {
 
     /** Where a new tab goes in editor group `gid` (the focused one): next to
      *  the active tab of its connection, else at the end of its connection's
-     *  group, else at the end. */
-    slotFor(connectionId: string, gid?: string): number {
-      return eg.slotFor(this, connectionId, gid ?? this.focused);
+     *  group, else at the end; after the pinned tabs (a `pinned` one, at
+     *  their end). */
+    slotFor(connectionId: string, gid?: string, pinned = false): number {
+      return eg.slotFor(this, connectionId, gid ?? this.focused, pinned);
     },
 
     /** Collapse or expand a connection's group. Collapsing the group of the
@@ -532,19 +529,21 @@ export const useTabsStore = defineStore('tabs', {
       this.persist();
     },
 
-    /** Close a connection's tabs (in editor group `gid` only, when given). */
+    /** Close a connection's tabs (in editor group `gid` only, when given).
+     *  Pinned tabs aren't under a connection's chip: they stay. */
     closeGroup(connectionId: string, gid?: string) {
-      this.closeAsking((t) => t.connectionId === connectionId && (!gid || eg.groupOf(this, t) === gid));
+      this.closeAsking((t) => !t.pinned && t.connectionId === connectionId && (!gid || eg.groupOf(this, t) === gid));
     },
 
     closeOtherGroups(connectionId: string, gid?: string) {
-      this.closeAsking((t) => t.connectionId !== connectionId && (!gid || eg.groupOf(this, t) === gid));
+      this.closeAsking((t) => !t.pinned && t.connectionId !== connectionId && (!gid || eg.groupOf(this, t) === gid));
     },
 
-    /** Close the tabs that match, after the guarded ones agree. */
-    closeAsking(pred: (t: Tab) => boolean) {
+    /** Close the tabs that match, after the guarded ones agree
+     *  (`remember`: ⌘⇧T can bring them back). */
+    closeAsking(pred: (t: Tab) => boolean, remember = true) {
       const ids = this.tabs.filter(pred).map((t) => t.id);
-      confirmClose(ids).then((ok) => { if (ok) this.closeWhere((t) => ids.includes(t.id)); });
+      confirmClose(ids).then((ok) => { if (ok) this.closeWhere((t) => ids.includes(t.id), remember); });
     },
 
     /** A query or file tab's run options ("Seguir si hay un error", transactions). */
@@ -671,7 +670,7 @@ export const useTabsStore = defineStore('tabs', {
 
     /** The project was unlinked: its tabs close (asking about unsaved ones). */
     closeProject(projectId: string) {
-      this.closeAsking((t) => (t.kind === 'file' || t.kind === 'fileDiff' || t.kind === 'notebook') && t.projectId === projectId);
+      this.closeAsking((t) => (t.kind === 'file' || t.kind === 'fileDiff' || t.kind === 'notebook') && t.projectId === projectId, false);
     },
 
     /** Connections that no longer exist: their tabs close, except project
@@ -725,7 +724,7 @@ export const useTabsStore = defineStore('tabs', {
           forgetResults(this.tabs[previewIdx]);
           this.tabs.splice(previewIdx, 1);
         }
-        this.tabs.splice(this.slotFor(tab.connectionId), 0, tab);
+        this.tabs.splice(this.slotFor(tab.connectionId, undefined, !!tab.pinned), 0, tab);
       }
       this.activate(tab.id);
     },
@@ -932,9 +931,16 @@ export const useTabsStore = defineStore('tabs', {
       this.place({ id, kind: 'profiler', connectionId, database, preview: false });
     },
 
-    pin(id: string) {
+    /** A preview tab becomes a regular one ("Mantener abierta"). */
+    keep(id: string) {
       const t = this.tabs.find((x) => x.id === id);
       if (t?.preview) { t.preview = false; this.persist(); }
+    },
+
+    /** Pin or unpin a tab: pinned, it goes first in its group, icon-only. */
+    togglePinned(id: string) {
+      const t = this.tabs.find((x) => x.id === id);
+      if (t && eg.setPinned(this, id, !t.pinned)) this.persist();
     },
 
     /** A compare tab's picks, so reopening the app keeps them. */
@@ -966,21 +972,23 @@ export const useTabsStore = defineStore('tabs', {
       t.connectionId = connectionId;
       t.database = database;
       // Another connection: into that connection's group.
-      this.tabs.splice(moved ? this.slotFor(connectionId, eg.groupOf(this, t)) : i, 0, t);
+      this.tabs.splice(moved ? this.slotFor(connectionId, eg.groupOf(this, t), !!t.pinned) : i, 0, t);
       this.persist();
     },
 
-    /** Close a tab; one with an open transaction asks first (unless `force`). */
-    close(id: string, force = false) {
+    /** Close a tab; one with an open transaction asks first (unless `force`).
+     *  `remember`: it goes on the stack ⌘⇧T reopens from. */
+    close(id: string, force = false, remember = true) {
       const guard = !force && closeGuards.get(id);
       if (guard) {
-        guard().then((ok) => { if (ok) this.close(id, true); });
+        guard().then((ok) => { if (ok) this.close(id, true, remember); });
         return;
       }
       const i = this.tabs.findIndex((t) => t.id === id);
       if (i < 0) return;
       const gone = this.tabs[i];
       const gid = eg.groupOf(this, gone);
+      if (remember) this.recentlyClosed = pushClosed(this.recentlyClosed, [gone]);
       this.release(gone, true);
       this.tabs.splice(i, 1);
       // Next its group's neighbor of the same connection, else any shown tab
@@ -990,30 +998,36 @@ export const useTabsStore = defineStore('tabs', {
       this.persist();
     },
 
-    /** Close the other tabs of `id`'s editor group. */
+    /** Close the other tabs of `id`'s editor group (pinned ones stay). */
     closeOthers(id: string, force = false) {
       const tab = this.tabs.find((x) => x.id === id);
       if (!tab) return;
       const gid = eg.groupOf(this, tab);
-      const others = eg.tabsOf(this, gid).filter((x) => x.id !== id).map((t) => t.id);
+      const others = eg.unpinnedOf(this, gid, id);
       if (!force && others.some((x) => closeGuards.has(x))) {
         confirmClose(others).then((ok) => { if (ok) this.closeOthers(id, true); });
         return;
       }
-      for (const t of this.tabs.filter((x) => others.includes(x.id))) this.release(t, true);
+      const closing = this.tabs.filter((x) => others.includes(x.id));
+      this.recentlyClosed = pushClosed(this.recentlyClosed, closing);
+      for (const t of closing) this.release(t, true);
       this.tabs = this.tabs.filter((x) => !others.includes(x.id));
       this.collapsed = this.collapsed.filter((c) => this.tabs.some((t) => t.connectionId === c && t.id !== id));
       this.activate(id);
     },
 
-    /** Close every tab (of editor group `gid` only, when given). */
+    /** Close every tab (of editor group `gid` only, when given) but the
+     *  pinned ones; a split group with none pinned goes as a whole. */
     closeAll(force = false, gid?: string) {
-      if (gid && this.groups.length > 1) return this.closeEditorGroup(gid);
-      const ids = this.tabs.map((t) => t.id);
+      const { ids, dropGroup } = eg.closeAllPlan(this, gid);
+      if (dropGroup) return this.closeEditorGroup(gid!);
       if (!force && ids.some((x) => closeGuards.has(x))) {
-        confirmClose(ids).then((ok) => { if (ok) this.closeAll(true); });
+        confirmClose(ids).then((ok) => { if (ok) this.closeAll(true, gid); });
         return;
       }
+      // Pinned tabs stay: the rest close one by one.
+      if (ids.length < (gid ? eg.tabsOf(this, gid) : this.tabs).length) return this.closeWhere((t) => ids.includes(t.id), true);
+      this.recentlyClosed = pushClosed(this.recentlyClosed, this.tabs);
       for (const t of this.tabs) this.release(t, true);
       this.tabs = [];
       this.activeId = null;
@@ -1050,9 +1064,31 @@ export const useTabsStore = defineStore('tabs', {
       this.persist();
     },
 
-    /** Tabs of a query / connection that no longer exists. */
-    closeWhere(pred: (t: Tab) => boolean) {
-      for (const t of this.tabs.filter(pred)) this.close(t.id, true);
+    /** Tabs of a query / connection that no longer exists (`remember`: the
+     *  user closed them, ⌘⇧T can bring them back). */
+    closeWhere(pred: (t: Tab) => boolean, remember = false) {
+      for (const t of this.tabs.filter(pred)) this.close(t.id, true, remember);
+    },
+
+    /** "Reabrir la pestaña cerrada" (⌘⇧T): the newest closed tab that isn't
+     *  open again and is still `usable` (its connection, project, query…
+     *  exist) opens in the focused group (pinned, if it was). The ones that
+     *  aren't usable go. False when nothing was left to reopen. */
+    async reopenClosed(usable: (t: Tab) => Promise<boolean>): Promise<boolean> {
+      for (;;) {
+        const open = new Set(this.tabs.map(closedKey));
+        const { entry, rest } = takeClosed(this.recentlyClosed, (k) => open.has(k));
+        // Taken before the check: a second ⌘⇧T meanwhile takes the next one.
+        this.recentlyClosed = rest;
+        if (!entry) {
+          this.persist();
+          return false;
+        }
+        const ok = await usable(entry).catch(() => false);
+        if (!ok) continue;
+        this.place({ ...entry, id: newId(), preview: false });
+        return true;
+      }
     },
 
     /** Before this window closes: free every tab's backend session, the

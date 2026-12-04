@@ -20,6 +20,7 @@ mod menu;
 mod notebook;
 mod open_files;
 mod optimizer;
+mod query_notice;
 mod results_store;
 mod samples;
 mod sealed_store;
@@ -517,6 +518,8 @@ pub fn run() {
             commands::projects::project_set_remote,
             commands::projects::project_set_identity,
             commands::projects::project_list_dir,
+            commands::find_in_files::find_in_files,
+            commands::find_in_files::find_in_files_cancel,
             commands::projects::project_read_file,
             commands::projects::project_write_file,
             commands::projects::project_stat_files,

@@ -106,7 +106,7 @@
     "cancelled": "Pembatalan kueri telah diminta.",
     "done": "Selesai dengan baik",
     "startedAt": "Dimulai pada {{at}}",
-    "hint": "Di sini muncul kueri yang Anda jalankan di editor DBine selama berjalan, dan kueri yang memakan waktu lebih dari 10 detik saat selesai. Jika diizinkan, ponsel memberi tahu saat kueri selesai: langsung jika aplikasi terbuka; jika aplikasi tertutup, pada pemeriksaan Android berikutnya (setiap 15 menit). Selama sebuah kueri berjalan lebih dari 30 detik, DBine mencegah komputer masuk ke mode tidur.",
+    "hint": "Di sini muncul kueri yang Anda jalankan di editor DBine selama berjalan, dan setelah selesai, kueri yang berlangsung sedikitnya selama waktu yang diatur di DBine (Pengaturan › Umum; 10 detik jika tidak diubah). Jika Anda mengizinkan, ponsel akan memberi tahu saat kueri selesai: dengan aplikasi terbuka, seketika; dengan aplikasi tertutup, pada pemeriksaan Android berikutnya (setiap 15 menit). Selama kueri berjalan lebih dari 30 detik, DBine mencegah komputer masuk ke mode tidur.",
     "tapForDetail": "Ketuk untuk melihat detail",
     "cancelNotAllowed": "Untuk membatalkan kueri dari ponsel ini, aktifkan di DBine › Pengaturan › Perangkat."
   },

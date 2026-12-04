@@ -878,6 +878,71 @@ notebook cell's result.
 **Esc** in the box, or its ×, closes the search and the grid shows
 everything again.
 
+## Editor tabs
+
+### Pinned tabs
+
+**Pin tab** in a tab's menu (right-click), or **Pin or unpin the tab** in the
+command palette for the active tab, pins it; **Unpin tab** undoes it.
+
+- A pinned tab moves to the left of its editor group, after the tabs pinned
+  before it, and shows only its icon and a small pin; its tooltip says what
+  it is. It stands apart from the connection groups.
+- New tabs, and tabs dragged along the strip, always land after the pinned
+  ones; a pinned tab dragged stays among them.
+- **Close others**, **Close all** and closing a connection's tabs leave the
+  pinned tabs open. A pinned tab closes with its own **Close** (its menu,
+  ⌘W, a middle click) or when its split group closes.
+- Pins are saved with the tabs and come back when DBine opens again.
+
+**Keep open**, in a preview tab's menu (its title in italics), keeps it as a
+regular tab, as a double click or an edit does.
+
+### Reopen a closed tab
+
+**Cmd+Shift+T** on macOS (**Ctrl+Shift+T** on Windows and Linux), **Reopen
+closed tab** in a tab's menu or in the menu of the strip's empty part, or the
+same command in the palette, brings back the last tab you closed. Pressing it
+again brings back the one before, and so on.
+
+- Each window remembers its last 20 closed tabs. The main window keeps them
+  across restarts, with its other tabs.
+- Query, project file, saved notebook and object tabs come back: a query tab
+  is its saved query, with the text it has now. The tab opens in the focused
+  editor group, pinned if it was.
+- An untitled notebook doesn't come back, nor do changes you discarded when
+  closing.
+- A tab whose connection, project, file, notebook, saved query or object
+  is gone, or that is open again, is skipped: the next one comes back
+  instead. (An object counts as gone when its connection is open and a
+  lookup doesn't find it.)
+- Closing a file's tab from its **The file no longer exists.** notice
+  doesn't remember it.
+- **Close others**, **Close all** and closing a connection's tabs remember
+  every tab they close. Tabs closed because their connection, project or
+  query went away aren't remembered.
+
+The keys can be changed in **Settings › Keyboard shortcuts**.
+
+## Notice when a long query ends
+
+When a query you run from the editor takes at least the threshold and the
+window that ran it isn't in front, DBine shows a system notification (the
+Notification Center on macOS, the notifications of Windows and of the Linux
+desktop):
+
+- **The query finished on «Sales prod» (2 min 05 s)**, or
+- **The query failed on «Sales prod»**.
+
+It says only where the query ran and how long it took: never the query's
+text, the server's error message or any data. A run you cancel doesn't
+notify, nor do plans, notebooks, tasks and other runs.
+
+**Settings › General › Notify when a long query finishes** turns it on or off
+(on by default) and sets the threshold in seconds (10 by default, from 1 to
+86,400). Linked phones use the same threshold for their **Actividad**
+([mobile-companion.md](mobile-companion.md)).
+
 ## Keyboard shortcuts
 
 The keys of every action, the editor's included (**Run the selection or

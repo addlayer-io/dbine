@@ -1355,6 +1355,20 @@ impl StateStore {
         rows.collect::<rusqlite::Result<_>>().map_err(db_err)
     }
 
+    /// Every saved query of every connection (Enterprise and temporary
+    /// ones included), by connection, database and name.
+    pub fn list_all_queries(&self) -> Result<Vec<SavedQuery>> {
+        let c = self.lock()?;
+        let mut stmt = c
+            .prepare(
+                "SELECT id, connection_id, database, name, sql, updated_at, last_run_at
+               FROM queries ORDER BY connection_id, database, name COLLATE NOCASE",
+            )
+            .map_err(db_err)?;
+        let rows = stmt.query_map([], row_to_query).map_err(db_err)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(db_err)
+    }
+
     pub fn get_query(&self, id: &str) -> Result<Option<SavedQuery>> {
         self
             .lock()?

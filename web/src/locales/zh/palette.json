@@ -6,7 +6,8 @@
       "newScheduledTask": "新建计划任务",
       "newNotebook": "新建笔记本",
       "closeOtherTabs": "关闭其他标签页",
-      "closeAllTabs": "关闭所有标签页"
+      "closeAllTabs": "关闭所有标签页",
+      "togglePinTab": "固定或取消固定标签页"
     },
     "palette": {
       "open": "显示所有命令"
@@ -20,7 +21,8 @@
       "showLibrary": "显示脚本库",
       "showHistory": "显示历史记录",
       "showScheduled": "显示计划任务",
-      "revealActive": "在资源管理器中定位标签页"
+      "revealActive": "在资源管理器中定位标签页",
+      "findInFiles": "在文件中查找"
     },
     "editor": {
       "runSelection": "运行所选内容",

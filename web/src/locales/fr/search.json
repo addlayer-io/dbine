@@ -27,5 +27,23 @@
   "lines_other": "{{count}} lignes",
   "none": "Aucun résultat.",
   "column": "Colonne",
-  "columns": "Colonnes"
+  "columns": "Colonnes",
+  "files": {
+    "title": "Rechercher dans les fichiers",
+    "placeholder": "Texte dans les fichiers des projets, la Bibliothèque et les requêtes enregistrées",
+    "regex": "Expression régulière",
+    "searching": "Recherche…",
+    "none": "Aucun résultat.",
+    "hits_one": "1 résultat",
+    "hits_many": "{{count}} résultats",
+    "hits_other": "{{count}} résultats",
+    "inFiles_one": "dans 1 fichier",
+    "inFiles_many": "dans {{count}} fichiers",
+    "inFiles_other": "dans {{count}} fichiers",
+    "truncated": "Les 5 000 premiers résultats sont affichés : affinez la recherche.",
+    "projects": "Projets",
+    "library": "Bibliothèque",
+    "queries": "Requêtes enregistrées",
+    "timedOut": "La recherche prenait trop de temps et a été interrompue au bout de 20 secondes : les résultats trouvés jusque-là sont affichés. Affinez la recherche."
+  }
 }

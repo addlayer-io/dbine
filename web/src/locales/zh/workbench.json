@@ -10,7 +10,8 @@
     "loadFailed": "无法加载连接：{{error}}",
     "pickDatabase": "请在资源管理器中选择一个数据库：右键 › 新建查询。",
     "projects": "项目",
-    "projectChanges_other": "你的项目中有 {{count}} 个未提交的更改"
+    "projectChanges_other": "你的项目中有 {{count}} 个未提交的更改",
+    "findInFiles": "在文件中查找"
   },
   "welcome": {
     "tagline": "多引擎数据库管理器",
@@ -93,7 +94,11 @@
     "unsaved": "未保存",
     "fileDiffSuffix": "（更改）",
     "noBase": "无数据库",
-    "revealInProjects": "在项目中显示"
+    "revealInProjects": "在项目中显示",
+    "keep": "保持打开",
+    "unpin": "取消固定标签页",
+    "pinned": "已固定",
+    "reopenClosed": "重新打开已关闭的标签页"
   },
   "quickPick": {
     "noResults": "无结果"

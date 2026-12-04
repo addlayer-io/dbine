@@ -4,6 +4,7 @@ import type { DriverInfo } from '../api/types';
 import { useConnectionsStore } from './connections';
 import { useSettingsStore } from './settings';
 import { syncApi } from '../api/sync';
+import type { EditorSpot } from '../composables/findPreview';
 
 // The script Library: reusable scripts per engine (not per database). Which
 // ones fit a connection: its driver, one with the same dialect (a
@@ -38,6 +39,8 @@ export const useLibraryStore = defineStore('library', {
     loaded: false,
     /** Script dialog: `null` closed; a script (id '' = new) being edited. */
     editing: null as LibraryScript | null,
+    /** Where the script dialog's editor goes when it opens (a find in files hit). */
+    editingAt: null as EditorSpot | null,
     /** "Mover a carpeta…" dialog: the script being moved. */
     moving: null as LibraryScript | null,
     /** Open-with-parameters dialog. */
