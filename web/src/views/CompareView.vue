@@ -2030,7 +2030,7 @@ function loadedModel(s: SideId): DbModel | null {
 function originTip(s: SideId): string {
   const o = sides[s].origin;
   if (!o) return '';
-  return [o.path ?? '', o.commit ? `${t('compare:report.commit')}: ${o.commit.slice(0, 7)}` : '', o.taken_at ? `${t('compare:report.takenAt')}: ${o.taken_at}` : '']
+  return [`${o.label} (${t('compare:source.readOnly')})`, o.path ?? '', o.commit ? `${t('compare:report.commit')}: ${o.commit.slice(0, 7)}` : '', o.taken_at ? `${t('compare:report.takenAt')}: ${o.taken_at}` : '']
     .filter(Boolean)
     .join('\n');
 }
@@ -2100,8 +2100,8 @@ function snapshotSide(s: SideId) {
             <el-option v-for="x in schemasOf(s)" :key="x" :label="x" :value="x" />
           </el-select>
           <span v-if="!live(s) && sides[s].origin" class="cv-origin" :title="originTip(s)">
-            {{ sides[s].origin!.label }}<template v-if="sides[s].origin!.commit"> · {{ sides[s].origin!.commit!.slice(0, 7) }}</template>
-            <span class="cv-ro">{{ $t('compare:source.readOnly') }}</span>
+            <span class="cv-origin-label">{{ sides[s].origin!.label }}<template v-if="sides[s].origin!.commit"> · {{ sides[s].origin!.commit!.slice(0, 7) }}</template></span>
+            <el-icon class="cv-ro" :aria-label="$t('compare:source.readOnly')"><ei-lock /></el-icon>
           </span>
           <el-icon v-if="sides[s].loading" class="is-loading"><ei-loading /></el-icon>
           <el-tooltip v-if="sides[s].error" :content="sides[s].error ?? ''" placement="bottom">
@@ -2130,7 +2130,6 @@ function snapshotSide(s: SideId) {
         </el-tooltip>
       </template>
       <div class="cv-actions">
-        <span v-if="result && !syncable" class="nm-muted cv-nosync">{{ $t('compare:source.noSync') }}</span>
         <el-tooltip v-if="result" :content="$t('compare:reportHint')" placement="bottom">
           <el-button size="small" :loading="exporting" @click="exportReport"><el-icon><ei-download /></el-icon>&nbsp;{{ $t('compare:exportReport') }}</el-button>
         </el-tooltip>
@@ -2178,6 +2177,7 @@ function snapshotSide(s: SideId) {
           <el-checkbox v-model="opts.ignore_case" size="small">{{ $t('compare:ignoreCase') }}</el-checkbox>
           <el-checkbox v-model="opts.ignore_comments" size="small">{{ $t('compare:ignoreComments') }}</el-checkbox>
         </div>
+        <div v-if="!syncable" class="cv-nosync nm-muted">{{ $t('compare:source.noSync') }}</div>
         <div v-if="unpaired || aiNote" class="cv-ai">
           <el-button v-if="unpaired" size="small" text :loading="aiRenaming" :title="$t('compare:ai.renamesHint', { provider: providerLabel() || $t('compare:ai.theAi') })" @click="findRenames">{{ $t('compare:ai.renames') }}</el-button>
           <span v-if="aiNote" class="cv-ai-note">{{ aiNote }}</span>
@@ -2487,6 +2487,10 @@ function snapshotSide(s: SideId) {
 .cv-side .cv-db { flex: 1 1 120px; min-width: 70px; }
 .cv-side .cv-schema { flex: 0.8 1 100px; min-width: 64px; }
 .cv-side > :not(.el-select) { flex: none; }
+/* A file or git side: its picker's inputs and the origin label shrink too
+   (the label to an ellipsis); "solo lectura" stays whole. */
+.cv-side > .ssp { flex: 1 1 auto; }
+.cv-side > .cv-origin { flex: 0 1 auto; min-width: 48px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .cv-syncwrap { display: inline-flex; }
 .cv-pend { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px; color: var(--nm-warning); background: color-mix(in srgb, var(--nm-warning) 16%, transparent); }
 .cv-stabs :deep(.el-tabs__header) { margin-bottom: 8px; }
@@ -2530,10 +2534,10 @@ function snapshotSide(s: SideId) {
 .cv-hint-by { margin-left: 4px; color: var(--nm-text-muted); }
 .cv-hint-acts { flex: none; display: flex; gap: 4px; }
 .cv-arrows { display: none; gap: 2px; }
-.cv-origin { font-size: 12px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cv-ro { margin-left: 6px; color: var(--nm-text-muted); font-size: 11px; }
+.cv-origin-label { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-ro { flex: none; color: var(--nm-text-muted); }
 .cv-warn { color: var(--el-color-warning); }
-.cv-nosync { font-size: 12px; }
+.cv-nosync { padding: 0 12px 6px; font-size: 11.5px; }
 .cv-item:hover .cv-arrows, .cv-item.sel .cv-arrows { display: inline-flex; }
 .cv-arrows button, .cv-mid button {
   border: 1px solid var(--nm-border); background: var(--ide-editor); color: var(--nm-text-strong); border-radius: 4px;

@@ -36,6 +36,8 @@ const path = computed({
   },
 });
 
+const pickLabel = computed(() => (model.value.type === 'folder' ? t('compare:source.pickFolder') : t('compare:source.pickFile')));
+
 async function pickFile() {
   try {
     const picked = await open({ multiple: false, directory: false, filters: [{ name: t('compare:source.snapshot'), extensions: ['json'] }] });
@@ -105,14 +107,17 @@ function pickRev(rev: string) {
 </script>
 
 <template>
-  <div class="ssp">
+  <div class="ssp" :class="`ssp-${model.type}`">
     <el-select v-model="kind" class="ssp-kind" size="small" :title="$t('compare:source.kind')">
       <el-option v-for="k in KINDS" :key="k" :label="$t(`compare:source.${k}`)" :value="k" />
     </el-select>
     <template v-if="model.type === 'snapshot' || model.type === 'folder'">
       <el-input v-model="path" class="ssp-path" size="small" :placeholder="$t(model.type === 'snapshot' ? 'compare:source.snapshotPath' : 'compare:source.folderPath')" :title="path" />
-      <el-button size="small" @click="model.type === 'snapshot' ? pickFile() : pickFolder()">
-        {{ model.type === 'snapshot' ? $t('compare:source.pickFile') : $t('compare:source.pickFolder') }}
+      <el-button
+        size="small" :aria-label="pickLabel" :title="pickLabel"
+        @click="model.type === 'snapshot' ? pickFile() : pickFolder()"
+      >
+        <el-icon><ei-folder-opened v-if="model.type === 'folder'" /><ei-document v-else /></el-icon>
       </el-button>
     </template>
     <template v-else-if="git">
@@ -120,7 +125,9 @@ function pickRev(rev: string) {
         <el-option v-for="p in repos" :key="p.id" :label="p.name" :value="p.id" />
       </el-select>
       <el-input :model-value="git.path" class="ssp-path" size="small" :placeholder="$t('compare:source.path')" :title="git.path" @update:model-value="(v: string) => setGit({ path: v })" />
-      <el-button size="small" :disabled="!git.projectId" @click="pickProjectFile">{{ $t('compare:source.pickFile') }}</el-button>
+      <el-button size="small" :disabled="!git.projectId" :aria-label="$t('compare:source.pickFile')" :title="$t('compare:source.pickFile')" @click="pickProjectFile">
+        <el-icon><ei-document /></el-icon>
+      </el-button>
       <el-select
         :model-value="git.rev" class="ssp-rev" size="small" filterable allow-create default-first-option :loading="loadingLog"
         :placeholder="$t('compare:source.revision')" :title="$t('compare:source.revisionHint')" @update:model-value="pickRev"
@@ -133,9 +140,14 @@ function pickRev(rev: string) {
 </template>
 
 <style scoped>
-.ssp { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
-.ssp-kind { width: 140px; }
-.ssp-path { width: 220px; }
-.ssp-project { width: 150px; }
-.ssp-rev { width: 170px; }
+/* One line: the inputs shrink (the path first), the buttons don't. */
+/* Never narrower than its inputs' minimums plus the buttons, so nothing spills onto what follows. */
+.ssp { display: inline-flex; align-items: center; gap: 4px; min-width: 96px; }
+.ssp.ssp-snapshot, .ssp.ssp-folder { min-width: 206px; }
+.ssp.ssp-git { min-width: 374px; }
+.ssp > * { flex: none; }
+.ssp > .ssp-kind { flex: 0 1 130px; min-width: 96px; }
+.ssp > .ssp-path { flex: 1 1 200px; min-width: 64px; }
+.ssp > .ssp-project { flex: 0 1 140px; min-width: 80px; }
+.ssp > .ssp-rev { flex: 0 1 160px; min-width: 80px; }
 </style>
