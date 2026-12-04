@@ -114,6 +114,7 @@ pub(crate) fn azure(f: &[Option<bool>]) -> Permissions {
 
 /// The first row of `sql`; `None` when the server refused the query.
 async fn first_row(s: &mut SqlServerSession, sql: &str, params: &[&str]) -> Result<Option<Row>> {
+    s.settle().await?;
     let mut r = s.try_rows(sql, params).await;
     if matches!(&r, Err(e) if is_desync(e)) {
         s.reconnect().await?;

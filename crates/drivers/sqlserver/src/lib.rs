@@ -111,11 +111,13 @@ pub struct SqlServerSession {
     /// The float16 vector columns (name, dimensions) of the table the
     /// running query browses ([`SqlServerSession::browsed_float16`]).
     browse_f16: Vec<(String, u32)>,
-    /// A syntax check sent `SET PARSEONLY ON` and its reset isn't confirmed
-    /// yet (it failed, or the call was dropped half-way): the connection
-    /// may only parse, so the next call sets it straight or replaces it
-    /// first ([`SqlServerSession::settle`]).
-    parse_only_pending: bool,
+    /// The SET option a syntax check or a plan turned on (`PARSEONLY`,
+    /// `SHOWPLAN_XML`, `STATISTICS XML`, Babelfish's) whose reset isn't
+    /// confirmed yet: it failed, or the call was dropped half-way. The
+    /// connection may only parse or only plan, so the next call switches it
+    /// off and checks, or replaces the connection first
+    /// ([`SqlServerSession::settle`]).
+    mode_pending: Option<&'static str>,
 }
 
 /// How to stop what runs on the session's current connection.
@@ -694,7 +696,7 @@ impl SqlServerDriver {
             autocommit: true,
             vector_catalog: None,
             browse_f16: Vec::new(),
-            parse_only_pending: false,
+            mode_pending: None,
         };
         let rows = s.rows("SELECT CAST(@@SPID AS int)", &[]).await?;
         s.spid = rows.first().and_then(|r| r.get::<i32, _>(0)).unwrap_or(0);
@@ -1368,8 +1370,8 @@ impl SqlServerSession {
         self.client = connect_once(self.config.clone())
             .await
             .map_err(|e| pin_error(pin.as_ref(), connect_error(e)))?;
-        // A new connection runs statements: PARSEONLY is off there.
-        self.parse_only_pending = false;
+        // A new connection runs statements: no PARSEONLY or SHOWPLAN there.
+        self.mode_pending = None;
         let rows = self
             .try_rows("SELECT CAST(@@SPID AS int)", &[])
             .await
@@ -1670,6 +1672,7 @@ impl Session for SqlServerSession {
     }
 
     async fn execute(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        self.settle().await?;
         self.cancelled.store(false, Ordering::SeqCst);
         self.browse_f16 = self.browsed_float16(sql).await;
         let res = self.run_batches(sql, max_rows, out, None).await;
@@ -1688,6 +1691,7 @@ impl Session for SqlServerSession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
+        self.settle().await?;
         self.cancelled.store(false, Ordering::SeqCst);
         let res = self.run_bound(statement, max_rows, out).await;
         match res {
@@ -1715,6 +1719,10 @@ impl Session for SqlServerSession {
             (false, false) => "SHOWPLAN_XML",
         };
         self.settle().await?;
+        // Until it's switched off and confirmed, the connection may only
+        // plan: a call dropped half-way or a failed OFF leaves this set, and
+        // the next call sets it straight or replaces the connection first.
+        self.mode_pending = Some(option);
         // Each SET must be alone in its batch.
         let sent = self.client.simple_query(format!("SET {option} ON")).await;
         if matches!(&sent, Err(e) if is_desync(e)) {
@@ -1725,17 +1733,8 @@ impl Session for SqlServerSession {
         self.cancelled.store(false, Ordering::SeqCst);
         let mut xmls = Vec::new();
         let res = self.run_batches(sql, max_rows, out, Some(&mut xmls)).await;
-        // Always switch it off: the session stays with this tab.
-        let off = async {
-            self.client
-                .simple_query(format!("SET {option} OFF"))
-                .await?
-                .into_results()
-                .await
-        };
-        if let Err(e) = off.await {
-            tracing::debug!("could not reset {option}: {e}");
-        }
+        // Always switched off, and confirmed: the session stays with this tab.
+        let settled = self.settle().await;
         if babelfish {
             let text = xmls.concat();
             out.plans
@@ -1754,7 +1753,7 @@ impl Session for SqlServerSession {
         }
         match res {
             Err(_) if self.cancelled.swap(false, Ordering::SeqCst) => Err(Error::Cancelled),
-            other => other,
+            other => other.and(settled),
         }
     }
 

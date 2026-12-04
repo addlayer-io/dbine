@@ -210,7 +210,6 @@ impl SqlServerSession {
         mut plans: Option<&mut Vec<String>>,
         params: Option<&[&dyn tiberius::ToSql]>,
     ) -> Result<()> {
-        self.settle().await?;
         let variant = self.variant;
         // A browsed table's float16 vector columns (see `browsed_float16`).
         let f16 = self.browse_f16.clone();
