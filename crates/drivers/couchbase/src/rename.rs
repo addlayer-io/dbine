@@ -49,9 +49,11 @@ pub(crate) fn script(req: &RenameRequest) -> Result<SyncScript> {
 
 /// `text` (an index key or condition as `system:indexes` writes it, every
 /// name in backticks) with the top-level field `` `old` `` named `new`: not
-/// after a `.` (a field of another object).
+/// after a `.` (a field of another object). The server writes a name there
+/// without escaping its backslashes, so `old` is looked for that way; `new`
+/// goes as a statement reads it (`q`).
 fn rename_in(text: &str, old: &str, new: &str) -> Option<String> {
-    let from = q(old);
+    let from = format!("`{old}`");
     let mut out = String::with_capacity(text.len());
     let mut changed = false;
     let mut rest = text;
@@ -266,6 +268,21 @@ mod tests {
             )),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn a_name_is_found_as_system_indexes_writes_it() {
+        // Couchbase 8 writes `a\b` in an index key with one backslash, not
+        // as the statement escaped it (checked live); the new name is
+        // written as a statement reads it.
+        assert_eq!(
+            rename_in("(`a\\b` is not missing)", "a\\b", "x").as_deref(),
+            Some("(`x` is not missing)")
+        );
+        assert_eq!(
+            rename_in("`pepe`", "pepe", "a\\b").as_deref(),
+            Some("`a\\\\b`")
+        );
     }
 
     #[test]
