@@ -7,7 +7,8 @@
     ],
     "resources": { "windows/dbine.cmd": "bin/dbine.cmd" },
     "windows": {
-      "nsis": { "installerHooks": "windows/installer-hooks.nsh" }
+      "nsis": { "installerHooks": "windows/installer-hooks.nsh" },
+      "wix": { "fragmentPaths": ["windows/cli-path.wxs"], "componentRefs": ["DbineCliPath"] }
     }
   }
 }

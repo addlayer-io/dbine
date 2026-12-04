@@ -73,9 +73,12 @@ installer is per-user by default (`tauri.conf.json` doesn't set
 updater: both run the same setup, which replaces the installed version.
 
 The installer also adds `%LocalAppData%\DBine\bin` (holding `dbine.cmd`, the
-[command line](cli.md)) to the user PATH, once however many times it runs, and
-the uninstaller removes it. A PATH too long for the installer to read whole
-is left alone (`src-tauri/windows/installer-hooks.nsh`).
+[command line](cli.md)) to the user PATH, once however many times it runs
+(duplicates written any way are merged), and the uninstaller removes every
+entry of it. A PATH too long for the installer to read whole is left alone
+(`src-tauri/windows/installer-hooks.nsh`). The `.msi`, a per-machine
+install, puts `<Program Files>\DBine\bin` on the system PATH instead and
+takes it off on uninstall (`src-tauri/windows/cli-path.wxs`).
 
 ### What the workflow does
 
