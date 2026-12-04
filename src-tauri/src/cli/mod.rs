@@ -14,6 +14,7 @@ mod console_windows;
 mod docs;
 mod export;
 mod labels;
+mod run;
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
@@ -244,6 +245,7 @@ pub(crate) async fn execute(
     match command {
         Command::Export(cmd) => export::run(state, cmd, data_out).await,
         Command::Docs(cmd) => docs::run(state, cmd).await,
+        Command::Run(cmd) => run::run(state, cmd).await,
         _ => Err(CommandError::BadRequest(
             "este comando todavía no está disponible".into(),
         )),

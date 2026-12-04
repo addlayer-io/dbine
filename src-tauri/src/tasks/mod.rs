@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 use tauri::AppHandle;
 
 /// Rows kept per result set of a script step (only counts are recorded).
-const SCRIPT_MAX_ROWS: usize = 100;
+pub(crate) const SCRIPT_MAX_ROWS: usize = 100;
 
 /// A step's settings that point at a database.
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -95,6 +95,49 @@ Writes the database's data dictionary, as Document the database does
 - The notes of the document (what couldn't be read) are printed as warnings.
 - JSON fields: `path`, `tables`, `objects` and `notes`.
 
+## run
+
+```
+dbine run --connection <name|id> [--database <db>] --file <script|-> [--atomic] [--yes-production]
+```
+
+Runs a script (`-` reads it from stdin) the way a scheduled script step does:
+statement by statement as the editor's Auto mode splits it, each one
+committed, stopping at the first error. It never prints a result's rows:
+only how many statements ran, the rows they affected, the server's messages
+and the errors.
+
+- **Destructive statements:** after the run it lists every DROP, TRUNCATE,
+  and UPDATE or DELETE without WHERE in the script, each with what became of
+  it: run, failed, not run (after the error), or unconfirmed (an engine that
+  takes the whole script at once, when something failed).
+- **`--atomic`:** all or nothing. The script runs in one transaction that is
+  committed only when every statement worked, and rolled back otherwise.
+  Only engines with manual transactions take it
+  ([`engine-support.md`](engine-support.md#command-line-dbine)); on the
+  others it is refused before connecting. On many of them (MySQL, MariaDB
+  and Oracle among them) each structure statement (CREATE, ALTER, DROP…)
+  commits by itself, so what ran before one isn't undone: the command warns
+  about it, and engine-support lists where they are rolled back too.
+- Any statement error exits with code 2, with the summary.
+- JSON fields: `statements`, `affected`, `errors` (`line`, `message`),
+  `messages`, `destructive` (`keyword`, `line`, `statement`, `status`:
+  `ran`, `failed`, `not_run` or `unknown`), `atomic` and, with it,
+  `committed`.
+
+## Production
+
+A connection is production when it has one of the tags `prod`, `production`,
+`prd`, `produccion` or `producción`, in any case.
+
+- `dbine run` on a production connection first asks the connection what the
+  script changes, with the same classification as the editor's production
+  confirmation (it reads the script, never runs it). A script that only reads
+  runs. One that changes data or structure (a write after a read included;
+  commented-out code doesn't count) is refused with exit code 2 and the list
+  of what it changes, and nothing runs. `--yes-production` runs it.
+- `--yes-production` is only taken by `run` (and `compare --apply`).
+
 ## Coming later
 
 `dbine format` (format SQL files) and `dbine datagen` (generate test data) are
