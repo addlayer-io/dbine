@@ -380,10 +380,27 @@ The statements' durations are recorded when each one ends (the
   - `data_tables: ObjectRef[] | null`: with `options.data`, the tables whose
     rows are written (only those also in `objects`); `null` = every table. The
     progress `total` and the returned `rows` count only those tables.
+  - `per_object: boolean` (default `false`): `path` is a folder, and each
+    object goes to its own file (below).
 - **Destination:**
   - with `path`, it writes the file and reports progress as it goes;
-  - without `path`, it returns the text to open in the editor (with a size cap).
-- **Returns:** `{ script: string | null, objects: number, rows: number }`
+  - without `path`, it returns the text to open in the editor (with a size cap);
+  - with `per_object`, one file per object in the folder `path`:
+    `<schema>/<kind>/<name>.<ext>` (no schema level when there's none; the
+    extension follows the script language), in the script's order, with
+    each table's foreign keys in `<schema>/foreign_key/<table>.<ext>`. It
+    also writes `model.dbine-schema.json` (the objects' model, with `files:
+    [{ path, sha256, order, object }]`, the hashes taken with any BOM stripped
+    and CRLF as LF) and `run-order.txt`. It's refused with `drop` or `data`,
+    and in a non-empty folder without a DBine model. Files go to
+    `<file>.dbine-new` and are renamed into place only when the run ends
+    well; a file DBine didn't write is never overwritten, and only the stale
+    files the previous model lists are deleted. No header comment and no
+    date go in, so an unchanged database gives the same files.
+- **Returns:** `{ script: string | null, objects: number, rows: number, files?: number, notes?: string[] }`:
+  with `per_object`, `files` is how many were written and `notes` what a
+  single script says in its header comments (definitions that couldn't be
+  read, conversion losses).
 - **Script order:**
   1. the DROPs, if requested;
   2. all the tables: CREATE and indexes;

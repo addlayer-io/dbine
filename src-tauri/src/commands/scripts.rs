@@ -2,6 +2,7 @@
 //! data, into the editor or a file) and run a script file (restore a dump).
 //! See docs/api-commands.md.
 
+use crate::commands::compare_sources::{content_hash, write_atomic};
 use crate::commands::schema::driver_of;
 use crate::commands::{typed_scripts, vectors};
 use crate::error::{CommandError, CommandResult};
@@ -10,10 +11,14 @@ use dbine_driver::{
     kinds, DdlParts, Driver, Language, ObjectRef, QueryOutcome, ResultColumn, RowSink, RowSinkRef,
     TableSchema,
 };
+use dbine_schema::compare::{CodeObject, DbModel};
+use dbine_schema::scope::{ObjectKey, Pick, Scope};
+use dbine_schema::snapshot::{FileEntry, Snapshot, FOLDER_MODEL, RUN_ORDER};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
@@ -55,13 +60,24 @@ pub struct GenerateArgs {
     /// `Copy` and shared with backups.
     #[serde(default)]
     pub data_tables: Option<Vec<ObjectRef>>,
+    /// `path` is a folder: one file per object, in run order, plus
+    /// `model.dbine-schema.json` and `run-order.txt`. No DROP, no data.
+    #[serde(default)]
+    pub per_object: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct GenerateResult {
     pub script: Option<String>,
     pub objects: usize,
     pub rows: u64,
+    /// Files written (one file per object).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<usize>,
+    /// What a single script says in its header comments (definitions that
+    /// couldn't be read, conversion issues), for a folder.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -72,10 +88,12 @@ struct ScriptProgress {
     current: String,
 }
 
-/// Where the script goes: a file, or text for the editor (capped).
+/// Where the script goes: a file, text for the editor (capped), or one file
+/// per object in a folder.
 enum Out {
     File(std::io::BufWriter<std::fs::File>),
     Mem(String),
+    Folder(Box<FolderOut>),
 }
 
 impl Out {
@@ -91,7 +109,293 @@ impl Out {
                 m.push_str(s);
                 Ok(())
             }
+            Out::Folder(f) => f.write(s),
         }
+    }
+
+    /// What's written next belongs to this object: its own file in a
+    /// folder, nothing for a single script.
+    fn begin(&mut self, key: ObjectKey) -> std::io::Result<()> {
+        match self {
+            Out::Folder(f) => f.begin(key),
+            Out::File(_) | Out::Mem(_) => Ok(()),
+        }
+    }
+}
+
+const PER_OBJECT_REFUSED: &str =
+    "«Un archivo por objeto» va a una carpeta y no lleva DROP ni datos";
+const NOT_OUR_FOLDER: &str =
+    "la carpeta no está vacía y no es una carpeta de scripts de DBine: elegí una vacía";
+/// A file being written, until the run ends well.
+const NEW_SUFFIX: &str = ".dbine-new";
+
+/// One file per object in a folder ("Un archivo por objeto"). Each object's
+/// text goes to `<path>.dbine-new`; only when the whole run ends well are
+/// they renamed into place, then the model and the run order written, then
+/// the files of the previous run that weren't written again deleted. A file
+/// DBine didn't write (one the folder's previous model doesn't list) is
+/// never overwritten, and a failed or cancelled run leaves no `.dbine-new`.
+struct FolderOut {
+    /// Canonical.
+    root: PathBuf,
+    ext: &'static str,
+    /// The folder's model from the previous run.
+    old: Option<Snapshot>,
+    current: Option<(ObjectKey, String)>,
+    written: Vec<FileEntry>,
+    taken: HashSet<String>,
+    committed: bool,
+}
+
+/// `path` lies in `root` (canonical) once its existing part is resolved:
+/// a symbolic link inside the folder can't send a write or a delete out.
+fn inside(root: &Path, path: &Path) -> bool {
+    let mut p = path;
+    loop {
+        if let Ok(c) = p.canonicalize() {
+            return c.starts_with(root);
+        }
+        match p.parent() {
+            Some(parent) => p = parent,
+            None => return false,
+        }
+    }
+}
+
+impl FolderOut {
+    /// The folder, refused when it holds files and isn't one DBine wrote.
+    fn open(path: &str, ext: &'static str) -> CommandResult<FolderOut> {
+        let io = |e: std::io::Error| CommandError::Internal(format!("{path}: {e}"));
+        let dir = Path::new(path);
+        std::fs::create_dir_all(dir).map_err(io)?;
+        let root = dir.canonicalize().map_err(io)?;
+        let model = root.join(FOLDER_MODEL);
+        let old = if model.is_file() {
+            Some(
+                Snapshot::read(&model)
+                    .map_err(|_| CommandError::BadRequest(NOT_OUR_FOLDER.into()))?,
+            )
+        } else {
+            let busy = std::fs::read_dir(&root)
+                .map_err(io)?
+                .flatten()
+                .any(|e| e.file_name() != ".DS_Store");
+            if busy {
+                return Err(CommandError::BadRequest(NOT_OUR_FOLDER.into()));
+            }
+            None
+        };
+        Ok(FolderOut {
+            root,
+            ext,
+            old,
+            current: None,
+            written: Vec::new(),
+            taken: HashSet::new(),
+            committed: false,
+        })
+    }
+
+    fn write(&mut self, s: &str) -> std::io::Result<()> {
+        match &mut self.current {
+            Some((_, text)) => {
+                text.push_str(s);
+                Ok(())
+            }
+            None => Err(std::io::Error::other(
+                "un archivo por objeto: texto fuera de un objeto",
+            )),
+        }
+    }
+
+    fn begin(&mut self, key: ObjectKey) -> std::io::Result<()> {
+        self.finish_current()?;
+        self.current = Some((key, String::new()));
+        Ok(())
+    }
+
+    fn temp_of(&self, rel: &str) -> PathBuf {
+        self.root.join(format!("{rel}{NEW_SUFFIX}"))
+    }
+
+    /// The current object's text to its `.dbine-new` file (none when it
+    /// wrote nothing).
+    fn finish_current(&mut self) -> std::io::Result<()> {
+        let Some((key, text)) = self.current.take() else {
+            return Ok(());
+        };
+        if text.is_empty() {
+            return Ok(());
+        }
+        let rel = object_path(
+            key.schema.as_deref(),
+            &key.kind,
+            &key.name,
+            self.ext,
+            &mut self.taken,
+        );
+        let tmp = self.temp_of(&rel);
+        let outside = || std::io::Error::other(format!("{rel}: fuera de la carpeta"));
+        if !inside(&self.root, &tmp) {
+            return Err(outside());
+        }
+        if let Some(parent) = tmp.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if !inside(&self.root, &tmp) {
+            return Err(outside());
+        }
+        // Counted before it's written, so a failed write is cleaned up too.
+        self.written.push(FileEntry {
+            path: rel,
+            sha256: content_hash(text.as_bytes()),
+            order: self.written.len() as u32 + 1,
+            object: Some(key),
+        });
+        std::fs::write(&tmp, text)
+    }
+
+    /// Everything into place: the files, the model and the run order, then
+    /// the previous run's files that weren't written again are deleted.
+    fn commit(&mut self, mut model: Snapshot) -> CommandResult<usize> {
+        let io = |e: std::io::Error| CommandError::Internal(e.to_string());
+        self.finish_current().map_err(io)?;
+        let ours: HashSet<String> = self
+            .old
+            .iter()
+            .flat_map(|o| &o.files)
+            .map(|f| f.path.to_lowercase())
+            .collect();
+        for f in &self.written {
+            let target = self.root.join(&f.path);
+            if target.symlink_metadata().is_ok() && !ours.contains(&f.path.to_lowercase()) {
+                return Err(CommandError::BadRequest(format!(
+                    "ya existe {} y no lo escribió DBine",
+                    f.path
+                )));
+            }
+        }
+        for f in &self.written {
+            std::fs::rename(self.temp_of(&f.path), self.root.join(&f.path)).map_err(io)?;
+        }
+        model.files = self.written.clone();
+        write_atomic(&self.root.join(FOLDER_MODEL), &model.to_json())?;
+        let order: String = self
+            .written
+            .iter()
+            .map(|f| format!("{}\n", f.path))
+            .collect();
+        write_atomic(&self.root.join(RUN_ORDER), &order)?;
+        self.committed = true;
+        let now: HashSet<String> = self.written.iter().map(|f| f.path.to_lowercase()).collect();
+        for f in self.old.iter().flat_map(|o| &o.files) {
+            let stale = self.root.join(&f.path);
+            if !now.contains(&f.path.to_lowercase()) && inside(&self.root, &stale) {
+                let _ = std::fs::remove_file(&stale);
+            }
+        }
+        Ok(self.written.len())
+    }
+}
+
+impl Drop for FolderOut {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        for f in &self.written {
+            let tmp = self.temp_of(&f.path);
+            let _ = std::fs::remove_file(&tmp);
+            // The folders made for it, when nothing else is in them.
+            let mut dir = tmp.parent();
+            while let Some(d) = dir.filter(|d| *d != self.root && d.starts_with(&self.root)) {
+                if std::fs::remove_dir(d).is_err() {
+                    break;
+                }
+                dir = d.parent();
+            }
+        }
+    }
+}
+
+/// A path segment: the characters a file name can't have become `_`, no
+/// leading or trailing dots or spaces, Windows' device names prefixed, at
+/// most 120 bytes.
+fn path_segment(s: &str) -> String {
+    let n: String = s
+        .chars()
+        .map(|c| {
+            if r#"/\:*?"<>|"#.contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let mut n = n.trim().trim_matches('.').to_string();
+    if n.is_empty() {
+        n = "_".into();
+    }
+    let stem = n.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0');
+    if device {
+        n.insert(0, '_');
+    }
+    if n.len() > 120 {
+        let mut cut = 120;
+        while !n.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        n.truncate(cut);
+    }
+    n
+}
+
+/// `<schema>/<kind>/<name>.<ext>` (no schema level when there's none), each
+/// segment made safe and the whole path unique ignoring case (`~2`, `~3`…
+/// before the extension).
+fn object_path(
+    schema: Option<&str>,
+    kind: &str,
+    name: &str,
+    ext: &str,
+    taken: &mut HashSet<String>,
+) -> String {
+    let mut dir = String::new();
+    if let Some(sc) = schema.filter(|s| !s.is_empty()) {
+        dir.push_str(&path_segment(sc));
+        dir.push('/');
+    }
+    dir.push_str(&path_segment(kind));
+    dir.push('/');
+    let stem = path_segment(name);
+    let mut n = 1;
+    loop {
+        let candidate = if n == 1 {
+            format!("{dir}{stem}.{ext}")
+        } else {
+            format!("{dir}{stem}~{n}.{ext}")
+        };
+        if taken.insert(candidate.to_lowercase()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// The script language's file extension (as the generator dialog's).
+fn script_extension(language: Language) -> &'static str {
+    match language {
+        Language::Sql => "sql",
+        Language::Cql => "cql",
+        Language::Json => "js",
+        Language::Graphql => "graphql",
+        _ => "txt",
     }
 }
 
@@ -534,7 +838,8 @@ pub async fn generate_script(
         .await?;
     let res = generate(Some(&app), driver, &entry, &args).await;
     state.sessions.remove(&key);
-    if res.is_err() {
+    // A folder cleans up after itself, and only what it wrote.
+    if res.is_err() && !args.per_object {
         if let Some(p) = &args.path {
             let _ = std::fs::remove_file(p);
         }
@@ -551,6 +856,10 @@ pub(crate) async fn generate(
 ) -> CommandResult<GenerateResult> {
     let o = args.options;
     let io = |e: std::io::Error| CommandError::Internal(e.to_string());
+    let per_object = args.per_object;
+    if per_object && (args.path.is_none() || o.drop || o.data) {
+        return Err(CommandError::BadRequest(PER_OBJECT_REFUSED.into()));
+    }
     // Another engine: the tables are converted and its driver writes.
     let src_id = driver.info().id;
     let other_engine = args
@@ -564,12 +873,39 @@ pub(crate) async fn generate(
         None => driver,
     };
     let out = Arc::new(Mutex::new(match &args.path {
+        Some(p) if per_object => Out::Folder(Box::new(FolderOut::open(
+            p,
+            script_extension(w.info().language),
+        )?)),
         Some(p) => Out::File(std::io::BufWriter::new(
             std::fs::File::create(p).map_err(io)?,
         )),
         None => Out::Mem(String::new()),
     }));
     let write = |s: &str| out.lock().expect("script output").write(s).map_err(io);
+    // The object the next statements create (its own file in a folder).
+    let begin = |schema: Option<&str>, kind: &str, name: &str| {
+        out.lock()
+            .expect("script output")
+            .begin(ObjectKey {
+                schema: schema.filter(|s| !s.is_empty()).map(str::to_string),
+                kind: kind.to_string(),
+                name: name.to_string(),
+            })
+            .map_err(io)
+    };
+    // A folder's model: the tables and code it writes.
+    let mut model_objects: Vec<CodeObject> = Vec::new();
+    let keep_code = |list: &mut Vec<CodeObject>, obj: &ObjectRef, def: &str| {
+        if per_object && crate::commands::compare::CODE_KINDS.contains(&obj.kind.as_str()) {
+            list.push(CodeObject {
+                kind: obj.kind.clone(),
+                schema: obj.schema.clone(),
+                name: obj.name.clone(),
+                definition: def.to_string(),
+            });
+        }
+    };
     let sep = w.script_separator();
     let end_block = |text: &str| -> String {
         let t = text.trim_end();
@@ -744,7 +1080,7 @@ pub(crate) async fn generate(
             .map_or(obj.name.clone(), |sc| format!("{sc}.{}", obj.name))
     };
 
-    if matches!(driver.info().language, Language::Sql | Language::Cql) {
+    if !per_object && matches!(driver.info().language, Language::Sql | Language::Cql) {
         write(&format!(
             "-- DBine · script de {} · {}\n\n",
             if args.database.is_empty() {
@@ -772,6 +1108,12 @@ pub(crate) async fn generate(
         let mut head = format!("{c} Convertido de {} a {}: tipos, valores por defecto, claves e índices (dbine-schema).\n", driver.info().name, w.info().name);
         if o.definitions && !others.is_empty() {
             head.push_str(&format!("{c} Vistas, rutinas y triggers no se convierten a otro motor: se omitieron {} objeto(s).\n", others.len()));
+            if per_object {
+                notes.push(format!(
+                    "Vistas, rutinas y triggers no se convierten a otro motor: se omitieron {} objeto(s).",
+                    others.len()
+                ));
+            }
         }
         if !notes.is_empty() {
             head.push_str(&format!("{c} Observaciones de la conversión:\n"));
@@ -780,7 +1122,9 @@ pub(crate) async fn generate(
             }
         }
         let _ = t;
-        write(&format!("{head}\n"))?;
+        if !per_object {
+            write(&format!("{head}\n"))?;
+        }
         // The schemas the converted tables go to.
         if (o.create || o.drop) && w.info().has_schemas {
             let mut seen: Vec<String> = Vec::new();
@@ -795,6 +1139,7 @@ pub(crate) async fn generate(
             for sc in seen {
                 if let Some(stmt) = crate::commands::migration::create_schema(w.info().dialect, &sc)
                 {
+                    begin(Some(sc.as_str()), "schema", &sc)?;
                     write(&end_block(&stmt))?;
                 }
             }
@@ -817,6 +1162,7 @@ pub(crate) async fn generate(
         for sc in seen {
             if let Some(stmt) = crate::commands::migration::create_schema(driver.info().dialect, sc)
             {
+                begin(Some(sc), "schema", sc)?;
                 write(&end_block(&stmt))?;
             }
         }
@@ -920,7 +1266,9 @@ pub(crate) async fn generate(
             }
             progress(done, &label(obj), false);
             if let Some(def) = s.definition(obj).await? {
+                begin(obj.schema(), &obj.kind, &obj.name)?;
                 write(&end_block(&def))?;
+                keep_code(&mut model_objects, obj, &def);
             }
             done += 1;
         }
@@ -939,11 +1287,13 @@ pub(crate) async fn generate(
                         if_exists: o.if_exists && !o.drop,
                         ..Default::default()
                     };
+                    begin(t.schema.as_deref(), &t.kind, &t.name)?;
                     write(&end_block(&w.table_ddl(&t, parts)?))?;
                 }
                 // Engines that report no structure: their own source, if any.
                 None => {
                     if let Some(def) = s.definition(obj).await? {
+                        begin(obj.schema(), &obj.kind, &obj.name)?;
                         write(&end_block(&def))?;
                     }
                 }
@@ -960,7 +1310,9 @@ pub(crate) async fn generate(
             }
             progress(done, &label(obj), false);
             if let Some(def) = s.definition(obj).await? {
+                begin(obj.schema(), &obj.kind, &obj.name)?;
                 write(&end_block(&def))?;
+                keep_code(&mut model_objects, obj, &def);
             }
             done += 1;
         }
@@ -1100,6 +1452,7 @@ pub(crate) async fn generate(
                     },
                 )?;
                 if !fk.trim().is_empty() {
+                    begin(t.schema.as_deref(), "foreign_key", &t.name)?;
                     write(&end_block(&fk))?;
                 }
             }
@@ -1114,9 +1467,64 @@ pub(crate) async fn generate(
             }
             progress(done, &label(obj), false);
             if let Some(def) = s.definition(obj).await? {
+                begin(obj.schema(), &obj.kind, &obj.name)?;
                 write(&end_block(&def))?;
+                keep_code(&mut model_objects, obj, &def);
             }
             done += 1;
+        }
+    }
+    // A folder: the model of what it holds, then everything into place.
+    let mut files = None;
+    if per_object {
+        if cancelled() {
+            return Err(CommandError::Cancelled);
+        }
+        let tables: Vec<TableSchema> = if o.create {
+            tables.iter().filter_map(|&t| table_schema(t)).collect()
+        } else {
+            Vec::new()
+        };
+        let keys: Vec<ObjectKey> = tables
+            .iter()
+            .map(|t| ObjectKey {
+                schema: t.schema.clone(),
+                kind: t.kind.clone(),
+                name: t.name.clone(),
+            })
+            .chain(model_objects.iter().map(|c| ObjectKey {
+                schema: c.schema.clone(),
+                kind: c.kind.clone(),
+                name: c.name.clone(),
+            }))
+            .collect();
+        let engine_version = if same_engine {
+            s.server_version().await.ok().filter(|v| !v.is_empty())
+        } else {
+            None
+        };
+        let model = DbModel {
+            driver: w.info().id.to_string(),
+            tables,
+            objects: std::mem::take(&mut model_objects),
+            scope: None,
+        };
+        let mut snap = Snapshot::new(
+            model,
+            args.database.clone(),
+            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            env!("CARGO_PKG_VERSION"),
+        );
+        snap.engine_version = engine_version;
+        snap.scope = Scope {
+            schemas: Pick::All,
+            kinds: Pick::All,
+            objects: Pick::Only(keys),
+        };
+        snap.warnings = notes.clone();
+        let mut guard = out.lock().expect("script output");
+        if let Out::Folder(f) = &mut *guard {
+            files = Some(f.commit(snap)?);
         }
     }
     progress(total, "", true);
@@ -1131,11 +1539,14 @@ pub(crate) async fn generate(
             None
         }
         Out::Mem(m) => Some(m),
+        Out::Folder(_) => None,
     };
     Ok(GenerateResult {
         script,
         objects: args.objects.len(),
         rows,
+        files,
+        notes: if per_object { notes } else { Vec::new() },
     })
 }
 
@@ -1661,6 +2072,7 @@ mod tests {
             path: None,
             target_driver: None,
             data_tables: None,
+            per_object: false,
         };
         let driver = dbine_drivers::find(driver).unwrap();
         generate(None, driver, &entry, &args)
@@ -1668,6 +2080,564 @@ mod tests {
             .unwrap()
             .script
             .unwrap()
+    }
+
+    // -- one file per object ----------------------------------------------------------
+
+    #[test]
+    fn object_paths_are_safe_and_unique() {
+        let mut t = HashSet::new();
+        assert_eq!(
+            object_path(Some("dbo"), "table", "a/b", "sql", &mut t),
+            "dbo/table/a_b.sql"
+        );
+        assert_eq!(
+            object_path(Some("dbo"), "table", "CON", "sql", &mut t),
+            "dbo/table/_CON.sql"
+        );
+        assert_eq!(
+            object_path(Some("dbo"), "table", "com1.x", "sql", &mut t),
+            "dbo/table/_com1.x.sql"
+        );
+        assert_eq!(
+            object_path(Some("dbo"), "table", "COM10", "sql", &mut t),
+            "dbo/table/COM10.sql"
+        );
+        assert_eq!(object_path(None, "view", "..", "sql", &mut t), "view/_.sql");
+        assert_eq!(
+            object_path(Some("a:b"), "table", "x", "sql", &mut t),
+            "a_b/table/x.sql"
+        );
+        assert_eq!(
+            object_path(Some(".."), "..", "../../etc/passwd", "sql", &mut t),
+            "_/_/_.._etc_passwd.sql"
+        );
+        assert_eq!(
+            object_path(Some("dbo"), "table", "Users", "sql", &mut t),
+            "dbo/table/Users.sql"
+        );
+        assert_eq!(
+            object_path(Some("dbo"), "table", "users", "sql", &mut t),
+            "dbo/table/users~2.sql"
+        );
+        assert_eq!(
+            object_path(Some("dbo"), "table", "USERS", "sql", &mut t),
+            "dbo/table/USERS~3.sql"
+        );
+        let long = object_path(Some("s"), "table", &"ñ".repeat(200), "sql", &mut t);
+        assert!(long.rsplit('/').next().unwrap().len() <= 124, "{long}");
+        for p in t {
+            assert!(
+                dbine_schema::snapshot::relative_path_ok(&p),
+                "a path the model accepts: {p}"
+            );
+        }
+        assert_eq!(script_extension(Language::Sql), "sql");
+        assert_eq!(script_extension(Language::Json), "js");
+        assert_eq!(script_extension(Language::Redis), "txt");
+    }
+
+    /// A temporary folder, removed when the test ends (also on a failure).
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> TempDir {
+            let d = std::env::temp_dir().join(format!("dbine-{tag}-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&d).unwrap();
+            TempDir(d)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// No `.dbine-new` file anywhere under `dir`.
+    fn no_temp_files(dir: &Path) -> bool {
+        std::fs::read_dir(dir).unwrap().flatten().all(|e| {
+            let p = e.path();
+            if p.is_dir() {
+                no_temp_files(&p)
+            } else {
+                !p.to_string_lossy().ends_with(NEW_SUFFIX)
+            }
+        })
+    }
+
+    /// customers, and orders with a key to it.
+    fn shop_tables(schema: Option<&str>) -> Vec<TableSchema> {
+        vec![
+            keyed(schema, "customers", &[]),
+            keyed(
+                schema,
+                "orders",
+                &[("orders_fk", "customer_id", "customers")],
+            ),
+        ]
+    }
+
+    fn folder_options() -> ScriptOptions {
+        ScriptOptions {
+            if_exists: true,
+            create: true,
+            indexes: true,
+            foreign_keys: true,
+            definitions: true,
+            ..Default::default()
+        }
+    }
+
+    /// `copy`'s catalog, generated one file per object into `dir`.
+    async fn folder_run(
+        driver: &str,
+        schema: Option<&str>,
+        tables: Vec<TableSchema>,
+        code: &[(&str, &str, &str)],
+        dir: &Path,
+        options: ScriptOptions,
+        cancelled: bool,
+    ) -> CommandResult<GenerateResult> {
+        let of = |kind: &str, name: &str| ObjectRef {
+            kind: kind.into(),
+            schema: schema.map(str::to_string),
+            name: name.into(),
+        };
+        let mut objects: Vec<ObjectRef> = tables
+            .iter()
+            .map(|t| of(kinds::TABLE, &t.name))
+            .chain(code.iter().map(|(kind, name, _)| of(kind, name)))
+            .collect();
+        objects.sort_by(|a, b| a.name.cmp(&b.name));
+        let entry = Arc::new(crate::state::SessionEntry {
+            connection_id: "c".into(),
+            database: "db".into(),
+            session: tokio::sync::Mutex::new(Box::new(Catalog {
+                tables,
+                code: code
+                    .iter()
+                    .map(|(_, name, def)| (name.to_string(), def.to_string()))
+                    .collect(),
+                data: HashMap::new(),
+            })),
+            cancel: tokio::sync::Notify::new(),
+            cancelled: std::sync::atomic::AtomicBool::new(cancelled),
+            interrupter: None,
+            autocommit: std::sync::atomic::AtomicBool::new(true),
+            switched_to: std::sync::Mutex::new(None),
+            process_id: Default::default(),
+        });
+        let args = GenerateArgs {
+            script_id: "folder".into(),
+            connection_id: "c".into(),
+            database: "db".into(),
+            objects,
+            options,
+            path: Some(dir.to_string_lossy().into_owned()),
+            target_driver: None,
+            data_tables: None,
+            per_object: true,
+        };
+        generate(None, dbine_drivers::find(driver).unwrap(), &entry, &args).await
+    }
+
+    async fn per_object(
+        driver: &str,
+        schema: Option<&str>,
+        tables: Vec<TableSchema>,
+        code: &[(&str, &str, &str)],
+        dir: &Path,
+    ) -> CommandResult<GenerateResult> {
+        folder_run(driver, schema, tables, code, dir, folder_options(), false).await
+    }
+
+    fn key(schema: &str, kind: &str, name: &str) -> ObjectKey {
+        ObjectKey {
+            schema: Some(schema.into()),
+            kind: kind.into(),
+            name: name.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn per_object_files_follow_the_run_order() {
+        let dir = TempDir::new("p07-order");
+        let r = per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[
+                ("view", "v_orders", "CREATE VIEW ventas.v_orders AS SELECT 1"),
+                (
+                    "trigger",
+                    "trg",
+                    "CREATE TRIGGER trg AFTER INSERT ON ventas.orders FOR EACH ROW EXECUTE FUNCTION f()",
+                ),
+            ],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        let snap = Snapshot::read(&dir.0.join(FOLDER_MODEL)).unwrap();
+        let paths: Vec<&str> = snap.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "ventas/schema/ventas.sql",
+                "ventas/table/customers.sql",
+                "ventas/table/orders.sql",
+                "ventas/view/v_orders.sql",
+                "ventas/foreign_key/orders.sql",
+                "ventas/trigger/trg.sql"
+            ]
+        );
+        assert_eq!(r.files, Some(6));
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join(RUN_ORDER)).unwrap(),
+            paths.join("\n") + "\n"
+        );
+        for f in &snap.files {
+            assert_eq!(
+                f.sha256,
+                content_hash(&std::fs::read(dir.0.join(&f.path)).unwrap())
+            );
+        }
+        let orders = std::fs::read_to_string(dir.0.join("ventas/table/orders.sql")).unwrap();
+        assert!(orders.contains("CREATE TABLE"), "{orders}");
+        assert!(
+            !orders.contains("FOREIGN KEY") && !orders.contains("-- DBine"),
+            "keys go after every table, and no header: {orders}"
+        );
+        assert!(
+            std::fs::read_to_string(dir.0.join("ventas/foreign_key/orders.sql"))
+                .unwrap()
+                .contains("FOREIGN KEY")
+        );
+        assert_eq!(snap.model.tables.len(), 2);
+        assert_eq!(snap.model.objects.len(), 2);
+        assert_eq!(snap.driver, "postgres");
+        assert_eq!(
+            snap.scope.objects,
+            Pick::Only(vec![
+                key("ventas", "table", "customers"),
+                key("ventas", "table", "orders"),
+                key("ventas", "trigger", "trg"),
+                key("ventas", "view", "v_orders"),
+            ])
+        );
+        assert!(no_temp_files(&dir.0));
+        // Regenerated from the same database: the same scripts, byte for byte.
+        let before: Vec<Vec<u8>> = snap
+            .files
+            .iter()
+            .map(|f| std::fs::read(dir.0.join(&f.path)).unwrap())
+            .collect();
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[
+                ("view", "v_orders", "CREATE VIEW ventas.v_orders AS SELECT 1"),
+                (
+                    "trigger",
+                    "trg",
+                    "CREATE TRIGGER trg AFTER INSERT ON ventas.orders FOR EACH ROW EXECUTE FUNCTION f()",
+                ),
+            ],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        let after: Vec<Vec<u8>> = snap
+            .files
+            .iter()
+            .map(|f| std::fs::read(dir.0.join(&f.path)).unwrap())
+            .collect();
+        assert_eq!(before, after);
+    }
+
+    #[tokio::test]
+    async fn per_object_regeneration_touches_only_its_own_files() {
+        let dir = TempDir::new("p07-regen");
+        let view = [(
+            "view",
+            "v_orders",
+            "CREATE VIEW ventas.v_orders AS SELECT 1",
+        )];
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &view,
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        assert!(dir.0.join("ventas/view/v_orders.sql").exists());
+        std::fs::write(dir.0.join("LEEME.md"), "mío").unwrap();
+        // Again without the view: its file goes, the user's file stays.
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        assert!(!dir.0.join("ventas/view/v_orders.sql").exists());
+        assert!(dir.0.join("ventas/table/orders.sql").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("LEEME.md")).unwrap(),
+            "mío"
+        );
+        // A hand-made file where DBine would write: refused, nothing renamed.
+        std::fs::create_dir_all(dir.0.join("ventas/view")).unwrap();
+        std::fs::write(dir.0.join("ventas/view/v_orders.sql"), "-- a mano").unwrap();
+        let model_before = std::fs::read(dir.0.join(FOLDER_MODEL)).unwrap();
+        let e = per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &view,
+            &dir.0,
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains("no lo escribió DBine"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("ventas/view/v_orders.sql")).unwrap(),
+            "-- a mano"
+        );
+        assert_eq!(
+            std::fs::read(dir.0.join(FOLDER_MODEL)).unwrap(),
+            model_before
+        );
+        assert!(no_temp_files(&dir.0));
+        // A folder that isn't DBine's is refused, and so is one whose model
+        // isn't readable.
+        let other = TempDir::new("p07-other");
+        std::fs::write(other.0.join("x.txt"), "x").unwrap();
+        let e = per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &other.0,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            e.to_string()
+                .contains("no es una carpeta de scripts de DBine"),
+            "{e}"
+        );
+        assert_eq!(std::fs::read_dir(&other.0).unwrap().count(), 1);
+        std::fs::write(other.0.join(FOLDER_MODEL), "{}").unwrap();
+        assert!(per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &other.0
+        )
+        .await
+        .is_err());
+        // DROP or data: refused.
+        let drop = TempDir::new("p07-drop");
+        for options in [
+            ScriptOptions {
+                drop: true,
+                ..folder_options()
+            },
+            ScriptOptions {
+                data: true,
+                ..folder_options()
+            },
+        ] {
+            let e = folder_run(
+                "postgres",
+                Some("ventas"),
+                shop_tables(Some("ventas")),
+                &[],
+                &drop.0,
+                options,
+                false,
+            )
+            .await
+            .unwrap_err();
+            assert!(e.to_string().contains("Un archivo por objeto"), "{e}");
+        }
+        assert_eq!(std::fs::read_dir(&drop.0).unwrap().count(), 0);
+    }
+
+    /// A model that lists a path through a link out of the folder: nothing
+    /// outside is deleted.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn per_object_never_deletes_outside_the_folder() {
+        let dir = TempDir::new("p07-link");
+        let outside = TempDir::new("p07-outside");
+        std::fs::write(outside.0.join("keep.sql"), "mine").unwrap();
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        std::os::unix::fs::symlink(&outside.0, dir.0.join("fuera")).unwrap();
+        let mut snap = Snapshot::read(&dir.0.join(FOLDER_MODEL)).unwrap();
+        snap.files.push(FileEntry {
+            path: "fuera/keep.sql".into(),
+            sha256: content_hash(b"mine"),
+            order: 99,
+            object: None,
+        });
+        std::fs::write(dir.0.join(FOLDER_MODEL), snap.to_json()).unwrap();
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(outside.0.join("keep.sql")).unwrap(),
+            "mine"
+        );
+    }
+
+    #[tokio::test]
+    async fn per_object_cancel_leaves_nothing() {
+        let dir = TempDir::new("p07-cancel");
+        let e = folder_run(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[(
+                "view",
+                "v_orders",
+                "CREATE VIEW ventas.v_orders AS SELECT 1",
+            )],
+            &dir.0,
+            folder_options(),
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(e, CommandError::Cancelled), "{e}");
+        assert!(no_temp_files(&dir.0) && !dir.0.join(FOLDER_MODEL).exists());
+        assert_eq!(
+            std::fs::read_dir(&dir.0).unwrap().count(),
+            0,
+            "no folders left"
+        );
+    }
+
+    /// SQLite end to end: the folder's model against `load_model` of the
+    /// same database compares equal.
+    #[tokio::test]
+    async fn per_object_folder_compares_equal_to_its_database() {
+        use crate::commands::compare::{self, LoadArgs};
+        use dbine_schema::compare::{CompareOptions, Status};
+        let dir = TempDir::new("p07-sqlite");
+        let file = dir.0.join("shop.sqlite");
+        rusqlite::Connection::open(&file)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, CHECK (length(name) > 0));
+                 CREATE TABLE \"orders<x>\" (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, total REAL DEFAULT 0);
+                 CREATE INDEX ix_orders_customer ON \"orders<x>\" (customer_id);
+                 CREATE VIEW big_customers AS SELECT c.name FROM customers c JOIN \"orders<x>\" o ON o.customer_id = c.id WHERE o.total > 100;
+                 CREATE TRIGGER trg_customers AFTER INSERT ON customers BEGIN SELECT 1; END;",
+            )
+            .unwrap();
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        state
+            .store
+            .save_connection(&dbine_core::SavedConnection {
+                id: "s".into(),
+                name: "tienda".into(),
+                color: None,
+                config: dbine_driver::ConnectionConfig {
+                    driver: "sqlite".into(),
+                    host: file.to_string_lossy().into_owned(),
+                    ..Default::default()
+                },
+                save_password: false,
+                folder_id: None,
+                tags: vec![],
+                mcp_level: None,
+                updated_at: String::new(),
+            })
+            .unwrap();
+        let entry = state
+            .dedicated_session("script:p07", "s", "main", true)
+            .await
+            .unwrap();
+        let objects: Vec<ObjectRef> = entry
+            .session
+            .lock()
+            .await
+            .list_objects()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|o| matches!(o.kind.as_str(), "table" | "view" | "trigger"))
+            .map(|o| ObjectRef {
+                kind: o.kind,
+                schema: o.schema,
+                name: o.name,
+            })
+            .collect();
+        assert_eq!(objects.len(), 4, "{objects:?}");
+        let out = dir.0.join("carpeta");
+        let args = GenerateArgs {
+            script_id: "p07".into(),
+            connection_id: "s".into(),
+            database: "main".into(),
+            objects,
+            options: folder_options(),
+            path: Some(out.to_string_lossy().into_owned()),
+            target_driver: None,
+            data_tables: None,
+            per_object: true,
+        };
+        let driver = crate::commands::schema::driver_of(&state, "s").unwrap();
+        let r = generate(None, driver, &entry, &args).await.unwrap();
+        state.sessions.remove("script:p07");
+        assert_eq!(
+            r.files,
+            Some(4),
+            "two tables, a view, a trigger: {:?}",
+            r.notes
+        );
+        let folder = Snapshot::read(&out.join(FOLDER_MODEL))
+            .unwrap()
+            .into_model();
+        let live = compare::load_model(
+            &state,
+            LoadArgs {
+                connection_id: "s".into(),
+                database: "main".into(),
+                schemas: vec![],
+            },
+        )
+        .await
+        .unwrap()
+        .model;
+        let res = dbine_schema::compare::compare(&folder, &live, &CompareOptions::default());
+        assert_eq!(res.tables.len(), 2);
+        assert_eq!(res.objects.len(), 2);
+        assert!(
+            res.tables.iter().all(|t| t.status == Status::Equal)
+                && res.objects.iter().all(|o| o.status == Status::Equal),
+            "{res:#?}"
+        );
     }
 
     /// Where the first line that starts with `start` and has `has` is.
@@ -1890,6 +2860,7 @@ mod tests {
             path: None,
             target_driver: None,
             data_tables: None,
+            per_object: false,
         };
         let script = generate(None, driver, &entry, &args)
             .await

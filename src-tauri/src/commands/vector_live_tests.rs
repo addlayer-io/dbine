@@ -724,6 +724,7 @@ async fn vector_live_data_script_and_import() {
             path: None,
             target_driver: None,
             data_tables: None,
+            per_object: false,
         };
         let script = crate::commands::scripts::generate(None, driver, &entry, &args)
             .await
@@ -1370,6 +1371,7 @@ async fn app_paths(e: Engine) {
                 path: None,
                 target_driver: None,
                 data_tables: None,
+                per_object: false,
             },
         )
         .await
