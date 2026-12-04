@@ -48,6 +48,65 @@ fn is_serial_default(d: &str) -> bool {
     d.starts_with("nextval(")
 }
 
+/// Every enum type's labels in their declared order, by type oid.
+pub(crate) const PG_ENUM_LABELS: &str =
+    "SELECT enumtypid::text AS typid, enumlabel AS l FROM pg_enum ORDER BY enumtypid, enumsortorder";
+
+/// H2's `ENUM` columns' values, in their declared order. Its PostgreSQL
+/// server lowercases names and the catalog's own values (`enum`, `table`).
+pub(crate) const H2_ENUM_VALUES: &str =
+    "SELECT c.TABLE_SCHEMA AS sch, c.TABLE_NAME AS tbl, c.COLUMN_NAME AS col, e.VALUE_NAME AS l
+     FROM INFORMATION_SCHEMA.COLUMNS c
+     JOIN INFORMATION_SCHEMA.ENUM_VALUES e
+       ON e.OBJECT_SCHEMA = c.TABLE_SCHEMA AND e.OBJECT_NAME = c.TABLE_NAME
+      AND UPPER(e.OBJECT_TYPE) = 'TABLE' AND e.ENUM_IDENTIFIER = c.DTD_IDENTIFIER
+     WHERE UPPER(c.DATA_TYPE) = 'ENUM'
+     ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, e.VALUE_ORDINAL";
+
+/// `(type oid, label)` pairs, in order, as each type's list of labels.
+fn enum_map(pairs: &[(&str, &str)]) -> BTreeMap<String, Vec<String>> {
+    let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (typ, label) in pairs {
+        map.entry(typ.to_string())
+            .or_default()
+            .push(label.to_string());
+    }
+    map
+}
+
+/// The columns of every user table: type text, nullability, default,
+/// identity, generation, comment and the type's oid (an enum's labels attach
+/// by it; an array of enums has the array type's oid, so it gets none).
+fn pg_columns_query(v: Variant, version: i32, filter: &str) -> String {
+    let identity = if version >= 100000 || v == Variant::Cockroach {
+        "a.attidentity"
+    } else {
+        "''"
+    };
+    let generated = if version >= 120000 && v != Variant::Cockroach {
+        "a.attgenerated"
+    } else {
+        "''"
+    };
+    let hidden = if v == Variant::Cockroach {
+        " AND NOT EXISTS (SELECT 1 FROM information_schema.columns ic
+                          WHERE ic.table_schema = n.nspname AND ic.table_name = c.relname
+                            AND ic.column_name = a.attname AND ic.is_hidden = 'YES')"
+    } else {
+        ""
+    };
+    format!(
+        "SELECT n.nspname AS sch, c.relname AS tbl, a.attname AS col, format_type(a.atttypid, a.atttypmod) AS typ,
+                a.attnotnull AS notnull, pg_get_expr(d.adbin, d.adrelid) AS def, {identity}::text AS ident,
+                {generated}::text AS gen, col_description(c.oid, a.attnum) AS cmt, a.atttypid::text AS typid
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+         WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND {filter}{hidden}
+         ORDER BY 1, 2, a.attnum"
+    )
+}
+
 impl PgSession {
     pub(crate) async fn schema_of_database(&mut self) -> Result<Vec<TableSchema>> {
         match self.variant {
@@ -94,33 +153,25 @@ impl PgSession {
             return Ok(Vec::new());
         }
 
-        let identity = if self.version >= 100000 || v == Variant::Cockroach {
-            "a.attidentity"
-        } else {
-            "''"
+        let columns = pg_columns_query(v, self.version, &filter);
+        // Enum labels by type oid; a variant without `pg_enum` gives none.
+        let labels = match self.text(PG_ENUM_LABELS).await {
+            Ok(rows) => {
+                let pairs: Vec<(String, String)> = rows
+                    .iter()
+                    .filter_map(|r| Some((cell(r, "typid")?, cell(r, "l")?)))
+                    .collect();
+                let pairs: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .map(|(t, l)| (t.as_str(), l.as_str()))
+                    .collect();
+                enum_map(&pairs)
+            }
+            Err(e) => {
+                tracing::debug!("{v:?}: no enum labels: {e}");
+                BTreeMap::new()
+            }
         };
-        let generated = if self.version >= 120000 && v != Variant::Cockroach {
-            "a.attgenerated"
-        } else {
-            "''"
-        };
-        let hidden = if v == Variant::Cockroach {
-            " AND NOT EXISTS (SELECT 1 FROM information_schema.columns ic
-                              WHERE ic.table_schema = n.nspname AND ic.table_name = c.relname
-                                AND ic.column_name = a.attname AND ic.is_hidden = 'YES')"
-        } else {
-            ""
-        };
-        let columns = format!(
-            "SELECT n.nspname AS sch, c.relname AS tbl, a.attname AS col, format_type(a.atttypid, a.atttypmod) AS typ,
-                    a.attnotnull AS notnull, pg_get_expr(d.adbin, d.adrelid) AS def, {identity}::text AS ident,
-                    {generated}::text AS gen, col_description(c.oid, a.attnum) AS cmt
-             FROM pg_attribute a
-             JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-             LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-             WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND {filter}{hidden}
-             ORDER BY 1, 2, a.attnum"
-        );
         // Columns taken for identities by their `nextval(…)` default:
         // (table, column) → that default, put back below unless the column
         // owns its sequence.
@@ -152,6 +203,7 @@ impl PgSession {
                 default_value,
                 auto_increment: ident || serial,
                 comment: cell(&r, "cmt"),
+                enum_values: cell(&r, "typid").and_then(|t| labels.get(&t).cloned()),
                 ..Default::default()
             });
         }
@@ -532,6 +584,24 @@ impl PgSession {
                 ..Default::default()
             });
         }
+        if v == Variant::H2 {
+            match self.text(H2_ENUM_VALUES).await {
+                Ok(rows) => {
+                    for r in rows {
+                        let (Some(col), Some(l)) = (cell(&r, "col"), cell(&r, "l")) else {
+                            continue;
+                        };
+                        if let Some(c) = map
+                            .get_mut(&key(&r))
+                            .and_then(|t| t.columns.iter_mut().find(|c| c.name == col))
+                        {
+                            c.enum_values.get_or_insert_with(Vec::new).push(l);
+                        }
+                    }
+                }
+                Err(e) => tracing::debug!("H2: no enum values: {e}"),
+            }
+        }
         if v != Variant::Denodo {
             let keys = format!(
                 "SELECT tc.table_schema AS sch, tc.table_name AS tbl, tc.constraint_name AS con, tc.constraint_type AS typ,
@@ -687,5 +757,18 @@ mod tests {
             info_action(Some("CASCADE".into())).as_deref(),
             Some("CASCADE")
         );
+    }
+
+    #[test]
+    fn enum_labels_attach_by_type_oid() {
+        let labels = enum_map(&[("16400", "ok"), ("16400", "it's"), ("16500", "x")]);
+        assert_eq!(
+            labels.get("16400"),
+            Some(&vec!["ok".to_string(), "it's".to_string()])
+        );
+        assert_eq!(labels.get("16500"), Some(&vec!["x".to_string()]));
+        assert!(pg_columns_query(Variant::Postgres, 160000, "true")
+            .contains("a.atttypid::text AS typid"));
+        assert!(pg_columns_query(Variant::Cockroach, 160000, "true").contains("is_hidden"));
     }
 }

@@ -13,6 +13,7 @@ use crate::references::trusts_catalog;
 use crate::rustls_connect::MakeRustlsConnect;
 use crate::script;
 use crate::{err, Variant};
+use dbine_driver::lookup;
 use dbine_driver::sql::{qualified_name, select_top, Limit, Quote, ScriptStatement};
 use dbine_driver::{
     async_trait, kinds, ColumnDef, ColumnInfo, DbObject, Error, KeyDef, ObjectPage, ObjectQuery,
@@ -1502,6 +1503,39 @@ impl Session for PgSession {
         let risk = self.at_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result = crate::functions::routines(self, routine).await;
+        self.leave_read(entered).await;
+        result
+    }
+
+    /// The cell editor's foreign-key list: `ILIKE` on every variant, the
+    /// search as the variant's own string literal (the simple protocol has
+    /// no bound values), on the protected path like the catalog reads, so
+    /// an operator or function of another user never runs in its place.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<lookup::LookupRow>> {
+        let style = lookup::LookupStyle::for_dialect("postgres")
+            .ok_or_else(|| Error::Unsupported("PostgreSQL lookup style".into()))?;
+        let from = qualified_name(Quote::Double, table.schema(), &table.name);
+        let statement =
+            lookup::lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
+        let variant = self.variant;
+        let literal = move |s: &str| lit(variant, s);
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result = lookup::run_lookup(
+            self,
+            &statement,
+            &literal,
+            key_columns.len(),
+            label_column.is_some(),
+        )
+        .await;
         self.leave_read(entered).await;
         result
     }
