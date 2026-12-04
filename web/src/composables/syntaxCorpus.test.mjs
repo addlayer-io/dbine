@@ -1,5 +1,5 @@
 // The built-in SQL snippets as plain SQL, for the syntax check's
-// false-positive corpus (src-tauri/src/lint/syntax_corpus.rs): every
+// false-positive corpus (src-tauri/src/lint/syntax_corpus_tests.rs): every
 // snippet of every dialect the local parser checks must read as valid SQL.
 // This test keeps src-tauri/src/lint/syntax_corpus/snippets.json equal to
 // the snippets; after changing them, refresh it with

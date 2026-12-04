@@ -93,7 +93,7 @@ pub const ENGINES: &[(&str, Grammar)] = &[
 ];
 
 impl Grammar {
-    // ALL and slug serve the corpus test (syntax_corpus.rs).
+    // ALL and slug serve the corpus test (syntax_corpus_tests.rs).
     #[cfg_attr(not(test), allow(dead_code))]
     pub const ALL: [Grammar; 14] = [
         Grammar::Postgres,

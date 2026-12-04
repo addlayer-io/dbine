@@ -18,6 +18,7 @@ mod shell;
 mod sql;
 pub(crate) mod syntax;
 #[cfg(test)]
+#[path = "syntax_corpus_tests.rs"]
 mod syntax_corpus;
 mod vector;
 

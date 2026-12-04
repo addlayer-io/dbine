@@ -6130,7 +6130,7 @@ The parser is sqlparser-rs 0.62, with the grammar below. It reads queries, DML, 
 | Oracle, Oracle Autonomous Database | Oracle |
 | Teradata | Teradata |
 
-**Tested:** for each grammar, the project's own SQL for its engines gives no syntax error: the statements of the drivers' tests, the create templates, the built-in snippets of their dialect and the sample databases' scripts (`src-tauri/src/lint/syntax_corpus.rs`). Positions, placeholders and what is left alone are in `src-tauri/src/lint/tests.rs` and `src-tauri/src/lint/syntax.rs`. No engine had to leave the list: the corpus found the parser short on every engine's table and index DDL (column types, table, index and partition options), so that DDL is left alone on all of them.
+**Tested:** for each grammar, the project's own SQL for its engines gives no syntax error: the statements of the drivers' tests, the create templates, the built-in snippets of their dialect and the sample databases' scripts (`src-tauri/src/lint/syntax_corpus_tests.rs`). Positions, placeholders and what is left alone are in `src-tauri/src/lint/tests.rs` and `src-tauri/src/lint/syntax.rs`. No engine had to leave the list: the corpus found the parser short on every engine's table and index DDL (column types, table, index and partition options), so that DDL is left alone on all of them.
 
 ### Not underlined while typing
 
