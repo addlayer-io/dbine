@@ -101,6 +101,8 @@
     "missingKey": "le résultat n'inclut pas la clé primaire ({{columns}}) : ajoutez-la au SELECT pour pouvoir modifier",
     "noPrimaryKey": "La table n'a pas de clé primaire : le WHERE utilise toutes les colonnes (cela peut affecter plusieurs lignes en cas de doublons).",
     "keyNotComparable": "la clé de la ligne inclut « {{column}} », avec une valeur binaire ou longue qui ne peut pas être comparée dans le WHERE",
+    "keyAmbiguous": "la clé de la ligne inclut « {{column}} », qui contient des documents et aussi des textes : celui de cette ligne est lu comme un document et pourrait être l'un ou l'autre",
+    "keyFieldOrder": "la clé de la ligne inclut « {{column}} », un document dont les champs ont un nom numérique : leur ordre n'est pas conservé et le document ne serait pas trouvé",
     "noComparableColumns": "aucune colonne de la ligne ne peut être comparée dans le WHERE : elles sont toutes binaires ou longues",
     "skippedColumns": "Les colonnes binaires ou longues ({{columns}}) sont exclues du WHERE."
   },

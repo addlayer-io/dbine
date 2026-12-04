@@ -101,6 +101,8 @@
     "missingKey": "das Ergebnis enthält den Primärschlüssel ({{columns}}) nicht: Fügen Sie ihn zum Bearbeiten dem SELECT hinzu",
     "noPrimaryKey": "Die Tabelle hat keinen Primärschlüssel: Das WHERE verwendet alle Spalten (bei Duplikaten können mehrere Zeilen betroffen sein).",
     "keyNotComparable": "der Zeilenschlüssel enthält «{{column}}» mit einem binären oder langen Wert, der im WHERE nicht verglichen werden kann",
+    "keyAmbiguous": "der Zeilenschlüssel enthält «{{column}}», das Dokumente und auch Texte speichert: Der Wert dieser Zeile wird als Dokument gelesen und könnte beides sein",
+    "keyFieldOrder": "der Zeilenschlüssel enthält «{{column}}», ein Dokument mit numerischen Feldnamen: Deren Reihenfolge bleibt nicht erhalten, und das Dokument würde nicht gefunden",
     "noComparableColumns": "keine Spalte der Zeile kann im WHERE verglichen werden: Alle sind binär oder lang",
     "skippedColumns": "Binäre oder lange Spalten ({{columns}}) bleiben im WHERE unberücksichtigt."
   },

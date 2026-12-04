@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ имеет составное значение в {0}: ячейка по нему не читается",
   "la lectura no trajo la columna {0}": "при чтении не вернулся столбец {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "в ключе есть поле {0}: его имя содержит «.» или начинается с «$», и ячейка по нему не читается",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "в ключе есть поле {0}: его имя содержит «.» или начинается с «$», и ключ не идентифицирует документ",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "в ключе в {0} есть оператор или поле с «.» или «$»: ключ не идентифицирует документ",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} принимает инструкции размером до {1}, а эта занимает {2} МиБ: значение слишком велико, чтобы записать его так (файл записывается в hex, вдвое больше его размера)",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Инструкций больше {0}: выделите часть, чтобы проверить её.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "сервер не ответил за {0} с при проверке синтаксиса; повторите попытку.",

@@ -101,6 +101,8 @@
     "missingKey": "o resultado não inclui a chave primária ({{columns}}): adicione-a ao SELECT para poder editar",
     "noPrimaryKey": "A tabela não tem chave primária: o WHERE usa todas as colunas (pode afetar mais de uma linha se houver duplicados).",
     "keyNotComparable": "a chave da linha inclui «{{column}}», com um valor binário ou longo que não pode ser comparado no WHERE",
+    "keyAmbiguous": "a chave da linha inclui «{{column}}», que guarda documentos e também textos: o desta linha é lido como um documento e poderia ser qualquer um dos dois",
+    "keyFieldOrder": "a chave da linha inclui «{{column}}», um documento com campos de nome numérico: a ordem deles não é preservada e não encontraria o documento",
     "noComparableColumns": "nenhuma coluna da linha pode ser comparada no WHERE: são todas binárias ou longas",
     "skippedColumns": "As colunas binárias ou longas ({{columns}}) ficam fora do WHERE."
   },

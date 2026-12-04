@@ -392,6 +392,8 @@
       "keyMissing": "键的列 {{column}} 不在结果中",
       "keyNull": "键在 {{column}} 中为 NULL",
       "keyNotComparable": "键 {{column}} 无法按相等比较",
+      "keyAmbiguous": "键 {{column}} 既保存文档也保存文本：这一行的值会被当作文档读取，但也可能是文本",
+      "keyFieldOrder": "键 {{column}} 是字段名为数字的文档，其字段顺序不会保留",
       "edited": "该单元格有未保存的更改",
       "newRow": "该行尚未写入表",
       "nested": "该值位于另一个字段内：查看器只能完整读取顶层字段"

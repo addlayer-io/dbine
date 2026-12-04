@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ має складене значення в {0}: комірка за ним не читається",
   "la lectura no trajo la columna {0}": "під час читання не повернувся стовпець {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "ключ має поле {0}: його назва містить «.» або починається з «$», тому клітинка за ним не читається",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "ключ має поле {0}: його назва містить «.» або починається з «$», тому він не ідентифікує документ",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "ключ має в {0} оператор або поле з «.» чи «$»: він не ідентифікує документ",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} приймає інструкції до {1}, а ця займає {2} МіБ: значення завелике, щоб записати його так (файл записується в hex, удвічі більший за свій розмір)",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Інструкцій більше ніж {0}: виділіть частину, щоб перевірити її.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "сервер не відповів за {0} с під час перевірки синтаксису; повторіть спробу.",

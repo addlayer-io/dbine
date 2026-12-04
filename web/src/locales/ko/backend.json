@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "키가 {0}에서 복합 값입니다. 이로는 셀을 읽을 수 없습니다",
   "la lectura no trajo la columna {0}": "읽기 결과에 열 {0}이(가) 없습니다",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "키에 필드 {0}이(가) 있습니다. 이름에 「.」이 포함되어 있거나 「$」로 시작하므로 이 필드로는 셀을 읽을 수 없습니다",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "키에 필드 {0}이(가) 있습니다. 이름에 「.」이 포함되어 있거나 「$」로 시작하므로 문서를 식별할 수 없습니다",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "키의 {0}에 연산자 또는 「.」 또는 「$」를 포함하는 필드가 있습니다. 문서를 식별할 수 없습니다",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0}은(는) 최대 {1}까지의 구문을 허용하는데 이 구문은 {2} MiB입니다. 값이 너무 커서 이 방식으로는 기록할 수 없습니다(파일은 hex로 기록되며 크기가 두 배가 됩니다)",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "문이 {0}개를 넘습니다. 검사할 부분을 선택하세요.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "구문을 검사하는 동안 서버가 {0}초 안에 응답하지 않았습니다. 다시 시도하세요.",

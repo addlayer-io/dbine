@@ -392,6 +392,8 @@
       "keyMissing": "키의 열 {{column}}이(가) 결과에 없습니다",
       "keyNull": "키의 {{column}} 값이 NULL입니다",
       "keyNotComparable": "키 {{column}}은(는) 동등 비교를 할 수 없습니다",
+      "keyAmbiguous": "키 {{column}}에는 문서와 텍스트가 함께 저장되어 있습니다. 이 행의 값은 문서로 읽히지만 텍스트일 수도 있습니다",
+      "keyFieldOrder": "키 {{column}}은(는) 필드 이름이 숫자인 문서이며 순서가 유지되지 않습니다",
       "edited": "셀에 저장하지 않은 변경 사항이 있습니다",
       "newRow": "행이 아직 테이블에 없습니다",
       "nested": "값이 다른 필드 안에 있습니다. 뷰어는 최상위 필드만 전체를 읽습니다"

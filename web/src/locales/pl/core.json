@@ -101,6 +101,8 @@
     "missingKey": "wynik nie zawiera klucza głównego ({{columns}}): dodaj go do SELECT, aby móc edytować",
     "noPrimaryKey": "Tabela nie ma klucza głównego: WHERE używa wszystkich kolumn (może dotyczyć więcej niż jednego wiersza, jeśli są duplikaty).",
     "keyNotComparable": "klucz wiersza zawiera „{{column}}” z wartością binarną lub długą, której nie można porównać w WHERE",
+    "keyAmbiguous": "klucz wiersza zawiera „{{column}}”, który przechowuje dokumenty, a także teksty: wartość z tego wiersza jest odczytywana jako dokument i może być jednym lub drugim",
+    "keyFieldOrder": "klucz wiersza zawiera „{{column}}”, dokument z polami o nazwach liczbowych: ich kolejność nie jest zachowywana i dokument nie zostałby znaleziony",
     "noComparableColumns": "żadnej kolumny wiersza nie można porównać w WHERE: wszystkie są binarne lub długie",
     "skippedColumns": "Kolumny binarne lub długie ({{columns}}) są pomijane w WHERE."
   },

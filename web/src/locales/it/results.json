@@ -442,6 +442,8 @@
       "keyMissing": "la colonna {{column}} della chiave non è nel risultato",
       "keyNull": "la chiave ha NULL in {{column}}",
       "keyNotComparable": "la chiave {{column}} non si confronta per uguaglianza",
+      "keyAmbiguous": "la chiave {{column}} contiene documenti e anche testi: quello di questa riga viene letto come un documento e potrebbe essere l'uno o l'altro",
+      "keyFieldOrder": "la chiave {{column}} è un documento con campi dal nome numerico, il cui ordine non si conserva",
       "edited": "la cella ha una modifica non salvata",
       "newRow": "la riga non è ancora nella tabella",
       "nested": "il valore è dentro un altro campo: il visualizzatore legge per intero solo i campi di primo livello"

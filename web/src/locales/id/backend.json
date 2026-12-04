@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "kunci bernilai komposit pada {0}: sel tidak dibaca berdasarkan itu",
   "la lectura no trajo la columna {0}": "pembacaan tidak membawa kolom {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "kunci memiliki bidang {0}: namanya mengandung \".\" atau diawali \"$\", sehingga sel tidak dibaca lewat bidang itu",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "kunci memiliki bidang {0}: namanya mengandung \".\" atau diawali \"$\", sehingga tidak mengidentifikasi dokumen",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "kunci memiliki operator atau bidang dengan \".\" atau \"$\" di {0}: tidak mengidentifikasi dokumen",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} menerima pernyataan hingga {1} dan yang ini berukuran {2} MiB: nilainya terlalu besar untuk ditulis seperti ini (file ditulis dalam hex, dua kali ukurannya)",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Ada lebih dari {0} pernyataan: pilih sebagian untuk memeriksanya.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "server tidak merespons dalam {0} dtk saat memeriksa sintaks; coba lagi.",

@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "该键在 {0} 中是复合值：无法据此读取单元格",
   "la lectura no trajo la columna {0}": "读取结果中没有列 {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "键包含字段 {0}：其名称含有“.”或以“$”开头，因此无法通过它读取单元格",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "键包含字段 {0}：其名称含有“.”或以“$”开头，因此无法标识文档",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "键在 {0} 中包含运算符，或含有“.”或“$”的字段：无法标识文档",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} 接受的语句最大为 {1}，而此语句占用 {2} MiB：该值太大，无法以这种方式写入（文件以 hex 写入，大小翻倍）",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "语句超过 {0} 条：请选择一部分进行检查。",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "服务器在检查语法时 {0} 秒内未响应；请重试。",
