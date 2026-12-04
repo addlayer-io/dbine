@@ -49,6 +49,10 @@ const WAIT_MS: u64 = 10_000;
 /// Rows per results page.
 const PAGE: usize = 10_000;
 
+/// The cell editor's foreign-key list in GoogleSQL: `LOWER(…) LIKE
+/// LOWER(…)`, the LIKE wildcards escaped with `\`, the search one string.
+const LOOKUP_DIALECT: &str = "bigquery";
+
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
     vec![Arc::new(BigQueryDriver { info: info() })]
 }
@@ -1161,6 +1165,37 @@ impl Session for BigQuerySession {
         }
     }
 
+    /// The cell editor's foreign-key list in GoogleSQL: `LOWER(…) LIKE
+    /// LOWER(…)`, whose wildcards escape with `\`, the search one string
+    /// literal; the table in its dataset, or the session's, as the browse.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        use dbine_driver::lookup::{lookup_statement, run_lookup, LookupStyle};
+        let style = LookupStyle::for_dialect(LOOKUP_DIALECT)
+            .ok_or_else(|| Error::Unsupported("BigQuery lookup style".into()))?;
+        let ds = table
+            .schema()
+            .map(str::to_string)
+            .or_else(|| self.dataset.clone());
+        let from = dbine_driver::sql::qualified_name(Quote::Backtick, ds.as_deref(), &table.name);
+        let statement = lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
+        let literal = |s: &str| dbine_driver::params::sql_string(LOOKUP_DIALECT, s);
+        run_lookup(
+            self,
+            &statement,
+            &literal,
+            key_columns.len(),
+            label_column.is_some(),
+        )
+        .await
+    }
+
     /// The dataset's INFORMATION_SCHEMA, all tables at once. Keys and
     /// descriptions are optional: emulators don't have those views.
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
@@ -1803,6 +1838,36 @@ fn timestamp(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The foreign-key list's query (the emulator's LIKE has no escape:
+    /// checked here): `%`, `_` and `\` escaped with `\`, the search one
+    /// string literal whose quote and backslashes are escaped too.
+    #[test]
+    fn bigquery_lookup_sql_escapes_the_search() {
+        use dbine_driver::lookup::{lookup_statement, LookupStyle};
+        let style = LookupStyle::for_dialect(LOOKUP_DIALECT).unwrap();
+        let s = lookup_statement(
+            &style,
+            "`ds1`.`dbine_lk_parent`",
+            &["id".into()],
+            Some("nombre"),
+            "a'b\"c\\d;e%f_g!h[i",
+            50,
+        )
+        .unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                dbine_driver::ParamValue::Text(t) => {
+                    Ok(dbine_driver::params::sql_string(LOOKUP_DIALECT, t))
+                }
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT `id`, `nombre` FROM `ds1`.`dbine_lk_parent` WHERE LOWER(`nombre`) LIKE LOWER('%a\\'b\"c\\\\\\\\d;e\\\\%f\\\\_g!h[i%') ORDER BY `id` LIMIT 50"
+        );
+    }
 
     #[test]
     fn float64_arrays_are_vectors() {

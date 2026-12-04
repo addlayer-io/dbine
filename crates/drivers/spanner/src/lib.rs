@@ -1578,6 +1578,28 @@ impl Session for SpannerSession {
         Ok(())
     }
 
+    /// The cell editor's foreign-key list in GoogleSQL: `LOWER(…) LIKE
+    /// LOWER(…)`, whose wildcards escape with `\`, the search one string.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "spanner",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     /// INFORMATION_SCHEMA in three queries: columns (with interleaving),
     /// index columns (primary key included; FK backing indexes left out)
     /// and foreign key columns. Spanner has no comments.
