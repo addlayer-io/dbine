@@ -6199,6 +6199,75 @@ Without definitions to read, only names and columns are searched: engines whose 
 
 **Tested:** the code of the catalog paths asserts, in each `search.rs`, that it gives the same results as reading object by object; I have no record of tests of search against real servers.
 
+## Find a value in the data
+
+**Search in database… › Data** ([`search.md`](search.md#find-a-value-in-the-data)) looks for a value in the data of every table in scope, one table at a time, on a read-only session of its own. The contract is `Session::search_values` (plugin call 65): a driver with its own search overrides it, and where it doesn't, the app takes the generic SQL statement (`value_search::sql`) on the engines it serves and the grid's server-side filters (`value_search::by_filter`) on the others. On every path the value is data, never query text: a bound parameter, the engine's own escaped literal, or a JSON value. Binary columns are never candidates.
+
+**Generic SQL: one statement per table.** One `SELECT` ORs a predicate per candidate column and adds a `CASE WHEN … THEN 1 ELSE 0 END` flag per column, so DBine knows which column matched; the row limit takes the dialect's form (`LIMIT`, `TOP`, `FETCH FIRST`, Firebird's `FIRST`). The pattern is one bound parameter, reused by every text predicate; a number and each date bound are parameters of their own. An engine that can't bind gets the same statement with its own escaped literals (`Driver::param_literal`).
+
+- **Case:** case-insensitive is `ILIKE` on PostgreSQL and its family, ClickHouse and Snowflake, and `LOWER(x) LIKE` with the value lowercased elsewhere. **Match case** is a plain `LIKE`, and DBine checks the text hits again, since a case-insensitive collation (MySQL, SQL Server) ignores case in `LIKE`.
+- **Text columns:** `LIKE`. For **Exact**, blank-padded `char` columns are compared trimmed (`RTRIM`). SQL Server's `text` and `ntext` are cast to `nvarchar(max)`. Sybase's `text` and `unitext` go without `LOWER`, which Sybase refuses there, so their case follows the column's collation.
+- **Numbers:** `=` for **Exact**; for the other modes, the number's text with `LIKE`.
+- **Dates:** a range, `c >= start AND c < end`, of the day, minute or second written.
+- **UUID** and **JSON** columns: their text with `LIKE` (JSON always as contains).
+- **Left out:** SQL Server's and Sybase's `timestamp` (a row version) and Oracle's `LONG`, which can't be compared.
+
+| `LIKE` escaping | Dialects | Escaped in the value | Clause |
+|---|---|---|---|
+| `!` | every other dialect | `!`, `%`, `_`; also `[` on SQL Server and Sybase | `ESCAPE '!'` |
+| `\` | ClickHouse, BigQuery, Spanner, Hive, Spark SQL, Phoenix | `\`, `%`, `_` | none (`\` is the engine's escape) |
+
+| Dialect | A number or UUID as text | JSON as text |
+|---|---|---|
+| PostgreSQL | `CAST(c AS text)` | `CAST(c AS text)` |
+| MySQL | `CAST(c AS CHAR)` | `CAST(c AS CHAR)` |
+| SQL Server | `CAST(c AS nvarchar(max))` | the same |
+| Sybase | `CAST(c AS varchar(255))` | — |
+| Oracle | `TO_CHAR(c)` | `JSON_SERIALIZE(c)` |
+| ClickHouse | `toString(c)` | `toString(c)` |
+| BigQuery, Spanner | `CAST(c AS STRING)` | `TO_JSON_STRING(c)` |
+| Snowflake | `CAST(c AS VARCHAR)` | `TO_JSON(c)` |
+| Trino | `CAST(c AS varchar)` | `json_format(c)` |
+| Databricks, Spark SQL, Hive | `CAST(c AS STRING)` | `to_json(c)` |
+| SQLite | `CAST(c AS TEXT)` | the same |
+| Informix | `CAST(c AS LVARCHAR)` | the same |
+| Any other | `CAST(c AS VARCHAR(4000))` | the same |
+
+It serves PostgreSQL and its family; MySQL and MariaDB and their family (Manticore apart); SQL Server and its family, Sybase, Oracle; SQLite, libSQL, DuckDB, Firebird, SAP HANA, ClickHouse; BigQuery, Spanner, Snowflake, Databricks, Athena, Trino, Dremio, Drill; Flight SQL, Phoenix, InfluxDB 3, LanceDB, Aurora DSQL; and the ODBC presets but Microsoft Access and Archivos dBase (DBF), whose SQL has no `CASE` expression and no `ESCAPE` clause.
+
+**Through each engine's own grid filter, one query per candidate column.** The filters are the ones the grid applies on the server (`Driver::filtered_browse`, see [Per-column filters on table data](#per-column-filters-on-table-data)), with that engine's case: text by equality, contains or starts with; numbers only for **Exact**; dates as a range. A column whose filter the engine refuses is skipped; a table where it refuses every column is listed as skipped (error), with the engine's reason. Unlike the grid, the search never filters loaded rows in DBine.
+
+- Apache Cassandra, ScyllaDB, Amazon Keyspaces: without a SASI or SAI index, text is found only by its exact value (contains and starts with need the index).
+- Amazon DynamoDB, CouchDB, Apache Solr, OrientDB, InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), Apache IoTDB, TimechoDB, TDengine, KDB+, Power BI, HelixDB, Manticore Search (`REGEX()` for text instead of `LIKE`), Microsoft Access, Archivos dBase (DBF).
+- Neo4j, Memgraph, Amazon Neptune: the node is one column, so a hit shows the node.
+- Ahnlich and Ahnlich AI: exact only (their `WHERE` has no contains or starts with).
+
+**Own search** (`search_values` in each driver's `value_search.rs`). The rows or documents each engine returns are checked again in DBine, which drops what isn't the value (an analyzer match, an over-matching pattern) and keeps **Match case** honest; a case-insensitive search can only find what the server returned.
+
+| Engine | Request | Text | Numbers | Dates | Notes |
+|---|---|---|---|---|---|
+| Elasticsearch, OpenSearch, Open Distro for Elasticsearch | One `_search` per index; `bool.should` with a clause per field | Analyzed fields (`text`, `match_only_text`, `search_as_you_type`): one `multi_match`, `phrase` (exact, contains) or `phrase_prefix` (starts with). `keyword`, `wildcard`, `constant_keyword` and UUID fields: `term`, `wildcard` or `prefix`, with `case_insensitive` (Elasticsearch 7.10+ and OpenSearch; before 7.10 they compare with case) | Exact only (`term`) | `range` | In analyzed text it searches words and phrases, not substrings: `cme` doesn't find `Acme`. Objects and `flattened` fields aren't searched; their leaves are fields of their own |
+| MongoDB, FerretDB, Amazon DocumentDB (and Cosmos DB for MongoDB) | One `find` per collection with an `$or` of the fields | `$regex` with the value escaped (`^v$`, `v`, `^v`), `$options: "i"` unless **Match case** | Exact only | `$gte` / `$lt` on dates | Objects aren't searched. Fields whose name starts with `$` are skipped (in a filter they'd read as operators) |
+| Couchbase | One `SELECT` per collection, the value an N1QL string literal | `LOWER(d.f) LIKE` (`\` escapes; plain `LIKE` with **Match case**) | `=` for **Exact**; `TOSTRING` with `LIKE` otherwise | A range over ISO text | JSON as contains in `ENCODE_JSON` |
+| Azure Cosmos DB | One query per container | `STRINGEQUALS`, `CONTAINS`, `STARTSWITH`, with their ignore-case argument | `=` for **Exact**; `ToString` otherwise | A range over ISO text | JSON as contains in `ToString` |
+| Redis, Valkey, Dragonfly | The whole keyspace, the keys **Key pattern** finds: `SCAN` (with `TYPE` on Redis 6+), strings by `MGET`, hashes by `HSCAN` | Every mode and case, checked in DBine | As text | As text | Strings and hashes only; other types' values aren't read, and binary values are never hits. At most 100,000 keys and the time limit: past them, what was found is shown and the rest listed as skipped |
+| etcd | The keys under **Key pattern** (a prefix inside the connection's), 1,000 a page with their values | Every mode and case, checked in DBine | As text | As text | Binary values are never hits. At most 100,000 keys and the time limit, as Redis |
+| Qdrant | One `scroll` per collection; `filter.should` with a condition per payload key | `match.text` in every mode: without a full-text index on the key, a case-sensitive substring; with one, by words | Exact only (`match.value`; a `range` for decimals) | `range` | Objects aren't searched |
+| Milvus | One `entities/query` per collection; `filter` joins the fields with `or` | `==` or `like` (`%`, `_`, `\` escaped), case-sensitive | Exact only | — (Milvus has no date type) | JSON fields aren't searched |
+| Weaviate | One `SEARCH` per collection; the properties' filters joined with `Or` | `Equal`, `Like` with `*v*` / `v*`, matched as the property is tokenized (`word` lowercases); several words or punctuation go as `Equal` on all the words | Exact only (`Equal`) | `GreaterThanEqual` and `LessThan` | "Starts with" a partial word over word-tokenized text may find nothing |
+| Chroma | The `get`, at most twice per collection | The document by `$contains` in every mode, case-sensitive; metadata by `$eq`, exact only | Metadata by `$eq`, exact only | — | Chroma finds text inside documents only, never inside metadata values |
+| Pinecone | One metadata read per index (`fetch_by_metadata`, or the fixed-vector query where the server lacks it), an `$eq` per key | Exact only | Exact only | — | Pinecone compares whole values only: contains and starts with stop with an error that says to choose **Exact** |
+
+**Engines without it:**
+- Faiss: it reads by id and searches by vector, and has no filter by values.
+- ksqlDB: its queries wait for new rows instead of reading stored ones.
+
+**Tested against real servers** (each driver's `tests/value_search.rs`, ignored by default; each test deletes what it made):
+- The generic SQL statement (`finds_values_literally`: case both ways, `%`, `_`, quotes and `\` in the value, a hostile column name, numbers, dates, binary columns left out): PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, SQLite and DuckDB. On PostgreSQL, MySQL and SQL Server an interrupted search leaves the session usable for the next table.
+- The grid-filter path: PostgreSQL (forced through it) and Cassandra 5.
+- Own searches: Elasticsearch, OpenSearch and Open Distro; MongoDB; Couchbase; the Cosmos DB emulator; Redis and Valkey; etcd; Qdrant, Milvus, Weaviate, Chroma and Pinecone Local.
+- **Pending verification with a server:** Dragonfly (the Redis suite runs against it with `DBINE_TEST_DRAGONFLY_URL`) and the Pinecone service. FerretDB, DocumentDB and Cosmos DB for MongoDB run MongoDB's request, and the grid-filter engines other than Cassandra their tested grid filters, but their value search hasn't been run against them. The other SQL dialects are covered by the statement's unit tests per dialect.
+
 ## Health check
 
 The **Health check** ([`health-check.md`](health-check.md)) works in **all engines** with the common checks, which use what DBine already reads (Monitor, processes and backups). Each driver can add its own with `Session::health_checks`; engines without checks of their own show only the common ones. It runs in a read-only session and the fix scripts are only opened in a query.
