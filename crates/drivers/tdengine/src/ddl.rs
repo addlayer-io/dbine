@@ -317,7 +317,7 @@ mod tests {
         let (st, pairs) = cell_statement(dbine_driver::sql::Quote::Backtick, &table, &r).unwrap();
         assert_eq!(
             st.render(|i| super::literal(&pairs[i].1)),
-            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a''b"c\\d;e`]' AND `n` IS NULL"#
+            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a\'b"c\\d;e`]' AND `n` IS NULL"#
         );
     }
 
