@@ -41,6 +41,7 @@
     "others_few": "Jeszcze {{n}} wartości kolumny, zgrupowane w „Inne”",
     "others_many": "Jeszcze {{n}} wartości kolumny, zgrupowanych w „Inne”",
     "others_other": "Jeszcze {{n}} wartości kolumny, zgrupowane w „Inne”",
-    "cut": "Ponad {{cells}} komórek: wyświetlane są pierwsze wiersze, a sumy obejmują tylko to, co widać"
+    "cut": "Ponad {{cells}} komórek: wyświetlane są pierwsze wiersze, a sumy obejmują tylko to, co widać",
+    "dropped": "Zbyt wiele grup: brakuje komórek i nie są wyświetlane sumy. Wybierz mniej pól lub przefiltruj zapytanie."
   }
 }

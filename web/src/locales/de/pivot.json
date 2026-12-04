@@ -33,6 +33,7 @@
     "cancelled": "Berechnung abgebrochen.",
     "others_one": "{{n}} weiterer Spaltenwert, zusammengefasst unter „Andere“",
     "others_other": "{{n}} weitere Spaltenwerte, zusammengefasst unter „Andere“",
-    "cut": "Mehr als {{cells}} Zellen: Es werden die ersten Zeilen angezeigt, und die Summen gelten nur für das Sichtbare"
+    "cut": "Mehr als {{cells}} Zellen: Es werden die ersten Zeilen angezeigt, und die Summen gelten nur für das Sichtbare",
+    "dropped": "Zu viele Gruppen: Es fehlen Zellen, und die Summen werden nicht angezeigt. Wählen Sie weniger Felder oder filtern Sie die Abfrage."
   }
 }

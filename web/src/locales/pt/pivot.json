@@ -37,6 +37,7 @@
     "others_one": "Mais {{n}} valor de coluna, agrupado em “Outros”",
     "others_many": "Mais {{n}} valores de coluna, agrupados em “Outros”",
     "others_other": "Mais {{n}} valores de coluna, agrupados em “Outros”",
-    "cut": "Mais de {{cells}} células: são exibidas as primeiras linhas e os totais cobrem apenas o que está visível"
+    "cut": "Mais de {{cells}} células: são exibidas as primeiras linhas e os totais cobrem apenas o que está visível",
+    "dropped": "Grupos demais: faltam células e os totais não são exibidos. Escolha menos campos ou filtre a consulta."
   }
 }

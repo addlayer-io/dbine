@@ -37,6 +37,7 @@
     "others_one": "{{n}} valeur de colonne de plus, regroupée dans « Autres »",
     "others_many": "{{n}} valeurs de colonne de plus, regroupées dans « Autres »",
     "others_other": "{{n}} valeurs de colonne de plus, regroupées dans « Autres »",
-    "cut": "Plus de {{cells}} cellules : les premières lignes sont affichées et les totaux ne couvrent que ce qui est visible"
+    "cut": "Plus de {{cells}} cellules : les premières lignes sont affichées et les totaux ne couvrent que ce qui est visible",
+    "dropped": "Trop de groupes : des cellules manquent et les totaux ne sont pas affichés. Choisissez moins de champs ou filtrez la requête."
   }
 }

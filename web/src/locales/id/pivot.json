@@ -29,6 +29,7 @@
     "refresh": "Hitung ulang",
     "cancelled": "Perhitungan dibatalkan.",
     "others_other": "{{n}} nilai kolom lagi, digabung dalam “Lainnya”",
-    "cut": "Lebih dari {{cells}} sel: hanya baris pertama yang ditampilkan dan total hanya mencakup yang terlihat"
+    "cut": "Lebih dari {{cells}} sel: hanya baris pertama yang ditampilkan dan total hanya mencakup yang terlihat",
+    "dropped": "Terlalu banyak grup: sebagian sel hilang dan total tidak ditampilkan. Pilih lebih sedikit bidang atau filter kueri."
   }
 }

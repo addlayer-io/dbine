@@ -33,6 +33,7 @@
     "cancelled": "Calculation cancelled.",
     "others_one": "{{n}} more column value, grouped in “Others”",
     "others_other": "{{n}} more column values, grouped in “Others”",
-    "cut": "More than {{cells}} cells: the first rows are shown and the totals cover only what is visible"
+    "cut": "More than {{cells}} cells: the first rows are shown and the totals cover only what is visible",
+    "dropped": "Too many groups: some cells are missing and the totals are not shown. Choose fewer fields or filter the query."
   }
 }

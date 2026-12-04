@@ -37,6 +37,7 @@
     "others_one": "{{n}} altro valore di colonna, raggruppato in «Altri»",
     "others_many": "{{n}} altri valori di colonna, raggruppati in «Altri»",
     "others_other": "{{n}} altri valori di colonna, raggruppati in «Altri»",
-    "cut": "Più di {{cells}} celle: vengono mostrate le prime righe e i totali coprono solo ciò che si vede"
+    "cut": "Più di {{cells}} celle: vengono mostrate le prime righe e i totali coprono solo ciò che si vede",
+    "dropped": "Troppi gruppi: mancano delle celle e i totali non vengono mostrati. Scegli meno campi o filtra la query."
   }
 }
