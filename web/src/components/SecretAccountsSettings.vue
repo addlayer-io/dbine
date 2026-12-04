@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { accountsApi } from '../api/secretAccounts';
 import { errorMessage } from '../api/client';
@@ -51,7 +52,7 @@ async function rename(a: SecretAccount) {
 
 async function remove(a: SecretAccount) {
   try {
-    await ElMessageBox.confirm(t('secretAccounts:removeConfirmAny', { label: a.label }), t('secretAccounts:removeTitle'), {
+    await confirmBox(t('secretAccounts:removeConfirmAny', { label: a.label }), t('secretAccounts:removeTitle'), {
       type: 'warning',
       confirmButtonText: t('secretAccounts:remove'),
       cancelButtonText: t('common:cancel'),

@@ -1,4 +1,5 @@
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from './confirm';
 import { errorKind, errorMessage, type CommandErrorShape } from '../api/client';
 import { sshProfilesApi } from '../api/sshProfiles';
 import { t } from '../i18n';
@@ -71,7 +72,7 @@ export async function askTrustSshHost(e: unknown): Promise<string | null> {
   const u = unknownSshHost(e);
   if (!u) return null;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       `<p>${escape(t('tunnel:unknownBody', { host: `${u.host}:${u.port}` }))}</p><p><code style="user-select:all;word-break:break-all">${escape(u.fingerprint)}</code></p>`,
       t('tunnel:unknownTitle'),
       { confirmButtonText: t('tunnel:unknownTrust'), cancelButtonText: t('common:cancel'), dangerouslyUseHTMLString: true, type: 'warning' },
@@ -98,7 +99,7 @@ export async function askRunProxyCommand(e: unknown): Promise<boolean> {
   const p = unconfirmedProxyCommand(e);
   if (!p) return false;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       `<p>${escape(t('tunnel:proxyBody', { alias: p.alias }))}</p><p><code style="user-select:all;word-break:break-all">${escape(p.command)}</code></p><p>${escape(t('tunnel:proxyNote'))}</p>`,
       t('tunnel:proxyTitle'),
       { confirmButtonText: t('tunnel:proxyRun'), cancelButtonText: t('common:cancel'), dangerouslyUseHTMLString: true, type: 'warning' },

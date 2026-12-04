@@ -1,5 +1,5 @@
 import { onScopeDispose } from 'vue';
-import { ElMessageBox } from 'element-plus';
+import { confirmBox } from './confirm';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { t } from '../i18n';
@@ -75,7 +75,7 @@ async function confirmStop(prefix: 'quit' | 'closeWindow' | 'update', titles: st
   if (!count) return true;
   const list = titles.join(', ');
   try {
-    await ElMessageBox.confirm(t(`tasks:${prefix}.message`, { count, list }), t(`tasks:${prefix}.title`), {
+    await confirmBox(t(`tasks:${prefix}.message`, { count, list }), t(`tasks:${prefix}.title`), {
       type: 'warning',
       confirmButtonText: t(`tasks:${prefix}.confirm`),
       cancelButtonText: t(`tasks:${prefix}.stay`),
@@ -182,7 +182,7 @@ async function settleUnsavedFiles(everywhere: boolean): Promise<boolean> {
   }
   if (!titles.length) return true;
   try {
-    await ElMessageBox.confirm(t('projects:quit.message', { count: titles.length, list: titles.join(', ') }), t('projects:quit.title'), {
+    await confirmBox(t('projects:quit.message', { count: titles.length, list: titles.join(', ') }), t('projects:quit.title'), {
       type: 'warning',
       confirmButtonText: t('projects:quit.saveAll'),
       cancelButtonText: t('projects:quit.dontSave'),

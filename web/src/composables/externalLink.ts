@@ -1,5 +1,6 @@
 import { h } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from './confirm';
 import { invoke } from '@tauri-apps/api/core';
 import { t } from '../i18n';
 import { safeHref } from './markdown';
@@ -29,7 +30,7 @@ export async function confirmExternalLink(url: string) {
   const href = safeHref(url);
   if (!href) return;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       h('div', [
         h('p', { style: 'margin:0 0 8px' }, t('ai:link.body')),
         h('code', { style: 'display:block;white-space:pre-wrap;word-break:break-all;user-select:all' }, href),

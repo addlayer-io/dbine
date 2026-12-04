@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import { ElMessageBox } from 'element-plus';
+import { confirmBox } from './confirm';
 import { t } from '../i18n';
 import { tb } from '../i18n/backend';
 import { errorMessage, multiDbApi } from '../api/client';
@@ -96,7 +96,7 @@ export async function confirmMultiDb(a: { connectionId: string; databases: strin
     ? t('multiDb:confirm.write', { keyword: check.needs_confirmation, count })
     : t('multiDb:confirm.unknown', { count });
   try {
-    await ElMessageBox.confirm(text, t('multiDb:confirm.title'), {
+    await confirmBox(text, t('multiDb:confirm.title'), {
       type: 'warning', confirmButtonText: t('multiDb:confirm.run', { count }), cancelButtonText: t('common:cancel'),
       confirmButtonClass: 'el-button--danger', distinguishCancelAndClose: true, closeOnClickModal: false,
     });

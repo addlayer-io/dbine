@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { MCP_APPROVALS_EVENT, mcpApi, mcpSnippets, type McpActivity, type McpClient, type McpLevel, type McpSession, type McpStatus } from '../api/mcp';
@@ -99,7 +100,7 @@ async function clearApproveAll(c: McpClient, kind: 'read' | 'write') {
 
 async function revoke(c: McpClient) {
   try {
-    await ElMessageBox.confirm(t('mcp:revokeConfirm', { name: c.name }), t('mcp:revokeTitle'), {
+    await confirmBox(t('mcp:revokeConfirm', { name: c.name }), t('mcp:revokeTitle'), {
       confirmButtonText: t('mcp:revoke'), cancelButtonText: t('common:cancel'), type: 'warning',
     });
   } catch { return; }

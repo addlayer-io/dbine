@@ -1,5 +1,6 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { errorMessage } from '../api/client';
 import { projectsApi } from '../api/projects';
 import type {
@@ -249,7 +250,7 @@ export const useProjectsStore = defineStore('projects', {
       const p = this.byId(id);
       if (!p) return;
       try {
-        await ElMessageBox.confirm(t('projects:confirm.unlink', { name: p.name, path: p.path }), t('projects:confirm.unlinkTitle'), {
+        await confirmBox(t('projects:confirm.unlink', { name: p.name, path: p.path }), t('projects:confirm.unlinkTitle'), {
           type: 'warning', confirmButtonText: t('projects:menu.unlink'), cancelButtonText: t('common:cancel'),
         });
       } catch { return; }
@@ -393,7 +394,7 @@ export const useProjectsStore = defineStore('projects', {
       const dirty = [...fileDocs.values()].filter((d) => d.projectId() === id && d.dirty());
       if (!dirty.length) return true;
       try {
-        await ElMessageBox.confirm(
+        await confirmBox(
           t('projects:confirm.saveBeforePull', { count: dirty.length, list: dirty.map((d) => baseName(d.path())).join(', ') }),
           t('projects:confirm.saveBeforePullTitle'),
           { type: 'warning', confirmButtonText: t('projects:confirm.saveAllContinue'), cancelButtonText: t('common:cancel') },
@@ -415,7 +416,7 @@ export const useProjectsStore = defineStore('projects', {
     async finishOperation(id: string, action: 'continue' | 'abort') {
       if (action === 'abort') {
         try {
-          await ElMessageBox.confirm(t('projects:confirm.abort'), t('projects:confirm.abortTitle'), {
+          await confirmBox(t('projects:confirm.abort'), t('projects:confirm.abortTitle'), {
             type: 'warning', confirmButtonText: t('projects:conflicts.abort'), cancelButtonText: t('common:cancel'),
           });
         } catch { return; }
@@ -432,7 +433,7 @@ export const useProjectsStore = defineStore('projects', {
     async discard(id: string, paths: string[]) {
       if (!paths.length) return;
       try {
-        await ElMessageBox.confirm(
+        await confirmBox(
           paths.length === 1 ? t('projects:confirm.discardOne', { name: paths[0] }) : t('projects:confirm.discardMany', { count: paths.length }),
           t('projects:confirm.discardTitle'),
           { type: 'warning', confirmButtonText: t('projects:changes.discard'), cancelButtonText: t('common:cancel'), confirmButtonClass: 'el-button--danger' },

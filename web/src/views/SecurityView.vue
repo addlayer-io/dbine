@@ -2,7 +2,8 @@
 import ConnectionState from '../components/ConnectionState.vue';
 import { useConnectionGate } from '../composables/connectionGate';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { api, errorMessage } from '../api/client';
 import { securityApi, type Grant, type Principal, type Privilege, type SecurityAction } from '../api/security';
@@ -176,7 +177,7 @@ function unqueue(id: number) {
 async function discardPending() {
   if (pending.value.length > 1) {
     try {
-      await ElMessageBox.confirm(t('security:pending.discardConfirm', { count: pending.value.length }), t('security:pending.discard'), {
+      await confirmBox(t('security:pending.discardConfirm', { count: pending.value.length }), t('security:pending.discard'), {
         type: 'warning', confirmButtonText: t('security:pending.discard'), cancelButtonText: t('common:cancel'),
       });
     } catch { return; }
@@ -199,7 +200,7 @@ function applyPending() {
 // Closing the tab with changes not applied asks first.
 async function guardClose(): Promise<boolean> {
   try {
-    await ElMessageBox.confirm(t('security:pending.closeConfirm', { count: pending.value.length }), t('security:pending.title', { count: pending.value.length }), {
+    await confirmBox(t('security:pending.closeConfirm', { count: pending.value.length }), t('security:pending.title', { count: pending.value.length }), {
       type: 'warning', confirmButtonText: t('security:pending.closeAnyway'), cancelButtonText: t('common:cancel'),
     });
     return true;

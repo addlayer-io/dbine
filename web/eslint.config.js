@@ -98,6 +98,17 @@ export default tseslint.config(
         destructuredArrayIgnorePattern: '^_',
         caughtErrors: 'none',
       }],
+      // Confirmations go through confirmBox: its confirm button never starts
+      // with the focus, and the key press that opened it can't answer it.
+      'no-restricted-properties': ['error', {
+        object: 'ElMessageBox',
+        property: 'confirm',
+        message: 'Use confirmBox from composables/confirm.ts.',
+      }],
     },
+  },
+  {
+    files: ['src/composables/confirm.ts'],
+    rules: { 'no-restricted-properties': 'off' },
   },
 )

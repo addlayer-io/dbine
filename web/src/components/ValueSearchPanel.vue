@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { useTranslation } from 'i18next-vue';
-import { ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import ConnectionState from './ConnectionState.vue';
 import { api, errorMessage } from '../api/client';
 import type { ObjectRef, SkippedTable, ValueHit, ValueKind, ValueMatch, ValueSearchProgress, ValueSearchResult } from '../api/types';
@@ -123,7 +123,7 @@ async function search() {
 async function prodConfirmed(): Promise<boolean> {
   const conn = conns.byId(props.tab.connectionId);
   if (!isProdConnection(conn, props.tab.database)) return true;
-  return ElMessageBox.confirm(t('search:valuesProdNotice', { connection: conn?.name ?? '' }), t('search:valuesProdTitle'), {
+  return confirmBox(t('search:valuesProdNotice', { connection: conn?.name ?? '' }), t('search:valuesProdTitle'), {
     type: 'warning', confirmButtonText: t('search:search'), cancelButtonText: t('common:cancel'),
   }).then(() => true, () => false);
 }
@@ -177,7 +177,7 @@ const tableName = (r: ObjectRef) => (r.schema ? `${r.schema}.${r.name}` : r.name
   <div class="vs">
     <header class="vs-head">
       <slot name="mode" />
-      <el-input v-model="form.value" :placeholder="$t('search:valuePlaceholder')" clearable class="vs-input" @keydown.enter.prevent="search">
+      <el-input v-model="form.value" :placeholder="$t('search:valuePlaceholder')" clearable class="vs-input" @keydown.enter="search">
         <template #prefix><el-icon><ei-search /></el-icon></template>
       </el-input>
       <el-button v-if="!running" type="primary" :disabled="!canSearch" @click="search">{{ $t('search:search') }}</el-button>
@@ -193,12 +193,12 @@ const tableName = (r: ObjectRef) => (r.schema ? `${r.schema}.${r.name}` : r.name
         <el-select v-if="schemaOptions" v-model="form.schemas" multiple collapse-tags clearable filterable size="small" :placeholder="$t('search:allSchemas')" class="vs-schemas">
           <el-option v-for="s in schemaOptions" :key="s" :value="s" :label="s" />
         </el-select>
-        <el-input v-model="form.tableFilter" size="small" clearable :placeholder="$t('search:tableFilter')" class="vs-filter" @keydown.enter.prevent="search" />
+        <el-input v-model="form.tableFilter" size="small" clearable :placeholder="$t('search:tableFilter')" class="vs-filter" @keydown.enter="search" />
         <el-checkbox-group v-model="form.kinds" size="small" class="vs-kinds">
           <el-checkbox v-for="k in ALL_KINDS" :key="k" :value="k">{{ $t(KIND_LABELS[k]) }}</el-checkbox>
         </el-checkbox-group>
       </template>
-      <el-input v-else v-model="form.keyPattern" size="small" clearable :placeholder="$t('search:keyPattern')" class="vs-filter" @keydown.enter.prevent="search" />
+      <el-input v-else v-model="form.keyPattern" size="small" clearable :placeholder="$t('search:keyPattern')" class="vs-filter" @keydown.enter="search" />
       <label class="vs-num">
         <span>{{ $t('search:maxPerTable') }}</span>
         <el-input-number v-model="form.maxPerTable" :min="1" :max="1000" size="small" controls-position="right" />

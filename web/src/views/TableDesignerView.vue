@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { invoke } from '@tauri-apps/api/core';
 import { errorMessage } from '../api/client';
 import type { Field, Language, QueryOutcome } from '../api/types';
@@ -860,7 +861,7 @@ async function applyReviewed() {
   const sc = review.value;
   if (!sc?.statements.length) return;
   if (sc.warnings.length) {
-    const ok = await ElMessageBox.confirm(sc.warnings.map((w) => `• ${tb(w)}`).join('\n'), t('designer:alter.warningsTitle'), {
+    const ok = await confirmBox(sc.warnings.map((w) => `• ${tb(w)}`).join('\n'), t('designer:alter.warningsTitle'), {
       type: 'warning', confirmButtonText: t('designer:alter.runAnyway'), cancelButtonText: t('common:cancel'),
     }).then(() => true, () => false);
     if (!ok) return;

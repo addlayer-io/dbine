@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
@@ -135,7 +136,7 @@ async function relocate(p: ProjectInfo) {
 /** The folder lost its .git: start a new repository there (linked again, same name and base). */
 async function initRepo(p: ProjectInfo) {
   try {
-    await ElMessageBox.confirm(t('projects:banner.initAsk', { path: p.path }), t('projects:banner.initTitle'), {
+    await confirmBox(t('projects:banner.initAsk', { path: p.path }), t('projects:banner.initTitle'), {
       confirmButtonText: t('projects:banner.init'), cancelButtonText: t('common:cancel'),
     });
   } catch { return; }

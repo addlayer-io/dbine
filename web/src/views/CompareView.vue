@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ensureConnectedOrTell } from '../composables/connectionGate';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { api, errorKind, errorMessage } from '../api/client';
 import { tb } from '../i18n/backend';
@@ -1711,7 +1712,7 @@ async function runSync() {
   const incomplete = todo.reduce((n, x) => n + x.deps.filter((d) => d.state === 'done' && d.unreadable.length).length, 0);
   if (incomplete) lines.push(t('compare:sync.confirmDepsIncomplete', { count: incomplete }));
   try {
-    await ElMessageBox.confirm(lines.join(' '), t('compare:sync.button'), {
+    await confirmBox(lines.join(' '), t('compare:sync.button'), {
       confirmButtonText: t('common:run'), cancelButtonText: t('common:cancel'), type: 'warning',
     });
   } catch {

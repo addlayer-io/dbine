@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { PAUSE_AFTER_MS, onWakeAll, pauseRuns, wakeRun } from '../composables/pauseRuns';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { api, errorMessage } from '../api/client';
 import { locale, t } from '../i18n';
@@ -661,7 +662,7 @@ async function settleUnsaved(): Promise<boolean> {
   if (!fileTab || (saveState.value !== 'dirty' && saveState.value !== 'error')) return true;
   tabs.activate(props.tab.id);
   try {
-    await ElMessageBox.confirm(t('projects:file.closeAsk', { name: baseName(fileTab.path) }), t('projects:file.closeAskTitle'), {
+    await confirmBox(t('projects:file.closeAsk', { name: baseName(fileTab.path) }), t('projects:file.closeAskTitle'), {
       type: 'warning', confirmButtonText: t('common:save'), cancelButtonText: t('projects:file.dontSave'), distinguishCancelAndClose: true,
     });
   } catch (action) {
@@ -702,7 +703,7 @@ async function confirmEnvironment(): Promise<boolean> {
   const env = runEnv.value;
   if (!env?.confirm_run) return true;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('projects:file.confirmRun', { env: env.name, where: `${conn.value?.name ?? ''} › ${props.tab.database || t('query:defaultDatabase')}` }),
       t('projects:file.confirmRunTitle'),
       { type: 'warning', confirmButtonText: t('common:run'), cancelButtonText: t('common:cancel'), confirmButtonClass: 'el-button--danger' },

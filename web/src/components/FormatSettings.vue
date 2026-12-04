@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import CodeEditor from './CodeEditor.vue';
 import { errorMessage } from '../api/client';
@@ -78,7 +79,7 @@ async function removeProfile() {
   const p = editable.value;
   if (!p) return;
   try {
-    await ElMessageBox.confirm(t('format:removeAsk', { name: p.name }), t('format:remove'), {
+    await confirmBox(t('format:removeAsk', { name: p.name }), t('format:remove'), {
       type: 'warning', confirmButtonText: t('format:remove'), cancelButtonText: t('common:cancel'),
     });
   } catch { return; }

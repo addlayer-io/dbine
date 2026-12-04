@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
 import { notebookApi, type PreviewLimits } from '../api/notebook';
@@ -491,7 +492,7 @@ async function confirmEnvironment(target: ResolvedTarget, asked: Set<string> | n
   const key = `${target.env.name}\u0000${target.connectionId}\u0000${target.database}`;
   if (asked?.has(key)) return true;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t('projects:file.confirmRun', { env: target.env.name, where: target.label }),
       t('projects:file.confirmRunTitle'),
       { type: 'warning', confirmButtonText: t('common:run'), cancelButtonText: t('common:cancel'), confirmButtonClass: 'el-button--danger' },
@@ -1348,7 +1349,7 @@ async function guardClose(): Promise<boolean> {
   if (lock.held) {
     tabs.activate(props.tab.id);
     try {
-      await ElMessageBox.confirm(t('notebook:close.running', { name: title.value }), t('notebook:close.runningTitle'), {
+      await confirmBox(t('notebook:close.running', { name: title.value }), t('notebook:close.runningTitle'), {
         type: 'warning', confirmButtonText: t('notebook:close.stop'), cancelButtonText: t('common:cancel'),
       });
     } catch {
@@ -1362,7 +1363,7 @@ async function guardClose(): Promise<boolean> {
   if (saveState.value !== 'dirty' && saveState.value !== 'error') return true;
   tabs.activate(props.tab.id);
   try {
-    await ElMessageBox.confirm(t('notebook:close.ask', { name: title.value }), t('notebook:close.title'), {
+    await confirmBox(t('notebook:close.ask', { name: title.value }), t('notebook:close.title'), {
       type: 'warning', confirmButtonText: t('common:save'), cancelButtonText: t('notebook:close.dontSave'), distinguishCancelAndClose: true,
     });
   } catch (action) {

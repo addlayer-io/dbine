@@ -2,7 +2,8 @@
 import { ensureConnectedOrTell } from '../composables/connectionGate';
 import { computed, markRaw, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { listen } from '@tauri-apps/api/event';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { api, errorKind, errorMessage } from '../api/client';
 import { aiTaskApi } from '../api/aiTask';
@@ -772,7 +773,7 @@ async function toQueries() {
   if (!l || !r) { ElMessage.warning(t('dataCompare:pickBoth')); return; }
   if ([qLeft.value, qRight.value].some((q) => q.query.trim())) {
     try {
-      await ElMessageBox.confirm(t('dataCompare:toQueries.replace'), t('dataCompare:toQueries.button'), {
+      await confirmBox(t('dataCompare:toQueries.replace'), t('dataCompare:toQueries.button'), {
         type: 'warning', confirmButtonText: t('dataCompare:toQueries.replaceOk'), cancelButtonText: t('common:cancel'),
       });
     } catch { return; }
@@ -973,7 +974,7 @@ async function apply() {
   if (!scripts.value.length || applying.value || building.value || stale.value) return;
   if (mismatch.value) {
     try {
-      await ElMessageBox.confirm(mismatchText.value, t('dataCompare:mismatch.title'), {
+      await confirmBox(mismatchText.value, t('dataCompare:mismatch.title'), {
         confirmButtonText: t('dataCompare:mismatch.runAnyway'), cancelButtonText: t('common:cancel'), type: 'warning',
       });
     } catch {
