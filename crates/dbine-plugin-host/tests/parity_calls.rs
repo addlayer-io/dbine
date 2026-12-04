@@ -128,6 +128,11 @@ fn driver_calls(local: &dyn Driver, remote: &dyn Driver) {
         remote.script_dialect(),
     );
     same(
+        &what("script_dialects"),
+        local.script_dialects(),
+        remote.script_dialects(),
+    );
+    same(
         &what("script_mode"),
         local.script_mode(),
         remote.script_mode(),

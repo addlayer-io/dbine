@@ -322,6 +322,32 @@ pub fn first_write_for(sql: &str, dialect: &ScriptDialect) -> Option<String> {
     first_write_in(sql, dialect)
 }
 
+/// How `session`, of `driver`, reads a script right now: its effective
+/// dialect ([`Session::effective_script_dialect`], runtime modes included),
+/// else the driver's. An error means the session can't tell: whoever checks
+/// a text with it refuses the text.
+pub async fn session_dialect(
+    driver: &dyn crate::Driver,
+    session: &mut dyn Session,
+) -> Result<ScriptDialect> {
+    Ok(session
+        .effective_script_dialect()
+        .await?
+        .unwrap_or_else(|| driver.script_dialect()))
+}
+
+/// [`first_write_for`] where no session is at hand to say which mode it
+/// reads in (a check before connecting, an approval stored for later runs):
+/// the text read with every dialect a session of `driver` can use
+/// ([`crate::Driver::script_dialects`], runtime modes included), refused
+/// when any of them finds a write.
+pub fn first_write_for_driver(driver: &dyn crate::Driver, sql: &str) -> Option<String> {
+    driver
+        .script_dialects()
+        .iter()
+        .find_map(|d| first_write_for(sql, d))
+}
+
 /// A dialect as the engine-blind fallback ([`first_write`]) reads with it:
 /// statement by statement, on `GO` lines where it has no batch line of its
 /// own, and without T-SQL's rule that any other lead runs a procedure (it

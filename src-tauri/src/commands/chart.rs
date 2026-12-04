@@ -234,11 +234,22 @@ pub(crate) async fn client_read(
 }
 
 /// The first statement of `text` the read-only guard sees as a write, on
-/// languages it reads (SQL, CQL).
-fn write_in(driver: &dyn Driver, text: &str) -> Option<String> {
-    matches!(driver.info().language, Language::Sql | Language::Cql)
-        .then(|| dbine_driver::read_only::first_write_for(text, &driver.script_dialect()))
-        .flatten()
+/// languages it reads (SQL, CQL), read as the session reads it now (its
+/// runtime modes included). A session that can't tell fails the read.
+async fn write_in(
+    driver: &dyn Driver,
+    s: &mut dyn Session,
+    texts: [&str; 2],
+) -> Result<Option<String>, Fail> {
+    if !matches!(driver.info().language, Language::Sql | Language::Cql) {
+        return Ok(None);
+    }
+    let dialect = dbine_driver::read_only::session_dialect(driver, s)
+        .await
+        .map_err(|e| Fail::Failed(e.to_string()))?;
+    Ok(texts
+        .iter()
+        .find_map(|t| dbine_driver::read_only::first_write_for(t, &dialect)))
 }
 
 /// Run `statement` as a read (see the module docs). `query` is the user's,
@@ -266,7 +277,7 @@ pub(crate) async fn read(
         Until::Done(Err(Error::Unsupported(_))) => {}
         other => return settle(other, out),
     }
-    if let Some(kw) = write_in(driver, query).or_else(|| write_in(driver, statement)) {
+    if let Some(kw) = write_in(driver, s, [query, statement]).await? {
         return Err(Fail::Refused(format!(
             "el gráfico solo lee: la consulta tiene una sentencia {kw}"
         )));

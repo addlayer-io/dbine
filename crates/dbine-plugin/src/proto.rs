@@ -983,6 +983,11 @@ pub struct DriverMeta {
     /// host's) falls back to that default instead of failing the manifest.
     #[serde(default, deserialize_with = "lenient")]
     pub script_dialect: Option<dbine_driver::ScriptDialect>,
+    /// Every dialect a session of the driver can read a script with,
+    /// runtime modes included (`Driver::script_dialects`). Absent in older
+    /// manifests (see `RemoteDriver::script_dialects`); read leniently.
+    #[serde(default, deserialize_with = "lenient")]
+    pub script_dialects: Option<Vec<dbine_driver::ScriptDialect>>,
     #[serde(default, deserialize_with = "lenient")]
     pub script_mode: Option<dbine_driver::ScriptMode>,
     #[serde(default, deserialize_with = "lenient")]
@@ -1082,6 +1087,7 @@ impl DriverMeta {
             atomic_writes: d.atomic_writes(),
             schema_spec: d.schema_spec(),
             script_dialect: Some(d.script_dialect()),
+            script_dialects: Some(d.script_dialects()),
             script_mode: Some(d.script_mode()),
             script_defaults: Some(d.script_defaults()),
             supports_manual_transactions: d.supports_manual_transactions(),

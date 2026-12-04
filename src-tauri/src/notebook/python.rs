@@ -2116,7 +2116,7 @@ fn lance_query(client: &str, c: &PyConn, source: &str) -> Result<String, String>
     // Read as LanceDB's driver reads it; the engine-blind reading only if
     // this build doesn't have it.
     let write = match dbine_drivers::find("lancedb") {
-        Some(d) => dbine_driver::read_only::first_write_for(sql, &d.script_dialect()),
+        Some(d) => dbine_driver::read_only::first_write_for_driver(d.as_ref(), sql),
         None => dbine_driver::read_only::first_write(sql),
     };
     if let Some(w) = write {

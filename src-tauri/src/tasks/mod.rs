@@ -171,9 +171,9 @@ pub(crate) fn script_write(
         return None;
     }
     match driver.info().language {
-        dbine_driver::Language::Sql => {
-            dbine_driver::read_only::first_write_for(sql, &driver.script_dialect())
-        }
+        // Approved once for every later run: every mode the driver's
+        // sessions can read in.
+        dbine_driver::Language::Sql => dbine_driver::read_only::first_write_for_driver(driver, sql),
         dbine_driver::Language::Dax => {
             dbine_driver::read_only::dax_first_write(&driver.split_script(sql))
         }

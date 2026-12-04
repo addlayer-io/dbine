@@ -161,7 +161,9 @@ impl DbOutcome {
 /// classifies them; `Some("")` when the engine's language can't be checked.
 fn write_keyword(driver: &dyn Driver, sql: &str) -> Option<String> {
     match driver.info().language {
-        Language::Sql => dbine_driver::read_only::first_write_for(sql, &driver.script_dialect()),
+        // Asked before any session opens: every mode the driver's sessions
+        // can read in.
+        Language::Sql => dbine_driver::read_only::first_write_for_driver(driver, sql),
         // DAX queries can't write; the driver's own commands can.
         Language::Dax => dbine_driver::read_only::dax_first_write(&driver.split_script(sql)),
         _ => Some(String::new()),

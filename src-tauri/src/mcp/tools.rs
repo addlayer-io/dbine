@@ -1327,8 +1327,11 @@ async fn describe(
 
 /// For SQL engines, refuse a write before it reaches the server (the
 /// read-only session would refuse it too, with the session's own reading;
-/// this says why up front), read as the driver reads it. Other engines
-/// refuse writes in their read-only mode.
+/// this says why up front), read as the driver reads it. Its default mode
+/// only: a read in it isn't refused here, and the read-only session reads
+/// the text again in the mode its server is in (`ReadOnlySession`, with the
+/// session's `effective_script_dialect`), so a write only another mode sees
+/// is refused there. Other engines refuse writes in their read-only mode.
 pub(super) fn refuse_writes_in(
     driver: &dyn dbine_driver::Driver,
     query: &str,

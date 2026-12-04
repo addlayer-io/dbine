@@ -1175,6 +1175,20 @@ impl Driver for RemoteDriver {
             .script_dialect
             .unwrap_or_else(|| dbine_driver::ScriptDialect::for_hint(self.meta.info.dialect))
     }
+    /// The host's list. A host published before it may still be in a
+    /// runtime mode it can't report (PostgreSQL's
+    /// `standard_conforming_strings`, MySQL's `sql_mode`): its dialect, then
+    /// every reading of the engine-blind fallback, which holds every mode
+    /// of every driver this build knows. A read-only check that reads with
+    /// all of them refuses more, never less.
+    fn script_dialects(&self) -> Vec<dbine_driver::ScriptDialect> {
+        match &self.meta.script_dialects {
+            Some(list) if !list.is_empty() => list.clone(),
+            _ => std::iter::once(self.script_dialect())
+                .chain(dbine_driver::read_only::fallback_readings().iter().copied())
+                .collect(),
+        }
+    }
     fn script_mode(&self) -> dbine_driver::ScriptMode {
         self.meta.script_mode.unwrap_or_default()
     }

@@ -81,3 +81,52 @@ fn schema_sync_per_kind_crosses_the_manifest_and_older_ones_fall_back() {
     let v = serde_json::to_value(DriverMeta::of(package, drivers[0].as_ref())).unwrap();
     assert!(v.get("schema_sync_kinds").is_none());
 }
+
+/// A session's runtime modes cross the manifest (PostgreSQL's
+/// `standard_conforming_strings`). A host published before them: its
+/// dialect, then every reading of the engine-blind fallback, so a check
+/// that reads with all of them refuses more, never less.
+#[test]
+fn script_dialects_cross_the_manifest_and_older_ones_read_every_way() {
+    use dbine_driver::read_only::{fallback_readings, first_write_for_driver};
+    use dbine_driver::Driver;
+    use dbine_plugin::{Launcher, RemoteDriver};
+    let (package, drivers) = dbine_drivers::packages()
+        .into_iter()
+        .find(|(p, _)| *p == "postgres")
+        .expect("the postgres package");
+    let pg = drivers
+        .iter()
+        .find(|d| d.info().id == "postgres")
+        .expect("postgres");
+    let remote = |meta: DriverMeta| {
+        let launcher = Launcher::at(
+            package,
+            env!("CARGO_BIN_EXE_dbine-plugin-host").into(),
+            vec![],
+            None,
+        );
+        RemoteDriver::new(meta, launcher)
+    };
+    // Only `standard_conforming_strings` off splits the DELETE out.
+    let hidden = "SELECT '\\''; DELETE FROM t; -- '";
+    let mut v = serde_json::to_value(DriverMeta::of(package, pg.as_ref())).unwrap();
+    let r = remote(serde_json::from_value(v.clone()).unwrap());
+    assert_eq!(r.script_dialects(), pg.script_dialects());
+    assert_eq!(r.script_dialects().len(), 2);
+    assert_eq!(
+        first_write_for_driver(&r, hidden).as_deref(),
+        Some("DELETE")
+    );
+    v.as_object_mut().unwrap().remove("script_dialects");
+    let meta: DriverMeta = serde_json::from_value(v).unwrap();
+    assert!(meta.script_dialects.is_none());
+    let r = remote(meta);
+    let all = r.script_dialects();
+    assert_eq!(all[0], pg.script_dialect());
+    assert!(fallback_readings().iter().all(|f| all.contains(f)));
+    assert_eq!(
+        first_write_for_driver(&r, hidden).as_deref(),
+        Some("DELETE")
+    );
+}

@@ -7,7 +7,8 @@
 //! that way. An extra refusal is fine; a missed write is not.
 
 use dbine_driver::read_only::{
-    fallback_form, fallback_readings, first_write, first_write_for, first_write_in,
+    fallback_form, fallback_readings, first_write, first_write_for, first_write_for_driver,
+    first_write_in,
 };
 use dbine_driver::sql::split_script;
 use dbine_driver::{Language, ScriptDialect, StatementKind};
@@ -168,6 +169,42 @@ fn every_write_a_drivers_splitter_cuts_out_is_refused() {
         }
     }
     assert!(missed.is_empty(), "missed writes:\n{}", missed.join("\n"));
+}
+
+/// Without a session to say its mode (`first_write_for_driver`), every mode
+/// of the driver is read: a write any of them splits out is refused.
+#[test]
+fn without_a_session_every_mode_of_the_driver_is_read() {
+    let mut missed = Vec::new();
+    for d in sql_drivers() {
+        for v in d.script_dialects() {
+            for p in payloads() {
+                let Some(w) = mode_write(&p, &v) else {
+                    continue;
+                };
+                if first_write_for_driver(d.as_ref(), &p).is_none() {
+                    missed.push(format!("{}: {w} in {p:?}", d.info().id));
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "missed writes:\n{}", missed.join("\n"));
+    // PostgreSQL with standard_conforming_strings off, MySQL with
+    // NO_BACKSLASH_ESCAPES: a write only that mode sees.
+    let pg = dbine_drivers::find("postgres").unwrap();
+    let hidden = "SELECT '\\''; DELETE FROM t; -- '";
+    assert_eq!(first_write_for(hidden, &pg.script_dialect()), None);
+    assert_eq!(
+        first_write_for_driver(pg.as_ref(), hidden).as_deref(),
+        Some("DELETE")
+    );
+    let my = dbine_drivers::find("mysql").unwrap();
+    let hidden = "SELECT 'a\\' ; DELETE FROM t; # '";
+    assert_eq!(first_write_for(hidden, &my.script_dialect()), None);
+    assert_eq!(
+        first_write_for_driver(my.as_ref(), hidden).as_deref(),
+        Some("DELETE")
+    );
 }
 
 /// The texts above, each a write for at least one engine or mode.
