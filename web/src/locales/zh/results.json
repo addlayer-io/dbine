@@ -345,5 +345,47 @@
     "queryName": "{{table}} 中的相似项",
     "failed": "无法查找相似项：{{error}}",
     "noFilters": "此引擎不会将网格筛选与向量搜索结合：会搜索整张表。"
+  },
+  "viewer": {
+    "views": {
+      "text": "文本",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "十六进制",
+      "image": "图像"
+    },
+    "reading": "正在读取完整值…",
+    "cutWhy": "网格返回的这个值已被截断，无法完整读取：{{reason}}。",
+    "limit": "显示前 {{size}}：这是查看器的上限（设置 › 常规）。",
+    "gone": "已没有任何行具有该键：显示的是网格返回的内容。",
+    "readFailed": "无法读取完整值：{{error}}",
+    "textShown": "显示文本的前 1 MiB；“复制”会复制整个值。",
+    "pdf": "这是 PDF：没有预览，因为打开它需要一个未加密的临时文件。请保存为文件后再打开。",
+    "imageFailed": "无法显示图像：改以十六进制显示。",
+    "dims": "{{width}} × {{height}} 像素",
+    "hexRange": "第 {{from}}–{{to}} 字节，共 {{total}}",
+    "firstPage": "第一页",
+    "prevPage": "上一页",
+    "nextPage": "下一页",
+    "lastPage": "最后一页",
+    "save": "保存到文件…",
+    "saveCut": "该值已被截断：只含一部分的文件不会是原始数据。",
+    "binaryFilter": "二进制",
+    "load": "从文件加载…",
+    "loaded": "值已加载（{{size}}）：将在保存更改时应用。",
+    "reasons": {
+      "noTable": "结果并非来自 DBine 能识别的表",
+      "engine": "{{engine}} 不支持按键读取值",
+      "expression": "该列是查询中的表达式",
+      "noKey": "结果中的该行没有主键或唯一键",
+      "keyMissing": "键的列 {{column}} 不在结果中",
+      "keyNull": "键在 {{column}} 中为 NULL",
+      "keyNotComparable": "键 {{column}} 无法按相等比较",
+      "edited": "该单元格有未保存的更改",
+      "newRow": "该行尚未写入表",
+      "nested": "该值位于另一个字段内：查看器只能完整读取顶层字段"
+    },
+    "loadBinaryNo": "{{engine}} 尚不能在变更脚本中写入二进制数据：请用自己的脚本加载该文件。",
+    "cutNoEdit": "该值已被截断：编辑它只会写入一部分。请在查看器中使用“从文件加载…”。"
   }
 }

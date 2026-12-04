@@ -391,5 +391,47 @@
     "queryName": "Similares em {{table}}",
     "failed": "Não foi possível buscar similares: {{error}}",
     "noFilters": "Este motor não combina os filtros da grade com a busca vetorial: busca na tabela inteira."
+  },
+  "viewer": {
+    "views": {
+      "text": "Texto",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Imagem"
+    },
+    "reading": "Lendo o valor completo…",
+    "cutWhy": "A grade trouxe este valor cortado e não é possível lê-lo por completo: {{reason}}.",
+    "limit": "Mostrando os primeiros {{size}}: é o limite do visualizador (Configurações › Geral).",
+    "gone": "Nenhuma linha tem mais essa chave: mostrando o que a grade trouxe.",
+    "readFailed": "Não foi possível ler o valor completo: {{error}}",
+    "textShown": "Mostrando o primeiro MiB do texto; Copiar copia o valor inteiro.",
+    "pdf": "É um PDF: não tem visualização prévia, porque abri-lo exigiria um arquivo temporário sem criptografia. Salve-o em um arquivo para abri-lo.",
+    "imageFailed": "Não foi possível mostrar a imagem: mostrando em hex.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Bytes {{from}}–{{to}} de {{total}}",
+    "firstPage": "Primeira página",
+    "prevPage": "Página anterior",
+    "nextPage": "Próxima página",
+    "lastPage": "Última página",
+    "save": "Salvar em arquivo…",
+    "saveCut": "O valor está cortado: um arquivo com apenas uma parte não seria o original.",
+    "binaryFilter": "Binário",
+    "load": "Carregar de arquivo…",
+    "loaded": "Valor carregado ({{size}}): é aplicado ao salvar as alterações.",
+    "reasons": {
+      "noTable": "o resultado não vem de uma tabela que o DBine identifique",
+      "engine": "{{engine}} não lê um valor pela sua chave",
+      "expression": "a coluna é uma expressão da consulta",
+      "noKey": "a linha não tem chave primária nem única no resultado",
+      "keyMissing": "a coluna {{column}} da chave não está no resultado",
+      "keyNull": "a chave tem NULL em {{column}}",
+      "keyNotComparable": "a chave {{column}} não é comparada por igualdade",
+      "edited": "a célula tem uma alteração não salva",
+      "newRow": "a linha ainda não está na tabela",
+      "nested": "o valor está dentro de outro campo: o visualizador lê por completo apenas os campos de primeiro nível"
+    },
+    "loadBinaryNo": "{{engine}} ainda não grava binários no script de alterações: carregue o arquivo com um script próprio.",
+    "cutNoEdit": "O valor está cortado: editá-lo gravaria apenas uma parte. Use Carregar de arquivo… no visualizador."
   }
 }

@@ -69,7 +69,9 @@
     "longQueryNotice": "Powiadamiaj o zakończeniu długiego zapytania",
     "longQueryNoticeHelp": "Powiadomienie systemowe, gdy zapytanie w edytorze trwa co najmniej tyle sekund, a jego okno nie jest na wierzchu. Podaje, na którym połączeniu zapytanie się zakończyło lub nie powiodło, oraz ile trwało; nigdy treści zapytania ani danych. Sparowane telefony używają tego samego czasu.",
     "autoAlias": "Dodawaj aliasy automatycznie",
-    "autoAliasHelp": "Po uzupełnieniu tabeli po FROM lub JOIN edytor dodaje alias z inicjałów jej słów (order_items → oi), inny niż pozostałe w instrukcji."
+    "autoAliasHelp": "Po uzupełnieniu tabeli po FROM lub JOIN edytor dodaje alias z inicjałów jej słów (order_items → oi), inny niż pozostałe w instrukcji.",
+    "viewerLimit": "Limit przeglądarki wartości (MiB)",
+    "viewerLimitHelp": "Maksymalna ilość danych, jaką przeglądarka komórki odczytuje, pobierając pełną wartość (od 1 do 128 MiB)."
   },
   "sync": {
     "folderDialogTitle": "Folder na kopię zapasową DBine",

@@ -540,3 +540,5 @@ format.json:nav
 format.json:defaultName
 format.json:connection.label
 format.json:bulk.menu
+results.json:viewer.views.hex
+results.json:viewer.dims

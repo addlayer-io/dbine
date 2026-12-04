@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "die Verbindung „{0}“ hat das Produktions-Tag „{1}“: Die KI geht darauf nie über das Lesen hinaus.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces hat keine benutzerdefinierten Funktionen",
   "este motor no informa los parámetros de sus rutinas": "diese Engine meldet die Parameter ihrer Routinen nicht",
-  "este motor no tiene rutinas almacenadas con parámetros": "diese Engine hat keine gespeicherten Routinen mit Parametern"
+  "este motor no tiene rutinas almacenadas con parámetros": "diese Engine hat keine gespeicherten Routinen mit Parametern",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "die Datei ist kein UTF-8-Text und die Spalte speichert Text",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "die Datei ist {0} Bytes groß: Es werden bis zu 16 MiB geladen",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "das Feld {0} wird nicht einzeln gelesen: Sein Name enthält „.“ oder beginnt mit „$“",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "in den Ergebnissen eines Suchindex wird der Wert nicht separat gelesen: Öffnen Sie den Dokumentschlüssel",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "in einem Redis-{0} hat eine Zeile keinen eigenen Schlüssel: Der Wert wird nicht separat gelesen",
+  "este motor no lee un valor por su clave": "diese Engine liest einen Wert nicht über seinen Schlüssel",
+  "falta la clave de la fila: sin ella no se lee una celda": "der Schlüssel der Zeile fehlt: Ohne ihn kann eine Zelle nicht gelesen werden",
+  "falta la columna a leer": "die zu lesende Spalte fehlt",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "der Schlüssel der Zeile hat einen Nullwert: Cassandra sucht nicht danach",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "der Schlüssel identifiziert nicht eine einzelne Zeile: Mehr als eine hat diese Werte",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "der Schlüssel hat in {0} einen zusammengesetzten Wert: Eine Zelle wird nicht darüber gelesen",
+  "la lectura no trajo la columna {0}": "das Lesen hat die Spalte {0} nicht geliefert"
 }

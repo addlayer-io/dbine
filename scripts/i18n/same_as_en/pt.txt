@@ -310,3 +310,5 @@ backend:GETKEY ([0.1, 0.2, 0.3]) IN <almacén>      GETPRED (autor IN (ana, luis
 backend:GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN <almacén> WHERE (autor = ana)
 backend:LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([0.1, 0.2, 0.3]) IN <almacén>
 backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
+results.json:viewer.views.hex
+results.json:viewer.dims

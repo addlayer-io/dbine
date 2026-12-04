@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "连接“{0}”带有生产标签“{1}”：AI 在该连接上永远不会超出读取权限。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces 没有用户自定义函数",
   "este motor no informa los parámetros de sus rutinas": "此引擎不提供其例程的参数信息",
-  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程"
+  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "文件不是 UTF-8 文本，而该列存储的是文本",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "文件大小为 {0} 字节：最多加载 16 MiB",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "字段 {0} 无法单独读取：其名称包含“.”或以“$”开头",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "在搜索索引的结果中，值无法单独读取：请打开文档的键",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "在 Redis 的 {0} 中，行没有自己的键：值无法单独读取",
+  "este motor no lee un valor por su clave": "此引擎不支持按键读取值",
+  "falta la clave de la fila: sin ella no se lee una celda": "缺少该行的键：没有它就无法读取单元格",
+  "falta la columna a leer": "缺少要读取的列",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "该行的键为空值：Cassandra 不按空值查找",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "该键无法唯一确定一行：有多行具有这些值",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "该键在 {0} 中是复合值：无法据此读取单元格",
+  "la lectura no trajo la columna {0}": "读取结果中没有列 {0}"
 }

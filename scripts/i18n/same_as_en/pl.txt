@@ -288,3 +288,5 @@ plan.json:ops.operator
 plan.json:export.operators_one
 format.json:nav
 format.json:connection.label
+results.json:viewer.views.hex
+results.json:viewer.dims

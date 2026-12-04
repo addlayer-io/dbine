@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "koneksi “{0}” memiliki tag produksi “{1}”: AI tidak pernah melebihi baca di dalamnya.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces tidak memiliki fungsi pengguna",
   "este motor no informa los parámetros de sus rutinas": "mesin ini tidak melaporkan parameter rutinnya",
-  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter"
+  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "file bukan teks UTF-8 dan kolom menyimpan teks",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "ukuran file {0} byte: hingga 16 MiB dimuat",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "bidang {0} tidak dibaca sendiri: namanya mengandung \".\" atau diawali \"$\"",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "pada hasil indeks pencarian, nilai tidak dibaca terpisah: buka kunci dokumen",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "pada {0} Redis, baris tidak memiliki kunci sendiri: nilai tidak dibaca terpisah",
+  "este motor no lee un valor por su clave": "mesin ini tidak membaca nilai berdasarkan kuncinya",
+  "falta la clave de la fila: sin ella no se lee una celda": "kunci baris tidak ada: tanpanya sel tidak dapat dibaca",
+  "falta la columna a leer": "kolom yang akan dibaca tidak ada",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "kunci baris bernilai null: Cassandra tidak mencari berdasarkan itu",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "kunci tidak mengidentifikasi satu baris: ada lebih dari satu dengan nilai tersebut",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "kunci bernilai komposit pada {0}: sel tidak dibaca berdasarkan itu",
+  "la lectura no trajo la columna {0}": "pembacaan tidak membawa kolom {0}"
 }

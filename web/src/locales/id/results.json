@@ -345,5 +345,47 @@
     "queryName": "Yang mirip di {{table}}",
     "failed": "Tidak dapat mencari yang mirip: {{error}}",
     "noFilters": "Mesin ini tidak menggabungkan filter grid dengan pencarian vektor: pencarian dilakukan di seluruh tabel."
+  },
+  "viewer": {
+    "views": {
+      "text": "Teks",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Gambar"
+    },
+    "reading": "Membaca nilai lengkap…",
+    "cutWhy": "Grid membawa nilai ini dalam keadaan terpotong dan tidak dapat dibaca lengkap: {{reason}}.",
+    "limit": "Menampilkan {{size}} pertama: itu adalah batas penampil (Pengaturan › Umum).",
+    "gone": "Tidak ada baris yang memiliki kunci itu lagi: menampilkan apa yang dibawa grid.",
+    "readFailed": "Tidak dapat membaca nilai lengkap: {{error}}",
+    "textShown": "Menampilkan 1 MiB pertama dari teks; Salin menyalin seluruh nilai.",
+    "pdf": "Ini adalah PDF: tidak ada pratinjau, karena membukanya memerlukan file sementara tanpa enkripsi. Simpan ke file untuk membukanya.",
+    "imageFailed": "Tidak dapat menampilkan gambar: ditampilkan sebagai hex.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Byte {{from}}–{{to}} dari {{total}}",
+    "firstPage": "Halaman pertama",
+    "prevPage": "Halaman sebelumnya",
+    "nextPage": "Halaman berikutnya",
+    "lastPage": "Halaman terakhir",
+    "save": "Simpan ke file…",
+    "saveCut": "Nilai terpotong: file yang hanya berisi sebagian bukan lagi aslinya.",
+    "binaryFilter": "Biner",
+    "load": "Muat dari file…",
+    "loaded": "Nilai dimuat ({{size}}): diterapkan saat perubahan disimpan.",
+    "reasons": {
+      "noTable": "hasil tidak berasal dari tabel yang dapat diidentifikasi DBine",
+      "engine": "{{engine}} tidak membaca nilai berdasarkan kuncinya",
+      "expression": "kolom adalah ekspresi dari kueri",
+      "noKey": "baris tidak memiliki kunci primer atau unik dalam hasil",
+      "keyMissing": "kolom kunci {{column}} tidak ada dalam hasil",
+      "keyNull": "kunci bernilai NULL pada {{column}}",
+      "keyNotComparable": "kunci {{column}} tidak dibandingkan dengan kesamaan",
+      "edited": "sel memiliki perubahan yang belum disimpan",
+      "newRow": "baris belum ada di tabel",
+      "nested": "nilai berada di dalam bidang lain: penampil hanya membaca lengkap bidang tingkat atas"
+    },
+    "loadBinaryNo": "{{engine}} belum menulis data biner ke skrip perubahan: muat file dengan skrip Anda sendiri.",
+    "cutNoEdit": "Nilai terpotong: mengeditnya hanya akan menulis sebagian. Gunakan Muat dari file… di penampil."
   }
 }

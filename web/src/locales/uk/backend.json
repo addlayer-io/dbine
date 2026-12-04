@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "з’єднання «{0}» має тег продакшену «{1}»: ШІ ніколи не виходить за межі читання в ньому.",
   "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces немає користувацьких функцій",
   "este motor no informa los parámetros de sus rutinas": "цей рушій не повідомляє параметри своїх підпрограм",
-  "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами"
+  "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "файл не є текстом UTF-8, а стовпець зберігає текст",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "розмір файлу — {0} байт: завантажується до 16 МіБ",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "поле {0} не читається окремо: його назва містить «.» або починається з «$»",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "у результатах пошукового індексу значення не читається окремо: відкрийте ключ документа",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "у Redis {0} рядок не має власного ключа: значення не читається окремо",
+  "este motor no lee un valor por su clave": "цей рушій не читає значення за його ключем",
+  "falta la clave de la fila: sin ella no se lee una celda": "відсутній ключ рядка: без нього комірку прочитати неможливо",
+  "falta la columna a leer": "відсутній стовпець для читання",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "ключ рядка має нульове значення: Cassandra не шукає за ним",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "ключ не визначає один рядок: таких значень більше ніж в одного",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ має складене значення в {0}: комірка за ним не читається",
+  "la lectura no trajo la columna {0}": "під час читання не повернувся стовпець {0}"
 }

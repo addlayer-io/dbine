@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "接続「{0}」には本番タグ「{1}」が付いています。AI はこの接続で読み取りを超える操作を行いません。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces にはユーザー定義関数がありません",
   "este motor no informa los parámetros de sus rutinas": "このエンジンはルーチンのパラメーター情報を返しません",
-  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません"
+  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "ファイルが UTF-8 テキストではありませんが、列にはテキストが保存されます",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "ファイルのサイズは {0} バイトです。最大 16 MiB まで読み込まれます",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "フィールド {0} は単独では読み取れません。名前に「.」が含まれるか「$」で始まっています",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "検索インデックスの結果では値を個別に読み取れません。ドキュメントのキーを開いてください",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "Redis の {0} では行に固有のキーがないため、値を個別に読み取れません",
+  "este motor no lee un valor por su clave": "このエンジンはキーによる値の読み取りに対応していません",
+  "falta la clave de la fila: sin ella no se lee una celda": "行のキーがありません。キーがないとセルを読み取れません",
+  "falta la columna a leer": "読み取る列がありません",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "行のキーが NULL 値です。Cassandra は NULL では検索しません",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "キーが 1 行に特定されません。同じ値を持つ行が複数あります",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "キーが {0} で複合値になっています。それではセルを読み取れません",
+  "la lectura no trajo la columna {0}": "読み取り結果に列 {0} が含まれていませんでした"
 }

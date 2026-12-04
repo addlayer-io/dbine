@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "у подключения «{0}» есть тег продакшена «{1}»: ИИ никогда не выходит за рамки чтения в нём.",
   "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces нет пользовательских функций",
   "este motor no informa los parámetros de sus rutinas": "этот движок не сообщает параметры своих процедур",
-  "este motor no tiene rutinas almacenadas con parámetros": "в этом движке нет хранимых процедур с параметрами"
+  "este motor no tiene rutinas almacenadas con parámetros": "в этом движке нет хранимых процедур с параметрами",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "файл не является текстом UTF-8, а столбец хранит текст",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "размер файла — {0} байт: загружается до 16 МиБ",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "поле {0} не читается отдельно: его имя содержит «.» или начинается с «$»",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "в результатах поискового индекса значение не читается отдельно: откройте ключ документа",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "в Redis {0} у строки нет собственного ключа: значение не читается отдельно",
+  "este motor no lee un valor por su clave": "этот движок не читает значение по его ключу",
+  "falta la clave de la fila: sin ella no se lee una celda": "отсутствует ключ строки: без него ячейку прочитать нельзя",
+  "falta la columna a leer": "отсутствует столбец для чтения",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "ключ строки имеет нулевое значение: Cassandra не ищет по нему",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "ключ не определяет одну строку: таких значений больше чем в одной",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ имеет составное значение в {0}: ячейка по нему не читается",
+  "la lectura no trajo la columna {0}": "при чтении не вернулся столбец {0}"
 }

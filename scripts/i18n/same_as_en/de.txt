@@ -484,3 +484,6 @@ format.json:nav
 format.json:name
 format.json:indent.standard
 format.json:connection.label
+results.json:viewer.views.text
+results.json:viewer.views.hex
+results.json:viewer.dims

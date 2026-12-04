@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "a conexão “{0}” tem a tag de produção “{1}”: a IA nunca passa de leitura nela.",
   "Amazon Keyspaces no tiene funciones de usuario": "O Amazon Keyspaces não tem funções de usuário",
   "este motor no informa los parámetros de sus rutinas": "este mecanismo não informa os parâmetros de suas rotinas",
-  "este motor no tiene rutinas almacenadas con parámetros": "este mecanismo não tem rotinas armazenadas com parâmetros"
+  "este motor no tiene rutinas almacenadas con parámetros": "este mecanismo não tem rotinas armazenadas com parâmetros",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "o arquivo não é texto UTF-8 e a coluna armazena texto",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "o arquivo tem {0} bytes: são carregados até 16 MiB",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "o campo {0} não é lido isoladamente: seu nome contém \".\" ou começa com \"$\"",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "nos resultados de um índice de busca o valor não é lido separadamente: abra a chave do documento",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "em um {0} do Redis uma linha não tem chave própria: o valor não é lido separadamente",
+  "este motor no lee un valor por su clave": "este motor não lê um valor pela sua chave",
+  "falta la clave de la fila: sin ella no se lee una celda": "falta a chave da linha: sem ela não é possível ler uma célula",
+  "falta la columna a leer": "falta a coluna a ler",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "a chave da linha tem um valor nulo: o Cassandra não busca por ele",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "a chave não identifica uma única linha: há mais de uma com esses valores",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "a chave tem um valor composto em {0}: uma célula não é lida por ele",
+  "la lectura no trajo la columna {0}": "a leitura não trouxe a coluna {0}"
 }

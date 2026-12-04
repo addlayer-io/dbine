@@ -22214,5 +22214,17 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "the connection “{0}” has the production tag “{1}”: the AI never goes beyond reading on it.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces has no user-defined functions",
   "este motor no informa los parámetros de sus rutinas": "this engine does not report the parameters of its routines",
-  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters"
+  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "the file isn't UTF-8 text and the column stores text",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "the file is {0} bytes: up to 16 MiB are loaded",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "the field {0} can't be read on its own: its name contains \".\" or starts with \"$\"",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "in the results of a search index the value isn't read separately: open the document key",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "in a Redis {0} a row has no key of its own: the value isn't read separately",
+  "este motor no lee un valor por su clave": "this engine doesn't read a value by its key",
+  "falta la clave de la fila: sin ella no se lee una celda": "the row key is missing: without it a cell can't be read",
+  "falta la columna a leer": "the column to read is missing",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "the row key has a null value: Cassandra doesn't search by it",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "the key doesn't identify a single row: more than one has those values",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "the key has a composite value in {0}: a cell isn't read by it",
+  "la lectura no trajo la columna {0}": "the read didn't return the column {0}"
 }

@@ -414,5 +414,47 @@
     "queryName": "Podobne w {{table}}",
     "failed": "Nie można wyszukać podobnych: {{error}}",
     "noFilters": "Ten silnik nie łączy filtrów siatki z wyszukiwaniem wektorowym: przeszukuje całą tabelę."
+  },
+  "viewer": {
+    "views": {
+      "text": "Tekst",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Obraz"
+    },
+    "reading": "Odczytywanie pełnej wartości…",
+    "cutWhy": "Siatka dostarczyła tę wartość obciętą i nie można jej odczytać w całości: {{reason}}.",
+    "limit": "Wyświetlono pierwsze {{size}}: to limit przeglądarki wartości (Ustawienia › Ogólne).",
+    "gone": "Żaden wiersz nie ma już tego klucza: wyświetlono to, co dostarczyła siatka.",
+    "readFailed": "Nie można odczytać pełnej wartości: {{error}}",
+    "textShown": "Wyświetlono pierwszy MiB tekstu; Kopiuj kopiuje całą wartość.",
+    "pdf": "To plik PDF: nie ma podglądu, ponieważ jego otwarcie wymagałoby niezaszyfrowanego pliku tymczasowego. Zapisz go do pliku, aby go otworzyć.",
+    "imageFailed": "Nie można wyświetlić obrazu: wyświetlono go jako hex.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Bajty {{from}}–{{to}} z {{total}}",
+    "firstPage": "Pierwsza strona",
+    "prevPage": "Poprzednia strona",
+    "nextPage": "Następna strona",
+    "lastPage": "Ostatnia strona",
+    "save": "Zapisz do pliku…",
+    "saveCut": "Wartość jest obcięta: plik zawierający tylko jej część nie byłby oryginałem.",
+    "binaryFilter": "Binarne",
+    "load": "Wczytaj z pliku…",
+    "loaded": "Wartość wczytana ({{size}}): zostanie zastosowana po zapisaniu zmian.",
+    "reasons": {
+      "noTable": "wynik nie pochodzi z tabeli, którą DBine potrafi zidentyfikować",
+      "engine": "{{engine}} nie odczytuje wartości według jej klucza",
+      "expression": "kolumna jest wyrażeniem zapytania",
+      "noKey": "wiersz nie ma w wyniku klucza głównego ani unikalnego",
+      "keyMissing": "kolumny {{column}} klucza nie ma w wyniku",
+      "keyNull": "klucz ma NULL w {{column}}",
+      "keyNotComparable": "klucza {{column}} nie można porównywać przez równość",
+      "edited": "komórka ma niezapisaną zmianę",
+      "newRow": "wiersza nie ma jeszcze w tabeli",
+      "nested": "wartość znajduje się w innym polu: przeglądarka odczytuje w całości tylko pola najwyższego poziomu"
+    },
+    "loadBinaryNo": "{{engine}} nie zapisuje jeszcze danych binarnych w skrypcie zmian: wczytaj plik własnym skryptem.",
+    "cutNoEdit": "Wartość jest obcięta: jej edycja zapisałaby tylko część. Użyj Wczytaj z pliku… w przeglądarce."
   }
 }
