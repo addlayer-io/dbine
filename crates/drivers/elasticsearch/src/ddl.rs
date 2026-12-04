@@ -826,6 +826,25 @@ pub fn bulk_script(target: &ObjectRef, columns: &[String], rows: &[Vec<Value>]) 
 const STREAM_UPDATE: &str =
     "for (e in params.doc.entrySet()) { ctx._source[e.getKey()] = e.getValue() }";
 
+/// One index's name as a URL path segment ([`path_segment`]), for a read
+/// that must stay on that index. The server decodes the path, so a name
+/// with a character it reads as syntax would widen the read: `,` several
+/// indices, `*` a pattern, `cluster:index` another cluster (cross-cluster
+/// search), `/` a path…; so would `.`, `..` and a leading `_` (`_all`), `-`
+/// or `+`. Those are refused: Elasticsearch (`:` since 7.0) and OpenSearch
+/// forbid them in index names anyway.
+pub(crate) fn index_path(index: &str) -> Result<String> {
+    const FORBIDDEN: &[char] = &[',', '*', '\\', '/', '?', '"', '<', '>', '|', ' ', '#', ':'];
+    let bad = index.is_empty()
+        || matches!(index, "." | "..")
+        || index.starts_with(['_', '-', '+'])
+        || index.contains(FORBIDDEN);
+    if bad {
+        return Err(Error::Query(format!("«{index}» no es un nombre de índice")));
+    }
+    Ok(path_segment(index))
+}
+
 /// A URL path segment: everything but unreserved characters percent-encoded.
 pub(crate) fn path_segment(s: &str) -> String {
     s.bytes()

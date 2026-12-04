@@ -5,7 +5,7 @@
 //! that isn't the value (a phrase among other words for "exact") drops out,
 //! and case-sensitive mode holds on analyzed text.
 
-use crate::ddl::path_segment;
+use crate::ddl::index_path;
 use dbine_driver::value_search::{
     date_range, hits_from_rows_by, value_matches, ValueColumn, ValueKind, ValueMatch, ValueSearch,
     ValueSearchReport,
@@ -149,23 +149,6 @@ pub(crate) fn body(search: &ValueSearch) -> Value {
     body_with(search, true).unwrap_or(Value::Null)
 }
 
-/// `index` when it names one index: the server decodes the path, so a
-/// character it reads as syntax (`,` several indices, `*` a pattern, `/` a
-/// path…), `.` or `..`, or a leading `_` (`_all`), `-` or `+` would widen
-/// the search. Those are refused; Elasticsearch and OpenSearch forbid them
-/// in index names anyway.
-fn index_name(index: &str) -> Result<&str> {
-    const FORBIDDEN: &[char] = &[',', '*', '\\', '/', '?', '"', '<', '>', '|', ' ', '#'];
-    let bad = index.is_empty()
-        || matches!(index, "." | "..")
-        || index.starts_with(['_', '-', '+'])
-        || index.contains(FORBIDDEN);
-    if bad {
-        return Err(Error::Query(format!("«{index}» no es un nombre de índice")));
-    }
-    Ok(index)
-}
-
 /// The console request: `GET /<index>/_search` (the name percent-encoded)
 /// and the body as pretty JSON; `None` when no field can hold the value.
 pub(crate) fn request_with(
@@ -173,15 +156,12 @@ pub(crate) fn request_with(
     search: &ValueSearch,
     case_param: bool,
 ) -> Result<Option<String>> {
-    let index = index_name(index)?;
+    let path = index_path(index)?;
     let Some(body) = body_with(search, case_param) else {
         return Ok(None);
     };
     let pretty = serde_json::to_string_pretty(&body).map_err(|e| Error::Query(e.to_string()))?;
-    Ok(Some(format!(
-        "GET /{}/_search\n{pretty}",
-        path_segment(index)
-    )))
+    Ok(Some(format!("GET /{path}/_search\n{pretty}")))
 }
 
 #[cfg(test)]
@@ -419,8 +399,26 @@ mod tests {
             vec![col("t", "keyword", ValueKind::Text)],
         );
         for bad in [
-            "a,b", "*", "a*", "a\\b", "a/b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a b", "a#b", ".",
-            "..", "_all", "-a", "+a", "",
+            "a,b",
+            "*",
+            "a*",
+            "a\\b",
+            "a/b",
+            "a?b",
+            "a\"b",
+            "a<b",
+            "a>b",
+            "a|b",
+            "a b",
+            "a#b",
+            ".",
+            "..",
+            "_all",
+            "-a",
+            "+a",
+            "",
+            // `cluster:index` is a cross-cluster search on another cluster.
+            "other:secret",
         ] {
             assert!(
                 matches!(

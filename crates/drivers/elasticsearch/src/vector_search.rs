@@ -316,7 +316,8 @@ pub(crate) fn search(
     if let Some(t) = req.threshold {
         body.push(("min_score".into(), float(t)));
     }
-    let path = ddl::path_segment(&target.name);
+    // One index: a name that would read others (`remote:index`) is refused.
+    let path = ddl::index_path(&target.name)?;
     let fusion = req.fusion.unwrap_or(Fusion::Rrf);
     match flavor {
         Flavor::Elastic => {
@@ -641,6 +642,23 @@ mod tests {
     }
 
     #[test]
+    fn an_index_name_that_reaches_further_is_refused() {
+        // `remote:index` would search another cluster; `a,b` two indices.
+        for name in ["other:secret", "a,b", "*", "_all"] {
+            let t = ObjectRef {
+                name: name.into(),
+                ..target()
+            };
+            for flavor in [Flavor::Elastic, Flavor::OpenSearch] {
+                assert!(
+                    matches!(search(flavor, &t, &req(&[1.0])), Err(Error::Query(_))),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn elasticsearch_searches_with_its_knn_section() {
         let s = search(Flavor::Elastic, &target(), &req(&[1.0, 2.5, -3.0])).unwrap();
         assert_eq!(
@@ -934,11 +952,18 @@ mod tests {
             };
             assert!(search(flavor, &target(), &r).is_err());
         }
-        // Names that aren't plain are escaped in the path.
+        // Names that aren't plain are escaped in the path (a space, which
+        // no index name has, is refused).
         let mut t = target();
-        t.name = "a b".into();
+        t.name = "a;ñ".into();
         let s = search(Flavor::Elastic, &t, &req(&[1.0])).unwrap();
-        assert!(s.text.starts_with("POST /a%20b/_search\n"));
+        assert!(
+            s.text.starts_with("POST /a%3B%C3%B1/_search\n"),
+            "{}",
+            s.text
+        );
+        t.name = "a b".into();
+        assert!(search(Flavor::Elastic, &t, &req(&[1.0])).is_err());
         // The most candidates the server takes, never fewer than k.
         assert_eq!(candidates(5), 100);
         assert_eq!(candidates(2_000), MAX_K);
