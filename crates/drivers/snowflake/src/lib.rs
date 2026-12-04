@@ -790,6 +790,12 @@ impl SnowflakeSession {
     /// there are several); read-only ones give the exact number, also for
     /// one, whatever the account's default is.
     fn body(&self, sql: &str, bindings: Option<Json>, count: usize) -> Json {
+        self.body_counted(sql, bindings, multi_statement_count(count, self.read_only))
+    }
+
+    /// [`Self::body`] with `MULTI_STATEMENT_COUNT` given (`None`: the
+    /// account's default).
+    fn body_counted(&self, sql: &str, bindings: Option<Json>, count: Option<String>) -> Json {
         let mut b = json!({ "statement": sql, "timeout": 0 });
         let c = &self.ctx;
         for (k, v) in [
@@ -805,7 +811,7 @@ impl SnowflakeSession {
         if let Some(bnd) = bindings {
             b["bindings"] = bnd;
         }
-        if let Some(n) = multi_statement_count(count, self.read_only) {
+        if let Some(n) = count {
             b["parameters"] = json!({ "MULTI_STATEMENT_COUNT": n });
         }
         b
@@ -819,10 +825,11 @@ impl SnowflakeSession {
 
     /// Submit and wait: the final (200) response of `sql`.
     async fn submit(&self, sql: &str, bindings: Option<Json>, count: usize) -> Result<Json> {
-        let (mut status, mut body) = self
-            .api
-            .post("/api/v2/statements", &self.body(sql, bindings, count))
-            .await?;
+        self.submit_body(&self.body(sql, bindings, count)).await
+    }
+
+    async fn submit_body(&self, request: &Json) -> Result<Json> {
+        let (mut status, mut body) = self.api.post("/api/v2/statements", request).await?;
         let handle = body
             .get("statementHandle")
             .and_then(Json::as_str)
@@ -935,6 +942,17 @@ impl SnowflakeSession {
             tokio::time::sleep(delay).await;
             delay = (delay * 2).min(Duration::from_secs(2));
         }
+    }
+
+    /// One statement and only one, whatever the account's default
+    /// (`MULTI_STATEMENT_COUNT=1`, also on a read-write session): the server
+    /// refuses a request it would read as several. What "Verificar
+    /// sintaxis" sends, so a text DBine reads as one statement can never
+    /// run a second one.
+    async fn one_statement(&self, sql: &str) -> Result<ResultSet> {
+        let request = self.body_counted(sql, None, Some("1".into()));
+        let body = self.submit_body(&request).await?;
+        self.collect(body, 1).await
     }
 
     /// A single statement's rows (catalog queries).
@@ -1258,8 +1276,64 @@ impl monitor::Runner for SnowflakeSession {
     }
 }
 
+/// What "Verificar sintaxis" sends before each query and DML statement:
+/// compiled, never run (no warehouse).
+const PLAN_PREFIX: &str = "EXPLAIN USING JSON ";
+
+/// A syntax error: code 001003.
+fn is_syntax(e: &dbine_driver::ScriptError) -> bool {
+    e.code.as_deref() == Some("001003")
+}
+
 #[async_trait]
 impl Session for SnowflakeSession {
+    /// "Verificar sintaxis": `EXPLAIN USING JSON` of each query and DML
+    /// statement (compiled, never run). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let units = script::units(sql);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &script::dialect(), READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let sent = format!("{PLAN_PREFIX}{}", u.text);
+            if let Ok(mut g) = self.api.last_error.lock() {
+                *g = None;
+            }
+            let issue = match self.one_statement(&sent).await {
+                Ok(_) => None,
+                Err(Error::Query(m)) => {
+                    let body = self.api.last_error.lock().ok().and_then(|mut g| g.take());
+                    let whole = [dbine_driver::ScriptStatement {
+                        text: sent.clone(),
+                        start: 0,
+                        end: sent.len(),
+                        line: 1,
+                        kind: dbine_driver::sql::StatementKind::Sql,
+                        repeat: 1,
+                        error: None,
+                    }];
+                    let e = body
+                        .as_ref()
+                        .and_then(|b| script::error(b, &whole))
+                        .unwrap_or_else(|| dbine_driver::ScriptError::new(m));
+                    issue_from(
+                        i,
+                        &u.text,
+                        PLAN_PREFIX.len(),
+                        Error::Statement(Box::new(e)),
+                        is_syntax,
+                    )?
+                }
+                Err(e) => return Err(e),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     /// `SHOW FUNCTIONS` (see [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         self.function_list().await
@@ -2213,6 +2287,14 @@ mod tests {
             text,
             "SELECT \"id\", \"nom'bre\" FROM \"PUBLIC\".\"dbine_lk_parent\" WHERE \"nom'bre\" ILIKE '%a''b\"c\\\\d;e!%f!_g!!h[i%' ESCAPE '!' ORDER BY \"id\" LIMIT 50"
         );
+    }
+
+    #[test]
+    fn snowflake_syntax_is_001003() {
+        use dbine_driver::ScriptError;
+        assert!(is_syntax(&ScriptError::new("x").with_code("001003")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("002003")));
+        assert_eq!(PLAN_PREFIX, "EXPLAIN USING JSON ");
     }
 
     /// Always https: an account name becomes an https URL.

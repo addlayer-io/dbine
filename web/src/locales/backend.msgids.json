@@ -24193,6 +24193,9 @@
  "Hay más de un job de DBMS_SCHEDULER con este nombre: EDB los busca por su nombre, sin su dueño, y podría cambiar otro.": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
  ],
+ "Hay más de {0} sentencias: seleccioná una parte para verificarla.": [
+  "src-tauri/src/commands/lint.rs"
+ ],
  "Hay más entradas: la página siguiente se pide con CURSOR {0}.": [
   "crates/drivers/ahnlich/src/ai/mod.rs",
   "crates/drivers/ahnlich/src/lib.rs"
@@ -38222,6 +38225,9 @@
  "Parquet persistido de «{0}»": [
   "crates/drivers/influxdb/src/monitor.rs"
  ],
+ "Parser": [
+  "crates/drivers/duckdb/src/lib.rs"
+ ],
  "Parte": [
   "crates/drivers/iotdb/src/scheduler/pipe.rs"
  ],
@@ -48154,7 +48160,9 @@
   "crates/drivers/mysql/src/functions.rs"
  ],
  "Syntax error": [
-  "crates/drivers/clickhouse/src/jobs.rs"
+  "crates/drivers/bigquery/src/lib.rs",
+  "crates/drivers/clickhouse/src/jobs.rs",
+  "crates/drivers/spanner/src/lib.rs"
  ],
  "Sys": [
   "crates/drivers/influxdb/src/monitor.rs"
@@ -59053,6 +59061,7 @@
  ],
  "el servidor no respondió": [
   "crates/drivers/libsql/src/hrana.rs",
+  "crates/drivers/libsql/src/lib.rs",
   "crates/drivers/postgres/src/jobs.rs"
  ],
  "el servidor no respondió al saludo Bolt (¿es el puerto Bolt? Si el servidor solo acepta TLS, elegí bolt+s en scheme): {0}": [
@@ -59067,6 +59076,9 @@
  ],
  "el servidor no respondió en {0} s leyendo la estructura{1}. Puede estar bloqueado por una transacción o un cambio de estructura en curso; se canceló la consulta, volvé a intentar.": [
   "src-tauri/src/state.rs"
+ ],
+ "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": [
+  "src-tauri/src/commands/lint.rs"
  ],
  "el servidor no respondió la lectura": [
   "crates/drivers/libsql/src/transfer.rs"
@@ -60342,6 +60354,9 @@
  "esta conexión usa solo el protocolo simple de consultas: no se puede asegurar una sola sentencia de solo lectura": [
   "crates/drivers/postgres/src/session.rs"
  ],
+ "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": [
+  "crates/drivers/postgres/src/session.rs"
+ ],
  "esta consulta no es la vista de una tabla del modelo: el filtro se aplica a las filas cargadas": [
   "crates/drivers/powerbi/src/dax/browse.rs"
  ],
@@ -60997,6 +61012,12 @@
  "este motor no tiene {0}": [
   "src-tauri/src/commands/query_builder.rs"
  ],
+ "este motor no verifica la sintaxis en el servidor": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/mysql/src/session.rs",
+  "crates/drivers/postgres/src/session.rs",
+  "crates/drivers/sqlserver/src/syntax.rs"
+ ],
  "este motor solo admite usuario y contraseña": [
   "crates/drivers/sqlserver/src/variant.rs"
  ],
@@ -61067,6 +61088,9 @@
  ],
  "este servidor libSQL no informa transacciones (necesita Hrana 3): usá BEGIN y COMMIT": [
   "crates/drivers/libsql/src/lib.rs"
+ ],
+ "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": [
+  "crates/drivers/sqlserver/src/syntax.rs"
  ],
  "este servidor no tiene conjuntos vectoriales: buscá en un índice de búsqueda": [
   "crates/drivers/redis/src/vector_search.rs"
@@ -65239,6 +65263,9 @@
  "memoria usada": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "menciona {0}, que cambiaría el modo de análisis del servidor": [
+  "crates/dbine-driver/src/read_only.rs"
+ ],
  "menor o igual que": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
@@ -68800,6 +68827,9 @@
  "script en uso": [
   "src-tauri/src/commands/scripts.rs"
  ],
+ "se acabó el tiempo de la verificación": [
+  "crates/dbine-driver/src/syntax.rs"
+ ],
  "se agotó el tiempo esperando el inicio de sesión en el navegador": [
   "crates/dbine-sync/src/oauth.rs"
  ],
@@ -70010,6 +70040,12 @@
  ],
  "tiene que ser verdadero o falso": [
   "src-tauri/src/notebook/params.rs"
+ ],
+ "tiene un espacio Unicode ambiguo ({0})": [
+  "crates/dbine-driver/src/read_only.rs"
+ ],
+ "tiene un retorno de carro sin salto de línea": [
+  "crates/dbine-driver/src/read_only.rs"
  ],
  "tiene un valor semiestructurado con «{0}» ({1}), que JSON no puede representar; pasarlo como texto o como null cambiaría el dato, así que la tabla no se copia. Convertí esos valores en el origen (por ejemplo con un filtro) antes de copiarla": [
   "crates/drivers/snowflake/src/transfer.rs"

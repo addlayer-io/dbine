@@ -318,6 +318,19 @@
       "title": "Einen Index löschen",
       "message": "Löscht den {{kind}}-Index von {{property}}: Die Daten bleiben, aber die Suchen, die ihn verwenden, schlagen fehl oder durchlaufen das gesamte Label",
       "why": "Die Knoten und Kanten bleiben, aber in HelixDB funktionieren Vektor- und Textsuchen nur mit ihrem Index: Ohne ihn antworten vector_search_… und text_search_… mit index_not_found. Ohne Gleichheits- oder Bereichsindex durchlaufen Filter und Sortierungen nach dieser Eigenschaft alle Elemente des Labels, und ein eindeutiger Index verhindert doppelte Werte nicht mehr. Wird er erneut angelegt, wird er im Hintergrund über alle Elemente neu aufgebaut. Prüfen Sie, ob Sie mit dem richtigen Server verbunden sind und ob es der gewünschte Index ist."
+    },
+    "syntax": {
+      "title": "Syntaxfehler",
+      "message": "Syntaxfehler in der Nähe von «{{near}}»",
+      "why": "Der Parser der Engine konnte die Anweisung nicht lesen. Markiert werden nur Abfragen, DML, DROP und einfache CREATE VIEW, und nur, wenn DBine sie sicher lesen kann: CREATE und ALTER von Tabellen und Indizes, Routinen, Blöcke und alles, was der Parser nicht kennt, bleiben unmarkiert. „Syntax prüfen“ (⌘⇧K) fragt den Server."
+    },
+    "syntax-server": {
+      "message": "Der Server hat einen Syntaxfehler in der Nähe von «{{near}}» gefunden",
+      "why": "Der Server hat die Anweisung analysiert, ohne sie auszuführen, und abgelehnt. Die Markierung verschwindet, wenn Sie den Text bearbeiten."
+    },
+    "syntax-skipped": {
+      "message": "Nicht auf dem Server geprüft: {{reason}}",
+      "why": "Die Prüfung hat diese Anweisung nicht an den Server gesendet, daher ist unbekannt, ob sie Syntaxfehler enthält. Die Markierung verschwindet, wenn Sie den Text bearbeiten."
     }
   }
 }

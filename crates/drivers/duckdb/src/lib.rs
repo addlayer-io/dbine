@@ -1054,6 +1054,36 @@ impl DuckDbSession {
 
 #[async_trait]
 impl Session for DuckDbSession {
+    /// "Verificar sintaxis": each query and DML statement is prepared alone
+    /// (`prepare_single`: a text DuckDB reads as several statements is left
+    /// unchecked, none of it run), never executed. DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = dialect();
+        let units = split_script(sql, &d);
+        let todo: Vec<(usize, String)> = units_to_check(&units, &d, CHECKED)
+            .into_iter()
+            .map(|(i, u)| (i, u.text.clone()))
+            .collect();
+        self.with(move |c| {
+            let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
+            for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
+                let issue = match c.prepare_single(text) {
+                    Ok(Some(_)) => None,
+                    Ok(None) => continue,
+                    Err(e) => issue_from(*i, text, 0, statement_error(e, text, 0), is_syntax)?,
+                };
+                report.parsed(*i, issue);
+            }
+            Ok(report)
+        })
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let v = self.with(|c| c.version().map_err(Error::query)).await?;
         Ok(format!("DuckDB {v}"))
@@ -1731,6 +1761,17 @@ const NO_TRANSACTION: &[&str] = &[
     "deallocate",
 ];
 
+/// What "Verificar sintaxis" prepares: queries (FROM-first ones too) and
+/// DML. DDL is never sent.
+pub(crate) const CHECKED: &[&str] = &[
+    "select", "with", "from", "values", "pivot", "unpivot", "insert", "update", "delete", "merge",
+];
+
+/// A syntax error: DuckDB's `Parser Error` class.
+pub(crate) fn is_syntax(e: &ScriptError) -> bool {
+    e.code.as_deref() == Some("Parser")
+}
+
 /// A failed statement: DuckDB's error class as the code ("Parser",
 /// "Catalog", "Constraint"…) and, from its `LINE n:` excerpt, the line and
 /// the position of the caret. `base`: where the statement starts in `script`.
@@ -2110,6 +2151,33 @@ mod tests {
             typed_literal("BLOB", &serde_json::json!("0x0A…")),
             "'0x0A…'"
         );
+    }
+
+    #[test]
+    fn duckdb_syntax_is_the_parser_class() {
+        assert!(is_syntax(&ScriptError::new("x").with_code("Parser")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("Catalog")));
+        // DDL is never prepared for the check.
+        assert!(!CHECKED.contains(&"create") && !CHECKED.contains(&"alter"));
+    }
+
+    /// duckdb-rs' own `prepare` runs every statement but the last of a text
+    /// DuckDB reads as several; the check's prepare leaves such a text alone
+    /// and runs none of it (vendor/duckdb PATCHES.md).
+    #[test]
+    fn prepare_single_runs_no_statement_before_the_last() {
+        let c = memory();
+        c.execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+        assert!(c
+            .prepare_single("INSERT INTO t VALUES (1); SELECT 1")
+            .unwrap()
+            .is_none());
+        assert!(c.prepare_single("SELECT 1 FROM t").unwrap().is_some());
+        assert!(c.prepare_single("SELECT (1 FROM t").is_err());
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
     }
 
     fn run(c: &Connection, sql: &str, max: usize) -> (QueryOutcome, Result<()>) {

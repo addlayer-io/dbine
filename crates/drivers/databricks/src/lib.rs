@@ -1036,8 +1036,47 @@ impl DatabricksSession {
     }
 }
 
+/// A syntax error: the `PARSE_SYNTAX_ERROR` class or SQLSTATE 42601.
+fn is_syntax(e: &dbine_driver::ScriptError) -> bool {
+    e.code
+        .as_deref()
+        .is_some_and(|c| c.starts_with("PARSE_SYNTAX_ERROR"))
+        || e.sqlstate.as_deref() == Some("42601")
+}
+
 #[async_trait]
 impl Session for DatabricksSession {
+    /// "Verificar sintaxis": `EXPLAIN` of each query and DML statement
+    /// through the statements API (analysed, never run; a stopped SQL
+    /// warehouse starts, as for the estimated plan). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        const PREFIX: &str = "EXPLAIN ";
+        let units = script::units(sql);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &script::dialect(), READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let sent = format!("{PREFIX}{}", u.text);
+            // An analysis error comes back as the plan's text: parsed.
+            let issue = match self.run(&sent, 10_000, None).await {
+                Ok(_) => None,
+                Err(Error::Query(m)) => issue_from(
+                    i,
+                    &u.text,
+                    PREFIX.len(),
+                    Error::Statement(Box::new(script::error(&m, &sent))),
+                    is_syntax,
+                )?,
+                Err(e) => return Err(e),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     /// `SHOW FUNCTIONS` with the documented signatures (see [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         self.function_list().await
@@ -1763,6 +1802,20 @@ mod tests {
             text,
             "SELECT `id`, `nom'bre` FROM `main`.`default`.`dbine_lk_parent` WHERE `nom'bre` ILIKE '%a\\'b\"c\\\\d;e!%f!_g!!h[i%' ESCAPE '!' ORDER BY `id` LIMIT 50"
         );
+    }
+
+    #[test]
+    fn databricks_syntax_is_the_parse_error_class() {
+        use dbine_driver::ScriptError;
+        assert!(is_syntax(
+            &ScriptError::new("x").with_code("PARSE_SYNTAX_ERROR")
+        ));
+        assert!(is_syntax(&ScriptError::new("x").with_sqlstate("42601")));
+        assert!(!is_syntax(
+            &ScriptError::new("x")
+                .with_code("TABLE_OR_VIEW_NOT_FOUND")
+                .with_sqlstate("42P01")
+        ));
     }
 
     /// Always https: a bare host becomes an https URL.

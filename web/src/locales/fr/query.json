@@ -175,5 +175,21 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "Connexion de production : DBine demande confirmation avant d’exécuter une modification"
+  "prodChipTip": "Connexion de production : DBine demande confirmation avant d’exécuter une modification",
+  "checkSyntax": "Vérifier la syntaxe",
+  "checkSyntaxTip": "Demande au serveur d'analyser la sélection, ou tout, sans l'exécuter (⌘⇧K). Sur la plupart des moteurs, les CREATE et ALTER de tables et d'index ne sont pas vérifiés.",
+  "syntaxCheck": {
+    "clean": "Le serveur n'a trouvé aucune erreur de syntaxe",
+    "found_one": "Le serveur a trouvé {{count}} erreur de syntaxe",
+    "found_many": "Le serveur a trouvé {{count}} d'erreurs de syntaxe",
+    "found_other": "Le serveur a trouvé {{count}} erreurs de syntaxe",
+    "unchecked_one": "{{count}} instruction n'a pas été vérifiée (CREATE ou ALTER de tables et d'index, blocs et ce que le serveur n'analyse pas sans l'exécuter)",
+    "unchecked_many": "{{count}} d'instructions n'ont pas été vérifiées (CREATE ou ALTER de tables et d'index, blocs et ce que le serveur n'analyse pas sans l'exécuter)",
+    "unchecked_other": "{{count}} instructions n'ont pas été vérifiées (CREATE ou ALTER de tables et d'index, blocs et ce que le serveur n'analyse pas sans l'exécuter)",
+    "skipped_one": "{{count}} instruction n'a pas été vérifiée : {{reason}}",
+    "skipped_many": "{{count}} d'instructions n'ont pas été vérifiées : {{reason}}",
+    "skipped_other": "{{count}} instructions n'ont pas été vérifiées : {{reason}}",
+    "unavailable": "La vérification sur le serveur n'est pas disponible pour {{engine}}",
+    "failed": "Impossible de vérifier la syntaxe : {{error}}"
+  }
 }

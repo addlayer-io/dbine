@@ -650,6 +650,20 @@ impl Client {
         }
     }
 
+    /// The server's `describe` of one statement, on a stream of its own:
+    /// prepared, never stepped. `Some(Err(_))`: the statement itself
+    /// failed; `None`: no answer.
+    pub async fn describe(
+        &self,
+        sql: &str,
+    ) -> Result<Option<std::result::Result<Value, StepError>>> {
+        Ok(self
+            .once(vec![json!({ "type": "describe", "sql": sql })])
+            .await?
+            .into_iter()
+            .next())
+    }
+
     /// One statement as a read the server enforces, on streams of its own
     /// (the session's stream, its open transaction and its PRAGMAs aren't
     /// involved, and each stream is closed at the end of its request):
@@ -664,10 +678,7 @@ impl Client {
         &self,
         sql: &str,
     ) -> Result<std::result::Result<StmtResult, StepError>> {
-        let described = self
-            .once(vec![json!({ "type": "describe", "sql": sql })])
-            .await?;
-        let readonly = match described.into_iter().next() {
+        let readonly = match self.describe(sql).await? {
             Some(Ok(resp)) => resp.pointer("/result/is_readonly").and_then(Value::as_bool),
             Some(Err(e)) => return Ok(Err(e)),
             None => None,

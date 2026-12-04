@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "キーが {0} で複合値になっています。それではセルを読み取れません",
   "la lectura no trajo la columna {0}": "読み取り結果に列 {0} が含まれていませんでした",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "キーにフィールド {0} があります。名前に「.」が含まれるか「$」で始まるため、それではセルを読み取れません",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} が受け付けるステートメントは最大 {1} ですが、このステートメントは {2} MiB あります。値が大きすぎるため、この方法では書き込めません(ファイルは hex で書き込まれ、サイズが 2 倍になります)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} が受け付けるステートメントは最大 {1} ですが、このステートメントは {2} MiB あります。値が大きすぎるため、この方法では書き込めません(ファイルは hex で書き込まれ、サイズが 2 倍になります)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "ステートメントが {0} 件を超えています。確認する部分を選択してください。",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "構文の確認中にサーバーが {0} 秒以内に応答しませんでした。もう一度お試しください。",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "この接続はシンプルプロトコルのみを使用します: サーバーでは構文を確認しません",
+  "este motor no verifica la sintaxis en el servidor": "このエンジンはサーバーで構文を確認しません",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "このサーバーは SET PARSEONLY に対応していません: サーバーでは構文を確認しません",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "{0} が含まれており、サーバーの解析モードが変わってしまうため",
+  "se acabó el tiempo de la verificación": "確認がタイムアウトしました",
+  "tiene un espacio Unicode ambiguo ({0})": "あいまいな Unicode スペース（{0}）が含まれているため",
+  "tiene un retorno de carro sin salto de línea": "改行を伴わないキャリッジリターンが含まれているため"
 }

@@ -149,11 +149,12 @@ and queries are organized inside each database.
   menu. They share connections, queries and settings. Details:
   [`docs/windows.md`](docs/windows.md).
 - **CodeMirror 6 editor**, with each engine's dialect and table and column
-  autocompletion. It expands `*`, writes JOIN conditions from foreign keys,
-  adds table aliases, completes INSERT and UPDATE column lists and shows each
-  function's parameters as you type. It runs the selection or the statement
-  under the cursor, and it can be cancelled with each engine's native
-  mechanism.
+  autocompletion, syntax errors underlined as you type, and a server syntax
+  check that runs nothing. It expands `*`, writes JOIN conditions from foreign
+  keys, adds table aliases, completes INSERT and UPDATE column lists and shows
+  each function's parameters as you type. It runs the selection or the
+  statement under the cursor, and it can be cancelled with each engine's
+  native mechanism.
 - **Script execution** on every engine: the script is split statement by
   statement respecting each engine's terminators, server messages arrive live
   and in order, errors come with their code and line, there are manual

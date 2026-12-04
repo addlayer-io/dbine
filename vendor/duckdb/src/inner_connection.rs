@@ -161,6 +161,21 @@ impl InnerConnection {
         Ok(Statement::new(conn, unsafe { RawStatement::new(final_stmt) }))
     }
 
+    // PATCH(dbine): see `Connection::prepare_single`.
+    pub fn prepare_single<'a>(&mut self, conn: &'a Connection, sql: &str) -> Result<Option<Statement<'a>>> {
+        let c_str = CString::new(sql)?;
+        let mut extracted = ptr::null_mut();
+        let num_stmts =
+            unsafe { ffi::duckdb_extract_statements(self.con, c_str.as_ptr() as *const c_char, &mut extracted) };
+        result_from_duckdb_extract(num_stmts, extracted)?;
+        let _guard = ExtractedStatementsGuard(extracted);
+        if num_stmts != 1 {
+            return Ok(None);
+        }
+        let stmt = self.prepare_extracted_statement(extracted, 0)?;
+        Ok(Some(Statement::new(conn, unsafe { RawStatement::new(stmt) })))
+    }
+
     fn prepare_extracted_statement(
         &self,
         extracted: ffi::duckdb_extracted_statements,

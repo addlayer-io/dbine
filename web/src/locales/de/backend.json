@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "der Schlüssel hat in {0} einen zusammengesetzten Wert: Eine Zelle wird nicht darüber gelesen",
   "la lectura no trajo la columna {0}": "das Lesen hat die Spalte {0} nicht geliefert",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "der Schlüssel hat das Feld {0}: Sein Name enthält «.» oder beginnt mit «$», und über ihn wird keine Zelle gelesen",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} akzeptiert Anweisungen bis {1}, diese belegt {2} MiB: Der Wert ist zu groß, um so geschrieben zu werden (eine Datei wird in hex geschrieben, doppelt so groß wie sie selbst)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} akzeptiert Anweisungen bis {1}, diese belegt {2} MiB: Der Wert ist zu groß, um so geschrieben zu werden (eine Datei wird in hex geschrieben, doppelt so groß wie sie selbst)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Es sind mehr als {0} Anweisungen: Wählen Sie einen Teil aus, um ihn zu prüfen.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "der Server hat bei der Syntaxprüfung nicht innerhalb von {0} s geantwortet; versuchen Sie es erneut.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "diese Verbindung verwendet nur das einfache Protokoll: Die Syntax wird nicht auf dem Server geprüft",
+  "este motor no verifica la sintaxis en el servidor": "diese Engine prüft die Syntax nicht auf dem Server",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "dieser Server beachtet SET PARSEONLY nicht: Die Syntax wird nicht auf dem Server geprüft",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "sie erwähnt {0}, was den Analysemodus des Servers ändern würde",
+  "se acabó el tiempo de la verificación": "die Prüfung hat das Zeitlimit überschritten",
+  "tiene un espacio Unicode ambiguo ({0})": "sie enthält ein mehrdeutiges Unicode-Leerzeichen ({0})",
+  "tiene un retorno de carro sin salto de línea": "sie enthält einen Wagenrücklauf ohne Zeilenvorschub"
 }

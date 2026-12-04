@@ -34,6 +34,7 @@ fn dialect(b: [u8; 3]) -> ScriptDialect {
         tsql_blocks: bit(15),
         dash_comment_space: bit(16),
         backtick_backslash: bit(17),
+        plain_dollar_quotes: bit(18),
         batch: match b[2] >> 6 {
             0 => BatchLine::Go,
             1 => BatchLine::Slash,

@@ -75,7 +75,7 @@ fn header(m: &ServerMessage) -> String {
 /// the server's (relative to the batch). An error raised inside a module
 /// carries the module's line, so it points at the batch instead. `batch`:
 /// the batch's text, for the hints that depend on what it runs.
-fn script_error(m: &ServerMessage, base: u32, batch: &str) -> ScriptError {
+pub(crate) fn script_error(m: &ServerMessage, base: u32, batch: &str) -> ScriptError {
     let line = if m.procedure.is_empty() && m.line > 0 {
         base + m.line - 1
     } else {

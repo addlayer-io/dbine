@@ -185,5 +185,24 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "Połączenie produkcyjne: DBine prosi o potwierdzenie przed wykonaniem zmiany"
+  "prodChipTip": "Połączenie produkcyjne: DBine prosi o potwierdzenie przed wykonaniem zmiany",
+  "checkSyntax": "Sprawdź składnię",
+  "checkSyntaxTip": "Prosi serwer o analizę zaznaczenia lub całości bez wykonywania (⌘⇧K). W większości silników CREATE i ALTER tabel i indeksów nie są sprawdzane.",
+  "syntaxCheck": {
+    "clean": "Serwer nie znalazł błędów składni",
+    "found_one": "Serwer znalazł {{count}} błąd składni",
+    "found_few": "Serwer znalazł {{count}} błędy składni",
+    "found_many": "Serwer znalazł {{count}} błędów składni",
+    "found_other": "Serwer znalazł {{count}} błędu składni",
+    "unchecked_one": "Nie sprawdzono {{count}} instrukcji (CREATE lub ALTER tabel i indeksów, bloki oraz to, czego serwer nie analizuje bez wykonania)",
+    "unchecked_few": "Nie sprawdzono {{count}} instrukcji (CREATE lub ALTER tabel i indeksów, bloki oraz to, czego serwer nie analizuje bez wykonania)",
+    "unchecked_many": "Nie sprawdzono {{count}} instrukcji (CREATE lub ALTER tabel i indeksów, bloki oraz to, czego serwer nie analizuje bez wykonania)",
+    "unchecked_other": "Nie sprawdzono {{count}} instrukcji (CREATE lub ALTER tabel i indeksów, bloki oraz to, czego serwer nie analizuje bez wykonania)",
+    "skipped_one": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
+    "skipped_few": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
+    "skipped_many": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
+    "skipped_other": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
+    "unavailable": "Sprawdzanie na serwerze jest niedostępne dla {{engine}}",
+    "failed": "Nie można sprawdzić składni: {{error}}"
+  }
 }

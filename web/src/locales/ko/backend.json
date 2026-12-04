@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "키가 {0}에서 복합 값입니다. 이로는 셀을 읽을 수 없습니다",
   "la lectura no trajo la columna {0}": "읽기 결과에 열 {0}이(가) 없습니다",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "키에 필드 {0}이(가) 있습니다. 이름에 「.」이 포함되어 있거나 「$」로 시작하므로 이 필드로는 셀을 읽을 수 없습니다",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0}은(는) 최대 {1}까지의 구문을 허용하는데 이 구문은 {2} MiB입니다. 값이 너무 커서 이 방식으로는 기록할 수 없습니다(파일은 hex로 기록되며 크기가 두 배가 됩니다)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0}은(는) 최대 {1}까지의 구문을 허용하는데 이 구문은 {2} MiB입니다. 값이 너무 커서 이 방식으로는 기록할 수 없습니다(파일은 hex로 기록되며 크기가 두 배가 됩니다)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "문이 {0}개를 넘습니다. 검사할 부분을 선택하세요.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "구문을 검사하는 동안 서버가 {0}초 안에 응답하지 않았습니다. 다시 시도하세요.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "이 연결은 단순 프로토콜만 사용합니다. 서버에서 구문을 검사하지 않습니다",
+  "este motor no verifica la sintaxis en el servidor": "이 엔진은 서버에서 구문을 검사하지 않습니다",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "이 서버는 SET PARSEONLY를 지원하지 않습니다. 서버에서 구문을 검사하지 않습니다",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "{0}을(를) 언급하고 있어 서버의 분석 모드가 바뀔 수 있습니다",
+  "se acabó el tiempo de la verificación": "검사 시간이 초과되었습니다",
+  "tiene un espacio Unicode ambiguo ({0})": "모호한 Unicode 공백({0})이 있습니다",
+  "tiene un retorno de carro sin salto de línea": "줄 바꿈 없이 캐리지 리턴만 있습니다"
 }

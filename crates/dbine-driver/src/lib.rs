@@ -47,6 +47,7 @@ pub mod serde_static;
 pub mod sort;
 pub mod sql;
 pub mod stats;
+pub mod syntax;
 pub mod transfer;
 pub mod vector;
 pub mod vector_search;
@@ -93,6 +94,7 @@ pub use scheduler::{
     SchedulerInfo, SchedulerItem, SchedulerKind, SchedulerList, SECRET_MASK,
 };
 pub use sort::SortKey;
+pub use syntax::{SkippedUnit, SyntaxIssue, SyntaxReport};
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,
@@ -1923,6 +1925,19 @@ pub trait Session: Send {
             "este motor no lee un valor por su clave".into(),
         ))
     }
+
+    /// "Verificar sintaxis": the server parses `sql` without running any of
+    /// it (see docs/engine-support.md, "Syntax check"). Syntax errors only,
+    /// one [`syntax::SyntaxIssue`] per rejected statement of
+    /// [`Driver::split_script`], and the statements it parsed
+    /// ([`syntax::SyntaxReport::checked`]). An engine whose parse step could
+    /// run something answers `Unsupported`.
+    async fn check_syntax(&mut self, sql: &str) -> Result<syntax::SyntaxReport> {
+        let _ = sql;
+        Err(Error::Unsupported(
+            "este motor no verifica la sintaxis en el servidor".into(),
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -2207,6 +2222,14 @@ mod tests {
         };
         assert!(matches!(
             ready(s.lookup_rows(&t, &["id".into()], Some("nombre"), "ar", 50)),
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn check_syntax_is_unsupported_by_default() {
+        assert!(matches!(
+            ready(BareSession.check_syntax("select 1")),
             Err(Error::Unsupported(_))
         ));
     }

@@ -40,6 +40,8 @@ import { formatDuration, useTasksStore } from '../stores/tasks';
 import { estimateLabel, estimateTip, runningEta, runningLabel, runningTip, summarize, type EngineReport, type RunningEta } from '../composables/runEta';
 import EtaBar from '../components/EtaBar.vue';
 import { lintSourceFor, type LintProblem } from '../composables/lint';
+import { lintApi } from '../api/lint';
+import { shiftFindings, skippedFindings, skipReasons, stillCurrent, uncheckedStatements, type ServerSyntax } from '../composables/serverSyntax';
 import { nameAt, unknownNames, type NameIndex } from '../composables/nameRefs';
 import { daxOtherNames } from '../composables/daxLanguage';
 import { useTableHover } from '../composables/tableHoverData';
@@ -484,6 +486,8 @@ const snippets = computed(() => snippetsFor(driver.value, settings.get<UserSnipp
 
 // -- Calidad de código: marks while typing, and "Ver problemas" ----------------------------
 const problems = ref<LintProblem[]>([]);
+/** "Verificar sintaxis"'s marks, while the text is the one checked (below). */
+const serverSyntax = ref<ServerSyntax | null>(null);
 const lintSource = computed(() => {
   // Rebuilt (and the text checked again) when objects or columns arrive.
   void schema.value;
@@ -492,11 +496,71 @@ const lintSource = computed(() => {
   // An unknown table only once a lookup on the server found nothing.
   const unknown = (doc: string) => unknownNames(idx!, doc)
     .filter((f) => f.rule !== 'unknown-table' || conns.missing(connectionId, database, String(f.params?.name ?? '')));
-  return lintSourceFor(connectionId, (p) => { problems.value = p; }, idx?.objects.length ? unknown : null);
+  return lintSourceFor(connectionId, (p) => { problems.value = p; }, idx?.objects.length ? unknown : null, serverSyntax.value);
 });
 watch(lintSource, (s) => { if (!s) problems.value = []; });
 /** The worst severity found, for the button's color. */
 const worstProblem = computed(() => (['error', 'warning', 'info'] as const).find((s) => problems.value.some((p) => p.severity === s)) ?? '');
+
+// -- Verificar sintaxis (⌘⇧K): the server parses the selection, or everything, running none of it --
+const checkingSyntax = ref(false);
+const syntaxCheckable = computed(() => driver.value?.language === 'sql' && !unbound.value);
+function dropServerSyntax() {
+  if (!serverSyntax.value) return;
+  serverSyntax.value = null;
+  editor.value?.dropDiagnostics('syntax-server');
+  editor.value?.dropDiagnostics('syntax-skipped');
+}
+// The marks leave on the next edit (at once, not when the linter runs
+// again), and with another connection or database.
+watch(text, (doc) => { if (serverSyntax.value && serverSyntax.value.doc !== doc) dropServerSyntax(); });
+watch([() => props.tab.connectionId, () => props.tab.database], dropServerSyntax);
+
+/** `part`: the text to check (default: the selection, or everything), at
+ *  `from` in the editor's text. */
+async function checkSyntax(part?: string, from = 0) {
+  if (!syntaxCheckable.value || checkingSyntax.value) return;
+  const r = part === undefined ? editor.value?.runnable() ?? { text: text.value, from: 0 } : { text: part, from };
+  if (!r.text.trim()) return;
+  const asked = { doc: text.value, connectionId: props.tab.connectionId, database: props.tab.database };
+  const now = () => ({ doc: text.value, connectionId: props.tab.connectionId, database: props.tab.database });
+  const { doc, connectionId, database } = asked;
+  checkingSyntax.value = true;
+  try {
+    // Every statement of the text, as the check numbered them: what the server didn't parse is said so, not passed as clean.
+    const [res, units] = await Promise.all([lintApi.checkSyntax(connectionId, database, r.text), api.splitScript({ connectionId, sql: r.text })]);
+    // A late answer for another connection or database says nothing.
+    if (props.tab.connectionId !== connectionId || props.tab.database !== database) return;
+    if (!res.supported) {
+      ElMessage.info({ message: t('query:syntaxCheck.unavailable', { engine: driver.value?.name ?? '' }), duration: 4000 });
+      return;
+    }
+    const skipped = res.skipped;
+    // The marks only on the text that was checked.
+    if (stillCurrent(asked, now())) {
+      serverSyntax.value = { doc, findings: shiftFindings([...res.findings, ...skippedFindings(skipped, r.text, tb)], r.from, doc) };
+      await nextTick();
+      editor.value?.relint();
+    }
+    const found = res.findings.length;
+    const left = new Set(skipped.map((u) => u.start));
+    const unchecked = uncheckedStatements(units, res.findings, res.checked).filter((u) => !left.has(u.start)).length;
+    const notVerified = unchecked + skipped.length;
+    const all = units.filter((u) => u.kind !== 'client_command').length;
+    // Nothing read at all: only "no se verificó", never "no encontró errores".
+    const message = [
+      found ? t('query:syntaxCheck.found', { count: found }) : notVerified && notVerified >= all ? '' : t('query:syntaxCheck.clean'),
+      unchecked ? t('query:syntaxCheck.unchecked', { count: unchecked }) : '',
+      ...skipReasons(skipped).map((s) => t('query:syntaxCheck.skipped', { count: s.count, reason: tb(s.reason) })),
+    ].filter(Boolean).join('. ');
+    const type = found ? 'warning' : notVerified ? 'info' : 'success';
+    ElMessage({ type, message, duration: notVerified ? 6000 : 3000, showClose: !!notVerified });
+  } catch (e) {
+    ElMessage.warning({ message: t('query:syntaxCheck.failed', { error: errorMessage(e) }), duration: 8000, showClose: true });
+  } finally {
+    checkingSyntax.value = false;
+  }
+}
 
 // -- Formatear (⇧⌥F): the selection, or everything --------------------------------------
 const formatting = ref(false);
@@ -1794,6 +1858,7 @@ const syntaxOpen = ref(false);
 const overflowItems = computed<MenuItem[]>(() => {
   const all: Record<string, () => MenuItem> = {
     format: () => ({ label: t('query:format'), shortcut: bindingLabel('editor.format'), disabled: !!formatOff.value || formatting.value, action: formatQuery }),
+    checkSyntax: () => ({ label: t('query:checkSyntax'), shortcut: bindingLabel('editor.checkSyntax'), disabled: !syntaxCheckable.value || checkingSyntax.value, action: () => { void checkSyntax(); } }),
     optimize: () => ({ label: t('optimizer:action'), disabled: unbound.value, action: optimize }),
     multiDb: () => ({ label: t('multiDb:action'), action: openMultiDb }),
     builder: () => ({ label: t('queryBuilder:toolbar'), action: () => tabs.openQueryBuilder(props.tab.connectionId, props.tab.database) }),
@@ -1891,6 +1956,13 @@ function runOverflow(i: number) {
         <el-tooltip :content="formatOff ?? $t('query:formatTip')" placement="bottom" :show-after="400">
           <el-button :disabled="!!formatOff" :loading="formatting" :aria-label="$t('query:format')" @click="formatQuery">
             <el-icon v-if="!formatting"><ei-magic-stick /></el-icon><span class="qv-lbl">&nbsp;{{ $t('query:format') }}</span>
+          </el-button>
+        </el-tooltip>
+      </div>
+      <div v-if="driver?.language === 'sql'" class="qv-ov" data-ov="checkSyntax" :class="{ 'qv-ov-off': isHidden('checkSyntax') }">
+        <el-tooltip :content="$t('query:checkSyntaxTip')" placement="bottom" :show-after="400">
+          <el-button :disabled="!syntaxCheckable" :loading="checkingSyntax" :aria-label="$t('query:checkSyntax')" @click="checkSyntax()">
+            <el-icon v-if="!checkingSyntax"><ei-circle-check /></el-icon><span class="qv-lbl">&nbsp;{{ $t('query:checkSyntax') }}</span>
           </el-button>
         </el-tooltip>
       </div>
@@ -1992,6 +2064,8 @@ function runOverflow(i: number) {
           @plan="(t: string, actual: boolean, from: number) => run(t, actual ? 'actual' : 'estimated', from)"
           @save="save"
           @format="formatQuery"
+          :syntax-check="syntaxCheckable"
+          @check-syntax="(t: string, from: number) => checkSyntax(t, from)"
           @need-columns="loadColumnsFor"
           @need-database="(db: string) => conns.searchObjects(props.tab.connectionId, db, '')"
           @need-prefix="searchPrefix"

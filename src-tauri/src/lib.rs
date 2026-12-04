@@ -576,6 +576,7 @@ pub fn run() {
             commands::optimizer::optimizer_cancel,
             commands::lint::lint_script,
             commands::lint::lint_rules,
+            commands::lint::check_syntax,
             commands::query_builder::build_query,
             commands::query_builder::preview_built_query,
             commands::datagen::datagen_preview,

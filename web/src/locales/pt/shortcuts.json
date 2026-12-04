@@ -50,7 +50,8 @@
       "gotoLine": "Ir para a linha…",
       "autocomplete": "Sugestões de preenchimento",
       "toggleVim": "Ativar ou desativar o modo Vim",
-      "pastePlain": "Colar sem formatação"
+      "pastePlain": "Colar sem formatação",
+      "checkSyntax": "Verificar sintaxe"
     },
     "results": {
       "export": "Exportar os resultados…"

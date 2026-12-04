@@ -413,6 +413,7 @@ impl Call {
             | OwnProcessId { session }
             | StatementProgress { session, .. }
             | StatementStats { session, .. }
+            | CheckSyntax { session, .. }
             | CreateDatabaseChoices { session }
             | CreateDatabaseWith { session, .. }
             | DatabaseProperties { session, .. }
@@ -1335,6 +1336,14 @@ impl State {
                     .lock()
                     .await
                     .statement_stats(&sql)
+                    .await?,
+            ),
+            Call::CheckSyntax { session, sql } => Reply::SyntaxIssues(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .check_syntax(&sql)
                     .await?,
             ),
             Call::CreateDatabaseChoices { session } => Reply::Choices(

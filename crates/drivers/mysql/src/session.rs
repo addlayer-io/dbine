@@ -2208,6 +2208,40 @@ fn warnings_note(n: u16) -> Option<String> {
 
 #[async_trait]
 impl Session for MySqlSession {
+    /// "Verificar sintaxis": each query and DML statement goes to a server
+    /// prepare (COM_STMT_PREPARE: one statement, never run), closed at once
+    /// (and out of mysql_async's statement cache). DDL isn't sent. Engines
+    /// whose prepare isn't known to parse the whole statement (StarRocks,
+    /// Doris, VeloDB, Databend, GreptimeDB, Manticore) answer unsupported.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        if !self.variant.binds() {
+            return Err(Error::Unsupported(
+                "este motor no verifica la sintaxis en el servidor".into(),
+            ));
+        }
+        let d = crate::script_dialect(self.variant);
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &d, crate::CHECKED) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let issue = match self.conn.prep(u.text.as_str()).await {
+                Ok(stmt) => {
+                    if let Err(e) = self.conn.close(stmt).await {
+                        tracing::debug!("mysql: closing a prepared statement: {e}");
+                    }
+                    None
+                }
+                Err(e) => issue_from(i, &u.text, 0, stmt_err(&u.text, e), crate::is_syntax)?,
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let rows = self.rows("SELECT VERSION()").await?;
         let version = rows.first().and_then(|r| at(r, 0)).unwrap_or_default();

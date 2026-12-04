@@ -319,6 +319,19 @@
       "title": "Apagar um índice",
       "message": "Apaga o índice {{kind}} de {{property}}: os dados ficam, mas as buscas que o usam falham ou percorrem todo o rótulo",
       "why": "Os nós e as arestas ficam, mas no HelixDB as buscas vetoriais e de texto só funcionam com o seu índice: sem ele, vector_search_… e text_search_… respondem index_not_found. Sem um índice de igualdade ou de intervalo, os filtros e as ordenações por essa propriedade percorrem todos os elementos do rótulo, e um índice único deixa de impedir valores repetidos. Criá-lo de novo o reconstrói sobre todos os elementos, em segundo plano. Confirme que você está conectado ao servidor certo e que o índice é o que você quer."
+    },
+    "syntax": {
+      "title": "Erros de sintaxe",
+      "message": "Erro de sintaxe perto de «{{near}}»",
+      "why": "O analisador do motor não conseguiu ler a instrução. Só são marcadas as consultas, o DML, o DROP e os CREATE VIEW simples, e só quando o DBine sabe lê-los com segurança: CREATE e ALTER de tabelas e índices, as rotinas, os blocos e o que o analisador não conhece ficam sem marca. «Verificar sintaxe» (⌘⇧K) pergunta ao servidor."
+    },
+    "syntax-server": {
+      "message": "O servidor encontrou um erro de sintaxe perto de «{{near}}»",
+      "why": "O servidor analisou a instrução sem executá-la e a rejeitou. A marca some quando você edita o texto."
+    },
+    "syntax-skipped": {
+      "message": "Não verificada no servidor: {{reason}}",
+      "why": "A verificação não enviou esta instrução ao servidor, então não se sabe se ela tem erros de sintaxe. A marca some quando você edita o texto."
     }
   }
 }

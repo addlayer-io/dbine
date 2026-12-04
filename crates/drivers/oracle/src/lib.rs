@@ -1227,6 +1227,47 @@ BEGIN DBMS_OUTPUT.GET_LINES(l, n); OPEN :1 FOR SELECT column_value FROM TABLE(l)
 
 #[async_trait]
 impl Session for OracleSession {
+    /// "Verificar sintaxis": `EXPLAIN PLAN` of each query and DML statement
+    /// (parsed and planned, never run), its PLAN_TABLE rows removed. PL/SQL,
+    /// SQL*Plus commands and DDL are never sent: on Oracle, parsing DDL
+    /// runs it.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let units = script_units(sql);
+        let todo: Vec<(usize, String)> =
+            units_to_check(&units, &ScriptDialect::oracle(), READS_AND_DML)
+                .into_iter()
+                .map(|(i, u)| (i, u.text.clone()))
+                .collect();
+        if todo.is_empty() {
+            return Ok(dbine_driver::SyntaxReport::default());
+        }
+        let autocommit = self.autocommit;
+        self.run(move |c| {
+            let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
+            for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
+                let id = statement_id();
+                let sent = explain_into_plan_table(c, &id, text);
+                forget_plan(c, &id, autocommit)?;
+                let issue = match sent {
+                    Ok(()) => None,
+                    Err(e) => {
+                        let wrapped = script::has_bind_like(text);
+                        let prefix = plan_prefix(&id).len();
+                        issue_from(*i, text, prefix, explain_error(&e, wrapped), is_syntax)?
+                    }
+                };
+                report.parsed(*i, issue);
+            }
+            Ok(report)
+        })
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         self.run(|c| {
             let banner = c
@@ -3158,14 +3199,77 @@ fn xplan(c: &Connection, sql: &str, params: &[&dyn oracledb::ToDbValue]) -> Stri
     }
 }
 
+/// What `EXPLAIN PLAN` of a statement under `id` sends before it.
+pub(crate) fn plan_prefix(id: &str) -> String {
+    format!("EXPLAIN PLAN SET STATEMENT_ID = '{id}' FOR ")
+}
+
+/// `EXPLAIN PLAN` of `stmt` into PLAN_TABLE under `id`: parsed and
+/// planned, never run. A statement with bind-like names (`:x`) goes
+/// through an anonymous block ([`execute_immediate`]).
+fn explain_into_plan_table(
+    c: &Connection,
+    id: &str,
+    stmt: &str,
+) -> std::result::Result<(), oracledb::Error> {
+    let sql = format!("{}{stmt}", plan_prefix(id));
+    if script::has_bind_like(stmt) {
+        c.execute(&execute_immediate(&sql), &[]).map(|_| ())
+    } else {
+        c.execute(&sql, &[]).map(|_| ())
+    }
+}
+
+/// PLAN_TABLE's rows of `id` removed (a failure is only logged), committed
+/// in autocommit mode.
+fn forget_plan(c: &Connection, id: &str, autocommit: bool) -> Result<()> {
+    if let Err(e) = c.execute("DELETE FROM plan_table WHERE statement_id = :1", &[&id]) {
+        tracing::debug!("oracle: could not clean PLAN_TABLE: {e}");
+    }
+    if autocommit {
+        c.commit().map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Oracle's parser errors ("Verificar sintaxis"): missing or invalid
+/// keywords, expressions, parentheses, quotes, identifiers and the like.
+pub(crate) const SYNTAX_CODES: &[usize] = &[
+    900, 905, 906, 907, 908, 909, 911, 917, 920, 921, 923, 924, 925, 926, 927, 928, 933, 936, 969,
+    971, 1740, 1756,
+];
+
+/// A syntax error: an `ORA-` code of [`SYNTAX_CODES`].
+pub(crate) fn is_syntax(e: &ScriptError) -> bool {
+    e.code
+        .as_deref()
+        .and_then(|c| c.strip_prefix("ORA-"))
+        .and_then(|n| n.parse::<usize>().ok())
+        .is_some_and(|n| SYNTAX_CODES.contains(&n))
+}
+
+/// A failed `EXPLAIN PLAN` as a statement error: Oracle's code and, unless
+/// the anonymous block sent it, its parse offset in the sent text. A lost
+/// session or a client error fails the whole check.
+fn explain_error(e: &oracledb::Error, wrapped: bool) -> Error {
+    match e.kind() {
+        oracledb::ErrorKind::DbError(d)
+            if !matches!(d.code(), 28 | 1012 | 1089 | 1092 | 3113 | 3114 | 3135) =>
+        {
+            let mut se =
+                ScriptError::new(d.message().trim_end()).with_code(format!("ORA-{:05}", d.code()));
+            if !wrapped && d.offset() > 0 {
+                se = se.at_offset(d.offset());
+            }
+            Error::Statement(Box::new(se))
+        }
+        _ => Error::Connect(e.to_string()),
+    }
+}
+
 fn estimated_plan(c: &Connection, stmt: &str, autocommit: bool) -> Result<dbine_driver::Plan> {
     let id = statement_id();
-    let sql = format!("EXPLAIN PLAN SET STATEMENT_ID = '{id}' FOR {stmt}");
-    if script::has_bind_like(stmt) {
-        c.execute(&execute_immediate(&sql), &[]).map_err(err)?;
-    } else {
-        c.execute(&sql, &[]).map_err(err)?;
-    }
+    explain_into_plan_table(c, &id, stmt).map_err(err)?;
     let result = plan_rows(
         c,
         &format!(
@@ -3182,12 +3286,7 @@ fn estimated_plan(c: &Connection, stmt: &str, autocommit: bool) -> Result<dbine_
         );
         plan::tree(stmt, &rows, false, &raw)
     });
-    if let Err(e) = c.execute("DELETE FROM plan_table WHERE statement_id = :1", &[&id]) {
-        tracing::debug!("oracle: could not clean PLAN_TABLE: {e}");
-    }
-    if autocommit {
-        c.commit().map_err(err)?;
-    }
+    forget_plan(c, &id, autocommit)?;
     result
 }
 
@@ -4151,6 +4250,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn oracle_syntax_codes() {
+        assert!(
+            is_syntax(&ScriptError::new("x").with_code("ORA-00936"))
+                && is_syntax(&ScriptError::new("x").with_code("ORA-01756"))
+        );
+        assert!(
+            !is_syntax(&ScriptError::new("x").with_code("ORA-00942"))
+                && !is_syntax(&ScriptError::new("x").with_code("ORA-00904"))
+        );
+        assert_eq!(
+            plan_prefix("DBINE_1_2"),
+            "EXPLAIN PLAN SET STATEMENT_ID = 'DBINE_1_2' FOR "
+        );
+    }
 
     #[test]
     fn the_explorer_leaves_out_vector_index_internals() {

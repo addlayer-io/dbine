@@ -6419,7 +6419,7 @@ These are not engine limits:
 
 ## Code quality
 
-Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux. It is text analysis: it neither queries the server nor adds anything to the driver. Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
+Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux. It is text analysis: it neither queries the server nor adds anything to the driver. The one exception is **Check syntax**, on demand: the server parses the text without running it ([Syntax check](#syntax-check)). Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
 
 | Rule family | Engines |
 |---|---|
@@ -6460,6 +6460,99 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | Milvus, Ahnlich | A delete whose filter matches everything only because of the data (Milvus `id >= 0`, Ahnlich `(a != x)` when no entry has `x`) | The analysis doesn't read the data: it flags only the filters that match everything whatever the data. |
 | Weaviate | `model-call` in GraphQL sent as a string (`POST /v1/graphql`) | The query is a JSON string there: the rule reads GraphQL written as such, gRPC searches and the REST search API. |
 | Power BI (DAX) | `unqualified-column` and `qualified-measure` for names the script doesn't show | The analysis doesn't read the model: `qualified-measure` knows only the measures the script defines (`DEFINE MEASURE`), each with its table, and flags one only when it's written with that table; `unqualified-column` only the columns it writes with their table where only a column fits, in one table. The model's own measures and columns need the explorer's names in the editor, as `unknown-table` and `unknown-column` do for SQL. **Explicit pending item.** |
+
+## Syntax check
+
+Syntax errors come from two places ([`code-quality.md`](code-quality.md#syntax-errors)). The local parser underlines a statement while you type, with each engine's grammar, without asking the server. **Check syntax** (⌘⇧K) asks the server to parse the selection or the whole text without running any of it. Both report syntax errors only.
+
+`CREATE` and `ALTER` of tables and indexes are not checked locally on any engine, and on the server only where the check is a pure parse: SQL Server (`SET PARSEONLY`), ClickHouse and Timeplus Proton (`EXPLAIN AST`) and Google BigQuery (a dry run). Elsewhere DDL is never sent, and never run to check it, not even inside a rolled-back transaction: a `CREATE INDEX` would really build on a large production table. The server reports their errors when the statement runs.
+
+### Underlined while typing
+
+The parser is sqlparser-rs 0.62, with the grammar below. It reads queries, DML, `DROP TABLE`/`VIEW`/`INDEX` and plain `CREATE VIEW … AS` queries, only where DBine is sure it reads them as the engine does (the full list is in [`code-quality.md`](code-quality.md#underlined-while-typing)). An error at or after a construct the parser doesn't follow, although it's valid SQL of the engine, is never underlined: time travel (`AS OF`, `FOR SYSTEM_TIME`), `FOR NO KEY UPDATE`, `WITH ROLLUP`, `INTO OUTFILE`, `NEXT VALUE FOR`, T-SQL's `TOP` in DML and join hints, ClickHouse's `GLOBAL`, `ASOF` joins, sampling, PostgreSQL's XML functions, Oracle's `(+)` and the others in `src-tauri/src/lint/syntax.rs` (`UNSURE`).
+
+| Engine | Parser grammar |
+|---|---|
+| PostgreSQL, Greenplum, YugabyteDB, TimescaleDB, AlloyDB para PostgreSQL, Cloud SQL para PostgreSQL, Amazon Aurora PostgreSQL, Fujitsu Enterprise Postgres, Apache Cloudberry, Greengage DB, Yellowbrick, Amazon Aurora DSQL | PostgreSQL |
+| Amazon Redshift | Redshift |
+| MySQL, Amazon Aurora MySQL, Cloud SQL para MySQL | MySQL |
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL (statements without `;` too) |
+| SQLite, libSQL / Turso | SQLite |
+| Snowflake | Snowflake |
+| Google BigQuery | BigQuery |
+| ClickHouse | ClickHouse |
+| DuckDB, Archivos CSV / Parquet / JSON | DuckDB |
+| Apache Hive, Apache Impala, Cloudera CDP (Hive por HTTP) | Hive |
+| Databricks SQL, Azure Databricks | Databricks |
+| Spark Thrift Server, Apache Kyuubi | Spark SQL |
+| Oracle, Oracle Autonomous Database | Oracle |
+| Teradata | Teradata |
+
+**Tested:** for each grammar, the project's own SQL for its engines gives no syntax error: the statements of the drivers' tests, the create templates, the built-in snippets of their dialect and the sample databases' scripts (`src-tauri/src/lint/syntax_corpus_tests.rs`). Positions, placeholders and what is left alone are in `src-tauri/src/lint/tests.rs` and `src-tauri/src/lint/syntax.rs`. The corpus also holds valid SQL the parser doesn't follow (the constructs above, per grammar), which must not be underlined either. The corpus found the parser short on every engine's table and index DDL (column types, table, index and partition options), so that DDL is left alone on all of them; the forks with a grammar of their own left the list (below).
+
+### Not underlined while typing
+
+| Engine | Reason |
+|---|---|
+| CockroachDB, RisingWave, Materialize, EDB Postgres Advanced Server, KingbaseES, openGauss | Their own grammar on top of PostgreSQL's (time travel, streaming, Oracle compatibility): their extensions would read as errors. |
+| MariaDB, TiDB, OceanBase (MySQL), SingleStore, StarRocks, Apache Doris, VeloDB | Their own grammar on top of MySQL's (system versioning, `AS OF TIMESTAMP`, load labels…): their extensions would read as errors. |
+| Denodo, CrateDB, H2 (servidor PostgreSQL) | Their own SQL behind PostgreSQL's protocol. |
+| Databend, GreptimeDB, Manticore Search | Their own SQL behind MySQL's protocol. |
+| SAP ASE (Sybase), SAP SQL Anywhere | T-SQL variants the parser doesn't follow. |
+| Timeplus Proton | Streaming SQL. |
+| Actian Ingres, Actian Zen (Pervasive PSQL), Altibase, Amazon Athena, Amazon DynamoDB, Apache Calcite Avatica, Apache Drill, Apache Ignite 2, Apache Ignite 3, Apache IoTDB, Apache Phoenix, Archivos dBase (DBF), Arrow Flight SQL, Azure Cosmos DB, Couchbase, CUBRID, Dameng (DM), Dremio, Exasol, Firebird, GBase 8s, Google Cloud Spanner, HeavyDB (OmniSciDB), IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, IBM Informix, IBM Netezza, InfluxDB 1 (InfluxQL), InfluxDB 3 (SQL), InterSystems Caché, InterSystems IRIS, ksqlDB, LanceDB, Machbase, Microsoft Access, Mimer SQL, MonetDB, NuoDB, Ocient, ODBC (genérico), OpenLink Virtuoso, Oracle NetSuite (SuiteAnalytics Connect), OrientDB, Presto, Progress OpenEdge, SAP HANA, SAP MaxDB, SQream DB, Starburst, TDengine, TimechoDB, Trino, Vertica | The parser has no grammar for their SQL. |
+
+### Check syntax on the server
+
+The check runs on a read-only session of its own, closed afterwards, on at most 1,000 statements. It sends statements for 30 seconds at most, one round trip each: the ones left come back as not verified (time), with what was checked so far; a server that doesn't answer within 60 seconds fails the check. Nothing runs, so production connections ask nothing. A statement left out on purpose (below) comes back as not verified, with why: a mark on it and the message say so. The result counts as verified only the statements the server says it parsed.
+
+| Engine | How | Statements sent |
+|---|---|---|
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse | `SET PARSEONLY ON`, each batch alone, then `SET PARSEONLY OFF`. A probe first checks the server honours it; a server that doesn't gets no check. | Every batch, DDL included, except one that could switch PARSEONLY off and run the rest: it names a parse-mode word (`PARSEONLY`, `NOEXEC`, `FMTONLY`, `SHOWPLAN`) anywhere, a string or a comment too, in any letter case and with any invisible character between its letters (the server skips some inside a keyword), or holds a carriage return without a line feed or a space-like Unicode character (where the server could end a comment or a word elsewhere than DBine). It's left out, with why. |
+| PostgreSQL, CockroachDB, Amazon Redshift, Greenplum, YugabyteDB, TimescaleDB, KingbaseES, AlloyDB para PostgreSQL, Cloud SQL para PostgreSQL, Amazon Aurora PostgreSQL, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, openGauss, Apache Cloudberry, Greengage DB, Yellowbrick | A protocol prepare (a Parse message: one statement, never run), closed afterwards. A connection that uses only the simple query protocol gets no check. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES`, `TABLE`. |
+| Amazon Aurora DSQL | A protocol prepare, as on PostgreSQL. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES`, `TABLE`. |
+| MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL) | A server prepare (`COM_STMT_PREPARE`: one statement, never run), closed at once. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`. |
+| Oracle, Oracle Autonomous Database | `EXPLAIN PLAN` under DBine's own statement id; its `PLAN_TABLE` rows are removed afterwards. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. DDL, PL/SQL and SQL*Plus commands are never sent: on Oracle, parsing DDL runs it. |
+| SQLite | A prepare, never stepped. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `VALUES`. Never a `PRAGMA`: some act while they're prepared. |
+| libSQL / Turso | The server's `describe`: prepared, never stepped. | The same as SQLite; never a `PRAGMA`. |
+| DuckDB, Archivos CSV / Parquet / JSON | A guarded prepare of one statement: a text DuckDB reads as several is left unchecked and none of it runs (DuckDB's own prepare runs every statement but the last). | `SELECT`, `WITH`, `FROM`, `VALUES`, `PIVOT`, `UNPIVOT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| ClickHouse, Timeplus Proton | `EXPLAIN AST`: a pure parse, nothing looked up or run. | Every statement, DDL included. |
+| Trino, Presto, Starburst | `EXPLAIN (TYPE VALIDATE)`: analysed, never run. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| Google BigQuery | A dry run: validated, never run nor billed. | Every statement, DDL and DML included. |
+| Snowflake | `EXPLAIN USING JSON`: compiled, never run. Sent as one statement and only one (`MULTI_STATEMENT_COUNT=1`), whatever the account's default. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| Databricks SQL, Azure Databricks | `EXPLAIN` through the statements API: analysed, never run. A stopped SQL warehouse starts, as for the estimated plan. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| Google Cloud Spanner | `queryMode: PLAN` in a single-use read-only transaction: planned, never run. | `SELECT`, `WITH`. DML and DDL aren't sent. |
+| Firebird | A prepare, freed afterwards, never executed. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. DDL and PSQL blocks aren't sent. |
+| SAP HANA | A prepare, dropped afterwards, never executed. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+
+Each driver sends the user's statement as it is; the only text DBine adds is the fixed `EXPLAIN …` prefix and, on Oracle, its own statement id (`DBINE_` and digits). The one exception is an Oracle statement with bind-like names (`:x`): its `EXPLAIN PLAN` goes through an anonymous block that builds the text from quoted chunks, with every `'` doubled, and runs it with `EXECUTE IMMEDIATE`, as DBine already runs such statements in the editor. Each driver has a test with a statement holding `'`, `"`, `\` and `;`.
+
+### Without the server check
+
+| Engine | Reason |
+|---|---|
+| Babelfish for PostgreSQL | Its `PARSEONLY` depends on its escape-hatch settings. |
+| Denodo, RisingWave, Materialize, CrateDB, H2 (servidor PostgreSQL) | They parse SQL of their own behind PostgreSQL's protocol: not verified that their Parse reports a syntax error as PostgreSQL's does, without running anything. |
+| StarRocks, Apache Doris, VeloDB, Databend, GreptimeDB, Manticore Search | Not verified that their prepare parses the whole statement. |
+| Amazon Athena | Athena runs its `EXPLAIN` as a query execution of its own. |
+| The ODBC engines: ODBC (genérico), IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, SAP ASE (Sybase), SAP SQL Anywhere, Apache Hive, Apache Impala, IBM Informix, Teradata, Vertica, Exasol, IBM Netezza, Altibase, CUBRID, Dameng (DM), GBase 8s, Ocient, Spark Thrift Server, Apache Kyuubi, Cloudera CDP (Hive por HTTP), MonetDB, OpenLink Virtuoso, Actian Ingres, Mimer SQL, InterSystems IRIS, InterSystems Caché, Progress OpenEdge, Actian Zen (Pervasive PSQL), SQream DB, SAP MaxDB, Microsoft Access, Archivos dBase (DBF), NuoDB, HeavyDB (OmniSciDB), Machbase, Apache Ignite 2, Apache Ignite 3, Oracle NetSuite (SuiteAnalytics Connect) | The ODBC bridge has no prepare-only call yet, and Db2's `EXPLAIN` leaves rows in its explain tables. **Explicit pending item.** |
+| Dremio, Apache Drill, Apache Phoenix, Apache Calcite Avatica, Arrow Flight SQL, ksqlDB, TDengine, InfluxDB 1 (InfluxQL), InfluxDB 3 (SQL), Azure Cosmos DB, Couchbase, OrientDB, Amazon DynamoDB, Apache IoTDB, TimechoDB, LanceDB | **Explicit pending item:** no parse-only call is wired yet. |
+| A SQL Server that ignores `SET PARSEONLY` | Detected on each check, which then says it isn't available. |
+
+The editor says the check isn't available on these engines, and on an older driver host or Bastion that doesn't know the call.
+
+### Tested against real servers
+
+Each driver's live test (`tests/syntax.rs`, `#[ignore]`) checks that a text mixing a valid query, a syntax error, writes and DDL gives exactly the expected issue, that nothing ran (the rows its writes touch stay as they were and the table its DDL creates doesn't appear), and that a statement naming a missing table isn't a syntax error. It ran against:
+
+- SQL Server 2022, which also checks that the server honours `SET PARSEONLY`, and that batches hiding `SET PARSEONLY OFF` behind a lone carriage return, NBSPs or a plain line, sent on a read-write session, are left out: the table they would drop is still there;
+- PostgreSQL 16.15 and CockroachDB; the Aurora DSQL driver against a PostgreSQL 16 server (Aurora DSQL has no local server);
+- MySQL 8.4.11, MariaDB 11.8.9 and TiDB;
+- Oracle Database 26ai Free;
+- libSQL server, ClickHouse 26.9, Trino and Firebird;
+- the Google BigQuery and Cloud Spanner emulators. The BigQuery emulator's dry run accepts anything and the Spanner emulator can't return a syntax error (it answers "failed to marshal error message"), so there the tests check only that nothing ran and what was sent: every statement went to a BigQuery dry run, and only the queries were planned on Spanner (its DML and DDL aren't sent). The syntax error itself wasn't checked against either service.
+
+SQLite and DuckDB are tested against the library DBine ships, in the crates' regular tests. **Not checked live:** Snowflake, Databricks SQL and Azure Databricks, SAP HANA, YugabyteDB, Amazon Redshift, Presto and Timeplus Proton (no account or server was available; their tests skip without one). The other engines of each family run the same code as the one tested and weren't checked one by one.
 
 ## Document the database
 

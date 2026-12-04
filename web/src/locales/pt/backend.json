@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "a chave tem um valor composto em {0}: uma célula não é lida por ele",
   "la lectura no trajo la columna {0}": "a leitura não trouxe a coluna {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "a chave tem o campo {0}: o nome dele contém “.” ou começa com “$”, e não se lê uma célula por ele",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} aceita instruções de até {1} e esta ocupa {2} MiB: o valor é grande demais para ser gravado assim (um arquivo é gravado em hex, o dobro do seu tamanho)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} aceita instruções de até {1} e esta ocupa {2} MiB: o valor é grande demais para ser gravado assim (um arquivo é gravado em hex, o dobro do seu tamanho)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Há mais de {0} instruções: selecione uma parte para verificá-la.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "o servidor não respondeu em {0} s ao verificar a sintaxe; tente novamente.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "esta conexão usa apenas o protocolo simples: a sintaxe não é verificada no servidor",
+  "este motor no verifica la sintaxis en el servidor": "este motor não verifica a sintaxe no servidor",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "este servidor não respeita SET PARSEONLY: a sintaxe não é verificada no servidor",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "menciona {0}, o que mudaria o modo de análise do servidor",
+  "se acabó el tiempo de la verificación": "a verificação excedeu o tempo limite",
+  "tiene un espacio Unicode ambiguo ({0})": "tem um espaço Unicode ambíguo ({0})",
+  "tiene un retorno de carro sin salto de línea": "tem um retorno de carro sem quebra de linha"
 }

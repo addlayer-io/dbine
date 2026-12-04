@@ -758,6 +758,12 @@ pub enum Call {
         search: String,
         limit: u32,
     },
+    /// Verificar sintaxis (`Session::check_syntax`). A host published before
+    /// it answers `Unsupported`, which the app reads as not available.
+    CheckSyntax {
+        session: u64,
+        sql: String,
+    },
 }
 
 /// Host → app.
@@ -889,6 +895,8 @@ pub enum Reply {
     VectorSearch(dbine_driver::VectorSearchScript),
     /// Only ever answers `Call::LookupRows`, which only an app that knows it sends.
     LookupRows(Vec<dbine_driver::LookupRow>),
+    /// `check_syntax`: the issues and the statements the server parsed.
+    SyntaxIssues(dbine_driver::SyntaxReport),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -2115,6 +2123,14 @@ mod tests {
                 },
                 "CellValue",
             ),
+            (
+                70,
+                Call::CheckSyntax {
+                    session: 3,
+                    sql: "SELECT 1".into(),
+                },
+                "CheckSyntax",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -2161,6 +2177,77 @@ mod tests {
             rmp_serde::from_slice::<Call>(&body).unwrap(),
             Call::ScriptChanges { session: 3, .. }
         ));
+    }
+
+    #[test]
+    fn syntax_issues_round_trip() {
+        use dbine_driver::SyntaxIssue;
+        let v = vec![
+            SyntaxIssue {
+                statement_index: 1,
+                offset: Some(9),
+                message: "m".into(),
+            },
+            SyntaxIssue {
+                statement_index: 3,
+                offset: None,
+                message: "n".into(),
+            },
+        ];
+        let report = dbine_driver::SyntaxReport {
+            issues: v,
+            checked: vec![0, 1, 3],
+            skipped: vec![dbine_driver::SkippedUnit {
+                statement_index: 2,
+                reason: "r".into(),
+            }],
+        };
+        let body = rmp_serde::to_vec_named(&Reply::SyntaxIssues(report.clone())).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::SyntaxIssues(back) => assert_eq!(back, report),
+            o => panic!("{o:?}"),
+        }
+        // A report without `checked` (a host older than it): unknown, empty.
+        #[derive(Serialize)]
+        struct OldReport {
+            issues: Vec<SyntaxIssue>,
+        }
+        let old = rmp_serde::to_vec_named(&OldReport {
+            issues: report.issues.clone(),
+        })
+        .unwrap();
+        let back = rmp_serde::from_slice::<dbine_driver::SyntaxReport>(&old).unwrap();
+        assert_eq!((back.issues.len(), back.checked), (2, vec![]));
+        // An app older than `checked` reads a newer report.
+        #[derive(Deserialize)]
+        struct OlderApp {
+            issues: Vec<SyntaxIssue>,
+        }
+        let body = rmp_serde::to_vec_named(&report).unwrap();
+        assert_eq!(
+            rmp_serde::from_slice::<OlderApp>(&body)
+                .unwrap()
+                .issues
+                .len(),
+            2
+        );
+        // A newer host's issue, with a field this build doesn't know.
+        #[derive(Serialize)]
+        struct Newer {
+            statement_index: usize,
+            message: String,
+            line: u32,
+        }
+        let b = rmp_serde::to_vec_named(&Newer {
+            statement_index: 0,
+            message: "x".into(),
+            line: 2,
+        })
+        .unwrap();
+        assert_eq!(
+            rmp_serde::from_slice::<SyntaxIssue>(&b).unwrap().offset,
+            None
+        );
     }
 
     #[test]

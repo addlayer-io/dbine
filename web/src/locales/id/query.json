@@ -155,5 +155,15 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "Koneksi produksi: DBine meminta konfirmasi sebelum menjalankan perubahan"
+  "prodChipTip": "Koneksi produksi: DBine meminta konfirmasi sebelum menjalankan perubahan",
+  "checkSyntax": "Periksa sintaks",
+  "checkSyntaxTip": "Meminta server menganalisis pilihan, atau seluruhnya, tanpa menjalankannya (⌘⇧K). Pada sebagian besar mesin, CREATE dan ALTER untuk tabel dan indeks tidak diperiksa.",
+  "syntaxCheck": {
+    "clean": "Server tidak menemukan kesalahan sintaks",
+    "found_other": "Server menemukan {{count}} kesalahan sintaks",
+    "unchecked_other": "{{count}} pernyataan tidak diperiksa (CREATE atau ALTER untuk tabel dan indeks, blok, dan apa pun yang tidak dianalisis server tanpa menjalankannya)",
+    "skipped_other": "{{count}} pernyataan tidak diperiksa: {{reason}}",
+    "unavailable": "Pemeriksaan di server tidak tersedia untuk {{engine}}",
+    "failed": "Tidak dapat memeriksa sintaks: {{error}}"
+  }
 }

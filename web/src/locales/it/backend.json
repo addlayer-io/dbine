@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "la chiave ha un valore composto in {0}: una cella non si legge tramite essa",
   "la lectura no trajo la columna {0}": "la lettura non ha restituito la colonna {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "la chiave ha il campo {0}: il suo nome contiene «.» o inizia con «$», e una cella non si legge tramite esso",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accetta istruzioni fino a {1} e questa occupa {2} MiB: il valore è troppo grande per essere scritto così (un file si scrive in hex, il doppio della sua dimensione)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accetta istruzioni fino a {1} e questa occupa {2} MiB: il valore è troppo grande per essere scritto così (un file si scrive in hex, il doppio della sua dimensione)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Ci sono più di {0} istruzioni: seleziona una parte per verificarla.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "il server non ha risposto entro {0} s durante la verifica della sintassi; riprova.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "questa connessione usa solo il protocollo semplice: la sintassi non viene verificata sul server",
+  "este motor no verifica la sintaxis en el servidor": "questo motore non verifica la sintassi sul server",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "questo server non rispetta SET PARSEONLY: la sintassi non viene verificata sul server",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "menziona {0}, che cambierebbe la modalità di analisi del server",
+  "se acabó el tiempo de la verificación": "la verifica è scaduta",
+  "tiene un espacio Unicode ambiguo ({0})": "contiene uno spazio Unicode ambiguo ({0})",
+  "tiene un retorno de carro sin salto de línea": "contiene un ritorno a capo (CR) senza avanzamento riga"
 }

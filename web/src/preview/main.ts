@@ -775,6 +775,8 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
   if (view === 'query' && params.get('sample') === 'editor') installEditorSample();
   // view=query&paste=1: format on paste turned on.
   if (view === 'query' && params.get('paste') === '1') useSettingsStore().values['editor.format.onPaste'] = true;
+  // view=query&lint=off: "Revisar el código mientras escribo" off ("Verificar sintaxis" still marks).
+  if (view === 'query' && params.get('lint') === 'off') useSettingsStore().values['lint.enabled'] = false;
   // view=query&sample=q: a KDB+-like connection, for q's highlighting and completion.
   if (view === 'query' && params.get('sample') === 'q') installQSample();
   // view=query&sample=dax: a Power BI-like connection, for DAX's highlighting and completion.

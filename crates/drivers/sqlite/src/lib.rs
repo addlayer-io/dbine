@@ -15,6 +15,7 @@ mod read_only;
 pub mod rename;
 pub mod schema;
 pub mod stats;
+pub mod syntax;
 pub mod transfer;
 pub mod vector;
 
@@ -34,6 +35,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Batch, Connection, ErrorCode, InterruptHandle, OpenFlags, OptionalExtension};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use syntax::{is_syntax, CHECKED};
 
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
     vec![Arc::new(SqliteDriver { info: info() })]
@@ -126,10 +128,7 @@ impl Driver for SqliteDriver {
     /// sqlite3's: `;` outside quotes and comments (`[name]` and `` `name` ``
     /// too), trigger bodies kept whole until their `END`.
     fn script_dialect(&self) -> ScriptDialect {
-        ScriptDialect {
-            bracket_idents: true,
-            ..ScriptDialect::generic()
-        }
+        dialect()
     }
 
     /// One statement per call on the tab's connection, which keeps its
@@ -400,6 +399,14 @@ impl SqliteSession {
     }
 }
 
+/// sqlite3's script dialect (see `Driver::script_dialect`).
+fn dialect() -> ScriptDialect {
+    ScriptDialect {
+        bracket_idents: true,
+        ..ScriptDialect::generic()
+    }
+}
+
 /// A row of [`objects_page::COLUMNS`].
 fn objects_page_row(
     r: &rusqlite::Row,
@@ -413,6 +420,34 @@ const NO_PROCESSES: &str = "SQLite es una base embebida en un archivo: no hay un
 
 #[async_trait]
 impl Session for SqliteSession {
+    /// "Verificar sintaxis": each query and DML statement is prepared,
+    /// never stepped (finalized when dropped). DDL and PRAGMAs aren't.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = dialect();
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let todo: Vec<(usize, String)> = units_to_check(&units, &d, CHECKED)
+            .into_iter()
+            .map(|(i, u)| (i, u.text.clone()))
+            .collect();
+        self.with(move |c| {
+            let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
+            for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
+                let issue = match c.prepare(text) {
+                    Ok(_) => None,
+                    Err(e) => issue_from(*i, text, 0, stmt_err(e, text), is_syntax)?,
+                };
+                report.parsed(*i, issue);
+            }
+            Ok(report)
+        })
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         Ok(format!("SQLite {}", rusqlite::version()))
     }
@@ -1269,6 +1304,28 @@ fn cell(v: ValueRef<'_>) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sqlite_syntax_messages() {
+        assert!(
+            is_syntax(&ScriptError::new("near \"from\": syntax error"))
+                && is_syntax(&ScriptError::new("incomplete input"))
+                && is_syntax(&ScriptError::new("unrecognized token: \"'abc\""))
+        );
+        assert!(!is_syntax(&ScriptError::new("no such table: x")));
+    }
+
+    /// A PRAGMA can act while it's prepared (a flag such as
+    /// `recursive_triggers` is set then), and DDL is never sent.
+    #[test]
+    fn only_queries_and_dml_are_prepared() {
+        for w in ["pragma", "create", "alter", "attach", "vacuum", "drop"] {
+            assert!(!CHECKED.contains(&w), "{w}");
+        }
+        assert!(["select", "with", "insert", "update", "delete", "replace"]
+            .iter()
+            .all(|w| CHECKED.contains(w)));
+    }
 
     #[test]
     fn every_monitor_metric_says_what_it_is() {

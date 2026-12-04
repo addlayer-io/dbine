@@ -901,6 +901,15 @@ fn statements(sql: &str) -> Vec<(String, usize)> {
         .collect()
 }
 
+/// What "Verificar sintaxis" sends before each statement: a pure parse
+/// (no table is looked up, nothing runs).
+const PARSE_ONLY: &str = "EXPLAIN AST ";
+
+/// A syntax error: `Code: 62` (SYNTAX_ERROR).
+fn is_syntax(e: &ScriptError) -> bool {
+    e.code.as_deref() == Some("62")
+}
+
 /// A statement of `script` (at byte `start`) failed: ClickHouse's error
 /// code, and where (`failed at position N`, 1-based, in the statement).
 fn stmt_err(e: Error, script: &str, start: usize) -> Error {
@@ -1347,6 +1356,42 @@ fn text(v: &Value) -> String {
 
 #[async_trait]
 impl Session for ClickHouseSession {
+    /// "Verificar sintaxis": `EXPLAIN AST` of each statement, a pure parse
+    /// of any kind of statement (DDL too): nothing is looked up or run.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = dialect();
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &d, &[]) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let sent = format!("{PARSE_ONLY}{}", u.text);
+            let r = match self.send(&sent, &[], false).await {
+                Ok(Body::Rows(resp)) => read_rows(resp, &mut QueryOutcome::default(), 1, false)
+                    .await
+                    .map(|_| ()),
+                Ok(_) => Ok(()),
+                Err(e) => Err(e),
+            };
+            self.done();
+            let issue = match r {
+                Ok(()) => None,
+                Err(e) => issue_from(
+                    i,
+                    &u.text,
+                    PARSE_ONLY.len(),
+                    stmt_err(e, &sent, 0),
+                    is_syntax,
+                )?,
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -1894,6 +1939,13 @@ impl Session for ClickHouseSession {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clickhouse_syntax_is_code_62() {
+        use super::{is_syntax, ScriptError};
+        assert!(is_syntax(&ScriptError::new("x").with_code("62")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("60")));
+    }
+
     #[test]
     fn use_statements_name_their_database() {
         assert_eq!(use_target("USE wv_db2").as_deref(), Some("wv_db2"));

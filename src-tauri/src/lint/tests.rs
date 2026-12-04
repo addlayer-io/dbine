@@ -1,4 +1,5 @@
 use super::*;
+use sqlparser::parser::ParserError;
 
 fn pg() -> Profile {
     Profile::Sql(ScriptDialect::postgres(), Flavor::Postgres)
@@ -2407,4 +2408,160 @@ fn helixdb_mixed_script() {
     );
     // A `;` alone after another on its line, being typed.
     clean(h, "MATCH (n:Doc) RETURN n; ;");
+}
+
+/// The texts the `syntax` rule underlines in `script`.
+fn under(p: Profile, g: Grammar, script: &str) -> Vec<String> {
+    lint_with(script, p, Some(g))
+        .into_iter()
+        .filter(|f| f.rule == "syntax")
+        .map(|f| script[f.start..f.end].to_string())
+        .collect()
+}
+
+#[test]
+fn a_syntax_error_is_underlined_where_the_parser_stopped() {
+    assert_eq!(
+        under(pg(), Grammar::Postgres, "select 1;\nselect a, from t"),
+        ["from"]
+    );
+    // The end: its last token.
+    assert_eq!(under(pg(), Grammar::Postgres, "select a from"), ["from"]);
+    assert_eq!(
+        under(pg(), Grammar::Postgres, "update t set a = 1 where"),
+        ["where"]
+    );
+    assert_eq!(
+        under(ms(), Grammar::MsSql, "SELECT TOP 10 * FORM t"),
+        ["FORM"]
+    );
+    // A tokenizer error, at the quote.
+    assert_eq!(under(pg(), Grammar::Postgres, "select 'abc"), ["'abc"]);
+    let f = lint_with("select a, from t", pg(), Some(Grammar::Postgres)).remove(0);
+    assert_eq!(
+        f.params,
+        vec![
+            ("near", "from".to_string()),
+            ("detail", "Expected an expression, found: from".to_string())
+        ]
+    );
+}
+
+#[test]
+fn positions_survive_multibyte_crlf_tabs_and_the_end() {
+    let s = "SELECT 'ñandú' AS x, FROM t";
+    let f = lint_with(s, pg(), Some(Grammar::Postgres))
+        .into_iter()
+        .find(|f| f.rule == "syntax")
+        .unwrap();
+    let at = s.find("FROM").unwrap();
+    assert_eq!((f.start, f.end), (at, at + 4));
+    assert_eq!(
+        under(pg(), Grammar::Postgres, "select 1\r\nfrom t\r\nwher x"),
+        ["x"]
+    );
+    assert_eq!(
+        under(pg(), Grammar::Postgres, "select\t1,\tfrom t"),
+        ["from"]
+    );
+}
+
+/// Valid SQL the parser doesn't follow (another engine's extensions): an
+/// error at or after such a construct is never underlined; one before it
+/// still is.
+#[test]
+fn errors_at_or_after_an_unsure_construct_are_left_alone() {
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "SELECT * FROM t AS OF SYSTEM TIME '-10s'"
+    )
+    .is_empty());
+    assert_eq!(
+        under(
+            pg(),
+            Grammar::Postgres,
+            "SELECT a, FROM t AS OF SYSTEM TIME '-10s'"
+        ),
+        ["FROM"]
+    );
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "SELECT j.id FROM t1 JOIN t2 USING (id) AS j"
+    )
+    .is_empty());
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "SELECT a FROM t ORDER BY a USING >"
+    )
+    .is_empty());
+    assert!(under(ms(), Grammar::MsSql, "DELETE TOP (10) FROM t").is_empty());
+    assert!(under(
+        my(),
+        Grammar::MySql,
+        "UPDATE t1, t2 SET t1.a = t2.a WHERE t1.id = t2.id"
+    )
+    .is_empty());
+    assert_eq!(
+        under(my(), Grammar::MySql, "UPDATE t SET a = 1 WHERE"),
+        ["WHERE"]
+    );
+    // `BY NAME` is DuckDB's, after a set operation or an INSERT's table:
+    // a GROUP BY, ORDER BY or PARTITION BY of a column `name` is checked.
+    for g in [Grammar::Postgres, Grammar::DuckDb] {
+        assert_eq!(
+            under(
+                pg(),
+                g,
+                "SELECT name FROM t GROUP BY name HAVNG count(*) > 1"
+            ),
+            ["HAVNG"],
+            "{g:?}"
+        );
+    }
+}
+
+#[test]
+fn parser_limits_are_not_errors() {
+    let deep = format!("select {}1{}", "(".repeat(60), ")".repeat(60));
+    assert!(under(pg(), Grammar::Postgres, &deep).is_empty());
+    // The error is on the mask.
+    assert!(under(ms(), Grammar::MsSql, "SELECT TOP {{n}} * FROM t").is_empty());
+    // On a marker.
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "select * from t where a = :desde and b = ?"
+    )
+    .is_empty());
+    assert_eq!(
+        syntax::place(
+            "x",
+            &ParserError::ParserError("CREATE X is not supported at Line: 1, Column: 1".into())
+        ),
+        None
+    );
+}
+
+#[test]
+fn valid_statements_and_the_rule_off_give_nothing() {
+    assert!(under(
+        pg(),
+        Grammar::Postgres,
+        "create table t (id bigint generated always as identity primary key, nombre varchar(100) not null);\nselect a from t where a = @x"
+    )
+    .is_empty());
+    assert!(lint("select a, from t", pg())
+        .iter()
+        .all(|f| f.rule != "syntax"));
+}
+
+#[test]
+fn checking_stops_at_the_budget() {
+    let unit = "select a, from t";
+    let s = format!("{unit};\n").repeat(syntax::MAX_CHECKED / unit.len() + 1000);
+    let n = under(pg(), Grammar::Postgres, &s).len();
+    assert!(n > 0 && n < s.matches(';').count());
 }

@@ -30,6 +30,7 @@ mod search;
 mod security;
 mod stats;
 mod structure;
+mod syntax;
 mod transfer;
 mod variant;
 mod vector;
@@ -1744,6 +1745,12 @@ impl Session for SqlServerSession {
             Err(_) if self.cancelled.swap(false, Ordering::SeqCst) => Err(Error::Cancelled),
             other => other,
         }
+    }
+
+    /// "Verificar sintaxis": `SET PARSEONLY ON`, each batch parsed and
+    /// neither compiled nor run (see `syntax`).
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        self.parse_only(sql).await
     }
 
     /// `@@TRANCOUNT` and `XACT_STATE()` (-1: only a rollback ends it).

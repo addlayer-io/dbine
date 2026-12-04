@@ -649,8 +649,9 @@ Events:
 
 | Command | args | Returns |
 |---|---|---|
-| `lint_script` | `{ connection_id, sql }` | `LintFinding[]` |
+| `lint_script` | `{ connection_id, sql, skip_syntax? }` | `LintFinding[]` |
 | `lint_rules` | — | `Rule[]` |
+| `check_syntax` | `{ connection_id, database?, sql }` | `SyntaxCheck` |
 
 - `LintFinding`: `{ rule, severity, start, end, line, params }`. `start` and
   `end` are JS string indexes (UTF-16), `line` is the line of `start` (from 1)
@@ -661,8 +662,27 @@ Events:
   `mongodb`, `couchdb`, `search`, `redis`, `etcd`, `cypher`, `dax`, `qdrant`,
   `chroma`, `milvus`, `pinecone`, `weaviate`, `ahnlich`, `lancedb`,
   `helixdb`).
-- It is text analysis only: it doesn't query the database. Each rule's texts
-  are in the interface.
+- `lint_script` is text analysis only: it doesn't query the database. Each
+  rule's texts are in the interface. On engines with a parser grammar, the
+  `syntax` rule also reads each statement it can be sure of;
+  `skip_syntax: true` (the rule is off in Settings) skips that parse.
+- `check_syntax` ("Verificar sintaxis") asks the server to parse `sql`
+  without running any of it. `SyntaxCheck`: `{ supported, findings, checked,
+  skipped }`, with findings of rule `syntax-server`.
+  - `checked`: `{ start, end, line }[]`, the statements the server really
+    parsed, at UTF-16 offsets of `sql`. The others weren't sent (DDL where
+    parsing could run it, a parse-mode switch, a block). An older driver
+    host or Bastion answers it empty: unknown, none reads as verified.
+  - `skipped`: `{ start, end, line, reason }[]`, the statements the check
+    left out on purpose, with why (`reason`: a backend message, in
+    Spanish): a SQL Server batch that could switch `PARSEONLY` off, the
+    statements left when the drivers' 30 s budget runs out.
+  - It runs on a dedicated read-only session, dropped after the check. The
+    drivers send statements for 30 s at most; a server that doesn't answer
+    within 60 s fails the check.
+  - A text with more than 1000 statements is refused.
+  - `supported: false` when the engine, or an older driver host or Bastion,
+    has no server check.
 
 ## Document the database ([`database-docs.md`](database-docs.md))
 

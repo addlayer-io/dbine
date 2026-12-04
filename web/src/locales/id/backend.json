@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "kunci bernilai komposit pada {0}: sel tidak dibaca berdasarkan itu",
   "la lectura no trajo la columna {0}": "pembacaan tidak membawa kolom {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "kunci memiliki bidang {0}: namanya mengandung \".\" atau diawali \"$\", sehingga sel tidak dibaca lewat bidang itu",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} menerima pernyataan hingga {1} dan yang ini berukuran {2} MiB: nilainya terlalu besar untuk ditulis seperti ini (file ditulis dalam hex, dua kali ukurannya)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} menerima pernyataan hingga {1} dan yang ini berukuran {2} MiB: nilainya terlalu besar untuk ditulis seperti ini (file ditulis dalam hex, dua kali ukurannya)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Ada lebih dari {0} pernyataan: pilih sebagian untuk memeriksanya.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "server tidak merespons dalam {0} dtk saat memeriksa sintaks; coba lagi.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "koneksi ini hanya menggunakan protokol sederhana: sintaks tidak diperiksa di server",
+  "este motor no verifica la sintaxis en el servidor": "mesin ini tidak memeriksa sintaks di server",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "server ini tidak mengikuti SET PARSEONLY: sintaks tidak diperiksa di server",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "menyebut {0}, yang akan mengubah mode analisis server",
+  "se acabó el tiempo de la verificación": "waktu verifikasi habis",
+  "tiene un espacio Unicode ambiguo ({0})": "memiliki spasi Unicode yang ambigu ({0})",
+  "tiene un retorno de carro sin salto de línea": "memiliki carriage return tanpa line feed"
 }

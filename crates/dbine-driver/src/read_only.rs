@@ -574,11 +574,8 @@ fn unsafe_to_plan(sql: &str, dialect: &ScriptDialect) -> Option<String> {
             return kw.map(|k| k.to_uppercase());
         }
         let toks = name_tokens(stmt, dialect);
-        if let Some(t) = toks.iter().find(|t| {
-            t.kind == TokenKind::Name
-                && PLAN_MODE_WORDS.contains(&t.text.to_ascii_lowercase().as_str())
-        }) {
-            return Some(t.text.to_uppercase());
+        if let Some(w) = plan_word(&toks) {
+            return Some(w);
         }
         if toks.iter().enumerate().any(|(i, t)| {
             t.kind == TokenKind::Name
@@ -592,6 +589,67 @@ fn unsafe_to_plan(sql: &str, dialect: &ScriptDialect) -> Option<String> {
         return stmts.iter().find_map(|s| statement_write(s, dialect));
     }
     None
+}
+
+/// The first parse-mode word (`PLAN_MODE_WORDS`: SHOWPLAN_*, NOEXEC,
+/// FMTONLY, PARSEONLY) of `sql` outside strings and comments (versioned
+/// comments read as code), uppercase. A check that parses without running
+/// (`Session::check_syntax`) must never send one: it would switch the
+/// session back to running statements.
+pub fn plan_mode_word(sql: &str, dialect: &ScriptDialect) -> Option<String> {
+    plan_word(&name_tokens(&expose_versioned(sql, dialect), dialect))
+}
+
+/// The words that switch SQL Server's parse mode, as a server that folds
+/// case reads them (`SHOWPLAN` covers every `SHOWPLAN_*`).
+const PARSE_MODE_WORDS: &[&str] = &["PARSEONLY", "NOEXEC", "FMTONLY", "SHOWPLAN"];
+
+/// Why `sql` must not reach a check that parses under a session mode (SQL
+/// Server's `SET PARSEONLY`), as "no se verificó" says it; `None`: it may.
+/// The server must never be able to switch the mode off and run what
+/// follows, and it would if it read the text differently from DBine. So the
+/// text is left out when:
+/// - a parse-mode word appears anywhere in it, strings and comments
+///   included, in any letter case, Unicode case folding too (`ſ` is an `S`
+///   to a server that ignores case), with any character but printable
+///   ASCII between its letters (the server skips some invisible ones);
+/// - a carriage return without a line feed, or a space-like Unicode
+///   character, could make the server end a comment or a word where DBine
+///   doesn't.
+pub fn parse_mode_switch(sql: &str, dialect: &ScriptDialect) -> Option<String> {
+    if has_lone_cr(sql) {
+        return Some("tiene un retorno de carro sin salto de línea".into());
+    }
+    if let Some(c) = ambiguous_space(sql) {
+        let code = format!("U+{:04X}", c as u32);
+        return Some(format!("tiene un espacio Unicode ambiguo ({code})"));
+    }
+    let word = plan_mode_word(sql, dialect).or_else(|| {
+        // Uppercased, then without anything but printable ASCII: SQL Server
+        // skips some invisible characters inside a keyword (U+034F, U+200D,
+        // U+2060, U+FE0F…), so `PARSE<any of them>ONLY` must match too.
+        let folded: String = sql
+            .chars()
+            .flat_map(char::to_uppercase)
+            .filter(|c| c.is_ascii_graphic() || *c == ' ')
+            .collect();
+        PARSE_MODE_WORDS
+            .iter()
+            .find(|w| folded.contains(*w))
+            .map(|w| w.to_string())
+    })?;
+    Some(format!(
+        "menciona {word}, que cambiaría el modo de análisis del servidor"
+    ))
+}
+
+fn plan_word(toks: &[crate::sql::NameToken]) -> Option<String> {
+    toks.iter()
+        .find(|t| {
+            t.kind == TokenKind::Name
+                && PLAN_MODE_WORDS.contains(&t.text.to_ascii_lowercase().as_str())
+        })
+        .map(|t| t.text.to_uppercase())
 }
 
 fn first_keyword(stmt: &str, dialect: &ScriptDialect) -> Option<String> {
@@ -1048,6 +1106,15 @@ impl Session for ReadOnlySession {
         req: &crate::cell::CellRequest,
     ) -> Result<crate::cell::CellValue> {
         self.inner.cell_value(req).await
+    }
+    /// The check only parses: prepare- and plan-based engines have no mode
+    /// to switch back, and the one that parses under a session mode (SQL
+    /// Server's `SET PARSEONLY`) leaves out, with its reason, every batch
+    /// that trips [`parse_mode_switch`], with its own split of the text
+    /// (which only the driver knows), and checks the rest. So the whole
+    /// text goes through, rather than refusing it for one statement.
+    async fn check_syntax(&mut self, sql: &str) -> Result<crate::syntax::SyntaxReport> {
+        self.inner.check_syntax(sql).await
     }
     async fn dependents(
         &mut self,
@@ -1550,6 +1617,22 @@ mod tests {
                 ..Default::default()
             })
         }
+
+        async fn check_syntax(
+            &mut self,
+            sql: &str,
+        ) -> crate::error::Result<crate::syntax::SyntaxReport> {
+            self.0.lock().unwrap().push(format!("syntax {sql}"));
+            Ok(crate::syntax::SyntaxReport {
+                issues: vec![crate::syntax::SyntaxIssue {
+                    statement_index: 0,
+                    offset: None,
+                    message: "m".into(),
+                }],
+                checked: vec![0],
+                skipped: vec![],
+            })
+        }
     }
 
     #[test]
@@ -1602,6 +1685,102 @@ mod tests {
             1
         );
         assert_eq!(*log.lock().unwrap(), ["lookup paises"]);
+    }
+
+    fn syntax_recorder() -> (
+        super::ReadOnlySession,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            crate::sql::ScriptDialect::tsql(),
+        );
+        (ro, log)
+    }
+
+    #[test]
+    fn check_syntax_passes_through_read_only() {
+        use crate::Session;
+        let (mut ro, log) = syntax_recorder();
+        let r = ready(ro.check_syntax("SELECT 1")).unwrap();
+        assert_eq!((r.issues.len(), r.checked), (1, vec![0]));
+        assert_eq!(*log.lock().unwrap(), ["syntax SELECT 1"]);
+    }
+
+    /// The wrapper doesn't refuse a whole text for one statement: the
+    /// driver whose check runs under a session mode (SQL Server) leaves out,
+    /// with its reason, each batch that trips [`super::parse_mode_switch`],
+    /// and checks the rest. Prepare- and plan-based checks have no mode.
+    #[test]
+    fn check_syntax_leaves_parse_mode_switches_to_the_driver() {
+        use crate::Session;
+        let (mut ro, log) = syntax_recorder();
+        let text = "SELECT 1\nGO\nSET NOEXEC ON\nGO\nSELECT\u{a0}2 -- x\rSELECT 3";
+        assert!(ready(ro.check_syntax(text)).is_ok());
+        assert_eq!(*log.lock().unwrap(), [format!("syntax {text}")]);
+    }
+
+    /// What could make a server checking under `SET PARSEONLY` switch it
+    /// off and run the rest: a parse-mode word anywhere (strings, comments
+    /// and any letter case included), or a character that could make the
+    /// server end a comment or a word where DBine doesn't.
+    #[test]
+    fn parse_mode_switch_finds_what_could_switch_the_server_back() {
+        use crate::sql::ScriptDialect;
+        let t = ScriptDialect::tsql();
+        for s in [
+            "SELECT 1 --x\rSET PARSEONLY OFF\rDROP TABLE dbo.t",
+            "SELECT 1\nSET PARSEONLY OFF\nDROP TABLE dbo.t",
+            "SET\u{a0}PARSEONLY\u{a0}OFF\nDROP TABLE dbo.t",
+            "SELECT 'x' AS [set parseonly off]",
+            "-- fmtonly\nSELECT 1",
+            "SET PAR\u{17f}EONLY OFF",
+            "set showplan_text on",
+            "SET NOEXEC OFF",
+        ] {
+            assert!(super::parse_mode_switch(s, &t).is_some(), "{s:?}");
+        }
+        // Invisible characters SQL Server skips inside a keyword: under
+        // PARSEONLY, `SET PARSE<c>ONLY OFF` switches it off for each.
+        for c in [
+            '\u{34f}', '\u{180e}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202c}',
+            '\u{2060}', '\u{2061}', '\u{2063}', '\u{fe0f}', '\u{0}', '\u{7}',
+        ] {
+            let s = format!("SELECT 1\nSET PARSE{c}ONLY OFF\nDROP TABLE dbo.t");
+            assert!(
+                super::parse_mode_switch(&s, &t).is_some(),
+                "U+{:04X}",
+                c as u32
+            );
+        }
+        assert_eq!(
+            super::parse_mode_switch("SELECT 1\r\nFROM t\nWHERE a = 'b'", &t),
+            None
+        );
+        assert!(super::parse_mode_switch("SET PARSEONLY OFF", &t)
+            .unwrap()
+            .contains("PARSEONLY"));
+    }
+
+    #[test]
+    fn plan_mode_word_reads_code_only() {
+        use crate::sql::ScriptDialect;
+        let t = ScriptDialect::tsql();
+        assert_eq!(
+            super::plan_mode_word("SET NOEXEC OFF\nSELECT 1", &t).as_deref(),
+            Some("NOEXEC")
+        );
+        assert_eq!(
+            super::plan_mode_word("SELECT 'parseonly' -- fmtonly\n", &t),
+            None
+        );
+        // A versioned comment is code.
+        assert_eq!(
+            super::plan_mode_word("SELECT 1 /*!50000 parseonly */", &ScriptDialect::mysql())
+                .as_deref(),
+            Some("PARSEONLY")
+        );
     }
 
     #[test]

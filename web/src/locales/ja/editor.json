@@ -23,7 +23,8 @@
     "detectParams": "実行時にパラメーターを確認",
     "editParams": "パラメーターを編集…",
     "click": "クリック",
-    "noFormat": "整形から除外"
+    "noFormat": "整形から除外",
+    "checkSyntax": "構文を確認"
   },
   "nav": {
     "notFound": "タブのデータベースに、その名前のテーブル、ビュー、ルーチンはありません。",

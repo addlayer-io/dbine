@@ -23,7 +23,8 @@
     "detectParams": "Pytaj o parametry przy uruchamianiu",
     "editParams": "Edytuj parametry…",
     "click": "kliknięcie",
-    "noFormat": "Wyklucz z formatowania"
+    "noFormat": "Wyklucz z formatowania",
+    "checkSyntax": "Sprawdź składnię"
   },
   "nav": {
     "notFound": "W bazie karty nie ma tabeli, widoku ani procedury o tej nazwie.",

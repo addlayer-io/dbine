@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "klucz ma w {0} wartość złożoną: komórki nie odczytuje się według niej",
   "la lectura no trajo la columna {0}": "odczyt nie zwrócił kolumny {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "klucz ma pole {0}: jego nazwa zawiera „.” lub zaczyna się od „$”, więc komórka nie jest przez nie odczytywana",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} przyjmuje instrukcje do {1}, a ta zajmuje {2} MiB: wartość jest za duża, aby zapisać ją w ten sposób (plik jest zapisywany w hex, dwukrotnie większy od swojego rozmiaru)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} przyjmuje instrukcje do {1}, a ta zajmuje {2} MiB: wartość jest za duża, aby zapisać ją w ten sposób (plik jest zapisywany w hex, dwukrotnie większy od swojego rozmiaru)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Instrukcji jest więcej niż {0}: zaznacz fragment, aby go sprawdzić.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "serwer nie odpowiedział w ciągu {0} s podczas sprawdzania składni; spróbuj ponownie.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "to połączenie używa tylko prostego protokołu: składnia nie jest sprawdzana na serwerze",
+  "este motor no verifica la sintaxis en el servidor": "ten silnik nie sprawdza składni na serwerze",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "ten serwer nie respektuje SET PARSEONLY: składnia nie jest sprawdzana na serwerze",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "wspomina o {0}, co zmieniłoby tryb analizy serwera",
+  "se acabó el tiempo de la verificación": "upłynął limit czasu sprawdzania",
+  "tiene un espacio Unicode ambiguo ({0})": "zawiera niejednoznaczną spację Unicode ({0})",
+  "tiene un retorno de carro sin salto de línea": "zawiera powrót karetki bez wysuwu wiersza"
 }

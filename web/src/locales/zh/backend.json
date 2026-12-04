@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "该键在 {0} 中是复合值：无法据此读取单元格",
   "la lectura no trajo la columna {0}": "读取结果中没有列 {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "键包含字段 {0}：其名称含有“.”或以“$”开头，因此无法通过它读取单元格",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} 接受的语句最大为 {1}，而此语句占用 {2} MiB：该值太大，无法以这种方式写入（文件以 hex 写入，大小翻倍）"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} 接受的语句最大为 {1}，而此语句占用 {2} MiB：该值太大，无法以这种方式写入（文件以 hex 写入，大小翻倍）",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "语句超过 {0} 条：请选择一部分进行检查。",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "服务器在检查语法时 {0} 秒内未响应；请重试。",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "此连接仅使用简单协议：不在服务器上检查语法",
+  "este motor no verifica la sintaxis en el servidor": "此引擎不在服务器上检查语法",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "此服务器不支持 SET PARSEONLY：不在服务器上检查语法",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "其中提到了 {0}，这会改变服务器的解析模式",
+  "se acabó el tiempo de la verificación": "验证超时",
+  "tiene un espacio Unicode ambiguo ({0})": "其中含有易混淆的 Unicode 空格（{0}）",
+  "tiene un retorno de carro sin salto de línea": "其中含有没有换行符的回车符"
 }

@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ имеет составное значение в {0}: ячейка по нему не читается",
   "la lectura no trajo la columna {0}": "при чтении не вернулся столбец {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "в ключе есть поле {0}: его имя содержит «.» или начинается с «$», и ячейка по нему не читается",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} принимает инструкции размером до {1}, а эта занимает {2} МиБ: значение слишком велико, чтобы записать его так (файл записывается в hex, вдвое больше его размера)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} принимает инструкции размером до {1}, а эта занимает {2} МиБ: значение слишком велико, чтобы записать его так (файл записывается в hex, вдвое больше его размера)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Инструкций больше {0}: выделите часть, чтобы проверить её.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "сервер не ответил за {0} с при проверке синтаксиса; повторите попытку.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "это подключение использует только простой протокол: синтаксис не проверяется на сервере",
+  "este motor no verifica la sintaxis en el servidor": "этот движок не проверяет синтаксис на сервере",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "этот сервер не учитывает SET PARSEONLY: синтаксис не проверяется на сервере",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "в ней упоминается {0}, что изменило бы режим анализа сервера",
+  "se acabó el tiempo de la verificación": "время проверки истекло",
+  "tiene un espacio Unicode ambiguo ({0})": "в ней есть неоднозначный пробел Unicode ({0})",
+  "tiene un retorno de carro sin salto de línea": "в ней есть возврат каретки без перевода строки"
 }

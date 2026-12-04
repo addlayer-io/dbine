@@ -894,6 +894,18 @@ SELECT id,   name
   press ⌃Space and pick `nofmt`, or right-click › **Exclude from
   formatting**: the selection is wrapped in them, unchanged.
 
+## Syntax check
+
+On the SQL engines with a parser grammar, the editor underlines a statement
+its engine's parser can't read while you type, only where it's sure it reads
+the statement as the engine does. **Check syntax** (⌘⇧K, the toolbar button,
+right-click › **Check syntax** or the command palette) asks the server to
+parse the selection, or the whole text, without running any of it; its marks
+go away on the next edit. In other editors (notebook cells, consoles that
+aren't SQL), ⌘⇧K keeps deleting the line. What each one checks, and on which
+engines:
+[Code quality › Syntax errors](code-quality.md#syntax-errors).
+
 ## Snippets
 
 Type an abbreviation and press **Tab**: it expands and the cursor lands in

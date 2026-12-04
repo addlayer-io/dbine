@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "la clé a une valeur composite dans {0} : une cellule n'est pas lue par elle",
   "la lectura no trajo la columna {0}": "la lecture n'a pas renvoyé la colonne {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "la clé a le champ {0} : son nom contient « . » ou commence par « $ », et une cellule n'est pas lue par lui",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accepte des instructions d'au plus {1} et celle-ci occupe {2} MiB : la valeur est trop grande pour être écrite ainsi (un fichier s'écrit en hex, le double de sa taille)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accepte des instructions d'au plus {1} et celle-ci occupe {2} MiB : la valeur est trop grande pour être écrite ainsi (un fichier s'écrit en hex, le double de sa taille)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Il y a plus de {0} instructions : sélectionnez une partie pour la vérifier.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "le serveur n'a pas répondu en {0} s lors de la vérification de la syntaxe ; réessayez.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "cette connexion n'utilise que le protocole simple : la syntaxe n'est pas vérifiée sur le serveur",
+  "este motor no verifica la sintaxis en el servidor": "ce moteur ne vérifie pas la syntaxe sur le serveur",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "ce serveur ne respecte pas SET PARSEONLY : la syntaxe n'est pas vérifiée sur le serveur",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "elle mentionne {0}, ce qui changerait le mode d'analyse du serveur",
+  "se acabó el tiempo de la verificación": "la vérification a expiré",
+  "tiene un espacio Unicode ambiguo ({0})": "elle contient une espace Unicode ambiguë ({0})",
+  "tiene un retorno de carro sin salto de línea": "elle contient un retour chariot sans saut de ligne"
 }

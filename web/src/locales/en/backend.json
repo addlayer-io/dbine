@@ -22285,5 +22285,15 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "the key has a composite value in {0}: a cell isn't read by it",
   "la lectura no trajo la columna {0}": "the read didn't return the column {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "the key has field {0}: its name contains “.” or starts with “$”, and a cell isn't read by it",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accepts statements of up to {1} and this one takes {2} MiB: the value is too large to be written this way (a file is written in hex, double its size)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accepts statements of up to {1} and this one takes {2} MiB: the value is too large to be written this way (a file is written in hex, double its size)",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "There are more than {0} statements: select a part to check it.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "the server didn't respond within {0} s while checking the syntax; try again.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "this connection uses only the simple protocol: syntax isn't checked on the server",
+  "este motor no verifica la sintaxis en el servidor": "this engine doesn't check syntax on the server",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "this server doesn't honor SET PARSEONLY: syntax isn't checked on the server",
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "it mentions {0}, which would change the server's parse mode",
+  "se acabó el tiempo de la verificación": "the check timed out",
+  "tiene un espacio Unicode ambiguo ({0})": "it has an ambiguous Unicode space ({0})",
+  "tiene un retorno de carro sin salto de línea": "it has a carriage return without a line feed"
 }

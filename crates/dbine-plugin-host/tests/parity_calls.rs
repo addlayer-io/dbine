@@ -531,6 +531,10 @@ async fn session_calls(a: &mut Box<dyn Session>, b: &mut Box<dyn Session>) {
     }));
     both!("cell_value", cell_value(&req));
     assert_eq!(a.cell_value(&req).await.unwrap().value, json!("Ana"));
+    both!(
+        "check_syntax",
+        check_syntax("SELECT * FROM clientes; SELECT (1")
+    );
     both!("key_range", key_range(&t, "id"));
     both!("profiler_poll", profiler_poll());
     both!("profiler_stop", profiler_stop());
