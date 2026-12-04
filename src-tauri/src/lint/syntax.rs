@@ -88,6 +88,7 @@ pub const ENGINES: &[(&str, Grammar)] = &[
     ("spark", Grammar::Spark),
     ("kyuubi", Grammar::Spark),
     ("oracle", Grammar::Oracle),
+    ("oracle_adb", Grammar::Oracle),
     ("teradata", Grammar::Teradata),
 ];
 
@@ -617,6 +618,7 @@ mod tests {
             ("spark", Spark),
             ("kyuubi", Spark),
             ("oracle", Oracle),
+            ("oracle_adb", Oracle),
             ("teradata", Teradata),
         ] {
             assert_eq!(Grammar::for_engine(id), Some(g), "{id}");
