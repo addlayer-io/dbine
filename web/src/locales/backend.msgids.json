@@ -23867,6 +23867,9 @@
  "H2 tiene una base por archivo y no la modifica con ALTER DATABASE": [
   "crates/drivers/postgres/src/properties.rs"
  ],
+ "H2: no se pudieron leer los valores del enum: {0}": [
+  "crates/drivers/postgres/src/structure.rs"
+ ],
  "HALF_VECTOR es de SAP HANA Cloud QRC 2/2025 en adelante; en una versión anterior, cambialo a REAL_VECTOR.": [
   "crates/dbine-schema/src/dialect/hana.rs"
  ],
@@ -54984,6 +54987,9 @@
  "Weaviate no busca * ni ? como texto (son comodines de Like): el filtro de «{0}» se aplica en la grilla": [
   "crates/drivers/weaviate/src/browse.rs"
  ],
+ "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": [
+  "crates/drivers/weaviate/src/browse.rs"
+ ],
  "Weaviate no cambia el id de un objeto: insertalo con el id nuevo y borrá el original": [
   "crates/drivers/weaviate/src/edit.rs"
  ],
@@ -60733,6 +60739,10 @@
  "este motor no limita las filas en la consulta": [
   "src-tauri/src/commands/query_builder.rs"
  ],
+ "este motor no lista filas para elegir el valor de una clave foránea": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/dbine-driver/src/lookup.rs"
+ ],
  "este motor no lista los logins del servidor": [
   "crates/dbine-driver/src/lib.rs"
  ],
@@ -60842,7 +60852,8 @@
   "crates/dbine-driver/src/lib.rs"
  ],
  "este motor no recibe parámetros aparte del texto": [
-  "crates/dbine-driver/src/lib.rs"
+  "crates/dbine-driver/src/lib.rs",
+  "crates/dbine-driver/src/lookup.rs"
  ],
  "este motor no renombra bases de datos": [
   "crates/dbine-driver/src/lib.rs",
@@ -62717,6 +62728,17 @@
  ],
  "la búsqueda de Solr no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/solr/src/ddl.rs"
+ ],
+ "la búsqueda de filas necesita las columnas de la clave": [
+  "crates/dbine-driver/src/lookup.rs",
+  "crates/drivers/helixdb/src/lib.rs",
+  "crates/drivers/kdb/src/edit.rs",
+  "crates/drivers/orientdb/src/lib.rs",
+  "crates/drivers/weaviate/src/lib.rs",
+  "src-tauri/src/commands/schema.rs"
+ ],
+ "la búsqueda de filas no devolvió la columna «{0}»": [
+  "crates/dbine-driver/src/lookup.rs"
  ],
  "la búsqueda exacta (flat) queda aproximada: Pinecone elige el algoritmo del índice": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
@@ -73270,6 +73292,9 @@
  ],
  "{0}: no se copian las columnas {1}": [
   "src-tauri/src/commands/migration.rs"
+ ],
+ "{0}: no se pudieron leer las etiquetas de los enum: {1}": [
+  "crates/drivers/postgres/src/structure.rs"
  ],
  "{0}: no se pudo ajustar la identidad: {1}": [
   "src-tauri/src/commands/migration.rs"

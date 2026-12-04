@@ -345,5 +345,14 @@
     "queryName": "{{table}} の類似項目",
     "failed": "類似項目を検索できませんでした: {{error}}",
     "noFilters": "このエンジンはグリッドのフィルターをベクトル検索と組み合わせません。テーブル全体を検索します。"
+  },
+  "picker": {
+    "loading": "検索中…",
+    "none": "一致する行がありません",
+    "serverSearch": "サーバーで「{{text}}」を検索",
+    "error": "{{table}} の行を読み取れませんでした：{{error}}",
+    "setHelp": "Enter でオン/オフを切り替え、Tab で保存します",
+    "first_other": "{{table}} の先頭 {{count}} 行：入力して検索",
+    "noSearch_other": "{{table}} の先頭 {{count}} 行（検索できるテキスト列がありません）"
   }
 }

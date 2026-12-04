@@ -414,5 +414,20 @@
     "queryName": "Podobne w {{table}}",
     "failed": "Nie można wyszukać podobnych: {{error}}",
     "noFilters": "Ten silnik nie łączy filtrów siatki z wyszukiwaniem wektorowym: przeszukuje całą tabelę."
+  },
+  "picker": {
+    "loading": "Wyszukiwanie…",
+    "none": "Brak pasujących wierszy",
+    "serverSearch": "Szukaj „{{text}}” na serwerze",
+    "error": "Nie można odczytać wierszy tabeli {{table}}: {{error}}",
+    "setHelp": "Enter zaznacza lub odznacza; Tab zapisuje",
+    "first_one": "1 wiersz tabeli {{table}}: wpisz tekst, aby wyszukać",
+    "noSearch_one": "1 wiersz tabeli {{table}} (brak kolumny tekstowej do przeszukania)",
+    "first_few": "Pierwsze {{count}} wiersze tabeli {{table}}: wpisz tekst, aby wyszukać",
+    "noSearch_few": "Pierwsze {{count}} wiersze tabeli {{table}} (brak kolumny tekstowej do przeszukania)",
+    "first_many": "Pierwsze {{count}} wierszy tabeli {{table}}: wpisz tekst, aby wyszukać",
+    "noSearch_many": "Pierwsze {{count}} wierszy tabeli {{table}} (brak kolumny tekstowej do przeszukania)",
+    "first_other": "Pierwsze {{count}} wiersza tabeli {{table}}: wpisz tekst, aby wyszukać",
+    "noSearch_other": "Pierwsze {{count}} wiersza tabeli {{table}} (brak kolumny tekstowej do przeszukania)"
   }
 }

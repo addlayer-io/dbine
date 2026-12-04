@@ -345,5 +345,14 @@
     "queryName": "Yang mirip di {{table}}",
     "failed": "Tidak dapat mencari yang mirip: {{error}}",
     "noFilters": "Mesin ini tidak menggabungkan filter grid dengan pencarian vektor: pencarian dilakukan di seluruh tabel."
+  },
+  "picker": {
+    "loading": "Mencari…",
+    "none": "Tidak ada baris yang cocok",
+    "serverSearch": "Cari \"{{text}}\" di server",
+    "error": "Tidak dapat membaca baris {{table}}: {{error}}",
+    "setHelp": "Enter mencentang atau menghapus centang; Tab menyimpan",
+    "first_other": "{{count}} baris pertama dari {{table}}: ketik untuk mencari",
+    "noSearch_other": "{{count}} baris pertama dari {{table}} (tidak ada kolom teks untuk dicari)"
   }
 }

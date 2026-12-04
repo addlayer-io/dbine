@@ -22214,5 +22214,11 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "연결 “{0}”에 프로덕션 태그 “{1}”이(가) 있습니다. AI는 이 연결에서 읽기를 넘어서지 않습니다.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces에는 사용자 정의 함수가 없습니다",
   "este motor no informa los parámetros de sus rutinas": "이 엔진은 루틴의 매개변수 정보를 제공하지 않습니다",
-  "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다"
+  "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate는 서버에서 \"{1}\" 안의 \"{0}\"을(를) 검색하지 않습니다. 단어로 나뉜 텍스트에서는 전체 단어 또는 단어의 일부를 검색하며 * 및 ?는 검색하지 않습니다",
+  "este motor no lista filas para elegir el valor de una clave foránea": "이 엔진은 외래 키 값을 선택하기 위한 행 목록을 제공하지 않습니다",
+  "la búsqueda de filas necesita las columnas de la clave": "행 검색에는 키 열이 필요합니다",
+  "la búsqueda de filas no devolvió la columna «{0}»": "행 검색에서 \"{0}\" 열이 반환되지 않았습니다",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: enum 값을 읽을 수 없습니다: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: enum 레이블을 읽을 수 없습니다: {1}"
 }

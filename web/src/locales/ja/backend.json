@@ -22214,5 +22214,11 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "接続「{0}」には本番タグ「{1}」が付いています。AI はこの接続で読み取りを超える操作を行いません。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces にはユーザー定義関数がありません",
   "este motor no informa los parámetros de sus rutinas": "このエンジンはルーチンのパラメーター情報を返しません",
-  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません"
+  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate はサーバー上で「{1}」内の「{0}」を検索しません。単語に分割されたテキストでは、単語全体またはその一部を検索し、* や ? は検索できません",
+  "este motor no lista filas para elegir el valor de una clave foránea": "このエンジンは外部キーの値を選ぶための行を一覧表示しません",
+  "la búsqueda de filas necesita las columnas de la clave": "行の検索にはキーの列が必要です",
+  "la búsqueda de filas no devolvió la columna «{0}»": "行の検索で列「{0}」が返されませんでした",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: enum の値を読み取れませんでした: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: enum のラベルを読み取れませんでした: {1}"
 }

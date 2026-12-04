@@ -22214,5 +22214,11 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "the connection “{0}” has the production tag “{1}”: the AI never goes beyond reading on it.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces has no user-defined functions",
   "este motor no informa los parámetros de sus rutinas": "this engine does not report the parameters of its routines",
-  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters"
+  "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate doesn't search \"{0}\" within \"{1}\" on the server: in a text split into words it searches a whole word or a piece of one, and it doesn't search * or ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "this engine doesn't list rows to choose a foreign key value",
+  "la búsqueda de filas necesita las columnas de la clave": "the row search needs the key columns",
+  "la búsqueda de filas no devolvió la columna «{0}»": "the row search didn't return the column \"{0}\"",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: couldn't read the enum values: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: couldn't read the enum labels: {1}"
 }

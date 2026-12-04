@@ -22214,5 +22214,11 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "连接“{0}”带有生产标签“{1}”：AI 在该连接上永远不会超出读取权限。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces 没有用户自定义函数",
   "este motor no informa los parámetros de sus rutinas": "此引擎不提供其例程的参数信息",
-  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程"
+  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate 不在服务器上于“{1}”中搜索“{0}”：在按单词拆分的文本中，它搜索完整单词或单词的一部分，不支持 * 和 ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "此引擎不列出行来选择外键的值",
+  "la búsqueda de filas necesita las columnas de la clave": "行搜索需要键的列",
+  "la búsqueda de filas no devolvió la columna «{0}»": "行搜索未返回列“{0}”",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2：无法读取枚举值：{0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}：无法读取枚举标签：{1}"
 }

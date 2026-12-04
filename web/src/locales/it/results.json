@@ -391,5 +391,18 @@
     "queryName": "Simili in {{table}}",
     "failed": "Impossibile cercare simili: {{error}}",
     "noFilters": "Questo motore non combina i filtri della griglia con la ricerca vettoriale: cerca nell'intera tabella."
+  },
+  "picker": {
+    "loading": "Ricerca in corso…",
+    "none": "Nessuna riga corrisponde",
+    "serverSearch": "Cerca \"{{text}}\" sul server",
+    "error": "Impossibile leggere le righe di {{table}}: {{error}}",
+    "setHelp": "Invio seleziona o deseleziona; Tab salva",
+    "first_one": "1 riga di {{table}}: digita per cercare",
+    "noSearch_one": "1 riga di {{table}} (non ha una colonna di testo in cui cercare)",
+    "first_many": "Prime {{count}} righe di {{table}}: digita per cercare",
+    "noSearch_many": "Prime {{count}} righe di {{table}} (non ha una colonna di testo in cui cercare)",
+    "first_other": "Prime {{count}} righe di {{table}}: digita per cercare",
+    "noSearch_other": "Prime {{count}} righe di {{table}} (non ha una colonna di testo in cui cercare)"
   }
 }
