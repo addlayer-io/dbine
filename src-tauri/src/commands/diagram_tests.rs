@@ -113,6 +113,28 @@ fn diagram_script_quotes_names() {
     }
 }
 
+/// The engines that read a backslash inside a backtick name as an escape
+/// (ClickHouse, BigQuery, Cloud Spanner): a diagram's new table whose name
+/// holds a backtick or ends in a backslash keeps its whole name.
+#[test]
+fn diagram_script_quotes_backslash_backtick_names() {
+    let t = "t\\`x\\";
+    for driver in ["clickhouse", "bigquery", "spanner"] {
+        let new = table(
+            None,
+            t,
+            vec![col("id", "INT64", false), col("b", "STRING", true)],
+            &["id"],
+        );
+        let s = dbine_drivers::find(driver)
+            .unwrap()
+            .sync_script(&[TableChange::Create { table: new }])
+            .unwrap();
+        let all = s.statements.join("\n");
+        assert!(all.contains("`t\\\\\\`x\\\\`"), "{driver}: {all}");
+    }
+}
+
 // -- live round trips --------------------------------------------------------------------------
 
 /// `user:pass@host:port` out of a URL (after an optional scheme).
