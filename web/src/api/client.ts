@@ -56,6 +56,8 @@ export const runFiles = new Map<string, RunFile>();
 export const api = {
   listDrivers: () => invoke<DriverInfo[]>('list_drivers'),
   listConnections: () => invoke<SavedConnection[]>('list_connections'),
+  /** The tags that mark a production connection (dbine_core::production). */
+  productionTags: () => invoke<string[]>('production_tags'),
   /** Secret fields filled in the config go to the keychain; empty ones keep
    *  the stored value. */
   /** `duplicateOf`: the connection a new form was copied from ("Duplicar

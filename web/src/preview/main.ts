@@ -135,7 +135,10 @@ import AccountConnectWizard from '../components/AccountConnectWizard.vue';
 import { accountWizardSample } from './account-samples';
 import { tb } from '../i18n/backend';
 import { connStringPreview, driveConnStringPreview, installConnStringPreview } from './connstring-samples';
+import { setProductionTags } from '../composables/prodTags';
 
+// What `production_tags` answers in the app (dbine_core::production).
+setProductionTags(['prod', 'production', 'prd', 'produccion', 'producción']);
 const params = new URLSearchParams(location.search);
 // &theme=light previews the light theme.
 applyThemeClass(params.get('theme') === 'light' ? 'light' : 'dark');

@@ -6,6 +6,7 @@ import { tb } from '../i18n/backend';
 import { useAiStore } from '../stores/ai';
 import { useConnectionsStore } from '../stores/connections';
 import { useUiStore } from '../stores/ui';
+import { isProdTag } from '../composables/prodTags';
 
 // The "Agente IA" step of a scheduled task (docs/scheduled-tasks.md,
 // `ai_agent`): an AI model works on the chosen connections (and, if given,
@@ -56,10 +57,10 @@ const chosen = computed({
 });
 const options = computed(() => [...conns.list].sort((a, b) => a.name.localeCompare(b.name)));
 const nameOf = (id: string) => conns.byId(id)?.name ?? id;
-/** A read-only or `prod` connection: the AI never changes it. */
+/** A read-only or production connection: the AI never changes it. */
 function capped(id: string): boolean {
   const x = conns.byId(id);
-  return !!x && (x.config.read_only || x.tags.some((t) => t.trim().toLowerCase() === 'prod'));
+  return !!x && (x.config.read_only || x.tags.some(isProdTag));
 }
 
 function openAiSettings() {

@@ -116,6 +116,13 @@ pub struct ListedConnection {
     pub managed: bool,
 }
 
+/// The tags that mark a production connection (`dbine_core::production`):
+/// the UI marks its query tabs and asks before changes with the same set.
+#[tauri::command]
+pub fn production_tags() -> Vec<&'static str> {
+    dbine_core::production::PRODUCTION_TAGS.to_vec()
+}
+
 /// The saved connections, after the files opened in this run (temporary).
 #[tauri::command]
 pub async fn list_connections(state: State<'_, AppState>) -> CommandResult<Vec<ListedConnection>> {
@@ -751,6 +758,15 @@ pub async fn disconnect(state: State<'_, AppState>, args: ConnectionIdArgs) -> C
 mod tests {
     use super::*;
     use source_defs::SecretSource;
+
+    /// The UI's production tags are the backend's (tasks, subsets, MCP).
+    #[test]
+    fn production_tags_are_the_cores() {
+        assert_eq!(
+            production_tags(),
+            dbine_core::production::PRODUCTION_TAGS.to_vec()
+        );
+    }
 
     /// The UI learns which engines key each row by its vector (the grid
     /// edits and deletes by it): only Ahnlich.

@@ -347,6 +347,7 @@ pub fn run() {
             commands::health::save_binary_file,
             commands::connections::list_drivers,
             commands::connections::list_connections,
+            commands::connections::production_tags,
             commands::connections::save_connection,
             commands::connections::delete_connection,
             commands::connections::trust_ssh_host,

@@ -21,7 +21,7 @@ import { askMasterPassword, unlockOf } from '../composables/secretSourceUnlock';
 import { addTrusted, askRunProxyCommand, askTrustSshHost } from '../composables/sshTrust';
 import { loadSshProfiles, profileById } from '../composables/sshProfiles';
 import { sshProfilesApi } from '../api/sshProfiles';
-import { TAG_SUGGESTIONS, tagColor, tagsInUse } from '../composables/tags';
+import { isProdTag, TAG_SUGGESTIONS, tagColor, tagsInUse } from '../composables/tags';
 import { mcpApi, type McpLevel } from '../api/mcp';
 import { inCodeEditor, isSaveShortcut, modalOpen } from '../composables/shortcuts';
 import { inFocusedEditor } from '../stores/editorGroups';
@@ -67,9 +67,9 @@ const activeFormatName = computed(() => {
   const p = profileFor(null);
   return p.id === DEFAULT_PROFILE_ID ? t('format:defaultName') : p.name;
 });
-/** Why MCP can't go above read here (a `prod` tag, a read-only connection). */
+/** Why MCP can't go above read here (a production tag, a read-only connection). */
 const mcpCap = computed(() => {
-  if (tags.value.some((t) => t.trim().toLowerCase() === 'prod')) return 'capProd';
+  if (tags.value.some(isProdTag)) return 'capProd';
   if (values.read_only === true) return 'capReadOnly';
   return null;
 });
