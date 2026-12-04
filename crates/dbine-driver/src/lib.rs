@@ -27,6 +27,7 @@ pub mod index_usage;
 pub mod info;
 pub mod jobs;
 pub mod keys;
+pub mod lookup;
 pub mod model;
 pub mod monitor;
 pub mod objects;
@@ -75,6 +76,7 @@ pub use info::{
 };
 pub use jobs::{JobDetail, JobList, JobOutcome, JobRun, JobStep, JobStepRun, ServerJob};
 pub use keys::{KeyEntry, KeyPage, KeyScan, KeySearch, KeySyntax};
+pub use lookup::LookupRow;
 pub use model::{
     is_spatial_blob, is_spatial_type, json_bytes, json_bytes_hex, json_f64, json_i64,
     json_spatial_bytes, json_u64, values_whole, whole_values, ColumnInfo, DbObject, Message,
@@ -1469,6 +1471,25 @@ pub trait Session: Send {
         ))
     }
 
+    /// Up to `limit` rows of `table` (at most [`lookup::LOOKUP_MAX`]) for the cell editor's
+    /// foreign-key list: each row's `key_columns` values and `label_column` as text, ordered by
+    /// the key; with a non-empty `search` and a label column, only rows whose label contains it,
+    /// case-insensitively by the engine's own means. A read. Default Unsupported: the editor
+    /// then offers no list. SQL engines answer with [`lookup::sql_lookup`].
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<lookup::LookupRow>> {
+        let _ = (table, key_columns, label_column, search, limit);
+        Err(Error::Unsupported(
+            "este motor no lista filas para elegir el valor de una clave foránea".into(),
+        ))
+    }
+
     /// What the server's scheduler has (see [`scheduler`]): its kinds of
     /// object in the order the tree shows them, whether it keeps a log, and
     /// notes. Drivers that implement it set `Capabilities::scheduler`.
@@ -2134,6 +2155,20 @@ mod tests {
         };
         assert!(matches!(
             ready(s.routine_parameters(&r)),
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn lookup_rows_are_unsupported_by_default() {
+        let mut s = BareSession;
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "paises".into(),
+        };
+        assert!(matches!(
+            ready(s.lookup_rows(&t, &["id".into()], Some("nombre"), "ar", 50)),
             Err(Error::Unsupported(_))
         ));
     }
