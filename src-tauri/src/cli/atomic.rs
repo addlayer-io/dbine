@@ -123,13 +123,10 @@ fn controls_transaction_at_start(w: &[&str]) -> Option<usize> {
 pub(crate) fn refusal(driver: &dyn Driver, sql: &str) -> Option<String> {
     let d = driver.script_dialect();
     if driver.info().dialect == "mysql" {
-        if let std::borrow::Cow::Owned(open) = expose_versioned(sql, &d) {
-            // The first byte the markers turned into spaces.
-            let at = sql
-                .bytes()
-                .zip(open.bytes())
-                .position(|(a, b)| a != b)
-                .unwrap_or(0);
+        // The first byte the markers turned into spaces (none when `/*!`
+        // is only in a string or a comment of another kind).
+        let open = expose_versioned(sql, &d);
+        if let Some(at) = sql.bytes().zip(open.bytes()).position(|(a, b)| a != b) {
             let line = 1 + sql[..at].matches('\n').count();
             return Some(format!(
                 "--atomic no puede con este script: la línea {line} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión"
@@ -227,6 +224,65 @@ pub(crate) enum UnitKind {
     Other,
 }
 
+/// The words a T-SQL statement starts with (a batch that starts with any
+/// other calls a procedure).
+const TSQL_STATEMENTS: &[&str] = &[
+    "alter",
+    "backup",
+    "begin",
+    "break",
+    "bulk",
+    "checkpoint",
+    "close",
+    "commit",
+    "continue",
+    "create",
+    "dbcc",
+    "deallocate",
+    "declare",
+    "delete",
+    "deny",
+    "disable",
+    "drop",
+    "enable",
+    "end",
+    "fetch",
+    "get",
+    "goto",
+    "grant",
+    "if",
+    "insert",
+    "kill",
+    "merge",
+    "move",
+    "open",
+    "print",
+    "raiserror",
+    "readtext",
+    "receive",
+    "reconfigure",
+    "restore",
+    "return",
+    "revert",
+    "revoke",
+    "rollback",
+    "save",
+    "select",
+    "send",
+    "set",
+    "setuser",
+    "shutdown",
+    "throw",
+    "truncate",
+    "update",
+    "updatetext",
+    "use",
+    "waitfor",
+    "while",
+    "with",
+    "writetext",
+];
+
 pub(crate) fn unit_kind(text: &str, d: &ScriptDialect) -> UnitKind {
     let w = words(text, d);
     let ws: Vec<&str> = w.iter().map(String::as_str).collect();
@@ -241,12 +297,15 @@ pub(crate) fn unit_kind(text: &str, d: &ScriptDialect) -> UnitKind {
         ["begin" | "declare", ..] if d.batch == BatchLine::Slash => return UnitKind::Call,
         _ => {}
     }
-    // A T-SQL batch holds several statements.
+    // A T-SQL batch holds several statements, and one that starts with a
+    // name that isn't a statement's word calls that procedure (`sp_rename
+    // 'a', 'b'`).
     if d.batch == BatchLine::Go
-        && ws
+        && (ws
             .iter()
             .enumerate()
             .any(|(i, w)| matches!(*w, "exec" | "execute") && runs(i))
+            || ws.first().is_some_and(|w| !TSQL_STATEMENTS.contains(w)))
     {
         return UnitKind::Call;
     }
@@ -618,6 +677,9 @@ mod tests {
             ("GRANT EXECUTE ON p TO u", UnitKind::Structure),
             ("EXECUTE AS USER = 'u'", UnitKind::Other),
             ("CREATE PROCEDURE p AS EXEC q", UnitKind::Structure),
+            ("sp_rename 'a', 'b'", UnitKind::Call),
+            ("dbo.p 1", UnitKind::Call),
+            ("UPDATE t SET a = 1", UnitKind::Dml),
         ] {
             assert_eq!(unit_kind(sql, &t), kind, "{sql}");
         }
@@ -677,7 +739,14 @@ mod tests {
         assert!(e.contains("/*!"), "{e}");
         let e = refused("mysql", "/*!50003 CREATE TABLE x (a int) */;").unwrap();
         assert!(e.contains("/*!"), "{e}");
-        // Elsewhere it's a comment.
+        // In a string it's text; elsewhere it's a comment.
+        assert_eq!(refused("mysql", "INSERT INTO t VALUES ('/*! x */');"), None);
+        let e = refused(
+            "mysql",
+            "DELETE FROM t;\n\n/*M!100101 SET autocommit = 1 */;",
+        )
+        .unwrap();
+        assert!(e.contains("línea 3"), "{e}");
         assert_eq!(refused("postgres", "/*! nota */ DELETE FROM t;"), None);
     }
 
