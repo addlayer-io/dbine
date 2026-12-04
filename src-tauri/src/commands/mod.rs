@@ -66,6 +66,7 @@ pub mod sync;
 pub mod telemetry;
 pub(crate) mod typed_scripts;
 pub mod updates;
+pub mod value_search;
 #[cfg(test)]
 mod vector_live_tests;
 pub mod vector_map;
