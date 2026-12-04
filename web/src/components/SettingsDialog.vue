@@ -42,6 +42,7 @@ import { GRID_TYPES_KEY } from '../composables/gridHeader';
 import MailSettings from './MailSettings.vue';
 import McpSettings from './McpSettings.vue';
 import AiApprovalSetting from './AiApprovalSetting.vue';
+import CliCommandSetting from './CliCommandSetting.vue';
 import { GLOBAL_INSTRUCTIONS } from '../composables/contexts';
 import MapSettings from './MapSettings.vue';
 import NotebookSettings from './notebook/NotebookSettings.vue';
@@ -713,6 +714,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
           <div><strong>{{ $t('updates:settings.installed', { version: appVersion || '…' }) }}</strong><span>{{ $t('updates:settings.help') }}</span></div>
           <el-button :loading="checkingForUpdate" @click="checkForUpdateNow">{{ $t('updates:settings.check') }}</el-button>
         </div>
+        <CliCommandSetting />
       </section>
 
       <!-- The local MCP server (docs/mcp.md) -->

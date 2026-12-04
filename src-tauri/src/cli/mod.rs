@@ -13,6 +13,7 @@ pub(crate) mod connections;
 mod console_windows;
 mod docs;
 mod export;
+pub(crate) mod install;
 mod labels;
 mod run;
 

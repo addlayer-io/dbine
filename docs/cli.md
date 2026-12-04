@@ -15,6 +15,23 @@ dbine <command> --help
 dbine --version
 ```
 
+## Getting the command
+
+### macOS
+
+Settings › General › **Install the dbine command** creates
+`/usr/local/bin/dbine`, a link to the DBine you are running, after asking.
+When `/usr/local/bin` doesn't exist or isn't writable, macOS asks for an
+administrator's password. The same row shows where the link points:
+
+- after moving or reinstalling DBine elsewhere, **Update the link**;
+- **Remove the command** deletes the link;
+- another program already at `/usr/local/bin/dbine` is never replaced.
+
+It can't be installed from the disk image or from a copy macOS runs from a
+temporary place (move DBine to Applications first), nor from a development
+build. A DBine installed with Homebrew gets the same row.
+
 ## Output
 
 - By default it prints a human summary. `--json` prints one JSON object
