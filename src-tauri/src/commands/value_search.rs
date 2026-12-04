@@ -13,7 +13,7 @@
 
 use crate::commands::schema::driver_of;
 use crate::error::CommandResult;
-use crate::state::{AppState, SessionEntry};
+use crate::state::{AppState, JobCancel, SessionEntry};
 use dbine_driver::value_search::{
     by_filter, candidates_for, sql, unsearchable_char, ValueColumn, ValueHit, ValueKind,
     ValueMatch, ValueSearch, ValueSearchReport,
@@ -139,14 +139,23 @@ pub async fn search_values(
     let driver = driver_of(&state, &args.connection_id)?.clone();
     check_value(&args.value, driver.info().language)?;
     let key = format!("search:{}", args.search_id);
+    // Registered before connecting: a cancel while the session opens (an
+    // SSH tunnel, a slow TLS handshake) or replaces it isn't lost.
+    let job = Arc::new(JobCancel::default());
+    state.job_cancels.insert(key.clone(), job.clone());
     let result = match state
         .dedicated_session(&key, &args.connection_id, &args.database, true)
         .await
     {
-        Ok(entry) => run(&app, &state, &key, entry, driver.as_ref(), &args).await,
+        Ok(_) if job.requested() => Ok(ValueSearchResult {
+            cancelled: true,
+            ..Default::default()
+        }),
+        Ok(entry) => run(&app, &state, &key, entry, &job, driver.as_ref(), &args).await,
         Err(e) => Err(e),
     };
     state.sessions.remove(&key);
+    state.job_cancels.remove(&key);
     result
 }
 
@@ -174,6 +183,7 @@ async fn run(
     state: &AppState,
     key: &str,
     entry: Arc<SessionEntry>,
+    job: &JobCancel,
     driver: &dyn Driver,
     args: &ValueSearchArgs,
 ) -> CommandResult<ValueSearchResult> {
@@ -203,7 +213,7 @@ async fn run(
     };
 
     if driver.key_search().is_some() {
-        return search_keys(entry, &template, &emit).await;
+        return search_keys(entry, job, &template, &emit).await;
     }
 
     let tables = {
@@ -227,13 +237,14 @@ async fn run(
                 .await
         })
     };
-    search_targets(entry, &mut reopen, driver, targets, &template, &emit).await
+    search_targets(entry, &mut reopen, driver, job, targets, &template, &emit).await
 }
 
 /// An engine with key search: its whole keyspace in one call, stopped by
 /// the engine at the time limit (partial hits) or, failing that, here.
 async fn search_keys(
     entry: Arc<SessionEntry>,
+    job: &JobCancel,
     template: &ValueSearch,
     emit: &(dyn Fn(Step) + Send + Sync),
 ) -> CommandResult<ValueSearchResult> {
@@ -251,11 +262,7 @@ async fn search_keys(
         tables: 1,
         ..Default::default()
     };
-    if entry.cancelled.load(Ordering::SeqCst) {
-        out.cancelled = true;
-        return Ok(out);
-    }
-    let limit = Duration::from_millis(template.time_limit_ms);
+    let limit = template.time_limit();
     let (outcome, _) = {
         let mut s = entry.session.lock().await;
         within(
@@ -263,7 +270,7 @@ async fn search_keys(
             limit + GRACE,
             GRACE,
             entry.interrupter.as_deref(),
-            &entry.cancel,
+            job,
         )
         .await
     };
@@ -420,16 +427,23 @@ pub(crate) fn plan_targets(
 
 /// Races `fut` against `limit` and `cancel`. On timeout or cancel it calls
 /// `interrupt` and waits up to `grace` for `fut`; the bool says whether
-/// `fut` came back (the session is clean).
+/// `fut` came back (the session is clean). A cancel already requested
+/// returns at once, without starting `fut`.
 pub(crate) async fn within<F: Future>(
     fut: F,
     limit: Duration,
     grace: Duration,
     interrupt: Option<&(dyn Fn() + Send + Sync)>,
-    cancel: &tokio::sync::Notify,
+    cancel: &JobCancel,
 ) -> (Limited<F::Output>, bool) {
+    // The wake-up is enabled before the flag is read: a request in between
+    // either sets the flag first or wakes it.
+    let mut cancelled = std::pin::pin!(cancel.notified());
+    cancelled.as_mut().enable();
+    if cancel.requested() {
+        return (Limited::Cancelled, true);
+    }
     let mut fut = std::pin::pin!(fut);
-    let cancelled = cancel.notified();
     let stopped = tokio::select! {
         out = &mut fut => return (Limited::Done(out), true),
         _ = tokio::time::sleep(limit) => Limited::TimedOut,
@@ -473,36 +487,42 @@ pub(crate) async fn search_table(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn search_targets(
     entry: Arc<SessionEntry>,
     reopen: &mut (dyn FnMut() -> BoxFuture<'static, CommandResult<Arc<SessionEntry>>> + Send),
     driver: &dyn Driver,
+    job: &JobCancel,
     targets: Vec<Target>,
     template: &ValueSearch,
     emit: &(dyn Fn(Step) + Send + Sync),
 ) -> CommandResult<ValueSearchResult> {
-    search_targets_with(entry, reopen, driver, targets, template, emit, GRACE).await
+    search_targets_with(entry, reopen, driver, job, targets, template, emit, GRACE).await
 }
 
-/// [`search_targets`] with the grace an interrupted statement gets.
+/// [`search_targets`] with the grace an interrupted statement gets. The
+/// search's own cancel (`job`) is checked before each table, after a
+/// session is replaced too.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn search_targets_with(
     mut entry: Arc<SessionEntry>,
     reopen: &mut (dyn FnMut() -> BoxFuture<'static, CommandResult<Arc<SessionEntry>>> + Send),
     driver: &dyn Driver,
+    job: &JobCancel,
     targets: Vec<Target>,
     template: &ValueSearch,
     emit: &(dyn Fn(Step) + Send + Sync),
     grace: Duration,
 ) -> CommandResult<ValueSearchResult> {
     let total = targets.len();
-    let limit = Duration::from_millis(template.time_limit_ms);
+    let limit = template.time_limit();
     let mut out = ValueSearchResult {
         tables: total,
         ..Default::default()
     };
     let mut native = None;
     for (i, target) in targets.into_iter().enumerate() {
-        if entry.cancelled.load(Ordering::SeqCst) {
+        if job.requested() {
             out.cancelled = true;
             break;
         }
@@ -524,7 +544,7 @@ pub(crate) async fn search_targets_with(
                 limit,
                 grace,
                 entry.interrupter.as_deref(),
-                &entry.cancel,
+                job,
             )
             .await
         };
@@ -552,10 +572,8 @@ pub(crate) async fn search_targets_with(
                 step.hits = hits.clone();
                 out.hits.extend(hits);
             }
-            // The engine can't search its data at all.
-            Limited::Done(Err(dbine_driver::Error::Unsupported(m))) if i == 0 => {
-                return Err(dbine_driver::Error::Unsupported(m).into());
-            }
+            // A table the engine can't search (or, for some engines, any
+            // table) is listed with the reason, like any other error.
             Limited::Done(Err(e)) => {
                 let skipped = SkippedTable {
                     table: table.clone(),
@@ -694,7 +712,7 @@ mod tests {
     #[tokio::test]
     async fn a_slow_call_times_out_and_says_whether_the_session_is_clean() {
         let (limit, grace) = (Duration::from_millis(50), Duration::from_millis(200));
-        let cancel = Notify::new();
+        let cancel = JobCancel::default();
         // An interrupter that makes the statement come back.
         let stop = Arc::new(Notify::new());
         let fired = Arc::new(AtomicUsize::new(0));
@@ -732,11 +750,11 @@ mod tests {
         assert!(matches!(r, Limited::Done(())));
         assert!(clean);
         // Cancelled.
-        let cancel = Arc::new(Notify::new());
+        let cancel = Arc::new(JobCancel::default());
         let c = cancel.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(10)).await;
-            c.notify_waiters();
+            c.request();
         });
         let (r, _) = within(
             tokio::time::sleep(Duration::from_secs(10)),
@@ -747,6 +765,29 @@ mod tests {
         )
         .await;
         assert!(matches!(r, Limited::Cancelled));
+    }
+
+    #[tokio::test]
+    async fn a_cancel_before_the_wait_is_not_lost() {
+        // Requested between the loop's check and the wait: still seen, and
+        // the call doesn't start.
+        let cancel = JobCancel::default();
+        cancel.request();
+        let started = AtomicUsize::new(0);
+        let (r, clean) = within(
+            async {
+                started.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_secs(10)).await
+            },
+            Duration::from_secs(2),
+            Duration::from_millis(20),
+            None,
+            &cancel,
+        )
+        .await;
+        assert!(matches!(r, Limited::Cancelled));
+        assert!(clean);
+        assert_eq!(started.load(Ordering::SeqCst), 0);
     }
 
     fn info(id: &'static str, language: Language, dialect: &'static str) -> DriverInfo {
@@ -979,6 +1020,7 @@ mod tests {
             slow,
             &mut reopen,
             &pg,
+            &JobCancel::default(),
             vec![target("t1"), target("t2")],
             &template(50),
             &|s| steps.lock().unwrap().push(s),
@@ -1012,6 +1054,7 @@ mod tests {
             entry(script.clone()),
             &mut no_reopen,
             &pg,
+            &JobCancel::default(),
             vec![target("t1"), target("t2"), target("t3")],
             &template(1000),
             &|_| {},
@@ -1024,33 +1067,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_first_unsupported_table_ends_the_search() {
+    async fn a_table_the_engine_cant_search_is_listed_as_skipped() {
+        // Every table, the first one too: the search goes on and lists them.
         let cql = FakeDriver(info("cassandra", Language::Cql, ""));
-        let e = search_targets(
+        let r = search_targets(
             entry(Script::default()),
             &mut no_reopen,
             &cql,
+            &JobCancel::default(),
             vec![target("t1"), target("t2")],
             &template(1000),
             &|_| {},
         )
         .await
-        .unwrap_err();
-        assert!(
-            matches!(e, CommandError::BadRequest(ref m) if m == "no filtra name"),
-            "{e:?}"
+        .unwrap();
+        let skipped: Vec<(&str, &SkipReason, &str)> = r
+            .skipped
+            .iter()
+            .map(|s| (s.table.name.as_str(), &s.reason, s.message.as_str()))
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                ("t1", &SkipReason::Error, "no filtra name"),
+                ("t2", &SkipReason::Error, "no filtra name")
+            ]
         );
+        assert_eq!((r.tables, r.searched), (2, 0));
     }
 
     #[tokio::test]
     async fn a_cancelled_search_stops_before_the_next_table() {
         let pg = FakeDriver(info("postgres", Language::Sql, "postgres"));
-        let e = entry(Script::default());
-        e.cancelled.store(true, Ordering::SeqCst);
+        let job = JobCancel::default();
+        job.request();
         let r = search_targets(
-            e,
+            entry(Script::default()),
             &mut no_reopen,
             &pg,
+            &job,
             vec![target("t1")],
             &template(1000),
             &|_| {},
@@ -1059,5 +1114,54 @@ mod tests {
         .unwrap();
         assert!(r.cancelled);
         assert_eq!(r.searched, 0);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_the_session_is_replaced_stops_the_search() {
+        // The first table hangs and its session is replaced; the cancel
+        // arrives meanwhile, when the new session isn't registered yet.
+        let pg = FakeDriver(info("postgres", Language::Sql, "postgres"));
+        let job = Arc::new(JobCancel::default());
+        let fresh_log = Arc::new(StdMutex::new(Vec::new()));
+        let mut reopen = {
+            let (job, fresh_log) = (job.clone(), fresh_log.clone());
+            move || -> BoxFuture<'static, CommandResult<Arc<SessionEntry>>> {
+                job.request();
+                let log = fresh_log.clone();
+                Box::pin(async move {
+                    Ok(entry(Script {
+                        log,
+                        ..Default::default()
+                    }))
+                })
+            }
+        };
+        let r = search_targets_with(
+            entry(Script {
+                hang: true,
+                ..Default::default()
+            }),
+            &mut reopen,
+            &pg,
+            &job,
+            vec![target("t1"), target("t2")],
+            &template(50),
+            &|_| {},
+            Duration::from_millis(50),
+        )
+        .await
+        .unwrap();
+        assert!(r.cancelled);
+        assert!(fresh_log.lock().unwrap().is_empty(), "t2 was searched");
+    }
+
+    #[test]
+    fn a_cancel_reaches_a_search_still_connecting() {
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        let job = Arc::new(JobCancel::default());
+        state.job_cancels.insert("search:s1".into(), job.clone());
+        // No session under the key yet: it is still connecting.
+        crate::commands::query::cancel_session(&state, "search:s1");
+        assert!(job.requested());
     }
 }
