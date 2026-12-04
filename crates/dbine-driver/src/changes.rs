@@ -450,10 +450,7 @@ mod tests {
             assert_eq!(sql(&my, s), [("SET".to_string(), 1)], "{s}");
         }
         // An Oracle block is code that runs, even when it starts with DECLARE.
-        assert_eq!(
-            sql(&ora, "DECLARE x NUMBER;\nBEGIN\n  DELETE FROM t;\nEND;\n/").is_empty(),
-            false
-        );
+        assert!(!sql(&ora, "DECLARE x NUMBER;\nBEGIN\n  DELETE FROM t;\nEND;\n/").is_empty());
     }
 
     #[test]
