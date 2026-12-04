@@ -73,8 +73,29 @@ fn bound(v: &ParamValue) -> String {
     }
 }
 
-/// One filtered browse per candidate column; a column the driver refuses
-/// (`Unsupported`) is skipped; all refused: `Unsupported` with the first reason.
+/// A row's cell for `column` when the result has no such column: the
+/// property inside the row's first cell when that is an object (a node of
+/// Neo4j, Memgraph or Neptune, with its `~properties`), else that cell's text.
+fn cell_in_first(row: &[Value], column: &str) -> Option<Value> {
+    let first = row.first()?;
+    if let Value::Object(m) = first {
+        let inside = m.get(column).or_else(|| {
+            ["~properties", "properties"]
+                .iter()
+                .find_map(|k| m.get(*k)?.get(column))
+        });
+        if let Some(v) = inside {
+            return Some(v.clone());
+        }
+    }
+    Some(Value::String(cell_text(first).into_owned()))
+}
+
+/// One filtered browse per candidate column. A column the driver refuses
+/// (`Unsupported`), or whose query fails, is skipped and the others go on;
+/// when none could run: the first refusal or error. Every text and UUID
+/// hit is checked again here, since a server's filter may match more than
+/// the value (case, an unescaped character).
 pub async fn run(
     session: &mut dyn Session,
     driver: &dyn Driver,
@@ -86,7 +107,7 @@ pub async fn run(
         .ok_or_else(|| Error::Query("falta la tabla donde buscar".into()))?;
     let limit = search.row_limit();
     let mut report = ValueSearchReport::default();
-    let mut refused: Option<String> = None;
+    let mut failed: Option<Error> = None;
     let mut ran = false;
     for column in &search.columns {
         let Some(filters) = filters_for(column, search) else {
@@ -100,22 +121,19 @@ pub async fn run(
         let browse = session.browse_query(table, remaining);
         let query = match driver.filtered_browse(&browse, &filters) {
             Ok(q) => q,
-            Err(Error::Unsupported(m)) => {
-                refused.get_or_insert(m);
+            Err(e) => {
+                failed.get_or_insert(e);
                 continue;
             }
-            Err(e) => return Err(e),
         };
         let mut out = QueryOutcome::default();
-        match session.execute(&query, remaining as usize, &mut out).await {
-            Err(Error::Unsupported(m)) => {
-                refused.get_or_insert(m);
-                continue;
-            }
-            r => r?,
+        if let Err(e) = session.execute(&query, remaining as usize, &mut out).await {
+            failed.get_or_insert(e);
+            continue;
         }
         if let Some(e) = out.error.take() {
-            return Err(Error::Query(e));
+            failed.get_or_insert(Error::Query(e));
+            continue;
         }
         ran = true;
         let Some(result) = out.results.iter().find(|r| !r.columns.is_empty()) else {
@@ -126,22 +144,22 @@ pub async fn run(
         let at = CellAt::locate(&result.columns, &column.name);
         let keys = locate_keys(&result.columns, search);
         for row in &result.rows {
-            // A document engine's row may be the document alone.
+            // A document or graph engine's row may be the document or node alone.
             let cell = match at.as_ref().and_then(|at| at.get(row)) {
                 Some(c) => c.into_owned(),
-                None => match row.first() {
-                    Some(first) => Value::String(cell_text(first).into_owned()),
+                None => match cell_in_first(row, &column.name) {
+                    Some(c) => c,
                     None => continue,
                 },
             };
             if cell.is_null() {
                 continue;
             }
-            // The server's filter may have ignored case.
-            if search.case_sensitive
-                && column.kind == ValueKind::Text
-                && !value_matches(&cell, ValueKind::Text, search)
-            {
+            let checked = matches!(
+                column.kind,
+                ValueKind::Text | ValueKind::Uuid | ValueKind::Other
+            );
+            if checked && !value_matches(&cell, column.kind, search) {
                 continue;
             }
             if report.hits.len() >= limit as usize {
@@ -156,8 +174,8 @@ pub async fn run(
             report.truncated = true;
         }
     }
-    match refused {
-        Some(m) if !ran => Err(Error::Unsupported(m)),
+    match failed {
+        Some(e) if !ran => Err(e),
         _ => Ok(report),
     }
 }
@@ -416,6 +434,151 @@ mod tests {
             matches!(&e, Error::Unsupported(m) if m == "no en name"),
             "{e:?}"
         );
+    }
+
+    /// Answers every query with `rows` under `columns`; a query on a column
+    /// in `failing` errors as the server would.
+    struct Answer {
+        columns: Vec<&'static str>,
+        rows: Vec<Vec<serde_json::Value>>,
+        failing: Vec<&'static str>,
+    }
+
+    #[async_trait]
+    impl Session for Answer {
+        async fn server_version(&mut self) -> Result<String> {
+            Ok(String::new())
+        }
+        async fn list_databases(&mut self) -> Result<Vec<String>> {
+            Ok(vec![])
+        }
+        async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
+            Ok(vec![])
+        }
+        async fn columns(&mut self, _: &ObjectRef) -> Result<Vec<ColumnInfo>> {
+            Ok(vec![])
+        }
+        async fn definition(&mut self, _: &ObjectRef) -> Result<Option<String>> {
+            Ok(None)
+        }
+        fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
+            format!("browse {} {limit}", obj.name)
+        }
+        async fn execute(&mut self, text: &str, _: usize, out: &mut QueryOutcome) -> Result<()> {
+            if let Some(c) = self
+                .failing
+                .iter()
+                .find(|c| text.contains(&format!("\"column\":\"{c}\"")))
+            {
+                if *c == "city" {
+                    return Err(Error::Query(format!("type error on {c}")));
+                }
+                out.error = Some(format!("type error on {c}"));
+                return Ok(());
+            }
+            out.results.push(StatementResult {
+                columns: self
+                    .columns
+                    .iter()
+                    .map(|c| ResultColumn::new(*c, ""))
+                    .collect(),
+                rows: self.rows.clone(),
+                ..Default::default()
+            });
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn an_error_on_one_column_skips_only_that_column() {
+        let mut s = Answer {
+            columns: vec!["name", "city"],
+            rows: vec![vec![json!("Ana"), json!("x")]],
+            failing: vec!["city"],
+        };
+        let r = ready(run(&mut s, &fake(vec![]), &two_columns(10))).unwrap();
+        let cols: Vec<&str> = r.hits.iter().map(|h| h.column.as_str()).collect();
+        assert_eq!(cols, ["name"]);
+        // An error in the outcome, not the call, too.
+        s.failing = vec!["name"];
+        let r = ready(run(&mut s, &fake(vec![]), &two_columns(10))).unwrap();
+        assert!(r.hits.is_empty());
+        // Every column failing: the table's error.
+        s.failing = vec!["name", "city"];
+        let e = ready(run(&mut s, &fake(vec![]), &two_columns(10))).unwrap_err();
+        assert!(
+            matches!(&e, Error::Query(m) if m == "type error on name"),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn hits_are_checked_again_whatever_the_case() {
+        // The server's filter over-matched ("Anabel" for exact "Ana", a tab
+        // it didn't escape…): only the cells that hold the value are hits.
+        let mut s = Answer {
+            columns: vec!["name", "city"],
+            rows: vec![
+                vec![json!("Anabel"), json!("x")],
+                vec![json!("ANA"), json!("x")],
+            ],
+            failing: vec![],
+        };
+        let exact = ValueSearch {
+            mode: ValueMatch::Exact,
+            columns: vec![col("name", ValueKind::Text)],
+            ..two_columns(10)
+        };
+        let r = ready(run(&mut s, &fake(vec![]), &exact)).unwrap();
+        let values: Vec<&str> = r.hits.iter().map(|h| h.value.as_str()).collect();
+        assert_eq!(values, ["ANA"]);
+        // UUIDs too.
+        s.rows = vec![vec![
+            json!("550e8400-e29b-41d4-a716-446655440000"),
+            json!("x"),
+        ]];
+        let uuid = ValueSearch {
+            value: "550e8400-e29b-41d4-a716-44665544000f".into(),
+            mode: ValueMatch::Exact,
+            columns: vec![col("name", ValueKind::Uuid)],
+            ..two_columns(10)
+        };
+        assert!(ready(run(&mut s, &fake(vec![]), &uuid))
+            .unwrap()
+            .hits
+            .is_empty());
+    }
+
+    #[test]
+    fn a_property_is_read_inside_the_node() {
+        // Neo4j, Memgraph and Neptune return the node as one cell.
+        let node = json!({
+            "~id": "4:x:7",
+            "~entityType": "node",
+            "~labels": ["Person"],
+            "~properties": {"name": "Ana Paula", "city": "Rosario"}
+        });
+        let mut s = Answer {
+            columns: vec!["n"],
+            rows: vec![vec![node]],
+            failing: vec![],
+        };
+        for (value, mode) in [
+            ("Ana Paula", ValueMatch::Exact),
+            ("Ana", ValueMatch::StartsWith),
+        ] {
+            let search = ValueSearch {
+                value: value.into(),
+                mode,
+                case_sensitive: true,
+                columns: vec![col("name", ValueKind::Text)],
+                ..two_columns(10)
+            };
+            let r = ready(run(&mut s, &fake(vec![]), &search)).unwrap();
+            assert_eq!(r.hits.len(), 1, "{value} {mode:?}");
+            assert_eq!(r.hits[0].value, "Ana Paula");
+            assert!(r.hits[0].whole);
+        }
     }
 
     #[test]
