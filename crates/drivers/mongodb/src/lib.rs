@@ -87,6 +87,7 @@ mod stats;
 mod steps;
 mod sync;
 mod transfer;
+mod value_search;
 mod vector;
 
 use dbine_driver::async_trait;
@@ -1442,6 +1443,24 @@ impl Session for MongoSession {
 
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
         browse_text(&obj.name, limit)
+    }
+
+    /// One `find` per collection whose `$or` holds a condition per field
+    /// (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let Some(text) = value_search::request(table, search) else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
     }
 
     /// As `mongosh --file`: a script that doesn't parse runs nothing, and

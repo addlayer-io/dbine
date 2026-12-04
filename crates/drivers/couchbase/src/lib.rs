@@ -30,6 +30,7 @@ mod steps;
 mod sync;
 mod tls;
 mod transfer;
+mod value_search;
 mod vector;
 
 use std::collections::HashMap;
@@ -1825,6 +1826,24 @@ impl Session for CbSession {
             "SELECT META(d).id AS _id, d.*\nFROM {} AS d\nLIMIT {limit}",
             path(obj.schema(), &obj.name)
         )
+    }
+
+    /// One `SELECT` per collection whose `WHERE` ORs a predicate per field
+    /// (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let Some(text) = value_search::request(table, search) else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
