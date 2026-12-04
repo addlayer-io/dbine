@@ -108,7 +108,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL sobre columnas que no admiten nulos ({{columns}}).",
     "optionRequired": "Falta completar: {{option}}.",
     "columnOptionMissing": "{{column}}: falta {{option}}.",
-    "unnamed": "(sin nombre)"
+    "unnamed": "(sin nombre)",
+    "checkDropped": "El CHECK «{{check}}» usa {{columns}}, que se borra: se borra con la columna"
   },
   "alter": {
     "menu": "Modificar…",

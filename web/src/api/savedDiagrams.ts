@@ -36,7 +36,14 @@ export const savedDiagramsApi = {
   list: (connectionId: string, database: string) =>
     invoke<SavedDiagram[]>('list_saved_diagrams', { args: { connection_id: connectionId, database } }),
   get: (id: string) => invoke<SavedDiagram>('get_saved_diagram', { args: { id } }),
+  /** Creates one (empty id) or updates one that exists; a diagram that no longer exists is `not_found`. */
   save: (diagram: SavedDiagram) => invoke<SavedDiagram>('save_saved_diagram', { args: { diagram } }),
+  /** A tab's autosave: the layout only, over the version it read (`expectedUpdatedAt`). Saved
+   *  elsewhere since: `written` false and the stored diagram; gone: `not_found`. */
+  saveLayout: (id: string, layout: DiagramLayout, expectedUpdatedAt: string | null) =>
+    invoke<{ diagram: SavedDiagram; written: boolean }>('save_saved_diagram_layout', {
+      args: { id, layout, expected_updated_at: expectedUpdatedAt },
+    }),
   rename: (id: string, name: string) => invoke<SavedDiagram>('rename_saved_diagram', { args: { id, name } }),
   duplicate: (id: string, name: string) => invoke<SavedDiagram>('duplicate_saved_diagram', { args: { id, name } }),
   delete: (id: string) => invoke<void>('delete_saved_diagram', { args: { id } }),

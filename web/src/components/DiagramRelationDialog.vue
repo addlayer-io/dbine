@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { FK_ACTIONS } from '../composables/designerDraft';
+import { nameSize } from '../composables/diagramDraft';
 
 // A relation drawn on the ER diagram (docs/er-diagram.md, "Editing"): its
 // name, proposed by the engine's convention, and what ON DELETE and ON
@@ -17,6 +18,8 @@ const props = defineProps<{
   name: string;
   /** Translated warnings (types that differ, a target that isn't unique). */
   warnings: string[];
+  /** The engine's longest name (`nameLimit`). */
+  limit?: { max: number; unit: 'bytes' | 'chars' } | null;
 }>();
 const emit = defineEmits<{
   confirm: [relation: { name: string; on_delete: string | null; on_update: string | null }];
@@ -32,9 +35,12 @@ watch(open, (o) => {
   onUpdate.value = '';
 }, { immediate: true });
 
+/** The typed name is longer than the engine allows. */
+const tooLong = computed(() => !!props.limit && nameSize(fkName.value.trim(), props.limit.unit) > props.limit.max);
+
 function confirm() {
   const name = fkName.value.trim();
-  if (!name) return;
+  if (!name || tooLong.value) return;
   emit('confirm', { name, on_delete: onDelete.value || null, on_update: onUpdate.value || null });
   open.value = false;
 }
@@ -48,6 +54,9 @@ function confirm() {
       <el-form label-position="top" @submit.prevent="confirm">
         <el-form-item :label="$t('diagram:relation.name')" required>
           <el-input v-model="fkName" spellcheck="false" @keydown.enter.prevent="confirm" />
+          <div v-if="tooLong && limit" class="drd-error">
+            {{ $t(limit.unit === 'bytes' ? 'diagram:relation.tooLongBytes' : 'diagram:relation.tooLongChars', { max: limit.max }) }}
+          </div>
         </el-form-item>
         <div class="drd-rules">
           <el-form-item :label="$t('diagram:relation.onDelete')">
@@ -67,7 +76,7 @@ function confirm() {
     </div>
     <template #footer>
       <el-button @click="open = false">{{ $t('common:cancel') }}</el-button>
-      <el-button type="primary" :disabled="!fkName.trim()" @click="confirm">{{ $t('common:accept') }}</el-button>
+      <el-button type="primary" :disabled="!fkName.trim() || tooLong" @click="confirm">{{ $t('common:accept') }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -79,4 +88,5 @@ function confirm() {
 .drd-arrow { color: var(--nm-text-muted); }
 .drd-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .drd-rules :deep(.el-select) { width: 100%; }
+.drd-error { margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--nm-danger, #f14c4c); }
 </style>

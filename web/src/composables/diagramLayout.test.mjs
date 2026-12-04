@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyLayout, keyOf, noteList, noteMap, placeNew, positionList, positionMap, readLayout, refOf, uniqueName, visibleTables,
+  changedElsewhere, emptyLayout, keyOf, mergePositions, noteList, noteMap, placeNew, positionList, positionMap, readLayout, refOf, uniqueName, visibleTables,
 } from './diagramLayout.ts';
 
 test('a saved layout reads back, and a damaged one reads as the whole database', () => {
@@ -51,4 +51,20 @@ test('a diagram shows all its tables or the ones it names', () => {
   const t = [{ schema: 'public', name: 'a' }, { schema: null, name: 'b' }, { schema: 'public', name: 'c' }];
   assert.equal(visibleTables(t, null), t);
   assert.deepEqual(visibleTables(t, [{ schema: 'public', name: 'c' }, { schema: null, name: 'b' }, { schema: 'x', name: 'a' }]), [t[1], t[2]]);
+});
+
+test('a layout keeps the places of the cards it hides, and forgets tables the database no longer has', () => {
+  const saved = { [keyOf('s', 'a')]: { x: 1, y: 1 }, [keyOf('s', 'b')]: { x: 2, y: 2 }, [keyOf('s', 'gone')]: { x: 3, y: 3 } };
+  const shown = { [keyOf('s', 'a')]: { x: 10, y: 10 }, [keyOf('s', 'new')]: { x: 5, y: 5 } };
+  const known = new Set([keyOf('s', 'a'), keyOf('s', 'b'), keyOf('s', 'new')]);
+  assert.deepEqual(mergePositions(saved, shown, known),
+    { [keyOf('s', 'a')]: { x: 10, y: 10 }, [keyOf('s', 'b')]: { x: 2, y: 2 }, [keyOf('s', 'new')]: { x: 5, y: 5 } });
+});
+
+test('a saved diagram changed in another window or device is read again, unless it is what this tab has', () => {
+  const mine = readLayout({ version: 1, positions: [{ schema: null, name: 'a', x: 1, y: 1 }] });
+  const stored = (updated_at, layout) => ({ id: 'd', connection_id: 'c', database: 'db', name: 'n', layout, created_at: 't0', updated_at });
+  assert.equal(changedElsewhere('t1', stored('t1', { version: 1, positions: [{ schema: null, name: 'a', x: 9, y: 9 }] }), mine), false, 'same date: ours');
+  assert.equal(changedElsewhere('t1', stored('t2', { version: 1, positions: [{ schema: null, name: 'a', x: 1, y: 1 }] }), mine), false, 'same layout');
+  assert.equal(changedElsewhere('t1', stored('t2', { version: 1, positions: [{ schema: null, name: 'a', x: 9, y: 9 }] }), mine), true);
 });

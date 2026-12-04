@@ -3,6 +3,7 @@ import type { DiagramRef } from '../api/savedDiagrams';
 import type { ForeignKeyDef, TableSchema } from '../api/schema-types';
 import type { DriverInfo } from '../api/types';
 import { keyOf, visibleTables } from './diagramLayout';
+import { checksUsing } from './designerDraft';
 import { syncsKind } from './schemaSync';
 
 // The ER diagram's edit draft (docs/er-diagram.md, "Editing"): every table of
@@ -70,22 +71,45 @@ function canonical(v: unknown): string {
 }
 
 export function sameTable(a: TableSchema, b: TableSchema): boolean {
+  if (a === b) return true;
   return canonical(a) === canonical(b);
 }
 
-/** Drops (as the database has the table), then creates, then alters where something changed; each group by `schema.name`. */
+/** New tables in the order to create them: after the new tables they point to (an engine that
+ *  writes the relations inside CREATE TABLE needs them), by `schema.name` otherwise. */
+function createOrder(entries: DraftEntry[], all: DraftEntry[]): TableSchema[] {
+  const resolve = resolver(all);
+  const pending = [...entries].sort((a, b) => byQualified(a.table!, b.table!));
+  const done = new Set<DraftEntry>();
+  const out: TableSchema[] = [];
+  const ready = (e: DraftEntry) => e.table!.foreign_keys.every((fk) => {
+    const to = resolve(e.table!, fk);
+    return !to || to === e || to.base || done.has(to);
+  });
+  while (pending.length) {
+    // A cycle among new tables: the first one by name goes anyway.
+    const i = Math.max(0, pending.findIndex(ready));
+    const [e] = pending.splice(i, 1);
+    done.add(e);
+    out.push(e.table!);
+  }
+  return out;
+}
+
+/** Drops (as the database has the table), then creates (after the new tables they point to), then
+ *  alters where something changed; each group by `schema.name`. */
 export function draftChanges(d: Draft): TableChange[] {
   const drops: TableSchema[] = [];
-  const creates: TableSchema[] = [];
+  const creates: DraftEntry[] = [];
   const alters: { old: TableSchema; new: TableSchema }[] = [];
   for (const e of d.entries) {
     if (e.base && !e.table) drops.push(e.base);
-    else if (!e.base && e.table) creates.push(e.table);
+    else if (!e.base && e.table) creates.push(e);
     else if (e.base && e.table && !sameTable(e.old ?? e.base, e.table)) alters.push({ old: e.old ?? e.base, new: e.table });
   }
   return [
     ...drops.sort(byQualified).map((table) => ({ op: 'drop' as const, table })),
-    ...creates.sort(byQualified).map((table) => ({ op: 'create' as const, table })),
+    ...createOrder(creates, d.entries).map((table) => ({ op: 'create' as const, table })),
     ...alters.sort((a, b) => byQualified(a.new, b.new)).map((x) => ({ op: 'alter' as const, old: x.old, new: x.new })),
   ];
 }
@@ -106,16 +130,30 @@ export function addTable(d: Draft, table: TableSchema): Draft {
 /** The entry a relation of `holder` points to, among the current tables: its schema (or the
  *  holder's) and table, exactly, then ignoring case, then by a name only one table has
  *  (DatabaseDiagram's rule: engines don't always say which schema a reference points to). */
-function targetOf(entries: DraftEntry[], holder: TableSchema, fk: ForeignKeyDef): DraftEntry | undefined {
-  const live = entries.filter((e) => e.table);
-  const s = fk.ref_schema ?? holder.schema;
-  const exact = live.find((e) => e.table!.schema === s && e.table!.name === fk.ref_table);
-  if (exact) return exact;
-  const lower = `${s ?? ''}.${fk.ref_table}`.toLowerCase();
-  const loose = live.find((e) => qualifiedKey(e.table!).toLowerCase() === lower);
-  if (loose) return loose;
-  const named = live.filter((e) => e.table!.name.toLowerCase() === fk.ref_table.toLowerCase());
-  return named.length === 1 ? named[0] : undefined;
+type Resolve = (holder: TableSchema, fk: ForeignKeyDef) => DraftEntry | undefined;
+function resolver(entries: DraftEntry[]): Resolve {
+  // Indexed once per operation: a lookup per relation stays cheap on thousands of tables.
+  const exact = new Map<string, DraftEntry>();
+  const loose = new Map<string, DraftEntry>();
+  const named = new Map<string, DraftEntry[]>();
+  for (const e of entries) {
+    if (!e.table) continue;
+    const k = `${e.table.schema ?? ''}\u0000${e.table.name}`;
+    if (!exact.has(k)) exact.set(k, e);
+    const l = qualifiedKey(e.table).toLowerCase();
+    if (!loose.has(l)) loose.set(l, e);
+    const n = e.table.name.toLowerCase();
+    const list = named.get(n);
+    if (list) list.push(e);
+    else named.set(n, [e]);
+  }
+  return (holder, fk) => {
+    const s = fk.ref_schema ?? holder.schema;
+    const hit = exact.get(`${s ?? ''}\u0000${fk.ref_table}`) ?? loose.get(`${s ?? ''}.${fk.ref_table}`.toLowerCase());
+    if (hit) return hit;
+    const list = named.get(fk.ref_table.toLowerCase());
+    return list?.length === 1 ? list[0] : undefined;
+  };
 }
 
 /** The draft with `keep` deciding, per foreign key of every current table, whether it stays
@@ -133,11 +171,12 @@ function filterRelations(entries: DraftEntry[], keep: (holder: DraftEntry, fk: F
 export function dependents(d: Draft, ref: DiagramRef, column?: string): Dependent[] {
   const self = entryOf(d, ref);
   if (!self) return [];
+  const resolve = resolver(d.entries);
   const out: Dependent[] = [];
   for (const e of d.entries) {
     if (!e.table) continue;
     e.table.foreign_keys.forEach((fk, index) => {
-      const to = targetOf(d.entries, e.table!, fk) === self;
+      const to = resolve(e.table!, fk) === self;
       const hit = column === undefined
         ? to && e !== self
         : (e === self && fk.columns.includes(column)) || (to && fk.ref_columns.includes(column));
@@ -157,7 +196,12 @@ export function dropTable(d: Draft, id: string): Draft {
   return { ...d, entries };
 }
 
-/** The column, its primary key membership (null when empty), the indexes on it and every relation from or to it. */
+/** The CHECK constraints of the table now at `ref` that name `column`: they go with it. */
+export function checksOn(d: Draft, ref: DiagramRef, column: string): { name: string | null; expression: string }[] {
+  return checksUsing(entryOf(d, ref)?.table?.checks, [column]);
+}
+
+/** The column, its primary key membership (null when empty), the indexes and CHECKs on it and every relation from or to it. */
 export function dropColumn(d: Draft, id: string, column: string): Draft {
   const self = d.entries.find((e) => e.id === id);
   if (!self?.table) return d;
@@ -172,6 +216,10 @@ export function dropColumn(d: Draft, id: string, column: string): Draft {
     }
     t.indexes = t.indexes.filter((ix) => !ix.columns.includes(column)).map((ix) => (
       ix.include?.includes(column) ? { ...ix, include: ix.include.filter((c) => c !== column) } : ix));
+    if (t.checks) {
+      const gone = new Set(checksUsing(t.checks, [column]));
+      t.checks = t.checks.filter((k) => !gone.has(k));
+    }
     return { ...e, table: t };
   });
   return { ...d, entries };
@@ -210,12 +258,13 @@ export function applyEdit(d: Draft, id: string, table: TableSchema, baseline: Ta
   const self = d.entries.find((e) => e.id === id);
   if (!self?.table) return { draft: d, dropped: [] };
   const before = self.table;
+  const resolve = resolver(d.entries);
   // Who points to it now, decided before it changes.
   const pointing = new Map<DraftEntry, Set<number>>();
   for (const e of d.entries) {
     if (!e.table || e === self) continue;
     e.table.foreign_keys.forEach((fk, i) => {
-      if (targetOf(d.entries, e.table!, fk) !== self) return;
+      if (resolve(e.table!, fk) !== self) return;
       const set = pointing.get(e) ?? new Set<number>();
       set.add(i);
       pointing.set(e, set);
@@ -224,8 +273,17 @@ export function applyEdit(d: Draft, id: string, table: TableSchema, baseline: Ta
   const renamed = before.schema !== table.schema || before.name !== table.name;
   const have = new Set(table.columns.map((c) => c.name));
   const dropped: Dependent[] = [];
+  const edited = clone(table);
+  // Its relations to itself follow a rename too.
+  if (renamed) {
+    for (const fk of edited.foreign_keys) {
+      if (resolve(before, fk) !== self) continue;
+      fk.ref_table = table.name;
+      if (fk.ref_schema !== null || table.schema !== before.schema) fk.ref_schema = table.schema;
+    }
+  }
   const entries = d.entries.map((e) => {
-    if (e === self) return { ...e, table: clone(table), old: e.base ? (baseline ? clone(baseline) : e.old) : null };
+    if (e === self) return { ...e, table: edited, old: e.base ? (baseline ? clone(baseline) : e.old) : null };
     const at = pointing.get(e);
     if (!at || !e.table) return e;
     const t = clone(e.table);
@@ -258,7 +316,8 @@ export function relationIssues(d: Draft, from: ColumnRef, to: ColumnRef): Relati
   const out: RelationIssue[] = [];
   const src = entryOf(d, from);
   const dst = entryOf(d, to);
-  if (src?.table && dst && src.table.foreign_keys.some((fk) => targetOf(d.entries, src.table!, fk) === dst
+  const resolve = resolver(d.entries);
+  if (src?.table && dst && src.table.foreign_keys.some((fk) => resolve(src.table!, fk) === dst
     && fk.columns.length === 1 && fk.columns[0] === from.column && fk.ref_columns.length === 1 && fk.ref_columns[0] === to.column)) {
     out.push('exists');
   }
@@ -278,10 +337,50 @@ export function relationText(from: DiagramRef, fk: ForeignKeyDef): string {
   return `${q(from.schema, from.name)}(${fk.columns.join(', ')}) → ${q(fk.ref_schema ?? from.schema, fk.ref_table)}(${fk.ref_columns.join(', ')})`;
 }
 
+/** How long an engine's names may be: PostgreSQL counts UTF-8 bytes (63), Oracle too (30
+ *  before 12.2, 128 since: `version` is the server's), the others characters. */
+export function nameLimit(dialect: string, version: string): { max: number; unit: 'bytes' | 'chars' } {
+  switch (dialect) {
+    case 'postgres': return { max: 63, unit: 'bytes' };
+    case 'oracle': {
+      const m = /(\d+)\.(\d+)/.exec(version);
+      const long = !!m && (Number(m[1]) > 12 || (Number(m[1]) === 12 && Number(m[2]) >= 2));
+      return { max: long ? 128 : 30, unit: 'bytes' };
+    }
+    case 'mysql': return { max: 64, unit: 'chars' };
+    case 'mssql':
+    case 'sybase': return { max: 128, unit: 'chars' };
+    default: return { max: 63, unit: 'chars' };
+  }
+}
+
+const utf8 = new TextEncoder();
+/** A name's size in the engine's unit: UTF-8 bytes or characters (code points). */
+export function nameSize(s: string, unit: 'bytes' | 'chars'): number {
+  return unit === 'bytes' ? utf8.encode(s).length : [...s].length;
+}
+
+/** `s` cut to `max` in the engine's unit, on whole characters (never half of one). */
+export function fitName(s: string, max: number, unit: 'bytes' | 'chars'): string {
+  let out = '';
+  let size = 0;
+  for (const ch of s) {
+    const n = nameSize(ch, unit);
+    if (size + n > max) break;
+    out += ch;
+    size += n;
+  }
+  return out;
+}
+
 /** A free name for a new relation, as the engine would name it: PostgreSQL's `{table}_{columns}_fkey`,
  *  InnoDB's `{table}_ibfk_{n}`, `FK_{table}_{refTable}` on SQL Server, Sybase and Oracle,
- *  `fk_{table}_{refTable}` elsewhere; cut to the engine's length, uppercased where it folds to upper. */
-export function proposeFkName(d: Draft, from: ColumnRef, to: DiagramRef, dialect: string, fold: 'lower' | 'upper' | 'none'): string {
+ *  `fk_{table}_{refTable}` elsewhere; case folded first (where the engine folds to upper), then
+ *  cut to the engine's length (`limit`, `nameLimit`'s) on whole characters. */
+export function proposeFkName(
+  d: Draft, from: ColumnRef, to: DiagramRef, dialect: string, fold: 'lower' | 'upper' | 'none',
+  limit = nameLimit(dialect, ''),
+): string {
   const taken = new Set<string>();
   for (const t of currentTables(d)) {
     if (t.schema !== from.schema) continue;
@@ -291,25 +390,31 @@ export function proposeFkName(d: Draft, from: ColumnRef, to: DiagramRef, dialect
   }
   const shape = (s: string) => (fold === 'upper' ? s.toUpperCase() : s);
   const free = (s: string) => !taken.has(s.toLowerCase());
+  const { max, unit } = limit;
+  /** `base` cut so that `tail` (ASCII) still fits. */
+  const withTail = (base: string, tail: string) => `${fitName(base, max - tail.length, unit)}${tail}`;
   if (dialect === 'mysql') {
-    const max = 64;
     for (let n = 1; ; n++) {
-      const tail = `_ibfk_${n}`;
-      const name = shape(`${from.name.slice(0, max - tail.length)}${tail}`);
+      const name = withTail(shape(from.name), shape(`_ibfk_${n}`));
       if (free(name)) return name;
     }
   }
-  const [base, max] = dialect === 'postgres' ? [`${from.name}_${from.column}_fkey`, 63]
-    : dialect === 'mssql' || dialect === 'sybase' ? [`FK_${from.name}_${to.name}`, 128]
-      : dialect === 'oracle' ? [`FK_${from.name}_${to.name}`, 30]
-        : [`fk_${from.name}_${to.name}`, 63];
-  const first = shape(base.slice(0, max));
+  const base = shape(dialect === 'postgres' ? `${from.name}_${from.column}_fkey`
+    : dialect === 'mssql' || dialect === 'sybase' || dialect === 'oracle' ? `FK_${from.name}_${to.name}`
+      : `fk_${from.name}_${to.name}`);
+  const first = fitName(base, max, unit);
   if (free(first)) return first;
   for (let n = 2; ; n++) {
-    const tail = `_${n}`;
-    const name = shape(`${base.slice(0, max - tail.length)}${tail}`);
+    const name = withTail(base, `_${n}`);
     if (free(name)) return name;
   }
+}
+
+/** The statements of a run that didn't apply: all of them when it was rolled back, else the
+ *  failed one and the ones after it. */
+export function notRun(statements: string[], r: { done: number; failed: [number, string] | null; rolled_back?: boolean }): string[] {
+  if (!r.failed) return [];
+  return r.rolled_back ? [...statements] : statements.slice(r.failed[0]);
 }
 
 /** Card marks by `keyOf`: tables drawn here and tables with changes (unchanged and dropped ones: none). */

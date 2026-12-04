@@ -93,13 +93,18 @@ const migrations: Handler = async (changes) => {
 };
 
 /** Saved diagrams: the lists this window loaded or shows in a tab; a
- *  deleted one's tab goes. */
+ *  deleted one's tab goes. A change that names no diagram (a company's data
+ *  purged) reloads them all. Open tabs read a diagram saved elsewhere again
+ *  from the reloaded list (DiagramTabView). */
 const diagrams: Handler = async (changes) => {
   const conns = useConnectionsStore();
   const tabs = useTabsStore();
   const diagramTabs = () => tabs.tabs.filter((t): t is DiagramTab => t.kind === 'diagram' && !!t.diagramId);
-  const keys = affectedKeys(changes, conns.diagrams, (id) =>
-    diagramTabs().filter((t) => t.diagramId === id).map((t) => dbKey(t.connectionId, t.database)));
+  const anything = changes.some((c) => !c.id && !c.connection_id);
+  const keys = anything
+    ? new Set([...Object.keys(conns.diagrams), ...diagramTabs().map((t) => dbKey(t.connectionId, t.database))])
+    : affectedKeys(changes, conns.diagrams, (id) =>
+      diagramTabs().filter((t) => t.diagramId === id).map((t) => dbKey(t.connectionId, t.database)));
   const before = new Set<string>();
   for (const k of keys) for (const d of conns.diagrams[k]?.items ?? []) before.add(d.id);
   const shown = new Set(diagramTabs().map((t) => dbKey(t.connectionId, t.database)));
@@ -107,7 +112,9 @@ const diagrams: Handler = async (changes) => {
   const after = new Set<string>();
   for (const k of keys) for (const d of conns.diagrams[k]?.items ?? []) after.add(d.id);
   const loaded = [...keys].every((k) => !conns.diagrams[k] || conns.diagrams[k].status === 'ready');
-  const gone = [...deletedIds(changes)].filter((id) => !after.has(id) && (before.has(id) || diagramTabs().some((t) => t.diagramId === id)));
+  const gone = anything
+    ? diagramTabs().filter((t) => keys.has(dbKey(t.connectionId, t.database)) && !after.has(t.diagramId!)).map((t) => t.diagramId!)
+    : [...deletedIds(changes)].filter((id) => !after.has(id) && (before.has(id) || diagramTabs().some((t) => t.diagramId === id)));
   if (loaded && gone.length) tabs.closeWhere((t) => t.kind === 'diagram' && !!t.diagramId && gone.includes(t.diagramId));
 };
 

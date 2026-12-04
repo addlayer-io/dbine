@@ -102,7 +102,8 @@
     "relationsDropped_one": "Se quitó {{count}} relación que usaba columnas que ya no están",
     "relationsDropped_many": "Se quitaron {{count}} relaciones que usaban columnas que ya no están",
     "relationsDropped_other": "Se quitaron {{count}} relaciones que usaban columnas que ya no están",
-    "viewScript": "Ver script"
+    "viewScript": "Ver script",
+    "checksDependents": "También se borran estas restricciones CHECK:"
   },
   "relation": {
     "title": "Nueva relación",
@@ -113,7 +114,9 @@
     "sameColumn": "Una columna no se relaciona consigo misma",
     "exists": "Esa relación ya existe",
     "typeMismatch": "Los tipos no coinciden: {{from}} y {{to}}",
-    "targetNotUnique": "{{column}} no es clave primaria ni única: el motor puede rechazar la relación"
+    "targetNotUnique": "{{column}} no es clave primaria ni única: el motor puede rechazar la relación",
+    "tooLongBytes": "El nombre pasa de {{max}} bytes, lo más largo que admite el motor",
+    "tooLongChars": "El nombre pasa de {{max}} caracteres, lo más largo que admite el motor"
   },
   "review": {
     "title": "Script de los cambios",
@@ -123,7 +126,8 @@
     "applied_many": "Se aplicaron {{count}} sentencias",
     "applied_other": "Se aplicaron {{count}} sentencias",
     "lost": "Se borran, con sus datos:",
-    "lostConfirm": "Estos cambios borran tablas y columnas con sus datos:"
+    "lostConfirm": "Estos cambios borran tablas y columnas con sus datos:",
+    "notRun": "No se ejecutaron estas sentencias. La base se volvió a leer: esos cambios hay que volver a hacerlos."
   },
   "snapshot": {
     "save": "Guardar como snapshot…",

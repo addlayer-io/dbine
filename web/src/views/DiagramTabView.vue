@@ -18,11 +18,11 @@ import RunConfirmDialog from '../components/RunConfirmDialog.vue';
 import TableDesignerView from './TableDesignerView.vue';
 import { saveBinaryFile, saveTextFile } from '../composables/files';
 import {
-  emptyLayout, keyOf, noteList, noteMap, positionList, positionMap, readLayout, uniqueName, visibleTables, type Pos,
+  changedElsewhere, emptyLayout, keyOf, mergePositions, noteList, noteMap, positionList, positionMap, readLayout, uniqueName, visibleTables, type Pos,
 } from '../composables/diagramLayout';
 import {
   addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, diagramSnapshot, draftChanges, dropColumn, dropRelation, dropTable,
-  editMarks, entryOf, lostData, nameTaken, proposeFkName, relationIssues, relationText, startDraft, type ColumnRef, type Dependent, type Draft,
+  checksOn, editMarks, entryOf, lostData, nameLimit, nameTaken, notRun, proposeFkName, relationIssues, relationText, startDraft, type ColumnRef, type Dependent, type Draft,
 } from '../composables/diagramDraft';
 import { trackFeature } from '../composables/telemetry';
 import { saveModelSnapshot } from '../composables/schemaSnapshot';
@@ -159,31 +159,80 @@ function changed() {
   saveTimer = setTimeout(flush, SAVE_DELAY);
 }
 
-/** Save now what's pending (a saved diagram only). */
+/** Saves in flight from this tab, and the dates they wrote (its own saves aren't "changed elsewhere"). */
+let inFlight: Promise<unknown> = Promise.resolve();
+let saving = 0;
+const ownDates = new Set<string>();
+/** The explorer's lists had it at some point: once they don't, it was deleted or purged. */
+let wasListed = false;
+
+/** Save now what's pending (a saved diagram only): its layout alone, over the version this tab
+ *  has. Saved elsewhere since: nothing is written and the stored one is read again. Gone: never
+ *  created again; the tab says so. */
 function flush(): Promise<unknown> {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  const d = saved.value;
-  if (!d) return Promise.resolve();
-  const doc = layoutDoc();
-  const text = JSON.stringify(doc);
-  if (text === lastSaved) return Promise.resolve();
-  // Deleted meanwhile (here or in another window): don't bring it back.
-  const list = conns.diagrams[dbKey(d.connection_id, d.database)];
-  if (list?.status === 'ready' && !list.items.some((x) => x.id === d.id)) return Promise.resolve();
-  lastSaved = text;
-  // The store's copy has the current name (a rename in the explorer).
-  const p = conns.saveDiagram({ ...(conns.diagramById(d.id) ?? d), layout: doc })
-    .then((x) => { saved.value = x; })
-    .catch((e) => { lastSaved = ''; ElMessage.error(errorMessage(e)); });
-  diagramSaves.set(d.id, p);
-  void p.finally(() => { if (diagramSaves.get(d.id) === p) diagramSaves.delete(d.id); });
+  const run = async () => {
+    const d = saved.value;
+    if (!d || gone.value) return;
+    const doc = layoutDoc();
+    const text = JSON.stringify(doc);
+    if (text === lastSaved) return;
+    if (conns.diagramById(d.id)) wasListed = true;
+    else if (wasListed) { gone.value = true; return; }
+    lastSaved = text;
+    saving++;
+    try {
+      const r = await savedDiagramsApi.saveLayout(d.id, doc, d.updated_at);
+      ownDates.add(r.diagram.updated_at);
+      if (r.written) saved.value = r.diagram;
+      else adopt(r.diagram);
+      conns.putDiagram(r.diagram);
+    } catch (e) {
+      if (errorKind(e) === 'not_found') gone.value = true;
+      else { lastSaved = ''; ElMessage.error(errorMessage(e)); }
+    } finally {
+      saving--;
+    }
+  };
+  // One at a time: each save carries the date the previous one wrote.
+  const p = inFlight.then(run, run);
+  inFlight = p;
+  const id = saved.value?.id;
+  if (id) {
+    diagramSaves.set(id, p);
+    void p.finally(() => { if (diagramSaves.get(id) === p) diagramSaves.delete(id); });
+  }
   return p;
 }
 onUnmounted(() => { if (saveTimer) void flush(); });
 
+/** The canvas starts again from the layout (another window or device changed it). */
+const canvasKey = ref(0);
+/** Takes the stored diagram as it is now: its layout replaces this tab's. */
+function adopt(d: SavedDiagram) {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  saved.value = d;
+  Object.assign(layout, readLayout(d.layout));
+  lastSaved = JSON.stringify(layout);
+  startPositions.value = positionMap(layout);
+  startView.value = layout.view;
+  canvasKey.value++;
+}
+// Saved elsewhere (the list reloads on every change): read it again, unless it's this tab's own.
+watch(() => (saved.value ? conns.diagramById(saved.value.id) : undefined), (d) => {
+  const mine = saved.value;
+  if (!d || !mine || saving || ownDates.has(d.updated_at) || d.updated_at === mine.updated_at) return;
+  if (changedElsewhere(mine.updated_at, d, layout)) adopt(d);
+  else saved.value = d;
+});
+
 function onLayout(p: Record<string, Pos>) {
-  layout.positions = positionList(p);
+  // Cards the canvas doesn't show keep their stored places; tables gone from the database
+  // (and from the pending edits) are forgotten.
+  const known = new Set([...(schema.value ?? []), ...current.value].map((x) => keyOf(x.schema, x.name)));
+  layout.positions = positionList(mergePositions(positionMap(layout), p, known));
   changed();
 }
 function onView(v: DiagramView) {
@@ -192,7 +241,9 @@ function onView(v: DiagramView) {
   layout.view = { k: v.k, x: v.x, y: v.y };
   changed();
 }
-const notes = computed(() => (saved.value ? noteMap(layout) : null));
+// Notes follow the layout's notes only: a save of the diagram hands back a new record, never new notes.
+const isSaved = computed(() => !!saved.value);
+const notes = computed(() => (isSaved.value ? noteMap(layout) : null));
 function onNote(key: string, text: string) {
   layout.notes = noteList({ ...noteMap(layout), [key]: text });
   changed();
@@ -337,21 +388,27 @@ function onDrawRelation(from: ColumnRef, to: ColumnRef) {
   const fold = renameSpec(props.tab.connectionId)?.fold ?? 'none';
   Object.assign(relation, {
     open: true, from, to, warnings,
-    name: proposeFkName(draft.value, from, to, driver.value?.dialect ?? '', fold),
+    name: proposeFkName(draft.value, from, to, driver.value?.dialect ?? '', fold, nameMax.value),
   });
 }
+/** How long the engine's names may be (Oracle's depends on the server's version). */
+const nameMax = computed(() => nameLimit(driver.value?.dialect ?? '', conns.live[props.tab.connectionId]?.serverVersion ?? ''));
 function onRelation(r: { name: string; on_delete: string | null; on_update: string | null }) {
   if (!relation.from || !relation.to) return;
   draft.value = addRelation(draft.value, { from: relation.from, to: relation.to, ...r });
 }
 
 // Deletes: each one asks, naming the relations that go with it.
-function confirmDelete(text: string, deps: Dependent[]): Promise<boolean> {
+function confirmDelete(text: string, deps: Dependent[], checks: { name: string | null; expression: string }[] = []): Promise<boolean> {
   const message = h('div', { class: 'dt-confirm' }, [
     h('p', text),
     ...(deps.length ? [
       h('p', t('diagram:edit.dependents')),
       h('ul', deps.map((d) => h('li', h('code', relationText(d.table, d.fk))))),
+    ] : []),
+    ...(checks.length ? [
+      h('p', t('diagram:edit.checksDependents')),
+      h('ul', checks.map((c) => h('li', h('code', c.name ? `${c.name}: ${c.expression}` : c.expression)))),
     ] : []),
   ]);
   return ElMessageBox.confirm(message, t('common:delete'), {
@@ -374,7 +431,7 @@ async function onDeleteColumn(ref: DiagramRef, column: string) {
   const e = entryOf(draft.value, ref);
   if (!e) return;
   const text = t('diagram:edit.deleteColumnConfirm', { column, table: label(ref) });
-  if (!(await confirmDelete(text, dependents(draft.value, ref, column)))) return;
+  if (!(await confirmDelete(text, dependents(draft.value, ref, column), checksOn(draft.value, ref, column)))) return;
   draft.value = dropColumn(draft.value, e.id, column);
 }
 async function onDeleteRelation(ref: DiagramRef, index: number) {
@@ -392,8 +449,12 @@ function openScript(text: string) {
 // -- "Ver script" and run -------------------------------------------------------------------------
 /** The database's code objects, read once per draft (views over changed tables are made again). */
 let codeObjects: CodeObject[] | null = null;
-const review = reactive<{ open: boolean; loading: boolean; script: SyncScript; running: boolean; error: string | null; lost: string[]; stale: boolean }>({
-  open: false, loading: false, script: { statements: [], warnings: [] }, running: false, error: null, lost: [], stale: false,
+const review = reactive<{
+  open: boolean; loading: boolean; script: SyncScript; running: boolean; error: string | null; lost: string[]; stale: boolean;
+  /** After a partial run: the statements that didn't apply (the diagram was read again). */
+  notRun: string[];
+}>({
+  open: false, loading: false, script: { statements: [], warnings: [] }, running: false, error: null, lost: [], stale: false, notRun: [],
 });
 const where = computed(() => `«${props.tab.database || conns.byId(props.tab.connectionId)?.name || ''}» (${conns.byId(props.tab.connectionId)?.name ?? ''})`);
 
@@ -405,7 +466,7 @@ async function viewScript() {
     // Only an ALTER or a DROP can touch a view; new tables need none.
     if (ch.some((c) => c.op !== 'create')) codeObjects ??= (await compareApi.load(props.tab.connectionId, props.tab.database)).objects;
     const script = await compareApi.script(props.tab.connectionId, ch, [], codeObjects ?? []);
-    Object.assign(review, { open: true, script, error: null, lost: lostData(ch), stale: false });
+    Object.assign(review, { open: true, script, error: null, lost: lostData(ch), stale: false, notRun: [] });
   } catch (e) {
     ElMessage.error(errorMessage(e));
   } finally {
@@ -472,6 +533,8 @@ async function runReview() {
     if (!r) return;
     if (r.failed) {
       review.error = `${tb(r.failed[1])} ${r.rolled_back ? t('designer:alter.rolledBack') : t('designer:alter.partial', { done: r.done })}`;
+      // Part of it ran and the diagram is read again: what didn't run is listed, to redo.
+      if (!r.rolled_back && r.done > 0) review.notRun = notRun(sc.statements, r);
     }
     // Something changed in the database: the draft's starting point is stale.
     if (afterRun(r) === 'reload') {
@@ -556,6 +619,7 @@ async function saveAs() {
     </div>
     <DatabaseDiagram
       v-else-if="schema"
+      :key="canvasKey"
       ref="diagramRef"
       :schema="shown"
       :title="saved?.name || tab.database || conns.byId(tab.connectionId)?.name"
@@ -663,6 +727,7 @@ async function saveAs() {
       :error="review.error"
       :lost="review.lost"
       :stale="review.stale"
+      :not-run="review.notRun"
       @run="runReview"
       @open-script="openScript"
     />
@@ -680,6 +745,7 @@ async function saveAs() {
       :to="relation.to ? colText(relation.to) : ''"
       :name="relation.name"
       :warnings="relation.warnings"
+      :limit="nameMax"
       @confirm="onRelation"
     />
   </div>

@@ -13,6 +13,7 @@ import { vectorIndexLine } from '../composables/vectorLabels';
 import { keyOf, placeNew, type Pos } from '../composables/diagramLayout';
 import type { DiagramRef, DiagramView } from '../api/savedDiagrams';
 import type { ColumnRef } from '../composables/diagramDraft';
+import { useNoteDraft } from '../composables/diagramNotes';
 
 // Entity-relationship diagram of a whole database: tables as cards (keys,
 // types, NOT NULL), foreign keys as curves from the FK column to the
@@ -429,7 +430,9 @@ function start() {
 }
 
 // The tables changed (a reload, a subset, an edit): the cards that stay keep
-// their place, the new ones are placed, the view doesn't move.
+// their place, the new ones are placed, the view doesn't move. A card that
+// leaves (unticked, or deleted while editing) keeps its place here, so it comes
+// back where it was (ticked again, or the edit discarded).
 watch(() => props.schema, () => {
   const nodes = model.value.nodes;
   for (const k of [...expanded]) if (!nodes.has(k)) expanded.delete(k);
@@ -439,12 +442,7 @@ watch(() => props.schema, () => {
   routes.clear();
   laidAt.clear();
   if (busy.value) return;
-  let changed = false;
-  for (const k of Object.keys(pos)) {
-    if (!nodes.has(k)) { delete pos[k]; changed = true; }
-  }
-  if (placeMissing()) changed = true;
-  if (changed) emitLayout();
+  if (placeMissing()) emitLayout();
 });
 watch([schemaFilter, keysOnly], () => {
   if (!pinned) { relayoutAndFit(); return; }
@@ -866,15 +864,7 @@ defineExpose({
 });
 
 // -- notes (a saved diagram) -------------------------------------------------------------------
-function noteOf(key: string): string {
-  const n = props.notes?.[key];
-  return n && n.trim() ? n : '';
-}
-const noteDraft = ref('');
-watch([selected, () => props.notes], () => { noteDraft.value = selected.value ? noteOf(selected.value) : ''; }, { immediate: true });
-function saveNote() {
-  if (selected.value && noteDraft.value !== noteOf(selected.value)) emit('note', selected.value, noteDraft.value);
-}
+const { draft: noteDraft, save: saveNote, stored: noteOf } = useNoteDraft(selected, () => props.notes, (key, text) => emit('note', key, text));
 
 const fmtRules = (f: ForeignKeyDef) =>
   [f.on_delete ? `ON DELETE ${f.on_delete}` : '', f.on_update ? `ON UPDATE ${f.on_update}` : ''].filter(Boolean).join(' · ');

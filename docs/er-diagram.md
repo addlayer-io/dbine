@@ -41,6 +41,10 @@ the explorer as **Diagrams**.
   and a note per table. It never keeps data, and never changes not applied yet.
 - **Autosave:** a saved diagram saves itself a second after each change: a card
   moved, the zoom, a note, the tables it shows. It opens where it was left.
+  When the same diagram is open in another window, or changed on another
+  device, the newer one wins: a tab never overwrites a version saved after
+  the one it has, and reads it again instead. A diagram deleted elsewhere, or
+  removed with a company's data, is never saved again: its tab says it's gone.
 - **Tables:** the toolbar's **Tables** picks the tables the diagram shows, with
   a filter for long lists. **All tables** shows every table of the
   database, including the ones created later; a diagram with picked tables
@@ -48,7 +52,8 @@ the explorer as **Diagrams**.
 - **New tables:** a table that wasn't in the diagram before (picked in
   **Tables**, or new in the database) is placed under the other cards. The
   cards that were there keep their place: nothing is laid out again until you
-  press **Rearrange**.
+  press **Rearrange**. A table taken out of **Tables**, or deleted while
+  editing and then discarded, comes back where it was.
 - **Notes:** select a table and write its note in the side panel. A card with a
   note shows a note mark in its header, with the note as its tooltip. Notes
   aren't exported with the image.
@@ -82,8 +87,11 @@ on a read-only connection it is disabled.
   (●) on its right. Drag it to a column of another table, or of the same one,
   to draw a relation. Its name is proposed the way the engine names its own:
   `{table}_{columns}_fkey` on PostgreSQL, `{table}_ibfk_{n}` on MySQL and
-  MariaDB, `FK_{table}_{referenced}` on SQL Server and Sybase, and on Oracle
-  cut to 30 characters, `fk_{table}_{referenced}` elsewhere. The dialog sets ON
+  MariaDB, `FK_{table}_{referenced}` on SQL Server, Sybase and Oracle, and
+  `fk_{table}_{referenced}` elsewhere, in the engine's case and cut to its
+  longest name: 63 bytes on PostgreSQL, 30 bytes on Oracle before 12.2 and 128
+  since, 64 characters on MySQL, 128 on SQL Server (never in the middle of a
+  character). A longer name typed in the dialog isn't accepted. The dialog sets ON
   DELETE and ON UPDATE (or leaves them to the engine), and warns when the
   types differ or the referenced column isn't a primary or unique key. The
   same relation twice, or a column to itself, isn't drawn.
@@ -92,7 +100,10 @@ on a read-only connection it is disabled.
   relation in the side panel deletes the relation. Each one asks first and
   lists the relations that go with it: those that point to the table, or that
   start from or point to the column, also in tables the diagram doesn't show.
-  A column's indexes go with it.
+  A column's indexes go with it, and so do the CHECK constraints that name it
+  (listed in the confirmation): the engine wouldn't drop the column while they
+  use it. The table designer does the same when you remove a column, with a
+  warning.
 - **Changes:** new tables show as **new** and changed ones as
   **modified**. A bar under the toolbar counts the pending changes;
   **Discard** throws them away. Leaving **Edit** or closing the tab with
@@ -122,7 +133,8 @@ It works in both modes and on every engine, editable or not.
   nothing changed and the pending changes stay as they were. Elsewhere it runs
   statement by statement and stops at the first error; then the diagram is
   read again from the database, as it is now, and the review says which
-  statement failed and that the ones before it ran.
+  statement failed, that the ones before it ran, and lists the ones that
+  didn't, to make those changes again.
 - **On a production database** (a connection tagged as production, or a
   database bound to a project environment that asks before running), **Run**
   lists the script's statements and asks once before anything runs, as the

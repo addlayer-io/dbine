@@ -1,4 +1,4 @@
-import type { DiagramLayout, DiagramRef, DiagramView } from '../api/savedDiagrams';
+import type { DiagramLayout, DiagramRef, DiagramView, SavedDiagram } from '../api/savedDiagrams';
 
 // A saved ER diagram's layout document (docs/er-diagram.md): the tables it
 // shows, the cards' positions, the zoom and a note per table. Reading never
@@ -144,4 +144,20 @@ export function visibleTables<T extends DiagramRef>(tables: T[], refs: DiagramRe
   if (!refs) return tables;
   const named = new Set(refs.map((r) => keyOf(r.schema, r.name)));
   return tables.filter((t) => named.has(keyOf(t.schema, t.name)));
+}
+
+/** The positions to keep: the stored ones updated with what the canvas reports (it reports only
+ *  the cards it shows), without the tables `known` no longer has (gone from the database and
+ *  from the pending edits). A hidden card keeps its place for when it shows again. */
+export function mergePositions(saved: Record<string, Pos>, shown: Record<string, Pos>, known: ReadonlySet<string>): Record<string, Pos> {
+  const out: Record<string, Pos> = {};
+  for (const [k, p] of Object.entries({ ...saved, ...shown })) if (known.has(k)) out[k] = p;
+  return out;
+}
+
+/** Whether a saved diagram, as stored now, was changed elsewhere (another window or device): a
+ *  date other than the one this tab saved or read, and a layout other than the one it has. */
+export function changedElsewhere(seenUpdatedAt: string, stored: SavedDiagram, current: DiagramLayout): boolean {
+  if (stored.updated_at === seenUpdatedAt) return false;
+  return JSON.stringify(readLayout(stored.layout)) !== JSON.stringify(readLayout(current));
 }

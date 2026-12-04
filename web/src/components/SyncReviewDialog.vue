@@ -28,7 +28,14 @@ const props = withDefaults(defineProps<{
   lost?: string[];
   /** Part of it already ran (the diagram was read again): it can't run as it is. */
   stale?: boolean;
-}>(), { lost: () => [], stale: false });
+  /** After a partial run: the statements that didn't apply. */
+  notRun?: string[];
+}>(), { lost: () => [], stale: false, notRun: () => [] });
+/** A statement's first line, for the list of what didn't run. */
+const firstLine = (st: string) => {
+  const line = st.trim().split('\n')[0];
+  return line.length > 160 ? `${line.slice(0, 160)}…` : line;
+};
 const emit = defineEmits<{ run: []; 'open-script': [text: string] }>();
 const { t } = useTranslation();
 
@@ -52,6 +59,9 @@ const text = computed(() => syncScriptText(
         <CodeEditor :model-value="text" :language="language" :dialect="dialect" read-only />
       </div>
       <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="nm-selectable" />
+      <el-alert v-if="notRun.length" type="warning" :closable="false" show-icon :title="$t('diagram:review.notRun')">
+        <ul class="srd-lost nm-selectable"><li v-for="(x, i) in notRun" :key="i"><code>{{ firstLine(x) }}</code></li></ul>
+      </el-alert>
     </div>
     <template #footer>
       <div class="srd-foot">

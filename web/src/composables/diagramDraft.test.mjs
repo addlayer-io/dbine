@@ -13,7 +13,7 @@ export async function resolve(spec, ctx, next) {
 }`));
 const {
   addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, diagramSnapshot, draftChanges, dropColumn, dropRelation, dropTable, editMarks, entryOf,
-  lostData, nameTaken, proposeFkName, relationIssues, relationText, startDraft,
+  lostData, nameTaken, proposeFkName, relationIssues, relationText, startDraft, checksOn, notRun, nameLimit, fitName,
 } = await import('./diagramDraft.ts');
 const { keyOf } = await import('./diagramLayout.ts');
 
@@ -195,4 +195,66 @@ test('tables that come wrapped in proxies (a reactive list) are edited without c
   d = dropTable(d, entryOf(d, ref('customers')).id);
   assert.deepEqual(named(draftChanges(d)), [['drop', 'customers'], ['alter', 'orders']]);
   assert.equal(diagramSnapshot(currentTables(d), null, 'postgres').model.tables.length, 1);
+});
+
+test('dropping a column takes the CHECK constraints that name it, and says so', () => {
+  const prices = tbl('prices', [col('id', 'int', false), col('price', 'numeric'), col('price_min', 'numeric')], {
+    checks: [{ name: 'ck_price', expression: '"price" > 0' }, { name: 'ck_min', expression: 'price_min >= 0' }, { name: null, expression: '([price] < 1000)' }],
+  });
+  const d = startDraft([prices]);
+  assert.deepEqual(checksOn(d, ref('prices'), 'price').map((c) => c.expression), ['"price" > 0', '([price] < 1000)'], 'a word, quoted or not; never part of another name');
+  const [alter] = draftChanges(dropColumn(d, entryOf(d, ref('prices')).id, 'price'));
+  assert.deepEqual(alter.new.checks, [{ name: 'ck_min', expression: 'price_min >= 0' }]);
+});
+
+test("a new table's relation to itself follows its rename", () => {
+  let d = startDraft([customers]);
+  d = addTable(d, tbl('cat', [col('id', 'int', false), col('parent_id')], { primary_key: { name: null, columns: ['id'] } }));
+  d = addRelation(d, { from: { ...ref('cat'), column: 'parent_id' }, to: { ...ref('cat'), column: 'id' }, name: 'fk_cat_cat', on_delete: null, on_update: null });
+  const id = entryOf(d, ref('cat')).id;
+  const r = applyEdit(d, id, { ...currentTables(d).find((t) => t.name === 'cat'), name: 'category' }, null);
+  assert.deepEqual(currentTables(r.draft).find((t) => t.name === 'category').foreign_keys.map((f) => f.ref_table), ['category']);
+});
+
+test('new tables are created after the new tables they point to', () => {
+  let d = startDraft([customers]);
+  d = addTable(d, tbl('a_child', [col('id', 'int', false), col('z_id')], { foreign_keys: [{ name: 'fk', columns: ['z_id'], ref_schema: 'public', ref_table: 'z_parent', ref_columns: ['id'], on_delete: null, on_update: null }] }));
+  d = addTable(d, tbl('z_parent', [col('id', 'int', false)]));
+  d = addTable(d, tbl('m_alone', [col('id', 'int', false)]));
+  assert.deepEqual(named(draftChanges(d)), [['create', 'm_alone'], ['create', 'z_parent'], ['create', 'a_child']]);
+});
+
+test('relation names fit the engine: case folded first, cut by bytes on whole characters', () => {
+  assert.equal(fitName('ñandú_ñandú', 7, 'bytes'), 'ñandú', 'UTF-8 bytes, never half a character');
+  assert.equal(fitName('a😀b', 3, 'bytes'), 'a', 'never half of a surrogate pair');
+  assert.equal(fitName('a😀b', 2, 'chars'), 'a😀', 'characters, not UTF-16 units');
+  const d = startDraft([customers, tbl('pedidos_ñ', [col('cliente_id')])]);
+  const from = { ...ref('pedidos_ñ'), column: 'cliente_id' };
+  const long = tbl('ñ'.repeat(40), [col('cliente_id')]);
+  const name = proposeFkName(startDraft([customers, long]), { ...from, name: long.name }, ref('customers'), 'postgres', 'lower');
+  assert.ok(new TextEncoder().encode(name).length <= 63, name);
+  assert.equal(proposeFkName(d, from, ref('customers'), 'oracle', 'upper'), 'FK_PEDIDOS_Ñ_CUSTOMERS');
+  assert.deepEqual([nameLimit('postgres', ''), nameLimit('oracle', 'Oracle Database 11g Release 11.2.0.4.0'), nameLimit('oracle', 'Oracle Database 19c Release 19.0.0.0.0'), nameLimit('mysql', '')],
+    [{ max: 63, unit: 'bytes' }, { max: 30, unit: 'bytes' }, { max: 128, unit: 'bytes' }, { max: 64, unit: 'chars' }]);
+});
+
+test('after a partial run, the statements that did not run are listed', () => {
+  assert.deepEqual(notRun(['A', 'B', 'C'], { done: 1, failed: [1, 'x'], rolled_back: false }), ['B', 'C']);
+  assert.deepEqual(notRun(['A', 'B'], { done: 2, failed: null }), []);
+  assert.deepEqual(notRun(['A', 'B'], { done: 0, failed: [0, 'x'], rolled_back: true }), ['A', 'B'], 'rolled back: none of them ran');
+});
+
+test('a draft of 2,000 tables stays quick to edit', () => {
+  const many = Array.from({ length: 2000 }, (_, i) => tbl(`t${i}`, [col('id', 'int', false), col('p')], {
+    primary_key: { name: null, columns: ['id'] },
+    foreign_keys: i ? [{ name: `fk${i}`, columns: ['p'], ref_schema: 'public', ref_table: `t${i - 1}`, ref_columns: ['id'], on_delete: null, on_update: null }] : [],
+  }));
+  const d = startDraft(many);
+  const t0 = performance.now();
+  for (let i = 0; i < 5; i++) {
+    dependents(d, ref(`t${i * 100}`));
+    draftChanges(d);
+  }
+  const ms = (performance.now() - t0) / 5;
+  assert.ok(ms < 25, `${ms.toFixed(1)} ms per edit`);
 });

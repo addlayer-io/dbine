@@ -17,7 +17,7 @@ import { useConnectionsStore } from '../stores/connections';
 import { vKeyActivate } from '../composables/keyActivate';
 import { indexableVectorType, sameVectorIndex } from '../composables/vector';
 import { metricLabel, paramLabel, vectorIndexLine } from '../composables/vectorLabels';
-import { FK_ACTIONS, origOf } from '../composables/designerDraft';
+import { FK_ACTIONS, checksUsing, origOf } from '../composables/designerDraft';
 
 // Designer for a new table / collection / index / key… in any engine. What
 // it offers comes entirely from the driver's DesignerSpec; it builds a
@@ -291,13 +291,19 @@ const table = computed<TableSchema>(() => {
         };
       })
       : [],
-    ...(src?.checks?.length ? { checks: JSON.parse(JSON.stringify(src.checks)) } : {}),
+    // A CHECK that names a column that goes can't stay: the engine refuses the DROP COLUMN
+    // (or the rebuilt table) while it's there.
+    ...(src?.checks?.length ? { checks: JSON.parse(JSON.stringify(src.checks.filter((k) => !droppedChecks.value.includes(k)))) } : {}),
     comment: spec.comments && tableComment.value.trim() ? tableComment.value.trim() : null,
     options: { ...src?.options, ...optsOut(spec.table_options, tableOpts) },
   };
 });
 
 const colNames = computed(() => cols.value.map((c) => c.name.trim()).filter(Boolean));
+/** Edit mode: the columns the table has that the design removes. */
+const removedColumns = computed(() => (source.value?.columns ?? []).map((c) => c.name).filter((n) => !cols.value.some((r) => r.orig === n)));
+/** Edit mode: the CHECK constraints that go with them. */
+const droppedChecks = computed(() => checksUsing(source.value?.checks, removedColumns.value));
 
 // -- validation ------------------------------------------------------------------------------
 interface Issue { level: 'error' | 'warning'; section: DesignerSection; text: string }
@@ -323,6 +329,10 @@ const issues = computed(() => {
     }
   }
   for (const d of dupNames.value) err('columns', t('designer:issues.duplicateName', { name: d }));
+  for (const k of droppedChecks.value) {
+    const columns = removedColumns.value.filter((c) => checksUsing([k], [c]).length).join(', ');
+    warn('columns', t('designer:issues.checkDropped', { check: k.name ?? k.expression, columns }));
+  }
   if (props.alter) {
     for (const c of cols.value) {
       if (c.orig && c.name.trim() && c.name.trim() !== c.confirmed) err('columns', t('designer:alter.confirmName', { name: c.confirmed }));
