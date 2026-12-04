@@ -22421,5 +22421,6 @@
   "opción desconocida «--{0}»: mirá «dbine --help»": "opzione sconosciuta «--{0}»: vedi «dbine --help»",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} è cambiato nel frattempo e non è più un collegamento a DBine: non è stato modificato",
   "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "«{0}» è di produzione per il progetto «{1}» (il suo ambiente «{2}» richiede conferma): lo script modifica dati o struttura e non è stato eseguito. Aggiungi --yes-production per eseguirlo.",
-  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine non scrive in OrientDB un nome con «\\»: «{0}»"
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine non scrive in OrientDB un nome con «\\»: «{0}»",
+  "no se puede modificar un documento sin clave: el filtro quedaría vacío": "impossibile modificare un documento senza chiave: il filtro sarebbe vuoto"
 }
