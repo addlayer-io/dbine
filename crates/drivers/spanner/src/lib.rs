@@ -951,12 +951,17 @@ const OPT_STORED: &str = "stored";
 /// Columns left out of `SELECT *` (the TOKENLIST ones of search indexes).
 const OPT_HIDDEN: &str = "hidden";
 
+/// A GoogleSQL quoted name: `` `name` `` with a backslash written `\\` and
+/// a backtick `\``, the string escapes (doubling a backtick isn't one).
 fn bq(name: &str) -> String {
-    quote_ident(Quote::Backtick, name)
+    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
 }
 
 fn bq_qualified(schema: Option<&str>, name: &str) -> String {
-    qualified_name(Quote::Backtick, schema.filter(|s| !s.is_empty()), name)
+    match schema.filter(|s| !s.is_empty()) {
+        Some(s) => format!("{}.{}", bq(s), bq(name)),
+        None => bq(name),
+    }
 }
 
 /// A column as CREATE TABLE and `ADD COLUMN` write it: type, NOT NULL, and
@@ -1861,7 +1866,7 @@ impl Session for SpannerSession {
         req: &dbine_driver::CellRequest,
     ) -> Result<dbine_driver::CellValue> {
         let table = bq_qualified(req.table.schema(), &req.table.name);
-        dbine_driver::cell::sql_cell_value(self, req, Quote::Backtick, &table, &|c, v| {
+        dbine_driver::cell::sql_cell_value_with(self, req, &bq, &table, &|c, v| {
             Ok(key_literal(&req.types, c, v))
         })
         .await
@@ -2117,14 +2122,7 @@ fn push_rows(r: &Json, max_rows: usize, out: &mut QueryOutcome) {
 }
 
 fn qualified(obj: &ObjectRef) -> String {
-    match obj.schema() {
-        Some(s) => format!(
-            "{}.{}",
-            quote_ident(Quote::Backtick, s),
-            quote_ident(Quote::Backtick, &obj.name)
-        ),
-        None => quote_ident(Quote::Backtick, &obj.name),
-    }
+    bq_qualified(obj.schema(), &obj.name)
 }
 
 /// `INT64`, `ARRAY<STRING>`, `STRUCT<…>`.
@@ -2204,16 +2202,32 @@ fn typed(v: &Json, t: &Json) -> Json {
 mod tests {
     use super::*;
 
+    /// GoogleSQL quoted names take the string escapes: a backslash is
+    /// `\\` and a backtick `\``. Doubling a backtick isn't one (review of
+    /// #310): a name ending in `\` swallowed the closing quote.
     #[test]
     fn cell_sql_is_quoted_and_escaped() {
-        use dbine_driver::cell::{cell_statement, hostile_request};
+        use dbine_driver::cell::{cell_statement_with, hostile_request};
         let r = hostile_request();
         let table = bq_qualified(r.table.schema(), &r.table.name);
-        let (st, pairs) = cell_statement(Quote::Backtick, &table, &r).unwrap();
+        let (st, pairs) = cell_statement_with(&bq, &table, &r).unwrap();
         assert_eq!(
             st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
-            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a\x27b"c\\d;e`]' AND `n` IS NULL"#
+            r#"SELECT `c";--` FROM `s"1`.`t\`2]` WHERE `k'3` = 'a\x27b"c\\d;e`]' AND `n` IS NULL"#
         );
+        // A column `x\` and a column with a backtick stay one name each.
+        let mut r = hostile_request();
+        r.column = "x\\".into();
+        r.key = vec![
+            ("a`b".into(), Json::from(1)),
+            ("c\\".into(), Json::from("v")),
+        ];
+        let (st, pairs) = cell_statement_with(&bq, "`t`", &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT `x\\` FROM `t` WHERE `a\`b` = 1 AND `c\\` = 'v'"#
+        );
+        assert_eq!(bq_qualified(Some("s\\"), "t`"), r#"`s\\`.`t\``"#);
         let types = [ResultColumn::new("id", "BYTES(16)")];
         assert_eq!(
             key_literal(&types, "id", &Json::from("0x0A0B")),

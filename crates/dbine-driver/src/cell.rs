@@ -75,6 +75,17 @@ pub fn cell_statement(
     table_sql: &str,
     req: &CellRequest,
 ) -> Result<(BoundStatement, Vec<(String, Value)>)> {
+    cell_statement_with(&|n| quote_ident(quote, n), table_sql, req)
+}
+
+/// [`cell_statement`] with the dialect's own quoting of a name (`ident`),
+/// for a dialect whose rules [`Quote`] doesn't have: GoogleSQL escapes a
+/// backtick and a backslash in a name with a backslash.
+pub fn cell_statement_with(
+    ident: &dyn Fn(&str) -> String,
+    table_sql: &str,
+    req: &CellRequest,
+) -> Result<(BoundStatement, Vec<(String, Value)>)> {
     if req.key.is_empty() {
         return Err(Error::Unsupported(
             "falta la clave de la fila: sin ella no se lee una celda".into(),
@@ -83,15 +94,12 @@ pub fn cell_statement(
     let mut parts = Vec::new();
     let mut values = Vec::new();
     let mut pairs = Vec::new();
-    let mut text = format!(
-        "SELECT {} FROM {table_sql} WHERE ",
-        quote_ident(quote, &req.column)
-    );
+    let mut text = format!("SELECT {} FROM {table_sql} WHERE ", ident(&req.column));
     for (i, (col, v)) in req.key.iter().enumerate() {
         if i > 0 {
             text.push_str(" AND ");
         }
-        text.push_str(&quote_ident(quote, col));
+        text.push_str(&ident(col));
         let param = match v {
             Value::Null => {
                 text.push_str(" IS NULL");
@@ -230,6 +238,31 @@ pub async fn sql_cell_value<S: Session + ?Sized>(
     lit: KeyLiteral<'_>,
 ) -> Result<CellValue> {
     let (stmt, pairs) = cell_statement(quote, table_sql, req)?;
+    run_cell_statement(s, req, stmt, &pairs, lit).await
+}
+
+/// [`sql_cell_value`] with the dialect's own quoting of a name (see
+/// [`cell_statement_with`]).
+pub async fn sql_cell_value_with<S: Session + ?Sized>(
+    s: &mut S,
+    req: &CellRequest,
+    ident: &(dyn Fn(&str) -> String + Send + Sync),
+    table_sql: &str,
+    lit: KeyLiteral<'_>,
+) -> Result<CellValue> {
+    let (stmt, pairs) = cell_statement_with(ident, table_sql, req)?;
+    run_cell_statement(s, req, stmt, &pairs, lit).await
+}
+
+/// `stmt` with the key bound, or written with `lit` where the driver
+/// doesn't bind (`Unsupported`, which runs nothing).
+async fn run_cell_statement<S: Session + ?Sized>(
+    s: &mut S,
+    req: &CellRequest,
+    stmt: BoundStatement,
+    pairs: &[(String, Value)],
+    lit: KeyLiteral<'_>,
+) -> Result<CellValue> {
     let mut out = QueryOutcome::default();
     match crate::values_up_to(limit(req.max_bytes), s.execute_bound(&stmt, 2, &mut out)).await {
         Err(Error::Unsupported(_)) => {
