@@ -49,6 +49,14 @@ const DEFAULT_PORT: u16 = 3050;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const PACKAGE: &str = "package";
 
+/// The cell editor's foreign-key list: `SELECT FIRST n`, and Firebird's own
+/// case-insensitive `CONTAINING`, which has no wildcards to escape.
+const LOOKUP_STYLE: dbine_driver::lookup::LookupStyle = dbine_driver::lookup::LookupStyle {
+    quote: Quote::Double,
+    limit: dbine_driver::aggregate::RowLimit::First,
+    contains: dbine_driver::lookup::Contains::Containing,
+};
+
 type DbHandle = <RustFbClient as FirebirdClientDbOps>::DbHandle;
 type TrHandle = <RustFbClient as FirebirdClientSqlOps>::TrHandle;
 type StmtHandle = <RustFbClient as FirebirdClientSqlOps>::StmtHandle;
@@ -1173,6 +1181,35 @@ impl Session for FirebirdSession {
         }))
     }
 
+    /// The cell editor's foreign-key list ([`LOOKUP_STYLE`]), the search
+    /// one standard string literal.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        let from = dbine_driver::sql::qualified_name(Quote::Double, table.schema(), &table.name);
+        let statement = dbine_driver::lookup::lookup_statement(
+            &LOOKUP_STYLE,
+            &from,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )?;
+        dbine_driver::lookup::run_lookup(
+            self,
+            &statement,
+            &dbine_driver::params::standard_string,
+            key_columns.len(),
+            label_column.is_some(),
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         self.run(schema::database_schema).await
     }
@@ -1933,6 +1970,47 @@ fn sequence_sql(name: &str, r: &[Column]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn firebird_lookup_uses_containing() {
+        use dbine_driver::lookup::lookup_statement;
+        use dbine_driver::ParamValue;
+        let s = lookup_statement(
+            &super::LOOKUP_STYLE,
+            "\"PAISES\"",
+            &["ID".into()],
+            Some("NOMBRE"),
+            "ar'g",
+            50,
+        )
+        .unwrap();
+        assert_eq!(
+            s.render(|_| "?".into()),
+            "SELECT FIRST 50 \"ID\", \"NOMBRE\" FROM \"PAISES\" WHERE \"NOMBRE\" CONTAINING ? ORDER BY \"ID\""
+        );
+        assert_eq!(s.values, vec![ParamValue::Text("ar'g".into())]);
+        // The search goes in as one standard string: no wildcards to escape.
+        let nasty = "a'b\"c\\d;e%f_g!h[i";
+        let s = lookup_statement(
+            &super::LOOKUP_STYLE,
+            "\"T\"",
+            &["ID".into()],
+            Some("N"),
+            nasty,
+            50,
+        )
+        .unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                ParamValue::Text(t) => Ok(dbine_driver::params::standard_string(t)),
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT FIRST 50 \"ID\", \"N\" FROM \"T\" WHERE \"N\" CONTAINING 'a''b\"c\\d;e%f_g!h[i' ORDER BY \"ID\""
+        );
+    }
+
     #[test]
     fn errors_without_sqlerr_get_isqls_codes() {
         let pk = FbError::Sql {
