@@ -133,6 +133,18 @@ const WRITES: &[&str] = &[
     "delete",
 ];
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: a Flux script runs whole, so one change covering
+/// it when it has a writing call ([`first_write`]).
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let Some(w) = first_write(text) else {
+        return Some(Vec::new());
+    };
+    let start = text.len() - text.trim_start().len();
+    let end = text.trim_end().len().max(start);
+    Some(vec![dbine_driver::Change::at(text, w, start, end)])
+}
+
 /// The first writing call of a script (outside strings and comments).
 pub fn first_write(script: &str) -> Option<String> {
     let mut code = String::with_capacity(script.len());
@@ -309,6 +321,9 @@ const SCHEMA_RANGE: &str = crate::transfer::FLUX_ALL_TIME;
 
 #[async_trait]
 impl Session for FluxSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(changes(text))
+    }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -1227,6 +1242,29 @@ pub fn sorted_browse(query: &str, sort: &[dbine_driver::SortKey]) -> Result<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let c = changes("from(bucket:\"b\") |> range(start:-1h) |> to(bucket:\"c\")").unwrap();
+        assert_eq!((c.len(), c[0].line, c[0].keyword.as_str()), (1, 1, "to"));
+        let s = "\n  import \"http\"\nhttp.post(url: \"x\")\n";
+        let c = changes(s).unwrap();
+        assert_eq!(
+            (c[0].line, &s[c[0].start..c[0].end]),
+            (2, "import \"http\"\nhttp.post(url: \"x\")")
+        );
+        assert_eq!(
+            change_lines(changes(
+                "from(bucket: \"to(\") |> range(start: -1h) // to(bucket)"
+            )),
+            Vec::<u32>::new()
+        );
+        assert_eq!(change_lines(changes("x = 1\ntotal(x)")), Vec::<u32>::new());
+    }
 
     #[test]
     fn sorted_browse_before_the_last_limit() {

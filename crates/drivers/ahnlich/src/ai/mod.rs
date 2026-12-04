@@ -137,6 +137,27 @@ pub(crate) async fn connect(cfg: &ConnectionConfig) -> Result<Box<dyn Session>> 
     }))
 }
 
+/// What a run of `text` changes on the AI proxy, for the editor's
+/// confirmation on a production connection: each statement [`reads`]
+/// refuses, and one that doesn't parse.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    Some(
+        dsl::statements(text)
+            .into_iter()
+            .filter_map(|p| {
+                let stmt = &text[p.start..p.end];
+                let writes = adsl::parse(stmt).map_or(true, |c| !reads(&c));
+                writes.then(|| dbine_driver::Change {
+                    keyword: readonly::first_word(stmt),
+                    start: p.start,
+                    end: p.end,
+                    line: p.line,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Whether `c` only reads.
 pub fn reads(c: &AiCommand) -> bool {
     match c {
@@ -148,6 +169,25 @@ pub fn reads(c: &AiCommand) -> bool {
 
 /// The commands a read-only connection runs, for its message.
 pub const READS: &str = "PING, INFOSERVER, LISTCLIENTS, LISTSTORES, LISTSTOREENTRIES, GETSTORE, GETKEY, GETPRED y GETSIMN";
+
+#[cfg(test)]
+mod production_tests {
+    use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "LISTSTORES\nGETPRED (a = b) IN docs\nDELKEY ([a]) IN docs\nGETSIMN 2 WITH [perro] USING cosinesimilarity IN docs\npurgestores\nGETKEY ([a]) IN docs";
+        assert_eq!(change_lines(changes(s)), [3, 5]);
+        assert_eq!(
+            change_lines(changes("PING\nGETKEY ([a]) IN docs")),
+            Vec::<u32>::new()
+        );
+    }
+}
 
 impl AiSession {
     /// The index model of a store (its key's input), read once.

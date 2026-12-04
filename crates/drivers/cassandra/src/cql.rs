@@ -268,6 +268,32 @@ fn first_words(stmt: &str, n: usize) -> Vec<String> {
 /// Statement kinds a read-only connection lets through.
 const READS: &[&str] = &["select", "use", "describe", "desc", "list"];
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each statement read-only mode refuses
+/// ([`first_write`]) that isn't only transaction control. cqlsh commands
+/// never change anything; `BEGIN BATCH` asks. cqlsh's splitter never fails,
+/// so it always answers.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    let generic = dbine_driver::ScriptDialect::generic();
+    Some(
+        script(text)
+            .into_iter()
+            .filter(|u| !u.command)
+            .filter_map(|u| {
+                let kw = first_write(std::slice::from_ref(&u.text))?;
+                (!dbine_driver::changes::changes_nothing(&u.text, &generic)).then(|| {
+                    dbine_driver::Change {
+                        keyword: kw,
+                        start: u.start,
+                        end: u.end,
+                        line: u.line,
+                    }
+                })
+            })
+            .collect(),
+    )
+}
+
 /// The first keyword of the first statement that isn't a read.
 pub fn first_write(statements: &[String]) -> Option<String> {
     statements.iter().find_map(|s| {
@@ -403,6 +429,25 @@ pub fn unqualify(text: &str, keyspace: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        // read_only_check's statements, one per line.
+        let s = "select * from t;\nuse ks;\ndescribe tables;\nlist roles;\ninsert into t (a) values (1);\n/* x */ TRUNCATE t;\nbegin batch insert into t (a) values (1); apply batch";
+        assert_eq!(change_lines(changes(s)), [5, 6, 7]);
+        assert_eq!(
+            change_lines(changes("select * from t;\nuse ks")),
+            Vec::<u32>::new()
+        );
+        assert_eq!(
+            change_lines(changes("CONSISTENCY QUORUM;\nSELECT * FROM ks.t;\nBEGIN BATCH INSERT INTO ks.t (a) VALUES (1); APPLY BATCH")),
+            [3]
+        );
+    }
 
     #[test]
     fn script_units_batches_and_shell_commands() {

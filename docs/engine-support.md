@@ -4048,6 +4048,25 @@ What runs on a production database without asking; everything else asks.
   `readonly` (`INFO`, `PING`, `CONFIG GET`, `FUNCTION LIST`…). `MULTI`,
   `EXEC`, `DISCARD`, `WATCH` and `UNWATCH` never ask; each queued command
   asks on its own.
+- **etcd:** `get`, `lease timetolive`, `lease list`, `member list`,
+  `endpoint status`, `alarm list`, `user list` / `get`, `role list` / `get`,
+  `auth status` and `snapshot save`.
+- **KDB+:** only what read-only mode runs without `reval`: DBine's browses
+  of a table or variable and the system commands that show something (`\v`,
+  `\f`, `\a`, `\b`, `\w`…). Any other q statement asks, since a writable
+  connection runs it without `reval`.
+- **Ahnlich, Ahnlich AI:** `PING`, `INFOSERVER`, `LISTCLIENTS`, `LISTSTORES`,
+  `LISTSTOREENTRIES`, `GETSTORE`, `GETKEY`, `GETPRED` and `GETSIMN`. A
+  statement that doesn't parse asks.
+- **Neo4j, Memgraph, Amazon Neptune:** Cypher without a writing clause or
+  procedure (`CREATE`, `MERGE`, `SET`, `DELETE`, `REMOVE`, `LOAD CSV`,
+  procedures that write…), and the client commands (`:use`, `:begin`,
+  `:commit`…).
+- **InfluxDB 1 (InfluxQL):** `SELECT` without `INTO`, `SHOW`, `EXPLAIN` and
+  `USE`.
+- **InfluxDB 2 (Flux):** a script with no writing call (`to`, `wideTo`,
+  `http.post`, `delete`…). A Flux script runs whole, so one with a writing
+  call asks as a whole.
 
 ### Engines where DROP and TRUNCATE don't ask
 

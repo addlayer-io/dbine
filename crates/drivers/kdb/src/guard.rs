@@ -34,6 +34,33 @@ const SHOW_COMMANDS: &[&str] = &[
     "v", "f", "a", "b", "B", "w", "d", "c", "e", "o", "p", "P", "s", "T", "z",
 ];
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection. A writable connection runs without `reval`, so
+/// the stricter client-side rule applies: every statement but DBine's
+/// browses and the system commands that show something
+/// ([`crate::unenforced_read`]) asks, as does anything [`refusal`] refuses.
+/// q's splitter never fails, so it always answers.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    Some(
+        crate::script::split(text)
+            .into_iter()
+            .filter(|u| refusal(&u.text).is_some() || !crate::unenforced_read(&u.text))
+            .map(|u| dbine_driver::Change {
+                keyword: first_word(&u.text),
+                start: u.start,
+                end: u.end,
+                line: u.line,
+            })
+            .collect(),
+    )
+}
+
+/// A statement's first word (at most 24 characters), for the dialog.
+fn first_word(stmt: &str) -> String {
+    let w = stmt.split_whitespace().next().unwrap_or("…");
+    w.chars().take(24).collect()
+}
+
 /// Why `stmt` isn't allowed on a read-only connection, or `None`.
 pub fn refusal(stmt: &str) -> Option<String> {
     let s = stmt.trim();
@@ -397,6 +424,47 @@ fn assignment(code: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    /// A writable connection runs without `reval`, so only what passes
+    /// there runs unasked: DBine's browses and the system commands that
+    /// show something. A read the guard lets through (reads_pass) still
+    /// asks; every write (writes_are_refused) does.
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let reads = [
+            "select[100] from trade",
+            "100 sublist v1",
+            "\\v",
+            "\\f .myns",
+            "\\w",
+        ];
+        let writes = [
+            "a:1",
+            "`x set 1",
+            "update price:0 from `trade",
+            "system \"rm -rf x\"",
+            "select from trade",
+        ];
+        let s = reads
+            .iter()
+            .chain(&writes)
+            .copied()
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        // Each statement is followed by an empty line.
+        let want: Vec<u32> = (0..writes.len() as u32)
+            .map(|i| 1 + 2 * (reads.len() as u32 + i))
+            .collect();
+        assert_eq!(change_lines(changes(&s)), want);
+        assert_eq!(
+            change_lines(changes(&reads.join("\n\n"))),
+            Vec::<u32>::new()
+        );
+    }
 
     #[test]
     fn reads_pass() {

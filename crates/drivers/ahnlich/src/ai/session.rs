@@ -211,6 +211,9 @@ impl Driver for AhnlichAi {
 
 #[dbine_driver::async_trait]
 impl Session for AiSession {
+    async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
+        Ok(super::changes(text))
+    }
     async fn server_version(&mut self) -> Result<String> {
         Ok(self.version.clone())
     }

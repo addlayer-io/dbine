@@ -137,6 +137,27 @@ fn trivia(s: &str) -> usize {
     }
 }
 
+/// What a run of `text` changes, for the editor's confirmation on a
+/// production connection: each statement read-only mode refuses
+/// ([`write_reason`]). Client commands (`:use`, `:begin`…) never change
+/// anything. The splitter never fails, so it always answers.
+pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
+    Some(
+        script(text)
+            .into_iter()
+            .filter(|u| !u.command)
+            .filter_map(|u| {
+                write_reason(&u.text).map(|w| dbine_driver::Change {
+                    keyword: w,
+                    start: u.start,
+                    end: u.end,
+                    line: u.line,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// The script's statements and client commands, in order.
 pub fn script(text: &str) -> Vec<Unit> {
     let mut out = Vec::new();
@@ -590,6 +611,26 @@ pub fn vector_coordinate(type_name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        // The writes tests' statements, one per line.
+        let s = "MATCH (n) RETURN n.set, 'CREATE';\nSHOW INDEXES;\nCALL db.labels() YIELD label RETURN label;\nmatch (n) detach delete n;\nMERGE (a:A);\nCALL apoc.create.node(['A'], {})";
+        assert_eq!(change_lines(changes(s)), [4, 5, 6]);
+        assert_eq!(changes(s).unwrap()[0].keyword, "DETACH");
+        assert_eq!(
+            change_lines(changes(":use neo4j\nMATCH (n) RETURN n;\nCREATE (n:X)")),
+            [3]
+        );
+        assert_eq!(
+            change_lines(changes(":begin\nMATCH (n) RETURN n;\n:commit")),
+            Vec::<u32>::new()
+        );
+    }
 
     /// What Neo4j reads between a quoted name's backticks: the unicode
     /// escapes decoded first, then the name up to a backtick that isn't
