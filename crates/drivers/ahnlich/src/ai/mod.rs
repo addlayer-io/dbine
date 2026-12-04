@@ -170,25 +170,6 @@ pub fn reads(c: &AiCommand) -> bool {
 /// The commands a read-only connection runs, for its message.
 pub const READS: &str = "PING, INFOSERVER, LISTCLIENTS, LISTSTORES, LISTSTOREENTRIES, GETSTORE, GETKEY, GETPRED y GETSIMN";
 
-#[cfg(test)]
-mod production_tests {
-    use super::*;
-
-    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
-        c.expect("parses").iter().map(|x| x.line).collect()
-    }
-
-    #[test]
-    fn production_changes_follow_the_read_only_check() {
-        let s = "LISTSTORES\nGETPRED (a = b) IN docs\nDELKEY ([a]) IN docs\nGETSIMN 2 WITH [perro] USING cosinesimilarity IN docs\npurgestores\nGETKEY ([a]) IN docs";
-        assert_eq!(change_lines(changes(s)), [3, 5]);
-        assert_eq!(
-            change_lines(changes("PING\nGETKEY ([a]) IN docs")),
-            Vec::<u32>::new()
-        );
-    }
-}
-
 impl AiSession {
     /// The index model of a store (its key's input), read once.
     pub(crate) async fn index_model(&self, store: &str, schema: Option<&str>) -> Option<i32> {
@@ -421,4 +402,23 @@ pub(crate) fn not_here<T>(reason: &str) -> Result<T> {
 
 pub(crate) fn arc() -> Arc<dyn dbine_driver::Driver> {
     Arc::new(AhnlichAi)
+}
+
+#[cfg(test)]
+mod production_tests {
+    use super::*;
+
+    fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
+        c.expect("parses").iter().map(|x| x.line).collect()
+    }
+
+    #[test]
+    fn production_changes_follow_the_read_only_check() {
+        let s = "LISTSTORES\nGETPRED (a = b) IN docs\nDELKEY ([a]) IN docs\nGETSIMN 2 WITH [perro] USING cosinesimilarity IN docs\npurgestores\nGETKEY ([a]) IN docs";
+        assert_eq!(change_lines(changes(s)), [3, 5]);
+        assert_eq!(
+            change_lines(changes("PING\nGETKEY ([a]) IN docs")),
+            Vec::<u32>::new()
+        );
+    }
 }

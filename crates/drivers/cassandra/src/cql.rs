@@ -281,14 +281,14 @@ pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
             .filter(|u| !u.command)
             .filter_map(|u| {
                 let kw = first_write(std::slice::from_ref(&u.text))?;
-                (!dbine_driver::changes::changes_nothing(&u.text, &generic)).then(|| {
+                (!dbine_driver::changes::changes_nothing(&u.text, &generic)).then_some(
                     dbine_driver::Change {
                         keyword: kw,
                         start: u.start,
                         end: u.end,
                         line: u.line,
-                    }
-                })
+                    },
+                )
             })
             .collect(),
     )
