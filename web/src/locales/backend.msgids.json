@@ -59837,6 +59837,9 @@
  "en pausa": [
   "crates/drivers/postgres/src/backup.rs"
  ],
+ "en solo lectura este motor recibe los valores como literales": [
+  "crates/dbine-driver/src/read_only.rs"
+ ],
  "en transacción (MULTI)": [
   "crates/drivers/redis/src/processes.rs"
  ],
@@ -75181,7 +75184,7 @@
   "crates/drivers/solr/src/security.rs"
  ],
  "«{0}» no es un nombre de índice": [
-  "crates/drivers/elasticsearch/src/value_search.rs"
+  "crates/drivers/elasticsearch/src/ddl.rs"
  ],
  "«{0}» no es un nombre válido": [
   "crates/drivers/snowflake/src/backup.rs"
