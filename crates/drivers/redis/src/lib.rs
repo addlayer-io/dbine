@@ -23,10 +23,11 @@ mod shape;
 mod stats;
 mod steps;
 mod transfer;
+mod value_search;
 mod vector_search;
 mod vectors;
 
-use dbine_driver::keys::{glob_escape, has_wildcards};
+use dbine_driver::keys::has_wildcards;
 use dbine_driver::{
     async_trait, kinds, Capabilities, ColumnInfo, ConnectionConfig, CreateTemplate, DbObject,
     DdlParts, DesignerSpec, Driver, DriverInfo, Error, Family, Field, FieldKind, KeyEntry, KeyPage,
@@ -1002,15 +1003,23 @@ impl Session for RedisSession {
         Ok(out)
     }
 
+    /// The values of the strings and hashes the key pattern finds (see
+    /// [`value_search`]); `None` for one table: keys are the whole search.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        if search.table.is_some() {
+            return Ok(None);
+        }
+        value_search::scan_values(self, search).await.map(Some)
+    }
+
     async fn scan_keys(&mut self, scan: &KeyScan) -> Result<KeyPage> {
         let text = scan.pattern.trim();
         let literal = !text.is_empty() && !has_wildcards(text);
         // Plain text finds the keys that contain it; wildcards go as typed.
-        let pattern = match text {
-            "" => "*".to_string(),
-            t if literal => format!("*{}*", glob_escape(t)),
-            t => t.to_string(),
-        };
+        let pattern = value_search::scan_pattern(text);
         let want = scan.count.clamp(1, 5000) as usize;
         let wanted_type = scan
             .key_type
