@@ -35,7 +35,7 @@ import { inFocusedEditor } from '../stores/editorGroups';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
 import { useConnectionsStore } from '../stores/connections';
 import { findTable, jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
-import { cellHints, LOOKUP_LIMIT, type CellHint, type LookupHint } from '../composables/cellPicker';
+import { billedFirstRows, cellHints, LOOKUP_LIMIT, lookupCacheKey, validatorEnums, VALIDATOR_DRIVERS, type CellHint, type LookupHint } from '../composables/cellPicker';
 import { lookupRows } from '../api/lookup';
 import { cellQuery, indexMetric, searchableColumns, similarRequest, tableHints } from '../composables/vectorSearch';
 import type { TableSchema } from '../api/schema-types';
@@ -423,7 +423,8 @@ function resultTable(): { target: ObjectRef; source: (name: string) => string | 
 }
 // The cell editor's list (composables/cellPicker): a foreign key's rows and
 // an enum's values per column, built on the result's first edit from the
-// cached schema (never read for it on a billed engine without foreign keys).
+// cached schema (never read for it on a billed engine without foreign keys;
+// MongoDB's family reads only the edited collection's validator).
 const hints = shallowRef<Record<number, CellHint> | null>(null);
 let hintsSeq = 0;
 let hintsAsked = false;
@@ -439,15 +440,22 @@ async function ensureHints() {
   const src = props.editSource;
   const r = current.value;
   const s = setup.value;
-  const caps = src ? conns.driverOf(src.connectionId)?.capabilities : undefined;
+  const info = src ? conns.driverOf(src.connectionId) : undefined;
+  const caps = info?.capabilities;
   const from = resultTable();
-  if (!src || !r || !s || typeof s === 'string' || !caps || !from) return;
+  if (!src || !r || !s || typeof s === 'string' || !info || !caps || !from) return;
   if (caps.billed_metadata && !caps.foreign_keys) return;
   try {
-    const tables = await relationsSchema(src.connectionId, src.database);
+    // Without foreign keys only the edited collection's enums count: its definition, not the
+    // database's structure, which samples every collection.
+    const validator = !caps.foreign_keys && VALIDATOR_DRIVERS.has(info.id);
+    const tables = validator ? [] : await relationsSchema(src.connectionId, src.database);
+    const table = validator
+      ? validatorEnums(await api.getDefinition(src.connectionId, src.database, s.target), s.target) ?? undefined
+      : findTable(tables, s.target);
     if (seq !== hintsSeq) return;
     const found = cellHints({
-      table: findTable(tables, s.target), columns: r.columns.map((c) => c.name), source: from.source, links: links.value,
+      table, columns: r.columns.map((c) => c.name), source: from.source, links: links.value,
       parentOf: (l) => findTable(tables, l.table), dialect: props.dialect ?? '', billed: !!caps.billed_metadata,
     });
     hints.value = Object.keys(found).length ? found : null;
@@ -457,7 +465,11 @@ async function ensureHints() {
 }
 function lookupFor(hint: LookupHint, search: string) {
   const src = props.editSource;
-  return src ? lookupRows(src.connectionId, src.database, hint.link.table, hint.keyColumns, hint.label, search, LOOKUP_LIMIT) : Promise.resolve(null);
+  if (!src) return Promise.resolve(null);
+  const read = () => lookupRows(src.connectionId, src.database, hint.link.table, hint.keyColumns, hint.label, search, LOOKUP_LIMIT);
+  // A billed engine's first rows: one read per table and label while fresh, not one per editor.
+  if (!hint.billed || search) return read();
+  return billedFirstRows.get(lookupCacheKey(src.connectionId, src.database, hint.link.table, hint.keyColumns, hint.label), read);
 }
 function follow(link: FkLink, row: number) {
   const src = props.editSource;

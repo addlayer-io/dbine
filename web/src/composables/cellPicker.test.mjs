@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cellHints, createLookupSearch, filterOptions, isLabelType, labelColumn, lookupFills, pickerKey, setSelected, setToggle,
+  cellHints, createLookupSearch, createRowsCache, filterOptions, isLabelType, labelColumn, lookupCacheKey, lookupFills, pickerKey,
+  setSelected, setToggle, validatorEnums, VALIDATOR_DRIVERS,
 } from './cellPicker.ts';
 
 const col = (name, data_type, nullable, enum_values) => ({
@@ -124,4 +125,60 @@ test('a failed read shows why; a disposed search reports nothing more', async (t
   s.now(''); const seen = late.length; s.dispose(); done([{ key: [1], label: 'x' }]); await flush();
   s.type('y'); t.mock.timers.tick(1000);
   assert.equal(late.length, seen);
+});
+
+test('a billed engine reads a table\'s first rows once while they are fresh', async () => {
+  let clock = 0;
+  const cache = createRowsCache(1000, () => clock);
+  const rows = [{ key: [1], label: 'Ana' }];
+  let reads = 0;
+  const read = () => { reads++; return Promise.resolve(rows); };
+  const k = lookupCacheKey('c1', 'db', ref('clientes'), ['id'], 'nombre');
+  assert.deepEqual(await cache.get(k, read), rows);
+  clock = 999;
+  assert.deepEqual(await cache.get(k, read), rows);
+  assert.equal(reads, 1, 'the second editor on the same table reads nothing');
+  // Another label, table, database or connection is another read.
+  await cache.get(lookupCacheKey('c1', 'db', ref('clientes'), ['id'], null), read);
+  await cache.get(lookupCacheKey('c1', 'db2', ref('clientes'), ['id'], 'nombre'), read);
+  await cache.get(lookupCacheKey('c2', 'db', ref('clientes'), ['id'], 'nombre'), read);
+  assert.equal(reads, 4);
+  // Stale: read again.
+  clock = 1000;
+  await cache.get(k, read);
+  assert.equal(reads, 5);
+  // A failure or "no lookup here" isn't kept.
+  const k2 = lookupCacheKey('c1', 'db', ref('otra'), ['id'], null);
+  await assert.rejects(cache.get(k2, () => Promise.reject(new Error('boom'))));
+  assert.equal(await cache.get(k2, () => Promise.resolve(null)), null);
+  assert.deepEqual(await cache.get(k2, read), rows);
+  assert.equal(reads, 6);
+  // Names can't run into each other.
+  assert.notEqual(lookupCacheKey('a', 'b c', ref('t'), ['id'], null), lookupCacheKey('a b', 'c', ref('t'), ['id'], null));
+});
+
+test('MongoDB: enum values from the edited collection\'s validator only', () => {
+  assert.ok(VALIDATOR_DRIVERS.has('mongodb') && VALIDATOR_DRIVERS.has('ferretdb') && VALIDATOR_DRIVERS.has('documentdb'));
+  // What `get_definition` answers: the collection's listCollections entry.
+  const def = JSON.stringify({
+    name: 'pedidos', type: 'collection',
+    options: { validator: { $jsonSchema: { bsonType: 'object', required: ['estado'], properties: {
+      estado: { bsonType: 'string', enum: ['nuevo', "it's", 'a"b;c\\d'] },
+      n: { enum: [1, 2] },
+      vacio: { enum: [] },
+      nombre: { bsonType: 'string' },
+    } } } },
+    indexes: [{ name: '_id_', key: { _id: 1 } }],
+  });
+  const t = validatorEnums(def, { kind: 'collection', schema: null, name: 'pedidos' });
+  assert.equal(t.name, 'pedidos');
+  assert.deepEqual(t.columns.map((c) => [c.name, c.enum_values]), [['estado', ['nuevo', "it's", 'a"b;c\\d']]]);
+  const hints = cellHints({
+    table: t, columns: ['_id', 'estado', 'n'], source: (n) => n, links: null, parentOf: () => undefined, dialect: '', billed: false,
+  });
+  assert.deepEqual(hints, { 1: { kind: 'enum', values: ['nuevo', "it's", 'a"b;c\\d'], multi: false } });
+  // No validator, a view's pipeline text or something that isn't JSON: nothing to offer.
+  assert.equal(validatorEnums(JSON.stringify({ name: 'x', options: {} }), ref('x')), null);
+  assert.equal(validatorEnums('db.createView("v", "x", [])', ref('v')), null);
+  assert.equal(validatorEnums(JSON.stringify({ options: { validator: { $jsonSchema: { properties: { n: { enum: [1] } } } } } }), ref('x')), null);
 });

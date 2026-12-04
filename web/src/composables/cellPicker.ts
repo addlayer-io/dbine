@@ -1,4 +1,4 @@
-import type { Cell, LookupRow } from '../api/types';
+import type { Cell, LookupRow, ObjectRef } from '../api/types';
 import type { ColumnDef, TableSchema } from '../api/schema-types';
 import type { FkLink, GridLinks } from './fkJump';
 
@@ -130,6 +130,75 @@ export function pickerKey(s: { highlight: number | null; count: number; multi: b
     case 'Escape': return { highlight: null, action: 'cancel' };
     default: return { highlight: h, action: 'none' };
   }
+}
+
+/** How long a billed engine's first rows of a table are kept: as long as the structure (`relationsSchema`). */
+export const LOOKUP_CACHE_MS = 5 * 60_000;
+
+export interface RowsCache {
+  /** `key`'s rows: the kept ones while fresh, else `read()`'s, kept unless it fails or answers null. */
+  get(key: string, read: () => Promise<LookupRow[] | null>): Promise<LookupRow[] | null>;
+}
+
+/** A lookup's first rows per key, for `ttlMs`. */
+export function createRowsCache(ttlMs = LOOKUP_CACHE_MS, now: () => number = () => Date.now()): RowsCache {
+  const kept = new Map<string, { at: number; rows: Promise<LookupRow[] | null> }>();
+  const forget = (key: string, rows: Promise<LookupRow[] | null>) => {
+    if (kept.get(key)?.rows === rows) kept.delete(key);
+  };
+  return {
+    get(key, read) {
+      const hit = kept.get(key);
+      if (hit && now() - hit.at < ttlMs) return hit.rows;
+      const rows = read();
+      kept.set(key, { at: now(), rows });
+      rows.then((r) => { if (r === null) forget(key, rows); }, () => forget(key, rows));
+      return rows;
+    },
+  };
+}
+
+/** What a lookup's first rows depend on: the connection, database, table, key and label. */
+export function lookupCacheKey(connectionId: string, database: string, table: ObjectRef, keyColumns: string[], label: string | null): string {
+  return JSON.stringify([connectionId, database, table.schema, table.name, keyColumns, label]);
+}
+
+/** A billed engine's first rows (BigQuery scans, and bills, every read): one read per table and label
+ *  for the app's life within `LOOKUP_CACHE_MS`, not one per editor opened. */
+export const billedFirstRows = createRowsCache();
+
+/** Drivers whose collections declare enums only in a `$jsonSchema` validator (MongoDB's family). */
+export const VALIDATOR_DRIVERS = new Set(['mongodb', 'ferretdb', 'documentdb']);
+
+/** The enums of one collection from its definition (`get_definition`: its `listCollections` entry as
+ *  JSON), as the driver's `database_schema` reads them: the validator's top-level properties whose
+ *  `enum` holds strings only. Reading the whole database's structure would sample every collection.
+ *  Null when the text isn't such a definition or declares no enum. */
+export function validatorEnums(definition: string, target: ObjectRef): TableSchema | null {
+  let spec: unknown;
+  try {
+    spec = JSON.parse(definition);
+  } catch {
+    return null;
+  }
+  const obj = (v: unknown): Record<string, unknown> | null =>
+    v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  const props = obj(obj(obj(obj(obj(spec)?.options)?.validator)?.$jsonSchema)?.properties);
+  if (!props) return null;
+  const columns: ColumnDef[] = [];
+  for (const [name, p] of Object.entries(props)) {
+    const values = obj(p)?.enum;
+    if (!Array.isArray(values) || !values.length || !values.every((v) => typeof v === 'string')) continue;
+    columns.push({
+      name, data_type: 'string', nullable: true, default_value: null, auto_increment: false, comment: null, options: {},
+      enum_values: values as string[],
+    });
+  }
+  if (!columns.length) return null;
+  return {
+    kind: target.kind, schema: target.schema, name: target.name, columns, primary_key: null, foreign_keys: [], indexes: [],
+    comment: null, options: {},
+  };
 }
 
 export interface LookupState {
