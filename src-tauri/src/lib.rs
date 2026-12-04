@@ -1,4 +1,5 @@
 mod awake;
+mod cli;
 mod commands;
 mod connstring;
 mod dbdocs;
