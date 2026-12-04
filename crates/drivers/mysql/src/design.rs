@@ -1757,10 +1757,47 @@ pub(crate) fn insert_script_binary(
 /// `UPDATE … WHERE <key>` per changed row, with the same literals as
 /// [`insert_script`]. GreptimeDB has no UPDATE (a row is replaced by
 /// inserting it again, whole) and Manticore has no NULL.
+#[cfg(test)]
 pub(crate) fn update_script(
     v: Variant,
     target: &ObjectRef,
     changes: &[RowChange],
+) -> Result<String> {
+    update_script_binary(v, target, changes, &|_| false)
+}
+
+/// Whether the column `name` of a result's `types` holds bytes (see
+/// [`is_binary_type`]); a vector column doesn't.
+pub(crate) fn binary_column(types: &[dbine_driver::ResultColumn], name: &str) -> bool {
+    types
+        .iter()
+        .find(|t| t.name == name)
+        .or_else(|| types.iter().find(|t| t.name.eq_ignore_ascii_case(name)))
+        .is_some_and(|t| t.vector.is_none() && is_binary_type(&t.type_name))
+}
+
+/// A value as the update script writes it, in its `SET` and its `WHERE`:
+/// a whole `0x…` (as the results give bytes, or a file loaded into the
+/// cell) into a column that holds bytes as a hex literal, `X'…'`, which
+/// every variant with a binary type takes; the rest as [`insert_script`]
+/// writes it (backslashes doubled). The value viewer reads a cell by the
+/// same literals where the key isn't bound.
+pub(crate) fn key_literal(v: Variant, value: &Value, binary: bool) -> String {
+    match dbine_driver::json_bytes_hex(value) {
+        Some(hex) if binary => format!("X'{hex}'"),
+        _ if v == Variant::Manticore => manticore_value(value),
+        _ => value_literal(v, &flavor(v), value),
+    }
+}
+
+/// [`update_script`] knowing which columns hold bytes (`binary`, by name):
+/// their whole `0x…` values go as `X'…'` ([`key_literal`]), so "Cargar
+/// desde archivo…" writes a file's bytes, not its hex as text.
+pub(crate) fn update_script_binary(
+    v: Variant,
+    target: &ObjectRef,
+    changes: &[RowChange],
+    binary: &dyn Fn(&str) -> bool,
 ) -> Result<String> {
     match v {
         Variant::GreptimeDb => Err(Error::Unsupported(
@@ -1812,14 +1849,41 @@ pub(crate) fn update_script(
             Ok(out.join("\n"))
         }
         _ => {
-            let f = flavor(v);
-            Ok(ddl::update_script_with(
+            let name = dbine_driver::sql::qualified_name(
                 Quote::Backtick,
-                target.schema(),
+                target.schema().filter(|s| !s.is_empty()),
                 &target.name,
-                changes,
-                &|c| value_literal(v, &f, c),
-            ))
+            );
+            let lit = |k: &str, x: &Value| key_literal(v, x, binary(k));
+            Ok(changes
+                .iter()
+                .filter(|c| !c.set.is_empty())
+                .map(|c| {
+                    let set: Vec<String> = c
+                        .set
+                        .iter()
+                        .map(|(k, x)| format!("{} = {}", q(k), lit(k, x)))
+                        .collect();
+                    let wh: Vec<String> = c
+                        .key
+                        .iter()
+                        .map(|(k, x)| match x {
+                            Value::Null => format!("{} IS NULL", q(k)),
+                            _ => format!("{} = {}", q(k), lit(k, x)),
+                        })
+                        .collect();
+                    if wh.is_empty() {
+                        format!("UPDATE {name} SET {};", set.join(", "))
+                    } else {
+                        format!(
+                            "UPDATE {name} SET {} WHERE {};",
+                            set.join(", "),
+                            wh.join(" AND ")
+                        )
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n"))
         }
     }
 }
@@ -2095,6 +2159,56 @@ mod tests {
             &[cf("t", FilterOp::NotContains, vec![json!("x")])]
         )
         .is_err());
+    }
+
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let (st, pairs) =
+            cell_statement(Quote::Backtick, &table_sql(Quote::Backtick, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(Variant::MySql, &pairs[i].1, false)),
+            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a''b"c\\d;e`]' AND `n` IS NULL"#
+        );
+        // Manticore escapes the quote with a backslash, as its UPDATE.
+        assert_eq!(
+            key_literal(Variant::Manticore, &pairs[0].1, false),
+            r#"'a\'b"c\\d;e`]'"#
+        );
+        // A key column that holds bytes: the bytes, not their hex as text.
+        assert_eq!(
+            key_literal(Variant::MySql, &json!("0x00FF"), true),
+            "X'00FF'"
+        );
+        assert_eq!(
+            key_literal(Variant::MySql, &json!("0x00FF"), false),
+            "'0x00FF'"
+        );
+        assert_eq!(
+            key_literal(Variant::MySql, &json!("0x00…"), true),
+            "'0x00…'"
+        );
+    }
+
+    #[test]
+    fn whole_hex_updates_a_binary_column_as_bytes() {
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: Some("d".into()),
+            name: "t".into(),
+        };
+        let c = RowChange {
+            key: vec![("id".into(), json!("0x0A0B"))],
+            set: vec![("b".into(), json!("0x00FF")), ("t".into(), json!("0x00FF"))],
+            ..Default::default()
+        };
+        let binary = |c: &str| c == "b" || c == "id";
+        assert_eq!(
+            update_script_binary(Variant::MariaDb, &t, std::slice::from_ref(&c), &binary).unwrap(),
+            "UPDATE `d`.`t` SET `b` = X'00FF', `t` = '0x00FF' WHERE `id` = X'0A0B';"
+        );
+        assert!(update_script_binary(Variant::GreptimeDb, &t, &[c], &binary).is_err());
     }
 
     #[test]

@@ -418,6 +418,35 @@ pub struct MySqlDriver {
     info: DriverInfo,
 }
 
+impl MySqlDriver {
+    /// The update script, with the columns that hold bytes (`binary`, by
+    /// name) written as `X'…'` (see [`design::update_script_binary`]).
+    fn update_with(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+        binary: &dyn Fn(&str) -> bool,
+    ) -> Result<String> {
+        if !vectors::supported(self.product) {
+            let text = |l: &[(String, serde_json::Value)]| -> Vec<(String, serde_json::Value)> {
+                l.iter()
+                    .map(|(k, v)| (k.clone(), vectors::array_as_text(v)))
+                    .collect()
+            };
+            let changes: Vec<dbine_driver::RowChange> = changes
+                .iter()
+                .map(|c| dbine_driver::RowChange {
+                    key: text(&c.key),
+                    set: text(&c.set),
+                    row: text(&c.row),
+                })
+                .collect();
+            return design::update_script_binary(self.variant, target, &changes, binary);
+        }
+        design::update_script_binary(self.variant, target, changes, binary)
+    }
+}
+
 #[async_trait]
 impl Driver for MySqlDriver {
     /// Other databases as `db.table` / `db.schema.table` in one query.
@@ -494,6 +523,19 @@ impl Driver for MySqlDriver {
 
     fn supports_profiler(&self) -> bool {
         true
+    }
+
+    /// A BLOB or binary string the grid cut at 1 KiB, read whole by its
+    /// row's key (`Session::cell_value`).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a column that holds bytes as `X'…'` (see
+    /// [`design::key_literal`]); GreptimeDB has no UPDATE and Manticore no
+    /// binary type.
+    fn writes_binary_hex(&self) -> bool {
+        !matches!(self.variant, Variant::GreptimeDb | Variant::Manticore)
     }
 
     /// Every variant with indexes to list (see `index_usage`); the ones
@@ -656,23 +698,7 @@ impl Driver for MySqlDriver {
         target: &ObjectRef,
         changes: &[dbine_driver::RowChange],
     ) -> Result<String> {
-        if !vectors::supported(self.product) {
-            let text = |l: &[(String, serde_json::Value)]| -> Vec<(String, serde_json::Value)> {
-                l.iter()
-                    .map(|(k, v)| (k.clone(), vectors::array_as_text(v)))
-                    .collect()
-            };
-            let changes: Vec<dbine_driver::RowChange> = changes
-                .iter()
-                .map(|c| dbine_driver::RowChange {
-                    key: text(&c.key),
-                    set: text(&c.set),
-                    row: text(&c.row),
-                })
-                .collect();
-            return design::update_script(self.variant, target, &changes);
-        }
-        design::update_script(self.variant, target, changes)
+        self.update_with(target, changes, &|_| false)
     }
 
     fn delete_script(
@@ -756,7 +782,7 @@ impl Driver for MySqlDriver {
                 row: vectors::typed_pairs(&c.row, &slot_of),
             })
             .collect();
-        self.update_script(target, &changes)
+        self.update_with(target, &changes, &|c| design::binary_column(types, c))
     }
 
     fn delete_script_typed(
