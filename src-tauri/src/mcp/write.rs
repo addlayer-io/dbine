@@ -1,7 +1,7 @@
 //! `execute`: code that changes data or structure. MCP clients need a
 //! connection at the `write` level; DBine's assistant may write on its
 //! tab's connection and an agent step on its own connections when the step
-//! allows changes. A read-only or `prod` connection never takes a write.
+//! allows changes. A read-only or production connection never takes a write.
 //!
 //! Nothing runs before the user approves it (MCP clients and agent steps in
 //! DBine's dialog, `approvals`; the assistant in the chat), unless the
@@ -532,12 +532,13 @@ pub(super) fn approval_request(
     })
 }
 
-/// A read-only or `prod` connection never takes a write from the AI.
+/// A read-only or production connection never takes a write from the AI.
 fn check_capped(conn: &SavedConnection) -> Result<(), String> {
     match cap_of(conn) {
         Some(Cap::Prod) => Err(format!(
-            "la conexión «{}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.",
-            conn.name
+            "la conexión «{}» tiene la etiqueta de producción «{}»: la IA nunca pasa de lectura en ella.",
+            conn.name,
+            prod_tag(conn)
         )),
         Some(Cap::ReadOnly) => Err(format!(
             "la conexión «{}» es de solo lectura: la IA nunca pasa de lectura en ella.",
@@ -547,15 +548,25 @@ fn check_capped(conn: &SavedConnection) -> Result<(), String> {
     }
 }
 
+/// The production tag that caps `conn`, as the user wrote it.
+fn prod_tag(conn: &SavedConnection) -> &str {
+    dbine_core::production::production_tag(&conn.tags).unwrap_or("prod")
+}
+
 /// `execute` needs the `write` level; say why a connection doesn't have it.
 fn check_write(conn: &SavedConnection, level: McpLevel, default: McpLevel) -> Result<(), String> {
     if level >= McpLevel::Write {
         return Ok(());
     }
     let why = match effective_level(conn, default).cap {
-        Some(Cap::Prod) => " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.",
-        Some(Cap::ReadOnly) => " Es de solo lectura: por MCP nunca pasa de lectura.",
-        None => " El usuario lo puede cambiar en DBine, en la conexión o en Configuración › MCP.",
+        Some(Cap::Prod) => format!(
+            " Tiene la etiqueta de producción «{}»: por MCP nunca pasa de lectura.",
+            prod_tag(conn)
+        ),
+        Some(Cap::ReadOnly) => " Es de solo lectura: por MCP nunca pasa de lectura.".into(),
+        None => {
+            " El usuario lo puede cambiar en DBine, en la conexión o en Configuración › MCP.".into()
+        }
     };
     Err(format!(
         "la conexión «{}» tiene el nivel «{}» por MCP y {TOOL} necesita «{}».{why}",

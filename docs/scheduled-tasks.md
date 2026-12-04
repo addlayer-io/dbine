@@ -284,7 +284,7 @@ follows.
   structure only, as in the chat, and the data tools aren't offered.
 - **Allow changes (writes and DDL):** off by default. On, the agent also gets
   `execute` and the editor warns what it means. A read-only connection or one
-  tagged `prod` is never changed. A remote model that may not receive data
+  with a production tag is never changed. A remote model that may not receive data
   only learns whether a change worked: not the rows it returned, not how many
   it changed, and not the engine's error. Those stay in the MCP activity.
 - **Limits:** at most **30** tool calls, **15 minutes**, and **10 minutes** of

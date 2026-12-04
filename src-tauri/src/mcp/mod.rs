@@ -140,7 +140,7 @@ pub struct McpClient {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cap {
-    /// Tagged `prod`.
+    /// A production tag (`dbine_core::production`).
     Prod,
     /// Configured read-only.
     ReadOnly,
@@ -154,13 +154,11 @@ pub struct Effective {
 }
 
 pub fn is_prod(conn: &SavedConnection) -> bool {
-    conn.tags
-        .iter()
-        .any(|t| t.trim().eq_ignore_ascii_case("prod"))
+    dbine_core::production::is_production(&conn.tags)
 }
 
 /// Why the AI can't go above reading on this connection, if it can't: a
-/// `prod` tag or a read-only connection (MCP clients, DBine's assistant
+/// production tag or a read-only connection (MCP clients, DBine's assistant
 /// and the agent step alike).
 pub fn cap_of(conn: &SavedConnection) -> Option<Cap> {
     if is_prod(conn) {
@@ -172,8 +170,8 @@ pub fn cap_of(conn: &SavedConnection) -> Option<Cap> {
     }
 }
 
-/// The connection's override, else the global default; a `prod` tag or a
-/// read-only connection caps it at `read`.
+/// The connection's override, else the global default; a production tag or
+/// a read-only connection caps it at `read`.
 pub fn effective_level(conn: &SavedConnection, default: McpLevel) -> Effective {
     let asked = conn
         .mcp_level
