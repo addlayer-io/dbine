@@ -15,7 +15,7 @@
   "formatTip": "Formatear la selección, o todo si no hay selección (⇧⌥F)",
   "format": "Formatear",
   "checkSyntax": "Verificar sintaxis",
-  "checkSyntaxTip": "Le pide al servidor que analice la selección, o todo, sin ejecutarlo (⌘⇧K). CREATE y ALTER de tablas e índices no se verifican.",
+  "checkSyntaxTip": "Le pide al servidor que analice la selección, o todo, sin ejecutarlo (⌘⇧K). En la mayoría de los motores, CREATE y ALTER de tablas e índices no se verifican.",
   "syntaxCheck": {
     "clean": "El servidor no encontró errores de sintaxis",
     "found_one": "El servidor encontró 1 error de sintaxis",

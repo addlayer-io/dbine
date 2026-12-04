@@ -244,10 +244,11 @@ pub(super) const TSQL_SET_OPTIONS: &[&str] = &[
 ];
 
 /// Rule 2 ("only when sure"): whether the parser is trusted with this unit.
-/// A plain statement the dialect's splitter cut: a query or DML, or CREATE,
-/// ALTER or DROP of a table, view or index; never a block (BEGIN), T-SQL
-/// control flow or `SET` option, or a MySQL versioned comment (the server
-/// runs its content, the parser reads it as a comment).
+/// A plain statement the dialect's splitter cut: a query or DML, DROP of a
+/// table, view or index, or a plain CREATE VIEW (CREATE and ALTER of tables
+/// and indexes are never checked, see [`DROP_OBJECTS`]); never a block
+/// (BEGIN), T-SQL control flow or `SET` option, or a MySQL versioned comment
+/// (the server runs its content, the parser reads it as a comment).
 pub(super) fn sure(unit: &ScriptStatement, d: &ScriptDialect, g: Grammar) -> bool {
     if unit.kind != StatementKind::Sql || unit.text.len() > MAX_STATEMENT {
         return false;
