@@ -2469,8 +2469,8 @@ impl Session for MySqlSession {
         )
     }
 
-    async fn effective_script_dialect(&mut self) -> Option<dbine_driver::ScriptDialect> {
-        Some(self.dialect().await)
+    async fn effective_script_dialect(&mut self) -> Result<Option<dbine_driver::ScriptDialect>> {
+        Ok(Some(self.dialect().await))
     }
 
     async fn execute(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {

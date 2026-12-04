@@ -1101,11 +1101,14 @@ pub trait Session: Send {
     /// `NO_BACKSLASH_ESCAPES` doesn't, and with `ANSI_QUOTES` "…" is a
     /// name). The read-only check reads the text with it
     /// ([`read_only::first_write_for`]), and the driver splits with it, so
-    /// the two can't drift. `None`: the driver's dialect. Must be cheap (the
-    /// session keeps the mode it read at connect and after a statement that
-    /// may change it).
-    async fn effective_script_dialect(&mut self) -> Option<sql::ScriptDialect> {
-        None
+    /// the two can't drift. Must be cheap (the session keeps the mode it
+    /// read at connect and after a statement that may change it).
+    ///
+    /// `Ok(None)`: the driver's dialect. An error (the session can't tell)
+    /// makes the read-only check refuse the text: the session may be
+    /// splitting with a mode the driver's dialect doesn't know.
+    async fn effective_script_dialect(&mut self) -> Result<Option<sql::ScriptDialect>> {
+        Ok(None)
     }
 
     /// Whether a transaction is open. `None`: the driver doesn't track it

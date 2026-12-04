@@ -2521,15 +2521,19 @@ impl Session for RemoteSession {
         }
     }
     /// A host built before the call answers `Unsupported`: the driver's
-    /// dialect (`None`), as before.
-    async fn effective_script_dialect(&mut self) -> Option<dbine_driver::ScriptDialect> {
+    /// dialect (`None`), as before. Any other failure is passed on, and the
+    /// read-only check refuses the text: a newer host may be splitting with
+    /// a mode the driver's dialect doesn't know.
+    async fn effective_script_dialect(&mut self) -> Result<Option<dbine_driver::ScriptDialect>> {
         match self
             .host
             .call(Call::EffectiveScriptDialect { session: self.id })
             .await
         {
-            Ok(Reply::Dialect(d)) => d,
-            _ => None,
+            Ok(Reply::Dialect(d)) => Ok(d),
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
         }
     }
     /// A host built before the call answers `Unsupported`, passed on: the
@@ -3213,6 +3217,8 @@ mod tests {
         assert_eq!(s.own_process_id().await.unwrap(), None);
         assert_eq!(s.statement_progress("53").await.unwrap(), None);
         assert_eq!(s.statement_stats("SELECT 1").await.unwrap(), None);
+        // How the session reads a script: the driver's dialect, as before.
+        assert_eq!(s.effective_script_dialect().await.unwrap(), None);
         // A routine's parameters: the call reaches the host, and its refusal
         // comes back as `Unsupported`, which the app reads as none.
         let routine = ObjectRef {
@@ -3224,6 +3230,66 @@ mod tests {
             Err(Error::Unsupported(m)) => assert!(m.contains("RoutineParameters"), "{m}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A host that knows `EffectiveScriptDialect` but fails to answer it
+    /// (anything but `Unsupported`): the session passes the error on, and a
+    /// read-only check over it refuses the text instead of reading it with
+    /// the driver's dialect, since the host may be splitting with a mode
+    /// that dialect doesn't know. Nothing reaches `Execute`.
+    #[tokio::test]
+    async fn a_failed_dialect_answer_fails_the_read_only_check_closed() {
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = BufWriter::new(child.stdin.take().unwrap());
+        let mut calls = BufReader::new(child.stdout.take().unwrap());
+        let (theirs, ours) = UnixStream::pair().unwrap();
+        let out: Out = Arc::new(Mutex::new(ours));
+        let executed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ran = executed.clone();
+        std::thread::spawn(move || {
+            while let Ok(Some(msg)) = read_frame::<ToHost>(&mut calls) {
+                let ToHost::Call { id, call } = msg else {
+                    continue;
+                };
+                match call {
+                    Call::EffectiveScriptDialect { .. } => reply(
+                        &out,
+                        id,
+                        Err(WireError::from(&Error::Connect("host down".into()))),
+                    ),
+                    Call::Execute { .. } => {
+                        ran.store(true, std::sync::atomic::Ordering::SeqCst);
+                        reply(&out, id, Ok(Reply::Run(QueryOutcome::default(), None)));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let host = Host::attach("nuevo", "", stdin, BufReader::new(theirs), Some(child));
+        let mut s = RemoteSession {
+            host,
+            id: 1,
+            interruptible: false,
+            tls_pin_seen: None,
+        };
+        assert!(matches!(
+            s.effective_script_dialect().await,
+            Err(Error::Connect(_))
+        ));
+        let mut ro = dbine_driver::read_only::ReadOnlySession::with_dialect(
+            Box::new(s),
+            dbine_driver::ScriptDialect::generic(),
+        );
+        let mut q = QueryOutcome::default();
+        let r = tokio::time::timeout(Duration::from_secs(5), ro.execute("SELECT 1", 10, &mut q))
+            .await
+            .unwrap();
+        assert!(r.is_err(), "{r:?}");
+        assert!(!executed.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     /// A host published before `ScriptChanges` answers `Unsupported`: the

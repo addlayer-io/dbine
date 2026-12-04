@@ -278,12 +278,15 @@ impl ReadOnlySession {
     /// The text read exactly as the session's server reads it now: its
     /// effective dialect ([`Session::effective_script_dialect`], runtime
     /// modes included), else the driver's.
-    async fn first_write(&mut self, sql: &str) -> Option<String> {
-        let dialect = match self.inner.effective_script_dialect().await {
+    /// An error asking the session how it reads (a host that answers
+    /// something else than "not supported") refuses the text: it may be
+    /// splitting with a mode the driver's dialect doesn't know.
+    async fn first_write(&mut self, sql: &str) -> Result<Option<String>> {
+        let dialect = match self.inner.effective_script_dialect().await? {
             Some(d) => checked_as(d),
             None => self.dialect,
         };
-        first_write_for(sql, &dialect)
+        Ok(first_write_for(sql, &dialect))
     }
 }
 
@@ -937,7 +940,7 @@ impl Session for ReadOnlySession {
     async fn server_version(&mut self) -> Result<String> {
         self.inner.server_version().await
     }
-    async fn effective_script_dialect(&mut self) -> Option<ScriptDialect> {
+    async fn effective_script_dialect(&mut self) -> Result<Option<ScriptDialect>> {
         self.inner.effective_script_dialect().await
     }
     async fn list_databases(&mut self) -> Result<Vec<String>> {
@@ -962,7 +965,7 @@ impl Session for ReadOnlySession {
         self.inner.browse_query(obj, limit)
     }
     async fn execute(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
-        if let Some(kw) = self.first_write(sql).await {
+        if let Some(kw) = self.first_write(sql).await? {
             return Err(Error::Query(format!(
                 "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…)."
             )));
@@ -1009,7 +1012,10 @@ impl Session for ReadOnlySession {
                 "en solo lectura este motor recibe los valores como literales".into(),
             ));
         }
-        if let Some(kw) = self.first_write(&statement.render(|_| "NULL".into())).await {
+        if let Some(kw) = self
+            .first_write(&statement.render(|_| "NULL".into()))
+            .await?
+        {
             return Err(Error::Query(format!(
                 "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…)."
             )));
@@ -1037,7 +1043,7 @@ impl Session for ReadOnlySession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
-        if let Some(kw) = self.first_write(statement).await {
+        if let Some(kw) = self.first_write(statement).await? {
             return Err(Error::Query(format!(
                 "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…)."
             )));
@@ -1054,7 +1060,7 @@ impl Session for ReadOnlySession {
         // An actual plan runs the script. An estimated one runs nothing,
         // unless the script turns plan mode off or holds more statements.
         if analyze {
-            if let Some(kw) = self.first_write(sql).await {
+            if let Some(kw) = self.first_write(sql).await? {
                 return Err(Error::Query(format!(
                     "Conexión de solo lectura: el plan real ejecutaría una sentencia {kw}. Pedí el plan estimado."
                 )));

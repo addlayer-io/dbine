@@ -1630,8 +1630,10 @@ impl Session for PgSession {
         res
     }
 
-    async fn effective_script_dialect(&mut self) -> Option<dbine_driver::sql::ScriptDialect> {
-        Some(self.dialect())
+    async fn effective_script_dialect(
+        &mut self,
+    ) -> Result<Option<dbine_driver::sql::ScriptDialect>> {
+        Ok(Some(self.dialect()))
     }
 
     /// Plans per statement (the script is split with PostgreSQL's lexer).

@@ -1354,7 +1354,7 @@ impl State {
                     .lock()
                     .await
                     .effective_script_dialect()
-                    .await,
+                    .await?,
             ),
             Call::CreateDatabaseChoices { session } => Reply::Choices(
                 self.slot(session)?
