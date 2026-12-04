@@ -1242,6 +1242,59 @@ mod tests {
     }
 
     #[test]
+    fn an_aggregate_spec_with_more_keys_reaches_older_hosts() {
+        #[derive(Serialize, Deserialize)]
+        struct OldSpec {
+            x: Option<String>,
+            split: Option<String>,
+            measures: Vec<dbine_driver::Measure>,
+            max_groups: u32,
+        }
+        let count = || {
+            vec![dbine_driver::Measure {
+                column: None,
+                func: dbine_driver::AggFn::Count,
+            }]
+        };
+        let new = dbine_driver::AggregateSpec {
+            x: Some("r".into()),
+            split: Some("c".into()),
+            measures: count(),
+            max_groups: 100_000,
+            more: vec!["k".into()],
+        };
+        let body = rmp_serde::to_vec_named(&new).unwrap();
+        // An older host decodes it (and groups by x and split only).
+        let old: OldSpec = rmp_serde::from_slice(&body).unwrap();
+        assert_eq!(
+            (old.x.as_deref(), old.split.as_deref()),
+            (Some("r"), Some("c"))
+        );
+        assert_eq!(
+            rmp_serde::from_slice::<dbine_driver::AggregateSpec>(&body).unwrap(),
+            new
+        );
+        // Without extra keys the request is byte for byte today's, and
+        // today's reads with none.
+        let plain = dbine_driver::AggregateSpec {
+            more: vec![],
+            ..new
+        };
+        let today = OldSpec {
+            x: Some("r".into()),
+            split: Some("c".into()),
+            measures: count(),
+            max_groups: 100_000,
+        };
+        let today = rmp_serde::to_vec_named(&today).unwrap();
+        assert_eq!(rmp_serde::to_vec_named(&plain).unwrap(), today);
+        assert!(rmp_serde::from_slice::<dbine_driver::AggregateSpec>(&today)
+            .unwrap()
+            .more
+            .is_empty());
+    }
+
+    #[test]
     fn the_session_reply_reads_with_and_without_the_tls_pin() {
         // An older host's reply: no tls_pin_seen.
         #[derive(Serialize)]
@@ -1665,6 +1718,7 @@ mod tests {
                             func: dbine_driver::AggFn::Count,
                         }],
                         max_groups: 10,
+                        more: Vec::new(),
                     },
                 },
                 "AggregateQuery",

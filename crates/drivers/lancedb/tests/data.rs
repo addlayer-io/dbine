@@ -601,6 +601,7 @@ async fn charts_aggregate_in_lancedb() {
                     func: AggFn::Sum,
                 }],
                 max_groups: 100,
+                more: Vec::new(),
             },
         )
         .unwrap();

@@ -691,6 +691,7 @@ async fn charts_aggregate_on_the_server() {
             measure(Some("px"), AggFn::Max),
         ],
         max_groups: 100,
+        more: Vec::new(),
     };
     let a = agg(
         d.as_ref(),
@@ -722,6 +723,7 @@ async fn charts_aggregate_on_the_server() {
             split: Some("side".into()),
             measures: vec![measure(None, AggFn::Count)],
             max_groups: 100,
+            more: Vec::new(),
         },
         "select from dbine_ag",
     )
@@ -756,6 +758,7 @@ async fn charts_aggregate_on_the_server() {
             split: None,
             measures: vec![measure(Some("px"), AggFn::Min)],
             max_groups: 1,
+            more: Vec::new(),
         },
         "select sum px by sym from dbine_ag",
     )

@@ -300,6 +300,7 @@ async fn browse_filter_sort_and_chart_queries_run() {
                 func: AggFn::Count,
             }],
             max_groups: 100,
+            more: Vec::new(),
         };
         let grouped = d.aggregate_query(&browse, &spec).unwrap();
         run(s.as_mut(), &grouped, 101).await;

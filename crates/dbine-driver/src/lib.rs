@@ -52,7 +52,7 @@ pub mod write;
 
 pub use aggregate::{
     AggFn, AggregateMethod, AggregateSpec, BoxStats, ChartAggregate, ChartKind, ChartSeries,
-    Histogram, Measure,
+    GroupStats, Histogram, Measure,
 };
 pub use alter::{SyncScript, TableChange};
 pub use backup::{BackupAction, BackupEntry, BackupSpec};

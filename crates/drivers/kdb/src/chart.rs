@@ -92,6 +92,7 @@ mod tests {
                 })
                 .collect(),
             max_groups: 100,
+            more: Vec::new(),
         }
     }
 

@@ -1823,8 +1823,10 @@ export interface AggregateSpec {
   x: string | null;
   split: string | null;
   measures: Measure[];
-  /** Most groups (x, or x × split pairs) in the answer (1–10000; default 1000). */
+  /** Most groups (x, or x × split pairs) in the answer (1–100000; default 1000). */
   max_groups?: number;
+  /** Grouping columns after `x` and `split` (needs both): a pivot's further fields. */
+  more?: string[];
 }
 /** What `chart_aggregate` computes. Histograms and box plots always run in DBine. */
 export type ChartKind =

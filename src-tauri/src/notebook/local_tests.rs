@@ -820,6 +820,7 @@ fn group(x: Option<&str>, measures: Vec<(Option<&str>, AggFn)>) -> ChartKind {
             })
             .collect(),
         max_groups: 1_000,
+        more: Vec::new(),
     })
 }
 

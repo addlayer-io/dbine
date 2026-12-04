@@ -89,6 +89,7 @@ fn spec(x: &str, v: &str, split: Option<&str>) -> AggregateSpec {
         split: split.map(Into::into),
         measures,
         max_groups: 100,
+        more: Vec::new(),
     }
 }
 
@@ -871,6 +872,7 @@ async fn chart_live_redis() {
             func: AggFn::Count,
         }],
         max_groups: 1000,
+        more: Vec::new(),
     });
     let got = run(d, s.as_mut(), q, &chart).await;
     assert_eq!(got.method, AggregateMethod::Client);

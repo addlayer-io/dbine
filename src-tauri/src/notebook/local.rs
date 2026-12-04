@@ -2195,6 +2195,7 @@ pub async fn aggregate_local(
                 func: AggFn::Count,
             }],
             max_groups: 1,
+            more: Vec::new(),
         };
         if let Ok(count) = driver.aggregate_query(&run.sql, &spec) {
             if let Ok((out, _)) = read(
