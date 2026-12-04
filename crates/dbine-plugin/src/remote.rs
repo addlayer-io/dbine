@@ -1100,6 +1100,12 @@ impl Driver for RemoteDriver {
     fn supports_index_usage(&self) -> bool {
         self.meta.supports_index_usage
     }
+    fn supports_cell_value(&self) -> bool {
+        self.meta.supports_cell_value
+    }
+    fn writes_binary_hex(&self) -> bool {
+        self.meta.writes_binary_hex
+    }
     fn cross_database(&self) -> bool {
         self.meta.cross_database
     }
@@ -2360,6 +2366,25 @@ impl Session for RemoteSession {
             .await?
         {
             Reply::Routines(v) => Ok(v),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// A host built before the call answers `Unsupported` (its manifest
+    /// doesn't say `supports_cell_value`, so the app doesn't ask it).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        match self
+            .host
+            .call(Call::CellValue {
+                session: self.id,
+                request: req.clone(),
+            })
+            .await?
+        {
+            Reply::CellValue(v) => Ok(v),
             _ => Err(unexpected()),
         }
     }

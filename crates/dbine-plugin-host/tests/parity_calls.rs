@@ -173,6 +173,9 @@ fn driver_calls(local: &dyn Driver, remote: &dyn Driver) {
             remote.script_separator(),
         ),
     );
+    // The value viewer's flags.
+    assert_eq!(local.supports_cell_value(), remote.supports_cell_value());
+    assert_eq!(local.writes_binary_hex(), remote.writes_binary_hex());
 
     // Users, roles and permissions.
     for action in [
@@ -515,6 +518,14 @@ async fn session_calls(a: &mut Box<dyn Session>, b: &mut Box<dyn Session>) {
     both!("index_usage", index_usage(&t));
     let r = v(json!({"kind": "function", "schema": "ventas", "name": "total"}));
     both!("routine_parameters", routine_parameters(&r));
+    let req: dbine_driver::CellRequest = v(json!({
+        "table": {"kind": "table", "schema": null, "name": "clientes"},
+        "key": [["id", 1]],
+        "column": "nombre",
+        "max_bytes": 1024
+    }));
+    both!("cell_value", cell_value(&req));
+    assert_eq!(a.cell_value(&req).await.unwrap().value, json!("Ana"));
     both!("key_range", key_range(&t, "id"));
     both!("profiler_poll", profiler_poll());
     both!("profiler_stop", profiler_stop());

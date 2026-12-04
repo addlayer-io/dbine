@@ -445,6 +445,7 @@ impl Call {
             | SchedulerLogs { session }
             | FunctionCatalog { session }
             | RoutineParameters { session, .. }
+            | CellValue { session, .. }
             | ListObjectsPage { session, .. }
             | ExecuteBound { session, .. } => Some(*session),
             CloneScript { from, .. } => Some(*from),
@@ -1625,6 +1626,14 @@ impl State {
                     .lock()
                     .await
                     .routine_parameters(&routine)
+                    .await?,
+            ),
+            Call::CellValue { session, request } => Reply::CellValue(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .cell_value(&request)
                     .await?,
             ),
             Call::VectorSearch {
