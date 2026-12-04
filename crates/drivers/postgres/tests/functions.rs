@@ -468,8 +468,14 @@ fn routine_ref(f: &FunctionInfo) -> ObjectRef {
 
 /// A function with a default and (where `procedures`) a procedure with an
 /// INOUT parameter, read through the catalog's own names; both dropped
-/// before anything is asserted.
+/// before anything is asserted. The server spells the types its own way:
+/// CockroachDB's `integer` is `bigint`, and its result reads `int8`.
 async fn routine_parameters_on(id: &str, env: &str, procedures: bool) {
+    let (int, int_result) = if id == "cockroachdb" {
+        ("bigint", "int8")
+    } else {
+        ("integer", "integer")
+    };
     let Some(mut s) = connect(id, env).await else {
         return;
     };
@@ -535,10 +541,10 @@ async fn routine_parameters_on(id: &str, env: &str, procedures: bool) {
         f,
         vec![RoutineSignature {
             params: vec![
-                p("a", "integer", ParamMode::In, false),
+                p("a", int, ParamMode::In, false),
                 p("b", "text", ParamMode::In, true)
             ],
-            returns: "integer".into()
+            returns: int_result.into()
         }]
     );
     assert_eq!(unknown.unwrap(), Vec::<RoutineSignature>::new());
@@ -550,8 +556,8 @@ async fn routine_parameters_on(id: &str, env: &str, procedures: bool) {
             pr,
             vec![RoutineSignature {
                 params: vec![
-                    p("a", "integer", ParamMode::In, false),
-                    p("b", "integer", ParamMode::InOut, false)
+                    p("a", int, ParamMode::In, false),
+                    p("b", int, ParamMode::InOut, false)
                 ],
                 returns: "".into()
             }]

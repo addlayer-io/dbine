@@ -7107,17 +7107,19 @@ procedure, reads both through their catalog entries and drops them before
 asserting.
 
 - **Run:** PostgreSQL, and Aurora DSQL's test against the same
-  `dbine-test-postgres` container; SQL Server, MySQL, MariaDB and Oracle (both
-  of its tests: the catalog and the routine parameters, package members
-  included); SQL Server behind the generic ODBC preset; ClickHouse; DuckDB in
-  memory; and H2 2.1 (a procedure alias in the catalog and a function alias's
-  parameters).
-- **Written but not run:** CockroachDB, YugabyteDB, Babelfish, Cassandra and
+  `dbine-test-postgres` container; CockroachDB 26.3 (which spells `integer`
+  `bigint`, and its result `int8`); SQL Server (also the routine reads under
+  another session's open DDL), MySQL, MariaDB and Oracle (both of its tests:
+  the catalog and the routine parameters, package members included); SQL
+  Server behind the generic ODBC preset; ClickHouse; DuckDB in memory; H2 2.1
+  (a procedure alias in the catalog and a function alias's parameters); and
+  the Spanner emulator (no routine views: `Unsupported`).
+- **Written but not run:** YugabyteDB, Babelfish, Cassandra and
   ScyllaDB, Couchbase and Dremio, and the Db2 test in
   `crates/drivers/odbc/tests/db2.rs`. **Explicit pending item**: run them
   against their `dbine-test-*` containers.
 - **Unit tests only**, with no server available: Amazon Redshift, Snowflake,
-  Google BigQuery, Databricks, Google Cloud Spanner, SAP HANA, Firebird,
+  Google BigQuery, Databricks, Google Cloud Spanner itself, SAP HANA, Firebird,
   MonetDB, SingleStore and OceanBase. **Explicit pending item**: run their
   live tests when a server is available.
 
