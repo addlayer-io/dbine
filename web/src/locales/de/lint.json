@@ -327,6 +327,10 @@
     "syntax-server": {
       "message": "Der Server hat einen Syntaxfehler in der Nähe von «{{near}}» gefunden",
       "why": "Der Server hat die Anweisung analysiert, ohne sie auszuführen, und abgelehnt. Die Markierung verschwindet, wenn Sie den Text bearbeiten."
+    },
+    "syntax-skipped": {
+      "message": "Nicht auf dem Server geprüft: {{reason}}",
+      "why": "Die Prüfung hat diese Anweisung nicht an den Server gesendet, daher ist unbekannt, ob sie Syntaxfehler enthält. Die Markierung verschwindet, wenn Sie den Text bearbeiten."
     }
   }
 }

@@ -326,6 +326,10 @@
     "syntax-server": {
       "message": "Server menemukan kesalahan sintaks di dekat «{{near}}»",
       "why": "Server menganalisis pernyataan tanpa menjalankannya dan menolaknya. Tanda hilang saat Anda mengedit teks."
+    },
+    "syntax-skipped": {
+      "message": "Tidak diperiksa di server: {{reason}}",
+      "why": "Pemeriksaan tidak mengirim pernyataan ini ke server, sehingga tidak diketahui apakah ada kesalahan sintaks. Tanda hilang saat Anda mengedit teks."
     }
   }
 }

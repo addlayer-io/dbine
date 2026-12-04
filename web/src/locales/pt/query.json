@@ -186,6 +186,9 @@
     "unchecked_one": "{{count}} instrução não foi verificada (CREATE ou ALTER de tabelas e índices, blocos e o que o servidor não analisa sem executar)",
     "unchecked_many": "{{count}} de instruções não foram verificadas (CREATE ou ALTER de tabelas e índices, blocos e o que o servidor não analisa sem executar)",
     "unchecked_other": "{{count}} instruções não foram verificadas (CREATE ou ALTER de tabelas e índices, blocos e o que o servidor não analisa sem executar)",
+    "skipped_one": "{{count}} instrução não foi verificada: {{reason}}",
+    "skipped_many": "{{count}} de instruções não foram verificadas: {{reason}}",
+    "skipped_other": "{{count}} instruções não foram verificadas: {{reason}}",
     "unavailable": "A verificação no servidor não está disponível para {{engine}}",
     "failed": "Não foi possível verificar a sintaxe: {{error}}"
   }

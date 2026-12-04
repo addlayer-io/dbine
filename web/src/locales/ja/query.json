@@ -162,6 +162,7 @@
     "clean": "サーバーは構文エラーを検出しませんでした",
     "found_other": "サーバーが {{count}} 件の構文エラーを検出しました",
     "unchecked_other": "{{count}} 件のステートメントは確認されませんでした（テーブルとインデックスの CREATE または ALTER、ブロック、サーバーが実行せずには解析できないもの）",
+    "skipped_other": "{{count}} 件のステートメントは確認されませんでした：{{reason}}",
     "unavailable": "{{engine}} ではサーバー側の確認を利用できません",
     "failed": "構文を確認できませんでした: {{error}}"
   }

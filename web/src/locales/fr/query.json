@@ -186,6 +186,9 @@
     "unchecked_one": "{{count}} instruction n'a pas été vérifiée (CREATE ou ALTER de tables et d'index, blocs et ce que le serveur n'analyse pas sans l'exécuter)",
     "unchecked_many": "{{count}} d'instructions n'ont pas été vérifiées (CREATE ou ALTER de tables et d'index, blocs et ce que le serveur n'analyse pas sans l'exécuter)",
     "unchecked_other": "{{count}} instructions n'ont pas été vérifiées (CREATE ou ALTER de tables et d'index, blocs et ce que le serveur n'analyse pas sans l'exécuter)",
+    "skipped_one": "{{count}} instruction n'a pas été vérifiée : {{reason}}",
+    "skipped_many": "{{count}} d'instructions n'ont pas été vérifiées : {{reason}}",
+    "skipped_other": "{{count}} instructions n'ont pas été vérifiées : {{reason}}",
     "unavailable": "La vérification sur le serveur n'est pas disponible pour {{engine}}",
     "failed": "Impossible de vérifier la syntaxe : {{error}}"
   }

@@ -22220,5 +22220,9 @@
   "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "esta conexão usa apenas o protocolo simples: a sintaxe não é verificada no servidor",
   "este motor no verifica la sintaxis en el servidor": "este motor não verifica a sintaxe no servidor",
   "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "este servidor não respeita SET PARSEONLY: a sintaxe não é verificada no servidor",
-  "Parser": "Parser"
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "menciona {0}, o que mudaria o modo de análise do servidor",
+  "se acabó el tiempo de la verificación": "a verificação excedeu o tempo limite",
+  "tiene un espacio Unicode ambiguo ({0})": "tem um espaço Unicode ambíguo ({0})",
+  "tiene un retorno de carro sin salto de línea": "tem um retorno de carro sem quebra de linha"
 }

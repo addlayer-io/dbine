@@ -22220,5 +22220,9 @@
   "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "此连接仅使用简单协议：不在服务器上检查语法",
   "este motor no verifica la sintaxis en el servidor": "此引擎不在服务器上检查语法",
   "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "此服务器不支持 SET PARSEONLY：不在服务器上检查语法",
-  "Parser": "Parser"
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "其中提到了 {0}，这会改变服务器的解析模式",
+  "se acabó el tiempo de la verificación": "验证超时",
+  "tiene un espacio Unicode ambiguo ({0})": "其中含有易混淆的 Unicode 空格（{0}）",
+  "tiene un retorno de carro sin salto de línea": "其中含有没有换行符的回车符"
 }

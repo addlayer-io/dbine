@@ -328,6 +328,10 @@
     "syntax-server": {
       "message": "Le serveur a trouvé une erreur de syntaxe près de «{{near}}»",
       "why": "Le serveur a analysé l'instruction sans l'exécuter et l'a rejetée. Le marquage disparaît quand vous modifiez le texte."
+    },
+    "syntax-skipped": {
+      "message": "Non vérifiée sur le serveur : {{reason}}",
+      "why": "La vérification n'a pas envoyé cette instruction au serveur : on ne sait donc pas si elle contient des erreurs de syntaxe. Le marquage disparaît quand vous modifiez le texte."
     }
   }
 }

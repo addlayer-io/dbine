@@ -329,6 +329,10 @@
     "syntax-server": {
       "message": "Serwer znalazł błąd składni w pobliżu «{{near}}»",
       "why": "Serwer przeanalizował instrukcję bez jej wykonywania i ją odrzucił. Oznaczenie znika po edycji tekstu."
+    },
+    "syntax-skipped": {
+      "message": "Nie sprawdzono na serwerze: {{reason}}",
+      "why": "Sprawdzanie nie wysłało tej instrukcji do serwera, więc nie wiadomo, czy zawiera błędy składni. Oznaczenie znika po edycji tekstu."
     }
   }
 }

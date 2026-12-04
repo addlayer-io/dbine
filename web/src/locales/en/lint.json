@@ -328,6 +328,10 @@
     "syntax-server": {
       "message": "The server found a syntax error near «{{near}}»",
       "why": "The server parsed the statement without running it and rejected it. The mark goes away when you edit the text."
+    },
+    "syntax-skipped": {
+      "message": "Not checked on the server: {{reason}}",
+      "why": "The check didn't send this statement to the server, so it's unknown whether it has syntax errors. The mark goes away when you edit the text."
     }
   }
 }

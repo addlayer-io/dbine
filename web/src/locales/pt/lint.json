@@ -328,6 +328,10 @@
     "syntax-server": {
       "message": "O servidor encontrou um erro de sintaxe perto de «{{near}}»",
       "why": "O servidor analisou a instrução sem executá-la e a rejeitou. A marca some quando você edita o texto."
+    },
+    "syntax-skipped": {
+      "message": "Não verificada no servidor: {{reason}}",
+      "why": "A verificação não enviou esta instrução ao servidor, então não se sabe se ela tem erros de sintaxe. A marca some quando você edita o texto."
     }
   }
 }

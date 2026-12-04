@@ -328,6 +328,10 @@
     "syntax-server": {
       "message": "Il server ha trovato un errore di sintassi vicino a «{{near}}»",
       "why": "Il server ha analizzato l'istruzione senza eseguirla e l'ha rifiutata. Il segno scompare quando modifichi il testo."
+    },
+    "syntax-skipped": {
+      "message": "Non verificata sul server: {{reason}}",
+      "why": "La verifica non ha inviato questa istruzione al server, quindi non si sa se contenga errori di sintassi. Il segno scompare quando modifichi il testo."
     }
   }
 }

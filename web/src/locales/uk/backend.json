@@ -22220,5 +22220,9 @@
   "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "це підключення використовує лише простий протокол: синтаксис на сервері не перевіряється",
   "este motor no verifica la sintaxis en el servidor": "цей рушій не перевіряє синтаксис на сервері",
   "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "цей сервер не враховує SET PARSEONLY: синтаксис на сервері не перевіряється",
-  "Parser": "Parser"
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "у ній згадується {0}, що змінило б режим аналізу сервера",
+  "se acabó el tiempo de la verificación": "час перевірки минув",
+  "tiene un espacio Unicode ambiguo ({0})": "у ній є неоднозначний пробіл Unicode ({0})",
+  "tiene un retorno de carro sin salto de línea": "у ній є повернення каретки без переведення рядка"
 }

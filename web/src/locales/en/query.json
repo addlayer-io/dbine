@@ -175,6 +175,8 @@
     "found_other": "The server found {{count}} syntax errors",
     "unchecked_one": "1 statement wasn't checked (CREATE or ALTER of tables and indexes, blocks and anything the server doesn't parse without running it)",
     "unchecked_other": "{{count}} statements weren't checked (CREATE or ALTER of tables and indexes, blocks and anything the server doesn't parse without running it)",
+    "skipped_one": "{{count}} statement wasn't checked: {{reason}}",
+    "skipped_other": "{{count}} statements weren't checked: {{reason}}",
     "unavailable": "Server-side checking isn't available for {{engine}}",
     "failed": "Couldn't check the syntax: {{error}}"
   }

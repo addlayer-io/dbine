@@ -22220,5 +22220,9 @@
   "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "diese Verbindung verwendet nur das einfache Protokoll: Die Syntax wird nicht auf dem Server geprüft",
   "este motor no verifica la sintaxis en el servidor": "diese Engine prüft die Syntax nicht auf dem Server",
   "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "dieser Server beachtet SET PARSEONLY nicht: Die Syntax wird nicht auf dem Server geprüft",
-  "Parser": "Parser"
+  "Parser": "Parser",
+  "menciona {0}, que cambiaría el modo de análisis del servidor": "sie erwähnt {0}, was den Analysemodus des Servers ändern würde",
+  "se acabó el tiempo de la verificación": "die Prüfung hat das Zeitlimit überschritten",
+  "tiene un espacio Unicode ambiguo ({0})": "sie enthält ein mehrdeutiges Unicode-Leerzeichen ({0})",
+  "tiene un retorno de carro sin salto de línea": "sie enthält einen Wagenrücklauf ohne Zeilenvorschub"
 }

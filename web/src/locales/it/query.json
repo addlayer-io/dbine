@@ -186,6 +186,9 @@
     "unchecked_one": "{{count}} istruzione non è stata verificata (CREATE o ALTER di tabelle e indici, blocchi e ciò che il server non analizza senza eseguire)",
     "unchecked_many": "{{count}} di istruzioni non sono state verificate (CREATE o ALTER di tabelle e indici, blocchi e ciò che il server non analizza senza eseguire)",
     "unchecked_other": "{{count}} istruzioni non sono state verificate (CREATE o ALTER di tabelle e indici, blocchi e ciò che il server non analizza senza eseguire)",
+    "skipped_one": "{{count}} istruzione non è stata verificata: {{reason}}",
+    "skipped_many": "{{count}} di istruzioni non sono state verificate: {{reason}}",
+    "skipped_other": "{{count}} istruzioni non sono state verificate: {{reason}}",
     "unavailable": "La verifica sul server non è disponibile per {{engine}}",
     "failed": "Impossibile verificare la sintassi: {{error}}"
   }

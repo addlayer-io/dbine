@@ -162,6 +162,7 @@
     "clean": "서버가 구문 오류를 발견하지 못했습니다",
     "found_other": "서버가 구문 오류 {{count}}개를 발견했습니다",
     "unchecked_other": "문 {{count}}개를 검사하지 않았습니다(테이블과 인덱스의 CREATE 또는 ALTER, 블록, 서버가 실행 없이는 분석하지 않는 항목)",
+    "skipped_other": "문 {{count}}개를 검사하지 않았습니다: {{reason}}",
     "unavailable": "{{engine}}에서는 서버 검사를 사용할 수 없습니다",
     "failed": "구문을 검사하지 못했습니다: {{error}}"
   }

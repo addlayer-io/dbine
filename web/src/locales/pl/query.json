@@ -198,6 +198,10 @@
     "unchecked_few": "Nie sprawdzono {{count}} instrukcji (CREATE lub ALTER tabel i indeksów, bloki oraz to, czego serwer nie analizuje bez wykonania)",
     "unchecked_many": "Nie sprawdzono {{count}} instrukcji (CREATE lub ALTER tabel i indeksów, bloki oraz to, czego serwer nie analizuje bez wykonania)",
     "unchecked_other": "Nie sprawdzono {{count}} instrukcji (CREATE lub ALTER tabel i indeksów, bloki oraz to, czego serwer nie analizuje bez wykonania)",
+    "skipped_one": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
+    "skipped_few": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
+    "skipped_many": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
+    "skipped_other": "Nie sprawdzono {{count}} instrukcji: {{reason}}",
     "unavailable": "Sprawdzanie na serwerze jest niedostępne dla {{engine}}",
     "failed": "Nie można sprawdzić składni: {{error}}"
   }
