@@ -889,8 +889,41 @@ SELECT TRIM(a.RDB$ARGUMENT_NAME), a.RDB$ARGUMENT_POSITION, f.RDB$FIELD_TYPE, f.R
  WHERE a.RDB$FUNCTION_NAME = ? AND a.RDB$PACKAGE_NAME IS NULL
  ORDER BY a.RDB$ARGUMENT_POSITION";
 
+/// A syntax error: SQLCODE -104 ("Token unknown", "Unexpected end of
+/// command").
+fn is_syntax(e: &ScriptError) -> bool {
+    e.code.as_deref() == Some("-104")
+}
+
 #[async_trait]
 impl Session for FirebirdSession {
+    /// "Verificar sintaxis": each query and DML statement is prepared and
+    /// freed, never executed. DDL and PSQL blocks aren't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let d = ScriptDialect::firebird();
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let todo: Vec<(usize, String)> = units_to_check(&units, &d, READS_AND_DML)
+            .into_iter()
+            .map(|(i, u)| (i, u.text.clone()))
+            .collect();
+        self.run(move |c| {
+            let mut report = dbine_driver::SyntaxReport::default();
+            for (i, text) in &todo {
+                let issue = match c.prepare(text) {
+                    Ok((_, mut stmt)) => {
+                        c.free(&mut stmt);
+                        None
+                    }
+                    Err(e) => issue_from(*i, text, 0, stmt_err(e, text, 0), is_syntax)?,
+                };
+                report.parsed(*i, issue);
+            }
+            Ok(report)
+        })
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let rows = self
             .rows(
@@ -1965,6 +1998,12 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn firebird_syntax_is_sqlcode_104() {
+        assert!(is_syntax(&ScriptError::new("x").with_code("-104")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("-204")));
+    }
 
     #[test]
     fn update_script_by_key() {

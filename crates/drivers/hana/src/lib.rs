@@ -468,10 +468,7 @@ impl Driver for HanaDriver {
     /// hdbsql's: `;` outside quotes and comments; procedure, function and
     /// trigger bodies whole.
     fn script_dialect(&self) -> ScriptDialect {
-        ScriptDialect {
-            backtick_idents: false,
-            ..ScriptDialect::generic()
-        }
+        dialect()
     }
 
     // `script_mode` stays `Whole`: the shared lexer doesn't yet keep an
@@ -1057,8 +1054,41 @@ SELECT COLUMN_NAME, DATA_TYPE_NAME, LENGTH, SCALE, IS_NULLABLE, DEFAULT_VALUE, N
  WHERE SCHEMA_NAME = ? AND VIEW_NAME = ?
  ORDER BY POSITION";
 
+/// HANA's script dialect (see `Driver::script_dialect`).
+fn dialect() -> ScriptDialect {
+    ScriptDialect {
+        backtick_idents: false,
+        ..ScriptDialect::generic()
+    }
+}
+
+/// A syntax error: code 257 (`sql syntax error`).
+fn is_syntax(e: &ScriptError) -> bool {
+    e.code.as_deref() == Some("257")
+}
+
 #[async_trait]
 impl Session for HanaSession {
+    /// "Verificar sintaxis": each query and DML statement is prepared and
+    /// dropped, never executed. DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let d = dialect();
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        for (i, u) in units_to_check(&units, &d, READS_AND_DML) {
+            let issue = match self.conn.prepare(&u.text).await {
+                Ok(stmt) => {
+                    drop(stmt);
+                    None
+                }
+                Err(e) => issue_from(i, &u.text, 0, stmt_err(e, &u.text, 0), is_syntax)?,
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let v = single_text(&self.conn, "SELECT VERSION FROM SYS.M_DATABASE")
             .await?
@@ -1933,6 +1963,12 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn hana_syntax_is_257() {
+        assert!(is_syntax(&ScriptError::new("x").with_code("257")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("259")));
+    }
 
     #[test]
     fn vectors_in_scripts_and_types() {
