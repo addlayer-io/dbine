@@ -130,3 +130,33 @@ async fn a_rollback_brings_the_string_mode_back() {
     run(&mut s, "ROLLBACK").await.unwrap();
     assert!(!backslash(s.effective_script_dialect().await.unwrap()));
 }
+
+/// Reading the mode again (a SHOW after a SET, COMMIT or ROLLBACK) changes
+/// nothing the user can see: it takes no snapshot, so the transaction's
+/// isolation can still be chosen after it. In an aborted transaction,
+/// where the SHOW can't run, the session keeps what it knew until the
+/// ROLLBACK.
+#[tokio::test]
+#[ignore]
+async fn reading_the_mode_changes_nothing_the_user_sees() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let mut s = driver().connect(&c, None).await.unwrap();
+    let backslash = |d: Option<dbine_driver::ScriptDialect>| d.unwrap().backslash_escapes;
+    run(&mut s, "BEGIN").await.unwrap();
+    run(&mut s, "SET LOCAL work_mem = '8MB'").await.unwrap();
+    run(&mut s, "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        .await
+        .unwrap();
+    run(&mut s, "SET LOCAL standard_conforming_strings = off")
+        .await
+        .unwrap();
+    assert!(backslash(s.effective_script_dialect().await.unwrap()));
+    assert!(run(&mut s, "SELECT 1/0").await.is_err());
+    assert!(run(&mut s, "SET LOCAL work_mem = '4MB'").await.is_err());
+    assert!(backslash(s.effective_script_dialect().await.unwrap()));
+    run(&mut s, "ROLLBACK").await.unwrap();
+    assert!(!backslash(s.effective_script_dialect().await.unwrap()));
+}

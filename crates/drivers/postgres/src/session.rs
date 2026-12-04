@@ -157,25 +157,34 @@ impl PgSession {
     }
 
     /// Whether '…' strings read backslash escapes: Redshift's always do;
-    /// elsewhere `SHOW standard_conforming_strings` says (off: they do). A
-    /// server that can't say keeps the standard reading, its default.
+    /// elsewhere `SHOW standard_conforming_strings` says (off: they do).
+    /// Unlike MySQL's counters, nothing the user can read changes with it:
+    /// a SHOW takes no snapshot, leaves the transaction as it was and sends
+    /// no notice. A server that can't say (a transaction already aborted,
+    /// which runs nothing until its ROLLBACK, read again after it) keeps
+    /// what the session knew; at connect, the standard reading, its
+    /// default.
     pub(crate) async fn read_string_mode(&mut self) {
-        self.backslash_strings = self.variant == Variant::Redshift || {
-            let off = async {
-                let rows = self
-                    .client
-                    .simple_query("SHOW standard_conforming_strings")
-                    .await
-                    .ok()?;
-                rows.iter().find_map(|m| match m {
-                    tokio_postgres::SimpleQueryMessage::Row(r) => {
-                        r.get(0).map(|v| v.eq_ignore_ascii_case("off"))
-                    }
-                    _ => None,
-                })
-            };
-            off.await.unwrap_or(false)
+        if self.variant == Variant::Redshift {
+            self.backslash_strings = true;
+            return;
+        }
+        let off = async {
+            let rows = self
+                .client
+                .simple_query("SHOW standard_conforming_strings")
+                .await
+                .ok()?;
+            rows.iter().find_map(|m| match m {
+                tokio_postgres::SimpleQueryMessage::Row(r) => {
+                    r.get(0).map(|v| v.eq_ignore_ascii_case("off"))
+                }
+                _ => None,
+            })
         };
+        if let Some(off) = off.await {
+            self.backslash_strings = off;
+        }
     }
 
     /// `pg_proc` filter for plain functions and procedures (no aggregates
