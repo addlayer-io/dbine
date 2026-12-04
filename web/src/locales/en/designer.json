@@ -19,14 +19,14 @@
     "schemaPlaceholder": "schema",
     "database": "Database: {{name}}",
     "errors_one": "{{count}} error",
+    "errors_many": "{{count}} errors",
     "errors_other": "{{count}} errors",
     "warnings_one": "{{count}} warning",
+    "warnings_many": "{{count}} warnings",
     "warnings_other": "{{count}} warnings",
     "openAsQuery": "Open as query",
     "openAsQueryTitle": "Open the script in a new query",
-    "create": "Create",
-    "errors_many": "{{count}} errors",
-    "warnings_many": "{{count}} warnings"
+    "create": "Create"
   },
   "columns": {
     "name": "Name",
@@ -108,7 +108,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL on columns that don't allow nulls ({{columns}}).",
     "optionRequired": "Required: {{option}}.",
     "columnOptionMissing": "{{column}}: {{option}} is missing.",
-    "unnamed": "(unnamed)"
+    "unnamed": "(unnamed)",
+    "checkDropped": "The CHECK “{{check}}” uses {{columns}}, which is being dropped: it is dropped along with the column"
   },
   "alter": {
     "menu": "Modify…",
@@ -136,5 +137,8 @@
     "prodConfirm": "This is a production connection. Type “{{name}}” to apply the changes.",
     "prodTitle": "Production",
     "prodMismatch": "The name doesn't match."
+  },
+  "draft": {
+    "apply": "Apply to diagram"
   }
 }

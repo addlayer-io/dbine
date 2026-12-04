@@ -64,6 +64,15 @@ export const useSyncStore = defineStore('sync', {
         return ids.has(cid) ? conns.loadQueries(cid, db, true) : Promise.resolve();
       }));
       tabs.closeWhere((t) => t.kind === 'query' && !conns.queries[dbKey(t.connectionId, t.database)]?.items.some((q) => q.id === t.queryId));
+      // Saved diagram lists, and the ones of open diagram tabs; a tab whose diagram is gone closes.
+      const diagramLists = new Set(Object.keys(conns.diagrams));
+      for (const t of tabs.tabs) if (t.kind === 'diagram' && t.diagramId) diagramLists.add(dbKey(t.connectionId, t.database));
+      await Promise.all([...diagramLists].map((k) => {
+        const [cid, db] = k.split('\u0000');
+        return ids.has(cid) ? conns.loadDiagrams(cid, db, true) : Promise.resolve();
+      }));
+      tabs.closeWhere((t) => t.kind === 'diagram' && !!t.diagramId
+        && conns.diagrams[dbKey(t.connectionId, t.database)]?.status === 'ready' && !conns.diagramById(t.diagramId));
       useUiStore().syncSeq++;
     },
   },

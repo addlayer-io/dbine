@@ -88,6 +88,8 @@ export interface DesignerTab extends TabBase {
 /** The ER diagram of a database. */
 export interface DiagramTab extends TabBase {
   kind: 'diagram';
+  /** A saved diagram; absent: the database's whole diagram, not saved. */
+  diagramId?: string;
 }
 
 /** The server monitor dashboard of a connection. */
@@ -752,10 +754,13 @@ export const useTabsStore = defineStore('tabs', {
       this.place({ id: newId(), kind: 'designer', connectionId, database, schema, table, preview: false });
     },
 
-    openDiagram(connectionId: string, database: string) {
-      const open = this.tabs.find((t) => t.kind === 'diagram' && t.connectionId === connectionId && t.database === database);
+    /** A saved diagram (focused by its id), or the database's whole one. */
+    openDiagram(connectionId: string, database: string, diagramId?: string) {
+      const open = this.tabs.find((t) => t.kind === 'diagram' && (diagramId
+        ? t.diagramId === diagramId
+        : !t.diagramId && t.connectionId === connectionId && t.database === database));
       if (open) return this.activate(open.id);
-      this.place({ id: newId(), kind: 'diagram', connectionId, database, preview: false });
+      this.place({ id: newId(), kind: 'diagram', connectionId, database, preview: false, ...(diagramId ? { diagramId } : {}) });
     },
 
     /** The connection form in a tab (one per edited connection; a new one

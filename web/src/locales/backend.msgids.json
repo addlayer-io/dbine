@@ -57924,6 +57924,19 @@
   "crates/dbine-schema/src/convert.rs",
   "crates/dbine-schema/src/dialect/mod.rs"
  ],
+ "el diagrama es demasiado grande para guardarlo (más de 4 MiB)": [
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
+ "el diagrama necesita un nombre": [
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
+ "el diagrama no es válido": [
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
+ "el diagrama ya no existe": [
+  "crates/dbine-core/src/state.rs",
+  "src-tauri/src/commands/saved_diagrams.rs"
+ ],
  "el diccionario": [
   "src-tauri/src/commands/compare.rs"
  ],

@@ -231,7 +231,9 @@ and queries are organized inside each database.
 - **ER diagram** of the database:
   - with relationships, search and filtering by one or several schemas;
   - with a "keys only" mode, minimap and export to SVG or PNG;
-  - with automatic layout that handles hundreds of tables.
+  - with automatic layout that handles hundreds of tables;
+  - saved per database with the tables you pick, positions, zoom and notes;
+  - editable: tables, columns and relations, applied through a reviewed script.
 - **Script generator** for the database, choosing what to include: DROP,
   CREATE, indexes, foreign keys, views and routines, data and triggers. It
   comes out in the right order for restoring, with each engine's adjustments

@@ -104,7 +104,8 @@
     "setNullOnNotNull": "{{label}}: NULL を許可しない列({{columns}})に SET NULL が指定されています。",
     "optionRequired": "未入力の項目があります: {{option}}。",
     "columnOptionMissing": "{{column}}: {{option}} が未指定です。",
-    "unnamed": "(名前なし)"
+    "unnamed": "(名前なし)",
+    "checkDropped": "CHECK「{{check}}」は削除される {{columns}} を使用しています。列と一緒に削除されます"
   },
   "alter": {
     "menu": "変更…",
@@ -131,5 +132,8 @@
     "prodConfirm": "本番環境の接続です。変更を適用するには「{{name}}」と入力してください。",
     "prodTitle": "本番環境",
     "prodMismatch": "名前が一致しません。"
+  },
+  "draft": {
+    "apply": "ダイアグラムに適用"
   }
 }

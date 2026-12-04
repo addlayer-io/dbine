@@ -311,6 +311,33 @@ in `list_drivers`, and the UI disables "Sync" with the reason.
   commits at the end and rolls back on an error or a cancellation
   (`rolled_back: true`). In all other cases `atomic` changes nothing.
 
+## Saved diagrams ([`er-diagram.md`](er-diagram.md))
+
+| Command | args | Returns |
+|---|---|---|
+| `list_saved_diagrams` | `{ connection_id, database }` | `SavedDiagram[]`, by name (ignoring case), then id |
+| `get_saved_diagram` | `{ id }` | `SavedDiagram`; `not_found` when it no longer exists |
+| `save_saved_diagram` | `{ diagram: SavedDiagram }` | the saved `SavedDiagram`: an empty `id` creates one; any other updates it (`created_at` stays), and one that no longer exists is `not_found`, never created again |
+| `save_saved_diagram_layout` | `{ id, layout, expected_updated_at }` | `{ diagram, written }`: the layout alone, of a diagram that still exists and wasn't saved since `expected_updated_at` (`null`: whatever is stored). Saved elsewhere since: `written` is false and `diagram` is the stored one. Gone: `not_found`; nothing is inserted |
+| `rename_saved_diagram` | `{ id, name }` | the renamed `SavedDiagram` |
+| `duplicate_saved_diagram` | `{ id, name }` | the copy: the same `layout` under a new id |
+| `delete_saved_diagram` | `{ id }` | nothing; the database is never touched |
+
+A `SavedDiagram` is `{ id, connection_id, database, name, layout, created_at,
+updated_at }`. `layout` is the UI's own document, `{ version: 1, tables:
+[{ schema, name }] | null, positions: [{ schema, name, x, y }], view: { k, x,
+y } | null, notes: [{ schema, name, text }] }`: the tables it shows (`null`
+for every table of the database), each card's position, the zoom and pan,
+and a note per table. The backend never reads it: a save only checks that it
+is a JSON object (or `null`, a damaged one saved again) of at most 4 MiB
+serialized, and that the name isn't empty. A stored layout that can't be
+parsed is returned as `null`. Saves and renames notify `state-changed` with
+kind `diagram`, and so does a purge of a company's data (with no id): open
+diagram tabs read their list again, and a tab whose diagram is gone closes.
+A tab's autosave goes through `save_saved_diagram_layout`, so a save that
+lands after a delete or a purge never brings the diagram back, and one from a
+window or device with an older copy doesn't overwrite a newer one.
+
 ## Rename with impact
 
 How it works from the UI: [`rename.md`](rename.md). What each driver offers

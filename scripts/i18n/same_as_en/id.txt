@@ -552,3 +552,4 @@ results.json:viewer.dims
 search.json:kindUuid
 search.json:kindJson
 search.json:modeValues
+diagram.json:saved.defaultName

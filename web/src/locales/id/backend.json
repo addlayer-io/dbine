@@ -22308,5 +22308,9 @@
   "no hay columnas donde buscar este valor": "tidak ada kolom untuk mencari nilai ini",
   "superó el límite de {0} s": "melebihi batas {0} dtk",
   "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
-  "«{0}» no es un nombre de índice": "«{0}» bukan nama indeks"
+  "«{0}» no es un nombre de índice": "«{0}» bukan nama indeks",
+  "el diagrama es demasiado grande para guardarlo (más de 4 MiB)": "diagram terlalu besar untuk disimpan (lebih dari 4 MiB)",
+  "el diagrama necesita un nombre": "diagram memerlukan nama",
+  "el diagrama no es válido": "diagram tidak valid",
+  "el diagrama ya no existe": "diagram sudah tidak ada"
 }

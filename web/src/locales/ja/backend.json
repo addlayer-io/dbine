@@ -22308,5 +22308,9 @@
   "no hay columnas donde buscar este valor": "この値を検索できる列がありません",
   "superó el límite de {0} s": "{0} 秒の制限を超えました",
   "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
-  "«{0}» no es un nombre de índice": "「{0}」はインデックス名ではありません"
+  "«{0}» no es un nombre de índice": "「{0}」はインデックス名ではありません",
+  "el diagrama es demasiado grande para guardarlo (más de 4 MiB)": "ダイアグラムが大きすぎて保存できません（4 MiB 超）",
+  "el diagrama necesita un nombre": "ダイアグラムには名前が必要です",
+  "el diagrama no es válido": "ダイアグラムが無効です",
+  "el diagrama ya no existe": "ダイアグラムは既に存在しません"
 }

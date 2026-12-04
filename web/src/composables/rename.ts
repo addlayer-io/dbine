@@ -163,12 +163,12 @@ async function afterRename(d: RenameDialogTarget, newName: string) {
     tabs.persist();
     await conns.refreshDatabases(cid).catch(() => {});
     // What DBine keeps that named it: the connection's default database,
-    // saved queries, migrations, project targets and scheduled task steps.
+    // saved queries, migrations, diagrams, project targets and scheduled task steps.
     try {
-      const f = await invoke<{ connections: number; queries: number; migrations: number; projects: number; tasks: number; tasks_to_approve: number }>(
+      const f = await invoke<{ connections: number; queries: number; migrations: number; diagrams: number; projects: number; tasks: number; tasks_to_approve: number }>(
         'rename_database_follow', { args: { connection_id: cid, database: db, new_name: newName } },
       );
-      const total = f.connections + f.queries + f.migrations + f.projects + f.tasks;
+      const total = f.connections + f.queries + f.migrations + f.diagrams + f.projects + f.tasks;
       if (total) ElMessage.info({ message: t('rename:followed', { count: total, name: newName }), duration: 6000 });
       if (f.tasks_to_approve) ElMessage.warning({ message: t('rename:tasksToApprove', { count: f.tasks_to_approve }), duration: 8000 });
     } catch (e) {

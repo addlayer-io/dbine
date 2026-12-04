@@ -110,7 +110,8 @@
     "setNullOnNotNull": "{{label}}: SET NULL dla kolumn, które nie dopuszczają null ({{columns}}).",
     "optionRequired": "Do uzupełnienia: {{option}}.",
     "columnOptionMissing": "{{column}}: brakuje {{option}}.",
-    "unnamed": "(bez nazwy)"
+    "unnamed": "(bez nazwy)",
+    "checkDropped": "Ograniczenie CHECK „{{check}}” używa {{columns}}, co zostanie usunięte: zostanie usunięte razem z kolumną"
   },
   "alter": {
     "menu": "Modyfikuj…",
@@ -140,5 +141,8 @@
     "prodConfirm": "To połączenie produkcyjne. Wpisz „{{name}}”, aby zastosować zmiany.",
     "prodTitle": "Produkcja",
     "prodMismatch": "Nazwa się nie zgadza."
+  },
+  "draft": {
+    "apply": "Zastosuj w diagramie"
   }
 }

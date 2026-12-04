@@ -104,7 +104,8 @@
     "setNullOnNotNull": "{{label}}: NULL을 허용하지 않는 열({{columns}})에 SET NULL이 설정되었습니다.",
     "optionRequired": "입력해야 할 항목: {{option}}.",
     "columnOptionMissing": "{{column}}: {{option}}이(가) 없습니다.",
-    "unnamed": "(이름 없음)"
+    "unnamed": "(이름 없음)",
+    "checkDropped": "CHECK 「{{check}}」이(가) 삭제되는 {{columns}}을(를) 사용합니다. 열과 함께 삭제됩니다"
   },
   "alter": {
     "menu": "수정…",
@@ -131,5 +132,8 @@
     "prodConfirm": "프로덕션 연결입니다. 변경 사항을 적용하려면 「{{name}}」을(를) 입력하세요.",
     "prodTitle": "프로덕션",
     "prodMismatch": "이름이 일치하지 않습니다."
+  },
+  "draft": {
+    "apply": "다이어그램에 적용"
   }
 }
