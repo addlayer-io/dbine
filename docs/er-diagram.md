@@ -123,6 +123,13 @@ It works in both modes and on every engine, editable or not.
   statement by statement and stops at the first error; then the diagram is
   read again from the database, as it is now, and the review says which
   statement failed and that the ones before it ran.
+- **On a production database** (a connection tagged as production, or a
+  database bound to a project environment that asks before running), **Run**
+  lists the script's statements and asks once before anything runs, as the
+  editor does ([script-execution.md](script-execution.md)). **No volver a
+  preguntar en esta pestaña** stops the question for this diagram's tab, on
+  its connection and database, until the tab closes. Cancelling runs nothing
+  and keeps the review open.
 - After a successful run, the diagram is read again from the database, the
   cards keep their places and **Editar** ends.
 - **Abrir como consulta** opens the script in a new query tab instead, to run

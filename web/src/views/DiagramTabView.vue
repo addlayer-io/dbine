@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from 'i18next-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { errorKind, errorMessage } from '../api/client';
-import { compareApi, type CodeObject, type SyncScript } from '../api/compare';
+import { compareApi, type CodeObject, type SyncConfirmItem, type SyncRunResult, type SyncScript } from '../api/compare';
 import { tb } from '../i18n/backend';
 import type { TableSchema } from '../api/schema-types';
 import { savedDiagramsApi, type DiagramLayout, type DiagramView, type SavedDiagram } from '../api/savedDiagrams';
@@ -14,6 +14,7 @@ import type { DiagramRef } from '../api/savedDiagrams';
 import DatabaseDiagram from '../components/DatabaseDiagram.vue';
 import DiagramRelationDialog from '../components/DiagramRelationDialog.vue';
 import SyncReviewDialog from '../components/SyncReviewDialog.vue';
+import RunConfirmDialog from '../components/RunConfirmDialog.vue';
 import TableDesignerView from './TableDesignerView.vue';
 import { saveBinaryFile, saveTextFile } from '../composables/files';
 import {
@@ -25,11 +26,14 @@ import {
 } from '../composables/diagramDraft';
 import { trackFeature } from '../composables/telemetry';
 import { saveModelSnapshot } from '../composables/schemaSnapshot';
+import { confirmRows, joinStatements, keepsQuiet, quietKey, syncConfirmItems, type ConfirmRow } from '../composables/runConfirm';
+import { runConfirmed } from '../composables/syncRun';
+import { isProdConnection } from '../composables/tags';
 import { renameSpec } from '../composables/rename';
 import { newQuery } from '../composables/actions';
 import { diagramSaves } from '../composables/savedDiagrams';
 import { dbKey, useConnectionsStore } from '../stores/connections';
-import { closeGuards, useTabsStore, type DiagramTab } from '../stores/tabs';
+import { closeGuards, prodQuietTabs, useTabsStore, type DiagramTab } from '../stores/tabs';
 
 // The ER diagram tab: loads the database structure (tables, keys, foreign
 // keys, indexes) through the driver and draws it. A saved diagram
@@ -409,16 +413,41 @@ async function viewScript() {
   }
 }
 
-type SyncRun = { done: number; failed: [number, string] | null; rolled_back?: boolean };
-/** Runs the statements as a schema sync, all or nothing where the engine runs DDL in a transaction. */
-async function runSync(statements: string[]): Promise<SyncRun | null> {
-  return invoke<SyncRun>('schema_sync_run', {
-    args: {
-      connection_id: props.tab.connectionId, database: props.tab.database, statements,
-      run_id: crypto.randomUUID(), atomic: !!renameSpec(props.tab.connectionId)?.transactional,
-    },
+/** Runs the statements as a schema sync, all or nothing where the engine runs DDL in a
+ *  transaction. On a production database it lists the statements and asks first (unless this tab
+ *  was told not to ask again); null: declined, nothing ran. */
+async function runSync(statements: string[]): Promise<SyncRunResult | null> {
+  const cid = props.tab.connectionId;
+  const db = props.tab.database;
+  const key = quietKey(props.tab.id, cid, db);
+  const production = isProdConnection(conns.byId(cid), db);
+  const atomic = !!renameSpec(cid)?.transactional;
+  return runConfirmed(
+    (confirmProduction) => compareApi.run(cid, db, statements, crypto.randomUUID(), { atomic, production, confirmProduction }),
+    (items) => askProduction(statements, items, key),
+    prodQuietTabs.has(key),
+  );
+}
+
+// -- production: the run confirmation (docs/script-execution.md) --------------------------------
+const prodAsk = ref<{ where: string; rows: ConfirmRow[]; key: string; resolve: (ok: boolean) => void } | null>(null);
+const prodOpen = ref(false);
+function askProduction(statements: string[], items: SyncConfirmItem[], key: string): Promise<boolean> {
+  const sep = driver.value?.script_separator ?? '';
+  const rows = confirmRows(joinStatements(statements, sep), syncConfirmItems(statements, sep, items), null);
+  const where = `${conns.byId(props.tab.connectionId)?.name ?? ''} / ${props.tab.database}`;
+  return new Promise<boolean>((resolve) => {
+    prodAsk.value = { where, rows, key, resolve };
+    prodOpen.value = true;
   });
 }
+function answerProduction(ok: boolean, quiet: boolean) {
+  const ask = prodAsk.value;
+  if (ask && keepsQuiet('production', ok, quiet)) prodQuietTabs.add(ask.key);
+  ask?.resolve(ok);
+  prodAsk.value = null;
+}
+onUnmounted(() => prodAsk.value?.resolve(false));
 
 /** Before running: what it drops with its data, and the script's warnings. */
 function confirmRun(lost: string[], warnings: string[]): Promise<boolean> {
@@ -636,6 +665,14 @@ async function saveAs() {
       :stale="review.stale"
       @run="runReview"
       @open-script="openScript"
+    />
+    <RunConfirmDialog
+      v-if="prodAsk"
+      v-model:open="prodOpen"
+      mode="production"
+      :where="prodAsk.where"
+      :rows="prodAsk.rows"
+      @answer="answerProduction"
     />
     <DiagramRelationDialog
       v-model:open="relation.open"
