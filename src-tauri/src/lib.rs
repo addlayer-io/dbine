@@ -139,6 +139,11 @@ pub fn run() {
         }
         std::process::exit(tasks::headless::run(&id));
     }
+    // `dbine <command>` from a terminal or a CI job: answered the same way,
+    // with nothing of the app started (cli/mod.rs).
+    if let Some(args) = cli::requested() {
+        std::process::exit(cli::main(args, &context.config().identifier, migrate));
+    }
     if migrate {
         // Waits for the old version to close after an update's relaunch.
         identifier::run(std::time::Duration::from_secs(20), true);

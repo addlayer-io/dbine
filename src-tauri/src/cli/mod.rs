@@ -1,4 +1,682 @@
 //! `dbine <command>`: the command line, answered by the app's own executable
-//! before anything of the app starts (docs/cli.md).
+//! before anything of the app starts (no window, no Dock icon, no updater,
+//! no MCP server, no sync). It opens the same state, vault and keychain as
+//! the instance it belongs to, and logs to its `logs/app.log`. See
+//! docs/cli.md.
+//!
+//! Exit codes: 0 it worked; 1 differences found (`compare --fail-on-diff`);
+//! 2 any error, refusal or usage error.
 
 pub(crate) mod args;
+#[cfg(windows)]
+mod console_windows;
+
+use crate::error::{CommandError, CommandResult};
+use crate::state::AppState;
+use crate::tasks::i18n::{system_language, translate, ui_language};
+use args::{Command, Parsed};
+use serde_json::{Map, Value};
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::Duration;
+
+pub(crate) const OK: i32 = 0;
+pub(crate) const DIFFERENCES: i32 = 1;
+pub(crate) const ERROR: i32 = 2;
+
+/// Where `export --out -` writes its rows (stdout; a buffer in tests).
+pub(crate) type DataOut = Box<dyn Write + Send>;
+
+/// What a command did.
+#[derive(Debug, Default)]
+pub(crate) struct Outcome {
+    /// The human summary, in Spanish (translated when printed).
+    pub lines: Vec<String>,
+    /// To stderr (human) or `"warnings"` (JSON).
+    pub warnings: Vec<String>,
+    /// The JSON's own fields, snake_case.
+    pub data: Map<String, Value>,
+    /// OK, DIFFERENCES, or ERROR when the command ran and failed (a
+    /// script's statement errors): its data still prints.
+    pub exit: i32,
+    /// `export --out -`: stdout is the data's.
+    pub to_stderr: bool,
+}
+
+impl Outcome {
+    fn text(lines: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            lines: lines.into_iter().collect(),
+            ..Default::default()
+        }
+    }
+}
+
+/// The command line's arguments when argv[1] is one of its words.
+pub fn requested() -> Option<Vec<String>> {
+    cli_args(
+        std::env::args_os()
+            .skip(1)
+            .map(|a| a.to_string_lossy().into_owned()),
+    )
+}
+
+pub(crate) fn cli_args(args: impl Iterator<Item = String>) -> Option<Vec<String>> {
+    let args: Vec<String> = args.collect();
+    args.first()
+        .is_some_and(|a| args::is_cli(a))
+        .then_some(args)
+}
+
+/// The command's name for the output, from argv[1] (help, version…).
+fn word_name(args: &[String]) -> &str {
+    match args.first().map(String::as_str) {
+        Some("--version" | "-V") => "version",
+        Some("--help" | "-h" | "help") | None => "help",
+        Some(w) => w,
+    }
+}
+
+/// `export --out -` (in either flag form): stdout carries the rows, so
+/// every summary, JSON object and error goes to stderr.
+fn stdout_is_data(args: &[String]) -> bool {
+    args.first().is_some_and(|w| w == "export")
+        && (args.iter().any(|a| a == "--out=-")
+            || args.windows(2).any(|w| w[0] == "--out" && w[1] == "-"))
+}
+
+/// Run `dbine <args…>` and return the exit code. `identifier`: this build's
+/// (a test instance's own folders and keychain service are its).
+pub fn main(args: Vec<String>, identifier: &str, migrate: bool) -> i32 {
+    #[cfg(windows)]
+    console_windows::attach();
+    let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+    let quiet = stdout_is_data(&args);
+    let json = args.iter().skip(1).any(|a| a == "--json");
+    let parsed = match args::parse(&args) {
+        Ok(p) => p,
+        Err(e) => {
+            let lang = system_language();
+            return render_to(
+                word_name(&args),
+                Err(e),
+                json,
+                &lang,
+                quiet,
+                &mut out,
+                &mut err,
+            );
+        }
+    };
+    if let Some(result) = without_state(&parsed.command) {
+        let lang = system_language();
+        return render_to(
+            parsed.command.name(),
+            result,
+            parsed.json,
+            &lang,
+            quiet,
+            &mut out,
+            &mut err,
+        );
+    }
+    // The old identifier's folders are copied before anything here creates
+    // the new ones, as the scheduled runs do.
+    if migrate {
+        crate::identifier::run(Duration::ZERO, false);
+    }
+    let state_error =
+        |e: String| CommandError::State(format!("no se pudo abrir el estado de DBine: {e}"));
+    let Some((dir, data_dir)) = dirs(identifier) else {
+        let e = state_error("no se encontró la carpeta del usuario".into());
+        let lang = system_language();
+        return render_to(
+            parsed.command.name(),
+            Err(e),
+            parsed.json,
+            &lang,
+            quiet,
+            &mut out,
+            &mut err,
+        );
+    };
+    let _guard = crate::tasks::headless::init_logging(&dir);
+    crate::identifier::log_report();
+    let state = match crate::tasks::headless::open_state(&dir, &data_dir) {
+        Ok(s) => s,
+        Err(e) => {
+            let lang = system_language();
+            return render_to(
+                parsed.command.name(),
+                Err(state_error(e)),
+                parsed.json,
+                &lang,
+                quiet,
+                &mut out,
+                &mut err,
+            );
+        }
+    };
+    tracing::info!(command = parsed.command.name(), "command line");
+    run(
+        &state,
+        parsed,
+        Box::new(std::io::stdout()),
+        &mut out,
+        &mut err,
+    )
+}
+
+/// The state and components folders of the instance `identifier` names:
+/// the app's (the old identifier's while its copy is pending), or a test
+/// instance's own.
+pub(crate) fn dirs(identifier: &str) -> Option<(PathBuf, PathBuf)> {
+    if identifier == crate::identifier::NEW_ID {
+        crate::identifier::state_dirs_now()
+    } else {
+        crate::identifier::state_dirs(identifier)
+    }
+}
+
+/// Run a parsed command on an open state, print it, and return the exit code.
+pub(crate) fn run(
+    state: &AppState,
+    parsed: Parsed,
+    data_out: DataOut,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let name = parsed.command.name();
+    let quiet = matches!(&parsed.command, Command::Export(e) if e.out == "-");
+    let lang = ui_language(state);
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            let e = CommandError::Internal(format!("no se pudo iniciar: {e}"));
+            return render_to(name, Err(e), parsed.json, &lang, quiet, out, err);
+        }
+    };
+    let result = rt.block_on(execute(state, parsed.command, data_out));
+    let code = render_to(name, result, parsed.json, &lang, quiet, out, err);
+    // A keychain call still blocked (its prompt): don't wait for it.
+    rt.shutdown_timeout(Duration::from_secs(2));
+    code
+}
+
+/// What needs no state: the help, the version, and the commands to come.
+fn without_state(command: &Command) -> Option<CommandResult<Outcome>> {
+    Some(match command {
+        Command::Help { topic } => {
+            let text = args::help(topic.as_deref());
+            let mut o = Outcome::text(text.lines().map(String::from));
+            o.data.insert("text".into(), text.into());
+            Ok(o)
+        }
+        Command::Version => {
+            let version = env!("CARGO_PKG_VERSION");
+            let mut o = Outcome::text([format!("dbine {version}")]);
+            o.data.insert("version".into(), version.into());
+            Ok(o)
+        }
+        Command::Later { name } => Err(CommandError::BadRequest(format!(
+            "«{name}» llega en una próxima versión: mirá «dbine --help»"
+        ))),
+        _ => return None,
+    })
+}
+
+/// Run a command.
+pub(crate) async fn execute(
+    state: &AppState,
+    command: Command,
+    data_out: DataOut,
+) -> CommandResult<Outcome> {
+    if let Some(done) = without_state(&command) {
+        return done;
+    }
+    let _ = (state, data_out);
+    Err(CommandError::BadRequest(
+        "este comando todavía no está disponible".into(),
+    ))
+}
+
+/// An error as the command line says it: what the app would ask in a
+/// dialog becomes what to do in the app.
+fn message(e: &CommandError) -> String {
+    match e {
+        CommandError::PasswordRequired(None) => "la conexión no tiene la contraseña guardada: guardala en DBine (la línea de comandos no pide contraseñas)".into(),
+        CommandError::PasswordRequired(Some(why)) => format!(
+            "no hay contraseña para la conexión ({why}): guardala en DBine (la línea de comandos no pide contraseñas)"
+        ),
+        CommandError::SshUnknownHost { host, port, fingerprint } => format!(
+            "el servidor SSH {host}:{port} no es conocido: conectate una vez desde DBine para verificar su huella ({fingerprint}) y aceptarla"
+        ),
+        other => other.to_string(),
+    }
+}
+
+/// Print a command's result (human or JSON) and return its exit code.
+pub(crate) fn render(
+    command: &str,
+    result: CommandResult<Outcome>,
+    json: bool,
+    lang: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    render_to(command, result, json, lang, false, out, err)
+}
+
+/// [`render`]; `quiet`: stdout carries data (`export --out -`), so even an
+/// error goes to stderr.
+fn render_to(
+    command: &str,
+    result: CommandResult<Outcome>,
+    json: bool,
+    lang: &str,
+    quiet: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    let tr = |s: &str| translate(lang, s);
+    let code = match result {
+        Ok(o) => {
+            let failed = o.exit == ERROR;
+            let to_err = quiet || o.to_stderr;
+            if json {
+                let mut obj = Map::new();
+                obj.insert("command".into(), command.into());
+                obj.insert("ok".into(), (!failed).into());
+                obj.insert("exit".into(), o.exit.into());
+                obj.extend(o.data);
+                obj.insert(
+                    "warnings".into(),
+                    o.warnings.iter().map(|w| Value::from(tr(w))).collect(),
+                );
+                let to: &mut dyn Write = if to_err { &mut *err } else { &mut *out };
+                let _ = writeln!(to, "{}", Value::Object(obj));
+            } else {
+                let to: &mut dyn Write = if to_err || failed {
+                    &mut *err
+                } else {
+                    &mut *out
+                };
+                for line in &o.lines {
+                    let _ = writeln!(to, "{}", tr(line));
+                }
+                for w in &o.warnings {
+                    let _ = writeln!(err, "{}", tr(&format!("atención: {w}")));
+                }
+            }
+            o.exit
+        }
+        Err(e) => {
+            let msg = tr(&message(&e));
+            if json {
+                let obj = serde_json::json!({
+                    "command": command,
+                    "ok": false,
+                    "exit": ERROR,
+                    "error": msg,
+                });
+                let to: &mut dyn Write = if quiet { &mut *err } else { &mut *out };
+                let _ = writeln!(to, "{obj}");
+            } else {
+                let _ = writeln!(err, "dbine: {msg}");
+            }
+            ERROR
+        }
+    };
+    let _ = out.flush();
+    let _ = err.flush();
+    code
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use crate::state::AppState;
+    use dbine_core::state::SavedConnection;
+    use dbine_core::StateStore;
+    use dbine_driver::ConnectionConfig;
+    use std::io::Write;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    /// SQLite files as saved connections; the folder goes when it drops.
+    pub(crate) struct World {
+        pub state: AppState,
+        pub dir: PathBuf,
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    impl World {
+        /// The SQLite file of connection `id`.
+        pub fn file(&self, id: &str) -> PathBuf {
+            self.dir.join(format!("{id}.sqlite"))
+        }
+
+        /// Read one value from connection `id`'s file.
+        pub fn value(&self, id: &str, sql: &str) -> rusqlite::Result<i64> {
+            rusqlite::Connection::open(self.file(id))?.query_row(sql, [], |r| r.get(0))
+        }
+    }
+
+    /// One saved SQLite connection per `(id, name, sql, tags)`, its file made
+    /// with `sql`, in a state of its own (never the user's).
+    pub(crate) fn world(name: &str, conns: &[(&str, &str, &str, &[&str])]) -> World {
+        let dir = std::env::temp_dir().join(format!("dbine-cli-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = AppState::new(StateStore::open_in_memory().unwrap());
+        for (id, cname, sql, tags) in conns {
+            let file = dir.join(format!("{id}.sqlite"));
+            rusqlite::Connection::open(&file)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap();
+            state
+                .store
+                .save_connection(&SavedConnection {
+                    id: id.to_string(),
+                    name: cname.to_string(),
+                    color: None,
+                    config: ConnectionConfig {
+                        driver: "sqlite".into(),
+                        host: file.to_string_lossy().into_owned(),
+                        ..Default::default()
+                    },
+                    save_password: false,
+                    folder_id: None,
+                    tags: tags.iter().map(|t| t.to_string()).collect(),
+                    mcp_level: None,
+                    updated_at: String::new(),
+                })
+                .unwrap();
+        }
+        World { state, dir }
+    }
+
+    /// A writer whose bytes the test reads back.
+    #[derive(Clone, Default)]
+    pub(crate) struct SharedBuf(pub Arc<Mutex<Vec<u8>>>);
+
+    impl SharedBuf {
+        pub fn text(&self) -> String {
+            String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+        }
+    }
+
+    impl Write for SharedBuf {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Parse and run `args` on `state`: (exit, stdout, stderr, data).
+    pub(crate) fn cli(state: &AppState, args: &[&str]) -> (i32, String, String, SharedBuf) {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let parsed = super::args::parse(&args).unwrap();
+        let data = SharedBuf::default();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = super::run(state, parsed, Box::new(data.clone()), &mut out, &mut err);
+        (
+            code,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+            data,
+        )
+    }
+
+    /// The one JSON object a `--json` run printed.
+    pub(crate) fn json_of(text: &str) -> serde_json::Value {
+        serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{e}: {text}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::json_of;
+    use super::*;
+    use serde_json::json;
+
+    fn strings(a: &[&str]) -> impl Iterator<Item = String> {
+        a.iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    fn rendered(
+        command: &str,
+        result: CommandResult<Outcome>,
+        json: bool,
+        lang: &str,
+    ) -> (i32, String, String) {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = render(command, result, json, lang, &mut out, &mut err);
+        (
+            code,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
+    }
+
+    fn data(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn requested_only_for_cli_words() {
+        assert_eq!(
+            cli_args(strings(&["compare", "--source", "x"])),
+            Some(vec!["compare".to_string(), "--source".into(), "x".into()])
+        );
+        assert_eq!(cli_args(strings(&["/tmp/a.sqlite"])), None);
+        assert_eq!(cli_args(strings(&[])), None);
+        assert_eq!(cli_args(strings(&["--run-task", "t"])), None);
+    }
+
+    #[test]
+    fn json_output_shape() {
+        let o = Outcome {
+            lines: vec!["x".into()],
+            data: data(json!({"rows": 3})),
+            warnings: vec!["w".into()],
+            exit: OK,
+            to_stderr: false,
+        };
+        let (code, out, err) = rendered("export", Ok(o), true, "es");
+        assert_eq!(code, 0);
+        assert_eq!(
+            json_of(&out),
+            json!({"command":"export","ok":true,"exit":0,"rows":3,"warnings":["w"]})
+        );
+        assert!(out.ends_with('\n') && out.trim().lines().count() == 1);
+        assert_eq!(err, "");
+    }
+
+    #[test]
+    fn errors_exit_2_in_both_forms() {
+        let (code, out, err) = rendered(
+            "run",
+            Err(CommandError::BadRequest("malo".into())),
+            false,
+            "es",
+        );
+        assert_eq!(code, 2);
+        assert_eq!(err, "dbine: malo\n");
+        assert_eq!(out, "");
+        let (code, out, err) = rendered(
+            "run",
+            Err(CommandError::BadRequest("malo".into())),
+            true,
+            "es",
+        );
+        assert_eq!(code, 2);
+        assert_eq!(
+            json_of(&out),
+            json!({"command":"run","ok":false,"exit":2,"error":"malo"})
+        );
+        assert_eq!(err, "");
+        // Never 0 or 1 for an error, whatever it is.
+        for e in [
+            CommandError::Sql("x".into()),
+            CommandError::Cancelled,
+            CommandError::PasswordRequired(None),
+        ] {
+            assert_eq!(rendered("run", Err(e), true, "es").0, ERROR);
+        }
+    }
+
+    #[test]
+    fn human_lines_are_translated() {
+        let (code, out, _) = rendered(
+            "compare",
+            Ok(Outcome::text([
+                "Las bases tienen el mismo esquema.".to_string()
+            ])),
+            false,
+            "en",
+        );
+        assert_eq!(code, 0);
+        assert_eq!(out, "The databases have the same schema.\n");
+    }
+
+    #[test]
+    fn to_stderr_moves_everything_but_data() {
+        for json in [false, true] {
+            let o = Outcome {
+                lines: vec!["3 filas".into()],
+                warnings: vec!["w".into()],
+                data: data(json!({"rows": 3})),
+                exit: OK,
+                to_stderr: true,
+            };
+            let (code, out, err) = rendered("export", Ok(o), json, "es");
+            assert_eq!(code, 0);
+            assert_eq!(out, "", "json={json}");
+            assert!(err.contains('3'), "json={json}: {err}");
+        }
+        // An error of `export --out -` too.
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = render_to(
+            "export",
+            Err(CommandError::Sql("x".into())),
+            true,
+            "es",
+            true,
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(code, ERROR);
+        assert!(out.is_empty());
+        assert_eq!(json_of(&String::from_utf8(err).unwrap())["error"], "x");
+        assert!(stdout_is_data(&[
+            "export".into(),
+            "--out".into(),
+            "-".into()
+        ]));
+        assert!(stdout_is_data(&["export".into(), "--out=-".into()]));
+        assert!(!stdout_is_data(&[
+            "export".into(),
+            "--out".into(),
+            "x.csv".into()
+        ]));
+        assert!(!stdout_is_data(&[
+            "run".into(),
+            "--file".into(),
+            "-".into()
+        ]));
+    }
+
+    #[test]
+    fn password_required_says_how() {
+        let (code, _, err) = rendered(
+            "run",
+            Err(CommandError::PasswordRequired(None)),
+            false,
+            "es",
+        );
+        assert_eq!(code, 2);
+        assert!(err.contains("guardala en DBine"), "{err}");
+        let (_, _, err) = rendered(
+            "run",
+            Err(CommandError::SshUnknownHost {
+                host: "h".into(),
+                port: 22,
+                fingerprint: "SHA256:x".into(),
+            }),
+            false,
+            "es",
+        );
+        assert!(err.contains("desde DBine"), "{err}");
+    }
+
+    #[test]
+    fn failed_outcome_keeps_its_data() {
+        let o = Outcome {
+            lines: vec!["2 sentencias".into()],
+            data: data(json!({"statements": 2})),
+            exit: ERROR,
+            ..Default::default()
+        };
+        let (code, out, _) = rendered("run", Ok(o), true, "es");
+        assert_eq!(code, 2);
+        let v = json_of(&out);
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["exit"], 2);
+        assert_eq!(v["statements"], 2);
+        // Human: its summary goes to stderr.
+        let o = Outcome {
+            lines: vec!["2 sentencias".into()],
+            exit: ERROR,
+            ..Default::default()
+        };
+        let (code, out, err) = rendered("run", Ok(o), false, "es");
+        assert_eq!((code, out.as_str()), (2, ""));
+        assert_eq!(err, "2 sentencias\n");
+    }
+
+    #[tokio::test]
+    async fn version_and_later() {
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        let sink = || -> DataOut { Box::new(std::io::sink()) };
+        let o = execute(&state, Command::Version, sink()).await.unwrap();
+        assert_eq!(
+            o.lines,
+            vec![format!("dbine {}", env!("CARGO_PKG_VERSION"))]
+        );
+        let e = execute(&state, Command::Later { name: "datagen" }, sink())
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("datagen"), "{e}");
+        let o = execute(&state, Command::Help { topic: None }, sink())
+            .await
+            .unwrap();
+        assert!(o.lines.iter().any(|l| l.contains("Próximamente")));
+    }
+
+    #[test]
+    fn dirs_follow_the_instance_identifier() {
+        assert!(dirs("io.addlayer.dbine.e2etest")
+            .unwrap()
+            .0
+            .ends_with("io.addlayer.dbine.e2etest"));
+        assert_eq!(
+            dirs(crate::identifier::NEW_ID),
+            crate::identifier::state_dirs_now()
+        );
+    }
+}

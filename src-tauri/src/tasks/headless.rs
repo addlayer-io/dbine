@@ -12,7 +12,7 @@
 use crate::state::AppState;
 use dbine_core::tasks::RunStatus;
 use dbine_core::StateStore;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -21,7 +21,7 @@ use tracing_subscriber::EnvFilter;
 /// Reading the saved passwords waits at most this long: macOS asks the
 /// user after an update changes the app's signature, and nobody may be
 /// there to answer.
-const SECRETS_LIMIT: Duration = Duration::from_secs(45);
+pub(crate) const SECRETS_LIMIT: Duration = Duration::from_secs(45);
 
 /// The task id when the process was started as `--run-task <id>`.
 pub fn requested() -> Option<String> {
@@ -50,6 +50,16 @@ pub fn run(task_id: &str) -> i32 {
         eprintln!("dbine: no se encontró la carpeta del usuario");
         return 2;
     };
+    let guard = init_logging(&dir);
+    crate::identifier::log_report();
+    let code = run_logged(task_id, &dir, &data_dir);
+    drop(guard);
+    code
+}
+
+/// The log of a run without a window: `logs/app.log` next to the state, as
+/// the app's. Keep the guard until the end: dropping it closes the writer.
+pub(crate) fn init_logging(dir: &Path) -> tracing_appender::non_blocking::WorkerGuard {
     let logs_dir = dir.join("logs");
     let _ = std::fs::create_dir_all(&logs_dir);
     let _ = crate::LOG_DIR.set(logs_dir.clone());
@@ -63,23 +73,53 @@ pub fn run(task_id: &str) -> i32 {
                 .with_writer(writer),
         )
         .try_init();
-    crate::identifier::log_report();
-    let code = run_logged(task_id, &dir, &data_dir);
-    drop(guard);
-    code
+    guard
 }
 
-fn run_logged(task_id: &str, dir: &std::path::Path, data_dir: &std::path::Path) -> i32 {
+/// The app's state without a window: the vault next to the state, the
+/// downloaded components, and the state store.
+pub(crate) fn open_state(dir: &Path, data_dir: &Path) -> Result<AppState, String> {
     dbine_core::secrets::set_vault_path(dir.join("dbine-secrets.vault"));
     dbine_driver::runtime::set_components_dir(data_dir.join("components"));
-    let store = match StateStore::open(&dir.join("dbine-state.sqlite")) {
+    let store = StateStore::open(&dir.join("dbine-state.sqlite")).map_err(|e| e.to_string())?;
+    Ok(AppState::new(store))
+}
+
+/// The saved passwords of these connections, each read with a time limit:
+/// a keychain prompt nobody answers must fail the run, not hang it.
+pub(crate) async fn read_saved_secrets(
+    state: &AppState,
+    connection_ids: &[String],
+) -> Result<(), String> {
+    for conn in connection_ids {
+        let saved = state.store.get_connection(conn).ok().flatten();
+        if !saved.as_ref().is_some_and(|c| c.save_password) {
+            continue;
+        }
+        let id = conn.clone();
+        match tokio::time::timeout(
+            SECRETS_LIMIT,
+            tokio::task::spawn_blocking(move || dbine_core::secrets::get(&id)),
+        )
+        .await
+        {
+            Ok(Ok(Ok(_))) => {}
+            Ok(Ok(Err(e))) => return Err(keychain_message(&e.to_string())),
+            Ok(Err(e)) => return Err(e.to_string()),
+            Err(_) => return Err(keychain_message("no respondió")),
+        }
+    }
+    Ok(())
+}
+
+fn run_logged(task_id: &str, dir: &Path, data_dir: &Path) -> i32 {
+    let state = match open_state(dir, data_dir) {
         Ok(s) => s,
         Err(e) => {
             tracing::error!(task = task_id, "scheduled task: state unavailable: {e}");
             return 2;
         }
     };
-    let state = AppState::new(store);
     let task = match crate::tasks::load(&state, task_id) {
         Ok(t) => t,
         Err(e) => {
@@ -104,24 +144,7 @@ fn run_logged(task_id: &str, dir: &std::path::Path, data_dir: &std::path::Path) 
     let run = rt.block_on(async {
         // The saved passwords first, each with a time limit: a keychain
         // prompt nobody answers must fail the run, not hang it.
-        for conn in crate::tasks::connections_of(&state, &task) {
-            let saved = state.store.get_connection(&conn).ok().flatten();
-            if !saved.as_ref().is_some_and(|c| c.save_password) {
-                continue;
-            }
-            let id = conn.clone();
-            match tokio::time::timeout(
-                SECRETS_LIMIT,
-                tokio::task::spawn_blocking(move || dbine_core::secrets::get(&id)),
-            )
-            .await
-            {
-                Ok(Ok(Ok(_))) => {}
-                Ok(Ok(Err(e))) => return Err(keychain_message(&e.to_string())),
-                Ok(Err(e)) => return Err(e.to_string()),
-                Err(_) => return Err(keychain_message("no respondió")),
-            }
-        }
+        read_saved_secrets(&state, &crate::tasks::connections_of(&state, &task)).await?;
         // The mail server's password, the same way.
         if task
             .steps
