@@ -18,6 +18,8 @@
     "keepResults": "Conservar resultados al cerrar DBine",
     "keepResultsHelp": "Al abrir DBine, cada editor vuelve a mostrar sus resultados, aunque se haya cerrado de golpe. Se guardan cifrados en esta computadora, con una clave que no sale de ella ni de tu usuario. Apagado, se borran los guardados.",
     "keepResultsNoVault": "Este sistema no tiene un llavero disponible: los resultados quedan solo en memoria.",
+    "longQueryNotice": "Avisar cuando termina una consulta larga",
+    "longQueryNoticeHelp": "Una notificación del sistema cuando una consulta del editor tarda al menos estos segundos y su ventana no está al frente. Dice en qué conexión terminó o falló y cuánto tardó; nunca el texto de la consulta ni datos. Los teléfonos vinculados usan el mismo tiempo.",
     "resultsSpace": "Espacio para resultados guardados",
     "resultsSpaceHelp": "Ahora ocupan {{size}}. Pasado el límite se borran primero los más viejos sin fijar.",
     "clearResults": "Borrar ahora",

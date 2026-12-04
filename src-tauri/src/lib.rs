@@ -20,6 +20,7 @@ mod menu;
 mod notebook;
 mod open_files;
 mod optimizer;
+mod query_notice;
 mod results_store;
 mod samples;
 mod sealed_store;

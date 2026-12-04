@@ -46,16 +46,18 @@ rest of this page is the design it grows into.
   - **Actividad › Consultas:** the queries running in DBine's editor, with
     how long they've been running (ticking), and **Cancelar** (the same
     per-phone permission as ending sessions, confirmed with biometrics or
-    PIN); below, the ones that ran 10 seconds or more and ended, with their
-    result (rows, or the error). Opening the app shows how a query ended
+    PIN); below, the ones that ran at least the threshold in Settings ›
+    General (10 seconds by default) and ended, with their result (rows, or
+    the error). Opening the app shows how a query ended
     even when its notification never arrived.
   - **Actividad › Tareas programadas:** each task with its last and next
     run, its last 10 runs with each step's summary and alerts, and
     **Ejecutar ahora**, allowed per phone (**Puede ejecutar tareas**, off by
     default) and confirmed with biometrics or PIN. A task with unapproved
     writing steps can't be run from the phone.
-  - **Notices:** DBine keeps its last 100 in memory: a long query that ended
-    ("Terminó en 3 min 20 s · 1240 filas", or the error) and each task run
+  - **Notices:** DBine keeps its last 100 in memory: a query that ran at
+    least the threshold in Settings › General (10 seconds by default) and
+    ended ("Terminó en 3 min 20 s · 1240 filas", or the error) and each task run
     that ended, as the task's own **Avisar** says (on failure or alert by
     default; it reads the history every 15 seconds, so runs the OS scheduler
     made with DBine closed count too). The phone keeps its place in that list

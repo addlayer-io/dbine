@@ -240,6 +240,16 @@ const groupBySchema = computed({
   get: () => settings.get<boolean>('explorer.groupBySchema', true),
   set: (v) => settings.set('explorer.groupBySchema', v),
 });
+/** A system notification when a long editor query ends with DBine not in
+ *  front (src-tauri/src/query_notice.rs); the phones use the same time. */
+const longQueryNotice = computed({
+  get: () => settings.get<boolean>('query.longNotice', true) !== false,
+  set: (v) => settings.set('query.longNotice', v),
+});
+const longQuerySecs = computed({
+  get: () => settings.get<number>('query.longNoticeSecs', 10),
+  set: (v: number | null) => settings.set('query.longNoticeSecs', v ?? 10),
+});
 
 /** "Modo Vim en el editor": every code editor follows it at once. */
 const vimMode = computed({
@@ -622,6 +632,13 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
               <el-option v-for="n in resultsSpaceOptions" :key="n" :label="formatBytes(n)" :value="n" />
             </el-select>
             <el-button :disabled="!resultsStatus?.bytes" @click="clearStoredResults()">{{ $t('settings:general.clearResults') }}</el-button>
+          </div>
+        </div>
+        <div class="st-row">
+          <div><strong>{{ $t('settings:general.longQueryNotice') }}</strong><span>{{ $t('settings:general.longQueryNoticeHelp') }}</span></div>
+          <div class="st-inline">
+            <el-input-number v-model="longQuerySecs" :min="1" :max="86400" :step="5" />
+            <el-switch v-model="longQueryNotice" />
           </div>
         </div>
         <div class="st-row">

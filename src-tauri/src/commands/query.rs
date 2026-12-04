@@ -165,6 +165,7 @@ pub enum PlanMode {
 #[tauri::command(rename_all = "camelCase")]
 pub async fn execute_query(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     args: ExecuteArgs,
 ) -> CommandResult<ExecuteResponse> {
@@ -560,9 +561,10 @@ pub async fn execute_query(
         e.offset = e.offset.map(|o| pos.at(o));
     }
     out.elapsed_ms = started.elapsed().as_millis() as u64;
-    // The phone's "Actividad": how it ended (a long run also notifies).
+    // The phone's "Actividad": how it ended (a long run also notifies,
+    // and on the desktop too when its window isn't in front).
     if let Some(g) = watched {
-        g.finish(&out);
+        g.finish(&out, window.is_focused().unwrap_or(true));
     }
     if args.record {
         let origin = crate::commands::history::Origin {
