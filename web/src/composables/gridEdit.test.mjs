@@ -325,9 +325,63 @@ test("a batch's single result is its only query's, never its first statement's",
   // DECLARE and SET return none either.
   const decl = 'DECLARE @n int; SET @n = 1; SELECT * FROM customers WHERE id = @n;';
   assert.equal(targetOf(decl, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
-  // An assignment SELECT returns none: the one result is products'.
+  // An assignment SELECT may also return rows the text can't tell: refused.
   const assign = 'SELECT @n = COUNT(*) FROM orders; SELECT id, name FROM products;';
-  assert.equal(targetOf(assign, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'products');
+  assert.equal(targetOf(assign, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
+  // Writes before the query, `;`-separated: their SELECT and SET are theirs.
+  const insert = 'INSERT INTO log (id) SELECT id FROM orders; UPDATE t SET n = 1; SELECT * FROM customers;';
+  assert.equal(targetOf(insert, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
+  // Table hints and TOP … WITH TIES aren't statements.
+  const hints = 'SELECT TOP 5 WITH TIES * FROM a WITH (NOLOCK) ORDER BY id; SELECT * FROM b;';
+  assert.equal(targetOf(hints, batchSets(2), 1, 'sql', 'mssql', [], 'batches'), 'b');
+  // Session options that change nothing returned, and variables set.
+  const opts = 'SET NOCOUNT ON; SET @n = 1; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SELECT * FROM customers;';
+  assert.equal(targetOf(opts, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
+});
+
+test('T-SQL assignments, statements without `;` and unusual SETs refuse the batch', () => {
+  const refused = [
+    // Compound assignment, then two queries glued without `;`.
+    'DECLARE @x int = 0; SELECT @x += id FROM orders; SELECT * FROM customers\nSELECT * FROM products;',
+    'DECLARE @x int = 0; SELECT @x -= id FROM orders; SELECT * FROM customers;',
+    // A bracketed TOP before the assignment; an INTO glued to a query.
+    'DECLARE @n int = 1, @x int; SELECT TOP (@n) @x = id FROM orders; SELECT * INTO #t FROM customers\nSELECT * FROM products;',
+    'SELECT TOP 5 @x = id FROM orders; SELECT * FROM customers;',
+    'SELECT DISTINCT @x = id FROM orders; SELECT * FROM customers;',
+    'SELECT /* first */ @x = id FROM orders; SELECT * FROM customers;',
+    'SELECT id, @x = name FROM orders; SELECT * FROM customers;',
+    // Two queries glued, and an option that stops statements from running.
+    'SELECT * FROM customers\nSELECT * FROM products; SET NOEXEC ON; SELECT * FROM orders;',
+    'SET FMTONLY ON; SELECT * FROM customers;',
+    'SET PARSEONLY ON; SELECT * FROM customers;',
+    'SET STATISTICS IO ON; SELECT * FROM customers;',
+    // Any second statement inside one.
+    'UPDATE t SET n = 1\nSELECT * FROM customers;',
+    'INSERT INTO t VALUES (1)\nSELECT * FROM customers;',
+    'DELETE FROM t\nEXEC p; SELECT * FROM customers;',
+    'PRINT 1\nSELECT * FROM customers;',
+    'SELECT 1\nWITH x AS (SELECT 1 AS a) SELECT * FROM x;',
+    'MERGE t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 1; SELECT * FROM customers;',
+  ];
+  for (const batch of refused) {
+    const n = (batch.match(/SELECT \* FROM (customers|products|orders|x)/g) ?? []).length;
+    for (let i = 0; i < Math.max(n, 1); i++) {
+      assert.equal(targetOf(batch, batchSets(Math.max(n, 1)), i, 'sql', 'mssql', [], 'batches'), UNKNOWN, `${batch} [${i}]`);
+    }
+  }
+});
+
+test('scripts run whole: variables and scripting refuse, a table made from a query does not', () => {
+  for (const script of [
+    'SET x = (SELECT COUNT(*) FROM orders); SELECT * FROM customers;',
+    'LET x := 1; SELECT * FROM customers;',
+    'DECLARE x INT64 DEFAULT 1; SELECT * FROM customers;',
+    'BEGIN SELECT * FROM orders; END; SELECT * FROM customers;',
+  ]) {
+    assert.equal(targetOf(script, [set(null)], 0, 'sql', 'snowflake', [], 'whole'), UNKNOWN, script);
+  }
+  const ctas = 'CREATE TABLE recent AS SELECT * FROM orders; SELECT * FROM customers;';
+  assert.equal(targetOf(ctas, [set(null, 0), set(null)], 1, 'sql', 'bigquery', [], 'whole'), 'customers');
 });
 
 test("a batch's results map to its queries in order, when every statement is known", () => {
