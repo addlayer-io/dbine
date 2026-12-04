@@ -5,11 +5,14 @@
 //! (`functions/hana.txt`, from the SQL Reference) kept for the server's
 //! version. The schema's own functions come from `SYS.FUNCTIONS` with
 //! `SYS.FUNCTION_PARAMETERS`, in one query: scalar functions and table
-//! functions (`RETURNS TABLE`), with `schema` set.
+//! functions (`RETURNS TABLE`), with `schema` set; its procedures from
+//! `SYS.PROCEDURES` with `SYS.PROCEDURE_PARAMETERS`, one more.
+//!
+//! A routine's parameters come from the same views, for that routine alone.
 
 use crate::{format_type, int, text, HanaSession};
-use dbine_driver::functions::parse_catalog;
-use dbine_driver::{FunctionInfo, FunctionKind, Result, Session};
+use dbine_driver::functions::{parse_catalog, ParamMode, RoutineParameter, RoutineSignature};
+use dbine_driver::{FunctionInfo, FunctionKind, ObjectRef, Result, Session};
 use hdbconnect_async::HdbValue;
 
 const BUILTINS: &str = include_str!("functions/hana.txt");
@@ -24,6 +27,36 @@ const FUNCTIONS: &str = "SELECT f.FUNCTION_NAME, f.FUNCTION_OID, p.PARAMETER_TYP
   LEFT JOIN SYS.FUNCTION_PARAMETERS p ON p.FUNCTION_OID = f.FUNCTION_OID
  WHERE f.SCHEMA_NAME = ?
  ORDER BY f.FUNCTION_NAME, f.FUNCTION_OID, p.POSITION";
+
+/// The schema's procedures with their parameters, in [`FUNCTIONS`]'
+/// columns.
+const PROCEDURES: &str = "SELECT p.PROCEDURE_NAME, p.PROCEDURE_OID, pp.PARAMETER_TYPE, pp.POSITION,
+       pp.PARAMETER_NAME, pp.DATA_TYPE_NAME, pp.LENGTH, pp.SCALE, pp.TABLE_TYPE_NAME,
+       pp.HAS_DEFAULT_VALUE
+  FROM SYS.PROCEDURES p
+  LEFT JOIN SYS.PROCEDURE_PARAMETERS pp ON pp.PROCEDURE_OID = p.PROCEDURE_OID
+ WHERE p.SCHEMA_NAME = ?
+ ORDER BY p.PROCEDURE_NAME, p.PROCEDURE_OID, pp.POSITION";
+
+/// One procedure's parameters (schema, name), in [`FUNCTIONS`]' columns.
+const PROCEDURE_PARAMS: &str =
+    "SELECT p.PROCEDURE_NAME, p.PROCEDURE_OID, pp.PARAMETER_TYPE, pp.POSITION,
+       pp.PARAMETER_NAME, pp.DATA_TYPE_NAME, pp.LENGTH, pp.SCALE, pp.TABLE_TYPE_NAME,
+       pp.HAS_DEFAULT_VALUE
+  FROM SYS.PROCEDURES p
+  LEFT JOIN SYS.PROCEDURE_PARAMETERS pp ON pp.PROCEDURE_OID = p.PROCEDURE_OID
+ WHERE p.SCHEMA_NAME = ? AND p.PROCEDURE_NAME = ?
+ ORDER BY p.PROCEDURE_OID, pp.POSITION";
+
+/// One function's parameters (schema, name), as [`FUNCTIONS`] reads them:
+/// `RETURN` rows are the result.
+const FUNCTION_PARAMS: &str =
+    "SELECT f.FUNCTION_NAME, f.FUNCTION_OID, p.PARAMETER_TYPE, p.POSITION,
+       p.PARAMETER_NAME, p.DATA_TYPE_NAME, p.LENGTH, p.SCALE, p.TABLE_TYPE_NAME, p.HAS_DEFAULT_VALUE
+  FROM SYS.FUNCTIONS f
+  LEFT JOIN SYS.FUNCTION_PARAMETERS p ON p.FUNCTION_OID = f.FUNCTION_OID
+ WHERE f.SCHEMA_NAME = ? AND f.FUNCTION_NAME = ?
+ ORDER BY f.FUNCTION_OID, p.POSITION";
 
 /// Names only, should the parameters view not answer.
 const FUNCTION_NAMES: &str =
@@ -114,6 +147,55 @@ pub(crate) fn schema_functions(schema: &str, rows: &[ParamRow]) -> Vec<FunctionI
     out
 }
 
+/// [`PROCEDURES`] rows as catalog entries in `schema`: procedures, with
+/// their parameters and no result.
+pub(crate) fn schema_procedures(schema: &str, rows: &[ParamRow]) -> Vec<FunctionInfo> {
+    schema_functions(schema, rows)
+        .into_iter()
+        .map(|mut f| {
+            f.kind = FunctionKind::Procedure;
+            f.returns.clear();
+            f
+        })
+        .collect()
+}
+
+/// One routine's rows ([`FUNCTION_PARAMS`] or [`PROCEDURE_PARAMS`]) as one
+/// signature per overload (per oid): `RETURN` rows are the result (`TABLE`
+/// for a table function), the others the parameters in position order.
+pub(crate) fn hana_signatures(rows: &[ParamRow]) -> Vec<RoutineSignature> {
+    rows.chunk_by(|a, b| a.oid == b.oid)
+        .map(|group| {
+            let is_return = |p: &&ParamRow| p.role.as_deref() == Some("RETURN");
+            let table = group
+                .iter()
+                .filter(is_return)
+                .any(|p| p.table_type.is_some() || p.data_type == "TABLE_TYPE");
+            let returns = if table {
+                "TABLE".to_string()
+            } else {
+                group
+                    .iter()
+                    .filter(is_return)
+                    .map(|p| p.data_type.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let params = group
+                .iter()
+                .filter(|p| p.role.is_some() && !is_return(p))
+                .map(|p| RoutineParameter {
+                    name: p.name.clone().unwrap_or_default(),
+                    data_type: p.table_type.clone().unwrap_or_else(|| p.data_type.clone()),
+                    mode: ParamMode::from_sql(p.role.as_deref().unwrap_or_default()),
+                    has_default: p.defaulted,
+                })
+                .collect();
+            RoutineSignature { params, returns }
+        })
+        .collect()
+}
+
 fn param_row(r: &[HdbValue]) -> Option<ParamRow> {
     let t = |i: usize| r.get(i).and_then(text).filter(|s| !s.is_empty());
     let g = |i: usize| r.get(i).and_then(int);
@@ -151,7 +233,34 @@ impl HanaSession {
             }
             Err(e) => tracing::debug!("hana: SYS.FUNCTIONS not read: {e}"),
         }
+        match self.rows(PROCEDURES, &[schema.as_str()]).await {
+            Ok(rows) => {
+                let rows: Vec<ParamRow> = rows.iter().filter_map(|r| param_row(r)).collect();
+                out.extend(schema_procedures(&schema, &rows));
+            }
+            Err(e) => tracing::debug!("hana: SYS.PROCEDURES not read: {e}"),
+        }
         Ok(out)
+    }
+
+    /// The parameters of `routine`, as its catalog entry names it (`schema`
+    /// none: the session's).
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let schema = routine
+            .schema()
+            .map(str::to_string)
+            .unwrap_or_else(|| self.schema.clone());
+        let sql = if routine.kind == dbine_driver::kinds::PROCEDURE {
+            PROCEDURE_PARAMS
+        } else {
+            FUNCTION_PARAMS
+        };
+        let rows = self.rows(sql, &[&schema, &routine.name]).await?;
+        let rows: Vec<ParamRow> = rows.iter().filter_map(|r| param_row(r)).collect();
+        Ok(hana_signatures(&rows))
     }
 }
 
@@ -272,5 +381,58 @@ mod tests {
             (c[2].name.as_str(), c[2].args.as_str()),
             ("LEGACY_FN", UNKNOWN_ARGS)
         );
+    }
+
+    #[test]
+    fn procedure_parameter_types_map() {
+        let mut a = row("P", "9", Some("IN"), Some("A"), "INTEGER");
+        a.defaulted = true;
+        let rows = vec![a, row("P", "9", Some("OUT"), Some("B"), "INTEGER")];
+        let s = hana_signatures(&rows);
+        assert_eq!(s.len(), 1);
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| (p.name.as_str(), p.data_type.as_str(), p.mode, p.has_default))
+                .collect::<Vec<_>>(),
+            [
+                ("A", "INTEGER", ParamMode::In, true),
+                ("B", "INTEGER", ParamMode::Out, false)
+            ]
+        );
+        assert_eq!(s[0].returns, "");
+        assert!(PROCEDURE_PARAMS.contains("SYS.PROCEDURE_PARAMETERS"));
+    }
+
+    #[test]
+    fn function_return_is_result() {
+        let mut ret_table = row("T", "2", Some("RETURN"), None, "TABLE_TYPE");
+        ret_table.table_type = Some("_SYS_SS_TBL_RET".into());
+        let rows = vec![
+            row("F", "1", Some("IN"), Some("A"), "INTEGER"),
+            row("F", "1", Some("RETURN"), Some("R"), "INTEGER"),
+            row("T", "2", Some("IN"), Some("N"), "INTEGER"),
+            ret_table,
+            row("G", "3", None, None, ""),
+        ];
+        let s = hana_signatures(&rows);
+        assert_eq!(s.len(), 3);
+        assert_eq!((s[0].params.len(), s[0].returns.as_str()), (1, "INTEGER"));
+        assert_eq!(s[1].returns, "TABLE");
+        assert_eq!(s[2], RoutineSignature::default());
+        assert!(FUNCTION_PARAMS.contains("SYS.FUNCTION_PARAMETERS"));
+    }
+
+    #[test]
+    fn procedures_are_listed_as_procedure() {
+        let rows = vec![
+            row("CERRAR", "5", Some("IN"), Some("MES"), "DATE"),
+            row("CERRAR", "5", Some("OUT"), Some("N"), "INTEGER"),
+        ];
+        let c = schema_procedures("SALES", &rows);
+        assert_eq!(c[0].kind, FunctionKind::Procedure);
+        assert_eq!(c[0].args, "(mes DATE, OUT n INTEGER)");
+        assert_eq!((c[0].returns.as_str(), c[0].schema.as_str()), ("", "SALES"));
+        assert!(PROCEDURES.contains("SYS.PROCEDURES"));
     }
 }
