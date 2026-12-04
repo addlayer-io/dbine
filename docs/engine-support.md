@@ -1659,7 +1659,7 @@ column and key names and escapes the key's values.
 | SQLite, libSQL / Turso | `X'…'` into any column but a text one (TEXT affinity: a declared type with CHAR, CLOB or TEXT): an untyped, BLOB or `BINARY(16)` column, in the `SET`, the INSERT and the key. |
 | MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend | `X'…'`, in the `SET` and in the `WHERE`. |
 | SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL's `0x…`. |
-| Oracle, Oracle Autonomous Database | `TO_BLOB(HEXTORAW('…'))` into a BLOB and `HEXTORAW('…')` into a `RAW`; past a SQL literal's 4000 bytes, a PL/SQL block that builds a temporary LOB, as the INSERT does. |
+| Oracle, Oracle Autonomous Database | `TO_BLOB(HEXTORAW('…'))` into a BLOB and `HEXTORAW('…')` into a `RAW` (a result types a BLOB `LONG RAW`, as the client fetches it); past a SQL literal's 2,000 bytes, a PL/SQL block that builds a temporary LOB 16,000 bytes at a time, as the INSERT does. |
 | PostgreSQL, AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para PostgreSQL, Apache Cloudberry, CockroachDB, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, Greengage DB, Greenplum, KingbaseES, Materialize, openGauss, RisingWave, TimescaleDB, YugabyteDB | `bytea`'s hex input, `'\x…'`, through each variant's own string literal (CockroachDB's `bytes` too). |
 | Amazon Redshift | `FROM_HEX('…')` into a `VARBYTE`. |
 | H2 (servidor PostgreSQL) | `X'…'` into its binary types. |

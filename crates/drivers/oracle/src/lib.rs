@@ -3701,9 +3701,15 @@ fn conversion_literal(type_name: &str, v: &Value) -> Option<String> {
 /// 4000 bytes).
 const SQL_HEX_MAX: usize = 4000;
 
+/// A BLOB column: a describe's `BLOB`, or a result's `LONG RAW`, which is
+/// how the thin client types a BLOB it fetches as bytes (its define turns
+/// it into one; `vendor/oracledb/src/metadata.rs`, `define_metadata`).
+/// A real LONG RAW column (deprecated since 8i) takes a value up to a
+/// literal's 2,000 bytes the same way; past that, the PL/SQL block's BLOB
+/// is refused by the server (ORA-00932) and nothing is written.
 fn is_blob(type_name: &str) -> bool {
     let t = type_name.trim().to_ascii_uppercase();
-    t == "BLOB" || t.ends_with(".BLOB")
+    t == "BLOB" || t.ends_with(".BLOB") || t == "LONG RAW"
 }
 
 /// One row whose BLOBs at `long` are bigger than a SQL literal holds, as a
@@ -3941,6 +3947,69 @@ mod tests {
             &[],
             &[("ID".into(), Value::from("0x0A0B"))]
         ));
+    }
+
+    /// Review of #310: a result types a BLOB as the client fetches it,
+    /// `LONG RAW` (a CLOB as `LONG`), and the scripts only knew a describe's
+    /// `BLOB`: a file past a literal's 2,000 bytes went as one
+    /// `HEXTORAW('…')` (ORA-01704). It goes through the PL/SQL block.
+    #[test]
+    fn a_results_long_raw_is_a_blob() {
+        let d = &drivers()[0];
+        let target = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "T".into(),
+        };
+        let cols = [
+            ResultColumn::new("ID", "NUMBER"),
+            ResultColumn::new("B", "LONG RAW"),
+        ];
+        let big = format!("0x{}", "AB".repeat(40_000));
+        let up = d
+            .update_script_typed(
+                &target,
+                &[dbine_driver::RowChange {
+                    key: vec![("ID".into(), Value::from(1))],
+                    set: vec![("B".into(), Value::from(big.clone()))],
+                    ..Default::default()
+                }],
+                &cols,
+            )
+            .unwrap();
+        assert!(
+            up.starts_with("DECLARE\n  b0 BLOB;\nBEGIN\n"),
+            "{}",
+            &up[..200]
+        );
+        assert!(up.contains("UPDATE \"T\" SET \"B\" = b0 WHERE \"ID\" = 1;"));
+        assert_eq!(
+            up.matches("DBMS_LOB.WRITEAPPEND(b0, 16000, HEXTORAW('")
+                .count(),
+            2
+        );
+        assert_eq!(
+            up.matches("DBMS_LOB.WRITEAPPEND(b0, 8000, HEXTORAW('")
+                .count(),
+            1
+        );
+        let ins = d
+            .insert_script_typed(&target, &cols, &[vec![Value::from(1), Value::from(big)]])
+            .unwrap();
+        assert!(
+            ins.starts_with("DECLARE\n  b1 BLOB;\nBEGIN\n"),
+            "{}",
+            &ins[..200]
+        );
+        // A small one stays a literal.
+        let ins = d
+            .insert_script_typed(
+                &target,
+                &cols,
+                &[vec![Value::from(1), Value::from("0x00FF")]],
+            )
+            .unwrap();
+        assert!(ins.contains("(1, HEXTORAW('00FF'))"), "{ins}");
     }
 
     #[test]

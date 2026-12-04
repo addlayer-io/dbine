@@ -176,3 +176,97 @@ async fn cell_value_reads_whole_and_cut() {
 
     run(&mut s, DROP).await;
 }
+
+/// Review of #310: the scripts recognised a BLOB only by a describe's
+/// `BLOB`, but a result types it as the client fetches it, `LONG RAW`, so a
+/// loaded file past a literal's 2,000 bytes failed with ORA-01704. With the
+/// result's own types, as the app passes them: a 40,000-byte file (past a
+/// PL/SQL literal's 32 KB too) goes through the chunked PL/SQL block, in
+/// the UPDATE and in the INSERT, and reads back whole.
+#[tokio::test]
+#[ignore]
+async fn a_big_file_loads_with_the_results_types() {
+    let Ok(url) = std::env::var("DBINE_TEST_ORACLE_URL") else {
+        eprintln!("DBINE_TEST_ORACLE_URL not set; skipping");
+        return;
+    };
+    let cfg = config_from(&url);
+    let owner = cfg.username.clone().unwrap().to_uppercase();
+    let d = dbine_driver_oracle::drivers().remove(0);
+    let mut s = d.connect(&cfg, None).await.expect("connect");
+    let drop = "BEGIN
+  FOR t IN (SELECT table_name FROM user_tables WHERE table_name = 'DBINE_CV_BIG') LOOP
+    EXECUTE IMMEDIATE 'DROP TABLE \"' || t.table_name || '\" PURGE';
+  END LOOP;
+END;
+/";
+    run(&mut s, drop).await;
+    run(
+        &mut s,
+        "CREATE TABLE DBINE_CV_BIG (ID NUMBER PRIMARY KEY, B BLOB, R RAW(16));
+         INSERT INTO DBINE_CV_BIG (ID) VALUES (1);",
+    )
+    .await;
+    let target = table(&owner, "DBINE_CV_BIG");
+    let mut out = QueryOutcome::default();
+    s.execute("SELECT ID, B, R FROM DBINE_CV_BIG", 10, &mut out)
+        .await
+        .unwrap();
+    let types = out.results[0].columns.clone();
+    let hex: String = (0..40_000u32)
+        .map(|i| format!("{:02X}", (i * 7) % 256))
+        .collect();
+    let up = d
+        .update_script_typed(
+            &target,
+            &[RowChange {
+                key: vec![("ID".into(), json!(1))],
+                set: vec![
+                    ("B".into(), json!(format!("0x{hex}"))),
+                    ("R".into(), json!("0x00FF")),
+                ],
+                ..Default::default()
+            }],
+            &types,
+        )
+        .unwrap();
+    run(&mut s, &up).await;
+    let ins = d
+        .insert_script_typed(
+            &target,
+            &types,
+            &[vec![json!(2), json!(format!("0x{hex}")), json!("0x0A")]],
+        )
+        .unwrap();
+    run(&mut s, &ins).await;
+    for id in [1, 2] {
+        let v = s
+            .cell_value(&CellRequest {
+                table: target.clone(),
+                key: vec![("ID".into(), json!(id))],
+                column: "B".into(),
+                types: types.clone(),
+                max_bytes: 1 << 20,
+            })
+            .await
+            .unwrap();
+        assert_eq!(v.value, Value::String(format!("0x{hex}")), "{id}");
+        assert!(v.found && !v.truncated);
+    }
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "SELECT DBMS_LOB.GETLENGTH(B), RAWTOHEX(R) FROM DBINE_CV_BIG ORDER BY ID",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out.results[0].rows,
+        vec![
+            vec![json!(40_000), json!("00FF")],
+            vec![json!(40_000), json!("0A")]
+        ]
+    );
+    run(&mut s, drop).await;
+}
