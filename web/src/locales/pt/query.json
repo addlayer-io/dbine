@@ -175,5 +175,18 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "Conexão de produção: o DBine pede confirmação antes de executar uma alteração"
+  "prodChipTip": "Conexão de produção: o DBine pede confirmação antes de executar uma alteração",
+  "checkSyntax": "Verificar sintaxe",
+  "checkSyntaxTip": "Pede ao servidor que analise a seleção, ou tudo, sem executar (⌘⇧K). Na maioria dos motores, CREATE e ALTER de tabelas e índices não são verificados.",
+  "syntaxCheck": {
+    "clean": "O servidor não encontrou erros de sintaxe",
+    "found_one": "O servidor encontrou {{count}} erro de sintaxe",
+    "found_many": "O servidor encontrou {{count}} de erros de sintaxe",
+    "found_other": "O servidor encontrou {{count}} erros de sintaxe",
+    "unchecked_one": "{{count}} instrução não foi verificada (CREATE ou ALTER de tabelas e índices, blocos e o que o servidor não analisa sem executar)",
+    "unchecked_many": "{{count}} de instruções não foram verificadas (CREATE ou ALTER de tabelas e índices, blocos e o que o servidor não analisa sem executar)",
+    "unchecked_other": "{{count}} instruções não foram verificadas (CREATE ou ALTER de tabelas e índices, blocos e o que o servidor não analisa sem executar)",
+    "unavailable": "A verificação no servidor não está disponível para {{engine}}",
+    "failed": "Não foi possível verificar a sintaxe: {{error}}"
+  }
 }

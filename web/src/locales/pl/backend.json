@@ -22214,5 +22214,12 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "połączenie „{0}” ma tag produkcyjny „{1}”: AI nigdy nie wykracza na nim poza odczyt.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces nie ma funkcji użytkownika",
   "este motor no informa los parámetros de sus rutinas": "ten silnik nie zgłasza parametrów swoich procedur",
-  "este motor no tiene rutinas almacenadas con parámetros": "ten silnik nie ma procedur składowanych z parametrami"
+  "este motor no tiene rutinas almacenadas con parámetros": "ten silnik nie ma procedur składowanych z parametrami",
+  "Conexión de solo lectura: la verificación de sintaxis no admite {0}.": "Połączenie tylko do odczytu: sprawdzanie składni nie obsługuje {0}.",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Instrukcji jest więcej niż {0}: zaznacz fragment, aby go sprawdzić.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "serwer nie odpowiedział w ciągu {0} s podczas sprawdzania składni; spróbuj ponownie.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "to połączenie używa tylko prostego protokołu: składnia nie jest sprawdzana na serwerze",
+  "este motor no verifica la sintaxis en el servidor": "ten silnik nie sprawdza składni na serwerze",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "ten serwer nie respektuje SET PARSEONLY: składnia nie jest sprawdzana na serwerze",
+  "Parser": "Parser"
 }

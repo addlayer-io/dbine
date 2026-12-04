@@ -155,5 +155,14 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "프로덕션 연결: 변경을 실행하기 전에 DBine이 확인을 요청합니다"
+  "prodChipTip": "프로덕션 연결: 변경을 실행하기 전에 DBine이 확인을 요청합니다",
+  "checkSyntax": "구문 검사",
+  "checkSyntaxTip": "서버에 선택 영역 또는 전체를 실행하지 않고 분석하도록 요청합니다(⌘⇧K). 대부분의 엔진에서는 테이블과 인덱스의 CREATE 및 ALTER를 검사하지 않습니다.",
+  "syntaxCheck": {
+    "clean": "서버가 구문 오류를 발견하지 못했습니다",
+    "found_other": "서버가 구문 오류 {{count}}개를 발견했습니다",
+    "unchecked_other": "문 {{count}}개를 검사하지 않았습니다(테이블과 인덱스의 CREATE 또는 ALTER, 블록, 서버가 실행 없이는 분석하지 않는 항목)",
+    "unavailable": "{{engine}}에서는 서버 검사를 사용할 수 없습니다",
+    "failed": "구문을 검사하지 못했습니다: {{error}}"
+  }
 }

@@ -23,7 +23,8 @@
     "detectParams": "Beim Ausführen nach Parametern fragen",
     "editParams": "Parameter bearbeiten…",
     "click": "klicken",
-    "noFormat": "Vom Formatieren ausschließen"
+    "noFormat": "Vom Formatieren ausschließen",
+    "checkSyntax": "Syntax prüfen"
   },
   "nav": {
     "notFound": "Es gibt keine Tabelle, Sicht oder Routine mit diesem Namen in der Datenbank des Tabs.",

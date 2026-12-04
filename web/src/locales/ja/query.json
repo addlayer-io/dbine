@@ -155,5 +155,14 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "本番接続：変更を実行する前に DBine が確認を求めます"
+  "prodChipTip": "本番接続：変更を実行する前に DBine が確認を求めます",
+  "checkSyntax": "構文を確認",
+  "checkSyntaxTip": "選択範囲、または全体を実行せずに解析するようサーバーに依頼します（⌘⇧K）。ほとんどのエンジンでは、テーブルとインデックスの CREATE と ALTER は確認されません。",
+  "syntaxCheck": {
+    "clean": "サーバーは構文エラーを検出しませんでした",
+    "found_other": "サーバーが {{count}} 件の構文エラーを検出しました",
+    "unchecked_other": "{{count}} 件のステートメントは確認されませんでした（テーブルとインデックスの CREATE または ALTER、ブロック、サーバーが実行せずには解析できないもの）",
+    "unavailable": "{{engine}} ではサーバー側の確認を利用できません",
+    "failed": "構文を確認できませんでした: {{error}}"
+  }
 }

@@ -155,5 +155,14 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "生产连接：DBine 会在执行更改前请求确认"
+  "prodChipTip": "生产连接：DBine 会在执行更改前请求确认",
+  "checkSyntax": "检查语法",
+  "checkSyntaxTip": "请服务器解析所选内容或全部内容，但不执行（⌘⇧K）。在大多数引擎中，表和索引的 CREATE 与 ALTER 不会被检查。",
+  "syntaxCheck": {
+    "clean": "服务器未发现语法错误",
+    "found_other": "服务器发现 {{count}} 个语法错误",
+    "unchecked_other": "有 {{count}} 条语句未检查（表和索引的 CREATE 或 ALTER、代码块，以及服务器在不执行时无法解析的内容）",
+    "unavailable": "{{engine}} 不支持在服务器上检查",
+    "failed": "无法检查语法：{{error}}"
+  }
 }

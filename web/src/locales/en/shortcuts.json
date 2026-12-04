@@ -50,7 +50,8 @@
       "gotoLine": "Go to line…",
       "autocomplete": "Autocomplete suggestions",
       "toggleVim": "Turn Vim mode on or off",
-      "pastePlain": "Paste without formatting"
+      "pastePlain": "Paste without formatting",
+      "checkSyntax": "Check syntax"
     },
     "results": {
       "export": "Export the results…"

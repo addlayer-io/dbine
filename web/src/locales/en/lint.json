@@ -319,6 +319,15 @@
       "title": "Unknown column",
       "message": "“{{table}}” has no column “{{column}}”",
       "why": "The column is not among the table's loaded columns. Only qualified columns (alias.column) or those in an INSERT list are checked, and only when the table exists and its columns have already loaded."
+    },
+    "syntax": {
+      "title": "Syntax errors",
+      "message": "Syntax error near «{{near}}»",
+      "why": "The engine's parser couldn't read the statement. Only queries, DML, DROP and simple CREATE VIEW are flagged, and only when DBine can read them safely: table and index CREATE and ALTER, routines, blocks and anything the parser doesn't know are left unflagged. \"Check syntax\" (⌘⇧K) asks the server."
+    },
+    "syntax-server": {
+      "message": "The server found a syntax error near «{{near}}»",
+      "why": "The server parsed the statement without running it and rejected it. The mark goes away when you edit the text."
     }
   }
 }

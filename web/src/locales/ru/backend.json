@@ -22214,5 +22214,12 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "у подключения «{0}» есть тег продакшена «{1}»: ИИ никогда не выходит за рамки чтения в нём.",
   "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces нет пользовательских функций",
   "este motor no informa los parámetros de sus rutinas": "этот движок не сообщает параметры своих процедур",
-  "este motor no tiene rutinas almacenadas con parámetros": "в этом движке нет хранимых процедур с параметрами"
+  "este motor no tiene rutinas almacenadas con parámetros": "в этом движке нет хранимых процедур с параметрами",
+  "Conexión de solo lectura: la verificación de sintaxis no admite {0}.": "Подключение только для чтения: проверка синтаксиса не поддерживает {0}.",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Инструкций больше {0}: выделите часть, чтобы проверить её.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "сервер не ответил за {0} с при проверке синтаксиса; повторите попытку.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "это подключение использует только простой протокол: синтаксис не проверяется на сервере",
+  "este motor no verifica la sintaxis en el servidor": "этот движок не проверяет синтаксис на сервере",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "этот сервер не учитывает SET PARSEONLY: синтаксис не проверяется на сервере",
+  "Parser": "Parser"
 }

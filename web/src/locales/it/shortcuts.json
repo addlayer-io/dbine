@@ -50,7 +50,8 @@
       "gotoLine": "Vai alla riga…",
       "autocomplete": "Suggerimenti di completamento",
       "toggleVim": "Attiva o disattiva la modalità Vim",
-      "pastePlain": "Incolla senza formattazione"
+      "pastePlain": "Incolla senza formattazione",
+      "checkSyntax": "Verifica sintassi"
     },
     "results": {
       "export": "Esporta i risultati…"

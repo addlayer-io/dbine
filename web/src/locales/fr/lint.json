@@ -319,6 +319,15 @@
       "title": "Supprimer un index",
       "message": "Supprime l'index {{kind}} de {{property}} : les données restent, mais les recherches qui l'utilisent échouent ou parcourent tout le label",
       "why": "Les nœuds et les arêtes restent, mais dans HelixDB les recherches vectorielles et textuelles ne fonctionnent qu'avec leur index : sans lui, vector_search_… et text_search_… répondent index_not_found. Sans index d'égalité ou de plage, les filtres et les tris sur cette propriété parcourent tous les éléments du label, et un index unique n'empêche plus les valeurs répétées. Le recréer le reconstruit sur tous les éléments, en arrière-plan. Vérifiez que vous êtes connecté au bon serveur et que l'index est bien celui que vous voulez."
+    },
+    "syntax": {
+      "title": "Erreurs de syntaxe",
+      "message": "Erreur de syntaxe près de «{{near}}»",
+      "why": "L'analyseur du moteur n'a pas pu lire l'instruction. Seuls les requêtes, le DML, DROP et les CREATE VIEW simples sont signalés, et uniquement quand DBine sait les lire en toute sécurité : les CREATE et ALTER de tables et d'index, les routines, les blocs et ce que l'analyseur ne connaît pas ne sont pas signalés. « Vérifier la syntaxe » (⌘⇧K) interroge le serveur."
+    },
+    "syntax-server": {
+      "message": "Le serveur a trouvé une erreur de syntaxe près de «{{near}}»",
+      "why": "Le serveur a analysé l'instruction sans l'exécuter et l'a rejetée. Le marquage disparaît quand vous modifiez le texte."
     }
   }
 }

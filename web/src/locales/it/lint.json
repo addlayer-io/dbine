@@ -319,6 +319,15 @@
       "title": "Eliminare un indice",
       "message": "Elimina l'indice {{kind}} di {{property}}: i dati restano, ma le ricerche che lo usano falliscono o scorrono l'intera etichetta",
       "why": "I nodi e gli archi restano, ma in HelixDB le ricerche vettoriali e di testo funzionano solo con il loro indice: senza di esso, vector_search_… e text_search_… rispondono index_not_found. Senza un indice di uguaglianza o di intervallo, i filtri e gli ordinamenti su quella proprietà scorrono tutti gli elementi dell'etichetta, e un indice univoco non impedisce più i valori ripetuti. Ricrearlo lo ricostruisce su tutti gli elementi, in background. Assicurati di essere connesso al server giusto e che l'indice sia quello che vuoi."
+    },
+    "syntax": {
+      "title": "Errori di sintassi",
+      "message": "Errore di sintassi vicino a «{{near}}»",
+      "why": "Il parser del motore non è riuscito a leggere l'istruzione. Vengono segnalate solo le query, il DML, DROP e i CREATE VIEW semplici, e solo quando DBine sa leggerli con sicurezza: CREATE e ALTER di tabelle e indici, le routine, i blocchi e ciò che il parser non conosce restano senza segnalazione. «Verifica sintassi» (⌘⇧K) lo chiede al server."
+    },
+    "syntax-server": {
+      "message": "Il server ha trovato un errore di sintassi vicino a «{{near}}»",
+      "why": "Il server ha analizzato l'istruzione senza eseguirla e l'ha rifiutata. Il segno scompare quando modifichi il testo."
     }
   }
 }

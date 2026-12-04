@@ -22214,5 +22214,12 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "koneksi “{0}” memiliki tag produksi “{1}”: AI tidak pernah melebihi baca di dalamnya.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces tidak memiliki fungsi pengguna",
   "este motor no informa los parámetros de sus rutinas": "mesin ini tidak melaporkan parameter rutinnya",
-  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter"
+  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter",
+  "Conexión de solo lectura: la verificación de sintaxis no admite {0}.": "Koneksi hanya-baca: pemeriksaan sintaks tidak mendukung {0}.",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Ada lebih dari {0} pernyataan: pilih sebagian untuk memeriksanya.",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "server tidak merespons dalam {0} dtk saat memeriksa sintaks; coba lagi.",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "koneksi ini hanya menggunakan protokol sederhana: sintaks tidak diperiksa di server",
+  "este motor no verifica la sintaxis en el servidor": "mesin ini tidak memeriksa sintaks di server",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "server ini tidak mengikuti SET PARSEONLY: sintaks tidak diperiksa di server",
+  "Parser": "Parser"
 }

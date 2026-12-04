@@ -23,7 +23,8 @@
     "detectParams": "Minta parameter saat menjalankan",
     "editParams": "Edit parameter…",
     "click": "klik",
-    "noFormat": "Kecualikan dari pemformatan"
+    "noFormat": "Kecualikan dari pemformatan",
+    "checkSyntax": "Periksa sintaks"
   },
   "nav": {
     "notFound": "Tidak ada tabel, view, atau rutin dengan nama itu di basis data tab ini.",

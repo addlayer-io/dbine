@@ -50,7 +50,8 @@
       "gotoLine": "Gehe zu Zeile…",
       "autocomplete": "Autovervollständigungsvorschläge",
       "toggleVim": "Vim-Modus ein- oder ausschalten",
-      "pastePlain": "Ohne Formatierung einfügen"
+      "pastePlain": "Ohne Formatierung einfügen",
+      "checkSyntax": "Syntax prüfen"
     },
     "results": {
       "export": "Ergebnisse exportieren…"

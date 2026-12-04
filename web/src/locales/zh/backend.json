@@ -22214,5 +22214,12 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "连接“{0}”带有生产标签“{1}”：AI 在该连接上永远不会超出读取权限。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces 没有用户自定义函数",
   "este motor no informa los parámetros de sus rutinas": "此引擎不提供其例程的参数信息",
-  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程"
+  "este motor no tiene rutinas almacenadas con parámetros": "此引擎没有带参数的存储例程",
+  "Conexión de solo lectura: la verificación de sintaxis no admite {0}.": "只读连接：语法检查不支持 {0}。",
+  "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "语句超过 {0} 条：请选择一部分进行检查。",
+  "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "服务器在检查语法时 {0} 秒内未响应；请重试。",
+  "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor": "此连接仅使用简单协议：不在服务器上检查语法",
+  "este motor no verifica la sintaxis en el servidor": "此引擎不在服务器上检查语法",
+  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": "此服务器不支持 SET PARSEONLY：不在服务器上检查语法",
+  "Parser": "Parser"
 }

@@ -23,7 +23,8 @@
     "detectParams": "Ask for parameters when running",
     "editParams": "Edit parameters…",
     "click": "click",
-    "noFormat": "Exclude from formatting"
+    "noFormat": "Exclude from formatting",
+    "checkSyntax": "Check syntax"
   },
   "nav": {
     "notFound": "There is no table, view or routine with that name in the tab's database.",

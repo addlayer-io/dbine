@@ -317,6 +317,15 @@
       "title": "Menghapus indeks",
       "message": "Menghapus indeks {{kind}} pada {{property}}: data tetap ada, tetapi pencarian yang memakainya gagal atau memindai seluruh label",
       "why": "Node dan edge tetap ada, tetapi di HelixDB pencarian vektor dan teks hanya berfungsi dengan indeksnya: tanpa indeks, vector_search_… dan text_search_… menjawab index_not_found. Tanpa indeks kesetaraan atau rentang, filter dan pengurutan pada properti itu memindai semua elemen label, dan indeks unik tidak lagi mencegah nilai yang berulang. Membuatnya kembali akan membangunnya ulang pada semua elemen, di latar belakang. Pastikan terhubung ke server yang benar dan indeks tersebut memang yang diinginkan."
+    },
+    "syntax": {
+      "title": "Kesalahan sintaks",
+      "message": "Kesalahan sintaks di dekat «{{near}}»",
+      "why": "Parser mesin tidak dapat membaca pernyataan. Hanya kueri, DML, DROP, dan CREATE VIEW sederhana yang ditandai, dan hanya bila DBine dapat membacanya dengan aman: CREATE dan ALTER untuk tabel dan indeks, rutin, blok, serta apa pun yang tidak dikenali parser tidak ditandai. \"Periksa sintaks\" (⌘⇧K) menanyakannya ke server."
+    },
+    "syntax-server": {
+      "message": "Server menemukan kesalahan sintaks di dekat «{{near}}»",
+      "why": "Server menganalisis pernyataan tanpa menjalankannya dan menolaknya. Tanda hilang saat Anda mengedit teks."
     }
   }
 }
