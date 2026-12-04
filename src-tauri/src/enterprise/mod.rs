@@ -110,6 +110,17 @@ pub fn refuse_ai_if_not_allowed(store: &StateStore, id: &str) -> CommandResult<(
     Ok(())
 }
 
+/// A schema saved from one of the company's connections (a snapshot or a
+/// scripts folder marked `managed`): the same AI rule as the connection.
+pub fn refuse_ai_for_company_snapshot(managed: bool) -> CommandResult<()> {
+    if managed && !get().is_ok_and(|e| e.allows("allow_ai")) {
+        return Err(CommandError::BadRequest(
+            "la empresa no permite usar el asistente de IA con sus conexiones".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// The managed connection's id for a profile.
 pub fn connection_id(profile_id: &str) -> String {
     format!("ent-{profile_id}")

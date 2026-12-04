@@ -426,6 +426,8 @@ pub fn run() {
             commands::compare::schema_compare_convert,
             commands::compare::schema_sync_script,
             commands::compare::schema_sync_run,
+            commands::compare_sources::schema_compare_load_side,
+            commands::compare_sources::schema_snapshot_save,
             commands::conn_import::import_connections_detect,
             commands::conn_import::import_connections_scan,
             commands::conn_import::import_connections_apply,

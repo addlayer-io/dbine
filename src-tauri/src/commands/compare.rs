@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 /// Kinds compared by their source.
-const CODE_KINDS: &[&str] = &[
+pub(crate) const CODE_KINDS: &[&str] = &[
     kinds::VIEW,
     kinds::MATERIALIZED_VIEW,
     kinds::PROCEDURE,
@@ -65,6 +65,9 @@ pub struct Loaded {
     pub model: DbModel,
     /// Objects whose source couldn't be read.
     pub warnings: Vec<String>,
+    /// The server's product and version, when it says (kept in snapshots).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_version: Option<String>,
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -82,7 +85,7 @@ pub(crate) async fn load_model(state: &AppState, args: LoadArgs) -> CommandResul
     let wanted = move |s: &Option<String>| {
         schemas.is_empty() || s.as_deref().is_some_and(|s| schemas.iter().any(|w| w == s))
     };
-    let (tables, objects, warnings) = state
+    let (tables, objects, warnings, engine_version) = state
         .meta_read_on(
             crate::state::Lane::Long,
             &args.connection_id,
@@ -118,7 +121,8 @@ pub(crate) async fn load_model(state: &AppState, args: LoadArgs) -> CommandResul
                             Err(e) => warnings.push(format!("{}: {e}", o.name)),
                         }
                     }
-                    Ok((tables, objects, warnings))
+                    let engine_version = s.server_version().await.ok();
+                    Ok((tables, objects, warnings, engine_version))
                 })
             },
         )
@@ -131,6 +135,7 @@ pub(crate) async fn load_model(state: &AppState, args: LoadArgs) -> CommandResul
             scope: None,
         },
         warnings,
+        engine_version,
     })
 }
 
@@ -161,6 +166,10 @@ pub struct AiRenamesArgs {
     /// The connections the two sides were read from: the company's AI
     /// policy is checked on them.
     pub connections: Vec<String>,
+    /// A side is a snapshot or folder taken from one of the company's
+    /// connections: the same policy applies.
+    #[serde(default)]
+    pub company_snapshot: bool,
 }
 
 /// Probable renames the structure can't tell (`nombre` and `name`), asked of
@@ -176,6 +185,7 @@ pub async fn schema_compare_ai_renames(
     for c in &args.connections {
         crate::enterprise::refuse_ai_if_not_allowed(&state.store, c)?;
     }
+    crate::enterprise::refuse_ai_for_company_snapshot(args.company_snapshot)?;
     let result = dbine_schema::compare::compare(&args.left, &args.right, &args.options);
     let Some(question) = renames::question(&args.left, &args.right, &result, &result.renames)
     else {

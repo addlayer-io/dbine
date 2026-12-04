@@ -156,15 +156,33 @@ How it works from the UI: `docs/schema-compare.md`.
 
 | Command | args | Returns |
 |---|---|---|
-| `schema_compare_load` | `{ connection_id, database, schemas? }` | `{ driver, tables: TableSchema[], objects: CodeObject[], warnings }` |
+| `schema_compare_load` | `{ connection_id, database, schemas? }` | `{ driver, tables: TableSchema[], objects: CodeObject[], warnings, engine_version? }` |
+| `schema_compare_load_side` | `{ side: { type: "live", connection_id, database, schemas } \| { type: "snapshot", path } \| { type: "folder", path } }` | `{ driver, tables, objects, scope?, warnings, origin: { kind, label, driver, database, path?, commit?, taken_at?, app_version?, engine_version?, managed } }` |
+| `schema_snapshot_save` | `{ path, source: { from: "live", connection_id, database, schemas } \| { from: "model", model: DbModel, database, engine_version?, scope?, managed } }` | `{ path, tables, objects, warnings }` |
 | `schema_compare` | `{ left: DbModel, right: DbModel, options: { ignore_case, ignore_schema, ignore_comments } }` | `{ tables: TableDiff[], objects: ObjectDiff[] }` |
-| `schema_compare_ai_renames` | `{ left: DbModel, right: DbModel, options, asker: { provider, model, ui_language, run_id } }` | `RenameHint[]` from the AI (names and types only) |
+| `schema_compare_ai_renames` | `{ left: DbModel, right: DbModel, options, asker: { provider, model, ui_language, run_id }, connections, company_snapshot? }` | `RenameHint[]` from the AI (names and types only) |
 | `schema_compare_convert` | `{ from_driver, to_driver, tables, target_schema }` | `{ tables, warnings }` |
 | `schema_sync_script` | `{ connection_id, tables: TableChange[], objects: ObjectChange[], views: CodeObject[] }` | `{ statements, warnings }` |
 | `schema_sync_run` | `{ connection_id, database, statements, run_id, atomic? }` | `{ done, failed: [index, error] \| null, rolled_back }` |
 
+A side other than a live database is a schema snapshot, a
+`*.dbine-schema.json` file: `{ format: "dbine-schema", version: 1, driver,
+engine_version?, database, schemas, taken_at, app_version, scope, managed?,
+warnings?, files?, model: DbModel }`. It's pretty JSON with a fixed key order
+and sorted lists, so git diffs stay readable, and it holds the schema only,
+never data or credentials. Reading it is capped at 256 MiB, it's validated
+strictly, and a newer `version` is refused. A scripts folder is recognized by
+its `model.dbine-schema.json`, whose `files: [{ path, sha256, order, object? }]`
+are checked: a script whose hash differs (BOM and CRLF don't count) or that's
+missing comes back as a warning. `scope` is `{ schemas, kinds, objects }`, each
+`"all"` or a list (`objects` as `{ schema, kind, name }`): `schema_compare`
+leaves out whatever lies outside either side's scope, so it's neither added
+nor removed. `company_snapshot: true` in `schema_compare_ai_renames` applies
+the company's AI policy to a side taken from a DBine Enterprise connection.
+
 The types:
 
+- `DbModel` is `{ driver, tables, objects, scope? }`.
 - `CodeObject` is `{ kind, schema, name, definition }`: views, materialized
   views, procedures, functions and triggers, with their code.
 - `schema_compare` is pure, with no connection. The UI calls it again on its
