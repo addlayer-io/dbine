@@ -136,5 +136,8 @@
     "prodConfirm": "Es una conexión de producción. Escribí «{{name}}» para aplicar los cambios.",
     "prodTitle": "Producción",
     "prodMismatch": "El nombre no coincide."
+  },
+  "draft": {
+    "apply": "Aplicar al diagrama"
   }
 }

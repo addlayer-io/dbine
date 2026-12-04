@@ -191,8 +191,24 @@ function dialogView() {
 if (['script', 'import', 'run'].includes(view)) installTauriMock();
 
 // view=designer[&engine=mongo|pgvector|oracle][&new=1][&section=indexes|foreign_keys|options|script]
+// view=designer&draft=1[&alter=1]: the ER diagram's panel (nothing runs; `apply` goes to the console); with
+// alter=1 an existing table whose diagram copy has one more column (`nota text`).
 function designer() {
   const engine = params.get('engine');
+  if (params.get('draft') === '1') {
+    const alter = params.get('alter') === '1';
+    const base = sampleDesignerInitialMssql;
+    const initial = alter
+      ? { ...base, columns: [...base.columns, { name: 'nota', data_type: 'text', nullable: true, default_value: null, auto_increment: false, comment: null, options: {} }] }
+      : undefined;
+    return h(TableDesignerView, {
+      connectionId: 'x', database: 'ventas', spec: sampleDesignerMssql, schemas: ['dbo', 'ventas', 'staging'],
+      existingTables: sampleExistingTables, initial, alter, draft: true, base: alter ? base : undefined,
+      language: 'sql', dialect: 'mssql', initialSection: 'columns',
+      renameBlocked: i18next.t('diagram:edit.renameBlocked'),
+      onApply: (table: unknown, baseline: unknown) => console.log('apply', table, baseline),
+    });
+  }
   if (engine === 'pgvector' || engine === 'oracle') {
     // A table with a vector index (pgvector: HNSW / IVFFlat; Oracle: its own parameters and INCLUDE columns).
     // `window.__pvDesigner.table`: the TableSchema it builds (what table_ddl would get).
