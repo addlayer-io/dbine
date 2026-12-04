@@ -1317,7 +1317,11 @@ diagram's, read once per database and kept for five minutes; the values are
 columns and a label column of the referenced table, at most 50 rows ordered
 by the key, only those whose label contains the search. The search reaches
 the server as a bound parameter where the driver binds one, and otherwise as
-the engine's own string literal; a `%`, `_` or `!` in it matches itself.
+the engine's own string literal; a `%`, `_` or `!` in it matches itself. The
+table and column names are quoted the engine's way (GoogleSQL's backticks
+escape with `\` on BigQuery and Spanner), since they can come from any
+client, through a DBine Enterprise gateway too. A label that is one of the
+key's columns (a text key with no other text column) is selected once.
 
 The list is offered on every engine with the
 [jump by foreign key](#jump-by-foreign-key) whose grid edits cells:
@@ -1348,10 +1352,21 @@ Anywhere, Teradata, Microsoft Access), `FETCH FIRST` (Oracle, Db2), `FIRST`
 (Firebird, Informix) or `LIMIT` (the rest). A generic ODBC connection takes
 the style its browse uses, from the DBMS name the driver reports.
 
-- **BigQuery** bills each query, so the list reads its first 50 rows once,
-  when the editor opens, and typing filters those rows in DBine. The server
+- **Generic ODBC connections** can't bind the search, so it goes in as a
+  string literal written the way the backend the driver names reads strings:
+  backslashes escaped on MySQL, MariaDB, Snowflake and Spark/Databricks,
+  `N'…'` and `[` escaped on SQL Server and Sybase, as the matching preset
+  does elsewhere. For a backend DBine doesn't recognize, the list shows the
+  first rows but doesn't search: choose that engine's own connection type to
+  search.
+- **BigQuery** bills each query, so the list reads a table's first 50 rows
+  once and keeps them for five minutes (opening the editor again on that
+  table reads nothing), and typing filters those rows in DBine. The server
   is searched only when you choose **Search "…" on the server**, the list's
   last item.
+- **OrientDB** names a record attribute (`@rid`, `@class`…) bare and quotes
+  every other name; a name with a backslash isn't searched, since OrientDB
+  would read it as an escape in a quoted name.
 - **Weaviate** searches a text property as its tokenization splits it:
   - `word` (the default): word by word, ignoring case. The search has to be
     letters and digits only: one word or a piece of one.
@@ -1383,7 +1398,7 @@ the style its browse uses, from the DBMS name the driver reports.
 | MySQL and its variants that read `information_schema` (MariaDB, TiDB, OceanBase, SingleStore…) | the column's `COLUMN_TYPE`: `ENUM(…)`, and `SET(…)` for several values at once |
 | ClickHouse | the column's type, `Enum8(…)` and `Enum16(…)`, also inside `Nullable(…)` and `LowCardinality(…)` |
 | DuckDB | the column's `ENUM(…)` type, and a named enum type's values from `enum_range` |
-| MongoDB | a `$jsonSchema` validator's `enum` on a top-level field, when all its members are strings |
+| MongoDB (and FerretDB, Amazon DocumentDB) | a `$jsonSchema` validator's `enum` on a top-level field, when all its members are strings; the cell editor reads only the edited collection's definition, not the database's structure (which samples every collection) |
 | ODBC presets | the catalog's type text, when it spells `ENUM('…', …)` or `SET('…', …)`, as CUBRID's does; not checked live |
 
 The values keep their declared order. A value can hold commas, quotes,
@@ -1418,7 +1433,9 @@ search gives every row in key order; without a label the search is ignored;
 the limit holds; and the composite key gives both columns. Each test drops
 what it creates, also when a step fails. The enum tests create a type or
 column whose values hold a quote, a comma, a backslash, a semicolon and a
-double quote, and read them back from `database_schema`.
+double quote, and read them back from `database_schema`. On SQL Server and
+Oracle, `currency(code char(3) PRIMARY KEY, rate decimal)` checks a key
+that is its own label: selected once, searched and returned as the label.
 
 - **Checked live:** PostgreSQL, CockroachDB, YugabyteDB, H2, MySQL,
   MariaDB, TiDB, SQL Server, Babelfish, Oracle, SQLite, DuckDB, libSQL,

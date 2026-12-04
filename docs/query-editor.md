@@ -1077,15 +1077,18 @@ rows you added.
   checkboxes, the ones the cell holds already checked. Enter on a value
   checks or unchecks it, the input shows the checked values comma-joined in
   their declared order, and Tab or leaving the cell saves them.
-- **Engines that bill each query** (BigQuery). The first 50 rows load once
-  when the editor opens, and typing filters those rows without asking the
-  server. To search the whole table, choose **Search "…" on the server**,
-  the list's last item.
+- **Engines that bill each query** (BigQuery). A table's first 50 rows are
+  read once and kept for five minutes, so opening the editor again on the
+  same table doesn't read them again; typing filters those rows without
+  asking the server. To search the whole table, choose **Search "…" on the
+  server**, the list's last item.
 - **The structure is read once.** The first cell edit of a result builds
   its lists from the database's structure (its foreign keys and column
   types), which is read once per database, as the ER diagram and the jump
   by foreign key do, and kept for five minutes. On an engine that bills
-  each query and has no foreign keys it isn't read for this.
+  each query and has no foreign keys it isn't read for this, and on MongoDB
+  (and FerretDB and Amazon DocumentDB) only the edited collection's
+  validator is read.
 
 An engine without the list, or an older driver that doesn't offer it, edits
 the cell with a plain input, as before. Per engine:
