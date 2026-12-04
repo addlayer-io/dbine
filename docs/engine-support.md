@@ -1656,7 +1656,7 @@ column and key names and escapes the key's values.
 
 | Engine | How the bytes are written |
 |---|---|
-| SQLite, libSQL / Turso | `X'…'` into a BLOB. |
+| SQLite, libSQL / Turso | `X'…'` into any column but a text one (TEXT affinity: a declared type with CHAR, CLOB or TEXT): an untyped, BLOB or `BINARY(16)` column, in the `SET`, the INSERT and the key. |
 | MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend | `X'…'`, in the `SET` and in the `WHERE`. |
 | SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL's `0x…`. |
 | Oracle, Oracle Autonomous Database | `TO_BLOB(HEXTORAW('…'))` into a BLOB and `HEXTORAW('…')` into a `RAW`; past a SQL literal's 4000 bytes, a PL/SQL block that builds a temporary LOB, as the INSERT does. |

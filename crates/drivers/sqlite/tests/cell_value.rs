@@ -200,3 +200,124 @@ async fn cell_value_reads_whole_and_cut() {
     drop(s);
     let _ = std::fs::remove_file(&path);
 }
+
+/// Review of #310: `X'…'` only went into a column whose declared type says
+/// BLOB, so a file loaded into an untyped or a `BINARY(16)` column was
+/// stored as its `'0x…'` text. A whole `0x…` is bytes in any column but a
+/// text one (SQLite's TEXT affinity: CHAR, CLOB or TEXT), in the `SET`,
+/// the INSERT and the key, and a key that holds bytes finds its row.
+#[test]
+fn bytes_go_as_blob_literals_unless_the_column_is_text() {
+    let d = dbine_driver_sqlite::drivers().remove(0);
+    let types = [
+        ResultColumn::new("k", "BINARY(16)"),
+        ResultColumn::new("u", ""),
+        ResultColumn::new("t", "TEXT"),
+        ResultColumn::new("vc", "VARCHAR(10)"),
+        ResultColumn::new("n", "NUMERIC"),
+    ];
+    let key = "0x00112233445566778899AABBCCDDEEFF";
+    let change = RowChange {
+        key: vec![("k".into(), json!(key))],
+        set: vec![
+            ("u".into(), json!("0x89504E47")),
+            ("t".into(), json!("0x41")),
+            ("vc".into(), json!("0x42")),
+            ("n".into(), json!("0x")),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(
+        d.update_script_typed(&table("w"), &[change], &types)
+            .unwrap(),
+        "UPDATE \"w\" SET \"u\" = X'89504E47', \"t\" = '0x41', \"vc\" = '0x42', \"n\" = X'' \
+         WHERE \"k\" = X'00112233445566778899AABBCCDDEEFF';"
+    );
+    let ins = d
+        .insert_script_typed(
+            &table("w"),
+            &types,
+            &[vec![
+                json!(key),
+                json!("0x89504E47"),
+                json!("0x41"),
+                json!("0x42"),
+                json!("0x"),
+            ]],
+        )
+        .unwrap();
+    assert!(
+        ins.contains("(X'00112233445566778899AABBCCDDEEFF', X'89504E47', '0x41', '0x42', X'')"),
+        "{ins}"
+    );
+}
+
+/// The same on a real file, with the result's own types: the bytes are
+/// stored as a blob in the untyped and the BINARY(16) column, the hex text
+/// stays text in the TEXT one, and a BINARY(16) key is read by its bytes.
+#[tokio::test]
+async fn bytes_round_trip_in_untyped_and_binary_columns() {
+    let path = std::env::temp_dir().join(format!("dbine-cv-bin-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let d = dbine_driver_sqlite::drivers().remove(0);
+    let cfg = ConnectionConfig {
+        driver: "sqlite".into(),
+        host: path.to_string_lossy().into(),
+        ..Default::default()
+    };
+    let mut s = d.connect(&cfg, None).await.unwrap();
+    run(
+        &mut s,
+        "CREATE TABLE w (k BINARY(16) PRIMARY KEY, u, b16 BINARY(16), t TEXT);
+         INSERT INTO w VALUES (X'00112233445566778899AABBCCDDEEFF', NULL, NULL, 'x');",
+    )
+    .await;
+    let mut out = QueryOutcome::default();
+    s.execute("SELECT * FROM w", 10, &mut out).await.unwrap();
+    let types = out.results[0].columns.clone();
+    let key = vec![("k".to_string(), json!("0x00112233445566778899AABBCCDDEEFF"))];
+    let png = "0x89504E470D0A1A0A";
+    let change = RowChange {
+        key: key.clone(),
+        set: vec![
+            ("u".into(), json!(png)),
+            ("b16".into(), json!("0x0102030405060708090A0B0C0D0E0F10")),
+            ("t".into(), json!("0x41")),
+        ],
+        ..Default::default()
+    };
+    let up = d
+        .update_script_typed(&table("w"), &[change], &types)
+        .unwrap();
+    run(&mut s, &up).await;
+    let mut out = QueryOutcome::default();
+    s.execute(
+        "SELECT typeof(u), typeof(b16), typeof(t) FROM w",
+        10,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out.results[0].rows,
+        vec![vec![json!("blob"), json!("blob"), json!("text")]],
+        "{up}"
+    );
+    for (column, want) in [
+        ("u", json!(png)),
+        ("b16", json!("0x0102030405060708090A0B0C0D0E0F10")),
+        ("t", json!("0x41")),
+    ] {
+        let r = CellRequest {
+            table: table("w"),
+            key: key.clone(),
+            column: column.into(),
+            types: types.clone(),
+            max_bytes: 1 << 20,
+        };
+        let v = s.cell_value(&r).await.unwrap();
+        assert_eq!((v.value, v.found), (want, true), "{column}");
+    }
+    drop(s);
+    let _ = std::fs::remove_file(&path);
+}

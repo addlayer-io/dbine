@@ -392,6 +392,32 @@ pub mod scripts {
         .unwrap_or_else(|| ddl::sql_literal(&FLAVOR, v))
     }
 
+    /// Whether a column takes a whole `0x…` (the grid's form for bytes, or
+    /// a file loaded into the cell) as its bytes: any column but a text one
+    /// or a vector. SQLite's type affinity decides text: a declared type
+    /// with CHAR, CLOB or TEXT (and no INT). An untyped column, a BLOB, a
+    /// `BINARY(16)` or a NUMERIC one stores the bytes as a blob; a text
+    /// column keeps `'0x41'` typed into it as that text.
+    pub fn takes_bytes(c: &ResultColumn) -> bool {
+        if kind_of(c).is_some() {
+            return false;
+        }
+        let t = c.type_name.to_ascii_uppercase();
+        t.contains("INT") || !(t.contains("CHAR") || t.contains("CLOB") || t.contains("TEXT"))
+    }
+
+    /// The column `name` among `types` (SQLite's names ignore case).
+    fn column<'a>(types: &'a [ResultColumn], name: &str) -> Option<&'a ResultColumn> {
+        types.iter().find(|t| t.name.eq_ignore_ascii_case(name))
+    }
+
+    /// A whole `0x…` for a column that takes bytes ([`takes_bytes`]) as
+    /// `X'…'`; `None` for any other value or column.
+    fn bytes_literal(c: Option<&ResultColumn>, v: &Value) -> Option<String> {
+        let hex = dbine_driver::json_bytes_hex(v)?;
+        c.filter(|c| takes_bytes(c)).map(|_| format!("X'{hex}'"))
+    }
+
     /// `INSERT … VALUES` 100 rows a statement, as the contract's.
     pub fn insert(
         engine: Engine,
@@ -418,13 +444,10 @@ pub mod scripts {
     ) -> String {
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
         let kinds: Vec<Option<Kind>> = columns.iter().map(kind_of).collect();
-        // A BLOB column's `0x…` (as the results give its bytes) goes as a
-        // blob literal, not as that text (issue #240).
-        let blobs: Vec<bool> = columns
-            .iter()
-            .zip(&kinds)
-            .map(|(c, k)| k.is_none() && c.type_name.to_ascii_uppercase().contains("BLOB"))
-            .collect();
+        // A whole `0x…` (as the results give bytes) goes as a blob
+        // literal, not as that text (issue #240), into any column that
+        // isn't text ([`takes_bytes`]).
+        let blobs: Vec<bool> = columns.iter().map(takes_bytes).collect();
         insert_with(engine, target, &names, &kinds, &blobs, rows)
     }
 
@@ -455,11 +478,11 @@ pub mod scripts {
                             .iter()
                             .enumerate()
                             .map(|(i, v)| match columns.get(i) {
-                                Some(_) if blobs.get(i).copied().unwrap_or(false) => {
-                                    match dbine_driver::json_bytes_hex(v) {
-                                        Some(hex) => format!("X'{hex}'"),
-                                        None => ddl::sql_literal(&FLAVOR, v),
-                                    }
+                                Some(_)
+                                    if blobs.get(i).copied().unwrap_or(false)
+                                        && dbine_driver::json_bytes_hex(v).is_some() =>
+                                {
+                                    format!("X'{}'", dbine_driver::json_bytes_hex(v).unwrap_or(""))
                                 }
                                 Some(c) => {
                                     lit(engine, target, c, kinds.get(i).copied().flatten(), v)
@@ -490,6 +513,25 @@ pub mod scripts {
         ddl::sql_literal(&FLAVOR, v)
     }
 
+    /// A key value of `column` (typed by `types`) as the typed update
+    /// script writes it in its `WHERE`: bytes as `X'…'` ([`takes_bytes`]),
+    /// the rest as [`key_literal`].
+    pub fn typed_key_literal(
+        engine: Engine,
+        types: &[ResultColumn],
+        column: &str,
+        v: &Value,
+    ) -> String {
+        bytes_literal(self::column(types, column), v).unwrap_or_else(|| key_literal(engine, v))
+    }
+
+    /// The key has a part that holds bytes: they don't bind as the text
+    /// the grid has, so the value viewer reads by [`typed_key_literal`].
+    pub fn key_has_bytes(types: &[ResultColumn], key: &[(String, Value)]) -> bool {
+        key.iter()
+            .any(|(c, v)| bytes_literal(column(types, c), v).is_some())
+    }
+
     /// [`update`] knowing the target's column types, by name (SQLite's
     /// names ignore case); a column not listed is untyped.
     pub fn update_typed(
@@ -504,16 +546,9 @@ pub mod scripts {
                 .find(|t| t.name.eq_ignore_ascii_case(c))
                 .and_then(kind_of)
         };
-        // A BLOB column's whole `0x…` (a file loaded into it, or the bytes
-        // the results gave) goes as a blob literal, as in `insert_typed`.
-        let blob = |c: &str| {
-            types
-                .iter()
-                .find(|t| t.name.eq_ignore_ascii_case(c))
-                .is_some_and(|t| {
-                    kind_of(t).is_none() && t.type_name.to_ascii_uppercase().contains("BLOB")
-                })
-        };
+        // A whole `0x…` (a file loaded into the cell, or the bytes the
+        // results gave) goes as a blob literal, as in `insert_typed`, in
+        // the `SET` and in the `WHERE`.
         let name = qualified_name(
             FLAVOR.quote,
             target.schema().filter(|s| !s.is_empty()),
@@ -528,10 +563,8 @@ pub mod scripts {
                     .set
                     .iter()
                     .map(|(k, v)| {
-                        let value = match dbine_driver::json_bytes_hex(v) {
-                            Some(hex) if blob(k) => format!("X'{hex}'"),
-                            _ => lit(engine, target, k, kind(k), v),
-                        };
+                        let value = bytes_literal(column(types, k), v)
+                            .unwrap_or_else(|| lit(engine, target, k, kind(k), v));
                         format!("{} = {}", q(k), value)
                     })
                     .collect();
@@ -542,7 +575,7 @@ pub mod scripts {
                         if v.is_null() {
                             format!("{} IS NULL", q(k))
                         } else {
-                            format!("{} = {}", q(k), key_literal(engine, v))
+                            format!("{} = {}", q(k), typed_key_literal(engine, types, k, v))
                         }
                     })
                     .collect();

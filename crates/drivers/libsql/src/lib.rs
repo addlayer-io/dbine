@@ -875,14 +875,19 @@ impl Session for LibsqlSession {
 
     /// One cell by its row's key (see [`dbine_driver::cell`]). Hrana
     /// statements here take no bound values: the key goes as SQLite's
-    /// literals, as the update script writes it.
+    /// literals, as the typed update script writes it (bytes as `X'…'`).
     async fn cell_value(
         &mut self,
         req: &dbine_driver::CellRequest,
     ) -> Result<dbine_driver::CellValue> {
         let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
-        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|_, v| {
-            Ok(vector::scripts::key_literal(vector::Engine::Libsql, v))
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|c, v| {
+            Ok(vector::scripts::typed_key_literal(
+                vector::Engine::Libsql,
+                &req.types,
+                c,
+                v,
+            ))
         })
         .await
     }

@@ -606,17 +606,27 @@ impl Session for SqliteSession {
     }
 
     /// One cell by its row's key, with the key's values bound (see
-    /// [`dbine_driver::cell`]); the blob is converted on the connection's
+    /// [`dbine_driver::cell`]), or as the typed update script's literals
+    /// when the key holds bytes; the blob is converted on the connection's
     /// thread under the viewer's limit.
     async fn cell_value(
         &mut self,
         req: &dbine_driver::CellRequest,
     ) -> Result<dbine_driver::CellValue> {
-        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
-        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|_, v| {
-            Ok(vector::scripts::key_literal(vector::Engine::Sqlite, v))
-        })
-        .await
+        use dbine_driver::cell::{cell_statement, read_cell, sql_cell_value, table_sql};
+        use vector::scripts::{key_has_bytes, typed_key_literal};
+        let table = table_sql(Quote::Double, &req.table);
+        let lit = |c: &str, v: &serde_json::Value| {
+            typed_key_literal(vector::Engine::Sqlite, &req.types, c, v)
+        };
+        // Bytes don't bind as the grid's `0x…` text: such a key goes as
+        // the update script's `X'…'`.
+        if key_has_bytes(&req.types, &req.key) {
+            let (stmt, pairs) = cell_statement(Quote::Double, &table, req)?;
+            let text = stmt.render(|i| lit(&pairs[i].0, &pairs[i].1));
+            return read_cell(self, &text, &req.column, req.max_bytes).await;
+        }
+        sql_cell_value(self, req, Quote::Double, &table, &|c, v| Ok(lit(c, v))).await
     }
 
     /// One statement on a connection that can't write, under an authorizer
