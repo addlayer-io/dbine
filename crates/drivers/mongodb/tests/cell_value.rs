@@ -149,6 +149,29 @@ async fn cell_value_reads_whole_and_cut() {
     let v = s.cell_value(&req(json!(99), "b", 1 << 20)).await.unwrap();
     assert!(!v.found);
 
+    // A hostile key never reaches the server: no JavaScript runs (the
+    // sleep would take 10 s), no operator matches the first document.
+    let started = std::time::Instant::now();
+    for key in [
+        vec![("$where".to_string(), json!("sleep(10000)||true"))],
+        vec![("_id".to_string(), json!({"$ne": null}))],
+        vec![("_id".to_string(), json!({"$gt": 0}))],
+    ] {
+        let r = CellRequest {
+            table: coll(name),
+            key: key.clone(),
+            column: "t".into(),
+            types: vec![],
+            max_bytes: 1 << 20,
+        };
+        let e = s.cell_value(&r).await;
+        assert!(
+            matches!(e, Err(dbine_driver::Error::Unsupported(_))),
+            "{key:?}: {e:?}"
+        );
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+
     // A file's bytes loaded into the BinData read back as those bytes.
     let up = d
         .update_script_typed(&coll(name), &[load(&hex)], &types())

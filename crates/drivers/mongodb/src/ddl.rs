@@ -690,6 +690,22 @@ pub(crate) fn cell_find(collection: &str, key: &[(String, Value)], field: &str) 
             "el campo {field} no se lee solo: su nombre tiene «.» o empieza con «$»"
         )));
     }
+    // The key comes from the client: a `$` name would be an operator
+    // (`$where` runs JavaScript on the server), a dotted one a path, and an
+    // object or array value an operator document. Only first-level names
+    // with scalar values (an exact match) make the filter.
+    for (k, v) in key {
+        if k.contains('.') || k.starts_with('$') {
+            return Err(Error::Unsupported(format!(
+                "la clave tiene el campo {k}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él"
+            )));
+        }
+        if matches!(v, Value::Object(_) | Value::Array(_)) {
+            return Err(Error::Unsupported(format!(
+                "la clave tiene un valor compuesto en {k}: no se lee una celda por él"
+            )));
+        }
+    }
     let projection = if field == "_id" {
         format!("{{ {}: 1 }}", q(field))
     } else {
@@ -2039,6 +2055,42 @@ mod tests {
             cell_find("docs", &[], "f"),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    /// Review of #310: the key came from a remote client into the filter
+    /// raw. A `$where` key runs JavaScript on the server (on a call Bastion
+    /// classifies as a read), an operator document matches any document, a
+    /// dotted name reads a path. Only first-level names and scalar values
+    /// (an exact match) make a filter.
+    #[test]
+    fn cell_find_refuses_operators_and_scripts_in_the_key() {
+        let hostile: Vec<Vec<(String, Value)>> = vec![
+            vec![("$where".into(), json!("sleep(10000)||true"))],
+            vec![("$expr".into(), json!({"$eq": [1, 1]}))],
+            vec![("_id".into(), json!({"$ne": null}))],
+            vec![("_id".into(), json!({"$gt": ""}))],
+            vec![("k".into(), json!({"$regex": ".*"}))],
+            vec![("k".into(), json!(["a", "b"]))],
+            vec![("a.b".into(), json!(1))],
+            vec![("_id".into(), json!(1)), ("$where".into(), json!("true"))],
+            vec![("_id".into(), json!(1)), ("x".into(), json!({"$ne": 0}))],
+        ];
+        for key in hostile {
+            let r = cell_find("docs", &key, "f");
+            assert!(matches!(r, Err(Error::Unsupported(_))), "{key:?}: {r:?}");
+        }
+        // Scalars match exactly: text (an operator's look-alike too), numbers,
+        // booleans, null, and the grid's ObjectId hex as an ObjectId.
+        let key = vec![
+            ("s".to_string(), json!("{\"$ne\": null}")),
+            ("n".to_string(), json!(2.5)),
+            ("b".to_string(), json!(true)),
+            ("z".to_string(), Value::Null),
+        ];
+        assert_eq!(
+            cell_find("docs", &key, "f").unwrap(),
+            r#"db.getCollection("docs").find({ "s": "{\"$ne\": null}", "n": 2.5, "b": true, "z": null }, { "f": 1, "_id": 0 }).limit(2)"#
+        );
     }
 
     #[test]
