@@ -112,7 +112,7 @@
     "label": "Akses melalui MCP",
     "useDefault": "Gunakan bawaan ({{level}})",
     "help": "Apa yang boleh dilakukan asisten yang terhubung melalui MCP pada koneksi ini.",
-    "capProd": "Memiliki label «prod»: melalui MCP tidak pernah lebih dari baca.",
+    "capProd": "Memiliki tag produksi (prod, production, prd…): lewat MCP tidak pernah melebihi baca.",
     "capReadOnly": "Bersifat baca-saja: melalui MCP tidak pernah lebih dari baca.",
     "serverOff": "Server MCP mati: aktifkan di Pengaturan › MCP."
   },

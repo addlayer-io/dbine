@@ -113,7 +113,7 @@
     "label": "MCP-Zugriff",
     "useDefault": "Standard verwenden ({{level}})",
     "help": "Was über MCP verbundene Assistenten mit dieser Verbindung tun können.",
-    "capProd": "Sie hat das Tag „prod“: Über MCP geht sie nie über Lesen hinaus.",
+    "capProd": "Sie hat ein Produktions-Tag (prod, production, prd…): Über MCP geht sie nie über Lesen hinaus.",
     "capReadOnly": "Sie ist schreibgeschützt: Über MCP geht sie nie über Lesen hinaus.",
     "serverOff": "Der MCP-Server ist aus: Schalten Sie ihn in Einstellungen › MCP ein."
   },

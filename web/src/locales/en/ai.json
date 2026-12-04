@@ -199,7 +199,7 @@
   },
   "approvalSetting": {
     "label": "Ask for approval before the AI changes data or structure",
-    "help": "It applies to the assistant, MCP clients and the scheduled tasks' agent, and also to reads the server can't guarantee as read-only. Read-only connections and those tagged prod are never changed.",
+    "help": "It applies to the assistant, MCP clients and the scheduled tasks' agent, and also to reads the server can't guarantee as read-only. Read-only connections and those with a production tag are never changed.",
     "locked": "Your company requires this approval, so it can't be turned off.",
     "offNote": "Off: the AI runs its changes without asking. Everything is logged in Settings › MCP › Activity.",
     "offTitle": "Turn off approval",

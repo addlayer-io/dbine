@@ -8125,7 +8125,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " Sie ist schreibgeschützt: Über MCP geht sie nie über Lesen hinaus.",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " Bereits in den Indizes enthaltene Schreibvorgänge: {0} von {1}; die übrigen werden ohne Index durchsucht, bis sie aufgenommen sind.",
   " Filas en cada índice: {0}.": " Zeilen in jedem Index: {0}.",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " Sie hat das Tag «prod»: Über MCP geht sie nie über Lesen hinaus.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " Vektoren in einem HNSW-Index: {0} von {1}; Segmente unterhalb von indexing_threshold werden vollständig durchsucht, ohne Index.",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "Genehmigt (der Benutzer hat alles dieses Clients genehmigt) und ausgeführt.",
   "Aprobado por el usuario y ejecutado.": "Vom Benutzer genehmigt und ausgeführt.",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "die Datenbank «{0}» von «{1}» gehört nicht zu diesem Schritt: Der Agent verwendet nur {2}",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "die Verbindung «{0}» ist schreibgeschützt: Die KI geht darauf nie über das Lesen hinaus.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "die Verbindung «{0}» gehört nicht zu diesem Schritt: Der Agent verwendet nur die im Schritt gewählten (list_connections zeigt sie an)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "die Verbindung «{0}» hat das Tag «prod»: Die KI geht darauf nie über das Lesen hinaus.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "das Unternehmen verlangt die Genehmigung von KI-Änderungen: Sie lässt sich nicht deaktivieren",
   "no se ejecutó": "nicht ausgeführt",
   "se ejecutó": "ausgeführt",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "der reguläre Ausdruck ist ungültig: {0}",
   "La consulta terminó en «{0}» ({1})": "Die Abfrage wurde auf „{0}“ beendet ({1})",
-  "La consulta falló en «{0}»": "Die Abfrage ist auf „{0}“ fehlgeschlagen"
+  "La consulta falló en «{0}»": "Die Abfrage ist auf „{0}“ fehlgeschlagen",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Sie hat das Produktions-Tag „{0}“: Über MCP geht sie nie über Lesen hinaus.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "die Verbindung „{0}“ hat das Produktions-Tag „{1}“: Die KI geht darauf nie über das Lesen hinaus."
 }

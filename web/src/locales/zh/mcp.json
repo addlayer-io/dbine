@@ -112,7 +112,7 @@
     "label": "MCP 访问",
     "useDefault": "使用默认值（{{level}}）",
     "help": "通过 MCP 连接的助手对此连接可以执行的操作。",
-    "capProd": "它带有“prod”标签：通过 MCP 永远不会超出读取级别。",
+    "capProd": "带有生产标签（prod、production、prd…）：通过 MCP 永远不会超出读取权限。",
     "capReadOnly": "它是只读的：通过 MCP 永远不会超出读取级别。",
     "serverOff": "MCP 服务器已关闭：请在设置 › MCP 中开启。"
   },

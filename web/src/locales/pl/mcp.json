@@ -115,7 +115,7 @@
     "label": "Dostęp przez MCP",
     "useDefault": "Użyj domyślnego ({{level}})",
     "help": "Co asystenci połączeni przez MCP mogą robić z tym połączeniem.",
-    "capProd": "Ma tag „prod”: przez MCP nigdy nie wykracza poza odczyt.",
+    "capProd": "Ma tag produkcyjny (prod, production, prd…): przez MCP nigdy nie wykracza poza odczyt.",
     "capReadOnly": "Jest tylko do odczytu: przez MCP nigdy nie wykracza poza odczyt.",
     "serverOff": "Serwer MCP jest wyłączony: włącz go w Ustawienia › MCP."
   },

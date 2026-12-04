@@ -112,7 +112,7 @@
     "label": "MCP 접근",
     "useDefault": "기본값 사용({{level}})",
     "help": "MCP로 연결된 어시스턴트가 이 연결로 할 수 있는 작업입니다.",
-    "capProd": "「prod」 태그가 있어서 MCP로는 읽기 이상이 허용되지 않습니다.",
+    "capProd": "프로덕션 태그(prod, production, prd…)가 있습니다. MCP로는 읽기를 넘어서지 않습니다.",
     "capReadOnly": "읽기 전용이므로 MCP로는 읽기 이상이 허용되지 않습니다.",
     "serverOff": "MCP 서버가 꺼져 있습니다. 설정 › MCP에서 켜세요."
   },

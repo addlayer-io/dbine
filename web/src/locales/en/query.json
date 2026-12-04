@@ -47,6 +47,16 @@
     "rollbackTip": "Roll back the open transaction (ROLLBACK)"
   },
   "confirmRun": {
+    "destructiveTitle": "Confirm irreversible changes",
+    "destructiveIntro_one": "This statement changes or deletes data or objects irreversibly:",
+    "destructiveIntro_other": "These statements change or delete data or objects irreversibly:",
+    "prodTitle": "Run on production",
+    "prodIntro_one": "{{where}} is a production database. This statement changes data or structure:",
+    "prodIntro_other": "{{where}} is a production database. These {{count}} statements change data or structure:",
+    "reasonNoWhere": "no WHERE: affects all rows",
+    "reasonDrop": "drops the object",
+    "reasonTruncate": "empties the table",
+    "quiet": "Don't ask again in this tab",
     "runAnyway": "Run anyway"
   },
   "status": {
@@ -154,5 +164,7 @@
       "enginePhase": "Progress reported by the engine ({{source}}): {{phase}}.",
       "statement": "Statement {{n}} of {{total}}."
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "Production connection: DBine asks for confirmation before running a change"
 }

@@ -47,6 +47,16 @@
     "rollbackTip": "Die offene Transaktion zurückrollen (ROLLBACK)"
   },
   "confirmRun": {
+    "destructiveTitle": "Unwiderrufliche Änderungen bestätigen",
+    "destructiveIntro_one": "Diese Anweisung ändert oder löscht Daten oder Objekte unwiderruflich:",
+    "destructiveIntro_other": "Diese Anweisungen ändern oder löschen Daten oder Objekte unwiderruflich:",
+    "prodTitle": "In Produktion ausführen",
+    "prodIntro_one": "{{where}} ist eine Produktionsdatenbank. Diese Anweisung ändert Daten oder Struktur:",
+    "prodIntro_other": "{{where}} ist eine Produktionsdatenbank. Diese {{count}} Anweisungen ändern Daten oder Struktur:",
+    "reasonNoWhere": "ohne WHERE: betrifft alle Zeilen",
+    "reasonDrop": "löscht das Objekt",
+    "reasonTruncate": "leert die Tabelle",
+    "quiet": "In diesem Tab nicht mehr fragen",
     "runAnyway": "Trotzdem ausführen"
   },
   "status": {
@@ -153,5 +163,7 @@
       "enginePhase": "Fortschritt laut Engine ({{source}}): {{phase}}.",
       "statement": "Anweisung {{n}} von {{total}}."
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "Produktionsverbindung: DBine bittet vor dem Ausführen einer Änderung um Bestätigung"
 }

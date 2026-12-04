@@ -113,7 +113,7 @@
     "label": "MCP access",
     "useDefault": "Use the default ({{level}})",
     "help": "What assistants connected through MCP can do with this connection.",
-    "capProd": "It has the “prod” tag: over MCP it never goes beyond read.",
+    "capProd": "It has a production tag (prod, production, prd…): over MCP it never goes beyond read.",
     "capReadOnly": "It is read-only: over MCP it never goes beyond read.",
     "serverOff": "The MCP server is off: turn it on in Settings › MCP."
   },

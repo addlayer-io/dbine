@@ -208,7 +208,7 @@
   },
   "approvalSetting": {
     "label": "Pytaj o zatwierdzenie, zanim AI zmieni dane lub strukturę",
-    "help": "Dotyczy asystenta, klientów MCP i agenta zaplanowanych zadań, a także odczytów, których serwer nie może zagwarantować jako tylko do odczytu. Połączenia tylko do odczytu lub z tagiem prod nigdy nie są zmieniane.",
+    "help": "Dotyczy asystenta, klientów MCP i agenta zaplanowanych zadań, a także odczytów, których serwer nie może zagwarantować jako tylko do odczytu. Połączenia tylko do odczytu lub z tagiem produkcyjnym nigdy nie są zmieniane.",
     "locked": "Twoja organizacja wymaga tego zatwierdzania, więc nie można go wyłączyć.",
     "offNote": "Wyłączone: AI wykonuje swoje zmiany bez pytania. Wszystko jest zapisywane w Ustawienia › MCP › Aktywność.",
     "offTitle": "Wyłącz zatwierdzanie",

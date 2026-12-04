@@ -112,7 +112,7 @@
     "label": "MCP アクセス",
     "useDefault": "既定を使用({{level}})",
     "help": "MCP で接続されたアシスタントがこの接続でできることです。",
-    "capProd": "タグ「prod」が付いているため、MCP では読み取りまでしか許可されません。",
+    "capProd": "本番タグ（prod、production、prd など）が付いています。MCP では読み取りを超える操作は行われません。",
     "capReadOnly": "読み取り専用のため、MCP では読み取りまでしか許可されません。",
     "serverOff": "MCP サーバーが停止しています。設定 › MCP で有効にしてください。"
   },

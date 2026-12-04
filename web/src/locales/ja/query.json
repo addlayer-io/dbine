@@ -47,6 +47,14 @@
     "rollbackTip": "開いているトランザクションをロールバック(ROLLBACK)"
   },
   "confirmRun": {
+    "destructiveTitle": "元に戻せない変更の確認",
+    "destructiveIntro_other": "次のステートメントは、データまたはオブジェクトを元に戻せない形で変更または削除します。",
+    "prodTitle": "本番環境で実行",
+    "prodIntro_other": "{{where}}は本番データベースです。次の {{count}} 件のステートメントがデータまたは構造を変更します。",
+    "reasonNoWhere": "WHERE なし：すべての行に影響します",
+    "reasonDrop": "オブジェクトを削除します",
+    "reasonTruncate": "テーブルを空にします",
+    "quiet": "このタブでは今後確認しない",
     "runAnyway": "それでも実行"
   },
   "status": {
@@ -145,5 +153,7 @@
       "enginePhase": "エンジンが報告した進行状況（{{source}}）：{{phase}}",
       "statement": "{{total}} 件中 {{n}} 件目の文です。"
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "本番接続：変更を実行する前に DBine が確認を求めます"
 }

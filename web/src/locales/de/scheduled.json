@@ -405,7 +405,7 @@
     "allowDataOn": "Die Zeilen, die der Agent liest (Abfragen, Beispielzeilen), werden an den KI-Anbieter gesendet.",
     "localData": "Es ist ein lokales Modell: Was der Agent liest, verlässt diesen Computer nicht.",
     "allowWrites": "Änderungen erlauben (Schreiben und DDL)",
-    "allowWritesWarning": "Der Agent kann Daten oder Struktur dieser Verbindungen ändern. Bei aktivierter KI-Genehmigung wartet jede Änderung auf Ihre Genehmigung in DBine, wenn es geöffnet ist, und wird abgelehnt, wenn die Aufgabe bei geschlossenem DBine läuft. Wenn Sie sie deaktiviert haben, läuft sie ohne Rückfrage. Schreibgeschützte Verbindungen und Verbindungen mit dem Tag prod werden nie geändert.",
+    "allowWritesWarning": "Der Agent kann Daten oder Struktur dieser Verbindungen ändern. Bei aktivierter KI-Genehmigung wartet jede Änderung auf Ihre Genehmigung in DBine, wenn es geöffnet ist, und wird abgelehnt, wenn die Aufgabe bei geschlossenem DBine läuft. Wenn Sie sie deaktiviert haben, läuft sie ohne Rückfrage. Schreibgeschützte Verbindungen und Verbindungen mit einem Produktions-Tag werden nie geändert.",
     "openAiSettings": "Einstellungen › KI öffnen",
     "maxCalls": "Maximale Anzahl Tool-Aufrufe",
     "maxMinutes": "Maximale Zeit (Minuten)",

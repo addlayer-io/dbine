@@ -9070,7 +9070,6 @@
   " Es de solo lectura: por MCP nunca pasa de lectura.": " 읽기 전용이므로 MCP로는 읽기 이상이 허용되지 않습니다.",
   " Escrituras que ya están en los índices: {0} de {1}; las que faltan se buscan sin índice hasta que entran.": " 이미 인덱스에 들어간 쓰기: {1}개 중 {0}개. 나머지는 인덱스에 들어갈 때까지 인덱스 없이 검색됩니다.",
   " Filas en cada índice: {0}.": " 각 인덱스의 행 수: {0}.",
-  " Tiene la etiqueta «prod»: por MCP nunca pasa de lectura.": " 「prod」 태그가 있어서 MCP로는 읽기 이상이 허용되지 않습니다.",
   " Vectores en un índice HNSW: {0} de {1}; los segmentos más chicos que indexing_threshold se buscan completos, sin índice.": " HNSW 인덱스에 있는 벡터: 전체 {1}개 중 {0}개. indexing_threshold보다 작은 세그먼트는 인덱스 없이 전체를 검색합니다.",
   "Aprobado (el usuario aprobó todo lo de este cliente) y ejecutado.": "승인되어(사용자가 이 클라이언트의 모든 작업을 승인함) 실행되었습니다.",
   "Aprobado por el usuario y ejecutado.": "사용자가 승인하여 실행되었습니다.",
@@ -22186,7 +22185,6 @@
   "la base «{0}» de «{1}» no es una de las de este paso: el agente solo usa {2}": "「{1}」의 데이터베이스 「{0}」은(는) 이 단계의 데이터베이스가 아닙니다. 에이전트는 {2}만 사용합니다",
   "la conexión «{0}» es de solo lectura: la IA nunca pasa de lectura en ella.": "연결 「{0}」은(는) 읽기 전용입니다. AI는 이 연결에서 읽기 이상은 하지 않습니다.",
   "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": "연결 「{0}」은(는) 이 단계의 연결이 아닙니다. 에이전트는 단계에서 선택한 연결만 사용합니다(list_connections로 확인할 수 있습니다)",
-  "la conexión «{0}» tiene la etiqueta «prod»: la IA nunca pasa de lectura en ella.": "연결 「{0}」에 「prod」 태그가 있습니다. AI는 이 연결에서 읽기 이상은 하지 않습니다.",
   "la empresa exige aprobar los cambios de la IA: no se puede desactivar": "조직에서 AI의 변경 승인을 요구합니다. 끌 수 없습니다",
   "no se ejecutó": "실행하지 않음",
   "se ejecutó": "실행함",
@@ -22211,5 +22209,7 @@
   "Seek": "Seek",
   "la expresión regular no es válida: {0}": "정규식이 올바르지 않습니다: {0}",
   "La consulta terminó en «{0}» ({1})": "「{0}」에서 쿼리가 끝났습니다({1})",
-  "La consulta falló en «{0}»": "「{0}」에서 쿼리가 실패했습니다"
+  "La consulta falló en «{0}»": "「{0}」에서 쿼리가 실패했습니다",
+  " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " 프로덕션 태그 “{0}”이(가) 있습니다. MCP로는 읽기를 넘어서지 않습니다.",
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "연결 “{0}”에 프로덕션 태그 “{1}”이(가) 있습니다. AI는 이 연결에서 읽기를 넘어서지 않습니다."
 }

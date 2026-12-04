@@ -47,6 +47,14 @@
     "rollbackTip": "Batalkan transaksi yang terbuka (ROLLBACK)"
   },
   "confirmRun": {
+    "destructiveTitle": "Konfirmasi perubahan yang tidak dapat dibatalkan",
+    "destructiveIntro_other": "Pernyataan berikut mengubah atau menghapus data atau objek secara permanen:",
+    "prodTitle": "Jalankan di produksi",
+    "prodIntro_other": "{{where}} adalah database produksi. {{count}} pernyataan berikut mengubah data atau struktur:",
+    "reasonNoWhere": "tanpa WHERE: memengaruhi semua baris",
+    "reasonDrop": "menghapus objek",
+    "reasonTruncate": "mengosongkan tabel",
+    "quiet": "Jangan tanya lagi di tab ini",
     "runAnyway": "Tetap jalankan"
   },
   "status": {
@@ -145,5 +153,7 @@
       "enginePhase": "Kemajuan yang dilaporkan mesin ({{source}}): {{phase}}.",
       "statement": "Pernyataan {{n}} dari {{total}}."
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "Koneksi produksi: DBine meminta konfirmasi sebelum menjalankan perubahan"
 }

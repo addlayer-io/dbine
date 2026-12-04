@@ -47,6 +47,18 @@
     "rollbackTip": "Desfazer a transação aberta (ROLLBACK)"
   },
   "confirmRun": {
+    "destructiveTitle": "Confirmar alterações irreversíveis",
+    "destructiveIntro_one": "Esta instrução altera ou exclui dados ou objetos de forma irreversível:",
+    "destructiveIntro_many": "Estas instruções alteram ou excluem dados ou objetos de forma irreversível:",
+    "destructiveIntro_other": "Estas instruções alteram ou excluem dados ou objetos de forma irreversível:",
+    "prodTitle": "Executar em produção",
+    "prodIntro_one": "{{where}} é de produção. Esta instrução altera dados ou estrutura:",
+    "prodIntro_many": "{{where}} é de produção. Estas {{count}} instruções alteram dados ou estrutura:",
+    "prodIntro_other": "{{where}} é de produção. Estas {{count}} instruções alteram dados ou estrutura:",
+    "reasonNoWhere": "sem WHERE: afeta todas as linhas",
+    "reasonDrop": "exclui o objeto",
+    "reasonTruncate": "esvazia a tabela",
+    "quiet": "Não perguntar novamente nesta aba",
     "runAnyway": "Executar mesmo assim"
   },
   "status": {
@@ -161,5 +173,7 @@
       "enginePhase": "Progresso informado pelo motor ({{source}}): {{phase}}.",
       "statement": "Instrução {{n}} de {{total}}."
     }
-  }
+  },
+  "prodChip": "PROD",
+  "prodChipTip": "Conexão de produção: o DBine pede confirmação antes de executar uma alteração"
 }

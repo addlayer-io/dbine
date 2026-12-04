@@ -113,7 +113,7 @@
     "label": "Accesso via MCP",
     "useDefault": "Usa il predefinito ({{level}})",
     "help": "Cosa possono fare con questa connessione gli assistenti collegati via MCP.",
-    "capProd": "Ha il tag «prod»: via MCP non supera mai la lettura.",
+    "capProd": "Ha un tag di produzione (prod, production, prd…): tramite MCP non va mai oltre la lettura.",
     "capReadOnly": "È in sola lettura: via MCP non supera mai la lettura.",
     "serverOff": "Il server MCP è spento: si accende in Impostazioni › MCP."
   },

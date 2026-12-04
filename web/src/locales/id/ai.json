@@ -187,7 +187,7 @@
   },
   "approvalSetting": {
     "label": "Minta persetujuan sebelum AI mengubah data atau struktur",
-    "help": "Berlaku untuk asisten, klien MCP, dan agen tugas terjadwal, serta untuk pembacaan yang tidak dapat dipastikan server sebagai hanya baca. Koneksi hanya baca atau dengan tag prod tidak pernah diubah.",
+    "help": "Berlaku untuk asisten, klien MCP, dan agen tugas terjadwal, serta untuk pembacaan yang tidak dapat dipastikan server sebagai hanya baca. Koneksi hanya baca atau dengan tag produksi tidak pernah diubah.",
     "locked": "Organisasi Anda mewajibkan persetujuan ini, sehingga tidak dapat dinonaktifkan.",
     "offNote": "Nonaktif: AI menjalankan perubahannya tanpa bertanya. Semuanya dicatat di Pengaturan › MCP › Aktivitas.",
     "offTitle": "Nonaktifkan persetujuan",
